@@ -1,0 +1,59 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.13s
+RESULT_ROW h264-1080p30|decode|-|1015.5|736|92.4|7.2|0.36|0.54|-|-|-
+RESULT_ROW h264-1080p30|offscreen|-|154.9|533|69.1|34.4|0.37|0.59|0.92|0.93|5.24
+RESULT_ROW h264-1080p30|offscreen|30fps|30.0|118|14.2|39.5|0.50|0.56|1.08|1.14|6.20
+RESULT_ROW hevc-1080p30|decode|-|773.8|636|71.8|8.2|0.36|0.54|-|-|-
+RESULT_ROW hevc-1080p30|offscreen|-|148.9|637|69.6|42.8|0.40|0.61|0.96|0.98|5.48
+RESULT_ROW hevc-1080p30|offscreen|30fps|30.0|113|12.8|37.7|0.42|0.56|1.01|1.07|5.47
+RESULT_ROW h264-4kp30|decode|-|235.4|615|96.2|26.1|1.55|2.27|-|-|-
+RESULT_ROW h264-4kp30|offscreen|-|55.2|671|95.8|121.4|1.70|2.52|4.92|4.92|12.57
+RESULT_ROW h264-4kp30|offscreen|30fps|29.6|332|49.2|112.3|1.43|2.29|4.44|4.48|12.28
+RESULT_ROW hevc-4kp30|decode|-|211.9|728|90.5|34.3|1.70|2.32|-|-|-
+RESULT_ROW hevc-4kp30|offscreen|-|53.3|784|90.5|147.0|1.81|2.60|5.03|5.03|13.14
+RESULT_ROW hevc-4kp30|offscreen|30fps|29.6|407|50.7|137.7|1.60|2.26|4.64|4.69|12.77
+RESULT_ROW synthetic-1080p|offscreen|-|247.5|83|0.0|3.3|0.00|0.00|0.78|1.12|2.85
+RESULT_ROW synthetic-4k|offscreen|-|94.1|85|0.0|9.0|0.00|0.00|2.85|4.06|6.55
+RESULT_ROW h264-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW synthetic-1080p|upload|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW synthetic-4k|upload|-|exit 2|-|-|-|-|-|-|-
+
+full reports: /Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/results/spike-a-20261217-234116.log
+fps      decode: frames/s the media side alone sustains
+         offscreen: drawn and rendered back to back; Nfps: on an N fps timer grid
+         exit N: the live mode could not run (2 = the window was never refreshed: locked session?)
+cpu%     whole process, one core = 100%;  dec-thr%: the thread calling libavcodec
+cpu/f ms process CPU per frame shown;  sws pack paint frame render: p50 milliseconds
+
+clip                   mode       pace        fps    cpu% dec-thr%  cpu/f ms     sws    pack   paint   frame  render
+h264-1080p30           decode     -        1015.5     736     92.4       7.2    0.36    0.54       -       -       -
+h264-1080p30           offscreen  -         154.9     533     69.1      34.4    0.37    0.59    0.92    0.93    5.24
+h264-1080p30           offscreen  30fps      30.0     118     14.2      39.5    0.50    0.56    1.08    1.14    6.20
+hevc-1080p30           decode     -         773.8     636     71.8       8.2    0.36    0.54       -       -       -
+hevc-1080p30           offscreen  -         148.9     637     69.6      42.8    0.40    0.61    0.96    0.98    5.48
+hevc-1080p30           offscreen  30fps      30.0     113     12.8      37.7    0.42    0.56    1.01    1.07    5.47
+h264-4kp30             decode     -         235.4     615     96.2      26.1    1.55    2.27       -       -       -
+h264-4kp30             offscreen  -          55.2     671     95.8     121.4    1.70    2.52    4.92    4.92   12.57
+h264-4kp30             offscreen  30fps      29.6     332     49.2     112.3    1.43    2.29    4.44    4.48   12.28
+hevc-4kp30             decode     -         211.9     728     90.5      34.3    1.70    2.32       -       -       -
+hevc-4kp30             offscreen  -          53.3     784     90.5     147.0    1.81    2.60    5.03    5.03   13.14
+hevc-4kp30             offscreen  30fps      29.6     407     50.7     137.7    1.60    2.26    4.64    4.69   12.77
+synthetic-1080p        offscreen  -         247.5      83      0.0       3.3    0.00    0.00    0.78    1.12    2.85
+synthetic-4k           offscreen  -          94.1      85      0.0       9.0    0.00    0.00    2.85    4.06    6.55
+h264-1080p30           realtime   -        exit 2       -        -         -       -       -       -       -        
+h264-1080p30           max        -        exit 2       -        -         -       -       -       -       -        
+hevc-1080p30           realtime   -        exit 2       -        -         -       -       -       -       -        
+hevc-1080p30           max        -        exit 2       -        -         -       -       -       -       -        
+h264-4kp30             realtime   -        exit 2       -        -         -       -       -       -       -        
+h264-4kp30             max        -        exit 2       -        -         -       -       -       -       -        
+hevc-4kp30             realtime   -        exit 2       -        -         -       -       -       -       -        
+hevc-4kp30             max        -        exit 2       -        -         -       -       -       -       -        
+synthetic-1080p        upload     -        exit 2       -        -         -       -       -       -       -        
+synthetic-4k           upload     -        exit 2       -        -         -       -       -       -       -        
+exit=0

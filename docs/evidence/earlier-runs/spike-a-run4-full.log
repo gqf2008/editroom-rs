@@ -1,0 +1,778 @@
+# docs/evidence/spike-a-run.log
+# 第一部分：spikes/a-video-to-gpui/run_all.sh 的标准输出与标准错误（原样）。
+# 第二部分：它写到 spikes/a-video-to-gpui/results/spike-a-20261217-234116.log 的完整内容：每个运行的整份报告、RESULT_ROW 与 RESULT_JSON 行。
+# 运行时间：2026-12-17 23:45:27；会话状态：锁屏。
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.13s
+RESULT_ROW h264-1080p30|decode|-|1015.5|736|92.4|7.2|0.36|0.54|-|-|-
+RESULT_ROW h264-1080p30|offscreen|-|154.9|533|69.1|34.4|0.37|0.59|0.92|0.93|5.24
+RESULT_ROW h264-1080p30|offscreen|30fps|30.0|118|14.2|39.5|0.50|0.56|1.08|1.14|6.20
+RESULT_ROW hevc-1080p30|decode|-|773.8|636|71.8|8.2|0.36|0.54|-|-|-
+RESULT_ROW hevc-1080p30|offscreen|-|148.9|637|69.6|42.8|0.40|0.61|0.96|0.98|5.48
+RESULT_ROW hevc-1080p30|offscreen|30fps|30.0|113|12.8|37.7|0.42|0.56|1.01|1.07|5.47
+RESULT_ROW h264-4kp30|decode|-|235.4|615|96.2|26.1|1.55|2.27|-|-|-
+RESULT_ROW h264-4kp30|offscreen|-|55.2|671|95.8|121.4|1.70|2.52|4.92|4.92|12.57
+RESULT_ROW h264-4kp30|offscreen|30fps|29.6|332|49.2|112.3|1.43|2.29|4.44|4.48|12.28
+RESULT_ROW hevc-4kp30|decode|-|211.9|728|90.5|34.3|1.70|2.32|-|-|-
+RESULT_ROW hevc-4kp30|offscreen|-|53.3|784|90.5|147.0|1.81|2.60|5.03|5.03|13.14
+RESULT_ROW hevc-4kp30|offscreen|30fps|29.6|407|50.7|137.7|1.60|2.26|4.64|4.69|12.77
+RESULT_ROW synthetic-1080p|offscreen|-|247.5|83|0.0|3.3|0.00|0.00|0.78|1.12|2.85
+RESULT_ROW synthetic-4k|offscreen|-|94.1|85|0.0|9.0|0.00|0.00|2.85|4.06|6.55
+RESULT_ROW h264-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW synthetic-1080p|upload|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW synthetic-4k|upload|-|exit 2|-|-|-|-|-|-|-
+
+full reports: /Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/results/spike-a-20261217-234116.log
+fps      decode: frames/s the media side alone sustains
+         offscreen: drawn and rendered back to back; Nfps: on an N fps timer grid
+         exit N: the live mode could not run (2 = the window was never refreshed: locked session?)
+cpu%     whole process, one core = 100%;  dec-thr%: the thread calling libavcodec
+cpu/f ms process CPU per frame shown;  sws pack paint frame render: p50 milliseconds
+
+clip                   mode       pace        fps    cpu% dec-thr%  cpu/f ms     sws    pack   paint   frame  render
+h264-1080p30           decode     -        1015.5     736     92.4       7.2    0.36    0.54       -       -       -
+h264-1080p30           offscreen  -         154.9     533     69.1      34.4    0.37    0.59    0.92    0.93    5.24
+h264-1080p30           offscreen  30fps      30.0     118     14.2      39.5    0.50    0.56    1.08    1.14    6.20
+hevc-1080p30           decode     -         773.8     636     71.8       8.2    0.36    0.54       -       -       -
+hevc-1080p30           offscreen  -         148.9     637     69.6      42.8    0.40    0.61    0.96    0.98    5.48
+hevc-1080p30           offscreen  30fps      30.0     113     12.8      37.7    0.42    0.56    1.01    1.07    5.47
+h264-4kp30             decode     -         235.4     615     96.2      26.1    1.55    2.27       -       -       -
+h264-4kp30             offscreen  -          55.2     671     95.8     121.4    1.70    2.52    4.92    4.92   12.57
+h264-4kp30             offscreen  30fps      29.6     332     49.2     112.3    1.43    2.29    4.44    4.48   12.28
+hevc-4kp30             decode     -         211.9     728     90.5      34.3    1.70    2.32       -       -       -
+hevc-4kp30             offscreen  -          53.3     784     90.5     147.0    1.81    2.60    5.03    5.03   13.14
+hevc-4kp30             offscreen  30fps      29.6     407     50.7     137.7    1.60    2.26    4.64    4.69   12.77
+synthetic-1080p        offscreen  -         247.5      83      0.0       3.3    0.00    0.00    0.78    1.12    2.85
+synthetic-4k           offscreen  -          94.1      85      0.0       9.0    0.00    0.00    2.85    4.06    6.55
+h264-1080p30           realtime   -        exit 2       -        -         -       -       -       -       -        
+h264-1080p30           max        -        exit 2       -        -         -       -       -       -       -        
+hevc-1080p30           realtime   -        exit 2       -        -         -       -       -       -       -        
+hevc-1080p30           max        -        exit 2       -        -         -       -       -       -       -        
+h264-4kp30             realtime   -        exit 2       -        -         -       -       -       -       -        
+h264-4kp30             max        -        exit 2       -        -         -       -       -       -       -        
+hevc-4kp30             realtime   -        exit 2       -        -         -       -       -       -       -        
+hevc-4kp30             max        -        exit 2       -        -         -       -       -       -       -        
+synthetic-1080p        upload     -        exit 2       -        -         -       -       -       -       -        
+synthetic-4k           upload     -        exit 2       -        -         -       -       -       -       -        
+exit=0
+
+===== full reports: results/spike-a-20261217-234116.log =====
+== spike-a-video · decode · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+run:     warm-up 2.0 s, measured 14.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+decoded_fps       1015.5   (14232 frames decoded in 14.02 s)
+cpu_pct           process 736.2 (= 73.6 % of 10 cpus): decoder calling thread 92.4, other threads 643.9
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode              14232     0.07   (libavcodec send_packet + receive_frame, amortised)
+sws_scale           13668     0.36     0.36     0.36     0.74     2.23
+pack                13668     0.54     0.54     0.59     0.78     1.24
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+RESULT_ROW h264-1080p30|decode|-|1015.5|736|92.4|7.2|0.36|0.54|-|-|-
+RESULT_JSON {"label":"h264-1080p30","mode":"decode","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":14.000,"shown":14232,"dropped":0,"received":14232,"display_fps":1016.571,"vsync_fps":0.000,"decoded_fps":1015.460,"decode_unblocked_fps":1015.460,"cpu_process_pct":736.22,"cpu_machine_pct":73.62,"cpu_decoder_thread_pct":92.36,"cpu_other_pct":643.86,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":7.242,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.067,"threads":0,"decode_wall_s":14.015,"decode_blocked_pct":0.00,"decode_errors":0,"sws_ms":{"n":13668,"mean":0.364,"p50":0.356,"p95":0.358,"p99":0.741,"max":2.233},"pack_ms":{"n":13668,"mean":0.544,"p50":0.538,"p95":0.591,"p99":0.776,"max":1.241},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+offscreen_fps     154.9   (1859 frames drawn and rendered, back to back, no pacing)
+first_frame_ms    105   (process start to first painted frame)
+decoded_fps       631.1   (8907 frames decoded in 14.11 s; 877.2 fps with the time blocked on the UI removed)
+cpu_pct           process 533.3 (= 53.3 % of 10 cpus): decoder calling thread 69.1, other threads 464.2
+cpu_ms_per_frame  34.43   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               8907     0.04   (libavcodec send_packet + receive_frame, amortised)
+sws_scale            1859     0.43     0.37     0.74     0.79     0.90
+pack                 1859     0.64     0.59     0.86     0.99     1.58
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image          1859     0.98     0.92     1.33     1.49     1.68
+gpui frame           1965     0.95     0.93     1.35     1.52     1.70
+render_to_image      1965     5.12     5.24     5.47     5.57     5.73
+frame interval       1964     6.11     6.26     6.67     6.87     7.15
+pipeline             1859     3.25     3.33     4.32     4.83     8.51
+blocked_pct                   28.1   (decoder thread waiting on a full UI queue)
+RESULT_ROW h264-1080p30|offscreen|-|154.9|533|69.1|34.4|0.37|0.59|0.92|0.93|5.24
+RESULT_JSON {"label":"h264-1080p30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":12.000,"shown":1859,"dropped":6381,"received":8554,"display_fps":154.917,"vsync_fps":163.750,"decoded_fps":631.077,"decode_unblocked_fps":877.214,"cpu_process_pct":533.32,"cpu_machine_pct":53.33,"cpu_decoder_thread_pct":69.08,"cpu_other_pct":464.24,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":34.426,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[1920,1138],"window_active_ratio":0.000,"first_frame_ms":105.235,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.044,"threads":0,"decode_wall_s":14.114,"decode_blocked_pct":28.06,"decode_errors":0,"sws_ms":{"n":1859,"mean":0.426,"p50":0.369,"p95":0.745,"p99":0.791,"max":0.902},"pack_ms":{"n":1859,"mean":0.635,"p50":0.587,"p95":0.865,"p99":0.994,"max":1.575},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":1859,"mean":0.984,"p50":0.915,"p95":1.330,"p99":1.492,"max":1.680},"frame_ms":{"n":1965,"mean":0.954,"p50":0.929,"p95":1.352,"p99":1.519,"max":1.701},"render_ms":{"n":1965,"mean":5.117,"p50":5.237,"p95":5.474,"p99":5.572,"max":5.735},"interval_ms":{"n":1964,"mean":6.108,"p50":6.262,"p95":6.666,"p99":6.867,"max":7.151},"pipeline_ms":{"n":1859,"mean":3.246,"p50":3.332,"p95":4.323,"p99":4.829,"max":8.513},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+paced_fps         30.00   (360 frames drawn and rendered on a 30 fps timer grid, 0 missed)
+first_frame_ms    106   (process start to first painted frame)
+decoded_fps       123.9   (1749 frames decoded in 14.11 s; 881.0 fps with the time blocked on the UI removed)
+cpu_pct           process 118.4 (= 11.8 % of 10 cpus): decoder calling thread 14.2, other threads 104.2
+cpu_ms_per_frame  39.46   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               1749     0.04   (libavcodec send_packet + receive_frame, amortised)
+sws_scale             360     0.51     0.50     0.56     0.72     0.77
+pack                  360     0.58     0.56     0.72     0.85     1.04
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image           360     1.13     1.08     1.43     1.50     1.56
+gpui frame            360     1.20     1.14     1.50     1.66     1.84
+render_to_image       360     6.19     6.20     6.57     6.68     6.82
+frame interval        359    33.33    33.34    34.99    35.26    35.32
+pipeline              360    30.31    30.28    32.22    32.55    32.90
+blocked_pct                   85.9   (decoder thread waiting on a full UI queue)
+RESULT_ROW h264-1080p30|offscreen|30fps|30.0|118|14.2|39.5|0.50|0.56|1.08|1.14|6.20
+RESULT_JSON {"label":"h264-1080p30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":12.000,"shown":360,"dropped":1263,"received":1684,"display_fps":30.000,"vsync_fps":30.000,"decoded_fps":123.930,"decode_unblocked_fps":881.041,"cpu_process_pct":118.39,"cpu_machine_pct":11.84,"cpu_decoder_thread_pct":14.24,"cpu_other_pct":104.15,"logical_cpus":10,"pace_fps":30.000,"missed":0,"cpu_ms_per_frame":39.462,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[1920,1138],"window_active_ratio":0.000,"first_frame_ms":106.152,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.036,"threads":0,"decode_wall_s":14.113,"decode_blocked_pct":85.93,"decode_errors":0,"sws_ms":{"n":360,"mean":0.508,"p50":0.497,"p95":0.557,"p99":0.718,"max":0.766},"pack_ms":{"n":360,"mean":0.583,"p50":0.559,"p95":0.720,"p99":0.854,"max":1.042},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":360,"mean":1.130,"p50":1.083,"p95":1.430,"p99":1.504,"max":1.559},"frame_ms":{"n":360,"mean":1.199,"p50":1.141,"p95":1.503,"p99":1.655,"max":1.843},"render_ms":{"n":360,"mean":6.195,"p50":6.203,"p95":6.570,"p99":6.683,"max":6.824},"interval_ms":{"n":359,"mean":33.331,"p50":33.339,"p95":34.985,"p99":35.263,"max":35.320},"pipeline_ms":{"n":360,"mean":30.308,"p50":30.276,"p95":32.223,"p99":32.554,"max":32.897},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · decode · hevc-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+run:     warm-up 2.0 s, measured 14.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+decoded_fps       773.8   (10848 frames decoded in 14.02 s)
+cpu_pct           process 635.9 (= 63.6 % of 10 cpus): decoder calling thread 71.8, other threads 564.1
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode              10848     0.35   (libavcodec send_packet + receive_frame, amortised)
+sws_scale           10416     0.39     0.36     0.74     0.75     1.63
+pack                10416     0.55     0.54     0.66     0.90     1.20
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+RESULT_ROW hevc-1080p30|decode|-|773.8|636|71.8|8.2|0.36|0.54|-|-|-
+RESULT_JSON {"label":"hevc-1080p30","mode":"decode","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/hevc-1080p30.mp4","codec":"hevc","profile":"HEVC Main","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":11749,"measured_s":14.000,"shown":10848,"dropped":0,"received":10848,"display_fps":774.857,"vsync_fps":0.000,"decoded_fps":773.771,"decode_unblocked_fps":773.771,"cpu_process_pct":635.87,"cpu_machine_pct":63.59,"cpu_decoder_thread_pct":71.78,"cpu_other_pct":564.09,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":8.206,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.350,"threads":0,"decode_wall_s":14.020,"decode_blocked_pct":0.00,"decode_errors":0,"sws_ms":{"n":10416,"mean":0.392,"p50":0.357,"p95":0.735,"p99":0.753,"max":1.627},"pack_ms":{"n":10416,"mean":0.555,"p50":0.539,"p95":0.664,"p99":0.904,"max":1.197},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · hevc-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+offscreen_fps     148.9   (1787 frames drawn and rendered, back to back, no pacing)
+first_frame_ms    99   (process start to first painted frame)
+decoded_fps       598.2   (8444 frames decoded in 14.11 s; 786.2 fps with the time blocked on the UI removed)
+cpu_pct           process 637.2 (= 63.7 % of 10 cpus): decoder calling thread 69.6, other threads 567.6
+cpu_ms_per_frame  42.79   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               8444     0.10   (libavcodec send_packet + receive_frame, amortised)
+sws_scale            1787     0.47     0.40     0.75     0.79     1.62
+pack                 1787     0.66     0.61     0.93     1.03     1.44
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image          1787     1.03     0.96     1.42     1.54     1.74
+gpui frame           1868     1.01     0.98     1.44     1.57     1.78
+render_to_image      1868     5.37     5.48     5.72     5.84     6.06
+frame interval       1867     6.43     6.55     7.01     7.19     7.42
+pipeline             1787     3.14     3.16     4.51     5.09    10.34
+blocked_pct                   23.9   (decoder thread waiting on a full UI queue)
+RESULT_ROW hevc-1080p30|offscreen|-|148.9|637|69.6|42.8|0.40|0.61|0.96|0.98|5.48
+RESULT_JSON {"label":"hevc-1080p30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/hevc-1080p30.mp4","codec":"hevc","profile":"HEVC Main","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":11749,"measured_s":12.000,"shown":1787,"dropped":6015,"received":8103,"display_fps":148.917,"vsync_fps":155.667,"decoded_fps":598.236,"decode_unblocked_fps":786.243,"cpu_process_pct":637.15,"cpu_machine_pct":63.72,"cpu_decoder_thread_pct":69.60,"cpu_other_pct":567.56,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":42.786,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[1920,1138],"window_active_ratio":0.000,"first_frame_ms":99.046,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.099,"threads":0,"decode_wall_s":14.115,"decode_blocked_pct":23.91,"decode_errors":0,"sws_ms":{"n":1787,"mean":0.473,"p50":0.404,"p95":0.754,"p99":0.788,"max":1.623},"pack_ms":{"n":1787,"mean":0.656,"p50":0.605,"p95":0.926,"p99":1.032,"max":1.442},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":1787,"mean":1.034,"p50":0.964,"p95":1.416,"p99":1.538,"max":1.745},"frame_ms":{"n":1868,"mean":1.014,"p50":0.980,"p95":1.441,"p99":1.570,"max":1.780},"render_ms":{"n":1868,"mean":5.371,"p50":5.477,"p95":5.719,"p99":5.839,"max":6.061},"interval_ms":{"n":1867,"mean":6.425,"p50":6.554,"p95":7.008,"p99":7.187,"max":7.417},"pipeline_ms":{"n":1787,"mean":3.141,"p50":3.161,"p95":4.508,"p99":5.092,"max":10.343},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · hevc-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+paced_fps         30.00   (360 frames drawn and rendered on a 30 fps timer grid, 0 missed)
+first_frame_ms    100   (process start to first painted frame)
+decoded_fps       123.9   (1749 frames decoded in 14.11 s; 965.2 fps with the time blocked on the UI removed)
+cpu_pct           process 113.1 (= 11.3 % of 10 cpus): decoder calling thread 12.8, other threads 100.3
+cpu_ms_per_frame  37.70   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               1749     0.05   (libavcodec send_packet + receive_frame, amortised)
+sws_scale             360     0.43     0.42     0.48     0.49     0.77
+pack                  360     0.57     0.56     0.68     0.86     1.04
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image           360     1.08     1.01     1.38     1.48     1.58
+gpui frame            360     1.14     1.07     1.51     1.61     1.65
+render_to_image       360     5.47     5.47     5.92     6.02     6.06
+frame interval        359    33.33    33.33    35.07    35.23    35.38
+pipeline              360    30.56    30.69    32.42    32.79    33.15
+blocked_pct                   87.2   (decoder thread waiting on a full UI queue)
+RESULT_ROW hevc-1080p30|offscreen|30fps|30.0|113|12.8|37.7|0.42|0.56|1.01|1.07|5.47
+RESULT_JSON {"label":"hevc-1080p30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/hevc-1080p30.mp4","codec":"hevc","profile":"HEVC Main","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":11749,"measured_s":12.000,"shown":360,"dropped":1263,"received":1684,"display_fps":30.000,"vsync_fps":30.000,"decoded_fps":123.934,"decode_unblocked_fps":965.205,"cpu_process_pct":113.11,"cpu_machine_pct":11.31,"cpu_decoder_thread_pct":12.82,"cpu_other_pct":100.29,"logical_cpus":10,"pace_fps":30.000,"missed":0,"cpu_ms_per_frame":37.704,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[1920,1138],"window_active_ratio":0.000,"first_frame_ms":99.940,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.046,"threads":0,"decode_wall_s":14.112,"decode_blocked_pct":87.16,"decode_errors":0,"sws_ms":{"n":360,"mean":0.426,"p50":0.424,"p95":0.481,"p99":0.493,"max":0.772},"pack_ms":{"n":360,"mean":0.569,"p50":0.556,"p95":0.675,"p99":0.861,"max":1.036},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":360,"mean":1.076,"p50":1.013,"p95":1.383,"p99":1.480,"max":1.577},"frame_ms":{"n":360,"mean":1.143,"p50":1.072,"p95":1.507,"p99":1.613,"max":1.655},"render_ms":{"n":360,"mean":5.475,"p50":5.469,"p95":5.918,"p99":6.022,"max":6.059},"interval_ms":{"n":359,"mean":33.335,"p50":33.331,"p95":35.070,"p99":35.231,"max":35.385},"pipeline_ms":{"n":360,"mean":30.562,"p50":30.687,"p95":32.425,"p99":32.790,"max":33.148},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · decode · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+run:     warm-up 2.0 s, measured 14.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+decoded_fps       235.4   (3300 frames decoded in 14.02 s)
+cpu_pct           process 614.6 (= 61.5 % of 10 cpus): decoder calling thread 96.2, other threads 518.4
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               3300     0.11   (libavcodec send_packet + receive_frame, amortised)
+sws_scale            3168     1.71     1.55     2.96     3.02     5.59
+pack                 3168     2.44     2.27     3.40     3.69     9.29
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+RESULT_ROW h264-4kp30|decode|-|235.4|615|96.2|26.1|1.55|2.27|-|-|-
+RESULT_JSON {"label":"h264-4kp30","mode":"decode","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":14.000,"shown":3300,"dropped":0,"received":3300,"display_fps":235.714,"vsync_fps":0.000,"decoded_fps":235.448,"decode_unblocked_fps":235.448,"cpu_process_pct":614.63,"cpu_machine_pct":61.46,"cpu_decoder_thread_pct":96.25,"cpu_other_pct":518.38,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":26.075,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.109,"threads":0,"decode_wall_s":14.016,"decode_blocked_pct":0.00,"decode_errors":0,"sws_ms":{"n":3168,"mean":1.706,"p50":1.547,"p95":2.960,"p99":3.019,"max":5.592},"pack_ms":{"n":3168,"mean":2.436,"p50":2.274,"p95":3.400,"p99":3.694,"max":9.294},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+offscreen_fps     55.2   (663 frames drawn and rendered, back to back, no pacing)
+first_frame_ms    143   (process start to first painted frame)
+decoded_fps       195.8   (2774 frames decoded in 14.17 s; 197.0 fps with the time blocked on the UI removed)
+cpu_pct           process 670.6 (= 67.1 % of 10 cpus): decoder calling thread 95.8, other threads 574.8
+cpu_ms_per_frame  121.38   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               2774     0.12   (libavcodec send_packet + receive_frame, amortised)
+sws_scale             663     1.98     1.70     3.05     3.47     5.88
+pack                  663     2.85     2.52     4.11     4.48     6.47
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image           663     4.81     4.92     5.47     5.73     5.97
+gpui frame            724     4.45     4.92     5.56     5.80     6.00
+render_to_image       724    12.06    12.57    13.37    13.63    13.99
+frame interval        723    16.57    17.50    18.75    19.03    19.31
+pipeline              663     7.85     7.91    10.78    13.65    17.76
+blocked_pct                    0.6   (decoder thread waiting on a full UI queue)
+RESULT_ROW h264-4kp30|offscreen|-|55.2|671|95.8|121.4|1.70|2.52|4.92|4.92|12.57
+RESULT_JSON {"label":"h264-4kp30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":12.000,"shown":663,"dropped":1886,"received":2662,"display_fps":55.250,"vsync_fps":60.333,"decoded_fps":195.823,"decode_unblocked_fps":197.038,"cpu_process_pct":670.63,"cpu_machine_pct":67.06,"cpu_decoder_thread_pct":95.83,"cpu_other_pct":574.80,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":121.382,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[2940,1726],"window_active_ratio":0.000,"first_frame_ms":143.469,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.120,"threads":0,"decode_wall_s":14.166,"decode_blocked_pct":0.62,"decode_errors":0,"sws_ms":{"n":663,"mean":1.978,"p50":1.696,"p95":3.048,"p99":3.471,"max":5.882},"pack_ms":{"n":663,"mean":2.852,"p50":2.523,"p95":4.112,"p99":4.484,"max":6.473},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":663,"mean":4.809,"p50":4.918,"p95":5.471,"p99":5.732,"max":5.972},"frame_ms":{"n":724,"mean":4.452,"p50":4.916,"p95":5.555,"p99":5.799,"max":6.002},"render_ms":{"n":724,"mean":12.055,"p50":12.571,"p95":13.374,"p99":13.632,"max":13.992},"interval_ms":{"n":723,"mean":16.569,"p50":17.504,"p95":18.746,"p99":19.033,"max":19.306},"pipeline_ms":{"n":663,"mean":7.848,"p50":7.915,"p95":10.779,"p99":13.647,"max":17.758},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+paced_fps         29.58   (355 frames drawn and rendered on a 30 fps timer grid, 0 missed)
+first_frame_ms    144   (process start to first painted frame)
+decoded_fps       121.9   (1729 frames decoded in 14.18 s; 239.8 fps with the time blocked on the UI removed)
+cpu_pct           process 332.1 (= 33.2 % of 10 cpus): decoder calling thread 49.2, other threads 282.9
+cpu_ms_per_frame  112.26   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               1729     0.10   (libavcodec send_packet + receive_frame, amortised)
+sws_scale             355     1.52     1.43     1.87     2.63     3.12
+pack                  355     2.39     2.29     3.35     3.67     4.15
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image           355     4.36     4.44     4.81     5.03     5.18
+gpui frame            360     4.36     4.48     4.88     5.07     5.31
+render_to_image       360    12.23    12.28    12.86    13.17    16.32
+frame interval        359    33.34    33.33    35.06    35.36    35.55
+pipeline              355    24.64    24.74    26.61    27.51    27.77
+blocked_pct                   49.1   (decoder thread waiting on a full UI queue)
+RESULT_ROW h264-4kp30|offscreen|30fps|29.6|332|49.2|112.3|1.43|2.29|4.44|4.48|12.28
+RESULT_JSON {"label":"h264-4kp30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":12.000,"shown":355,"dropped":1248,"received":1664,"display_fps":29.583,"vsync_fps":30.000,"decoded_fps":121.948,"decode_unblocked_fps":239.805,"cpu_process_pct":332.10,"cpu_machine_pct":33.21,"cpu_decoder_thread_pct":49.22,"cpu_other_pct":282.88,"logical_cpus":10,"pace_fps":30.000,"missed":0,"cpu_ms_per_frame":112.259,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[2940,1726],"window_active_ratio":0.000,"first_frame_ms":143.933,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.096,"threads":0,"decode_wall_s":14.178,"decode_blocked_pct":49.15,"decode_errors":0,"sws_ms":{"n":355,"mean":1.521,"p50":1.434,"p95":1.870,"p99":2.629,"max":3.125},"pack_ms":{"n":355,"mean":2.390,"p50":2.288,"p95":3.348,"p99":3.675,"max":4.150},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":355,"mean":4.360,"p50":4.441,"p95":4.808,"p99":5.027,"max":5.182},"frame_ms":{"n":360,"mean":4.356,"p50":4.478,"p95":4.879,"p99":5.069,"max":5.310},"render_ms":{"n":360,"mean":12.235,"p50":12.284,"p95":12.862,"p99":13.170,"max":16.319},"interval_ms":{"n":359,"mean":33.336,"p50":33.331,"p95":35.065,"p99":35.357,"max":35.549},"pipeline_ms":{"n":355,"mean":24.644,"p50":24.742,"p95":26.609,"p99":27.506,"max":27.769},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · decode · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+run:     warm-up 2.0 s, measured 14.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+decoded_fps       211.9   (2973 frames decoded in 14.03 s)
+cpu_pct           process 727.9 (= 72.8 % of 10 cpus): decoder calling thread 90.5, other threads 637.4
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               2973     0.35   (libavcodec send_packet + receive_frame, amortised)
+sws_scale            2865     1.92     1.70     3.01     3.17    16.76
+pack                 2865     2.50     2.32     3.63     3.93     8.42
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+RESULT_ROW hevc-4kp30|decode|-|211.9|728|90.5|34.3|1.70|2.32|-|-|-
+RESULT_JSON {"label":"hevc-4kp30","mode":"decode","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":14.000,"shown":2973,"dropped":0,"received":2973,"display_fps":212.357,"vsync_fps":0.000,"decoded_fps":211.862,"decode_unblocked_fps":211.862,"cpu_process_pct":727.94,"cpu_machine_pct":72.79,"cpu_decoder_thread_pct":90.54,"cpu_other_pct":637.39,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":34.279,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.353,"threads":0,"decode_wall_s":14.033,"decode_blocked_pct":0.00,"decode_errors":0,"sws_ms":{"n":2865,"mean":1.917,"p50":1.697,"p95":3.009,"p99":3.173,"max":16.756},"pack_ms":{"n":2865,"mean":2.504,"p50":2.322,"p95":3.626,"p99":3.932,"max":8.417},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+offscreen_fps     53.3   (640 frames drawn and rendered, back to back, no pacing)
+first_frame_ms    136   (process start to first painted frame)
+decoded_fps       176.8   (2507 frames decoded in 14.18 s; 178.0 fps with the time blocked on the UI removed)
+cpu_pct           process 783.9 (= 78.4 % of 10 cpus): decoder calling thread 90.5, other threads 693.3
+cpu_ms_per_frame  146.98   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               2507     0.31   (libavcodec send_packet + receive_frame, amortised)
+sws_scale             640     2.24     1.81     3.42     4.07     5.84
+pack                  640     3.05     2.60     4.57     6.38    11.27
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image           640     4.96     5.03     5.75     5.93     6.12
+gpui frame            688     4.66     5.03     5.81     6.05     6.20
+render_to_image       688    12.70    13.14    14.03    14.36    15.48
+frame interval        687    17.43    18.25    19.54    19.93    20.34
+pipeline              640     8.46     8.46    11.66    15.80    19.26
+blocked_pct                    0.7   (decoder thread waiting on a full UI queue)
+RESULT_ROW hevc-4kp30|offscreen|-|53.3|784|90.5|147.0|1.81|2.60|5.03|5.03|13.14
+RESULT_JSON {"label":"hevc-4kp30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":12.000,"shown":640,"dropped":1656,"received":2407,"display_fps":53.333,"vsync_fps":57.333,"decoded_fps":176.768,"decode_unblocked_fps":178.035,"cpu_process_pct":783.87,"cpu_machine_pct":78.39,"cpu_decoder_thread_pct":90.53,"cpu_other_pct":693.34,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":146.976,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[2940,1726],"window_active_ratio":0.000,"first_frame_ms":135.828,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.305,"threads":0,"decode_wall_s":14.182,"decode_blocked_pct":0.71,"decode_errors":0,"sws_ms":{"n":640,"mean":2.237,"p50":1.811,"p95":3.422,"p99":4.068,"max":5.844},"pack_ms":{"n":640,"mean":3.054,"p50":2.598,"p95":4.566,"p99":6.384,"max":11.270},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":640,"mean":4.955,"p50":5.033,"p95":5.746,"p99":5.925,"max":6.120},"frame_ms":{"n":688,"mean":4.662,"p50":5.026,"p95":5.813,"p99":6.051,"max":6.204},"render_ms":{"n":688,"mean":12.705,"p50":13.138,"p95":14.032,"p99":14.355,"max":15.483},"interval_ms":{"n":687,"mean":17.434,"p50":18.251,"p95":19.544,"p99":19.930,"max":20.336},"pipeline_ms":{"n":640,"mean":8.457,"p50":8.457,"p95":11.658,"p99":15.804,"max":19.259},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+paced_fps         29.58   (355 frames drawn and rendered on a 30 fps timer grid, 0 missed)
+first_frame_ms    137   (process start to first painted frame)
+decoded_fps       121.9   (1729 frames decoded in 14.18 s; 230.2 fps with the time blocked on the UI removed)
+cpu_pct           process 407.3 (= 40.7 % of 10 cpus): decoder calling thread 50.7, other threads 356.6
+cpu_ms_per_frame  137.68   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode               1729     0.15   (libavcodec send_packet + receive_frame, amortised)
+sws_scale             355     1.67     1.60     2.32     2.92     3.12
+pack                  355     2.32     2.26     3.33     3.61     4.18
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image           355     4.62     4.64     5.12     5.38     5.75
+gpui frame            360     4.60     4.69     5.25     5.43     6.00
+render_to_image       360    12.70    12.77    13.37    13.66    14.30
+frame interval        359    33.34    33.33    34.95    35.27    35.37
+pipeline              355    24.08    24.24    26.38    27.01    27.82
+blocked_pct                   47.0   (decoder thread waiting on a full UI queue)
+RESULT_ROW hevc-4kp30|offscreen|30fps|29.6|407|50.7|137.7|1.60|2.26|4.64|4.69|12.77
+RESULT_JSON {"label":"hevc-4kp30","mode":"offscreen","input":"/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":12.000,"shown":355,"dropped":1248,"received":1664,"display_fps":29.583,"vsync_fps":30.000,"decoded_fps":121.947,"decode_unblocked_fps":230.195,"cpu_process_pct":407.30,"cpu_machine_pct":40.73,"cpu_decoder_thread_pct":50.69,"cpu_other_pct":356.61,"logical_cpus":10,"pace_fps":30.000,"missed":0,"cpu_ms_per_frame":137.678,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[2940,1726],"window_active_ratio":0.000,"first_frame_ms":136.672,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.147,"threads":0,"decode_wall_s":14.178,"decode_blocked_pct":47.02,"decode_errors":0,"sws_ms":{"n":355,"mean":1.674,"p50":1.599,"p95":2.321,"p99":2.918,"max":3.119},"pack_ms":{"n":355,"mean":2.318,"p50":2.256,"p95":3.333,"p99":3.605,"max":4.177},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":355,"mean":4.618,"p50":4.643,"p95":5.116,"p99":5.379,"max":5.751},"frame_ms":{"n":360,"mean":4.603,"p50":4.694,"p95":5.251,"p99":5.431,"max":5.996},"render_ms":{"n":360,"mean":12.698,"p50":12.773,"p95":13.369,"p99":13.662,"max":14.295},"interval_ms":{"n":359,"mean":33.337,"p50":33.329,"p95":34.952,"p99":35.270,"max":35.372},"pipeline_ms":{"n":355,"mean":24.081,"p50":24.244,"p95":26.382,"p99":27.010,"max":27.819},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · synthetic-1080p ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+offscreen_fps     247.5   (2970 frames drawn and rendered, back to back, no pacing)
+first_frame_ms    99   (process start to first painted frame)
+decoded_fps       0.0   (0 frames decoded in 0.00 s; 0.0 fps with the time blocked on the UI removed)
+cpu_pct           process 82.9 (= 8.3 % of 10 cpus): decoder calling thread 0.0, other threads 82.9
+cpu_ms_per_frame  3.35   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+sws_scale            2970     0.00     0.00     0.00     0.00     0.00
+pack                 2970     0.00     0.00     0.00     0.00     0.00
+alloc (upload)       3469     0.10     0.10     0.12     0.13     0.41
+paint_image          2970     0.79     0.78     0.88     0.94     1.08
+gpui frame           2970     1.14     1.12     1.25     1.34     1.55
+render_to_image      2970     2.88     2.85     3.24     3.47     4.90
+frame interval       2969     4.04     3.99     4.46     4.78     6.12
+pipeline             2970     1.02     1.01     1.11     1.18     1.37
+RESULT_ROW synthetic-1080p|offscreen|-|247.5|83|0.0|3.3|0.00|0.00|0.78|1.12|2.85
+RESULT_JSON {"label":"synthetic-1080p","mode":"offscreen","input":"","codec":null,"width":null,"height":null,"measured_s":12.000,"shown":2970,"dropped":0,"received":0,"display_fps":247.500,"vsync_fps":247.500,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":82.87,"cpu_machine_pct":8.29,"cpu_decoder_thread_pct":0.00,"cpu_other_pct":82.87,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":3.348,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[1920,1138],"window_active_ratio":0.000,"first_frame_ms":98.647,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"sws_ms":{"n":2970,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":2970,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":3469,"mean":0.104,"p50":0.102,"p95":0.117,"p99":0.127,"max":0.409},"paint_ms":{"n":2970,"mean":0.794,"p50":0.785,"p95":0.880,"p99":0.936,"max":1.076},"frame_ms":{"n":2970,"mean":1.136,"p50":1.122,"p95":1.250,"p99":1.344,"max":1.546},"render_ms":{"n":2970,"mean":2.880,"p50":2.846,"p95":3.238,"p99":3.473,"max":4.902},"interval_ms":{"n":2969,"mean":4.039,"p50":3.990,"p95":4.458,"p99":4.779,"max":6.121},"pipeline_ms":{"n":2970,"mean":1.018,"p50":1.007,"p95":1.113,"p99":1.177,"max":1.369},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · offscreen · synthetic-4k ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active 0%
+run:     warm-up 2.0 s, measured 12.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+offscreen_fps     94.1   (1129 frames drawn and rendered, back to back, no pacing)
+first_frame_ms    110   (process start to first painted frame)
+decoded_fps       0.0   (0 frames decoded in 0.00 s; 0.0 fps with the time blocked on the UI removed)
+cpu_pct           process 85.1 (= 8.5 % of 10 cpus): decoder calling thread 0.0, other threads 85.1
+cpu_ms_per_frame  9.05   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+sws_scale            1129     0.00     0.00     0.00     0.00     0.00
+pack                 1129     0.00     0.00     0.00     0.00     0.00
+alloc (upload)       1317     0.40     0.40     0.42     0.48     1.63
+paint_image          1129     2.86     2.85     3.03     3.15     3.45
+gpui frame           1129     4.08     4.06     4.27     4.43     5.08
+render_to_image      1129     6.51     6.55     7.11     7.22     7.34
+frame interval       1128    10.63    10.67    11.24    11.42    11.89
+pipeline             1129     3.66     3.64     3.83     3.99     4.55
+RESULT_ROW synthetic-4k|offscreen|-|94.1|85|0.0|9.0|0.00|0.00|2.85|4.06|6.55
+RESULT_JSON {"label":"synthetic-4k","mode":"offscreen","input":"","codec":null,"width":null,"height":null,"measured_s":12.000,"shown":1129,"dropped":0,"received":0,"display_fps":94.083,"vsync_fps":94.083,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":85.13,"cpu_machine_pct":8.51,"cpu_decoder_thread_pct":0.00,"cpu_other_pct":85.13,"logical_cpus":10,"pace_fps":0.000,"missed":0,"cpu_ms_per_frame":9.049,"scale_factor":2.00,"refresh_hz":null,"canvas_px":[2940,1726],"window_active_ratio":0.000,"first_frame_ms":110.497,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"sws_ms":{"n":1129,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":1129,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":1317,"mean":0.403,"p50":0.400,"p95":0.420,"p99":0.476,"max":1.626},"paint_ms":{"n":1129,"mean":2.864,"p50":2.847,"p95":3.026,"p99":3.147,"max":3.450},"frame_ms":{"n":1129,"mean":4.081,"p50":4.062,"p95":4.265,"p99":4.432,"max":5.076},"render_ms":{"n":1129,"mean":6.514,"p50":6.554,"p95":7.112,"p99":7.219,"max":7.336},"interval_ms":{"n":1128,"mean":10.628,"p50":10.672,"p95":11.242,"p99":11.422,"max":11.888},"pipeline_ms":{"n":1129,"mean":3.662,"p50":3.645,"p95":3.834,"p99":3.992,"max":4.552},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000}}
+== spike-a-video · realtime · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 0 dropped, 2 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    107   (process start to first painted frame)
+decoded_fps       1.3   (7 frames decoded in 5.19 s; 266.6 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 1.2, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+lateness_ms       mean 0.0, p95 0.0, max 0.0   (timeline clock minus pts when painted)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                  7     1.09   (libavcodec send_packet + receive_frame, amortised)
+sws_scale               7     0.44     0.37     0.76     0.76     0.76
+pack                    7     0.87     0.87     1.20     1.20     1.20
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   99.5   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW h264-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · max · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 6 dropped, 8 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    104   (process start to first painted frame)
+decoded_fps       2.5   (13 frames decoded in 5.22 s; 434.5 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 1.3, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                 13     0.57   (libavcodec send_packet + receive_frame, amortised)
+sws_scale              13     0.39     0.36     0.41     0.76     0.76
+pack                   13     0.67     0.56     0.90     1.07     1.07
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   99.4   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW h264-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · realtime · hevc-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 0 dropped, 2 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    98   (process start to first painted frame)
+decoded_fps       1.4   (7 frames decoded in 5.19 s; 254.4 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 1.1, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+lateness_ms       mean 0.0, p95 0.0, max 0.0   (timeline clock minus pts when painted)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                  7     1.62   (libavcodec send_packet + receive_frame, amortised)
+sws_scale               7     0.61     0.60     1.09     1.09     1.09
+pack                    7     1.30     1.47     1.71     1.71     1.71
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   99.5   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW hevc-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · max · hevc-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 6 dropped, 8 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    97   (process start to first painted frame)
+decoded_fps       2.5   (13 frames decoded in 5.22 s; 457.3 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 1.2, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                 13     1.01   (libavcodec send_packet + receive_frame, amortised)
+sws_scale              13     0.41     0.38     0.42     0.82     0.82
+pack                   13     0.65     0.50     0.92     1.13     1.13
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   99.5   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW hevc-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · realtime · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 0 dropped, 2 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    152   (process start to first painted frame)
+decoded_fps       1.3   (7 frames decoded in 5.26 s; 83.0 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 2.1, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+lateness_ms       mean 0.0, p95 0.0, max 0.0   (timeline clock minus pts when painted)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                  7     3.17   (libavcodec send_packet + receive_frame, amortised)
+sws_scale               7     2.07     1.46     5.71     5.71     5.71
+pack                    7     3.55     3.42     5.55     5.55     5.55
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   98.4   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW h264-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · max · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 5 dropped, 7 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    145   (process start to first painted frame)
+decoded_fps       2.3   (12 frames decoded in 5.28 s; 109.4 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 2.6, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                 12     1.70   (libavcodec send_packet + receive_frame, amortised)
+sws_scale              12     2.21     1.92     2.72     5.86     5.86
+pack                   12     3.34     3.33     3.87     5.54     5.54
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   97.9   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW h264-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · realtime · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 0 dropped, 2 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    127   (process start to first painted frame)
+decoded_fps       1.3   (7 frames decoded in 5.23 s; 89.0 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 1.7, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+lateness_ms       mean 0.0, p95 0.0, max 0.0   (timeline clock minus pts when painted)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                  7     5.18   (libavcodec send_packet + receive_frame, amortised)
+sws_scale               7     1.69     1.45     3.03     3.03     3.03
+pack                    7     4.02     3.98     5.39     5.39     5.39
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   98.5   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW hevc-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · max · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 6 dropped, 8 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    125   (process start to first painted frame)
+decoded_fps       2.5   (13 frames decoded in 5.23 s; 117.7 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 2.2, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                 13     2.75   (libavcodec send_packet + receive_frame, amortised)
+sws_scale              13     1.78     1.44     2.99     3.03     3.03
+pack                   13     3.78     3.62     5.57     6.39     6.39
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+blocked_pct                   97.9   (decoder thread waiting on a full UI queue)
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW hevc-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · upload · synthetic-1080p ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+window:  scale 2x, canvas 1920x1138 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 0 dropped, 0 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    92   (process start to first painted frame)
+decoded_fps       0.0   (0 frames decoded in 0.00 s; 0.0 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 0.0, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+sws_scale               0     0.00     0.00     0.00     0.00     0.00
+pack                    0     0.00     0.00     0.00     0.00     0.00
+alloc (upload)          2     0.24     0.37     0.37     0.37     0.37
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW synthetic-1080p|upload|-|exit 2|-|-|-|-|-|-|-
+== spike-a-video · upload · synthetic-4k ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+window:  scale 2x, canvas 2940x1726 px, refresh ? Hz, window active n/a
+run:     warm-up 2.0 s, measured 0.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       0.0   (0 frames shown, 0 dropped, 0 reached the UI)
+vsync_fps         0.0   (paint callbacks per second)
+first_frame_ms    100   (process start to first painted frame)
+decoded_fps       0.0   (0 frames decoded in 0.00 s; 0.0 fps with the time blocked on the UI removed)
+cpu_pct           process 0.0 (= 0.0 % of 10 cpus): decoder calling thread 0.0, other threads 0.0
+cpu_ms_per_frame  0.00   (process CPU per frame shown)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+sws_scale               0     0.00     0.00     0.00     0.00     0.00
+pack                    0     0.00     0.00     0.00     0.00     0.00
+alloc (upload)          2     0.99     1.52     1.52     1.52     1.52
+paint_image             0     0.00     0.00     0.00     0.00     0.00
+gpui frame              0     0.00     0.00     0.00     0.00     0.00
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval          0     0.00     0.00     0.00     0.00     0.00
+pipeline                0     0.00     0.00     0.00     0.00     0.00
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-a-video: the run ended on its watchdog, not on its measured window
+RESULT_ROW synthetic-4k|upload|-|exit 2|-|-|-|-|-|-|-

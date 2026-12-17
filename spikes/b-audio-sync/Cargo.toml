@@ -1,0 +1,32 @@
+[package]
+name = "editroom-spike-b-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Spike B: cpal playback with a GPUI playhead, A/V sync error over 60 s"
+publish = false
+
+[[bin]]
+name = "spike-b-audio"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+cpal.workspace = true
+ffmpeg-next.workspace = true
+# test-support only for Window::render_to_image, used by timer mode to render
+# frames while the display link is paused (locked session).
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+image = { workspace = true, features = ["png"] }
+libc.workspace = true
+log.workspace = true
+
+# GPUI's facade crate brings no window backend and no text system on Linux
+# unless these two features are on: without them a Linux build compiles but
+# cannot open a window and renders no text. (Read from the GPUI 0.3.0
+# sources; not yet exercised on a Linux machine.)
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["x11", "wayland"] }

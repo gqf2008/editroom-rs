@@ -1,0 +1,7 @@
+# GPUI declares no MSRV, but gpui-macros 0.3.0 needs `str::trim_prefix` with a
+# `char` pattern, which was stabilized in Rust 1.100 (issue #142312). Stable
+# 1.99 fails with E0658 "use of unstable library feature `trim_prefix_suffix`".
+# Pin the toolchain so every machine builds the same way.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

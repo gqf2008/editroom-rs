@@ -1,0 +1,40 @@
+# environment — Phase 0 验收时的机器与环境（2026-12-18 00:40:35 +0800 收集；首版收集于 2026-12-17 23:26:39 +0800，交付前原样重采）
+
+## 机器
+model: Mac16,12
+chip: Apple M4
+logical_cpus: 10 (perf: 4, eff: 6)
+memory_gib: 16
+macos: ProductName:		macOS ProductVersion:		27.2.1 BuildVersion:		26B131 
+## 工具链
+rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo: cargo 1.100.0 (3acc79c0c 2026-11-05)
+toolchain pin: channel="1.100.0"
+xcode: Xcode 26.5 Build version 17F42 
+metal: Apple metal version 32023.883 (metalfe-32023.883)
+clang: Apple clang version 21.0.0 (clang-2100.1.1.101)
+## FFmpeg
+ffmpeg: ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers
+ffmpeg: built with Apple clang version 21.0.0 (clang-2100.0.123.102)
+configuration: --prefix=/opt/homebrew/Cellar/ffmpeg/8.1_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 
+libavcodec: 62.28.100
+libavformat: 62.12.100
+libavutil: 60.26.100
+libswscale: 9.5.100
+libswresample: 6.3.100
+## 生成测试片源的编码器（Homebrew；只用来生成测试数据，不被链接）
+x264: x264 r3222
+x265: x265 4.2
+## 构建
+CARGO_TARGET_DIR (per repo, external disk): /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
+lock: cpal = 0.18.2
+lock: ffmpeg-next = 9.1.0
+lock: ffmpeg-sys-next = 9.1.1
+lock: gpui = 0.3.0
+lock: gpui_platform = 0.3.0
+lock: image = 0.25.10
+lock: libc = 0.2.191
+## 会话状态（影响 GUI 测量）
+screen_locked: true（自 2026-12-17 19:05:28 起锁屏；查的是 ioreg -n Root 的 IOConsoleUsers）
+display: Resolution: 2560 x 1664 Retina ; Display Asleep: Yes 。内建 13.6" Liquid Retina；当前缩放模式的逻辑点 1470x956、backing 像素 2940x1912（缩放 2 倍；screencapture -x 的输出尺寸即 2940x1912）。
+default_audio_output: MacBook Air扬声器 · 48000 Hz · 2 ch · F32 · 256 frames per callback 

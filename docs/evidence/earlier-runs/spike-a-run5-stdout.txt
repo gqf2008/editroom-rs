@@ -1,0 +1,70 @@
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4.68s
+RESULT_ROW h264-1080p30|decode|-|985.0|737|91.8|7.5|0.39|0.54|-|-|-
+RESULT_ROW h264-1080p30|offscreen|-|152.2|546|69.9|35.9|0.40|0.58|0.90|0.92|5.36
+RESULT_ROW h264-1080p30|offscreen|60Hz|30.0|36|5.1|11.9|0.67|0.61|1.32|0.78|-
+RESULT_ROW hevc-1080p30|decode|-|760.4|633|70.7|8.3|0.38|0.54|-|-|-
+RESULT_ROW hevc-1080p30|offscreen|-|148.2|645|69.6|43.5|0.40|0.61|0.95|0.96|5.50
+RESULT_ROW hevc-1080p30|offscreen|60Hz|30.0|37|4.6|12.3|0.60|0.59|1.23|0.88|-
+RESULT_ROW h264-4kp30|decode|-|237.0|619|96.1|26.1|1.55|2.27|-|-|-
+RESULT_ROW h264-4kp30|offscreen|-|55.2|657|95.6|119.0|1.70|2.58|4.79|4.77|12.64
+RESULT_ROW h264-4kp30|offscreen|60Hz|30.0|77|12.1|25.5|1.43|2.26|3.89|2.94|-
+RESULT_ROW hevc-4kp30|decode|-|214.8|722|90.2|33.6|1.61|2.35|-|-|-
+RESULT_ROW hevc-4kp30|offscreen|-|56.4|785|91.7|139.1|1.70|2.61|4.75|4.74|12.41
+RESULT_ROW hevc-4kp30|offscreen|60Hz|30.0|86|11.9|28.5|1.43|2.24|3.81|2.92|-
+RESULT_ROW h264-4kp60|decode|-|236.6|585|97.9|24.7|1.62|2.26|-|-|-
+RESULT_ROW h264-4kp60|offscreen|60Hz|60.0|144|23.0|24.0|1.43|2.28|3.91|3.93|-
+RESULT_ROW hevc-4kp60|decode|-|224.3|705|95.6|31.4|1.65|2.34|-|-|-
+RESULT_ROW hevc-4kp60|offscreen|60Hz|60.0|165|23.2|27.5|1.43|2.36|4.07|4.09|-
+RESULT_ROW synthetic-1080p|offscreen|-|253.4|82|0.0|3.2|0.00|0.00|0.75|1.08|2.82
+RESULT_ROW synthetic-4k|offscreen|-|94.6|85|0.0|9.0|0.00|0.00|2.81|4.02|6.52
+RESULT_ROW h264-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-1080p30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-1080p30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW h264-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-4kp30|realtime|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW hevc-4kp30|max|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW synthetic-1080p|upload|-|exit 2|-|-|-|-|-|-|-
+RESULT_ROW synthetic-4k|upload|-|exit 2|-|-|-|-|-|-|-
+
+full reports: /Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/results/spike-a-20261218-001500.log
+fps      decode: frames/s the media side alone sustains
+         offscreen: drawn and rendered back to back (the pipeline's ceiling)
+         NHZ: emulated playback on an N Hz refresh grid; fps counts different frames shown
+         exit N: the live mode could not run (2 = the window was never refreshed: locked session?)
+cpu%     whole process over the measured window, one core = 100% (playback cost for NHZ rows)
+         dec-thr%: the thread calling libavcodec, over its whole life
+cpu/f ms process CPU per frame shown;  sws pack paint frame render: p50 milliseconds
+
+clip                   mode       pace        fps    cpu% dec-thr%  cpu/f ms     sws    pack   paint   frame  render
+h264-1080p30           decode     -         985.0     737     91.8       7.5    0.39    0.54       -       -       -
+h264-1080p30           offscreen  -         152.2     546     69.9      35.9    0.40    0.58    0.90    0.92    5.36
+h264-1080p30           offscreen  60Hz       30.0      36      5.1      11.9    0.67    0.61    1.32    0.78       -
+hevc-1080p30           decode     -         760.4     633     70.7       8.3    0.38    0.54       -       -       -
+hevc-1080p30           offscreen  -         148.2     645     69.6      43.5    0.40    0.61    0.95    0.96    5.50
+hevc-1080p30           offscreen  60Hz       30.0      37      4.6      12.3    0.60    0.59    1.23    0.88       -
+h264-4kp30             decode     -         237.0     619     96.1      26.1    1.55    2.27       -       -       -
+h264-4kp30             offscreen  -          55.2     657     95.6     119.0    1.70    2.58    4.79    4.77   12.64
+h264-4kp30             offscreen  60Hz       30.0      77     12.1      25.5    1.43    2.26    3.89    2.94       -
+hevc-4kp30             decode     -         214.8     722     90.2      33.6    1.61    2.35       -       -       -
+hevc-4kp30             offscreen  -          56.4     785     91.7     139.1    1.70    2.61    4.75    4.74   12.41
+hevc-4kp30             offscreen  60Hz       30.0      86     11.9      28.5    1.43    2.24    3.81    2.92       -
+h264-4kp60             decode     -         236.6     585     97.9      24.7    1.62    2.26       -       -       -
+h264-4kp60             offscreen  60Hz       60.0     144     23.0      24.0    1.43    2.28    3.91    3.93       -
+hevc-4kp60             decode     -         224.3     705     95.6      31.4    1.65    2.34       -       -       -
+hevc-4kp60             offscreen  60Hz       60.0     165     23.2      27.5    1.43    2.36    4.07    4.09       -
+synthetic-1080p        offscreen  -         253.4      82      0.0       3.2    0.00    0.00    0.75    1.08    2.82
+synthetic-4k           offscreen  -          94.6      85      0.0       9.0    0.00    0.00    2.81    4.02    6.52
+h264-1080p30           realtime   -        exit 2       -        -         -       -       -       -       -        
+h264-1080p30           max        -        exit 2       -        -         -       -       -       -       -        
+hevc-1080p30           realtime   -        exit 2       -        -         -       -       -       -       -        
+hevc-1080p30           max        -        exit 2       -        -         -       -       -       -       -        
+h264-4kp30             realtime   -        exit 2       -        -         -       -       -       -       -        
+h264-4kp30             max        -        exit 2       -        -         -       -       -       -       -        
+hevc-4kp30             realtime   -        exit 2       -        -         -       -       -       -       -        
+hevc-4kp30             max        -        exit 2       -        -         -       -       -       -       -        
+synthetic-1080p        upload     -        exit 2       -        -         -       -       -       -       -        
+synthetic-4k           upload     -        exit 2       -        -         -       -       -       -       -        
+exit=0
