@@ -1,0 +1,21 @@
+    Checking objc2-core-foundation v0.3.2
+   Compiling rustix v1.1.6
+   Compiling getrandom v0.4.4
+    Checking objc2-foundation v0.3.2
+    Checking objc2-core-graphics v0.3.2
+    Checking objc2-core-text v0.3.2
+    Checking objc2-security v0.3.2
+   Compiling tempfile v3.27.0
+   Compiling cbindgen v0.28.0
+    Checking objc2-metal v0.3.2
+    Checking objc2-uniform-type-identifiers v0.3.2
+    Checking objc2-user-notifications v0.3.2
+    Checking objc2-core-video v0.3.2
+    Checking objc2-quartz-core v0.3.2
+    Checking gpui v0.3.0
+    Checking objc2-app-kit v0.3.2
+   Compiling gpui_platform_apple v0.3.0
+    Checking gpui_platform_macos v0.3.0
+    Checking gpui_platform v0.3.0
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 8.62s

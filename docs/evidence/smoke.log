@@ -1,0 +1,4 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.12s
+editroom-app: captured 2240x1522 px, 766 colours -> /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame
+exit=0

@@ -1,0 +1,40 @@
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2.85s
+RESULT_ROW h264-1080p30|decode|-|990.3|732|91.9|7.4|0.36|0.54|-|-|-
+RESULT_ROW h264-1080p30|offscreen|-|150.5|542|69.2|36.0|0.40|0.59|0.92|0.94|5.42
+RESULT_ROW h264-1080p30|offscreen|30fps|30.0|119|14.3|39.6|0.50|0.56|1.09|1.16|6.25
+RESULT_ROW hevc-1080p30|decode|-|754.4|634|70.9|8.4|0.39|0.54|-|-|-
+RESULT_ROW hevc-1080p30|offscreen|-|145.3|642|69.0|44.2|0.42|0.61|0.98|1.00|5.62
+RESULT_ROW hevc-1080p30|offscreen|30fps|30.0|113|12.7|37.6|0.42|0.57|0.99|1.06|5.69
+RESULT_ROW h264-4kp30|decode|-|232.9|619|96.4|26.5|1.61|2.28|-|-|-
+RESULT_ROW h264-4kp30|offscreen|-|54.2|672|95.7|123.9|1.73|2.44|4.95|4.89|12.82
+RESULT_ROW h264-4kp30|offscreen|30fps|29.7|343|49.7|115.6|1.53|2.28|4.47|4.53|12.47
+RESULT_ROW hevc-4kp30|decode|-|207.9|729|90.6|35.0|1.81|2.32|-|-|-
+RESULT_ROW hevc-4kp30|offscreen|-|53.6|786|90.5|146.7|1.81|2.60|5.02|5.01|13.14
+RESULT_ROW hevc-4kp30|offscreen|30fps|29.6|413|50.9|139.6|1.62|2.24|4.62|4.66|12.43
+RESULT_ROW synthetic-1080p|offscreen|-|252.5|83|0.0|3.3|0.00|0.00|0.76|1.09|2.83
+RESULT_ROW synthetic-4k|offscreen|-|92.9|85|0.0|9.2|0.00|0.00|2.90|4.11|6.63
+
+full reports: /Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui/results/spike-a-20261217-232442.log
+fps      decode: frames/s the media side alone sustains
+         offscreen: drawn and rendered back to back; Nfps: on an N fps timer grid
+         exit N: the live mode could not run (2 = the window was never refreshed: locked session?)
+cpu%     whole process, one core = 100%;  dec-thr%: the thread calling libavcodec
+cpu/f ms process CPU per frame shown;  sws pack paint frame render: p50 milliseconds
+
+clip                   mode       pace        fps    cpu% dec-thr%  cpu/f ms     sws    pack   paint   frame  render
+h264-1080p30           decode     -         990.3     732     91.9       7.4    0.36    0.54       -       -       -
+h264-1080p30           offscreen  -         150.5     542     69.2      36.0    0.40    0.59    0.92    0.94    5.42
+h264-1080p30           offscreen  30fps      30.0     119     14.3      39.6    0.50    0.56    1.09    1.16    6.25
+hevc-1080p30           decode     -         754.4     634     70.9       8.4    0.39    0.54       -       -       -
+hevc-1080p30           offscreen  -         145.3     642     69.0      44.2    0.42    0.61    0.98    1.00    5.62
+hevc-1080p30           offscreen  30fps      30.0     113     12.7      37.6    0.42    0.57    0.99    1.06    5.69
+h264-4kp30             decode     -         232.9     619     96.4      26.5    1.61    2.28       -       -       -
+h264-4kp30             offscreen  -          54.2     672     95.7     123.9    1.73    2.44    4.95    4.89   12.82
+h264-4kp30             offscreen  30fps      29.7     343     49.7     115.6    1.53    2.28    4.47    4.53   12.47
+hevc-4kp30             decode     -         207.9     729     90.6      35.0    1.81    2.32       -       -       -
+hevc-4kp30             offscreen  -          53.6     786     90.5     146.7    1.81    2.60    5.02    5.01   13.14
+hevc-4kp30             offscreen  30fps      29.6     413     50.9     139.6    1.62    2.24    4.62    4.66   12.43
+synthetic-1080p        offscreen  -         252.5      83      0.0       3.3    0.00    0.00    0.76    1.09    2.83
+synthetic-4k           offscreen  -          92.9      85      0.0       9.2    0.00    0.00    2.90    4.11    6.63
+exit=0
