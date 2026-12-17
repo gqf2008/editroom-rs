@@ -11,7 +11,13 @@ _target_dir_script_set() {
   local root
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
   local base="/Volumes/DataExt/tmp/cargo-targets"
-  [ -d "$base" ] && [ -w "$base" ] || return 0
+  if [ ! -d "$base" ] || [ ! -w "$base" ]; then
+    # Say so: the next build may write into the checkout, which the project
+    # forbids when that is on the internal disk.
+    printf 'target-dir.sh: %s is missing or not writable; CARGO_TARGET_DIR stays %s\n' \
+      "$base" "${CARGO_TARGET_DIR:-<unset>}" >&2
+    return 0
+  fi
   case "${CARGO_TARGET_DIR:-}" in
     "$base/_direct" | "")
       CARGO_TARGET_DIR="$base/$(basename "$root")-$(printf '%s' "$root" | shasum -a 1 | cut -c1-8)"

@@ -41,7 +41,10 @@ gate() { # gate <name> <command...>
 
 FAILED=0
 GATES=()
-echo "gates @ $stamp · HEAD $(git rev-parse --short HEAD 2>/dev/null || echo n/a) · $(rustc --version) · $(cargo --version | cut -d' ' -f1-2)"
+# Which tree was gated: the commit, and how many files on top of it are uncommitted.
+head_sha="$(git rev-parse --short HEAD 2>/dev/null)" || head_sha="no commit yet"
+uncommitted="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+echo "gates @ $stamp · HEAD $head_sha · uncommitted files: $uncommitted · $(rustc --version) · $(cargo --version | cut -d' ' -f1-2)"
 echo "CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-<unset>}"
 gate build           cargo build --workspace -j "$jobs"
 gate test            cargo test --workspace -j "$jobs"
