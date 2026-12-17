@@ -1,0 +1,126 @@
+//! Spike A — how fast can FFmpeg-decoded frames be pushed through a GPUI
+//! window, and where do the milliseconds go?
+//!
+//! ```text
+//! decoder thread : demux -> libavcodec (software) -> sws_scale -> pack
+//!                                                       |
+//!                                             bounded queue (back-pressure)
+//!                                                       |
+//! UI thread      : one paint per display refresh -> Window::paint_image (CPU -> GPU copy)
+//! ```
+//!
+//! See `README.md` next to this crate for the reproduction commands and the
+//! numbers measured on the reference machine.
+
+mod args;
+mod decoder;
+mod report;
+mod stats;
+mod sysinfo;
+mod view;
+
+use std::process::ExitCode;
+use std::sync::mpsc;
+use std::time::Duration;
+use std::time::Instant;
+
+use anyhow::Context as _;
+use args::{Args, Mode};
+use decoder::{Decoder, Probe, Sink};
+
+/// The window never painted a frame (or the run hit its deadline), so the
+/// numbers on screen are not a measurement.
+const EXIT_NOTHING_PAINTED: i32 = 2;
+
+fn main() -> ExitCode {
+    let code = match run() {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("spike-a-video: {error:#}");
+            1
+        }
+    };
+    ExitCode::from(code as u8)
+}
+
+fn run() -> anyhow::Result<i32> {
+    let args = Args::parse(std::env::args().skip(1))?;
+    ffmpeg_next::init().context("initialising FFmpeg")?;
+    let started = std::time::Instant::now();
+
+    // `offscreen` takes a clip when one is given and falls back to synthetic frames.
+    let probe = match &args.input {
+        Some(path) if args.mode.needs_input() || args.mode == Mode::Offscreen => {
+            Some(Probe::read(path)?)
+        }
+        _ => None,
+    };
+    let frame_size = probe
+        .as_ref()
+        .map_or(args.size, |probe| (probe.width, probe.height));
+
+    // Decoded frames cross a bounded queue whenever the UI shows them.
+    let (sink, rx) = match args.mode {
+        Mode::Realtime | Mode::Max => {
+            let (tx, rx) = mpsc::sync_channel(args.queue);
+            (Sink::Queue(tx), Some(rx))
+        }
+        Mode::Offscreen if probe.is_some() => {
+            let (tx, rx) = mpsc::sync_channel(args.queue);
+            (Sink::Queue(tx), Some(rx))
+        }
+        Mode::Decode | Mode::Upload | Mode::Offscreen => (Sink::Discard, None),
+    };
+    let decoder = if probe.is_some() {
+        Some(Decoder::spawn(&args, sink)?)
+    } else {
+        None
+    };
+
+    if args.mode.needs_window() {
+        let stop = decoder
+            .as_ref()
+            .map_or(Default::default(), |decoder| decoder.stop.clone());
+        view::run(args.clone(), stop, rx, frame_size, move |outcome| {
+            finish(args, probe, Some(outcome), decoder, started)
+        })?;
+        // Only reached on platforms whose run loop hands control back on quit.
+        return Ok(0);
+    }
+    // Headless: the decoder runs free for the whole window.
+    std::thread::sleep(Duration::from_secs_f64(args.warmup + args.seconds));
+    Ok(finish(args, probe, None, decoder, started))
+}
+
+/// Joins the decoder, prints the result and returns the process exit code.
+fn finish(
+    args: Args,
+    probe: Option<Probe>,
+    window: Option<view::Outcome>,
+    decoder: Option<Decoder>,
+    started: Instant,
+) -> i32 {
+    let decode = match decoder {
+        Some(decoder) => decoder.finish(),
+        None => Default::default(),
+    };
+    let report = report::Report::new(args.clone(), probe, window, decode, started);
+    report.print();
+    // A run that measured nothing gets no result row: scripts must not
+    // mistake it for a measurement.
+    if report.never_painted() {
+        eprintln!(
+            "spike-a-video: no frame was painted; this mode needs an unlocked session and an awake display"
+        );
+        return EXIT_NOTHING_PAINTED;
+    }
+    if report.timed_out() {
+        eprintln!("spike-a-video: the run ended on its watchdog, not on its measured window");
+        return EXIT_NOTHING_PAINTED;
+    }
+    println!("{}", report.to_row());
+    if args.json {
+        println!("RESULT_JSON {}", report.to_json());
+    }
+    0
+}

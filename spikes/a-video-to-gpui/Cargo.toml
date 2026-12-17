@@ -1,0 +1,22 @@
+[package]
+name = "editroom-spike-a-video"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Spike A: FFmpeg software decode rendered frame by frame into a GPUI window"
+publish = false
+
+[[bin]]
+name = "spike-a-video"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+ffmpeg-next.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+image = { workspace = true, features = ["png"] }
+libc.workspace = true
+smallvec.workspace = true

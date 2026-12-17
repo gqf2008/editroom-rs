@@ -1,0 +1,204 @@
+//! Command line of the spike. Hand-rolled on purpose: the spike stays small and
+//! every knob below changes a number in the results table.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{Context as _, bail};
+
+/// What the spike does for a living.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// FFmpeg decode + YUV->BGRA only, no window. Throughput ceiling of the media side.
+    Decode,
+    /// GPUI only: a fresh synthetic frame goes through `paint_image` every display refresh.
+    Upload,
+    /// Play the clip at its own frame rate, paced by the display refresh.
+    Realtime,
+    /// Show every decoded frame as soon as the display allows.
+    Max,
+    /// Draw and render every frame as fast as possible, without waiting for a
+    /// display refresh. Works behind a locked session, where GPUI gets no
+    /// refresh callbacks at all.
+    Offscreen,
+}
+
+impl Mode {
+    pub fn parse(value: &str) -> anyhow::Result<Self> {
+        match value {
+            "decode" => Ok(Self::Decode),
+            "upload" => Ok(Self::Upload),
+            "realtime" => Ok(Self::Realtime),
+            "max" => Ok(Self::Max),
+            "offscreen" => Ok(Self::Offscreen),
+            _ => bail!("unknown mode {value:?} (decode | upload | realtime | max)"),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Decode => "decode",
+            Self::Upload => "upload",
+            Self::Realtime => "realtime",
+            Self::Max => "max",
+            Self::Offscreen => "offscreen",
+        }
+    }
+
+    pub fn needs_window(self) -> bool {
+        self != Self::Decode
+    }
+
+    /// False when a clip is optional (synthetic frames are used without one).
+    pub fn needs_input(self) -> bool {
+        matches!(self, Self::Decode | Self::Realtime | Self::Max)
+    }
+}
+
+pub const USAGE: &str = "\
+spike-a-video -- FFmpeg software decode rendered frame by frame in a GPUI window
+
+USAGE:
+  spike-a-video --mode <decode|offscreen|realtime|max|upload> [OPTIONS]
+
+MODES:
+  decode     no window. Decode + YUV->BGRA throughput and CPU of the media side.
+  offscreen  a real GPUI window that is drawn and rendered (Metal) as fast as
+             possible, without waiting for a display refresh. With --input it
+             shows decoded frames, without one a fresh synthetic frame.
+             Works while the session is locked.
+  realtime   live window: play the clip at its own frame rate, paced by the display.
+  max        live window: show every decoded frame as fast as the display allows.
+  upload     live window: no decoding, a fresh synthetic frame goes through
+             paint_image every display refresh.
+
+  The live modes need an awake display and an unlocked session: GPUI pauses a
+  window's refresh callbacks while the window is occluded, and the lock screen
+  occludes every window.
+
+OPTIONS:
+  --input <PATH>    clip to decode (required for decode/realtime/max, optional for offscreen)
+  --size <WxH>      synthetic frame size when there is no --input (default 1920x1080)
+  --seconds <S>     measured window after warm-up (default 12)
+  --warmup <S>      seconds ignored before measuring starts (default 2)
+  --threads <N>     libavcodec frame threads, 0 = automatic (default 0)
+  --queue <N>       decoded frames buffered between decoder and UI (default 4)
+  --label <TEXT>    name written into the result row (default: file stem)
+  --json            also print one RESULT_JSON line for scripts
+  --pace-fps <F>    offscreen mode: one frame per 1/F seconds on a timer grid
+                    (e.g. 30, the clips' rate) instead of back to back
+  --png <PATH>      offscreen mode: save one rendered frame as PNG
+  -h, --help        this text
+";
+
+#[derive(Clone, Debug)]
+pub struct Args {
+    pub mode: Mode,
+    pub input: Option<PathBuf>,
+    pub size: (u32, u32),
+    pub seconds: f64,
+    pub warmup: f64,
+    pub threads: usize,
+    pub queue: usize,
+    pub label: String,
+    pub json: bool,
+    /// Save one rendered frame (`offscreen` mode) as PNG.
+    pub png: Option<PathBuf>,
+    /// `offscreen` mode: produce one frame per `1 / pace_fps` seconds on a
+    /// timer grid instead of back to back. 0 = unpaced.
+    pub pace_fps: f64,
+}
+
+impl Args {
+    pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> anyhow::Result<Self> {
+        let mut args = Self {
+            mode: Mode::Realtime,
+            input: None,
+            size: (1920, 1080),
+            seconds: 12.0,
+            warmup: 2.0,
+            threads: 0,
+            queue: 4,
+            label: String::new(),
+            json: false,
+            png: None,
+            pace_fps: 0.0,
+        };
+        let mut it = argv.into_iter();
+        while let Some(arg) = it.next() {
+            let mut value = |name: &str| -> anyhow::Result<String> {
+                it.next().with_context(|| format!("{name} needs a value"))
+            };
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    print!("{USAGE}");
+                    std::process::exit(0);
+                }
+                "--mode" => args.mode = Mode::parse(&value("--mode")?)?,
+                "--input" => args.input = Some(PathBuf::from(value("--input")?)),
+                "--size" => {
+                    let v = value("--size")?;
+                    let (w, h) = v
+                        .split_once('x')
+                        .with_context(|| format!("--size expects WxH, got {v:?}"))?;
+                    args.size = (w.parse()?, h.parse()?);
+                }
+                "--seconds" => args.seconds = value("--seconds")?.parse()?,
+                "--warmup" => args.warmup = value("--warmup")?.parse()?,
+                "--threads" => args.threads = value("--threads")?.parse()?,
+                "--queue" => args.queue = value("--queue")?.parse()?,
+                "--label" => args.label = value("--label")?,
+                "--json" => args.json = true,
+                "--png" => args.png = Some(PathBuf::from(value("--png")?)),
+                "--pace-fps" => args.pace_fps = value("--pace-fps")?.parse()?,
+                other => bail!("unknown argument {other:?}\n\n{USAGE}"),
+            }
+        }
+        if args.mode.needs_input() && args.input.is_none() {
+            bail!("--input is required for --mode {}", args.mode.name());
+        }
+        match &args.input {
+            Some(input) => {
+                if !input.is_file() {
+                    bail!("input clip not found: {}", input.display());
+                }
+                if args.label.is_empty() {
+                    args.label = input
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "clip".to_string());
+                }
+            }
+            None if args.label.is_empty() => {
+                args.label = format!("synthetic-{}", size_name(args.size));
+            }
+            None => {}
+        }
+        if !(args.seconds.is_finite() && args.seconds > 0.0) {
+            bail!("--seconds must be a positive number");
+        }
+        if !(args.warmup.is_finite() && args.warmup >= 0.0) {
+            bail!("--warmup must be zero or more");
+        }
+        if args.queue == 0 {
+            bail!("--queue must be at least 1");
+        }
+        if !args.pace_fps.is_finite() || args.pace_fps < 0.0 {
+            bail!("--pace-fps must be zero or more");
+        }
+        if args.pace_fps > 0.0 && args.mode != Mode::Offscreen {
+            bail!("--pace-fps only applies to --mode offscreen");
+        }
+        Ok(args)
+    }
+
+    /// Total wall time after which the run ends no matter what.
+    pub fn hard_deadline(&self) -> Duration {
+        Duration::from_secs_f64(self.warmup + self.seconds + 30.0)
+    }
+}
+
+/// `1920x1080` for (1920, 1080).
+pub fn size_name(size: (u32, u32)) -> String {
+    format!("{}x{}", size.0, size.1)
+}
