@@ -23,3 +23,10 @@ gpui_platform = { workspace = true, features = ["test-support"] }
 image = { workspace = true, features = ["png"] }
 libc.workspace = true
 log.workspace = true
+
+# GPUI's facade crate brings no window backend and no text system on Linux
+# unless these two features are on: without them a Linux build compiles but
+# cannot open a window and renders no text. (Read from the GPUI 0.3.0
+# sources; not yet exercised on a Linux machine.)
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["x11", "wayland"] }

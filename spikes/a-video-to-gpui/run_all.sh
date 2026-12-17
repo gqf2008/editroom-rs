@@ -45,7 +45,15 @@ clips=(h264-1080p30 hevc-1080p30 h264-4kp30 hevc-4kp30)
 for clip in "${clips[@]}"; do
   run "$clip" --mode decode --input "$media/$clip.mp4" --seconds "$seconds"
   run "$clip" --mode offscreen --input "$media/$clip.mp4" --seconds "$seconds"
-  run "$clip" --mode offscreen --input "$media/$clip.mp4" --seconds "$seconds" --pace-fps 30
+  # Emulated playback: a 60 Hz grid, frames picked by timestamp, the decoder
+  # held back by the queue. Its cpu% is the cost of playing, not of decoding
+  # as fast as possible.
+  run "$clip" --mode offscreen --input "$media/$clip.mp4" --seconds "$seconds" --pace-fps 60
+done
+# The 4K60 question: does software decode keep up with 60 fps?
+for clip in h264-4kp60 hevc-4kp60; do
+  run "$clip" --mode decode --input "$media/$clip.mp4" --seconds "$seconds"
+  run "$clip" --mode offscreen --input "$media/$clip.mp4" --seconds "$seconds" --pace-fps 60
 done
 run synthetic-1080p --mode offscreen --size 1920x1080 --seconds "$seconds"
 run synthetic-4k --mode offscreen --size 3840x2160 --seconds "$seconds"
@@ -62,9 +70,11 @@ fi
 echo
 echo "full reports: $log"
 echo "fps      decode: frames/s the media side alone sustains"
-echo "         offscreen: drawn and rendered back to back; Nfps: on an N fps timer grid"
+echo "         offscreen: drawn and rendered back to back (the pipeline's ceiling)"
+echo "         NHZ: emulated playback on an N Hz refresh grid; fps counts different frames shown"
 echo "         exit N: the live mode could not run (2 = the window was never refreshed: locked session?)"
-echo "cpu%     whole process, one core = 100%;  dec-thr%: the thread calling libavcodec"
+echo "cpu%     whole process over the measured window, one core = 100% (playback cost for NHZ rows)"
+echo "         dec-thr%: the thread calling libavcodec, over its whole life"
 echo "cpu/f ms process CPU per frame shown;  sws pack paint frame render: p50 milliseconds"
 echo
 printf '%-22s %-10s %-6s %8s %7s %8s %9s %7s %7s %7s %7s %7s\n' \

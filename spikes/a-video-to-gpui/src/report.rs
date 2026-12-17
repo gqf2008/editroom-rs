@@ -33,8 +33,10 @@ pub struct Report {
     first_frame_ms: Option<f64>,
     /// Timer grid of a paced `offscreen` run, 0 = unpaced.
     pace_fps: f64,
-    /// Paced runs: frames still being produced when their slot had ended.
+    /// Paced runs: ticks that fell due while the previous frame was still being produced.
     missed: u64,
+    /// Paced runs: ticks the timer delivered more than a quarter period late.
+    late_ticks: u64,
     /// No frame was ever painted.
     never_painted: bool,
 }
@@ -69,6 +71,7 @@ impl Report {
             never_painted,
             pace_fps,
             missed,
+            late_ticks,
         ) = match window {
             // GUI modes: the window counts from the first counted paint to its end.
             Some(outcome) => {
@@ -87,21 +90,24 @@ impl Report {
                     outcome.first_paint.is_none(),
                     outcome.pace_fps,
                     outcome.missed,
+                    outcome.late_ticks,
                 )
             }
-            // Headless: everything since the process started counts.
+            // Headless: the decoder's own measured window, which starts
+            // `--warmup` after it does (same rule as the windowed modes).
             None => (
                 headless_env,
-                args.warmup + args.seconds,
+                decode.wall.as_secs_f64(),
                 0,
                 decode.frames,
                 0,
                 decode.frames,
                 FrameSamples::default(),
-                pct(sysinfo::process_cpu_time(), started.elapsed()),
+                pct(decode.process_cpu, decode.wall),
                 None,
                 false,
                 0.0,
+                0,
                 0,
             ),
         };
@@ -121,6 +127,7 @@ impl Report {
             first_frame_ms,
             pace_fps,
             missed,
+            late_ticks,
             never_painted,
             decode,
             args,
@@ -152,10 +159,26 @@ impl Report {
         }
     }
 
-    /// Everything that is not the decoder's calling thread: libavcodec's
-    /// frame-thread workers plus GPUI and the rest of the app.
-    fn cpu_other_pct(&self) -> f64 {
-        (self.cpu_process_pct - self.cpu_decoder_pct).max(0.0)
+    /// What the decoder thread's CPU figure covers, in prose and for the JSON.
+    /// Windowed modes count the thread over its whole life, warm-up included;
+    /// headless, over its measured window.
+    fn decoder_thread_scope(&self) -> (&'static str, &'static str) {
+        if self.args.mode.needs_window() {
+            (
+                "over its whole life, warm-up included",
+                "decoder thread, whole life",
+            )
+        } else {
+            (
+                "over the measured window",
+                "decoder thread, measured window",
+            )
+        }
+    }
+
+    /// Ticks of a paced run that showed the previous frame again.
+    fn repeats(&self) -> u64 {
+        self.vsyncs.saturating_sub(self.shown)
     }
 
     /// Scaler samples of the frames on screen (GUI) or of all frames (headless).
@@ -270,11 +293,19 @@ impl Report {
         }
         if self.pace_fps > 0.0 {
             println!(
-                "paced_fps         {:.2}   ({} frames drawn and rendered on a {:.0} fps timer grid, {} missed)",
+                "paced_fps         {:.2}   ({} different frames shown in {:.2} s: emulated playback on a {:.0} Hz grid)",
                 self.display_fps(),
                 self.shown,
-                self.pace_fps,
-                self.missed
+                self.measured_s,
+                self.pace_fps
+            );
+            println!(
+                "grid              {} ticks: {} repeats (nothing new due), {} skipped (superseded before display), {} overruns (frame not ready for the next tick), {} late ticks",
+                self.vsyncs,
+                self.repeats(),
+                self.dropped,
+                self.missed,
+                self.late_ticks
             );
         } else if self.args.mode == Mode::Offscreen {
             println!(
@@ -309,18 +340,20 @@ impl Report {
                 String::new()
             } else {
                 format!(
-                    "; {:.1} fps with the time blocked on the UI removed",
+                    "; {:.1} fps if it had never waited on the UI (an estimate: still includes up to 1 ms of poll sleep per wait and the reopen at each loop of the clip)",
                     self.decode.unblocked_fps()
                 )
             },
         );
         println!(
-            "cpu_pct           process {:.1} (= {:.1} % of {} cpus): decoder calling thread {:.1}, other threads {:.1}",
-            self.cpu_process_pct,
-            self.cpu_machine_pct,
-            self.logical_cpus,
-            self.cpu_decoder_pct,
-            self.cpu_other_pct(),
+            "cpu_pct           process {:.1} (= {:.1} % of {} cpus) over the measured window",
+            self.cpu_process_pct, self.cpu_machine_pct, self.logical_cpus,
+        );
+        // Not a decomposition of the line above, so it is reported apart.
+        let (scope, _) = self.decoder_thread_scope();
+        println!(
+            "decoder_thread_pct {:.1}   (the thread that calls libavcodec, {scope}; the frame-thread workers are inside the process figure)",
+            self.cpu_decoder_pct
         );
         if self.args.mode.needs_window() {
             println!(
@@ -388,7 +421,7 @@ impl Report {
             self.args.label,
             self.args.mode.name(),
             if self.pace_fps > 0.0 {
-                format!("{}fps", self.pace_fps as u32)
+                format!("{}Hz", self.pace_fps as u32)
             } else {
                 "-".to_string()
             },
@@ -451,18 +484,22 @@ impl Report {
         );
         let _ = write!(
             out,
-            ",\"cpu_process_pct\":{:.2},\"cpu_machine_pct\":{:.2},\"cpu_decoder_thread_pct\":{:.2},\"cpu_other_pct\":{:.2},\"logical_cpus\":{}",
+            ",\"cpu_process_pct\":{:.2},\"cpu_machine_pct\":{:.2},\"cpu_decoder_thread_pct\":{:.2},\"cpu_decoder_thread_scope\":\"{}\",\"logical_cpus\":{}",
             self.cpu_process_pct,
             self.cpu_machine_pct,
             self.cpu_decoder_pct,
-            self.cpu_other_pct(),
+            self.decoder_thread_scope().1,
             self.logical_cpus
         );
         let _ = write!(
             out,
-            ",\"pace_fps\":{:.3},\"missed\":{},\"cpu_ms_per_frame\":{:.3},\"scale_factor\":{:.2},\"refresh_hz\":{},\"canvas_px\":[{},{}],\"window_active_ratio\":{},\"first_frame_ms\":{},\"timed_out\":{},\"never_painted\":{}",
+            ",\"pace_hz\":{:.3},\"ticks\":{},\"repeats\":{},\"skipped\":{},\"overruns\":{},\"late_ticks\":{},\"cpu_ms_per_frame\":{:.3},\"scale_factor\":{:.2},\"refresh_hz\":{},\"canvas_px\":[{},{}],\"window_active_ratio\":{},\"first_frame_ms\":{},\"timed_out\":{},\"never_painted\":{}",
             self.pace_fps,
+            self.vsyncs,
+            self.repeats(),
+            self.dropped,
             self.missed,
+            self.late_ticks,
             self.cpu_ms_per_frame(),
             self.env.scale_factor,
             opt_f64(self.env.refresh_hz),

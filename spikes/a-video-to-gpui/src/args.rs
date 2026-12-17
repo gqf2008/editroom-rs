@@ -63,9 +63,11 @@ USAGE:
 
 MODES:
   decode     no window. Decode + YUV->BGRA throughput and CPU of the media side.
-  offscreen  a real GPUI window that is drawn and rendered (Metal) as fast as
-             possible, without waiting for a display refresh. With --input it
-             shows decoded frames, without one a fresh synthetic frame.
+  offscreen  a real GPUI window that is drawn and rendered (Metal) without
+             waiting for a display refresh. With --input it shows decoded
+             frames, without one a fresh synthetic frame. Unpaced it runs as
+             fast as possible; with --pace-fps it emulates playback on a timer
+             grid of that many ticks per second (see --pace-fps).
              Works while the session is locked.
   realtime   live window: play the clip at its own frame rate, paced by the display.
   max        live window: show every decoded frame as fast as the display allows.
@@ -85,8 +87,11 @@ OPTIONS:
   --queue <N>       decoded frames buffered between decoder and UI (default 4)
   --label <TEXT>    name written into the result row (default: file stem)
   --json            also print one RESULT_JSON line for scripts
-  --pace-fps <F>    offscreen mode: one frame per 1/F seconds on a timer grid
-                    (e.g. 30, the clips' rate) instead of back to back
+  --pace-fps <F>    offscreen mode: emulate playback on a grid of F ticks per
+                    second (e.g. 60). Each tick shows the frame whose timestamp
+                    is due, like a refresh-driven player would; the decoder is
+                    throttled by the frame queue. A tick repeats the previous
+                    frame when the next one is not due yet. 0 = unpaced.
   --png <PATH>      offscreen mode: save one rendered frame as PNG
   -h, --help        this text
 ";
@@ -104,8 +109,8 @@ pub struct Args {
     pub json: bool,
     /// Save one rendered frame (`offscreen` mode) as PNG.
     pub png: Option<PathBuf>,
-    /// `offscreen` mode: produce one frame per `1 / pace_fps` seconds on a
-    /// timer grid instead of back to back. 0 = unpaced.
+    /// `offscreen` mode: emulate playback on a timer grid of `pace_fps` ticks
+    /// per second (each tick shows the frame due at the tick's time). 0 = unpaced.
     pub pace_fps: f64,
 }
 

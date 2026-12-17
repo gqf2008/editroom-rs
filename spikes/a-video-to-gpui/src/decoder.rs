@@ -29,9 +29,9 @@ use gpui::RenderImage;
 use image::RgbaImage;
 use smallvec::SmallVec;
 
-use crate::args::Args;
+use crate::args::{Args, Mode};
 use crate::stats::Samples;
-use crate::sysinfo::thread_cpu_time;
+use crate::sysinfo::{process_cpu_time, thread_cpu_time};
 
 /// Static facts about the clip's video stream.
 #[derive(Clone, Debug)]
@@ -154,13 +154,47 @@ pub struct DecodeTotals {
     pub pack: Samples,
     /// Seconds spent blocked on a full UI queue.
     pub blocked_s: f64,
-    /// CPU time of the decoder thread and the wall time it ran for.
+    /// CPU time of the decoder thread and the wall time of the measured window.
     pub cpu: Duration,
     pub wall: Duration,
+    /// CPU time of the whole process over the measured window.
+    pub process_cpu: Duration,
     pub threads: usize,
+    /// Frames decoded since the thread started, warm-up included; tells an
+    /// error after the window began from "nothing ever decoded".
+    decoded_ever: u64,
+    /// Start of the measured window with the CPU counters at that moment.
+    window: Option<WindowStart>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct WindowStart {
+    wall: Instant,
+    thread_cpu: Duration,
+    process_cpu: Duration,
 }
 
 impl DecodeTotals {
+    /// Starts the measured window the first time `now` has passed
+    /// `count_from`. Whatever was accumulated before is warm-up and is
+    /// dropped, so `--warmup` means the same thing in every mode.
+    fn begin_window_if_due(&mut self, count_from: Instant, now: Instant) {
+        if self.window.is_some() || now < count_from {
+            return;
+        }
+        self.window = Some(WindowStart {
+            wall: now,
+            thread_cpu: thread_cpu_time(),
+            process_cpu: process_cpu_time(),
+        });
+        self.frames = 0;
+        self.packets = 0;
+        self.decode_s = 0.0;
+        self.sws = Samples::default();
+        self.pack = Samples::default();
+        self.blocked_s = 0.0;
+    }
+
     /// Frames per second the media side alone can sustain, i.e. with the
     /// time it sat blocked on the UI removed.
     pub fn unblocked_fps(&self) -> f64 {
@@ -188,9 +222,15 @@ impl Decoder {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let threads = args.threads;
+        // Only the headless mode is measured over the decoder's own totals;
+        // the windowed modes measure from their first painted frame.
+        let warmup = match args.mode {
+            Mode::Decode => Duration::from_secs_f64(args.warmup),
+            _ => Duration::ZERO,
+        };
         let handle = std::thread::Builder::new()
             .name("spike-a-decode".into())
-            .spawn(move || decode_loop(input, threads, sink, &thread_stop))
+            .spawn(move || decode_loop(input, threads, sink, &thread_stop, warmup))
             .context("spawning the decoder thread")?;
         Ok(Self {
             stop,
@@ -227,16 +267,21 @@ fn join(handle: JoinHandle<DecodeTotals>) -> DecodeTotals {
     })
 }
 
-fn decode_loop(input: PathBuf, threads: usize, sink: Sink, stop: &AtomicBool) -> DecodeTotals {
+fn decode_loop(
+    input: PathBuf,
+    threads: usize,
+    sink: Sink,
+    stop: &AtomicBool,
+    warmup: Duration,
+) -> DecodeTotals {
     let mut totals = DecodeTotals {
         threads,
         ..Default::default()
     };
-    let cpu_start = thread_cpu_time();
-    let wall_start = Instant::now();
+    let count_from = Instant::now() + warmup;
     let mut sink = sink;
     while !stop.load(Ordering::Relaxed) {
-        match decode_pass(&input, threads, &mut sink, stop, &mut totals) {
+        match decode_pass(&input, threads, &mut sink, stop, &mut totals, count_from) {
             Ok(()) => totals.passes += 1,
             Err(error) => {
                 if stop.load(Ordering::Relaxed) {
@@ -244,15 +289,25 @@ fn decode_loop(input: PathBuf, threads: usize, sink: Sink, stop: &AtomicBool) ->
                 }
                 totals.errors += 1;
                 eprintln!("spike-a-video: decode error: {error:#}");
-                if totals.frames == 0 {
+                if totals.decoded_ever == 0 {
                     break;
                 }
             }
         }
     }
-    totals.cpu = thread_cpu_time().saturating_sub(cpu_start);
-    totals.wall = wall_start.elapsed();
-    totals
+    match totals.window {
+        Some(window) => {
+            totals.cpu = thread_cpu_time().saturating_sub(window.thread_cpu);
+            totals.process_cpu = process_cpu_time().saturating_sub(window.process_cpu);
+            totals.wall = window.wall.elapsed();
+            totals
+        }
+        // Stopped before the window began: nothing was measured.
+        None => DecodeTotals {
+            threads,
+            ..Default::default()
+        },
+    }
 }
 
 /// One full pass over the clip: demux, decode, convert, deliver.
@@ -262,6 +317,7 @@ fn decode_pass(
     sink: &mut Sink,
     stop: &AtomicBool,
     totals: &mut DecodeTotals,
+    count_from: Instant,
 ) -> anyhow::Result<()> {
     let mut ictx = ffmpeg::format::input(input)?;
     let stream = ictx
@@ -305,23 +361,16 @@ fn decode_pass(
             totals.decode_s += stage.elapsed().as_secs_f64();
             match received {
                 Ok(()) => {
-                    let pts = frame.pts().map_or(0.0, |pts| pts as f64 * seconds_per_tick);
-                    let (sws_ms, pack_ms, image) = convert(&mut scaler, &mut bgra, &frame)?;
-                    totals.sws.push(sws_ms);
-                    totals.pack.push(pack_ms);
-                    let (blocked, accepted) = sink.deliver(
-                        DecodedFrame {
-                            image,
-                            pts,
-                            done: Instant::now(),
-                            sws_ms,
-                            pack_ms,
-                        },
+                    if !emit_frame(
+                        &frame,
+                        totals,
+                        sink,
                         stop,
-                    );
-                    totals.blocked_s += blocked.as_secs_f64();
-                    totals.frames += 1;
-                    if !accepted {
+                        seconds_per_tick,
+                        count_from,
+                        &mut scaler,
+                        &mut bgra,
+                    )? {
                         return Ok(());
                     }
                     stage = Instant::now();
@@ -332,15 +381,71 @@ fn decode_pass(
         }
     }
     decoder.send_eof().context("send_eof")?;
+    // The frame threads still hold a few frames of the clip. They get the same
+    // treatment as the others: counted, converted and handed over. Otherwise
+    // every loop of the clip would lose its tail, and `--mode decode` would
+    // count frames that never went through the conversion.
+    let mut stage = Instant::now();
     loop {
         let mut frame = Video::empty();
-        match decoder.receive_frame(&mut frame) {
-            Ok(()) => totals.frames += 1,
+        let received = decoder.receive_frame(&mut frame);
+        totals.decode_s += stage.elapsed().as_secs_f64();
+        match received {
+            Ok(()) => {
+                if !emit_frame(
+                    &frame,
+                    totals,
+                    sink,
+                    stop,
+                    seconds_per_tick,
+                    count_from,
+                    &mut scaler,
+                    &mut bgra,
+                )? {
+                    return Ok(());
+                }
+                stage = Instant::now();
+            }
             Err(error) if is_retryable(&error) => break,
             Err(error) => return Err(error).context("flush"),
         }
     }
     Ok(())
+}
+
+/// Counts one decoded frame, converts it and hands it to the sink.
+/// Returns `false` when the sink took its last frame (the UI is gone, or the
+/// run was told to stop).
+#[allow(clippy::too_many_arguments)]
+fn emit_frame(
+    frame: &Video,
+    totals: &mut DecodeTotals,
+    sink: &mut Sink,
+    stop: &AtomicBool,
+    seconds_per_tick: f64,
+    count_from: Instant,
+    scaler: &mut Option<scaling::Context>,
+    bgra: &mut Video,
+) -> anyhow::Result<bool> {
+    totals.decoded_ever += 1;
+    totals.begin_window_if_due(count_from, Instant::now());
+    let pts = frame.pts().map_or(0.0, |pts| pts as f64 * seconds_per_tick);
+    let (sws_ms, pack_ms, image) = convert(scaler, bgra, frame)?;
+    totals.sws.push(sws_ms);
+    totals.pack.push(pack_ms);
+    let (blocked, accepted) = sink.deliver(
+        DecodedFrame {
+            image,
+            pts,
+            done: Instant::now(),
+            sws_ms,
+            pack_ms,
+        },
+        stop,
+    );
+    totals.blocked_s += blocked.as_secs_f64();
+    totals.frames += 1;
+    Ok(accepted)
 }
 
 /// "More input needed" / "no more output" are not errors in the new API.
@@ -404,9 +509,10 @@ fn set_ycbcr_matrix(scaler: &mut scaling::Context, frame: &Video) {
     };
     let full_range_dst = 1;
     let limited = i32::from(frame.color_range() != ffmpeg::color::Range::JPEG);
-    // SAFETY: sws_getCoefficients returns a static table for a known constant;
-    // sws_setColorspaceDetails takes two such tables and scalar knobs.
-    unsafe {
+    // SAFETY: sws_getCoefficients returns a static table for a known constant
+    // (and the default one for anything else); sws_setColorspaceDetails takes
+    // two such tables and scalar knobs.
+    let status = unsafe {
         let src = sws_getCoefficients(table);
         let dst = sws_getCoefficients(SWS_CS_DEFAULT);
         sws_setColorspaceDetails(
@@ -418,7 +524,11 @@ fn set_ycbcr_matrix(scaler: &mut scaling::Context, frame: &Video) {
             0,
             1 << 16,
             1 << 16,
-        );
+        )
+    };
+    if status < 0 {
+        // This is the one call that makes colours right; do not fail silently.
+        eprintln!("spike-a-video: sws_setColorspaceDetails failed ({status}); colours will be off");
     }
 }
 
@@ -445,4 +555,25 @@ fn pack(bgra: &Video, width: u32, height: u32) -> anyhow::Result<Arc<RenderImage
 
 fn millis(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ffmpeg-next hands EAGAIN back as the *positive* POSIX code. Reading it
+    /// as the negative AVERROR would turn "needs more input" into a failure.
+    #[test]
+    fn only_eagain_and_eof_are_retryable() {
+        assert!(is_retryable(&ffmpeg::Error::Eof));
+        assert!(is_retryable(&ffmpeg::Error::Other {
+            errno: libc::EAGAIN
+        }));
+        assert!(!is_retryable(&ffmpeg::Error::Other {
+            errno: -libc::EAGAIN
+        }));
+        assert!(!is_retryable(&ffmpeg::Error::Other {
+            errno: libc::EINVAL
+        }));
+    }
 }

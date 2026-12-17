@@ -68,8 +68,9 @@ struct ClockState {
 ///
 /// The callback's essential bookkeeping is two atomic stores and needs no
 /// lock: blocking the audio thread, or allocating on it, is how streams start
-/// to stutter. Statistics are taken under `try_lock` and simply skipped when
-/// the UI is reading them.
+/// to stutter. Statistics are taken under `try_lock` (never a blocking lock)
+/// into a list that is allocated up front, and are simply skipped while the
+/// UI is reading them. So the callback neither blocks nor allocates.
 pub struct Clock {
     /// Frames handed to the device so far.
     submitted: AtomicU64,
@@ -84,7 +85,9 @@ pub struct Clock {
     pub rate: u32,
 }
 
-/// Upper bound for the jitter sample list (about 18 minutes at 256 frames).
+/// Capacity of the jitter sample list (about 18 minutes at 256 frames). It is
+/// allocated once, before the stream starts, and never grown: past the
+/// capacity new samples are dropped, so the audio thread never allocates.
 const MAX_JITTER_SAMPLES: usize = 200_000;
 
 impl Clock {
@@ -96,7 +99,7 @@ impl Clock {
             stats: Mutex::new(ClockState {
                 callbacks: 0,
                 callback_frames: 0,
-                callback_jitter: Vec::new(),
+                callback_jitter: Vec::with_capacity(MAX_JITTER_SAMPLES),
                 last_callback: None,
             }),
             origin: Instant::now(),
@@ -138,10 +141,11 @@ impl Clock {
         if callback_nanos == 0 {
             return 0.0;
         }
-        let since =
-            f64::from(u32::try_from(at_nanos.saturating_sub(callback_nanos)).unwrap_or(u32::MAX));
+        // Nanoseconds since the last callback as f64: no narrower integer on
+        // the way, or the position would silently stop at that integer's range.
+        let since_secs = at_nanos.saturating_sub(callback_nanos) as f64 / 1e9;
         let rate = f64::from(self.rate);
-        let submitted = submitted as f64 + since * rate / 1e9;
+        let submitted = submitted as f64 + since_secs * rate;
         let latency = self.latency_milliframes.load(Ordering::Relaxed) as f64 / 1000.0;
         (submitted - latency) / rate
     }
@@ -367,5 +371,65 @@ mod coreaudio {
             )
         };
         (status == 0).then_some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    /// `Instant` arithmetic is not exact to the nanosecond, and need not be:
+    /// a microsecond still tells the right answer apart from the 0.7 s the
+    /// old u32 clamp used to lose.
+    const MICROSECOND: f64 = 1e-6;
+
+    /// `origin + the anchor of the last callback + lead`
+    fn moment(clock: &Clock, lead: Duration) -> Instant {
+        let anchor = clock.last_callback_nanos.load(Ordering::SeqCst);
+        clock.origin + Duration::from_nanos(anchor) + lead
+    }
+
+    #[test]
+    fn heard_time_is_anchored_to_the_callback() {
+        let clock = Clock::new(48_000, 364.0);
+        assert_eq!(clock.heard_seconds(Instant::now()), 0.0);
+        clock.on_callback(256);
+        let now = moment(&clock, Duration::ZERO);
+        // 256 frames submitted, 364 frames still ahead of the listener.
+        let at_callback = (256.0 - 364.0) / 48_000.0;
+        assert!((clock.heard_seconds(now) - at_callback).abs() < MICROSECOND);
+        // Between callbacks the position advances with the sample rate.
+        let later = moment(&clock, Duration::from_millis(10));
+        assert!(
+            (clock.heard_seconds(later) - clock.heard_seconds(now) - 0.010).abs() < MICROSECOND
+        );
+    }
+
+    /// Regression (review B): the time since the last callback used to pass
+    /// through a u32, so the position silently stopped 4.29 s after it.
+    #[test]
+    fn heard_time_extrapolates_past_u32_nanoseconds() {
+        let clock = Clock::new(48_000, 0.0);
+        clock.on_callback(256);
+        let later = moment(&clock, Duration::from_secs(5));
+        assert!((clock.heard_seconds(later) - (5.0 + 256.0 / 48_000.0)).abs() < MICROSECOND);
+    }
+
+    /// Regression (review C): the callback must not allocate. Past its fixed
+    /// capacity the jitter list is left alone.
+    #[test]
+    fn jitter_list_never_grows() {
+        let clock = Clock::new(48_000, 0.0);
+        let capacity = clock.stats.lock().unwrap().callback_jitter.capacity();
+        for _ in 0..(MAX_JITTER_SAMPLES as u64 + 10) {
+            clock.on_callback(256);
+        }
+        let stats = clock.stats.lock().unwrap();
+        assert_eq!(stats.callbacks as usize, MAX_JITTER_SAMPLES + 10);
+        // The first callback has no predecessor to compare with.
+        assert_eq!(stats.callback_jitter.len(), MAX_JITTER_SAMPLES);
+        assert_eq!(stats.callback_jitter.capacity(), capacity);
     }
 }

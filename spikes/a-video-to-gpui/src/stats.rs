@@ -48,3 +48,50 @@ impl Samples {
         Summary::of(&self.values)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentiles_of_an_odd_run() {
+        let summary = Summary::of(&[5.0, 1.0, 3.0, 2.0, 4.0]);
+        assert_eq!(summary.n, 5);
+        assert_eq!(summary.mean, 3.0);
+        assert_eq!(summary.p50, 3.0);
+        assert_eq!(summary.p99, 5.0);
+        assert_eq!(summary.max, 5.0);
+    }
+
+    /// With an even number of samples the nearest-rank median rounds up to
+    /// the larger of the two middle values.
+    #[test]
+    fn percentiles_of_an_even_run() {
+        let values: Vec<f64> = (1..=100).map(f64::from).collect();
+        let summary = Summary::of(&values);
+        assert_eq!(summary.n, 100);
+        assert_eq!(summary.mean, 50.5);
+        assert_eq!(summary.p50, 51.0);
+        assert_eq!(summary.p95, 95.0);
+        assert_eq!(summary.p99, 99.0);
+        assert_eq!(summary.max, 100.0);
+    }
+
+    #[test]
+    fn no_samples_give_zeroes() {
+        let summary = Summary::of(&[]);
+        assert_eq!(summary.n, 0);
+        assert_eq!(summary.p50, 0.0);
+        assert_eq!(summary.max, 0.0);
+    }
+
+    #[test]
+    fn samples_summarise_in_the_order_they_came() {
+        let mut samples = Samples::default();
+        samples.push(2.0);
+        samples.push(4.0);
+        let summary = samples.summary();
+        assert_eq!(summary.n, 2);
+        assert_eq!(summary.mean, 3.0);
+    }
+}

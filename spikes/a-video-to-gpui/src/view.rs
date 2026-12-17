@@ -80,7 +80,10 @@ pub struct Outcome {
     pub cpu_window: Option<(Duration, Duration)>,
     pub first_paint: Option<Instant>,
     pub pace_fps: f64,
+    /// Paced runs: ticks whose frame was still being produced when the next tick fell due.
     pub missed: u64,
+    /// Paced runs: ticks that the timer delivered more than a quarter period late.
+    pub late_ticks: u64,
 }
 
 /// Timestamps of one frame, kept after the pixels moved on.
@@ -160,6 +163,9 @@ pub struct RunState {
     pub pace_fps: f64,
     /// Paced runs: frames that were still being produced when their slot had ended.
     pub missed: u64,
+    late_ticks: u64,
+    /// Tick period of a paced run; also the lead the frame choice looks ahead.
+    pace_interval: Option<Duration>,
     last_ready: Option<Instant>,
     status_line: String,
     status_updated: Option<Instant>,
@@ -211,6 +217,8 @@ impl RunState {
             status_updated: None,
             pace_fps,
             missed: 0,
+            late_ticks: 0,
+            pace_interval: (pace_fps > 0.0).then(|| Duration::from_secs_f64(1.0 / pace_fps)),
             last_ready: None,
             png,
             png_saved: false,
@@ -226,15 +234,16 @@ impl RunState {
     fn select(&mut self, now: Instant) -> Option<Shown> {
         match self.args.mode {
             Mode::Upload => Some(self.synthetic_frame()),
-            Mode::Realtime => self.select_realtime(now),
+            Mode::Realtime => self.select_realtime(now, Duration::ZERO),
             Mode::Max => self.select_newest(),
-            Mode::Offscreen => {
-                if self.rx.is_some() {
-                    self.select_newest()
-                } else {
-                    Some(self.synthetic_frame())
-                }
-            }
+            Mode::Offscreen => match (&self.rx, self.pace_interval) {
+                (None, _) => Some(self.synthetic_frame()),
+                // Emulated playback: frames are chosen by timestamp against
+                // the clock, exactly as in `realtime`, so the decoder is
+                // throttled by the queue and only decodes what can be shown.
+                (Some(_), Some(interval)) => self.select_realtime(now, interval / 2),
+                (Some(_), None) => self.select_newest(),
+            },
             Mode::Decode => None,
         }
     }
@@ -277,8 +286,11 @@ impl RunState {
     }
 
     /// Real-time pacing: the timeline clock starts with the first frame; a
-    /// frame is due once the clock has passed its pts.
-    fn select_realtime(&mut self, now: Instant) -> Option<Shown> {
+    /// frame is due once the clock has passed its pts. `lead` lets frames that
+    /// fall due within the first part of the tick show on this tick instead of
+    /// the next, which is what keeps 30 fps content on a 60 Hz grid from
+    /// flickering between repeats and skips.
+    fn select_realtime(&mut self, now: Instant, lead: Duration) -> Option<Shown> {
         let rx = self.rx.as_ref()?;
         let mut due: Option<DecodedFrame> = None;
         loop {
@@ -300,7 +312,7 @@ impl RunState {
                 self.clock_origin = Some(now - Duration::from_secs_f64(frame.pts.max(0.0)));
             }
             self.last_pts = Some(frame.pts);
-            if frame.pts <= self.timeline_clock(now) {
+            if frame.pts <= self.timeline_clock(now) + lead.as_secs_f64() {
                 if due.is_some() {
                     self.dropped += 1;
                 }
@@ -413,11 +425,16 @@ impl RunState {
         }
     }
 
-    /// Paced runs: the timer fired for the frame due at `slot`.
+    /// Paced runs: the timer fired for the tick due at `slot`.
     fn tick(&mut self, slot: Instant) {
         if self.last_ready.is_some_and(|ready| ready > slot) {
             self.missed += 1;
         }
+    }
+
+    /// Paced runs: the timer was more than a quarter period late.
+    fn tick_late(&mut self) {
+        self.late_ticks += 1;
     }
 
     /// Plain copy of everything the report needs, taken under one lock.
@@ -442,6 +459,7 @@ impl RunState {
             first_paint: self.first_paint,
             pace_fps: self.pace_fps,
             missed: self.missed,
+            late_ticks: self.late_ticks,
         }
     }
 }
@@ -589,11 +607,12 @@ where
                         return;
                     }
                 };
-                // Unpaced: frames back to back. Paced (`--pace-fps`): one frame
-                // per timer tick, the way a display refresh would pace it.
+                // Unpaced: frames back to back. Paced (`--pace-fps`): one
+                // frame per timer tick, the way a display refresh would pace
+                // it; ticks are emulated refreshes.
                 let interval = {
                     let state = shared.lock().expect("run state poisoned");
-                    (state.pace_fps > 0.0).then(|| Duration::from_secs_f64(1.0 / state.pace_fps))
+                    state.pace_interval
                 };
                 let mut next = Instant::now();
                 loop {
@@ -601,14 +620,17 @@ where
                         next += interval;
                         let sleep = next.saturating_duration_since(Instant::now());
                         cx.background_executor().timer(sleep).await;
-                        shared.lock().expect("run state poisoned").tick(next);
+                        let mut state = shared.lock().expect("run state poisoned");
+                        state.tick(next);
                         // A late tick starts a new grid instead of catching up.
                         if Instant::now() > next + interval / 4 {
+                            state.tick_late();
                             next = Instant::now();
                         }
                     }
-                    let again = cx
-                        .update_window(handle, |_, window, cx| offscreen_step(window, cx, &shared));
+                    let again = cx.update_window(handle, |_, window, cx| {
+                        offscreen_step(window, cx, &shared, interval.is_some())
+                    });
                     if !matches!(again, Ok(true)) {
                         return;
                     }
@@ -623,11 +645,26 @@ where
 }
 
 /// Returns `false` once the measured window is over.
-fn offscreen_step(window: &mut Window, cx: &mut App, shared: &Arc<Mutex<RunState>>) -> bool {
+///
+/// Paced runs stop after the draw: the pixel read-back below is measurement
+/// overhead that real playback does not have (and that would not fit a 60 Hz
+/// grid at 4K). The frame is complete once GPUI has drawn and uploaded it.
+fn offscreen_step(
+    window: &mut Window,
+    cx: &mut App,
+    shared: &Arc<Mutex<RunState>>,
+    paced: bool,
+) -> bool {
     // Nothing marks the view dirty between steps, so ask for a full redraw;
     // otherwise GPUI reuses the previous frame's paint.
     window.refresh();
     let _ = window.draw(cx);
+    let drawn = Instant::now();
+    if paced {
+        let mut state = shared.lock().expect("run state poisoned");
+        state.last_ready = Some(drawn);
+        return state.ended.is_none();
+    }
     let rendering = Instant::now();
     let rendered = window.render_to_image();
     let render_ms = millis(rendering.elapsed());

@@ -99,17 +99,22 @@ fn run() -> anyhow::Result<i32> {
             );
             report.print();
             // A run that measured nothing gets no result row (see the exit code).
-            if !report.valid() {
+            let code = if !report.valid() {
                 eprintln!(
                     "spike-b-audio: no complete measurement; live mode needs an unlocked session"
                 );
-                return EXIT_NOTHING_PAINTED;
-            }
-            println!("{}", report.to_row());
-            if json {
-                println!("RESULT_JSON {}", report.to_json());
-            }
-            0
+                EXIT_NOTHING_PAINTED
+            } else {
+                println!("{}", report.to_row());
+                if json {
+                    println!("RESULT_JSON {}", report.to_json());
+                }
+                0
+            };
+            // Stop the stream before the process goes away, on either path: the
+            // exit that follows this closure would skip its Drop.
+            drop(playback);
+            code
         },
     )?;
     // Only reached on platforms whose run loop hands control back on quit.

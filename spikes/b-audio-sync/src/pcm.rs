@@ -25,10 +25,14 @@ impl Pcm {
     }
 
     /// One sample, wrapping around at the end of the clip.
+    ///
+    /// Called from the real-time audio callback, where a panic would take the
+    /// process down: an empty clip or an odd channel index yields silence
+    /// instead of dividing by zero or indexing out of bounds.
     pub fn at(&self, frame: u64, channel: usize) -> f32 {
         let channels = usize::from(self.channels);
-        let index = (frame as usize % self.frames()) * channels + channel;
-        self.samples[index]
+        let index = (frame as usize % self.frames().max(1)) * channels + channel;
+        self.samples.get(index).copied().unwrap_or(0.0)
     }
 
     /// Mono mix at a lower rate, for correlating two decodes.
@@ -73,6 +77,13 @@ pub fn decode(path: &Path, rate: u32) -> anyhow::Result<Pcm> {
     decoder.send_eof().context("send_eof")?;
     decode_available(&mut decoder, &mut resampler, rate, &mut samples)?;
     anyhow::ensure!(packets > 0, "no audio packets in {}", path.display());
+    // Stereo interleaved: a partial frame at the end would shift every sample
+    // after it, and silence is all the player could do with an empty clip.
+    anyhow::ensure!(
+        samples.len() % 2 == 0 && !samples.is_empty(),
+        "decoded audio of {} is empty or ends in a partial stereo frame",
+        path.display()
+    );
 
     Ok(Pcm {
         rate,
@@ -169,7 +180,9 @@ pub fn start_offset_ms(reference: &Pcm, probe: &Pcm) -> Option<f64> {
         let (a_from, b_from, len) = if lag >= 0 {
             (lag as usize, 0, n - lag as usize)
         } else {
-            (0, usize::try_from(-lag).ok()?, n + lag as usize)
+            // `lag as usize` would wrap around for a negative lag.
+            let skip = usize::try_from(-lag).ok()?;
+            (0, skip, n - skip)
         };
         let correlation: f64 = (0..len)
             .map(|k| (a[a_from + k] * b[b_from + k]) as f64)
@@ -180,4 +193,99 @@ pub fn start_offset_ms(reference: &Pcm, probe: &Pcm) -> Option<f64> {
         }
     }
     Some(best_lag as f64 * 1000.0 / rate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ffmpeg-next hands EAGAIN back as the *positive* POSIX code. Reading it
+    /// as the negative AVERROR would turn "needs more input" into a failure.
+    #[test]
+    fn only_eagain_and_eof_are_retryable() {
+        assert!(is_retryable(&ffmpeg::Error::Eof));
+        assert!(is_retryable(&ffmpeg::Error::Other {
+            errno: libc::EAGAIN
+        }));
+        assert!(!is_retryable(&ffmpeg::Error::Other {
+            errno: -libc::EAGAIN
+        }));
+        assert!(!is_retryable(&ffmpeg::Error::Other {
+            errno: libc::EINVAL
+        }));
+    }
+
+    fn stereo(rate: u32, samples: Vec<f32>) -> Pcm {
+        Pcm {
+            rate,
+            channels: 2,
+            samples,
+        }
+    }
+
+    /// `seconds` of stereo silence with a 10 ms burst starting at sample `start`.
+    fn burst(rate: u32, seconds: f64, start: usize) -> Vec<f32> {
+        let frames = (seconds * f64::from(rate)) as usize;
+        let mut samples = vec![0.0; frames * 2];
+        for frame in start..(start + rate as usize / 100).min(frames) {
+            samples[frame * 2] = 1.0;
+            samples[frame * 2 + 1] = 1.0;
+        }
+        samples
+    }
+
+    #[test]
+    fn at_selects_the_channel_and_wraps_at_the_end() {
+        let pcm = stereo(48_000, vec![1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(pcm.at(0, 0), 1.0);
+        assert_eq!(pcm.at(1, 1), 4.0);
+        assert_eq!(pcm.at(2, 0), 1.0);
+        // u64::MAX is an odd frame index: the second frame of the clip.
+        assert_eq!(pcm.at(u64::MAX, 1), 4.0);
+    }
+
+    /// Regression (review C): `at` runs inside the audio callback, where a
+    /// panic ends the process. An empty clip or a stray channel index is
+    /// silence.
+    #[test]
+    fn at_is_silent_instead_of_panicking() {
+        let empty = stereo(48_000, Vec::new());
+        assert_eq!(empty.at(0, 0), 0.0);
+        assert_eq!(empty.at(1_000, 1), 0.0);
+
+        let partial = stereo(48_000, vec![1.0, 2.0, 3.0]);
+        assert_eq!(partial.at(0, 0), 1.0);
+        assert_eq!(partial.at(0, 1), 2.0);
+        assert_eq!(partial.at(0, 7), 0.0);
+    }
+
+    #[test]
+    fn start_offset_is_zero_for_the_same_audio() {
+        let rate = 48_000;
+        let a = stereo(rate, burst(rate, 0.5, 4800));
+        let b = stereo(rate, burst(rate, 0.5, 4800));
+        assert_eq!(start_offset_ms(&a, &b), Some(0.0));
+    }
+
+    /// The case measured in the README: an ADTS stream keeps the encoder's
+    /// 1024-sample priming, so its decode starts that much earlier.
+    #[test]
+    fn start_offset_finds_untrimmed_priming() {
+        let rate = 48_000;
+        let priming = 1024;
+        let reference = stereo(rate, burst(rate, 0.5, 4800));
+        let mut probe_samples = vec![0.0; priming * 2];
+        probe_samples.extend(burst(rate, 0.5, 4800));
+        let probe = stereo(rate, probe_samples);
+        let offset = start_offset_ms(&reference, &probe).unwrap();
+        // The search runs at 8 kHz: one decimated sample is 0.125 ms.
+        assert!((offset + 21.33).abs() <= 0.13, "{offset}");
+    }
+
+    #[test]
+    fn start_offset_needs_a_common_rate() {
+        let a = stereo(48_000, burst(48_000, 0.1, 0));
+        let b = stereo(44_100, burst(44_100, 0.1, 0));
+        assert_eq!(start_offset_ms(&a, &b), None);
+    }
 }
