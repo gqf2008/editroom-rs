@@ -1,6 +1,6 @@
 # ARCHITECTURE — editroom-rs
 
-> 状态：Phase 0（2026-12-17）。本文写的是**已经验证的事实**与**据此做的设计决定**；
+> 状态：Phase 0（2026-12-18，独立评审之后修订）。本文写的是**已经验证的事实**与**据此做的设计决定**；
 > 凡是还没验证的，都写在 §9「风险与未验证」里，不混进设计结论。
 > 依据：`spikes/a-video-to-gpui/README.md`、`spikes/b-audio-sync/README.md` 的实测，
 > 以及只读参照 `/Volumes/DataExt/GitHub/Editroom`（原版）与 `/Volumes/DataExt/GitHub/aerodesk`（硬解）。
@@ -61,12 +61,12 @@
 
 ### 3.2 视频显示面的设计
 
-节目监视器（program monitor）有三种显示路径，按平台与场景选：
+节目监视器（program monitor）有三种显示路径，按平台与场景选。P1 全平台先用 A；B 跟 P2 的合成器一起做（D-014）；C 不进产品：
 
 | 路径 | 机制 | 拷贝次数 | 用途 |
 | --- | --- | --- | --- |
-| **A. CPU 上传（全平台）** | 解码 → `sws_scale` 转 BGRA → `RenderImage` → `paint_image` | YUV→BGRA 一次 + CPU→GPU 一次 | 缩略图、胶片条、**软解回退**、Linux/Windows 的默认路径 |
-| **B. 原生 Metal 视图（macOS 首选）** | `NativeView` 里放自有的 `CAMetalLayer`/`MTKView`；VideoToolbox 解出 `CVPixelBuffer` → IOSurface 直接当纹理（`CVMetalTextureCache`）→ 自有着色器做 YUV→RGB、色彩空间、HDR 色调映射、LUT | **0 次**（统一内存） | 节目监视器、全屏播放；叠加物（安全框、变换手柄、字幕）由 GPUI 画在上面 |
+| **A. CPU 上传（全平台）** | 解码 → `sws_scale` 转 BGRA → `RenderImage` → `paint_image` | YUV→BGRA 一次 + CPU→GPU 一次 **P1 全平台的默认路径**（单轨软解播放实测到 4K60，§4.3）；缩略图、胶片条；软解回退 |
+| **B. 原生 Metal 视图（macOS，P2 起给合成器用）** | `NativeView` 里放自有的 `CAMetalLayer`/`MTKView`；VideoToolbox 解出 `CVPixelBuffer` → IOSurface 直接当纹理（`CVMetalTextureCache`）→ 自有着色器做 YUV→RGB、色彩空间、HDR 色调映射、LUT | **0 次**（统一内存） | 多轨合成、调色、HDR 时的节目监视器与全屏播放；叠加物（安全框、变换手柄、字幕）由 GPUI 画在上面 |
 | **C. GPUI `surface` 原语** | `paint_surface`，零拷贝 | 0 次 | 只适合「NV12 全范围 + BT.601」的素材；编辑器需要正确的 BT.709/2020、limited range、HDR，**不作为产品路径**。可作为向上游提 PR 的起点 |
 
 Windows / Linux 的零拷贝（D3D11 解码纹理与 GPUI 的 D3D11 设备共享、VAAPI 的 dmabuf 导入 wgpu）需要 GPUI 暴露设备或图集接口，目前没有公开 API；
@@ -74,7 +74,7 @@ P1 先用路径 A，P2 评估「子窗口交换链」与「给 GPUI 提补丁」
 
 ### 3.3 UI 结构（P1 的落地方式，尚未实现）
 
-- 一个根视图 `Workspace`：左侧媒体库（`LibraryView`）、中间监视器（路径 B 的洞 + GPUI 叠加）、右侧检查器、底部时间线。
+- 一个根视图 `Workspace`：左侧媒体库（`LibraryView`）、中间监视器（P1 是路径 A 的一张图像；换成路径 B 后是它的洞加 GPUI 叠加）、右侧检查器、底部时间线。
 - 时间线画布是一个自绘元素（`canvas` + `paint_quad` / `paint_path`），对应原版 2 510 行的 `TimelineCanvas.swift`；
   片段很多时用视口裁剪（只画可见行与可见时间窗）。P1 验收里有「500 片段下拖动播放头 ≥ 50 fps」这一条。
 - 编辑状态放在 `Entity<Project>` 与一个命令栈里；视图只读模型、通过 `Action` 发命令（对应原版 `EditorModel` 的 `mutate / commitLive / undo`）。
@@ -104,7 +104,44 @@ demux 线程 ──packet──▶ 解码器（libavcodec，frame 线程；或�
 `VideoFrame { platform, handle, raw, width, height, pts_ms }` 的「平台零拷贝句柄优先、原始像素兜底」），按编辑器的需要改造：
 
 ```rust
+/// 一个压缩包的借用视图：数据不拷贝，时间戳和标志随包走（VFR、seek 都靠它们）。
+pub struct PacketRef<'a> {
+    pub data: &'a [u8],
+    pub pts: Option<i64>,               // 单位是流的 time_base
+    pub dts: Option<i64>,
+    pub time_base: Rational,
+    pub duration: Option<i64>,
+    pub is_keyframe: bool,
+    pub side_data: &'a [PacketSideData], // HDR 静态元数据等
+}
+
+/// 从容器探出来的流信息，开解码器之前就要知道。
+pub struct VideoStreamInfo {
+    pub codec: CodecId,
+    pub profile: Option<Profile>,
+    pub bit_depth: u8,
+    pub width: u32,
+    pub height: u32,
+    pub rotation: u16,                 // 顺时针度数
+    pub frame_rate: Option<Rational>,  // VFR 片源没有固定值
+    pub color: ColorDescription,       // 基色 / 传递函数 / 矩阵（601、709、2020）、limited / full
+    pub hdr: Option<HdrMetadata>,      // PQ / HLG 的静态元数据
+    pub extradata: Vec<u8>,            // avcC / hvcC
+}
+
 /// 解码输出的一帧。像素要么在平台 GPU 表面上，要么在系统内存里。
+pub struct DecodedFrame {
+    pub storage: FrameStorage,
+    pub pts: Option<i64>,
+    pub duration: Option<i64>,
+    pub time_base: Rational,
+    /// 帧级的色彩描述（覆盖流级的）。硬解回读时最容易丢的就是它，所以显式带着。
+    pub color: ColorDescription,
+    pub rotation: u16,
+    pub hdr: Option<HdrMetadata>,
+    pub is_keyframe: bool,
+}
+
 pub enum FrameStorage {
     /// macOS CVPixelBuffer(IOSurface) / Windows ID3D11Texture2D(NV12) / Linux VASurface 或 dmabuf。
     Platform(PlatformSurface),          // 不透明、Send + Sync、引用计数
@@ -114,9 +151,10 @@ pub enum FrameStorage {
 
 pub trait VideoDecoder: Send {
     fn open(&mut self, stream: &VideoStreamInfo, prefs: &DecodePrefs) -> Result<(), DecodeError>;
-    fn send_packet(&mut self, packet: &[u8]) -> Result<(), DecodeError>;
-    /// Ok(NeedInput) | Ok(Frame) | Ok(Eof)；分辨率 / 参数集变化返回 Err(Reconfigure)。
-    fn receive_frame(&mut self, slot: &mut FrameSlot) -> Result<FrameStatus, DecodeError>;
+    fn send_packet(&mut self, packet: PacketRef<'_>) -> Result<(), DecodeError>;
+    /// Ok(NeedInput) | Ok(Frame) | Ok(Eof)。分辨率或参数集变了返回 Err(Reconfigure)，
+    /// 之后要用新的 VideoStreamInfo 重新 open。
+    fn receive_frame(&mut self, out: &mut DecodedFrame) -> Result<FrameStatus, DecodeError>;
     fn flush(&mut self) -> Result<(), DecodeError>;
 }
 
@@ -125,6 +163,10 @@ pub enum Backend { VideoToolbox, D3D11Va, Dxva2, Vaapi, NvidiaCuvid, Software }
 /// 启动时探测一次：每个后端对「编码格式 × profile × 位深 × 分辨率」的支持度。
 pub struct DecoderRegistry { /* 按 (codec, profile, bit_depth) 给出有序的后端列表，最后一定是 Software */ }
 ```
+
+这是草图，不是已实现的接口。P1 定稿时以 FFmpeg 的 `AVPacket` / `AVFrame` 包装类型落地，但包和帧两头的元数据
+（时间戳、关键帧标志、色彩描述、旋转、HDR）必须在接口上有着落——只给一个 `&[u8]` 会把 VFR、seek 和 HDR 的坑
+直接埋进 `editroom-media` 的公共边界。aerodesk 的 `EncodedUnit { data, keyframe, pts_ms }` 已经说明了这一点。
 
 与 aerodesk 的差别（远程桌面用不到、编辑器必须有）：
 
@@ -144,7 +186,7 @@ pub struct DecoderRegistry { /* 按 (codec, profile, bit_depth) 给出有序的�
   最后一个 NAL 的末尾字节不能截断；解码是异步的，sample buffer 引用的内存要活到回调之后；
   等待回调要有超时（150 ms）并丢弃上一帧残留的旧回调帧。
   另一条路：FFmpeg 自带的 `h264_videotoolbox` / `hevc_videotoolbox`（输出 `AV_PIX_FMT_VIDEOTOOLBOX`，`AVFrame.data[3]` 是 `CVPixelBuffer`），
-  好处是 seek / 容器 / extrada 全部复用同一套 FFmpeg 代码。**P1 先走 FFmpeg 的 VideoToolbox 后端，不行再上 VT 直连。**
+  好处是 seek / 容器 / extradata 全部复用同一套 FFmpeg 代码。**P1 先走 FFmpeg 的 VideoToolbox 后端，不行再上 VT 直连。**
 - **Windows — D3D11VA / DXVA2**（`aerodesk-codec/src/hw_decode.rs`）：
   ffmpeg-next 没有现成的 hwaccel 封装，用 `ffmpeg_next::sys` 原始 FFI：
   `av_hwdevice_ctx_create`（D3D11VA 优先、DXVA2 回退）→ `get_format` 回调选硬解像素格式 → `send/receive` → `av_hwframe_transfer_data` 回读 NV12；
@@ -161,15 +203,19 @@ pub struct DecoderRegistry { /* 按 (codec, profile, bit_depth) 给出有序的�
 
 ### 4.3 帧到 GPUI 纹理的低拷贝路径
 
-Phase 0 实测的是路径 A 的代价（§5）：1080p 每帧 CPU 侧约 1.8 ms、4K 约 6–9 ms（`sws + pack + paint_image`，Release，M4）。
-结论与计划：
+Phase 0 实测的是路径 A 的代价（§5）。结论与计划：
 
-1. **P1 用路径 A 就能跑 1080p30 与 4K30 的软解播放**（Spike A：4K 在 30 fps 定时网格上 29.6–29.7 fps，360 次刷新里 4–5 次没有新帧可画，没有一帧超时），
-   但 4K60 或多轨叠加不够，必须上路径 B。
-2. **macOS 路径 B**：`NativeView` + 自有 Metal 管线。VideoToolbox 输出的 `CVPixelBuffer` 通过 `CVMetalTextureCache` 零拷贝变纹理；
+1. **P1 用路径 A 就能做单轨的软解播放，一直到 4K60**。Spike A 按 60 Hz 的播放节奏测：1080p30 是 30.00 fps、进程 CPU 36–37%；
+   4K30 是 30.00 fps、76–85%；4K60 是 60.00 fps、143–163%（一个核 = 100%）。
+   六次运行都没有出现「上一帧没画完、下一拍就到了」；UI 线程在 4K60 下每 16.7 ms 里忙约 4.0 ms。
+2. **硬解和零拷贝的理由不是「单轨放不动」**，而是多轨叠加与调色时的余量（P2 要 3 层 4K 叠加）、功耗（MacBook Air 没有风扇；功耗没有测）
+   和低端机器。macOS 路径 B：`NativeView` + 自有 Metal 管线，VideoToolbox 输出的 `CVPixelBuffer` 通过 `CVMetalTextureCache` 零拷贝变纹理；
    合成、调色、LUT、色调映射都在这条管线里做（也就是原版 `TimelineCompositor` 的活）。
-3. **消除 `pack` 这一次拷贝**：让 sws 直接写进 GPUI 持有的缓冲（用 `av_buffer_create` 把 `Vec<u8>` 包成 `AVBufferRef`），可省 1080p 0.55 ms / 4K 2.4 ms。
-4. **缩略图 / 胶片条** 永远走路径 A，但降到小尺寸（原版刮擦帧是 480 px JPEG）。
+3. **消除 `pack` 这一次拷贝**：让 sws 直接写进 GPUI 持有的缓冲（用 `av_buffer_create` 把 `Vec<u8>` 包成 `AVBufferRef`），
+   可省 1080p 约 0.6 ms / 4K 约 2.3 ms（按模拟播放的 p50）。
+4. **帧缓冲池化是 P1 播放器的前置项，不是备选**（评审 A-8）。spike 每帧 `vec![0u8; …]` 新分配一块 BGRA（4K 是 33 MB），4K60 下约 2 GB/s 的分配器流量；
+   它的开销含在各阶段的耗时里，没有单独计量。P1 的播放器按分辨率分档复用帧缓冲，帧不再被 GPUI 引用时归还（§9 R6）。
+5. **缩略图 / 胶片条** 永远走路径 A，但降到小尺寸（原版刮擦帧是 480 px JPEG）。
 
 ### 4.4 cpal 音频与音画同步（Spike B 已验证）
 
@@ -179,13 +225,20 @@ Phase 0 实测的是路径 A 的代价（§5）：1080p 每帧 CPU 侧约 1.8 ms
 
   ```text
   submitted(X) = 上次回调后的帧数 + (X − 上次回调时刻) × 采样率
-  heard(X)     = submitted(X) − 缓冲帧数 − 设备延迟 − 安全偏移      （后三项来自 CoreAudio 属性，单位：帧）
+  heard(X)     = submitted(X) − 缓冲帧数 − 设备延迟 − 安全偏移      （单位：帧；后两项是平台报告的设备延迟）
   ```
 
-  回调之间按名义采样率外推，每次回调重新锚定，所以设备时钟快慢一点也不会让音画漂移。
-- 延迟三项必须用 **输出作用域** 读（`kAudioDevicePropertyLatency`、`kAudioDevicePropertySafetyOffset` 用 Global 作用域会报 `'who?'`），
+  回调之间按名义采样率外推，每次回调重新锚定，所以设备时钟的快慢不会在这个时钟自己身上累积成漂移。
+- 延迟三项目前**只有 macOS 有实现**（CoreAudio 属性），而且必须用 **输出作用域** 读
+  （`kAudioDevicePropertyLatency`、`kAudioDevicePropertySafetyOffset` 用 Global 作用域会报 `'who?'`），
   默认输出设备的选择器是 `'dOut'`（不是 `'dout'`）。本机：256 + 60 + 48 = 364 帧 = 7.58 ms。
-- 实测（60 s，定时模式）：同步误差均值 −0.1 ms，|误差| p95 约 2 ms，无漂移；音频回调间隔的抖动 p95 约 0.01 ms（见 Spike B README）。
+  Windows / Linux 上 Spike B 把后两项按 0 计，画面会整体比声音早一个设备延迟；P1 要补 WASAPI
+  （`IAudioClient::GetStreamLatency` 加 `GetCurrentPadding`）和 ALSA（`snd_pcm_delay`）的查询。
+- 实测（60 s，定时模式，三组输入）：每帧相对这个时钟的误差均值 −0.23 至 −0.22 ms，|误差| 的中位数 0.49–0.66 ms、
+  p95 1.97–2.15 ms、p99 2.76–3.24 ms；回调间隔的抖动 p95 0.01 ms、最大 0.04–0.07 ms（见 Spike B README）。
+- **这个同步误差对时钟模型的常量偏差不敏感，其「无漂移」也是构造出来的**：播放头时刻和「帧完成时听到的时刻」
+  出自同一个 `heard(X)`，而它每次回调都按设备实际消费的帧数重新锚定，所以设备时钟的常量误差和快慢在相减时都会抵消。
+  它量的是每帧相对这个时钟的抖动；绝对对齐只能靠物理校准回答（§9 U2）。
 - AAC 解码：FFmpeg 会按容器的 edit list / `skip_samples` 去掉编码器预填充，实测 `.m4a` 与源 WAV 对齐（偏移 0.0 ms）；
   裸 ADTS 流（`.aac`）没有 edit list 可依，解码输出开头多出 1024 个采样（实测 −21.4 ms）。P1 对没有容器信息的流必须显式裁掉这段。
 
@@ -213,46 +266,65 @@ Phase 0 实测的是路径 A 的代价（§5）：1080p 每帧 CPU 侧约 1.8 ms
 
 机器：MacBook Air（Apple M4，10 核 = 4 性能 + 6 能效，16 GB），macOS 27.2.1，Release 构建，
 FFmpeg 8.1（`libavcodec 62.28.100`），Rust 1.100.0。**会话处于锁屏状态**：GPUI 的窗口刷新回调在锁屏时不触发，
-所以下面的 GPUI 数字都是「离屏模式」——同一套 GPUI 布局、绘制、`paint_image` 上传和 Metal 渲染代码，
-只是由定时器或紧凑循环驱动，并用 `Window::render_to_image` 读回，不等显示器刷新。真实上屏（按刷新对齐）的数字见 §9 U1。
+所以下面的 GPUI 数字都来自离屏模式——同一套 GPUI 布局、绘制、`paint_image` 上传代码，由定时器或紧凑循环驱动，不等显示器刷新。
+真实上屏（按刷新对齐）的数字没有测到，离屏数字不能外推成上屏结论（§9 U1）。
 
-片源：10 秒，30 fps，yuv420p BT.709，上半 `testsrc2`、下半 `mandelbrot`，GOP 60。
-完整命令、原始输出和复现方法见 `spikes/a-video-to-gpui/README.md` 与 `spikes/b-audio-sync/README.md`；
+片源：六个 10 秒的 MP4，yuv420p BT.709，上半 `testsrc2`、下半 `mandelbrot`，GOP 2 秒；四个 30 fps，两个 4K60。
+完整命令、原始输出、复现方法和各数字的口径见 `spikes/a-video-to-gpui/README.md` 与 `spikes/b-audio-sync/README.md`；
 一轮完整运行的输出在 `docs/evidence/spike-a-run.log`、`docs/evidence/spike-b-run.log`。
 
-| 片源 | 只解码（fps / 进程 CPU%） | GPUI 全管线离屏、不限速（fps / CPU%） | GPUI 全管线离屏、30 fps 网格（fps / CPU%） |
+| 片源 | 只解码（fps / 进程 CPU%） | GPUI 全管线离屏、不限速（fps / CPU%） | 模拟播放，60 Hz 网格（fps / 进程 CPU%） |
 | --- | ---: | ---: | ---: |
-| H.264 1080p（13.2 Mbps） | 1016 / 736% | 155 / 533% | 30.0 / 118% |
-| HEVC 1080p（11.7 Mbps） | 774 / 636% | 149 / 637% | 30.0 / 113% |
-| H.264 4K（44.0 Mbps） | 235 / 615% | 55 / 671% | 29.6 / 332% |
-| HEVC 4K（40.5 Mbps） | 212 / 728% | 53 / 784% | 29.6 / 407% |
-| 只有 GPUI（合成帧 1080p，不解码） | — | 248 / 83% | — |
-| 只有 GPUI（合成帧 4K，不解码） | — | 94 / 85% | — |
+| H.264 1080p30（13.2 Mbps） | 985 / 721% | 159.2 / 525% | 30.00 / 36% |
+| HEVC 1080p30（11.7 Mbps） | 772 / 629% | 154.1 / 627% | 30.00 / 37% |
+| H.264 4K30（44.0 Mbps） | 235 / 604% | 56.5 / 657% | 30.00 / 76% |
+| HEVC 4K30（40.5 Mbps） | 215 / 712% | 56.1 / 762% | 30.00 / 85% |
+| H.264 4K60（72.7 Mbps） | 235 / 578% | — | 60.00 / 143% |
+| HEVC 4K60（68.0 Mbps） | 225 / 706% | — | 60.00 / 163% |
+| 只有 GPUI（合成帧 1080p，不解码） | — | 252.7 / 82% | — |
+| 只有 GPUI（合成帧 4K，不解码） | — | 94.8 / 85% | — |
 
-CPU% 以一个核为 100%，整机是 1000%。「30 fps 网格」= 定时器每 33.3 ms 出一帧，是锁屏下最接近真实播放的测法。
-同一个矩阵跑了四轮（后三轮的输出在 `docs/evidence/earlier-runs/`）：同一档的帧率出入不超过 4%，CPU% 不超过 6%。
+CPU% 以一个核为 100%，整机是 1000%。三列的意思：
 
-每帧耗时（p50，ms，Release）的量级，足够做设计判断：
+- **只解码**：不开窗口，媒体这一侧跑满时的吞吐（预热不计入）。它回答「解码自己有多快」，不代表播放时的负载。
+- **不限速**：解码与 GPUI 全管线背靠背跑，每帧渲染并读回像素，是这条**测量管线**的上限（读回是测量开销，真实播放没有）。
+- **模拟播放**：定时器每 16.67 ms 敲一拍，每一拍按时间戳挑该显示的帧，解码线程被有界队列节流。这是锁屏下最接近真实播放的测法，
+  CPU% 就是播放这个片源的代价；它不读回像素、不等显示器。
 
-| 阶段 | 1080p | 4K |
-| --- | ---: | ---: |
-| `sws_scale` YUV420P → BGRA（解码线程） | 0.4–0.5 | 1.4–1.8 |
-| `pack`（按 stride 打包成紧凑缓冲，解码线程） | 0.55–0.6 | 2.3–2.6 |
-| `paint_image`（GPUI：建专用纹理 + CPU → GPU 拷贝，UI 线程） | 0.9–1.1（合成帧 0.78） | 4.4–5.0（合成帧 2.9） |
-| GPUI 整帧（render → paint 结束，UI 线程） | 0.9–1.1 | 4.5–5.0 |
-| `render_to_image`（GPU 渲染 + 读回，只有离屏测量才有） | 5.2–6.2 | 12.3–13.1 |
+**读法**：软件路径做**单轨**播放，1080p30、4K30、4K60 都跟得上（每次运行都一拍不差），代价分别是整机的 3.6–3.7%、
+7.6–8.5%、14.3–16.3%。
+每显示一帧的进程 CPU 时间随分辨率跳（1080p 约 12.1–12.2 ms，4K 约 23.9–28.3 ms），和片源帧率基本无关，
+所以播放的 CPU% ≈ 每帧成本 × 帧率。硬解与零拷贝是为了多轨叠加、调色的余量和功耗（§4.3），不是因为单轨放不动。
 
-读法：4K30 时 UI 线程每 33.3 ms 里只忙约 5 ms，余量很大；吃 CPU 的是解码（约 5–7 个核）和颜色转换。
-也就是说**软件路径的 4K30 播放可行，4K60 与多轨叠加不可行**，那需要硬解（省掉解码的核）和零拷贝显示（省掉 sws / pack / 上传）。
+同一档在不同轮之间的出入：不限速的各行跑了六轮，帧率最大出入 5.7%、CPU% 最大出入 4.0%；
+「只解码不计预热」和「模拟播放」的现行口径各只有两轮，CPU% 出入分别是 2.5% 和 1.3%。都相对最终一轮，明细在 `docs/evidence/earlier-runs/`。
+
+每帧耗时（模拟播放，p50，ms，Release）的量级，足够做设计判断：
+
+| 阶段 | 1080p30 | 4K30 | 4K60 |
+| --- | ---: | ---: | ---: |
+| `sws_scale` YUV420P → BGRA（解码线程） | 0.60–0.67 | 1.43 | 1.43 |
+| `pack`：按 stride 打包成紧凑缓冲（解码线程） | 0.60–0.66 | 2.26–2.29 | 2.29–2.33 |
+| `paint_image`：建专用纹理 + CPU → GPU 拷贝（UI 线程） | 1.25–1.40 | 3.93–3.97 | 4.00–4.02 |
+| GPUI 整帧（render → paint 结束，UI 线程） | 0.81–0.82 | 3.16 | 4.01–4.04 |
+| 进程 CPU 时间 / 显示一帧（ms） | 12.1–12.2 | 25.3–28.3 | 23.9–27.2 |
+
+UI 线程在 4K60 下每 16.7 ms 里忙约 4.0 ms，余量很大；
+吃 CPU 的是软件解码和颜色转换（解码线程加 libavcodec 的工作线程），不在 GPUI 这一侧。
+只造帧不解码时 `paint_image` 是 1080p 0.76 ms、4K 2.81 ms，放进全管线后涨到
+1080p 1.25–1.40 ms、4K 3.93–4.02 ms（和解码线程抢内存带宽）。
 
 音画同步（Spike B，60 秒，定时模式，WAV / AAC-MP4 / AAC-ADTS 三组）：播放头时刻与「帧完成那一刻听到的时刻」之差
-均值 -0.2 ms，|误差| 中位数 0.5–0.6 ms、p95 2.1–2.2 ms、p99 3.0–3.1 ms；
-首末十分之一窗口的均值差 ≤ 0.05 ms（无漂移）；音频回调间隔的抖动 p95 0.01 ms、最大 0.06 ms。
-这是管线自己的精度，不含显示管线，细节与口径见 Spike B 的 README。
+均值 −0.23 至 −0.22 ms，|误差| 中位数 0.49–0.66 ms、p95 1.97–2.15 ms、p99 2.76–3.24 ms；
+音频回调间隔的抖动 p95 0.01 ms、最大 0.04–0.07 ms。
+**这个误差量的是每帧相对音频时钟的抖动**：两边出自同一个每次回调重新锚定的时钟，设备时钟的常量偏差在相减时抵消，
+所以它既不说明绝对对齐，也不能把「首末无漂移」当作音画同步的验证（§4.4、§9 U2）；它也不含显示管线。
+五轮之间 p95 的出入在 0.2 ms 内（`docs/evidence/earlier-runs/`）。
 
 ## 6. 分期路线图与可度量验收标准
 
 每期的「完成」都要求：行为达成 + 四门禁全绿 + 证据入库 + 未验证项写明（`AGENTS.md` §10）。
+P1 的数字验收之前先做四项前置，顺序见表后。
 性能类指标统一在 Release 构建、同一台基准机器、**未锁屏**会话下测，命令写进对应 spike 或 `scripts/`。
 
 | 期 | 范围 | 可度量验收标准 |
@@ -262,6 +334,14 @@ CPU% 以一个核为 100%，整机是 1000%。「30 fps 网格」= 定时器每 
 | **P2** | 调色 / 转场 / 变速 / 叠加 | **合成器**：3 层 4K 叠加 + LUT + 变换实时播放 ≥ 30 fps 无丢帧；10 种混合模式对 CPU 参考实现 PSNR ≥ 40 dB。**调色**：曝光 / 对比 / 白平衡 / 饱和度、`.cube` LUT、内置 looks，与原版同参数输出 ΔE2000 平均 ≤ 2（50 帧样本）。**转场**：叠化、黑场、划像，边界帧误差 ≤ 1 帧。**变速**：0.1×–8× + 速度曲线，音调保持（变速 2× 时基频误差 < 1%）。**叠加**：ProRes 4444 与 HEVC alpha 正确合成（alpha 渐变误差 ≤ 2/255）。**倒放**：10 秒 4K 片倒放准备 < 2 秒 |
 | **P3** | 音频 + 内容搜索 | **音频**：多轨混音、独奏 / 静音、电平表（与离线测量误差 ≤ 0.5 dB）、波形；3 段 EQ + 低切（幅频响应与设计值误差 ≤ 0.5 dB）；响度拉平（片段间 LUFS 极差 < 1 LU）。**搜索**：场景标签在 50 个人工标注样本上准确率 ≥ 80%；转写在 1 分钟中英文样本上 WER ≤ 15%；后台索引速度 ≥ 5× 实时。**Voice Isolation**：仅 macOS 可用时提供，其它平台在 UI 中标明不可用 |
 | **P4** | Magic / MCP | **本地规划器**：20 条固定提示词的测试集，生成的计划与期望一致 ≥ 18 条；每条 < 200 ms。**MCP**：约 50 个工具；`initialize` / `tools/list` / `tools/call` 协议测试全过；只绑 `127.0.0.1` 且校验 `Host` / `Origin`；非导出类工具调用 < 50 ms；每次代理编辑是独立的一步撤销。**外部 AI**：做成默认关闭的可选插件，不内置任何付费服务调用 |
+
+**P1 的前置顺序**（评审 D-7）：下面四件事 Phase 0 都没有做，而 P1 的数字验收依赖它们，所以排在数字验收之前，按这个顺序做：
+① U1 上屏补测——在解锁会话里跑两个 spike 的上屏模式，拿到帧率与同步误差的基线；
+② U2 音频延迟的物理校准——它决定「同步误差」该怎么量（Spike B 的指标对常量偏差不敏感，§4.4）；
+③ 硬解 spike——FFmpeg 的 VideoToolbox 后端：seek、多路解码、丢帧率，对照 §5 的软解基线；
+④ 时间线画布 spike（R4）——500 个片段下的帧时间。
+验收用的片源换成 ≥ 60 s、不循环的（Phase 0 的片源只有 10 s，循环处要重新打开文件）。
+
 
 ## 7. 明确跨平台做不到的，以及回退
 
@@ -284,19 +364,22 @@ CPU% 以一个核为 100%，整机是 1000%。「30 fps 网格」= 定时器每 
 | FFmpeg 库（`libavcodec`、`libavformat`、`libavutil`、`swscale`、`swresample`） | LGPL-2.1+ | **动态链接**（现状）或独立进程：用户可自行替换 FFmpeg；分发时附 LGPL 文本、版权声明与 FFmpeg 源码获取方式（原版 `Vendor/ffmpeg/README.md` 的做法） |
 | **不能启用的部分** | GPL / non-free | `--enable-gpl`（libx264、libx265、libvmaf、libpostproc 等）、`--enable-nonfree`。**注意：Homebrew 的 ffmpeg 是 `--enable-gpl` 构建**（本机 `ffmpeg -version` 可见 libx264 / libx265 / libvmaf）。开发期动态链接它没有把 GPL 代码并入本仓库，但**发布包必须换成本仓库自己构建的 LGPL 版 FFmpeg**（参照原版 `scripts/build-ffmpeg.sh`：不开 GPL / non-free） |
 | 测试片源 | — | Spike A 的片源是用 Homebrew ffmpeg（含 libx264 / libx265）**生成**的测试数据，不是链接进来的代码，也不入库（`.media/` 被忽略） |
-| GPUI | Apache-2.0 | 保留 NOTICE；无 copyleft 义务 |
+| GPUI（`gpui`、`gpui_platform` 及其平台 crate） | Apache-2.0 | 保留 NOTICE 与版权声明；无 copyleft 义务 |
 | cpal | Apache-2.0 | 同上 |
+| FFmpeg 的 Rust 绑定 `ffmpeg-next 9.1.0`、`ffmpeg-sys-next 9.1.1` | WTFPL | 无署名义务；随发布物分发时列出即可 |
+| 其余直接依赖：`image`（MIT OR Apache-2.0）、`anyhow`、`libc`、`smallvec`、`log`（均为 MIT OR Apache-2.0） | 宽松许可 | 发布前用 `cargo license` 一类的工具对全量依赖树再核一遍，生成第三方声明 |
 | 专利 | — | H.264 / H.265 / AAC 涉及专利池许可，属发布方责任，本文不构成法律意见 |
 
 ## 9. 风险与未验证
 
 | # | 事项 | 影响 | 计划 |
 | --- | --- | --- | --- |
-| U1 | **真实上屏的同步与帧率没测到**：验证时会话锁屏，GPUI 不给刷新回调，`screencapture` 也失败。vsync 对齐的播放、显示管线延迟、ProMotion 下的帧节奏都只有设计没有数据 | P1 的「丢帧率 / 同步误差 p95 ≤ 1 帧」验收必须在解锁会话里补测 | P1 第一周：解锁状态下跑 `--mode realtime/max/upload` 与 `--mode live` |
-| U2 | **音频输出延迟的绝对值没有物理验证**：7.58 ms 来自 CoreAudio 属性，换设备（蓝牙 150–300 ms）要重新读；「听到」的时刻没有用录音回路验证 | 音画常量偏移可能差一个缓冲（±5 ms） | P1：用虚拟音频设备或手机录像做一次端到端校准 |
-| U3 | Windows / Linux 全部未验证（没有机器） | 硬解、字体、窗口行为都可能不同 | P1 结束前在两台机器上各跑一遍门禁与 Spike A |
+| U1 | **真实上屏的同步与帧率没测到**：验证时会话锁屏，GPUI 不给刷新回调，`screencapture` 也失败。vsync 对齐的播放、显示管线延迟（`nextDrawable`、present）、ProMotion 下的帧节奏都只有设计没有数据；§5 的离屏数字不能外推成上屏结论 | P1 的「丢帧率 / 同步误差 p95 ≤ 1 帧」验收必须在解锁会话里补测 | P1 的第一项：解锁状态下跑 `--mode realtime/max/upload` 与 `--mode live`，数字写进两个 README |
+| U2 | **音频输出延迟的绝对值没有物理验证**：7.58 ms 来自 CoreAudio 属性，换设备（蓝牙 150–300 ms）要重新读；Windows / Linux 上设备延迟和安全偏移目前按 0 计（§4.4）。Spike B 的同步误差对时钟模型的常量偏差不敏感，所以「p95 2 ms」说的是抖动，不是绝对对齐 | 音画常量偏移可能差一个缓冲（±5 ms） | P1：用虚拟音频设备或手机录像做一次端到端校准；补 WASAPI / ALSA 的延迟查询 |
+| U3 | Windows / Linux 全部未验证（没有机器） | 硬解、字体、窗口行为都可能不同；Linux 需要的 `x11` / `wayland` 特性（`AGENTS.md` §11 第 7 条）只按 GPUI 源码核对过 | P1 结束前在两台机器上各跑一遍门禁与 Spike A |
 | R1 | GPU 合成器（P2）是最大的移植风险：原版 478 行的 `AVVideoCompositing` + CoreImage 要换成自研管线 | P2 排期 | P1 期间先做 wgpu / Metal 的 LUT + 混合模式原型 spike |
 | R2 | GPUI 0.3.0 仍是 pre-1.0，每个版本都可能破坏 API | 升级成本 | 版本钉死；升级当作独立任务，先跑 spike 与门禁 |
 | R3 | Windows / Linux 的零拷贝显示路径需要 GPUI 暴露设备或图集接口 | 这两个平台可能长期停在 CPU 上传 | P2 评估「子窗口交换链」与「向 GPUI 提 PR」 |
-| R4 | 时间线画布性能：GPUI 里画上千个片段没测过 | 交互流畅度 | P1 第一个 spike |
+| R4 | 时间线画布性能：GPUI 里画上千个片段没测过 | 交互流畅度 | P1 的四项前置里排第四（§6），在它之前先锁住播放的基线 |
 | R5 | 跨平台字体与文本排版（标题、字幕）与原版 CoreText 不一致 | 导出像素对齐 | P1 末评估 `cosmic-text` / `swash` |
+| R6 | 帧缓冲没有池化：spike 每帧新分配一块 BGRA（4K 33 MB），4K60 下约 2 GB/s 的分配器流量没有单独计量（评审 A-8） | P1 播放器的帧率与抖动 | P1 播放器的前置项：按分辨率分档的帧池，帧不再被引用时归还；量出分配器开销 |

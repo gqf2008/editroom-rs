@@ -339,6 +339,9 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets -j 8 -- -D 
 5. **并发上限**：所有 cargo 命令 `-j 8`（机器上还有别的会话）。
 6. **GPUI 必须带 `font-kit`**：`gpui_platform = { features = ["font-kit"] }`。少了它 macOS 上窗口里**不出任何文字**，
    GPUI 只写一条 WARN 日志。
+7. **Linux 还要带 `x11` 和 `wayland`**：`gpui_platform` 这个门面 crate 在 Linux 上默认既不带窗口后端也不带文本系统，
+   所以每个用 GPUI 的 crate 都有一段 `[target.'cfg(target_os = "linux")'.dependencies]` 把这两个特性打开。
+   少了它们，Linux 上能编译，但开不了窗口、没有文字。这一条是按 GPUI 0.3.0 的源码核对出来的，**还没有在 Linux 机器上验证**。
 
 ### 门禁与索引（§3、§8 的落地）
 
@@ -362,8 +365,15 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets -j 8 -- -D 
 - **锁屏时没有刷新回调**：GPUI 在窗口被遮挡（锁屏、显示器休眠、被盖住）时暂停该窗口的 display link，
   依赖 `request_animation_frame` 的循环一帧都不会跑；`screencapture` 也会失败（`could not create image from window`）。
   需要真实上屏的测量（Spike A 的 `realtime` / `max` / `upload`，Spike B 的 `live`）必须在**已解锁**的会话里做；
-  锁屏时用离屏模式（`offscreen` / `timer`）并把差异写进结果。
+  锁屏时用离屏模式（Spike A 的 `offscreen`、`offscreen --pace-fps 60`，Spike B 的 `timer`）并把差异写进结果。
+- **离屏数字不能外推成上屏结论**：离屏少了按刷新对齐、`nextDrawable` 等待和 present，有的测法还省掉像素读回，合起来是多是少没有数据。
+- **查锁屏状态**看 `ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -` 里的 `CGSSessionScreenIsLocked`；
+  `ioreg -n IOHIDSystem` 没有这个键，不能拿「那里查不到」当成已解锁。
+- **量播放的代价时，解码要跟着播放的节奏走**（每一拍按时间戳选帧，解码线程被有界队列节流）。让解码空转的测法会把 CPU% 抬高好几倍：
+  同样的 4K30 片源，旧测法报 332–407%，按播放节奏是 76–85%。
+- **每个百分数都写明口径**（测量窗口还是整个生命周期，进程还是线程）；口径不同的数不能相减，也不能并排成一张分解表。
 - 性能数字必须能用 `spikes/*/README.md` 里的命令复现；报告里写明机器、会话状态（锁屏 / 未锁）、命令和原始输出。
+  README 正文里的数字从运行的 `RESULT_JSON` 行生成或逐项核对，不手抄。
 - 跑性能测量时不要同时编译或跑别的重负载；有并发负载时在结果里注明。
 
 ### 文档地图

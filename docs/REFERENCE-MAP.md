@@ -191,7 +191,7 @@ Rust 版要自己造这一层（见 `ARCHITECTURE.md` 的媒体引擎一节）�
 | 标记、入出点 | `EditorModel` | 保留 | P1 |
 | 分割、波纹删除、闭合间隙、分离音频、复制、冻结帧、倒放 | `EditorModel` / `Reverser` | 保留；倒放需要逆向解码器 | P1（倒放 P2） |
 | 文本与纯色、多轨道 | `CompositionBuilder` / `TextRenderer` | 替换为自研合成器 + 文本排版 | P1（基础）/ P2 |
-| 透明叠加（ProRes 4444、HEVC alpha） | `TimelineCompositor` | FFmpeg 解码 alpha（`libkvazaar`/`hevc` yuva420p / prores 4444）+ 合成器 | P2 |
+| 透明叠加（ProRes 4444、HEVC alpha） | `TimelineCompositor` | ProRes 4444 走 FFmpeg 软解（`prores`，输出 yuva444p10le）；带 alpha 的 HEVC 在 macOS 走 VideoToolbox，其它平台没有软解路径（FFmpeg 的 `hevc` 解码器不出 alpha 平面，`libkvazaar` 是编码器），回退为不支持 | P2 |
 | 可编辑快捷键 | `Shortcuts` | 保留 + GPUI 键绑定 | P1 |
 | 调色（LUT、曝光、对比、白平衡、饱和度）、复制粘贴调色 | `ColorGrade` + `CIColorCube` | 替换为合成器着色器 | P2 |
 | 速度曲线 | `SpeedRamp` | 保留 + 变速解码 / 音频重采样 | P2 |
