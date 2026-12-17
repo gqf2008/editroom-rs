@@ -31,7 +31,7 @@ impl Mode {
             "realtime" => Ok(Self::Realtime),
             "max" => Ok(Self::Max),
             "offscreen" => Ok(Self::Offscreen),
-            _ => bail!("unknown mode {value:?} (decode | upload | realtime | max)"),
+            _ => bail!("unknown mode {value:?} (decode | offscreen | realtime | max | upload)"),
         }
     }
 

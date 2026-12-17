@@ -385,6 +385,19 @@ mod tests {
     /// old u32 clamp used to lose.
     const MICROSECOND: f64 = 1e-6;
 
+    /// A clock whose origin is already in the past. A callback landing on
+    /// the same clock tick as `Clock::new` would leave its anchor at 0,
+    /// which `heard_seconds` takes for "no callback yet"; the stream takes
+    /// milliseconds to start, so that cannot happen in a run, but it does
+    /// in a test that calls back right away.
+    fn clock_past_origin(rate: u32, latency_frames: f64) -> Clock {
+        let clock = Clock::new(rate, latency_frames);
+        while Instant::now() == clock.origin {
+            std::hint::spin_loop();
+        }
+        clock
+    }
+
     /// `origin + the anchor of the last callback + lead`
     fn moment(clock: &Clock, lead: Duration) -> Instant {
         let anchor = clock.last_callback_nanos.load(Ordering::SeqCst);
@@ -393,7 +406,7 @@ mod tests {
 
     #[test]
     fn heard_time_is_anchored_to_the_callback() {
-        let clock = Clock::new(48_000, 364.0);
+        let clock = clock_past_origin(48_000, 364.0);
         assert_eq!(clock.heard_seconds(Instant::now()), 0.0);
         clock.on_callback(256);
         let now = moment(&clock, Duration::ZERO);
@@ -411,10 +424,15 @@ mod tests {
     /// through a u32, so the position silently stopped 4.29 s after it.
     #[test]
     fn heard_time_extrapolates_past_u32_nanoseconds() {
-        let clock = Clock::new(48_000, 0.0);
+        let clock = clock_past_origin(48_000, 0.0);
         clock.on_callback(256);
         let later = moment(&clock, Duration::from_secs(5));
-        assert!((clock.heard_seconds(later) - (5.0 + 256.0 / 48_000.0)).abs() < MICROSECOND);
+        let heard = clock.heard_seconds(later);
+        let expected = 5.0 + 256.0 / 48_000.0;
+        assert!(
+            (heard - expected).abs() < MICROSECOND,
+            "heard {heard:.9}, expected {expected:.9}"
+        );
     }
 
     /// Regression (review C): the callback must not allocate. Past its fixed

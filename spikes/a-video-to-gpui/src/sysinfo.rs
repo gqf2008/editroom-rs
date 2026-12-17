@@ -51,9 +51,15 @@ pub fn process_cpu_time() -> Duration {
     }
 }
 
+/// Whether `thread_cpu_time` is a real clock on this platform.
+pub const THREAD_CPU_TIME_AVAILABLE: bool = cfg!(any(
+    target_os = "macos",
+    all(target_os = "linux", not(target_os = "android"))
+));
+
 /// CPU time (user + system) consumed by the calling thread so far.
 ///
-/// Zero on platforms this spike has no thread clock for (Windows here).
+/// Zero on platforms without a thread clock (see `THREAD_CPU_TIME_AVAILABLE`).
 pub fn thread_cpu_time() -> Duration {
     #[cfg(any(
         target_os = "macos",

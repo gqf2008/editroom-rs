@@ -27,7 +27,8 @@ pub struct Report {
     /// The same divided by the machine's logical CPUs.
     cpu_machine_pct: f64,
     /// CPU of the thread that calls libavcodec (demux, sws, pack), one core = 100 %.
-    cpu_decoder_pct: f64,
+    /// `None` where the platform gives the spike no per-thread CPU clock.
+    cpu_decoder_pct: Option<f64>,
     logical_cpus: usize,
     /// Time from process start to the first frame painted (GUI modes).
     first_frame_ms: Option<f64>,
@@ -122,7 +123,8 @@ impl Report {
             samples,
             cpu_process_pct,
             cpu_machine_pct: cpu_process_pct / logical_cpus as f64,
-            cpu_decoder_pct: pct(decode.cpu, decode.wall),
+            cpu_decoder_pct: sysinfo::THREAD_CPU_TIME_AVAILABLE
+                .then(|| pct(decode.cpu, decode.wall)),
             logical_cpus,
             first_frame_ms,
             pace_fps,
@@ -300,7 +302,7 @@ impl Report {
                 self.pace_fps
             );
             println!(
-                "grid              {} ticks: {} repeats (nothing new due), {} skipped (superseded before display), {} overruns (frame not ready for the next tick), {} late ticks",
+                "grid              {} ticks: {} repeats (the previous frame shown again), {} skipped (superseded before display), {} overruns (frame not ready for the next tick), {} late ticks",
                 self.vsyncs,
                 self.repeats(),
                 self.dropped,
@@ -350,22 +352,30 @@ impl Report {
             self.cpu_process_pct, self.cpu_machine_pct, self.logical_cpus,
         );
         // Not a decomposition of the line above, so it is reported apart.
+        // Without a per-thread CPU clock this would print a zero that reads
+        // as "the decoder thread did no work".
         let (scope, _) = self.decoder_thread_scope();
-        println!(
-            "decoder_thread_pct {:.1}   (the thread that calls libavcodec, {scope}; the frame-thread workers are inside the process figure)",
-            self.cpu_decoder_pct
-        );
+        match self.cpu_decoder_pct {
+            Some(pct) => println!(
+                "decoder_thread_pct {pct:.1}   (the thread that calls libavcodec, {scope}; the frame-thread workers are inside the process figure)"
+            ),
+            None => println!(
+                "decoder_thread_pct n/a     (this platform gives the spike no per-thread CPU clock)"
+            ),
+        }
         if self.args.mode.needs_window() {
             println!(
                 "cpu_ms_per_frame  {:.2}   (process CPU per frame shown)",
                 self.cpu_ms_per_frame()
             );
         }
-        if self.args.mode == Mode::Realtime {
+        // Live and emulated playback: whether the picture keeps up with the
+        // timeline, which the grid counters above do not tell.
+        if self.args.mode == Mode::Realtime || self.pace_fps > 0.0 {
             let due = self.samples.lateness.summary();
             println!(
-                "lateness_ms       mean {:.1}, p95 {:.1}, max {:.1}   (timeline clock minus pts when painted)",
-                due.mean, due.p95, due.max
+                "lateness_ms       mean {:.1}, p50 {:.1}, p95 {:.1}, max {:.1}   (timeline clock minus the pts of each new frame when it was painted)",
+                due.mean, due.p50, due.p95, due.max
             );
         }
         println!("{:-<80}", "");
@@ -417,7 +427,7 @@ impl Report {
             self.display_fps()
         };
         format!(
-            "RESULT_ROW {}|{}|{}|{:.1}|{:.0}|{:.1}|{:.1}|{}|{}|{}|{}|{}",
+            "RESULT_ROW {}|{}|{}|{:.1}|{:.0}|{}|{:.1}|{}|{}|{}|{}|{}",
             self.args.label,
             self.args.mode.name(),
             if self.pace_fps > 0.0 {
@@ -427,7 +437,8 @@ impl Report {
             },
             fps,
             self.cpu_process_pct,
-            self.cpu_decoder_pct,
+            self.cpu_decoder_pct
+                .map_or("n/a".to_string(), |pct| format!("{pct:.1}")),
             self.cpu_ms_per_frame(),
             p50(self.sws().summary()),
             p50(self.pack().summary()),
@@ -484,11 +495,13 @@ impl Report {
         );
         let _ = write!(
             out,
-            ",\"cpu_process_pct\":{:.2},\"cpu_machine_pct\":{:.2},\"cpu_decoder_thread_pct\":{:.2},\"cpu_decoder_thread_scope\":\"{}\",\"logical_cpus\":{}",
+            ",\"cpu_process_pct\":{:.2},\"cpu_machine_pct\":{:.2},\"cpu_decoder_thread_pct\":{},\"cpu_decoder_thread_scope\":\"{}\",\"logical_cpus\":{}",
             self.cpu_process_pct,
             self.cpu_machine_pct,
-            self.cpu_decoder_pct,
-            self.decoder_thread_scope().1,
+            self.cpu_decoder_pct
+                .map_or("null".to_string(), |pct| format!("{pct:.2}")),
+            self.cpu_decoder_pct
+                .map_or("n/a", |_| self.decoder_thread_scope().1),
             self.logical_cpus
         );
         let _ = write!(

@@ -372,7 +372,11 @@ impl RunState {
         };
         self.samples.paint.push(paint_ms);
         self.samples.pipeline.push(millis(paint_done - shown.done));
-        if self.args.mode == Mode::Realtime {
+        // Live and emulated playback: how far the timeline clock is ahead of
+        // the frame it shows. The grid counters of a paced run watch the
+        // ticks; a decode that steadily runs a few frames behind the clock
+        // would keep every one of them clean.
+        if self.args.mode == Mode::Realtime || self.pace_interval.is_some() {
             self.samples
                 .lateness
                 .push((self.timeline_clock(started) - shown.pts) * 1000.0);
