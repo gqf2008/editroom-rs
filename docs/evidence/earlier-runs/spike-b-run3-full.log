@@ -1,0 +1,113 @@
+# docs/evidence/spike-b-run.log
+# 第一部分：spikes/b-audio-sync/run_all.sh 的标准输出与标准错误（原样）。
+# 第二部分：它写到 spikes/b-audio-sync/results/spike-b-20261217-234528.log 的完整内容：每个运行的整份报告、RESULT_ROW 与 RESULT_JSON 行。
+# 运行时间：2026-12-17 23:48:44；会话状态：锁屏。
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.77s
+RESULT_ROW beeps-wav|timer|3599|-0.22|0.58|2.17|3.10|10.43|-0.04|7.58|256|0.18|6.58|16.66|-
+RESULT_ROW beeps-m4a|timer|3600|-0.22|0.56|2.24|3.11|3.98|0.03|7.58|256|0.19|6.65|16.64|0.00
+RESULT_ROW beeps-adts|timer|3600|-0.21|0.53|2.09|2.99|4.37|0.05|7.58|256|0.18|6.60|16.66|-21.38
+RESULT_ROW beeps-wav|live|-|exit 2|-|-|-|-|-|-|-
+
+full reports: /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/results/spike-b-20261217-234528.log
+sync error = playhead time minus the audio heard the moment the frame is ready (ms); |e| percentiles
+latency    = buffer + device latency + safety offset read from the audio device (ms)
+cb frames  = frames per audio callback; draw/render/interval = p50 ms; exit N = the run could not be made (2 = live mode got no refresh callbacks)
+
+input        mode   frames     mean     p50     p95     p99     max    drift  latency    cb    draw  render interval   offset
+beeps-wav    timer    3599    -0.22    0.58    2.17    3.10   10.43    -0.04     7.58   256    0.18    6.58    16.66        -
+beeps-m4a    timer    3600    -0.22    0.56    2.24    3.11    3.98     0.03     7.58   256    0.19    6.65    16.64     0.00
+beeps-adts   timer    3600    -0.21    0.53    2.09    2.99    4.37     0.05     7.58   256    0.18    6.60    16.66   -21.38
+beeps-wav    live        -   exit 2       -       -       -       -        -        -     -                                  
+exit=0
+
+===== full reports: results/spike-b-20261217-234528.log =====
+spike-b-audio: saved /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/results/spike-b-timer-frame.png at playhead 5.113 s
+== spike-b-audio · timer · beeps-wav ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/.media/beeps-48000.wav · 48000 Hz · 2 ch · 65.00 s (decoded with FFmpeg)
+device:  MacBook Air扬声器 · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           7.58   (buffer 256 + device 60 + safety 48 frames)
+run:     frame period 16.66 ms · warm-up 3.0 s · measured 60.00 s · 3599 frames · 11836 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean -0.22 · |e| p50 0.58 · p95 2.17 · p99 3.10 · max 10.43
+                     (playhead time minus audio heard the moment the frame is rendered; no display pacing)
+drift_ms             -0.039   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                   3780     0.20     0.18     0.45     0.65     1.08
+render                 3780     6.18     6.58     7.73     8.37     8.91
+frame interval         3778    16.67    16.66    18.78    19.49    39.97
+callback jitter       11835     0.00    -0.00     0.01     0.02     0.06
+RESULT_ROW beeps-wav|timer|3599|-0.22|0.58|2.17|3.10|10.43|-0.04|7.58|256|0.18|6.58|16.66|-
+RESULT_JSON {"label":"beeps-wav","mode":"timer","measured_s":60.000,"frames":3599,"callbacks":11836,"device":"MacBook Air扬声器","sample_rate":48000,"buffer_frames":256,"latency_frames":364,"latency_ms":7.583,"decode_offset_ms":null,"sync_error_ms":{"mean":-0.217,"abs_p50":0.580,"abs_p95":2.173,"abs_p99":3.105,"abs_max":10.429},"drift_ms":-0.0385,"draw_ms":{"n":3780,"mean":0.205,"p50":0.179,"p95":0.449,"p99":0.655,"max":1.085},"render_ms":{"n":3780,"mean":6.179,"p50":6.583,"p95":7.735,"p99":8.365,"max":8.914},"interval_ms":{"n":3778,"mean":16.674,"p50":16.663,"p95":18.784,"p99":19.487,"max":39.970},"callback_jitter_ms":{"n":11835,"mean":0.000,"p50":-0.000,"p95":0.010,"p99":0.019,"max":0.057},"live_lead_ms":null,"timed_out":false,"never_painted":false}
+== spike-b-audio · timer · beeps-m4a ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/.media/beeps-48000.m4a · 48000 Hz · 2 ch · 65.00 s (decoded with FFmpeg)
+decode_offset_ms     +0.00   (first sample of the decode against /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/.media/beeps-48000.wav)
+device:  MacBook Air扬声器 · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           7.58   (buffer 256 + device 60 + safety 48 frames)
+run:     frame period 16.64 ms · warm-up 3.0 s · measured 60.00 s · 3600 frames · 11834 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean -0.22 · |e| p50 0.56 · p95 2.24 · p99 3.11 · max 3.98
+                     (playhead time minus audio heard the moment the frame is rendered; no display pacing)
+drift_ms             +0.034   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                   3781     0.22     0.19     0.46     0.68     1.06
+render                 3781     6.25     6.65     7.73     8.26     9.10
+frame interval         3779    16.67    16.64    18.76    19.79    22.93
+callback jitter       11833     0.00    -0.00     0.01     0.02     0.06
+RESULT_ROW beeps-m4a|timer|3600|-0.22|0.56|2.24|3.11|3.98|0.03|7.58|256|0.19|6.65|16.64|0.00
+RESULT_JSON {"label":"beeps-m4a","mode":"timer","measured_s":60.000,"frames":3600,"callbacks":11834,"device":"MacBook Air扬声器","sample_rate":48000,"buffer_frames":256,"latency_frames":364,"latency_ms":7.583,"decode_offset_ms":0.000,"sync_error_ms":{"mean":-0.223,"abs_p50":0.559,"abs_p95":2.243,"abs_p99":3.109,"abs_max":3.982},"drift_ms":0.0338,"draw_ms":{"n":3781,"mean":0.216,"p50":0.189,"p95":0.458,"p99":0.681,"max":1.062},"render_ms":{"n":3781,"mean":6.250,"p50":6.651,"p95":7.729,"p99":8.260,"max":9.099},"interval_ms":{"n":3779,"mean":16.668,"p50":16.644,"p95":18.762,"p99":19.789,"max":22.932},"callback_jitter_ms":{"n":11833,"mean":0.000,"p50":-0.000,"p95":0.008,"p99":0.019,"max":0.056},"live_lead_ms":null,"timed_out":false,"never_painted":false}
+[aac @ 0x7cd6cd4000] Estimating duration from bitrate, this may be inaccurate
+== spike-b-audio · timer · beeps-adts ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/.media/beeps-48000.aac · 48000 Hz · 2 ch · 65.02 s (decoded with FFmpeg)
+decode_offset_ms     -21.38   (first sample of the decode against /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/.media/beeps-48000.wav)
+device:  MacBook Air扬声器 · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           7.58   (buffer 256 + device 60 + safety 48 frames)
+run:     frame period 16.66 ms · warm-up 3.0 s · measured 60.00 s · 3600 frames · 11834 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean -0.21 · |e| p50 0.53 · p95 2.09 · p99 2.99 · max 4.37
+                     (playhead time minus audio heard the moment the frame is rendered; no display pacing)
+drift_ms             +0.049   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                   3781     0.21     0.18     0.46     0.65     1.27
+render                 3781     6.24     6.60     7.71     8.29     8.75
+frame interval         3779    16.67    16.66    18.83    19.68    22.05
+callback jitter       11833     0.00    -0.00     0.01     0.02     0.13
+RESULT_ROW beeps-adts|timer|3600|-0.21|0.53|2.09|2.99|4.37|0.05|7.58|256|0.18|6.60|16.66|-21.38
+RESULT_JSON {"label":"beeps-adts","mode":"timer","measured_s":60.000,"frames":3600,"callbacks":11834,"device":"MacBook Air扬声器","sample_rate":48000,"buffer_frames":256,"latency_frames":364,"latency_ms":7.583,"decode_offset_ms":-21.375,"sync_error_ms":{"mean":-0.215,"abs_p50":0.531,"abs_p95":2.089,"abs_p99":2.994,"abs_max":4.367},"drift_ms":0.0489,"draw_ms":{"n":3781,"mean":0.211,"p50":0.182,"p95":0.465,"p99":0.651,"max":1.272},"render_ms":{"n":3781,"mean":6.240,"p50":6.604,"p95":7.708,"p99":8.285,"max":8.747},"interval_ms":{"n":3779,"mean":16.668,"p50":16.664,"p95":18.832,"p99":19.677,"max":22.051},"callback_jitter_ms":{"n":11833,"mean":0.000,"p50":-0.000,"p95":0.009,"p99":0.019,"max":0.131},"live_lead_ms":null,"timed_out":false,"never_painted":false}
+== spike-b-audio · live · beeps-wav ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync/.media/beeps-48000.wav · 48000 Hz · 2 ch · 65.00 s (decoded with FFmpeg)
+device:  MacBook Air扬声器 · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           7.58   (buffer 256 + device 60 + safety 48 frames)
+run:     frame period 16.6667 ms · warm-up 3.0 s · measured 0.00 s · 0 frames · 977 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean +0.00 · |e| p50 0.00 · p95 0.00 · p99 0.00 · max 0.00
+                     (playhead time minus audio heard at paint: the lead drawn on purpose is 4.17 ms; add the display pipeline's own delay)
+drift_ms             n/a   (fewer than 20 frames)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                      0     0.00     0.00     0.00     0.00     0.00
+render                    0     0.00     0.00     0.00     0.00     0.00
+frame interval            1    10.34    10.34    10.34    10.34    10.34
+callback jitter         976     0.00    -0.00     0.01     0.02     0.03
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-b-audio: no complete measurement; live mode needs an unlocked session
+RESULT_ROW beeps-wav|live|-|exit 2|-|-|-|-|-|-|-
