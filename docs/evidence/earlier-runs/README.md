@@ -37,21 +37,21 @@
 六列依次是第一到第五轮和最终一轮。
 
 ```text
-h264-1080p30     offscreen   -      fps 153.5 / 150.5 / 155.2 / 154.9 / 152.2 / 159.2
-hevc-1080p30     offscreen   -      fps 150.5 / 145.3 / 149.2 / 148.9 / 148.2 / 154.1
-h264-4kp30       offscreen   -      fps 56.2 / 54.2 / 55.5 / 55.2 / 55.2 / 56.5
-hevc-4kp30       offscreen   -      fps 54.5 / 53.6 / 53.7 / 53.3 / 56.4 / 56.1
-synthetic-1080p  offscreen   -      fps 254.5 / 252.5 / 252.2 / 247.5 / 253.4 / 252.7
-synthetic-4k     offscreen   -      fps 94.2 / 92.9 / 94.2 / 94.1 / 94.6 / 94.8
-h264-1080p30     offscreen   -      cpu% 528 / 542 / 538 / 533 / 546 / 525
-hevc-1080p30     offscreen   -      cpu% 643 / 642 / 639 / 637 / 645 / 627
-h264-4kp30       offscreen   -      cpu% 667 / 672 / 669 / 671 / 657 / 657
-hevc-4kp30       offscreen   -      cpu% 786 / 786 / 785 / 784 / 785 / 762
-synthetic-1080p  offscreen   -      cpu% 83 / 83 / 82 / 83 / 82 / 82
+h264-1080p30     offscreen   -      fps 153.5 / 150.5 / 155.2 / 154.9 / 152.2 / 157.7
+hevc-1080p30     offscreen   -      fps 150.5 / 145.3 / 149.2 / 148.9 / 148.2 / 152.8
+h264-4kp30       offscreen   -      fps 56.2 / 54.2 / 55.5 / 55.2 / 55.2 / 56.8
+hevc-4kp30       offscreen   -      fps 54.5 / 53.6 / 53.7 / 53.3 / 56.4 / 56.5
+synthetic-1080p  offscreen   -      fps 254.5 / 252.5 / 252.2 / 247.5 / 253.4 / 255.4
+synthetic-4k     offscreen   -      fps 94.2 / 92.9 / 94.2 / 94.1 / 94.6 / 95.7
+h264-1080p30     offscreen   -      cpu% 528 / 542 / 538 / 533 / 546 / 521
+hevc-1080p30     offscreen   -      cpu% 643 / 642 / 639 / 637 / 645 / 622
+h264-4kp30       offscreen   -      cpu% 667 / 672 / 669 / 671 / 657 / 659
+hevc-4kp30       offscreen   -      cpu% 786 / 786 / 785 / 784 / 785 / 774
+synthetic-1080p  offscreen   -      cpu% 83 / 83 / 82 / 83 / 82 / 83
 synthetic-4k     offscreen   -      cpu% 85 / 85 / 85 / 85 / 85 / 85
 ```
 
-同一档的帧率在六轮之间的出入不超过 5.7%，CPU% 不超过 4.0%（都相对最终一轮，取各档里最大的一个）。
+同一档的帧率在六轮之间的出入不超过 5.7%，CPU% 不超过 4.8%（都相对最终一轮，取各档里最大的一个）。
 
 ### 模拟播放（60 Hz 网格）
 
@@ -68,7 +68,7 @@ h264-1080p30     offscreen   60Hz   cpu% 36 / 36
 hevc-1080p30     offscreen   60Hz   cpu% 37 / 37
 h264-4kp30       offscreen   60Hz   cpu% 77 / 76
 hevc-4kp30       offscreen   60Hz   cpu% 86 / 85
-h264-4kp60       offscreen   60Hz   cpu% 144 / 143
+h264-4kp60       offscreen   60Hz   cpu% 144 / 145
 hevc-4kp60       offscreen   60Hz   cpu% 165 / 163
 ```
 
@@ -77,18 +77,18 @@ hevc-4kp60       offscreen   60Hz   cpu% 165 / 163
 口径相同的只有第五轮和最终一轮；第五轮里解码器滞留的帧还没有经过颜色转换。
 
 ```text
-h264-1080p30     decode      -      fps 985.0 / 985.2
-hevc-1080p30     decode      -      fps 760.4 / 772.0
-h264-4kp30       decode      -      fps 237.0 / 234.9
-hevc-4kp30       decode      -      fps 214.8 / 215.5
-h264-4kp60       decode      -      fps 236.6 / 235.0
-hevc-4kp60       decode      -      fps 224.3 / 224.7
-h264-1080p30     decode      -      cpu% 737 / 721
+h264-1080p30     decode      -      fps 985.0 / 992.8
+hevc-1080p30     decode      -      fps 760.4 / 768.0
+h264-4kp30       decode      -      fps 237.0 / 236.6
+hevc-4kp30       decode      -      fps 214.8 / 218.3
+h264-4kp60       decode      -      fps 236.6 / 236.4
+hevc-4kp60       decode      -      fps 224.3 / 221.7
+h264-1080p30     decode      -      cpu% 737 / 726
 hevc-1080p30     decode      -      cpu% 633 / 629
-h264-4kp30       decode      -      cpu% 619 / 604
-hevc-4kp30       decode      -      cpu% 722 / 712
-h264-4kp60       decode      -      cpu% 585 / 578
-hevc-4kp60       decode      -      cpu% 705 / 706
+h264-4kp30       decode      -      cpu% 619 / 607
+hevc-4kp30       decode      -      cpu% 722 / 718
+h264-4kp60       decode      -      cpu% 585 / 577
+hevc-4kp60       decode      -      cpu% 705 / 697
 ```
 
 ### 旧的「30 fps 定时网格」测法
