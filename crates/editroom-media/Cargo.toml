@@ -1,0 +1,10 @@
+[package]
+name = "editroom-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Media engine for editroom-rs (decode, hardware acceleration, audio, timeline)"
+
+[dependencies]

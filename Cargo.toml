@@ -1,0 +1,55 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/editroom-app",
+    "crates/editroom-media",
+    "crates/editroom-export",
+    "spikes/a-video-to-gpui",
+    "spikes/b-audio-sync",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+authors = ["editroom-rs contributors"]
+# No remote and no repository URL by the Owner's decision. The project being
+# ported is https://github.com/robbietilton/Editroom (see docs/REFERENCE-MAP.md).
+
+[workspace.dependencies]
+editroom-media = { path = "crates/editroom-media" }
+editroom-export = { path = "crates/editroom-export" }
+
+# GPUI is pre-1.0 and ships breaking changes in every release: pin the exact version
+# and commit Cargo.lock. GPUI declares no MSRV; it tracks the latest stable Rust.
+gpui = { version = "=0.3.0" }
+# `font-kit` is what makes the macOS platform load system fonts: without it a
+# window renders no text at all (GPUI only logs a warning).
+gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+
+# FFmpeg bindings. LGPL-2.1-or-later: dynamic linking against the system FFmpeg
+# (avcodec/avformat/avutil/swscale/swresample). See docs/ARCHITECTURE.md §8.
+ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec", "format", "software-scaling", "software-resampling"] }
+
+anyhow = "1.0"
+
+# Dependencies of the spikes and of developer-only features; none of them is
+# used by the product crates yet.
+cpal = { version = "=0.18.2" }
+image = { version = "=0.25.10", default-features = false }
+libc = "0.2"
+smallvec = "1"
+log = "0.4"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+# Default settings on purpose: thin LTO + one codegen unit cost minutes per
+# build for a spike loop that spends its time in libavcodec and Metal anyway.
+# The spikes are measured with release binaries (spikes/*/run_all.sh build them).
+debug = "line-tables-only"

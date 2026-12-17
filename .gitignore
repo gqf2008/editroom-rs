@@ -1,0 +1,14 @@
+# Build products never live in the checkout (CARGO_TARGET_DIR is on the external disk).
+/target
+
+**/*.rs.bk
+.DS_Store
+*.log
+# ...except the gate and spike logs kept as evidence.
+!docs/evidence/**/*.log
+
+# Generated spike media (test clips, audio fixtures) and raw run outputs:
+# regenerate with spikes/*/gen_media.sh and spikes/*/run_all.sh.
+# The runs cited by the docs are copied into docs/evidence/ by hand.
+spikes/*/.media/
+spikes/*/results/

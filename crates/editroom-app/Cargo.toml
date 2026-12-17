@@ -1,0 +1,30 @@
+[package]
+name = "editroom-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Desktop shell for editroom-rs (GPUI)"
+
+[[bin]]
+name = "editroom-app"
+path = "src/main.rs"
+
+[features]
+default = []
+# Developer aid, not part of the product build: `--capture <png>` opens the
+# window, renders it offscreen and writes one frame as PNG. It needs GPUI's
+# `Window::render_to_image`, which lives behind its `test-support` feature.
+evidence = ["dep:image", "gpui_platform/test-support"]
+
+[dependencies]
+editroom-media.workspace = true
+editroom-export.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+image = { workspace = true, features = ["png"], optional = true }
+
+# Building the whole workspace unifies features, so a plain `cargo build
+# --workspace` links GPUI's test support into this binary through the spikes.
+# A product binary is built with `cargo build -p editroom-app --release`.
