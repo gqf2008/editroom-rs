@@ -1,4 +1,4 @@
-gates @ 2026-12-18 00:50:19 +0800 · HEAD 4e1fb1d · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+gates @ 2026-12-18 01:12:18 +0800 · HEAD cedff8c · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
 build            exit=0    0s  cargo build --workspace -j 8
 test             exit=0    0s  cargo test --workspace -j 8
@@ -9,6 +9,6 @@ clippy-evidence  exit=0    0s  cargo clippy -p editroom-app --features evidence 
 api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
 dup-ledger       exit=0    0s  python3 scripts/dup-ledger.py --check
 dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
-smoke            exit=0    2s  scripts/smoke.sh
+smoke            exit=0    1s  scripts/smoke.sh
 summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
 GATES GREEN
