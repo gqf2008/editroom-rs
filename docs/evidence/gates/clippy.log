@@ -1,6 +1,1 @@
-    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-media)
-    Checking editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui)
-    Checking editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync)
-    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-export)
-    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 1.16s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.19s

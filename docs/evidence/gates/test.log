@@ -1,9 +1,4 @@
-   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-export)
-   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-media)
-   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui)
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync)
-    Finished `test` profile [optimized + debuginfo] target(s) in 0.58s
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.12s
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-app/b2d70c72dd1968cb/out/editroom_app-b2d70c72dd1968cb)
 
 running 0 tests
@@ -26,15 +21,33 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-spike-a-video/45b660ad7f6e3fdf/out/spike_a_video-45b660ad7f6e3fdf)
 
-running 0 tests
+running 5 tests
+test decoder::tests::only_eagain_and_eof_are_retryable ... ok
+test stats::tests::no_samples_give_zeroes ... ok
+test stats::tests::percentiles_of_an_even_run ... ok
+test stats::tests::percentiles_of_an_odd_run ... ok
+test stats::tests::samples_summarise_in_the_order_they_came ... ok
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/build/editroom-spike-b-audio/4ce8ee8ae36e1980/out/spike_b_audio-4ce8ee8ae36e1980)
 
-running 0 tests
+running 13 tests
+test audio::tests::heard_time_extrapolates_past_u32_nanoseconds ... ok
+test audio::tests::heard_time_is_anchored_to_the_callback ... ok
+test pcm::tests::at_selects_the_channel_and_wraps_at_the_end ... ok
+test pcm::tests::at_is_silent_instead_of_panicking ... ok
+test pcm::tests::only_eagain_and_eof_are_retryable ... ok
+test stats::tests::no_samples_give_zeroes ... ok
+test stats::tests::percentiles_of_an_odd_run ... ok
+test stats::tests::percentiles_of_an_even_run ... ok
+test pcm::tests::start_offset_needs_a_common_rate ... ok
+test stats::tests::samples_summarise_in_the_order_they_came ... ok
+test pcm::tests::start_offset_finds_untrimmed_priming ... ok
+test pcm::tests::start_offset_is_zero_for_the_same_audio ... ok
+test audio::tests::jitter_list_never_grows ... ok
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
    Doc-tests editroom_export
 

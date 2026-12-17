@@ -1,4 +1,1 @@
-   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui)
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 5.31s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.14s
