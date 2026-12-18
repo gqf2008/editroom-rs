@@ -14,6 +14,7 @@ pub fn exporter_capability() -> String
  pub fn backend(&self) -> VideoBackend
  pub fn duration(&self) -> Duration
  pub fn fallback_reason(&self) -> Option<&str>
+ pub fn fallback_reason(&self) -> Option<String>
  pub fn fps(&self) -> Option<f64>
  pub fn frame_at(&mut self, to: Duration) -> Result<BgraFrame>
  pub fn frame_revision(&self) -> u64
@@ -21,19 +22,60 @@ pub fn exporter_capability() -> String
  pub fn info(&self) -> &MediaInfo
  pub fn is_playing(&self) -> bool
  pub fn next_frame(&mut self) -> Result<Option<BgraFrame>>
- pub fn open(_timeline: &Timeline, _options: PlayerOptions) -> Result<Player>
  pub fn open(path: &std::path::Path, backend: VideoBackend) -> Result<VideoDecoder>
+ pub fn open(timeline: &Timeline, options: PlayerOptions) -> Result<Player>
  pub fn pause(&self)
  pub fn play(&self) -> Result<()>
  pub fn position(&self) -> Duration
+ pub fn publish(
+ pub fn record_lateness(&self, lateness: Duration)
+ pub fn record_unsupported(&self, id: &str) -> bool
+ pub fn request_seek(&self, to: Duration)
  pub fn scaled(&self, max_width: u32) -> BgraFrame
  pub fn seek(&mut self, to: Duration) -> Result<()>
- pub fn seek(&self, _to: Duration)
- pub fn set_timeline(&self, _timeline: &Timeline) -> Result<()>
+ pub fn seek(&self, to: Duration)
+ pub fn set_timeline(&self, timeline: &Timeline) -> Result<()>
+ pub fn shutdown(&self)
  pub fn stats(&self) -> PlayerStats
  pub fn stop(&self)
+ pub(crate) const DEFAULT_OUTPUT_DEVICE: u32
+ pub(crate) const fn fourcc(code: &[u8; 4]) -> u32
+ pub(crate) const SCOPE_GLOBAL: u32
+ pub(crate) const SCOPE_OUTPUT: u32
+ pub(crate) const SYSTEM_OBJECT: u32
+ pub(crate) fn available(&self) -> usize
+ pub(crate) fn capacity_frames(&self) -> usize
+ pub(crate) fn clear_cap(&self)
+ pub(crate) fn clear(&self)
  pub(crate) fn from_ffmpeg(rate: ffmpeg::Rational) -> Self
+ pub(crate) fn from_strided_bgra_into(
  pub(crate) fn from_strided_bgra(
+ pub(crate) fn heard_seconds(&self, at: Instant) -> f64
+ pub(crate) fn jump_to(&self, position: Duration, running: &AtomicBool)
+ pub(crate) fn new() -> StatsLog
+ pub(crate) fn new(capacity_frames: usize, channels: usize) -> RingBuffer
+ pub(crate) fn new(max_per_bucket: usize) -> FramePool
+ pub(crate) fn new(media: MediaClock) -> TransportClock
+ pub(crate) fn next_chunk(&mut self, out_rate: u32) -> Result<Option<Chunk>>
+ pub(crate) fn next_frame_into(
+ pub(crate) fn on_callback(&self, frames: u64)
+ pub(crate) fn open(path: &Path, rate: u32, channels: u16) -> Result<ClipAudioReader>
+ pub(crate) fn open(path: &Path) -> Result<AudioStream>
+ pub(crate) fn percentiles(&self) -> (Duration, Duration, Duration, u64)
+ pub(crate) fn position(&self, running: &AtomicBool) -> Duration
+ pub(crate) fn put(&self, width: u32, height: u32, data: Vec<u8>)
+ pub(crate) fn read_window(&mut self, from: Duration, to: Duration) -> Vec<f32>
+ pub(crate) fn read(&self, out: &mut [f32]) -> usize
+ pub(crate) fn seek(&mut self, to: Duration) -> Result<()>
+ pub(crate) fn set_cap(&self, position: Duration)
+ pub(crate) fn space(&self) -> usize
+ pub(crate) fn start_segment(&self, position: Duration, running: &AtomicBool)
+ pub(crate) fn stop_segment(&self, running: &AtomicBool)
+ pub(crate) fn take(&self, width: u32, height: u32) -> Vec<u8>
+ pub(crate) fn u32_property(object: u32, selector: u32, scope: u32) -> Option<u32>
+ pub(crate) fn unsupported_count(&self) -> u64
+ pub(crate) fn videotoolbox() -> Result<HwDeviceGuard, String>
+ pub(crate) fn write(&self, samples: &[f32]) -> usize
 pub enum ClipMedia
 pub enum Error
 pub enum VideoBackend
@@ -65,11 +107,34 @@ pub use player::
 pub use probe::
 pub use timeline::
 pub use video::
+pub(crate) enum MediaClock
+pub(crate) fn attach_hw_context(
+pub(crate) fn audio_loop(shared: Arc<EngineShared>)
 pub(crate) fn color_range_name(range: ffmpeg::color::Range) -> String
 pub(crate) fn color_space_name(space: ffmpeg::color::Space) -> String
 pub(crate) fn decoder_name(id: ffmpeg::codec::Id) -> String
+pub(crate) fn frames_between(from: Duration, to: Duration, rate: u32) -> i128
+pub(crate) fn hw_frame_to_software(hw_frame: &Video) -> Result<Video, crate::error::Error>
+pub(crate) fn hwaccel_engaged(context: &ffmpeg::codec::Context) -> bool
+pub(crate) fn is_hw_frame(frame: &Video) -> bool
 pub(crate) fn is_retryable(error: &ffmpeg_next::Error) -> bool
+pub(crate) fn make_audio_clock(rate: u32, buffer_frames: u32) -> Arc<Clock>
+pub(crate) fn mix_segment(
 pub(crate) fn pixel_format_name(format: ffmpeg::format::Pixel) -> String
+pub(crate) fn spawn(shared: Arc<EngineShared>) -> Vec<JoinHandle<()>>
+pub(crate) fn video_loop(shared: Arc<EngineShared>)
+pub(crate) struct AudioStream
+pub(crate) struct BackendReport
+pub(crate) struct Chunk
+pub(crate) struct ClipAudioReader
+pub(crate) struct Clock
+pub(crate) struct EngineShared
+pub(crate) struct FramePool
+pub(crate) struct HwDeviceGuard
+pub(crate) struct Latency
+pub(crate) struct RingBuffer
+pub(crate) struct StatsLog
+pub(crate) struct TransportClock
 
 ## editroom-project
 
