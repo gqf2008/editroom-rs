@@ -1510,6 +1510,7 @@ version = "0.1.0"
 dependencies = [
  "editroom-editor",
  "editroom-project",
+ "editroom-settings",
  "serde",
  "serde_json",
  "ureq",

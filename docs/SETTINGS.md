@@ -58,8 +58,9 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 凭据仍由调用方从环境变量读取（并脱敏）；不得写入设置文件。
 
-## 未完成 / 迁移清单（配额中断时状态）
+## 迁移状态（2026-12-18 18:30）
 
-- `editroom-magic` 的 `EDITROOM_MAGIC_REMOTE` / `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` 迁移到本设置文件：待 Wave 3 `settings-base` 成员恢复后完成（crate 已就绪）。
+- `editroom-magic`：已迁移（分支 `team/settings-magic`）——`remote_enabled`/`allow_insecure_http`/`base_url`/`model`/`timeoutSeconds`/`historyEnabled` 全部改读本设置文件（热加载）；`EDITROOM_MAGIC_REMOTE`、`EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` 的 env 读取已移除；凭据（`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`EDITROOM_MAGIC_LOCAL_KEY`）仍只读 env；纯路径/参数类旧 env（`EDITROOM_MAGIC_BASE_URL`/`MODEL`/`TIMEOUT` 等）仅在设置键为默认值时作配置回退。
+- 仍待：`editroom-mcp` 读 `mcp.*`、`editroom-analysis` 读 `analysis.*`、`editroom-app` Settings 面板（由 Wave 3 路 A/C/D 在 22:12 后接入）。
 - Settings 面板 UI（`editroom-app`）：由 Wave 3 路 A 接入。
 - `editroom-mcp`（`mcp.allowDownload`/`mcp.port`）与 `editroom-analysis`（`analysis.*`）配置读取：由路 C / D 接入。

@@ -314,3 +314,34 @@ fn usage_errors_exit_2_and_missing_files_exit_1() {
     assert!(output.status.success());
     assert!(stdout_text(&output).contains("local"));
 }
+
+#[test]
+fn the_remote_env_switch_is_gone_and_the_settings_file_reports_it() {
+    // The legacy EDITROOM_MAGIC_REMOTE env variable must not turn remote
+    // endpoints on any more: the switch is the settings file (magic.remoteEnabled).
+    let dir = scratch("env-remote");
+    let output = Command::new(binary())
+        .args(["--providers", "--json"])
+        .env("EDITROOM_MAGIC_REMOTE", "1")
+        .env("EDITROOM_MAGIC_ALLOW_INSECURE_HTTP", "1")
+        .env("EDITROOM_SETTINGS_PATH", dir.join("settings.json"))
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .output()
+        .expect("run editroom-magic");
+    assert!(output.status.success(), "{}", stderr_text(&output));
+    let text = stdout_text(&output);
+    let value: serde_json::Value = serde_json::from_str(&text).expect("json providers");
+    let openai = value["providers"]
+        .as_array()
+        .and_then(|list| list.iter().find(|p| p["name"] == "openai-compat"))
+        .expect("openai-compat listed");
+    assert_eq!(openai["available"], serde_json::json!(false));
+    assert!(
+        openai["unavailable_reason"]
+            .as_str()
+            .unwrap_or("")
+            .contains("magic.remoteEnabled")
+    );
+    assert!(!text.contains("EDITROOM_MAGIC_REMOTE"));
+}
