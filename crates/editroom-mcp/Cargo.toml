@@ -7,14 +7,32 @@ license.workspace = true
 authors.workspace = true
 description = "Cross-platform MCP server (Streamable HTTP on 127.0.0.1 plus a stdio bridge) and tool set for editroom-rs, backed by the headless editroom-editor core"
 
-# Every dependency is already in Cargo.lock (no new crate enters the supply
-# chain); exact versions are pinned per AGENTS.md §8. serde_json and uuid are
-# MIT OR Apache-2.0, actively maintained and already used by editroom-project.
+# Dependency review (AGENTS.md §8): every crate below is already in
+# Cargo.lock at exactly the version pinned here — no new crate enters the
+# supply chain, no new licence surface (all MIT OR Apache-2.0; ureq's TLS
+# stack is the same rustls/webpki-roots set editroom-magic already uses).
 [dependencies]
 editroom-editor.workspace = true
 editroom-project.workspace = true
+# analyse_media / get_transcript / search_media / look_at_media reuse the
+# analysis crate's providers, stores, search index and contact sheets.
+editroom-analysis = { path = "../editroom-analysis" }
+# Beat detection for analyse_media (pure-Rust DSP, MIT).
+editroom-audio.workspace = true
+# Filmstrip sampling for scene changes and frame decoding.
+editroom-media.workspace = true
+# auto_edit runs the local rule planner (AutoPlanner + Choreographer).
+editroom-magic = { path = "../editroom-magic" }
 serde_json = "=1.0.157"
 uuid = { version = "=1.29.3", features = ["v4"] }
+# download_media: pure-Rust HTTP client with rustls (the version and TLS
+# feature set editroom-magic already pins; MIT OR Apache-2.0).
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+# base64 of image content for look_at_media / get_frame (MIT OR Apache-2.0).
+base64 = "=0.22.1"
+# PNG encoding and scaling for get_frame (MIT OR Apache-2.0; the version the
+# analysis crate's contact sheets already compile).
+image = { workspace = true, features = ["jpeg", "png"] }
 
 [[bin]]
 name = "editroom-mcp"
