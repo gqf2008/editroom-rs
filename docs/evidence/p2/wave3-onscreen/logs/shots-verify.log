@@ -1,0 +1,7 @@
+=== shots verification 2026-12-19T01:08:37+0800
+shots/01_editor_paused.png 2940x1846 550984 bytes sha256:1f036c6999cc0ca4 YMIN=16 YAVG=65.112 YMAX=235
+shots/02_playing.png 2940x1846 560944 bytes sha256:5fcad2d7c80b42bd YMIN=16 YAVG=65.0891 YMAX=235
+shots/02b_playing_later.png 2940x1846 564242 bytes sha256:a53c7fcea23d09b0 YMIN=16 YAVG=64.7385 YMAX=235
+shots/03_export_panel.png 2940x1846 580715 bytes sha256:488af0e46002376c YMIN=16 YAVG=58.9011 YMAX=235
+shots/04_magic_panel.png 2940x1846 630449 bytes sha256:60afd7e6142ee9c7 YMIN=16 YAVG=49.6577 YMAX=235
+shots/05_graded.png 2940x1846 583362 bytes sha256:ae4e61974acacf22 YMIN=16 YAVG=66.8183 YMAX=235

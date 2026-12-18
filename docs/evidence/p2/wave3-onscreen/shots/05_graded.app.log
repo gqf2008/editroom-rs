@@ -1,0 +1,6 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/grade.txt: 4 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/captures
+editroom-app: script [00] ok: "select"
+editroom-app: script [01] ok: "grade"
+editroom-app: script [02] ok: "look"
+editroom-app: script [03] ok: "wait"
+editroom-app: script OK (4 step(s))

@@ -1,0 +1,10 @@
+2026-12-19T01:08:38+0800 onscreen-capture + verify done: session=unlocked caffeinate_pid=28592
+2026-12-19T01:08:43+0800 spike-a start: session=unlocked load=3.36 3.70 4.44
+2026-12-19T01:16:03+0800 spike-a end: rc=0 session=unlocked load=5.24 5.72 5.27
+2026-12-19T01:16:30+0800 spike-b start: session=unlocked load=4.10 5.42 5.18 caffeinate=28592 default_output=105 ToDesk Virtual Audio
+2026-12-19T01:20:46+0800 spike-b end: rc=0 session=unlocked load=2.84 4.04 4.62
+=== cleanup 2026-12-19T01:21:29+0800
+caffeinate PID 28592 killed; remaining caffeinate (other sessions'): 62492 caffeinate -i -t 300;
+editroom-app=0 spike=0
+lock /Volumes/DataExt/tmp/wave3-heavy.lock: free
+session=0 locked-keys

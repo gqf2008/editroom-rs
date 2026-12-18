@@ -1,0 +1,88 @@
+spike-b-audio: saved /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/logs/spike-b/spike-b-timer-frame.png at playhead 5.198 s
+== spike-b-audio · timer · beeps-wav ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/b-audio-sync/.media/beeps-48000.wav · 48000 Hz · 2 ch · 65.00 s (decoded with FFmpeg)
+device:  ToDesk Virtual Audio · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           5.33   (buffer 256 + device 0 + safety 0 frames)
+run:     frame period 16.74 ms · warm-up 3.0 s · measured 60.00 s · 3584 frames · 11842 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean -0.25 · |e| p50 0.96 · p95 4.21 · p99 6.30 · max 18.33
+                     (playhead time minus audio heard the moment the frame is rendered; no display pacing)
+drift_ms             -0.205   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                   3764     0.25     0.23     0.50     0.66     1.24
+render                 3764     8.72     9.10    12.87    14.81    18.08
+frame interval         3762    16.74    16.74    18.88    24.68    37.48
+callback jitter       11841     0.00    -0.00     0.03     0.07     0.20
+RESULT_ROW beeps-wav|timer|3584|-0.25|0.96|4.21|6.30|18.33|-0.20|5.33|256|0.23|9.10|16.74|-
+RESULT_JSON {"label":"beeps-wav","mode":"timer","measured_s":60.000,"frames":3584,"callbacks":11842,"device":"ToDesk Virtual Audio","sample_rate":48000,"buffer_frames":256,"latency_frames":256,"latency_ms":5.333,"decode_offset_ms":null,"sync_error_ms":{"mean":-0.250,"abs_p50":0.961,"abs_p95":4.205,"abs_p99":6.304,"abs_max":18.325},"drift_ms":-0.2048,"draw_ms":{"n":3764,"mean":0.247,"p50":0.230,"p95":0.497,"p99":0.661,"max":1.237},"render_ms":{"n":3764,"mean":8.718,"p50":9.098,"p95":12.870,"p99":14.806,"max":18.083},"interval_ms":{"n":3762,"mean":16.742,"p50":16.736,"p95":18.883,"p99":24.676,"max":37.476},"callback_jitter_ms":{"n":11841,"mean":0.000,"p50":-0.000,"p95":0.033,"p99":0.068,"max":0.205},"live_lead_ms":null,"timed_out":false,"never_painted":false}
+== spike-b-audio · timer · beeps-m4a ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/b-audio-sync/.media/beeps-48000.m4a · 48000 Hz · 2 ch · 65.00 s (decoded with FFmpeg)
+decode_offset_ms     +0.00   (first sample of the decode against /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/b-audio-sync/.media/beeps-48000.wav)
+device:  ToDesk Virtual Audio · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           5.33   (buffer 256 + device 0 + safety 0 frames)
+run:     frame period 16.76 ms · warm-up 3.0 s · measured 60.00 s · 3600 frames · 11845 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean -0.14 · |e| p50 0.85 · p95 2.60 · p99 4.44 · max 10.09
+                     (playhead time minus audio heard the moment the frame is rendered; no display pacing)
+drift_ms             +0.169   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                   3781     0.14     0.10     0.38     0.49     0.90
+render                 3781     5.44     5.45     8.10    10.00    15.01
+frame interval         3779    16.67    16.76    18.47    20.15    25.62
+callback jitter       11844     0.00    -0.00     0.02     0.05     0.17
+RESULT_ROW beeps-m4a|timer|3600|-0.14|0.85|2.60|4.44|10.09|0.17|5.33|256|0.10|5.45|16.76|0.00
+RESULT_JSON {"label":"beeps-m4a","mode":"timer","measured_s":60.000,"frames":3600,"callbacks":11845,"device":"ToDesk Virtual Audio","sample_rate":48000,"buffer_frames":256,"latency_frames":256,"latency_ms":5.333,"decode_offset_ms":0.000,"sync_error_ms":{"mean":-0.135,"abs_p50":0.847,"abs_p95":2.601,"abs_p99":4.443,"abs_max":10.094},"drift_ms":0.1688,"draw_ms":{"n":3781,"mean":0.144,"p50":0.104,"p95":0.376,"p99":0.487,"max":0.895},"render_ms":{"n":3781,"mean":5.439,"p50":5.452,"p95":8.101,"p99":9.996,"max":15.011},"interval_ms":{"n":3779,"mean":16.668,"p50":16.756,"p95":18.470,"p99":20.148,"max":25.624},"callback_jitter_ms":{"n":11844,"mean":0.000,"p50":-0.000,"p95":0.023,"p99":0.052,"max":0.167},"live_lead_ms":null,"timed_out":false,"never_painted":false}
+[aac @ 0x7b670b0000] Estimating duration from bitrate, this may be inaccurate
+== spike-b-audio · timer · beeps-adts ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/b-audio-sync/.media/beeps-48000.aac · 48000 Hz · 2 ch · 65.02 s (decoded with FFmpeg)
+decode_offset_ms     -21.38   (first sample of the decode against /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/b-audio-sync/.media/beeps-48000.wav)
+device:  ToDesk Virtual Audio · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           5.33   (buffer 256 + device 0 + safety 0 frames)
+run:     frame period 16.68 ms · warm-up 3.0 s · measured 60.00 s · 3599 frames · 11854 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean -0.09 · |e| p50 1.27 · p95 2.66 · p99 3.79 · max 11.52
+                     (playhead time minus audio heard the moment the frame is rendered; no display pacing)
+drift_ms             +0.003   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                   3780     0.09     0.08     0.16     0.22     0.42
+render                 3780     4.07     4.50     5.90     8.13    15.72
+frame interval         3778    16.67    16.68    20.91    22.86    29.18
+callback jitter       11853     0.00    -0.00     0.02     0.04     0.11
+RESULT_ROW beeps-adts|timer|3599|-0.09|1.27|2.66|3.79|11.52|0.00|5.33|256|0.08|4.50|16.68|-21.38
+RESULT_JSON {"label":"beeps-adts","mode":"timer","measured_s":60.000,"frames":3599,"callbacks":11854,"device":"ToDesk Virtual Audio","sample_rate":48000,"buffer_frames":256,"latency_frames":256,"latency_ms":5.333,"decode_offset_ms":-21.375,"sync_error_ms":{"mean":-0.086,"abs_p50":1.273,"abs_p95":2.656,"abs_p99":3.789,"abs_max":11.524},"drift_ms":0.0034,"draw_ms":{"n":3780,"mean":0.088,"p50":0.080,"p95":0.163,"p99":0.220,"max":0.416},"render_ms":{"n":3780,"mean":4.065,"p50":4.501,"p95":5.901,"p99":8.129,"max":15.718},"interval_ms":{"n":3778,"mean":16.672,"p50":16.683,"p95":20.908,"p99":22.862,"max":29.179},"callback_jitter_ms":{"n":11853,"mean":0.000,"p50":-0.000,"p95":0.015,"p99":0.035,"max":0.106},"live_lead_ms":null,"timed_out":false,"never_painted":false}
+== spike-b-audio · live · beeps-wav ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/b-audio-sync/.media/beeps-48000.wav · 48000 Hz · 2 ch · 65.00 s (decoded with FFmpeg)
+device:  ToDesk Virtual Audio · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           5.33   (buffer 256 + device 0 + safety 0 frames)
+run:     frame period 16.67 ms · warm-up 3.0 s · measured 60.00 s · 3600 frames · 11833 audio callbacks
+------------------------------------------------------------------------------------
+sync_error_ms        mean +4.02 · |e| p50 4.02 · p95 4.14 · p99 4.14 · max 9.39
+                     (playhead time minus audio heard at paint: the lead drawn on purpose is 4.17 ms; add the display pipeline's own delay)
+drift_ms             -0.124   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                      0     0.00     0.00     0.00     0.00     0.00
+render                    0     0.00     0.00     0.00     0.00     0.00
+frame interval         3777    16.68    16.67    16.85    17.00    43.76
+callback jitter       11832     0.00    -0.00     0.02     0.04     0.18
+RESULT_ROW beeps-wav|live|3600|+4.02|4.02|4.14|4.14|9.39|-0.12|5.33|256|-|-|16.67|-
+RESULT_JSON {"label":"beeps-wav","mode":"live","measured_s":60.000,"frames":3600,"callbacks":11833,"device":"ToDesk Virtual Audio","sample_rate":48000,"buffer_frames":256,"latency_frames":256,"latency_ms":5.333,"decode_offset_ms":null,"sync_error_ms":{"mean":4.018,"abs_p50":4.024,"abs_p95":4.136,"abs_p99":4.144,"abs_max":9.385},"drift_ms":-0.1239,"draw_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":3777,"mean":16.677,"p50":16.665,"p95":16.852,"p99":17.005,"max":43.761},"callback_jitter_ms":{"n":11832,"mean":0.000,"p50":-0.000,"p95":0.018,"p99":0.040,"max":0.175},"live_lead_ms":4.167,"timed_out":false,"never_painted":false}

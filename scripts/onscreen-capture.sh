@@ -56,12 +56,16 @@ lock_state() {
 }
 
 # The on-screen window of a process: id, onscreen flag, bounds (points).
+# GPUI also owns small layer-0 helper windows (full-width 33 pt strips, a
+# 500 pt square); taking the first one picked a helper instead of the editor
+# window, so pick the on-screen one with the largest area.
 window_info() { # window_info <pid>
   swift - "$1" <<'SWIFT' 2>/dev/null
 import CoreGraphics
 import Foundation
 let pid = Int32(CommandLine.arguments[1]) ?? 0
 if let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+  var best: (onscreen: Int, area: Double, line: String)?
   for w in list where (w["kCGWindowOwnerPID"] as? Int32) == pid && (w["kCGWindowLayer"] as? Int) == 0 {
     let id = w["kCGWindowNumber"] as? Int ?? 0
     let onscreen = (w["kCGWindowIsOnscreen"] as? Bool ?? false) ? 1 : 0
@@ -69,9 +73,13 @@ if let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], 
     let x = (b["X"] as? Double) ?? 0, y = (b["Y"] as? Double) ?? 0
     let width = (b["Width"] as? Double) ?? 0, height = (b["Height"] as? Double) ?? 0
     let owner = w["kCGWindowOwnerName"] as? String ?? ""
-    print("\(id) \(onscreen) \(Int(x)) \(Int(y)) \(Int(width)) \(Int(height)) \(owner)")
-    break
+    let area = width * height
+    let line = "\(id) \(onscreen) \(Int(x)) \(Int(y)) \(Int(width)) \(Int(height)) \(owner)"
+    if best == nil || (onscreen, area) > (best!.onscreen, best!.area) {
+      best = (onscreen: onscreen, area: area, line: line)
+    }
   }
+  if let best = best { print(best.line) }
 }
 SWIFT
 }
@@ -186,7 +194,10 @@ wait "$APP_PID" 2>/dev/null
 log "03 script exit $?: $(tail -1 "$out_dir/03_export_panel.app.log")"
 
 # 5. Magic panel with a plan.
-magic_script="$(script_file magic-panel "prompt add a marker at 0:02 Intro" "wait 12000")"
+# The project already carries a marker at 2 s (`--marker 2:Intro`), so ask
+# for one at 5 s: a plan that conflicts with an existing marker is rejected
+# before the panel can show it.
+magic_script="$(script_file magic-panel "prompt add a marker at 0:05 Intro" "wait 12000")"
 run_app "$out_dir/04_magic_panel.app.log" --open "$room" --at 2 --script "$magic_script"
 info="$(wait_window "$APP_PID" 40)"
 [ -n "$info" ] || { log "FAIL 04: no window"; status_all=1; }

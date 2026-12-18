@@ -1,0 +1,16 @@
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.83s
+RESULT_ROW beeps-wav|timer|3584|-0.25|0.96|4.21|6.30|18.33|-0.20|5.33|256|0.23|9.10|16.74|-
+RESULT_ROW beeps-m4a|timer|3600|-0.14|0.85|2.60|4.44|10.09|0.17|5.33|256|0.10|5.45|16.76|0.00
+RESULT_ROW beeps-adts|timer|3599|-0.09|1.27|2.66|3.79|11.52|0.00|5.33|256|0.08|4.50|16.68|-21.38
+RESULT_ROW beeps-wav|live|3600|+4.02|4.02|4.14|4.14|9.39|-0.12|5.33|256|-|-|16.67|-
+
+full reports: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/logs/spike-b/spike-b-20261219-011632.log
+sync error = playhead time minus the audio heard the moment the frame is ready (ms); |e| percentiles
+latency    = buffer + device latency + safety offset read from the audio device (ms)
+cb frames  = frames per audio callback; draw/render/interval = p50 ms; exit N = the run could not be made (2 = live mode got no refresh callbacks)
+
+input        mode   frames     mean     p50     p95     p99     max    drift  latency    cb    draw  render interval   offset
+beeps-wav    timer    3584    -0.25    0.96    4.21    6.30   18.33    -0.20     5.33   256    0.23    9.10    16.74        -
+beeps-m4a    timer    3600    -0.14    0.85    2.60    4.44   10.09     0.17     5.33   256    0.10    5.45    16.76     0.00
+beeps-adts   timer    3599    -0.09    1.27    2.66    3.79   11.52     0.00     5.33   256    0.08    4.50    16.68   -21.38
+beeps-wav    live     3600    +4.02    4.02    4.14    4.14    9.39    -0.12     5.33   256       -       -    16.67        -

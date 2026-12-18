@@ -1,0 +1,43 @@
+=== onscreen-capture 2026-12-19T01:00:16+0800 session=unlocked
+HEAD 96f7dfd uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664
+app /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+build project: exit 0 -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/real-media.room (4 media refs)
+SHOT FAIL 01_editor_paused: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/01_editor_paused.png is only 15164 bytes
+SHOT FAIL 02_playing: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/02_playing.png is only 21435 bytes
+SHOT FAIL 02b_playing_later: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/02b_playing_later.png is only 21435 bytes
+FAIL 03: no window
+SHOT FAIL 03_export_panel: screencapture -l  failed (session locked, or no Screen Recording permission)
+03 script exit 0: editroom-app: script OK (2 step(s))
+FAIL 04: no window
+SHOT FAIL 04_magic_panel: screencapture -l  failed (session locked, or no Screen Recording permission)
+04 script exit 1: editroom-app: script FAILED
+FAIL 05: no window
+SHOT FAIL 05_graded: screencapture -l  failed (session locked, or no Screen Recording permission)
+05 script exit 0: editroom-app: script OK (4 step(s))
+ONSCREEN-CAPTURE FAILED
+=== onscreen-capture 2026-12-19T01:05:00+0800 session=unlocked
+HEAD 96f7dfd uncommitted=2 host=Mac16,12 27.2.1 display=2560x1664
+app /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+SHOT OK 01_editor_paused: window 66329 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/01_editor_paused.png 2940x1846px 381255 bytes
+SHOT OK 02_playing: window 66338 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/02_playing.png 2940x1846px 563935 bytes
+SHOT OK 02b_playing_later: window 66338 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/02b_playing_later.png 2940x1846px 561246 bytes
+SHOT OK 03_export_panel: window 66347 bounds 1472x923+-1+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/03_export_panel.png 2940x1846px 380544 bytes
+03 script exit 0: editroom-app: script OK (2 step(s))
+SHOT OK 04_magic_panel: window 66358 bounds 1472x923+-1+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/04_magic_panel.png 2940x1846px 630449 bytes
+04 script exit 0: editroom-app: script OK (2 step(s))
+SHOT OK 05_graded: window 66367 bounds 1472x923+-1+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/05_graded.png 2940x1846px 583362 bytes
+05 script exit 0: editroom-app: script OK (4 step(s))
+ONSCREEN-CAPTURE OK: 6 shots in /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots
+=== onscreen-capture 2026-12-19T01:07:28+0800 session=unlocked
+HEAD 96f7dfd uncommitted=2 host=Mac16,12 27.2.1 display=2560x1664
+app /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+SHOT OK 01_editor_paused: window 66403 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/01_editor_paused.png 2940x1846px 550984 bytes
+SHOT OK 02_playing: window 66412 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/02_playing.png 2940x1846px 560944 bytes
+SHOT OK 02b_playing_later: window 66412 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/02b_playing_later.png 2940x1846px 564242 bytes
+SHOT OK 03_export_panel: window 66421 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/03_export_panel.png 2940x1846px 580715 bytes
+03 script exit 0: editroom-app: script OK (2 step(s))
+SHOT OK 04_magic_panel: window 66430 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/04_magic_panel.png 2940x1846px 630449 bytes
+04 script exit 0: editroom-app: script OK (2 step(s))
+SHOT OK 05_graded: window 66439 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/05_graded.png 2940x1846px 583362 bytes
+05 script exit 0: editroom-app: script OK (4 step(s))
+ONSCREEN-CAPTURE OK: 6 shots in /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots
