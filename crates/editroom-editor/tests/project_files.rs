@@ -1,0 +1,200 @@
+//! Project files: a round trip through `.room`, relative paths and media
+//! found again after the project folder moved, and the atomic write.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{case_dir, fixtures};
+use editroom_editor::{Editor, EditorError, is_project_file};
+use editroom_project::Project;
+
+fn copy_into(src: &Path, dir: &Path, name: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).expect("media folder");
+    let dst = dir.join(name);
+    std::fs::copy(src, &dst).expect("copy fixture");
+    dst
+}
+
+/// File names in `dir`, sorted.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .expect("read dir")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn save_writes_relative_paths_and_open_round_trips() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("roundtrip");
+    let media = dir.join("media");
+    let clip = copy_into(&fixtures.clip1, &media, "clip1.mp4");
+    let voice = copy_into(&fixtures.voice, &media, "voice.wav");
+
+    let mut editor = Editor::empty();
+    let imported = editor.import(&[clip, voice]);
+    assert!(imported.failed.is_empty());
+    editor
+        .append_to_timeline(&imported.added, Default::default())
+        .expect("clips");
+    let room = dir.join("cut.room");
+    editor.save(&room).expect("save");
+
+    assert!(!editor.is_dirty());
+    assert_eq!(editor.title(), "cut");
+    assert_eq!(editor.project_path(), Some(room.as_path()));
+    assert!(is_project_file(&room));
+    for asset in &editor.project().assets {
+        let relative = asset.relative_path.as_deref().expect("stamped");
+        assert!(relative.starts_with("media/"), "{relative}");
+    }
+    let text = std::fs::read_to_string(&room).expect("read back");
+    assert!(text.contains("\"version\": 1"), "{text}");
+    assert!(
+        text.contains("\"relativePath\": \"media/clip1.mp4\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"linkID\""),
+        "the linked pair is in the file"
+    );
+    assert_eq!(
+        names_in(&dir),
+        ["cut.room", "media"],
+        "no scratch file left behind"
+    );
+
+    // An edit after the save stays in memory only.
+    let first_clip = editor.project().clips[0].id;
+    editor.split(first_clip, 2.0).expect("split");
+    assert!(editor.is_dirty());
+
+    let opened = Editor::open(&room).expect("open");
+    assert!(!opened.is_dirty());
+    assert_eq!(opened.title(), "cut");
+    assert_eq!(opened.project_path(), Some(room.as_path()));
+    assert!(!opened.history().can_undo());
+    assert_eq!(opened.project().clips.len(), 3, "the split was not saved");
+    assert_eq!(opened.project().assets, editor.project().assets);
+    let on_disk = Project::load(&room).expect("load");
+    assert!(opened.project() == &on_disk);
+    assert!(opened.pending_jobs() >= 1, "posters are queued on open");
+    assert!(
+        editor.split(first_clip, 3.0).is_ok(),
+        "the editor is still usable"
+    );
+}
+
+#[test]
+fn a_project_folder_moved_as_a_whole_finds_its_media_again() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("moved");
+    let project_dir = dir.join("Project");
+    let media = project_dir.join("media");
+    let clip = copy_into(&fixtures.clip1, &media, "clip1.mp4");
+    let voice = copy_into(&fixtures.voice, &media, "voice.wav");
+    let mut editor = Editor::empty();
+    let imported = editor.import(&[clip, voice]);
+    editor
+        .append_to_timeline(&imported.added, Default::default())
+        .expect("clips");
+    let room = project_dir.join("Film.room");
+    editor.save(&room).expect("save");
+    drop(editor);
+
+    // The whole folder moves elsewhere on the disk.
+    let moved = dir.join("Elsewhere");
+    std::fs::rename(&project_dir, &moved).expect("move folder");
+    assert!(!room.exists());
+
+    let opened = Editor::open(&moved.join("Film.room")).expect("open moved");
+    assert_eq!(opened.title(), "Film");
+    for asset in &opened.project().assets {
+        let path = Path::new(&asset.path);
+        assert!(
+            path.starts_with(&moved),
+            "{} should have followed the project",
+            path.display()
+        );
+        assert!(path.is_file(), "{} exists", path.display());
+    }
+    assert_eq!(opened.project().clips.len(), 3);
+}
+
+#[test]
+fn open_leaves_a_path_alone_when_the_file_is_still_where_it_was_saved() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("still-here");
+    let mut editor = Editor::empty();
+    let imported = editor.import(std::slice::from_ref(&fixtures.clip1));
+    editor
+        .append_to_timeline(&imported.added, Default::default())
+        .expect("clips");
+    let room = dir.join("Film.room");
+    editor.save(&room).expect("save");
+
+    let opened = Editor::open(&room).expect("open");
+    let asset = &opened.project().assets[0];
+    assert_eq!(Path::new(&asset.path), fixtures.clip1.as_path());
+    assert_eq!(
+        asset.relative_path.as_deref(),
+        Some("../media/clip1.mp4"),
+        "the relative path climbs out of the project folder"
+    );
+}
+
+#[test]
+fn saving_is_atomic_and_a_failed_save_leaves_the_old_file_alone() {
+    let dir = case_dir("atomic");
+    let room = dir.join("cut.room");
+    let mut editor = Editor::empty();
+    editor.save(&room).expect("first save");
+    let original = std::fs::read_to_string(&room).expect("read");
+    let mode = std::fs::metadata(&dir).expect("meta").permissions();
+
+    // A folder that can't be written to: the scratch file can't be made and
+    // the destination is untouched.
+    let mut readonly = mode.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&dir, readonly).expect("read-only");
+    editor
+        .add_marker(1.0, "after the first save")
+        .expect("marker");
+    let error = editor.save(&room).expect_err("save must fail");
+    assert!(matches!(error, EditorError::Io(_)), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(&room).expect("still there"),
+        original,
+        "the old document is intact"
+    );
+    assert!(editor.is_dirty());
+    assert_eq!(editor.project_path(), Some(room.as_path()));
+    std::fs::set_permissions(&dir, mode).expect("writable again");
+    assert_eq!(names_in(&dir), ["cut.room"], "no scratch file left behind");
+
+    editor.save(&room).expect("save works again");
+    assert!(!editor.is_dirty());
+    let updated = std::fs::read_to_string(&room).expect("read");
+    assert!(updated.contains("after the first save"));
+    assert_eq!(names_in(&dir), ["cut.room"], "still no scratch file");
+    let loaded = Project::load(&room).expect("load");
+    assert_eq!(loaded.markers().len(), 1);
+}

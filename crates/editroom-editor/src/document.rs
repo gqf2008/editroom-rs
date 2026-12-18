@@ -303,6 +303,7 @@ impl Editor {
     /// shorter than `MIN_CLIP`, is an error and changes nothing.
     pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError> {
         let to = finite(to, "trim time")?;
+        self.ensure_editable(clip)?;
         self.edit_project(LABEL_TRIM, |project| match edge {
             Edge::Head => project.trim_head(clip, to),
             Edge::Tail => project.trim_tail(clip, to),
@@ -472,7 +473,27 @@ impl Editor {
     /// Sets one clip's gain in dB (an audio clip's level line).
     pub fn set_clip_gain(&mut self, clip: ClipId, db: f64) -> Result<(), EditorError> {
         let db = finite(db, "gain")?;
+        self.ensure_editable(clip)?;
         self.edit_project(LABEL_GAIN, |project| project.set_clip_gain(clip, db))
+    }
+
+    /// A clip that is about to be changed by hand must exist and sit on a
+    /// track that is not locked (original `Project.isLocked`: a locked
+    /// track's clips can't be trimmed or changed from the inspector either).
+    /// The project crate's own `trim_head`/`trim_tail`/`set_clip_gain` do
+    /// not check the lock — its `delete`/`split` do — so the rule is kept
+    /// here for them.
+    fn ensure_editable(&self, clip: ClipId) -> Result<(), EditorError> {
+        let clip = self
+            .project
+            .clip(clip)
+            .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
+        if self.project.is_locked(clip.track_id) {
+            return Err(EditorError::Edit(EditError::TrackLocked {
+                track_id: clip.track_id,
+            }));
+        }
+        Ok(())
     }
 
     // ---- The session duties every edit goes through

@@ -81,17 +81,17 @@ pub struct ClipRow {
     /// Linked to a clip of the other kind (video with its own sound), so
     /// edits hit both. The same as `link.is_some()`.
     pub linked: bool,
-    /// The link group shared with the clip's partner (the clip's `linkID`,
-    /// `Project.swift` / `Clip.linkID`): two clips belong together when
-    /// their `link` values are equal and set; `None` when the clip stands
-    /// alone. Link groups are what `Project.linked` (`Project.swift:718`)
-    /// expands along.
+    /// The link's id: every clip of one linked pair (or group) carries the
+    /// same value; `None` when the clip is linked to nothing. `linked` is
+    /// `link.is_some()` — the selection and trim rules group by this value,
+    /// the way `Project.linked` (`Project.swift:718`) does.
     pub link: Option<ClipId>,
     /// How long the clip's source runs, in seconds, when the clip plays
     /// through its footage (original `Project.sourceLimit`, `Project.swift:724`):
     /// the library item's duration. `None` for a clip that plays no source
     /// (an image, solid or title, or a freeze frame) and for one whose
-    /// library item is missing.
+    /// library item is missing. `interaction::TrimDrag` limits a tail trim
+    /// by it.
     pub source_limit: Option<f64>,
     pub fade_in: f64,
     pub fade_out: f64,
@@ -384,6 +384,14 @@ mod tests {
             .find(|row| row.id == video_clip)
             .expect("video");
         assert!(video.linked, "the video clip is linked to its sound");
+        assert_eq!(video.link, project.clip(video_clip).expect("clip").link_id);
+        assert!(video.link.is_some());
+        let sound = snapshot
+            .clips
+            .iter()
+            .find(|row| row.link == video.link && row.id != video.id)
+            .expect("the linked partner shares the link id");
+        assert_eq!(sound.kind, ClipKind::Audio);
         assert_eq!(video.name, "a");
         assert_eq!(
             (video.start, video.duration, video.source_start),
@@ -395,6 +403,7 @@ mod tests {
             .find(|row| row.id == audio_clip)
             .expect("audio");
         assert!(!bare.linked);
+        assert_eq!(bare.link, None);
         assert_eq!(bare.end(), 4.0);
     }
 

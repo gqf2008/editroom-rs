@@ -44,7 +44,7 @@
 //! ```
 //!
 //! Module map: [`document`] the session and its edits, [`import`] probing
-//! files into library items, [`visuals`] the background caches, [`jobs`]
+//! files into library items, [`visuals`] the background caches, `jobs`
 //! (private) the worker pool, [`timeline_map`] drawing snapshots, [`project_io`]
 //! `.room` files, [`export_job`] exporting, [`commands`] / [`interaction`] /
 //! [`playback`] the skeletons the next team members fill in.

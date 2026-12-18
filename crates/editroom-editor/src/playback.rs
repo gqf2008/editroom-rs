@@ -8,7 +8,7 @@
 //! does; the player inside is `Send + Sync` and does its work on its own
 //! threads. The shell owns the transport state the document doesn't (the
 //! playhead, loop) and calls [`Playback::sync_timeline`] after every change
-//! to the project ([`Editor::revision`] moved) so the player plays the cut
+//! to the project ([`crate::Editor::revision`] moved) so the player plays the cut
 //! as it is now.
 //!
 //! Until the engine exists, opening a timeline yields a `Playback` without a
