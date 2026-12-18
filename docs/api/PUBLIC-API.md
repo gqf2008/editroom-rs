@@ -38,7 +38,7 @@
  pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError>
  pub fn new(video_track: usize, audio_track: usize) -> TimelineTarget
  pub fn open(path: &Path) -> Result<Editor, EditorError>
- pub fn open(project: &Project, options: PlayerOptions) -> Playback
+ pub fn open(project: &Project, options: PlayerOptions) -> Result<Playback, EditorError>
  pub fn options(&self) -> PlayerOptions
  pub fn output(&self) -> &Path
  pub fn pause(&self)

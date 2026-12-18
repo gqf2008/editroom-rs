@@ -46,8 +46,9 @@
 //! Module map: [`document`] the session and its edits, [`import`] probing
 //! files into library items, [`visuals`] the background caches, `jobs`
 //! (private) the worker pool, [`timeline_map`] drawing snapshots, [`project_io`]
-//! `.room` files, [`export_job`] exporting, [`commands`] / [`interaction`] /
-//! [`playback`] the skeletons the next team members fill in.
+//! `.room` files, [`export_job`] exporting, [`playback`] the timeline player
+//! wrapper, and [`commands`] / [`interaction`] the skeletons the next team
+//! member fills in.
 
 #![forbid(unsafe_code)]
 
@@ -74,7 +75,7 @@ pub use timeline_map::{ClipRow, MarkerRow, TimelineSnapshot, TrackRow};
 pub use visuals::{ClipVisuals, Filmstrip, StillFrame};
 
 pub use editroom_export::{ExportReport, Strategy};
-pub use editroom_media::{BgraFrame, Waveform};
+pub use editroom_media::{BgraFrame, PlayerOptions, PlayerStats, VideoBackend, Waveform};
 pub use editroom_project::{AssetId, ClipId, History, Marker, MediaAsset, Project, TrackId};
 
 /// A marker's id (`Marker.id` in the original).
