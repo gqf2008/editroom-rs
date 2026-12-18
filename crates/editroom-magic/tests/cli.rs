@@ -85,6 +85,8 @@ fn run(args: &[&str]) -> Output {
         "EDITROOM_MAGIC_OPENAI_MODEL",
         "EDITROOM_MAGIC_ANTHROPIC_MODEL",
         "EDITROOM_MAGIC_TIMEOUT",
+        "EDITROOM_MAGIC_LOCAL_KEY",
+        "EDITROOM_MAGIC_ALLOW_INSECURE_HTTP",
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "EDITROOM_MAGIC_HISTORY",
@@ -133,10 +135,11 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
         before,
         "dry run touched the file"
     );
-    // The prompt was recorded (without any key).
-    let history_text = std::fs::read_to_string(&history).expect("history file");
-    assert!(history_text.contains("在 0:05 加标记 Intro"));
-    assert!(!history_text.to_lowercase().contains("key"));
+    // A dry run has no side effects: the history file is not written.
+    assert!(
+        !history.exists(),
+        "a dry run must not write the prompt history"
+    );
 }
 
 #[test]
@@ -187,6 +190,7 @@ fn a_length_and_frame_request_makes_a_vertical_cut() {
     let room = dir.join("base.room");
     project_with_one_clip(&room);
     let out = dir.join("out.room");
+    let history = dir.join("history.json");
     let output = run(&[
         "--open",
         room.to_str().expect("path"),
@@ -196,9 +200,14 @@ fn a_length_and_frame_request_makes_a_vertical_cut() {
         "--save",
         out.to_str().expect("path"),
         "--json",
-        "--no-history",
+        "--history-file",
+        history.to_str().expect("path"),
     ]);
     assert!(output.status.success(), "stderr: {}", stderr_text(&output));
+    // An applied run with a history file records the prompt (no key inside).
+    let history_text = std::fs::read_to_string(&history).expect("history file");
+    assert!(history_text.contains("剪成 5 秒，竖屏，配乐"));
+    assert!(!history_text.to_lowercase().contains("api_key"));
     let saved = Project::load(&out).expect("saved project loads");
     assert_eq!((saved.width, saved.height), (1080, 1920));
     assert!(saved.clips.iter().all(|clip| clip.end() <= 5.0 + 1e-6));
@@ -237,6 +246,26 @@ fn an_unintelligible_request_fails_with_a_clear_message_and_exit_1() {
     let stderr = stderr_text(&output);
     assert!(stderr.contains("nothing to do"), "stderr: {stderr}");
     let _ = TrackKind::Video;
+}
+
+#[test]
+fn apply_without_save_or_export_is_a_usage_error_and_changes_nothing() {
+    let dir = scratch("apply-no-output");
+    let room = dir.join("base.room");
+    project_with_one_clip(&room);
+    let before = std::fs::read(&room).expect("base room");
+    let output = run(&[
+        "--open",
+        room.to_str().expect("path"),
+        "--prompt",
+        "在 0:05 加标记 Intro",
+        "--apply",
+        "--no-history",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stdout_text(&output).is_empty(), "stdout stays clean");
+    assert!(stderr_text(&output).contains("--save"));
+    assert_eq!(std::fs::read(&room).expect("base room"), before);
 }
 
 #[test]

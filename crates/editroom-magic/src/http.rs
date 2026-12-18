@@ -1,26 +1,35 @@
-//! A small HTTP/1.1 client over `std::net::TcpStream` for the provider
-//! clients, so no HTTP crate is added (AGENTS.md §8: zero new downloads).
+//! HTTP client for the provider clients: a small HTTP/1.1 client over
+//! `std::net::TcpStream` for `http://` endpoints and a TLS path through the
+//! pinned `ureq` 2.12.1 (`rustls` 0.23 + webpki-roots) for `https://`.
 //!
 //! Scope and limits, stated plainly:
 //!
-//! - `http://` endpoints only. `https://` needs TLS; no TLS crate is added,
-//!   so an `https://` base URL is refused with a clear error telling the
-//!   caller to use a local http endpoint or relay.
-//! - One request per connection (`Connection: close`), `Content-Length`
-//!   responses and chunked transfer encoding, bounded response size.
-//! - Timeouts apply to connect, write and read.
+//! - `http://` is for local endpoints (loopback or private LAN, e.g. a local
+//!   relay or Strata box). Sending an API key to a non-local plain-`http://`
+//!   host is refused by the provider settings unless
+//!   `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1` is set explicitly.
+//! - `https://` goes through `ureq` with rustls and the bundled webpki root
+//!   certificates; the default `https://api.openai.com` /
+//!   `https://api.anthropic.com` endpoints work when remote is enabled.
+//! - Every request has a total deadline (`timeout`), applies to connect,
+//!   write and read alike; responses are bounded by [`MAX_RESPONSE_BYTES`].
+//! - URLs are validated against the RFC 3986 character set before use: no
+//!   whitespace, control characters, backslashes, quotes or non-ASCII.
 //! - Request headers are never included in error messages, so a bearer
 //!   token or API key cannot leak through an error string.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::{MagicError, Result};
 
 /// Largest response body accepted (a plan JSON is a few kilobytes; 8 MiB
 /// leaves plenty of room while bounding a hostile or broken endpoint).
 pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Longest URL accepted.
+const MAX_URL_LEN: usize = 2048;
 
 /// One HTTP response: status code and UTF-8 body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,17 +38,49 @@ pub struct HttpResponse {
     pub body: String,
 }
 
-fn parse_url(url: &str) -> Result<(String, u16, String)> {
-    if url.starts_with("https://") {
-        return Err(MagicError::Unsupported(
-            "https endpoints are not supported by the built-in HTTP/1.1 client (no TLS crate is added); set EDITROOM_MAGIC_BASE_URL to a local http endpoint or relay".to_string(),
-        ));
-    }
-    let Some(rest) = url.strip_prefix("http://") else {
-        return Err(MagicError::Unsupported(format!(
-            "only http:// URLs are supported by the built-in client, got {url}"
+/// Checks a provider URL before anything connects: `http://` or `https://`,
+/// bounded length, and only RFC 3986 URL characters (ASCII, no whitespace,
+/// control characters, quotes, backslash, angle brackets, backtick, braces,
+/// pipe or caret).
+pub fn validate_url(url: &str) -> Result<()> {
+    if url.len() > MAX_URL_LEN {
+        return Err(MagicError::Usage(format!(
+            "URL is longer than {MAX_URL_LEN} bytes"
         )));
-    };
+    }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(MagicError::Unsupported(format!(
+            "only http:// and https:// URLs are supported, got {url}"
+        )));
+    }
+    for ch in url.chars() {
+        let allowed =
+            ch.is_ascii() && (ch.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=%".contains(ch));
+        if !allowed {
+            return Err(MagicError::Usage(format!(
+                "URL contains a character that is not allowed: {ch:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn split_scheme(url: &str) -> Result<(&'static str, &str)> {
+    validate_url(url)?;
+    if let Some(rest) = url.strip_prefix("https://") {
+        Ok(("https", rest))
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        Ok(("http", rest))
+    } else {
+        unreachable!("validate_url accepted only http:// and https://")
+    }
+}
+
+/// Splits a validated URL into (host, port, path); the default port is 443
+/// for https and 80 for http.
+fn host_port_path(url: &str) -> Result<(String, u16, String)> {
+    let (scheme, rest) = split_scheme(url)?;
+    let default_port = if scheme == "https" { 443 } else { 80 };
     let (authority, path) = match rest.find('/') {
         Some(index) => (&rest[..index], &rest[index..]),
         None => (rest, "/"),
@@ -56,7 +97,7 @@ fn parse_url(url: &str) -> Result<(String, u16, String)> {
             Some(port) => port
                 .parse::<u16>()
                 .map_err(|_| MagicError::Usage(format!("bad port in URL: {url}")))?,
-            None if tail.is_empty() => 80,
+            None if tail.is_empty() => default_port,
             None => return Err(MagicError::Usage(format!("bad URL: {url}"))),
         };
         (host.to_string(), port)
@@ -69,7 +110,7 @@ fn parse_url(url: &str) -> Result<(String, u16, String)> {
             .map_err(|_| MagicError::Usage(format!("bad port in URL: {url}")))?;
         (host.to_string(), port)
     } else {
-        (authority.to_string(), 80)
+        (authority.to_string(), default_port)
     };
     if host.is_empty() {
         return Err(MagicError::Usage(format!("URL has no host: {url}")));
@@ -77,20 +118,43 @@ fn parse_url(url: &str) -> Result<(String, u16, String)> {
     Ok((host, port, path.to_string()))
 }
 
-/// Whether `url` points at this machine or a private LAN address (loopback,
-/// RFC 1918, link-local), i.e. a local inference endpoint the privacy
-/// switch lets through without `EDITROOM_MAGIC_REMOTE=1`.
-pub fn is_local_endpoint(url: &str) -> bool {
-    let Ok((host, _, _)) = parse_url(url) else {
+fn host_of(url: &str) -> Option<String> {
+    host_port_path(url)
+        .ok()
+        .map(|(host, _, _)| host.to_lowercase())
+}
+
+fn ipv4_octets(host: &str) -> Option<Vec<u8>> {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    parts
+        .iter()
+        .map(|part| part.parse::<u8>().ok())
+        .collect::<Option<Vec<u8>>>()
+}
+
+/// Whether `url` points at this machine: `localhost`, `::1` or `127.0.0.0/8`.
+pub fn is_loopback_endpoint(url: &str) -> bool {
+    let Some(host) = host_of(url) else {
         return false;
     };
-    let host = host.to_lowercase();
+    host == "localhost" || host == "::1" || ipv4_octets(&host).is_some_and(|o| o[0] == 127)
+}
+
+/// Whether `url` points at this machine or a private LAN address (loopback,
+/// RFC 1918), i.e. a local inference endpoint the privacy switch lets
+/// through without `EDITROOM_MAGIC_REMOTE=1`. Link-local / cloud metadata
+/// addresses (`169.254.0.0/16`) and `0.0.0.0` are deliberately NOT local.
+pub fn is_local_endpoint(url: &str) -> bool {
+    let Some(host) = host_of(url) else {
+        return false;
+    };
     if host == "localhost" || host == "::1" {
         return true;
     }
-    let parts: Vec<&str> = host.split('.').collect();
-    let octets: Option<Vec<u8>> = parts.iter().map(|part| part.parse::<u8>().ok()).collect();
-    match octets.as_deref() {
+    match ipv4_octets(&host).as_deref() {
         Some([127, ..]) => true,
         Some([10, ..]) => true,
         Some([192, 168, ..]) => true,
@@ -98,7 +162,6 @@ pub fn is_local_endpoint(url: &str) -> bool {
             let _ = second;
             true
         }
-        Some([169, 254, ..]) => true,
         _ => false,
     }
 }
@@ -161,29 +224,44 @@ fn decode_chunked(body: &[u8]) -> std::result::Result<Vec<u8>, String> {
     }
 }
 
-/// Sends `body` as JSON with `POST` to `url` and returns the response.
-/// Non-2xx statuses are returned in [`HttpResponse`] for the caller to
-/// turn into its provider-specific error.
-pub fn post_json(
+fn validate_headers(headers: &[(&str, String)]) -> Result<()> {
+    for (name, value) in headers {
+        if name.is_empty() || name.contains(['\r', '\n', ':']) || value.contains(['\r', '\n']) {
+            return Err(MagicError::Usage(
+                "a request header contains an invalid character".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn remaining(deadline: Instant, url: &str) -> Result<Duration> {
+    let now = Instant::now();
+    if now >= deadline {
+        return Err(MagicError::Network(format!(
+            "request to {url} exceeded its time limit"
+        )));
+    }
+    Ok(deadline - now)
+}
+
+/// Plain HTTP/1.1 over `std::net::TcpStream` (for local endpoints).
+fn post_json_plain(
     url: &str,
     headers: &[(&str, String)],
     body: &str,
     timeout: Duration,
 ) -> Result<HttpResponse> {
-    let (host, port, path) = parse_url(url)?;
+    let start = Instant::now();
+    let deadline = start + timeout;
+    let (host, port, path) = host_port_path(url)?;
     let address = (host.as_str(), port)
         .to_socket_addrs()
         .map_err(|error| MagicError::Network(format!("cannot resolve {host}: {error}")))?
         .next()
         .ok_or_else(|| MagicError::Network(format!("{host} has no address")))?;
-    let mut stream = TcpStream::connect_timeout(&address, timeout)
+    let mut stream = TcpStream::connect_timeout(&address, remaining(deadline, url)?)
         .map_err(|error| MagicError::Network(format!("cannot connect to {address}: {error}")))?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|error| MagicError::Network(format!("cannot set read timeout: {error}")))?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|error| MagicError::Network(format!("cannot set write timeout: {error}")))?;
     let host_header = if port == 80 {
         host.clone()
     } else {
@@ -194,15 +272,13 @@ pub fn post_json(
         body.len()
     );
     for (name, value) in headers {
-        if name.contains(['\r', '\n']) || value.contains(['\r', '\n']) {
-            return Err(MagicError::Usage(
-                "a request header contains a line break".to_string(),
-            ));
-        }
         request.push_str(&format!("{name}: {value}\r\n"));
     }
     request.push_str("\r\n");
     request.push_str(body);
+    stream
+        .set_write_timeout(Some(remaining(deadline, url)?))
+        .map_err(|error| MagicError::Network(format!("cannot set write timeout: {error}")))?;
     stream
         .write_all(request.as_bytes())
         .map_err(|error| MagicError::Network(format!("cannot send the request: {error}")))?;
@@ -213,6 +289,10 @@ pub fn post_json(
     let mut raw: Vec<u8> = Vec::new();
     let mut buffer = [0u8; 16 * 1024];
     loop {
+        let left = remaining(deadline, url)?;
+        stream
+            .set_read_timeout(Some(left))
+            .map_err(|error| MagicError::Network(format!("cannot set read timeout: {error}")))?;
         match stream.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => {
@@ -231,12 +311,9 @@ pub fn post_json(
                 if error.kind() == std::io::ErrorKind::WouldBlock
                     || error.kind() == std::io::ErrorKind::TimedOut =>
             {
-                if raw.is_empty() {
-                    return Err(MagicError::Network(format!(
-                        "endpoint {host} did not answer within {timeout:?}"
-                    )));
-                }
-                break;
+                return Err(MagicError::Network(format!(
+                    "request to {url} timed out after {timeout:?}"
+                )));
             }
             Err(error) => {
                 return Err(MagicError::Network(format!(
@@ -285,6 +362,77 @@ pub fn post_json(
     let body = String::from_utf8(body)
         .map_err(|_| MagicError::InvalidResponse("response body is not UTF-8".to_string()))?;
     Ok(HttpResponse { status, body })
+}
+
+fn read_bounded(mut reader: impl Read, what: &str) -> Result<String> {
+    let mut bytes = Vec::new();
+    reader
+        .by_ref()
+        .take((MAX_RESPONSE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| MagicError::Network(format!("cannot read the {what}: {error}")))?;
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err(MagicError::InvalidResponse(format!(
+            "response is larger than {MAX_RESPONSE_BYTES} bytes"
+        )));
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| MagicError::InvalidResponse("response body is not UTF-8".to_string()))
+}
+
+/// HTTPS through `ureq` 2.12.1 (rustls 0.23 + webpki-roots).
+fn post_json_tls(
+    url: &str,
+    headers: &[(&str, String)],
+    body: &str,
+    timeout: Duration,
+) -> Result<HttpResponse> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(timeout)
+        .timeout_read(timeout)
+        .timeout_write(timeout)
+        .timeout(timeout)
+        .build();
+    let mut request = agent
+        .post(url)
+        .set("Accept", "application/json")
+        .set("Content-Type", "application/json")
+        .set("User-Agent", "editroom-magic/0.1");
+    for (name, value) in headers {
+        request = request.set(name, value);
+    }
+    match request.send_string(body) {
+        Ok(response) => {
+            let status = response.status();
+            let text = read_bounded(response.into_reader(), "https response")?;
+            Ok(HttpResponse { status, body: text })
+        }
+        Err(ureq::Error::Status(status, response)) => {
+            let text = read_bounded(response.into_reader(), "https error response")?;
+            Ok(HttpResponse { status, body: text })
+        }
+        Err(ureq::Error::Transport(error)) => {
+            Err(MagicError::Network(format!("cannot reach {url}: {error}")))
+        }
+    }
+}
+
+/// Sends `body` as JSON with `POST` to `url` and returns the response.
+/// Non-2xx statuses are returned in [`HttpResponse`] for the caller to
+/// turn into its provider-specific error. `timeout` is the total deadline.
+pub fn post_json(
+    url: &str,
+    headers: &[(&str, String)],
+    body: &str,
+    timeout: Duration,
+) -> Result<HttpResponse> {
+    validate_url(url)?;
+    validate_headers(headers)?;
+    let (scheme, _) = split_scheme(url)?;
+    match scheme {
+        "https" => post_json_tls(url, headers, body, timeout),
+        _ => post_json_plain(url, headers, body, timeout),
+    }
 }
 
 #[cfg(test)]
@@ -382,26 +530,73 @@ mod tests {
     }
 
     #[test]
-    fn https_is_refused_with_a_clear_message() {
+    fn https_urls_are_validated_and_routed_to_the_tls_client() {
+        // No real network: an https URL is accepted by validation and the
+        // TLS path reports a network error for a closed port rather than
+        // "unsupported" (the old plain-http-only behaviour).
+        validate_url("https://api.openai.com/v1/chat/completions").expect("https accepted");
+        validate_url("https://api.anthropic.com/v1/messages").expect("https accepted");
         let error = post_json(
-            "https://api.example.com/v1/messages",
+            "https://127.0.0.1:1/v1/messages",
             &[],
             "{}",
-            Duration::from_secs(1),
+            Duration::from_millis(400),
         )
-        .expect_err("https unsupported");
-        assert!(matches!(error, MagicError::Unsupported(_)));
-        assert!(error.to_string().contains("https"));
+        .expect_err("closed port");
+        assert!(matches!(error, MagicError::Network(_)), "{error:?}");
     }
 
     #[test]
-    fn local_endpoints_are_recognised() {
+    fn invalid_urls_and_headers_are_refused_before_connecting() {
+        assert!(matches!(
+            validate_url("ftp://example.com/x"),
+            Err(MagicError::Unsupported(_))
+        ));
+        assert!(matches!(
+            validate_url("http://example.com/a b"),
+            Err(MagicError::Usage(_))
+        ));
+        assert!(matches!(
+            validate_url("http://example.com/\r\nX-Evil: 1"),
+            Err(MagicError::Usage(_))
+        ));
+        assert!(matches!(
+            validate_url("http://example.com/\\evil"),
+            Err(MagicError::Usage(_))
+        ));
+        assert!(matches!(
+            validate_url("http://例子.com/"),
+            Err(MagicError::Usage(_))
+        ));
+        let error = post_json(
+            "http://127.0.0.1:1/x",
+            &[("X-Test", "bad\r\nheader".to_string())],
+            "{}",
+            Duration::from_millis(200),
+        )
+        .expect_err("header refused");
+        assert!(matches!(error, MagicError::Usage(_)), "{error:?}");
+    }
+
+    #[test]
+    fn local_and_loopback_endpoints_are_recognised_and_metadata_is_not_local() {
+        assert!(is_loopback_endpoint("http://127.0.0.1:8080/v1"));
+        assert!(is_loopback_endpoint("http://localhost:11434/v1"));
+        assert!(is_loopback_endpoint("https://[::1]:8443/v1"));
+        assert!(!is_loopback_endpoint("http://172.20.0.5:8000/v1"));
         assert!(is_local_endpoint("http://127.0.0.1:8080/v1"));
         assert!(is_local_endpoint("http://localhost:11434/v1"));
         assert!(is_local_endpoint("http://172.20.0.5:8000/v1"));
         assert!(is_local_endpoint("http://192.168.1.10:8000/v1"));
+        assert!(is_local_endpoint("http://10.0.0.8:8000/v1"));
         assert!(!is_local_endpoint("http://api.openai.com/v1"));
         assert!(!is_local_endpoint("https://api.openai.com/v1"));
+        // Cloud metadata and link-local addresses are never treated as local.
+        assert!(!is_local_endpoint(
+            "http://169.254.169.254/latest/meta-data"
+        ));
+        assert!(!is_loopback_endpoint("http://169.254.169.254/"));
+        assert!(!is_local_endpoint("http://0.0.0.0:8000/v1"));
     }
 
     #[test]
@@ -411,5 +606,31 @@ mod tests {
         let response = post_json(&url, &[], "{}", Duration::from_secs(5)).expect("response");
         assert_eq!(response.status, 500);
         assert_eq!(response.body, "boom");
+    }
+
+    #[test]
+    fn a_slow_drip_response_hits_the_total_deadline() {
+        // The server sends one byte, then sleeps well past the deadline:
+        // the old per-read timeout would have kept waiting forever.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n1");
+                thread::sleep(Duration::from_millis(1500));
+            }
+        });
+        let started = Instant::now();
+        let error = post_json(
+            &format!("http://{addr}/slow"),
+            &[],
+            "{}",
+            Duration::from_millis(400),
+        )
+        .expect_err("deadline");
+        assert!(matches!(error, MagicError::Network(_)), "{error:?}");
+        assert!(started.elapsed() < Duration::from_millis(1200));
     }
 }

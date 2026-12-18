@@ -1493,6 +1493,15 @@ mod tests {
     }
 
     #[test]
+    fn a_chinese_range_prompt_reads_the_span_and_remove() {
+        let project = project();
+        let recipe = parse("把视频从 5 秒到 8 秒剪掉", &project);
+        assert_eq!(recipe.range, Some((5.0, 8.0)));
+        assert!(recipe.remove);
+        assert_eq!(recipe.seconds, None, "a span is not a length");
+    }
+
+    #[test]
     fn cannot_do_is_reported_not_guessed() {
         let project = project();
         let recipe = parse("add sound effects and captions", &project);

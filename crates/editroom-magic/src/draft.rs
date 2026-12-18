@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use editroom_project::{
-    AssetId, Clip, ClipId, ClipKind, History, MIN_CLIP, MediaAsset, Project, Track, TrackId,
-    TrackKind,
+    AssetId, Clip, ClipId, ClipKind, EditError, History, MIN_CLIP, MediaAsset, MediaKind, Project,
+    Track, TrackId, TrackKind,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -257,12 +257,227 @@ fn uuid_map(map: &BTreeMap<String, String>, what: &str) -> Result<HashMap<Uuid, 
     Ok(out)
 }
 
-/// Applies one edit to `project`. Every missing clip or track is a clear
-/// error and nothing panics; an edit that fails part-way through leaves the
-/// project as it was when the caller works on a copy (as
-/// [`apply_plan_draft`] and [`MagicDraft`] do).
+/// Checks every precondition of `edit` against `project` without changing
+/// anything: the referenced clips, tracks and assets exist, a placed clip's
+/// kind fits its track and its asset, trims stay inside the clip, a blade
+/// has a piece id for every clip it names, a marker does not collide.
+fn precheck_edit(project: &Project, edit: &MagicEdit) -> Result<()> {
+    let min_dur = min_clip_duration(project);
+    let need_clip = |id: ClipId| -> Result<()> {
+        if project.clip(id).is_none() {
+            Err(MagicError::UnknownClip(id))
+        } else {
+            Ok(())
+        }
+    };
+    match edit {
+        MagicEdit::Place { clips, asset } => {
+            if let Some(asset_id) = asset
+                && project.asset(*asset_id).is_none()
+            {
+                return Err(MagicError::UnknownAsset(*asset_id));
+            }
+            for clip in clips {
+                let track = project
+                    .track(clip.track_id)
+                    .ok_or(MagicError::UnknownTrack(clip.track_id))?;
+                if clip.kind.track_kind() != track.kind {
+                    return Err(MagicError::InvalidPlan(format!(
+                        "a {:?} clip cannot sit on a {} track",
+                        clip.kind, track.kind
+                    )));
+                }
+                match clip.kind {
+                    ClipKind::Video | ClipKind::Image | ClipKind::Audio => {
+                        let Some(asset_id) = clip.asset_id else {
+                            return Err(MagicError::InvalidPlan(format!(
+                                "a {:?} clip needs a library asset",
+                                clip.kind
+                            )));
+                        };
+                        let media = project
+                            .asset(asset_id)
+                            .ok_or(MagicError::UnknownAsset(asset_id))?;
+                        let fits = match clip.kind {
+                            ClipKind::Video => media.kind == MediaKind::Video,
+                            ClipKind::Image => media.kind == MediaKind::Image,
+                            // An audio clip may carry a video's own sound.
+                            ClipKind::Audio => {
+                                matches!(media.kind, MediaKind::Audio | MediaKind::Video)
+                            }
+                            _ => true,
+                        };
+                        if !fits {
+                            return Err(MagicError::InvalidPlan(format!(
+                                "a {:?} clip cannot use a {:?} asset ({})",
+                                clip.kind, media.kind, media.name
+                            )));
+                        }
+                    }
+                    ClipKind::Text | ClipKind::Solid => {
+                        if clip.asset_id.is_some() {
+                            return Err(MagicError::InvalidPlan(format!(
+                                "a {:?} clip cannot have a library asset",
+                                clip.kind
+                            )));
+                        }
+                    }
+                }
+                if clip.start < 0.0 {
+                    return Err(MagicError::InvalidPlan(format!(
+                        "cannot place a clip before 0 (start {})",
+                        clip.start
+                    )));
+                }
+            }
+        }
+        MagicEdit::TrimHead { clips, to, .. } => {
+            let t = project.snap_frame(*to);
+            for id in clips {
+                let clip = project.clip(*id).ok_or(MagicError::UnknownClip(*id))?;
+                if !(t > clip.start && t < clip.end()) || clip.end() - t < min_dur - 1e-9 {
+                    return Err(MagicError::InvalidPlan(format!(
+                        "trim head to {t:.3}s leaves clip {id} shorter than one frame or outside it ({}..{})",
+                        clip.start,
+                        clip.end()
+                    )));
+                }
+            }
+        }
+        MagicEdit::TrimTail { clips, to, .. } => {
+            let t = project.snap_frame(*to);
+            for id in clips {
+                let clip = project.clip(*id).ok_or(MagicError::UnknownClip(*id))?;
+                if t - clip.start < min_dur - 1e-9 {
+                    return Err(MagicError::InvalidPlan(format!(
+                        "trim tail to {t:.3}s leaves clip {id} shorter than one frame (start {:.3}s)",
+                        clip.start
+                    )));
+                }
+            }
+        }
+        MagicEdit::Move {
+            clips,
+            from,
+            to,
+            tracks,
+        } => {
+            let delta = project.snap_frame(*to) - from;
+            let map = uuid_map(tracks, "move track id")?;
+            for id in clips {
+                let clip = project.clip(*id).ok_or(MagicError::UnknownClip(*id))?;
+                if clip.start + delta < -1e-9 {
+                    return Err(MagicError::InvalidPlan(format!(
+                        "moving clip {id} by {delta:.3}s puts it before 0"
+                    )));
+                }
+                if let Some(track) = map.get(id)
+                    && !track_exists(project, *track)
+                {
+                    return Err(MagicError::UnknownTrack(*track));
+                }
+            }
+        }
+        MagicEdit::Blade {
+            clips,
+            pieces,
+            link,
+            ..
+        } => {
+            let map = uuid_map(pieces, "blade piece id")?;
+            if let Some(link) = link {
+                parse_uuid(link, "blade link id")?;
+            }
+            for id in clips {
+                need_clip(*id)?;
+                if !map.contains_key(id) {
+                    return Err(MagicError::InvalidPlan(format!(
+                        "blade is missing the new clip id for clip {id}"
+                    )));
+                }
+            }
+        }
+        MagicEdit::Remove { .. } => {}
+        MagicEdit::Type { clip, .. }
+        | MagicEdit::Gain { clip, .. }
+        | MagicEdit::FadeIn { clip, .. }
+        | MagicEdit::FadeOut { clip, .. }
+        | MagicEdit::Look { clip, .. }
+        | MagicEdit::Grade { clip, .. }
+        | MagicEdit::Transition { clip, .. }
+        | MagicEdit::SetFreeze { clip, .. } => need_clip(*clip)?,
+        MagicEdit::SetSpeed { clips, .. }
+        | MagicEdit::SetSpeedRamp { clips, .. }
+        | MagicEdit::SetZoom { clips, .. }
+        | MagicEdit::ClearZoom { clips, .. } => {
+            for id in clips {
+                need_clip(*id)?;
+            }
+        }
+        MagicEdit::SetMute { target, .. } => match target {
+            MuteTarget::Clip { clip } => need_clip(*clip)?,
+            MuteTarget::Track { track } => {
+                if !track_exists(project, *track) {
+                    return Err(MagicError::UnknownTrack(*track));
+                }
+            }
+        },
+        MagicEdit::AddMarker { time, .. } => {
+            let snapped = project.snap_frame(*time);
+            let half_frame = 0.5 / project.fps.max(1e-9);
+            if project
+                .markers()
+                .iter()
+                .any(|marker| (marker.time - snapped).abs() < half_frame)
+            {
+                return Err(MagicError::Edit(EditError::MarkerAlreadyAt {
+                    time: snapped,
+                }));
+            }
+        }
+        MagicEdit::AddTrack { kind, track } => {
+            if let Some(existing) = project.track(*track)
+                && existing.kind != *kind
+            {
+                return Err(MagicError::InvalidPlan(format!(
+                    "track {track} already exists as a {} track, not {kind}",
+                    existing.kind
+                )));
+            }
+        }
+        MagicEdit::Relayout { items, .. } => {
+            for item in items {
+                let Some(first) = item.clips.first() else {
+                    continue;
+                };
+                let anchor = project
+                    .clip(*first)
+                    .ok_or(MagicError::UnknownClip(*first))?
+                    .start;
+                let delta = item.start - anchor;
+                for id in &item.clips {
+                    let clip = project.clip(*id).ok_or(MagicError::UnknownClip(*id))?;
+                    if clip.start + delta < -1e-9 {
+                        return Err(MagicError::InvalidPlan(format!(
+                            "relayout puts clip {id} before 0"
+                        )));
+                    }
+                }
+            }
+        }
+        MagicEdit::SetFrame { .. } | MagicEdit::SetLoudness { .. } | MagicEdit::SetInOut { .. } => {
+        }
+    }
+    Ok(())
+}
+
+/// Applies one edit to `project`. Every precondition is checked before
+/// anything changes (`precheck_edit`), so an error leaves the project
+/// exactly as it was — not partially edited. Every missing clip, track or
+/// asset is a clear error and nothing panics.
 pub fn apply_edit(project: &mut Project, edit: &MagicEdit) -> Result<()> {
     edit.validate()?;
+    precheck_edit(project, edit)?;
     let min_dur = min_clip_duration(project);
     match edit {
         MagicEdit::Place { clips, .. } => {
@@ -359,16 +574,14 @@ pub fn apply_edit(project: &mut Project, edit: &MagicEdit) -> Result<()> {
             };
             let half_frame = 0.5 / project.fps.max(1e-9);
             for id in clips {
-                let Some(index) = clip_index(project, *id) else {
-                    continue;
-                };
+                let index = clip_index(project, *id).ok_or(MagicError::UnknownClip(*id))?;
                 let original = project.clips[index].clone();
                 if !(at > original.start + half_frame && at < original.end() - half_frame) {
                     continue;
                 }
-                let Some(new_id) = pieces.get(id) else {
-                    continue;
-                };
+                let new_id = pieces.get(id).ok_or_else(|| {
+                    MagicError::InvalidPlan(format!("blade is missing the new id for clip {id}"))
+                })?;
                 let mut right = original.clone();
                 right.id = *new_id;
                 right.link_id = if original.link_id.is_some() {
@@ -684,36 +897,51 @@ impl MagicDraft {
         Ok(())
     }
 
-    /// Undoes the last call; `false` when there is none.
-    pub fn undo(&mut self) -> bool {
+    /// Undoes the last call; `Ok(false)` when there is none. Replaying the
+    /// remaining steps can fail only if a recorded step stopped applying to
+    /// the base (a bug); that is reported, never swallowed, and the draft is
+    /// left as it was.
+    pub fn undo(&mut self) -> Result<bool> {
         let Some(last) = self.steps.pop() else {
-            return false;
+            return Ok(false);
         };
         self.undone.push(last);
-        self.rebuild();
-        true
+        if let Err(error) = self.rebuild() {
+            let restored = self.undone.pop().expect("the call just pushed");
+            self.steps.push(restored);
+            return Err(error);
+        }
+        Ok(true)
     }
 
-    /// Redoes the last undone call; `false` when there is none.
-    pub fn redo(&mut self) -> bool {
+    /// Redoes the last undone call; `Ok(false)` when there is none.
+    pub fn redo(&mut self) -> Result<bool> {
         let Some(next) = self.undone.pop() else {
-            return false;
+            return Ok(false);
         };
         self.steps.push(next);
-        self.rebuild();
-        true
+        if let Err(error) = self.rebuild() {
+            let restored = self.steps.pop().expect("the call just pushed");
+            self.undone.push(restored);
+            return Err(error);
+        }
+        Ok(true)
     }
 
-    fn rebuild(&mut self) {
+    fn rebuild(&mut self) -> Result<()> {
         let mut project = self.base.clone();
         let steps = self.steps.clone();
         for group in &steps {
             for edit in group {
-                // Every step was applied successfully when it was recorded.
-                let _ = apply_edit(&mut project, edit);
+                apply_edit(&mut project, edit).map_err(|error| {
+                    MagicError::InvalidPlan(format!(
+                        "replaying a recorded draft step failed: {error}"
+                    ))
+                })?;
             }
         }
         self.project = project;
+        Ok(())
     }
 
     /// The draft's edits as a plan on the base project (`MCPDraft.plan`).
@@ -983,6 +1211,20 @@ static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Writes a project document to `path` atomically (scratch file beside it,
 /// fsync, rename), the way the editor saves `.room` files. Used by the CLI
 /// for a project it edited on a draft copy.
+///
+/// Why this exists next to `editroom-editor`'s own atomic writer
+/// (`project_io::write_project_atomic`, `crates/editroom-editor/src/project_io.rs`):
+/// that one is `pub(crate)` inside `Editor::save`/`SavePrepared` and only
+/// writes the editor's own `self.project`. The CLI edits a `Project` draft
+/// (every edit variant, one undo step on `History`) because `Editor` has no
+/// public "replace the project" method, so it cannot call `Editor::save`.
+/// `write_project_atomic` is not public and this crate must not modify
+/// `editroom-editor` (core-parity owns it). Removal condition: once
+/// `Editor::apply_project(Project, label)` exists (requested from
+/// core-parity), the CLI applies the plan to an `Editor`, saves through
+/// `Editor::save`, and this helper and its small duplication go away — the
+/// duplicate ledger (`docs/DUPLICATES.tsv`) does not flag the two files
+/// because their shared portion is only this ~30-line atomic-write ritual.
 pub fn save_project_atomic(project: &Project, path: &Path) -> Result<()> {
     let path = std::path::absolute(path)?;
     if let Ok(metadata) = std::fs::metadata(&path)
@@ -1453,13 +1695,13 @@ mod tests {
             }])
             .expect("frame");
         assert_eq!(draft.project().clip(first).expect("clip").gain_db, -6.0);
-        assert!(draft.undo());
+        assert!(draft.undo().expect("undo"));
         assert_eq!(draft.project().width, 1920);
         assert_eq!(draft.project().clip(first).expect("clip").gain_db, -6.0);
-        assert!(draft.undo());
+        assert!(draft.undo().expect("undo"));
         assert_eq!(draft.project(), &project);
-        assert!(!draft.undo());
-        assert!(draft.redo());
+        assert!(!draft.undo().expect("nothing to undo"));
+        assert!(draft.redo().expect("redo"));
         assert_eq!(draft.project().clip(first).expect("clip").gain_db, -6.0);
         assert_eq!(
             draft
@@ -1469,10 +1711,129 @@ mod tests {
                 .len(),
             1
         );
-        assert!(draft.redo());
+        assert!(draft.redo().expect("redo"));
         assert_eq!(draft.project().width, 1080);
         let plan = draft.plan().expect("plan from draft edits");
         assert_eq!(plan.steps.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_edit_leaves_the_project_untouched_and_prechecks_place() {
+        let (project, ..) = base_project();
+        let v1 = project.video_tracks[0].id;
+        let a1 = project.audio_tracks[0].id;
+        let first = project
+            .clips
+            .iter()
+            .find(|clip| clip.track_id == v1)
+            .expect("clip")
+            .id;
+        // A trim naming one good and one unknown clip changes nothing (it
+        // used to trim the first and then fail on the second).
+        let mut copy = project.clone();
+        let error = apply_edit(
+            &mut copy,
+            &MagicEdit::TrimTail {
+                clips: vec![first, Uuid::new_v4()],
+                from: 12.0,
+                to: 10.0,
+            },
+        )
+        .expect_err("unknown clip");
+        assert!(matches!(error, MagicError::UnknownClip(_)));
+        assert_eq!(copy, project, "no partial mutation");
+
+        // A video clip on an audio track is refused before anything moves.
+        let mut bad_track = new_title_clip(a1, 20.0, 1.0);
+        bad_track.kind = ClipKind::Video;
+        bad_track.asset_id = Some(project.assets[0].id);
+        let error = apply_edit(
+            &mut copy,
+            &MagicEdit::Place {
+                clips: vec![bad_track],
+                asset: Some(project.assets[0].id),
+            },
+        )
+        .expect_err("video on audio track");
+        assert!(matches!(error, MagicError::InvalidPlan(_)), "{error:?}");
+        assert_eq!(copy, project);
+
+        // A missing library asset is a clear UnknownAsset error.
+        let mut missing_asset = new_title_clip(v1, 20.0, 1.0);
+        missing_asset.kind = ClipKind::Video;
+        missing_asset.asset_id = Some(Uuid::new_v4());
+        let error = apply_edit(
+            &mut copy,
+            &MagicEdit::Place {
+                clips: vec![missing_asset],
+                asset: None,
+            },
+        )
+        .expect_err("unknown asset");
+        assert!(matches!(error, MagicError::UnknownAsset(_)), "{error:?}");
+        assert_eq!(copy, project);
+
+        // A text clip carrying an asset is refused.
+        let mut bad_title = new_title_clip(v1, 20.0, 1.0);
+        bad_title.asset_id = Some(project.assets[0].id);
+        let error = apply_edit(
+            &mut copy,
+            &MagicEdit::Place {
+                clips: vec![bad_title],
+                asset: None,
+            },
+        )
+        .expect_err("text with asset");
+        assert!(matches!(error, MagicError::InvalidPlan(_)), "{error:?}");
+        assert_eq!(copy, project);
+    }
+
+    #[test]
+    fn a_blade_without_a_piece_id_for_a_named_clip_is_an_error() {
+        let (project, ..) = base_project();
+        let v1 = project.video_tracks[0].id;
+        let first = project
+            .clips
+            .iter()
+            .find(|clip| clip.track_id == v1)
+            .expect("clip")
+            .id;
+        let mut copy = project.clone();
+        let error = apply_edit(
+            &mut copy,
+            &MagicEdit::Blade {
+                clips: vec![first],
+                at: 5.0,
+                pieces: BTreeMap::new(),
+                link: None,
+            },
+        )
+        .expect_err("missing piece mapping");
+        assert!(
+            matches!(&error, MagicError::InvalidPlan(what) if what.contains("missing")),
+            "{error:?}"
+        );
+        assert_eq!(copy, project);
+    }
+
+    #[test]
+    fn an_added_marker_on_top_of_an_existing_one_is_a_clear_error() {
+        let (mut project, ..) = base_project();
+        project.add_marker(1.0, "Intro").expect("marker at 1s");
+        let before = project.clone();
+        let error = apply_edit(
+            &mut project,
+            &MagicEdit::AddMarker {
+                time: 1.0,
+                name: "Other".to_string(),
+            },
+        )
+        .expect_err("marker collision");
+        assert!(matches!(
+            error,
+            MagicError::Edit(EditError::MarkerAlreadyAt { .. })
+        ));
+        assert_eq!(project, before);
     }
 
     #[test]

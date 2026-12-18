@@ -534,7 +534,7 @@ pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> 
  pub fn range(self) -> (f64, f64)
  pub fn raw(self) -> &'static str
  pub fn record(path: &Path, text: &str, tab: &str) -> Result<MagicHistory>
- pub fn redo(&mut self) -> bool
+ pub fn redo(&mut self) -> Result<bool>
  pub fn relax(project: &Project) -> Result<MagicPlan>
  pub fn repace(project: &Project, speed: f64) -> Result<MagicPlan>
  pub fn save(&self, path: &Path) -> Result<()>
@@ -546,7 +546,7 @@ pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> 
  pub fn tighten(project: &Project) -> Result<MagicPlan>
  pub fn to_json(self) -> serde_json::Value
  pub fn undo_label(&self, prompt: &str) -> String
- pub fn undo(&mut self) -> bool
+ pub fn undo(&mut self) -> Result<bool>
  pub fn unsupported(&self) -> Vec<(usize, &str)>
  pub fn validate(&self) -> Result<()>
  pub fn value(self, grade: Option<&serde_json::Value>) -> f64
@@ -585,6 +585,7 @@ pub fn grade_value(clip: &Clip, key: MagicGradeKey) -> f64
 pub fn has_visual_media(project: &Project) -> bool
 pub fn is_audio(project: &Project, asset: AssetId) -> bool
 pub fn is_local_endpoint(url: &str) -> bool
+pub fn is_loopback_endpoint(url: &str) -> bool
 pub fn marker_labels(project: &Project) -> Vec<MarkerLabel>
 pub fn marker_time(project: &Project, marker: Uuid) -> Option<f64>
 pub fn named_assets(prompt: &str, project: &Project) -> Vec<AssetId>
@@ -607,6 +608,7 @@ pub fn save_project_atomic(project: &Project, path: &Path) -> Result<()>
 pub fn span(text: &str, fps: f64) -> Option<(f64, f64, String)>
 pub fn step_supported(edit: &MagicEdit) -> bool
 pub fn times(text: &str, fps: f64) -> Vec<TypedTime>
+pub fn validate_url(url: &str) -> Result<()>
 pub mod apply;
 pub mod brain;
 pub mod cli;

@@ -46,20 +46,26 @@ pub const USAGE: &str = "\
 editroom-magic — Magic (plan / preview / apply) for editroom-rs
 
 USAGE:
-  editroom-magic --open <project.room> --prompt \"<request>\" [--dry-run] [--apply]
-                 [--save out.room] [--export out.mp4] [--overwrite]
+  editroom-magic --open <project.room> --prompt \"<request>\" --dry-run
                  [--provider local|openai-compat|anthropic-compat] [--json]
                  [--playhead <seconds>] [--select <clip-id>]...
                  [--model <name>] [--base-url <url>] [--timeout <seconds>]
+  editroom-magic --open <project.room> --prompt \"<request>\" --apply
+                 (--save out.room | --export out.mp4) [--save out.room]
+                 [--export out.mp4] [--overwrite]
+                 [--provider ...] [--json] [--playhead <seconds>] ...
                  [--history-file <path>] [--no-history]
   editroom-magic --open <project.room> --export out.mp4 [--overwrite] [--json]
   editroom-magic --providers [--json]
   editroom-magic --help
 
 FLAGS:
-  --dry-run          print the plan preview and change nothing (the default
-                     without --apply)
-  --apply            apply the plan to the project as one undo step
+  --dry-run          print the plan preview and change nothing; a dry run has
+                     no side effects (the project and the prompt history are
+                     not written). It is the default without --apply.
+  --apply            apply the plan to the project as one undo step; needs
+                     --save and/or --export (the opened .room is never
+                     overwritten in place)
   --save <path>      with --apply: write the resulting project (.room) there
   --export <path>    write an mp4 of the resulting project with ffmpeg
   --provider <name>  local (default, offline rules), openai-compat,
@@ -67,7 +73,7 @@ FLAGS:
   --json             print one JSON result object on stdout
   --playhead <sec>   the playhead the request points at (default 0)
   --select <id>      a selected clip id (repeatable)
-  --base-url <url>   override EDITROOM_MAGIC_BASE_URL (http:// only)
+  --base-url <url>   override EDITROOM_MAGIC_BASE_URL (http:// or https://)
   --model <name>     override EDITROOM_MAGIC_MODEL
   --timeout <sec>    override EDITROOM_MAGIC_TIMEOUT
   --history-file <p> override the prompt history file
@@ -79,8 +85,11 @@ PRIVACY:
   local is the default provider and never touches the network. Remote
   openai-compat / anthropic-compat endpoints are OFF by default: they need
   EDITROOM_MAGIC_REMOTE=1 and OPENAI_API_KEY / ANTHROPIC_API_KEY in the
-  environment (never stored, never printed). The built-in HTTP client speaks
-  http:// only; point EDITROOM_MAGIC_BASE_URL at a local endpoint or relay.";
+  environment (never stored, never printed), and go over https://. A local
+  endpoint set with EDITROOM_MAGIC_BASE_URL (loopback or private LAN) never
+  receives those environment keys: only EDITROOM_MAGIC_LOCAL_KEY is attached
+  to it, and sending a key over plain http:// to a non-loopback host needs
+  EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1.";
 
 /// Parsed command-line arguments.
 #[derive(Clone, Debug, Default)]
@@ -195,6 +204,11 @@ pub fn parse_args(args: &[String]) -> Result<CliArgs> {
     if parsed.dry_run && (parsed.save.is_some() || parsed.export.is_some()) {
         return Err(MagicError::Usage(
             "--save / --export need --apply: a dry run changes nothing".to_string(),
+        ));
+    }
+    if parsed.apply && parsed.prompt.is_some() && parsed.save.is_none() && parsed.export.is_none() {
+        return Err(MagicError::Usage(
+            "--apply needs --save <out.room> and/or --export <out.mp4>: editroom-magic never overwrites the project it opened in place".to_string(),
         ));
     }
     Ok(parsed)
@@ -485,16 +499,6 @@ fn run_inner(args: &[String]) -> Result<()> {
     plan.prompt = Some(prompt.clone());
     plan.choreograph()?;
 
-    if !parsed.no_history {
-        let path = parsed
-            .history_file
-            .clone()
-            .unwrap_or_else(MagicHistory::default_path);
-        if let Err(error) = MagicHistory::record(&path, &prompt, &provider_name) {
-            eprintln!("editroom-magic: warning: {error}");
-        }
-    }
-
     if !parsed.apply {
         let preview_lines: Vec<String> = plan
             .preview(Some(&project))
@@ -547,6 +551,17 @@ fn run_inner(args: &[String]) -> Result<()> {
             cleanup,
         )?);
     }
+    // Only a completed apply run is recorded in the prompt history; a dry
+    // run has no side effects at all.
+    if !parsed.no_history {
+        let path = parsed
+            .history_file
+            .clone()
+            .unwrap_or_else(MagicHistory::default_path);
+        if let Err(error) = MagicHistory::record(&path, &prompt, &provider_name) {
+            eprintln!("editroom-magic: warning: {error}");
+        }
+    }
     if parsed.json {
         print_json(&json!({
             "mode": "apply",
@@ -582,7 +597,12 @@ fn run_inner(args: &[String]) -> Result<()> {
         {
             extra.push(format!("exported {path}"));
         }
-        print_human(&plan, Some(&project), "applied", &extra);
+        let mode = if saved.is_some() || export_info.is_some() {
+            "applied"
+        } else {
+            "planned (nothing was written)"
+        };
+        print_human(&plan, Some(&project), mode, &extra);
     }
     Ok(())
 }
@@ -685,6 +705,27 @@ mod tests {
             parse_args(&args(&["--playhead", "abc"])),
             Err(MagicError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn apply_needs_save_or_export() {
+        let error = parse_args(&args(&["--open", "a.room", "--prompt", "x", "--apply"]))
+            .expect_err("apply without save/export");
+        assert!(matches!(error, MagicError::Usage(_)), "{error:?}");
+        assert!(error.to_string().contains("--save"));
+        // With either output it parses.
+        assert!(
+            parse_args(&args(&[
+                "--open", "a.room", "--prompt", "x", "--apply", "--save", "b.room"
+            ]))
+            .is_ok()
+        );
+        assert!(
+            parse_args(&args(&[
+                "--open", "a.room", "--prompt", "x", "--apply", "--export", "b.mp4"
+            ]))
+            .is_ok()
+        );
     }
 
     #[test]

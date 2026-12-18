@@ -837,37 +837,49 @@ pub fn span(text: &str, fps: f64) -> Option<(f64, f64, String)> {
         if !gap_is_span_word(gap) {
             continue;
         }
-        let before_start = a.start.saturating_sub(12);
-        let before = &text[before_start..a.start];
+        // Character-safe look-back: byte arithmetic like `start - 12` can
+        // land inside a multibyte character and panic.
+        let before = context_before(text, a.start, 12);
         let before_lower = before.to_lowercase();
         let introduced = before_lower.ends_with("between ")
             || before_lower.ends_with("from ")
-            || before.ends_with("从")
-            || before.ends_with("在")
-            || before.ends_with("从 ");
+            || before.ends_with('从')
+            || before.ends_with('在')
+            || before.ends_with("从 ")
+            || before.ends_with("在 ");
         if !introduced && (a.unit_only || b.unit_only) {
             continue;
         }
         if b.seconds <= a.seconds {
             continue;
         }
-        let from_chars = if before_lower.ends_with("between ") {
-            "between ".len()
+        let mut whole_start = a.start;
+        if before_lower.ends_with("between ") {
+            whole_start = step_back_chars(text, a.start, "between ".len());
         } else if before_lower.ends_with("from ") {
-            "from ".len()
-        } else {
-            0
-        };
-        let mut whole_start = a.start - from_chars;
-        if before.ends_with('从') {
-            whole_start = a.start - '从'.len_utf8();
-        } else if before.ends_with('在') {
-            whole_start = a.start - '在'.len_utf8();
+            whole_start = step_back_chars(text, a.start, "from ".len());
+        } else if before.ends_with('从') || before.ends_with('在') {
+            whole_start = step_back_chars(text, a.start, 1);
+        } else if before.ends_with("从 ") || before.ends_with("在 ") {
+            whole_start = step_back_chars(text, a.start, 2);
         }
         let whole = text[whole_start..b.end].to_string();
         return Some((a.seconds, b.seconds, whole));
     }
     None
+}
+
+/// Steps `count` characters back from the char boundary `index` (stopping
+/// at the start of the string).
+fn step_back_chars(text: &str, index: usize, count: usize) -> usize {
+    let mut position = index;
+    for _ in 0..count {
+        let Some((previous, _)) = text[..position].char_indices().next_back() else {
+            return 0;
+        };
+        position = previous;
+    }
+    position
 }
 
 /// The first quoted phrase in the text (`LocalBrain.quotedWords`): `"…"`,
@@ -1128,6 +1140,27 @@ mod tests {
             span("从 0:05 到 0:08", fps).map(|(a, b, _)| (a, b)),
             Some((5.0, 8.0))
         );
+    }
+
+    #[test]
+    fn a_chinese_span_does_not_panic_on_a_multibyte_look_back() {
+        // Byte arithmetic on `start - 12` used to land in the middle of a
+        // Chinese character and panic (CLI exit 101).
+        let request = "把视频从 5 秒到 8 秒剪掉";
+        let found = span(request, 30.0).expect("span");
+        assert_eq!((found.0, found.1), (5.0, 8.0));
+        assert!(found.2.contains("5 秒"));
+        assert_eq!(
+            span("从 5 秒到 8 秒", 30.0).map(|s| (s.0, s.1)),
+            Some((5.0, 8.0))
+        );
+        assert_eq!(
+            span("在 5 秒到 8 秒之间", 30.0).map(|s| (s.0, s.1)),
+            Some((5.0, 8.0))
+        );
+        // A long Chinese prefix before the span is fine too.
+        let long = "把这段很长的中文视频从 5 秒到 8 秒剪掉";
+        assert_eq!(span(long, 30.0).map(|s| (s.0, s.1)), Some((5.0, 8.0)));
     }
 
     #[test]

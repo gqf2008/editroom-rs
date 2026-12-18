@@ -8,18 +8,22 @@
 //! - [`OpenAiCompat`] / [`AnthropicCompat`]: JSON-over-HTTP clients for an
 //!   OpenAI-compatible (`POST …/v1/chat/completions`) or
 //!   Anthropic-compatible (`POST …/v1/messages`) endpoint. Point them at a
-//!   local endpoint with `EDITROOM_MAGIC_BASE_URL` (loopback or private LAN
-//!   over `http://`, e.g. a local relay or Strata box), and optionally pick
-//!   the model with `EDITROOM_MAGIC_MODEL` (or the per-provider variable).
-//! - **Remote Claude / OpenAI are off by default.** They only appear when
+//!   local endpoint with `EDITROOM_MAGIC_BASE_URL` (loopback or private LAN,
+//!   e.g. a local relay or Strata box), and optionally pick the model with
+//!   `EDITROOM_MAGIC_MODEL` (or the per-provider variable).
+//! - **Remote Claude / OpenAI are off by default.** They only work when
 //!   `EDITROOM_MAGIC_REMOTE=1` is set *and* the provider's key is in the
-//!   environment (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`). Keys are read
-//!   from the environment only, are never logged or shown in `Debug`, never
-//!   written to the history file, and never appear in error messages. The
-//!   built-in HTTP/1.1 client is plain `http://` only (no TLS crate is
-//!   added, AGENTS.md §8), so the default `https://api.openai.com` /
-//!   `https://api.anthropic.com` endpoints are reported unavailable with
-//!   that reason; use a local http relay via `EDITROOM_MAGIC_BASE_URL`.
+//!   environment (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`); the default
+//!   `https://api.openai.com` / `https://api.anthropic.com` endpoints go
+//!   through the pinned `ureq` 2.12.1 TLS client (rustls 0.23). Keys are
+//!   read from the environment only, are never logged or shown in `Debug`,
+//!   never written to the history file, and are redacted from any error
+//!   body the endpoint echoes back.
+//! - A local endpoint **never** receives `OPENAI_API_KEY` /
+//!   `ANTHROPIC_API_KEY`: only the explicit `EDITROOM_MAGIC_LOCAL_KEY` is
+//!   attached to it. Sending a key over plain `http://` to a host that is
+//!   not loopback is refused unless `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1`
+//!   is set explicitly.
 //! - `apple-local`: a placeholder behind `cfg(target_os = "macos")` +
 //!   the `apple-local` cargo feature; it always returns
 //!   [`MagicError::Unsupported`] because the original's FoundationModels
@@ -186,7 +190,14 @@ impl MagicContext {
                 MagicMention::Clip(id) => json!({"kind": "clip", "id": id}),
                 MagicMention::Marker(id) => json!({"kind": "marker", "id": id}),
                 MagicMention::Folder(path, only) => {
-                    json!({"kind": "folder", "path": path, "only_direct": only})
+                    // Only the folder's own name leaves this machine — never
+                    // the absolute path (it can carry the user's name and
+                    // project layout).
+                    let name = std::path::Path::new(path)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("folder");
+                    json!({"kind": "folder", "name": name, "only_direct": only})
                 }
             })
             .collect();
@@ -257,6 +268,15 @@ fn user_message(prompt: &str, context: &MagicContext) -> String {
         "Request: {prompt}\n\nContext (JSON):\n{}",
         context.summary_json()
     )
+}
+
+/// Replaces the configured key in a response body before the body is put
+/// in an error message, so an endpoint echoing the key cannot leak it.
+fn redact_secret(body: &str, secret: Option<&str>) -> String {
+    match secret {
+        Some(secret) if !secret.is_empty() => body.replace(secret, "[redacted]"),
+        _ => body.to_string(),
+    }
 }
 
 /// Parses a provider's plan JSON strictly into a [`MagicPlan`] and fills its
@@ -344,7 +364,7 @@ impl MagicProvider for OpenAiCompat {
         if !(200..300).contains(&response.status) {
             return Err(MagicError::Http {
                 status: response.status,
-                body: response.body,
+                body: redact_secret(&response.body, self.api_key.as_deref()),
             });
         }
         let value: Value =
@@ -441,7 +461,7 @@ impl MagicProvider for AnthropicCompat {
         if !(200..300).contains(&response.status) {
             return Err(MagicError::Http {
                 status: response.status,
-                body: response.body,
+                body: redact_secret(&response.body, self.api_key.as_deref()),
             });
         }
         let value: Value =
@@ -500,6 +520,12 @@ pub struct ProviderSettings {
     pub openai_model: Option<String>,
     pub anthropic_model: Option<String>,
     pub remote_enabled: bool,
+    /// The key for a local endpoint (`EDITROOM_MAGIC_LOCAL_KEY`); the
+    /// provider env keys are never sent to a local endpoint.
+    pub local_key: Option<String>,
+    /// Whether a key may be sent over plain `http://` to a non-loopback
+    /// host (`EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1`). Off by default.
+    pub allow_insecure_http: bool,
     pub openai_key: Option<String>,
     pub anthropic_key: Option<String>,
     pub timeout: Duration,
@@ -513,6 +539,8 @@ impl fmt::Debug for ProviderSettings {
             .field("openai_model", &self.openai_model)
             .field("anthropic_model", &self.anthropic_model)
             .field("remote_enabled", &self.remote_enabled)
+            .field("local_key", &self.local_key.as_ref().map(|_| "***"))
+            .field("allow_insecure_http", &self.allow_insecure_http)
             .field("openai_key", &self.openai_key.as_ref().map(|_| "***"))
             .field("anthropic_key", &self.anthropic_key.as_ref().map(|_| "***"))
             .field("timeout", &self.timeout)
@@ -528,6 +556,8 @@ impl Default for ProviderSettings {
             openai_model: None,
             anthropic_model: None,
             remote_enabled: false,
+            local_key: None,
+            allow_insecure_http: false,
             openai_key: None,
             anthropic_key: None,
             timeout: Duration::from_secs(60),
@@ -542,16 +572,31 @@ fn env_nonempty(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// The availability of one compatible provider, derived once and used for
+/// both the provider list (`requires_key`) and `build`.
+#[derive(Clone, Debug)]
+struct Compatibility {
+    available: bool,
+    reason: Option<String>,
+    requires_key: bool,
+    local_endpoint: bool,
+}
+
 impl ProviderSettings {
     /// Reads the settings from the environment:
     /// `EDITROOM_MAGIC_BASE_URL`, `EDITROOM_MAGIC_MODEL`,
     /// `EDITROOM_MAGIC_OPENAI_MODEL`, `EDITROOM_MAGIC_ANTHROPIC_MODEL`,
-    /// `EDITROOM_MAGIC_REMOTE`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
-    /// `EDITROOM_MAGIC_TIMEOUT` (seconds).
+    /// `EDITROOM_MAGIC_REMOTE`, `EDITROOM_MAGIC_LOCAL_KEY`,
+    /// `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP`, `OPENAI_API_KEY`,
+    /// `ANTHROPIC_API_KEY`, `EDITROOM_MAGIC_TIMEOUT` (seconds).
     pub fn from_env() -> ProviderSettings {
-        let remote_enabled = env_nonempty("EDITROOM_MAGIC_REMOTE").is_some_and(|value| {
-            value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("yes")
-        });
+        fn enabled(name: &str) -> bool {
+            env_nonempty(name).is_some_and(|value| {
+                value == "1"
+                    || value.eq_ignore_ascii_case("true")
+                    || value.eq_ignore_ascii_case("yes")
+            })
+        }
         let timeout = env_nonempty("EDITROOM_MAGIC_TIMEOUT")
             .and_then(|value| value.parse::<u64>().ok())
             .filter(|seconds| (1..=600).contains(seconds))
@@ -562,7 +607,9 @@ impl ProviderSettings {
             model: env_nonempty("EDITROOM_MAGIC_MODEL"),
             openai_model: env_nonempty("EDITROOM_MAGIC_OPENAI_MODEL"),
             anthropic_model: env_nonempty("EDITROOM_MAGIC_ANTHROPIC_MODEL"),
-            remote_enabled,
+            remote_enabled: enabled("EDITROOM_MAGIC_REMOTE"),
+            local_key: env_nonempty("EDITROOM_MAGIC_LOCAL_KEY"),
+            allow_insecure_http: enabled("EDITROOM_MAGIC_ALLOW_INSECURE_HTTP"),
             openai_key: env_nonempty("OPENAI_API_KEY"),
             anthropic_key: env_nonempty("ANTHROPIC_API_KEY"),
             timeout,
@@ -580,49 +627,85 @@ impl ProviderSettings {
         remote_name: &str,
         key_env: &str,
         default_url: &str,
-        key: &Option<String>,
-    ) -> (bool, Option<String>) {
+        env_key: &Option<String>,
+    ) -> Compatibility {
         let url = self.effective_base_url(default_url);
-        let configured = self.base_url.is_some();
+        let local_endpoint = crate::http::is_local_endpoint(&url);
+        let requires_key = !local_endpoint;
+        let refuse = |reason: String, requires_key: bool| Compatibility {
+            available: false,
+            reason: Some(reason),
+            requires_key,
+            local_endpoint,
+        };
+        if let Err(error) = crate::http::validate_url(&url) {
+            return refuse(format!("{remote_name}: {error}"), requires_key);
+        }
+        let https = url.starts_with("https://");
         let off_by_default = || {
-            (
-                false,
-                Some(format!(
-                    "{remote_name}: remote endpoints are off by default (privacy); set EDITROOM_MAGIC_REMOTE=1 and {key_env}, or point EDITROOM_MAGIC_BASE_URL at a local http endpoint"
-                )),
+            format!(
+                "{remote_name}: remote endpoints are off by default (privacy); set EDITROOM_MAGIC_REMOTE=1 and {key_env}, or point EDITROOM_MAGIC_BASE_URL at a local endpoint"
             )
         };
-        if !configured && !self.remote_enabled {
-            return off_by_default();
-        }
-        if url.starts_with("https://") {
-            return (
-                false,
-                Some(format!(
-                    "{remote_name}: {} is https; the built-in HTTP/1.1 client has no TLS (set EDITROOM_MAGIC_BASE_URL to a local http endpoint or relay)",
-                    if configured {
-                        "the configured endpoint"
-                    } else {
-                        "the default endpoint"
-                    }
-                )),
-            );
-        }
-        if crate::http::is_local_endpoint(&url) {
-            return (true, None);
+        if local_endpoint {
+            // A local endpoint never receives OPENAI_API_KEY /
+            // ANTHROPIC_API_KEY: only the explicit EDITROOM_MAGIC_LOCAL_KEY.
+            // Sending that key over plain http:// to a non-loopback LAN host
+            // needs EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1.
+            if !https
+                && !crate::http::is_loopback_endpoint(&url)
+                && self.local_key.is_some()
+                && !self.allow_insecure_http
+            {
+                return refuse(
+                    format!(
+                        "{remote_name}: refusing to send EDITROOM_MAGIC_LOCAL_KEY over plain http:// to a non-loopback host; use https:// or set EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1"
+                    ),
+                    false,
+                );
+            }
+            return Compatibility {
+                available: true,
+                reason: None,
+                requires_key: false,
+                local_endpoint: true,
+            };
         }
         if !self.remote_enabled {
-            return off_by_default();
+            return refuse(off_by_default(), true);
         }
-        if key.is_none() {
-            return (
-                false,
-                Some(format!(
+        if env_key.is_none() {
+            return refuse(
+                format!(
                     "{remote_name}: set {key_env} in the environment (keys are never stored or printed)"
-                )),
+                ),
+                true,
             );
         }
-        (true, None)
+        if !https && !self.allow_insecure_http {
+            return refuse(
+                format!(
+                    "{remote_name}: refusing to send {key_env} over plain http:// to a non-local host; use https:// or set EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1"
+                ),
+                true,
+            );
+        }
+        Compatibility {
+            available: true,
+            reason: None,
+            requires_key: true,
+            local_endpoint: false,
+        }
+    }
+
+    /// The key a request to `url` carries: the local key for a local endpoint
+    /// (never the provider env keys), the provider env key for a remote one.
+    fn key_for(&self, url: &str, env_key: &Option<String>) -> Option<String> {
+        if crate::http::is_local_endpoint(url) {
+            self.local_key.clone()
+        } else {
+            env_key.clone()
+        }
     }
 
     /// The providers this environment offers, with privacy and availability
@@ -637,7 +720,7 @@ impl ProviderSettings {
             note: "offline rule planner; nothing leaves this machine; deterministic".to_string(),
             unavailable_reason: None,
         }];
-        let (openai_ok, openai_reason) = self.compat_availability(
+        let openai = self.compat_availability(
             "openai-compat",
             "OPENAI_API_KEY",
             "https://api.openai.com",
@@ -645,22 +728,18 @@ impl ProviderSettings {
         );
         out.push(ProviderInfo {
             name: "openai-compat".to_string(),
-            remote: self
-                .base_url
-                .as_ref()
-                .map(|url| !crate::http::is_local_endpoint(url))
-                .unwrap_or(true),
-            requires_key: self.base_url.is_none(),
-            available: openai_ok,
+            remote: !openai.local_endpoint,
+            requires_key: openai.requires_key,
+            available: openai.available,
             default_model: self
                 .openai_model
                 .clone()
                 .or_else(|| self.model.clone())
                 .unwrap_or_else(|| "gpt-4o-mini".to_string()),
-            note: "OpenAI-compatible /v1/chat/completions endpoint; set EDITROOM_MAGIC_BASE_URL for a local endpoint; remote needs EDITROOM_MAGIC_REMOTE=1 and OPENAI_API_KEY; http:// only".to_string(),
-            unavailable_reason: openai_reason,
+            note: "OpenAI-compatible /v1/chat/completions endpoint; a local endpoint (EDITROOM_MAGIC_BASE_URL) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs EDITROOM_MAGIC_REMOTE=1 and OPENAI_API_KEY; https:// (rustls) or local http://".to_string(),
+            unavailable_reason: openai.reason,
         });
-        let (anthropic_ok, anthropic_reason) = self.compat_availability(
+        let anthropic = self.compat_availability(
             "anthropic-compat",
             "ANTHROPIC_API_KEY",
             "https://api.anthropic.com",
@@ -668,31 +747,29 @@ impl ProviderSettings {
         );
         out.push(ProviderInfo {
             name: "anthropic-compat".to_string(),
-            remote: self
-                .base_url
-                .as_ref()
-                .map(|url| !crate::http::is_local_endpoint(url))
-                .unwrap_or(true),
-            requires_key: self.base_url.is_none(),
-            available: anthropic_ok,
+            remote: !anthropic.local_endpoint,
+            requires_key: anthropic.requires_key,
+            available: anthropic.available,
             default_model: self
                 .anthropic_model
                 .clone()
                 .or_else(|| self.model.clone())
                 .unwrap_or_else(|| "claude-sonnet-4-5".to_string()),
-            note: "Anthropic-compatible /v1/messages endpoint; set EDITROOM_MAGIC_BASE_URL for a local endpoint; remote needs EDITROOM_MAGIC_REMOTE=1 and ANTHROPIC_API_KEY; http:// only".to_string(),
-            unavailable_reason: anthropic_reason,
+            note: "Anthropic-compatible /v1/messages endpoint; a local endpoint (EDITROOM_MAGIC_BASE_URL) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs EDITROOM_MAGIC_REMOTE=1 and ANTHROPIC_API_KEY; https:// (rustls) or local http://".to_string(),
+            unavailable_reason: anthropic.reason,
         });
         #[cfg(all(target_os = "macos", feature = "apple-local"))]
         out.push(ProviderInfo {
             name: "apple-local".to_string(),
             remote: false,
             requires_key: false,
-            available: true,
+            available: false,
             default_model: String::new(),
-            note: "macOS FoundationModels placeholder: returns Unsupported (Apple-only API)"
+            note: "macOS FoundationModels placeholder: reports Unsupported (Apple-only API)"
                 .to_string(),
-            unavailable_reason: None,
+            unavailable_reason: Some(
+                "apple-local is a placeholder: Apple FoundationModels has no cross-platform API and this provider always returns Unsupported; use \"local\" or a configured compatible endpoint".to_string(),
+            ),
         });
         out
     }
@@ -703,51 +780,60 @@ impl ProviderSettings {
         match name {
             "local" => Ok(Box::new(LocalRules)),
             "openai-compat" => {
-                let (ok, reason) = self.compat_availability(
+                let availability = self.compat_availability(
                     "openai-compat",
                     "OPENAI_API_KEY",
                     "https://api.openai.com",
                     &self.openai_key,
                 );
-                if !ok {
+                if !availability.available {
                     return Err(MagicError::Unsupported(
-                        reason.unwrap_or_else(|| "openai-compat is unavailable".to_string()),
+                        availability
+                            .reason
+                            .unwrap_or_else(|| "openai-compat is unavailable".to_string()),
                     ));
                 }
                 let base_url = self.effective_base_url("https://api.openai.com");
+                let key = self.key_for(&base_url, &self.openai_key);
                 let model = self
                     .openai_model
                     .clone()
                     .or_else(|| self.model.clone())
                     .unwrap_or_else(|| "gpt-4o-mini".to_string());
-                let mut client = OpenAiCompat::new(base_url, model, self.openai_key.clone());
+                let mut client = OpenAiCompat::new(base_url, model, key);
                 client.timeout = self.timeout;
                 Ok(Box::new(client))
             }
             "anthropic-compat" => {
-                let (ok, reason) = self.compat_availability(
+                let availability = self.compat_availability(
                     "anthropic-compat",
                     "ANTHROPIC_API_KEY",
                     "https://api.anthropic.com",
                     &self.anthropic_key,
                 );
-                if !ok {
+                if !availability.available {
                     return Err(MagicError::Unsupported(
-                        reason.unwrap_or_else(|| "anthropic-compat is unavailable".to_string()),
+                        availability
+                            .reason
+                            .unwrap_or_else(|| "anthropic-compat is unavailable".to_string()),
                     ));
                 }
                 let base_url = self.effective_base_url("https://api.anthropic.com");
+                let key = self.key_for(&base_url, &self.anthropic_key);
                 let model = self
                     .anthropic_model
                     .clone()
                     .or_else(|| self.model.clone())
                     .unwrap_or_else(|| "claude-sonnet-4-5".to_string());
-                let mut client = AnthropicCompat::new(base_url, model, self.anthropic_key.clone());
+                let mut client = AnthropicCompat::new(base_url, model, key);
                 client.timeout = self.timeout;
                 Ok(Box::new(client))
             }
             #[cfg(all(target_os = "macos", feature = "apple-local"))]
-            "apple-local" => Ok(Box::new(AppleLocal)),
+            "apple-local" => Err(MagicError::Unsupported(
+                "apple-local is a placeholder: Apple FoundationModels is not available in this build (docs/REFERENCE-MAP.md §4); use \"local\" or a configured compatible endpoint".to_string(),
+            )),
+            #[cfg(not(all(target_os = "macos", feature = "apple-local")))]
             "apple-local" => Err(MagicError::Unsupported(
                 "apple-local is a macOS-only placeholder behind the `apple-local` cargo feature"
                     .to_string(),
@@ -956,20 +1042,61 @@ mod tests {
     }
 
     #[test]
-    fn a_provider_http_error_is_reported_with_its_status() {
+    fn a_provider_http_error_is_reported_with_its_status_and_the_key_redacted() {
         let capture = Arc::new(Mutex::new(String::new()));
-        let base = mock_server("401 Unauthorized", r#"{"error":"bad key"}"#, capture);
-        let provider = AnthropicCompat::new(base, "m", Some("secret-key".to_string()));
+        // The endpoint echoes the key back in its error body.
+        let base = mock_server(
+            "401 Unauthorized",
+            r#"{"error":"bad key secret-key-value"}"#,
+            capture,
+        );
+        let provider = AnthropicCompat::new(base, "m", Some("secret-key-value".to_string()));
         let context = MagicContext::from_project(sample_project(), "x", 0.0, Vec::new());
         let error = provider.plan("x", &context).expect_err("http error");
-        match error {
+        match &error {
             MagicError::Http { status, body } => {
-                assert_eq!(status, 401);
+                assert_eq!(*status, 401);
                 assert!(body.contains("bad key"));
+                assert!(body.contains("[redacted]"));
+                assert!(
+                    !body.contains("secret-key-value"),
+                    "body echoed the key: {body}"
+                );
             }
             other => panic!("expected Http, got {other:?}"),
         }
-        assert!(!format!("{provider:?}").contains("secret-key"));
+        assert!(!error.to_string().contains("secret-key-value"));
+        assert!(!format!("{provider:?}").contains("secret-key-value"));
+    }
+
+    #[test]
+    fn the_folder_mention_summary_never_carries_the_absolute_path() {
+        let mut project = Project::new(1920, 1080, 30.0);
+        project.assets.push(editroom_project::MediaAsset {
+            id: uuid::Uuid::new_v4(),
+            path: "/Users/alice/Secret/Drone/a.mp4".to_string(),
+            relative_path: None,
+            playable_path: None,
+            name: "a".to_string(),
+            kind: MediaKind::Video,
+            duration: 4.0,
+            width: 1280,
+            height: 720,
+            fps: 30.0,
+            has_audio: false,
+            bookmark: None,
+            other: Default::default(),
+        });
+        project.other.insert(
+            "folders".to_string(),
+            json!([{"id": uuid::Uuid::new_v4().to_string(), "path": "/Users/alice/Secret/Drone"}]),
+        );
+        let context = MagicContext::from_project(project, "use @folder:Drone", 0.0, Vec::new());
+        let text = context.summary_json().to_string();
+        assert!(text.contains("\"name\":\"Drone\""), "{text}");
+        assert!(!text.contains("/Users"), "absolute path leaked: {text}");
+        assert!(!text.contains("alice"), "user name leaked: {text}");
+        assert!(!text.contains("Secret"), "path component leaked: {text}");
     }
 
     #[test]
@@ -982,20 +1109,23 @@ mod tests {
         assert!(matches!(error, MagicError::InvalidResponse(_)), "{error:?}");
     }
 
+    fn find_info(settings: &ProviderSettings, name: &str) -> ProviderInfo {
+        settings
+            .available()
+            .into_iter()
+            .find(|info| info.name == name)
+            .unwrap_or_else(|| panic!("no provider {name}"))
+    }
+
     #[test]
     fn remote_providers_are_off_by_default_and_local_endpoints_need_no_remote_flag() {
         let settings = ProviderSettings::default();
-        let providers = settings.available();
-        let local = providers
-            .iter()
-            .find(|info| info.name == "local")
-            .expect("local");
-        assert!(local.available && !local.remote);
-        let openai = providers
-            .iter()
-            .find(|info| info.name == "openai-compat")
-            .expect("openai");
+        let local = find_info(&settings, "local");
+        assert!(local.available && !local.remote && !local.requires_key);
+        let openai = find_info(&settings, "openai-compat");
         assert!(!openai.available);
+        assert!(openai.requires_key);
+        assert!(openai.remote);
         assert!(
             openai
                 .unavailable_reason
@@ -1012,63 +1142,212 @@ mod tests {
             openai_key: Some("test-bearer-value".to_string()),
             ..ProviderSettings::default()
         };
-        assert!(
-            !with_key
-                .available()
-                .iter()
-                .find(|info| info.name == "openai-compat")
-                .expect("openai")
-                .available
-        );
-        // A local endpoint works without a key or the remote flag.
+        assert!(!find_info(&with_key, "openai-compat").available);
+        assert!(!format!("{with_key:?}").contains("test-bearer-value"));
+
+        // A local endpoint works without a key or the remote flag; it does
+        // not require a key and is not reported as remote.
         let local_settings = ProviderSettings {
             base_url: Some("http://127.0.0.1:8080".to_string()),
             ..ProviderSettings::default()
         };
-        let info = local_settings
-            .available()
-            .into_iter()
-            .find(|info| info.name == "openai-compat")
-            .expect("openai");
+        let info = find_info(&local_settings, "openai-compat");
         assert!(info.available);
+        assert!(!info.requires_key);
+        assert!(!info.remote);
         assert!(local_settings.build("openai-compat").is_ok());
-        // Remote enabled + key + local relay endpoint is available.
-        let remote_relay = ProviderSettings {
-            base_url: Some("http://172.20.0.5:8000".to_string()),
-            remote_enabled: true,
-            anthropic_key: Some("ant-key".to_string()),
+    }
+
+    #[test]
+    fn a_local_endpoint_never_receives_the_provider_env_key() {
+        // Env key set, local endpoint, no local key: no Authorization header.
+        let capture = Arc::new(Mutex::new(String::new()));
+        let base = mock_server(
+            "200 OK",
+            format!(
+                "{{\"choices\":[{{\"message\":{{\"content\":{}}}}}]}}",
+                serde_json::to_string(plan_json()).expect("json")
+            ),
+            Arc::clone(&capture),
+        );
+        let settings = ProviderSettings {
+            base_url: Some(base.clone()),
+            openai_key: Some("env-secret-value".to_string()),
             ..ProviderSettings::default()
         };
-        assert!(
-            remote_relay
-                .available()
-                .iter()
-                .find(|info| info.name == "anthropic-compat")
-                .expect("anthropic")
-                .available
+        let provider = settings
+            .build("openai-compat")
+            .expect("local provider builds");
+        let context = MagicContext::from_project(sample_project(), "add a marker", 0.0, Vec::new());
+        provider.plan("add a marker", &context).expect("plan");
+        let request = capture.lock().expect("capture").clone();
+        assert!(!request.contains("Authorization"), "{request}");
+        assert!(!request.contains("env-secret-value"));
+
+        // With EDITROOM_MAGIC_LOCAL_KEY (settings.local_key), that key is
+        // the one attached — still never the provider env key.
+        let capture2 = Arc::new(Mutex::new(String::new()));
+        let base2 = mock_server(
+            "200 OK",
+            format!(
+                "{{\"choices\":[{{\"message\":{{\"content\":{}}}}}]}}",
+                serde_json::to_string(plan_json()).expect("json")
+            ),
+            Arc::clone(&capture2),
         );
-        assert!(remote_relay.build("anthropic-compat").is_ok());
-        // The default https endpoints are refused by the plain-http client.
-        let https = ProviderSettings {
+        let settings2 = ProviderSettings {
+            base_url: Some(base2),
+            openai_key: Some("env-secret-value".to_string()),
+            local_key: Some("local-key-value".to_string()),
+            ..ProviderSettings::default()
+        };
+        let provider2 = settings2
+            .build("openai-compat")
+            .expect("local provider builds");
+        provider2.plan("add a marker", &context).expect("plan");
+        let request2 = capture2.lock().expect("capture").clone();
+        assert!(
+            request2.contains("Authorization: Bearer local-key-value\r\n"),
+            "{request2}"
+        );
+        assert!(!request2.contains("env-secret-value"));
+    }
+
+    #[test]
+    fn plain_http_is_refused_for_keys_outside_loopback_without_the_explicit_switch() {
+        // Remote public http + key: refused unless the explicit switch is on.
+        let insecure = ProviderSettings {
+            base_url: Some("http://example.com".to_string()),
             remote_enabled: true,
             openai_key: Some("test-bearer-value".to_string()),
             ..ProviderSettings::default()
         };
-        let info = https
-            .available()
-            .into_iter()
-            .find(|info| info.name == "openai-compat")
-            .expect("openai");
+        let info = find_info(&insecure, "openai-compat");
         assert!(!info.available);
         assert!(
             info.unavailable_reason
                 .as_deref()
                 .unwrap_or("")
-                .contains("https")
+                .contains("plain http")
         );
-        // Settings' Debug never prints a key.
-        assert!(!format!("{with_key:?}").contains("test-bearer-value"));
+        assert!(matches!(
+            insecure.build("openai-compat"),
+            Err(MagicError::Unsupported(_))
+        ));
+        let allowed = ProviderSettings {
+            allow_insecure_http: true,
+            ..insecure.clone()
+        };
+        assert!(find_info(&allowed, "openai-compat").available);
+        assert!(allowed.build("openai-compat").is_ok());
+
+        // Private LAN http + EDITROOM_MAGIC_LOCAL_KEY: same rule.
+        let lan = ProviderSettings {
+            base_url: Some("http://172.20.0.5:8000".to_string()),
+            local_key: Some("lan-key".to_string()),
+            ..ProviderSettings::default()
+        };
+        let info = find_info(&lan, "anthropic-compat");
+        assert!(!info.available);
+        assert!(
+            info.unavailable_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("non-loopback")
+        );
+        let lan_allowed = ProviderSettings {
+            allow_insecure_http: true,
+            ..lan
+        };
+        assert!(find_info(&lan_allowed, "anthropic-compat").available);
+        // Loopback http + local key is fine without the switch.
+        let loopback = ProviderSettings {
+            base_url: Some("http://127.0.0.1:8080".to_string()),
+            local_key: Some("loopback-key".to_string()),
+            ..ProviderSettings::default()
+        };
+        assert!(find_info(&loopback, "anthropic-compat").available);
+    }
+
+    #[test]
+    fn the_default_https_providers_work_when_remote_is_enabled_with_a_key() {
+        let https = ProviderSettings {
+            remote_enabled: true,
+            openai_key: Some("test-bearer-value".to_string()),
+            anthropic_key: Some("test-anthropic-value".to_string()),
+            ..ProviderSettings::default()
+        };
+        let openai = find_info(&https, "openai-compat");
+        assert!(openai.available, "{openai:?}");
+        assert!(openai.requires_key);
+        assert!(openai.remote);
+        let anthropic = find_info(&https, "anthropic-compat");
+        assert!(anthropic.available, "{anthropic:?}");
+        assert!(anthropic.requires_key);
+        assert!(https.build("openai-compat").is_ok());
+        assert!(https.build("anthropic-compat").is_ok());
+
+        // URL construction for the https defaults (no network involved).
+        let openai_client = OpenAiCompat::new(
+            "https://api.openai.com",
+            "gpt-test",
+            Some("test-bearer-value".to_string()),
+        );
+        assert_eq!(
+            openai_client.endpoint(),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        let anthropic_client = AnthropicCompat::new(
+            "https://api.anthropic.com",
+            "claude-test",
+            Some("test-anthropic-value".to_string()),
+        );
+        assert_eq!(
+            anthropic_client.endpoint(),
+            "https://api.anthropic.com/v1/messages"
+        );
+        // https is accepted by the URL validator.
+        crate::http::validate_url(&openai_client.endpoint()).expect("https url valid");
+
+        // Remote enabled but no key: unavailable, requiring the key.
+        let no_key = ProviderSettings {
+            remote_enabled: true,
+            ..ProviderSettings::default()
+        };
+        let info = find_info(&no_key, "openai-compat");
+        assert!(!info.available);
+        assert!(info.requires_key);
+        assert!(
+            info.unavailable_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("OPENAI_API_KEY")
+        );
         assert!(!format!("{https:?}").contains("test-bearer-value"));
+        assert!(!format!("{https:?}").contains("test-anthropic-value"));
+    }
+
+    #[cfg(all(target_os = "macos", feature = "apple-local"))]
+    #[test]
+    fn apple_local_is_reported_unavailable_and_its_plan_is_unsupported() {
+        let settings = ProviderSettings::default();
+        let info = find_info(&settings, "apple-local");
+        assert!(!info.available);
+        assert!(
+            info.unavailable_reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("placeholder")
+        );
+        assert!(matches!(
+            settings.build("apple-local"),
+            Err(MagicError::Unsupported(_))
+        ));
+        let context = MagicContext::from_project(sample_project(), "x", 0.0, Vec::new());
+        let error = AppleLocal
+            .plan("x", &context)
+            .expect_err("AppleLocal is a placeholder");
+        assert!(matches!(error, MagicError::Unsupported(_)), "{error:?}");
     }
 
     #[test]

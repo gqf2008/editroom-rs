@@ -27,8 +27,10 @@
 //!   one step" API yet).
 //! - [`provider`] — [`MagicProvider`], [`MagicContext`], [`OpenAiCompat`],
 //!   [`AnthropicCompat`], [`ProviderSettings`] (remote providers off by
-//!   default, keys from the environment only), and the macOS-only
-//!   `apple-local` placeholder behind the `apple-local` cargo feature.
+//!   default, https through ureq/rustls when enabled, keys from the
+//!   environment only, a local endpoint gets only
+//!   `EDITROOM_MAGIC_LOCAL_KEY`), and the macOS-only `apple-local`
+//!   placeholder behind the `apple-local` cargo feature.
 //! - [`history`] — [`MagicHistory`]: the last 20 prompts in a user-level
 //!   file (never keys).
 //! - [`preview`] — one human-readable line per step.

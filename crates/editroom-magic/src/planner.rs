@@ -1972,6 +1972,30 @@ mod tests {
     }
 
     #[test]
+    fn a_chinese_range_remove_does_not_panic_and_removes_the_range() {
+        // Reported crash: byte-slicing `start - 12` inside a Chinese prompt
+        // panicked (CLI exit 101) before the span was read.
+        let (project, ..) = timeline_project();
+        let prompt = "把视频从 5 秒到 8 秒剪掉";
+        let ctx = context(project.clone(), prompt, 0.0, Vec::new());
+        let plan = plan(prompt, &ctx).expect("plan");
+        let target = apply_plan_draft(&project, &plan).expect("applies");
+        assert!(
+            (target.duration() - (project.duration() - 3.0)).abs() < 0.05,
+            "3 s removed from {} -> {}",
+            project.duration(),
+            target.duration()
+        );
+        // The right-hand piece after the removed range now starts at 5 s.
+        assert!(
+            target
+                .clips
+                .iter()
+                .any(|clip| (clip.start - 5.0).abs() < 0.05)
+        );
+    }
+
+    #[test]
     fn pace_tightens_the_edit() {
         let (project, ..) = timeline_project();
         let prompt = "紧凑一点";

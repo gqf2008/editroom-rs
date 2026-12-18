@@ -462,9 +462,18 @@ fn apply_blade(
     let half = 0.5 / editor.project().fps.max(1e-9);
     let at = editor.project().snap_frame(at);
     let mut any = false;
+    let mut directly_split: HashSet<ClipId> = HashSet::new();
     for draft_id in clips {
+        let Some(piece) = pieces.get(draft_id) else {
+            return Err(format!(
+                "the blade step has no new clip id for clip {draft_id}"
+            ));
+        };
+        let _ = piece;
         let Some(mapped) = map_clip(editor, id_map, *draft_id) else {
-            continue;
+            return Err(format!(
+                "clip {draft_id} is not on the editor's timeline for the blade"
+            ));
         };
         let spans = editor
             .project()
@@ -474,7 +483,12 @@ fn apply_blade(
             continue;
         }
         match editor.split(mapped, at) {
-            Ok(rights) => any |= !rights.is_empty(),
+            Ok(rights) => {
+                if !rights.is_empty() {
+                    any = true;
+                    directly_split.insert(*draft_id);
+                }
+            }
             Err(error) => return Err(format!("Editor::split failed: {error}")),
         }
     }
@@ -483,7 +497,10 @@ fn apply_blade(
         return Ok(());
     }
     // The editor mints its own ids for the right-hand pieces. Find each one
-    // on the left piece's track at the cut time and map the draft piece id.
+    // on the left piece's track at the cut time and map the draft piece id;
+    // a piece of a clip that was split and cannot be mapped is an error,
+    // never a silent skip. (A linked partner split along with its picture
+    // gets its right-hand piece mapped here too.)
     let used: HashSet<ClipId> = pieces
         .values()
         .filter_map(|piece| id_map.get(piece))
@@ -492,16 +509,22 @@ fn apply_blade(
     let mut newly: Vec<(ClipId, ClipId)> = Vec::new();
     for draft_left in clips {
         let Some(piece) = pieces.get(draft_left) else {
-            continue;
+            return Err(format!(
+                "the blade step has no new clip id for clip {draft_left}"
+            ));
         };
         if id_map.contains_key(piece) {
             continue;
         }
         let Some(editor_left) = map_clip(editor, id_map, *draft_left) else {
-            continue;
+            return Err(format!(
+                "clip {draft_left} vanished from the editor's timeline during the blade"
+            ));
         };
         let Some(left) = editor.project().clip(editor_left).cloned() else {
-            continue;
+            return Err(format!(
+                "clip {draft_left} vanished from the editor's timeline during the blade"
+            ));
         };
         let right = editor.project().clips.iter().find(|clip| {
             clip.track_id == left.track_id
@@ -512,8 +535,16 @@ fn apply_blade(
                 && !used.contains(&clip.id)
                 && !newly.iter().any(|(_, mapped)| *mapped == clip.id)
         });
-        if let Some(right) = right {
-            newly.push((*piece, right.id));
+        match right {
+            Some(right) => newly.push((*piece, right.id)),
+            None if directly_split.contains(draft_left) => {
+                return Err(format!(
+                    "could not map the editor's new right-hand piece for clip {draft_left}"
+                ));
+            }
+            None => {
+                // This clip did not cross the cut itself.
+            }
         }
     }
     for (piece, mapped) in newly {
