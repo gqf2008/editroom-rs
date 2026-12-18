@@ -149,8 +149,34 @@ probe and compare equal unless noted.
 
 ## Scope and reuse
 
-The shell is still **demo-data-driven** (`backend::demo` → `backend::real`): it draws the demo cut through `editroom_media` decoding; editing/playback wiring is a later branch behind the `Backend` trait. Candidate implementations checked before writing this stage:
+The shell has two backends behind the same `Backend` trait (`crates/editroom-app/src/backend.rs`):
 
-- `editroom-project` (`crates/editroom-project/src/model.rs`: `Project`, `Track`, `Clip`, `MediaAsset`; `edit.rs`: `split`, `trim_head/tail`, `delete`, `ripple_delete`, `add_marker`, property setters) — not reused here because this branch's timeline is a fixed demo layout, not an editable document; wiring `Backend` to `Project` + `History` (with `editroom-media` decoding) is the follow-up. The view model intentionally has no `editroom-project` types so that swap stays possible.
-- `editroom-editor`'s `Editor` (on `team/editor-core`, not part of this branch's workspace) — same reason: it owns document/commands/interaction state that the shell does not consume yet; the shell's `Backend` trait (snapshot + mutators + `shutdown`) is the seam it will plug into.
-- `editroom-media` is reused directly for probes, thumbnails, filmstrips, waveforms and the viewer frame (no decoding logic written in `editroom-app`).
+- `backend::real` + `backend::demo` — the **demo shell** this ui-alignment evidence was captured from: it draws the demo cut
+  (`backend/demo.rs`) decoded directly through `editroom_media` (thumbnails, filmstrips, waveforms, viewer still). Unchanged by the
+  wiring branch, so the comparison images here stay valid.
+- `backend::editor::EditorBackend` — the **real editor session**: an `editroom_editor::Editor` (+ `Playback`) mapped onto the same
+  view models. `--open` / `--new` / `--import` (or any project/edit flag) and every in-window Open/New use it.
+
+Candidate implementations checked before writing the wiring (all reused — no parallel implementation of the same concern):
+
+- `editroom-editor`'s `Editor` (`crates/editroom-editor/src/document.rs:114`; `empty` :129, `import` :201,
+  `append_to_timeline` :310, `split_at` :349, `trim_group` :384, `delete` :401, `undo` :432, `add_marker` :453,
+  `timeline_snapshot` :181); project IO (`project_io.rs:50` `open`, :82 `save`); export (`export_job.rs:151` `start_export`);
+  probe/import (`import.rs:92` `probe_asset`). Reused directly; the shell keeps only view state (selection, playhead, loop,
+  text focus, dialogs) around it.
+- `editroom-editor`'s background caches (`visuals.rs`: `library` :294, `request_thumbnail` :313, `request_filmstrip` :355,
+  `request_waveform` :392, `clip_visuals` :430, `poll_jobs` :455, `request_frame` :494, `frame` :500) — reused for every poster,
+  filmstrip, waveform and the paused viewer frame; the UI thread never decodes or probes.
+- `editroom-editor`'s timeline drawing data (`timeline_map.rs:131` `snapshot`) and interaction (`interaction.rs`: `hit_test` :738,
+  `TrimDrag` :853, `apply_click` :1330, `marquee` :1366, `cut_at_with` :1430, `scrub_time` :1474, `snap_targets` :482) — reused for
+  hit testing, selection, marquee, cut-tool clicks, scrubbing and trim drags; no hit-test or trim math is duplicated in the app.
+- `editroom-editor`'s command table (`commands.rs:333` `commands()`, `ShellRequest` :254, `CommandContext` :200,
+  `CommandOutcome` :214) — the single source for the menu structure, shortcut matching, `enabled` checks and `run`; the shell only
+  handles the returned playhead move and `ShellRequest`s.
+- `editroom-editor`'s `Playback` (`playback.rs:26`; `open` :35, `sync_timeline` :44, `play` :52, `frame` :82) — reused for transport
+  playback; the backend maps its frame to `RenderImage` and follows `position()` while playing.
+- `editroom-project` / `editroom-media` / `editroom-export` — reached through `editor`; the wiring adds no media, project or export
+  logic in the app. (The demo backend still calls `editroom_media` directly, as before.)
+- Not reused / not added: `rfd` file dialogs (no new dependency: GPUI 0.3 has no native dialog, so paths come from CLI flags,
+  drag-and-drop, or the in-app path prompt); `Window::toggle_fullscreen` is called for F; sticky trim and clip move are not applied
+  (`Editor::move_clips` is still `Unimplemented`, sticky trim mode reports where the edge would land only).
