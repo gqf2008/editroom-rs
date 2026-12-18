@@ -20,9 +20,9 @@ fn rgb(hex: u32) -> gpui::Hsla {
 }
 
 /// Pixels per second the ruler and lanes agree on, from the lane width the
-/// canvases measure themselves (`visible_seconds` across the lanes).
-pub fn panel_pps(lane_width: f32, state: &UiState) -> f64 {
-    state.pps(lane_width)
+/// canvases measure themselves (the whole cut across the lanes).
+pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64 {
+    state.pps(lane_width, duration)
 }
 
 /// The whole panel, `state.timeline_height` tall.
@@ -68,12 +68,14 @@ fn toolbar(state: &UiState) -> gpui::Div {
                     state.tool == crate::state::Tool::Cut,
                 )),
         )
-        .child(toggle_chip("Snap", true))
-        .child(toggle_chip("Sticky", false))
-        .child(toggle_chip("Skim", true))
-        .child(div().flex_1())
         .child(text_action("Split"))
         .child(text_action("Delete"))
+        .child(div().flex_1())
+        .child(toggle_chip("Strip", true))
+        .child(toggle_chip("Snap", true))
+        .child(toggle_chip("Sticky", true))
+        .child(toggle_chip("Skin", false))
+        .child(toggle_chip("Audio", false))
         .child(
             div()
                 .pl(px(8.0))
@@ -131,10 +133,11 @@ fn body(timeline: &TimelineView, state: &UiState, playhead: f64) -> gpui::Div {
 /// playhead agree with the lanes below.
 fn ruler_row(timeline: &TimelineView, state: &UiState, playhead: f64) -> impl IntoElement {
     let markers = timeline.markers.clone();
+    let duration = timeline.duration;
     let state = state.clone();
     widgets::canvas_of(move |bounds, window, cx| {
         let map = crate::timeline::geometry::XMap::new(
-            panel_pps(f32::from(bounds.size.width), &state),
+            panel_pps(f32::from(bounds.size.width), &state, duration),
             state.scroll_x_seconds,
         );
         let content = ruler::RulerContent {
@@ -194,8 +197,8 @@ fn vertical_bar(lanes_visible: f32) -> impl IntoElement {
 
 /// The bottom bar: header-corner spacer, the zoom bar, and the right slot.
 fn horizontal_bar(timeline: &TimelineView, state: &UiState) -> impl IntoElement {
-    let visible = state.visible_seconds;
-    let total = timeline.duration.max(state.visible_seconds);
+    let visible = state.zoom_seconds.unwrap_or(timeline.duration);
+    let total = timeline.duration.max(visible);
     let scroll = state.scroll_x_seconds;
     div()
         .flex_none()

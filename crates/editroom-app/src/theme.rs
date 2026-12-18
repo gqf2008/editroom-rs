@@ -155,6 +155,15 @@ pub const LIBRARY_MAX: f32 = 440.0;
 /// The timeline drags between these (ContentView.swift:43–47).
 #[allow(dead_code)]
 pub const TIMELINE_MIN: f32 = 170.0;
+/// Library grid tiles: two columns in the 252pt panel, 16:9 tiles with the
+/// duration badge inside and the name below (real screenshot).
+pub const GRID_TILE_WIDTH: f32 = 109.0;
+pub const GRID_TILE_HEIGHT: f32 = 61.0;
+/// Fade rows in the inspector: the icon, label, slider, value box and the
+/// curve dropdown, on one 30pt row.
+pub const FADE_ROW_HEIGHT: f32 = 30.0;
+pub const VALUE_BOX_WIDTH: f32 = 48.0;
+pub const CURVE_BOX_WIDTH: f32 = 40.0;
 /// Window (EditroomApp.swift:240 and .frame(minWidth:minHeight:)).
 pub const WINDOW_WIDTH: f32 = 1480.0;
 pub const WINDOW_HEIGHT: f32 = 940.0;
@@ -170,8 +179,8 @@ pub const TRACK_GAP: f32 = 1.0;
 pub const TRACK_DIVIDER: f32 = 9.0;
 /// The track headers' column (TimelineLayout.swift:11–14).
 pub const TRACK_HEADER_WIDTH: f32 = 176.0;
-/// Row height of a track (mock: `.lane` 56px).
-pub const TRACK_ROW_HEIGHT: f32 = 56.0;
+/// Row height of a track (real screenshot: V1 band ≈ 54pt).
+pub const TRACK_ROW_HEIGHT: f32 = 54.0;
 /// The scroll/zoom bar slots (RangeBarStyle.thickness, TimelinePanel.swift:199).
 pub const RANGE_BAR_THICKNESS: f32 = 15.0;
 

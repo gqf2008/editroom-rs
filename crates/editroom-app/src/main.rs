@@ -45,23 +45,25 @@ fn main() {
             .size
             .unwrap_or((theme::WINDOW_WIDTH, theme::WINDOW_HEIGHT));
         let mut ui = state::UiState::new();
-        ui.empty = capture.empty;
         ui.initial_time = capture.at;
         if let Some(seconds) = capture.zoom {
             ui.initial_zoom = Some(seconds.max(0.5));
         }
-        let mut backend: Box<dyn backend::Backend> =
-            Box::new(backend::StubBackend::new(capture.empty));
+        let mut backend: Box<dyn backend::Backend> = Box::new(backend::RealBackend::new());
         if let Some(t) = ui.initial_time {
             backend.seek(t);
         }
         if let Some(seconds) = ui.initial_zoom {
-            ui.visible_seconds = seconds;
+            ui.zoom_seconds = Some(seconds);
         }
 
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        let handle = backend::BackendHandle::new(backend);
+        cx.set_global(content::ShellGlobal {
+            backend: handle.clone(),
+        });
         let workspace = content::Workspace {
-            backend: backend::BackendHandle::new(backend),
+            backend: handle,
             ui,
         };
         let opened = cx.open_window(

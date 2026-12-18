@@ -7,10 +7,9 @@
  pub fn is_audio(self) -> bool
  pub fn new() -> Self
  pub fn new(backend: Box<dyn Backend>) -> Self
- pub fn new(empty: bool) -> Self
  pub fn new(pps: f64, scroll_seconds: f64) -> Self
  pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self
- pub fn pps(&self, lane_width: f32) -> f64
+ pub fn pps(&self, lane_width: f32, duration: f64) -> f64
  pub fn set_library_width(&mut self, w: f32)
  pub fn set_timeline_height(&mut self, h: f32, window_height: f32)
  pub fn snapshot(&self) -> WorkspaceView
@@ -21,7 +20,15 @@
  pub fn with<R>(&self, f: impl FnOnce(&mut dyn Backend) -> R) -> R
  pub fn x(&self, t: f64) -> f32
 pub const ALERT: u32
+pub const CURVE_BOX_WIDTH: f32
 pub const DARK: Palette
+pub const DEMO_ASSETS: [DemoAsset; 9]
+pub const DEMO_CLIPS: [DemoClip; 18]
+pub const DEMO_DURATION: f64
+pub const DEMO_TRACKS: [DemoTrack; 4]
+pub const FADE_ROW_HEIGHT: f32
+pub const GRID_TILE_HEIGHT: f32
+pub const GRID_TILE_WIDTH: f32
 pub const HAIRLINE_SOLID: u32
 pub const ICON_BUTTON_SIZE: f32
 pub const INSPECTOR_WIDTH: f32
@@ -32,12 +39,12 @@ pub const MARKER_GREEN: u32
 pub const MARKER_RED: u32
 pub const MARKER_YELLOW: u32
 pub const MONO: &str
+pub const MUSIC_CLIP: DemoClip
 pub const PLAY_BUTTON_SIZE: f32
 pub const RANGE_BAR_THICKNESS: f32
 pub const RULER_HEIGHT: f32
 pub const SANS: &str
 pub const SNAP: u32
-pub const TILE_VARIANTS: usize
 pub const TIMELINE_HEIGHT: f32
 pub const TIMELINE_MIN: f32
 pub const TITLEBAR_HEIGHT: f32
@@ -48,6 +55,7 @@ pub const TRACK_HEADER_WIDTH: f32
 pub const TRACK_ROW_HEIGHT: f32
 pub const TRACK_ZONE_HEIGHT: f32
 pub const TRANSPORT_HEIGHT: f32
+pub const VALUE_BOX_WIDTH: f32
 pub const WINDOW_HEIGHT: f32
 pub const WINDOW_MIN_HEIGHT: f32
 pub const WINDOW_MIN_WIDTH: f32
@@ -59,13 +67,17 @@ pub enum MiniKeyContent
 pub enum Tool
 pub enum TrackKind
 pub enum TrimEdge
+pub fn a1_gain_db(index: usize) -> f32
+pub fn asset_path(asset: &DemoAsset) -> PathBuf
 pub fn c(hex: u32) -> Hsla
 pub fn canvas_of(
-pub fn coast_frame_1280x720() -> Arc<RenderImage>
 pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement
-pub fn film_tiles(source: crate::view_model::LibraryItemId) -> Option<Vec<Arc<RenderImage>>>
+pub fn curve_box(accent: bool) -> impl IntoElement
+pub fn demo_dir() -> PathBuf
+pub fn fade_row(
 pub fn gain_pill(text: &str) -> impl IntoElement
-pub fn golden_thumb() -> Arc<RenderImage>
+pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> impl IntoElement
+pub fn grid_tile(
 pub fn h_scroll_canvas(visible: f64, total: f64, scroll: f64) -> impl IntoElement
 pub fn hairline_v() -> gpui::Div
 pub fn hairline() -> gpui::Div
@@ -76,7 +88,6 @@ pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> impl IntoElement
 pub fn icon(name: Icon, size: f32, color: gpui::Hsla) -> impl IntoElement
 pub fn ink(alpha: f32) -> Hsla
 pub fn inspector_panel(state: &InspectorState, empty: bool) -> gpui::Div
-pub fn interview_thumb() -> Arc<RenderImage>
 pub fn is_audio(kind: ClipKind) -> bool
 pub fn label_tracked(text: &str) -> String
 pub fn lanes_content(
@@ -90,48 +101,49 @@ pub fn paint_line(
 pub fn paint_line(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pixels)
 pub fn paint_ruler(
 pub fn paint_text(
-pub fn panel_pps(lane_width: f32, state: &UiState) -> f64
+pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64
 pub fn parse_args() -> CaptureArgs
 pub fn pill_prominent(text: &'static str) -> impl IntoElement
 pub fn preview_panel(transport: &TransportState, empty: bool) -> gpui::Div
-pub fn readout(value: &str, unit: &'static str, label: &'static str) -> impl IntoElement
-pub fn ridge_thumb() -> Arc<RenderImage>
 pub fn ruler_step(pps: f64) -> (f64, usize)
-pub fn score_thumb() -> Arc<RenderImage>
 pub fn search_field(text: &str) -> impl IntoElement
+pub fn secs(s: f64) -> Duration
 pub fn section_label(text: &'static str, color: Hsla) -> impl IntoElement
 pub fn short_time(t: f64) -> String
-pub fn slider_row(label: &'static str, value: &str, needle: f32) -> impl IntoElement
-pub fn synth_waveform(duration: f64, seed: u32, quiet: Option<(f64, f64)>) -> Vec<f32>
+pub fn slider(needle: f32) -> impl IntoElement
 pub fn text_action(text: &'static str) -> impl IntoElement
 pub fn timecode(t: f64, fps: f64) -> String
 pub fn timeline_panel(timeline: &TimelineView, state: &UiState, playhead: f64) -> gpui::Div
-pub fn to_render_image(img: image::RgbaImage) -> Arc<RenderImage>
 pub fn toggle_chip(text: &'static str, on: bool) -> impl IntoElement
 pub fn tool_key(icon: Icon, on: bool) -> impl IntoElement
 pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div
 pub fn tracked(text: &str, sep: char) -> String
 pub fn transport_bar(transport: &TransportState) -> gpui::Div
 pub fn v_scroll_canvas(visible: f32, content: f32, scroll: f32) -> impl IntoElement
+pub fn value_box(text: &str, width: f32) -> impl IntoElement
+pub mod demo;
 pub mod geometry;
 pub mod handle;
-pub mod images;
 pub mod lanes;
 pub mod playhead;
+pub mod real;
 pub mod ruler;
-pub mod stub;
 pub mod track_header;
 pub struct BackendHandle(Arc<Mutex<Box<dyn Backend>>>);
 pub struct CaptureArgs
 pub struct CaptureRun
 pub struct ClipView
+pub struct DemoAsset
+pub struct DemoClip
+pub struct DemoTrack
 pub struct InspectorState
 pub struct LanesContent
 pub struct LibraryItemView
 pub struct MarkerView
 pub struct Palette
+pub struct RealBackend
 pub struct RulerContent
-pub struct StubBackend
+pub struct ShellGlobal
 pub struct TimelineView
 pub struct TrackView
 pub struct TransportState
@@ -150,7 +162,7 @@ pub type MarkerId
 pub type Seconds
 pub type TrackId
 pub use handle::BackendHandle;
-pub use stub::StubBackend;
+pub use real::RealBackend;
 
 ## editroom-export
 

@@ -144,28 +144,21 @@ pub fn text_action(text: &'static str) -> impl IntoElement {
         .child(text)
 }
 
-/// Labelled on/off chip ("Snap", "Sticky", "Skim"): on shows the accent dot
-/// and dim type; off is faint (ToggleChip, TimelinePanel.swift:145–169).
+/// Labelled on/off chip ("Strip", "Snap", "Sticky", "Skin", "Audio"): on is
+/// bright type, off faint — no dots in the real app (ToggleChip).
 pub fn toggle_chip(text: &'static str, on: bool) -> impl IntoElement {
     div()
         .h(px(24.0))
         .px(px(10.0))
-        .gap(px(6.0))
         .rounded(px(7.0))
         .flex()
         .items_center()
-        .when(on, |d| {
-            d.child(
-                div()
-                    .size(px(5.0))
-                    .rounded_full()
-                    .bg(rgb(theme::DARK.accent)),
-            )
-        })
         .text_size(px(10.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if on {
-            rgb(theme::DARK.text_dim)
+            rgb(theme::DARK.text)
+        } else if text == "Audio" {
+            rgb(theme::DARK.text_faint).opacity(0.55)
         } else {
             rgb(theme::DARK.text_faint)
         })
@@ -242,95 +235,6 @@ pub fn gain_pill(text: &str) -> impl IntoElement {
 }
 
 // ---- inspector pieces ----------------------------------------------------------
-
-/// A transform row: label, track with needle, mono value (mock `.row`).
-pub fn slider_row(label: &'static str, value: &str, needle: f32) -> impl IntoElement {
-    div()
-        .h(px(30.0))
-        .gap(px(10.0))
-        .flex()
-        .items_center()
-        .child(
-            div()
-                .w(px(64.0))
-                .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text_dim))
-                .child(label),
-        )
-        .child(
-            div()
-                .flex_1()
-                .h(px(30.0))
-                .relative()
-                .child(
-                    // The 2px track.
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(14.0))
-                        .w_full()
-                        .h(px(2.0))
-                        .rounded(px(1.0))
-                        .bg(rgb(0x2A2A2A)),
-                )
-                .child(
-                    // The filled part up to the needle.
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(14.0))
-                        .w(relative(needle.clamp(0.0, 1.0)))
-                        .h(px(2.0))
-                        .rounded(px(1.0))
-                        .bg(rgb(0x4A4A4A)),
-                )
-                .child(
-                    // The 14px thumb.
-                    div()
-                        .absolute()
-                        .left(relative(needle.clamp(0.0, 1.0)))
-                        .top(px(8.0))
-                        .size(px(14.0))
-                        .rounded_full()
-                        .bg(rgb(theme::DARK.text)),
-                ),
-        )
-        .child(
-            div()
-                .w(px(52.0))
-                .text_align(TextAlign::Right)
-                .text_size(px(11.0))
-                .font_family(theme::MONO)
-                .text_color(rgb(theme::DARK.text_dim))
-                .child(SharedString::from(value.to_string())),
-        )
-}
-
-/// A big playback readout: `200%` in mono with a small unit, a rule and a
-/// caps label (mock `.ro`).
-pub fn readout(value: &str, unit: &'static str, label: &'static str) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex()
-                .items_baseline()
-                .gap(px(2.0))
-                .text_size(px(22.0))
-                .font_family(theme::MONO)
-                .text_color(rgb(theme::DARK.text))
-                .child(value.to_string())
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(theme::DARK.text_dim))
-                        .child(unit),
-                ),
-        )
-        .child(div().h(px(1.0)).bg(rgb(0x2E2E2E)).mt(px(7.0)).mb(px(5.0)))
-        .child(section_label(label, rgb(theme::DARK.text_faint)))
-}
 
 /// One colour wheel: a hue ring drawn as short arc segments, a dark disc and
 /// the white knob (mock `.wheel .ring`; the real one is a conic gradient,
@@ -467,6 +371,190 @@ pub fn header_meter(on: usize, total: usize) -> impl IntoElement {
         }));
     }
     col
+}
+
+/// The dark mono value box the inspector rows end with ("0.00s", "+0.00").
+pub fn value_box(text: &str, width: f32) -> impl IntoElement {
+    div()
+        .w(px(width))
+        .h(px(22.0))
+        .rounded(px(6.0))
+        .bg(rgb(theme::DARK.field))
+        .border_1()
+        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(11.0))
+        .font_family(theme::MONO)
+        .text_color(rgb(theme::DARK.text))
+        .child(SharedString::from(text.to_string()))
+}
+
+/// The curve dropdown that ends a fade row: the curve glyph and a chevron.
+pub fn curve_box(accent: bool) -> impl IntoElement {
+    let glyph = if accent {
+        rgb(theme::DARK.accent)
+    } else {
+        rgb(theme::DARK.text_dim)
+    };
+    div()
+        .w(px(theme::CURVE_BOX_WIDTH))
+        .h(px(22.0))
+        .rounded(px(6.0))
+        .bg(rgb(theme::DARK.field))
+        .border_1()
+        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(4.0))
+        .child(crate::icons::icon(Icon::Curve, 12.0, glyph))
+        .child(crate::icons::icon(
+            Icon::ChevronDown,
+            8.0,
+            rgb(theme::DARK.text_faint),
+        ))
+}
+
+/// A thin slider: the 1.5pt track, the filled part and the white dot.
+pub fn slider(needle: f32) -> impl IntoElement {
+    div()
+        .flex_1()
+        .h(px(22.0))
+        .relative()
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top(px(10.0))
+                .w_full()
+                .h(px(1.5))
+                .rounded(px(1.0))
+                .bg(rgb(0x2A2A2A)),
+        )
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top(px(10.0))
+                .w(relative(needle.clamp(0.0, 1.0)))
+                .h(px(1.5))
+                .rounded(px(1.0))
+                .bg(rgb(0x6A6A66)),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(relative(needle.clamp(0.0, 1.0)))
+                .top(px(5.0))
+                .size(px(12.0))
+                .rounded_full()
+                .bg(rgb(theme::DARK.text)),
+        )
+}
+
+/// One fade row: the arrow glyph, the label, the slider, the seconds box and
+/// the curve dropdown (the real screenshot's VIDEO FADE / AUDIO FADE rows).
+pub fn fade_row(
+    icon: Icon,
+    label: &'static str,
+    seconds: f32,
+    needle: f32,
+    accent_curve: bool,
+) -> impl IntoElement {
+    div()
+        .h(px(theme::FADE_ROW_HEIGHT))
+        .gap(px(8.0))
+        .flex()
+        .items_center()
+        .child(crate::icons::icon(icon, 13.0, rgb(theme::DARK.text_dim)))
+        .child(
+            div()
+                .w(px(52.0))
+                .text_size(px(11.5))
+                .text_color(rgb(theme::DARK.text))
+                .child(label),
+        )
+        .child(slider(needle))
+        .child(value_box(&format!("{seconds:.2}s"), theme::VALUE_BOX_WIDTH))
+        .child(curve_box(accent_curve))
+}
+
+/// One grade row: the glyph, the label, the slider and the value box.
+pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> impl IntoElement {
+    div()
+        .h(px(theme::FADE_ROW_HEIGHT))
+        .gap(px(8.0))
+        .flex()
+        .items_center()
+        .child(crate::icons::icon(icon, 13.0, rgb(theme::DARK.text_dim)))
+        .child(
+            div()
+                .w(px(52.0))
+                .text_size(px(11.5))
+                .text_color(rgb(theme::DARK.text))
+                .child(label),
+        )
+        .child(slider(needle))
+        .child(value_box(value, 56.0))
+}
+
+/// One library grid tile: the 16:9 thumbnail with the duration badge inside
+/// its bottom-right corner, the name below (real screenshot).
+pub fn grid_tile(
+    thumb: Option<std::sync::Arc<gpui::RenderImage>>,
+    name: &str,
+    duration: f64,
+) -> impl IntoElement {
+    let mut tile = div()
+        .w(px(theme::GRID_TILE_WIDTH))
+        .h(px(theme::GRID_TILE_HEIGHT))
+        .rounded(px(8.0))
+        .overflow_hidden()
+        .relative()
+        .bg(rgb(theme::DARK.field));
+    if let Some(image) = thumb {
+        tile = tile.child(
+            gpui::img(image)
+                .w_full()
+                .h_full()
+                .object_fit(gpui::ObjectFit::Cover),
+        );
+    }
+    tile = tile.child(
+        div()
+            .absolute()
+            .right(px(5.0))
+            .bottom(px(5.0))
+            .h(px(15.0))
+            .px(px(4.0))
+            .rounded(px(4.0))
+            .bg(gpui::black().opacity(0.62))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(9.5))
+            .font_family(theme::MONO)
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(theme::DARK.text))
+            .child(SharedString::from(crate::timeline::geometry::short_time(
+                duration,
+            ))),
+    );
+    div()
+        .w(px(theme::GRID_TILE_WIDTH))
+        .flex()
+        .flex_col()
+        .gap(px(5.0))
+        .child(tile)
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(rgb(theme::DARK.text))
+                .truncate()
+                .child(SharedString::from(name.to_string())),
+        )
 }
 
 /// The search field at the top of the library (mock `.search`).

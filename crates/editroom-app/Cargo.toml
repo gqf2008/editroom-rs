@@ -19,8 +19,9 @@ default = []
 evidence = ["gpui_platform/test-support"]
 
 [dependencies]
-# The shell draws only its own view models; the project/media engines join at
-# `backend::real` (Stage B), as plain implementations of `Backend`.
+# The shell draws only its own view models; `editroom-media` decodes behind
+# `backend::real` (thumbnails, filmstrips, waveforms, the viewer frame).
+editroom-media.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 # The stub backend generates its pictures (thumbnails, filmstrip tiles, the

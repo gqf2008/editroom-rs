@@ -18,17 +18,15 @@ pub enum Tool {
 #[derive(Clone)]
 pub struct UiState {
     pub tool: Tool,
-    /// Seconds visible across the lanes; zoom-out is a bigger number. The
-    /// first fit shows the mock's 0–50s across the lanes.
-    pub visible_seconds: f64,
+    /// Seconds visible across the lanes; None fits the project's duration
+    /// (the screenshot shows the whole cut at once). --zoom overrides.
+    pub zoom_seconds: Option<f64>,
     pub scroll_x_seconds: f64,
     /// Vertical scroll inside the lanes, in points.
     pub scroll_y: f32,
     pub library_width: f32,
     pub timeline_height: f32,
     pub search: String,
-    /// First-launch mode: empty library and timeline.
-    pub empty: bool,
     /// Where --at parked the playhead, applied to the backend at startup.
     pub initial_time: Option<f64>,
     /// Overrides `visible_seconds` from --zoom <seconds>.
@@ -39,21 +37,22 @@ impl UiState {
     pub fn new() -> Self {
         Self {
             tool: Tool::Select,
-            visible_seconds: 50.0,
+            zoom_seconds: None,
             scroll_x_seconds: 0.0,
             scroll_y: 0.0,
             library_width: theme::LIBRARY_WIDTH,
             timeline_height: theme::TIMELINE_HEIGHT,
             search: String::new(),
-            empty: false,
             initial_time: None,
             initial_zoom: None,
         }
     }
 
-    /// Pixels per second for a given lane width.
-    pub fn pps(&self, lane_width: f32) -> f64 {
-        lane_width as f64 / self.visible_seconds.max(0.1)
+    /// Pixels per second for a given lane width, fitted to the project
+    /// duration unless zoomed.
+    pub fn pps(&self, lane_width: f32, duration: f64) -> f64 {
+        let visible = self.zoom_seconds.unwrap_or(duration).max(0.1);
+        lane_width as f64 / visible
     }
 
     /// The media panel drags between 190 and 440 (Workspace.swift:169–173).

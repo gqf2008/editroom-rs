@@ -9,7 +9,6 @@ pub struct CaptureArgs {
     pub path: Option<std::path::PathBuf>,
     pub size: Option<(f32, f32)>,
     pub at: Option<f64>,
-    pub empty: bool,
     pub zoom: Option<f64>,
 }
 
@@ -44,7 +43,6 @@ pub fn parse_args() -> CaptureArgs {
                     .next()
                     .and_then(|v| v.to_string_lossy().parse::<f64>().ok());
             }
-            "--empty" => args.empty = true,
             "--zoom" => {
                 args.zoom = argv
                     .next()
@@ -82,24 +80,41 @@ impl CaptureRun {
         let args = self.args;
 
         // The display link does not run for an occluded window (locked
-        // session), so frames are drawn by hand until fonts and the images
-        // are ready, polling on a timer.
+        // session), so frames are drawn by hand. The first decodes take a
+        // few seconds (filmstrips and waveforms over the demo files), so the
+        // loop polls until the backend reports ready and then a few frames
+        // more, for at most ~90s.
         let mut last = None;
-        for _ in 0..8 {
-            let frame = cx.update_window(handle, |_, window, cx| {
+        let mut ready_frames = 0;
+        let started = std::time::Instant::now();
+        loop {
+            let frame = cx.update_window(handle, |_workspace, window, cx| {
                 let _ = window.draw(cx);
-                window.render_to_image().map(|image| {
-                    let colors = distinct_colors(&image);
-                    (image, colors)
-                })
+                let ready = cx
+                    .try_global::<crate::content::ShellGlobal>()
+                    .map(|shell| shell.backend.snapshot().ready)
+                    .unwrap_or(false);
+                (
+                    ready,
+                    window.render_to_image().map(|image| {
+                        let colors = distinct_colors(&image);
+                        (image, colors)
+                    }),
+                )
             });
             match frame {
-                Ok(Ok(frame)) => last = Some(frame),
-                Ok(Err(error)) => eprintln!("editroom-app: render failed: {error:#}"),
+                Ok((ready, Ok(frame))) => {
+                    last = Some(frame);
+                    ready_frames = if ready { ready_frames + 1 } else { 0 };
+                }
+                Ok((_, Err(error))) => eprintln!("editroom-app: render failed: {error:#}"),
                 Err(_) => std::process::exit(1),
             }
+            if ready_frames >= 4 || started.elapsed() > Duration::from_secs(90) {
+                break;
+            }
             cx.background_executor()
-                .timer(Duration::from_millis(120))
+                .timer(Duration::from_millis(150))
                 .await;
         }
 

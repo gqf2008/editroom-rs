@@ -20,7 +20,6 @@ authors = ["editroom-rs contributors"]
 
 [workspace.dependencies]
 editroom-media = { path = "crates/editroom-media" }
-editroom-export = { path = "crates/editroom-export" }
 editroom-project = { path = "crates/editroom-project" }
 
 # GPUI is pre-1.0 and ships breaking changes in every release: pin the exact version

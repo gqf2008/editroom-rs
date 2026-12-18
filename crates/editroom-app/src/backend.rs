@@ -1,21 +1,22 @@
-//! The UI's only data source. Stage A has one stub implementation
-//! (`backend::stub`); when `editroom-project` and `editroom-media` land, a
-//! `backend::real` implements this trait over them and the views don't change.
+//! The UI's only data source: the `Backend` trait, with `backend::real` as
+//! its implementation over `editroom-media` and the demo project. Views draw
+//! only these view models; a later `editroom-project`-backed implementation
+//! slots in behind the same trait.
 //!
 //! Reads are cheap and pull-based: the root view calls `snapshot()` once per
 //! render and draws what comes back. Edits go through the small mutators,
-//! which real implementations will turn into project commands (with undo).
+//! which implementations turn into project commands (with undo).
 
 use std::path::PathBuf;
 
 use crate::view_model::{ClipId, Seconds, WorkspaceView};
 
+pub mod demo;
 pub mod handle;
-pub mod images;
-pub mod stub;
+pub mod real;
 
 pub use handle::BackendHandle;
-pub use stub::StubBackend;
+pub use real::RealBackend;
 
 /// Which edge of a clip a trim touches. Stage B's trim gesture reads it.
 #[allow(dead_code)]

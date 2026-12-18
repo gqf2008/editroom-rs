@@ -113,6 +113,17 @@ pub struct ClipView {
     /// A crossfade into this clip, in seconds; the lanes draw the hatched
     /// block over the cut (mock `.xfade`, TimelineCanvas's transition span).
     pub transition_in: Option<f32>,
+    /// Track gain shown after the name on audio clips ("−16.0 dB").
+    pub gain_db: f32,
+    /// Fade handles, in seconds (the diagonal lines + corner dots).
+    pub fade_in: f32,
+    pub fade_out: f32,
+    /// An offline clip: hatched block, no media behind it.
+    pub offline: bool,
+    /// A grade dot after the name ("● Graded").
+    pub graded: bool,
+    /// Width of one filmstrip frame in points (source aspect at row height).
+    pub tile_w: f32,
     pub selected: bool,
     /// The linked clip (a video and its own sound).
     pub linked: Option<ClipId>,
@@ -211,14 +222,24 @@ pub struct InspectorState {
     pub has_transition_dot: bool,
     /// Selected clip ids, for the empty-sequence fallback.
     pub selection_empty: bool,
+    /// VIDEO FADE / AUDIO FADE readouts, in seconds ("0.20s").
+    pub fade_in: f32,
+    pub fade_out: f32,
+    /// GRADE's Exposure readout ("+0.00").
+    pub grade_exposure: f32,
 }
 
 /// Everything the UI draws in one pull.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct WorkspaceView {
+    /// The project's name and save state; the title bar shows the app name
+    /// for now, a project-backed backend fills these when it lands.
     pub project_name: String,
     pub saved: bool,
     pub empty: bool,
+    /// True once the background decodes have landed (capture waits for it).
+    pub ready: bool,
     pub library: Vec<LibraryItemView>,
     pub timeline: TimelineView,
     pub transport: TransportState,

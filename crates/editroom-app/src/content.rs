@@ -2,13 +2,25 @@
 //! (media · viewer · inspector), the separators, and the timeline panel
 //! below — ContentView.swift:15–55 with the mock's sizes.
 
-use gpui::{SharedString, div, prelude::*, px};
+use gpui::{div, prelude::*, px};
+
+use gpui::Global;
 
 use crate::backend::BackendHandle;
 use crate::state::UiState;
 use crate::theme;
 use crate::view_model::WorkspaceView;
 use crate::{inspector, library, preview, timeline, widgets};
+
+/// The backend handle as an app global, so the capture path can poll `ready`
+/// without reaching through the view tree (only read under the evidence
+/// feature, which is where capture runs).
+#[cfg_attr(not(feature = "evidence"), allow(dead_code))]
+pub struct ShellGlobal {
+    pub backend: BackendHandle,
+}
+
+impl Global for ShellGlobal {}
 
 fn rgb(hex: u32) -> gpui::Hsla {
     theme::c(hex)
@@ -28,7 +40,6 @@ impl Render for Workspace {
         _cx: &mut gpui::Context<Self>,
     ) -> impl IntoElement {
         let snapshot: WorkspaceView = self.backend.snapshot();
-        let saved_status = snapshot.saved;
 
         div()
             .id("workspace")
@@ -39,7 +50,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(title_bar(&snapshot.project_name, saved_status))
+            .child(title_bar())
             .child(upper_row(&snapshot, &mut self.ui))
             .child(horizontal_splitter(&mut self.ui))
             .child(timeline::timeline_panel(
@@ -52,8 +63,7 @@ impl Render for Workspace {
 
 /// The 44pt title bar we draw ourselves (the window is opened with a
 /// transparent title bar; the traffic lights overlay the left padding).
-fn title_bar(name: &str, saved: bool) -> impl IntoElement {
-    let status = if saved { "Saved" } else { "Edited" };
+fn title_bar() -> impl IntoElement {
     div()
         .h(px(theme::TITLEBAR_HEIGHT))
         .flex_none()
@@ -65,50 +75,59 @@ fn title_bar(name: &str, saved: bool) -> impl IntoElement {
         .pl(px(16.0))
         .pr(px(12.0))
         .gap(px(14.0))
-        // The window buttons, drawn as the mock's quiet grey dots. The native
-        // ones need a live window-server round trip
-        // (`capture_traffic_light_frames`) that stalls a locked session.
+        // The window buttons, drawn in place of the native ones (moving the
+        // real ones needs a window-server round trip that stalls a locked
+        // session).
         .child(
             div()
                 .flex()
                 .gap(px(8.0))
                 .pr(px(10.0))
-                .child(traffic_light())
-                .child(traffic_light())
-                .child(traffic_light()),
-        )
-        // One tab, capsule-shaped, its name in text colour and the save
-        // status dim after it (TabItem, single tab: no fill).
-        .child(
-            div()
-                .h(px(28.0))
-                .px(px(13.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(rgb(theme::DARK.text))
-                        .child(SharedString::from(name)),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(rgb(theme::DARK.text_faint))
-                        .child(SharedString::from(format!("· {status}"))),
-                ),
+                .child(traffic_light(0xFF5F57))
+                .child(traffic_light(0xFEBC2E))
+                .child(traffic_light(0x28C840)),
         )
         .child(div().flex_1())
+        .child(
+            div()
+                .text_size(px(12.5))
+                .text_color(rgb(theme::DARK.text_dim))
+                .child("Editroom"),
+        )
+        .child(div().flex_1())
+        // One tab, capsule-shaped, its name in text colour and the save
+        // status dim after it (TabItem, single tab: no fill).
+        .child(div().flex_1())
+        .child(
+            // The Magic pill: wand + label in a grey capsule.
+            div()
+                .h(px(28.0))
+                .px(px(12.0))
+                .mr(px(8.0))
+                .rounded_full()
+                .bg(rgb(theme::DARK.button))
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .child(crate::icons::icon(
+                    crate::icons::Icon::Wand,
+                    12.0,
+                    rgb(theme::DARK.text_dim),
+                ))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::DARK.text))
+                        .child("Magic"),
+                ),
+        )
         .child(widgets::pill_prominent("Export"))
 }
 
-/// One 12px window-button dot (mock `.lights i`).
-fn traffic_light() -> impl IntoElement {
-    div().size(px(12.0)).rounded_full().bg(rgb(0x2C2C2C))
+/// One 12px window-button dot, in the macOS colors.
+fn traffic_light(color: u32) -> impl IntoElement {
+    div().size(px(12.0)).rounded_full().bg(rgb(color))
 }
 
 /// The upper row: media · splitter · viewer · hairline · inspector.

@@ -46,6 +46,19 @@ pub enum Icon {
     Pause,
     /// The "ducks under" arrow beside an audio track's label.
     ArrowDown,
+    /// Inspector glyphs: sun (Exposure), half circle (Contrast), drop
+    /// (Saturate), thermometer (Temp), brush (Tint), the fade arrows
+    /// ("→|" and "|→") and the straight fade curve.
+    Sun,
+    Contrast,
+    Drop,
+    Thermometer,
+    Brush,
+    FadeIn,
+    FadeOut,
+    Curve,
+    /// The Magic wand in the title bar.
+    Wand,
 }
 
 /// A stroke builder with the family's round caps and joins.
@@ -459,6 +472,186 @@ fn paint_icon(
             if let Ok(path) = b.build() {
                 window.paint_path(path, color);
             }
+        }
+        Icon::Sun => {
+            // Exposure: a small disc with rays.
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(8.0, 5.0));
+            b.arc_to(
+                gpui::point(px(3.0 * s), px(3.0 * s)),
+                px(0.0),
+                false,
+                false,
+                p(8.0, 11.0),
+            );
+            b.arc_to(
+                gpui::point(px(3.0 * s), px(3.0 * s)),
+                px(0.0),
+                false,
+                false,
+                p(8.0, 5.0),
+            );
+            b.move_to(p(8.0, 1.0));
+            b.line_to(p(8.0, 2.5));
+            b.move_to(p(8.0, 13.5));
+            b.line_to(p(8.0, 15.0));
+            b.move_to(p(1.0, 8.0));
+            b.line_to(p(2.5, 8.0));
+            b.move_to(p(13.5, 8.0));
+            b.line_to(p(15.0, 8.0));
+            b.move_to(p(3.0, 3.0));
+            b.line_to(p(4.2, 4.2));
+            b.move_to(p(11.8, 11.8));
+            b.line_to(p(13.0, 13.0));
+            b.move_to(p(13.0, 3.0));
+            b.line_to(p(11.8, 4.2));
+            b.move_to(p(4.2, 11.8));
+            b.line_to(p(3.0, 13.0));
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::Contrast => {
+            // A stroked circle with its right half filled.
+            ring(p(8.0, 8.0), 6.5 * s, STROKE * s, color, window);
+            let mut half = fill_builder();
+            half.move_to(p(8.0, 1.5));
+            half.arc_to(
+                gpui::point(px(6.5 * s), px(6.5 * s)),
+                px(0.0),
+                false,
+                true,
+                p(8.0, 14.5),
+            );
+            half.close();
+            if let Ok(path) = half.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::Drop => {
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(8.0, 1.5));
+            b.curve_to(p(12.5, 7.0), p(10.5, 3.5));
+            b.curve_to(p(12.5, 11.0), p(12.0, 8.5));
+            b.arc_to(
+                gpui::point(px(4.5 * s), px(4.5 * s)),
+                px(0.0),
+                false,
+                false,
+                p(8.0, 1.5),
+            );
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::Thermometer => {
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(6.5, 9.0));
+            b.line_to(p(6.5, 3.0));
+            b.arc_to(
+                gpui::point(px(1.5 * s), px(1.5 * s)),
+                px(0.0),
+                false,
+                true,
+                p(9.5, 3.0),
+            );
+            b.line_to(p(9.5, 9.0));
+            b.arc_to(
+                gpui::point(px(3.0 * s), px(3.0 * s)),
+                px(0.0),
+                false,
+                true,
+                p(6.5, 9.0),
+            );
+            filled(
+                &[p(7.4, 8.0), p(8.6, 8.0), p(8.6, 11.0), p(7.4, 11.0)],
+                color,
+                window,
+            );
+            filled(
+                &[p(6.2, 11.0), p(9.8, 11.0), p(9.8, 12.6), p(6.2, 12.6)],
+                color,
+                window,
+            );
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::Brush => {
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(11.0, 1.5));
+            b.line_to(p(14.5, 5.0));
+            b.line_to(p(7.5, 12.0));
+            b.line_to(p(4.0, 8.5));
+            b.close();
+            b.move_to(p(4.0, 8.5));
+            b.curve_to(p(1.5, 13.0), p(3.0, 12.0));
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::FadeIn => {
+            // "→|": an arrow into a wall.
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(1.5, 8.0));
+            b.line_to(p(10.0, 8.0));
+            b.move_to(p(7.0, 5.0));
+            b.line_to(p(10.0, 8.0));
+            b.line_to(p(7.0, 11.0));
+            b.move_to(p(13.0, 2.5));
+            b.line_to(p(13.0, 13.5));
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::FadeOut => {
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(6.0, 8.0));
+            b.line_to(p(14.5, 8.0));
+            b.move_to(p(11.5, 5.0));
+            b.line_to(p(14.5, 8.0));
+            b.line_to(p(11.5, 11.0));
+            b.move_to(p(3.0, 2.5));
+            b.line_to(p(3.0, 13.5));
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::Curve => {
+            // The straight fade curve glyph in the dropdowns.
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(2.0, 13.0));
+            b.line_to(p(14.0, 3.0));
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::Wand => {
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(3.0, 13.0));
+            b.line_to(p(10.5, 5.5));
+            b.move_to(p(12.0, 2.0));
+            b.line_to(p(12.4, 3.6));
+            b.line_to(p(14.0, 4.0));
+            b.line_to(p(12.4, 4.4));
+            b.line_to(p(12.0, 6.0));
+            b.line_to(p(11.6, 4.4));
+            b.line_to(p(10.0, 4.0));
+            b.line_to(p(11.6, 3.6));
+            b.close();
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+            filled(
+                &[p(2.0, 2.0), p(3.0, 2.0), p(3.0, 3.0), p(2.0, 3.0)],
+                color,
+                window,
+            );
+            filled(
+                &[p(4.5, 1.0), p(5.5, 1.0), p(5.5, 2.0), p(4.5, 2.0)],
+                color,
+                window,
+            );
         }
     }
 }

@@ -56,23 +56,13 @@ pub fn paint_lanes(
     let lane_top = |track: usize| top + content.layout.track_top(track) - scroll_y;
     let row_h = content.layout.row_height;
 
-    // Lanes: the mock puts the lighter `lane` on V2 and A2, `laneAlt` (the
-    // window background) on V1 and A1 — alternate within each zone, starting
-    // again at the divider.
-    let video_count = content.timeline.video_count();
-    for (i, track) in content.timeline.tracks.iter().enumerate() {
-        let within_zone = if track.kind == TrackKind::Video {
-            i
-        } else {
-            i - video_count
-        };
+    // Lanes sit on the window background; the bands separate by hairlines.
+    for i in 0..content.timeline.tracks.len() {
         let y = lane_top(i);
-        let fill = if within_zone % 2 == 0 {
-            theme::DARK.lane
-        } else {
-            theme::DARK.lane_alt
-        };
-        window.paint_quad(gpui::fill(quad_bounds(left, y, width, row_h), rgb(fill)));
+        window.paint_quad(gpui::fill(
+            quad_bounds(left, y, width, row_h),
+            rgb(theme::DARK.bg),
+        ));
     }
 
     // The divider band, lane-coloured with its hairline, like the mock.
@@ -219,40 +209,34 @@ fn draw_clip(
         return;
     }
 
-    // The block, inset 2pt top and bottom like the original.
-    let full = (x, y, w, row_h);
-    let r = (x, y + 2.0, w, row_h - 4.0);
-    let radius = 7.0_f32.min(r.2 / 2.0).max(0.0);
+    // The block, inset 3pt top and bottom like the original.
+    let r = (x, y + 3.0, w, row_h - 6.0);
+    let radius = 6.0_f32.min(r.2 / 2.0).max(0.0);
     let fill = match c.kind {
         ClipKind::Video => theme::DARK.video,
         ClipKind::Audio => theme::DARK.audio,
         ClipKind::Text => theme::DARK.text_clip,
     };
 
-    // The fill goes down first; pictures and waves paint over it.
-    if c.kind == ClipKind::Text {
-        window.paint_quad(gpui::fill(
-            quad_bounds(full.0, full.1, full.2, full.3),
-            rgb(fill),
-        ));
-    } else {
-        window.paint_quad(gpui::quad(
-            quad_bounds(r.0, r.1, r.2, r.3),
-            corners(radius),
-            rgb(fill),
-            Edges::default(),
-            gpui::transparent_black(),
-            gpui::BorderStyle::default(),
-        ));
-    }
+    // The fill goes down first; pictures and waves paint over it. An offline
+    // clip is the hatched dark block (the screenshot's dance-club).
+    window.paint_quad(gpui::quad(
+        quad_bounds(r.0, r.1, r.2, r.3),
+        corners(radius),
+        rgb(fill),
+        Edges::default(),
+        gpui::transparent_black(),
+        gpui::BorderStyle::default(),
+    ));
 
-    // Filmstrip tiles first (under the strip and the border), clipped to the
-    // block by only drawing tiles that intersect it.
+    // Filmstrip tiles (under the label), clipped to the block by only
+    // drawing tiles that intersect it.
     if c.kind == ClipKind::Video
+        && !c.offline
         && let Some(tiles) = &c.film_tiles
         && !tiles.is_empty()
     {
-        let tile_w = (row_h - 4.0) * 16.0 / 9.0;
+        let tile_w = c.tile_w.max(12.0);
         let visible_left = left.max(x);
         let visible_right = (left + canvas_width).min(x + r.2);
         let first = (((visible_left - x) / tile_w).floor() as i32).max(0);
@@ -277,42 +261,61 @@ fn draw_clip(
             }
             k += 1;
         }
-        // The shade under the label strip.
-        window.paint_quad(gpui::fill(
-            quad_bounds(r.0, r.1, r.2, 17.0),
-            gpui::black().opacity(0.45),
-        ));
     }
 
-    // The mirrored waveform around the clip's centre line.
+    // An offline clip gets the white diagonal hatch over its fill.
+    if c.offline {
+        hatch_block(r, radius, window);
+    }
+
+    // The waveform: a filled silhouette around the clip's centre line, its
+    // amplitude scaled by the clip's gain.
     if let Some(wave) = &c.waveform {
-        draw_waveform(wave, r, content.map, window);
+        draw_waveform(wave, r, content.map, c.gain_db, window);
     }
 
-    // The label: name, speed suffix, dim note — the note sits after the
-    // measured width of the label, not an estimate.
+    // The label: name, speed suffix, grade dot, gain — drawn twice (a dark
+    // copy under the white one stands in for the original's text shadow).
     if r.2 > 26.0 && r.3 > 20.0 {
         let mut label = c.name.clone();
         if let Some(speed) = c.speed_percent {
             label.push_str(&format!(" · {speed}%"));
         }
         let label_w = text_width(window, &label, 10.5, gpui::FontWeight::SEMIBOLD);
+        let label_origin = gpui::point(px(r.0 + 8.0), px(r.1 + 2.5));
         widgets::paint_text(
             window,
             cx,
             &label,
-            gpui::point(px(r.0 + 8.0), px(r.1 + 2.5)),
+            gpui::point(label_origin.x + px(0.0), label_origin.y + px(0.8)),
+            10.5,
+            false,
+            gpui::FontWeight::SEMIBOLD,
+            gpui::black().opacity(0.65),
+        );
+        widgets::paint_text(
+            window,
+            cx,
+            &label,
+            label_origin,
             10.5,
             false,
             gpui::FontWeight::SEMIBOLD,
             gpui::white().opacity(0.95),
         );
-        if let Some(note) = &c.note {
+        // The grade wheel dot after the name ("● Graded").
+        if c.graded {
+            draw_grade_dot(window, r.0 + 8.0 + label_w + 9.0, r.1 + 9.0);
+        }
+        // Audio clips carry their gain after the name, dimmer.
+        if c.kind == ClipKind::Audio && (c.gain_db.abs() > 0.05 || true) {
+            let gain = format_gain_db(c.gain_db);
+            let gain_x = r.0 + 8.0 + label_w + if c.graded { 18.0 } else { 8.0 };
             widgets::paint_text(
                 window,
                 cx,
-                note,
-                gpui::point(px(r.0 + 8.0 + label_w + 8.0), px(r.1 + 2.5)),
+                &gain,
+                gpui::point(px(gain_x), px(r.1 + 2.5)),
                 10.5,
                 false,
                 gpui::FontWeight::MEDIUM,
@@ -321,20 +324,8 @@ fn draw_clip(
         }
     }
 
-    // A text clip shows its faint "Aa" glyph at the left edge
-    // (mock `.textclip .glyph`).
-    if c.kind == ClipKind::Text && r.2 > 26.0 {
-        widgets::paint_text(
-            window,
-            cx,
-            "Aa",
-            gpui::point(px(r.0 + 8.0), px(r.1 + r.3 - 24.0)),
-            18.0,
-            false,
-            gpui::FontWeight::SEMIBOLD,
-            rgb(0x3A3A3A),
-        );
-    }
+    // Fade handles: the diagonal from the corner to the dot at the fade's end.
+    draw_fades(c, r, content.map, window);
 
     // Borders: white 1.5 for the picked clip, clipStroke otherwise.
     let border = if c.selected {
@@ -353,38 +344,181 @@ fn draw_clip(
     ));
 }
 
-/// The mirrored waveform: 1pt bars on a 2px grid around the centre line
-/// (drawWaveform's shape, the mock's "Mirrored waveforms").
+/// The white diagonal hatch that marks an offline clip.
+fn hatch_block(r: (f32, f32, f32, f32), radius: f32, window: &mut Window) {
+    let (x0, y0, w, h) = r;
+    let mut sx = x0 - h;
+    while sx < x0 + w {
+        let seg_x0 = sx.max(x0);
+        let seg_x1 = (sx + h).min(x0 + w);
+        if seg_x1 > seg_x0 && (sx + h) > x0 {
+            let bx = sx + h;
+            let by = y0;
+            let t0 = (seg_x0 - sx) / (bx - sx);
+            let t1 = (seg_x1 - sx) / (bx - sx);
+            let ya = y0 + h;
+            let y0l = ya + (by - ya) * t0;
+            let y1 = ya + (by - ya) * t1;
+            widgets::paint_line(
+                window,
+                gpui::point(px(seg_x0), px(y0l)),
+                gpui::point(px(seg_x1), px(y1)),
+                2.0,
+                gpui::white().opacity(0.30),
+            );
+        }
+        sx += 7.0;
+    }
+    let _ = radius;
+}
+
+/// The small grade wheel after a graded clip's name.
+fn draw_grade_dot(window: &mut Window, cx: f32, cy: f32) {
+    let steps = 12;
+    let outer = 4.5;
+    let inner = 2.8;
+    for i in 0..steps {
+        let a0 = (i as f32 / steps as f32) * std::f32::consts::TAU;
+        let a1 = ((i + 1) as f32 / steps as f32) * std::f32::consts::TAU;
+        let hue = gpui::hsla(a0 / std::f32::consts::TAU, 0.7, 0.6, 1.0);
+        let mut b = gpui::PathBuilder::fill();
+        b.move_to(gpui::point(
+            px(cx + inner * a0.cos()),
+            px(cy + inner * a0.sin()),
+        ));
+        b.line_to(gpui::point(
+            px(cx + outer * a0.cos()),
+            px(cy + outer * a0.sin()),
+        ));
+        b.line_to(gpui::point(
+            px(cx + outer * a1.cos()),
+            px(cy + outer * a1.sin()),
+        ));
+        b.line_to(gpui::point(
+            px(cx + inner * a1.cos()),
+            px(cy + inner * a1.sin()),
+        ));
+        b.close();
+        if let Ok(path) = b.build() {
+            window.paint_path(path, hue);
+        }
+    }
+}
+
+/// "−16.0 dB" with a real minus, like the screenshot's audio labels.
+fn format_gain_db(db: f32) -> String {
+    let s = format!("{db:.1}");
+    if db < 0.0 {
+        format!("−{} dB", s.trim_start_matches('-'))
+    } else if db.abs() < 0.05 {
+        "0.0 dB".to_string()
+    } else {
+        format!("{s} dB")
+    }
+}
+
+/// Fade handles: the diagonal line from the clip corner to the round white
+/// dot at the fade's end (the screenshot's fade curves).
+fn draw_fades(c: &ClipView, r: (f32, f32, f32, f32), map: XMap, window: &mut Window) {
+    let (x0, y0, w, h) = r;
+    for (fade, is_in) in [(c.fade_in, true), (c.fade_out, false)] {
+        if fade <= 0.01 {
+            continue;
+        }
+        let fw = (fade as f64 * map.pps) as f32;
+        let handle_y = y0 + 6.0;
+        let (hx, line) = if is_in {
+            let hx = (x0 + fw).min(x0 + w - 6.0);
+            (hx, (x0, y0 + h - 2.0)..=(hx, handle_y))
+        } else {
+            let hx = (x0 + w - fw).max(x0 + 6.0);
+            (hx, (x0 + w, y0 + h - 2.0)..=(hx, handle_y))
+        };
+        let ((lx0, ly0), (lx1, ly1)) = (line.start(), line.end());
+        let (lx0, ly0, lx1, ly1) = (*lx0, *ly0, *lx1, *ly1);
+        widgets::paint_line(
+            window,
+            gpui::point(px(lx0), px(ly0)),
+            gpui::point(px(lx1), px(ly1)),
+            1.0,
+            gpui::white().opacity(0.75),
+        );
+        // The round handle at the line's top end.
+        let mut b = gpui::PathBuilder::fill();
+        b.move_to(gpui::point(px(hx + 3.5), px(handle_y)));
+        b.arc_to(
+            gpui::point(px(3.5), px(3.5)),
+            px(0.0),
+            false,
+            false,
+            gpui::point(px(hx - 3.5), px(handle_y)),
+        );
+        b.arc_to(
+            gpui::point(px(3.5), px(3.5)),
+            px(0.0),
+            false,
+            false,
+            gpui::point(px(hx + 3.5), px(handle_y)),
+        );
+        b.close();
+        if let Ok(path) = b.build() {
+            window.paint_path(path, gpui::white());
+        }
+    }
+}
+
+/// The waveform: a filled silhouette around the clip's centre line, drawn as
+/// adjacent 2pt bars so the shape reads solid like the real app's, its
+/// amplitude scaled by the clip's gain (`dbToLinear`).
 fn draw_waveform(
     wave: &crate::view_model::Waveform,
     r: (f32, f32, f32, f32),
     map: XMap,
+    gain_db: f32,
     window: &mut Window,
 ) {
     let (x0, y0, w, h) = r;
     let centre = y0 + h / 2.0;
-    let half = h / 2.0 - 4.0;
-    let bar_color = rgb(0xC5C5C1).opacity(0.7);
-    let start_x = x0.max(x0); // visible clip already handled by caller bounds
-    let mut px_x = start_x.ceil();
+    let half = h / 2.0 - 3.0;
+    // RMS sits well under the peaks, so lift the window's own maximum to
+    // fill the lane (drawWaveform's `lift`, normalised per clip window).
+    let window_max = wave.peaks.iter().cloned().fold(0.0_f32, f32::max).max(0.02);
+    let gain = 10.0_f32.powf(gain_db / 20.0);
+    let bar_color = rgb(0xB4B4B0).opacity(0.75);
+    let mut px_x = x0.ceil();
     let end_x = x0 + w;
+    let mut prev: Option<f32> = None;
     while px_x < end_x {
         let t_in_clip = ((px_x - x0).max(0.0) as f64) / map.pps;
         let idx = (t_in_clip * wave.peaks_per_second) as usize;
-        if let Some(peak) = wave.peaks.get(idx) {
-            let bh = (peak * half).max(0.75);
+        // Light smoothing over three samples keeps the edge soft.
+        let peak = [
+            wave.peaks.get(idx.saturating_sub(1)),
+            wave.peaks.get(idx),
+            wave.peaks.get(idx + 1),
+        ]
+        .iter()
+        .filter_map(|v| v.copied())
+        .sum::<f32>()
+            / 3.0;
+        let bh = ((peak / window_max * gain).clamp(0.0, 1.0) * half).max(0.5);
+        if let Some(p) = prev {
+            // Fill the gap between neighbours so the silhouette is solid.
+            let top = centre - bh.max(p);
+            let bottom = centre + bh.max(p);
             window.paint_quad(gpui::fill(
-                quad_bounds(px_x, centre - bh, 1.0, bh * 2.0),
+                quad_bounds(px_x - 1.0, top, 2.0, bottom - top),
+                bar_color,
+            ));
+        } else {
+            window.paint_quad(gpui::fill(
+                quad_bounds(px_x, centre - bh, 2.0, bh * 2.0),
                 bar_color,
             ));
         }
+        prev = Some(bh);
         px_x += 2.0;
     }
-    // The faint centre line.
-    window.paint_quad(gpui::fill(
-        quad_bounds(x0, centre - 0.5, w, 1.0),
-        rgb(0xC5C5C1).opacity(0.28),
-    ));
 }
 
 /// Measured width of one line of text, so labels position their tails.
@@ -417,7 +551,7 @@ pub fn lanes_content(
     lane_width: f32,
     playhead: f64,
 ) -> LanesContent {
-    let pps = state.pps(lane_width);
+    let pps = state.pps(lane_width, timeline.duration);
     let audio = timeline
         .tracks
         .iter()
