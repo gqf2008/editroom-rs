@@ -219,6 +219,30 @@ fn decode_audio_window_start_is_energy_verified() {
     assert!(rms(head) > 0.3, "head rms {} — must be the beep", rms(head));
 }
 
+/// A video file's audio track: the per-stream seek lands near `from` even
+/// though the demuxer's default stream is the video one.
+#[test]
+fn decode_audio_of_a_video_file_seeks_its_audio_stream() {
+    let Some(clips) = std_clips() else { return };
+    let pcm = decode_audio(
+        &clips.clip_a,
+        Duration::from_secs_f64(2.0),
+        Duration::from_secs_f64(2.5),
+        48_000,
+    )
+    .expect("decode clip-a audio window");
+    assert_eq!(pcm.channels, 2);
+    let expected = (0.5 * 48_000.0) as usize * 2;
+    assert!(
+        pcm.samples.len().abs_diff(expected) <= 2 * 1024,
+        "{} samples vs {expected}",
+        pcm.samples.len()
+    );
+    assert!(
+        pcm.start.abs_diff(Duration::from_secs_f64(2.0)) <= Duration::from_secs_f64(AAC_FRAME_SECS)
+    );
+}
+
 /// Channel count survives the decode (stereo stays stereo, interleaved).
 #[test]
 fn decode_audio_keeps_the_source_channels() {

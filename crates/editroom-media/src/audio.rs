@@ -57,7 +57,9 @@ pub fn decode_audio(path: &Path, from: Duration, to: Duration, sample_rate: u32)
             break;
         }
         let (kept, first) = keep_within(&chunk, from, to, channels);
-        if start.is_none() {
+        // An entirely pre-window chunk keeps nothing; `start` must wait for
+        // the chunk that actually contributes samples.
+        if !kept.is_empty() && start.is_none() {
             start = Some(first);
         }
         samples.extend_from_slice(&kept);
