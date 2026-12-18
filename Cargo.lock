@@ -1522,9 +1522,17 @@ dependencies = [
 name = "editroom-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "editroom-analysis",
+ "editroom-audio",
  "editroom-editor",
+ "editroom-magic",
+ "editroom-media",
  "editroom-project",
+ "editroom-settings",
+ "image",
  "serde_json",
+ "ureq",
  "uuid",
 ]
 

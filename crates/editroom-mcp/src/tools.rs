@@ -192,6 +192,25 @@ pub(crate) fn definitions() -> Vec<Value> {
             true,
         ),
         tool(
+            "get_settings",
+            "Get settings",
+            "The MCP server's behaviour switches from the settings file (mcp.allowDownload, mcp.port) with their effective values and whether each is set in the file.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "set_setting",
+            "Set setting",
+            "Writes one of the MCP server's switches (mcp.allowDownload boolean, mcp.port 1..65535) into the settings file; takes effect at once (hot-reloaded, same file the Settings panel shows).",
+            json!({
+                "key": text("The settings key: mcp.allowDownload or mcp.port."),
+                "value": json!({"type": ["boolean", "integer"], "description": "The new value."}),
+            }),
+            &["key", "value"],
+            false,
+        ),
+        tool(
             "find_clip",
             "Find clip",
             "Finds clips by name substring and/or the time they cover, optionally filtered by track or kind.",

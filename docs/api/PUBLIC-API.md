@@ -1282,34 +1282,62 @@ pub struct McpServer
 pub struct McpServerConfig
 pub use cli::run_cli;
 pub use server::
+pub(crate) const ANALYZE_MAX_SECS: f64
+pub(crate) const AUDIO_TYPES: [&str; 8]
+pub(crate) const DEFAULT_PORT: u64
+pub(crate) const FRAME_MAX_SIDE: u32
+pub(crate) const KEY_ALLOW_DOWNLOAD: &str
+pub(crate) const KEY_PORT: &str
+pub(crate) const MAX_BYTES: u64
 pub(crate) const MAX_HEADER_BYTES: usize
 pub(crate) const PROTOCOL_VERSIONS: [&str; 3]
 pub(crate) const SERVER_NAME: &str
 pub(crate) const SERVER_TITLE: &str
 pub(crate) const SERVER_VERSION: &str
+pub(crate) const TIMEOUT: Duration
+pub(crate) const WRITABLE_KEYS: [(&str, &str); 2]
 pub(crate) enum CallOutcome
 pub(crate) enum ToolCallOutcome
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf, String>
 pub(crate) fn all_have_schema() -> bool
+pub(crate) fn allow_download(settings: &Settings) -> bool
+pub(crate) fn analyze_audio(path: &Path, duration: f64) -> Result<Value, ToolError>
+pub(crate) fn analyze_video(path: &Path, asset: &MediaAsset) -> Value
 pub(crate) fn busy_tool_result(name: &str, wait_seconds: u64) -> Value
+pub(crate) fn contact_sheet_jpeg(
 pub(crate) fn definitions() -> Vec<Value>
 pub(crate) fn dispatch(
 pub(crate) fn error(id: Value, code: i64, message: &str) -> Value
 pub(crate) fn expand_tilde(raw: &str) -> PathBuf
+pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError>
+pub(crate) fn frame_png(
 pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>)
 pub(crate) fn host_allowed(raw: &str) -> bool
 pub(crate) fn instructions() -> &'static str
+pub(crate) fn load_note(path: &Path) -> Option<String>
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T>
 pub(crate) fn ok(id: Value, result: Value) -> Value
 pub(crate) fn origin_allowed(raw: &str) -> bool
+pub(crate) fn path() -> std::path::PathBuf
 pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool
+pub(crate) fn port(settings: &Settings) -> u64
+pub(crate) fn record_source(
 pub(crate) fn round3(value: f64) -> f64
 pub(crate) fn run(engine: &mut Engine) -> i32
+pub(crate) fn save_note(path: &Path, text: &str) -> Result<(), ToolError>
+pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value
+pub(crate) fn set(settings: &Settings, key: &str, value: Value) -> Result<Value, String>
+pub(crate) fn snapshot(settings: &Settings) -> Vec<Value>
 pub(crate) fn tool_failure(message: &str) -> Value
 pub(crate) fn tool_success(payload: &Value) -> Value
+pub(crate) fn transcript_provider() -> WhisperCli
+pub(crate) fn transcript(
 pub(crate) fn uuid_string(id: uuid::Uuid) -> String
 pub(crate) struct DispatchOutcome
 pub(crate) struct Engine
+pub(crate) struct Fetched
+pub(crate) struct NoteRecord;
+pub(crate) struct Request<'a>
 pub(crate) struct ServerCore
 pub(crate) struct SessionInfo
 pub(crate) struct SessionStore
