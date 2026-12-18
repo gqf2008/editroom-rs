@@ -27,6 +27,7 @@ pub type Seconds = f64;
 /// One row of the Media panel (`LibraryView`'s item): thumb, name,
 /// `0:42 · 3840×2160`, an audio glyph instead of a picture for sound.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct LibraryItemView {
     pub id: LibraryItemId,
     pub name: String,
@@ -53,6 +54,7 @@ pub enum TrackKind {
 /// One track row (header + lane). Draw order: V2, V1 above the divider, then
 /// A1, A2 (TimelineLayout.init: video tracks reversed, audio in order).
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct TrackView {
     pub id: TrackId,
     pub kind: TrackKind,
@@ -77,6 +79,7 @@ pub enum ClipKind {
 }
 
 impl ClipKind {
+    #[allow(dead_code)]
     pub fn is_audio(self) -> bool {
         self == ClipKind::Audio
     }
@@ -93,6 +96,7 @@ pub struct Waveform {
 
 /// One clip block on the timeline (`drawClip`'s inputs).
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct ClipView {
     pub id: ClipId,
     /// Index into `TimelineView::tracks`.
@@ -111,8 +115,8 @@ pub struct ClipView {
     pub linked: Option<ClipId>,
     /// Which library item the clip shows (its thumb drives the filmstrip).
     pub source: Option<LibraryItemId>,
-    /// Filmstrip tile image (video), already rendered.
-    pub film_tile: Option<Arc<RenderImage>>,
+    /// Filmstrip frames (video), already rendered; the canvas cycles them.
+    pub film_tiles: Option<Arc<[Arc<RenderImage>]>>,
     /// Waveform peaks (audio).
     pub waveform: Option<Arc<Waveform>>,
     /// The V2 title's overlay text drawn into the viewer while over this clip.
@@ -121,6 +125,7 @@ pub struct ClipView {
 
 /// A coloured flag on the ruler with a faint line down through the tracks.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct MarkerView {
     pub id: MarkerId,
     pub time: Seconds,
@@ -141,6 +146,7 @@ pub struct TimelineView {
 
 impl TimelineView {
     /// Index of the divider row (the 9pt band between video and audio).
+    #[allow(dead_code)]
     pub fn video_count(&self) -> usize {
         self.tracks
             .iter()
@@ -148,6 +154,7 @@ impl TimelineView {
             .count()
     }
 
+    #[allow(dead_code)]
     pub fn clip(&self, id: ClipId) -> Option<&ClipView> {
         self.clips.iter().find(|c| c.id == id)
     }
@@ -175,6 +182,7 @@ pub struct TransportState {
 /// The inspector's numbers for the picked clip. Stage A draws them; the knobs
 /// are live from here but nothing edits them yet.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct InspectorState {
     /// The header: clip name, track + range.
     pub clip_name: String,

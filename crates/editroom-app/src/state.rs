@@ -11,7 +11,10 @@ pub enum Tool {
     Cut,
 }
 
-/// Everything transient the shell keeps.
+/// Everything transient the shell keeps. The splitter sizes and search text
+/// are read once the panels drag (Stage B); the fields stay here so the
+/// window state has one home.
+#[allow(dead_code)]
 #[derive(Clone)]
 pub struct UiState {
     pub tool: Tool,
@@ -54,11 +57,13 @@ impl UiState {
     }
 
     /// The media panel drags between 190 and 440 (Workspace.swift:169–173).
+    #[allow(dead_code)]
     pub fn set_library_width(&mut self, w: f32) {
         self.library_width = w.clamp(theme::LIBRARY_MIN, theme::LIBRARY_MAX);
     }
 
     /// The timeline drags down to 170 (ContentView.swift:43–47).
+    #[allow(dead_code)]
     pub fn set_timeline_height(&mut self, h: f32, window_height: f32) {
         let max = (window_height - 240.0).max(theme::TIMELINE_MIN);
         self.timeline_height = h.clamp(theme::TIMELINE_MIN, max);

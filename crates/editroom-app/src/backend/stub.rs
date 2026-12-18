@@ -260,7 +260,7 @@ impl StubBackend {
         let clips = CLIPS
             .iter()
             .map(|c| {
-                let (waveform, film_tile) = match c.kind {
+                let (waveform, film_tiles) = match c.kind {
                     ClipKind::Audio => {
                         let quiet = (c.id == 16).then(|| {
                             // "ducks under A1": quiet across 10–20s of the cut.
@@ -280,7 +280,10 @@ impl StubBackend {
                             None,
                         )
                     }
-                    ClipKind::Video => (None, c.source.and_then(images::film_tile)),
+                    ClipKind::Video => (
+                        None,
+                        c.source.and_then(images::film_tiles).map(Into::into),
+                    ),
                     ClipKind::Text => (None, None),
                 };
                 ClipView {
@@ -295,7 +298,7 @@ impl StubBackend {
                     selected: c.selected,
                     linked: None,
                     source: c.source,
-                    film_tile,
+                    film_tiles,
                     waveform,
                     title_text: c.title_text.map(Into::into),
                 }

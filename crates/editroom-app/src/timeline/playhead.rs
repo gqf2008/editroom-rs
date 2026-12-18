@@ -2,12 +2,9 @@
 //! the tracks, one closed accent shape (`PlayheadView`, TimelineCanvas.swift:
 //! 19–44, ported to GPUI paths).
 
-use gpui::{PathBuilder, Pixels, Point, Window, px};
+use gpui::{PathBuilder, Pixels, Window, px};
 
 use crate::theme;
-
-/// Total width the flag spans (16pt, `PlayheadView.width`).
-pub const WIDTH: f32 = 16.0;
 
 /// Draws the flag + line on the ruler: cap from y 5, shoulders at 13, tip at
 /// 19, stem 1pt to `bottom`. One closed path with the stem running out of the

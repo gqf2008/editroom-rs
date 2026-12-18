@@ -19,7 +19,6 @@ authors = ["editroom-rs contributors"]
 
 [workspace.dependencies]
 editroom-media = { path = "crates/editroom-media" }
-editroom-export = { path = "crates/editroom-export" }
 
 # GPUI is pre-1.0 and ships breaking changes in every release: pin the exact version
 # and commit Cargo.lock. GPUI declares no MSRV; it tracks the latest stable Rust.

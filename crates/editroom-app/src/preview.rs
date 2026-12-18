@@ -2,7 +2,7 @@
 //! the transport bar under it, and the first-launch drop prompt when the
 //! project is empty (PreviewView.swift + the mock's `.viewer`).
 
-use gpui::{SharedString, TextAlign, div, img, prelude::*, px, relative};
+use gpui::{SharedString, div, img, prelude::*, px, relative};
 
 use crate::icons::Icon;
 use crate::theme;

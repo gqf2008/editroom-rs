@@ -5,6 +5,7 @@
 use crate::view_model::{ClipKind, TimelineView};
 
 /// A point in lanes-local pixels (0 is the lanes' left edge, below the ruler).
+#[allow(dead_code)]
 pub type LanePoint = (f32, f32);
 
 /// Horizontal mapping between time and pixels.
@@ -38,6 +39,7 @@ impl XMap {
 /// Vertical layout of the lanes, drawn order: + Video zone, V2…V1, divider,
 /// A1…A2, + Audio zone (TimelineLayout.swift:38–59 with zone 26, gap 1,
 /// divider 9, rows 56).
+#[allow(dead_code)]
 pub struct YLayout {
     /// Lane y of each band's top: zones, then one entry per track.
     pub video_zone_y: f32,
@@ -88,7 +90,9 @@ impl YLayout {
         self.track_y.get(track).copied().unwrap_or(0.0)
     }
 
-    /// Which band a y falls in: None for zones and the divider.
+    /// Which band a y falls in: None for zones and the divider (Stage B's
+    /// click routing starts here).
+    #[allow(dead_code)]
     pub fn track_at(&self, y: f32) -> Option<usize> {
         for (i, top) in self.track_y.iter().enumerate() {
             if y >= *top && y < top + self.row_height + 1.0 {
@@ -152,6 +156,8 @@ pub fn short_time(t: f64) -> String {
 }
 
 /// What a click on the lanes hits (the pure half of `TimelineCanvas.hit`).
+/// Stage B's mouse handling routes through these.
+#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hit {
     /// A clip's body; `trim_zone` is Some while the point sits in the edge
@@ -164,12 +170,14 @@ pub enum Hit {
 }
 
 /// Width of the trim strips, in pixels (edge = min(7, width/4), floor 2).
+#[allow(dead_code)]
 fn trim_edge(clip_width: f32) -> f32 {
     (7.0_f32).min(clip_width / 4.0).max(2.0)
 }
 
 /// Hit test one clip's rect against a point. `rect` is (left, top, width,
 /// height) in lane pixels; the clip's edges become trim zones.
+#[allow(dead_code)]
 pub fn hit_clip(id: u64, rect: (f32, f32, f32, f32), p: LanePoint) -> Option<Hit> {
     let (left, top, width, height) = rect;
     let (x, y) = p;
@@ -190,13 +198,14 @@ pub fn hit_clip(id: u64, rect: (f32, f32, f32, f32), p: LanePoint) -> Option<Hit
     })
 }
 
+/// A clip id with its lane rect.
+#[allow(dead_code)]
+pub type ClipRect = (u64, (f32, f32, f32, f32));
+
 /// The first clip (highest in draw order wins, like scanning project.clips in
 /// order) whose rect contains the point.
-pub fn hit_clips(
-    timeline: &TimelineView,
-    rects: &[(u64, (f32, f32, f32, f32))],
-    p: LanePoint,
-) -> Hit {
+#[allow(dead_code)]
+pub fn hit_clips(timeline: &TimelineView, rects: &[ClipRect], p: LanePoint) -> Hit {
     for (id, rect) in rects {
         if let Some(hit) = hit_clip(*id, *rect, p) {
             return hit;
@@ -208,6 +217,7 @@ pub fn hit_clips(
 
 /// The ticked slider for the inspector's playback readout (mock `.ruler`):
 /// needle position from a value in `range`, logarithmic like Speed.
+#[allow(dead_code)]
 pub fn needle(t: f64, range: (f64, f64), logarithmic: bool) -> f32 {
     let (lo, hi) = range;
     if logarithmic && lo > 0.0 {
@@ -220,6 +230,7 @@ pub fn needle(t: f64, range: (f64, f64), logarithmic: bool) -> f32 {
 }
 
 /// Whether a clip is audio-shaped for drawing.
+#[allow(dead_code)]
 pub fn is_audio(kind: ClipKind) -> bool {
     kind.is_audio()
 }

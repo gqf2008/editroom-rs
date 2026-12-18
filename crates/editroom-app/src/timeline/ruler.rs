@@ -2,7 +2,7 @@
 //! marker flags, and the playhead's flag. Ports `drawRuler`
 //! (TimelineCanvas.swift:1721–1780) at the mock's look.
 
-use gpui::{Bounds, Pixels, Window, div, prelude::*, px};
+use gpui::{Bounds, Pixels, Window, prelude::*, px};
 
 use crate::theme;
 use crate::timeline::geometry::{XMap, ruler_step, short_time};
@@ -24,15 +24,6 @@ pub struct RulerContent {
     pub map: XMap,
     pub markers: Vec<crate::view_model::MarkerView>,
     pub playhead: f64,
-}
-
-/// The 26pt ruler row element.
-pub fn ruler_canvas(content: RulerContent) -> impl IntoElement {
-    widgets::canvas_of(move |bounds, window, cx| {
-        paint_ruler(bounds, &content, window, cx);
-    })
-    .h(px(theme::RULER_HEIGHT))
-    .w_full()
 }
 
 /// The ruler's painting, shared by `ruler_canvas` and the panel.
@@ -178,7 +169,7 @@ pub fn v_scroll_canvas(visible: f32, content: f32, scroll: f32) -> impl IntoElem
         };
         let len = h * fraction;
         let start = if content > visible {
-            ((scroll / (content - visible)) as f32 * (h - len)).clamp(0.0, h - len)
+            ((scroll / (content - visible)) * (h - len)).clamp(0.0, h - len)
         } else {
             0.0
         };

@@ -187,8 +187,10 @@ fn draw_clip(
 
     // Filmstrip tiles first (under the strip and the border), clipped to the
     // block by only drawing tiles that intersect it.
-    if c.kind == ClipKind::Video {
-        if let Some(tile) = &c.film_tile {
+    if c.kind == ClipKind::Video
+        && let Some(tiles) = &c.film_tiles
+            && !tiles.is_empty()
+    {
             let tile_w = (row_h - 4.0) * 16.0 / 9.0;
             let visible_left = left.max(x);
             let visible_right = (left + canvas_width).min(x + r.2);
@@ -200,7 +202,9 @@ fn draw_clip(
                     break;
                 }
                 if tx + tile_w >= visible_left {
-                    // A frame at its true shape with a 1pt gap between frames.
+                    // A frame at its true shape with a 1pt gap between frames;
+                    // consecutive tiles cycle through the source's frames.
+                    let tile = &tiles[k.unsigned_abs() as usize % tiles.len()];
                     let _ = window.paint_image(
                         quad_bounds(tx, r.1, (tile_w - 1.0).max(1.0), r.3),
                         quad_bounds(tx, r.1, (tile_w - 1.0).max(1.0), r.3),
@@ -217,7 +221,6 @@ fn draw_clip(
                 quad_bounds(r.0, r.1, r.2, 17.0),
                 gpui::black().opacity(0.45),
             ));
-        }
     }
 
     // The mirrored waveform around the clip's centre line.

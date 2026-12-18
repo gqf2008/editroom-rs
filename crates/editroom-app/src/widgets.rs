@@ -4,8 +4,8 @@
 //! the mock's sizes.
 
 use gpui::{
-    App, Font, FontWeight, Hsla, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point,
-    SharedString, StrokeOptions, TextAlign, Window, div, prelude::*, px, relative,
+    App, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString, TextAlign, Window,
+    div, prelude::*, px, relative,
 };
 
 use crate::{icons::Icon, theme};
@@ -13,7 +13,9 @@ use crate::{icons::Icon, theme};
 // ---- text painting (for canvas callbacks) -----------------------------------
 
 /// Shapes and paints one line of text at `origin` (top-left). The canvases
-/// (ruler, clip labels) draw through here; divs use `.child()` instead.
+/// (ruler, clip labels) draw through here; divs use `.child()` instead. The
+/// arguments mirror the original's attributed-string draw call.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_text(
     window: &mut Window,
     _cx: &mut App,
@@ -44,10 +46,10 @@ pub fn paint_text(
         None,
         None,
     );
-    if let Ok(mut lines) = lines {
-        if let Some(line) = lines.first_mut() {
-            let _ = line.paint(origin, px(size * 1.2), TextAlign::Left, None, window, _cx);
-        }
+    if let Ok(mut lines) = lines
+        && let Some(line) = lines.first_mut()
+    {
+        let _ = line.paint(origin, px(size * 1.2), TextAlign::Left, None, window, _cx);
     }
 }
 
@@ -78,14 +80,6 @@ pub fn hairline() -> gpui::Div {
 /// Vertical hairline.
 pub fn hairline_v() -> gpui::Div {
     div().w(px(1.0)).h_full().bg(rgb(theme::HAIRLINE_SOLID))
-}
-
-/// A fainter, stroke-alpha hairline (Theme.stroke = ink 0.085).
-pub fn stroke_line() -> gpui::Div {
-    div()
-        .h(px(1.0))
-        .w_full()
-        .bg(theme::ink(theme::DARK.stroke_alpha))
 }
 
 fn rgb(hex: u32) -> gpui::Hsla {

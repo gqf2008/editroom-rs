@@ -54,11 +54,7 @@ fn header(state: &InspectorState, empty: bool) -> gpui::Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(crate::icons::icon(
-                    if empty { Icon::Film } else { Icon::Film },
-                    15.0,
-                    rgb(theme::DARK.text_dim),
-                )),
+                .child(crate::icons::icon(header_glyph(state, empty), 15.0, rgb(theme::DARK.text_dim))),
         )
         .child(
             div()
@@ -83,6 +79,20 @@ fn header(state: &InspectorState, empty: bool) -> gpui::Div {
                     ))),
             )
         })
+}
+
+/// The header's glyph: film for footage and titles, the wave for sound
+/// (InspectorView.headerSymbol, narrowed to the stub's clip kinds).
+fn header_glyph(state: &InspectorState, empty: bool) -> Icon {
+    if empty {
+        Icon::Film
+    } else {
+        match state.header_kind {
+            crate::view_model::ClipKind::Audio => Icon::Repeat,
+            crate::view_model::ClipKind::Text => Icon::Text,
+            crate::view_model::ClipKind::Video => Icon::Film,
+        }
+    }
 }
 
 /// Section wrapper: hairline above, caps title row, content (InspectorSection

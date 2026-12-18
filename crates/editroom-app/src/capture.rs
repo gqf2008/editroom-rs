@@ -3,10 +3,6 @@
 //! session), render offscreen, write one PNG and judge it non-blank by
 //! counting colours. Exit 0 non-blank, 3 blank, 1 no window / no frame.
 
-use std::time::Duration;
-
-use gpui::AppContext as _;
-
 /// The arguments `--capture` carries, parsed from the CLI.
 #[derive(Default)]
 pub struct CaptureArgs {
@@ -73,6 +69,9 @@ impl CaptureRun {
     /// with timer waits between (fonts and layout need a pass to settle),
     /// then saves the last frame and counts colours. Ends the process.
     pub async fn start(self, cx: &mut gpui::AsyncApp) {
+        use gpui::AppContext as _;
+        use std::time::Duration;
+
         let handle: gpui::AnyWindowHandle = match self.opened.await {
             Ok(handle) => handle.into(),
             Err(error) => {

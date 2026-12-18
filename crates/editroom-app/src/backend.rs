@@ -17,14 +17,18 @@ pub mod stub;
 pub use handle::BackendHandle;
 pub use stub::StubBackend;
 
-/// Which edge of a clip a trim touches.
+/// Which edge of a clip a trim touches. Stage B's trim gesture reads it.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TrimEdge {
     Start,
     End,
 }
 
-/// The interface between the editor's data and the visible shell.
+/// The interface between the editor's data and the visible shell. The edit
+/// mutators land with the interactions (Stage B); the stub keeps them as
+/// deliberate no-ops so the trait is the whole contract.
+#[allow(dead_code)]
 pub trait Backend: Send {
     /// Everything the window draws this frame.
     fn snapshot(&mut self) -> WorkspaceView;

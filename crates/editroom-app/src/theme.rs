@@ -77,11 +77,6 @@ pub const DARK: Palette = Palette {
     chip: 0xC9C9C5,
 };
 
-/// The palette the app draws with (dark is the original and the only one yet).
-pub fn palette() -> Palette {
-    DARK
-}
-
 // Colours outside the palette, shared the same way (Theme.swift:146–150).
 /// Too loud: the same red-orange in every theme.
 #[allow(dead_code)]
@@ -146,14 +141,19 @@ pub fn tracked(text: &str, sep: char) -> String {
 
 // ---- metrics ----------------------------------------------------------------
 
-/// Panels (Workspace.swift:169–173, InspectorView.swift:6).
+/// Panels (Workspace.swift:169–173, InspectorView.swift:6). The drag limits
+/// are read when the splitters drag (Stage B).
+#[allow(dead_code)]
 pub const LIBRARY_WIDTH: f32 = 252.0;
 pub const INSPECTOR_WIDTH: f32 = 320.0;
 pub const TIMELINE_HEIGHT: f32 = 360.0;
 /// The media panel drags between these (Workspace.swift:169–173: 190–440).
+#[allow(dead_code)]
 pub const LIBRARY_MIN: f32 = 190.0;
+#[allow(dead_code)]
 pub const LIBRARY_MAX: f32 = 440.0;
 /// The timeline drags between these (ContentView.swift:43–47).
+#[allow(dead_code)]
 pub const TIMELINE_MIN: f32 = 170.0;
 /// Window (EditroomApp.swift:240 and .frame(minWidth:minHeight:)).
 pub const WINDOW_WIDTH: f32 = 1480.0;
@@ -162,12 +162,10 @@ pub const WINDOW_MIN_WIDTH: f32 = 1100.0;
 pub const WINDOW_MIN_HEIGHT: f32 = 680.0;
 /// The title bar we draw ourselves (mock: `.win` row of 44px).
 pub const TITLEBAR_HEIGHT: f32 = 44.0;
-/// Room the traffic lights take on the left of the title bar.
-pub const TRAFFIC_LIGHTS_WIDTH: f32 = 78.0;
-
 /// Timeline vertical layout (TimelineLayout.swift:5–8, in draw order).
 pub const RULER_HEIGHT: f32 = 26.0;
 pub const TRACK_ZONE_HEIGHT: f32 = 26.0;
+#[allow(dead_code)]
 pub const TRACK_GAP: f32 = 1.0;
 pub const TRACK_DIVIDER: f32 = 9.0;
 /// The track headers' column (TimelineLayout.swift:11–14).
@@ -183,6 +181,7 @@ pub const TOOLBAR_HEIGHT: f32 = 44.0;
 /// The transport bar under the viewer (mock: `.transport` 64px).
 pub const TRANSPORT_HEIGHT: f32 = 64.0;
 /// Icon button edge (IconButton.size, Theme.swift:274).
+#[allow(dead_code)]
 pub const ICON_BUTTON_SIZE: f32 = 28.0;
 /// The play button's diameter (PlayButton, PreviewView.swift).
 pub const PLAY_BUTTON_SIZE: f32 = 46.0;

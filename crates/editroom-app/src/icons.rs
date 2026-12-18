@@ -11,7 +11,10 @@ use gpui::{
 /// Stroke width every icon uses (`StrokeStyle(lineWidth: 1.3)`).
 const STROKE: f32 = 1.3;
 
-/// One line icon: paths are ported 1:1 from `LineIcon.path(in:)`.
+/// One line icon: paths are ported 1:1 from `LineIcon.path(in:)`. The set is
+/// the family the app uses across Stages A and B (trash, plus, the exit
+/// full-screen twin land with their interactions).
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
     Cursor,

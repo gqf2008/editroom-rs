@@ -79,6 +79,12 @@ const TREES: [(f32, f32, f32); 3] = [
 ];
 
 fn paint_coast(img: &mut image::RgbaImage) {
+    paint_coast_frame(img, 0.80, 0.0);
+}
+
+/// One frame of the coast shot; `sun_x` and `ridge_shift` vary per frame so a
+/// filmstrip reads as footage, not one tile repeated.
+fn paint_coast_frame(img: &mut image::RgbaImage, sun_x_frac: f32, ridge_shift: f32) {
     let (w, h) = (img.width() as i32, img.height() as i32);
     let horizon_y = (HORIZON * h as f32) as i32;
 
@@ -91,7 +97,7 @@ fn paint_coast(img: &mut image::RgbaImage) {
         }
     }
     // Sun: a bright core with a soft falloff.
-    let (sun_x, sun_y) = (0.80 * w as f32, 0.185 * h as f32);
+    let (sun_x, sun_y) = (sun_x_frac * w as f32, 0.185 * h as f32);
     let core_r = 0.020 * w as f32;
     let glow_r = 0.046 * w as f32;
     for y in (sun_y as i32 - glow_r as i32 - 1)..=(sun_y as i32 + glow_r as i32 + 1) {
@@ -139,7 +145,7 @@ fn paint_coast(img: &mut image::RgbaImage) {
         let ty = (y - mtn_top_y) as f32 / (horizon_y - mtn_top_y) as f32;
         let fill = mix(MTN_TOP, MTN_BOTTOM, ty);
         for x in 0..w {
-            let fx = x as f32 / w as f32;
+            let fx = (x as f32 / w as f32 + ridge_shift).rem_euclid(1.0);
             if y as f32 >= ridge_at(fx) * h as f32 {
                 img.put_pixel(
                     x as u32,
@@ -308,16 +314,19 @@ pub fn score_thumb() -> Arc<RenderImage> {
         .clone()
 }
 
-/// A filmstrip tile: the clip's source at its true shape (16:9), used as the
-/// repeating frame of a video clip's contact sheet. 199×112 px = 99.5×56 pt.
-pub fn film_tile(source: crate::view_model::LibraryItemId) -> Option<Arc<RenderImage>> {
-    let tile = match source {
-        1 => ridge_tile(),
-        2 => golden_tile(),
-        3 => interview_tile(),
+/// How many distinct frames a filmstrip cycles through.
+pub const TILE_VARIANTS: usize = 4;
+
+/// The clip's filmstrip: TILE_VARIANTS frames of its source at the source's
+/// true shape (16:9), cycled so a strip reads as footage. 199×112 px each.
+pub fn film_tiles(source: crate::view_model::LibraryItemId) -> Option<Vec<Arc<RenderImage>>> {
+    let tiles = match source {
+        1 => (0..TILE_VARIANTS).map(ridge_tile).collect::<Vec<_>>(),
+        2 => (0..TILE_VARIANTS).map(golden_tile).collect::<Vec<_>>(),
+        3 => (0..TILE_VARIANTS).map(interview_tile).collect::<Vec<_>>(),
         _ => return None,
     };
-    Some(tile)
+    Some(tiles)
 }
 
 fn tile_from(paint: impl FnOnce(&mut image::RgbaImage)) -> Arc<RenderImage> {
@@ -326,18 +335,27 @@ fn tile_from(paint: impl FnOnce(&mut image::RgbaImage)) -> Arc<RenderImage> {
     to_render_image(img)
 }
 
-fn ridge_tile() -> Arc<RenderImage> {
-    static IMAGE: OnceLock<Arc<RenderImage>> = OnceLock::new();
-    IMAGE.get_or_init(|| tile_from(paint_coast)).clone()
+fn ridge_tile(variant: usize) -> Arc<RenderImage> {
+    static TILES: [OnceLock<Arc<RenderImage>>; TILE_VARIANTS] =
+        [const { OnceLock::new() }; TILE_VARIANTS];
+    TILES[variant % TILE_VARIANTS]
+        .get_or_init(|| {
+            let sun = 0.62 + 0.12 * variant as f32;
+            let shift = variant as f32 * 0.035;
+            tile_from(|img| paint_coast_frame(img, sun, shift))
+        })
+        .clone()
 }
 
-fn golden_tile() -> Arc<RenderImage> {
-    static IMAGE: OnceLock<Arc<RenderImage>> = OnceLock::new();
-    IMAGE
+fn golden_tile(variant: usize) -> Arc<RenderImage> {
+    static TILES: [OnceLock<Arc<RenderImage>>; TILE_VARIANTS] =
+        [const { OnceLock::new() }; TILE_VARIANTS];
+    TILES[variant % TILE_VARIANTS]
         .get_or_init(|| {
             tile_from(|img| {
-                // The same warm bands, plus soft darker stripes so a row of tiles
-                // reads as consecutive frames of one shot, like the mock's.
+                // The same warm bands; the horizon line drifts a pixel or two
+                // per frame, the way a handheld shot breathes.
+                let horizon = 45 + (variant % 2) * 2;
                 for y in 0..112 {
                     let t = y as f32 / 112.0;
                     let c = if t <= 0.45 {
@@ -346,7 +364,7 @@ fn golden_tile() -> Arc<RenderImage> {
                         mix(
                             [138, 90, 60],
                             [42, 29, 22],
-                            (t - 0.46).clamp(0.0, 1.0) / 0.54,
+                            (y as f32 - horizon as f32).max(0.0) / (112.0 - horizon as f32),
                         )
                     };
                     for x in 0..199 {
@@ -358,9 +376,10 @@ fn golden_tile() -> Arc<RenderImage> {
         .clone()
 }
 
-fn interview_tile() -> Arc<RenderImage> {
-    static IMAGE: OnceLock<Arc<RenderImage>> = OnceLock::new();
-    IMAGE
+fn interview_tile(variant: usize) -> Arc<RenderImage> {
+    static TILES: [OnceLock<Arc<RenderImage>>; TILE_VARIANTS] =
+        [const { OnceLock::new() }; TILE_VARIANTS];
+    TILES[variant % TILE_VARIANTS]
         .get_or_init(|| {
             tile_from(|img| {
                 for y in 0..112 {
@@ -368,7 +387,9 @@ fn interview_tile() -> Arc<RenderImage> {
                         img.put_pixel(x, y, image::Rgba([20, 21, 24, 255]));
                     }
                 }
-                let (cx, cy) = (0.49 * 199.0, 0.42 * 112.0);
+                // The head sways a few pixels across the frames.
+                let sway = (variant as f32 - 1.5) * 6.0;
+                let (cx, cy) = (0.49 * 199.0 + sway, 0.42 * 112.0);
                 let (rx, ry) = (0.13 * 199.0, 0.24 * 112.0);
                 for y in 0..112 {
                     for x in 0..199 {
@@ -380,7 +401,7 @@ fn interview_tile() -> Arc<RenderImage> {
                         }
                     }
                 }
-                let (scx, scy) = (0.49 * 199.0, 1.16 * 112.0);
+                let (scx, scy) = (0.49 * 199.0 + sway * 0.5, 1.16 * 112.0);
                 for y in (0.56 * 112.0) as i32..112 {
                     for x in 0..199 {
                         let d = (((x as f32 - scx) / (0.25 * 199.0)).powi(2)
@@ -406,10 +427,8 @@ pub fn synth_waveform(duration: f64, seed: u32, quiet: Option<(f64, f64)>) -> Ve
         let r = next_rand(&mut state) as f64;
         let t = i as f64 / 100.0;
         let mut env = 0.35 + 0.65 * (t / 9.0 + seed as f64 * 0.1).sin().abs();
-        if let Some((q0, q1)) = quiet {
-            if t > q0 && t < q1 {
-                env *= 0.28;
-            }
+        if quiet.is_some_and(|(q0, q1)| t > q0 && t < q1) {
+            env *= 0.28;
         }
         peaks.push((((r * 0.7 + 0.3) * env).clamp(0.06, 1.0)) as f32);
     }
