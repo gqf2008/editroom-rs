@@ -1,0 +1,353 @@
+//! Timeline geometry and its pure helpers: time ↔ x mapping with scroll and
+//! zoom, the ruler's tick interval, timecode formatting, and hit tests. No
+//! GPUI types, so the unit tests at the bottom run headless.
+
+use crate::view_model::{ClipKind, TimelineView};
+
+/// A point in lanes-local pixels (0 is the lanes' left edge, below the ruler).
+#[allow(dead_code)]
+pub type LanePoint = (f32, f32);
+
+/// Horizontal mapping between time and pixels.
+#[derive(Clone, Copy)]
+pub struct XMap {
+    /// Pixels per second.
+    pub pps: f64,
+    /// First visible time (the scroll position), in seconds.
+    pub scroll_seconds: f64,
+}
+
+impl XMap {
+    pub fn new(pps: f64, scroll_seconds: f64) -> Self {
+        Self {
+            pps,
+            scroll_seconds,
+        }
+    }
+
+    /// Lane x of a time.
+    pub fn x(&self, t: f64) -> f32 {
+        ((t - self.scroll_seconds) * self.pps) as f32
+    }
+
+    /// Time at a lane x.
+    pub fn time(&self, x: f32) -> f64 {
+        self.scroll_seconds + x as f64 / self.pps
+    }
+}
+
+/// Vertical layout of the lanes, drawn order: + Video zone, V2…V1, divider,
+/// A1…A2, + Audio zone (TimelineLayout.swift:38–59 with zone 26, gap 1,
+/// divider 9, rows 56).
+#[allow(dead_code)]
+pub struct YLayout {
+    /// Lane y of each band's top: zones, then one entry per track.
+    pub video_zone_y: f32,
+    pub track_y: Vec<f32>,
+    pub divider_y: f32,
+    pub audio_zone_y: f32,
+    pub row_height: f32,
+    pub content_height: f32,
+}
+
+impl YLayout {
+    /// Bands in draw order: + Video zone, video tracks, the 9pt divider,
+    /// audio tracks, then the + Audio zone. Every band is followed by the
+    /// 1pt gap its header draws as a hairline, so the two columns line up
+    /// pixel for pixel.
+    pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self {
+        const ZONE: f32 = 26.0;
+        const GAP: f32 = 1.0;
+        const DIVIDER: f32 = 9.0;
+        let mut y = 0.0;
+        let video_zone_y = y;
+        y += ZONE + GAP;
+        let mut track_y = Vec::with_capacity(video_tracks + audio_tracks);
+        for _ in 0..video_tracks {
+            track_y.push(y);
+            y += row_height + GAP;
+        }
+        let divider_y = y;
+        y += DIVIDER + GAP;
+        for _ in 0..audio_tracks {
+            track_y.push(y);
+            y += row_height + GAP;
+        }
+        let audio_zone_y = y;
+        y += ZONE;
+        Self {
+            video_zone_y,
+            track_y,
+            divider_y,
+            audio_zone_y,
+            row_height,
+            content_height: y,
+        }
+    }
+
+    /// Lane y of a track index (draw order).
+    pub fn track_top(&self, track: usize) -> f32 {
+        self.track_y.get(track).copied().unwrap_or(0.0)
+    }
+
+    /// Which band a y falls in: None for zones and the divider (Stage B's
+    /// click routing starts here).
+    #[allow(dead_code)]
+    pub fn track_at(&self, y: f32) -> Option<usize> {
+        for (i, top) in self.track_y.iter().enumerate() {
+            if y >= *top && y < top + self.row_height + 1.0 {
+                return Some(i);
+            }
+        }
+        None
+    }
+}
+
+/// The ruler's step: the first interval whose pixel width is at least 86
+/// (`drawRuler`, TimelineCanvas.swift:1728–1736), with its subdivision count.
+pub fn ruler_step(pps: f64) -> (f64, usize) {
+    const STEPS: [(f64, usize); 14] = [
+        (1.0, 4),
+        (2.0, 4),
+        (5.0, 5),
+        (10.0, 5),
+        (15.0, 3),
+        (30.0, 6),
+        (60.0, 6),
+        (120.0, 4),
+        (300.0, 5),
+        (600.0, 5),
+        (900.0, 3),
+        (1800.0, 6),
+        (3600.0, 6),
+        (7200.0, 4),
+    ];
+    for (major, subdivisions) in STEPS {
+        if major * pps >= 86.0 {
+            return (major, subdivisions);
+        }
+    }
+    *STEPS.last().expect("static steps are not empty")
+}
+
+/// `00:00:12:06` timecode from seconds and the project fps.
+pub fn timecode(t: f64, fps: f64) -> String {
+    let fps = if fps > 0.0 { fps } else { 30.0 };
+    let total_frames = (t * fps).round() as i64;
+    let frames = total_frames % fps.round() as i64;
+    let total_seconds = total_frames.div_euclid(fps.round() as i64);
+    let seconds = total_seconds.rem_euclid(60);
+    let minutes = total_seconds.div_euclid(60).rem_euclid(60);
+    let hours = total_seconds.div_euclid(3600);
+    format!("{hours:02}:{minutes:02}:{seconds:02}:{frames:02}")
+}
+
+/// `1:06` / `3:12` style, for library rows and the ruler.
+pub fn short_time(t: f64) -> String {
+    let total = t.round() as i64;
+    let s = total.rem_euclid(60);
+    let m = total.div_euclid(60).rem_euclid(60);
+    let h = total.div_euclid(3600);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// What a click on the lanes hits (the pure half of `TimelineCanvas.hit`).
+/// Stage B's mouse handling routes through these.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum Hit {
+    /// A clip's body; `trim_zone` is Some while the point sits in the edge
+    /// strip (up to 7px, never more than a quarter of the clip).
+    Clip {
+        id: u64,
+        trim_zone: Option<bool>,
+    },
+    Lanes,
+}
+
+/// Width of the trim strips, in pixels (edge = min(7, width/4), floor 2).
+#[allow(dead_code)]
+fn trim_edge(clip_width: f32) -> f32 {
+    (7.0_f32).min(clip_width / 4.0).max(2.0)
+}
+
+/// Hit test one clip's rect against a point. `rect` is (left, top, width,
+/// height) in lane pixels; the clip's edges become trim zones.
+#[allow(dead_code)]
+pub fn hit_clip(id: u64, rect: (f32, f32, f32, f32), p: LanePoint) -> Option<Hit> {
+    let (left, top, width, height) = rect;
+    let (x, y) = p;
+    if x < left || x > left + width || y < top || y > top + height {
+        return None;
+    }
+    let edge = trim_edge(width);
+    let zone = if x - left <= edge {
+        Some(true)
+    } else if left + width - x <= edge {
+        Some(false)
+    } else {
+        None
+    };
+    Some(Hit::Clip {
+        id,
+        trim_zone: zone,
+    })
+}
+
+/// A clip id with its lane rect.
+#[allow(dead_code)]
+pub type ClipRect = (u64, (f32, f32, f32, f32));
+
+/// The first clip (highest in draw order wins, like scanning project.clips in
+/// order) whose rect contains the point.
+#[allow(dead_code)]
+pub fn hit_clips(timeline: &TimelineView, rects: &[ClipRect], p: LanePoint) -> Hit {
+    for (id, rect) in rects {
+        if let Some(hit) = hit_clip(*id, *rect, p) {
+            return hit;
+        }
+    }
+    let _ = timeline;
+    Hit::Lanes
+}
+
+/// The ticked slider for the inspector's playback readout (mock `.ruler`):
+/// needle position from a value in `range`, logarithmic like Speed.
+#[allow(dead_code)]
+pub fn needle(t: f64, range: (f64, f64), logarithmic: bool) -> f32 {
+    let (lo, hi) = range;
+    if logarithmic && lo > 0.0 {
+        let t = t.max(lo).min(hi);
+        ((t / lo).ln() / (hi / lo).ln()) as f32
+    } else {
+        ((t - lo) / (hi - lo)) as f32
+    }
+    .clamp(0.0, 1.0)
+}
+
+/// Whether a clip is audio-shaped for drawing.
+#[allow(dead_code)]
+pub fn is_audio(kind: ClipKind) -> bool {
+    kind.is_audio()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timecode_formats_frames_from_fps() {
+        assert_eq!(timecode(0.0, 30.0), "00:00:00:00");
+        // 12.2s at 30fps = 366 frames = 12s + 6 frames.
+        assert_eq!(timecode(12.2, 30.0), "00:00:12:06");
+        // 84.625s = 2538.75 frames → 2539 → 84s + 19 frames… wait: 84*30=2520,
+        // +19 = 84s 19f. The transport shows 00:01:24:15 for 84.5s.
+        assert_eq!(timecode(84.5, 30.0), "00:01:24:15");
+        assert_eq!(timecode(3661.0 + 1.0 / 30.0, 30.0), "01:01:01:01");
+    }
+
+    #[test]
+    fn timecode_zero_fps_falls_back_to_30() {
+        assert_eq!(timecode(1.0, 0.0), "00:00:01:00");
+    }
+
+    #[test]
+    fn ruler_step_selects_coarse_intervals_when_zoomed_out() {
+        // The default fit: 50s across ~1300 lanes → ~26 px/s → 5s majors.
+        let (major, sub) = ruler_step(26.0);
+        assert_eq!(major, 5.0);
+        assert_eq!(sub, 5);
+        // Zoomed to 0–10s → 130 px/s → 1s majors with 4 subdivisions.
+        let (major, sub) = ruler_step(130.0);
+        assert_eq!(major, 1.0);
+        assert_eq!(sub, 4);
+        // Zoomed way out: 60s majors (30s would sit at only 60px).
+        assert_eq!(ruler_step(2.0).0, 60.0);
+        // Extremely far out: the last step.
+        assert_eq!(ruler_step(0.01).0, 7200.0);
+    }
+
+    #[test]
+    fn x_map_roundtrips_time_through_scroll_and_zoom() {
+        let map = XMap::new(26.0, 7.0);
+        let x = map.x(12.2);
+        assert!((x - (12.2 - 7.0) * 26.0).abs() < 1e-4);
+        assert!((map.time(x) - 12.2).abs() < 1e-6);
+        // Off-screen times stay monotone.
+        assert!(map.x(100.0) > map.x(50.0));
+    }
+
+    #[test]
+    fn y_layout_rows_match_the_mock() {
+        let layout = YLayout::new(2, 2, 56.0);
+        // + Video zone (26 + the 1pt hairline), then V2, V1.
+        assert_eq!(layout.video_zone_y, 0.0);
+        assert_eq!(layout.track_top(0), 27.0);
+        assert_eq!(layout.track_top(1), 84.0);
+        // Divider at 141 (84+56+1), 9pt + its 1pt hairline; A1, A2 after it.
+        assert_eq!(layout.divider_y, 141.0);
+        assert_eq!(layout.track_top(2), 151.0);
+        assert_eq!(layout.track_top(3), 208.0);
+        // The + Audio zone sits under the audio rows, at 265.
+        assert_eq!(layout.audio_zone_y, 265.0);
+        assert_eq!(layout.content_height, 291.0);
+        // Point inside A2's lane resolves to track 3.
+        assert_eq!(layout.track_at(212.0), Some(3));
+        assert_eq!(layout.track_at(146.0), None); // the divider band
+        assert_eq!(layout.track_at(10.0), None); // the + Video zone
+        assert_eq!(layout.track_at(270.0), None); // the + Audio zone
+    }
+
+    #[test]
+    fn hit_test_finds_clips_and_trim_edges() {
+        // A clip from x 100..300 in a lane y 0..56.
+        let rect = (100.0, 0.0, 200.0, 56.0);
+        assert_eq!(
+            hit_clip(7, rect, (150.0, 28.0)),
+            Some(Hit::Clip {
+                id: 7,
+                trim_zone: None
+            })
+        );
+        assert_eq!(
+            hit_clip(7, rect, (103.0, 28.0)),
+            Some(Hit::Clip {
+                id: 7,
+                trim_zone: Some(true)
+            })
+        );
+        assert_eq!(
+            hit_clip(7, rect, (298.0, 28.0)),
+            Some(Hit::Clip {
+                id: 7,
+                trim_zone: Some(false)
+            })
+        );
+        assert_eq!(hit_clip(7, rect, (90.0, 28.0)), None);
+        // A very short clip trims from its quarter-width edges, minimum 2px.
+        let tiny = (0.0, 0.0, 10.0, 56.0);
+        assert_eq!(
+            hit_clip(1, tiny, (2.0, 28.0)),
+            Some(Hit::Clip {
+                id: 1,
+                trim_zone: Some(true)
+            })
+        );
+    }
+
+    #[test]
+    fn needle_maps_linear_and_log_ranges() {
+        assert!((needle(0.0, (0.0, 1.0), false) - 0.0).abs() < 1e-6);
+        assert!((needle(0.5, (0.0, 1.0), false) - 0.5).abs() < 1e-6);
+        // Speed 10…5000 log: 200% sits at ln(20)/ln(500).
+        let n = needle(200.0, (10.0, 5000.0), true);
+        assert!((n - (20.0f64.ln() / 500.0f64.ln()) as f32).abs() < 1e-5);
+        // Values outside the range clamp.
+        assert_eq!(needle(-5.0, (0.0, 1.0), false), 0.0);
+        assert_eq!(needle(9.0, (0.0, 1.0), false), 1.0);
+    }
+}

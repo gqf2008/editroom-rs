@@ -4,8 +4,17 @@
 # so the script is idempotent and can be re-run by any member or test.
 #
 #   scripts/gen-test-media.sh                 # into ./.media
+#   scripts/gen-test-media.sh --demo          # also the seven shell demo clips
+#   DEMO=1 scripts/gen-test-media.sh          #   (same as --demo)
 #   MEDIA_DIR=/path/to/dir scripts/gen-test-media.sh
 #   FFMPEG_BIN=/path/to/ffmpeg scripts/gen-test-media.sh
+#
+# `--demo` / DEMO=1 additionally writes the media the desktop shell's demo
+# cut uses (`crates/editroom-app/src/backend/demo.rs`) into `$MEDIA_DIR/demo`:
+# dillama-{arrival,fence,jump,night}.mp4, bbb-butterfly.mp4,
+# sintel-{snow,sunset}.mp4. They are synthetic lavfi test patterns with the
+# same names, shapes and durations as the cut's references (never real
+# footage); `scripts/gen-demo-media.sh` is the one-line wrapper for it.
 #
 # What each clip carries and why:
 #
@@ -39,6 +48,12 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 MEDIA_DIR="${MEDIA_DIR:-$repo/.media}"
+gen_demo="${DEMO:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --demo) gen_demo=1 ;;
+  esac
+done
 mkdir -p "$MEDIA_DIR"
 
 # Locate ffmpeg: FFMPEG_BIN wins, then the usual Homebrew paths, then PATH.
@@ -127,5 +142,63 @@ gen "$MEDIA_DIR/voice.wav" \
   -c:a pcm_s16le \
   -metadata title="voice: 100ms beeps each second over a quiet hum, 6s mono" \
   -t 6
+
+# --- Shell demo clips (--demo): same names the demo cut references ----------
+if [ "$gen_demo" = "1" ]; then
+  DEMO_DIR="$MEDIA_DIR/demo"
+  mkdir -p "$DEMO_DIR"
+  # Synthetic patterns: distinct pictures, 16:9, each with its own tone bed so
+  # the A1 twins have a waveform. 1920x1080 at 24/25 fps for the first five,
+  # 854x480 for the two sintel clips (same as the previous demo data).
+  gen "$DEMO_DIR/dillama-arrival.mp4" \
+    -f lavfi -i "testsrc=size=1920x1080:rate=24:decimals=2" \
+    -f lavfi -i "aevalsrc=0.25*sin(2*PI*220*t)+0.12*sin(2*PI*440*t)+0.03*(2*random(0)-1):s=48000:c=stereo:d=12" \
+    -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+    -g 48 -keyint_min 48 -sc_threshold 0 -c:a aac -b:a 96k \
+    -movflags +faststart -t 12
+
+  gen "$DEMO_DIR/dillama-fence.mp4" \
+    -f lavfi -i "gradients=size=1920x1080:rate=24:speed=0.03" \
+    -f lavfi -i "aevalsrc=0.25*sin(2*PI*262*t)+0.10*(2*random(0)-1):s=48000:c=stereo:d=10" \
+    -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+    -g 48 -keyint_min 48 -sc_threshold 0 -c:a aac -b:a 96k \
+    -movflags +faststart -t 10
+
+  gen "$DEMO_DIR/dillama-jump.mp4" \
+    -f lavfi -i "smptebars=size=1920x1080:rate=24" \
+    -f lavfi -i "aevalsrc=0.24*sin(2*PI*330*t)+0.12*sin(2*PI*660*t):s=48000:c=stereo:d=10" \
+    -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+    -g 48 -keyint_min 48 -sc_threshold 0 -c:a aac -b:a 96k \
+    -movflags +faststart -t 10
+
+  gen "$DEMO_DIR/dillama-night.mp4" \
+    -f lavfi -i "testsrc=size=1920x1080:rate=24:decimals=2" \
+    -f lavfi -i "aevalsrc=0.22*sin(2*PI*174*t)+0.03*(2*random(0)-1):s=48000:c=stereo:d=12" \
+    -vf "eq=brightness=-0.28:saturation=0.5" \
+    -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+    -g 48 -keyint_min 48 -sc_threshold 0 -c:a aac -b:a 96k \
+    -movflags +faststart -t 12
+
+  gen "$DEMO_DIR/bbb-butterfly.mp4" \
+    -f lavfi -i "testsrc=size=1920x1080:rate=25:decimals=2" \
+    -f lavfi -i "aevalsrc=0.25*sin(2*PI*392*t)+0.10*sin(2*PI*784*t):s=48000:c=stereo:d=10" \
+    -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+    -g 50 -keyint_min 50 -sc_threshold 0 -c:a aac -b:a 96k \
+    -movflags +faststart -t 10
+
+  gen "$DEMO_DIR/sintel-snow.mp4" \
+    -f lavfi -i "gradients=size=854x480:rate=24:speed=0.05" \
+    -f lavfi -i "aevalsrc=0.25*sin(2*PI*294*t)+0.08*(2*random(0)-1):s=48000:c=stereo:d=9" \
+    -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+    -g 48 -keyint_min 48 -sc_threshold 0 -c:a aac -b:a 96k \
+    -movflags +faststart -t 9
+
+  gen "$DEMO_DIR/sintel-sunset.mp4" \
+    -f lavfi -i "testsrc=size=854x480:rate=24:decimals=2" \
+    -f lavfi -i "aevalsrc=0.25*sin(2*PI*349*t)+0.08*sin(2*PI*698*t):s=48000:c=stereo:d=10" \
+    -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p \
+    -g 48 -keyint_min 48 -sc_threshold 0 -c:a aac -b:a 96k \
+    -movflags +faststart -t 10
+fi
 
 echo "done: $MEDIA_DIR"

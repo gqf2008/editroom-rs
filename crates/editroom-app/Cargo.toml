@@ -16,14 +16,17 @@ default = []
 # Developer aid, not part of the product build: `--capture <png>` opens the
 # window, renders it offscreen and writes one frame as PNG. It needs GPUI's
 # `Window::render_to_image`, which lives behind its `test-support` feature.
-evidence = ["dep:image", "gpui_platform/test-support"]
+evidence = ["gpui_platform/test-support"]
 
 [dependencies]
+# The shell draws only its own view models; `editroom-media` decodes behind
+# `backend::real` (thumbnails, filmstrips, waveforms, the viewer frame).
 editroom-media.workspace = true
-editroom-export.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
-image = { workspace = true, features = ["png"], optional = true }
+# The stub backend generates its pictures (thumbnails, filmstrip tiles, the
+# viewer frame) as `image::RgbaImage`, the same buffers `RenderImage` wraps.
+image = { workspace = true, features = ["png"] }
 
 # Building the whole workspace unifies features, so a plain `cargo build
 # --workspace` links GPUI's test support into this binary through the spikes.
