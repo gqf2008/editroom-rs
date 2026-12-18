@@ -1019,8 +1019,13 @@ const MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 /// Kills the whole process group a child was spawned into.
 #[cfg(unix)]
 fn kill_process_group(pid: u32) {
+    // `--` is required: GNU/procps kill (Ubuntu 24.04, procps-ng 4.0.4) parses
+    // the bare `-<pid>` after `-KILL` as more options and ends up SIGKILLing
+    // its own process group (the cargo test runner / shell — observed as exit
+    // 137 on Linux). BSD kill (macOS) accepts `--` as well.
     let _ = Command::new("kill")
         .arg("-KILL")
+        .arg("--")
         .arg(format!("-{pid}"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
