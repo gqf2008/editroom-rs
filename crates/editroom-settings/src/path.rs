@@ -47,7 +47,7 @@ fn non_empty(value: Option<OsString>) -> Option<OsString> {
 
 /// macOS: `~/Library/Application Support/editroom/settings.json`.
 fn macos_path(home: Option<OsString>) -> PathBuf {
-    match home {
+    match home.filter(|value| !value.is_empty()) {
         Some(home) => PathBuf::from(home)
             .join("Library")
             .join("Application Support")
@@ -64,8 +64,11 @@ fn xdg_path(config_home: Option<OsString>, home: Option<OsString>) -> PathBuf {
     if let Some(config_home) = config_home.filter(|value| Path::new(value).is_absolute()) {
         return PathBuf::from(config_home).join(APP_DIR).join(FILE_NAME);
     }
-    match home {
-        Some(home) => PathBuf::from(home).join(".config").join(APP_DIR).join(FILE_NAME),
+    match home.filter(|value| !value.is_empty()) {
+        Some(home) => PathBuf::from(home)
+            .join(".config")
+            .join(APP_DIR)
+            .join(FILE_NAME),
         None => fallback_path(),
     }
 }
@@ -73,11 +76,14 @@ fn xdg_path(config_home: Option<OsString>, home: Option<OsString>) -> PathBuf {
 /// Windows: `%APPDATA%\editroom\settings.json` (the roaming folder, which
 /// follows the user), else `~/.config/editroom/settings.json`.
 fn windows_path(appdata: Option<OsString>, home: Option<OsString>) -> PathBuf {
-    if let Some(appdata) = appdata {
+    if let Some(appdata) = appdata.filter(|value| !value.is_empty()) {
         return PathBuf::from(appdata).join(APP_DIR).join(FILE_NAME);
     }
-    match home {
-        Some(home) => PathBuf::from(home).join(".config").join(APP_DIR).join(FILE_NAME),
+    match home.filter(|value| !value.is_empty()) {
+        Some(home) => PathBuf::from(home)
+            .join(".config")
+            .join(APP_DIR)
+            .join(FILE_NAME),
         None => fallback_path(),
     }
 }
@@ -103,7 +109,10 @@ mod tests {
             "HOME/Library/Application Support/editroom/settings.json"
         );
         assert_eq!(text(&macos_path(None)), "editroom-settings.json");
-        assert_eq!(text(&macos_path(Some(String::new().into()))), "editroom-settings.json");
+        assert_eq!(
+            text(&macos_path(Some(String::new().into()))),
+            "editroom-settings.json"
+        );
     }
 
     #[test]
@@ -126,7 +135,10 @@ mod tests {
             "HOME/.config/editroom/settings.json"
         );
         assert_eq!(text(&xdg_path(None, None)), "editroom-settings.json");
-        assert_eq!(text(&xdg_path(Some(String::new().into()), None)), "editroom-settings.json");
+        assert_eq!(
+            text(&xdg_path(Some(String::new().into()), None)),
+            "editroom-settings.json"
+        );
     }
 
     #[test]
@@ -143,7 +155,10 @@ mod tests {
             text(&windows_path(None, Some("HOME".into()))),
             "HOME/.config/editroom/settings.json"
         );
-        assert_eq!(text(&windows_path(Some(String::new().into()), None)), "editroom-settings.json");
+        assert_eq!(
+            text(&windows_path(Some(String::new().into()), None)),
+            "editroom-settings.json"
+        );
     }
 
     #[test]
@@ -159,9 +174,21 @@ mod tests {
         // home is known, and always ends with editroom/settings.json.
         let path = default_path();
         if std::env::var_os(PATH_OVERRIDE_ENV).is_none() {
-            assert_eq!(path.file_name().and_then(|name| name.to_str()), Some(FILE_NAME));
-            assert_eq!(path.parent().and_then(|dir| dir.file_name()).and_then(|name| name.to_str()), Some(APP_DIR));
-            assert!(path.is_absolute() || std::env::var_os("HOME").is_none(), "{}", path.display());
+            assert_eq!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some(FILE_NAME)
+            );
+            assert_eq!(
+                path.parent()
+                    .and_then(|dir| dir.file_name())
+                    .and_then(|name| name.to_str()),
+                Some(APP_DIR)
+            );
+            assert!(
+                path.is_absolute() || std::env::var_os("HOME").is_none(),
+                "{}",
+                path.display()
+            );
         }
     }
 }

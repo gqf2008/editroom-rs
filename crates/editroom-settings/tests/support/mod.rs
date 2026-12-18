@@ -71,12 +71,18 @@ pub fn json(path: &Path) -> serde_json::Value {
 }
 
 pub fn modified(path: &Path) -> SystemTime {
-    fs::metadata(path).expect("metadata").modified().expect("mtime")
+    fs::metadata(path)
+        .expect("metadata")
+        .modified()
+        .expect("mtime")
 }
 
 /// Sets a file's modification time (the hot reload compares it).
 pub fn set_modified(path: &Path, when: SystemTime) {
-    let file = OpenOptions::new().write(true).open(path).expect("open for set_modified");
+    let file = OpenOptions::new()
+        .write(true)
+        .open(path)
+        .expect("open for set_modified");
     file.set_modified(when).expect("set_modified");
 }
 
@@ -91,7 +97,13 @@ pub fn unix(time: SystemTime) -> u128 {
 pub fn list(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
         .expect("read dir")
-        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
     names.sort();
     names

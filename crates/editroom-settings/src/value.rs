@@ -146,7 +146,10 @@ impl Value {
                 .as_u64()
                 .map(Value::U64)
                 .or_else(|| raw.as_f64().and_then(whole_number)),
-            Kind::F64 => raw.as_f64().filter(|value| value.is_finite()).map(Value::F64),
+            Kind::F64 => raw
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .map(Value::F64),
             Kind::String => raw.as_str().map(|text| Value::String(text.to_string())),
         }
     }
@@ -158,7 +161,7 @@ fn whole_number(number: f64) -> Option<Value> {
         && number >= 0.0
         && number.fract() == 0.0
         && number <= MAX_EXACT_FLOAT_INTEGER;
-    exact.then(|| Value::U64(number as u64))
+    exact.then_some(Value::U64(number as u64))
 }
 
 /// Renders as in the file: `true`, `120`, `1.5`, `"text"`; [`Value::Null`]
@@ -238,7 +241,10 @@ mod tests {
     fn a_whole_number_may_be_spelled_as_a_float_but_never_partly() {
         assert_eq!(Value::coerce(&json!(30), Kind::U64), Some(Value::U64(30)));
         assert_eq!(Value::coerce(&json!(30.0), Kind::U64), Some(Value::U64(30)));
-        assert_eq!(Value::coerce(&json!(1.2e2), Kind::U64), Some(Value::U64(120)));
+        assert_eq!(
+            Value::coerce(&json!(1.2e2), Kind::U64),
+            Some(Value::U64(120))
+        );
         assert_eq!(Value::coerce(&json!(30.5), Kind::U64), None);
         assert_eq!(Value::coerce(&json!(-1), Kind::U64), None);
         assert_eq!(Value::coerce(&json!(-1.0), Kind::U64), None);
@@ -246,20 +252,33 @@ mod tests {
             Value::coerce(&json!(9_007_199_254_740_992.0), Kind::U64),
             Some(Value::U64(9_007_199_254_740_992))
         );
-        // One unit past 2^53 a float no longer carries every digit.
-        assert_eq!(Value::coerce(&json!(9_007_199_254_740_993.0), Kind::U64), None);
-        assert_eq!(Value::coerce(&json!(u64::MAX), Kind::U64), Some(Value::U64(u64::MAX)));
+        // Past 2^53 a float no longer carries every digit: two past is a
+        // different number and is refused.
+        assert_eq!(
+            Value::coerce(&json!(9_007_199_254_740_994.0), Kind::U64),
+            None
+        );
+        assert_eq!(
+            Value::coerce(&json!(u64::MAX), Kind::U64),
+            Some(Value::U64(u64::MAX))
+        );
     }
 
     #[test]
     fn each_type_reads_only_its_own_json_type() {
-        assert_eq!(Value::coerce(&json!(true), Kind::Bool), Some(Value::Bool(true)));
+        assert_eq!(
+            Value::coerce(&json!(true), Kind::Bool),
+            Some(Value::Bool(true))
+        );
         assert_eq!(Value::coerce(&json!("true"), Kind::Bool), None);
         assert_eq!(Value::coerce(&json!(1), Kind::Bool), None);
         assert_eq!(Value::coerce(&json!(1.5), Kind::F64), Some(Value::F64(1.5)));
         assert_eq!(Value::coerce(&json!(7), Kind::F64), Some(Value::F64(7.0)));
         assert_eq!(Value::coerce(&json!("1.5"), Kind::F64), None);
-        assert_eq!(Value::coerce(&json!("dark"), Kind::String), Some(Value::String("dark".to_string())));
+        assert_eq!(
+            Value::coerce(&json!("dark"), Kind::String),
+            Some(Value::String("dark".to_string()))
+        );
         assert_eq!(Value::coerce(&json!(null), Kind::String), None);
         assert_eq!(Value::coerce(&json!({"a": 1}), Kind::String), None);
     }
@@ -269,7 +288,10 @@ mod tests {
         assert_eq!(Value::from_json(&json!(false)), Value::Bool(false));
         assert_eq!(Value::from_json(&json!(5)), Value::U64(5));
         assert_eq!(Value::from_json(&json!(2.5)), Value::F64(2.5));
-        assert_eq!(Value::from_json(&json!("x")), Value::String("x".to_string()));
+        assert_eq!(
+            Value::from_json(&json!("x")),
+            Value::String("x".to_string())
+        );
         assert_eq!(Value::from_json(&json!(null)), Value::Null);
         assert_eq!(Value::from_json(&json!([1, 2])), Value::Null);
         assert_eq!(Value::from_json(&json!({"nested": [1]})), Value::Null);
@@ -287,7 +309,10 @@ mod tests {
             assert_eq!(value.to_json(), json_value);
             assert_eq!(Value::from_json(&json_value), value);
             assert_eq!(value.to_string(), text);
-            assert_eq!(value.kind(), Some(Value::from_json(&json_value).kind().expect("kind")));
+            assert_eq!(
+                value.kind(),
+                Some(Value::from_json(&json_value).kind().expect("kind"))
+            );
         }
         assert_eq!(Value::Null.to_string(), "<none>");
         assert!(Value::Null.is_null());
@@ -312,7 +337,10 @@ mod tests {
         assert_eq!(Value::from(1u8), Value::U64(1));
         assert_eq!(Value::from(2.5f64), Value::F64(2.5));
         assert_eq!(Value::from("x"), Value::String("x".to_string()));
-        assert_eq!(Value::from(String::from("x")), Value::String("x".to_string()));
+        assert_eq!(
+            Value::from(String::from("x")),
+            Value::String("x".to_string())
+        );
     }
 
     #[test]

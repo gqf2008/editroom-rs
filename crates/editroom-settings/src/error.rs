@@ -76,13 +76,19 @@ impl fmt::Display for SettingsError {
                 ..
             } => write!(f, "cannot {} {}: {}", operation, path.display(), message),
             SettingsError::UnknownKey { key } => {
-                write!(f, "\"{key}\" is not a settings key (editroom_settings::keys lists them all)")
+                write!(
+                    f,
+                    "\"{key}\" is not a settings key (editroom_settings::keys lists them all)"
+                )
             }
             SettingsError::TypeMismatch {
                 key,
                 expected,
                 found,
-            } => write!(f, "settings key \"{key}\" holds a {expected}, not a {found}"),
+            } => write!(
+                f,
+                "settings key \"{key}\" holds a {expected}, not a {found}"
+            ),
             SettingsError::InvalidValue { key, reason } => {
                 write!(f, "settings key \"{key}\" cannot hold {reason}")
             }
@@ -107,18 +113,43 @@ mod tests {
             corrupt.to_string(),
             "/tmp/x/settings.json is not a settings file (invalid JSON: expected value); the default settings are in use and the file was not changed"
         );
-        let io = SettingsError::io(path, "read", &io::Error::new(io::ErrorKind::PermissionDenied, "denied"));
+        let io = SettingsError::io(
+            path,
+            "read",
+            &io::Error::new(io::ErrorKind::PermissionDenied, "denied"),
+        );
         assert_eq!(io.to_string(), "cannot read /tmp/x/settings.json: denied");
-        assert!(matches!(io, SettingsError::Io { kind: io::ErrorKind::PermissionDenied, .. }));
-        let unknown = SettingsError::UnknownKey { key: "a.b".to_string() };
-        assert!(unknown.to_string().contains("\"a.b\" is not a settings key"));
+        assert!(matches!(
+            io,
+            SettingsError::Io {
+                kind: io::ErrorKind::PermissionDenied,
+                ..
+            }
+        ));
+        let unknown = SettingsError::UnknownKey {
+            key: "a.b".to_string(),
+        };
+        assert!(
+            unknown
+                .to_string()
+                .contains("\"a.b\" is not a settings key")
+        );
         let mismatch = SettingsError::TypeMismatch {
             key: "a.b".to_string(),
             expected: Kind::String,
             found: Kind::Bool,
         };
-        assert_eq!(mismatch.to_string(), "settings key \"a.b\" holds a string, not a bool");
-        let invalid = SettingsError::InvalidValue { key: "a.b".to_string(), reason: "a missing value".to_string() };
-        assert_eq!(invalid.to_string(), "settings key \"a.b\" cannot hold a missing value");
+        assert_eq!(
+            mismatch.to_string(),
+            "settings key \"a.b\" holds a string, not a bool"
+        );
+        let invalid = SettingsError::InvalidValue {
+            key: "a.b".to_string(),
+            reason: "a missing value".to_string(),
+        };
+        assert_eq!(
+            invalid.to_string(),
+            "settings key \"a.b\" cannot hold a missing value"
+        );
     }
 }

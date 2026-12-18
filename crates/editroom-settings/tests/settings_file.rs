@@ -1,6 +1,8 @@
 //! The settings file: defaults, reading, writing, hot reload, damaged
 //! files, unknown keys and the atomic write, through the public API.
 
+#![allow(clippy::bool_assert_comparison)]
+
 mod support;
 
 use std::fs;
@@ -72,13 +74,18 @@ fn a_written_file_is_read_with_its_values_and_their_origin() {
     // A key the file does not mention stays at its default.
     assert_eq!(settings.bool(SNAPPING), true);
     assert_eq!(settings.origin(SNAPPING), Origin::Default);
-    assert!(settings.stamp() > editroom_settings::Stamp::default(), "a loaded file moves the stamp");
+    assert!(
+        settings.stamp() > editroom_settings::Stamp::default(),
+        "a loaded file moves the stamp"
+    );
 }
 
 #[test]
 fn set_creates_the_file_and_its_folder_and_keeps_what_it_did_not_write() {
     let scratch = Scratch::new("set");
-    let path = scratch.path().join("Library/Application Support/editroom/settings.json");
+    let path = scratch
+        .path()
+        .join("Library/Application Support/editroom/settings.json");
     write(
         &path,
         r#"{"another.unknown": 5, "app.theme": "dark", "future.key": {"nested": [1, 2]}}"#,
@@ -133,7 +140,10 @@ fn set_creates_a_missing_file_as_pretty_json() {
     // Every scalar type round-trips through the file.
     settings.set(keys::mcp::PORT, 47920u64).expect("port");
     settings.set(keys::app::THEME, "amber").expect("theme");
-    assert_eq!(json(&path), json!({"app.snapping": false, "app.theme": "amber", "mcp.port": 47920}));
+    assert_eq!(
+        json(&path),
+        json!({"app.snapping": false, "app.theme": "amber", "mcp.port": 47920})
+    );
     let again = Settings::load_from(&path);
     assert_eq!(again.u64(keys::mcp::PORT), 47920);
     assert_eq!(again.string(keys::app::THEME), "amber");
@@ -173,28 +183,57 @@ fn refused_writes_leave_the_file_and_the_values_as_they_were() {
     let settings = Settings::load_from(&path);
     let stamp = settings.stamp();
 
-    let unknown = settings.set("plugin.enabled", true).expect_err("unknown key");
-    assert_eq!(unknown, SettingsError::UnknownKey { key: "plugin.enabled".to_string() });
-    let mismatch = settings.set(THEME, true).expect_err("a bool is not a theme");
+    let unknown = settings
+        .set("plugin.enabled", true)
+        .expect_err("unknown key");
+    assert_eq!(
+        unknown,
+        SettingsError::UnknownKey {
+            key: "plugin.enabled".to_string()
+        }
+    );
+    let mismatch = settings
+        .set(THEME, true)
+        .expect_err("a bool is not a theme");
     assert_eq!(
         mismatch,
-        SettingsError::TypeMismatch { key: THEME.to_string(), expected: Kind::String, found: Kind::Bool }
+        SettingsError::TypeMismatch {
+            key: THEME.to_string(),
+            expected: Kind::String,
+            found: Kind::Bool
+        }
     );
     assert!(matches!(
         settings.set(keys::mcp::PORT, 1.5f64),
-        Err(SettingsError::TypeMismatch { expected: Kind::U64, found: Kind::F64, .. })
+        Err(SettingsError::TypeMismatch {
+            expected: Kind::U64,
+            found: Kind::F64,
+            ..
+        })
     ));
     assert!(matches!(
         settings.set(SNAPPING, Value::Null),
         Err(SettingsError::InvalidValue { .. })
     ));
 
-    assert_eq!(read(&path), before, "a refused write does not touch the file");
-    assert_eq!(settings.stamp(), stamp, "a refused write changes nothing in effect");
+    assert_eq!(
+        read(&path),
+        before,
+        "a refused write does not touch the file"
+    );
+    assert_eq!(
+        settings.stamp(),
+        stamp,
+        "a refused write changes nothing in effect"
+    );
     assert_eq!(settings.string(THEME), "dark");
     assert_eq!(settings.status(), Status::Loaded);
-    assert_eq!(settings.last_error(), None, "a refused write is not a file problem");
-    assert_eq!(list(&scratch.path()), vec!["settings.json".to_string()]);
+    assert_eq!(
+        settings.last_error(),
+        None,
+        "a refused write is not a file problem"
+    );
+    assert_eq!(list(scratch.path()), vec!["settings.json".to_string()]);
 }
 
 #[test]
@@ -267,21 +306,37 @@ fn a_damaged_file_means_the_defaults_is_reported_and_is_never_overwritten() {
     assert_eq!(settings.status(), Status::Corrupt);
     let error = settings.last_error().expect("the damage is reported");
     assert!(matches!(error, SettingsError::Corrupt { .. }), "{error:?}");
-    assert!(error.to_string().contains(&path.display().to_string()), "{error}");
-    assert!(error.to_string().contains("default settings are in use"), "{error}");
+    assert!(
+        error.to_string().contains(&path.display().to_string()),
+        "{error}"
+    );
+    assert!(
+        error.to_string().contains("default settings are in use"),
+        "{error}"
+    );
     assert_eq!(settings.bool(SNAPPING), true, "the defaults are in effect");
     assert_eq!(settings.string(THEME), "system");
 
     let error = is_corrupt(settings.set(SNAPPING, false));
     assert!(error.to_string().contains("was not changed"), "{error}");
-    assert_eq!(read(&path), "{not json", "the damaged file is not overwritten");
+    assert_eq!(
+        read(&path),
+        "{not json",
+        "the damaged file is not overwritten"
+    );
     is_corrupt(settings.reset(SNAPPING));
     assert_eq!(read(&path), "{not json");
 
     // Another damaged content is read again (and still refused).
     write(&path, "[1, 2, 3]");
     assert_eq!(settings.status(), Status::Corrupt);
-    assert!(settings.last_error().expect("reported").to_string().contains("not an object"));
+    assert!(
+        settings
+            .last_error()
+            .expect("reported")
+            .to_string()
+            .contains("not an object")
+    );
     is_corrupt(settings.set(SNAPPING, false));
 
     // Once it is fixed the values load, the problem clears and writes work.
@@ -290,28 +345,40 @@ fn a_damaged_file_means_the_defaults_is_reported_and_is_never_overwritten() {
     assert_eq!(settings.last_error(), None);
     assert_eq!(settings.bool(SNAPPING), false);
     settings.set(THEME, "dark").expect("writes work again");
-    assert_eq!(json(&path), json!({"app.snapping": false, "app.theme": "dark"}));
+    assert_eq!(
+        json(&path),
+        json!({"app.snapping": false, "app.theme": "dark"})
+    );
 }
 
 #[test]
 fn a_file_that_is_not_an_object_or_too_large_is_damaged() {
     let scratch = Scratch::new("not-object");
     let path = scratch.settings_path();
-    for text in ["\"text\"", "42", "null", "{", "{\"a\": "} ] {
+    for text in ["\"text\"", "42", "null", "{", "{\"a\": "] {
         write(&path, text);
         let settings = Settings::load_from(&path);
         assert_eq!(settings.status(), Status::Corrupt, "{text:?}");
         assert!(settings.last_error().is_some(), "{text:?}");
     }
     // Larger than the cap: refused before it is parsed.
-    let huge = format!("{{}}{}", " ".repeat(editroom_settings::MAX_FILE_BYTES as usize));
+    let huge = format!(
+        "{{}}{}",
+        " ".repeat(editroom_settings::MAX_FILE_BYTES as usize)
+    );
     write(&path, &huge);
     let settings = Settings::load_from(&path);
     assert_eq!(settings.status(), Status::Corrupt);
     let error = settings.last_error().expect("reported");
     assert!(error.to_string().contains("larger"), "{error}");
     // Exactly at the cap is still read.
-    write(&path, &format!("{{}}{}", " ".repeat(editroom_settings::MAX_FILE_BYTES as usize - 2)));
+    write(
+        &path,
+        &format!(
+            "{{}}{}",
+            " ".repeat(editroom_settings::MAX_FILE_BYTES as usize - 2)
+        ),
+    );
     assert_eq!(Settings::load_from(&path).status(), Status::Loaded);
 }
 
@@ -325,7 +392,9 @@ fn an_empty_file_counts_as_missing_and_can_be_written() {
         assert_eq!(settings.status(), Status::Missing, "{text:?}");
         assert_eq!(settings.last_error(), None);
         assert_eq!(settings.bool(SNAPPING), true);
-        settings.set(SNAPPING, false).expect("an empty file is not in the way");
+        settings
+            .set(SNAPPING, false)
+            .expect("an empty file is not in the way");
         assert_eq!(json(&path), json!({"app.snapping": false}));
     }
 }
@@ -349,14 +418,21 @@ fn a_key_with_another_type_falls_back_to_its_default_alone() {
     // Writing the key replaces the value of the wrong type.
     settings.set(TIMEOUT, 30u64).expect("set");
     assert_eq!(json(&path)["magic.timeoutSeconds"], json!(30));
-    assert_eq!(json(&path)["mcp.port"], json!(-1), "untouched keys are kept");
+    assert_eq!(
+        json(&path)["mcp.port"],
+        json!(-1),
+        "untouched keys are kept"
+    );
 }
 
 #[test]
 fn whole_numbers_may_be_spelled_as_floats() {
     let scratch = Scratch::new("float-spelling");
     let path = scratch.settings_path();
-    write(&path, r#"{"magic.timeoutSeconds": 30.0, "mcp.port": 1.2e4}"#);
+    write(
+        &path,
+        r#"{"magic.timeoutSeconds": 30.0, "mcp.port": 1.2e4}"#,
+    );
     let settings = Settings::load_from(&path);
     assert_eq!(settings.get(TIMEOUT), Value::U64(30));
     assert_eq!(settings.origin(TIMEOUT), Origin::File);
@@ -372,8 +448,10 @@ fn an_atomic_write_leaves_no_temporary_file_and_no_partial_file() {
     let path = scratch.settings_path();
     let settings = Settings::load_from(&path);
     for index in 0..5u64 {
-        settings.set(keys::mcp::PORT, 47920u64 + index).expect("set");
-        assert_eq!(list(&scratch.path()), vec!["settings.json".to_string()]);
+        settings
+            .set(keys::mcp::PORT, 47920u64 + index)
+            .expect("set");
+        assert_eq!(list(scratch.path()), vec!["settings.json".to_string()]);
         assert_eq!(json(&path), json!({"mcp.port": 47920 + index}));
     }
 }
@@ -394,17 +472,41 @@ fn a_failed_write_leaves_the_file_the_values_and_the_folder_as_they_were() {
         eprintln!("skipping: the read-only folder could still be written (running as root?)");
         return;
     };
-    assert!(matches!(error, SettingsError::Io { operation: "write", .. }), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            SettingsError::Io {
+                operation: "write",
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert!(error.to_string().contains("cannot write"), "{error}");
     assert_eq!(json(&path), json!({"app.theme": "dark"}));
-    assert_eq!(list(&scratch.path()), vec!["settings.json".to_string()], "no temporary file is left");
+    assert_eq!(
+        list(scratch.path()),
+        vec!["settings.json".to_string()],
+        "no temporary file is left"
+    );
     assert_eq!(settings.bool(SNAPPING), true);
-    assert_eq!(settings.stamp(), stamp, "a failed write changes nothing in effect");
+    assert_eq!(
+        settings.stamp(),
+        stamp,
+        "a failed write changes nothing in effect"
+    );
     assert_eq!(settings.status(), Status::Loaded);
-    assert_eq!(settings.last_error(), None, "a refused write is not reported as a file problem");
+    assert_eq!(
+        settings.last_error(),
+        None,
+        "a refused write is not reported as a file problem"
+    );
     // Writable again: the same write goes through.
     settings.set(SNAPPING, false).expect("set");
-    assert_eq!(json(&path), json!({"app.snapping": false, "app.theme": "dark"}));
+    assert_eq!(
+        json(&path),
+        json!({"app.snapping": false, "app.theme": "dark"})
+    );
 }
 
 #[cfg(unix)]
@@ -432,8 +534,20 @@ fn an_unlookable_file_keeps_the_last_values_and_says_so() {
     }
     assert_eq!(status, Status::Unreadable);
     assert_eq!(theme, "dark", "the last values read stay in effect");
-    assert!(matches!(error, Some(SettingsError::Io { operation: "examine", .. })), "{error:?}");
-    assert!(matches!(refused, Some(SettingsError::Io { .. })), "no write is attempted");
+    assert!(
+        matches!(
+            error,
+            Some(SettingsError::Io {
+                operation: "examine",
+                ..
+            })
+        ),
+        "{error:?}"
+    );
+    assert!(
+        matches!(refused, Some(SettingsError::Io { .. })),
+        "no write is attempted"
+    );
     assert_eq!(json(&path), json!({"app.theme": "dark"}));
     // Open again: the next read looks again, no restart.
     assert_eq!(settings.status(), Status::Loaded);
@@ -472,10 +586,26 @@ fn snapshot_holds_every_key_at_one_instant() {
     // Every known key, plus the unknown scalars.
     assert_eq!(snapshot.values.len(), keys::all().len() + 1);
     for key in keys::all() {
-        assert_eq!(snapshot.get(key.name), settings.get(key.name), "{}", key.name);
-        assert_eq!(snapshot.origin(key.name), settings.origin(key.name), "{}", key.name);
+        assert_eq!(
+            snapshot.get(key.name),
+            settings.get(key.name),
+            "{}",
+            key.name
+        );
+        assert_eq!(
+            snapshot.origin(key.name),
+            settings.origin(key.name),
+            "{}",
+            key.name
+        );
     }
-    assert_eq!(snapshot.from_file, ["app.theme", "future.scalar", "magic.remoteEnabled"].into_iter().map(String::from).collect());
+    assert_eq!(
+        snapshot.from_file,
+        ["app.theme", "future.scalar", "magic.remoteEnabled"]
+            .into_iter()
+            .map(String::from)
+            .collect()
+    );
     assert_eq!(snapshot.bool(REMOTE), true);
     assert_eq!(snapshot.string(THEME), "dark");
     assert_eq!(snapshot.u64(TIMEOUT), 120);

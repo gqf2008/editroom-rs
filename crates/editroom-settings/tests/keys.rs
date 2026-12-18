@@ -1,6 +1,8 @@
 //! The key table is the contract other crates compile against: the names,
 //! types and defaults below are the ones `docs/SETTINGS.md` lists.
 
+#![allow(clippy::bool_assert_comparison)]
+
 mod support;
 
 use editroom_settings::{Kind, Value, keys};
@@ -23,13 +25,41 @@ fn the_initial_key_table_is_the_documented_one() {
             ("mcp.allowDownload", Kind::Bool, Value::Bool(false)),
             ("mcp.port", Kind::U64, Value::U64(47920)),
             ("analysis.whisperEnabled", Kind::Bool, Value::Bool(true)),
-            ("analysis.whisperBin", Kind::String, Value::String(String::new())),
-            ("analysis.whisperModel", Kind::String, Value::String(String::new())),
-            ("analysis.whisperArgs", Kind::String, Value::String(String::new())),
-            ("analysis.taggerCmd", Kind::String, Value::String(String::new())),
-            ("analysis.taggerArgs", Kind::String, Value::String(String::new())),
-            ("analysis.taggerUrl", Kind::String, Value::String(String::new())),
-            ("app.theme", Kind::String, Value::String("system".to_string())),
+            (
+                "analysis.whisperBin",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            (
+                "analysis.whisperModel",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            (
+                "analysis.whisperArgs",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            (
+                "analysis.taggerCmd",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            (
+                "analysis.taggerArgs",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            (
+                "analysis.taggerUrl",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            (
+                "app.theme",
+                Kind::String,
+                Value::String("system".to_string())
+            ),
             ("app.audioScrubbing", Kind::Bool, Value::Bool(false)),
             ("app.filmstrips", Kind::Bool, Value::Bool(true)),
             ("app.snapping", Kind::Bool, Value::Bool(true)),
@@ -67,14 +97,20 @@ fn every_constant_is_in_the_table_and_names_its_key() {
         assert!(keys::contains(name), "{name} must be a known key");
         assert_eq!(keys::lookup(name).map(|key| key.name), Some(*name));
     }
-    assert_eq!(names.len(), keys::all().len(), "the table has a key no constant names");
+    assert_eq!(
+        names.len(),
+        keys::all().len(),
+        "the table has a key no constant names"
+    );
 }
 
 #[test]
 fn a_type_mismatch_is_reported_with_both_types() {
     let scratch = support::Scratch::new("keys");
     let settings = editroom_settings::Settings::load_from(scratch.settings_path());
-    let error = settings.set(keys::app::THEME, true).expect_err("a bool is not a theme");
+    let error = settings
+        .set(keys::app::THEME, true)
+        .expect_err("a bool is not a theme");
     assert_eq!(
         error,
         editroom_settings::SettingsError::TypeMismatch {
@@ -87,5 +123,8 @@ fn a_type_mismatch_is_reported_with_both_types() {
         settings.set("plugin.enabled", true),
         Err(editroom_settings::SettingsError::UnknownKey { .. })
     ));
-    assert!(!scratch.settings_path().exists(), "a refused write creates nothing");
+    assert!(
+        !scratch.settings_path().exists(),
+        "a refused write creates nothing"
+    );
 }

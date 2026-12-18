@@ -267,9 +267,23 @@ mod tests {
     fn names_are_unique_and_their_defaults_have_their_type() {
         let table = all();
         for (index, key) in table.iter().enumerate() {
-            assert_eq!(lookup(key.name), Some(key), "{} must be found by name", key.name);
-            assert!(table[..index].iter().all(|other| other.name != key.name), "{} is listed twice", key.name);
-            assert_eq!(key.default.kind(), Some(key.kind), "{}: default has another type", key.name);
+            assert_eq!(
+                lookup(key.name),
+                Some(key),
+                "{} must be found by name",
+                key.name
+            );
+            assert!(
+                table[..index].iter().all(|other| other.name != key.name),
+                "{} is listed twice",
+                key.name
+            );
+            assert_eq!(
+                key.default.kind(),
+                Some(key.kind),
+                "{}: default has another type",
+                key.name
+            );
             assert!(!key.doc.is_empty(), "{} has no doc", key.name);
             assert!(key.name.contains('.'), "{} is not in an area", key.name);
         }

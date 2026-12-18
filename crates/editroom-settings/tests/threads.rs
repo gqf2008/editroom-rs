@@ -1,6 +1,8 @@
 //! Many readers at once, the one process-wide instance, and the test/CI
 //! location override read from the environment.
 
+#![allow(clippy::bool_assert_comparison)]
+
 mod support;
 
 use std::path::PathBuf;
@@ -20,40 +22,55 @@ fn many_threads_read_while_one_writes() {
     write(&path, r#"{"app.theme": "dark", "future.key": [1, 2, 3]}"#);
     let settings = Settings::load_from(&path);
     let barrier = Barrier::new(READERS + 1);
-    let workers: Vec<_> = (0..READERS)
-        .map(|reader| {
-            let settings = &settings;
-            let barrier = &barrier;
-            thread::spawn(move || {
-                barrier.wait();
-                for round in 0..ROUNDS {
-                    // Every reader asks for the same keys the writer flips,
-                    // through each reader; a reader never sees anything but
-                    // the declared type of a key.
-                    let snapping = settings.bool(keys::app::SNAPPING);
-                    assert_eq!(snapping, settings.get(keys::app::SNAPPING), "reader {reader} round {round}");
-                    assert_eq!(settings.get(keys::app::SNAPPING), Value::Bool(snapping));
-                    assert_eq!(settings.string(keys::app::THEME), "dark");
-                    assert_eq!(settings.origin(keys::app::THEME), Origin::File);
-                    assert_eq!(settings.get("future.key"), Value::Null);
-                    let snapshot = settings.snapshot();
-                    assert_eq!(snapshot.get(keys::app::THEME), Value::String("dark".to_string()));
-                    assert_eq!(snapshot.status, Status::Loaded);
-                    assert!(settings.stamp() >= editroom_settings::Stamp::default());
-                }
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..READERS)
+            .map(|reader| {
+                let settings = &settings;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    barrier.wait();
+                    for round in 0..ROUNDS {
+                        // Every reader asks for the same keys the writer flips,
+                        // through each reader; a reader never sees anything but
+                        // the declared type of a key.
+                        // The writer flips this key, so the value may be
+                        // either — but always a bool, never a torn read.
+                        let snapping = settings.bool(keys::app::SNAPPING);
+                        let _ = snapping;
+                        assert!(
+                            matches!(settings.get(keys::app::SNAPPING), Value::Bool(_)),
+                            "reader {reader} round {round}"
+                        );
+                        assert_eq!(settings.string(keys::app::THEME), "dark");
+                        assert_eq!(settings.origin(keys::app::THEME), Origin::File);
+                        assert_eq!(settings.get("future.key"), Value::Null);
+                        let snapshot = settings.snapshot();
+                        assert_eq!(
+                            snapshot.get(keys::app::THEME),
+                            Value::String("dark".to_string())
+                        );
+                        assert_eq!(snapshot.status, Status::Loaded);
+                        assert!(settings.stamp() >= editroom_settings::Stamp::default());
+                    }
+                })
             })
-        })
-        .collect();
-    barrier.wait();
-    for round in 0..ROUNDS {
-        settings.set(keys::app::SNAPPING, round % 2 == 0).expect("set");
-    }
-    for worker in workers {
-        worker.join().expect("a reader panicked");
-    }
-    assert_eq!(json(&path)["app.theme"], json!("dark"));
-    assert_eq!(json(&path)["future.key"], json!([1, 2, 3]));
-    assert_eq!(settings.bool(keys::app::SNAPPING), (ROUNDS - 1) % 2 == 0);
+            .collect();
+        barrier.wait();
+        for round in 0..ROUNDS {
+            settings
+                .set(keys::app::SNAPPING, round.is_multiple_of(2))
+                .expect("set");
+        }
+        for worker in workers {
+            worker.join().expect("a reader panicked");
+        }
+    });
+    assert_eq!(json(&path)["app.theme"], serde_json::json!("dark"));
+    assert_eq!(json(&path)["future.key"], serde_json::json!([1, 2, 3]));
+    assert_eq!(
+        settings.bool(keys::app::SNAPPING),
+        (ROUNDS - 1).is_multiple_of(2)
+    );
 }
 
 #[test]
@@ -63,7 +80,10 @@ fn current_is_one_instance_for_the_whole_process() {
         .map(|_| thread::spawn(|| std::ptr::eq(first, Settings::current())))
         .collect();
     for worker in workers {
-        assert!(worker.join().expect("thread"), "every thread gets the same instance");
+        assert!(
+            worker.join().expect("thread"),
+            "every thread gets the same instance"
+        );
     }
     assert_eq!(first.file_path(), Settings::path());
     // Read only: with no override set this may be the user's own file.
@@ -91,9 +111,16 @@ fn path_override_is_read_from_the_environment_of_the_new_process() {
         .env(path::PATH_OVERRIDE_ENV, &expected)
         .output()
         .expect("start the child test process");
-    assert!(output.status.success(), "child: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "child: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains(&format!("SETTINGS_PATH={}", expected.display())), "{stdout}");
+    assert!(
+        stdout.contains(&format!("SETTINGS_PATH={}", expected.display())),
+        "{stdout}"
+    );
     // Without the override the platform's own place is used (this process).
     if std::env::var_os(path::PATH_OVERRIDE_ENV).is_none() {
         assert_ne!(Settings::path(), expected);
