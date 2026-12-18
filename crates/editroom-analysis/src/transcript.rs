@@ -1,0 +1,621 @@
+//! Transcript data and pure search over it.
+//!
+//! The types mirror the original app's `Transcript` (`Engine/Transcripts.swift`):
+//! every word with its time in the file, plus the sentence/segment view, the
+//! text, and the phrase-matching helpers (`says`, `snippet`, `occurrences`)
+//! with the same tokenisation and "while typing" prefix rule. The original
+//! gets its words from Apple's on-device `SpeechTranscriber`; here they come
+//! from a whisper-compatible CLI (see `whisper_cli`), kept in the same shape
+//! so a transcript cached on one platform is readable on another.
+
+use serde::{Deserialize, Serialize};
+
+/// One recognised word and when it is said (seconds in the file).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Word {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+    /// Word confidence (0..=1) when the provider reports one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+}
+
+/// A stretch of speech: one provider segment, or one sentence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Segment {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+/// A time range in the file, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimeRange {
+    pub start: f64,
+    pub end: f64,
+}
+
+impl TimeRange {
+    /// A range `[start, end)`; reversed ends are swapped.
+    pub fn new(start: f64, end: f64) -> Self {
+        if start <= end {
+            TimeRange { start, end }
+        } else {
+            TimeRange {
+                start: end,
+                end: start,
+            }
+        }
+    }
+
+    /// Whether `[start, end]` overlaps the range (end-exclusive on `end`).
+    pub fn overlaps(&self, start: f64, end: f64) -> bool {
+        start < self.end && end > self.start
+    }
+
+    /// Whether an instant lies in the range (end-exclusive).
+    pub fn contains(&self, t: f64) -> bool {
+        t >= self.start && t < self.end
+    }
+}
+
+/// A whole file's transcript: words (with times), the provider's segments and
+/// where it came from.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Transcript {
+    #[serde(default)]
+    pub language: String,
+    /// Provider name, e.g. `"whisper-cli"`.
+    #[serde(default)]
+    pub provider: String,
+    /// Provider version used to make it (part of the cache key).
+    #[serde(default)]
+    pub provider_version: String,
+    #[serde(default)]
+    pub words: Vec<Word>,
+    #[serde(default)]
+    pub segments: Vec<Segment>,
+}
+
+/// Why a phrase matched, with a few words either side (`Transcript.snippet`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranscriptSnippet {
+    /// Words before the phrase, ending in `…` when the match is not at the start.
+    pub before: String,
+    /// The words that matched.
+    pub matched: String,
+    /// Words after the phrase, ending in `…` when the match is not at the end.
+    pub after: String,
+}
+
+/// One place a phrase is said, with its time and surrounding words
+/// (`Transcript.occurrences`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranscriptOccurrence {
+    pub start: f64,
+    pub end: f64,
+    pub context: String,
+}
+
+/// A search hit inside one transcript.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranscriptHit {
+    /// Start of the first matched word.
+    pub start: f64,
+    /// End of the last matched word.
+    pub end: f64,
+    /// Words around the match (same as [`TranscriptOccurrence::context`]).
+    pub context: String,
+}
+
+impl Transcript {
+    /// Whether there are no words.
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
+    /// The whole text: words joined by spaces, or the segments when a
+    /// transcript only carries segment-level timing.
+    pub fn text(&self) -> String {
+        if !self.words.is_empty() {
+            self.words
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            self.segments
+                .iter()
+                .map(|segment| segment.text.trim())
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+    }
+
+    /// Stretches of talking: words closer than `gap` seconds run together
+    /// (`Transcript.speech`).
+    pub fn speech(&self, gap: f64) -> Vec<TimeRange> {
+        let mut out: Vec<TimeRange> = Vec::new();
+        for word in &self.words {
+            if let Some(last) = out.last_mut()
+                && word.start - last.end < gap
+            {
+                last.end = last.end.max(word.end);
+            } else {
+                out.push(TimeRange {
+                    start: word.start,
+                    end: word.end,
+                });
+            }
+        }
+        out
+    }
+
+    /// Sentences (or runs of talking when there is no punctuation), with
+    /// their times (`Transcript.sentences`).
+    pub fn sentences(&self, gap: f64) -> Vec<Segment> {
+        let mut out: Vec<(f64, f64, Vec<String>)> = Vec::new();
+        for word in &self.words {
+            let ended = out
+                .last()
+                .and_then(|last| last.2.last())
+                .map(|text| text.ends_with('.') || text.ends_with('?') || text.ends_with('!'))
+                .unwrap_or(true);
+            if let Some(last) = out.last_mut()
+                && !ended
+                && word.start - last.1 < gap
+            {
+                last.1 = word.end;
+                last.2.push(word.text.clone());
+            } else {
+                out.push((word.start, word.end, vec![word.text.clone()]));
+            }
+        }
+        out.into_iter()
+            .map(|(start, end, words)| Segment {
+                start,
+                end,
+                text: words.join(" "),
+            })
+            .collect()
+    }
+
+    /// Words that begin in `range` (end-exclusive), in file order.
+    pub fn words_in_range(&self, range: TimeRange) -> Vec<&Word> {
+        self.words
+            .iter()
+            .filter(|word| range.overlaps(word.start, word.end))
+            .collect()
+    }
+
+    /// Segments that overlap `range`, in file order.
+    pub fn segments_in_range(&self, range: TimeRange) -> Vec<&Segment> {
+        self.segments
+            .iter()
+            .filter(|segment| range.overlaps(segment.start, segment.end))
+            .collect()
+    }
+
+    /// Whether the words of `phrase` are said in this order (case and
+    /// punctuation aside). With `typing`, the last word may be the start of
+    /// one ("gu" finds "guys"), for searching while the query is typed
+    /// (`Transcript.says`).
+    pub fn says(&self, phrase: &str, typing: bool) -> bool {
+        self.says_in(phrase, typing, None)
+    }
+
+    /// [`Transcript::says`], restricted to matches that overlap `range`.
+    pub fn says_in(&self, phrase: &str, typing: bool, range: Option<TimeRange>) -> bool {
+        let want = tokens(phrase);
+        if want.is_empty() || self.words.len() < want.len() {
+            return false;
+        }
+        let have: Vec<String> = self
+            .words
+            .iter()
+            .map(|word| tokens(&word.text).into_iter().next().unwrap_or_default())
+            .collect();
+        for i in 0..=self.words.len() - want.len() {
+            let run = &have[i..i + want.len()];
+            if phrase_matches(run, &want, typing) {
+                if let Some(range) = range {
+                    let start = self.words[i].start;
+                    let end = self.words[i + want.len() - 1].end;
+                    if !range.overlaps(start, end) {
+                        continue;
+                    }
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A few words either side of where this is said, for showing why a clip
+    /// matched (`Transcript.snippet`).
+    pub fn snippet(&self, phrase: &str, typing: bool) -> Option<TranscriptSnippet> {
+        let want = tokens(phrase);
+        if want.is_empty() || self.words.len() < want.len() {
+            return None;
+        }
+        let have: Vec<String> = self
+            .words
+            .iter()
+            .map(|word| tokens(&word.text).into_iter().next().unwrap_or_default())
+            .collect();
+        for i in 0..=self.words.len() - want.len() {
+            if !phrase_matches(&have[i..i + want.len()], &want, typing) {
+                continue;
+            }
+            let from = i.saturating_sub(3);
+            let to = (i + want.len() + 4).min(self.words.len());
+            let before = self.words[from..i]
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let matched = self.words[i..i + want.len()]
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let after = self.words[i + want.len()..to]
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Some(TranscriptSnippet {
+                before: if from > 0 {
+                    format!("…{before}")
+                } else {
+                    before
+                },
+                matched,
+                after: if to < self.words.len() {
+                    format!("{after}…")
+                } else {
+                    after
+                },
+            });
+        }
+        None
+    }
+
+    /// Every place these words are said, with their times and context
+    /// (`Transcript.occurrences`).
+    pub fn occurrences(&self, phrase: &str) -> Vec<TranscriptOccurrence> {
+        // The original matches whole tokens; `occurrences` is exact, not
+        // prefix ("typing") matching.
+        let want = tokens(phrase);
+        if want.is_empty() || self.words.len() < want.len() {
+            return Vec::new();
+        }
+        let have: Vec<String> = self
+            .words
+            .iter()
+            .map(|word| tokens(&word.text).into_iter().next().unwrap_or_default())
+            .collect();
+        let mut out = Vec::new();
+        for i in 0..=self.words.len() - want.len() {
+            if have[i..i + want.len()] != want[..] {
+                continue;
+            }
+            let from = i.saturating_sub(4);
+            let to = (i + want.len() + 5).min(self.words.len());
+            out.push(TranscriptOccurrence {
+                start: self.words[i].start,
+                end: self.words[i + want.len() - 1].end,
+                context: self.words[from..to]
+                    .iter()
+                    .map(|word| word.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            });
+        }
+        out
+    }
+}
+
+/// Splits text into lowercase word tokens (letters, digits and `'`), the
+/// original's `Transcript.tokens`.
+pub fn tokens(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn phrase_matches(have: &[String], want: &[String], typing: bool) -> bool {
+    if have.len() != want.len() {
+        return false;
+    }
+    let (last_have, last_want) = (have.last().unwrap(), want.last().unwrap());
+    let whole = have[..have.len() - 1] == want[..want.len() - 1];
+    let last = if typing {
+        last_have.starts_with(last_want.as_str())
+    } else {
+        last_have == last_want
+    };
+    whole && last
+}
+
+/// Every place the phrase is said inside `range` (or the whole file), with
+/// times and a little context.
+pub fn search_transcript(
+    transcript: &Transcript,
+    phrase: &str,
+    range: Option<TimeRange>,
+    typing: bool,
+) -> Vec<TranscriptHit> {
+    let want = tokens(phrase);
+    if want.is_empty() || transcript.words.len() < want.len() {
+        return Vec::new();
+    }
+    let have: Vec<String> = transcript
+        .words
+        .iter()
+        .map(|word| tokens(&word.text).into_iter().next().unwrap_or_default())
+        .collect();
+    let mut hits = Vec::new();
+    for i in 0..=transcript.words.len() - want.len() {
+        if !phrase_matches(&have[i..i + want.len()], &want, typing) {
+            continue;
+        }
+        let start = transcript.words[i].start;
+        let end = transcript.words[i + want.len() - 1].end;
+        if let Some(range) = range
+            && !range.overlaps(start, end)
+        {
+            continue;
+        }
+        let from = i.saturating_sub(4);
+        let to = (i + want.len() + 5).min(transcript.words.len());
+        hits.push(TranscriptHit {
+            start,
+            end,
+            context: transcript.words[from..to]
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+        });
+    }
+    hits
+}
+
+/// Whether a transcript mentions `phrase` anywhere with the typing rule,
+/// without needing the times (a cheap pre-check for search).
+pub fn transcript_mentions(transcript: &Transcript, phrase: &str, typing: bool) -> bool {
+    transcript.says(phrase, typing)
+}
+
+/// Rounds a timestamp to whole milliseconds: provider times are at most
+/// millisecond-precise, and rounding keeps derived values (token ticks × 10 ms,
+/// proportional word splits) exactly representable after a JSON cache round
+/// trip.
+pub(crate) fn round_time(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
+
+/// Splits one timed segment into words with proportional times; used when a
+/// provider gives segment-level timing only (plain SRT/VTT, whisper JSON
+/// without tokens).
+pub(crate) fn split_words(text: &str, start: f64, end: f64) -> Vec<Word> {
+    let start = round_time(start);
+    let end = round_time(end);
+    let parts: Vec<&str> = text.split_whitespace().collect();
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    let weights: Vec<usize> = parts
+        .iter()
+        .map(|part| {
+            part.chars()
+                .filter(|ch| ch.is_alphanumeric())
+                .count()
+                .max(1)
+        })
+        .collect();
+    let total: usize = weights.iter().sum();
+    let span = (end - start).max(0.0);
+    let mut out = Vec::with_capacity(parts.len());
+    let mut cursor = start;
+    for (index, part) in parts.iter().enumerate() {
+        let share = span * (weights[index] as f64) / (total as f64);
+        let word_end = if index + 1 == parts.len() {
+            end.max(cursor)
+        } else {
+            cursor + share
+        };
+        out.push(Word {
+            start: round_time(cursor),
+            end: round_time(word_end),
+            text: (*part).to_owned(),
+            confidence: None,
+        });
+        cursor = word_end;
+    }
+    out
+}
+
+/// Parses a timestamp written as `HH:MM:SS,mmm`, `HH:MM:SS.mmm` or
+/// `MM:SS.mmm` into seconds.
+pub(crate) fn parse_timestamp(text: &str) -> Option<f64> {
+    let cleaned = text.trim().replace(',', ".");
+    let parts: Vec<&str> = cleaned.split(':').collect();
+    let (hours, minutes, seconds) = match parts.as_slice() {
+        [minutes, seconds] => (
+            0.0,
+            minutes.parse::<f64>().ok()?,
+            seconds.parse::<f64>().ok()?,
+        ),
+        [hours, minutes, seconds] => (
+            hours.parse::<f64>().ok()?,
+            minutes.parse::<f64>().ok()?,
+            seconds.parse::<f64>().ok()?,
+        ),
+        _ => return None,
+    };
+    if minutes < 0.0 || seconds < 0.0 || hours < 0.0 || minutes >= 60.0 || seconds >= 60.0 {
+        return None;
+    }
+    Some(hours * 3600.0 + minutes * 60.0 + seconds)
+}
+
+/// Makes a transcript self-consistent after parsing: fills words from the
+/// segments when the provider only gave segment timing, and fills segments
+/// from the words when it only gave words.
+pub(crate) fn normalize_transcript(transcript: &mut Transcript) {
+    transcript.words.sort_by(|a, b| {
+        a.start
+            .partial_cmp(&b.start)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let words_ok = transcript
+        .words
+        .iter()
+        .all(|word| word.start.is_finite() && word.end.is_finite());
+    if !words_ok {
+        transcript
+            .words
+            .retain(|word| word.start.is_finite() && word.end.is_finite());
+    }
+    if transcript.words.is_empty() && !transcript.segments.is_empty() {
+        for segment in &transcript.segments {
+            transcript
+                .words
+                .extend(split_words(&segment.text, segment.start, segment.end));
+        }
+    }
+    if transcript.segments.is_empty() && !transcript.words.is_empty() {
+        transcript.segments = transcript.sentences(0.8);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Transcript {
+        let words = [
+            (0.0, 0.3, "Okay"),
+            (0.35, 0.6, "guys,"),
+            (0.7, 0.9, "we're"),
+            (0.95, 1.1, "on"),
+            (1.15, 1.3, "the"),
+            (1.35, 1.6, "way."),
+            (2.5, 2.8, "Guys"),
+            (2.9, 3.1, "wait!"),
+        ]
+        .into_iter()
+        .map(|(start, end, text)| Word {
+            start,
+            end,
+            text: text.to_owned(),
+            confidence: None,
+        })
+        .collect();
+        let mut transcript = Transcript {
+            language: "en".into(),
+            provider: "test".into(),
+            provider_version: "1".into(),
+            words,
+            segments: Vec::new(),
+        };
+        normalize_transcript(&mut transcript);
+        transcript
+    }
+
+    #[test]
+    fn tokens_match_the_original_rule() {
+        assert_eq!(
+            tokens("Okay, guys! we're on."),
+            vec!["okay", "guys", "we're", "on"]
+        );
+        assert!(tokens("   ... ").is_empty());
+    }
+
+    #[test]
+    fn says_honours_typing_and_order() {
+        let transcript = sample();
+        assert!(transcript.says("okay guys", false));
+        assert!(transcript.says("gu", true));
+        assert!(!transcript.says("gu", false));
+        assert!(transcript.says("guys we're on", false));
+        assert!(!transcript.says("we're guys", false));
+    }
+
+    #[test]
+    fn snippet_and_occurrences_carry_context_and_times() {
+        let transcript = sample();
+        let snippet = transcript.snippet("on the way", false).expect("snippet");
+        assert!(snippet.matched.contains("way"));
+        assert!(!snippet.before.is_empty());
+        let occurrences = transcript.occurrences("guys");
+        assert_eq!(occurrences.len(), 2);
+        assert_eq!(occurrences[0].start, 0.35);
+        assert!(occurrences[0].context.contains("guys"));
+    }
+
+    #[test]
+    fn search_filters_by_time_range() {
+        let transcript = sample();
+        let all = search_transcript(&transcript, "guys", None, false);
+        assert_eq!(all.len(), 2);
+        let late = search_transcript(&transcript, "guys", Some(TimeRange::new(2.0, 4.0)), false);
+        assert_eq!(late.len(), 1);
+        assert!(late[0].start > 2.0);
+        let none = search_transcript(&transcript, "guys", Some(TimeRange::new(1.7, 2.3)), false);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn typing_search_matches_prefix_only_on_the_last_word() {
+        let transcript = sample();
+        assert!(!search_transcript(&transcript, "gu", None, true).is_empty());
+        assert!(search_transcript(&transcript, "gu", None, false).is_empty());
+        assert!(!search_transcript(&transcript, "wa", None, true).is_empty());
+        assert!(search_transcript(&transcript, "wa", None, false).is_empty());
+    }
+
+    #[test]
+    fn speech_and_sentences_group_words() {
+        let transcript = sample();
+        let speech = transcript.speech(0.45);
+        assert_eq!(speech.len(), 2);
+        let sentences = transcript.sentences(0.8);
+        assert_eq!(sentences.len(), 2);
+        assert!(sentences[0].text.ends_with("way."));
+        assert_eq!(transcript.text(), "Okay guys, we're on the way. Guys wait!");
+    }
+
+    #[test]
+    fn words_in_range_selects_overlapping_words() {
+        let transcript = sample();
+        let words = transcript.words_in_range(TimeRange::new(0.5, 1.2));
+        assert!(words.len() >= 3);
+        assert!(words.iter().all(|word| word.end > 0.5 && word.start < 1.2));
+        let segments = transcript.segments_in_range(TimeRange::new(0.0, 0.5));
+        assert_eq!(segments.len(), 1);
+    }
+
+    #[test]
+    fn timestamps_parse_srt_and_vtt_forms() {
+        assert_eq!(parse_timestamp("00:00:01,500"), Some(1.5));
+        assert_eq!(parse_timestamp("01:02:03.250"), Some(3723.25));
+        assert_eq!(parse_timestamp("02:03.5"), Some(123.5));
+        assert_eq!(parse_timestamp("nope"), None);
+    }
+
+    #[test]
+    fn split_words_distributes_time_proportionally() {
+        let words = split_words("a longerword", 1.0, 5.0);
+        assert_eq!(words.len(), 2);
+        assert_eq!(words[0].start, 1.0);
+        assert_eq!(words[1].end, 5.0);
+        assert!(words[1].end - words[1].start > words[0].end - words[0].start);
+        assert!(split_words("   ", 0.0, 1.0).is_empty());
+    }
+}

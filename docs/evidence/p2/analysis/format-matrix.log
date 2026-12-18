@@ -1,0 +1,17 @@
+# Format-matrix evidence (editroom-analysis)
+date: 2026-12-18 14:32:30 +0800
+head: ac018619962297fd8b16feac433a5850ace22d7d
+host: Darwin 27.2.0 arm64 · Apple M4 · rustc 1.100.0 (0ef1bc386 2026-11-09)
+ffmpeg: /opt/homebrew/bin/ffmpeg · ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers
+command: cargo test -p editroom-analysis --test format_matrix -j 2 -- --nocapture
+exit: 0
+
+FORMAT_MATRIX mxf_mpeg2 OK container="mxf" probe=OK(codec=mpeg2video 320x240 1.00s audio=pcm_s16le source_bytes=494137) thumbnail=OK(160x120) export=OK(strategy=Reencode { video_encoder: "h264_videotoolbox" } output=video:h264+audio:aac events=1 elapsed_ms=633 bytes=78704)
+FORMAT_MATRIX mxf_dnxhd OK container="mxf" probe=OK(codec=dnxhd 1280x720 1.00s audio=pcm_s16le source_bytes=7815213) thumbnail=OK(160x90) export=OK(strategy=Reencode { video_encoder: "h264_videotoolbox" } output=video:h264+audio:aac events=1 elapsed_ms=607 bytes=458781)
+FORMAT_MATRIX mkv_h264 OK container="matroska,webm" probe=OK(codec=h264 320x240 1.02s audio=aac source_bytes=101312) thumbnail=OK(160x120) export=OK(strategy=StreamCopy output=video:h264+audio:aac events=1 elapsed_ms=136 bytes=102014)
+FORMAT_MATRIX mkv_hevc OK container="matroska,webm" probe=OK(codec=hevc 320x240 1.02s audio=aac source_bytes=43165) thumbnail=OK(160x120) export=OK(strategy=StreamCopy output=video:hevc+audio:aac events=1 elapsed_ms=126 bytes=44075)
+FORMAT_MATRIX webm_vp9 OK container="matroska,webm" probe=OK(codec=vp9 320x240 1.01s audio=opus source_bytes=40089) thumbnail=OK(160x120) export=OK(strategy=Reencode { video_encoder: "h264_videotoolbox" } output=video:h264+audio:aac events=1 elapsed_ms=628 bytes=88685)
+FORMAT_MATRIX avi_mpeg4 OK container="avi" probe=OK(codec=mpeg4 320x240 1.04s audio=mp3float source_bytes=126102) thumbnail=OK(160x120) export=OK(strategy=Reencode { video_encoder: "h264_videotoolbox" } output=video:h264+audio:aac events=1 elapsed_ms=539 bytes=89518)
+FORMAT_MATRIX mov_h264 OK container="mov,mp4,m4a,3gp,3g2,mj2" probe=OK(codec=h264 320x240 1.00s audio=aac source_bytes=102049) thumbnail=OK(160x120) export=OK(strategy=StreamCopy output=video:h264+audio:aac events=1 elapsed_ms=121 bytes=101998)
+FORMAT_MATRIX SUMMARY passed=7 skipped=0 failed=0
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.76s
