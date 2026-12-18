@@ -369,6 +369,7 @@ P1 的数字验收之前先做四项前置，顺序见表后。
 | cpal | Apache-2.0 | 同上 |
 | FFmpeg 的 Rust 绑定 `ffmpeg-next 9.1.0`、`ffmpeg-sys-next 9.1.1` | WTFPL | 无署名义务；随发布物分发时列出即可 |
 | 其余直接依赖：`image`（MIT OR Apache-2.0）、`anyhow`、`libc`、`smallvec`、`log`（均为 MIT OR Apache-2.0） | 宽松许可 | 发布前用 `cargo license` 一类的工具对全量依赖树再核一遍，生成第三方声明 |
+| `editroom-project` 的直接依赖：`serde 1.0.230`、`serde_json 1.0.157`、`uuid 1.29.3`（均为 MIT OR Apache-2.0） | 宽松许可 | 版本用 `=` 钉死（`crates/editroom-project/Cargo.toml`）；生态里使用最广的 JSON/UUID 基础库，持续维护；uuid 开 `v4`（拉入 `getrandom`，Apache-2.0/MIT） |
 | 专利 | — | H.264 / H.265 / AAC 涉及专利池许可，属发布方责任，本文不构成法律意见 |
 
 ## 9. 风险与未验证

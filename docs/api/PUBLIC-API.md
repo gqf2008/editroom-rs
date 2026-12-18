@@ -12,3 +12,102 @@ pub fn exporter_capability() -> String
 
 pub fn engine_capability() -> &'static str
 
+## editroom-project
+
+ pub fn add_marker(&mut self, t: f64, name: impl Into<String>) -> Result<Marker, EditError>
+ pub fn append_asset(
+ pub fn asset(&self, id: crate::AssetId) -> Option<&MediaAsset>
+ pub fn can_redo(&self) -> bool
+ pub fn can_undo(&self) -> bool
+ pub fn clip_at(&self, track_id: crate::TrackId, t: f64) -> Option<&Clip>
+ pub fn clip(&self, id: crate::ClipId) -> Option<&Clip>
+ pub fn clips_on(&self, track_id: crate::TrackId) -> Vec<&Clip>
+ pub fn delete_marker(&mut self, id: Uuid)
+ pub fn delete(&mut self, ids: &[ClipId]) -> Result<(), EditError>
+ pub fn deserialize<'de, D: Deserializer<'de>>(
+ pub fn duration(&self) -> f64
+ pub fn end_of_track(&self, track_id: crate::TrackId) -> f64
+ pub fn end(&self) -> f64
+ pub fn from_json(json: &str) -> Result<Project, EditError>
+ pub fn is_audible(&self, track: &Track) -> bool
+ pub fn is_locked(&self, track_id: crate::TrackId) -> bool
+ pub fn labels(&self) -> impl Iterator<Item
+ pub fn limit(&self) -> usize
+ pub fn load(path: impl AsRef<Path>) -> Result<Project, EditError>
+ pub fn markers(&self) -> &[Marker]
+ pub fn new() -> History
+ pub fn new(kind: TrackKind) -> Track
+ pub fn new(time: f64, name: impl Into<String>) -> Marker
+ pub fn new(width: u32, height: u32, fps: f64) -> Project
+ pub fn push(&mut self, project: &Project, label: impl Into<String>)
+ pub fn redo(&mut self, project: &mut Project) -> Option<&str>
+ pub fn resolve_moved_media(&mut self, project_dir: impl AsRef<Path>) -> usize
+ pub fn ripple_delete(&mut self, ids: &[ClipId]) -> Result<(), EditError>
+ pub fn save(&self, path: impl AsRef<Path>) -> Result<(), EditError>
+ pub fn serialize<S: Serializer>(uuid: &Option<Uuid>, serializer: S) -> Result<S::Ok, S::Error>
+ pub fn set_clip_gain(&mut self, clip_id: ClipId, db: f64) -> Result<(), EditError>
+ pub fn set_hidden(&mut self, track_id: TrackId, hidden: bool) -> Result<(), EditError>
+ pub fn set_in_point(&mut self, t: Option<f64>)
+ pub fn set_locked(&mut self, track_id: TrackId, locked: bool) -> Result<(), EditError>
+ pub fn set_muted(&mut self, track_id: TrackId, muted: bool) -> Result<(), EditError>
+ pub fn set_out_point(&mut self, t: Option<f64>)
+ pub fn set_solo(&mut self, track_id: TrackId, solo: bool) -> Result<(), EditError>
+ pub fn snap_frame(&self, t: f64) -> f64
+ pub fn split_at_playhead(
+ pub fn split(&mut self, clip_id: ClipId, t: f64) -> Result<Vec<ClipId>, EditError>
+ pub fn stamp_relative_paths(&mut self, project_dir: impl AsRef<Path>)
+ pub fn to_json(&self) -> String
+ pub fn track_index(&self, track_id: crate::TrackId) -> Option<(TrackKind, usize)>
+ pub fn track_kind(&self) -> TrackKind
+ pub fn track_kind(self) -> TrackKind
+ pub fn track(&self, id: crate::TrackId) -> Option<&Track>
+ pub fn trim_head(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError>
+ pub fn trim_tail(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError>
+ pub fn undo(&mut self, project: &mut Project) -> Option<&str>
+ pub fn url(&self) -> &str
+ pub fn uses_source(&self) -> bool
+ pub fn uses_source(self) -> bool
+ pub fn with_limit(limit: usize) -> History
+ pub(crate) fn clamp_fades(&mut self)
+ pub(crate) fn is_freeze(&self) -> bool
+ pub(crate) fn is_ramped(&self) -> bool
+ pub(crate) fn linked(&self, ids: &[ClipId]) -> Vec<ClipId>
+ pub(crate) fn plays_source(&self) -> bool
+ pub(crate) fn source_time_at(&self, t: f64) -> f64
+ pub(crate) fn trim_head_to(&mut self, t: f64)
+ pub(crate) fn trim_tail_to(&mut self, t: f64)
+ pub(crate) fn unlocked(&self, ids: &[ClipId]) -> Vec<ClipId>
+pub const DEFAULT_LIMIT: usize
+pub const MIN_CLIP: f64
+pub enum ClipKind
+pub enum EditError
+pub enum MarkerTint
+pub enum MediaKind
+pub enum TrackKind
+pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error>
+pub fn serialize<S: Serializer>(uuid: &Uuid, serializer: S) -> Result<S::Ok, S::Error>
+pub mod error;
+pub mod history;
+pub mod model;
+pub mod option
+pub struct Clip
+pub struct History
+pub struct Marker
+pub struct MediaAsset
+pub struct Project
+pub struct Track
+pub type AssetId
+pub type ClipId
+pub type TrackId
+pub use error::EditError;
+pub use history::History;
+pub use model::
+pub use project::Project;
+pub(crate) fn default_color() -> serde_json::Value
+pub(crate) fn default_fps() -> f64
+pub(crate) fn default_height() -> u32
+pub(crate) fn default_speed() -> f64
+pub(crate) fn default_text() -> serde_json::Value
+pub(crate) fn default_width() -> u32
+pub(crate) fn new_clip(
+
