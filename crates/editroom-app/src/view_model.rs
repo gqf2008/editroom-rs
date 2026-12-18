@@ -222,9 +222,13 @@ pub struct InspectorState {
     pub has_transition_dot: bool,
     /// Selected clip ids, for the empty-sequence fallback.
     pub selection_empty: bool,
-    /// VIDEO FADE / AUDIO FADE readouts, in seconds ("0.20s").
+    /// VIDEO FADE readouts, in seconds, from the selected video clip.
     pub fade_in: f32,
     pub fade_out: f32,
+    /// AUDIO FADE readouts, in seconds, from the selected audio clip (or the
+    /// linked audio twin of the selected video clip); 0 when there is none.
+    pub audio_fade_in: f32,
+    pub audio_fade_out: f32,
     /// GRADE's Exposure readout ("+0.00").
     pub grade_exposure: f32,
 }
@@ -238,8 +242,12 @@ pub struct WorkspaceView {
     pub project_name: String,
     pub saved: bool,
     pub empty: bool,
-    /// True once the background decodes have landed (capture waits for it).
+    /// True once the background decodes have landed and the viewer frame
+    /// for the current playhead is in place (capture waits for it).
     pub ready: bool,
+    /// How many decode/probe calls failed since startup (each one was logged
+    /// to stderr). The capture path refuses to report success when non-zero.
+    pub decode_failures: usize,
     pub library: Vec<LibraryItemView>,
     pub timeline: TimelineView,
     pub transport: TransportState,

@@ -45,6 +45,10 @@ pub trait Backend: Send {
     // -- media ---------------------------------------------------------------
     fn import(&mut self, _paths: &[PathBuf]) {}
 
+    /// Releases background workers before the process exits (the capture
+    /// path calls this; backends without workers keep the no-op).
+    fn shutdown(&mut self) {}
+
     // -- editing (Stage B wires these to keys and gestures) -------------------
     fn split_at(&mut self, _at: Seconds) {}
     fn trim(&mut self, _id: ClipId, _edge: TrimEdge, _to: Seconds) {}

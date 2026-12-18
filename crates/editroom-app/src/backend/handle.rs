@@ -20,6 +20,12 @@ impl BackendHandle {
         self.0.lock().expect("backend lock").snapshot()
     }
 
+    /// Stop background workers (called before the capture path exits).
+    #[cfg_attr(not(feature = "evidence"), allow(dead_code))]
+    pub fn shutdown(&self) {
+        self.0.lock().expect("backend lock").shutdown();
+    }
+
     /// Run one edit against the backend (Stage B's commands go through here).
     #[allow(dead_code)]
     pub fn with<R>(&self, f: impl FnOnce(&mut dyn Backend) -> R) -> R {

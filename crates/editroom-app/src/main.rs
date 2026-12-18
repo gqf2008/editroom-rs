@@ -22,15 +22,21 @@ mod view_model;
 mod widgets;
 
 use gpui::{
-    App, AppContext as _, Bounds, Menu, MenuItem, TaskExt as _, TitlebarOptions, WindowBounds,
-    WindowOptions, actions, px, size,
+    App, AppContext as _, Bounds, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions,
+    actions, px, size,
 };
 use gpui_platform::application;
 
 actions!(editroom, [Quit]);
 
 fn main() {
-    let capture = capture::parse_args();
+    let capture = match capture::parse_args() {
+        Ok(capture) => capture,
+        Err(error) => {
+            eprintln!("editroom-app: {error}");
+            std::process::exit(2);
+        }
+    };
 
     application().run(move |cx: &mut App| {
         cx.on_action(|_: &Quit, cx| cx.quit());
@@ -94,6 +100,28 @@ fn main() {
             cx.spawn(async move |cx| run.start(cx).await).detach();
             return;
         }
-        opened.detach_and_log_err(cx);
+        #[cfg(not(feature = "evidence"))]
+        if capture.path.is_some() {
+            // `render_to_image` is behind GPUI's test-support feature, so a
+            // product build cannot capture; say so instead of silently
+            // opening a normal window.
+            eprintln!(
+                "editroom-app: --capture needs a build with `--features evidence` \
+                 (cargo build -p editroom-app --features evidence)"
+            );
+            std::process::exit(1);
+        }
+        cx.spawn(async move |cx| {
+            if let Ok(handle) = opened.await {
+                let _ = cx.update_window(handle.into(), |_, window, _| {
+                    // The shell draws its own 52pt title bar and traffic
+                    // lights; hide the native title bar (and its buttons) so
+                    // an unlocked session does not show two sets.
+                    #[cfg(target_os = "macos")]
+                    window.set_native_titlebar_visibility(false);
+                });
+            }
+        })
+        .detach();
     });
 }
