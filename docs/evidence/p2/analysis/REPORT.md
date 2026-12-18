@@ -353,21 +353,20 @@ full 运行还包含每轮重新 `Editor::open`（50 次）与 undo 历史对 40
 ## 9. 门禁
 
 ```
-gates @ 2026-12-18 13:54:25 +0800 · HEAD b805762 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+gates @ 2026-12-18 14:34:14 +0800 · HEAD 638686e · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
 ```
 
 | 门禁 | 退出码 | 耗时 | 命令 |
 | --- | ---: | ---: | --- |
-| `build` | 0 | 1045 s | `cargo build --workspace -j 2` |
-| `test` | 0 | 119 s | `cargo test --workspace -j 2` |
-| `clippy` | 0 | 212 s | `cargo clippy --workspace --all-targets -j 2 -- -D warnings` |
+| `build` | 0 | 31 s | `cargo build --workspace -j 2` |
+| `test` | 0 | 67 s | `cargo test --workspace -j 2` |
+| `clippy` | 0 | 4 s | `cargo clippy --workspace --all-targets -j 2 -- -D warnings` |
 | `fmt` | 0 | 1 s | `cargo fmt --all -- --check` |
-| `build-evidence` | 0 | 38 s | `cargo build -p editroom-app --features evidence -j 2` |
-| `clippy-evidence` | 0 | 3 s | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` |
+| `build-evidence` | 0 | 2 s | `cargo build -p editroom-app --features evidence -j 2` |
+| `clippy-evidence` | 0 | 1 s | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` |
 | `api-snapshot` | 0 | 0 s | `scripts/api-snapshot.sh --check` |
 | `dup-ledger` | 0 | 0 s | `python3 scripts/dup-ledger.py --check` |
-| `dup-selftest` | 0 | 0 s | `python3 scripts/dup-ledger.py --selftest` |
-| `demo-media` | 0 | 19 s | `scripts/gen-demo-media.sh` |
-| `smoke` | 0 | 4 s | `scripts/smoke.sh` |
+| `dup-selftest` | 0 | 1 s | `python3 scripts/dup-ledger.py --selftest` |
+| `smoke` | 0 | 5 s | `scripts/smoke.sh` |
 
 完整逐条日志与 `summary.txt` 在 `docs/evidence/p2/analysis/gates/`；总判定：**GATES GREEN**。
