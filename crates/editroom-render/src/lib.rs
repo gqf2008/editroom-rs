@@ -48,6 +48,7 @@
 
 pub mod alpha;
 pub mod blend;
+pub mod captions;
 pub mod color;
 pub mod compositor;
 pub mod error;
@@ -67,6 +68,9 @@ pub use alpha::{
     hevc_alpha_capability, probe_alpha,
 };
 pub use blend::{BlendMode, composite_pixel};
+pub use captions::{
+    CAPTION_OUTLINE_WIDTH, caption_active_word, caption_text, caption_text_spec, composite_captions,
+};
 pub use color::{GradeParams, WheelPoint, builtin_look_names, is_builtin_look, level_offset};
 pub use compositor::{Compositor, FrameProvider, NoFrames};
 pub use error::{RenderError, Result};

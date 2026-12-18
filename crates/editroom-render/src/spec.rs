@@ -98,6 +98,10 @@ pub struct RenderLayer {
     pub grade: GradeParams,
     /// Position, scale, rotation and opacity of the layer.
     pub transform: TransformSpec,
+    /// The project's typed transform with zoom / X / Y animation
+    /// (`ClipTransform::at(t - start)`), evaluated per frame; `None` uses
+    /// `transform` unchanged. Text layers ignore transforms.
+    pub animation: Option<editroom_project::ClipTransform>,
     pub blend: BlendMode,
     /// Per-layer framing override; `None` uses [`RenderSpec::fit`].
     pub fit: Option<FitMode>,
@@ -135,6 +139,7 @@ impl RenderLayer {
             source_length: None,
             grade: GradeParams::default(),
             transform: TransformSpec::default(),
+            animation: None,
             blend: BlendMode::Normal,
             fit: None,
             fade_in: 0.0,
