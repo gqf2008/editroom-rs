@@ -1,0 +1,210 @@
+# editroom-mcp smoke evidence
+# HEAD f94934f
+# reproduce: scripts/mcp-smoke.sh
+# client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
+# server: editroom-mcp --http new --port 0 --save <work>/autosave.room
+# server stderr (scrubbed):
+#   editroom-mcp: listening on http://127.0.0.1:<port>/mcp
+#   editroom-mcp: refused request with Host "evil.example"
+#   editroom-mcp: refused request with Origin "http://evil.example"
+#   editroom-mcp: refused request with Origin "null"
+#   editroom-mcp: ping -> 200
+#   editroom-mcp: 400 Parse error
+#   editroom-mcp: initialize by mcp-smoke-py -> session <uuid>
+#   editroom-mcp: notifications/initialized -> 202
+#   editroom-mcp: tools/list -> 200
+#   editroom-mcp: ping -> 200
+#   editroom-mcp: tools/call get_project -> ok
+#   editroom-mcp: tools/call list_commands -> ok
+#   editroom-mcp: tools/call import_media -> ok
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call search_media -> ok
+#   editroom-mcp: tools/call search_media -> ok
+#   editroom-mcp: tools/call add_clip -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call get_clip -> ok
+#   editroom-mcp: tools/call split_clip -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call trim_clip -> ok
+#   editroom-mcp: tools/call trim_clip -> ok
+#   editroom-mcp: tools/call add_marker -> ok
+#   editroom-mcp: tools/call get_markers -> ok
+#   editroom-mcp: tools/call set_in_point -> ok
+#   editroom-mcp: tools/call set_out_point -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call set_in_out -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call set_clip_gain -> ok
+#   editroom-mcp: tools/call set_track_mute -> ok
+#   editroom-mcp: tools/call set_track_mute -> ok
+#   editroom-mcp: tools/call set_track_solo -> ok
+#   editroom-mcp: tools/call set_track_solo -> ok
+#   editroom-mcp: tools/call set_playhead -> ok
+#   editroom-mcp: tools/call get_playhead -> ok
+#   editroom-mcp: tools/call find_clip -> ok
+#   editroom-mcp: tools/call clip_at_time -> ok
+#   editroom-mcp: tools/call find_empty_space -> ok
+#   editroom-mcp: tools/call add_marker -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call redo -> ok
+#   editroom-mcp: tools/call delete_marker -> ok
+#   editroom-mcp: tools/call save -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export -> error: export failed to start: unsupported: export target <work>/smoke.mp4 already exists; choose
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call set_grade -> error: set_grade is unsupported in this build: the editor core does not model clip grades yet (no Editor::set_grade); listed for core-parity.
+#   editroom-mcp: tools/call get_grade -> error: get_grade is unsupported in this build: the editor core does not model clip grades yet: the raw `grade` field is preserved in the project document, but there is
+#   editroom-mcp: tools/call move_clip -> error: move_clip is unsupported in this build: Editor::move_clips: the project crate has no move operation yet; listed for core-parity.
+#   editroom-mcp: tools/call move_clips -> error: move_clip is unsupported in this build: Editor::move_clips: the project crate has no move operation yet; listed for core-parity.
+#   editroom-mcp: tools/call duplicate -> error: duplicate is unsupported in this build: no Editor::duplicate_clip yet for clip <uuid>; listed for core-parity.
+#   editroom-mcp: tools/call detach_audio -> error: detach_audio is unsupported in this build: no Editor::detach_audio yet for clip <uuid> (the project has no unlink operation expose
+#   editroom-mcp: tools/call freeze_frame -> error: freeze_frame is unsupported in this build: no Editor::freeze_frame yet for clip <uuid>; listed for core-parity.
+#   editroom-mcp: tools/call add_text -> error: add_text is unsupported in this build: no Editor::add_text yet: the project model has title clips, but the editor core cannot create one; listed for core-parity
+#   editroom-mcp: tools/call set_speed -> error: set_speed is unsupported in this build: no Editor::set_speed yet for clip <uuid>; listed for core-parity.
+#   editroom-mcp: tools/call add_transition -> error: add_transition is unsupported in this build: no Editor transition API yet for clip <uuid>; listed for core-parity.
+#   editroom-mcp: tools/call get_clip -> error: invalid clip id: `not-a-uuid` is not a UUID
+#   editroom-mcp: tools/call get_clip -> error: No clip with id <uuid>; list_clips lists them.
+#   editroom-mcp: tools/call get_clip -> error: clip index 99 is out of range (the project has 4 clips)
+#   editroom-mcp: tools/call trim_clip -> error: give start and/or end (or edge and to)
+#   editroom-mcp: tools/call split_clip -> error: 9s isn't inside the clip (0–1.2)
+#   editroom-mcp: tools/call add_clip -> error: add_clip is unsupported in this build: start 7s is not available: Editor::append_to_timeline only places a clip at the end of its track (2.5s on V1); the editor
+#   editroom-mcp: tools/call import_media -> error: No file at /nonexistent/editroom-mcp-smoke.mp4
+#   editroom-mcp: tools/call no_such_tool -> JSON-RPC error -32602: Unknown tool: no_such_tool
+#   editroom-mcp: tools/call no_such_tool -> JSON-RPC error -32602: Unknown tool: no_such_tool
+#   editroom-mcp: tools/call open_project -> ok
+#   editroom-mcp: tools/call get_project -> ok
+# stdio stderr (scrubbed):
+#   editroom-mcp: stdio bridge ready (project: new)
+# checks:
+# editroom-mcp external client smoke test (Python 3 stdlib: http.client + stdio pipes)
+# server: editroom-mcp --http new --port 0 --save <work>/autosave.room (bound 127.0.0.1)
+PASS Host evil.example is refused with 403
+PASS Origin http://evil.example is refused with 403
+PASS Origin null is refused with 403
+PASS loopback Origin is allowed (200)
+PASS GET /mcp is 405 with Allow: POST, DELETE
+PASS non-/mcp path is 404
+PASS malformed JSON is 400 with JSON-RPC -32700
+PASS initialize returns 200 JSON with serverInfo editroom
+PASS initialize negotiates protocolVersion 2025-06-18
+PASS initialize returns an Mcp-Session-Id header
+PASS notifications/initialized is 202 with no body
+PASS tools/list returns at least 45 tools
+PASS tools/list includes every required tool
+PASS every tool has an object inputSchema and annotations
+PASS ping returns an empty result
+PASS get_project on the empty project
+PASS empty project: no clips, playhead 0, 1920x1080@30
+PASS list_commands
+PASS list_commands returns the editor command table (>20)
+PASS import_media imports clip-a.mp4 and music.m4a
+PASS import_media reports two new library items, none failed
+PASS imported assets have ids (clip-a, music)
+PASS list_media
+PASS list_media lists two items with kinds video and audio
+PASS search_media by name
+PASS search_media finds clip-a by name
+PASS search_media said query
+PASS search_media('said') returns nothing with a transcript note
+PASS add_clip places clip-a on V1 with duration 3.0
+PASS add_clip makes a linked video+audio pair on V1/A1, 3.0 s
+PASS add_clip records append + tail-trim undo steps
+PASS list_clips after add_clip
+PASS list_clips shows 2 clips
+PASS get_clip by id
+PASS get_clip returns the video clip 0..3 on V1
+PASS split_clip at 1.5
+PASS split_clip cuts video and linked audio into right pieces at 1.5
+PASS list_clips after split
+PASS list_clips shows 4 clips after the split
+PASS trim_clip right video end to 2.5
+PASS trim_clip trims the linked pair to 1.5..2.5
+PASS trim_clip returns undo label Trim
+PASS trim_clip via edge/to on the audio clip
+PASS edge/to trim leaves the audio clip 1.2 s long
+PASS add_marker at 0.5
+PASS add_marker returns the marker and undo label Add Marker
+PASS get_markers
+PASS get_markers lists one marker
+PASS set_in_point 0.1
+PASS set_in_point sets in to 0.1
+PASS set_out_point 1.0
+PASS set_out_point sets out to 1.0
+PASS clear_in_out
+PASS clear_in_out clears both range points
+PASS set_in_out 0.1..1.0
+PASS set_in_out returns the range
+PASS clear_in_out before export
+PASS range cleared again
+PASS set_clip_gain -6 dB
+PASS set_clip_gain stores -6 dB on the audio clip
+PASS set_track_mute A1 on
+PASS set_track_mute mutes A1
+PASS set_track_mute A1 off
+PASS set_track_solo A1 on
+PASS set_track_solo soloes A1
+PASS set_track_solo A1 off
+PASS set_playhead 0.5
+PASS set_playhead snaps to the frame grid
+PASS get_playhead
+PASS get_playhead reports 0.5
+PASS find_clip by name
+PASS find_clip matches the four clip-a pieces
+PASS clip_at_time 0.25 on V1
+PASS clip_at_time finds one clip at 0.25
+PASS find_empty_space after 2.5
+PASS find_empty_space finds space at 2.5
+PASS add_marker 2.0 temp
+PASS undo the temp marker
+PASS undo removes the temp marker and reports the label
+PASS redo the temp marker
+PASS redo restores the temp marker
+PASS delete_marker temp
+PASS delete_marker leaves one marker
+PASS save to smoke.room
+PASS save reports the project clean and the file exists
+PASS saved .room is a version 1 document with 4 clips and 1 marker
+PASS export to smoke.mp4
+PASS export finishes with status done and a file on disk
+PASS exported mp4 has h264 video and aac audio via ffprobe
+PASS exported duration is about the 2.5 s timeline
+PASS export refuses an existing file without overwrite
+PASS export_status
+PASS export_status lists the finished export
+PASS set_grade reports unsupported
+PASS get_grade reports unsupported
+PASS move_clip reports unsupported
+PASS move_clips reports unsupported
+PASS duplicate reports unsupported
+PASS detach_audio reports unsupported
+PASS freeze_frame reports unsupported
+PASS add_text reports unsupported
+PASS set_speed reports unsupported
+PASS add_transition reports unsupported
+PASS get_clip with a bad UUID is rejected
+PASS get_clip with an unknown id is rejected
+PASS get_clip with an out-of-range index is rejected
+PASS trim_clip without an edge is rejected
+PASS split_clip outside the clip is rejected
+PASS add_clip with a non-append start reports unsupported
+PASS import_media with a missing path is rejected
+PASS unknown tool returns JSON-RPC -32602
+PASS unknown tool error carries code -32602
+PASS open_project smoke.room
+PASS open_project reloads 4 clips and 1 marker
+PASS get_project after reopen
+PASS reopened project has 4 clips
+PASS http server stdout stays empty (protocol/log separation)
+PASS stdio initialize returns serverInfo editroom
+PASS stdio tools/list returns the same tool set (>=45)
+PASS stdio get_project succeeds on an empty project
+PASS stdio import_media adds clip-a.mp4
+PASS stdio add_clip adds the linked pair (1.0 s)
+PASS stdio split_clip at 0.5 returns two right pieces
+PASS stdio add_marker changes the project and auto-saves
+PASS stdio save writes stdio-saved.room
+PASS stdio export finishes and writes stdio-out.mp4
+PASS stdio project has 4 clips and 1 marker
+PASS stdio bridge exits 0 on EOF
+PASS stdio stderr carries the startup log, stdout stayed protocol-only
+MCP SMOKE OK: 129 checks passed
