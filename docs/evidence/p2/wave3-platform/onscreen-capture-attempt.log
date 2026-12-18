@@ -1,0 +1,20 @@
+=== onscreen-capture 2026-12-18T19:09:37+0800 session=unlocked
+HEAD daab155 uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664  
+app /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+build project: exit 0 -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform-onscreen3/docs/evidence/p2/wave3-platform/screens/real-media.room (4 media refs)
+SHOT FAIL 01_editor_paused: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform-onscreen3/docs/evidence/p2/wave3-platform/screens/01_editor_paused.png is only 21435 bytes
+SHOT FAIL 02_playing: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform-onscreen3/docs/evidence/p2/wave3-platform/screens/02_playing.png is only 15164 bytes
+SHOT FAIL 02b_playing_later: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform-onscreen3/docs/evidence/p2/wave3-platform/screens/02b_playing_later.png is only 15164 bytes
+FAIL 03: no window
+could not create image from window
+SHOT FAIL 03_export_panel: screencapture -l  failed (session locked, or no Screen Recording permission)
+03 script exit 0: editroom-app: script OK (2 step(s))
+FAIL 04: no window
+could not create image from window
+SHOT FAIL 04_magic_panel: screencapture -l  failed (session locked, or no Screen Recording permission)
+04 script exit 1: editroom-app: script FAILED
+FAIL 05: no window
+could not create image from window
+SHOT FAIL 05_graded: screencapture -l  failed (session locked, or no Screen Recording permission)
+05 script exit 0: editroom-app: script OK (4 step(s))
+ONSCREEN-CAPTURE FAILED
