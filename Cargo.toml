@@ -6,6 +6,7 @@ members = [
     "crates/editroom-media",
     "crates/editroom-export",
     "crates/editroom-project",
+    "crates/editroom-audio",
     "spikes/a-video-to-gpui",
     "spikes/b-audio-sync",
 ]
@@ -24,6 +25,7 @@ editroom-media = { path = "crates/editroom-media" }
 editroom-export = { path = "crates/editroom-export" }
 editroom-project = { path = "crates/editroom-project" }
 editroom-editor = { path = "crates/editroom-editor" }
+editroom-audio = { path = "crates/editroom-audio" }
 
 # GPUI is pre-1.0 and ships breaking changes in every release: pin the exact version
 # and commit Cargo.lock. GPUI declares no MSRV; it tracks the latest stable Rust.
@@ -37,6 +39,12 @@ gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
 ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec", "format", "software-scaling", "software-resampling"] }
 
 anyhow = "1.0"
+
+# Pure-Rust DSP for audio (EQ, fades, meter, limiter, R128 loudness, beats,
+# voice enhancement, scrubbing, mixing). MIT, no unsafe, no FFmpeg link.
+# `rustfft` (MIT) is pinned exact: it is the mature FFT crate the beat
+# detector's spectral flux needs; no other dependency of this crate pulls it.
+rustfft = { version = "=6.4.1" }
 
 # Dependencies of the spikes and of developer-only features:
 # `libc` and `cpal` are used by `editroom-media` since P1 step 1 (EAGAIN

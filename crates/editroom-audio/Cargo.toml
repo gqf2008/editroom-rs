@@ -1,0 +1,14 @@
+[package]
+name = "editroom-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure-Rust audio DSP for editroom-rs: EQ, fades, meters, true-peak limiter, EBU R128 loudness, beat detection, voice enhancement, scrubbing and mixing"
+
+[dependencies]
+# FFT for the beat detector's spectral flux and the voice enhancer's STFT.
+# Pinned exact (AGENTS.md §8); MIT; maintained by the RustFFT authors, widely
+# used (rustfft 6.x). The crate's only dependency.
+rustfft = { workspace = true }
