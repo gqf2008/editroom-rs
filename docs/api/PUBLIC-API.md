@@ -1314,7 +1314,7 @@ pub(crate) const SERVER_NAME: &str
 pub(crate) const SERVER_TITLE: &str
 pub(crate) const SERVER_VERSION: &str
 pub(crate) const TIMEOUT: Duration
-pub(crate) const WRITABLE_KEYS: [(&str, &str); 2]
+pub(crate) const WRITABLE_KEYS: [(&str, &str); 1]
 pub(crate) enum CallOutcome
 pub(crate) enum ToolCallOutcome
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf, String>

@@ -11,7 +11,13 @@
 
 - 口径：`scripts/gates.sh`（`LOG_DIR=docs/evidence/p2/final-gates scripts/gates.sh`）逐条打印退出码；`summary.txt` 最后一行 `GATES GREEN` 表示 10 项全 0。
 - 该目录是 Wave 2 各流合并后、Wave 3 开始前的最终基线；Wave 3 各工作流合并后由 Leader 在 `main` 上重新跑同一条命令并覆盖此目录（历史值在 git log 中）。
-- Wave 3 C 自己的门禁/测试证据：本路在 worktree 内跑 `cargo test -p editroom-mcp`、`cargo clippy -p editroom-mcp -p editroom-media --all-targets -- -D warnings`、`scripts/mcp-smoke.sh`；
+- Wave 3 C 自己的门禁/测试证据：本路在 `team/mcp3c` worktree 内跑（`CARGO_TARGET_DIR` 指向外盘 worktree target，`-j 2`）：
+  - `cargo test -p editroom-mcp -j 2`
+  - `cargo fmt --all -- --check`
+  - `cargo clippy -p editroom-mcp -p editroom-media --all-targets -j 2 -- -D warnings`
+  - `scripts/mcp-smoke.sh`（`MCP_SMOKE_LOG=docs/evidence/p2/mcp/mcp.log`）
+  - `scripts/api-snapshot.sh --check && python3 scripts/dup-ledger.py --check`
+  - 结果记录：`docs/evidence/p2/mcp/REPORT.md` §10（review 修复后为 lib 61 + flow 1 + http 9 + stdio 4；smoke 见 `mcp.log` 末行；长工程见 `wave3-mcp-export/REPORT.md`）。
   结果随合并后在 `main` 上由 `scripts/gates.sh` 统一复跑（最终数字以合并后的 `final-gates/summary.txt` 为准）。
 
 ## 2. 各流历史门禁目录（保留原位，不搬迁）

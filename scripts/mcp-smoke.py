@@ -10,6 +10,14 @@ Every check is written to the log file (default <repo>/docs/evidence/p2/mcp/mcp.
 as a deterministic `PASS`/`FAIL` line with no machine paths or ports, so the
 run is reproducible and diffable. Exit code 0 only if every check passed.
 
+Coverage includes the HTTP/stdio protocol and security guards, the full tool
+set (including the 13 original tools and the finished restricted items), the
+composed export options (WAV/vertical/range/background) and `download_media`
+against an isolated settings file and local loopback HTTP servers (IPv4 +
+IPv6): off -> on -> off hot reload by writing the settings file itself (MCP
+clients cannot flip `mcp.allowDownload` via `set_setting`), redirect/SSRF/web
+page/size/short/bogus refusals, symlinked `Sources.txt` rollback and cleanup.
+
     scripts/mcp-smoke.sh        # builds, generates media, calls this script
 """
 
@@ -25,6 +33,7 @@ import os
 import re
 import select
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -69,8 +78,9 @@ def make_wav(seconds: float, rate: int = 8000) -> bytes:
 
 
 class MediaServerHandler(http.server.BaseHTTPRequestHandler):
-    """Loopback test server for download_media: one good audio file, one too
-    short, one bogus audio payload and one web page."""
+    """Loopback test server for download_media: a good audio file, one too
+    short, one bogus audio payload, a web page, an oversized declared body,
+    and redirects to a remote plain-http host / a private https address."""
 
     payloads = {
         "/track.wav": (make_wav(1.2), "audio/wav"),
@@ -81,6 +91,24 @@ class MediaServerHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = self.path.split("?", 1)[0]
+        if path == "/huge.wav":
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(300 * 1024 * 1024))
+            self.end_headers()
+            return
+        if path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "http://example.com/track.wav")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path == "/redirect-private":
+            self.send_response(302)
+            self.send_header("Location", "https://192.168.1.1/track.wav")
+            self.send_header("Content-Length", "1")
+            self.end_headers()
+            return
         payload, mime = self.payloads.get(path, (b"not found", "text/plain"))
         status = 200 if path in self.payloads else 404
         self.send_response(status)
@@ -93,8 +121,15 @@ class MediaServerHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
-def start_media_server() -> tuple[http.server.ThreadingHTTPServer, int]:
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MediaServerHandler)
+class MediaServerIPv6(http.server.ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def start_media_server(
+    host: str = "127.0.0.1", ipv6: bool = False
+) -> tuple[http.server.ThreadingHTTPServer, int]:
+    server_class = MediaServerIPv6 if ipv6 else http.server.ThreadingHTTPServer
+    server = server_class((host, 0), MediaServerHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, int(server.server_address[1])
 
@@ -253,15 +288,32 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
     server_out = os.path.join(work, "http.stdout")
     server_err = os.path.join(work, "http.stderr")
     settings_path = os.path.join(work, "settings.json")
-    with open(settings_path, "w", encoding="utf-8") as settings_file:
-        json.dump({
+
+    def write_settings(allow: bool | None = None) -> None:
+        document: dict = {
             "analysis.whisperEnabled": False,
             "analysis.taggerEnabled": False,
             "analysis.cacheDir": os.path.join(work, "analysis-cache"),
-        }, settings_file)
+        }
+        if allow is not None:
+            document["mcp.allowDownload"] = allow
+        temporary = settings_path + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as settings_file:
+            json.dump(document, settings_file)
+        os.replace(temporary, settings_path)
+
+    write_settings()
     server = start_media_server()
     media_port = server[1]
     media_server = server[0]
+    try:
+        v6 = start_media_server("::1", ipv6=True)
+        media_server_v6: http.server.ThreadingHTTPServer | None = v6[0]
+        media_port_v6 = v6[1]
+    except OSError as error:
+        media_server_v6 = None
+        media_port_v6 = 0
+        log.note(f"# IPv6 loopback test server unavailable: {error}")
     out_file = open(server_out, "wb")
     err_file = open(server_err, "wb")
     process = subprocess.Popen(
@@ -833,6 +885,13 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                   json.dumps(captions)[:240])
         log.check("set_captions explains missing transcripts",
                   "transcripts" in caps.get("note", ""), caps.get("note", "")[:160])
+        restyled = call_ok("set_captions without clip_ids restyles the existing track",
+                           "set_captions", {"size": 70})
+        log.check("set_captions without clip_ids keeps the existing caption targets",
+                  restyled.get("captions", {}).get("size") == 70
+                  and restyled.get("captions", {}).get("clip_ids")
+                  == [audio_clip_id.upper()],
+                  json.dumps(restyled.get("captions", {}))[:200])
         call_err("set_captions edit needs a known caption time",
                  "set_captions", {"clip_ids": [audio_clip_id],
                                   "edit": [{"at": 0.5, "text": "x"}]},
@@ -976,7 +1035,8 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                                {"shows": "clip"})
         log.check("search_media shows finds clip-a and reports degradation",
                   shows_search.get("count", 0) >= 1
-                  and "semantic scene tags unavailable" in shows_search.get("note", ""),
+                  and "semantic scene tags unavailable" in shows_search.get("note", "")
+                  and "paths" in shows_search.get("note", ""),
                   json.dumps(shows_search)[:200])
         call_err("search_media needs a query", "search_media", {}, "Give query")
 
@@ -986,6 +1046,7 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
         wav_export = call_ok("export format audio writes a WAV with loudness",
                              "export",
                              {"path": wav_out, "format": "audio",
+                              "shape": "vertical", "quality": "web",
                               "loudness": -16.0, "wait": True,
                               "timeout_seconds": 240})
         wav_streams = (wav_export.get("ffprobe") or {}).get("streams", [])
@@ -996,16 +1057,28 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                   and os.path.isfile(wav_out) and os.path.getsize(wav_out) > 0
                   and wav_audio.get("codec") == "pcm_f32le",
                   json.dumps(wav_export)[:240])
+        log.check("WAV export flags video-only settings and synchronous mode",
+                  wav_export.get("synchronous") is True
+                  and wav_export.get("timeout_applied") is False
+                  and wav_export.get("settings", {}).get("not_applied")
+                  == ["shape", "quality"],
+                  json.dumps(wav_export.get("settings", {}))[:200])
+        call_err("format audio refuses wait: false", "export",
+                 {"path": os.path.join(work, "wait-false.wav"), "format": "audio",
+                  "wait": False},
+                 "wait: false is not available for audio")
         log.check("WAV export reports a measured loudness near -16 LUFS",
                   isinstance(wav_export.get("loudness_lufs"), (int, float))
                   and abs(wav_export["loudness_lufs"] + 16.0) <= 1.5,
                   str(wav_export.get("loudness_lufs")))
         named = call_ok("export name saves beside the project", "export",
-                        {"name": "named-sound", "format": "audio"})
-        log.check("named audio export lands in the project folder",
+                        {"name": "named/sound:one\\two", "format": "audio"})
+        named_path = os.path.join(work, "named-sound-one-two.wav")
+        log.check("named audio export cleans separators and stays in the project folder",
                   named.get("status") == "done"
-                  and named.get("path", "").endswith("named-sound.wav")
-                  and os.path.isfile(os.path.join(work, "named-sound.wav")),
+                  and named.get("path") == named_path
+                  and os.path.dirname(named.get("path", "")) == work
+                  and os.path.isfile(named_path),
                   json.dumps(named)[:200])
 
         call_ok("set_in_out for range export", "set_in_out",
@@ -1090,26 +1163,47 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                                "get_settings", {})
         allow_entry = next((item for item in settings_now.get("settings", [])
                             if item.get("key") == "mcp.allowDownload"), {})
-        log.check("get_settings reports mcp.allowDownload off by default",
-                  allow_entry.get("value") is False, json.dumps(settings_now)[:200])
-        turned_on = call_ok("set_setting enables mcp.allowDownload", "set_setting",
-                            {"key": "mcp.allowDownload", "value": True})
-        log.check("set_setting writes mcp.allowDownload true",
-                  turned_on.get("value") is True, json.dumps(turned_on)[:160])
-        settings_after = call_ok("get_settings after enabling download",
+        log.check("get_settings reports mcp.allowDownload off and read-only",
+                  allow_entry.get("value") is False
+                  and allow_entry.get("writable") is False, json.dumps(settings_now)[:200])
+        failed, text, _ = client.call("set_setting",
+                                      {"key": "mcp.allowDownload", "value": True})
+        log.check("set_setting refuses mcp.allowDownload (MCP cannot open its own gate)",
+                  failed and "not a setting" in text and "mcp.port" in text,
+                  text[:200])
+        port_set = call_ok("set_setting still writes mcp.port", "set_setting",
+                           {"key": "mcp.port", "value": 48001})
+        log.check("set_setting accepts mcp.port", port_set.get("value") == 48001,
+                  json.dumps(port_set)[:160])
+        # The person turns the switch on in the settings file; the server hot-reloads it.
+        write_settings(True)
+        time.sleep(0.02)
+        settings_after = call_ok("get_settings after the settings file enables download",
                                  "get_settings", {})
         allow_entry = next((item for item in settings_after.get("settings", [])
                             if item.get("key") == "mcp.allowDownload"), {})
-        log.check("get_settings is hot-reloaded with allowDownload true",
-                  allow_entry.get("value") is True)
+        log.check("get_settings hot-reloads allowDownload true from the settings file",
+                  allow_entry.get("value") is True and allow_entry.get("writable") is False)
         call_err("download_media refuses plain http to a remote host",
                  "download_media",
                  {"url": "http://example.com/a.wav", "source_page": "x",
                   "licence": "CC0"}, "https")
+        call_err("download_media refuses a redirect to remote plain http",
+                 "download_media",
+                 {"url": f"http://127.0.0.1:{media_port}/redirect",
+                  "source_page": "x", "licence": "CC0"}, "redirect was refused")
+        call_err("download_media refuses a redirect to a private https address",
+                 "download_media",
+                 {"url": f"http://127.0.0.1:{media_port}/redirect-private",
+                  "source_page": "x", "licence": "CC0"}, "local, private or link-local")
         call_err("download_media refuses a web page",
                  "download_media",
                  {"url": f"http://127.0.0.1:{media_port}/page.html",
                   "source_page": "x", "licence": "CC0"}, "web page")
+        call_err("download_media refuses an oversized body",
+                 "download_media",
+                 {"url": f"http://127.0.0.1:{media_port}/huge.wav",
+                  "source_page": "x", "licence": "CC0"}, "over 200 MB")
         call_err("download_media refuses audio shorter than one second",
                  "download_media",
                  {"url": f"http://127.0.0.1:{media_port}/short.wav",
@@ -1118,13 +1212,35 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                  "download_media",
                  {"url": f"http://127.0.0.1:{media_port}/bogus.wav",
                   "source_page": "x", "licence": "CC0"}, "isn't audio")
+        # A symlinked Sources.txt is refused; the import and download are rolled back.
+        download_dir = os.path.join(work, "Downloaded Music")
+        os.makedirs(download_dir, exist_ok=True)
+        outside = os.path.join(work, "outside.txt")
+        with open(outside, "w", encoding="utf-8") as handle:
+            handle.write("untouched")
+        sources_txt = os.path.join(download_dir, "Sources.txt")
+        os.symlink(outside, sources_txt)
+        failed, text, _ = client.call("download_media",
+                                      {"url": download_url, "name": "Symlink Track",
+                                       "source_page": "x", "licence": "CC0"})
+        with open(outside, "r", encoding="utf-8") as handle:
+            outside_text = handle.read()
+        log.check("download_media refuses a symlinked Sources.txt and rolls back",
+                  failed and "plain file" in text
+                  and outside_text == "untouched"
+                  and not os.path.exists(os.path.join(download_dir, "Symlink Track.wav")),
+                  text[:200])
+        libraries = call_ok("list_media after the rolled-back download", "list_media", {})
+        log.check("rolled-back download is not in the library",
+                  not any(item.get("name") == "Symlink Track"
+                          for item in libraries.get("media", [])))
+        os.unlink(sources_txt)
         downloaded = call_ok("download_media fetches loopback audio with the gate on",
                              "download_media",
                              {"url": download_url, "name": "Test Track",
                               "source_page": "http://127.0.0.1/page.html",
                               "licence": "CC0"})
         saved_to = downloaded.get("saved_to", "")
-        download_dir = os.path.join(work, "Downloaded Music")
         sources_txt = os.path.join(download_dir, "Sources.txt")
         log.check("download_media saves audio and adds it to the library",
                   downloaded.get("added", {}).get("kind") == "audio"
@@ -1137,15 +1253,32 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
         log.check("Sources.txt records the source page and licence",
                   "Found on: http://127.0.0.1/page.html" in source_text
                   and "Licence: CC0" in source_text, source_text[:160])
+        if media_port_v6:
+            ipv6_download = call_ok("download_media fetches loopback IPv6 audio",
+                                    "download_media",
+                                    {"url": f"http://[::1]:{media_port_v6}/track.wav",
+                                     "name": "IPv6 Track",
+                                     "source_page": "http://[::1]/page.html",
+                                     "licence": "CC0"})
+            log.check("IPv6 [::1] loopback URL is accepted and downloaded",
+                      ipv6_download.get("added", {}).get("kind") == "audio"
+                      and os.path.isfile(ipv6_download.get("saved_to", "")),
+                      json.dumps(ipv6_download)[:200])
+        else:
+            log.check("IPv6 [::1] loopback test server available", False, "bind failed")
         download_media = call_ok("list_media after download_media", "list_media", {})
         log.check("list_media includes the downloaded track",
                   any(item.get("name") == "Test Track"
                       for item in download_media.get("media", [])))
-        turned_off = call_ok("set_setting turns mcp.allowDownload off again",
-                             "set_setting",
-                             {"key": "mcp.allowDownload", "value": False})
-        log.check("set_setting writes mcp.allowDownload false",
-                  turned_off.get("value") is False)
+        # The person turns the switch off again in the settings file.
+        write_settings(False)
+        time.sleep(0.02)
+        settings_off = call_ok("get_settings after disabling download in the file",
+                               "get_settings", {})
+        allow_entry = next((item for item in settings_off.get("settings", [])
+                            if item.get("key") == "mcp.allowDownload"), {})
+        log.check("get_settings hot-reloads allowDownload false from the settings file",
+                  allow_entry.get("value") is False)
         call_err("download_media is refused again after turning the switch off",
                  "download_media",
                  {"url": download_url, "source_page": "x", "licence": "CC0"},
@@ -1178,6 +1311,9 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
             process.wait(timeout=5)
         media_server.shutdown()
         media_server.server_close()
+        if media_server_v6 is not None:
+            media_server_v6.shutdown()
+            media_server_v6.server_close()
         out_file.close()
         err_file.close()
 
