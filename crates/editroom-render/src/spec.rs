@@ -40,6 +40,85 @@ impl LayerSource {
     }
 }
 
+/// The effects a clip has added (the project's `mask`, `greenScreen`,
+/// `dropShadow`, `hueSaturation`, `levels` and `grain`), drawn by the
+/// compositor in the original's order (`Engine/ClipEffects.swift`,
+/// `TimelineCompositor.swift:381–425`): green screen → mask → transform →
+/// grain → grade → Hue/Saturation + Levels → drop shadow. Each is `None`
+/// when the clip has none; the accessors also treat a switched-off effect
+/// (`on == false`) as absent, as the original's `RenderLayer.init` does.
+/// Titles have no effects; solids get neither Hue/Saturation nor Levels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClipEffects {
+    pub mask: Option<editroom_project::ClipMask>,
+    pub green_screen: Option<editroom_project::ChromaKey>,
+    pub grain: Option<editroom_project::FilmGrain>,
+    pub hue_saturation: Option<editroom_project::HueSaturation>,
+    pub levels: Option<editroom_project::LevelsAdjust>,
+    pub drop_shadow: Option<editroom_project::TextShadow>,
+}
+
+impl ClipEffects {
+    /// The mask, when it is on.
+    pub fn active_mask(&self) -> Option<&editroom_project::ClipMask> {
+        self.mask.as_ref().filter(|mask| mask.on)
+    }
+
+    /// The green screen, when it is on.
+    pub fn active_green_screen(&self) -> Option<&editroom_project::ChromaKey> {
+        self.green_screen.as_ref().filter(|key| key.on)
+    }
+
+    /// The film grain, when it is on with some amount.
+    pub fn active_grain(&self) -> Option<&editroom_project::FilmGrain> {
+        self.grain
+            .as_ref()
+            .filter(|grain| grain.on && grain.amount > 0.0)
+    }
+
+    /// The drop shadow, when it is on.
+    pub fn active_drop_shadow(&self) -> Option<&editroom_project::TextShadow> {
+        self.drop_shadow.as_ref().filter(|shadow| shadow.on)
+    }
+
+    /// Hue/Saturation and Levels, each when it is on and changes something.
+    pub fn active_adjust(
+        &self,
+    ) -> (
+        Option<&editroom_project::HueSaturation>,
+        Option<&editroom_project::LevelsAdjust>,
+    ) {
+        (
+            self.hue_saturation
+                .as_ref()
+                .filter(|hs| hs.on && !hs.is_neutral()),
+            self.levels
+                .as_ref()
+                .filter(|levels| levels.on && !levels.is_neutral()),
+        )
+    }
+
+    /// Whether any effect is switched on.
+    pub fn is_empty(&self) -> bool {
+        self.active_mask().is_none()
+            && self.active_green_screen().is_none()
+            && self.active_grain().is_none()
+            && self.active_drop_shadow().is_none()
+            && self.active_adjust() == (None, None)
+    }
+
+    /// Whether the effects need the clip's picture materialised on the
+    /// canvas (the mask and key are cut in it before it is moved, grain and
+    /// the shadow are drawn where it ends up); Hue/Saturation and Levels do
+    /// not — they are a colour pass like the grade.
+    pub fn needs_layer_image(&self) -> bool {
+        self.active_mask().is_some()
+            || self.active_green_screen().is_some()
+            || self.active_grain().is_some()
+            || self.active_drop_shadow().is_some()
+    }
+}
+
 /// Position, scale, rotation and opacity of a layer on the canvas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransformSpec {
@@ -103,6 +182,9 @@ pub struct RenderLayer {
     /// `transform` unchanged. Text layers ignore transforms.
     pub animation: Option<editroom_project::ClipTransform>,
     pub blend: BlendMode,
+    /// Added effects (mask, green screen, grain, Hue/Saturation, Levels,
+    /// drop shadow); ignored for text layers.
+    pub effects: ClipEffects,
     /// Per-layer framing override; `None` uses [`RenderSpec::fit`].
     pub fit: Option<FitMode>,
     /// Fade in/out measured from the clip's own bounds, seconds.
@@ -141,6 +223,7 @@ impl RenderLayer {
             transform: TransformSpec::default(),
             animation: None,
             blend: BlendMode::Normal,
+            effects: ClipEffects::default(),
             fit: None,
             fade_in: 0.0,
             fade_out: 0.0,
@@ -378,6 +461,7 @@ pub fn validate_render_spec(spec: &RenderSpec) -> Result<()> {
                 )));
             }
         }
+        validate_effects(layer, &layer.effects)?;
         if let LayerSource::Text(text) = &layer.source {
             if !(text.size.is_finite() && text.size > 0.0)
                 || !text.x.is_finite()
@@ -415,6 +499,83 @@ pub fn validate_render_spec(spec: &RenderSpec) -> Result<()> {
             return Err(RenderError::InvalidSpec(
                 "transition has an invalid duration or wipe softness".into(),
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Every number in a layer's effects must be finite (a NaN mask position
+/// or grain amount would poison every pixel of the layer).
+fn validate_effects(layer: &RenderLayer, effects: &ClipEffects) -> Result<()> {
+    let bad = |what: &str| -> Result<()> {
+        Err(RenderError::InvalidSpec(format!(
+            "layer {} has a non-finite {what} in its effects",
+            layer.id
+        )))
+    };
+    if let Some(mask) = &effects.mask {
+        for value in [
+            mask.x,
+            mask.y,
+            mask.width,
+            mask.height,
+            mask.rotation,
+            mask.feather,
+            mask.corners,
+        ] {
+            if !value.is_finite() {
+                return bad("mask value");
+            }
+        }
+        if mask.shadow.is_some_and(|shadow| !shadow.is_finite()) {
+            return bad("mask shadow");
+        }
+    }
+    if let Some(key) = &effects.green_screen
+        && (!key.threshold.is_finite() || !key.feather.is_finite())
+    {
+        return bad("green screen value");
+    }
+    if let Some(grain) = &effects.grain {
+        let chroma_finite = grain.chroma.is_none_or(|chroma| chroma.is_finite());
+        if !grain.amount.is_finite()
+            || !grain.size.is_finite()
+            || !grain.roughness.is_finite()
+            || !chroma_finite
+        {
+            return bad("grain value");
+        }
+    }
+    if let Some(hs) = &effects.hue_saturation {
+        for shift in hs.shifts.values() {
+            if !shift.hue.is_finite()
+                || !shift.saturation.is_finite()
+                || !shift.lightness.is_finite()
+            {
+                return bad("hue/saturation shift");
+            }
+        }
+    }
+    if let Some(levels) = &effects.levels {
+        if !levels.black.is_finite()
+            || !levels.white.is_finite()
+            || levels.midtones.is_some_and(|midtones| !midtones.is_finite())
+        {
+            return bad("levels value");
+        }
+    }
+    if let Some(shadow) = &effects.drop_shadow {
+        let colour = shadow.color;
+        if !(colour.r.is_finite()
+            && colour.g.is_finite()
+            && colour.b.is_finite()
+            && colour.a.is_finite())
+            || !shadow.opacity.is_finite()
+            || !shadow.blur.is_finite()
+            || !shadow.distance.is_finite()
+            || shadow.angle.is_some_and(|angle| !angle.is_finite())
+        {
+            return bad("drop shadow value");
         }
     }
     Ok(())

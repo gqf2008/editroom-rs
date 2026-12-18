@@ -738,32 +738,11 @@ impl TextCache {
                 self.entries.clear();
             }
             let frame = text_frame(spec, width, height)?;
-            let bounds = alpha_bounds(&frame);
+            let bounds = frame.alpha_bounds();
             self.entries.insert(key, CachedText { frame, bounds });
         }
         Ok(self.entries.get(&key).expect("inserted just above"))
     }
-}
-
-fn alpha_bounds(frame: &Frame) -> Option<(u32, u32, u32, u32)> {
-    let mut min_x = u32::MAX;
-    let mut min_y = u32::MAX;
-    let mut max_x = 0;
-    let mut max_y = 0;
-    let mut any = false;
-    for y in 0..frame.height {
-        let row = &frame.data[y as usize * frame.width as usize * 4..];
-        for x in 0..frame.width {
-            if row[x as usize * 4 + 3] != 0 {
-                any = true;
-                min_x = min_x.min(x);
-                max_x = max_x.max(x);
-                min_y = min_y.min(y);
-                max_y = max_y.max(y);
-            }
-        }
-    }
-    any.then_some((min_x, min_y, max_x + 1, max_y + 1))
 }
 
 fn text_key(spec: &TextSpec, width: u32, height: u32) -> u64 {

@@ -19,6 +19,8 @@
 //! - [`frame`]: BGRA frame, bilinear sampling, pixel diff;
 //! - [`blend`]: 18 blend modes + straight-alpha compositing;
 //! - [`color`]: [`GradeParams`], built-in looks, three-way wheels;
+//! - [`effects`]: clip effects (`Engine/ClipEffects.swift`): green screen,
+//!   mask, film grain, Hue/Saturation + Levels, drop shadow;
 //! - [`lut`]: `.cube` 1D/3D parsing and trilinear sampling;
 //! - [`transition`]: dissolve/wipe/dip-to-black and fade curves;
 //! - [`reframe`]: fit/letterbox/fill-crop and aspect output sizes;
@@ -51,6 +53,7 @@ pub mod blend;
 pub mod captions;
 pub mod color;
 pub mod compositor;
+pub mod effects;
 pub mod error;
 pub mod export;
 pub mod frame;
@@ -74,6 +77,7 @@ pub use captions::{
 pub use color::{GradeParams, WheelPoint, builtin_look_names, is_builtin_look, level_offset};
 pub use compositor::{Compositor, FrameProvider, NoFrames};
 pub use error::{RenderError, Result};
+pub use effects::supported_effects;
 pub use export::{
     available_audio_encoders, available_encoders, compare_exported_frame, export_composed,
     frame_time, select_audio_encoder, select_encoder, select_encoder_for,
@@ -88,8 +92,8 @@ pub use reframe::{
 };
 pub use source::{SourceClock, SpeedRamp};
 pub use spec::{
-    Container, ExportOptions, ExportProgress, ExportReport, LayerSource, ReframeOutput,
-    RenderLayer, RenderSpec, TransformSpec, TransitionInstance,
+    ClipEffects, Container, ExportOptions, ExportProgress, ExportReport, LayerSource,
+    ReframeOutput, RenderLayer, RenderSpec, TransformSpec, TransitionInstance,
 };
 pub use text::{
     TextAlign, TextHighlight, TextOutline, TextShadow, TextSpec, available_font_paths,

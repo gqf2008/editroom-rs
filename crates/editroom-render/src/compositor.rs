@@ -9,17 +9,28 @@
 //! dip-to-black conceal/reveal around the cut) and blends it over the canvas
 //! with its blend mode and opacity. Text layers are rasterised once and
 //! cached; solid layers need no source.
+//!
+//! A layer with a mask, green screen, grain or drop shadow is drawn the way
+//! the original does it (`TimelineCompositor.swift:381–425`): its fitted
+//! picture is materialised on the canvas, the key and the mask are cut into
+//! it, it is moved by its transform, grain is added where it lands, then
+//! grade and Hue/Saturation + Levels, and its shadow is put under it before
+//! it is blended. Hue/Saturation and Levels alone stay in the single-pass
+//! path as a colour pass after the grade.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::blend::{BlendMode, composite_pixel};
 use crate::color::{BakedGrade, is_builtin_look};
+use crate::effects::{PictureRect, apply_chroma_key, apply_drop_shadow, apply_grain, apply_mask, bake_adjust, mask_coverage};
 use crate::error::{RenderError, Result};
 use crate::frame::{Frame, Rgba};
 use crate::lut::CubeLut;
 use crate::project::layer_fit;
-use crate::reframe::fit_placement;
+use crate::reframe::{FitMode, fit_placement};
 use crate::source::SourceClock;
 use crate::spec::{LayerSource, RenderLayer, RenderSpec, TransformSpec, validate_render_spec};
 use crate::text::TextCache;
@@ -51,11 +62,84 @@ where
     }
 }
 
-/// A reusable composition session: keeps loaded `.cube` LUTs and rasterised
-/// text between frames.
+/// The colour passes a layer's pixels go through, in the original's order:
+/// the source colour conversion (HDR → Rec.709, `crate::source_color`),
+/// the baked grade, then Hue/Saturation + Levels (`crate::effects`).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PixelOps<'a> {
+    pub(crate) colour: Option<&'a BakedGrade>,
+    pub(crate) grade: Option<&'a BakedGrade>,
+    pub(crate) adjust: Option<&'a BakedGrade>,
+}
+
+impl PixelOps<'_> {
+    fn is_none(&self) -> bool {
+        self.colour.is_none() && self.grade.is_none() && self.adjust.is_none()
+    }
+
+    /// One pixel through every pass (alpha untouched).
+    #[inline]
+    fn apply(&self, px: &mut Rgba) {
+        if let Some(cube) = self.colour {
+            let out = cube.sample([px.r, px.g, px.b]);
+            px.r = out[0];
+            px.g = out[1];
+            px.b = out[2];
+        }
+        if let Some(cube) = self.grade {
+            let out = cube.sample([px.r, px.g, px.b]);
+            px.r = out[0];
+            px.g = out[1];
+            px.b = out[2];
+        }
+        if let Some(cube) = self.adjust {
+            let out = cube.sample([px.r, px.g, px.b]);
+            px.r = out[0];
+            px.g = out[1];
+            px.b = out[2];
+        }
+    }
+
+    /// Every visible pixel of `frame` through every pass, in place.
+    fn apply_frame(&self, frame: &mut Frame) {
+        if self.is_none() {
+            return;
+        }
+        const INV: f32 = 1.0 / 255.0;
+        let quant = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        for px in frame.data.as_chunks_mut::<4>().0 {
+            if px[3] == 0 {
+                continue;
+            }
+            let mut sample = Rgba {
+                b: f32::from(px[0]) * INV,
+                g: f32::from(px[1]) * INV,
+                r: f32::from(px[2]) * INV,
+                a: f32::from(px[3]) * INV,
+            };
+            self.apply(&mut sample);
+            px[0] = quant(sample.b);
+            px[1] = quant(sample.g);
+            px[2] = quant(sample.r);
+        }
+    }
+}
+
+/// Cached mask coverage bitmaps (keyed by mask, canvas and picture extent);
+/// bounded, cleared when it outgrows the bound.
+type MaskCache = HashMap<u64, Rc<Vec<f32>>>;
+
+/// Most mask bitmaps kept at once (each is one `f32` per canvas pixel).
+const MAX_CACHED_MASKS: usize = 8;
+
+/// A reusable composition session: keeps loaded `.cube` LUTs, baked grades
+/// and adjust tables, mask bitmaps and rasterised text between frames.
 pub struct Compositor {
     spec: RenderSpec,
     grades: HashMap<String, BakedGrade>,
+    /// Hue/Saturation + Levels baked into a 32³ cube per media layer.
+    adjusts: HashMap<String, BakedGrade>,
+    masks: MaskCache,
     text_cache: TextCache,
     notes: Vec<String>,
 }
@@ -109,13 +193,26 @@ impl Compositor {
                 }
             }
         }
+        let mut adjusts = HashMap::new();
+        for layer in &spec.layers {
+            if !matches!(layer.source, LayerSource::Media { .. }) {
+                continue;
+            }
+            let (hue_saturation, levels) = layer.effects.active_adjust();
+            if let Some(adjust) = bake_adjust(hue_saturation, levels) {
+                adjusts.insert(layer.id.clone(), adjust);
+            }
+        }
         Ok(Compositor {
             spec,
             grades,
+            adjusts,
+            masks: MaskCache::new(),
             text_cache: TextCache::default(),
             notes,
         })
     }
+
 
     /// Non-fatal notes from construction (e.g. a reversed layer without a
     /// known source length, which falls back to forward time).
@@ -215,22 +312,50 @@ impl Compositor {
                 continue;
             }
 
+            let effects = &layer.effects;
             match &layer.source {
                 LayerSource::Solid { color } => {
-                    // Solids are not graded; they are placed with the same
-                    // fit -> transform -> inverse mapping as media layers.
-                    composite_solid(
-                        &mut out,
-                        *color,
-                        layer,
-                        layer_transform,
-                        opacity,
-                        wipe.as_ref(),
-                    );
+                    if effects.needs_layer_image() {
+                        // A solid's picture is the whole canvas, in its
+                        // colour; it gets mask / key / grain / shadow but no
+                        // grade and no Hue/Saturation + Levels.
+                        let mut image = Frame::filled(width, height, *color);
+                        cut_effects(&mut self.masks, &mut image, layer, width, height, None);
+                        let mut placed = Frame::transparent(width, height);
+                        composite_media(
+                            &mut placed,
+                            &image,
+                            layer_transform,
+                            FitMode::Letterbox,
+                            1.0,
+                            None,
+                            BlendMode::Normal,
+                            &PixelOps::default(),
+                        );
+                        let placed = finish_placed(placed, layer, t, height, &PixelOps::default());
+                        let bounds = placed.alpha_bounds();
+                        composite_image(&mut out, &placed, bounds, opacity, layer.blend, wipe.as_ref());
+                    } else {
+                        composite_solid(
+                            &mut out,
+                            *color,
+                            layer,
+                            layer_transform,
+                            opacity,
+                            wipe.as_ref(),
+                        );
+                    }
                 }
                 LayerSource::Text(text_spec) => {
                     let raster = self.text_cache.get_or_rasterize(text_spec, width, height)?;
-                    composite_frame(&mut out, raster, opacity, layer.blend, wipe.as_ref());
+                    composite_image(
+                        &mut out,
+                        &raster.frame,
+                        raster.bounds,
+                        opacity,
+                        layer.blend,
+                        wipe.as_ref(),
+                    );
                 }
                 LayerSource::Media { .. } => {
                     let clock = SourceClock {
@@ -250,16 +375,62 @@ impl Compositor {
                         continue;
                     }
                     let fit = layer_fit(layer, self.spec.fit);
+                    let ops = PixelOps {
+                        colour: None,
+                        grade: self.grades.get(&layer.id),
+                        adjust: self.adjusts.get(&layer.id),
+                    };
+                    if !effects.needs_layer_image() {
+                        composite_media(
+                            &mut out,
+                            &source,
+                            layer_transform,
+                            fit,
+                            opacity,
+                            wipe.as_ref(),
+                            layer.blend,
+                            &ops,
+                        );
+                        continue;
+                    }
+                    // 1. The fitted picture on the canvas (colour conversion
+                    //    after scaling, as the original does).
+                    let mut image = Frame::transparent(width, height);
                     composite_media(
-                        &mut out,
+                        &mut image,
                         &source,
-                        layer,
-                        layer_transform,
+                        TransformSpec::default(),
                         fit,
-                        opacity,
-                        wipe.as_ref(),
-                        self.grades.get(&layer.id),
+                        1.0,
+                        None,
+                        BlendMode::Normal,
+                        &PixelOps {
+                            colour: ops.colour,
+                            ..PixelOps::default()
+                        },
                     );
+                    // 2. Green screen, then the mask, on the clip's own
+                    //    picture (before the transform, so the mask goes
+                    //    with it); the footage's own edges are mask edges.
+                    let shown = picture_rect(&source, width, height, fit);
+                    cut_effects(&mut self.masks, &mut image, layer, width, height, Some(shown));
+                    // 3. The transform.
+                    let mut placed = Frame::transparent(width, height);
+                    composite_media(
+                        &mut placed,
+                        &image,
+                        layer_transform,
+                        FitMode::Letterbox,
+                        1.0,
+                        None,
+                        BlendMode::Normal,
+                        &PixelOps::default(),
+                    );
+                    // 4. Grain, then grade and adjust, in the place the clip
+                    //    ends up; its shadow last, under what's showing of it.
+                    let placed = finish_placed(placed, layer, t, height, &ops);
+                    let bounds = placed.alpha_bounds();
+                    composite_image(&mut out, &placed, bounds, opacity, layer.blend, wipe.as_ref());
                 }
             }
         }
@@ -403,24 +574,28 @@ fn composite_solid(
     }
 }
 
-fn composite_frame(
+/// Composites a canvas-sized layer image (straight alpha) over the canvas
+/// with its blend mode, opacity and wipe coverage; only `bounds` (the
+/// image's non-transparent rectangle, `None` for the whole canvas) is
+/// visited.
+fn composite_image(
     out: &mut Frame,
-    layer_frame: &crate::text::CachedText,
+    image: &Frame,
+    bounds: Option<(u32, u32, u32, u32)>,
     opacity: f32,
     blend: BlendMode,
     wipe: Option<&(f32, WipeSpec)>,
 ) {
-    let frame = &layer_frame.frame;
-    if out.width != frame.width || out.height != frame.height {
+    if out.width != image.width || out.height != image.height {
         return;
     }
-    let Some((x0, y0, x1, y1)) = layer_frame.bounds else {
+    let Some((x0, y0, x1, y1)) = bounds else {
         return;
     };
     let (w, h) = (out.width, out.height);
     for y in y0..y1 {
         for x in x0..x1 {
-            let top = frame.get(x, y);
+            let top = image.get(x, y);
             if top.a <= 0.0 {
                 continue;
             }
@@ -437,18 +612,115 @@ fn composite_frame(
     }
 }
 
+/// The integral rectangle of the canvas a fitted `source` covers (the
+/// original's `image.extent ∩ frame`), for the mask's "only where there's
+/// picture" rule.
+fn picture_rect(source: &Frame, canvas_width: u32, canvas_height: u32, fit: FitMode) -> PictureRect {
+    let placement = fit_placement(source.width, source.height, canvas_width, canvas_height, fit);
+    let x0 = placement.left.floor().max(0.0) as i64;
+    let y0 = placement.top.floor().max(0.0) as i64;
+    let x1 = (placement.left + placement.width)
+        .ceil()
+        .min(canvas_width as f32) as i64;
+    let y1 = (placement.top + placement.height)
+        .ceil()
+        .min(canvas_height as f32) as i64;
+    PictureRect {
+        x: x0,
+        y: y0,
+        width: (x1 - x0).max(0) as u32,
+        height: (y1 - y0).max(0) as u32,
+    }
+}
+
+/// A hash of everything a mask bitmap depends on.
+fn mask_key(mask: &editroom_project::ClipMask, canvas: (u32, u32), picture: Option<PictureRect>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (
+        mask.x.to_bits(),
+        mask.y.to_bits(),
+        mask.width.to_bits(),
+        mask.height.to_bits(),
+        mask.rotation.to_bits(),
+        mask.feather.to_bits(),
+        mask.corners.to_bits(),
+        mask.keep_outside,
+    )
+        .hash(&mut hasher);
+    canvas.hash(&mut hasher);
+    picture.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The mask bitmap for `layer`, computed once per (mask, canvas, picture).
+fn mask_bitmap(masks: &mut MaskCache, layer: &RenderLayer, width: u32, height: u32, picture: Option<PictureRect>) -> Rc<Vec<f32>> {
+    let Some(mask) = layer.effects.active_mask() else {
+        return Rc::new(vec![1.0; width as usize * height as usize]);
+    };
+    let key = mask_key(mask, (width, height), picture);
+    if let Some(hit) = masks.get(&key) {
+        return Rc::clone(hit);
+    }
+    let coverage = Rc::new(mask_coverage(mask, width, height, picture));
+    if masks.len() >= MAX_CACHED_MASKS {
+        masks.clear();
+    }
+    masks.insert(key, Rc::clone(&coverage));
+    coverage
+}
+
+/// Green screen and mask, cut into the clip's own fitted picture before it
+/// is moved (the original applies them in this order).
+fn cut_effects(
+    masks: &mut MaskCache,
+    image: &mut Frame,
+    layer: &RenderLayer,
+    width: u32,
+    height: u32,
+    picture: Option<PictureRect>,
+) {
+    if let Some(key) = layer.effects.active_green_screen() {
+        apply_chroma_key(image, key);
+    }
+    if layer.effects.active_mask().is_some() {
+        let coverage = mask_bitmap(masks, layer, width, height, picture);
+        apply_mask(image, &coverage);
+    }
+}
+
+/// What is drawn on the clip's picture once it has been placed, in the
+/// original's order: grain before the grade (as film's is in the picture
+/// before it is printed), then the colour passes, then its shadow under
+/// what's showing of it.
+fn finish_placed(
+    mut placed: Frame,
+    layer: &RenderLayer,
+    t: f64,
+    height: u32,
+    ops: &PixelOps,
+) -> Frame {
+    if let Some(grain) = layer.effects.active_grain() {
+        apply_grain(&mut placed, grain, t, height);
+    }
+    ops.apply_frame(&mut placed);
+    if let Some(shadow) = layer.effects.active_drop_shadow() {
+        placed = apply_drop_shadow(&placed, shadow, height as f32 / 1080.0);
+    }
+    placed
+}
+
 /// Places a source frame on the canvas under the layer's fit and transform
 /// and composites it pixel by pixel (inverse mapping, bilinear sampling).
 #[allow(clippy::too_many_arguments)]
 fn composite_media(
     out: &mut Frame,
     source: &Frame,
-    layer: &RenderLayer,
     tf: TransformSpec,
-    fit: crate::reframe::FitMode,
+    fit: FitMode,
     opacity: f32,
     wipe: Option<&(f32, WipeSpec)>,
-    grade: Option<&BakedGrade>,
+    blend: BlendMode,
+    ops: &PixelOps,
 ) {
     let (cw, ch) = (out.width as f32, out.height as f32);
     if tf.scale.abs() < 1e-6 {
@@ -465,7 +737,7 @@ fn composite_media(
     // layer replaces every canvas pixel outright, so no inverse mapping,
     // bilinear sampling or base read is needed — just grade and store.
     if wipe.is_none()
-        && layer.blend == BlendMode::Normal
+        && blend == BlendMode::Normal
         && opacity >= 0.999
         && tf.x == 0.0
         && tf.y == 0.0
@@ -481,19 +753,21 @@ fn composite_media(
             let quant = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             let src = source.data.as_chunks::<4>().0;
             let dst = out.data.as_chunks_mut::<4>().0;
+            if ops.is_none() {
+                out.data.copy_from_slice(&source.data);
+                return;
+            }
             for (out_px, s) in dst.iter_mut().zip(src.iter()) {
-                let mut b = f32::from(s[0]) * INV;
-                let mut g = f32::from(s[1]) * INV;
-                let mut r = f32::from(s[2]) * INV;
-                if let Some(baked) = grade {
-                    let graded = baked.sample([r, g, b]);
-                    r = graded[0];
-                    g = graded[1];
-                    b = graded[2];
-                }
-                out_px[0] = quant(b);
-                out_px[1] = quant(g);
-                out_px[2] = quant(r);
+                let mut sample = Rgba {
+                    b: f32::from(s[0]) * INV,
+                    g: f32::from(s[1]) * INV,
+                    r: f32::from(s[2]) * INV,
+                    a: 1.0,
+                };
+                ops.apply(&mut sample);
+                out_px[0] = quant(sample.b);
+                out_px[1] = quant(sample.g);
+                out_px[2] = quant(sample.r);
                 out_px[3] = 255;
             }
             return;
@@ -577,17 +851,12 @@ fn composite_media(
             if sample.a <= 0.0 {
                 continue;
             }
-            if let Some(baked) = grade {
-                let graded = baked.sample([sample.r, sample.g, sample.b]);
-                sample.r = graded[0];
-                sample.g = graded[1];
-                sample.b = graded[2];
-            }
+            ops.apply(&mut sample);
             let base = out.get(x, y);
             out.set(
                 x,
                 y,
-                composite_pixel(base, sample, opacity * coverage, layer.blend),
+                composite_pixel(base, sample, opacity * coverage, blend),
             );
         }
     }
