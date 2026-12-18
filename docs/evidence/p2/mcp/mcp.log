@@ -1,5 +1,5 @@
 # editroom-mcp smoke evidence
-# HEAD 10d08cf (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
+# HEAD 895b5b5 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
 # reproduce: scripts/mcp-smoke.sh
 # client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
 # server: editroom-mcp --http new --port 0 --save <work>/autosave.room
@@ -57,22 +57,49 @@
 #   editroom-mcp: tools/call export -> ok
 #   editroom-mcp: tools/call export -> error: export failed to start: unsupported: export target <work>/smoke.mp4 already exists; choose
 #   editroom-mcp: tools/call export_status -> ok
-#   editroom-mcp: tools/call set_grade -> error: set_grade is unsupported in this build: the editor core does not model clip grades yet (no Editor::set_grade); listed for core-parity.
-#   editroom-mcp: tools/call get_grade -> error: get_grade is unsupported in this build: the editor core does not model clip grades yet: the raw `grade` field is preserved in the project document, but there is
-#   editroom-mcp: tools/call move_clip -> error: move_clip is unsupported in this build: Editor::move_clips: the project crate has no move operation yet; listed for core-parity.
-#   editroom-mcp: tools/call move_clips -> error: move_clip is unsupported in this build: Editor::move_clips: the project crate has no move operation yet; listed for core-parity.
-#   editroom-mcp: tools/call duplicate -> error: duplicate is unsupported in this build: no Editor::duplicate_clip yet for clip <uuid>; listed for core-parity.
-#   editroom-mcp: tools/call detach_audio -> error: detach_audio is unsupported in this build: no Editor::detach_audio yet for clip <uuid> (the project has no unlink operation expose
-#   editroom-mcp: tools/call freeze_frame -> error: freeze_frame is unsupported in this build: no Editor::freeze_frame yet for clip <uuid>; listed for core-parity.
-#   editroom-mcp: tools/call add_text -> error: add_text is unsupported in this build: no Editor::add_text yet: the project model has title clips, but the editor core cannot create one; listed for core-parity
-#   editroom-mcp: tools/call set_speed -> error: set_speed is unsupported in this build: no Editor::set_speed yet for clip <uuid>; listed for core-parity.
-#   editroom-mcp: tools/call add_transition -> error: add_transition is unsupported in this build: no Editor transition API yet for clip <uuid>; listed for core-parity.
+#   editroom-mcp: tools/call set_grade -> ok
+#   editroom-mcp: tools/call get_grade -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call move_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call move_clips -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call duplicate -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call detach_audio -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call freeze_frame -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_title -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_speed -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_transition -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_transform -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_effects -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_speed_ramp -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call reverse_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_track -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_sequence -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call get_clip -> error: invalid clip id: `not-a-uuid` is not a UUID
 #   editroom-mcp: tools/call get_clip -> error: No clip with id <uuid>; list_clips lists them.
 #   editroom-mcp: tools/call get_clip -> error: clip index 99 is out of range (the project has 4 clips)
 #   editroom-mcp: tools/call trim_clip -> error: give start and/or end (or edge and to)
 #   editroom-mcp: tools/call split_clip -> error: 9s isn't inside the clip (0–1.2)
-#   editroom-mcp: tools/call add_clip -> error: add_clip is unsupported in this build: start 7s is not available: Editor::append_to_timeline only places a clip at the end of its track (2.5s on V1); the editor
+#   editroom-mcp: tools/call add_clip -> error: source_start 0s + duration 999s is longer than clip-a (12s available)
 #   editroom-mcp: tools/call import_media -> error: No file at /nonexistent/editroom-mcp-smoke.mp4
 #   editroom-mcp: tools/call no_such_tool -> JSON-RPC error -32602: Unknown tool: no_such_tool
 #   editroom-mcp: tools/call no_such_tool -> JSON-RPC error -32602: Unknown tool: no_such_tool
@@ -113,7 +140,7 @@ PASS search_media said query
 PASS search_media('said') returns nothing with a transcript note
 PASS add_clip places clip-a on V1 with duration 3.0
 PASS add_clip makes a linked video+audio pair on V1/A1, 3.0 s
-PASS add_clip records append + tail-trim undo steps
+PASS add_clip places in one undo step (duration applied on placement)
 PASS list_clips after add_clip
 PASS list_clips shows 2 clips
 PASS get_clip by id
@@ -184,22 +211,68 @@ PASS exported duration is about the 2.5 s timeline
 PASS export refuses an existing file without overwrite
 PASS export_status
 PASS export_status lists the finished export
-PASS set_grade reports unsupported
-PASS get_grade reports unsupported
-PASS move_clip reports unsupported
-PASS move_clips reports unsupported
-PASS duplicate reports unsupported
-PASS detach_audio reports unsupported
-PASS freeze_frame reports unsupported
-PASS add_text reports unsupported
-PASS set_speed reports unsupported
-PASS add_transition reports unsupported
+PASS set_grade sets look and exposure
+PASS set_grade changes the clip
+PASS get_grade reads the grade back
+PASS get_grade returns the look and exposure
+PASS undo set_grade
+PASS move_clip moves a clip
+PASS move_clip changes the project
+PASS undo move_clip
+PASS move_clips moves clips
+PASS move_clips changes the project
+PASS undo move_clips
+PASS duplicate copies a clip
+PASS duplicate reports a change
+PASS undo duplicate
+PASS detach_audio runs
+PASS detach_audio reports a change
+PASS undo detach_audio
+PASS freeze_frame inserts a freeze
+PASS freeze_frame reports a change
+PASS undo freeze_frame
+PASS add_text adds a title
+PASS add_text reports a change
+PASS undo add_text
+PASS add_title adds a title
+PASS add_title reports a change
+PASS undo add_title
+PASS set_speed changes speed
+PASS set_speed reports a change
+PASS undo set_speed
+PASS add_transition sets a dissolve
+PASS add_transition reports a change
+PASS undo add_transition
+PASS set_transform sets scale
+PASS set_transform reports a change
+PASS undo set_transform
+PASS set_effects sets grain
+PASS set_effects reports a change
+PASS undo set_effects
+PASS set_speed_ramp sets a ramp
+PASS set_speed_ramp reports a change
+PASS undo set_speed_ramp
+PASS reverse_clip reverses
+PASS reverse_clip reports a change
+PASS undo reverse_clip
+PASS add_track adds a video track
+PASS add_track reports a change
+PASS undo add_track
+PASS set_sequence resizes
+PASS set_sequence reports a change
+PASS undo set_sequence
+PASS add_clip at an arbitrary start
+PASS add_clip places at start 7.0
+PASS undo placed add_clip
+PASS add_clip with source_start
+PASS add_clip honours source_start 0.5
+PASS undo sourced add_clip
 PASS get_clip with a bad UUID is rejected
 PASS get_clip with an unknown id is rejected
 PASS get_clip with an out-of-range index is rejected
 PASS trim_clip without an edge is rejected
 PASS split_clip outside the clip is rejected
-PASS add_clip with a non-append start reports unsupported
+PASS add_clip with a duration longer than the media is rejected
 PASS import_media with a missing path is rejected
 PASS unknown tool returns JSON-RPC -32602
 PASS unknown tool error carries code -32602
@@ -220,4 +293,4 @@ PASS stdio export finishes and writes stdio-out.mp4
 PASS stdio project has 4 clips and 1 marker
 PASS stdio bridge exits 0 on EOF
 PASS stdio stderr carries the startup log, stdout stayed protocol-only
-MCP SMOKE OK: 137 checks passed
+MCP SMOKE OK: 183 checks passed

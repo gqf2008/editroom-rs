@@ -3,7 +3,7 @@
 本目录由 `scripts/magic-evidence.sh` 一条命令重建：生成测试素材 → 构建 `editroom-app` 与 `editroom-magic` →
 用 `editroom-app --new --import … --append --save` 建基础工程（3 视频 + 音乐）→ 本地规则规划器 dry-run
 → apply 保存 `.room` → 可导出的提示词导出 mp4 并 ffprobe。完整转录（精确 argv、退出码、stderr/stdout）在
-[`magic.log`](magic.log)。证据生成时 HEAD 为 `38d2037`，会话状态 `unlocked`。
+[`magic.log`](magic.log)。证据生成时 HEAD 为 `895b5b5`，会话状态 `unlocked`。
 
 ## 自然语言 → 编辑 → 结果 闭环
 
@@ -24,25 +24,25 @@
 规划出的步骤（每步一行：动作、目标、参数 + 依赖/时间）：
 
 ```text
- 1. [Delete] Delete clip-a (4b3f9838), clip-a (7142e4f5), clip-b (6eaf1833), clip-b (f33094e2), clip-c (f63ea068), clip-c (be0c63c3), music (c6e26be3) (leave gap)
+ 1. [Delete] Delete clip-a (18be9539), clip-a (aa79c006), clip-b (aee895b5), clip-b (d11de92f), clip-c (12c8d051), clip-c (c032b093), music (b025ffb7) (leave gap)
  2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)
  3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)
- 4. [Dissolve] Add Dissolve (0.5s) into ecc7f626  (after: 2, 3)  (at: 0.64s)
+ 4. [Dissolve] Add Dissolve (0.5s) into 56d6a5f5  (after: 2, 3)  (at: 0.64s)
  5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)
- 6. [Dissolve] Add Dissolve (0.5s) into 18250bb5  (after: 5)  (at: 1.60s)
+ 6. [Dissolve] Add Dissolve (0.5s) into 2dd6d6b4  (after: 5)  (at: 1.60s)
  7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)
- 8. [Dissolve] Add Dissolve (0.5s) into 1847a55f  (after: 7)  (at: 2.56s)
+ 8. [Dissolve] Add Dissolve (0.5s) into 4562782d  (after: 7)  (at: 2.56s)
  9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)
-10. [Dissolve] Add Dissolve (0.5s) into 39cea68e  (after: 9)  (at: 3.52s)
-11. [Fade out] Fade out 39cea68e over 0.6s  (after: 10)  (at: 3.98s)
+10. [Dissolve] Add Dissolve (0.5s) into 417da9ff  (after: 9)  (at: 3.52s)
+11. [Fade out] Fade out 417da9ff over 0.6s  (after: 10)  (at: 3.98s)
 12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s
-13. [Trip] Type "Trip" into title f35d876f  (after: 12)  (at: 0.50s)
-14. [Fade in] Fade in f35d876f over 0.4s  (after: 13)  (at: 0.80s)
-15. [Fade out] Fade out f35d876f over 0.5s  (after: 14)  (at: 1.02s)
+13. [Trip] Type "Trip" into title 01b1f38b  (after: 12)  (at: 0.50s)
+14. [Fade in] Fade in 01b1f38b over 0.4s  (after: 13)  (at: 0.80s)
+15. [Fade out] Fade out 01b1f38b over 0.5s  (after: 14)  (at: 1.02s)
 16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s
-17. [Fade in] Fade in e08e0095 over 0.3s  (after: 16)  (at: 0.50s)
-18. [Fade out] Fade out e08e0095 over 0.8s  (after: 17)  (at: 0.72s)
-19. [−2 dB] Set gain of e08e0095 to -2.0 dB  (after: 18)  (at: 0.94s)
+17. [Fade in] Fade in 914f8516 over 0.3s  (after: 16)  (at: 0.50s)
+18. [Fade out] Fade out 914f8516 over 0.8s  (after: 17)  (at: 0.72s)
+19. [−2 dB] Set gain of 914f8516 to -2.0 dB  (after: 18)  (at: 0.94s)
 20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)
 ```
 
@@ -53,7 +53,7 @@
 ```
 
 - 应用：`changed=true`，一步撤销；保存 `export.room`。
-- 导出：`magic.mp4`，strategy `reencode:h264_videotoolbox`，2.09 s，输出时长 10.000 s。
+- 导出：`magic.mp4`，strategy `reencode:h264_videotoolbox`，15.31 s，输出时长 10.000 s。
 - `ffprobe` 原始输出（`ffprobe.txt`）：
 
 ```text
@@ -73,15 +73,36 @@ avg_frame_rate=0/0
 duration=10.000000
 format_name=mov,mp4,m4a,3gp,3g2,mj2
 duration=10.000000
-size=652410
-bit_rate=521928
+size=638526
+bit_rate=510820
 ```
 
-### 完整提示词的导出尝试
+### 完整提示词的导出（含标题与转场）
 
-P1 的 `editroom-export` 拒绝对文本片段/转场导出（`ExportError::Unsupported`；合成器由 P2 的 `editroom-render` 提供），
-所以 `magic.room` 的 `--export` 尝试会失败并以退出码 1 + 明确原因记录在 `magic.log` 的 `full-export-attempt` 段；
-这不是静默失败，也不影响自然语言 → 编辑 → 结果的闭环（可导出提示词已经导出并用 ffprobe 校验）。
+- `magic --open magic.room --export magic-full.mp4` 经 `editroom-editor` 的合成导出（`start_composed_export_from_settings` → editroom-render 合成器）+ ffmpeg：
+  strategy `reencode:h264_videotoolbox`，输出时长 10.000 s，16.01 s。
+- `ffprobe` 原始输出（`ffprobe-full.txt`）：
+
+```text
+codec_name=h264
+codec_type=video
+width=1080
+height=1920
+r_frame_rate=30/1
+avg_frame_rate=30/1
+duration=10.000000
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+r_frame_rate=0/0
+avg_frame_rate=0/0
+duration=10.000000
+format_name=mov,mp4,m4a,3gp,3g2,mj2
+duration=10.000000
+size=836241
+bit_rate=668992
+```
 
 ### 提示词历史
 
@@ -113,12 +134,7 @@ scripts/magic-evidence.sh
 
 ## 未验证 / 局限
 
-- **`Editor` 内的一步撤销未实现**：`editroom-editor::Editor` 没有公开的「整体替换 project」入口，
-  `apply_plan(&mut Editor, &plan)` 只能走现有公开 API（追加到轨尾、trim、split、delete、gain、marker、
-  轨静音、in/out），每个成功的 Editor 调用各占一步撤销，grade/look/transition/speed/标题文本/画幅/定帧/
-  zoom/move 等步骤报告为 `unsupported` 并给出原因（`editroom-magic` 的 `apply` 模块测试覆盖）；
-  需要 core-parity 在 `editroom-editor` 提供 `Editor::apply_project(Project, label)` 或等价的 `edit_with`。
-  本证据的 apply 走的是 Project 草稿 + `History` 一步撤销路径（`apply_plan_with_history`，单测覆盖）。
+- **Magic apply 路径**：`Editor::apply_project(Project, label)` 已在 editroom-editor 提供，`apply_plan(&mut Editor, &plan)` 把整份草稿作为一步撤销装入 Editor，24 种 `MagicEdit` 全部生效（`editroom-magic` 的 `apply` 单测覆盖）；本证据的 CLI apply 走 Project 草稿 + `History` 一步撤销路径（`apply_plan_with_history`），两条路径产出同一目标工程。
 - **远端 HTTPS provider 未对真实服务调用**：`ureq =2.12.1` + `rustls 0.23`（+ ring / webpki-roots）提供 TLS，
   默认 `https://api.openai.com` / `https://api.anthropic.com` 的 URL 构造、开关与 key 注入有单测（mock HTTP 与
   https URL 校验；未向收费服务发请求，遵守 Owner「不调用付费 AI 服务」）；真实远端响应未实测。

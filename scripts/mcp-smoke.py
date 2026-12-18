@@ -333,9 +333,9 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                   and audio_piece.get("duration") == 3.0
                   and video_piece.get("linked_to") == audio_piece.get("id")
                   and audio_piece.get("linked_to") == video_piece.get("id"))
-        log.check("add_clip records append + tail-trim undo steps",
-                  added.get("undo_steps") == 2
-                  and added.get("undo_labels") == ["Add to Timeline", "Trim"])
+        log.check("add_clip places in one undo step (duration applied on placement)",
+                  added.get("undo_steps") == 1
+                  and added.get("undo_labels") == ["Add to Timeline"])
         video_id = video_piece.get("id", "")
         audio_id = audio_piece.get("id", "")
 

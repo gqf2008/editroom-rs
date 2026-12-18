@@ -553,6 +553,7 @@ pub use mixer::
  pub fn add_track(&mut self, kind: TrackKind) -> Result<TrackId, EditorError>
  pub fn all_captioned(&self, selection: &[ClipId]) -> bool
  pub fn append_to_timeline(
+ pub fn apply_project(
  pub fn audio_levels(&self, clip: ClipId) -> Option<(f64, f64)>
  pub fn backend(&self) -> Option<VideoBackend>
  pub fn begin_group(
@@ -591,6 +592,7 @@ pub use mixer::
  pub fn frame(&self) -> Option<&StillFrame>
  pub fn frame(&self) -> Option<Arc<BgraFrame>>
  pub fn freeze_frame(
+ pub fn from_settings(
  pub fn group(&self) -> &[ClipId]
  pub fn history(&self) -> &History
  pub fn import_probed(
@@ -605,6 +607,7 @@ pub use mixer::
  pub fn library(&self) -> Vec<LibraryItem<'_>>
  pub fn match_sequence(&mut self, asset: AssetId) -> Result<(), EditorError>
  pub fn matchable_asset(&self, selection: &[ClipId]) -> Option<AssetId>
+ pub fn mean_abs_diff(&self, other: &PreviewFrame) -> Option<f64>
  pub fn missing_assets(&self) -> Vec<AssetId>
  pub fn move_clips_with(
  pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError>
@@ -622,6 +625,7 @@ pub use mixer::
  pub fn poll_jobs(&mut self) -> usize
  pub fn position(&self) -> Duration
  pub fn prepare_save(&self, path: &Path) -> Result<SavePrepared, EditorError>
+ pub fn preview_notes(&self) -> Vec<String>
  pub fn progress(&self) -> f64
  pub fn project_path(&self) -> Option<&Path>
  pub fn project(&self) -> &Project
@@ -633,6 +637,7 @@ pub use mixer::
  pub fn rename_track(&mut self, track: TrackId, name: &str) -> Result<(), EditorError>
  pub fn render_plan_with(&self, settings: &ExportSettings) -> RenderPlan
  pub fn render_plan(&self) -> RenderPlan
+ pub fn render_preview_at(&mut self, t: f64) -> Result<PreviewFrame, EditorError>
  pub fn request_filmstrip(&mut self, clip: ClipId, max_frames: usize, height: u32)
  pub fn request_frame(&mut self, t: f64)
  pub fn request_thumbnail(&mut self, asset: AssetId, max_width: u32)
@@ -656,6 +661,7 @@ pub use mixer::
  pub fn set_fps(&mut self, fps: f64) -> Result<(), EditorError>
  pub fn set_grade(
  pub fn set_hdr(&mut self, on: bool) -> Result<(), EditorError>
+ pub fn set_in_out(
  pub fn set_in_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
  pub fn set_loudness_target(&mut self, target: Option<f64>) -> Result<(), EditorError>
  pub fn set_out_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
@@ -671,6 +677,8 @@ pub use mixer::
  pub fn snap(&self, t: f64, targets: &[f64]) -> Option<(f64, f64)>
  pub fn split_at(&mut self, t: f64, selection: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn split(&mut self, clip: ClipId, at: f64) -> Result<Vec<ClipId>, EditorError>
+ pub fn start_composed_export_from_settings(
+ pub fn start_composed_export(
  pub fn start_export_with(
  pub fn start_export(&mut self, output: PathBuf) -> Result<ExportJob, EditorError>
  pub fn stats(&self) -> PlayerStats
@@ -680,6 +688,7 @@ pub use mixer::
  pub fn time(&self, x: f64) -> f64
  pub fn timeline_snapshot(&self) -> TimelineSnapshot
  pub fn title(&self) -> &str
+ pub fn to_bgra_frame(&self, t: f64) -> editroom_media::BgraFrame
  pub fn toggle_captions(&mut self, selection: &[ClipId]) -> Result<usize, EditorError>
  pub fn trim_group(&mut self, clips: &[ClipId], edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError>
@@ -690,10 +699,13 @@ pub use mixer::
  pub fn with_kind(mut self, kind: TrimKind) -> TrimDrag
  pub fn write(self) -> Result<SavePrepared, EditorError>
  pub fn x(&self, t: f64) -> f64
+ pub(crate) fn finish(&self, outcome: Result<ExportReport, EditorError>)
  pub(crate) fn forget_where(&mut self, keep: impl Fn(&JobKey) -> bool)
  pub(crate) fn from_frames(frames: Vec<BgraFrame>, max_frames: usize, height: u32) -> Filmstrip
+ pub(crate) fn from_state(state: Arc<ExportState>) -> ExportJob
  pub(crate) fn invalidate_asset(&mut self, asset: AssetId)
  pub(crate) fn new() -> Visuals
+ pub(crate) fn new(output: PathBuf) -> ExportState
  pub(crate) fn put_waveform_for_test(
  pub(crate) fn shutdown(&mut self, deadline: Instant)
  pub(crate) fn shutdown(&self, deadline: Instant)
@@ -768,12 +780,14 @@ pub fn snap_targets(timeline: &TimelineSnapshot, excluding: &[ClipId]) -> Vec<f6
 pub fn snapshot(project: &Project) -> TimelineSnapshot
 pub fn standard_fps(fps: f64) -> f64
 pub mod commands;
+pub mod composed;
 pub mod document;
 pub mod error;
 pub mod export_job;
 pub mod import;
 pub mod interaction;
 pub mod playback;
+pub mod preview;
 pub mod project_io;
 pub mod timeline_map;
 pub mod visuals;
@@ -783,6 +797,7 @@ pub struct CommandContext
 pub struct CommandId(pub &'static str);
 pub struct CommandOutcome
 pub struct CommandSpec
+pub struct ComposedExportOptions
 pub struct Editor
 pub struct ExportJob
 pub struct Filmstrip
@@ -791,6 +806,7 @@ pub struct JobError
 pub struct LibraryItem<'a>
 pub struct MarkerRow
 pub struct Playback
+pub struct PreviewFrame
 pub struct Rect
 pub struct RowGeometry
 pub struct SavePrepared
@@ -804,6 +820,7 @@ pub struct TrimEdit
 pub struct TrimStep
 pub type MarkerId
 pub use commands::
+pub use composed::ComposedExportOptions;
 pub use document::
 pub use editroom_export::
 pub use editroom_media::
@@ -811,6 +828,7 @@ pub use editroom_project::
 pub use error::EditorError;
 pub use export_job::ExportJob;
 pub use import::
+pub use preview::PreviewFrame;
 pub use project_io::
 pub use timeline_map::
 pub use visuals::
@@ -833,8 +851,10 @@ pub(crate) fn try_spawn(
 pub(crate) fn unlocked_in_order(
 pub(crate) fn write_project_atomic(project: &Project, path: &Path) -> Result<(), EditorError>
 pub(crate) struct ExitSignal
+pub(crate) struct ExportState
 pub(crate) struct FrameJob
 pub(crate) struct Pool
+pub(crate) struct PreviewCache
 pub(crate) struct Tracked
 pub(crate) struct VisualJob
 pub(crate) struct Visuals
@@ -855,6 +875,7 @@ pub enum Container
 pub enum ExportError
 pub enum Shape
 pub enum Strategy
+pub fn audio_render_plan(
 pub fn encoders(ffmpeg: &Path) -> Result<BTreeMap<String, ()>>
 pub fn export(
 pub fn exporter_capability() -> String
@@ -1712,6 +1733,7 @@ pub(crate) fn new_clip(
  pub fn is_3d(&self) -> bool
  pub fn is_media(&self) -> bool
  pub fn is_neutral(&self) -> bool
+ pub fn is_webm(self) -> bool
  pub fn key(self) -> &'static str
  pub fn layer(&self, id: &str) -> Option<&RenderLayer>
  pub fn load(path: &Path) -> Result<CubeLut, LutError>
@@ -1748,6 +1770,7 @@ pub(crate) fn new_clip(
  pub fn transparent(width: u32, height: u32) -> Frame
  pub fn try_filled(width: u32, height: u32, color: Rgba) -> Result<Frame, RenderError>
  pub(crate) fn get_or_rasterize(
+pub const CAPTION_OUTLINE_WIDTH: f32
 pub const MAX_1D_SIZE: usize
 pub const MAX_3D_SIZE: usize
 pub const MAX_CUBE_BYTES: u64
@@ -1764,11 +1787,16 @@ pub enum RenderError
 pub enum TextAlign
 pub enum TransitionKind
 pub enum WipeDirection
+pub fn available_audio_encoders(ffmpeg: &Path) -> Result<Vec<String>>
 pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>>
 pub fn available_font_paths() -> Vec<PathBuf>
 pub fn builtin_look_names() -> &'static [&'static str]
+pub fn caption_active_word(block: &CaptionBlock, t: f64) -> Option<usize>
+pub fn caption_text_spec(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<TextSpec>
+pub fn caption_text(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<String>
 pub fn checked_bgra_len(width: u32, height: u32) -> Option<usize>
 pub fn compare_exported_frame(
+pub fn composite_captions(
 pub fn composite_pixel(base: Rgba, top: Rgba, opacity: f32, mode: BlendMode) -> Rgba
 pub fn container_extension(container: Container) -> &'static str
 pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<DecodedAlphaFrame>
@@ -1795,15 +1823,19 @@ pub fn parse_grade(value: Option<&Value>) -> GradeParams
 pub fn parse_text(value: Option<&Value>) -> TextSpec
 pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool
 pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe>
+pub fn reframe_centered(
 pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame
 pub fn render_spec_from_project(project: &Project) -> Result<RenderSpec>
 pub fn scale_to_fit(src: &Frame, width: u32, height: u32, fit: FitMode) -> Frame
+pub fn select_audio_encoder(
+pub fn select_encoder_for(
 pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)>
 pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Result<Frame>
 pub fn validate_render_spec(spec: &RenderSpec) -> Result<()>
 pub fn wipe_coverage(
 pub mod alpha;
 pub mod blend;
+pub mod captions;
 pub mod color;
 pub mod compositor;
 pub mod error;
@@ -1830,6 +1862,7 @@ pub struct GradeParams
 pub struct MediaProvider
 pub struct NoFrames;
 pub struct Placement
+pub struct ReframeOutput
 pub struct ReframeSpec
 pub struct RenderLayer
 pub struct RenderSpec
@@ -1848,6 +1881,7 @@ pub trait FrameProvider
 pub type Result<T>
 pub use alpha::
 pub use blend::
+pub use captions::
 pub use color::
 pub use compositor::
 pub use error::
