@@ -120,18 +120,22 @@ fi
 
 image_source="existing files in $MEDIA"
 if command -v sips >/dev/null 2>&1 && [ -f "/System/Library/Desktop Pictures/.thumbnails/Big Sur Coastline.heic" ]; then
-  for pair in "Big Sur Coastline:coast" "Big Sur Mountains:mountain" "Catalina Sunset:sunset"; do
+  for pair in "Big Sur Coastline:coast" "Big Sur Mountains:mountain" \
+    "Big Sur Night Grasses:night" "Catalina Sunset:sunset"; do
     src="${pair%%:*}"; dst="${pair##*:}"
     sips -s format jpeg -Z 1024 "/System/Library/Desktop Pictures/.thumbnails/$src.heic" \
       --out "$MEDIA/$dst.jpg" >/dev/null 2>&1 || true
   done
-  if [ -f "$MEDIA/coast.jpg" ] && [ -f "$MEDIA/mountain.jpg" ] && [ -f "$MEDIA/sunset.jpg" ]; then
-    image_source="macOS Desktop Pictures thumbnails (coast/mountain/sunset)"
+  if [ -f "$MEDIA/coast.jpg" ] && [ -f "$MEDIA/mountain.jpg" ] &&
+    [ -f "$MEDIA/night.jpg" ] && [ -f "$MEDIA/sunset.jpg" ]; then
+    image_source="macOS Desktop Pictures thumbnails (coast/mountain/night/sunset)"
   fi
 fi
-if [ ! -f "$MEDIA/coast.jpg" ] || [ ! -f "$MEDIA/mountain.jpg" ] || [ ! -f "$MEDIA/sunset.jpg" ]; then
+if [ ! -f "$MEDIA/coast.jpg" ] || [ ! -f "$MEDIA/mountain.jpg" ] ||
+  [ ! -f "$MEDIA/night.jpg" ] || [ ! -f "$MEDIA/sunset.jpg" ]; then
   ffmpeg -y -loglevel error -f lavfi -i "color=c=0x2a6fb0:s=640x360" -frames:v 1 "$MEDIA/coast.jpg"
   ffmpeg -y -loglevel error -f lavfi -i "color=c=0x5a7d4a:s=640x360" -frames:v 1 "$MEDIA/mountain.jpg"
+  ffmpeg -y -loglevel error -f lavfi -i "color=c=0x101820:s=640x360" -frames:v 1 "$MEDIA/night.jpg"
   ffmpeg -y -loglevel error -f lavfi -i "color=c=0xc86a3a:s=640x360" -frames:v 1 "$MEDIA/sunset.jpg"
   image_source="ffmpeg solid-colour fallback"
 fi
@@ -408,6 +412,24 @@ METRICS_PY
   fi
 fi
 
+# ---- CLIP wrapper on four still images (timing + raw tags, logged) --------
+if [ "$USE_CLIP" -eq 1 ] && [ -x "$CLIP_PYTHON" ] && [ -f "$CLIP_MODEL_DIR/onnx/model_quantized.onnx" ]; then
+  : > "$OUT/clip-4images.log"
+  for image in coast mountain night sunset; do
+    [ -f "$MEDIA/$image.jpg" ] || continue
+    {
+      printf '== %s.jpg\n' "$image"
+      printf 'command: %s %s --model-dir %s --input %s --duration 0 --times "" --frames 1\n' \
+        "$CLIP_PYTHON" "$CLIP_SCRIPT" "$CLIP_MODEL_DIR" "$MEDIA/$image.jpg"
+      /usr/bin/time -p "$CLIP_PYTHON" "$CLIP_SCRIPT" --model-dir "$CLIP_MODEL_DIR" \
+        --input "$MEDIA/$image.jpg" --duration 0 --times "" --frames 1
+      rc=$?
+      printf 'exit=%s\n' "$rc"
+    } >> "$OUT/clip-4images.log" 2>&1
+  done
+  cat "$OUT/clip-4images.log"
+fi
+
 # ---- collect evidence -----------------------------------------------------
 cp "$OUT"/run-*.log "$EVIDENCE_DIR/" 2>/dev/null || true
 cp "$OUT"/run-*.err "$EVIDENCE_DIR/" 2>/dev/null || true
@@ -422,7 +444,7 @@ for label in degraded-empty degraded-switches-off degraded-missing degraded-corr
 done
 cp "$SETTINGS"/*.json "$EVIDENCE_DIR/" 2>/dev/null || true
 for file in "$OUT"/direct-*.srt "$OUT"/direct-*.vtt "$OUT"/direct-*.txt "$OUT"/direct-*.json \
-  "$OUT"/direct-*.metrics.txt; do
+  "$OUT"/direct-*.metrics.txt "$OUT"/clip-4images.log; do
   [ -f "$file" ] || continue
   cp "$file" "$EVIDENCE_DIR/outputs/" || FAILED=1
 done
@@ -500,4 +522,5 @@ done
 } > "$EVIDENCE_DIR/bench-summary.txt"
 
 echo "evidence written to $EVIDENCE_DIR"
+printf 'analysis-real-bench exit=%s\n' "$FAILED"
 exit "$FAILED"
