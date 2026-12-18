@@ -41,7 +41,17 @@ pub struct VideoDecoder {
     sec_per_tick: f64,
     info: MediaInfo,
     requested_backend: VideoBackend,
+    /// Why VideoToolbox is not in use, when it was requested; set either at
+    /// open (device creation failed, hwaccel did not engage) or at the
+    /// first decoded frame (frames came back as software).
     fallback_reason: Option<String>,
+    /// `Some(true)` once frames have come back as hardware frames, `Some`
+    /// overall once the hwaccel question is settled.
+    hw_engaged: Option<bool>,
+    /// Stream-level colour description, the fallback for hardware readback
+    /// frames, which often lose the per-frame tagging.
+    stream_space: Space,
+    stream_full_range: bool,
     /// The scaler and the exact input description it was built for; rebuilt
     /// whenever a frame no longer matches (format, size or colour change).
     scaler: Option<scaling::Context>,
@@ -82,9 +92,9 @@ struct ScalerKey {
 
 impl VideoDecoder {
     /// Opens the file's video stream. With `VideoBackend::VideoToolbox` the
-    /// decoder still reports `backend() == Software` in step 1 and
-    /// `fallback_reason()` explains why; opening never fails because of the
-    /// request alone.
+    /// decoder tries FFmpeg's hwaccel; when the device, the format callback
+    /// or the decoder refuses (unsupported codec/profile/bit depth), it
+    /// falls back to software and `fallback_reason()` explains why.
     pub fn open(path: &std::path::Path, backend: VideoBackend) -> Result<VideoDecoder> {
         let info = probe(path)?;
         if info.video.is_none() {
@@ -95,14 +105,20 @@ impl VideoDecoder {
         }
 
         let rotation = info.video.as_ref().map_or(0, |v| v.rotation_degrees);
-        let fallback_reason = match backend {
-            VideoBackend::Software => None,
-            VideoBackend::VideoToolbox => Some(
-                "VideoToolbox backend arrives with the playback engine (step 2); \
-                 decoding in software"
-                    .to_owned(),
-            ),
-        };
+        let mut fallback_reason: Option<String> = None;
+        let mut hw_device: Option<crate::hw::HwDeviceGuard> = None;
+        let thread_count = 0; // 0 = libavcodec decides (software path)
+
+        if backend == VideoBackend::VideoToolbox {
+            match crate::hw::HwDeviceGuard::videotoolbox() {
+                Ok(device) => {
+                    hw_device = Some(device);
+                }
+                Err(why) => {
+                    fallback_reason = Some(format!("VideoToolbox unavailable: {why}"));
+                }
+            }
+        }
 
         let input =
             ffmpeg::format::input(path).map_err(|error| Error::Decode(error.to_string()))?;
@@ -121,18 +137,47 @@ impl VideoDecoder {
         let mut context = ffmpeg::codec::Context::from_parameters(stream.parameters())
             .map_err(|error| Error::Decode(format!("codec parameters: {error}")))?;
         // Frame threading must be set explicitly: the libavcodec default is
-        // a single thread. `count: 0` means "let libavcodec decide".
-        #[allow(clippy::needless_update)]
-        let threads = threading::Config {
+        // a single thread. `count: 0` means "let libavcodec decide". A
+        // hardware decoder must run single-threaded (frame threading is
+        // incompatible with hwaccel).
+        context.set_threading(threading::Config {
             kind: threading::Type::Frame,
-            count: 0,
-            ..Default::default()
-        };
-        context.set_threading(threads);
+            count: thread_count,
+        });
+        if let Some(device) = hw_device.as_ref() {
+            // Errors here mean the decoder never engages hardware; fall
+            // back to the plain software path with the reason recorded.
+            if let Err(why) = crate::hw::attach_hw_context(&mut context, device) {
+                fallback_reason = Some(format!(
+                    "VideoToolbox setup failed: {why}; decoding in software"
+                ));
+                hw_device = None;
+                context.set_threading(threading::Config {
+                    kind: threading::Type::Frame,
+                    count: 0,
+                });
+            }
+        }
         let decoder = context
             .decoder()
             .video()
             .map_err(|error| Error::Decode(format!("opening decoder: {error}")))?;
+        let hw_engaged = hw_device
+            .as_ref()
+            .map(|_| crate::hw::hwaccel_engaged(&decoder));
+        if hw_engaged == Some(false) {
+            // `get_format` already ran at open and declined hardware for
+            // this input: report the fallback now, not at the first frame.
+            fallback_reason = Some(
+                "VideoToolbox was requested but the decoder offers no hardware \
+                 pixel format for this input; decoding in software"
+                    .to_owned(),
+            );
+        }
+        // Hardware readback frames often lose the per-frame colour tags;
+        // keep the stream-level description as the fallback.
+        let stream_space = decoder.color_space();
+        let stream_full_range = decoder.color_range() == Range::JPEG;
 
         Ok(VideoDecoder {
             input,
@@ -142,6 +187,9 @@ impl VideoDecoder {
             info,
             requested_backend: backend,
             fallback_reason,
+            hw_engaged,
+            stream_space,
+            stream_full_range,
             scaler: None,
             scaler_key: ScalerKey {
                 format: Pixel::None,
@@ -163,12 +211,14 @@ impl VideoDecoder {
         })
     }
 
-    /// The backend actually in use (never `VideoToolbox` before step 2).
+    /// The backend actually in use: `VideoToolbox` only when it was
+    /// requested, the device was available, and the decoder engaged it.
     pub fn backend(&self) -> VideoBackend {
-        if self.fallback_reason.is_some() {
-            VideoBackend::Software
-        } else {
-            self.requested_backend
+        match (self.requested_backend, self.fallback_reason.as_ref()) {
+            (VideoBackend::Software, _) | (VideoBackend::VideoToolbox, Some(_)) => {
+                VideoBackend::Software
+            }
+            (VideoBackend::VideoToolbox, None) => VideoBackend::VideoToolbox,
         }
     }
 
@@ -216,9 +266,26 @@ impl VideoDecoder {
             None => return Ok(None),
         };
         self.cursor = frame.pts();
-        let converted = self.convert(&frame, None)?;
+        let converted = self.convert(&frame, None, None)?;
         self.shown = Some(converted.clone());
         Ok(Some(converted))
+    }
+
+    /// `next_frame`, packing the pixels into a recycled buffer when it
+    /// fits (the player's frame pool). Returns the buffer when nothing
+    /// was decoded so the caller can keep it.
+    pub(crate) fn next_frame_into(
+        &mut self,
+        buffer: Vec<u8>,
+    ) -> Result<(Option<BgraFrame>, Vec<u8>)> {
+        let frame = match self.receive_next()? {
+            Some(frame) => frame,
+            None => return Ok((None, buffer)),
+        };
+        self.cursor = frame.pts();
+        let converted = self.convert(&frame, None, Some(buffer))?;
+        self.shown = Some(converted.clone());
+        Ok((Some(converted), Vec::new()))
     }
 
     /// The frame shown at `to`: the last frame whose presentation interval
@@ -277,7 +344,7 @@ impl VideoDecoder {
                 match self.pending.take() {
                     Some(first) => {
                         self.cursor = first.pts();
-                        let converted = self.convert(&first, None)?;
+                        let converted = self.convert(&first, None, None)?;
                         self.shown = Some(converted.clone());
                         return Ok(converted);
                     }
@@ -293,7 +360,7 @@ impl VideoDecoder {
             }
         };
         self.cursor = frame.pts();
-        let converted = self.convert(&frame, None)?;
+        let converted = self.convert(&frame, None, None)?;
         self.shown = Some(converted.clone());
         Ok(converted)
     }
@@ -371,7 +438,29 @@ impl VideoDecoder {
         &mut self,
         frame: &ffmpeg::frame::Video,
         out_size: Option<u32>,
+        mut buffer: Option<Vec<u8>>,
     ) -> Result<BgraFrame> {
+        // Hardware frames are read back into system memory (NV12) before
+        // the sws path; the first such frame settles the backend question.
+        let software;
+        let frame = if crate::hw::is_hw_frame(frame) {
+            if self.hw_engaged.is_none() {
+                self.hw_engaged = Some(true);
+            }
+            software = crate::hw::hw_frame_to_software(frame)?;
+            &software
+        } else {
+            if self.hw_engaged.is_none()
+                && self.requested_backend == VideoBackend::VideoToolbox
+                && self.fallback_reason.is_none()
+            {
+                self.hw_engaged = Some(false);
+                self.fallback_reason = Some(
+                    "VideoToolbox was requested but this input decodes in software".to_owned(),
+                );
+            }
+            frame
+        };
         let (width, height) = (frame.width(), frame.height());
         if width == 0 || height == 0 {
             return Err(Error::Decode("decoded frame with zero size".to_owned()));
@@ -384,12 +473,20 @@ impl VideoDecoder {
                 (scaled_width as u32, target_height)
             }
         };
-        let full_range = frame.color_range() == Range::JPEG;
+        let space = match frame.color_space() {
+            Space::Unspecified => self.stream_space,
+            tagged => tagged,
+        };
+        let full_range = if frame.color_range() == Range::Unspecified {
+            self.stream_full_range
+        } else {
+            frame.color_range() == Range::JPEG
+        };
         let key = ScalerKey {
             format: frame.format(),
             width,
             height,
-            space: frame.color_space(),
+            space,
             full_range,
             out_width,
             out_height,
@@ -405,7 +502,7 @@ impl VideoDecoder {
                 ScalingFlags::BILINEAR,
             )
             .map_err(|error| Error::Decode(format!("creating scaler: {error}")))?;
-            set_colorspace_details(&mut scaler, frame.color_space(), full_range);
+            set_colorspace_details(&mut scaler, space, full_range);
             self.scaler = Some(scaler);
             self.scaler_key = key;
         }
@@ -419,14 +516,26 @@ impl VideoDecoder {
 
         let rotation = self.rotation;
         let pts = self.secs_of_ticks(frame.pts().unwrap_or(0));
-        Ok(BgraFrame::from_strided_bgra(
-            self.scratch.data(0),
-            self.scratch.stride(0),
-            out_width,
-            out_height,
-            pts,
-            rotation,
-        ))
+        let packed = match buffer.take() {
+            Some(buffer) => BgraFrame::from_strided_bgra_into(
+                buffer,
+                self.scratch.data(0),
+                self.scratch.stride(0),
+                out_width,
+                out_height,
+                pts,
+                rotation,
+            ),
+            None => BgraFrame::from_strided_bgra(
+                self.scratch.data(0),
+                self.scratch.stride(0),
+                out_width,
+                out_height,
+                pts,
+                rotation,
+            ),
+        };
+        Ok(packed)
     }
 }
 
@@ -515,7 +624,7 @@ pub fn filmstrip(
                 Some(previous) => previous,
                 None => &frame,
             };
-            out.push(decoder.convert(covering, Some(height))?);
+            out.push(decoder.convert(covering, Some(height), None)?);
             next_target += 1;
         }
         last = Some(frame);
@@ -523,7 +632,7 @@ pub fn filmstrip(
     // Anything still open at end of stream shows the final frame.
     if let Some(final_frame) = &last {
         while next_target < targets.len() {
-            out.push(decoder.convert(final_frame, Some(height))?);
+            out.push(decoder.convert(final_frame, Some(height), None)?);
             next_target += 1;
         }
     }

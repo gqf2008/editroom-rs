@@ -80,10 +80,10 @@ pub fn decode_audio(path: &Path, from: Duration, to: Duration, sample_rate: u32)
 }
 
 /// One decoded, resampled span of audio and where it sits in the source.
-struct Chunk {
-    start: Duration,
-    rate: u32,
-    samples: Vec<f32>,
+pub(crate) struct Chunk {
+    pub(crate) start: Duration,
+    pub(crate) rate: u32,
+    pub(crate) samples: Vec<f32>,
 }
 
 /// Clips a chunk to `[from, to]`, returning the kept samples and the source
@@ -241,7 +241,8 @@ impl Buckets {
 
 /// One audio stream of a file, decodable span by span: open, seek, pull
 /// resampled f32 chunks. Owns all FFmpeg resources; deterministic drop.
-struct AudioStream {
+/// The player's mixer holds one per audible clip.
+pub(crate) struct AudioStream {
     input: ffmpeg::format::context::Input,
     decoder: ffmpeg::codec::decoder::audio::Audio,
     stream_index: usize,
@@ -261,7 +262,7 @@ struct AudioStream {
 }
 
 impl AudioStream {
-    fn open(path: &Path) -> Result<AudioStream> {
+    pub(crate) fn open(path: &Path) -> Result<AudioStream> {
         if !path.is_file() {
             return Err(Error::NotFound(path.to_path_buf()));
         }
@@ -315,7 +316,7 @@ impl AudioStream {
     /// Repositions the demuxer to the audio packet at or before `to` and
     /// resets the decoder. Sample-accurate placement happens on decode by
     /// trimming against packet timestamps.
-    fn seek(&mut self, to: Duration) -> Result<()> {
+    pub(crate) fn seek(&mut self, to: Duration) -> Result<()> {
         let target = self.ticks_of(to.as_secs_f64());
         // ffmpeg-next only exposes a format-level seek (default stream); for
         // an audio-only file that is this stream, for a video file it is the
@@ -352,7 +353,7 @@ impl AudioStream {
 
     /// Next decoded span, resampled to `out_rate`, with its source start
     /// time. `None` at end of stream.
-    fn next_chunk(&mut self, out_rate: u32) -> Result<Option<Chunk>> {
+    pub(crate) fn next_chunk(&mut self, out_rate: u32) -> Result<Option<Chunk>> {
         let mut chunk = match self.pull(out_rate)? {
             Some(chunk) => chunk,
             None => return Ok(None),
@@ -530,4 +531,141 @@ fn layout_for(channels: u16) -> ChannelLayout {
         2 => ChannelLayout::STEREO,
         _ => ChannelLayout::default(i32::from(channels)),
     }
+}
+
+/// Reads exact source-time windows of one audio clip for the mixer: keeps a
+/// short tail of decoded samples so the render thread's sequential windows
+/// never re-seek, and seeks when the window jumps.
+///
+/// Output is always exactly `(to − from)` worth of interleaved frames at
+/// `rate`/`channels` (silence past the end of the file), converted to the
+/// requested channel count.
+pub(crate) struct ClipAudioReader {
+    stream: AudioStream,
+    rate: u32,
+    channels: u16,
+    /// Interleaved samples beginning at `buffered_start`.
+    buffered: Vec<f32>,
+    buffered_start: Option<Duration>,
+}
+
+impl ClipAudioReader {
+    pub(crate) fn open(path: &Path, rate: u32, channels: u16) -> Result<ClipAudioReader> {
+        let stream = AudioStream::open(path)?;
+        Ok(ClipAudioReader {
+            stream,
+            rate,
+            channels,
+            buffered: Vec::new(),
+            buffered_start: None,
+        })
+    }
+
+    /// A window of the clip's audio, exactly `(to − from)` frames long at
+    /// `self.rate`, interleaved with `self.channels` channels. Silence
+    /// where the clip has no audio (before start, after end).
+    pub(crate) fn read_window(&mut self, from: Duration, to: Duration) -> Vec<f32> {
+        let channels = usize::from(self.channels);
+        let want_frames = crate::mix::frames_between(from, to, self.rate).max(0) as usize;
+        let want_samples = want_frames * channels;
+
+        let covered_until = self.buffered_start.map_or(Duration::ZERO, |start| {
+            start + frames_duration_of(self.buffered.len() / channels.max(1), self.rate)
+        });
+        let need_seek = match self.buffered_start {
+            None => true,
+            Some(start) => from < start || from >= covered_until,
+        };
+        if need_seek {
+            self.buffered.clear();
+            self.buffered_start = None;
+            if self.stream.seek(from).is_ok() {
+                while let Ok(Some(chunk)) = self.stream.next_chunk(self.rate) {
+                    if self.buffered_start.is_none() {
+                        // The first chunk may begin before `from`; record
+                        // its real start so the slice below trims it off.
+                        self.buffered_start = Some(chunk.start);
+                    }
+                    let source_channels = usize::from(self.stream.channels);
+                    let converted = convert_channels(&chunk.samples, source_channels, channels);
+                    self.buffered.extend_from_slice(&converted);
+                    if buffered_covers(
+                        self.buffered_start,
+                        self.buffered.len() / channels.max(1),
+                        self.rate,
+                        to,
+                    ) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            while let Ok(Some(chunk)) = self.stream.next_chunk(self.rate) {
+                if self.buffered_start.is_none() {
+                    // Continuing the buffer: the new chunk starts where
+                    // the buffered samples end.
+                    self.buffered_start = Some(covered_until);
+                }
+                let source_channels = usize::from(self.stream.channels);
+                let converted = convert_channels(&chunk.samples, source_channels, channels);
+                self.buffered.extend_from_slice(&converted);
+                if buffered_covers(
+                    self.buffered_start,
+                    self.buffered.len() / channels.max(1),
+                    self.rate,
+                    to,
+                ) {
+                    break;
+                }
+            }
+        }
+
+        // Slice [from, to) exactly, padding silence past the end of file.
+        let mut out = vec![0.0_f32; want_samples];
+        if let Some(start) = self.buffered_start {
+            let skip_frames = crate::mix::frames_between(start, from, self.rate).max(0) as usize;
+            let skip_samples = (skip_frames * channels).min(self.buffered.len());
+            let available = self.buffered.len() - skip_samples;
+            let copy = want_samples.min(available);
+            out[..copy].copy_from_slice(&self.buffered[skip_samples..skip_samples + copy]);
+            // The next window starts at `to`; drop everything before it.
+            let keep_from = skip_samples + copy;
+            self.buffered.drain(..keep_from);
+            self.buffered_start = Some(to);
+        }
+        out
+    }
+}
+
+fn buffered_covers(start: Option<Duration>, frames: usize, rate: u32, until: Duration) -> bool {
+    match start {
+        None => false,
+        Some(start) => start + frames_duration_of(frames, rate) >= until,
+    }
+}
+
+fn frames_duration_of(frames: usize, rate: u32) -> Duration {
+    let micros = frames as u64 * 1_000_000 / u64::from(rate.max(1));
+    Duration::from_micros(micros)
+}
+
+/// Adapts decoded samples to the mixer's channel count: any width is mixed
+/// down to the average channel and spread across the target channels.
+/// 1↔2 is the realistic case; wider layouts take the best-effort path.
+fn convert_channels(samples: &[f32], from: usize, to: usize) -> Vec<f32> {
+    if from == to || from == 0 || to == 0 {
+        return samples.to_vec();
+    }
+    let frames = samples.len() / from;
+    let mut out = Vec::with_capacity(frames * to);
+    for frame in 0..frames {
+        let begin = frame * from;
+        let end = begin + from;
+        let sum: f32 = samples[begin..end].iter().sum();
+        let average = sum / from as f32;
+        for _ in 0..to {
+            out.push(average);
+        }
+    }
+    out
 }
