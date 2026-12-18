@@ -198,3 +198,108 @@ fn saving_is_atomic_and_a_failed_save_leaves_the_old_file_alone() {
     let loaded = Project::load(&room).expect("load");
     assert_eq!(loaded.markers().len(), 1);
 }
+
+/// A lexical relative path from directory `from` to path `to` (both
+/// absolute), using `..` to climb out of `from`.
+fn relative_to(from: &Path, to: &Path) -> PathBuf {
+    let from: Vec<_> = from.components().collect();
+    let to: Vec<_> = to.components().collect();
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut out = PathBuf::new();
+    for _ in shared..from.len() {
+        out.push("..");
+    }
+    for part in &to[shared..] {
+        out.push(part.as_os_str());
+    }
+    out
+}
+
+#[test]
+fn relative_paths_for_save_and_open_are_resolved_from_the_current_folder() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("relative-save");
+    let media = dir.join("media");
+    let clip = copy_into(&fixtures.clip1, &media, "clip1.mp4");
+    let mut editor = Editor::empty();
+    let imported = editor.import(std::slice::from_ref(&clip));
+    editor
+        .append_to_timeline(&imported.added, Default::default())
+        .expect("clips");
+
+    let cwd = std::env::current_dir().expect("cwd");
+    let absolute_room = dir.join("cut.room");
+    let relative_room = relative_to(&cwd, &absolute_room);
+    assert!(relative_room.is_relative());
+    editor.save(&relative_room).expect("save relative");
+
+    assert_eq!(editor.title(), "cut");
+    assert_eq!(
+        editor.project_path(),
+        Some(
+            std::path::absolute(&relative_room)
+                .expect("absolute")
+                .as_path()
+        ),
+        "the saved path is absolute"
+    );
+    let asset = &editor.project().assets[0];
+    assert_eq!(
+        asset.relative_path.as_deref(),
+        Some("media/clip1.mp4"),
+        "relativePath is computed from the absolute project folder"
+    );
+    assert!(absolute_room.is_file());
+
+    let opened = Editor::open(&relative_room).expect("open relative");
+    assert_eq!(opened.title(), "cut");
+    assert_eq!(
+        opened.project_path(),
+        Some(
+            std::path::absolute(&relative_room)
+                .expect("absolute")
+                .as_path()
+        )
+    );
+    let asset = &opened.project().assets[0];
+    assert_eq!(asset.relative_path.as_deref(), Some("media/clip1.mp4"));
+    assert!(Path::new(&asset.path).is_absolute());
+    assert!(Path::new(&asset.path).is_file(), "{}", asset.path);
+}
+
+#[test]
+fn a_failed_save_does_not_stamp_the_in_memory_project() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("failed-stamp");
+    let media = dir.join("media");
+    let clip = copy_into(&fixtures.clip1, &media, "clip1.mp4");
+    let mut editor = Editor::empty();
+    let imported = editor.import(std::slice::from_ref(&clip));
+    editor
+        .append_to_timeline(&imported.added, Default::default())
+        .expect("clips");
+    assert_eq!(editor.project().assets[0].relative_path, None);
+
+    let mode = std::fs::metadata(&dir).expect("meta").permissions();
+    let mut readonly = mode.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&dir, readonly).expect("read-only");
+    let room = dir.join("cut.room");
+    let error = editor.save(&room).expect_err("save must fail");
+    assert!(matches!(error, EditorError::Io(_)), "{error}");
+    assert_eq!(
+        editor.project().assets[0].relative_path,
+        None,
+        "the failed save did not mutate the document in memory"
+    );
+    assert!(editor.is_dirty());
+    assert_eq!(editor.project_path(), None);
+    assert_eq!(editor.title(), "Untitled");
+    std::fs::set_permissions(&dir, mode).expect("writable again");
+}

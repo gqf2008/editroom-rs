@@ -48,7 +48,8 @@ impl Editor {
     /// document opens (the original's `Workspace.open` only checks that the
     /// file exists; the Open panel filters with [`is_project_file`]).
     pub fn open(path: &Path) -> Result<Editor, EditorError> {
-        let project = Project::load(path)?;
+        let path = std::path::absolute(path)?;
+        let project = Project::load(&path)?;
         let mut editor = Editor::with_project(project);
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let found = editor.project.resolve_moved_media(&folder);
@@ -58,8 +59,8 @@ impl Editor {
                 path.display()
             );
         }
-        editor.project_path = Some(path.to_path_buf());
-        editor.title = title_of(path);
+        editor.project_path = Some(path.clone());
+        editor.title = title_of(&path);
         editor.dirty = false;
         let assets: Vec<_> = editor
             .project
@@ -79,11 +80,16 @@ impl Editor {
     /// dirty. Each asset's `relativePath` is written relative to the file's
     /// folder (`Project::stampRelativePaths`), in the file and in memory.
     pub fn save(&mut self, path: &Path) -> Result<(), EditorError> {
+        let path = std::path::absolute(path)?;
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        self.project.stamp_relative_paths(&folder);
-        write_project_atomic(&self.project, path)?;
-        self.project_path = Some(path.to_path_buf());
-        self.title = title_of(path);
+        // Stamp a copy: a failed write must leave the document in memory as
+        // it was (and the file it last saved to, if any, un-stamped).
+        let mut saved = self.project.clone();
+        saved.stamp_relative_paths(&folder);
+        write_project_atomic(&saved, &path)?;
+        self.project = saved;
+        self.project_path = Some(path.clone());
+        self.title = title_of(&path);
         self.dirty = false;
         Ok(())
     }

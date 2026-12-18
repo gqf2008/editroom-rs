@@ -145,10 +145,10 @@ impl Project {
     /// stamped for `path`'s folder, then the JSON text
     /// (original `EditorModel.write(to:)`).
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), EditError> {
-        let path = path.as_ref();
+        let path = std::path::absolute(path.as_ref())?;
         let mut saved = self.clone();
         saved.stamp_relative_paths(path.parent().unwrap_or(Path::new("")));
-        std::fs::write(path, saved.to_json()).map_err(EditError::Io)?;
+        std::fs::write(&path, saved.to_json()).map_err(EditError::Io)?;
         Ok(())
     }
 
