@@ -1,6 +1,6 @@
 # Red -> green verification for the analysis tests
-date: 2026-12-18 13:47:56 +0800
-base commit: aafd208
+date: 2026-12-18 14:33:29 +0800
+base commit: ac01861 (ac018619962297fd8b16feac433a5850ace22d7d)
 mechanism: mutate one source line in the committed tree, run the targeted test (must fail),
 restore the file with git checkout, run the same test again (must pass).
 
@@ -9,27 +9,26 @@ mutation: SearchIndex::query sets degraded = false
 command: cargo test -p editroom-analysis --lib unavailable_tagger_degrades
 exit: 101
 test search::tests::unavailable_tagger_degrades_to_metadata_filename_transcript ... FAILED
-thread 'search::tests::unavailable_tagger_degrades_to_metadata_filename_transcript' (118155203) panicked at crates/editroom-analysis/src/search.rs:405:9:
+thread 'search::tests::unavailable_tagger_degrades_to_metadata_filename_transcript' (118736868) panicked at crates/editroom-analysis/src/search.rs:405:9:
 assertion failed: response.degraded
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.01s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.00s
 restored: git checkout -- crates/editroom-analysis/src/search.rs
 command: cargo test -p editroom-analysis --lib unavailable_tagger_degrades
 exit: 0
 test search::tests::unavailable_tagger_degrades_to_metadata_filename_transcript ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.00s
 
 ## R2: cache key invalidation (crates/editroom-analysis/src/cache.rs)
 mutation: AssetFingerprint::key omits size and mtime
 command: cargo test -p editroom-analysis --test transcript_provider whisper_cpp_json_is_parsed_cached_and_invalidated_on_change
 exit: 101
 test whisper_cpp_json_is_parsed_cached_and_invalidated_on_change ... FAILED
-thread 'whisper_cpp_json_is_parsed_cached_and_invalidated_on_change' (118158444) panicked at crates/editroom-analysis/tests/transcript_provider.rs:136:5:
+thread 'whisper_cpp_json_is_parsed_cached_and_invalidated_on_change' (118738072) panicked at crates/editroom-analysis/tests/transcript_provider.rs:136:5:
 assertion `left != right` failed
-  left: Transcript { language: "en", provider: "whisper-cli", provider_version: "whisper-cli/v1/54114376b01ff441", words: [Word { start: 0.0, end: 0.3, text: "Okay", confidence: Some(0.9) }, Word { start: 0.35, end: 0.6, text: "guys", confidence: Some(0.8) }, Word { start: 0.7, end: 0.95, text: "we're", confidence: Some(0.9) }, Word { start: 1.0, end: 1.15, text: "on", confidence: Some(0.9) }, Word { start: 1.2, end: 1.35, text: "the", confidence: Some(0.9) }, Word { start: 1.4, end: 1.5, text: "way", confidence: Some(0.9) }, Word { start: 1.5, end: 1.5, text: "16", confidence: Some(0.9) }, Word { start: 1.5, end: 1.5, text: "first", confidence: Some(0.9) }], segments: [Segment { start: 0.0, end: 1.5, text: "Okay guys 16 first, we're on the way." }] }
- right: Transcript { language: "en", provider: "whisper-cli", provider_version: "whisper-cli/v1/54114376b01ff441", words: [Word { start: 0.0, end: 0.3, text: "Okay", confidence: Some(0.9) }, Word { start: 0.35, end: 0.6, text: "guys", confidence: Some(0.8) }, Word { start: 0.7, end: 0.95, text: "we're", confidence: Some(0.9) }, Word { start: 1.0, end: 1.15, text: "on", confidence: Some(0.9) }, Word { start: 1.2, end: 1.35, text: "the", confidence: Some(0.9) }, Word { start: 1.4, end: 1.5, text: "way", confidence: Some(0.9) }, Word { start: 1.5, end: 1.5, text: "16", confidence: Some(0.9) }, Word { start: 1.5, end: 1.5, text: "first", confidence: Some(0.9) }], segments: [Segment { start: 0.0, end: 1.5, text: "Okay guys 16 first, we're on the way." }] }
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.10s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.14s
 restored: git checkout -- crates/editroom-analysis/src/cache.rs
 command: cargo test -p editroom-analysis --test transcript_provider whisper_cpp_json_is_parsed_cached_and_invalidated_on_change
 exit: 0
 test whisper_cpp_json_is_parsed_cached_and_invalidated_on_change ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.13s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.14s
+summary: red exits 101/101 (expected non-zero), green exits 0/0 (expected 0)
