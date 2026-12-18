@@ -490,9 +490,9 @@
 - **P2-7 `set_captions` 无 clip_ids 语义**：保持与原始一致的「首次创建 caption track 时默认目标、之后只改样式/编辑」，工具描述
   与 REPORT 明写；单测/冒烟断言无 clip_ids 只改样式且 `clip_ids` 不变。
 - **文档**：`docs/SETTINGS.md`、`docs/evidence/p2/GATES-INDEX.md`、`scripts/mcp-smoke.py` docstring、工具描述（move_clip 跨轨、
-  set_setting、search_media、export、set_captions、download_media）更新；`docs/api/PUBLIC-API.md` 未变（无新公开 API 增减，
-  `url`/`libc` 已是 lock 内依赖）。
+  set_setting、search_media、export、set_captions、download_media）更新；`docs/api/PUBLIC-API.md` 仅 `WRITABLE_KEYS` 签名
+  随白名单缩减更新（`url`/`libc` 已是 lock 内依赖）。
 - **复跑结果**：`cargo test -p editroom-mcp -j 2`（lib 61 + flow 1 + http 9 + stdio 4 = 75 个测试全绿；新增 download 7 个单测、
-  analysis 1 个、engine 3 个）；`cargo fmt --all -- --check` 干净；`cargo clippy -p editroom-mcp -p editroom-media --all-targets
+  analysis 1 个、engine_tests 2 个、settings 1 个 = 11（lib 50→61，总 75））；`cargo fmt --all -- --check` 干净；`cargo clippy -p editroom-mcp -p editroom-media --all-targets
   -j 2 -- -D warnings` 干净；`scripts/mcp-smoke.sh` 重新生成 `docs/evidence/p2/mcp/mcp.log`（**336 checks PASS**）；
   `scripts/api-snapshot.sh --check` 与 `python3 scripts/dup-ledger.py --check` 通过。

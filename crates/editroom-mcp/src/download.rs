@@ -327,13 +327,16 @@ fn validate_parsed_url(url: &Url) -> Result<(), ToolError> {
     }
 }
 
-/// Addresses a remote download must never reach (this machine, the LAN,
-/// carrier-grade/unique-local ranges, multicast, unspecified and broadcast).
+/// Addresses a remote download must never reach: loopback, RFC1918 private,
+/// CGNAT 100.64.0.0/10, 0.0.0.0/8, link-local, documentation, multicast,
+/// unspecified, broadcast, unique-local IPv6 and IPv4-mapped forms.
 fn is_blocked_remote(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
             v.is_loopback()
                 || v.is_private()
+                || is_ipv4_cgnat(v)
+                || v.octets()[0] == 0
                 || v.is_link_local()
                 || v.is_unspecified()
                 || v.is_broadcast()
@@ -362,6 +365,12 @@ fn is_blocked_remote(ip: IpAddr) -> bool {
             false
         }
     }
+}
+
+/// Shared address space 100.64.0.0/10 (RFC 6598, carrier-grade NAT).
+fn is_ipv4_cgnat(v: Ipv4Addr) -> bool {
+    let octets = v.octets();
+    octets[0] == 100 && (64..=127).contains(&octets[1])
 }
 
 fn is_ipv4_documentation(v: Ipv4Addr) -> bool {
@@ -707,6 +716,9 @@ mod tests {
             "https://10.0.0.1/a.mp3",
             "https://172.16.5.4/a.mp3",
             "https://192.168.1.1/a.mp3",
+            "https://100.64.0.1/a.mp3",
+            "https://100.127.255.1/a.mp3",
+            "https://0.1.2.3/a.mp3",
             "https://169.254.1.1/a.mp3",
             "https://0.0.0.0/a.mp3",
             "https://[::1]/a.mp3",
@@ -722,6 +734,21 @@ mod tests {
                 "{url}: {}",
                 error.message
             );
+        }
+        for blocked in [
+            "100.64.0.0",
+            "100.64.0.1",
+            "100.127.255.255",
+            "0.0.0.0",
+            "0.1.2.3",
+            "0.255.255.255",
+        ] {
+            let ip: IpAddr = blocked.parse().expect("ip");
+            assert!(is_blocked_remote(ip), "{blocked} must be blocked");
+        }
+        for allowed in ["100.63.255.255", "100.128.0.0", "1.1.1.1", "8.8.8.8"] {
+            let ip: IpAddr = allowed.parse().expect("ip");
+            assert!(!is_blocked_remote(ip), "{allowed} must be allowed");
         }
     }
 
