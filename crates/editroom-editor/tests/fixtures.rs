@@ -9,7 +9,14 @@ use std::path::{Path, PathBuf};
 #[test]
 fn a_failed_fixture_command_removes_its_partial_output() {
     let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
-    let dir = PathBuf::from(base).join("editroom-editor-tests/fixture-failure");
+    let dir = PathBuf::from(base).join(format!(
+        "editroom-editor-tests/fixture-failure-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
     std::fs::create_dir_all(&dir).expect("scratch dir");
     let output = dir.join("partial.mp4");
     let _ = std::fs::remove_file(&output);

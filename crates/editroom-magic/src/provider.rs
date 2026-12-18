@@ -8,12 +8,13 @@
 //! - [`OpenAiCompat`] / [`AnthropicCompat`]: JSON-over-HTTP clients for an
 //!   OpenAI-compatible (`POST …/v1/chat/completions`) or
 //!   Anthropic-compatible (`POST …/v1/messages`) endpoint. Point them at a
-//!   local endpoint with `EDITROOM_MAGIC_BASE_URL` (loopback or private LAN,
-//!   e.g. a local relay or Strata box), and optionally pick the model with
-//!   `EDITROOM_MAGIC_MODEL` (or the per-provider variable).
-//! - **Remote Claude / OpenAI are off by default.** They only work when
-//!   `EDITROOM_MAGIC_REMOTE=1` is set *and* the provider's key is in the
-//!   environment (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`); the default
+//!   local endpoint with the settings key `magic.baseUrl` (loopback or
+//!   private LAN, e.g. a local relay or Strata box), and optionally pick the
+//!   model with `magic.model`.
+//! - **Remote Claude / OpenAI are off by default.** They only work when the
+//!   settings key `magic.remoteEnabled` is on (settings file / Settings
+//!   panel — never an environment variable) *and* the provider's key is in
+//!   the environment (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`); the default
 //!   `https://api.openai.com` / `https://api.anthropic.com` endpoints go
 //!   through the pinned `ureq` 2.12.1 TLS client (rustls 0.23). Keys are
 //!   read from the environment only, are never logged or shown in `Debug`,
@@ -22,8 +23,8 @@
 //! - A local endpoint **never** receives `OPENAI_API_KEY` /
 //!   `ANTHROPIC_API_KEY`: only the explicit `EDITROOM_MAGIC_LOCAL_KEY` is
 //!   attached to it. Sending a key over plain `http://` to a host that is
-//!   not loopback is refused unless `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1`
-//!   is set explicitly.
+//!   not loopback is refused unless the settings key
+//!   `magic.allowInsecureHttp` is on.
 //! - `apple-local`: a placeholder behind `cfg(target_os = "macos")` +
 //!   the `apple-local` cargo feature; it always returns
 //!   [`MagicError::Unsupported`] because the original's FoundationModels
@@ -524,7 +525,7 @@ pub struct ProviderSettings {
     /// provider env keys are never sent to a local endpoint.
     pub local_key: Option<String>,
     /// Whether a key may be sent over plain `http://` to a non-loopback
-    /// host (`EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1`). Off by default.
+    /// host (settings key `magic.allowInsecureHttp`). Off by default.
     pub allow_insecure_http: bool,
     pub openai_key: Option<String>,
     pub anthropic_key: Option<String>,
@@ -583,36 +584,63 @@ struct Compatibility {
 }
 
 impl ProviderSettings {
-    /// Reads the settings from the environment:
-    /// `EDITROOM_MAGIC_BASE_URL`, `EDITROOM_MAGIC_MODEL`,
+    /// Reads the provider settings: behaviour switches and endpoint
+    /// configuration come from the **settings file** (`editroom_settings`,
+    /// hot-reloaded, see `docs/SETTINGS.md` — never environment variables
+    /// for switches):
+    ///
+    /// - `magic.remoteEnabled` — let a remote endpoint be contacted;
+    /// - `magic.allowInsecureHttp` — allow a key over plain `http://` to a
+    ///   non-loopback host;
+    /// - `magic.baseUrl`, `magic.model`, `magic.timeoutSeconds` — endpoint,
+    ///   model and total deadline.
+    ///
+    /// Credentials stay in the environment: `OPENAI_API_KEY`,
+    /// `ANTHROPIC_API_KEY`, and the local endpoint's key
+    /// `EDITROOM_MAGIC_LOCAL_KEY`. The legacy *configuration* variables
+    /// (`EDITROOM_MAGIC_BASE_URL`, `EDITROOM_MAGIC_MODEL`,
     /// `EDITROOM_MAGIC_OPENAI_MODEL`, `EDITROOM_MAGIC_ANTHROPIC_MODEL`,
-    /// `EDITROOM_MAGIC_REMOTE`, `EDITROOM_MAGIC_LOCAL_KEY`,
-    /// `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP`, `OPENAI_API_KEY`,
-    /// `ANTHROPIC_API_KEY`, `EDITROOM_MAGIC_TIMEOUT` (seconds).
+    /// `EDITROOM_MAGIC_TIMEOUT`) are only consulted when the settings file
+    /// leaves the corresponding key at its default. `EDITROOM_MAGIC_REMOTE`
+    /// and `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` are **not** read any more.
     pub fn from_env() -> ProviderSettings {
-        fn enabled(name: &str) -> bool {
-            env_nonempty(name).is_some_and(|value| {
-                value == "1"
-                    || value.eq_ignore_ascii_case("true")
-                    || value.eq_ignore_ascii_case("yes")
-            })
-        }
-        let timeout = env_nonempty("EDITROOM_MAGIC_TIMEOUT")
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|seconds| (1..=600).contains(seconds))
-            .map(Duration::from_secs)
-            .unwrap_or(Duration::from_secs(60));
+        ProviderSettings::from_settings(editroom_settings::Settings::current())
+    }
+
+    /// The same as [`ProviderSettings::from_env`], with an explicit
+    /// settings handle (used by tests and by callers that hold one).
+    pub fn from_settings(settings: &editroom_settings::Settings) -> ProviderSettings {
+        use editroom_settings::{Origin, keys};
+        let config_or_env = |key: &str, env: &str| -> Option<String> {
+            let value = settings.string(key);
+            if !value.trim().is_empty() {
+                return Some(value.trim().to_string());
+            }
+            if settings.origin(key) == Origin::Default {
+                return env_nonempty(env);
+            }
+            None
+        };
+        let timeout = if settings.origin(keys::magic::TIMEOUT_SECONDS) == Origin::Default {
+            env_nonempty("EDITROOM_MAGIC_TIMEOUT")
+                .and_then(|value| value.parse::<u64>().ok())
+                .filter(|seconds| (1..=600).contains(seconds))
+                .unwrap_or_else(|| settings.u64(keys::magic::TIMEOUT_SECONDS))
+        } else {
+            settings.u64(keys::magic::TIMEOUT_SECONDS)
+        };
+        let timeout = timeout.clamp(1, 600);
         ProviderSettings {
-            base_url: env_nonempty("EDITROOM_MAGIC_BASE_URL"),
-            model: env_nonempty("EDITROOM_MAGIC_MODEL"),
+            base_url: config_or_env(keys::magic::BASE_URL, "EDITROOM_MAGIC_BASE_URL"),
+            model: config_or_env(keys::magic::MODEL, "EDITROOM_MAGIC_MODEL"),
             openai_model: env_nonempty("EDITROOM_MAGIC_OPENAI_MODEL"),
             anthropic_model: env_nonempty("EDITROOM_MAGIC_ANTHROPIC_MODEL"),
-            remote_enabled: enabled("EDITROOM_MAGIC_REMOTE"),
+            remote_enabled: settings.bool(keys::magic::REMOTE_ENABLED),
             local_key: env_nonempty("EDITROOM_MAGIC_LOCAL_KEY"),
-            allow_insecure_http: enabled("EDITROOM_MAGIC_ALLOW_INSECURE_HTTP"),
+            allow_insecure_http: settings.bool(keys::magic::ALLOW_INSECURE_HTTP),
             openai_key: env_nonempty("OPENAI_API_KEY"),
             anthropic_key: env_nonempty("ANTHROPIC_API_KEY"),
-            timeout,
+            timeout: Duration::from_secs(timeout),
         }
     }
 
@@ -644,14 +672,14 @@ impl ProviderSettings {
         let https = url.starts_with("https://");
         let off_by_default = || {
             format!(
-                "{remote_name}: remote endpoints are off by default (privacy); set EDITROOM_MAGIC_REMOTE=1 and {key_env}, or point EDITROOM_MAGIC_BASE_URL at a local endpoint"
+                "{remote_name}: remote endpoints are off by default (privacy); turn on magic.remoteEnabled in the settings file (Settings panel, Magic) and set {key_env}, or point magic.baseUrl at a local endpoint"
             )
         };
         if local_endpoint {
             // A local endpoint never receives OPENAI_API_KEY /
             // ANTHROPIC_API_KEY: only the explicit EDITROOM_MAGIC_LOCAL_KEY.
             // Sending that key over plain http:// to a non-loopback LAN host
-            // needs EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1.
+            // needs the settings switch magic.allowInsecureHttp.
             if !https
                 && !crate::http::is_loopback_endpoint(&url)
                 && self.local_key.is_some()
@@ -659,7 +687,7 @@ impl ProviderSettings {
             {
                 return refuse(
                     format!(
-                        "{remote_name}: refusing to send EDITROOM_MAGIC_LOCAL_KEY over plain http:// to a non-loopback host; use https:// or set EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1"
+                        "{remote_name}: refusing to send EDITROOM_MAGIC_LOCAL_KEY over plain http:// to a non-loopback host; use https:// or turn on magic.allowInsecureHttp in the settings file"
                     ),
                     false,
                 );
@@ -685,7 +713,7 @@ impl ProviderSettings {
         if !https && !self.allow_insecure_http {
             return refuse(
                 format!(
-                    "{remote_name}: refusing to send {key_env} over plain http:// to a non-local host; use https:// or set EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1"
+                    "{remote_name}: refusing to send {key_env} over plain http:// to a non-local host; use https:// or turn on magic.allowInsecureHttp in the settings file"
                 ),
                 true,
             );
@@ -736,7 +764,7 @@ impl ProviderSettings {
                 .clone()
                 .or_else(|| self.model.clone())
                 .unwrap_or_else(|| "gpt-4o-mini".to_string()),
-            note: "OpenAI-compatible /v1/chat/completions endpoint; a local endpoint (EDITROOM_MAGIC_BASE_URL) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs EDITROOM_MAGIC_REMOTE=1 and OPENAI_API_KEY; https:// (rustls) or local http://".to_string(),
+            note: "OpenAI-compatible /v1/chat/completions endpoint; a local endpoint (settings magic.baseUrl) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs the settings switch magic.remoteEnabled and OPENAI_API_KEY; https:// (rustls) or local http://".to_string(),
             unavailable_reason: openai.reason,
         });
         let anthropic = self.compat_availability(
@@ -755,7 +783,7 @@ impl ProviderSettings {
                 .clone()
                 .or_else(|| self.model.clone())
                 .unwrap_or_else(|| "claude-sonnet-4-5".to_string()),
-            note: "Anthropic-compatible /v1/messages endpoint; a local endpoint (EDITROOM_MAGIC_BASE_URL) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs EDITROOM_MAGIC_REMOTE=1 and ANTHROPIC_API_KEY; https:// (rustls) or local http://".to_string(),
+            note: "Anthropic-compatible /v1/messages endpoint; a local endpoint (settings magic.baseUrl) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs the settings switch magic.remoteEnabled and ANTHROPIC_API_KEY; https:// (rustls) or local http://".to_string(),
             unavailable_reason: anthropic.reason,
         });
         #[cfg(all(target_os = "macos", feature = "apple-local"))]
@@ -1374,5 +1402,81 @@ mod tests {
             .plan("make a 5 second vertical video", &context)
             .expect("plan");
         assert!(!plan.is_empty());
+    }
+
+    fn scratch_settings(name: &str, text: &str) -> std::path::PathBuf {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-magic-tests"));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = base
+            .join("editroom-magic-tests")
+            .join(format!("{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let path = dir.join("settings.json");
+        if !text.is_empty() {
+            std::fs::write(&path, text).expect("settings file");
+        }
+        path
+    }
+
+    #[test]
+    fn the_settings_file_holds_the_magic_switches_and_hot_reloads() {
+        let path = scratch_settings("switches", "{}");
+        let settings = editroom_settings::Settings::load_from(&path);
+        let off = ProviderSettings::from_settings(&settings);
+        assert!(!off.remote_enabled);
+        assert!(!off.allow_insecure_http);
+        assert_eq!(off.timeout, Duration::from_secs(120));
+        let info = find_info(&off, "openai-compat");
+        assert!(!info.available);
+        let reason = info.unavailable_reason.unwrap_or_default();
+        assert!(reason.contains("magic.remoteEnabled"), "{reason}");
+        assert!(!reason.contains("EDITROOM_MAGIC_REMOTE"), "{reason}");
+
+        // Editing the file takes effect at the next read — no restart.
+        std::fs::write(
+            &path,
+            r#"{"magic.remoteEnabled": true, "magic.allowInsecureHttp": true, "magic.model": "m1", "magic.timeoutSeconds": 42}"#,
+        )
+        .expect("rewrite");
+        // Give the change a distinct modification time so the hot reload sees it.
+        let later = std::time::SystemTime::now() + Duration::from_secs(2);
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open");
+        file.set_modified(later).expect("mtime");
+        let on = ProviderSettings::from_settings(&settings);
+        assert!(on.remote_enabled);
+        assert!(on.allow_insecure_http);
+        assert_eq!(on.model.as_deref(), Some("m1"));
+        assert_eq!(on.timeout, Duration::from_secs(42));
+    }
+
+    #[test]
+    fn a_settings_file_remote_switch_still_needs_the_environment_key() {
+        let path = scratch_settings(
+            "remote-key",
+            r#"{"magic.remoteEnabled": true, "magic.allowInsecureHttp": true}"#,
+        );
+        let settings = editroom_settings::Settings::load_from(&path);
+        let mut ps = ProviderSettings::from_settings(&settings);
+        ps.openai_key = None;
+        let no_key = find_info(&ps, "openai-compat");
+        assert!(!no_key.available);
+        assert!(no_key.requires_key);
+        assert!(
+            no_key
+                .unavailable_reason
+                .unwrap_or_default()
+                .contains("OPENAI_API_KEY")
+        );
+        ps.openai_key = Some("test-bearer-value".to_string());
+        assert!(find_info(&ps, "openai-compat").available);
+        assert!(ps.build("openai-compat").is_ok());
     }
 }

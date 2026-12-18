@@ -831,10 +831,7 @@ fn muted_clip_is_skipped_by_the_audio_plan_and_typed_eq_has_no_legacy_fallback()
 
     // A typed equalizer switched off is authoritative: the legacy `other.eq`
     // object must not be picked up as a fallback.
-    let base = PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
-        .join("editroom-export-tests");
-    std::fs::create_dir_all(&base).expect("scratch");
-    let wav = base.join(format!("eq-fallback-{}.wav", next_id()));
+    let wav = common::case_dir("eq-fallback").join("eq.wav");
     write_wav_f32(&wav, &vec![0.0_f32; 4800 * 2], 48_000, 2).expect("wav");
     let live = audio_asset(&wav, 0.1);
     let mut project = fresh_project(std::slice::from_ref(&live));

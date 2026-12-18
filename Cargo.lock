@@ -1510,6 +1510,7 @@ version = "0.1.0"
 dependencies = [
  "editroom-editor",
  "editroom-project",
+ "editroom-settings",
  "serde",
  "serde_json",
  "ureq",
@@ -1553,6 +1554,13 @@ dependencies = [
  "editroom-media",
  "editroom-project",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "editroom-settings"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 

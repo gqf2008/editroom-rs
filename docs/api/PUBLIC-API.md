@@ -1057,6 +1057,7 @@ pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> 
  pub fn from_env() -> ProviderSettings
  pub fn from_project(
  pub fn from_project(project: &Project, playhead: f64, selected: Vec<ClipId>) -> MagicPointers
+ pub fn from_settings(settings: &editroom_settings::Settings) -> ProviderSettings
  pub fn has_subfolders(&self) -> bool
  pub fn in_out(x: f64) -> f64
  pub fn is_empty(&self) -> bool
@@ -2023,4 +2024,83 @@ pub(crate) fn decode_frame_with_probe(
 pub(crate) fn layer_fit(layer: &RenderLayer, spec_fit: FitMode) -> FitMode
 pub(crate) struct CachedText
 pub(crate) struct TextCache
+
+## editroom-settings
+
+ pub const ALLOW_DOWNLOAD: &str
+ pub const ALLOW_INSECURE_HTTP: &str
+ pub const AUDIO_SCRUBBING: &str
+ pub const BASE_URL: &str
+ pub const FILMSTRIPS: &str
+ pub const HISTORY_ENABLED: &str
+ pub const MODEL: &str
+ pub const PORT: &str
+ pub const REMOTE_ENABLED: &str
+ pub const SKIMMING: &str
+ pub const SNAPPING: &str
+ pub const TAGGER_ARGS: &str
+ pub const TAGGER_CMD: &str
+ pub const TAGGER_URL: &str
+ pub const THEME: &str
+ pub const TIMEOUT_SECONDS: &str
+ pub const WHISPER_ARGS: &str
+ pub const WHISPER_BIN: &str
+ pub const WHISPER_ENABLED: &str
+ pub const WHISPER_MODEL: &str
+ pub fn as_bool(&self) -> Option<bool>
+ pub fn as_f64(&self) -> Option<f64>
+ pub fn as_str(&self) -> Option<&str>
+ pub fn as_u64(&self) -> Option<u64>
+ pub fn bool(&self, key: &str) -> bool
+ pub fn current() -> &'static Settings
+ pub fn f64(&self, key: &str) -> f64
+ pub fn file_path(&self) -> &Path
+ pub fn get(&self, key: &str) -> Value
+ pub fn is_null(&self) -> bool
+ pub fn kind(&self) -> Option<Kind>
+ pub fn last_error(&self) -> Option<SettingsError>
+ pub fn load_from(path: impl Into<PathBuf>) -> Settings
+ pub fn load() -> Settings
+ pub fn name(self) -> &'static str
+ pub fn origin(&self, key: &str) -> Origin
+ pub fn path() -> PathBuf
+ pub fn reset(&self, key: &str) -> Result<()>
+ pub fn set(&self, key: &str, value: impl Into<Value>) -> Result<()>
+ pub fn snapshot(&self) -> Snapshot
+ pub fn stamp(&self) -> Stamp
+ pub fn status(&self) -> Status
+ pub fn string(&self, key: &str) -> String
+ pub fn to_json(&self) -> serde_json::Value
+ pub fn u64(&self, key: &str) -> u64
+ pub(crate) fn coerce(raw: &serde_json::Value, kind: Kind) -> Option<Value>
+ pub(crate) fn corrupt(path: &Path, reason: impl Into<String>) -> Self
+ pub(crate) fn from_json(raw: &serde_json::Value) -> Value
+ pub(crate) fn io(path: &Path, operation: &'static str, error: &io::Error) -> Self
+pub const APP_DIR: &str
+pub const FILE_NAME: &str
+pub const MAX_FILE_BYTES: u64
+pub const PATH_OVERRIDE_ENV: &str
+pub enum Kind
+pub enum Origin
+pub enum SettingsError
+pub enum Status
+pub enum Value
+pub fn all() -> &'static [Key]
+pub fn contains(name: &str) -> bool
+pub fn lookup(name: &str) -> Option<&'static Key>
+pub mod analysis
+pub mod app
+pub mod keys;
+pub mod magic
+pub mod mcp
+pub mod path;
+pub struct Key
+pub struct Settings
+pub struct Snapshot
+pub struct Stamp(u64);
+pub type Result<T>
+pub use crate::error::
+pub use crate::store::
+pub use crate::value::
+pub(crate) fn default_path() -> PathBuf
 

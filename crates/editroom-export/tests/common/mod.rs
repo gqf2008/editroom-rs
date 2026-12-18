@@ -22,10 +22,31 @@ pub fn scratch() -> PathBuf {
     dir
 }
 
-/// A fresh per-test folder under the scratch dir.
+/// A name no other call shares: the process id, a per-process counter and
+/// the clock, so two test binaries (or two cargo runs sharing one target
+/// directory) never land on the same folder.
+pub fn unique_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|delta| delta.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "{}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+        nanos
+    )
+}
+
+/// A fresh folder for one test: `<name>-<pid>-<counter>-<nanos>` under the
+/// scratch dir. Every call is a new folder (nothing is removed first), so
+/// fixtures of tests running in parallel never collide (an earlier version
+/// reused `<name>` and two processes sharing a target directory could
+/// delete each other's media mid-test).
 pub fn case_dir(name: &str) -> PathBuf {
-    let dir = scratch().join(name);
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch().join(format!("{name}-{}", unique_suffix()));
     std::fs::create_dir_all(&dir).expect("case dir creates");
     dir
 }
