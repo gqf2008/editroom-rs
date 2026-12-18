@@ -1320,7 +1320,7 @@ pub(crate) const SERVER_NAME: &str
 pub(crate) const SERVER_TITLE: &str
 pub(crate) const SERVER_VERSION: &str
 pub(crate) const TIMEOUT: Duration
-pub(crate) const WRITABLE_KEYS: [(&str, &str); 2]
+pub(crate) const WRITABLE_KEYS: [(&str, &str); 1]
 pub(crate) enum CallOutcome
 pub(crate) enum ToolCallOutcome
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf, String>
@@ -1356,12 +1356,11 @@ pub(crate) fn snapshot(settings: &Settings) -> Vec<Value>
 pub(crate) fn tool_failure(message: &str) -> Value
 pub(crate) fn tool_success(payload: &Value) -> Value
 pub(crate) fn transcript_provider() -> WhisperCli
-pub(crate) fn transcript(
+pub(crate) fn transcript(provider: &WhisperCli, asset: &MediaAsset, words: bool) -> Value
 pub(crate) fn uuid_string(id: uuid::Uuid) -> String
 pub(crate) struct DispatchOutcome
 pub(crate) struct Engine
 pub(crate) struct Fetched
-pub(crate) struct NoteRecord;
 pub(crate) struct Request<'a>
 pub(crate) struct ServerCore
 pub(crate) struct SessionInfo
@@ -1444,6 +1443,7 @@ pub enum Error
 pub enum VideoBackend
 pub fn decode_audio_stereo(
 pub fn decode_audio(path: &Path, from: Duration, to: Duration, sample_rate: u32) -> Result<Pcm>
+pub fn default_output_device() -> Result<OutputDeviceInfo>
 pub fn default_output_format() -> Result<(u32, u16)>
 pub fn engine_capability() -> &'static str
 pub fn filmstrip(
@@ -1453,6 +1453,7 @@ pub fn waveform(
 pub struct AudioInfo
 pub struct BgraFrame
 pub struct MediaInfo
+pub struct OutputDeviceInfo
 pub struct Pcm
 pub struct Player
 pub struct PlayerOptions

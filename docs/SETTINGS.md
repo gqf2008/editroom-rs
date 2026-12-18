@@ -29,7 +29,7 @@
 | `magic.model` | string | `""` | 文本 | 模型名；空=provider 默认 |
 | `magic.timeoutSeconds` | u64 | 120 | 数字 | 单次请求总时限（1..=600） |
 | `magic.historyEnabled` | bool | true | 开关 | 记录提示词历史（只存文本，不含 key） |
-| `mcp.allowDownload` | bool | false | 开关「允许 MCP 下载媒体」 | `download_media` 外网下载开关；关闭时工具报错说明 |
+| `mcp.allowDownload` | bool | false | 开关「允许 MCP 下载媒体」 | `download_media` 外网下载开关；关闭时工具报错说明。**MCP 客户端不可写**（`set_setting` 拒绝，P1-2 裁决）：只能由应用设置文件/Settings 面板改，热加载 |
 | `mcp.port` | u64 | 47920 | 数字 | MCP 服务器监听端口（原版 `MCPServer.port`） |
 | `analysis.whisperEnabled` | bool | true | 开关「使用本地转写」 | 关闭后转写不可用并标原因 |
 | `analysis.whisperBin` | string | `""` | 文本 | whisper 兼容程序路径；空=在 PATH 探测 |
@@ -67,7 +67,5 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 - `editroom-magic`：已迁移（分支 `team/settings-magic`）——`remote_enabled`/`allow_insecure_http`/`base_url`/`model`/`timeoutSeconds`/`historyEnabled` 全部改读本设置文件（热加载）；`EDITROOM_MAGIC_REMOTE`、`EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` 的 env 读取已移除；凭据（`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`EDITROOM_MAGIC_LOCAL_KEY`）仍只读 env；纯路径/参数类旧 env（`EDITROOM_MAGIC_BASE_URL`/`MODEL`/`TIMEOUT` 等）仅在设置键为默认值时作配置回退。
 - `editroom-analysis`：已迁移（分支 `team/analysis-real3`）——`AnalysisConfig::load()` 改读设置文件（`analysis.whisperEnabled`/`taggerEnabled` 开关只认设置文件，无 env 开关；路径/命令值设置优先、缺省才回退旧 `EDITROOM_*` 变量）；新增 5 个 `analysis.*` 键并更新键表。
-- `editroom-mcp`：已迁移——`mcp.allowDownload`/`mcp.port` 读本设置文件（热加载）；`--port` 缺省取 `mcp.port`；新增 MCP 工具 `get_settings` / `set_setting`（白名单写设置文件，立刻生效）。`download_media` 工具本身仍待接入（设置开关已就绪）。
-- 仍待：`editroom-app` Settings 面板与工具栏开关写入设置文件（由 Wave 3 路 A 在 22:12 后接入）。
-- Settings 面板 UI（`editroom-app`）：由 Wave 3 路 A 接入。
-- `editroom-mcp`（`mcp.allowDownload`/`mcp.port`）与 `editroom-analysis`（`analysis.*`）配置读取：由路 C / D 接入。
+- `editroom-mcp`：已迁移——`mcp.allowDownload`/`mcp.port` 读本设置文件（热加载）；`--port` 缺省取 `mcp.port`；MCP 工具 `get_settings` 只读回显这两个键，`set_setting` 白名单**只允许写 `mcp.port`**（`mcp.allowDownload` 被拒绝，见评审 P1-2：MCP 客户端不能自己打开下载闸门；该键只能由设置文件/Settings 面板改）。Wave 3 C 已接入 `download_media`：`mcp.allowDownload=false` 时拒绝并提示；开启后仅 https 或 loopback http，手动跟随 ≤5 次重定向且每跳重校验（https 指向 loopback/私有/链路本地/唯一本地地址或解析到这些地址一律拒绝，防 SSRF/明文降级）；落盘到项目/`--save` 旁的 `Downloaded Music/` 并写 `Sources.txt`（符号链接/非普通文件拒绝、字段控制字符清洗、导入成功后才写、失败回滚；无 env 开关；冒烟用回环 HTTP/IPv6 服务器验证设置文件关→开→关热加载与拒绝）。
+- 仍待：`editroom-app` Settings 面板与工具栏开关写入设置文件（由 Wave 3 路 A 接入）；`editroom-analysis` 的 `analysis.*` 配置读取已由路 D 迁移。

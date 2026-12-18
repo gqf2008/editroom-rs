@@ -355,3 +355,144 @@
   duration 做 `MIN_CLIP`/一帧校验；回归 `default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds`（V1 0–10 s 默认 add_text 不改 V1，显式 V1 裁成 7 s）。
 - **`add_clip`**：图片 duration 上限 3600 s（默认 5 s）、`source_start` 对图片归 0；MCP 小项：`add_track` 的 label 同一步 undo、清理死代码。
 - 测试/证据：`cargo test -p editroom-mcp` 54 passed；`scripts/mcp-smoke.py` 210 checks PASS（`mcp.log` 已重出，HEAD `7bfc757`）。
+
+## 10. Wave 3 C 更新（2026-12-18，分支 `team/mcp3c`）
+
+> **本节取代** §1/§3.1/§9.1 中关于「13 个原版工具未列入 / 7 个受限项 / 62 工具」的旧状态。
+> 代码：`24bd6cc`（工具+受限项+合成导出选项）、`a9d3aaa`（mcp-smoke 扩展）；证据：`docs/evidence/p2/wave3-mcp-export/`
+> （长工程导出内存）、本目录 `mcp.log`（336 checks PASS）、`docs/evidence/p2/GATES-INDEX.md`（门禁索引）。
+>
+> 测试：`cargo test -p editroom-mcp` = **75 个测试全绿**（lib 61 + flow 1 + http 9 + stdio 4；`engine_tests.rs` 新增
+> Wave 3 C 工具/受限项/评审修复测试与 download 7 个新单测）；
+> `cargo clippy -p editroom-mcp -p editroom-media --all-targets -- -D warnings` 干净；`scripts/mcp-smoke.sh` **336 checks PASS**。
+
+### 10.1 工具集覆盖（原版 45/45 全部接通）
+
+`tools/list` 定义 **77** 个（64 个既有 + 13 个原版工具；含任务别名 `add_title`/`duplicate_clip`/`set_transition`/`save_project` 等）。
+原版 45 工具：**✅ 38 + ◐ 7 全部完成（本节起均为 ✅；仅保留下述诚实限制项）**；无整工具 `unsupported`。
+
+| # | 原版工具 | 本节状态 | 实现要点 / 复用（file:line） |
+| ---: | --- | --- | --- |
+| 4 | `download_media` | ✅ 设置门控 | `engine.rs::tool_download_media` + `download.rs::fetch/record_source`；复用 `editroom_media::probe`（`crates/editroom-media/src/probe.rs:101`）验音频 ≥1 s、`Editor::import`（`crates/editroom-editor/src/document.rs:288`）。**只认设置键 `mcp.allowDownload`**（`settings.rs::allow_download`，热加载，无任何 env 开关）；默认关时工具报错说明。只允许 https，明文 http 仅 loopback；`text/*`/html/json 拒绝；2xx、≤200 MiB（流式写 `.part` 超限截断）、120 s 总超时、≤5 重定向；落盘在项目/`--save` 旁的 `Downloaded Music/`（否则设置文件旁），拒绝符号链接/非目录文件夹，文件名清洗/去重、canonicalize 后必须直系落在该文件夹；`Sources.txt` 记录来源/页面/许可；导入成功后才返回 asset。 |
+| 5 | `analyze_media` | ✅（视频模型项降级） | `analysis.rs::analyze_audio`：`editroom_media::decode_audio_stereo`（`media/audio.rs:88`）→ `editroom_audio::detect_beats`（`beat.rs:52`）/ `measure`（`loudness.rs:102`）；`analyze_video`：`editroom_media::filmstrip`（`video.rs:605`）统计场景切换/亮度，最佳时刻/人脸/美学无内置模型→`unavailable` + 原因（不伪造）。 |
+| 6 | `get_transcript` | ✅（需本地 CLI） | `analysis.rs::transcript`：`WhisperCli::discover`（`analysis/whisper_cli.rs:184`，读 `analysis.*` 设置）→ `TranscriptStore::transcribe`（`store.rs:64` 缓存）→ sentences/pauses/words；无 CLI/模型/关闭时 `status: unavailable` + note。 |
+| 7 | `look_at_media` | ✅ | `analysis.rs::contact_sheet_jpeg` 复用 `editroom_analysis::contact_sheet`（`contact_sheet.rs:89`）；返回 MCP **image(JPEG) + text** 两个 content block（同原版，见 §10.4）；音频报错指向 analyze_media。 |
+| 8 | `note_media` | ✅ | `analysis.rs::save_note/load_note` 复用 `editroom_analysis::JsonCache`（`cache.rs:115`）+ `default_cache_dir`（`cache.rs:37`，受 `analysis.cacheDir` 设置控制）；按 asset 路径 FNV 键存本机，`list_media` 回填 `notes`。 |
+| 9 | `get_frame` | ✅ | `engine.rs::tool_get_frame` 复用 `Editor::render_preview_at`（`crates/editroom-editor/src/preview.rs:98`，合成后的画面：调色/LUT/转场/文字/叠加）→ `analysis.rs::frame_png`（缩放长边 640，PNG base64）；返回 **image(PNG) + text** block；`preview_notes()` 附到 note。 |
+| 12 | `move_clip` | ✅ 跨轨 | 复用 `Editor::move_clips_with` + `MoveOptions.track_delta`（`editor/document.rs:832`、`project/ops.rs:31,566`）；同类型轨之间、链接音频随同索引迁移；start 帧对齐；跨类型轨报错。`move_clips` 同步支持同一 `track_delta`/delta 组。 |
+| 16 | `set_captions` | ✅（转写缺失降级） | 复用 `Project::add_captions/remove_captions/remove_caption_track/set_caption_text`（`project/ops.rs:1667,1693,1719,1728`）、`CaptionLayout::blocks`（`captions.rs:335`）、`TranscriptStore::cached/transcribe`；完整风格字段（size/position/highlight/color/highlight_color/outline/outline_color/shadow*/align/x/reveal/hidden/font/bold/tracking）、`edit` 以时间找 block 生成 fix；无转写时保留样式/flag 并给 `note`（不伪造 captions 文本）。无 `clip_ids` 语义：**首次创建 caption track 时**默认给「说话的人」的 clip 上字幕，之后无 `clip_ids` 只改样式/编辑现有轨道（描述与实现一致，测试断言不重新加目标）。 |
+| 19 | `remove_range` | ✅ | `engine.rs::tool_remove_range` 复用 `Project::ripple_remove`（`project/ops.rs:751`），跨轨切边界并合拢；单 undo 步 label `Ripple Delete`；locked 轨跳过，全锁报错。 |
+| 21 | `list_looks` | ✅ | `editroom_project::grade::BUILT_IN_LOOKS`（`grade.rs:170`）。 |
+| 22 | `set_audio` | ✅ fade 曲线 | `engine.rs::tool_set_audio` 单 undo 步写 gain/fade/curve（clamp -60..12、fade 钳到 clip 时长、`clamp_fades` 与 `Project::set_fades` `ops.rs:422`/`Editor::set_fade` `document.rs:1280` 同语义）；`fade_in_curve/fade_out_curve` ∈ linear/easeIn/easeOut/smooth（`FadeCurve` `effects.rs:17`），非法报错。 |
+| 26 | `playback` | ✅ 输出状态 | 除 play/pause/seek（负值钳 0）外，返回 `audio_output`：`editroom_media::default_output_device()`（新公开函数，`media/audio.rs`：cpal 默认输出设备名/采样率/声道；`available:false, reason` 当无设备）与 `video_backend:"software"`；注明 headless 不实际出画出声。 |
+| 28 | `auto_edit` | ✅ | `engine.rs::tool_auto_edit` 复用 `AutoPlanner::decide`（`magic/planner.rs:1298`）→ `Choreographer::choreograph`（`1422`）→ `plan_from_edits`（`draft.rs:1068`）→ `editroom_magic::apply_plan`（`apply.rs:77`，经 `Editor::apply_project` 单 undo 步）；库里有 ≥8 s 音频时自动加音乐床（MusicChoice::Add）；返回 project + `plan` 摘要。 |
+| 30 | `export` | ✅ 合成导出 + 选项 | 见 §10.2。 |
+| 32 | `search_media` | ✅ 内容搜索+降级 | `analysis.rs::search` 复用 `SearchIndex`（`analysis/search.rs:103`）、`TranscriptStore::cached`、`TagStore::cached`、`ExternalCmdTagger::discover`（`tags.rs:537`）、`Transcript::occurrences`、`Transcript::says`；`shows` 匹配场景 tags、名称、**资产路径/可播放路径**与 **cached 转写**（`transcript_mentions_all`，每个查询词都要在转写里按前缀规则命中），`matched_in` 标 `scene tags`/`name`/`path`/`transcript`；`said` 查 cached 转写 occurrences；tagger/whisper 不可用或关闭时 `degraded:true` + `note`（含 `semantic scene tags unavailable (...)` / `transcripts unavailable (...)`，说明只匹配名称、路径与 cached 转写）；`query` 作为 shows 别名，空参数报错。 |
+| 33 | `set_marker` | ✅ 改/颜色 | `engine.rs::set_marker_common` 复用 `Editor::apply_project_change`（`editor/document.rs:706`，单 undo 步）直接写 `Marker{time,name,tint}`；六色全支持（`MarkerTint` `model.rs:117`），`marker_id` 可改 time/name/color，新 marker 帧对齐+半帧重复校验、默认名 `Marker N`；`add_marker` 同步支持颜色。 |
+| 38 | `set_title_style` | ✅ | 单/多 title 同 undo 步（label `Title style`）；复用 `TextStyle/TextOutline/TextShadow`（`project/text.rs`）与 `apply_project_change`；支持 text/font/size/bold/color/x/y/outline*/shadow*/tracking 及 clamp；`clip_json` 输出 `style`（font/size/bold/color/x/y/tracking/outline/shadow），`clip_json` 对 solid 输出 `color`。未用 `Editor::set_text_style`（`document.rs:1321`）因它一次只收一个 clip 且直接替换整份 TextStyle。 |
+| 43 | `set_track` | ✅ label/gain | 复用 `apply_project_change` 单 undo 步 + `Track::rename`（`model.rs:249`）；label（空清除）、hidden（仅 video）、muted、solo（仅 audio）、locked、gain_db（clamp -60..12），至少给一项。`track_details` 输出 label/gain_db。 |
+| 44 | `add_solid` | ✅ | 复用 `ClipKind::Solid` + `Rgba` + `apply_project_change`；color 默认黑、start/duration 帧对齐/最小长度校验、默认首个空闲未锁视频轨（否则同一步新建轨）、显式轨道 resolve_overlaps。未用 `Project::add_solid_clip`（`ops.rs:1294`）因它固定 5 s@playhead 且无颜色/轨道参数。 |
+| 45 | `set_solid_color` | ✅ | 校验 solid+未锁轨后 `apply_project_change` 写 `Clip.color`；hex 解析 `#RRGGBB`/缺省 `#` 均接受（如 `#1A1A1A`），非法报 `Colors are hex, like #FF4A1C.`。 |
+
+### 10.2 导出（合成导出 + 全部导出选项）
+
+- `engine.rs::tool_export` 改走 `Editor::start_composed_export`（`crates/editroom-editor/src/composed.rs:219`）+
+  `ComposedExportOptions::from_settings`（`composed.rs:110`）；视频容器 mp4，编码器走允许列表（`h264_videotoolbox` → `libopenh264`，
+  不链接 GPL x265/x264）。选项：`path`（脚本直接指定路径，扩展名校验）、`name`（工程导出名/标题，自动去重与
+  `exportDir`/工程旁/`--save` 旁/Movies/设置目录）、`format`（`video`→mp4，`audio`→WAV）、`shape`（original/vertical/square/portrait）、
+  `height`（144..4320，整数）、`codec`（h264；hevc 明确报不可用）、`quality`（high/web，接受并回显）、`include_audio`（默认 true）、
+  `loudness`（−40..−5 LUFS，交给 DSP 两遍归一化+true-peak 限幅并回报实测 LUFS/dBTP）、`range_only`（使用 set_in_out 区间，
+  无区间报错）、`reframe_x/reframe_y`（0..1 钳制，裁剪中心）、`wait`（默认 true 等完；false 立即返回 `started`，`export_status`
+  轮询更新进度/完成）、`overwrite`、`timeout_seconds`（1..600，超时取消并读最终结果）。
+- `format: "audio"`：`editroom-export` 的 `audio_render_plan` + `render_audio` + `write_wav_f32`（48 kHz 立体声 32-bit float WAV，
+  同 DSP 混音/响度/限幅）；返回 `ffprobe`、`loudness_lufs`、`true_peak_dbtp`、`audio_mix{normalized,gain_db,limit_db}`，
+  并标明 `synchronous: true` / `timeout_applied: false`；`wait: false` 明确拒绝，`timeout_seconds` 不适用；视频专用参数
+  （shape/height/codec/quality/reframe_x/reframe_y）被忽略并列入 `settings.not_applied`。
+- `settings` 回显只含生效字段；给 `quality` 时列入 `not_applied: ["quality"]`（合成导出当前用编码器默认码控）。
+  导出 `name` 把 `/`、`\`、`:` 与控制字符替换成 `-`，并断言最终路径 parent 仍在导出目录内。
+- 守卫不变：`check_export_target` 规范化比较拒绝工程文件/素材/`--save` 文件/符号链接；存在目标需 `overwrite`；失败/取消记录到
+  `export_status`；shutdown 取消在途导出。
+- 限制（诚实记录）：**HEVC 导出不可用**（合成导出只允许 H.264；产品禁 GPL x265/x264）；`quality` 仅回显并列入
+  `settings.not_applied`，合成导出使用编码器默认码控（`ExportSettings::video_bitrate` 未接入 ffmpeg 参数）；HDR 工程与
+  非 mp4/wav 容器（mov/mkv/webm）仍不支持；视频 `wait` 缺省为 true 以保持本服务器既有客户端契约（原版缺省立即返回）；
+  audio 导出同步、拒绝 `wait:false` 且不应用 `timeout_seconds`。
+- 长工程实测见 `docs/evidence/p2/wave3-mcp-export/REPORT.md`：1 h×3 视频轨（64×36@1fps，3600 帧）峰值 11.4 MiB / +1.2 MiB /
+  1.88 s（并发负载 load≈9.9 下）；**带可听音频轨的内存不随时长受控**（60→300 s 增量 83.7→391.3 MiB，比值 4.68；2 轨 300 s
+  +666.2 MiB，外推 1 h 双轨 +7.8 GiB），已知技术债「长工程内存随 PCM 线性增长」，建议改分块流式混音。
+
+### 10.3 安全与测试
+
+- **行为开关只认文件设置**：`mcp.allowDownload`（默认 false）由 `editroom-settings` 热加载，无环境变量开关。评审 P1-2 裁决后
+  **`set_setting` 白名单只允许写 `mcp.port`**；`mcp.allowDownload` 只能由设置文件 / Settings 面板改（冒烟直接改写隔离的
+  `EDITROOM_SETTINGS_PATH` 文件验证 off→on→off 热加载，并断言 `set_setting mcp.allowDownload` 被拒绝）。
+  `EDITROOM_SETTINGS_PATH` 只是文件位置（冒烟测试用来隔离到临时目录）。
+- **外部输入校验**：URL scheme/host/长度/控制字符；重定向手动 ≤5 跳且每跳用同一规则重校验（仅 https 或 loopback http；
+  https 目标为字面 loopback/私有/链路本地/唯一本地地址或 DNS 解析到这些地址一律拒绝 —— SSRF/明文降级防护）；响应状态/
+  Content-Type/大小上限/整体超时/超时清理 `.part`；落盘 canonicalize 父子关系 + 文件夹非符号链接；`Sources.txt` 拒绝符号链接
+  （`symlink_metadata` + Unix `O_NOFOLLOW`）并清洗控制字符/换行；字段限长；文件名清洗；asset/clip id UUID 校验；所有数值
+  有限性与范围校验；未知参数由 `validate_known_args` 拒绝（每个新工具都声明 schema）。
+- 日志 stderr；stdout 协议纯净（冒烟断言 http stdout 0 bytes、stdio 回包换行 JSON）。
+- 冒烟扩展（`scripts/mcp-smoke.py`，日志 `docs/evidence/p2/mcp/mcp.log`）：设置隔离；13 新工具成功+负向；
+  7 受限项成功+负向；本地回环 IPv4/IPv6 HTTP 测试服务器；直接写设置文件验证 `mcp.allowDownload` 关→开→关热加载、
+  `set_setting` 拒绝 allowDownload/接受 mcp.port；重定向到远程明文/私有 https、web 页、超大 Content-Length、短音频、非音频拒绝；
+  符号链接 `Sources.txt` 拒绝并回滚导入与下载文件；导出 WAV（含 `not_applied`）/命名清洗/竖屏 range/后台 wait=false 与全部负向参数。
+- 单元/集成测试：`crates/editroom-mcp/src/engine_tests.rs` 新增 `wave3_tools_validation_notes_captions_titles_solids_and_auto_edit`
+  （无外部 ffmpeg 二进制即可跑：手写 2 s WAV、image crate 生成 PNG、solid 合成帧、auto_edit 图片 cut、全部失败路径）；原有
+  `set_audio`/`set_track`/marker 旧 unsupported 断言更新为新行为断言。
+
+### 10.4 协议内容块
+
+`protocol.rs::tool_success` 新增：payload 带 `__mcp_content`（MCP content block 数组）时直接作为 `result.content` 返回（`isError:false`），
+用于 `look_at_media`（`[{type:image,mimeType:image/jpeg,data},{type:text,text}]`）与 `get_frame`
+（`[{type:image,mimeType:image/png,data},{type:text,text:"Frame at Xs."}]`），与原始 `MCPTools.swift` 一致；其他工具仍是文本 JSON（不变）。
+
+### 10.5 未验证 / 风险
+
+- 真实 whisper/CLIP 模型路径：本路只用关闭 provider 的降级路径验证（真实模型运行归 Wave 3 D）；`set_captions` 的
+  `edit` 成功路径需要 cached/可用转写（单测/冒烟只覆盖「无转写时 No caption at」负向与样式/flag 成功路径）。
+- `download_media` 未访问公网（仅回环 IPv4/IPv6 测试服务器；https 远端未实测；外网下载是否允许由 Owner 配置 `mcp.allowDownload` 决定）。
+- https 目标在请求前解析 DNS 并拒绝 loopback/私有/链路本地/唯一本地地址；DNS 重绑定（检查与 ureq 实际连接之间地址变化）未覆盖，
+  已在 `download.rs` 模块文档写明限制。
+- `analyze_media` 视频的 best_moments/faces/aesthetics 仅 `unavailable` 标注（无内置模型）。
+- `export` HEVC/quality 码率/HDR 等限制见 §10.2；长音频内存见 §10.2 与 wave3-mcp-export REPORT。
+- 长工程视频实验是 64×36@1fps 缩放（3600 帧），不代表 1080p30 耗时；完整 1 h 多轨音频未实跑（线性外推）。
+
+
+### 10.6 独立评审修复（ACCEPT WITH CHANGES，2026-12-18）
+
+独立评审结论 ACCEPT WITH CHANGES；已在本路 worktree 修复并提交，未合并。逐项：
+
+- **P1-1 重定向 SSRF/明文降级**：`download.rs` 改为 `ureq` `redirects(0)` 手动跟随 ≤5 跳；每跳解析 `Location`（`url::Url::join`）
+  并应用与初始 URL 相同的 `validate_parsed_url`：仅 `https` 或 loopback `http`；`https` 目标为字面 loopback/私有(RFC1918)/
+  链路本地/唯一本地/组播/未指定/文档地址或 DNS 解析到这些地址一律拒绝；非法跳/超 5 跳报错。新增单测：302 → 远程明文 http
+  （断言只请求回环一跳、错误为 redirect refused、不连接目标）、302 → 私有 https、重定向环 6 次请求后报 Too many redirects；
+  冒烟加 IPv4 回环 302 负向（`/redirect`、`/redirect-private`）。DNS 重绑定未覆盖已在模块文档与 REPORT 写明。
+- **P1-2 下载闸门不可由 MCP 自开**：`settings.rs::WRITABLE_KEYS` 移除 `mcp.allowDownload`，`set_setting` 仅可写 `mcp.port`；
+  `get_settings` 仍只读回显 allowDownload（附 `writable:false`）；工具描述/错误信息更新；单测改为断言 set_setting 拒绝
+  allowDownload、接受 mcp.port、直接改设置文件可热加载 off→on→off；冒烟改为直接写隔离设置文件热加载并断言 `set_setting
+  mcp.allowDownload` 被拒绝。`docs/SETTINGS.md` 同步，删旧待办行并修错字。
+- **P2-1 Sources.txt 安全与顺序**：`record_source` 先 `symlink_metadata` 拒绝符号链接/非普通文件，Unix 打开带 `O_NOFOLLOW`；
+  各字段 `sanitize_field` 清洗控制字符/换行并限长 2000；`engine.rs` 改为先 import 成功再写 `Sources.txt`，写失败则
+  `undo` 导入并删除下载文件（回滚）；单测覆盖符号链接拒绝与字段清洗；冒烟覆盖符号链接 Sources 拒绝 + 回滚（文件/库均无残留）。
+- **P2-2 IPv6 `[::1]:port`**：改用 `url::Url` 解析（新增 workspace 已有 pinned `url = "=2.5.9"` 直接依赖，零新 crate），
+  单测覆盖 `http://[::1]:8080/x.wav` 接受与 `https://[::1]`/`[fe80::1]` 拒绝；冒烟起 IPv6 回环测试服务器下载成功。
+- **P2-3 `search_media` shows**：新增资产路径/可播放路径匹配与 cached 转写匹配（`transcript_mentions_all`，所有词都在转写里
+  命中），`matched_in` 标 `path`/`transcript`；note 改为 "matched names, paths and cached transcripts only"；单测覆盖路径命中
+  （`engine_tests::search_media_shows_matches_paths_and_reports_degradation`）与纯函数 cached 转写匹配
+  （`analysis::tests::cached_transcript_show_words_match_every_word`）。
+- **P2-4 audio 导出 `wait:false`/timeout**：`format: audio` 明确拒绝 `wait:false`；`timeout_seconds` 不应用并在响应标
+  `synchronous:true, timeout_applied:false`，schema/工具描述与本节同步；单测 + 冒烟负向覆盖。
+- **P2-5 settings 回显 / schema**：视频回显只在给 `quality` 时回显并列入 `not_applied:["quality"]`；audio 回显只含
+  format/loudness/range_only/include_audio，忽略的视频字段列入 `not_applied`；schema 注明 quality 当前不生效、audio 忽略
+  视频项；单测与冒烟断言 `not_applied`。
+- **P2-6 导出 name 清洗**：`sanitize_export_name` 把 `/`、`\`、`:`、控制字符替换为 `-`，空/点名称变 `Untitled`；命名后断言
+  `parent()==folder`；单测 `helper_parsers_and_json_shapes` + 冒烟名称含 `/ : \` 最终落在工程目录。
+- **P2-7 `set_captions` 无 clip_ids 语义**：保持与原始一致的「首次创建 caption track 时默认目标、之后只改样式/编辑」，工具描述
+  与 REPORT 明写；单测/冒烟断言无 clip_ids 只改样式且 `clip_ids` 不变。
+- **文档**：`docs/SETTINGS.md`、`docs/evidence/p2/GATES-INDEX.md`、`scripts/mcp-smoke.py` docstring、工具描述（move_clip 跨轨、
+  set_setting、search_media、export、set_captions、download_media）更新；`docs/api/PUBLIC-API.md` 仅 `WRITABLE_KEYS` 签名
+  随白名单缩减更新（`url`/`libc` 已是 lock 内依赖）。
+- **复跑结果**：`cargo test -p editroom-mcp -j 2`（lib 61 + flow 1 + http 9 + stdio 4 = 75 个测试全绿；新增 download 7 个单测、
+  analysis 1 个、engine_tests 2 个、settings 1 个 = 11（lib 50→61，总 75））；`cargo fmt --all -- --check` 干净；`cargo clippy -p editroom-mcp -p editroom-media --all-targets
+  -j 2 -- -D warnings` 干净；`scripts/mcp-smoke.sh` 重新生成 `docs/evidence/p2/mcp/mcp.log`（**336 checks PASS**）；
+  `scripts/api-snapshot.sh --check` 与 `python3 scripts/dup-ledger.py --check` 通过。

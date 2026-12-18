@@ -1526,13 +1526,16 @@ dependencies = [
  "editroom-analysis",
  "editroom-audio",
  "editroom-editor",
+ "editroom-export",
  "editroom-magic",
  "editroom-media",
  "editroom-project",
  "editroom-settings",
  "image",
+ "libc",
  "serde_json",
  "ureq",
+ "url",
  "uuid",
 ]
 
