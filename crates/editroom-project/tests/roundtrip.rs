@@ -1,0 +1,374 @@
+//! Interop with the original's project files: read a hand-written sample in
+//! the original's format, save it again, and check nothing changed and
+//! nothing was lost.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use editroom_project::{Clip, ClipKind, Marker, MediaAsset, Project, Track, TrackKind};
+
+const SAMPLE: &str = include_str!("fixtures/sample.room");
+
+fn sample() -> Project {
+    Project::from_json(SAMPLE).expect("the sample project parses")
+}
+
+fn project_json(project: &Project) -> serde_json::Value {
+    serde_json::from_str(&project.to_json()).expect("own output parses")
+}
+
+fn tmp_file(name: &str) -> PathBuf {
+    // CARGO_TARGET_TMPDIR lives inside CARGO_TARGET_DIR, i.e. on the external
+    // volume; /tmp is off limits on this machine.
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("project-roundtrip");
+    std::fs::create_dir_all(&dir).expect("tmp dir");
+    dir.join(name)
+}
+
+#[test]
+fn the_sample_matches_the_expected_shape() {
+    let project = sample();
+    // 2 video + 2 audio tracks, as a new project would have.
+    assert_eq!(project.video_tracks.len(), 2);
+    assert_eq!(project.audio_tracks.len(), 2);
+    assert_eq!(project.audio_tracks[1].name.as_deref(), Some("Music"));
+    assert_eq!(project.width, 1920);
+    assert_eq!(project.height, 1080);
+    assert_eq!(project.fps, 30.0);
+    // 3 linked pairs + 1 standalone audio clip.
+    assert_eq!(project.clips.len(), 7);
+    let linked = project
+        .clips
+        .iter()
+        .filter(|clip| clip.link_id.is_some())
+        .count();
+    assert_eq!(linked, 6, "three video clips, three linked audio clips");
+    let video: Vec<&Clip> = project
+        .clips
+        .iter()
+        .filter(|clip| clip.kind == ClipKind::Video)
+        .collect();
+    assert_eq!(video.len(), 3);
+    assert_eq!(
+        project
+            .clips
+            .iter()
+            .filter(|c| c.kind == ClipKind::Audio)
+            .count(),
+        4
+    );
+    // Assets, marker, in/out points.
+    assert_eq!(project.assets.len(), 3);
+    assert_eq!(project.markers().len(), 1);
+    assert_eq!(project.in_point, Some(1.5));
+    assert_eq!(project.out_point, Some(8.5));
+    let marker: &Marker = &project.markers()[0];
+    assert_eq!(marker.name, "Chapter");
+    assert_eq!(project.export_name.as_deref(), Some("Rough Cut"));
+}
+
+#[test]
+fn unmodelled_fields_survive_the_round_trip_verbatim() {
+    let project = sample();
+    // Clip-level extras.
+    let graded = &project.clips[1];
+    assert_eq!(
+        graded.other.get("grade"),
+        Some(&serde_json::json!({
+            "amount": 0.8, "look": "filmPrint", "temperature": 0.1
+        }))
+    );
+    assert_eq!(
+        graded.other.get("color").map(|c| c["r"].as_f64()),
+        Some(Some(0.16))
+    );
+    assert_eq!(
+        graded.other.get("text").map(|t| t["fontName"].as_str()),
+        Some(Some("Helvetica"))
+    );
+    let frozen = &project.clips[2];
+    assert_eq!(frozen.other.get("freeze"), Some(&serde_json::json!(true)));
+    // Project-level extras.
+    for key in [
+        "magicHistory",
+        "captions",
+        "captionFixes",
+        "folders",
+        "hiddenMedia",
+    ] {
+        assert!(project.other.contains_key(key), "{key} should be kept");
+    }
+    assert_eq!(
+        project.other.get("hiddenMedia"),
+        Some(&serde_json::json!(["/Volumes/Media/B-roll/old.mov"]))
+    );
+}
+
+#[test]
+fn loading_saving_and_loading_again_is_lossless() {
+    let first = sample();
+    let second = Project::from_json(&first.to_json()).expect("own output re-reads");
+    assert_eq!(first, second);
+}
+
+#[test]
+fn saving_through_a_file_stamps_and_matches() {
+    let project = sample();
+    let path = tmp_file("sample.room");
+    project.save(&path).expect("save");
+    let loaded = Project::load(&path).expect("load");
+    // save stamps the copy it writes; this copy of the project is unchanged.
+    assert_eq!(
+        project.assets[0].relative_path.as_deref(),
+        Some("../../Media/beach.mov")
+    );
+    assert_eq!(project.assets[1].relative_path, None);
+    assert_eq!(project.assets[2].relative_path, None);
+    // The saved copy has every asset stamped for the file's folder.
+    let mut stamped = project.clone();
+    stamped.stamp_relative_paths(path.parent().expect("parent"));
+    assert_eq!(loaded, stamped);
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn uuids_serialize_uppercase_but_read_either_case() {
+    let lower = SAMPLE.replace("AAAAAAAA-A000-4000-8000", "aaaaaaaa-a000-4000-8000");
+    let from_lower = Project::from_json(&lower).expect("lowercase ids read");
+    assert_eq!(from_lower, sample(), "ids parse case-insensitively");
+    let json = from_lower.to_json();
+    assert!(
+        json.contains("AAAAAAAA-A000-4000-8000-000000000001"),
+        "ids should be written uppercase"
+    );
+    assert!(
+        !json.contains("aaaaaaaa-a000-4000-8000"),
+        "no lowercase uuids in the saved text"
+    );
+}
+
+#[test]
+fn saved_keys_match_the_originals_names() {
+    let project = sample();
+    let doc = project_json(&project);
+
+    // Envelope.
+    assert_eq!(doc["version"], 1);
+    assert!(doc.get("project").is_some());
+
+    let project_json = &doc["project"];
+    for key in [
+        "width",
+        "height",
+        "fps",
+        "settingsLocked",
+        "videoTracks",
+        "audioTracks",
+        "clips",
+        "assets",
+        "exportName",
+        "exportDir",
+        "markers",
+        "inPoint",
+        "outPoint",
+        "magicHistory",
+        "captions",
+        "captionFixes",
+        "folders",
+        "hiddenMedia",
+    ] {
+        assert!(
+            project_json.get(key).is_some(),
+            "project key {key} must be written"
+        );
+    }
+
+    let track_keys = |tracks: &serde_json::Value| {
+        tracks
+            .as_array()
+            .expect("tracks array")
+            .iter()
+            .map(|t| {
+                t.as_object()
+                    .expect("track object")
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    for keys in track_keys(&project_json["videoTracks"]) {
+        for key in [
+            "id", "kind", "hidden", "muted", "gainDB", "solo", "locked", "duckDB",
+        ] {
+            assert!(
+                keys.contains(&key.to_string()),
+                "track key {key} must be written"
+            );
+        }
+        assert!(
+            !keys.contains(&"name".to_string()),
+            "unnamed track omits name"
+        );
+    }
+    assert!(
+        track_keys(&project_json["audioTracks"])[1].contains(&"name".to_string()),
+        "a named track writes name"
+    );
+
+    for clip in project_json["clips"].as_array().expect("clips") {
+        let keys = clip
+            .as_object()
+            .expect("clip object")
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        // The original's synthesized Codable requires these on every clip.
+        for key in [
+            "id",
+            "trackID",
+            "kind",
+            "start",
+            "duration",
+            "sourceStart",
+            "speed",
+            "fadeIn",
+            "fadeOut",
+            "gainDB",
+            "color",
+            "text",
+        ] {
+            assert!(
+                keys.contains(&key.to_string()),
+                "clip key {key} must be written"
+            );
+        }
+    }
+    // Optional clip keys appear only when set.
+    let first = &project_json["clips"][0];
+    assert!(first.get("assetID").is_some());
+    assert!(first.get("linkID").is_some());
+    let audio = project_json["clips"]
+        .as_array()
+        .expect("clips")
+        .iter()
+        .find(|c| c["id"] == "CCCCCCCC-C000-4000-8000-000000000007")
+        .expect("standalone audio clip");
+    assert!(audio.get("linkID").is_none(), "unlinked clip omits linkID");
+
+    for asset in project_json["assets"].as_array().expect("assets") {
+        let keys = asset
+            .as_object()
+            .expect("asset object")
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        for key in [
+            "id", "path", "name", "kind", "duration", "width", "height", "fps", "hasAudio",
+        ] {
+            assert!(
+                keys.contains(&key.to_string()),
+                "asset key {key} must be written"
+            );
+        }
+    }
+    let first_asset = &project_json["assets"][0];
+    assert!(first_asset.get("relativePath").is_some());
+    assert!(first_asset.get("bookmark").is_some());
+    let last_asset = &project_json["assets"][2];
+    assert!(
+        last_asset.get("relativePath").is_none() && last_asset.get("playablePath").is_none(),
+        "absent optionals stay absent"
+    );
+
+    let marker = &project_json["markers"][0];
+    for key in ["id", "time", "name", "tint"] {
+        assert!(
+            marker.get(key).is_some(),
+            "marker key {key} must be written"
+        );
+    }
+}
+
+#[test]
+fn defaults_fill_in_for_lenient_reads() {
+    // A clip with only the keys the original would always write minus the
+    // defaulted ones still loads.
+    let json = r#"{
+        "version": 1,
+        "project": {
+            "videoTracks": [
+                {"id": "AAAAAAAA-A000-4000-8000-000000000001", "kind": "video"}
+            ],
+            "audioTracks": [
+                {"id": "AAAAAAAA-A000-4000-8000-000000000002", "kind": "audio"}
+            ],
+            "clips": [
+                {
+                    "id": "CCCCCCCC-C000-4000-8000-000000000001",
+                    "trackID": "AAAAAAAA-A000-4000-8000-000000000001",
+                    "kind": "video",
+                    "start": 0,
+                    "duration": 2
+                }
+            ]
+        }
+    }"#;
+    let project = Project::from_json(json).expect("lenient json reads");
+    assert_eq!(
+        project.width, 1920,
+        "width falls back to the original's default"
+    );
+    let track: &Track = &project.video_tracks[0];
+    assert!(!track.muted);
+    assert_eq!(track.gain_db, 0.0);
+    assert_eq!(track.duck_db, -12.0);
+    let clip: &Clip = &project.clips[0];
+    assert_eq!(clip.speed, 1.0);
+    assert_eq!(clip.source_start, 0.0);
+    // Saving fills every key back in.
+    let doc = project_json(&project);
+    let clip_keys = doc["project"]["clips"][0]
+        .as_object()
+        .expect("clip object")
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
+    assert!(clip_keys.contains(&"sourceStart".to_string()));
+    assert!(clip_keys.contains(&"color".to_string()));
+    assert!(clip_keys.contains(&"text".to_string()));
+}
+
+#[test]
+fn a_broken_document_names_the_problem() {
+    let err = Project::from_json("{not json").expect_err("bad json fails");
+    assert!(matches!(err, editroom_project::EditError::Json(_)));
+    let err = Project::from_json(r#"{"project": {"fps": 30}}"#).expect_err("missing version fails");
+    assert!(matches!(err, editroom_project::EditError::Json(_)), "{err}");
+}
+
+#[test]
+fn clip_and_asset_helpers_behave() {
+    let project = sample();
+    // url(): playablePath wins when set, path otherwise.
+    let asset: &MediaAsset = &project.assets[0];
+    assert_eq!(asset.url(), "/Volumes/Media/beach.mov");
+    // track_kind: audio clips on audio tracks, everything else video.
+    let audio = project
+        .clips
+        .iter()
+        .find(|clip| clip.kind == ClipKind::Audio)
+        .expect("audio clip");
+    assert_eq!(audio.track_kind(), TrackKind::Audio);
+    let video = project
+        .clips
+        .iter()
+        .find(|clip| clip.kind == ClipKind::Video)
+        .expect("video clip");
+    assert_eq!(video.track_kind(), TrackKind::Video);
+    assert!(video.uses_source());
+    // Project equality includes `other`.
+    let mut twin = project.clone();
+    twin.other = BTreeMap::new();
+    assert_ne!(project, twin);
+}

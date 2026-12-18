@@ -1447,6 +1447,15 @@ name = "editroom-media"
 version = "0.1.0"
 
 [[package]]
+name = "editroom-project"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "editroom-spike-a-video"
 version = "0.1.0"
 dependencies = [

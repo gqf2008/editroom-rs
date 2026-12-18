@@ -1,0 +1,382 @@
+{
+  "project" : {
+    "assets" : [
+      {
+        "bookmark" : "Ym9va21hcms=",
+        "duration" : 12.5,
+        "fps" : 30,
+        "hasAudio" : true,
+        "height" : 1080,
+        "id" : "BBBBBBBB-B000-4000-8000-000000000001",
+        "kind" : "video",
+        "name" : "Beach day",
+        "path" : "/Volumes/Media/beach.mov",
+        "relativePath" : "../../Media/beach.mov",
+        "width" : 1920
+      },
+      {
+        "duration" : 10,
+        "fps" : 25,
+        "hasAudio" : false,
+        "height" : 2160,
+        "id" : "BBBBBBBB-B000-4000-8000-000000000002",
+        "kind" : "video",
+        "name" : "Drone pass",
+        "path" : "/Volumes/Media/drone.mov",
+        "width" : 3840
+      },
+      {
+        "duration" : 10,
+        "fps" : 0,
+        "hasAudio" : true,
+        "height" : 0,
+        "id" : "BBBBBBBB-B000-4000-8000-000000000003",
+        "kind" : "audio",
+        "name" : "Waves",
+        "path" : "/Volumes/Media/waves.wav",
+        "width" : 0
+      }
+    ],
+    "audioTracks" : [
+      {
+        "duckDB" : -12,
+        "gainDB" : 0,
+        "hidden" : false,
+        "id" : "AAAAAAAA-A000-4000-8000-000000000003",
+        "kind" : "audio",
+        "locked" : false,
+        "muted" : false,
+        "solo" : false
+      },
+      {
+        "duckDB" : -12,
+        "gainDB" : -3,
+        "hidden" : false,
+        "id" : "AAAAAAAA-A000-4000-8000-000000000004",
+        "kind" : "audio",
+        "locked" : false,
+        "muted" : false,
+        "name" : "Music",
+        "solo" : false
+      }
+    ],
+    "captionFixes" : {
+      "BBBBBBBB-B000-4000-8000-000000000001" : [
+        {
+          "from" : "hell o",
+          "to" : "hello"
+        }
+      ]
+    },
+    "captions" : {
+      "blocks" : [
+        {
+          "duration" : 1.5,
+          "id" : "EEEEEEEE-E000-4000-8000-000000000001",
+          "start" : 0.5,
+          "text" : "Hello"
+        }
+      ]
+    },
+    "clips" : [
+      {
+        "color" : {
+          "a" : 1,
+          "b" : 0.2,
+          "g" : 0.16,
+          "r" : 0.16
+        },
+        "duration" : 4,
+        "fadeIn" : 0.5,
+        "fadeOut" : 0.25,
+        "gainDB" : 0,
+        "id" : "CCCCCCCC-C000-4000-8000-000000000001",
+        "kind" : "video",
+        "assetID" : "BBBBBBBB-B000-4000-8000-000000000001",
+        "linkID" : "DDDDDDDD-D000-4000-8000-000000000001",
+        "sourceStart" : 1,
+        "speed" : 1,
+        "start" : 0,
+        "text" : {
+          "bold" : true,
+          "color" : {
+            "a" : 1,
+            "b" : 1,
+            "g" : 1,
+            "r" : 1
+          },
+          "fontName" : "Helvetica",
+          "size" : 110,
+          "string" : "Text",
+          "x" : 0.5,
+          "y" : 0.5
+        },
+        "trackID" : "AAAAAAAA-A000-4000-8000-000000000001"
+      },
+      {
+        "color" : {
+          "a" : 1,
+          "b" : 0.2,
+          "g" : 0.16,
+          "r" : 0.16
+        },
+        "duration" : 3,
+        "fadeIn" : 0,
+        "fadeOut" : 0,
+        "gainDB" : 0,
+        "grade" : {
+          "amount" : 0.8,
+          "look" : "filmPrint",
+          "temperature" : 0.1
+        },
+        "id" : "CCCCCCCC-C000-4000-8000-000000000002",
+        "kind" : "video",
+        "assetID" : "BBBBBBBB-B000-4000-8000-000000000002",
+        "linkID" : "DDDDDDDD-D000-4000-8000-000000000002",
+        "sourceStart" : 0,
+        "speed" : 1,
+        "start" : 4,
+        "text" : {
+          "bold" : true,
+          "color" : {
+            "a" : 1,
+            "b" : 1,
+            "g" : 1,
+            "r" : 1
+          },
+          "fontName" : "Helvetica",
+          "size" : 110,
+          "string" : "Text",
+          "x" : 0.5,
+          "y" : 0.5
+        },
+        "trackID" : "AAAAAAAA-A000-4000-8000-000000000001"
+      },
+      {
+        "color" : {
+          "a" : 1,
+          "b" : 0.2,
+          "g" : 0.16,
+          "r" : 0.16
+        },
+        "duration" : 2,
+        "fadeIn" : 0,
+        "fadeOut" : 0,
+        "freeze" : true,
+        "gainDB" : 0,
+        "id" : "CCCCCCCC-C000-4000-8000-000000000003",
+        "kind" : "video",
+        "assetID" : "BBBBBBBB-B000-4000-8000-000000000001",
+        "linkID" : "DDDDDDDD-D000-4000-8000-000000000003",
+        "sourceStart" : 6,
+        "speed" : 1,
+        "start" : 8,
+        "text" : {
+          "bold" : true,
+          "color" : {
+            "a" : 1,
+            "b" : 1,
+            "g" : 1,
+            "r" : 1
+          },
+          "fontName" : "Helvetica",
+          "size" : 110,
+          "string" : "Text",
+          "x" : 0.5,
+          "y" : 0.5
+        },
+        "trackID" : "AAAAAAAA-A000-4000-8000-000000000001"
+      },
+      {
+        "color" : {
+          "a" : 1,
+          "b" : 0.2,
+          "g" : 0.16,
+          "r" : 0.16
+        },
+        "duration" : 4,
+        "fadeIn" : 0.5,
+        "fadeOut" : 0.25,
+        "gainDB" : -3.5,
+        "id" : "CCCCCCCC-C000-4000-8000-000000000004",
+        "kind" : "audio",
+        "assetID" : "BBBBBBBB-B000-4000-8000-000000000001",
+        "linkID" : "DDDDDDDD-D000-4000-8000-000000000001",
+        "sourceStart" : 1,
+        "speed" : 1,
+        "start" : 0,
+        "text" : {
+          "bold" : true,
+          "color" : {
+            "a" : 1,
+            "b" : 1,
+            "g" : 1,
+            "r" : 1
+          },
+          "fontName" : "Helvetica",
+          "size" : 110,
+          "string" : "Text",
+          "x" : 0.5,
+          "y" : 0.5
+        },
+        "trackID" : "AAAAAAAA-A000-4000-8000-000000000003"
+      },
+      {
+        "color" : {
+          "a" : 1,
+          "b" : 0.2,
+          "g" : 0.16,
+          "r" : 0.16
+        },
+        "duration" : 3,
+        "fadeIn" : 0,
+        "fadeOut" : 0,
+        "gainDB" : 0,
+        "id" : "CCCCCCCC-C000-4000-8000-000000000005",
+        "kind" : "audio",
+        "assetID" : "BBBBBBBB-B000-4000-8000-000000000002",
+        "linkID" : "DDDDDDDD-D000-4000-8000-000000000002",
+        "sourceStart" : 0,
+        "speed" : 1,
+        "start" : 4,
+        "text" : {
+          "bold" : true,
+          "color" : {
+            "a" : 1,
+            "b" : 1,
+            "g" : 1,
+            "r" : 1
+          },
+          "fontName" : "Helvetica",
+          "size" : 110,
+          "string" : "Text",
+          "x" : 0.5,
+          "y" : 0.5
+        },
+        "trackID" : "AAAAAAAA-A000-4000-8000-000000000003"
+      },
+      {
+        "color" : {
+          "a" : 1,
+          "b" : 0.2,
+          "g" : 0.16,
+          "r" : 0.16
+        },
+        "duration" : 2,
+        "fadeIn" : 0,
+        "fadeOut" : 0,
+        "gainDB" : 0,
+        "id" : "CCCCCCCC-C000-4000-8000-000000000006",
+        "kind" : "audio",
+        "assetID" : "BBBBBBBB-B000-4000-8000-000000000001",
+        "linkID" : "DDDDDDDD-D000-4000-8000-000000000003",
+        "sourceStart" : 6,
+        "speed" : 1,
+        "start" : 8,
+        "text" : {
+          "bold" : true,
+          "color" : {
+            "a" : 1,
+            "b" : 1,
+            "g" : 1,
+            "r" : 1
+          },
+          "fontName" : "Helvetica",
+          "size" : 110,
+          "string" : "Text",
+          "x" : 0.5,
+          "y" : 0.5
+        },
+        "trackID" : "AAAAAAAA-A000-4000-8000-000000000003"
+      },
+      {
+        "color" : {
+          "a" : 1,
+          "b" : 0.2,
+          "g" : 0.16,
+          "r" : 0.16
+        },
+        "duration" : 10,
+        "fadeIn" : 0,
+        "fadeOut" : 0,
+        "gainDB" : -6,
+        "id" : "CCCCCCCC-C000-4000-8000-000000000007",
+        "kind" : "audio",
+        "assetID" : "BBBBBBBB-B000-4000-8000-000000000003",
+        "sourceStart" : 0,
+        "speed" : 1,
+        "start" : 0,
+        "text" : {
+          "bold" : true,
+          "color" : {
+            "a" : 1,
+            "b" : 1,
+            "g" : 1,
+            "r" : 1
+          },
+          "fontName" : "Helvetica",
+          "size" : 110,
+          "string" : "Text",
+          "x" : 0.5,
+          "y" : 0.5
+        },
+        "trackID" : "AAAAAAAA-A000-4000-8000-000000000004"
+      }
+    ],
+    "exportDir" : "/Volumes/Exports",
+    "exportName" : "Rough Cut",
+    "folders" : [
+      {
+        "id" : "FFFFFFFF-F000-4000-8000-000000000002",
+        "path" : "/Volumes/Media/B-roll",
+        "relativePath" : "../../Media/B-roll"
+      }
+    ],
+    "fps" : 30,
+    "height" : 1080,
+    "hiddenMedia" : [
+      "/Volumes/Media/B-roll/old.mov"
+    ],
+    "inPoint" : 1.5,
+    "magicHistory" : [
+      {
+        "at" : "2026-01-01T00:00:00Z",
+        "prompt" : "make it snappy"
+      }
+    ],
+    "markers" : [
+      {
+        "id" : "FFFFFFFF-F000-4000-8000-000000000001",
+        "name" : "Chapter",
+        "tint" : "blue",
+        "time" : 2
+      }
+    ],
+    "outPoint" : 8.5,
+    "settingsLocked" : false,
+    "videoTracks" : [
+      {
+        "duckDB" : -12,
+        "gainDB" : 0,
+        "hidden" : false,
+        "id" : "AAAAAAAA-A000-4000-8000-000000000001",
+        "kind" : "video",
+        "locked" : false,
+        "muted" : false,
+        "solo" : false
+      },
+      {
+        "duckDB" : -12,
+        "gainDB" : 0,
+        "hidden" : false,
+        "id" : "AAAAAAAA-A000-4000-8000-000000000002",
+        "kind" : "video",
+        "locked" : false,
+        "muted" : false,
+        "solo" : false
+      }
+    ],
+    "width" : 1920
+  },
+  "version" : 1
+}
