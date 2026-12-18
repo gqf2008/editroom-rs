@@ -889,6 +889,70 @@ pub(crate) fn parse_fade_curve(value: Option<&Value>) -> FadeCurve
 pub(crate) fn parse_voice_isolation(value: &Value) -> Option<f64>
 pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> ExportError
 
+## editroom-mcp
+
+ pub fn endpoint(&self) -> String
+ pub fn local_addr(&self) -> SocketAddr
+ pub fn new(project: InitialProject) -> McpServerConfig
+ pub fn port(&self) -> u16
+ pub fn shutdown(&mut self)
+ pub fn start(config: McpServerConfig) -> io::Result<McpServer>
+ pub(crate) fn call_tool(
+ pub(crate) fn call(&self, name: &str, args: Value, wait: Duration) -> CallOutcome
+ pub(crate) fn client_name(&self, id: &str) -> Option<String>
+ pub(crate) fn create(&self, client: Option<&str>) -> String
+ pub(crate) fn new(
+ pub(crate) fn new() -> SessionStore
+ pub(crate) fn new(defs: Vec<Value>) -> ToolRegistry
+ pub(crate) fn new(message: impl Into<String>) -> ToolError
+ pub(crate) fn remove(&self, id: &str)
+ pub(crate) fn shutdown(&mut self)
+ pub(crate) fn shutdown(&self)
+ pub(crate) fn spawn<H: WorkerHandler>(mut handler: H) -> std::io::Result<Worker>
+ pub(crate) fn touch(&self, id: &str)
+pub const DEFAULT_PORT: u16
+pub enum InitialProject
+pub fn run_cli(args: &[String]) -> i32
+pub struct McpServer
+pub struct McpServerConfig
+pub use cli::run_cli;
+pub use server::
+pub(crate) const MAX_HEADER_BYTES: usize
+pub(crate) const PROTOCOL_VERSIONS: [&str; 3]
+pub(crate) const SERVER_NAME: &str
+pub(crate) const SERVER_TITLE: &str
+pub(crate) const SERVER_VERSION: &str
+pub(crate) enum CallOutcome
+pub(crate) enum ToolCallOutcome
+pub(crate) fn absolute(path: &Path) -> Result<PathBuf, String>
+pub(crate) fn all_have_schema() -> bool
+pub(crate) fn busy_tool_result(name: &str, wait_seconds: u64) -> Value
+pub(crate) fn definitions() -> Vec<Value>
+pub(crate) fn dispatch(
+pub(crate) fn error(id: Value, code: i64, message: &str) -> Value
+pub(crate) fn expand_tilde(raw: &str) -> PathBuf
+pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>)
+pub(crate) fn host_allowed(raw: &str) -> bool
+pub(crate) fn instructions() -> &'static str
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T>
+pub(crate) fn ok(id: Value, result: Value) -> Value
+pub(crate) fn origin_allowed(raw: &str) -> bool
+pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool
+pub(crate) fn round3(value: f64) -> f64
+pub(crate) fn run(engine: &mut Engine) -> i32
+pub(crate) fn tool_failure(message: &str) -> Value
+pub(crate) fn tool_success(payload: &Value) -> Value
+pub(crate) fn uuid_string(id: uuid::Uuid) -> String
+pub(crate) struct DispatchOutcome
+pub(crate) struct Engine
+pub(crate) struct ServerCore
+pub(crate) struct SessionInfo
+pub(crate) struct SessionStore
+pub(crate) struct ToolError
+pub(crate) struct ToolRegistry
+pub(crate) struct Worker
+pub(crate) trait WorkerHandler: Send + 'static
+
 ## editroom-media
 
  pub fn as_f64(&self) -> f64
