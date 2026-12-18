@@ -1,0 +1,6 @@
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-parity/crates/editroom-mcp)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-parity/crates/editroom-app)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-parity/crates/editroom-magic)
+   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-parity/spikes/b-audio-sync)
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-parity/spikes/a-video-to-gpui)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 52.46s
