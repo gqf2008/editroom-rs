@@ -4,7 +4,7 @@
 > `crates/editroom-settings/src/keys.rs`（键文档）、`scripts/analysis-clip-tagger.py`、
 > `scripts/analysis-real-bench.sh`、`docs/SETTINGS.md`、`docs/api/PUBLIC-API.md`（快照重新生成）与本目录证据。
 > 模型权重、运行库、生成素材与缓存全部在外盘 `/Volumes/DataExt/tmp/**`，**不入库**；仓库内没有
-> `*.bin` / `*.onnx` / `*.gguf` / `*.wav` 夹具（`git status` 只含小体积文本/JSON 证据，本目录总计 376 KiB，其中
+> `*.bin` / `*.onnx` / `*.gguf` / `*.wav` 夹具（`git status` 只含小体积文本/JSON 证据，本目录总计 412 KiB，其中
 > `outputs/` 128 KiB）。
 
 ## 0. 结论速览
@@ -94,7 +94,7 @@ HuggingFace 在线下载**的量化权重（外盘此前只有 whisper 模型与
 口径：`cold_ms` = `TranscriptStore::transcribe` 在**先删除缓存条目**后的一次完整调用墙钟（含 spawn whisper-cli、模型加载、解码、写缓存 JSON、读回解析；
 视频还含 FFmpeg 抽音频）；`RTF = cold_ms / 1000 / 音频时长`；`warm_ms` = 同进程第二次调用命中磁盘缓存的读取耗时。
 `WER/CER` 由 `real_models` 对 `<stem>.ref.txt` 计算：拉丁文本按小写词（保留撇号）做 Levenshtein，CJK 文本按字母数字字符做 Levenshtein
-（`S/D/I` = 替换/删除/插入；`real_models` `accuracy()`，`examples/real_models.rs:735`）。
+（`S/D/I` = 替换/删除/插入；`real_models` `accuracy()`，`examples/real_models.rs` `accuracy()`）。
 
 | 模型 | 语言 | 素材（时长） | cold_ms | RTF | warm_ms | 准确率（参考长度） |
 | --- | --- | --- | ---: | ---: | ---: | --- |
