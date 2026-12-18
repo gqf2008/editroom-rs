@@ -133,11 +133,12 @@ fn main() {
     let build_us = micros(started);
     let clips = project.clips.len();
     project.save(&room).expect("save stress project");
+    let json_bytes = std::fs::metadata(&room).map(|meta| meta.len()).unwrap_or(0);
     let open_started = Instant::now();
     let editor = open_editor(&room);
     let open_us = micros(open_started);
     println!(
-        "STRESS build clips={clips} requested={} build_ms={:.2} open_ms={:.2}",
+        "STRESS build clips={clips} requested={} json_bytes={json_bytes} build_ms={:.2} open_ms={:.2}",
         options.clips,
         build_us / 1000.0,
         open_us / 1000.0
@@ -218,6 +219,12 @@ fn main() {
 
     // Editing operations: each round opens a fresh editor (open excluded from
     // the timed call) so every operation sees the same 400-clip project.
+    if snapshot.clips.is_empty() {
+        println!("STRESS edit skipped clips=0 reason=no_clips");
+        let _ = std::fs::remove_file(&room);
+        println!("STRESS done");
+        return;
+    }
     let first_clip = snapshot.clips[0].id;
     let first_start = snapshot.clips[0].start;
     let first_end = snapshot.clips[0].end();

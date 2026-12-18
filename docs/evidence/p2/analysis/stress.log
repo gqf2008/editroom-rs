@@ -1,0 +1,47 @@
+# Long-project stress evidence (editroom-analysis example stress)
+date: 2026-12-18 13:53:52 +0800
+host: Darwin 27.2.0 arm64 · Apple M4 · rustc 1.100.0 (0ef1bc386 2026-11-09)
+profile: release (cargo build --release -p editroom-analysis --example stress -j 2)
+binary: /Volumes/DataExt/tmp/cargo-targets/analysis-parity-35e99414/release/examples/stress
+concurrency: other workspace sessions were compiling/running in parallel (7-way); the system was not idle, so absolute numbers are pessimistic (see REPORT section 5)
+memory metric: /usr/bin/time -l 'maximum resident set size' (bytes) and 'peak memory footprint' (bytes) of the whole process
+
+== baseline: /usr/bin/time -l /Volumes/DataExt/tmp/cargo-targets/analysis-parity-35e99414/release/examples/stress --clips 0 --rounds 5 --hits 2000 (exit 0) ==
+STRESS build clips=0 requested=0 json_bytes=1562 build_ms=0.08 open_ms=1.79
+STRESS timeline_snapshot clips=0 rounds=5 mean_us=0.35 min_us=0.08 max_us=1.25
+STRESS geometry_for_timeline clips=0 rows=6 rounds=5 mean_us=0.57 min_us=0.12 max_us=2.12
+STRESS hit_test clips=0 hits=2000 total_ms=0.18 mean_us=0.088 per_second=11344879
+STRESS snap_targets clips=0 rounds=100 mean_us=0.21
+STRESS edit_points clips=0 rounds=100 mean_us=0.07
+STRESS edit skipped clips=0 reason=no_clips
+STRESS done
+-- /usr/bin/time -l --
+        0.13 real         0.03 user         0.00 sys
+             8306688  maximum resident set size
+                 842  page reclaims
+                   0  voluntary context switches
+                  34  involuntary context switches
+             2081200  peak memory footprint
+
+== full: /usr/bin/time -l /Volumes/DataExt/tmp/cargo-targets/analysis-parity-35e99414/release/examples/stress --clips 400 --rounds 30 --hits 20000 (exit 0) ==
+STRESS build clips=400 requested=400 json_bytes=342310 build_ms=1.16 open_ms=4.54
+STRESS timeline_snapshot clips=400 rounds=30 mean_us=45.85 min_us=27.67 max_us=242.04
+STRESS geometry_for_timeline clips=400 rows=6 rounds=30 mean_us=0.73 min_us=0.04 max_us=17.38
+STRESS hit_test clips=400 hits=20000 total_ms=71.36 mean_us=3.568 per_second=280256
+STRESS snap_targets clips=400 rounds=600 mean_us=1.02
+STRESS edit_points clips=400 rounds=600 mean_us=14.50
+STRESS edit op=split clips=400 rounds=10 mean_us=1533.05 min_us=1353.08 max_us=1752.21 failures=0
+STRESS edit op=trim_tail clips=400 rounds=10 mean_us=1486.74 min_us=1372.00 max_us=1759.50 failures=0
+STRESS edit op=delete clips=400 rounds=10 mean_us=1535.43 min_us=1433.88 max_us=1825.88 failures=0
+STRESS edit op=add_marker clips=400 rounds=10 mean_us=1616.81 min_us=862.50 max_us=1904.46 failures=0
+STRESS edit op=undo clips=400 rounds=10 mean_us=1.26 min_us=0.17 max_us=7.38 failures=0
+STRESS edit op=redo clips=400 rounds=10 mean_us=0.16 min_us=0.08 max_us=0.29 failures=0
+STRESS edit op=move_clips clips=400 rounds=1 mean_us=0.21 failures=1 supported=false error=not_implemented_yet:_Editor::move_clips:_the_project_crate_has_no_move_operation_yet
+STRESS done
+-- /usr/bin/time -l --
+        0.52 real         0.33 user         0.03 sys
+            19644416  maximum resident set size
+                1840  page reclaims
+                   0  voluntary context switches
+                 839  involuntary context switches
+            13435360  peak memory footprint
