@@ -1030,8 +1030,8 @@ fn export_settings_serialize_and_render_plan_compiles() {
     assert_eq!(plan.audio.clips.len(), 1);
     assert_eq!(plan.audio.loudness.target_lufs, Some(-14.0));
     assert_eq!(
-        plan.audio.loudness.true_peak_db, -1.5,
-        "video ceiling caps the setting"
+        plan.audio.loudness.true_peak_db, -1.0,
+        "an explicit true-peak ceiling is used as given"
     );
     assert_eq!(plan.frame_count, 120);
 }

@@ -95,9 +95,10 @@ pub struct ExportSettings {
     /// Target integrated loudness in LUFS; `None` leaves levels as they are
     /// (original options: −14, −16, −23).
     pub loudness: Option<f64>,
-    /// The true-peak ceiling in dBTP the loudness stage limits to
-    /// (original: −1.5 for video, −1.1 for WAV).
-    pub true_peak_db: f64,
+    /// An explicit true-peak ceiling in dBTP for the loudness stage;
+    /// `None` uses the format's own (original `Exporter.ceiling`): −1.1 for
+    /// WAV, −1.5 for video.
+    pub true_peak_db: Option<f64>,
     /// The output's shape; anything but the sequence's own crops the picture.
     pub shape: ExportShape,
     /// Explicit output size for an arbitrary aspect (overrides `shape` and
@@ -122,7 +123,7 @@ impl Default for ExportSettings {
             quality: ExportQuality::High,
             include_audio: true,
             loudness: None,
-            true_peak_db: -1.5,
+            true_peak_db: None,
             shape: ExportShape::Original,
             custom_size: None,
             reframe: (0.5, 0.5),
@@ -178,15 +179,15 @@ impl ExportSettings {
         (out_aspect - seq_aspect).abs() > 0.01
     }
 
-    /// The true-peak ceiling the loudness stage applies
+    /// The true-peak ceiling the loudness stage applies: the explicit
+    /// setting when one is given, otherwise the format's own
     /// (original `Exporter.ceiling(_:)`: WAV limits to −1.1 dBTP, video to
     /// −1.5 dBTP).
     pub fn ceiling_db(&self) -> f64 {
-        let format_max = match self.format {
+        self.true_peak_db.unwrap_or(match self.format {
             ExportFormat::Wav => -1.1,
             ExportFormat::Mp4 | ExportFormat::Fcpxml => -1.5,
-        };
-        self.true_peak_db.min(format_max)
+        })
     }
 
     /// The file extension the format writes (original `fileExtension`).
@@ -296,17 +297,18 @@ mod tests {
     #[test]
     fn ceiling_follows_format_and_bitrate_quality() {
         let mut s = ExportSettings::default();
-        assert_eq!(s.ceiling_db(), -1.5);
-        s.true_peak_db = -1.0;
-        assert_eq!(
-            s.ceiling_db(),
-            -1.5,
-            "the video format's own ceiling is stricter"
-        );
+        assert_eq!(s.ceiling_db(), -1.5, "video default ceiling");
+        assert_eq!(s.true_peak_db, None);
         s.format = ExportFormat::Wav;
-        assert_eq!(s.ceiling_db(), -1.1, "WAV limits lower");
-        s.true_peak_db = -2.0;
-        assert_eq!(s.ceiling_db(), -2.0, "a stricter setting still wins");
+        assert_eq!(s.ceiling_db(), -1.1, "WAV's own ceiling is -1.1 dBTP");
+        s.format = ExportFormat::Mp4;
+        s.true_peak_db = Some(-1.0);
+        assert_eq!(s.ceiling_db(), -1.0, "an explicit ceiling wins");
+        s.format = ExportFormat::Wav;
+        s.true_peak_db = Some(-2.0);
+        assert_eq!(s.ceiling_db(), -2.0);
+        s.true_peak_db = None;
+        assert_eq!(s.ceiling_db(), -1.1, "None returns to the format default");
         let high = ExportSettings::default().video_bitrate(1920, 1080, 30.0);
         let web = ExportSettings {
             quality: ExportQuality::Web,

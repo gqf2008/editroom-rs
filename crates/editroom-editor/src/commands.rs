@@ -1059,7 +1059,7 @@ fn run_set_in(
     editor: &mut crate::Editor,
     context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    editor.set_in_point(Some(context.playhead));
+    editor.set_in_point(Some(context.playhead))?;
     Ok(CommandOutcome::none())
 }
 
@@ -1069,7 +1069,7 @@ fn run_set_out(
     editor: &mut crate::Editor,
     context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    editor.set_out_point(Some(context.playhead));
+    editor.set_out_point(Some(context.playhead))?;
     Ok(CommandOutcome::none())
 }
 

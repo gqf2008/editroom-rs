@@ -343,7 +343,10 @@ pub struct AudioClipPlan {
     pub track_id: TrackId,
     pub asset_id: Option<AssetId>,
     pub path: Option<String>,
-    /// Timeline range.
+    /// The asset's full length in seconds (for reversed mapping and bounds).
+    pub file_length: Option<f64>,
+    /// Timeline range of the clip itself (before any transition crossfade;
+    /// see [`AudioClipPlan::playback_window`]).
     pub start: f64,
     pub duration: f64,
     pub source_start: f64,
@@ -364,12 +367,46 @@ pub struct AudioClipPlan {
     pub fade_out_curve: crate::effects::FadeCurve,
     pub eq: Option<Equalizer>,
     pub voice_isolation: Option<VoiceIsolation>,
-    /// Crossfades under transitions (original `audioCrossfade`).
+    /// Crossfades under transitions (original `audioCrossfade`). A
+    /// crossfade extends the sound past its own edges: `lead_in` seconds
+    /// before `start` and `tail_out` seconds after `start + duration`,
+    /// which [`AudioClipPlan::playback_window`] folds into the playback
+    /// span; [`AudioClipPlan::gain_at`] already includes the crossfade gain.
     pub crossfade: AudioCrossfade,
+    /// Ducking under another track's sound (only on an audible audio track
+    /// whose voice track is also audible).
     pub duck: Option<DuckSpec>,
 }
 
 impl AudioClipPlan {
+    /// The source time (in the clip's source coordinate space, before
+    /// reversed mapping) at timeline time `t`, through its speed/ramp.
+    pub fn source_at(&self, t: f64) -> f64 {
+        SourceClock {
+            start: self.start,
+            source_start: self.source_start,
+            speed: self.speed,
+            ramp: self.ramp.clone(),
+        }
+        .source_at(t)
+    }
+
+    /// The timeline span and source span an audio renderer should read,
+    /// with the transition crossfade's lead-in and tail-out folded in:
+    /// `(play_start, play_end, source_at(play_start), source_at(play_end))`.
+    /// The clip's sound plays from `play_start` to `play_end`; the crossfade
+    /// gain itself is in [`AudioClipPlan::gain_at`].
+    pub fn playback_window(&self) -> (f64, f64, f64, f64) {
+        let play_start = self.start - self.crossfade.lead_in;
+        let play_end = self.start + self.duration + self.crossfade.tail_out;
+        (
+            play_start,
+            play_end,
+            self.source_at(play_start),
+            self.source_at(play_end),
+        )
+    }
+
     /// Linear gain at timeline time `t`, without ducking: the clip and
     /// track gains, the clip's fades (with curves) and any transition
     /// crossfade.
@@ -438,6 +475,11 @@ pub struct OutputSpec {
     /// The sequence frame size the project was authored at.
     pub sequence_width: u32,
     pub sequence_height: u32,
+    /// The sequence canvas the layers and text are laid out on before the
+    /// output crop: the output size itself, or the project-aspect box the
+    /// crop window is taken from (original `CompositionBuilder`'s `canvas`).
+    pub canvas_width: u32,
+    pub canvas_height: u32,
     /// Normalized crop of the sequence the output shows.
     pub crop: crate::export::NormalizedCrop,
     /// Whether the output crops the sequence.
@@ -454,6 +496,10 @@ pub struct RenderPlan {
     pub frame_count: u64,
     pub layers: Vec<RenderLayerPlan>,
     pub audio: AudioPlan,
+    /// The caption track's style, when the project has a caption track.
+    /// Caption blocks need the file transcripts and are laid out by the
+    /// consumer with `CaptionLayout::blocks(project, transcript)` (or
+    /// `caption_style`/`captions_hidden` alone when no words are wanted).
     pub caption_style: Option<CaptionStyle>,
     pub captions_hidden: bool,
 }
@@ -474,6 +520,22 @@ impl RenderPlan {
                 height: 1.0,
             }
         };
+        // The canvas the sequence is laid out on before the crop: the
+        // output's own size, or the project-aspect box a crop window is
+        // taken from (original `CompositionBuilder.build` `canvas`).
+        let (canvas_w, canvas_h) = if crops && project.width > 0 && project.height > 0 {
+            let pa = f64::from(project.width) / f64::from(project.height);
+            let oa = f64::from(out_w) / f64::from(out_h.max(1));
+            if (pa - oa).abs() <= 0.001 {
+                (out_w, out_h)
+            } else if pa > oa {
+                (((f64::from(out_h) * pa).round()) as u32, out_h)
+            } else {
+                (out_w, ((f64::from(out_w) / pa).round()) as u32)
+            }
+        } else {
+            (out_w, out_h)
+        };
         let output = OutputSpec {
             width: out_w,
             height: out_h,
@@ -481,6 +543,8 @@ impl RenderPlan {
             hdr: project.hdr == Some(true),
             sequence_width: project.width,
             sequence_height: project.height,
+            canvas_width: canvas_w,
+            canvas_height: canvas_h,
             crop,
             crops,
         };
@@ -625,20 +689,30 @@ fn build_layer(
         }
         _ => None,
     };
-    let grade = clip.grade.as_ref().map(|g| GradePlan {
-        lut: if g.has_cube_look() {
-            g.look.as_ref().map(|path| LutRef {
-                path: path.clone(),
-                intensity: g.look_intensity,
-                is_log: g.look_is_log == Some(true),
-            })
-        } else {
-            None
-        },
-        keeps_log: g.keeps_log(),
-        grade: g.clone(),
-    });
     let footage = matches!(clip.kind, ClipKind::Video | ClipKind::Image);
+    // As in the original's `GradeBaker.cube(for:)`, only footage is graded
+    // (solids and titles are not), and a neutral or switched-off grade
+    // bakes no colour change at all.
+    let grade = if footage {
+        clip.grade
+            .as_ref()
+            .filter(|g| g.is_graded())
+            .map(|g| GradePlan {
+                lut: if g.has_cube_look() {
+                    g.look.as_ref().map(|path| LutRef {
+                        path: path.clone(),
+                        intensity: g.look_intensity,
+                        is_log: g.look_is_log == Some(true),
+                    })
+                } else {
+                    None
+                },
+                keeps_log: g.keeps_log(),
+                grade: g.clone(),
+            })
+    } else {
+        None
+    };
     let effects_allowed = matches!(
         clip.kind,
         ClipKind::Video | ClipKind::Image | ClipKind::Solid
@@ -692,7 +766,10 @@ fn build_layer(
     };
     let text = if clip.kind == ClipKind::Text {
         let style = clip.text.clone();
-        let k = f64::from(output.height) / 1080.0;
+        // Titles are sized against the sequence canvas's height (original
+        // `TextRenderer.image(style, renderSize: canvas)`), not the cropped
+        // output's height.
+        let k = f64::from(output.canvas_height) / 1080.0;
         Some(TextDraw {
             font_px: style.size * k,
             outline_px: if style.shows_outline() {
@@ -755,14 +832,25 @@ fn compile_audio(project: &Project, settings: &ExportSettings) -> AudioPlan {
     let mut duck_specs: BTreeMap<TrackId, DuckSpec> = BTreeMap::new();
     for (index, track) in project.audio_tracks.iter().enumerate() {
         let audible = project.is_audible(track);
-        let duck = track.duck_under.and_then(|voice| {
-            project.track(voice).map(|_| DuckSpec {
-                under_track: voice,
-                amount_db: track.duck_db,
-                attack: DuckSpec::ATTACK,
-                release: DuckSpec::RELEASE,
+        // Ducking only applies to an audible track under an audible audio
+        // track's sound (original `CompositionBuilder` checks
+        // `project.isAudible(v)` on the audio tracks).
+        let duck = if audible {
+            track.duck_under.and_then(|voice| {
+                project
+                    .audio_tracks
+                    .iter()
+                    .find(|v| v.id == voice && project.is_audible(v))
+                    .map(|_| DuckSpec {
+                        under_track: voice,
+                        amount_db: track.duck_db,
+                        attack: DuckSpec::ATTACK,
+                        release: DuckSpec::RELEASE,
+                    })
             })
-        });
+        } else {
+            None
+        };
         if let Some(spec) = &duck {
             duck_specs.insert(track.id, spec.clone());
         }
@@ -798,6 +886,7 @@ fn compile_audio(project: &Project, settings: &ExportSettings) -> AudioPlan {
                 track_id: clip.track_id,
                 asset_id: clip.asset_id,
                 path: asset.map(|a| a.url().to_owned()),
+                file_length: asset.map(|a| a.duration),
                 start: clip.start,
                 duration: clip.duration,
                 source_start: clip.source_start,
@@ -1189,6 +1278,48 @@ mod tests {
             "Hello"
         );
         assert_eq!(plan.output.height, 540);
+        assert_eq!(
+            plan.output.canvas_height, 540,
+            "uncropped: canvas is the output"
+        );
+        assert!((frame.layers[0].text.as_ref().expect("text").font_px - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cropped_output_scales_text_by_the_sequence_canvas_not_the_output() {
+        // A portrait sequence (1080x1920) in a landscape 1920x1080 output:
+        // the sequence canvas is 1920 x 3413 and titles scale against 3413.
+        let mut p = Project::new(1080, 1920, 30.0);
+        let v1 = p.video_tracks[0].id;
+        let mut title = base_clip(v1, ClipKind::Text, None, 0.0, 2.0);
+        title.text.size = 100.0;
+        let cid = title.id;
+        p.clips.push(title);
+        let settings = ExportSettings {
+            custom_size: Some((1920, 1080)),
+            ..Default::default()
+        };
+        let plan = RenderPlan::compile(&p, &settings);
+        assert_eq!((plan.output.width, plan.output.height), (1920, 1080));
+        assert!(plan.output.crops);
+        assert_eq!(plan.output.canvas_width, 1920);
+        assert_eq!(plan.output.canvas_height, 3413, "round(1920 / (1080/1920))");
+        let text = plan
+            .layers
+            .iter()
+            .find(|l| l.clip_id == cid)
+            .and_then(|l| l.text.as_ref())
+            .expect("text draw");
+        let expected = 100.0 * 3413.0 / 1080.0;
+        assert!(
+            (text.font_px - expected).abs() < 1e-9,
+            "font_px {} != canvas-scaled {expected}",
+            text.font_px
+        );
+        assert!(
+            (text.font_px - 100.0).abs() > 1.0,
+            "not scaled by the 1080 output height"
+        );
     }
 
     #[test]
@@ -1245,6 +1376,31 @@ mod tests {
         let plan2 = render_plan(&p2);
         let g2 = plan2.frame_at(1.0).layers[0].grade.clone().expect("grade");
         assert!(g2.lut.is_none());
+        // Neutral or switched-off grades, and non-footage clips, carry no
+        // grade plan at all (original GradeBaker.cube returns nil).
+        let mut p3 = p.clone();
+        p3.clips[0].grade = Some(crate::ColorGrade::default());
+        assert!(render_plan(&p3).frame_at(1.0).layers[0].grade.is_none());
+        let mut p4 = p.clone();
+        let g = p4.clips[0].grade.as_mut().expect("grade");
+        g.off = true;
+        assert!(render_plan(&p4).frame_at(1.0).layers[0].grade.is_none());
+        let mut p5 = p.clone();
+        p5.clips.push({
+            let mut solid = base_clip(v1, ClipKind::Solid, None, 0.0, 2.0);
+            solid.grade = Some(ColorGrade {
+                exposure: 1.0,
+                ..Default::default()
+            });
+            solid
+        });
+        let solid_plan = render_plan(&p5);
+        let solid_layer = solid_plan
+            .layers
+            .iter()
+            .find(|l| l.kind == ClipKind::Solid)
+            .expect("solid layer");
+        assert!(solid_layer.grade.is_none(), "solids are not graded");
     }
 
     #[test]
@@ -1308,7 +1464,12 @@ mod tests {
         assert!((duck.gain_at(2.0, &[(1.0, 4.0)]) - low).abs() < 1e-9);
         assert!((duck.gain_at(0.0, &[(1.0, 4.0)]) - 1.0).abs() < 1e-9);
         assert_eq!(plan.audio.loudness.target_lufs, Some(-14.0));
-        assert!((plan.audio.loudness.true_peak_db - (-1.5)).abs() < 1e-9);
+        assert!(
+            (plan.audio.loudness.true_peak_db - (-1.1)).abs() < 1e-9,
+            "WAV's own ceiling is -1.1 dBTP: {}",
+            plan.audio.loudness.true_peak_db
+        );
+        assert_eq!(m.file_length, Some(10.0));
         // Voice at 0.25 s into a 0.5 s cubic fade: gain = base * 0.125.
         let g = v.gain_at(1.25);
         let base = 10f64.powf((2.0 - 3.0) / 20.0);
@@ -1316,6 +1477,106 @@ mod tests {
         assert_eq!(plan.output.width, 1080, "vertical output geometry");
         assert_eq!(plan.output.height, 1920);
         assert!(plan.output.crops);
+    }
+
+    #[test]
+    fn inaudible_or_silent_voice_track_does_not_duck() {
+        let (mut p, _, a1) = project_with_video();
+        let a2 = p.audio_tracks[1].id;
+        let id = AssetId::new_v4();
+        p.assets.push(asset(id, MediaKind::Audio, 10.0));
+        p.audio_tracks[1].duck_under = Some(a1);
+        p.audio_tracks[1].duck_db = -15.0;
+        p.clips
+            .push(base_clip(a2, ClipKind::Audio, Some(id), 0.0, 4.0));
+        // The voice track is muted: no ducking.
+        p.audio_tracks[0].muted = true;
+        let plan = render_plan(&p);
+        let m = &plan.audio.clips[0];
+        assert_eq!(m.track_id, a2);
+        assert!(m.duck.is_none());
+        assert!(plan.audio.tracks[0].duck.is_none());
+        // A video track's id as the "voice" never ducks either.
+        let mut p2 = p.clone();
+        p2.audio_tracks[0].muted = false;
+        let v1 = p2.video_tracks[0].id;
+        p2.audio_tracks[1].duck_under = Some(v1);
+        let plan2 = render_plan(&p2);
+        assert!(plan2.audio.clips[0].duck.is_none());
+        // With the voice audible again, ducking returns.
+        p2.audio_tracks[1].duck_under = Some(a1);
+        let plan3 = render_plan(&p2);
+        assert!(plan3.audio.clips[0].duck.is_some());
+    }
+
+    #[test]
+    fn reversed_audio_and_crossfade_playback_window() {
+        let mut p = Project::new(1920, 1080, 30.0);
+        let v1 = p.video_tracks[0].id;
+        let a1 = p.audio_tracks[0].id;
+        let id = AssetId::new_v4();
+        p.assets.push(asset(id, MediaKind::Video, 12.0));
+        let mut a = base_clip(v1, ClipKind::Video, Some(id), 0.0, 4.0);
+        let mut b = base_clip(v1, ClipKind::Video, Some(id), 4.0, 4.0);
+        b.transition_in = Some(Transition {
+            kind: TransitionKind::Dissolve,
+            duration: 1.0,
+            other: BTreeMap::new(),
+        });
+        let link_a = uuid::Uuid::new_v4();
+        let link_b = uuid::Uuid::new_v4();
+        a.link_id = Some(link_a);
+        b.link_id = Some(link_b);
+        let mut a_audio = base_clip(a1, ClipKind::Audio, Some(id), 0.0, 4.0);
+        a_audio.link_id = Some(link_a);
+        let mut b_audio = base_clip(a1, ClipKind::Audio, Some(id), 4.0, 4.0);
+        b_audio.link_id = Some(link_b);
+        let aid = a_audio.id;
+        p.clips.extend([a, b, a_audio, b_audio]);
+        let plan = render_plan(&p);
+        let ap = plan
+            .audio
+            .clips
+            .iter()
+            .find(|c| c.clip_id == aid)
+            .expect("audio plan");
+        assert_eq!(ap.file_length, Some(12.0));
+        // a has tail room; the dissolve starts at the cut and adds a 1 s
+        // tail-out to a's sound.
+        assert!((ap.crossfade.tail_out - 1.0).abs() < 1e-9);
+        let (play_start, play_end, src_start, src_end) = ap.playback_window();
+        assert!((play_start - 0.0).abs() < 1e-9);
+        assert!((play_end - 5.0).abs() < 1e-9, "clip end + tail out");
+        assert!((src_start - 0.0).abs() < 1e-9);
+        assert!((src_end - 5.0).abs() < 1e-9);
+        assert!(ap.gain_at(4.5) < 1.0, "crossfade fading a's tail");
+
+        // A reversed audio clip plans from the file's end: file_length is
+        // present and reversed is flagged.
+        let mut r = Project::new(1920, 1080, 30.0);
+        let a1 = r.audio_tracks[0].id;
+        let id2 = AssetId::new_v4();
+        r.assets.push(asset(id2, MediaKind::Audio, 10.0));
+        let mut rev = base_clip(a1, ClipKind::Audio, Some(id2), 0.0, 2.0);
+        rev.source_start = 1.0;
+        rev.reversed = Some(true);
+        let rid = rev.id;
+        r.clips.push(rev);
+        let plan2 = render_plan(&r);
+        let rp = plan2
+            .audio
+            .clips
+            .iter()
+            .find(|c| c.clip_id == rid)
+            .expect("rev");
+        assert!(rp.reversed);
+        assert_eq!(rp.file_length, Some(10.0));
+        assert_eq!(rp.source_at(0.0), 1.0);
+        assert_eq!(rp.source_at(1.0), 2.0);
+        assert_eq!(
+            rp.path.as_deref(),
+            Some(asset(id2, MediaKind::Audio, 10.0).path.as_str())
+        );
     }
 
     #[test]

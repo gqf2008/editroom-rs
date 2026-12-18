@@ -214,12 +214,13 @@ pub struct CaptionBlock {
 }
 
 impl CaptionBlock {
-    /// The block's stable id: clip id and the first word's file time.
+    /// The block's stable id: clip id and the first word's file time in
+    /// milliseconds, truncated as Swift's `Int((source) * 1000)` does.
     pub fn id(&self) -> String {
         format!(
             "{}@{}",
             self.clip_id.to_string().to_uppercase(),
-            ((self.words.first().map(|w| w.source).unwrap_or(0.0) * 1000.0).round()) as i64
+            (self.words.first().map(|w| w.source).unwrap_or(0.0) * 1000.0) as i64
         )
     }
 
@@ -362,10 +363,8 @@ impl CaptionLayout {
         for i in 0..out.len().saturating_sub(1) {
             if out[i].end > out[i + 1].start {
                 let next = out[i + 1].start;
-                out[i].end = out[i].end.min(next).max(out[i].start + 0.05);
-                if out[i].end > next {
-                    out[i].end = next;
-                }
+                // Original: `out[i].end = max(out[i].start + 0.05, out[i + 1].start)`.
+                out[i].end = (out[i].start + 0.05).max(next);
             }
         }
         out
@@ -581,6 +580,61 @@ mod tests {
         assert_eq!(heard[1].text, "big");
         assert_eq!(heard[2].text, "world");
         assert!(heard[1].end <= heard[2].start + 1e-12);
+    }
+
+    #[test]
+    fn block_id_truncates_the_source_time_like_swift() {
+        let clip_id = Uuid::parse_str("AAAAAAAA-0000-4000-8000-000000000001").expect("uuid");
+        let block = CaptionBlock {
+            clip_id,
+            asset_id: Uuid::nil(),
+            start: 0.0,
+            end: 1.0,
+            words: vec![CaptionWord {
+                start: 0.0,
+                end: 1.0,
+                text: "x".into(),
+                source: 0.5005,
+                covers: vec![0.5005],
+            }],
+        };
+        assert_eq!(
+            block.id(),
+            "AAAAAAAA-0000-4000-8000-000000000001@500",
+            "Swift Int(0.5005 * 1000) truncates to 500"
+        );
+    }
+
+    #[test]
+    fn overlapping_captions_give_way_but_keep_fifty_milliseconds() {
+        let mut project = crate::Project::new(1920, 1080, 30.0);
+        let track = project.audio_tracks[0].id;
+        let mut clips = Vec::new();
+        let mut asset_ids = Vec::new();
+        for start in [0.0_f64, 0.02] {
+            let asset_id = Uuid::new_v4();
+            let mut c = clip_fixture(track, crate::ClipKind::Audio, start, 3.0);
+            c.asset_id = Some(asset_id);
+            c.captioned = Some(true);
+            asset_ids.push(asset_id);
+            clips.push(c);
+        }
+        project.clips.extend(clips);
+        project.captions = Some(CaptionTrack::default());
+        let blocks = CaptionLayout::blocks(&project, &|id| {
+            if asset_ids.contains(&id) {
+                Some(vec![word(0.0, 1.0, "hi")])
+            } else {
+                None
+            }
+        });
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].start, 0.0);
+        assert_eq!(blocks[1].start, 0.02);
+        assert_eq!(
+            blocks[0].end, 0.05,
+            "overlap: max(start + 0.05, next.start) = 0.05 even past the next block's start"
+        );
     }
 
     #[test]

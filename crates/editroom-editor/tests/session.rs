@@ -279,8 +279,8 @@ fn every_edit_is_one_labelled_undo_step_and_sets_the_dirty_flag() {
     editor.add_marker(5.0, "Cue").expect("marker");
     editor.delete_marker(marker.id);
 
-    editor.set_in_point(Some(1.004));
-    editor.set_out_point(Some(9.0));
+    editor.set_in_point(Some(1.004)).expect("in point");
+    editor.set_out_point(Some(9.0)).expect("out point");
     editor
         .set_track_switch(a1, TrackSwitch::Muted, true)
         .expect("mute");
@@ -429,14 +429,20 @@ fn edits_that_change_nothing_record_no_step() {
     editor
         .delete(&[alien], true)
         .expect("unknown clip is a no-op");
-    editor.set_in_point(None);
-    editor.set_out_point(None);
+    editor.set_in_point(None).expect("clear in");
+    editor.set_out_point(None).expect("clear out");
     editor.delete_marker(v1);
     editor
         .set_track_switch(a1, TrackSwitch::Muted, false)
         .expect("already unmuted");
-    editor.set_in_point(Some(f64::NAN));
-    editor.set_out_point(Some(f64::INFINITY));
+    assert!(matches!(
+        editor.set_in_point(Some(f64::NAN)).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.set_out_point(Some(f64::INFINITY)).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
 
     assert!(
         *editor.project() == before,
@@ -547,16 +553,16 @@ fn markers_points_and_switches_follow_the_original() {
         "nearest frame"
     );
 
-    editor.set_out_point(Some(1.0));
-    editor.set_in_point(Some(2.0));
+    editor.set_out_point(Some(1.0)).expect("out");
+    editor.set_in_point(Some(2.0)).expect("in");
     assert_eq!(
         editor.project().out_point,
         None,
         "an out point at or before the in point goes"
     );
     assert_eq!(editor.project().in_point, Some(2.0));
-    editor.set_out_point(Some(5.0));
-    editor.set_in_point(Some(5.0));
+    editor.set_out_point(Some(5.0)).expect("out");
+    editor.set_in_point(Some(5.0)).expect("in");
     assert_eq!(editor.project().in_point, Some(5.0));
     assert_eq!(
         editor.project().out_point,
@@ -806,8 +812,8 @@ fn clear_in_out_clears_both_as_one_undo_step() {
     editor.clear_in_out();
     assert_eq!(labels(&editor), Vec::<String>::new(), "nothing to clear");
 
-    editor.set_in_point(Some(1.0));
-    editor.set_out_point(Some(4.0));
+    editor.set_in_point(Some(1.0)).expect("in");
+    editor.set_out_point(Some(4.0)).expect("out");
     assert_eq!(editor.project().in_point, Some(1.0));
     assert_eq!(editor.project().out_point, Some(4.0));
     let revision = editor.revision();
@@ -859,8 +865,14 @@ fn times_that_overflow_the_frame_grid_are_refused_and_saves_stay_readable() {
         editor.move_clips(&[], huge).unwrap_err(),
         EditorError::Unsupported(_)
     ));
-    editor.set_in_point(Some(huge));
-    editor.set_out_point(Some(-huge));
+    assert!(matches!(
+        editor.set_in_point(Some(huge)).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.set_out_point(Some(-huge)).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
     assert_eq!(editor.project().in_point, None);
     assert_eq!(editor.project().out_point, None);
     assert_eq!(editor.revision(), revision);
@@ -984,7 +996,9 @@ fn full_parity_edits_are_one_step_each() {
     // Export settings live on the editor and feed the render plan.
     assert_eq!(editor.export_settings().loudness, None);
     editor.set_loudness_target(Some(-14.0)).expect("loudness");
-    editor.set_reframe(ExportShape::Vertical, (1.5, 0.5));
+    editor
+        .set_reframe(ExportShape::Vertical, (1.5, 0.5))
+        .expect("reframe");
     assert_eq!(editor.export_settings().loudness, Some(-14.0));
     assert_eq!(editor.export_settings().shape, ExportShape::Vertical);
     assert_eq!(editor.export_settings().reframe, (1.0, 0.5));
@@ -1031,4 +1045,242 @@ fn relink_refreshes_missing_assets_immediately() {
     let before = editor.project().clone();
     assert!(editor.relink(asset, &fixtures.broken).is_err());
     assert_eq!(editor.project(), &before);
+}
+
+#[test]
+fn validated_setters_refuse_bad_numbers_and_keep_state() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let _ = fixtures;
+    let mut editor = editor_with_sequence();
+    let videos = video_clips(&editor);
+    let first = videos[0].id;
+    let audio = editor
+        .project()
+        .clips
+        .iter()
+        .find(|c| c.kind == ClipKind::Audio)
+        .expect("audio")
+        .id;
+
+    // In/out points: an invalid Some is an error and keeps the old value;
+    // None still clears.
+    editor.set_in_point(Some(2.0)).expect("set in");
+    let before = editor.project().clone();
+    let revision = editor.revision();
+    assert!(matches!(
+        editor.set_in_point(Some(f64::NAN)).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.set_out_point(Some(f64::INFINITY)).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert_eq!(editor.project().in_point, Some(2.0), "the in point stays");
+    assert_eq!(editor.project().out_point, None);
+    assert_eq!(editor.revision(), revision);
+    assert_eq!(editor.project().clips, before.clips);
+    editor.set_in_point(None).expect("clear in");
+    assert_eq!(editor.project().in_point, None);
+
+    // Transition: NaN or negative duration refused.
+    assert!(
+        editor
+            .set_transition(
+                first,
+                Some(editroom_editor::Transition {
+                    kind: editroom_editor::TransitionKind::Dissolve,
+                    duration: f64::NAN,
+                    other: Default::default(),
+                })
+            )
+            .is_err()
+    );
+    assert!(
+        editor
+            .set_transition(
+                first,
+                Some(editroom_editor::Transition {
+                    kind: editroom_editor::TransitionKind::Dissolve,
+                    duration: -1.0,
+                    other: Default::default(),
+                })
+            )
+            .is_err()
+    );
+    assert!(
+        editor
+            .project()
+            .clip(first)
+            .expect("first")
+            .transition_in
+            .is_none()
+    );
+
+    // Ramp points must be finite.
+    assert!(
+        editor
+            .set_ramp(&[first], 1.0, (0.0, f64::NAN, 0.5, 1.0), 2.0, 0.5, false)
+            .is_err()
+    );
+    assert!(editor.project().clip(first).expect("first").ramp.is_none());
+
+    // Grade numbers must be finite.
+    assert!(
+        editor
+            .set_grade(
+                first,
+                Some(editroom_editor::ColorGrade {
+                    exposure: f64::NAN,
+                    ..Default::default()
+                })
+            )
+            .is_err()
+    );
+    assert!(editor.project().clip(first).expect("first").grade.is_none());
+
+    // Equalizer gains must be finite (not silently clamped).
+    assert!(
+        editor
+            .set_eq(
+                audio,
+                Some(editroom_editor::Equalizer::new(f64::NAN, 0.0, 0.0, false))
+            )
+            .is_err()
+    );
+    assert!(editor.project().clip(audio).expect("audio").eq.is_none());
+
+    // Fades: a None curve keeps the curve already set.
+    editor
+        .set_fade(
+            first,
+            0.5,
+            0.0,
+            Some(editroom_editor::FadeCurve::EaseIn),
+            None,
+        )
+        .expect("fade with curve");
+    assert_eq!(
+        editor.project().clip(first).expect("first").fade_in_curve,
+        Some(editroom_editor::FadeCurve::EaseIn)
+    );
+    editor
+        .set_fade(first, 0.25, 0.0, None, None)
+        .expect("fade keeping curve");
+    let clip = editor.project().clip(first).expect("first");
+    assert_eq!(clip.fade_in, 0.25);
+    assert_eq!(
+        clip.fade_in_curve,
+        Some(editroom_editor::FadeCurve::EaseIn),
+        "None leaves the existing curve alone"
+    );
+
+    // Export settings validation.
+    let previous = editor.export_settings().clone();
+    assert!(
+        editor
+            .set_reframe(ExportShape::Vertical, (f64::NAN, 0.5))
+            .is_err()
+    );
+    assert!(
+        editor
+            .set_export_crop(Some(editroom_editor::NormalizedCrop {
+                x: 0.8,
+                y: 0.0,
+                width: 0.5,
+                height: 1.0,
+            }))
+            .is_err(),
+        "a crop outside the frame is refused"
+    );
+    assert!(
+        editor
+            .set_export_crop(Some(editroom_editor::NormalizedCrop {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 1.0,
+            }))
+            .is_err()
+    );
+    assert!(
+        editor
+            .set_export_settings(editroom_editor::ExportSettings {
+                loudness: Some(f64::NAN),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    assert!(
+        editor
+            .set_export_settings(editroom_editor::ExportSettings {
+                true_peak_db: Some(f64::INFINITY),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    assert!(
+        editor
+            .set_export_settings(editroom_editor::ExportSettings {
+                custom_size: Some((0, 1080)),
+                ..Default::default()
+            })
+            .is_err()
+    );
+    assert_eq!(
+        editor.export_settings(),
+        &previous,
+        "a refused settings set leaves the old one"
+    );
+    editor
+        .set_export_crop(Some(editroom_editor::NormalizedCrop {
+            x: 0.1,
+            y: 0.1,
+            width: 0.5,
+            height: 0.5,
+        }))
+        .expect("valid crop");
+    editor.set_export_crop(None).expect("clear crop");
+    editor.set_true_peak(Some(-2.0)).expect("ceiling");
+    assert_eq!(editor.export_settings().true_peak_db, Some(-2.0));
+    editor.set_true_peak(None).expect("format default ceiling");
+    assert_eq!(editor.export_settings().true_peak_db, None);
+    editor
+        .set_export_settings(editroom_editor::ExportSettings {
+            format: editroom_editor::ExportFormat::Wav,
+            ..Default::default()
+        })
+        .expect("valid settings");
+    assert_eq!(
+        editor.export_settings().ceiling_db(),
+        -1.1,
+        "WAV default ceiling"
+    );
+
+    // Move upper bound: an absurd but finite delta is refused, nothing moves.
+    let before_move = editor.project().clone();
+    let error = editor.move_clips(&[first], 1.0e12).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::InvalidValue { .. })),
+        "{error}"
+    );
+    assert_eq!(editor.project(), &before_move);
+
+    // set_hdr: a no-op when already in that range (no step, no settings lock).
+    let mut hdr = Editor::empty();
+    hdr.set_hdr(false).expect("same range");
+    assert!(hdr.history().labels().next().is_none());
+    assert!(!hdr.project().settings_locked);
+    hdr.set_hdr(true).expect("turn hdr on");
+    assert_eq!(hdr.history().labels().last(), Some("Set Dynamic Range"));
+    assert!(hdr.project().settings_locked);
+    let steps = hdr.history().labels().count();
+    hdr.set_hdr(true).expect("already hdr");
+    assert_eq!(
+        hdr.history().labels().count(),
+        steps,
+        "no step when unchanged"
+    );
 }

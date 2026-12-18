@@ -40,7 +40,7 @@ const MAX_ASSETS: usize = 100_000;
 const MAX_MARKERS: usize = 100_000;
 const MAX_DIMENSION: u32 = 32_768;
 const MAX_FPS: f64 = 1000.0;
-const MAX_TIME: f64 = 1.0e9;
+pub(crate) const MAX_TIME: f64 = 1.0e9;
 const MAX_SPEED: f64 = 1000.0;
 
 /// The save file's envelope (original `SavedDocument`, `EditorModel.swift:46`).

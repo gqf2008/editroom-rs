@@ -20,6 +20,7 @@ use crate::effects::{
 use crate::error::EditError;
 use crate::grade::{ColorGrade, GradeCopy};
 use crate::model::{Clip, ClipKind, Track, TrackKind};
+use crate::project::MAX_TIME;
 use crate::ramp::SpeedRamp;
 use crate::text::TextStyle;
 use crate::transition::{ReverseSource, Transition, TransitionKind};
@@ -415,7 +416,9 @@ impl Project {
         }
     }
 
-    /// Sets a clip's fades and their curves, clamped inside the clip.
+    /// Sets a clip's fades, clamped inside the clip. A curve passed as
+    /// `Some` replaces that fade's curve; `None` leaves the curve it had
+    /// (a fade without an explicit curve stays linear).
     pub fn set_fades(
         &mut self,
         clip_id: ClipId,
@@ -433,17 +436,26 @@ impl Project {
         let clip = &mut self.clips[index];
         clip.fade_in = fade_in.max(0.0);
         clip.fade_out = fade_out.max(0.0);
-        clip.fade_in_curve = fade_in_curve;
-        clip.fade_out_curve = fade_out_curve;
+        if fade_in_curve.is_some() {
+            clip.fade_in_curve = fade_in_curve;
+        }
+        if fade_out_curve.is_some() {
+            clip.fade_out_curve = fade_out_curve;
+        }
         clip.clamp_fades();
         Ok(())
     }
 
-    /// Sets or clears a clip's equalizer.
+    /// Sets or clears a clip's equalizer; non-finite band gains are refused.
     pub fn set_clip_eq(&mut self, clip_id: ClipId, eq: Option<Equalizer>) -> Result<(), EditError> {
         let index = self
             .index_of(clip_id)
             .ok_or(EditError::ClipNotFound(clip_id))?;
+        if let Some(eq) = &eq
+            && !eq.is_finite()
+        {
+            return Err(EditError::InvalidValue { what: "equalizer" });
+        }
         self.clips[index].eq = eq.map(Equalizer::clamped);
         Ok(())
     }
@@ -465,10 +477,11 @@ impl Project {
     /// tracks is trimmed, split or removed (original `resolveOverlaps`).
     pub fn resolve_overlaps(&mut self, keeping: &[ClipId]) {
         let eps = 1e-6;
+        let keeping_set: HashSet<ClipId> = keeping.iter().copied().collect();
         let moving: Vec<Clip> = self
             .clips
             .iter()
-            .filter(|c| keeping.contains(&c.id))
+            .filter(|c| keeping_set.contains(&c.id))
             .cloned()
             .collect();
         // The right-hand pieces of clips split in two, by what they were
@@ -477,7 +490,7 @@ impl Project {
         for m in moving {
             let mut result: Vec<Clip> = Vec::with_capacity(self.clips.len() + 1);
             for mut c in self.clips.drain(..) {
-                if keeping.contains(&c.id)
+                if keeping_set.contains(&c.id)
                     || c.track_id != m.track_id
                     || c.end() <= m.start + eps
                     || c.start >= m.end() - eps
@@ -513,7 +526,7 @@ impl Project {
         // Right-hand pieces split from a linked pair at the same cut stay
         // linked to each other; a piece whose partner wasn't split stays on
         // its own.
-        let mut groups: BTreeMap<(Uuid, i64, i64), Vec<ClipId>> = BTreeMap::new();
+        let mut groups: HashMap<(Uuid, i64, i64), Vec<ClipId>> = HashMap::new();
         for (right_id, (link, from, to)) in &rights {
             let key = (
                 *link,
@@ -611,6 +624,19 @@ impl Project {
             if let Some((adjust, _)) = best {
                 delta += adjust;
             }
+        }
+
+        // Upper bound: the moved clips must still sit inside the document's
+        // time range (the original clamps at zero; an absurd drag is refused
+        // rather than written as a value the project can't save).
+        if originals.iter().any(|c| {
+            let start = c.start + delta;
+            let end = start + c.duration;
+            !start.is_finite() || !end.is_finite() || start < -1e-9 || end > MAX_TIME
+        }) {
+            return Err(EditError::InvalidValue {
+                what: "move distance",
+            });
         }
 
         // Work out each primary-kind clip's destination track.
@@ -1173,6 +1199,12 @@ impl Project {
     /// Fresh copies of clips placed at `offset` seconds later (original
     /// `placed`): new ids, links kept between the copies, copies landing on
     /// an open track of their kind when their track is gone or locked.
+    ///
+    /// Difference from the original: where the original falls back to a new
+    /// placeholder track (`TrackToken.newVideo/Audio`, materialised on
+    /// insert), this method reuses the first unlocked track of the kind and
+    /// returns [`EditError::NoUnlockedTrack`] when every track of that kind
+    /// is locked.
     pub fn placed_clips(&self, clips: &[Clip], offset: f64) -> Result<Vec<Clip>, EditError> {
         let mut links: HashMap<Uuid, Uuid> = HashMap::new();
         let mut out = Vec::with_capacity(clips.len());
@@ -1206,6 +1238,11 @@ impl Project {
     /// Copies the selection (and links) straight after it, on the same
     /// tracks (original `EditorModel.duplicateSelection`). Returns the ids
     /// of the copies; an empty selection returns an empty list.
+    ///
+    /// Like [`Project::placed_clips`], a copy whose track is locked or gone
+    /// lands on the first unlocked track of its kind instead of the
+    /// original's placeholder new track, and fails with
+    /// [`EditError::NoUnlockedTrack`] if there is none.
     pub fn duplicate_clips(&mut self, ids: &[ClipId]) -> Result<Vec<ClipId>, EditError> {
         let targets = self.unlocked(&self.linked(ids));
         let originals: Vec<Clip> = self

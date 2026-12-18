@@ -955,12 +955,14 @@ pub enum EqualizerPreset {
 }
 
 impl EqualizerPreset {
+    /// The original's `CaseIterable` order (`Equalizer.swift:13–14`):
+    /// clearerVoice, backgroundMusic, fuller, crisper, phoneCall.
     pub const ALL: [EqualizerPreset; 5] = [
         EqualizerPreset::ClearerVoice,
         EqualizerPreset::BackgroundMusic,
-        EqualizerPreset::PhoneCall,
         EqualizerPreset::Fuller,
         EqualizerPreset::Crisper,
+        EqualizerPreset::PhoneCall,
     ];
 
     pub fn title(self) -> &'static str {
@@ -1011,12 +1013,25 @@ impl Equalizer {
         }
     }
 
-    /// Clamps the three band gains to the allowed range.
+    /// Clamps the three band gains to the allowed range; a non-finite gain
+    /// becomes 0 dB so a NaN can never reach the filter.
     pub fn clamped(mut self) -> Equalizer {
-        self.bass = self.bass.clamp(Self::DB_RANGE.0, Self::DB_RANGE.1);
-        self.mid = self.mid.clamp(Self::DB_RANGE.0, Self::DB_RANGE.1);
-        self.treble = self.treble.clamp(Self::DB_RANGE.0, Self::DB_RANGE.1);
+        let clamp = |v: f64| {
+            if v.is_finite() {
+                v.clamp(Self::DB_RANGE.0, Self::DB_RANGE.1)
+            } else {
+                0.0
+            }
+        };
+        self.bass = clamp(self.bass);
+        self.mid = clamp(self.mid);
+        self.treble = clamp(self.treble);
         self
+    }
+
+    /// Whether every band gain is a finite number.
+    pub fn is_finite(&self) -> bool {
+        self.bass.is_finite() && self.mid.is_finite() && self.treble.is_finite()
     }
 
     /// The bands the filter plays: a low shelf, a broad bell and a high
@@ -1290,6 +1305,22 @@ mod tests {
         assert_eq!(
             EqualizerPreset::BackgroundMusic.equalizer().preset(),
             Some(EqualizerPreset::BackgroundMusic)
+        );
+        let order: Vec<&str> = EqualizerPreset::ALL.iter().map(|p| p.title()).collect();
+        assert_eq!(
+            order,
+            [
+                "Clearer Voice",
+                "Background Music",
+                "Fuller",
+                "Crisper",
+                "Phone Call"
+            ],
+            "presets keep the original's CaseIterable order"
+        );
+        assert_eq!(
+            Equalizer::new(f64::NAN, 99.0, -99.0, false).clamped(),
+            Equalizer::new(0.0, 12.0, -12.0, false)
         );
         let bands = clear.bands();
         assert_eq!(

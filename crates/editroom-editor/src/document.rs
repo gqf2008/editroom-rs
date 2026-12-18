@@ -564,15 +564,22 @@ impl Editor {
     }
 
     /// Sets the in point to the nearest frame — an out point at or before
-    /// it is cleared — or clears it with `None` (original `setInPoint`).
-    pub fn set_in_point(&mut self, t: Option<f64>) {
-        let Some(t) = t.filter(|t| self.valid_time(*t)) else {
+    /// it is cleared — or clears it with `None` (original `setInPoint`). A
+    /// non-finite or grid-overflowing time is refused (the point keeps its
+    /// old value) instead of silently clearing it.
+    pub fn set_in_point(&mut self, t: Option<f64>) -> Result<(), EditorError> {
+        let Some(t) = t else {
             let _ = self.edit(LABEL_CLEAR_IN, |project| {
                 project.set_in_point(None);
                 Ok(())
             });
-            return;
+            return Ok(());
         };
+        if !self.valid_time(t) {
+            return Err(EditorError::Unsupported(format!(
+                "in point is not a usable frame time ({t})"
+            )));
+        }
         let _ = self.edit(LABEL_SET_IN, |project| {
             let t = project.snap_frame(t);
             project.set_in_point(Some(t));
@@ -581,6 +588,7 @@ impl Editor {
             }
             Ok(())
         });
+        Ok(())
     }
 
     /// Clears both the in and the out point as one undo step (original
@@ -594,16 +602,23 @@ impl Editor {
         });
     }
 
-    /// Sets the out point to the nearest frame — an in point at or after it
-    /// is cleared — or clears it with `None` (original `setOutPoint`).
-    pub fn set_out_point(&mut self, t: Option<f64>) {
-        let Some(t) = t.filter(|t| self.valid_time(*t)) else {
+    /// Sets the out point to the nearest frame — an in point at or after
+    /// it is cleared — or clears it with `None` (original `setOutPoint`). A
+    /// non-finite or grid-overflowing time is refused (the point keeps its
+    /// old value) instead of silently clearing it.
+    pub fn set_out_point(&mut self, t: Option<f64>) -> Result<(), EditorError> {
+        let Some(t) = t else {
             let _ = self.edit(LABEL_CLEAR_OUT, |project| {
                 project.set_out_point(None);
                 Ok(())
             });
-            return;
+            return Ok(());
         };
+        if !self.valid_time(t) {
+            return Err(EditorError::Unsupported(format!(
+                "out point is not a usable frame time ({t})"
+            )));
+        }
         let _ = self.edit(LABEL_SET_OUT, |project| {
             let t = project.snap_frame(t);
             project.set_out_point(Some(t));
@@ -612,6 +627,7 @@ impl Editor {
             }
             Ok(())
         });
+        Ok(())
     }
 
     /// Turns one of a track's switches on or off. `Hidden` is for video
@@ -714,6 +730,14 @@ impl Editor {
     /// [`Editor::move_clips`] with track changes and optional snapping
     /// (original `TimelineCanvas.updateMove`). Returns the delta actually
     /// applied after clamping at zero and snapping.
+    ///
+    /// Differences from the original drag (the shell supplies these): the
+    /// shell snaps the pointer time to the frame grid and passes the frame
+    /// delta; `snap_tolerance` snaps moved edges to stationary clip edges,
+    /// markers and the in/out points (the playhead is not a snap target
+    /// here, since the command context is not passed down). Output-time
+    /// bounds above the document's maximum time are refused rather than
+    /// written.
     pub fn move_clips_with(
         &mut self,
         clips: &[ClipId],
@@ -950,12 +974,16 @@ impl Editor {
 
     // ---- Grades, properties, transitions, speed, fades, equalizer
 
-    /// Sets or clears a clip's colour grade (one undo step).
+    /// Sets or clears a clip's colour grade (one undo step). Every grade
+    /// number must be finite; a NaN is refused before anything changes.
     pub fn set_grade(
         &mut self,
         clip: ClipId,
         grade: Option<ColorGrade>,
     ) -> Result<(), EditorError> {
+        if let Some(g) = &grade {
+            validate_grade(g)?;
+        }
         self.ensure_editable(clip)?;
         self.edit_project(LABEL_SET_GRADE, |project| project.set_grade(clip, grade))
     }
@@ -1094,6 +1122,14 @@ impl Editor {
         clip: ClipId,
         transition: Option<Transition>,
     ) -> Result<(), EditorError> {
+        if let Some(t) = &transition
+            && (!t.duration.is_finite() || t.duration < 0.0)
+        {
+            return Err(EditorError::Unsupported(format!(
+                "transition duration must be a non-negative number ({})",
+                t.duration
+            )));
+        }
         self.ensure_editable(clip)?;
         let label = if transition.is_some() {
             LABEL_SET_TRANSITION
@@ -1139,12 +1175,16 @@ impl Editor {
         let speed = finite(speed, "speed")?;
         let start = finite(start, "ramp start speed")?;
         let end = finite(end, "ramp end speed")?;
+        for point in [points.0, points.1, points.2, points.3] {
+            let _ = finite(point, "ramp point")?;
+        }
         self.edit_project(LABEL_RAMP, |project| {
             project.set_ramp(clips, speed, points, start, end, sticky)
         })
     }
 
-    /// Sets a clip's fades and their curves, clamped inside the clip. One
+    /// Sets a clip's fades, clamped inside the clip. A curve passed as
+    /// `Some` replaces that fade's curve; `None` keeps the one it had. One
     /// undo step.
     pub fn set_fade(
         &mut self,
@@ -1162,8 +1202,16 @@ impl Editor {
         })
     }
 
-    /// Sets or clears a clip's equalizer (original `Clip.eq`). One undo step.
+    /// Sets or clears a clip's equalizer (original `Clip.eq`). A non-finite
+    /// band gain is refused rather than clamped. One undo step.
     pub fn set_eq(&mut self, clip: ClipId, eq: Option<Equalizer>) -> Result<(), EditorError> {
+        if let Some(eq) = &eq
+            && !eq.is_finite()
+        {
+            return Err(EditorError::Unsupported(
+                "equalizer gains must be finite numbers".to_owned(),
+            ));
+        }
         self.ensure_editable(clip)?;
         self.edit_project(LABEL_EQ, |project| project.set_clip_eq(clip, eq))
     }
@@ -1173,19 +1221,17 @@ impl Editor {
     /// A clip's measured envelope and peak levels in dB from its cached
     /// waveform (original `AudioLevels.envelopeDB` / `peakDB`); `None`
     /// without a waveform or for silence.
+    ///
+    /// The cached waveform covers exactly the clip's source span starting at
+    /// its own first sample (`Visuals`' `Span`), so peak indices are
+    /// relative to the clip: every cached peak belongs to it. Indexing by
+    /// absolute source time (`source_start * peaks_per_second`) would read
+    /// past the end for any clip that starts deep in its source.
     pub fn audio_levels(&self, clip: ClipId) -> Option<(f64, f64)> {
         let clip = self.project.clip(clip)?;
         let wave = self.clip_visuals(clip.id).waveform?;
-        let pps = f64::from(wave.peaks_per_second);
-        if pps <= 0.0 {
-            return None;
-        }
-        let s0 = clip.source_start.max(0.0);
-        let s1 = clip.source_start + clip.source_length();
         let len = wave.max.len().min(wave.min.len());
-        let lo = ((s0 * pps) as usize).min(len);
-        let hi = ((s1 * pps) as usize).min(len);
-        if hi <= lo {
+        if len == 0 {
             return None;
         }
         let peak_at = |i: usize| -> f64 {
@@ -1196,7 +1242,7 @@ impl Editor {
         let mut sum = 0.0_f64;
         let mut n = 0usize;
         let mut peak = 0.0_f64;
-        for i in lo..hi {
+        for i in 0..len {
             let v = peak_at(i);
             if v > peak {
                 peak = v;
@@ -1352,18 +1398,18 @@ impl Editor {
         self.edit_project(LABEL_DUCK, |project| project.set_duck(track, voice, amount))
     }
 
-    /// The unlocked caption targets for a selection, following the original
-    /// `addCaptions`: with nothing (or everything) picked, the default
-    /// talking clips; otherwise the sound of the picked clips.
-    fn caption_targets_for(&self, selection: &[ClipId]) -> Vec<ClipId> {
+    /// The unlocked caption targets for an *add*, following the original
+    /// `addCaptions`: with nothing (or everything) picked and a non-empty
+    /// default talking set, those talking clips; otherwise the sound of the
+    /// picked clips (which is empty for an empty selection — Add Captions
+    /// then has nothing to add rather than marking every clip).
+    fn caption_targets_for_add(&self, selection: &[ClipId]) -> Vec<ClipId> {
         let project = &self.project;
         let everything =
             selection.is_empty() || project.clips.iter().all(|c| selection.contains(&c.id));
         let talking = project.default_caption_targets();
         let raw = if everything && !talking.is_empty() {
             talking
-        } else if everything {
-            project.clips.iter().map(|c| c.id).collect()
         } else {
             project.caption_targets(selection)
         };
@@ -1388,21 +1434,10 @@ impl Editor {
                 .any(|c| targets.contains(&c.id) && c.captioned != Some(true))
     }
 
-    /// Whether the Captions menu item is enabled: a selection with sound to
+    /// Whether the Captions menu item is enabled: the selection has sound to
     /// caption (original `canCaption`, minus the transcript service check).
     pub fn can_caption(&self, selection: &[ClipId]) -> bool {
-        !selection.is_empty()
-            && !self
-                .project
-                .caption_targets(selection)
-                .into_iter()
-                .filter(|id| {
-                    self.project
-                        .clip(*id)
-                        .is_some_and(|c| !self.project.is_locked(c.track_id))
-                })
-                .collect::<Vec<_>>()
-                .is_empty()
+        !self.project.caption_targets(selection).is_empty()
     }
 
     /// Clip › Add Captions / Remove Captions (original
@@ -1411,7 +1446,10 @@ impl Editor {
     /// Returns how many clips changed. One undo step when anything changed.
     pub fn toggle_captions(&mut self, selection: &[ClipId]) -> Result<usize, EditorError> {
         if !selection.is_empty() && self.all_captioned(selection) {
-            let targets = self.caption_targets_for(selection);
+            // Removing uses the selection's own sound targets (original
+            // `removeCaptions`: `project.captionTargets(ids ?? selection)`),
+            // not the default talking set.
+            let targets = self.project.caption_targets(selection);
             if targets.is_empty() {
                 return Ok(0);
             }
@@ -1422,7 +1460,7 @@ impl Editor {
             })?;
             return Ok(count);
         }
-        let targets = self.caption_targets_for(selection);
+        let targets = self.caption_targets_for_add(selection);
         if targets.is_empty() {
             return Ok(0);
         }
@@ -1518,9 +1556,13 @@ impl Editor {
         self.edit_project(LABEL_FPS, |project| project.set_fps(fps))
     }
 
-    /// Turns HDR on or off and locks the settings (original `setHDR`). One
-    /// undo step.
+    /// Turns HDR on or off and locks the settings (original `setHDR`: a
+    /// no-op when the sequence is already in that range — no undo step and
+    /// no settings lock until it actually changes). One undo step.
     pub fn set_hdr(&mut self, on: bool) -> Result<(), EditorError> {
+        if (self.project.hdr == Some(true)) == on {
+            return Ok(());
+        }
         self.edit_project(LABEL_HDR, |project| {
             project.set_hdr(on);
             Ok(())
@@ -1532,9 +1574,13 @@ impl Editor {
         &self.export_settings
     }
 
-    /// Replaces the export settings (not part of the undo stack).
-    pub fn set_export_settings(&mut self, settings: ExportSettings) {
+    /// Replaces the export settings (not part of the undo stack). Every
+    /// number is checked first (finite loudness/ceiling/reframe/crop, a
+    /// positive custom size and height); an invalid set is refused whole.
+    pub fn set_export_settings(&mut self, settings: ExportSettings) -> Result<(), EditorError> {
+        validate_export_settings(&settings)?;
         self.export_settings = settings;
+        Ok(())
     }
 
     /// Sets the export loudness target in LUFS, or clears it (original
@@ -1553,9 +1599,12 @@ impl Editor {
         Ok(())
     }
 
-    /// Sets the export true-peak ceiling in dBTP.
-    pub fn set_true_peak(&mut self, db: f64) -> Result<(), EditorError> {
-        if !db.is_finite() {
+    /// Sets the export true-peak ceiling in dBTP, or `None` for the
+    /// format's own ceiling (WAV −1.1, video −1.5).
+    pub fn set_true_peak(&mut self, db: Option<f64>) -> Result<(), EditorError> {
+        if let Some(db) = db
+            && !db.is_finite()
+        {
             return Err(EditorError::Unsupported(format!(
                 "true-peak ceiling is not a number ({db})"
             )));
@@ -1566,16 +1615,32 @@ impl Editor {
 
     /// Sets the export output shape and the reframe crop centre (0...1
     /// across and down), clamped into the frame (original
-    /// `ExportSettings.shape` / `reframe`).
-    pub fn set_reframe(&mut self, shape: ExportShape, reframe: (f64, f64)) {
+    /// `ExportSettings.shape` / `reframe`). Non-finite coordinates are
+    /// refused.
+    pub fn set_reframe(
+        &mut self,
+        shape: ExportShape,
+        reframe: (f64, f64),
+    ) -> Result<(), EditorError> {
+        if !reframe.0.is_finite() || !reframe.1.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "reframe centre must be finite numbers ({}, {})",
+                reframe.0, reframe.1
+            )));
+        }
         self.export_settings.shape = shape;
         self.export_settings.reframe = (reframe.0.clamp(0.0, 1.0), reframe.1.clamp(0.0, 1.0));
+        Ok(())
     }
 
     /// Sets an explicit normalized crop rectangle for arbitrary reframes, or
-    /// clears it.
-    pub fn set_export_crop(&mut self, crop: Option<NormalizedCrop>) {
+    /// clears it. The rectangle must be finite, positive and inside 0...1.
+    pub fn set_export_crop(&mut self, crop: Option<NormalizedCrop>) -> Result<(), EditorError> {
+        if let Some(crop) = crop {
+            validate_crop(crop)?;
+        }
         self.export_settings.crop = crop;
+        Ok(())
     }
 
     /// Compiles the project into the render IR with the current export
@@ -1686,6 +1751,105 @@ impl Editor {
     }
 }
 
+/// Validates a colour grade's numbers: every field must be finite (NaN or
+/// infinity would make the project unsaveable).
+fn validate_grade(grade: &ColorGrade) -> Result<(), EditorError> {
+    let values = [
+        ("lookIntensity", grade.look_intensity),
+        ("exposure", grade.exposure),
+        ("contrast", grade.contrast),
+        ("saturation", grade.saturation),
+        ("temperature", grade.temperature),
+        ("tint", grade.tint),
+        ("shadows.x", grade.shadows.x),
+        ("shadows.y", grade.shadows.y),
+        ("midtones.x", grade.midtones.x),
+        ("midtones.y", grade.midtones.y),
+        ("highlights.x", grade.highlights.x),
+        ("highlights.y", grade.highlights.y),
+        ("shadowsLevel", grade.shadows_level),
+        ("midtonesLevel", grade.midtones_level),
+        ("highlightsLevel", grade.highlights_level),
+    ];
+    for (name, value) in values {
+        if !value.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "grade {name} is not a number ({value})"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validates a normalized crop rectangle: finite, positive and inside the
+/// frame.
+fn validate_crop(crop: NormalizedCrop) -> Result<(), EditorError> {
+    let finite = [crop.x, crop.y, crop.width, crop.height];
+    if finite.iter().any(|v| !v.is_finite()) {
+        return Err(EditorError::Unsupported(format!(
+            "crop must be finite numbers ({}, {}, {}, {})",
+            crop.x, crop.y, crop.width, crop.height
+        )));
+    }
+    if crop.width <= 0.0 || crop.height <= 0.0 {
+        return Err(EditorError::Unsupported(format!(
+            "crop size must be positive ({}, {})",
+            crop.width, crop.height
+        )));
+    }
+    if crop.x < -1e-9
+        || crop.y < -1e-9
+        || crop.x + crop.width > 1.0 + 1e-9
+        || crop.y + crop.height > 1.0 + 1e-9
+    {
+        return Err(EditorError::Unsupported(format!(
+            "crop must sit inside the frame (x={}, y={}, w={}, h={})",
+            crop.x, crop.y, crop.width, crop.height
+        )));
+    }
+    Ok(())
+}
+
+/// Validates export settings before they replace the editor's.
+fn validate_export_settings(settings: &ExportSettings) -> Result<(), EditorError> {
+    if let Some(loudness) = settings.loudness
+        && !loudness.is_finite()
+    {
+        return Err(EditorError::Unsupported(format!(
+            "loudness target is not a number ({loudness})"
+        )));
+    }
+    if let Some(peak) = settings.true_peak_db
+        && !peak.is_finite()
+    {
+        return Err(EditorError::Unsupported(format!(
+            "true-peak ceiling is not a number ({peak})"
+        )));
+    }
+    if !settings.reframe.0.is_finite() || !settings.reframe.1.is_finite() {
+        return Err(EditorError::Unsupported(format!(
+            "reframe centre must be finite numbers ({}, {})",
+            settings.reframe.0, settings.reframe.1
+        )));
+    }
+    if let Some(crop) = settings.crop {
+        validate_crop(crop)?;
+    }
+    if let Some((w, h)) = settings.custom_size
+        && (w == 0 || h == 0)
+    {
+        return Err(EditorError::Unsupported(format!(
+            "output size must be positive ({w}x{h})"
+        )));
+    }
+    if settings.height == Some(0) {
+        return Err(EditorError::Unsupported(
+            "output height must be positive".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// A time or level from outside: not a number is refused, never stored
 /// (a NaN in the document would make saving fail).
 fn finite(value: f64, what: &str) -> Result<f64, EditorError> {
@@ -1709,5 +1873,255 @@ impl Drop for Editor {
         // Each gets its own budget: a slow export shutdown must not eat the
         // time the visual workers get to finish.
         self.visuals.shutdown(Instant::now() + SHUTDOWN_BUDGET);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editroom_project::{Clip, ClipKind, MediaAsset, MediaKind};
+
+    fn audio_project(source_starts: &[f64]) -> (Editor, Vec<ClipId>) {
+        let mut editor = Editor::empty();
+        let a1 = editor.project.audio_tracks[0].id;
+        let mut ids = Vec::new();
+        for &source_start in source_starts {
+            let asset_id = AssetId::new_v4();
+            editor.project.assets.push(MediaAsset {
+                id: asset_id,
+                path: format!("/media/{asset_id}.wav"),
+                relative_path: None,
+                playable_path: None,
+                name: "sound".into(),
+                kind: MediaKind::Audio,
+                duration: 20.0,
+                width: 0,
+                height: 0,
+                fps: 0.0,
+                has_audio: true,
+                bookmark: None,
+                other: Default::default(),
+            });
+            let clip = Clip {
+                id: ClipId::new_v4(),
+                track_id: a1,
+                kind: ClipKind::Audio,
+                asset_id: Some(asset_id),
+                start: 0.0,
+                duration: 2.0,
+                source_start,
+                ..Clip::default()
+            };
+            ids.push(clip.id);
+            editor.project.clips.push(clip);
+        }
+        (editor, ids)
+    }
+
+    fn constant_wave(len: usize, peak: f32) -> crate::Waveform {
+        crate::Waveform {
+            peaks_per_second: 10,
+            min: vec![-peak; len],
+            max: vec![peak; len],
+            rms: vec![peak; len],
+        }
+    }
+
+    #[test]
+    fn audio_levels_read_the_cached_waveform_relative_to_the_clip() {
+        // A clip starting 5 s into its source: the cached waveform holds only
+        // the clip's own source span. Indexing by absolute source time
+        // (5 s * 10 pps = 50) would fall past the 20-sample waveform.
+        let (mut editor, ids) = audio_project(&[5.0]);
+        let clip = ids[0];
+        editor
+            .visuals
+            .put_waveform_for_test(&editor.project, clip, constant_wave(20, 0.1));
+        let (envelope, peak) = editor
+            .audio_levels(clip)
+            .expect("levels from the clip's relative waveform");
+        assert!((envelope - (-20.0)).abs() < 1e-5, "{envelope}");
+        assert!((peak - (-20.0)).abs() < 1e-5, "{peak}");
+
+        // Silence gives None, not a NaN.
+        let (mut editor, ids) = audio_project(&[5.0]);
+        let clip = ids[0];
+        editor
+            .visuals
+            .put_waveform_for_test(&editor.project, clip, constant_wave(20, 0.0));
+        assert_eq!(editor.audio_levels(clip), None);
+    }
+
+    #[test]
+    fn even_out_levels_measures_clips_with_deep_source_starts() {
+        let (mut editor, ids) = audio_project(&[5.0, 7.0]);
+        let (loud, quiet) = (ids[0], ids[1]);
+        // 0.1 = -20 dB, 0.05 = -26.02 dB; both waveforms are only their
+        // clip's own span although the clips start deep in their sources.
+        editor
+            .visuals
+            .put_waveform_for_test(&editor.project, loud, constant_wave(20, 0.1));
+        editor
+            .visuals
+            .put_waveform_for_test(&editor.project, quiet, constant_wave(20, 0.05));
+        let steps = editor.history().labels().count();
+        editor.even_out_levels(&[], false).expect("even out levels");
+        assert_eq!(editor.history().labels().count(), steps + 1);
+        assert_eq!(editor.history().labels().last(), Some("Even Out Levels"));
+        let loud_gain = editor.project.clip(loud).expect("loud").gain_db;
+        let quiet_gain = editor.project.clip(quiet).expect("quiet").gain_db;
+        assert!(loud_gain.abs() < 0.11, "loud gain {loud_gain}");
+        assert!(
+            (quiet_gain - 6.0).abs() < 0.11,
+            "quiet gain {quiet_gain} should bring -26 dB up to -20 dB"
+        );
+        assert!(editor.undo());
+        assert_eq!(editor.project.clip(quiet).expect("quiet").gain_db, 0.0);
+    }
+
+    #[test]
+    fn caption_targets_follow_the_originals_three_way_rule() {
+        // video with linked sound + standalone music, and a second project
+        // with only music (no talking clips).
+        fn build(with_video_sound: bool) -> (Editor, Vec<ClipId>, Option<ClipId>, ClipId) {
+            let mut editor = Editor::empty();
+            let v1 = editor.project.video_tracks[0].id;
+            let a1 = editor.project.audio_tracks[0].id;
+            let a2 = editor.project.audio_tracks[1].id;
+            let video_asset = AssetId::new_v4();
+            let audio_asset = AssetId::new_v4();
+            editor.project.assets.push(MediaAsset {
+                id: video_asset,
+                path: "/m/v.mp4".into(),
+                relative_path: None,
+                playable_path: None,
+                name: "v".into(),
+                kind: MediaKind::Video,
+                duration: 10.0,
+                width: 1920,
+                height: 1080,
+                fps: 30.0,
+                has_audio: true,
+                bookmark: None,
+                other: Default::default(),
+            });
+            editor.project.assets.push(MediaAsset {
+                id: audio_asset,
+                path: "/m/m.wav".into(),
+                relative_path: None,
+                playable_path: None,
+                name: "m".into(),
+                kind: MediaKind::Audio,
+                duration: 10.0,
+                width: 0,
+                height: 0,
+                fps: 0.0,
+                has_audio: true,
+                bookmark: None,
+                other: Default::default(),
+            });
+            let link = ClipId::new_v4();
+            let mut ids = Vec::new();
+            let sound_id = if with_video_sound {
+                let sound = Clip {
+                    id: ClipId::new_v4(),
+                    track_id: a1,
+                    kind: ClipKind::Audio,
+                    asset_id: Some(video_asset),
+                    start: 0.0,
+                    duration: 4.0,
+                    link_id: Some(link),
+                    ..Clip::default()
+                };
+                let sound_id = sound.id;
+                let video = Clip {
+                    id: ClipId::new_v4(),
+                    track_id: v1,
+                    kind: ClipKind::Video,
+                    asset_id: Some(video_asset),
+                    start: 0.0,
+                    duration: 4.0,
+                    link_id: Some(link),
+                    ..Clip::default()
+                };
+                ids.push(video.id);
+                ids.push(sound_id);
+                editor.project.clips.push(video);
+                editor.project.clips.push(sound);
+                Some(sound_id)
+            } else {
+                None
+            };
+            let music = Clip {
+                id: ClipId::new_v4(),
+                track_id: a2,
+                kind: ClipKind::Audio,
+                asset_id: Some(audio_asset),
+                start: 0.0,
+                duration: 4.0,
+                ..Clip::default()
+            };
+            let music_id = music.id;
+            ids.push(music_id);
+            editor.project.clips.push(music);
+            (editor, ids, sound_id, music_id)
+        }
+
+        // Empty selection: only the default talking clips (the video's
+        // sound) get captions; the standalone music stays untouched.
+        let (mut editor, ids, sound, music) = build(true);
+        let sound = sound.expect("video sound");
+        let all = ids.clone();
+        let count = editor
+            .toggle_captions(&[])
+            .expect("add from empty selection");
+        assert_eq!(count, 1, "only the default talking clip is marked");
+        assert_eq!(
+            editor.project().clip(sound).expect("sound").captioned,
+            Some(true)
+        );
+        assert_eq!(editor.project().clip(music).expect("music").captioned, None);
+        assert!(editor.project().captions.is_some());
+
+        // All clips selected (sound + music): adding uses the talking set;
+        // once the music is captioned too, toggling removes the selection's
+        // own targets (sound + music), not just the default talking set.
+        editor
+            .toggle_captions(&all)
+            .expect("add (already captioned)");
+        assert_eq!(editor.project().clip(music).expect("music").captioned, None);
+        let count = editor
+            .toggle_captions(&[music])
+            .expect("caption the music clip");
+        assert_eq!(count, 1);
+        assert_eq!(
+            editor.project().clip(music).expect("music").captioned,
+            Some(true)
+        );
+        assert!(
+            editor.all_captioned(&all),
+            "everything selected is captioned"
+        );
+        let count = editor.toggle_captions(&all).expect("remove on all");
+        assert_eq!(count, 2, "selection targets are the sound and the music");
+        assert_eq!(editor.project().clip(sound).expect("sound").captioned, None);
+        assert_eq!(editor.project().clip(music).expect("music").captioned, None);
+        assert!(editor.project().captions.is_none());
+
+        // Only music in the project (no default talking clips): an empty
+        // selection has nothing to add (captionTargets(empty) is empty).
+        let (mut editor, _, _, _) = build(false);
+        let steps = editor.history().labels().count();
+        assert_eq!(editor.toggle_captions(&[]).expect("empty add"), 0);
+        assert_eq!(editor.history().labels().count(), steps, "no step recorded");
+        assert!(editor.project().captions.is_none());
+        // Everything selected and no talking clips: captionTargets(all)
+        // includes the music, so all-select captions it and toggling again
+        // removes it.
+        let all: Vec<ClipId> = editor.project().clips.iter().map(|c| c.id).collect();
+        assert_eq!(editor.toggle_captions(&all).expect("add all music"), 1);
+        assert!(editor.all_captioned(&all));
+        assert_eq!(editor.toggle_captions(&all).expect("remove all music"), 1);
+        assert!(editor.project().captions.is_none());
     }
 }

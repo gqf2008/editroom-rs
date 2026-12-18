@@ -37,7 +37,7 @@ JSON 键名照原版 `Project.swift` / `ColorGrade.swift` / `SpeedRamp.swift` / 
   crop/rangeOnly；`render_size`/`crops`/`crop_window`/`ceiling_db`/`video_bitrate`/`LOUDNESS_TARGETS`）
   `src/export.rs:88`。
 - 叠加/效果：`ClipTransform`(scale/x/y/zoom/xMove/yMove + `at(u)`)、`ZoomMove`/`AxisMove`、
-  `ClipBlend`/`BlendMode`(19 种 + key)、`ClipMask`(含 drop_shadow)、`ChromaKey`、`HueSaturation`、
+  `ClipBlend`/`BlendMode`(18 种 + key)、`ClipMask`(含 drop_shadow)、`ChromaKey`、`HueSaturation`、
   `LevelsAdjust`、`FilmGrain`、`VoiceIsolation`、`CopiedProperties` `src/effects.rs`。原版没有独立
   clip opacity/overlay 字段：不透明度 = fade + `ClipBlend.opacity`，叠加 = 轨道顺序 + blend/transform。
 - 字幕：`CaptionTrack`/`CaptionStyle`/`CaptionAlign`/`CaptionFix`/`TranscriptWord`/`CaptionBlock`
@@ -107,11 +107,58 @@ matchSequence、closeAllGaps、addSolid、addVideoTrack、addAudioTrack、captio
 
 - editroom-project 首跑 9 个单测失败（ramp 期望、BlendMode::key 双下划线、Level midtones_at、
   export crop 方向、transform shift 夹取、ramp source_after 范围、render crop 宽高、crossfade
-  起播前增益、ceiling 格式上限），按原版语义修正后 62 lib 单测 + 17 parity 集成测试全绿。
+  起播前增益、ceiling 格式上限），按原版语义修正后 67 lib 单测 + 17 parity 集成测试全绿。
 - editroom-editor `tests/commands.rs` 首跑 3 失败（跨样例 ctx 选择、copy 不算 undo 步的标签计数、
   audio 也可 reverse），修测试后 17 个测试全绿。
 - `tests/session.rs` 首跑 1 失败（sticky 拉长首 clip 超过素材长度被上限夹为 0），改用链接组缩短
   0.5 s 并断言邻接 clip 左移，18 个测试全绿。
+
+## 5b. 独立评审修复（ACCEPT WITH CHANGES，0 P0 / 3 P1 / ~12 P2）
+
+P1：
+1. **波形测量相对索引**（`document.rs` `Editor::audio_levels`）：缓存波形按 clip 自身的 source span 生成
+   （`visuals::Span::of` 的 `from = source_start`），不再用绝对源时间 `source_start * pps` 索引；
+   改为整段相对波形（`0..len`）。回归：`document::tests::audio_levels_read_the_cached_waveform_relative_to_the_clip`
+   （source_start = 5 s 的 clip 读出 -20 dB 包络/峰值；修复前 `lo=50 > len=20` 返回 None）与
+   `even_out_levels_measures_clips_with_deep_source_starts`（source_start 5/7 s 的两个 clip 拉平到
+   约 -20 dB，撤销恢复）。
+2. **WAV 默认真峰值上限**：`ExportSettings.true_peak_db` 改为 `Option<f64>`（`None` 按格式：
+   WAV −1.1 dBTP，视频 −1.5；`Some` 显式覆盖）；`ceiling_db()` 随之修正；
+   `Editor::set_true_peak(Option<f64>)` 校验有限性。测试 `export::tests::ceiling_follows_format_and_bitrate_quality`
+   与 `render::tests::audio_plan_carries_gain_fades_eq_duck_and_loudness`（WAV → −1.1）已更新。
+3. **Captions 三目语义**：`toggle_captions` 删除路径直接用 `project.caption_targets(selection)`；新增路径
+   `caption_targets_for_add` 保留原版 `everything && !talking.isEmpty ? talking : captionTargets(selection)`
+   （删除了错误的全选→全部 clip 分支）；`can_caption` 对齐原版 `!captionTargets(selection).isEmpty`。
+   回归：`document::tests::caption_targets_follow_the_originals_three_way_rule`（空选择只标默认 talking
+   不标纯音乐；全选且 music 已标时一次移除 2 个 target；纯音乐工程空选择加 0 不记步、全选可加可删）。
+
+P2：
+- **Render IR**：`grade` 仅对 video/image 且 `ColorGrade::is_graded()`（剔除 off/neutral；solid/text 无 grade）
+  （`render.rs build_layer`，测试 `grade_and_lut_reference_travel_to_the_frame` 增补）；
+  `OutputSpec` 新增 `canvas_width/canvas_height`，`TextDraw` 字号/描边/阴影按 `canvas_height/1080` 缩放
+  （不是 output height）（测试 `cropped_output_scales_text_by_the_sequence_canvas_not_the_output`，竖屏序列
+  在 1920×1080 输出下 canvas 3413 → font_px 316.0）；`DuckSpec` 仅挂在可听 audio track 且 voice 为可听
+  audio track（muted/soloed-out/视频轨 id 均不触发；测试 `inaudible_or_silent_voice_track_does_not_duck`）；
+  `AudioClipPlan` 增 `file_length`、`source_at(t)` 与 `playback_window()`（把 crossfade lead_in/tail_out
+  折算进播放区间与源区间；`gain_at` 已含 crossfade 增益；测试 `reversed_audio_and_crossfade_playback_window`
+  覆盖倒放音频与 dissolve 尾出）；`RenderPlan` 文档写明 caption blocks 由消费方用
+  `CaptionLayout::blocks(project, transcript)` 排版（`caption_style`/`captions_hidden` 随计划给出）。
+- **setter 有限性校验**：`set_transition`(duration 非负有限)、`set_ramp`(points 有限)、`set_grade`(所有
+  grade 数值有限，`validate_grade`)、`set_eq`/`Project::set_clip_eq`(NaN 报错不 clamp；`Equalizer::clamped`
+  亦把非有限归 0)、`set_reframe`/`set_export_crop`/`set_export_settings` 返回 `Result` 并整体校验
+  （居中点有限、crop 有限正且在画幅内、loudness/peak 有限、尺寸为正）；`Project::move_clips` 拒绝超出文档
+  时间上限（1e9 s）的移动。回归：`session::validated_setters_refuse_bad_numbers_and_keep_state`。
+- **set_in_point/set_out_point** 改为 `Result<(), EditorError>`：非法 `Some` 返回 `Unsupported` 并保留旧值
+  （不再静默清空）；`None` 仍清除；命令 `run_set_in/out` 传播错误；调用方（测试、demo 示例）同步更新。
+- **其它**：`EqualizerPreset::ALL` 顺序对齐原版（ClearerVoice, BackgroundMusic, Fuller, Crisper, PhoneCall）
+  + 测试；`CaptionBlock::id` 改为 Swift 的截断 `Int(source * 1000)`，重叠 caption 的结束裁剪改为
+  `max(start + 0.05, next.start)` 并加两个单测；`set_hdr` 重复调用 guard（不记步、不锁设置）+ 测试；
+  `set_fade` 的 `None` 曲线保留现有曲线 + 测试；`resolve_overlaps` 用 `HashSet` 做 keeping 判定与
+  `HashMap` 分组；`placed_clips`/`duplicate_clips` 注明与原版 placeholder 新轨的差异（复用既有未锁轨，
+  否则 `NoUnlockedTrack`）；`Editor::move_clips_with` 文档声明帧网格/播放头吸附由 shell 提供。
+- **REPORT**：BlendMode 数量修正为 18；门禁小节绑定最终干净树 HEAD；Wave 2 备注：app 侧还缺 tabs 菜单
+  标签切换接线与 captions 菜单动态标题（Add/Remove Captions）渲染，属于 ui-parity；`render_plan` 的
+  captions 排版与 `Interaction` sticky 拖拽接线同样待 shell/UI 工作流。
 
 ## 6. 未做 / 未验证项
 
@@ -128,6 +175,9 @@ matchSequence、closeAllGaps、addSolid、addVideoTrack、addAudioTrack、captio
 - 原版字段差异：`Transition` 仅 kind+duration（未知键保留）；`TextStyle` 无对齐/独立变换字段
   （固定居中，位置 x/y，未知键保留）；无独立 clip opacity/overlay 字段。
 - `matchSequence` 标准帧率表照源码实现，未对原版逐帧率比对。
+- 应用层 Wave 2（不属于本工作流）：`editroom-app` 的菜单尚未消费 `CommandOutcome.tab`（切标签按钮）与
+  `captions` 命令的动态标题（Add Captions / Remove Captions），也未把 `Editor::sticky_trim` 接到时间线
+  拖拽；`RenderPlan` 只提供 caption 样式，blocks 需消费方以 `CaptionLayout::blocks` 排版。
 - 带 speed ramp 的 clip 在 P1 语义下仍拒绝 trim/split（`EditError::SpeedRampUnsupported`；现有
   P1 一致性测试覆盖）；ramp 时间映射已实现并可供渲染消费，`split_ids` 本身已按 ramp 计算源时间。
 
@@ -147,7 +197,8 @@ matchSequence、closeAllGaps、addSolid、addVideoTrack、addAudioTrack、captio
 smoke 才通过；`.media` 不入库。`cargo test --workspace` 首次编译因 worktree 独立 target 目录较慢
 （约 20+ 分钟，机器上另有 6 路并行构建），缓存后复跑全绿。
 
-整条 `CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/core/gates scripts/gates.sh`（HEAD `1c82814`，
-uncommitted 0）结果：**GATES GREEN**，10 项全 0：
-`build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0
-dup-selftest=0 smoke=0`；逐项日志与本报告同目录的 `gates/`。
+整条 `CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/core/gates scripts/gates.sh` 在干净树上重跑（绑定本
+评审修复提交；uncommitted 0），结果：**GATES GREEN**，10 项全 0（`build=0 test=0 clippy=0 fmt=0
+build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0`）；逐项日志见
+`gates/`，`gates/summary.txt` 记录了门禁时的 HEAD 与 uncommitted 计数（随后仅追加门禁日志与报告
+的文档提交，不改源码）。

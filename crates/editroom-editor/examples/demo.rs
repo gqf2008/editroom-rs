@@ -316,16 +316,22 @@ fn run_script(
                 eprintln!("marker `{}` at {:.3}s", marker.name, marker.time);
             }
             "in" if tokens.len() == 2 => {
-                editor.set_in_point(Some(time(tokens[1]).map_err(&fail)?));
+                editor
+                    .set_in_point(Some(time(tokens[1]).map_err(&fail)?))
+                    .map_err(|e| fail(e.to_string()))?;
                 eprintln!("in point set");
             }
             "out" if tokens.len() == 2 => {
-                editor.set_out_point(Some(time(tokens[1]).map_err(&fail)?));
+                editor
+                    .set_out_point(Some(time(tokens[1]).map_err(&fail)?))
+                    .map_err(|e| fail(e.to_string()))?;
                 eprintln!("out point set");
             }
             "clear-in-out" if tokens.len() == 1 => {
-                editor.set_in_point(None);
-                editor.set_out_point(None);
+                editor.set_in_point(None).map_err(|e| fail(e.to_string()))?;
+                editor
+                    .set_out_point(None)
+                    .map_err(|e| fail(e.to_string()))?;
                 eprintln!("in and out points cleared");
             }
             "mute" | "solo" | "hide" | "lock" if tokens.len() == 3 => {

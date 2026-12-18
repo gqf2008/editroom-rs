@@ -456,7 +456,7 @@ fn the_editing_commands_follow_the_originals_enabled_conditions() {
     );
 
     // After setting the in and out points, Clear In and Out turns on.
-    sample.editor.set_in_point(Some(2.0));
+    sample.editor.set_in_point(Some(2.0)).expect("set in");
     assert!(enabled(&sample.editor, "clearInOut", &none));
 }
 

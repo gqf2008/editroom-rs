@@ -335,23 +335,23 @@ pub(crate) fn visible_bar_range(
  pub fn set_clip_gain(&mut self, clip: ClipId, db: f64) -> Result<(), EditorError>
  pub fn set_duck(
  pub fn set_eq(&mut self, clip: ClipId, eq: Option<Equalizer>) -> Result<(), EditorError>
- pub fn set_export_crop(&mut self, crop: Option<NormalizedCrop>)
- pub fn set_export_settings(&mut self, settings: ExportSettings)
+ pub fn set_export_crop(&mut self, crop: Option<NormalizedCrop>) -> Result<(), EditorError>
+ pub fn set_export_settings(&mut self, settings: ExportSettings) -> Result<(), EditorError>
  pub fn set_fade(
  pub fn set_fps(&mut self, fps: f64) -> Result<(), EditorError>
  pub fn set_grade(
  pub fn set_hdr(&mut self, on: bool) -> Result<(), EditorError>
- pub fn set_in_point(&mut self, t: Option<f64>)
+ pub fn set_in_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
  pub fn set_loudness_target(&mut self, target: Option<f64>) -> Result<(), EditorError>
- pub fn set_out_point(&mut self, t: Option<f64>)
+ pub fn set_out_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
  pub fn set_ramp(
- pub fn set_reframe(&mut self, shape: ExportShape, reframe: (f64, f64))
+ pub fn set_reframe(
  pub fn set_sequence(&mut self, width: u32, height: u32) -> Result<(), EditorError>
  pub fn set_speed(
  pub fn set_track_gain(&mut self, track: TrackId, db: f64) -> Result<(), EditorError>
  pub fn set_track_switch(
  pub fn set_transition(
- pub fn set_true_peak(&mut self, db: f64) -> Result<(), EditorError>
+ pub fn set_true_peak(&mut self, db: Option<f64>) -> Result<(), EditorError>
  pub fn snap_within(&self, t: f64, targets: &[f64], pixels: f64) -> Option<(f64, f64)>
  pub fn snap(&self, t: f64, targets: &[f64]) -> Option<(f64, f64)>
  pub fn split_at(&mut self, t: f64, selection: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
@@ -379,6 +379,7 @@ pub(crate) fn visible_bar_range(
  pub(crate) fn from_frames(frames: Vec<BgraFrame>, max_frames: usize, height: u32) -> Filmstrip
  pub(crate) fn invalidate_asset(&mut self, asset: AssetId)
  pub(crate) fn new() -> Visuals
+ pub(crate) fn put_waveform_for_test(
  pub(crate) fn shutdown(&mut self, deadline: Instant)
  pub(crate) fn shutdown(&self, deadline: Instant)
  pub(crate) fn start(results: Sender<JobResult>) -> Pool
@@ -786,6 +787,7 @@ pub(crate) struct TransportClock
  pub fn is_bold(&self) -> bool
  pub fn is_captioned(&self) -> bool
  pub fn is_empty(&self) -> bool
+ pub fn is_finite(&self) -> bool
  pub fn is_freeze(&self) -> bool
  pub fn is_graded(&self) -> bool
  pub fn is_identity(&self) -> bool
@@ -827,6 +829,7 @@ pub(crate) struct TransportClock
  pub fn paste_properties(
  pub fn placed_clips(&self, clips: &[Clip], offset: f64) -> Result<Vec<Clip>, EditError>
  pub fn play_range(&self) -> Option<(f64, f64)>
+ pub fn playback_window(&self) -> (f64, f64, f64, f64)
  pub fn plays_backwards(&self) -> bool
  pub fn plays_source(&self) -> bool
  pub fn preset(&self) -> Option<EqualizerPreset>
@@ -1062,6 +1065,7 @@ pub use ramp::
 pub use render::
 pub use text::
 pub use transition::
+pub(crate) const MAX_TIME: f64
 pub(crate) fn default_fps() -> f64
 pub(crate) fn default_height() -> u32
 pub(crate) fn default_speed() -> f64

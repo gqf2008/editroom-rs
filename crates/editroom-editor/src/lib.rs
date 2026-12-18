@@ -77,9 +77,9 @@ pub use visuals::{ClipVisuals, Filmstrip, StillFrame};
 pub use editroom_export::{ExportReport, Strategy};
 pub use editroom_media::{BgraFrame, PlayerOptions, PlayerStats, VideoBackend, Waveform};
 pub use editroom_project::{
-    AssetId, ClipId, ColorGrade, Equalizer, ExportSettings, ExportShape, FadeCurve, GradeCopy,
-    History, Marker, MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan, TrackId,
-    Transition, TransitionKind,
+    AssetId, ClipId, ColorGrade, Equalizer, ExportFormat, ExportSettings, ExportShape, FadeCurve,
+    GradeCopy, History, Marker, MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan,
+    TrackId, Transition, TransitionKind,
 };
 
 /// A marker's id (`Marker.id` in the original).

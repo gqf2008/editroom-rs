@@ -219,6 +219,20 @@ pub(crate) struct Visuals {
 }
 
 impl Visuals {
+    /// Test seam: installs a waveform as if the worker had just produced it
+    /// for the clip's current source span.
+    #[cfg(test)]
+    pub(crate) fn put_waveform_for_test(
+        &mut self,
+        project: &Project,
+        clip: ClipId,
+        wave: Waveform,
+    ) {
+        if let Some(span) = Span::of(project, clip) {
+            self.waveforms.insert(clip, (span, wave));
+        }
+    }
+
     pub(crate) fn new() -> Visuals {
         let (tx, rx) = channel();
         Visuals {
