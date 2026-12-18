@@ -989,7 +989,8 @@ pub(crate) fn run_command(
 /// non-zero exit as an error (used to probe `--help` of a candidate binary).
 ///
 /// The child runs in its own process group on Unix; a timeout kills the whole
-/// group (`kill -KILL -<pid>`), so a shell wrapper that did not `exec` its
+/// group (`kill -KILL -- -<pid>` — the `--` is load-bearing, see
+/// [`kill_process_group_args`]), so a shell wrapper that did not `exec` its
 /// real program cannot leave grandchildren running. The stdout/stderr reader
 /// threads only hold the pipes until EOF: after the child exits we wait at
 /// most [`READER_GRACE`] for their data and drop (never join) handles that
@@ -1116,17 +1117,28 @@ const MAX_HTTP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// Largest single chunk accepted in a chunked HTTP response.
 const MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 
+/// The argv used to kill a child's process group: `kill -KILL -- -<pid>`.
+///
+/// `--` is required: GNU/procps kill (Ubuntu 24.04, procps-ng 4.0.4) parses
+/// the bare `-<pid>` after `-KILL` as more options and ends up SIGKILLing its
+/// own process group (the cargo test runner / shell — observed as exit 137 on
+/// Linux). BSD kill (macOS) accepts `--` as well.
+#[cfg(unix)]
+fn kill_process_group_args(pid: u32) -> [String; 4] {
+    [
+        "kill".to_owned(),
+        "-KILL".to_owned(),
+        "--".to_owned(),
+        format!("-{pid}"),
+    ]
+}
+
 /// Kills the whole process group a child was spawned into.
 #[cfg(unix)]
 fn kill_process_group(pid: u32) {
-    // `--` is required: GNU/procps kill (Ubuntu 24.04, procps-ng 4.0.4) parses
-    // the bare `-<pid>` after `-KILL` as more options and ends up SIGKILLing
-    // its own process group (the cargo test runner / shell — observed as exit
-    // 137 on Linux). BSD kill (macOS) accepts `--` as well.
-    let _ = Command::new("kill")
-        .arg("-KILL")
-        .arg("--")
-        .arg(format!("-{pid}"))
+    let argv = kill_process_group_args(pid);
+    let _ = Command::new(&argv[0])
+        .args(&argv[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -1694,6 +1706,20 @@ mod tests {
         assert_eq!(request.sample_times(), vec![0.5, 1.5]);
         let only_nan = TagRequest::new("/x.mp4").times(vec![f64::NAN]);
         assert!(only_nan.sample_times().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kill_process_group_argv_ends_options_before_the_group_id() {
+        assert_eq!(
+            kill_process_group_args(4242),
+            [
+                "kill".to_owned(),
+                "-KILL".to_owned(),
+                "--".to_owned(),
+                "-4242".to_owned()
+            ]
+        );
     }
 
     #[test]
