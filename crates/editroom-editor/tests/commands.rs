@@ -198,7 +198,8 @@ fn labels(editor: &Editor) -> Vec<String> {
 
 #[test]
 fn the_table_holds_every_portable_original_command() {
-    assert_eq!(commands().len(), 58);
+    // 58 original commands plus this port's own Cut to Beat.
+    assert_eq!(commands().len(), 59);
     for id in [
         "new",
         "open",
@@ -230,6 +231,7 @@ fn the_table_holds_every_portable_original_command() {
         "split",
         "addDissolve",
         "evenOutLevels",
+        "cutToBeat",
         "detachAudio",
         "duplicate",
         "freezeFrame",

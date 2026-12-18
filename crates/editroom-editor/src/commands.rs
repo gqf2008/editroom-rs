@@ -77,6 +77,7 @@
 //! | `split` | Split at Playhead | Clip | ⌘K |
 //! | `addDissolve` | Add Dissolve | Clip | ⌘D |
 //! | `evenOutLevels` | Even Out Audio Levels | Clip | — |
+//! | `cutToBeat` | Cut to Beat | Clip | — |
 //! | `detachAudio` | Detach Audio | Clip | ⇧⌘L |
 //! | `duplicate` | Duplicate | Clip | ⇧⌘D |
 //! | `freezeFrame` | Freeze Frame | Clip | ⌥F |
@@ -139,6 +140,10 @@
 //!   clips without a waveform yet are left alone, as in the original.
 //! - **`previousTab` / `nextTab`** carry a [`TabStep`] in the outcome — the
 //!   shell owns tabs, and the original disables them with fewer than two.
+//! - **`cutToBeat`** is this port's own command (the original only finds
+//!   beats for Magic, `MediaAnalyzer.music`): it asks the shell to detect the
+//!   beats of the selected clips' sound and cut them there through
+//!   [`Editor::cut_to_beats`](crate::Editor::cut_to_beats), one undo step.
 
 use std::path::Path;
 
@@ -314,6 +319,11 @@ pub enum ShellRequest {
     /// Reveal in Media (⇧F): pick this library item in the Media panel, in
     /// its folder (`EditorModel.revealInMedia`, `EditorModel.swift:1699–1708`).
     RevealInMedia(AssetId),
+    /// Cut to Beat (this port's command; the original has none): the shell
+    /// detects the beats of the selected clips' sound with the audio
+    /// crate's analyser on a worker thread and calls
+    /// [`Editor::cut_to_beats`](crate::Editor::cut_to_beats) with them.
+    CutToBeat,
     /// Add Marker found a marker already at the playhead: open its panel
     /// (`EditorModel.swift:1208–1210`).
     EditMarker(MarkerId),
@@ -471,6 +481,21 @@ fn enabled_captions(editor: &crate::Editor, context: &CommandContext) -> bool {
 /// selected clip has a library item; the earliest clip by start wins.
 fn enabled_reveal_in_media(editor: &crate::Editor, context: &CommandContext) -> bool {
     revealable_asset(editor, context).is_some()
+}
+
+/// Cut to Beat needs a selected clip that plays sound on an unlocked track
+/// (`Editor::can_cut_to_beats`; the original has no such command).
+fn enabled_cut_to_beat(editor: &crate::Editor, context: &CommandContext) -> bool {
+    editor.can_cut_to_beats(&context.selection)
+}
+
+/// Cut to Beat: the shell runs the beat detection (it needs decoded audio)
+/// and applies the cuts through `Editor::cut_to_beats`.
+fn run_cut_to_beat(
+    _editor: &mut crate::Editor,
+    _context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    Ok(CommandOutcome::shell(ShellRequest::CutToBeat))
 }
 
 /// `canDeleteSelected` (`EditorModel.swift:2993`) for the timeline: there is
@@ -1535,6 +1560,14 @@ static TABLE: &[CommandSpec] = &[
         run_even_out_levels
     ),
     command!(
+        "cutToBeat",
+        "Cut to Beat",
+        MenuLocation::Clip,
+        [],
+        enabled_cut_to_beat,
+        run_cut_to_beat
+    ),
+    command!(
         "detachAudio",
         "Detach Audio",
         MenuLocation::Clip,
@@ -1841,6 +1874,7 @@ mod tests {
             "clearMarkers",
             "thumbnails",
             "evenOutLevels",
+            "cutToBeat",
             "matchSequence",
             "closeAllGaps",
             "addSolid",
@@ -1851,7 +1885,8 @@ mod tests {
         for id in menu_only {
             assert!(find(CommandId(id)).is_some(), "{id} is missing");
         }
-        assert_eq!(commands().len(), 58);
+        // 49 ShortcutActions + the 10 menu-only items.
+        assert_eq!(commands().len(), 59);
     }
 
     #[test]
@@ -1963,6 +1998,7 @@ mod tests {
                 "split",
                 "addDissolve",
                 "evenOutLevels",
+                "cutToBeat",
                 "detachAudio",
                 "duplicate",
                 "freezeFrame",
