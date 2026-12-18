@@ -49,6 +49,17 @@ struct ExportState {
     thread: Mutex<Option<crate::jobs::Tracked>>,
 }
 
+impl std::fmt::Debug for ExportJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExportJob")
+            .field("output", &self.state.output)
+            .field("progress", &self.progress())
+            .field("finished", &self.is_finished())
+            .field("cancelled", &self.is_cancelled())
+            .finish()
+    }
+}
+
 impl ExportJob {
     /// The file being written.
     pub fn output(&self) -> &Path {
