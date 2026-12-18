@@ -1454,6 +1454,7 @@ dependencies = [
  "editroom-export",
  "editroom-media",
  "editroom-project",
+ "editroom-settings",
  "image",
  "serde",
  "serde_json",

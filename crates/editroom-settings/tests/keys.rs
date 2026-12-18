@@ -55,6 +55,23 @@ fn the_initial_key_table_is_the_documented_one() {
                 Kind::String,
                 Value::String(String::new())
             ),
+            ("analysis.taggerEnabled", Kind::Bool, Value::Bool(true)),
+            (
+                "analysis.whisperFlavor",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            (
+                "analysis.whisperLanguage",
+                Kind::String,
+                Value::String(String::new())
+            ),
+            ("analysis.whisperTimeoutSecs", Kind::F64, Value::F64(300.0)),
+            (
+                "analysis.cacheDir",
+                Kind::String,
+                Value::String(String::new())
+            ),
             (
                 "app.theme",
                 Kind::String,
@@ -86,6 +103,11 @@ fn every_constant_is_in_the_table_and_names_its_key() {
         keys::analysis::TAGGER_CMD,
         keys::analysis::TAGGER_ARGS,
         keys::analysis::TAGGER_URL,
+        keys::analysis::TAGGER_ENABLED,
+        keys::analysis::WHISPER_FLAVOR,
+        keys::analysis::WHISPER_LANGUAGE,
+        keys::analysis::WHISPER_TIMEOUT_SECS,
+        keys::analysis::CACHE_DIR,
         keys::app::THEME,
         keys::app::AUDIO_SCRUBBING,
         keys::app::FILMSTRIPS,
