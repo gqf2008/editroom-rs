@@ -1454,6 +1454,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "editroom-magic"
+version = "0.1.0"
+dependencies = [
+ "editroom-editor",
+ "editroom-project",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "editroom-media"
 version = "0.1.0"
 dependencies = [

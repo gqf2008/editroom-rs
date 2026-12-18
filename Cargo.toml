@@ -6,6 +6,7 @@ members = [
     "crates/editroom-media",
     "crates/editroom-export",
     "crates/editroom-project",
+    "crates/editroom-magic",
     "spikes/a-video-to-gpui",
     "spikes/b-audio-sync",
 ]
