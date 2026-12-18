@@ -1,0 +1,16 @@
+[package]
+name = "editroom-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Project model for editroom-rs: the Editroom-compatible project document (tracks, clips, assets, markers) and the editing operations on it"
+
+# Pinned exact per AGENTS.md §8. Rationale and supply-chain review live in the
+# delivery report and docs/ARCHITECTURE.md §8. All three are MIT OR Apache-2.0,
+# actively maintained, and among the most widely used crates in the ecosystem.
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+uuid = { version = "=1.29.3", features = ["v4", "serde"] }
