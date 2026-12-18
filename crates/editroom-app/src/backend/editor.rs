@@ -40,6 +40,7 @@ use editroom_project::{
     ClipKind as ProjectClipKind, MarkerTint, MediaKind, TrackKind as ProjectTrackKind,
 };
 
+mod scrub;
 mod wave1;
 
 use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for};
@@ -496,7 +497,18 @@ pub struct EditorBackend {
     search_transcript: Option<(String, bool)>,
     magic: crate::view_model::MagicView,
     magic_plan: Option<editroom_magic::MagicPlan>,
+    /// The stamp the provider statuses were derived at (settings edits hot
+    /// reload into `ProviderSettings`; refresh the rows when it moves).
+    magic_providers_stamp: Option<editroom_settings::Stamp>,
     composed_export: Option<crate::backend::export_composed::ComposedExportJob>,
+    // ---- Audio scrubbing (see `scrub`) -----------------------------------
+    scrub: Option<scrub::ScrubAudio>,
+    scrub_unavailable: Option<String>,
+    scrub_status: String,
+    scrub_last_time: Option<f64>,
+    scrub_requests: u64,
+    scrub_played: u64,
+    scrub_clips: usize,
 }
 
 impl EditorBackend {
@@ -541,7 +553,15 @@ impl EditorBackend {
             search_transcript: None,
             magic: crate::view_model::MagicView::default(),
             magic_plan: None,
+            magic_providers_stamp: None,
             composed_export: None,
+            scrub: None,
+            scrub_unavailable: None,
+            scrub_status: String::new(),
+            scrub_last_time: None,
+            scrub_requests: 0,
+            scrub_played: 0,
+            scrub_clips: 0,
         }
     }
 
@@ -564,6 +584,14 @@ impl EditorBackend {
         self.search_transcript = None;
         self.magic = crate::view_model::MagicView::default();
         self.magic_plan = None;
+        self.magic_providers_stamp = None;
+        self.scrub_requests = 0;
+        self.scrub_played = 0;
+        self.scrub_clips = 0;
+        self.scrub_last_time = None;
+        if let Some(audio) = &self.scrub {
+            audio.stop();
+        }
         if let Some(job) = self.composed_export.take() {
             job.shutdown(Duration::from_secs(2));
         }
@@ -1260,6 +1288,13 @@ impl Backend for EditorBackend {
     fn toggle_loop(&mut self) {
         self.loop_on = !self.loop_on;
     }
+    fn scrub_audio(&mut self, at: f64) {
+        scrub::scrub_audio(self, at);
+    }
+
+    fn stop_scrub(&mut self) {
+        scrub::stop_scrub(self);
+    }
 
     fn import(&mut self, paths: &[PathBuf]) -> Result<(), String> {
         if self.editor.is_none() {
@@ -1665,6 +1700,10 @@ impl Backend for EditorBackend {
 
     fn magic_apply(&mut self) -> Result<(), String> {
         wave1::magic_apply(self)
+    }
+
+    fn magic_check_provider(&mut self, name: &str) -> Result<String, String> {
+        wave1::magic_check_provider(self, name)
     }
 
     fn magic_cancel(&mut self) {

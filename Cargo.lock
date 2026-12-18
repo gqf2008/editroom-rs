@@ -1464,6 +1464,7 @@ dependencies = [
 name = "editroom-app"
 version = "0.1.0"
 dependencies = [
+ "cpal",
  "editroom-analysis",
  "editroom-audio",
  "editroom-editor",
@@ -1472,6 +1473,7 @@ dependencies = [
  "editroom-media",
  "editroom-project",
  "editroom-render",
+ "editroom-settings",
  "gpui",
  "gpui_platform",
  "image",

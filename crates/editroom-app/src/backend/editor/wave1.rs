@@ -23,8 +23,9 @@ use editroom_editor::commands;
 use editroom_editor::{CommandContext, Editor, TimelineSnapshot};
 use editroom_magic::{LocalRules, MagicContext, ProviderSettings, describe_edit};
 use editroom_project::{
-    Clip, ClipId as ProjectClipId, ClipKind as ProjectClipKind, Equalizer, EqualizerPreset,
-    FadeCurve, MediaKind, TrackKind, Transition, TransitionKind, WheelPoint,
+    BlendMode, Clip, ClipId as ProjectClipId, ClipKind as ProjectClipKind, Equalizer,
+    EqualizerPreset, FadeCurve, MediaKind, Rgba, TextOutline, TextShadow, TextStyle, TrackKind,
+    Transition, TransitionKind, WheelPoint,
 };
 
 use super::EditorBackend;
@@ -34,8 +35,9 @@ use crate::actions::{
 use crate::backend::export_composed::start as start_composed_export;
 use crate::backend::preview_worker::{PreviewRequest, PreviewWorker, project_needs_compositing};
 use crate::view_model::{
-    ClipView, FadeEditView, GradeView, InspectorDetail, PlayerStatsView, RampDetail, SearchHitView,
-    SearchView, TextDetail, TrackView, TransformDetail, TransitionDetail, WorkspaceView,
+    ClipView, FadeEditView, GradeView, InspectorDetail, LutView, PlayerStatsView, ProviderRowView,
+    RampDetail, SearchHitView, SearchView, TextDetail, TrackView, TransformDetail,
+    TransitionDetail, WorkspaceView,
 };
 
 fn view_clip_id(ids: &super::IdTable, id: ProjectClipId) -> u64 {
@@ -156,6 +158,60 @@ fn set_wipe_field(transition: &mut Transition, direction: Option<&str>, softness
     transition.other.insert("wipe".into(), wipe);
 }
 
+/// Whether a grade look names a `.cube` file rather than a built-in look.
+pub(super) fn is_cube_path(look: &str) -> bool {
+    look.trim().to_ascii_lowercase().ends_with(".cube")
+}
+
+type LutCache =
+    std::sync::Mutex<HashMap<String, (Option<(Option<u128>, u64)>, Result<String, String>)>>;
+
+/// Parses a `.cube` LUT through `editroom_render::CubeLut` (1D and 3D) and
+/// caches the result by file identity (mtime, size), so the 30 Hz snapshot
+/// does not re-read a large table. Returns a short version string
+/// ("name · 3D · size 33") or the parse/read error.
+pub(super) fn lut_summary(path: &str) -> Result<String, String> {
+    static CACHE: std::sync::OnceLock<LutCache> = std::sync::OnceLock::new();
+    let meta = std::fs::metadata(path).ok();
+    let id = meta.map(|m| {
+        (
+            m.modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos()),
+            m.len(),
+        )
+    });
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some((cached_id, result)) = guard.get(path)
+        && *cached_id == id
+    {
+        return result.clone();
+    }
+    let result = match editroom_render::CubeLut::load(Path::new(path)) {
+        Ok(lut) => {
+            let name = lut.title().map(str::to_string).unwrap_or_else(|| {
+                Path::new(path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(path)
+                    .to_string()
+            });
+            Ok(format!(
+                "{name} · {} · size {}",
+                if lut.is_1d() { "1D" } else { "3D" },
+                lut.size()
+            ))
+        }
+        Err(error) => Err(error.to_string()),
+    };
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(path.to_string(), (id, result.clone()));
+    }
+    result
+}
+
 /// Builds the interactive inspector's model values for the current selection.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn inspector_detail(
@@ -219,6 +275,7 @@ pub(super) fn inspector_detail(
         ),
         x: clip.text.x,
         y: clip.text.y,
+        tracking: clip.text.tracking,
         outline_on: clip.text.shows_outline(),
         shadow_on: clip.text.shows_shadow(),
     });
@@ -245,16 +302,47 @@ pub(super) fn inspector_detail(
             .as_ref()
             .filter(|b| b.on)
             .map(|b| b.mode.label().to_string());
+        let blend_mode = clip
+            .blend
+            .as_ref()
+            .map(|b| b.mode.label().to_string())
+            .unwrap_or_else(|| "Normal".to_string());
+        let blend_on = clip.blend.as_ref().is_some_and(|b| b.on);
+        let rotation = tf
+            .as_ref()
+            .and_then(|t| t.other.get("rotation"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
         Some(TransformDetail {
             scale,
             x,
             y,
+            rotation,
             opacity,
             blend,
+            blend_mode,
+            blend_on,
         })
     } else {
         None
     };
+
+    let lut = grade
+        .look
+        .as_ref()
+        .filter(|look| is_cube_path(look))
+        .map(|path| match lut_summary(path) {
+            Ok(summary) => LutView {
+                path: path.clone(),
+                ok: true,
+                summary,
+            },
+            Err(error) => LutView {
+                path: path.clone(),
+                ok: false,
+                summary: error,
+            },
+        });
 
     let audio = audio_target(editor, clip);
     let video = video_target(editor, clip);
@@ -268,26 +356,7 @@ pub(super) fn inspector_detail(
     let track_row = timeline.tracks.get(control_track_index);
     let levels = audio.and_then(|c| editor.audio_levels(c.id));
 
-    let mut notes: Vec<String> = Vec::new();
-    if clip.kind == ProjectClipKind::Text {
-        notes.push(
-            "Text style (string/font/size/colour/outline/shadow) is shown read-only: \
-             editroom-editor has no public setter for TextStyle yet"
-                .to_string(),
-        );
-    }
-    if transform.is_some() {
-        notes.push(
-            "Transform (scale/x/y) and opacity/blend are shown read-only: editroom-editor \
-             has no public setter for ClipTransform/blend yet"
-                .to_string(),
-        );
-    }
-    let note = if notes.is_empty() {
-        None
-    } else {
-        Some(notes.join(" · "))
-    };
+    let note: Option<String> = None;
 
     Some(InspectorDetail {
         clip_id: view_clip_id(ids, clip.id),
@@ -330,6 +399,7 @@ pub(super) fn inspector_detail(
         }),
         text,
         transform,
+        lut,
         gain_db: audio.map(|c| c.gain_db).unwrap_or(clip.gain_db),
         video_fade: video.map(|c| fade_edit_view(ids, c)),
         audio_fade: audio.map(|c| fade_edit_view(ids, c)),
@@ -670,12 +740,52 @@ pub(super) fn inspector_apply(
                 .clip(clip_id)
                 .and_then(|c| c.grade.clone())
                 .unwrap_or_default();
-            grade.look = look.clone().filter(|l| !l.trim().is_empty());
-            let done = match &grade.look {
-                Some(name) => format!("Look: {name}"),
-                None => "Look: None".to_string(),
+            let look = look.clone().filter(|l| !l.trim().is_empty());
+            let done = match &look {
+                Some(name) if is_cube_path(name) => {
+                    let summary =
+                        lut_summary(name).map_err(|error| format!("LUT {name}: {error}"))?;
+                    grade.look = Some(name.clone());
+                    format!("LUT: {summary}")
+                }
+                Some(name) => {
+                    grade.look = Some(name.clone());
+                    format!("Look: {name}")
+                }
+                None => {
+                    grade.look = None;
+                    "Look: None".to_string()
+                }
             };
             finish_edit(editor.set_grade(clip_id, Some(grade)), &done)
+        }
+        InspectorAction::SetLut { path } => {
+            let clip_id = resolve_gradable(editor, selection)
+                .ok_or_else(|| "select a video or image clip to apply a LUT".to_string())?;
+            let mut grade = editor
+                .project()
+                .clip(clip_id)
+                .and_then(|c| c.grade.clone())
+                .unwrap_or_default();
+            match path {
+                None => {
+                    grade.look = None;
+                    finish_edit(editor.set_grade(clip_id, Some(grade)), "LUT cleared")
+                }
+                Some(raw) => {
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() {
+                        return Err("enter a .cube LUT file path".to_string());
+                    }
+                    let summary =
+                        lut_summary(trimmed).map_err(|error| format!("LUT {trimmed}: {error}"))?;
+                    grade.look = Some(trimmed.to_string());
+                    finish_edit(
+                        editor.set_grade(clip_id, Some(grade)),
+                        &format!("LUT: {summary}"),
+                    )
+                }
+            }
         }
         InspectorAction::GradeOff(off) => {
             let clip_id = resolve_gradable(editor, selection)
@@ -937,8 +1047,242 @@ pub(super) fn inspector_apply(
                 &format!("{switch:?} {}", if *on { "on" } else { "off" }),
             )
         }
+        InspectorAction::SetTextString(string) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its text".to_string())?;
+            finish_edit(
+                editor.set_text_string(clip_id, string.clone()),
+                "Title text updated",
+            )
+        }
+        InspectorAction::SetTextFont(font) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its font".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            style.font_name = font.clone();
+            finish_edit(
+                editor.set_text_style(clip_id, style),
+                &format!("Font: {font}"),
+            )
+        }
+        InspectorAction::SetTextBold(bold) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its weight".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            style.bold = *bold;
+            finish_edit(
+                editor.set_text_style(clip_id, style),
+                if *bold { "Text bold" } else { "Text regular" },
+            )
+        }
+        InspectorAction::SetTextSize(size) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its size".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            let (lo, hi) = editroom_editor::document::TEXT_SIZE_RANGE;
+            style.size = size.clamp(lo, hi).round();
+            finish_edit(
+                editor.set_text_style(clip_id, style),
+                &format!("Text size {:.0}", size.clamp(lo, hi)),
+            )
+        }
+        InspectorAction::SetTextColor { r, g, b, a } => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its colour".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            style.color = Rgba {
+                r: *r,
+                g: *g,
+                b: *b,
+                a: *a,
+            };
+            finish_edit(editor.set_text_style(clip_id, style), "Text colour updated")
+        }
+        InspectorAction::SetTextColorHex(text) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its colour".to_string())?;
+            let (r, g, b, a) = crate::inspector::parse_hex_color(text)
+                .ok_or_else(|| format!("invalid colour {text:?}: use #RRGGBB or #RRGGBBAA"))?;
+            let mut style = text_style_of(editor, clip_id)?;
+            style.color = Rgba { r, g, b, a };
+            finish_edit(editor.set_text_style(clip_id, style), "Text colour updated")
+        }
+        InspectorAction::SetTextPosition { x, y } => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its position".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            if let Some(x) = x {
+                style.x = *x;
+            }
+            if let Some(y) = y {
+                style.y = *y;
+            }
+            let message = format!("Text position {:.2}, {:.2}", style.x, style.y);
+            finish_edit(editor.set_text_style(clip_id, style), &message)
+        }
+        InspectorAction::SetTextTracking(tracking) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its tracking".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            style.tracking = tracking.filter(|value| value.abs() > 1e-9);
+            let text = style
+                .tracking
+                .map(|value| format!("{value:.1}%"))
+                .unwrap_or_else(|| "0%".into());
+            finish_edit(
+                editor.set_text_style(clip_id, style),
+                &format!("Tracking {text}"),
+            )
+        }
+        InspectorAction::SetTextOutline(on) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its outline".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            let mut outline: TextOutline = style.outline.clone().unwrap_or_default();
+            outline.on = *on;
+            style.outline = Some(outline);
+            finish_edit(
+                editor.set_text_style(clip_id, style),
+                if *on {
+                    "Text outline on"
+                } else {
+                    "Text outline off"
+                },
+            )
+        }
+        InspectorAction::SetTextShadow(on) => {
+            let clip_id = primary_clip(selection, editor)
+                .map(|c| c.id)
+                .ok_or_else(|| "select a text clip to edit its shadow".to_string())?;
+            let mut style = text_style_of(editor, clip_id)?;
+            let mut shadow: TextShadow = style.shadow.clone().unwrap_or_default();
+            shadow.on = *on;
+            style.shadow = Some(shadow);
+            finish_edit(
+                editor.set_text_style(clip_id, style),
+                if *on {
+                    "Text shadow on"
+                } else {
+                    "Text shadow off"
+                },
+            )
+        }
+        InspectorAction::SetTransformScale(scale) => {
+            let clip_id = transform_target(editor, selection)?;
+            finish_edit(
+                editor.set_transform_scale(clip_id, *scale),
+                &format!("Scale {:.0}%", scale * 100.0),
+            )
+        }
+        InspectorAction::SetTransformOffset { x, y } => {
+            let clip_id = transform_target(editor, selection)?;
+            let current = editor
+                .project()
+                .clip(clip_id)
+                .and_then(|c| c.transform.clone())
+                .unwrap_or_default();
+            let nx = x.unwrap_or(current.x);
+            let ny = y.unwrap_or(current.y);
+            finish_edit(
+                editor.set_transform_offset(clip_id, nx, ny),
+                &format!("Position {nx:+.3}, {ny:+.3}"),
+            )
+        }
+        InspectorAction::SetTransformRotation(degrees) => {
+            let clip_id = transform_target(editor, selection)?;
+            let degrees = degrees.clamp(-360.0, 360.0);
+            finish_edit(
+                editor.set_transform_rotation(clip_id, degrees),
+                &format!("Rotation {degrees:+.0}°"),
+            )
+        }
+        InspectorAction::SetTransformReset => {
+            let clip_id = transform_target(editor, selection)?;
+            finish_edit(editor.set_transform(clip_id, None), "Transform reset")
+        }
+        InspectorAction::SetOpacity(percent) => {
+            let clip_id = transform_target(editor, selection)?;
+            let percent = percent.clamp(0.0, 100.0);
+            finish_edit(
+                editor.set_opacity(clip_id, percent),
+                &format!("Opacity {:.0}%", percent),
+            )
+        }
+        InspectorAction::SetBlendMode(mode) => {
+            let clip_id = transform_target(editor, selection)?;
+            let mode =
+                parse_blend_mode(mode).ok_or_else(|| format!("unknown blend mode {mode:?}"))?;
+            finish_edit(
+                editor.set_blend_mode(clip_id, mode),
+                &format!("Blend: {}", mode.label()),
+            )
+        }
         InspectorAction::Unsupported(reason) => Err((*reason).to_string()),
     }
+}
+
+/// The clip a transform / opacity / blend edit targets: the primary selected
+/// clip when it is transformable (the editor rejects others with a reason).
+fn transform_target(editor: &Editor, selection: &[ProjectClipId]) -> Result<ProjectClipId, String> {
+    primary_clip(selection, editor)
+        .map(|c| c.id)
+        .ok_or_else(|| "select a video, image or title clip to transform it".to_string())
+}
+
+fn text_style_of(editor: &Editor, clip_id: ProjectClipId) -> Result<TextStyle, String> {
+    editor
+        .project()
+        .clip(clip_id)
+        .map(|c| c.text.clone())
+        .ok_or_else(|| "the text clip is no longer in the document".to_string())
+}
+
+/// Parses a blend mode from its snake_case key or its display label.
+pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode> {
+    if let Some(mode) = BlendMode::from_key(name) {
+        return Some(mode);
+    }
+    let wanted: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    const ALL: [BlendMode; 18] = [
+        BlendMode::Normal,
+        BlendMode::Darken,
+        BlendMode::Multiply,
+        BlendMode::ColorBurn,
+        BlendMode::LinearBurn,
+        BlendMode::Lighten,
+        BlendMode::Screen,
+        BlendMode::ColorDodge,
+        BlendMode::Add,
+        BlendMode::Overlay,
+        BlendMode::SoftLight,
+        BlendMode::HardLight,
+        BlendMode::Difference,
+        BlendMode::Exclusion,
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
+    ];
+    ALL.into_iter().find(|mode| {
+        mode.label()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .flat_map(|c| c.to_lowercase())
+            .eq(wanted.chars())
+    })
 }
 
 fn clamp_disc(x: f64, y: f64) -> (f64, f64) {
@@ -1113,6 +1457,7 @@ pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<()
     };
     backend.magic.provider = "Local rules (default)".to_string();
     backend.magic.providers = provider_statuses();
+    backend.magic_providers_stamp = Some(editroom_settings::Settings::current().stamp());
     let context = MagicContext::from_project(
         editor.project().clone(),
         prompt,
@@ -1165,27 +1510,113 @@ pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<()
     }
 }
 
+/// Refreshes the provider rows whenever the settings file changed (the
+/// `magic.*` keys hot reload into `ProviderSettings::from_env`), so editing
+/// `magic.baseUrl` / `magic.model` / `magic.remoteEnabled` in the Settings
+/// panel shows the new availability at once without a restart.
 pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend) {
-    if backend.magic.providers.is_empty() {
-        backend.magic.providers = provider_statuses();
-        backend.magic.provider = "Local rules (default)".to_string();
+    let stamp = editroom_settings::Settings::current().stamp();
+    if backend.magic_providers_stamp == Some(stamp) && !backend.magic.providers.is_empty() {
+        return;
     }
+    backend.magic_providers_stamp = Some(stamp);
+    backend.magic.providers = provider_statuses();
+    backend.magic.provider = "Local rules (default)".to_string();
 }
 
-fn provider_statuses() -> Vec<(String, bool, String)> {
+fn provider_statuses() -> Vec<ProviderRowView> {
     let settings = ProviderSettings::from_env();
     settings
         .available()
         .into_iter()
-        .map(|info| {
-            let status = if info.available {
+        .map(|info| ProviderRowView {
+            name: info.name,
+            remote: info.remote,
+            requires_key: info.requires_key,
+            available: info.available,
+            status: if info.available {
                 info.note
             } else {
                 info.unavailable_reason.unwrap_or(info.note)
-            };
-            (info.name, info.available, status)
+            },
         })
         .collect()
+}
+
+/// Validates a provider's configuration (switches, URL, key presence) with
+/// `ProviderSettings::build`, and — only for a configured **local** endpoint
+/// — probes its TCP port so a connectivity error is shown. Remote endpoints
+/// are never contacted here (no paid service is called automatically).
+pub(super) fn magic_check_provider(
+    backend: &mut EditorBackend,
+    name: &str,
+) -> Result<String, String> {
+    let settings = ProviderSettings::from_env();
+    let outcome: Result<String, String> = (|| {
+        settings
+            .build(name)
+            .map(|_| ())
+            .map_err(|error| error.to_string())?;
+        if name == "local" {
+            return Ok("local rules ready (offline, deterministic)".to_string());
+        }
+        match settings.base_url.as_deref() {
+            Some(base) if editroom_magic::http::is_local_endpoint(base) => {
+                let elapsed = probe_local_endpoint(base)
+                    .map_err(|error| format!("connectivity error for {base}: {error}"))?;
+                Ok(format!(
+                    "{name}: local endpoint {base} reachable in {:.0} ms",
+                    elapsed.as_secs_f64() * 1000.0
+                ))
+            }
+            Some(base) => Ok(format!(
+                "{name}: configuration valid for {base} (remote request not sent automatically)"
+            )),
+            None => Ok(format!(
+                "{name}: configuration valid (official remote endpoint; not contacted automatically)"
+            )),
+        }
+    })();
+    match &outcome {
+        Ok(message) => {
+            backend.magic.provider_check = Some((name.to_string(), true, message.clone()));
+            backend.magic.error = None;
+        }
+        Err(message) => {
+            backend.magic.provider_check = Some((name.to_string(), false, message.clone()));
+            backend.magic.error = Some(message.clone());
+        }
+    }
+    outcome
+}
+
+/// A short TCP connect to a local endpoint's host:port (the scheme's default
+/// port when none is written).
+fn probe_local_endpoint(url: &str) -> Result<std::time::Duration, String> {
+    use std::net::ToSocketAddrs;
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or_else(|| "URL has no scheme".to_string())?;
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let default_port = if scheme.eq_ignore_ascii_case("https") {
+        443
+    } else {
+        80
+    };
+    let authority = if authority.contains(':') {
+        authority.to_string()
+    } else {
+        format!("{authority}:{default_port}")
+    };
+    let address = authority
+        .to_socket_addrs()
+        .map_err(|error| format!("cannot resolve {authority}: {error}"))?
+        .next()
+        .ok_or_else(|| format!("{authority} resolved to no address"))?;
+    let started = std::time::Instant::now();
+    std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(800))
+        .map_err(|error| error.to_string())?;
+    Ok(started.elapsed())
 }
 
 /// Applies the stored plan to the open Editor through
@@ -1417,6 +1848,13 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             "softness": t.softness,
         })
     });
+    let lut = detail.and_then(|d| d.lut.as_ref()).map(|lut| {
+        serde_json::json!({
+            "path": lut.path,
+            "ok": lut.ok,
+            "summary": lut.summary,
+        })
+    });
     let text = detail.and_then(|d| d.text.as_ref()).map(|t| {
         serde_json::json!({
             "string": t.string,
@@ -1425,8 +1863,21 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             "size": t.size,
             "x": t.x,
             "y": t.y,
+            "tracking": t.tracking,
             "outline_on": t.outline_on,
             "shadow_on": t.shadow_on,
+        })
+    });
+    let transform = detail.and_then(|d| d.transform.as_ref()).map(|t| {
+        serde_json::json!({
+            "scale": t.scale,
+            "x": t.x,
+            "y": t.y,
+            "rotation": t.rotation,
+            "opacity": t.opacity,
+            "blend": t.blend,
+            "blend_mode": t.blend_mode,
+            "blend_on": t.blend_on,
         })
     });
     let eq = detail.map(|d| {
@@ -1485,8 +1936,15 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
         "tracks": tracks,
         "markers": markers,
         "grade": grade,
+        "lut": lut,
         "transition": transition,
         "text": text,
+        "transform": transform,
+        "library": view.library.iter().map(|item| serde_json::json!({
+            "id": item.id,
+            "name": item.name,
+            "offline": item.offline,
+        })).collect::<Vec<_>>(),
         "eq": eq,
         "gain_db": detail.map(|d| d.gain_db),
         "speed": detail.map(|d| d.speed),
@@ -1506,6 +1964,7 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             "reason": view.search.reason,
             "transcript_status": view.search.transcript_status,
         },
+        "audio_scrub": super::scrub::scrub_state(backend),
         "magic": {
             "planned": view.magic.planned,
             "can_apply": view.magic.can_apply,
@@ -1513,6 +1972,18 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             "summary": view.magic.summary,
             "applied": view.magic.applied,
             "error": view.magic.error,
+            "provider": view.magic.provider,
+            "providers": view.magic.providers.iter().map(|p| serde_json::json!({
+                "name": p.name,
+                "remote": p.remote,
+                "available": p.available,
+                "status": p.status,
+            })).collect::<Vec<_>>(),
+            "provider_check": view.magic.provider_check.as_ref().map(|(name, ok, message)| serde_json::json!({
+                "name": name,
+                "ok": ok,
+                "message": message,
+            })),
         },
     });
     if let Some(obj) = root.as_object_mut() {

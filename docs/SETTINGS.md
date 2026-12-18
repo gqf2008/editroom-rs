@@ -43,8 +43,8 @@
 | `analysis.whisperLanguage` | string | `""` | 文本 | 默认语言码；空=自动检测 |
 | `analysis.whisperTimeoutSecs` | f64 | 300 | 数字 | whisper 单次调用超时（秒） |
 | `analysis.cacheDir` | string | `""` | 文本 | 转写/标签缓存目录；空=平台缓存目录 |
-| `app.theme` | string | `system` | 下拉 | `system` / `dark` / `light` |
-| `app.audioScrubbing` | bool | false | 开关（工具栏 Audio） | 拖动播放头时出声 |
+| `app.theme` | string | `system` | 文本（可编辑） | `system` / `dark` / `light`（颜色主题切换不属本轮范围，值可读可写） |
+| `app.audioScrubbing` | bool | false | 开关（工具栏 Audio + Settings） | 拖动播放头时出声（`editroom-audio::scrub` 80 ms 片段经默认输出设备；无设备时静默降级并记录） |
 | `app.filmstrips` | bool | true | 开关（工具栏 Strip） | 片段胶片条显示 |
 | `app.snapping` | bool | true | 开关（工具栏 Snap） | 拖动吸附 |
 | `app.skimming` | bool | true | 开关（工具栏 Skim） | 悬停预览 |
@@ -63,11 +63,18 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 凭据仍由调用方从环境变量读取（并脱敏）；不得写入设置文件。
 
-## 迁移状态（2026-12-18 18:30）
+## Settings 面板与热加载（Wave 3 路 A，已接入）
 
-- `editroom-magic`：已迁移（分支 `team/settings-magic`）——`remote_enabled`/`allow_insecure_http`/`base_url`/`model`/`timeoutSeconds`/`historyEnabled` 全部改读本设置文件（热加载）；`EDITROOM_MAGIC_REMOTE`、`EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` 的 env 读取已移除；凭据（`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`EDITROOM_MAGIC_LOCAL_KEY`）仍只读 env；纯路径/参数类旧 env（`EDITROOM_MAGIC_BASE_URL`/`MODEL`/`TIMEOUT` 等）仅在设置键为默认值时作配置回退。
-- `editroom-analysis`：已迁移（分支 `team/analysis-real3`）——`AnalysisConfig::load()` 改读设置文件（`analysis.whisperEnabled`/`taggerEnabled` 开关只认设置文件，无 env 开关；路径/命令值设置优先、缺省才回退旧 `EDITROOM_*` 变量）；新增 5 个 `analysis.*` 键并更新键表。
-- `editroom-mcp`：已迁移——`mcp.allowDownload`/`mcp.port` 读本设置文件（热加载）；`--port` 缺省取 `mcp.port`；新增 MCP 工具 `get_settings` / `set_setting`（白名单写设置文件，立刻生效）。`download_media` 工具本身仍待接入（设置开关已就绪）。
-- 仍待：`editroom-app` Settings 面板与工具栏开关写入设置文件（由 Wave 3 路 A 在 22:12 后接入）。
-- Settings 面板 UI（`editroom-app`）：由 Wave 3 路 A 接入。
-- `editroom-mcp`（`mcp.allowDownload`/`mcp.port`）与 `editroom-analysis`（`analysis.*`）配置读取：由路 C / D 接入。
+- `editroom-app` Settings 面板（标题栏 Settings 按钮）列出**全部 25 个键**（按 `magic.*` / `mcp.*` / `analysis.*` / `app.*` 分组，带 `docs/SETTINGS.md` 的说明）：
+  - `bool` 键：ON/OFF 开关，点击即写 `Settings::set`（原子写文件）；
+  - `string` / `u64` / `f64` 键：点击字段进入编辑，Enter 或 Save 按声明类型解析并写回 `Settings::set`；解析/写入错误（如 `mcp.port` 非数字、文件损坏）显示在面板与状态条，不静默吞掉；Reset 删除该键（回默认值）；
+  - 面板头部显示设置文件路径、`Settings::status`（missing/loaded/corrupt/unreadable）、`stamp`（`Stamp::value()`）与 `last_error()`；每个键显示来源 `[file]` / `[default]`（`Origin`）；
+  - 凭据（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `EDITROOM_MAGIC_LOCAL_KEY`）只显示「provided via environment variable (value hidden)」或「not set」，**不读取、不显示、不写入**值。
+- 工具栏/菜单的 `app.*` 开关（Strip/Snap/Skim/Audio，即 `app.filmstrips` / `app.snapping` / `app.skimming` / `app.audioScrubbing`）改为读写设置文件（不再只在内存里）；每次渲染比较 `Settings::stamp()`，外部修改设置文件后无需重启即热加载到工具栏与 Settings 面板（Sticky Edges 无对应键，仍为会话内状态）。
+- 热加载验证由 `--script` 覆盖（`scripts/e2e-wave3.sh`）：`setting-toggle` / `setting-set` / `setting-reset` 走与面板相同的 `Settings::set` 路径；`setting-external <key> <value>` 直接写 JSON 文件（绕过 `Settings::set`），随后 `assert ui.settings.values.*` 与 `ui.*` 证明下一次读取已热加载。`--script` 的 `assert` 自动合并 `ui.*`（Workspace 的 UI/设置快照）。
+- Magic provider 行：Settings 面板修改 `magic.baseUrl` / `magic.model` / `magic.remoteEnabled` / `magic.allowInsecureHttp` 后，`ProviderSettings::from_env()` 在下一帧重算（按 `Settings::stamp()` 缓存），Magic 面板显示「本地规则 / 远程」provider 状态；每行 Check 按钮校验配置（`ProviderSettings::build`），对本地端点（loopback/私网）做 TCP 连通性探测并显示错误，远程端点只校验配置不主动发起请求；凭据仍只读 env。
+- 迁移状态（2026-12-18，含 Wave 3 路 A 接入）：
+  - `editroom-magic`：已迁移——`remote_enabled`/`allow_insecure_http`/`base_url`/`model`/`timeoutSeconds`/`historyEnabled` 全部读设置文件（热加载）；凭据仍只读 env。
+  - `editroom-analysis`：已迁移——`AnalysisConfig::load()` 改读设置文件（开关只认设置文件；路径/命令值设置优先、缺省才回退旧 `EDITROOM_*` 变量）；5 个新增 `analysis.*` 键。
+  - `editroom-mcp`：已迁移——`mcp.allowDownload`/`mcp.port` 读设置文件（热加载）；`get_settings` / `set_setting` 工具。`download_media` 工具本身仍待路 C。
+  - `editroom-app`：已接入 Settings 面板与工具栏开关（见上）；`app.audioScrubbing` 已接音频 scrub 播放路径（无输出设备时静默降级并记录 `audio_scrub.status`，不打印/不失败编辑）。

@@ -16,12 +16,16 @@
 //! drag-clip <index> <delta>       move drag + ghost + commit
 //! select <index>                  select a clip by document index
 //! grade <field> <value>           inspector grade slider action
+//! wheel <shadows|midtones|highlights> <x> <y>  colour-wheel knob (unit disc)
 //! look <name|none>                inspector look picker
+//! lut <path|none>                 load a .cube LUT file onto the selected clip
 //! transition-kind <kind>          transition kind (dissolve/dipToBlack/wipe)
 //! transition-duration <seconds>   transition duration action
 //! prompt <text> [--apply]         Magic plan (+ Confirm Apply)
 //! magic-apply                     Confirm Apply the planned Magic steps
+//! magic-check <provider>          check one Magic provider (config/connectivity)
 //! seek <seconds>                  move the playhead
+//! scrub <seconds>                 playhead drag with audio scrubbing (when on)
 //! search <query>                  type a Media search query (SearchIndex)
 //! export-set <field> <value>      export sheet option
 //!                                 (container/shape/height/quality/loudness/range/audio)
@@ -29,7 +33,20 @@
 //!                                 (existing targets are refused unless --overwrite)
 //! save <path>                     Editor::save (worker thread)
 //! open <path>                     open a .room project
+//! setting-toggle <key>            flip one bool settings key (writes the file)
+//! setting-set <key> <value>       set one settings key through the panel path
+//! setting-reset <key>             remove one key from the settings file
+//! setting-external <key> <value>  write the settings file directly (hot reload)
+//! tab-new                         open a new empty project in a new tab
+//! tab-switch <index>              activate a project tab by index
+//! text-set <field> <value>        title edit: string/font/bold/size/color/x/y/tracking/outline/shadow
+//! transform-set <field> <value>   geometry edit: scale/x/y/rotation/opacity/blend/reset
+//! transition-direction <dir>      wipe direction action
+//! transition-softness <0..0.95>   wipe softness action
+//! export-cancel <path>            start a composed export and cancel it at once
+//! relink <library-index> <path>   relink a library item to a new file
 //! wait <ms>                       sleep (frames still drawn)
+//! panel <settings|magic|search|mcp|none>  open a side panel
 //! shot <name>                     capture <capture-dir>/<name>.png
 //! compare-shot <name> <min>       current frame vs <name>.png mean abs diff
 //! assert <dotted.path=value>      assert the session JSON snapshot
@@ -55,21 +72,39 @@ pub enum ScriptStep {
     DragClip { index: usize, delta: f64 },
     Select(usize),
     Grade { field: String, value: f64 },
+    Wheel { kind: String, x: f64, y: f64 },
     Look(Option<String>),
+    Lut(Option<String>),
     TransitionKind(String),
     TransitionDuration(f64),
     Prompt { text: String, apply: bool },
     MagicApply,
+    MagicCheck(String),
     Seek(f64),
+    Scrub(f64),
     Search(String),
     ExportSet { field: String, value: String },
     Export { path: PathBuf, overwrite: bool },
     Save(PathBuf),
     Open(PathBuf),
+    SettingToggle(String),
+    SettingSet { key: String, value: String },
+    SettingReset(String),
+    SettingExternal { key: String, value: String },
+    TabNew,
+    TabSwitch(usize),
+    TextSet { field: String, value: String },
+    TransformSet { field: String, value: String },
+    TransitionDirection(String),
+    TransitionSoftness(f64),
+    ExportCancel(PathBuf),
+    Relink { index: usize, path: PathBuf },
     Wait(u64),
+    Panel(String),
     Shot(String),
     CompareShot { name: String, min: f64 },
     Assert { path: String, expected: String },
+    AssertMin { path: String, expected: f64 },
     AssertExists(PathBuf),
 }
 
@@ -220,6 +255,14 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                     value: parse_num(&tokens[2], "value", line_no)?,
                 }
             }
+            "wheel" => {
+                need(4)?;
+                ScriptStep::Wheel {
+                    kind: tokens[1].clone(),
+                    x: parse_num(&tokens[2], "x", line_no)?,
+                    y: parse_num(&tokens[3], "y", line_no)?,
+                }
+            }
             "look" => {
                 need(2)?;
                 let name = rest_raw.trim().trim_matches('"').to_string();
@@ -250,6 +293,19 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 ScriptStep::Prompt { text, apply }
             }
             "magic-apply" => ScriptStep::MagicApply,
+            "magic-check" => {
+                need(2)?;
+                ScriptStep::MagicCheck(tokens[1].clone())
+            }
+            "lut" => {
+                need(2)?;
+                let path = rest_raw.trim().trim_matches('"').to_string();
+                if path.eq_ignore_ascii_case("none") || path.is_empty() {
+                    ScriptStep::Lut(None)
+                } else {
+                    ScriptStep::Lut(Some(path))
+                }
+            }
             "search" => {
                 need(2)?;
                 ScriptStep::Search(rest_raw.trim().trim_matches('"').to_string())
@@ -257,6 +313,10 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
             "seek" => {
                 need(2)?;
                 ScriptStep::Seek(parse_num(&tokens[1], "seconds", line_no)?)
+            }
+            "scrub" => {
+                need(2)?;
+                ScriptStep::Scrub(parse_num(&tokens[1], "seconds", line_no)?)
             }
             "export-set" => {
                 need(3)?;
@@ -287,9 +347,85 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 need(2)?;
                 ScriptStep::Open(PathBuf::from(rest_raw.trim_matches('"')))
             }
+            "setting-toggle" => {
+                need(2)?;
+                ScriptStep::SettingToggle(tokens[1].clone())
+            }
+            "setting-reset" => {
+                need(2)?;
+                ScriptStep::SettingReset(tokens[1].clone())
+            }
+            "setting-set" | "setting-external" => {
+                need(3)?;
+                let key = tokens[1].clone();
+                let value = rest_raw
+                    .split_once(char::is_whitespace)
+                    .map(|(_, rest)| rest.trim().trim_matches('"').to_string())
+                    .unwrap_or_default();
+                if value.is_empty() {
+                    return Err(format!("line {line_no}: {verb} needs a value"));
+                }
+                if verb == "setting-set" {
+                    ScriptStep::SettingSet { key, value }
+                } else {
+                    ScriptStep::SettingExternal { key, value }
+                }
+            }
+            "text-set" | "transform-set" => {
+                need(3)?;
+                let field = tokens[1].clone();
+                let value = rest_raw
+                    .split_once(char::is_whitespace)
+                    .map(|(_, rest)| rest.trim().trim_matches('"').to_string())
+                    .unwrap_or_default();
+                if value.is_empty() {
+                    return Err(format!("line {line_no}: {verb} needs a value"));
+                }
+                if verb == "text-set" {
+                    ScriptStep::TextSet { field, value }
+                } else {
+                    ScriptStep::TransformSet { field, value }
+                }
+            }
+            "transition-direction" => {
+                need(2)?;
+                ScriptStep::TransitionDirection(tokens[1].clone())
+            }
+            "transition-softness" => {
+                need(2)?;
+                ScriptStep::TransitionSoftness(parse_num(&tokens[1], "softness", line_no)?)
+            }
+            "export-cancel" => {
+                need(2)?;
+                ScriptStep::ExportCancel(PathBuf::from(rest_raw.trim().trim_matches('"')))
+            }
+            "relink" => {
+                need(3)?;
+                let index = parse_num(&tokens[1], "library index", line_no)?;
+                let rest = rest_raw
+                    .split_once(char::is_whitespace)
+                    .map(|(_, rest)| rest.trim().trim_matches('"').to_string())
+                    .unwrap_or_default();
+                if rest.is_empty() {
+                    return Err(format!("line {line_no}: relink needs a path"));
+                }
+                ScriptStep::Relink {
+                    index,
+                    path: PathBuf::from(rest),
+                }
+            }
+            "tab-new" => ScriptStep::TabNew,
+            "tab-switch" => {
+                need(2)?;
+                ScriptStep::TabSwitch(parse_num(&tokens[1], "index", line_no)?)
+            }
             "wait" => {
                 need(2)?;
                 ScriptStep::Wait(parse_num(&tokens[1], "ms", line_no)?)
+            }
+            "panel" => {
+                need(2)?;
+                ScriptStep::Panel(tokens[1].clone())
             }
             "shot" => {
                 need(2)?;
@@ -312,6 +448,16 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 ScriptStep::Assert {
                     path: path.trim().to_string(),
                     expected: expected.trim().trim_matches('"').to_string(),
+                }
+            }
+            "assert-min" => {
+                need(2)?;
+                let (path, expected) = rest_raw
+                    .split_once('=')
+                    .ok_or_else(|| format!("line {line_no}: assert-min expects <path=number>"))?;
+                ScriptStep::AssertMin {
+                    path: path.trim().to_string(),
+                    expected: parse_num(expected.trim(), "minimum", line_no)?,
                 }
             }
             "assert-exists" => {
@@ -542,13 +688,27 @@ pub mod runner {
                             .await
                             .map_err(|e| e.to_string())
                             .and_then(|_| {
-                                let state = cx.update(|cx| {
+                                let mut state = cx.update(|cx| {
                                     cx.try_global::<ShellGlobal>()
                                         .map(|shell| {
                                             shell.backend.with(|backend| backend.script_state())
                                         })
                                         .unwrap_or(serde_json::Value::Null)
                                 });
+                                let ui_state = cx
+                                    .update_window(handle, |root_view, _window, cx| {
+                                        root_view
+                                            .downcast::<crate::content::Workspace>()
+                                            .ok()
+                                            .map(|entity| {
+                                                entity.update(cx, |ws, _cx| ws.script_ui_state())
+                                            })
+                                            .unwrap_or(serde_json::Value::Null)
+                                    })
+                                    .unwrap_or(serde_json::Value::Null);
+                                if let Some(object) = state.as_object_mut() {
+                                    object.insert("ui".into(), ui_state);
+                                }
                                 match json_path(&state, path) {
                                     Some(actual) if value_matches(actual, expected) => Ok(()),
                                     Some(actual) => Err(format!(
@@ -557,6 +717,43 @@ pub mod runner {
                                     None => Err(format!(
                                         "assert {path}={expected}: path missing in state: {}",
                                         serde_json::to_string(&state).unwrap_or_default()
+                                    )),
+                                }
+                            })
+                    }
+                    ScriptStep::AssertMin { path, expected } => {
+                        wait_idle(cx, Duration::from_secs(20))
+                            .await
+                            .map_err(|e| e.to_string())
+                            .and_then(|_| {
+                                let mut state = cx.update(|cx| {
+                                    cx.try_global::<ShellGlobal>()
+                                        .map(|shell| {
+                                            shell.backend.with(|backend| backend.script_state())
+                                        })
+                                        .unwrap_or(serde_json::Value::Null)
+                                });
+                                let ui_state = cx
+                                    .update_window(handle, |root_view, _window, cx| {
+                                        root_view
+                                            .downcast::<crate::content::Workspace>()
+                                            .ok()
+                                            .map(|entity| {
+                                                entity.update(cx, |ws, _cx| ws.script_ui_state())
+                                            })
+                                            .unwrap_or(serde_json::Value::Null)
+                                    })
+                                    .unwrap_or(serde_json::Value::Null);
+                                if let Some(object) = state.as_object_mut() {
+                                    object.insert("ui".into(), ui_state);
+                                }
+                                match json_path(&state, path).and_then(|v| v.as_f64()) {
+                                    Some(actual) if actual >= *expected - 1e-9 => Ok(()),
+                                    Some(actual) => Err(format!(
+                                        "assert-min {path}>={expected}: actual {actual}"
+                                    )),
+                                    None => Err(format!(
+                                        "assert-min {path}>={expected}: path missing or not a number"
                                     )),
                                 }
                             })
@@ -685,21 +882,39 @@ pub mod runner {
             ScriptStep::DragClip { .. } => "drag-clip",
             ScriptStep::Select(_) => "select",
             ScriptStep::Grade { .. } => "grade",
+            ScriptStep::Wheel { .. } => "wheel",
             ScriptStep::Look(_) => "look",
+            ScriptStep::Lut(_) => "lut",
             ScriptStep::TransitionKind(_) => "transition-kind",
             ScriptStep::TransitionDuration(_) => "transition-duration",
             ScriptStep::Prompt { .. } => "prompt",
             ScriptStep::MagicApply => "magic-apply",
+            ScriptStep::MagicCheck(_) => "magic-check",
             ScriptStep::Seek(_) => "seek",
+            ScriptStep::Scrub(_) => "scrub",
             ScriptStep::Search(_) => "search",
             ScriptStep::ExportSet { .. } => "export-set",
             ScriptStep::Export { .. } => "export",
             ScriptStep::Save(_) => "save",
             ScriptStep::Open(_) => "open",
+            ScriptStep::SettingToggle(_) => "setting-toggle",
+            ScriptStep::SettingSet { .. } => "setting-set",
+            ScriptStep::SettingReset(_) => "setting-reset",
+            ScriptStep::SettingExternal { .. } => "setting-external",
+            ScriptStep::TabNew => "tab-new",
+            ScriptStep::TabSwitch(_) => "tab-switch",
+            ScriptStep::TextSet { .. } => "text-set",
+            ScriptStep::TransformSet { .. } => "transform-set",
+            ScriptStep::TransitionDirection(_) => "transition-direction",
+            ScriptStep::TransitionSoftness(_) => "transition-softness",
+            ScriptStep::ExportCancel(_) => "export-cancel",
+            ScriptStep::Relink { .. } => "relink",
             ScriptStep::Wait(_) => "wait",
+            ScriptStep::Panel(_) => "panel",
             ScriptStep::Shot(_) => "shot",
             ScriptStep::CompareShot { .. } => "compare-shot",
             ScriptStep::Assert { .. } => "assert",
+            ScriptStep::AssertMin { .. } => "assert-min",
             ScriptStep::AssertExists(_) => "assert-exists",
         }
     }
@@ -738,15 +953,22 @@ pub mod runner {
                 ScriptStep::DragClip { index, delta } => ws.script_drag_clip(*index, *delta),
                 ScriptStep::Select(index) => ws.script_select(*index),
                 ScriptStep::Grade { field, value } => ws.script_grade(field, *value),
+                ScriptStep::Wheel { kind, x, y } => ws.script_wheel(kind, *x, *y),
                 ScriptStep::Look(name) => ws.script_look(name.clone()),
+                ScriptStep::Lut(path) => ws.script_lut(path.clone()),
                 ScriptStep::TransitionKind(kind) => ws.script_transition_kind(kind),
                 ScriptStep::TransitionDuration(duration) => {
                     ws.script_transition_duration(*duration)
                 }
                 ScriptStep::Prompt { text, apply } => ws.script_magic_prompt(text, *apply),
                 ScriptStep::MagicApply => ws.script_magic_apply(),
+                ScriptStep::MagicCheck(name) => ws.script_magic_check(name),
                 ScriptStep::Seek(t) => {
                     ws.script_seek(*t);
+                    Ok(())
+                }
+                ScriptStep::Scrub(t) => {
+                    ws.script_scrub(*t);
                     Ok(())
                 }
                 ScriptStep::Search(query) => {
@@ -759,6 +981,28 @@ pub mod runner {
                 }
                 ScriptStep::Save(path) => ws.script_save(path),
                 ScriptStep::Open(path) => ws.script_open(path),
+                ScriptStep::SettingToggle(key) => ws.script_setting_toggle(key),
+                ScriptStep::SettingSet { key, value } => ws.script_setting_set(key, value),
+                ScriptStep::SettingReset(key) => ws.script_setting_reset(key),
+                ScriptStep::SettingExternal { key, value } => {
+                    ws.script_setting_external(key, value)
+                }
+                ScriptStep::TabNew => {
+                    ws.script_tab_new();
+                    Ok(())
+                }
+                ScriptStep::TabSwitch(index) => ws.script_tab_switch(*index),
+                ScriptStep::TextSet { field, value } => ws.script_text_set(field, value),
+                ScriptStep::TransformSet { field, value } => ws.script_transform_set(field, value),
+                ScriptStep::TransitionDirection(direction) => {
+                    ws.script_transition_direction(direction)
+                }
+                ScriptStep::TransitionSoftness(softness) => {
+                    ws.script_transition_softness(*softness)
+                }
+                ScriptStep::ExportCancel(path) => ws.script_export_cancel(path.clone()),
+                ScriptStep::Relink { index, path } => ws.script_relink(*index, path),
+                ScriptStep::Panel(name) => ws.script_panel(name),
                 _ => Ok(()),
             })
         })
@@ -859,6 +1103,32 @@ assert-exists /tmp/out.mp4
                 .unwrap_err()
                 .contains("assert expects")
         );
+    }
+
+    #[test]
+    fn parses_the_settings_verbs() {
+        let steps = parse_script(
+            "setting-toggle app.snapping\nsetting-set magic.baseUrl http://127.0.0.1:8080\nsetting-reset mcp.port\nsetting-external app.skimming false\n",
+        )
+        .expect("parses");
+        assert_eq!(steps.len(), 4);
+        assert_eq!(steps[0], ScriptStep::SettingToggle("app.snapping".into()));
+        assert_eq!(
+            steps[1],
+            ScriptStep::SettingSet {
+                key: "magic.baseUrl".into(),
+                value: "http://127.0.0.1:8080".into()
+            }
+        );
+        assert_eq!(steps[2], ScriptStep::SettingReset("mcp.port".into()));
+        assert_eq!(
+            steps[3],
+            ScriptStep::SettingExternal {
+                key: "app.skimming".into(),
+                value: "false".into()
+            }
+        );
+        assert!(parse_script("setting-set app.snapping").is_err());
     }
 
     #[test]

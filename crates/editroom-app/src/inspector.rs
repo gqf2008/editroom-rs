@@ -127,6 +127,32 @@ pub fn slider_action_value(action: SliderAction, ratio: f64) -> InspectorAction 
             out_curve: None,
         },
         SliderAction::Gain => InspectorAction::SetGain(-24.0 + ratio * 36.0),
+        SliderAction::TextSize => InspectorAction::SetTextSize(12.0 + ratio * 588.0),
+        SliderAction::TextX => InspectorAction::SetTextPosition {
+            x: Some(-1.0 + ratio * 3.0),
+            y: None,
+        },
+        SliderAction::TextY => InspectorAction::SetTextPosition {
+            x: None,
+            y: Some(-1.0 + ratio * 3.0),
+        },
+        SliderAction::TextTracking => {
+            let value = -50.0 + ratio * 150.0;
+            InspectorAction::SetTextTracking((value.abs() >= 0.05).then_some(value))
+        }
+        SliderAction::TransformScale => InspectorAction::SetTransformScale(0.05 + ratio * 9.95),
+        SliderAction::TransformX => InspectorAction::SetTransformOffset {
+            x: Some(-1.0 + ratio * 2.0),
+            y: None,
+        },
+        SliderAction::TransformY => InspectorAction::SetTransformOffset {
+            x: None,
+            y: Some(-1.0 + ratio * 2.0),
+        },
+        SliderAction::TransformRotation => {
+            InspectorAction::SetTransformRotation(-180.0 + ratio * 360.0)
+        }
+        SliderAction::Opacity => InspectorAction::SetOpacity(ratio * 100.0),
     }
 }
 
@@ -186,6 +212,51 @@ fn slider_ratio(action: SliderAction, detail: &InspectorDetail) -> f64 {
                 .unwrap_or(0.0)
         }
         SliderAction::Gain => ((detail.gain_db + 24.0) / 36.0).clamp(0.0, 1.0),
+        SliderAction::TextSize => detail
+            .text
+            .as_ref()
+            .map(|t| ((t.size - 12.0) / 588.0).clamp(0.0, 1.0))
+            .unwrap_or(0.17),
+        SliderAction::TextX => detail
+            .text
+            .as_ref()
+            .map(|t| ((t.x + 1.0) / 3.0).clamp(0.0, 1.0))
+            .unwrap_or(0.5),
+        SliderAction::TextY => detail
+            .text
+            .as_ref()
+            .map(|t| ((t.y + 1.0) / 3.0).clamp(0.0, 1.0))
+            .unwrap_or(0.5),
+        SliderAction::TextTracking => detail
+            .text
+            .as_ref()
+            .map(|t| ((t.tracking.unwrap_or(0.0) + 50.0) / 150.0).clamp(0.0, 1.0))
+            .unwrap_or(1.0 / 3.0),
+        SliderAction::TransformScale => detail
+            .transform
+            .as_ref()
+            .map(|t| ((t.scale - 0.05) / 9.95).clamp(0.0, 1.0))
+            .unwrap_or(0.095),
+        SliderAction::TransformX => detail
+            .transform
+            .as_ref()
+            .map(|t| ((t.x + 1.0) / 2.0).clamp(0.0, 1.0))
+            .unwrap_or(0.5),
+        SliderAction::TransformY => detail
+            .transform
+            .as_ref()
+            .map(|t| ((t.y + 1.0) / 2.0).clamp(0.0, 1.0))
+            .unwrap_or(0.5),
+        SliderAction::TransformRotation => detail
+            .transform
+            .as_ref()
+            .map(|t| ((t.rotation + 180.0) / 360.0).clamp(0.0, 1.0))
+            .unwrap_or(0.5),
+        SliderAction::Opacity => detail
+            .transform
+            .as_ref()
+            .map(|t| t.opacity.clamp(0.0, 1.0))
+            .unwrap_or(1.0),
     }
 }
 
@@ -211,7 +282,48 @@ fn slider_value_text(action: SliderAction, ratio: f64, detail: &InspectorDetail)
             format!("{:.2}s", ratio * 2.0)
         }
         SliderAction::Gain => format!("{:+.1} dB", -24.0 + ratio * 36.0),
+        SliderAction::TextSize => format!("{:.0}", 12.0 + ratio * 588.0),
+        SliderAction::TextX | SliderAction::TextY => {
+            let _ = detail;
+            format!("{:+.2}", -1.0 + ratio * 3.0)
+        }
+        SliderAction::TextTracking => format!("{:+.1}%", -50.0 + ratio * 150.0),
+        SliderAction::TransformScale => format!("{:.0}%", (0.05 + ratio * 9.95) * 100.0),
+        SliderAction::TransformX | SliderAction::TransformY => {
+            format!("{:+.3}", -1.0 + ratio * 2.0)
+        }
+        SliderAction::TransformRotation => format!("{:+.0}°", -180.0 + ratio * 360.0),
+        SliderAction::Opacity => format!("{:.0}%", ratio * 100.0),
     }
+}
+
+/// `#RRGGBB` for a text colour (alpha shown separately when not opaque).
+pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String {
+    let channel = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!(
+        "#{:02X}{:02X}{:02X}",
+        channel(color.0),
+        channel(color.1),
+        channel(color.2)
+    )
+}
+
+/// Parses `#RRGGBB` or `#RRGGBBAA` (the `#` optional) into 0…1 RGBA.
+pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)> {
+    let hex = text.trim().trim_start_matches('#');
+    if hex.len() != 6 && hex.len() != 8 {
+        return None;
+    }
+    if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| -> Option<f64> {
+        u8::from_str_radix(&hex[i..i + 2], 16)
+            .ok()
+            .map(|v| f64::from(v) / 255.0)
+    };
+    let a = if hex.len() == 8 { byte(6)? } else { 1.0 };
+    Some((byte(0)?, byte(2)?, byte(4)?, a))
 }
 
 // ---- the panel -------------------------------------------------------------
@@ -464,57 +576,91 @@ fn interactive_body(
                 cx,
             ));
         }
-        // LUT path field + apply.
+        // LUT path field + apply (validated through editroom_render::CubeLut).
         let lut_focused = ui.text_focus == TextFocus::LutPath;
-        let lut_shown = if lut_focused {
-            format!("{}|", ui.lut_path)
-        } else if ui.lut_path.is_empty() {
+        let lut_field_value = if lut_focused || !ui.lut_path.is_empty() {
+            ui.lut_path.clone()
+        } else {
             d.grade
                 .look
                 .clone()
-                .filter(|l| l.ends_with(".cube"))
-                .unwrap_or_else(|| "LUT path (.cube)".into())
-        } else {
-            ui.lut_path.clone()
+                .filter(|l| l.to_ascii_lowercase().ends_with(".cube"))
+                .unwrap_or_default()
         };
-        body =
-            body.child(
-                div()
-                    .flex()
-                    .gap(px(6.0))
-                    .items_center()
-                    .child(
-                        div()
-                            .id("lut-field")
-                            .flex_1()
-                            .h(px(24.0))
-                            .px(px(8.0))
-                            .rounded(px(6.0))
-                            .bg(rgb(theme::DARK.field))
-                            .border_1()
-                            .border_color(if lut_focused {
-                                rgb(theme::DARK.accent)
-                            } else {
-                                theme::ink(theme::DARK.stroke_alpha)
-                            })
-                            .flex()
-                            .items_center()
-                            .text_size(px(10.5))
-                            .text_color(rgb(theme::DARK.text_dim))
-                            .truncate()
-                            .child(SharedString::from(lut_shown))
-                            .on_click(action_listener(cx, UiAction::Focus(TextFocus::LutPath))),
-                    )
-                    .child(
-                        small_button("Apply", "lut-apply", false, cx).on_click(action_listener(
-                            cx,
-                            UiAction::Inspector(InspectorAction::Look(Some(ui.lut_path.clone()))),
-                        )),
-                    )
-                    .child(small_button("Clear", "lut-clear", false, cx).on_click(
-                        action_listener(cx, UiAction::Inspector(InspectorAction::Look(None))),
+        let lut_shown = if lut_focused {
+            format!("{}|", ui.lut_path)
+        } else if lut_field_value.is_empty() {
+            "LUT path (.cube)".into()
+        } else {
+            lut_field_value.clone()
+        };
+        body = body.child(
+            div()
+                .flex()
+                .gap(px(6.0))
+                .items_center()
+                .child(
+                    div()
+                        .id("lut-field")
+                        .flex_1()
+                        .h(px(24.0))
+                        .px(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::DARK.field))
+                        .border_1()
+                        .border_color(if lut_focused {
+                            rgb(theme::DARK.accent)
+                        } else {
+                            theme::ink(theme::DARK.stroke_alpha)
+                        })
+                        .flex()
+                        .items_center()
+                        .text_size(px(10.5))
+                        .text_color(rgb(theme::DARK.text_dim))
+                        .truncate()
+                        .child(SharedString::from(lut_shown))
+                        .on_click(action_listener(cx, UiAction::Focus(TextFocus::LutPath))),
+                )
+                .child(
+                    small_button("Apply", "lut-apply", false, cx).on_click(action_listener(
+                        cx,
+                        UiAction::Inspector(InspectorAction::SetLut {
+                            path: Some(lut_field_value.clone()),
+                        }),
                     )),
+                )
+                .child(
+                    small_button("Clear", "lut-clear", false, cx).on_click(action_listener(
+                        cx,
+                        UiAction::Inspector(InspectorAction::SetLut { path: None }),
+                    )),
+                ),
+        );
+        if let Some(error) = &ui.lut_error {
+            body = body.child(
+                div()
+                    .text_size(px(9.5))
+                    .text_color(rgb(theme::ALERT))
+                    .child(SharedString::from(format!("LUT error: {error}"))),
             );
+        }
+        if let Some(lut) = &d.lut {
+            let message = if lut.ok {
+                format!("LUT loaded: {}", lut.summary)
+            } else {
+                format!("LUT error: {}", lut.summary)
+            };
+            body = body.child(
+                div()
+                    .text_size(px(9.5))
+                    .text_color(rgb(if lut.ok {
+                        theme::DARK.text_dim
+                    } else {
+                        theme::ALERT
+                    }))
+                    .child(SharedString::from(message)),
+            );
+        }
         // Grade buttons: eye, reset, copy/paste grade.
         body =
             body.child(
@@ -652,45 +798,264 @@ fn interactive_body(
         ));
     }
 
-    // TEXT (read-only: no Editor setter)
+    // TEXT (editable through the Editor's set_text_* setters)
     if let Some(text) = &d.text {
+        let string_focused = ui.text_focus == TextFocus::TextString;
+        let string_shown = if string_focused {
+            format!("{}|", ui.text_string)
+        } else {
+            text.string.clone()
+        };
+        let font_focused = ui.text_focus == TextFocus::TextFont;
+        let font_shown = if font_focused {
+            format!("{}|", ui.text_font)
+        } else if text.font_name.is_empty() {
+            "system".to_string()
+        } else {
+            text.font_name.clone()
+        };
+        let color_focused = ui.text_focus == TextFocus::TextColor;
+        let color_shown = if color_focused {
+            format!("{}|", ui.text_color)
+        } else {
+            color_to_hex(text.color)
+        };
+        let color_swatch = {
+            let channel = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+            (channel(text.color.0) << 16) | (channel(text.color.1) << 8) | channel(text.color.2)
+        };
         body = body
             .child(section("TEXT", true))
-            .child(read_only_line(&format!("Text: {}", text.string)))
-            .child(read_only_line(&format!(
-                "Font: {} · {:.0} pt · {}",
-                if text.font_name.is_empty() {
-                    "system"
-                } else {
-                    &text.font_name
-                },
-                text.size,
-                if text.bold { "Bold" } else { "Regular" }
-            )))
-            .child(read_only_line(&format!(
-                "Position x {:.2} · y {:.2} · outline {} · shadow {}",
-                text.x,
-                text.y,
-                if text.outline_on { "on" } else { "off" },
-                if text.shadow_on { "on" } else { "off" }
-            )));
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.0))
+                    .items_center()
+                    .child(text_field_box(
+                        "text-string-field",
+                        string_shown,
+                        string_focused,
+                        TextFocus::TextString,
+                        cx,
+                    ))
+                    .child(
+                        small_button("Apply", "text-string-apply", false, cx).on_click(
+                            action_listener(
+                                cx,
+                                UiAction::Inspector(InspectorAction::SetTextString(
+                                    if string_focused {
+                                        ui.text_string.clone()
+                                    } else {
+                                        text.string.clone()
+                                    },
+                                )),
+                            ),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.0))
+                    .items_center()
+                    .child(text_field_box(
+                        "text-font-field",
+                        font_shown,
+                        font_focused,
+                        TextFocus::TextFont,
+                        cx,
+                    ))
+                    .child(
+                        small_button("Apply", "text-font-apply", false, cx).on_click(
+                            action_listener(
+                                cx,
+                                UiAction::Inspector(InspectorAction::SetTextFont(
+                                    if font_focused {
+                                        ui.text_font.trim().to_string()
+                                    } else {
+                                        text.font_name.clone()
+                                    },
+                                )),
+                            ),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.0))
+                    .items_center()
+                    .child(
+                        small_button("Regular", "text-regular", !text.bold, cx).on_click(
+                            action_listener(
+                                cx,
+                                UiAction::Inspector(InspectorAction::SetTextBold(false)),
+                            ),
+                        ),
+                    )
+                    .child(small_button("Bold", "text-bold", text.bold, cx).on_click(
+                        action_listener(
+                            cx,
+                            UiAction::Inspector(InspectorAction::SetTextBold(true)),
+                        ),
+                    )),
+            )
+            .child(slider_row(
+                Icon::Play,
+                "Size",
+                "text-size",
+                SliderAction::TextSize,
+                d,
+                ui,
+                cx,
+            ))
+            .child(slider_row(
+                Icon::Play,
+                "Track",
+                "text-tracking",
+                SliderAction::TextTracking,
+                d,
+                ui,
+                cx,
+            ))
+            .child(slider_row(
+                Icon::Play,
+                "Pos X",
+                "text-x",
+                SliderAction::TextX,
+                d,
+                ui,
+                cx,
+            ))
+            .child(slider_row(
+                Icon::Play,
+                "Pos Y",
+                "text-y",
+                SliderAction::TextY,
+                d,
+                ui,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.0))
+                    .items_center()
+                    .child(
+                        div()
+                            .w(px(14.0))
+                            .h(px(14.0))
+                            .rounded(px(3.0))
+                            .bg(rgb(color_swatch))
+                            .border_1()
+                            .border_color(theme::ink(theme::DARK.stroke_alpha)),
+                    )
+                    .child(text_field_box(
+                        "text-color-field",
+                        color_shown,
+                        color_focused,
+                        TextFocus::TextColor,
+                        cx,
+                    ))
+                    .child(
+                        small_button("Apply", "text-color-apply", false, cx).on_click(
+                            action_listener(
+                                cx,
+                                UiAction::Inspector(InspectorAction::SetTextColorHex(
+                                    if color_focused {
+                                        ui.text_color.trim().to_string()
+                                    } else {
+                                        color_to_hex(text.color)
+                                    },
+                                )),
+                            ),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.0))
+                    .flex_wrap()
+                    .child(
+                        small_button("Outline", "text-outline", text.outline_on, cx).on_click(
+                            action_listener(
+                                cx,
+                                UiAction::Inspector(InspectorAction::SetTextOutline(
+                                    !text.outline_on,
+                                )),
+                            ),
+                        ),
+                    )
+                    .child(
+                        small_button("Shadow", "text-shadow", text.shadow_on, cx).on_click(
+                            action_listener(
+                                cx,
+                                UiAction::Inspector(InspectorAction::SetTextShadow(
+                                    !text.shadow_on,
+                                )),
+                            ),
+                        ),
+                    ),
+            );
     }
 
-    // GEOMETRY (read-only: no Editor setter)
+    // GEOMETRY (editable: scale, position, rotation, opacity, blend mode)
     if let Some(tf) = &d.transform {
         body = body
             .child(section("GEOMETRY", true))
-            .child(read_only_line(&format!(
-                "Scale {:.0}% · x {:+.3} · y {:+.3} · opacity {:.0}%{}",
-                tf.scale * 100.0,
-                tf.x,
-                tf.y,
-                tf.opacity * 100.0,
-                tf.blend
-                    .as_ref()
-                    .map(|b| format!(" · blend {b}"))
-                    .unwrap_or_default()
-            )));
+            .child(slider_row(
+                Icon::Play,
+                "Scale",
+                "transform-scale",
+                SliderAction::TransformScale,
+                d,
+                ui,
+                cx,
+            ))
+            .child(slider_row(
+                Icon::Play,
+                "Pos X",
+                "transform-x",
+                SliderAction::TransformX,
+                d,
+                ui,
+                cx,
+            ))
+            .child(slider_row(
+                Icon::Play,
+                "Pos Y",
+                "transform-y",
+                SliderAction::TransformY,
+                d,
+                ui,
+                cx,
+            ))
+            .child(slider_row(
+                Icon::Play,
+                "Rotate",
+                "transform-rotation",
+                SliderAction::TransformRotation,
+                d,
+                ui,
+                cx,
+            ))
+            .child(slider_row(
+                Icon::Drop,
+                "Opacity",
+                "transform-opacity",
+                SliderAction::Opacity,
+                d,
+                ui,
+                cx,
+            ))
+            .child(blend_mode_row(tf, cx))
+            .child(div().flex().gap(px(6.0)).child(
+                small_button("Reset", "transform-reset", false, cx).on_click(action_listener(
+                    cx,
+                    UiAction::Inspector(InspectorAction::SetTransformReset),
+                )),
+            ));
     }
 
     // AUDIO
@@ -813,6 +1178,78 @@ fn interactive_body(
             this.on_inspector_scroll(event, cx);
         }))
         .child(body.mt(px(-ui.inspector_scroll)))
+}
+
+/// The 18 blend modes in `BlendMode::key()` order (the inspector cycles
+/// through them; the backend parses the key back to `BlendMode`).
+pub(crate) const BLEND_KEYS: [&str; 18] = [
+    "normal",
+    "darken",
+    "multiply",
+    "color_burn",
+    "linear_burn",
+    "lighten",
+    "screen",
+    "color_dodge",
+    "add",
+    "overlay",
+    "soft_light",
+    "hard_light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+];
+
+fn blend_mode_row(
+    tf: &crate::view_model::TransformDetail,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
+    let current_key =
+        editroom_project::BlendMode::from_key(&tf.blend_mode.to_lowercase().replace(' ', "_"))
+            .map(|mode| mode.key())
+            .unwrap_or_else(|| "normal".to_string());
+    let index = BLEND_KEYS
+        .iter()
+        .position(|key| *key == current_key)
+        .unwrap_or(0) as i32;
+    let len = BLEND_KEYS.len() as i32;
+    let step = |delta: i32| -> UiAction {
+        let next = (index + delta).rem_euclid(len) as usize;
+        UiAction::Inspector(InspectorAction::SetBlendMode(BLEND_KEYS[next].to_string()))
+    };
+    cycle_row("Blend", &tf.blend_mode, step(1), Some(step(-1)), cx)
+}
+
+fn text_field_box(
+    id: &'static str,
+    shown: String,
+    focused: bool,
+    focus: TextFocus,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .h(px(22.0))
+        .px(px(7.0))
+        .rounded(px(6.0))
+        .bg(rgb(theme::DARK.field))
+        .border_1()
+        .border_color(if focused {
+            rgb(theme::DARK.accent)
+        } else {
+            theme::ink(theme::DARK.stroke_alpha)
+        })
+        .flex()
+        .items_center()
+        .text_size(px(10.5))
+        .text_color(rgb(theme::DARK.text))
+        .truncate()
+        .child(SharedString::from(shown))
+        .on_click(action_listener(cx, UiAction::Focus(focus)))
 }
 
 fn read_only_line(text: &str) -> gpui::Div {
@@ -1393,6 +1830,7 @@ mod tests {
             ramp: None,
             text: None,
             transform: None,
+            lut: None,
             gain_db: 0.0,
             video_fade: Some(FadeEditView {
                 clip_id: 1,
@@ -1436,6 +1874,15 @@ mod tests {
             SliderAction::FadeIn(FadeTarget::Video),
             SliderAction::FadeOut(FadeTarget::Video),
             SliderAction::Gain,
+            SliderAction::TextSize,
+            SliderAction::TextX,
+            SliderAction::TextY,
+            SliderAction::TextTracking,
+            SliderAction::TransformScale,
+            SliderAction::TransformX,
+            SliderAction::TransformY,
+            SliderAction::TransformRotation,
+            SliderAction::Opacity,
         ] {
             for ratio in [0.0, 0.25, 0.5, 0.75, 1.0] {
                 let action_out = slider_action_value(action, ratio);
@@ -1462,6 +1909,32 @@ mod tests {
             slider_value_text(SliderAction::Gain, 24.0 / 36.0, &d),
             "+0.0 dB"
         );
+        // Inspector edit sliders map onto the editor setters.
+        match slider_action_value(SliderAction::TransformRotation, 0.5) {
+            InspectorAction::SetTransformRotation(deg) => assert!(deg.abs() < 1e-9),
+            other => panic!("unexpected {other:?}"),
+        }
+        match slider_action_value(SliderAction::Opacity, 0.5) {
+            InspectorAction::SetOpacity(p) => assert!((p - 50.0).abs() < 1e-9),
+            other => panic!("unexpected {other:?}"),
+        }
+        match slider_action_value(SliderAction::TextSize, 0.0) {
+            InspectorAction::SetTextSize(size) => assert!((size - 12.0).abs() < 1e-9),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            slider_value_text(SliderAction::TransformRotation, 0.5, &d),
+            "+0°"
+        );
+        assert_eq!(slider_value_text(SliderAction::Opacity, 1.0, &d), "100%");
+        // Title colour hex round trip and refusal.
+        assert_eq!(color_to_hex((1.0, 0.5, 0.0, 1.0)), "#FF8000");
+        let (r, g, b, a) = parse_hex_color("#ff8000").unwrap();
+        assert!((r - 1.0).abs() < 0.01 && (g - 0.50196).abs() < 0.01 && b == 0.0 && a == 1.0);
+        assert_eq!(parse_hex_color("#ff800080").unwrap().3, 128.0 / 255.0);
+        assert!(parse_hex_color("red").is_none());
+        assert!(parse_hex_color("#12345").is_none());
+        assert!(parse_hex_color("#zzzzzz").is_none());
         // Curve cycling.
         assert_eq!(next_curve("linear"), FadeCurve::EaseIn);
         assert_eq!(next_curve("easeIn"), FadeCurve::EaseOut);
