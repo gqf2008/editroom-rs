@@ -10,10 +10,16 @@
 //! step; every one of its methods returns `Error::Unimplemented` until then.
 
 mod audio;
+mod clock;
+mod engine;
 mod error;
 mod frame;
+mod hw;
+mod mix;
 mod player;
+mod pool;
 mod probe;
+mod ring;
 mod timeline;
 mod video;
 

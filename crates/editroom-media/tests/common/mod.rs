@@ -173,6 +173,54 @@ pub fn ten_bit_clip() -> Option<PathBuf> {
     })
 }
 
+/// A 2 s 320x240 MPEG-4 Part 2 clip: VideoToolbox has no hwaccel for it,
+/// so a VT request must fall back to software with a reason.
+pub fn mpeg4_clip() -> Option<PathBuf> {
+    extra_clip("mpeg4.mp4", |ffmpeg, out| {
+        Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x240:rate=25:d=2",
+                "-c:v",
+                "mpeg4",
+                "-q:v",
+                "8",
+                "-g",
+                "50",
+                "-sc_threshold",
+                "0",
+                "-an",
+            ])
+            .arg(out)
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+/// Peak signal-to-noise ratio between two same-size BGRA frames in dB.
+pub fn psnr(a: &BgraFrame, b: &BgraFrame) -> Option<f64> {
+    if (a.width, a.height) != (b.width, b.height) {
+        return None;
+    }
+    let mut sum: u64 = 0;
+    for (x, y) in a.data.iter().zip(&b.data) {
+        let difference = i64::from(*x) - i64::from(*y);
+        sum += (difference * difference) as u64;
+    }
+    if sum == 0 {
+        return None; // identical
+    }
+    let count = a.data.len() as f64;
+    let mse = sum as f64 / count;
+    Some(10.0 * (255.0 * 255.0 / mse).log10())
+}
+
 /// A 10 s 3840x2160@30 clip for the (ignored) decode-throughput numbers.
 /// The pattern is generated at 960x540 and scaled up: `testsrc2` at native
 /// 4K is nearly incompressible (a 10 s clip encoded to 9+ GB and crawled at

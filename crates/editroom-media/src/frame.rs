@@ -38,23 +38,43 @@ impl BgraFrame {
         pts: Duration,
         rotation: u16,
     ) -> BgraFrame {
+        Self::from_strided_bgra_into(Vec::new(), src, stride, width, height, pts, rotation)
+    }
+
+    /// Same, reusing `buffer` when its capacity fits the target size (the
+    /// frame pool's recycle path).
+    pub(crate) fn from_strided_bgra_into(
+        mut buffer: Vec<u8>,
+        src: &[u8],
+        stride: usize,
+        width: u32,
+        height: u32,
+        pts: Duration,
+        rotation: u16,
+    ) -> BgraFrame {
         let (w, h) = (width as usize, height as usize);
         let row = w * BgraFrame::BPP;
         match rotation {
             0 => {
-                let mut data = vec![0u8; row * h];
+                let needed = row * h;
+                if buffer.len() < needed {
+                    buffer.resize(needed, 0);
+                }
+                // Every byte of [0, needed) is overwritten by the row copies
+                // below — no need to zero 33 MB of 4K buffer per frame.
                 if stride == row {
-                    data.copy_from_slice(&src[..row * h]);
+                    buffer[..needed].copy_from_slice(&src[..needed]);
                 } else {
                     for y in 0..h {
-                        data[y * row..(y + 1) * row]
+                        buffer[y * row..(y + 1) * row]
                             .copy_from_slice(&src[y * stride..y * stride + row]);
                     }
                 }
+                buffer.truncate(needed);
                 BgraFrame {
                     width: w as u32,
                     height: h as u32,
-                    data,
+                    data: buffer,
                     pts,
                 }
             }

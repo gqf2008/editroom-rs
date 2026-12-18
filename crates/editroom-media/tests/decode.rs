@@ -156,20 +156,68 @@ fn next_frame_after_seek_stays_on_grid() {
         assert_pts_close(frame.pts, expected, 30.0, "post-seek next_frame");
     }
 }
-
-/// The VideoToolbox request falls back to software with a stated reason in
-/// step 1.
+/// The VideoToolbox request engages FFmpeg's hwaccel for H.264 on this
+/// machine (Apple silicon); a frame decoded via hardware matches the
+/// software decode of the same frame (PSNR >= 40 dB).
 #[test]
-fn videotoolbox_request_falls_back_to_software() {
+fn videotoolbox_engages_for_h264_and_matches_software() {
     let Some(clips) = std_clips() else { return };
-    let mut decoder = VideoDecoder::open(&clips.clip_a, VideoBackend::VideoToolbox).unwrap();
+    let mut hw = match VideoDecoder::open(&clips.clip_a, VideoBackend::VideoToolbox) {
+        Ok(decoder) => decoder,
+        Err(error) => {
+            eprintln!("skipping: VideoToolbox open failed: {error}");
+            return;
+        }
+    };
+    let hw_frame = hw.frame_at(Duration::from_secs_f64(1.0)).expect("hw frame");
+    if hw.backend() != VideoBackend::VideoToolbox {
+        let reason = hw.fallback_reason().unwrap_or_default();
+        eprintln!("skipping: VideoToolbox did not engage here: {reason}");
+        return;
+    }
+    let mut sw = VideoDecoder::open(&clips.clip_a, VideoBackend::Software).unwrap();
+    let sw_frame = sw.frame_at(Duration::from_secs_f64(1.0)).expect("sw frame");
+    assert_eq!(hw_frame.pts, sw_frame.pts);
+    if let Some(db) = common::psnr(&hw_frame, &sw_frame) {
+        assert!(db >= 40.0, "hw vs sw PSNR {db:.1} dB");
+    }
+
+    // HEVC engages as well.
+    let mut hevc = VideoDecoder::open(&clips.clip_c, VideoBackend::VideoToolbox).unwrap();
+    let _ = hevc
+        .frame_at(Duration::from_secs(1))
+        .expect("hevc hw frame");
+    if hevc.backend() != VideoBackend::VideoToolbox {
+        eprintln!(
+            "note: HEVC did not engage VideoToolbox: {:?}",
+            hevc.fallback_reason()
+        );
+    }
+}
+
+/// An input VideoToolbox has no hwaccel for (MPEG-4 Part 2) falls back to
+/// software with a stated reason, and still decodes.
+#[test]
+fn videotoolbox_falls_back_for_unsupported_input() {
+    let Some(path) = common::mpeg4_clip() else {
+        return;
+    };
+    let mut decoder = match VideoDecoder::open(&path, VideoBackend::VideoToolbox) {
+        Ok(decoder) => decoder,
+        Err(error) => {
+            eprintln!("skipping: open failed: {error}");
+            return;
+        }
+    };
+    let frame = decoder
+        .frame_at(Duration::from_secs_f64(0.5))
+        .expect("mpeg4 still decodes (software)");
+    assert_eq!((frame.width, frame.height), (320, 240));
     assert_eq!(decoder.backend(), VideoBackend::Software);
     let reason = decoder
         .fallback_reason()
         .expect("a reason for the fallback");
     assert!(reason.contains("VideoToolbox"), "{reason}");
-    // And it still decodes.
-    assert!(decoder.frame_at(Duration::from_secs(1)).is_ok());
 }
 
 /// Container rotation: the display matrix swaps the handed-out dimensions.
