@@ -119,11 +119,10 @@ pub struct MarkerRow {
     pub tint: MarkerTint,
 }
 
-/// Whether the clip is a freeze frame (`Clip.isFreeze`, `Project.swift:215`;
-/// the flag lives in the clip's unmodelled `other` fields in P1). The one
-/// definition both `snapshot` and the command table read.
+/// Whether the clip is a freeze frame (`Clip.isFreeze`, `Project.swift:215`).
+/// The one definition both `snapshot` and the command table read.
 pub(crate) fn is_freeze(clip: &editroom_project::Clip) -> bool {
-    clip.other.get("freeze").and_then(|value| value.as_bool()) == Some(true)
+    clip.is_freeze()
 }
 
 /// Reads a project into drawing data. Cheap enough to redo on every change:

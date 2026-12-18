@@ -43,11 +43,13 @@ pub mod transition;
 
 pub use captions::{CaptionBlock, CaptionFix, CaptionStyle, CaptionTrack};
 pub use effects::{
-    BlendMode, ChromaKey, ClipBlend, ClipMask, ClipTransform, Equalizer, EqualizerPreset,
-    FadeCurve, FilmGrain, HueSaturation, LevelsAdjust, VoiceIsolation,
+    BlendMode, ChromaKey, ClipBlend, ClipMask, ClipTransform, CopiedProperties, Equalizer,
+    EqualizerPreset, FadeCurve, FilmGrain, HueSaturation, LevelsAdjust, VoiceIsolation,
 };
 pub use error::EditError;
-pub use export::{ExportCodec, ExportFormat, ExportQuality, ExportSettings, ExportShape};
+pub use export::{
+    ExportCodec, ExportFormat, ExportQuality, ExportSettings, ExportShape, NormalizedCrop,
+};
 pub use grade::{ColorGrade, GradeCopy, WheelPoint};
 pub use history::History;
 pub use model::{

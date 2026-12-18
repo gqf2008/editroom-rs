@@ -6,7 +6,9 @@ mod common;
 use std::path::Path;
 
 use common::{case_dir, editor_with_sequence, fixtures};
-use editroom_editor::{Edge, Editor, EditorError, TimelineTarget, TrackSwitch};
+use editroom_editor::{
+    Edge, Editor, EditorError, ExportShape, MoveOptions, TimelineTarget, TrackSwitch,
+};
 use editroom_project::{ClipKind, EditError, MediaKind};
 
 fn labels(editor: &Editor) -> Vec<String> {
@@ -483,8 +485,22 @@ fn refused_edits_leave_the_document_untouched() {
     assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
     let error = editor.set_clip_gain(first, f64::NAN).unwrap_err();
     assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
-    let error = editor.move_clips(&[first], 1.0).unwrap_err();
-    assert!(matches!(error, EditorError::Unimplemented(_)), "{error}");
+    let error = editor.move_clips(&[first], f64::NAN).unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    let error = editor
+        .move_clips_with(
+            &[first],
+            0.0,
+            MoveOptions {
+                track_delta: 9,
+                snap_tolerance: None,
+            },
+        )
+        .unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrackOutOfRange { .. })),
+        "{error}"
+    );
 
     assert!(
         *editor.project() == before,
@@ -871,4 +887,148 @@ fn importing_the_same_file_twice_in_one_call_adds_it_once() {
     assert_eq!(editor.project().assets.len(), 1);
     assert_eq!(editor.revision(), 1, "still one import step");
     assert_eq!(labels(&editor), ["Import"]);
+}
+
+#[test]
+fn full_parity_edits_are_one_step_each() {
+    if fixtures().is_none() {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let videos = video_clips(&editor);
+    let first = videos[0].id;
+    let steps = labels(&editor).len();
+
+    // move_clips now moves and records one step.
+    let before = editor.project().clip(first).expect("clip").start;
+    editor.move_clips(&[first], 1.0).expect("move");
+    assert_eq!(editor.history().labels().count(), steps + 1);
+    assert_eq!(editor.history().labels().last(), Some("Move"));
+    assert!((editor.project().clip(first).expect("clip").start - (before + 1.0)).abs() < 1e-9);
+    assert!(editor.undo());
+
+    // Sticky trim records one step and carries the neighbour: shrink the
+    // linked first pair by 0.5 s; the next clip slides left with it.
+    let link = editor.project().clip(first).expect("first").link_id;
+    let group: Vec<_> = editor
+        .project()
+        .clips
+        .iter()
+        .filter(|c| c.link_id.is_some() && c.link_id == link)
+        .map(|c| c.id)
+        .collect();
+    let next_start = editor
+        .project()
+        .clips
+        .iter()
+        .filter(|c| c.track_id == editor.project().video_tracks[0].id && !group.contains(&c.id))
+        .map(|c| c.start)
+        .fold(f64::INFINITY, f64::min);
+    let applied = editor
+        .sticky_trim(&group, Edge::Tail, -0.5)
+        .expect("sticky");
+    assert!((applied + 0.5).abs() < 1e-9, "applied {applied}");
+    assert_eq!(editor.history().labels().last(), Some("Sticky Trim"));
+    let followed = editor
+        .project()
+        .clips
+        .iter()
+        .filter(|c| c.track_id == editor.project().video_tracks[0].id && !group.contains(&c.id))
+        .map(|c| c.start)
+        .fold(f64::INFINITY, f64::min);
+    assert!((followed - (next_start - 0.5)).abs() < 1e-9);
+    assert!(editor.undo());
+
+    // Grade, fades, equalizer, transition, speed each one step.
+    editor
+        .set_grade(
+            first,
+            Some(editroom_editor::ColorGrade {
+                exposure: 0.3,
+                ..Default::default()
+            }),
+        )
+        .expect("grade");
+    assert_eq!(editor.history().labels().last(), Some("Set Grade"));
+    editor.clear_grade(first).expect("clear grade");
+    assert_eq!(editor.history().labels().last(), Some("Clear Grade"));
+    editor
+        .set_fade(
+            first,
+            0.4,
+            0.2,
+            Some(editroom_editor::FadeCurve::Smooth),
+            None,
+        )
+        .expect("fade");
+    assert_eq!(editor.history().labels().last(), Some("Set Fades"));
+    let audio = editor
+        .project()
+        .clips
+        .iter()
+        .find(|c| c.kind == ClipKind::Audio)
+        .expect("audio clip")
+        .id;
+    editor
+        .set_eq(
+            audio,
+            Some(editroom_editor::Equalizer::new(-2.0, 1.0, 2.0, true)),
+        )
+        .expect("eq");
+    assert_eq!(editor.history().labels().last(), Some("Set Equalizer"));
+    editor.set_speed(&[first], 2.0, false).expect("speed");
+    assert_eq!(editor.history().labels().last(), Some("Set Speed"));
+    editor.set_speed(&[first], 1.0, false).expect("speed back");
+
+    // Export settings live on the editor and feed the render plan.
+    assert_eq!(editor.export_settings().loudness, None);
+    editor.set_loudness_target(Some(-14.0)).expect("loudness");
+    editor.set_reframe(ExportShape::Vertical, (1.5, 0.5));
+    assert_eq!(editor.export_settings().loudness, Some(-14.0));
+    assert_eq!(editor.export_settings().shape, ExportShape::Vertical);
+    assert_eq!(editor.export_settings().reframe, (1.0, 0.5));
+    assert!(editor.set_loudness_target(Some(f64::NAN)).is_err());
+    let plan = editor.render_plan();
+    assert_eq!((plan.output.width, plan.output.height), (1080, 1920));
+    assert_eq!(plan.audio.loudness.target_lufs, Some(-14.0));
+    assert!(!plan.audio.clips.is_empty());
+    assert!(!plan.layers.is_empty());
+    assert_eq!(
+        editor
+            .render_plan_with(&editroom_editor::ExportSettings::default())
+            .output
+            .height,
+        1080
+    );
+}
+
+#[test]
+fn relink_refreshes_missing_assets_immediately() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let mut editor = Editor::empty();
+    let imported = editor.import(std::slice::from_ref(&fixtures.clip1));
+    let asset = imported.added[0];
+    // A saved project whose asset points at a file that is gone.
+    let mut project = editor.project().clone();
+    project.assets[0].path = fixtures.scratch.join("gone-clip.mp4").display().to_string();
+    project.assets[0].relative_path = None;
+    let path = case_dir("relink").join("missing.room");
+    project.save(&path).expect("save");
+    let mut editor = Editor::open(&path).expect("open");
+    assert_eq!(editor.missing_assets(), vec![asset]);
+    let revision = editor.revision();
+    editor.relink(asset, &fixtures.clip1).expect("relink");
+    assert_eq!(editor.revision(), revision + 1);
+    assert!(
+        editor.missing_assets().is_empty(),
+        "missing_assets reflects the relinked path at once"
+    );
+    // Relinking to something that isn't media fails and changes nothing.
+    let before = editor.project().clone();
+    assert!(editor.relink(asset, &fixtures.broken).is_err());
+    assert_eq!(editor.project(), &before);
 }

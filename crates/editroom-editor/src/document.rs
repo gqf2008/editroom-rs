@@ -17,11 +17,14 @@
 //! The labels are this crate's own: the original's undo stack carries none
 //! (its menu just says Undo). They read as "Undo Split", "Undo Import", …
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use editroom_project::{
-    AssetId, ClipId, EditError, History, Marker, MediaAsset, Project, TrackId, TrackKind,
+    AssetId, ClipId, ClipKind, ColorGrade, CopiedProperties, EditError, Equalizer, ExportSettings,
+    ExportShape, FadeCurve, GradeCopy, History, Marker, MediaAsset, MoveOptions, NormalizedCrop,
+    Project, RenderPlan, TrackId, TrackKind, Transition,
 };
 
 use crate::MarkerId;
@@ -50,6 +53,61 @@ const LABEL_CLEAR_OUT: &str = "Clear Out";
 const LABEL_CLEAR_IN_OUT: &str = "Clear In and Out";
 const LABEL_GAIN: &str = "Set Gain";
 const LABEL_RELINK: &str = "Relink";
+const LABEL_MOVE: &str = "Move";
+const LABEL_RIPPLE_TRIM: &str = "Ripple Trim";
+const LABEL_STICKY_TRIM: &str = "Sticky Trim";
+const LABEL_DETACH_AUDIO: &str = "Detach Audio";
+const LABEL_FREEZE_FRAME: &str = "Freeze Frame";
+const LABEL_DUPLICATE: &str = "Duplicate";
+const LABEL_ADD_TEXT: &str = "Add Text";
+const LABEL_ADD_SOLID: &str = "Add Solid";
+const LABEL_REVERSE: &str = "Reverse";
+const LABEL_SET_GRADE: &str = "Set Grade";
+const LABEL_CLEAR_GRADE: &str = "Clear Grade";
+const LABEL_PASTE_GRADE: &str = "Paste Grade";
+const LABEL_PASTE_PROPERTIES: &str = "Paste Properties";
+const LABEL_ADD_DISSOLVE: &str = "Add Dissolve";
+const LABEL_SET_TRANSITION: &str = "Set Transition";
+const LABEL_REMOVE_TRANSITION: &str = "Remove Transition";
+const LABEL_SPEED: &str = "Set Speed";
+const LABEL_RAMP: &str = "Set Speed Ramp";
+const LABEL_FADES: &str = "Set Fades";
+const LABEL_EQ: &str = "Set Equalizer";
+const LABEL_EVEN_OUT: &str = "Even Out Levels";
+const LABEL_CLOSE_GAPS: &str = "Close All Gaps";
+const LABEL_DELETE_GAP: &str = "Delete Gap";
+const LABEL_ADD_TRACK: &str = "Add Track";
+const LABEL_REMOVE_TRACK: &str = "Remove Track";
+const LABEL_RENAME_TRACK: &str = "Rename Track";
+const LABEL_TRACK_GAIN: &str = "Set Track Gain";
+const LABEL_DUCK: &str = "Duck Track";
+const LABEL_CAPTIONS: &str = "Add Captions";
+const LABEL_REMOVE_CAPTIONS: &str = "Remove Captions";
+const LABEL_CAPTIONS_TRACK: &str = "Remove Caption Track";
+const LABEL_CAPTION_TEXT: &str = "Edit Caption";
+const LABEL_SEQUENCE: &str = "Set Sequence";
+const LABEL_MATCH_SEQUENCE: &str = "Match Sequence";
+const LABEL_FPS: &str = "Set Frame Rate";
+const LABEL_HDR: &str = "Set Dynamic Range";
+const LABEL_CLEAR_MARKERS: &str = "Clear All Markers";
+
+/// Standard frame rates `Match Sequence to Clip` snaps to (original
+/// `EditorModel.frameRates`).
+pub const STANDARD_FRAME_RATES: [f64; 11] = [
+    23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 100.0, 119.88, 120.0,
+];
+
+/// The standard frame rate nearest `fps`, as the original's `standardFPS`.
+pub fn standard_fps(fps: f64) -> f64 {
+    if fps.is_nan() || fps <= 1.0 {
+        return 30.0;
+    }
+    STANDARD_FRAME_RATES
+        .iter()
+        .copied()
+        .min_by(|a, b| (a - fps).abs().total_cmp(&(b - fps).abs()))
+        .unwrap_or(30.0)
+}
 
 /// Which end of a clip a trim moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +181,13 @@ pub struct Editor {
     pub(crate) visuals: Visuals,
     /// The one export that may be running; replaced when it has finished.
     pub(crate) export: Option<ExportJob>,
+    /// The last grade copied with Copy Grade (⇧⌘C).
+    pub(crate) copied_grade: Option<GradeCopy>,
+    /// The last properties copied with Copy Properties (⌥⌘C).
+    pub(crate) copied_properties: Option<CopiedProperties>,
+    /// Export options the render plan and exporter consume (not part of the
+    /// project document, as in the original).
+    pub(crate) export_settings: ExportSettings,
 }
 
 impl Editor {
@@ -143,6 +208,9 @@ impl Editor {
             revision: 0,
             visuals: Visuals::new(),
             export: None,
+            copied_grade: None,
+            copied_properties: None,
+            export_settings: ExportSettings::default(),
         }
     }
 
@@ -449,18 +517,6 @@ impl Editor {
         )
     }
 
-    /// Slides the clips and what's linked to them in time by `delta`
-    /// seconds (a drag on the timeline). Not available yet: the project
-    /// crate has no move — a move has to resolve what the clips land on
-    /// (original `Project.resolveOverlaps(keeping:)`) — so this reports
-    /// [`EditorError::Unimplemented`] until it does.
-    pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError> {
-        let _ = (clips, self.finite_time(delta, "move distance")?);
-        Err(EditorError::Unimplemented(
-            "Editor::move_clips: the project crate has no move operation yet",
-        ))
-    }
-
     /// Undoes the last step; `false` when there is none. The document is
     /// dirty afterwards, as in the original (`didChange`).
     pub fn undo(&mut self) -> bool {
@@ -642,6 +698,893 @@ impl Editor {
             self.ensure_editable(other.id)?;
         }
         Ok(())
+    }
+
+    // ---- Moving, trims, detach, freeze, duplicate, text, reverse
+
+    /// Slides the clips and what's linked to them in time by `delta`
+    /// seconds, without changing tracks or snapping (original drag move with
+    /// defaults). One undo step labelled `Move`; `0.0` applied changes
+    /// nothing and records no step.
+    pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError> {
+        let _ = self.move_clips_with(clips, delta, MoveOptions::default())?;
+        Ok(())
+    }
+
+    /// [`Editor::move_clips`] with track changes and optional snapping
+    /// (original `TimelineCanvas.updateMove`). Returns the delta actually
+    /// applied after clamping at zero and snapping.
+    pub fn move_clips_with(
+        &mut self,
+        clips: &[ClipId],
+        delta: f64,
+        options: MoveOptions,
+    ) -> Result<f64, EditorError> {
+        let delta = self.finite_time(delta, "move distance")?;
+        if let Some(tolerance) = options.snap_tolerance
+            && (!tolerance.is_finite() || tolerance < 0.0)
+        {
+            return Err(EditorError::Unsupported(format!(
+                "snap tolerance must be a non-negative number ({tolerance})"
+            )));
+        }
+        self.edit_project(LABEL_MOVE, |project| {
+            project.move_clips(clips, delta, options)
+        })
+    }
+
+    /// The stretch `[a, b]` Ripple Trim removes on `tracks`: the nearest
+    /// edit from the playhead on the unlocked clips under it, on the
+    /// selected clips' tracks (and their linked partners') when any clip
+    /// under the playhead is selected, otherwise on every track
+    /// (original `EditorModel.rippleTrimRange`).
+    pub fn ripple_trim_range(
+        &self,
+        playhead: f64,
+        selection: &[ClipId],
+        head: bool,
+    ) -> Option<(f64, f64, Vec<TrackId>)> {
+        let project = &self.project;
+        let t = playhead;
+        let under: Vec<_> = project
+            .clips
+            .iter()
+            .filter(|clip| clip.start < t && clip.end() > t && !project.is_locked(clip.track_id))
+            .collect();
+        let selected: Vec<_> = under
+            .iter()
+            .copied()
+            .filter(|clip| selection.contains(&clip.id))
+            .collect();
+        let tracks: HashSet<TrackId> = if selected.is_empty() {
+            project
+                .video_tracks
+                .iter()
+                .chain(&project.audio_tracks)
+                .map(|track| track.id)
+                .collect()
+        } else {
+            let ids: Vec<ClipId> = selected.iter().map(|clip| clip.id).collect();
+            let mut linked = ids.clone();
+            let links: HashSet<ClipId> = project
+                .clips
+                .iter()
+                .filter(|clip| ids.contains(&clip.id))
+                .filter_map(|clip| clip.link_id)
+                .collect();
+            if !links.is_empty() {
+                for clip in &project.clips {
+                    if clip.link_id.is_some_and(|l| links.contains(&l))
+                        && !linked.contains(&clip.id)
+                    {
+                        linked.push(clip.id);
+                    }
+                }
+            }
+            project
+                .clips
+                .iter()
+                .filter(|clip| linked.contains(&clip.id))
+                .map(|clip| clip.track_id)
+                .collect()
+        };
+        let edges: Vec<_> = under
+            .iter()
+            .copied()
+            .filter(|clip| tracks.contains(&clip.track_id))
+            .collect();
+        if edges.is_empty() {
+            return None;
+        }
+        let (a, b) = if head {
+            let a = edges
+                .iter()
+                .map(|clip| clip.start)
+                .fold(f64::NEG_INFINITY, f64::max);
+            (a, t)
+        } else {
+            let b = edges
+                .iter()
+                .map(|clip| clip.end())
+                .fold(f64::INFINITY, f64::min);
+            (t, b)
+        };
+        if b <= a || b - a < 0.5 / project.fps {
+            return None;
+        }
+        let unlocked_tracks: Vec<TrackId> = tracks
+            .into_iter()
+            .filter(|track| !project.is_locked(*track))
+            .collect();
+        Some((a, b, unlocked_tracks))
+    }
+
+    /// Ripple Trim to the playhead (Q/W): takes out the stretch from the
+    /// nearest edit to the playhead on the involved tracks and closes the
+    /// gap, as one undo step labelled `Ripple Trim`. For a head trim (Q)
+    /// returns the playhead's new position (`a`, snapped and clamped), as
+    /// the original seeks there; `None` otherwise or when there is nothing
+    /// to trim (no step recorded).
+    pub fn ripple_trim(
+        &mut self,
+        playhead: f64,
+        selection: &[ClipId],
+        head: bool,
+    ) -> Result<Option<f64>, EditorError> {
+        let playhead = self.finite_time(playhead, "ripple trim time")?;
+        let Some((a, b, tracks)) = self.ripple_trim_range(playhead, selection, head) else {
+            return Ok(None);
+        };
+        self.edit_project(LABEL_RIPPLE_TRIM, |project| {
+            project.ripple_remove(a, b, &tracks);
+            Ok(())
+        })?;
+        if head {
+            Ok(Some(self.snap_time(a).max(0.0)))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Sticky trim: trims the same edge of the clips by `delta` seconds
+    /// while the clips keep their start (a head trim reveals or hides
+    /// content under a fixed start) and neighbours touching their moving
+    /// ends ride along (original `TimelineCanvas.updateStickyTrim`). One
+    /// undo step labelled `Sticky Trim`; returns the delta applied after
+    /// clamping and stopping at blockers.
+    pub fn sticky_trim(
+        &mut self,
+        clips: &[ClipId],
+        edge: Edge,
+        delta: f64,
+    ) -> Result<f64, EditorError> {
+        let delta = self.finite_time(delta, "trim distance")?;
+        if clips.is_empty() {
+            return Ok(0.0);
+        }
+        for clip in clips {
+            self.ensure_editable(*clip)?;
+        }
+        self.edit_project(LABEL_STICKY_TRIM, |project| {
+            project.sticky_trim_group(clips, edge == Edge::Head, delta)
+        })
+    }
+
+    /// Detach Audio (⇧⌘L): breaks the link between the clips and their
+    /// partners (original `EditorModel.detachAudio`). One undo step.
+    pub fn detach_audio(&mut self, clips: &[ClipId]) -> Result<(), EditorError> {
+        self.edit_project(LABEL_DETACH_AUDIO, |project| {
+            project.unlink(clips);
+            Ok(())
+        })
+    }
+
+    /// Freeze Frame (⌥F): splits the video clip (and its links) at the
+    /// playhead, inserts a freeze frame holding that frame for `hold`
+    /// seconds and shifts what follows along (original
+    /// `EditorModel.freezeFrame`). One undo step; returns the new clip.
+    pub fn freeze_frame(
+        &mut self,
+        clip: ClipId,
+        at: f64,
+        hold: f64,
+    ) -> Result<ClipId, EditorError> {
+        let at = self.finite_time(at, "freeze time")?;
+        let hold = finite(hold, "freeze hold")?;
+        self.ensure_editable(clip)?;
+        self.edit_project(LABEL_FREEZE_FRAME, |project| {
+            project.freeze_frame(clip, at, hold)
+        })
+    }
+
+    /// Duplicate (⇧⌘D): copies the selection (and links) right after it,
+    /// keeping the copies linked to each other (original
+    /// `EditorModel.duplicateSelection`). One undo step; returns the copies.
+    pub fn duplicate(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError> {
+        self.edit_project(LABEL_DUPLICATE, |project| project.duplicate_clips(clips))
+    }
+
+    /// Add Text (⌃T): adds a five-second title at the playhead, on the first
+    /// free video spot or a new video track (original
+    /// `EditorModel.addAtPlayhead(.text)`). One undo step; returns the clip.
+    pub fn add_text(&mut self, at: f64) -> Result<ClipId, EditorError> {
+        let at = self.finite_time(at, "text time")?;
+        self.edit_project(LABEL_ADD_TEXT, |project| project.add_text_clip(at))
+    }
+
+    /// Adds a five-second solid at the playhead the way Add Text does.
+    pub fn add_solid(&mut self, at: f64) -> Result<ClipId, EditorError> {
+        let at = self.finite_time(at, "solid time")?;
+        self.edit_project(LABEL_ADD_SOLID, |project| project.add_solid_clip(at))
+    }
+
+    /// Reverse (⌥R): plays the selected clip (and its linked partners)
+    /// backwards, or forwards again (original `EditorModel.reverseSelection`).
+    /// One undo step; returns the clips in the group.
+    pub fn reverse(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError> {
+        self.edit_project(LABEL_REVERSE, |project| project.reverse_clips(clips))
+    }
+
+    // ---- Grades, properties, transitions, speed, fades, equalizer
+
+    /// Sets or clears a clip's colour grade (one undo step).
+    pub fn set_grade(
+        &mut self,
+        clip: ClipId,
+        grade: Option<ColorGrade>,
+    ) -> Result<(), EditorError> {
+        self.ensure_editable(clip)?;
+        self.edit_project(LABEL_SET_GRADE, |project| project.set_grade(clip, grade))
+    }
+
+    /// Clears a clip's grade group: colour grade, hue/saturation and levels.
+    pub fn clear_grade(&mut self, clip: ClipId) -> Result<(), EditorError> {
+        self.ensure_editable(clip)?;
+        self.edit_project(LABEL_CLEAR_GRADE, |project| project.clear_grade(clip))
+    }
+
+    /// The unlocked video/image clips in `clips` that take a colour grade
+    /// (original `EditorModel.gradableSelection`).
+    fn gradable_clips(&self, clips: &[ClipId]) -> Vec<ClipId> {
+        self.project
+            .clips
+            .iter()
+            .filter(|clip| {
+                clips.contains(&clip.id)
+                    && matches!(clip.kind, ClipKind::Video | ClipKind::Image)
+                    && !self.project.is_locked(clip.track_id)
+            })
+            .map(|clip| clip.id)
+            .collect()
+    }
+
+    /// Copy Grade (⇧⌘C): copies the single gradable selected clip's grade
+    /// group onto the editor's clipboard (not an undo step). Returns whether
+    /// something was copied (`canCopyGrade`: exactly one gradable clip).
+    pub fn copy_grade(&mut self, clips: &[ClipId]) -> bool {
+        let gradable = self.gradable_clips(clips);
+        if gradable.len() != 1 {
+            return false;
+        }
+        match self.project.grade_copy_of(gradable[0]) {
+            Ok(copy) => {
+                self.copied_grade = Some(copy);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The grade last copied, if any.
+    pub fn copied_grade(&self) -> Option<&GradeCopy> {
+        self.copied_grade.as_ref()
+    }
+
+    /// Whether Paste Grade can run on `clips` (original `canPasteGrade`).
+    pub fn can_paste_grade(&self, clips: &[ClipId]) -> bool {
+        self.copied_grade.is_some() && !self.gradable_clips(clips).is_empty()
+    }
+
+    /// Paste Grade (⇧⌘V): gives every unlocked video/image clip in `clips`
+    /// the copied grade group (original `EditorModel.pasteGrade`). One undo
+    /// step; returns how many clips changed.
+    pub fn paste_grade(&mut self, clips: &[ClipId]) -> Result<usize, EditorError> {
+        let Some(copy) = self.copied_grade.clone() else {
+            return Ok(0);
+        };
+        self.edit_project(LABEL_PASTE_GRADE, |project| {
+            project.paste_grade(clips, &copy)
+        })
+    }
+
+    /// Copy Properties (⌥⌘C): copies the selection's picture and sound
+    /// clips when the selection is one linked group (original
+    /// `EditorModel.copyProperties`). Returns whether something was copied.
+    pub fn copy_properties(&mut self, clips: &[ClipId]) -> bool {
+        match self.project.copied_properties(clips) {
+            Some(copied) => {
+                self.copied_properties = Some(copied);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The properties last copied, if any.
+    pub fn copied_properties(&self) -> Option<&CopiedProperties> {
+        self.copied_properties.as_ref()
+    }
+
+    /// Whether Paste Properties can run on `clips` (original
+    /// `canPasteProperties`).
+    pub fn can_paste_properties(&self, clips: &[ClipId]) -> bool {
+        self.copied_properties.is_some()
+            && self
+                .project
+                .clips
+                .iter()
+                .any(|clip| clips.contains(&clip.id) && !self.project.is_locked(clip.track_id))
+    }
+
+    /// Paste Properties (⌥⌘V): copies transform, colour, effects, fades and
+    /// volume onto every unlocked clip in `clips` (original
+    /// `EditorModel.pasteProperties`). One undo step; returns how many
+    /// clips changed.
+    pub fn paste_properties(&mut self, clips: &[ClipId]) -> Result<usize, EditorError> {
+        let Some(copied) = self.copied_properties.clone() else {
+            return Ok(0);
+        };
+        self.edit_project(LABEL_PASTE_PROPERTIES, |project| {
+            project.paste_properties(clips, &copied)
+        })
+    }
+
+    /// Add Dissolve (⌘D): puts a transition (a dissolve unless the cut
+    /// already has one) on the selected cut nearest the playhead (original
+    /// `EditorModel.addTransitionAtPlayhead`). One undo step; returns the
+    /// clip whose incoming transition changed.
+    pub fn add_dissolve(
+        &mut self,
+        playhead: f64,
+        selection: &[ClipId],
+    ) -> Result<Option<ClipId>, EditorError> {
+        let playhead = self.finite_time(playhead, "dissolve playhead")?;
+        let Some(target) = self.project.dissolve_target(playhead, selection) else {
+            return Ok(None);
+        };
+        let transition = self
+            .project
+            .clip(target)
+            .and_then(|clip| clip.transition_in.clone())
+            .unwrap_or_default();
+        self.edit_project(LABEL_ADD_DISSOLVE, |project| {
+            project.set_transition(target, Some(transition))
+        })?;
+        Ok(Some(target))
+    }
+
+    /// Sets (or with `None` removes) the transition into a clip from the
+    /// clip before it (original `EditorModel.setTransition`), making room
+    /// for it where the footage is short. One undo step.
+    pub fn set_transition(
+        &mut self,
+        clip: ClipId,
+        transition: Option<Transition>,
+    ) -> Result<(), EditorError> {
+        self.ensure_editable(clip)?;
+        let label = if transition.is_some() {
+            LABEL_SET_TRANSITION
+        } else {
+            LABEL_REMOVE_TRANSITION
+        };
+        self.edit_project(label, |project| project.set_transition(clip, transition))
+    }
+
+    /// Removes the transition into a clip (alias for `set_transition(None)`).
+    pub fn remove_transition(&mut self, clip: ClipId) -> Result<(), EditorError> {
+        self.set_transition(clip, None)
+    }
+
+    /// Sets the playback speed of the clips (and their linked partners),
+    /// keeping each one's footage so its length follows (original
+    /// `EditorModel.setSpeed`). One undo step.
+    pub fn set_speed(
+        &mut self,
+        clips: &[ClipId],
+        speed: f64,
+        sticky: bool,
+    ) -> Result<(), EditorError> {
+        let speed = finite(speed, "speed")?;
+        self.edit_project(LABEL_SPEED, |project| {
+            project.set_speed(clips, speed, sticky)
+        })
+    }
+
+    /// Sets the speed ramp drawn in the inspector on the clips (original
+    /// `EditorModel.setRamp`): `points` are where the ramps start and end as
+    /// fractions of each clip's footage. One undo step.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_ramp(
+        &mut self,
+        clips: &[ClipId],
+        speed: f64,
+        points: (f64, f64, f64, f64),
+        start: f64,
+        end: f64,
+        sticky: bool,
+    ) -> Result<(), EditorError> {
+        let speed = finite(speed, "speed")?;
+        let start = finite(start, "ramp start speed")?;
+        let end = finite(end, "ramp end speed")?;
+        self.edit_project(LABEL_RAMP, |project| {
+            project.set_ramp(clips, speed, points, start, end, sticky)
+        })
+    }
+
+    /// Sets a clip's fades and their curves, clamped inside the clip. One
+    /// undo step.
+    pub fn set_fade(
+        &mut self,
+        clip: ClipId,
+        fade_in: f64,
+        fade_out: f64,
+        in_curve: Option<FadeCurve>,
+        out_curve: Option<FadeCurve>,
+    ) -> Result<(), EditorError> {
+        let fade_in = finite(fade_in, "fade in")?;
+        let fade_out = finite(fade_out, "fade out")?;
+        self.ensure_editable(clip)?;
+        self.edit_project(LABEL_FADES, |project| {
+            project.set_fades(clip, fade_in, fade_out, in_curve, out_curve)
+        })
+    }
+
+    /// Sets or clears a clip's equalizer (original `Clip.eq`). One undo step.
+    pub fn set_eq(&mut self, clip: ClipId, eq: Option<Equalizer>) -> Result<(), EditorError> {
+        self.ensure_editable(clip)?;
+        self.edit_project(LABEL_EQ, |project| project.set_clip_eq(clip, eq))
+    }
+
+    // ---- Levels, gaps, tracks, captions, sequence and export settings
+
+    /// A clip's measured envelope and peak levels in dB from its cached
+    /// waveform (original `AudioLevels.envelopeDB` / `peakDB`); `None`
+    /// without a waveform or for silence.
+    pub fn audio_levels(&self, clip: ClipId) -> Option<(f64, f64)> {
+        let clip = self.project.clip(clip)?;
+        let wave = self.clip_visuals(clip.id).waveform?;
+        let pps = f64::from(wave.peaks_per_second);
+        if pps <= 0.0 {
+            return None;
+        }
+        let s0 = clip.source_start.max(0.0);
+        let s1 = clip.source_start + clip.source_length();
+        let len = wave.max.len().min(wave.min.len());
+        let lo = ((s0 * pps) as usize).min(len);
+        let hi = ((s1 * pps) as usize).min(len);
+        if hi <= lo {
+            return None;
+        }
+        let peak_at = |i: usize| -> f64 {
+            let m = wave.max.get(i).copied().unwrap_or(0.0).abs();
+            let n = wave.min.get(i).copied().unwrap_or(0.0).abs();
+            f64::from(m.max(n))
+        };
+        let mut sum = 0.0_f64;
+        let mut n = 0usize;
+        let mut peak = 0.0_f64;
+        for i in lo..hi {
+            let v = peak_at(i);
+            if v > peak {
+                peak = v;
+            }
+            if v > 0.003 {
+                sum += v * v;
+                n += 1;
+            }
+        }
+        if n == 0 || peak <= 0.0 {
+            return None;
+        }
+        Some((10.0 * (sum / n as f64).log10(), 20.0 * peak.log10()))
+    }
+
+    /// Even Out Audio Levels (original `EditorModel.evenOutLevels`): sets
+    /// the selected audio clips (or every audio clip with none selected) to
+    /// the same typical level, measured from the cached waveforms; clips
+    /// without a waveform are left alone. One undo step when anything moved.
+    pub fn even_out_levels(
+        &mut self,
+        selection: &[ClipId],
+        match_output: bool,
+    ) -> Result<(), EditorError> {
+        let chosen: Vec<ClipId> = self
+            .project
+            .clips
+            .iter()
+            .filter(|c| selection.contains(&c.id) && c.kind == ClipKind::Audio)
+            .map(|c| c.id)
+            .collect();
+        let candidates: Vec<ClipId> = self
+            .project
+            .clips
+            .iter()
+            .filter(|c| {
+                c.kind == ClipKind::Audio
+                    && (chosen.is_empty() || chosen.contains(&c.id))
+                    && !self.project.is_locked(c.track_id)
+            })
+            .map(|c| c.id)
+            .collect();
+        let mut measured = Vec::new();
+        for id in candidates {
+            if let Some((env, peak)) = self.audio_levels(id) {
+                measured.push((id, env, peak));
+            }
+        }
+        if measured.is_empty() {
+            return Ok(());
+        }
+        let gains = self.project.level_gains(&measured, match_output);
+        if gains.is_empty() {
+            return Ok(());
+        }
+        self.edit_project(LABEL_EVEN_OUT, |project| {
+            project.set_audio_levels(&gains);
+            Ok(())
+        })
+    }
+
+    /// Close All Gaps (original `EditorModel.closeAllGaps`): closes gaps on
+    /// the given tracks, or the selected clips' tracks, or every track when
+    /// nothing is selected. One undo step.
+    pub fn close_all_gaps(
+        &mut self,
+        selection: &[ClipId],
+        tracks: Option<&[TrackId]>,
+    ) -> Result<(), EditorError> {
+        let chosen: Vec<TrackId> = match tracks {
+            Some(tracks) => tracks.to_vec(),
+            None => {
+                let selected: Vec<TrackId> = self
+                    .project
+                    .clips
+                    .iter()
+                    .filter(|c| selection.contains(&c.id))
+                    .map(|c| c.track_id)
+                    .collect();
+                if selected.is_empty() {
+                    self.project
+                        .video_tracks
+                        .iter()
+                        .chain(&self.project.audio_tracks)
+                        .map(|t| t.id)
+                        .collect()
+                } else {
+                    selected
+                }
+            }
+        };
+        self.edit_project(LABEL_CLOSE_GAPS, |project| {
+            for track in &chosen {
+                project.close_all_gaps(*track);
+            }
+            Ok(())
+        })
+    }
+
+    /// Deletes the gap around a time on a track (original
+    /// `EditorModel.deleteGap`). One undo step when it moved anything.
+    pub fn delete_gap(&mut self, track: TrackId, at: f64) -> Result<bool, EditorError> {
+        let at = self.finite_time(at, "gap time")?;
+        self.edit_project(
+            LABEL_DELETE_GAP,
+            |project| Ok(project.delete_gap(track, at)),
+        )
+    }
+
+    /// Adds a track of `kind` (original `EditorModel.addTrack`). One undo step.
+    pub fn add_track(&mut self, kind: TrackKind) -> Result<TrackId, EditorError> {
+        self.edit_project(LABEL_ADD_TRACK, |project| Ok(project.add_track(kind)))
+    }
+
+    /// Removes a track and its clips; the last track of a kind stays
+    /// (original `EditorModel.removeTrack`). One undo step.
+    pub fn remove_track(&mut self, track: TrackId) -> Result<(), EditorError> {
+        self.edit_project(LABEL_REMOVE_TRACK, |project| {
+            if project.remove_track(track) {
+                Ok(())
+            } else {
+                Err(EditError::TrackNotFound(track))
+            }
+        })
+    }
+
+    /// Renames a track (original `Track.rename`). One undo step.
+    pub fn rename_track(&mut self, track: TrackId, name: &str) -> Result<(), EditorError> {
+        self.edit_project(LABEL_RENAME_TRACK, |project| {
+            project.rename_track(track, name)
+        })
+    }
+
+    /// Sets a track's gain in dB. One undo step.
+    pub fn set_track_gain(&mut self, track: TrackId, db: f64) -> Result<(), EditorError> {
+        let db = finite(db, "track gain")?;
+        self.edit_project(LABEL_TRACK_GAIN, |project| {
+            project.set_track_gain(track, db)
+        })
+    }
+
+    /// Turns one audio track down while another has sound (original
+    /// `EditorModel.duck`). One undo step.
+    pub fn set_duck(
+        &mut self,
+        track: TrackId,
+        voice: Option<TrackId>,
+        amount: Option<f64>,
+    ) -> Result<(), EditorError> {
+        if let Some(amount) = amount {
+            finite(amount, "duck amount")?;
+        }
+        self.edit_project(LABEL_DUCK, |project| project.set_duck(track, voice, amount))
+    }
+
+    /// The unlocked caption targets for a selection, following the original
+    /// `addCaptions`: with nothing (or everything) picked, the default
+    /// talking clips; otherwise the sound of the picked clips.
+    fn caption_targets_for(&self, selection: &[ClipId]) -> Vec<ClipId> {
+        let project = &self.project;
+        let everything =
+            selection.is_empty() || project.clips.iter().all(|c| selection.contains(&c.id));
+        let talking = project.default_caption_targets();
+        let raw = if everything && !talking.is_empty() {
+            talking
+        } else if everything {
+            project.clips.iter().map(|c| c.id).collect()
+        } else {
+            project.caption_targets(selection)
+        };
+        raw.into_iter()
+            .filter(|id| {
+                project
+                    .clip(*id)
+                    .is_some_and(|c| !project.is_locked(c.track_id))
+            })
+            .collect()
+    }
+
+    /// Whether every caption target of the selection already has captions
+    /// (original `EditorModel.allCaptioned`).
+    pub fn all_captioned(&self, selection: &[ClipId]) -> bool {
+        let targets = self.project.caption_targets(selection);
+        !targets.is_empty()
+            && !self
+                .project
+                .clips
+                .iter()
+                .any(|c| targets.contains(&c.id) && c.captioned != Some(true))
+    }
+
+    /// Whether the Captions menu item is enabled: a selection with sound to
+    /// caption (original `canCaption`, minus the transcript service check).
+    pub fn can_caption(&self, selection: &[ClipId]) -> bool {
+        !selection.is_empty()
+            && !self
+                .project
+                .caption_targets(selection)
+                .into_iter()
+                .filter(|id| {
+                    self.project
+                        .clip(*id)
+                        .is_some_and(|c| !self.project.is_locked(c.track_id))
+                })
+                .collect::<Vec<_>>()
+                .is_empty()
+    }
+
+    /// Clip › Add Captions / Remove Captions (original
+    /// `EditorModel.captionsFromMenu`): removes the captions when every
+    /// picked clip already has them, otherwise adds them to the targets.
+    /// Returns how many clips changed. One undo step when anything changed.
+    pub fn toggle_captions(&mut self, selection: &[ClipId]) -> Result<usize, EditorError> {
+        if !selection.is_empty() && self.all_captioned(selection) {
+            let targets = self.caption_targets_for(selection);
+            if targets.is_empty() {
+                return Ok(0);
+            }
+            let count = targets.len();
+            self.edit_project(LABEL_REMOVE_CAPTIONS, |project| {
+                project.remove_captions(&targets);
+                Ok(())
+            })?;
+            return Ok(count);
+        }
+        let targets = self.caption_targets_for(selection);
+        if targets.is_empty() {
+            return Ok(0);
+        }
+        self.edit_project(LABEL_CAPTIONS, |project| Ok(project.add_captions(&targets)))
+    }
+
+    /// Removes the caption track, every clip's captions and every fix
+    /// (original `EditorModel.removeCaptionTrack`). One undo step.
+    pub fn remove_caption_track(&mut self) -> Result<(), EditorError> {
+        self.edit_project(LABEL_CAPTIONS_TRACK, |project| {
+            project.remove_caption_track();
+            Ok(())
+        })
+    }
+
+    /// Sets what a caption says (original `Project.setCaptionText`). One
+    /// undo step.
+    pub fn set_caption_text(
+        &mut self,
+        block: &editroom_project::CaptionBlock,
+        text: &str,
+    ) -> Result<(), EditorError> {
+        self.edit_project(LABEL_CAPTION_TEXT, |project| {
+            project.set_caption_text(block, text);
+            Ok(())
+        })
+    }
+
+    /// Sets the sequence size and locks the sequence settings (original
+    /// `EditorModel.setSequence`). One undo step.
+    pub fn set_sequence(&mut self, width: u32, height: u32) -> Result<(), EditorError> {
+        self.edit_project(LABEL_SEQUENCE, |project| {
+            project.set_sequence(width, height)
+        })
+    }
+
+    /// The video asset Match Sequence to Clip would use (original
+    /// `EditorModel.matchableAsset`): the first selected video clip's asset
+    /// with a real frame size.
+    pub fn matchable_asset(&self, selection: &[ClipId]) -> Option<AssetId> {
+        self.project
+            .clips
+            .iter()
+            .filter(|c| selection.contains(&c.id) && c.kind == ClipKind::Video)
+            .find_map(|c| {
+                let asset = c.asset_id.and_then(|id| self.project.asset(id))?;
+                (asset.width > 0 && asset.height > 0).then_some(asset.id)
+            })
+    }
+
+    /// Whether the sequence already has this asset's frame size and rate
+    /// (original `EditorModel.sequenceMatches`).
+    pub fn sequence_matches(&self, asset: AssetId) -> bool {
+        let Some(asset) = self.project.asset(asset) else {
+            return false;
+        };
+        asset.width == i64::from(self.project.width)
+            && asset.height == i64::from(self.project.height)
+            && standard_fps(asset.fps) == self.project.fps
+    }
+
+    /// Match Sequence to Clip (original `EditorModel.matchSequence`): sets
+    /// the sequence's frame size and rate to the video's. One undo step.
+    pub fn match_sequence(&mut self, asset: AssetId) -> Result<(), EditorError> {
+        let found = self
+            .project
+            .asset(asset)
+            .cloned()
+            .ok_or(EditorError::Edit(EditError::AssetNotFound(asset)))?;
+        if found.kind != editroom_project::MediaKind::Video || found.width <= 0 || found.height <= 0
+        {
+            return Err(EditorError::Unsupported(format!(
+                "asset {asset} is not a video with a usable frame size"
+            )));
+        }
+        let width = u32::try_from(found.width).map_err(|_| {
+            EditorError::Unsupported("the asset's width is out of range".to_owned())
+        })?;
+        let height = u32::try_from(found.height).map_err(|_| {
+            EditorError::Unsupported("the asset's height is out of range".to_owned())
+        })?;
+        let fps = standard_fps(found.fps);
+        self.edit_project(LABEL_MATCH_SEQUENCE, |project| {
+            project.set_sequence(width, height)?;
+            project.set_fps(fps)
+        })
+    }
+
+    /// Sets the sequence frame rate and locks the settings (original
+    /// `EditorModel.setFPS`). One undo step.
+    pub fn set_fps(&mut self, fps: f64) -> Result<(), EditorError> {
+        let fps = finite(fps, "frame rate")?;
+        self.edit_project(LABEL_FPS, |project| project.set_fps(fps))
+    }
+
+    /// Turns HDR on or off and locks the settings (original `setHDR`). One
+    /// undo step.
+    pub fn set_hdr(&mut self, on: bool) -> Result<(), EditorError> {
+        self.edit_project(LABEL_HDR, |project| {
+            project.set_hdr(on);
+            Ok(())
+        })
+    }
+
+    /// The export settings the render plan and exporter consume.
+    pub fn export_settings(&self) -> &ExportSettings {
+        &self.export_settings
+    }
+
+    /// Replaces the export settings (not part of the undo stack).
+    pub fn set_export_settings(&mut self, settings: ExportSettings) {
+        self.export_settings = settings;
+    }
+
+    /// Sets the export loudness target in LUFS, or clears it (original
+    /// `ExportSettings.loudness`). Refuses a non-finite target.
+    pub fn set_loudness_target(&mut self, target: Option<f64>) -> Result<(), EditorError> {
+        if let Some(t) = target {
+            if !t.is_finite() {
+                return Err(EditorError::Unsupported(format!(
+                    "loudness target is not a number ({t})"
+                )));
+            }
+            self.export_settings.loudness = Some(t);
+        } else {
+            self.export_settings.loudness = None;
+        }
+        Ok(())
+    }
+
+    /// Sets the export true-peak ceiling in dBTP.
+    pub fn set_true_peak(&mut self, db: f64) -> Result<(), EditorError> {
+        if !db.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "true-peak ceiling is not a number ({db})"
+            )));
+        }
+        self.export_settings.true_peak_db = db;
+        Ok(())
+    }
+
+    /// Sets the export output shape and the reframe crop centre (0...1
+    /// across and down), clamped into the frame (original
+    /// `ExportSettings.shape` / `reframe`).
+    pub fn set_reframe(&mut self, shape: ExportShape, reframe: (f64, f64)) {
+        self.export_settings.shape = shape;
+        self.export_settings.reframe = (reframe.0.clamp(0.0, 1.0), reframe.1.clamp(0.0, 1.0));
+    }
+
+    /// Sets an explicit normalized crop rectangle for arbitrary reframes, or
+    /// clears it.
+    pub fn set_export_crop(&mut self, crop: Option<NormalizedCrop>) {
+        self.export_settings.crop = crop;
+    }
+
+    /// Compiles the project into the render IR with the current export
+    /// settings.
+    pub fn render_plan(&self) -> RenderPlan {
+        RenderPlan::compile(&self.project, &self.export_settings)
+    }
+
+    /// Compiles the project into the render IR with the given settings.
+    pub fn render_plan_with(&self, settings: &ExportSettings) -> RenderPlan {
+        RenderPlan::compile(&self.project, settings)
+    }
+
+    /// Clears every marker as one undo step (original `clearMarkers`).
+    pub fn clear_markers(&mut self) {
+        if self.project.markers().is_empty() {
+            return;
+        }
+        let _ = self.edit(LABEL_CLEAR_MARKERS, |project| {
+            project.markers = None;
+            Ok(())
+        });
+    }
+
+    /// A time snapped to the frame grid (original `Project.snapFrame`),
+    /// guarded against a missing frame rate.
+    fn snap_time(&self, t: f64) -> f64 {
+        if self.project.fps > 0.0 && self.project.fps.is_finite() {
+            (t * self.project.fps).round() / self.project.fps
+        } else {
+            t
+        }
     }
 
     // ---- The session duties every edit goes through

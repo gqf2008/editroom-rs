@@ -506,10 +506,10 @@ impl Editor {
         let seq = self.visuals.frame_seq;
         // Owned copies first: `picture_at` borrows the whole editor.
         let Some((clip, asset, path, source_time)) = self.picture_at(t).map(|(clip, asset)| {
-            let source_time = if is_freeze(clip) {
+            let source_time = if clip.is_freeze() {
                 clip.source_start
             } else {
-                clip.source_start + (t - clip.start) * clip.speed
+                clip.source_time_at(t)
             };
             (clip.id, asset.id, asset.url().to_owned(), source_time)
         }) else {
@@ -767,13 +767,6 @@ fn plays_sound(kind: ClipKind, asset_has_audio: bool) -> bool {
         ClipKind::Video => asset_has_audio,
         _ => false,
     }
-}
-
-/// The original keeps the freeze flag in fields this phase carries verbatim.
-fn is_freeze(clip: &editroom_project::Clip) -> bool {
-    clip.other
-        .get("freeze")
-        .is_some_and(|value| value.as_bool() == Some(true))
 }
 
 /// Where a poster is taken from: a tenth of the way in, but never more than
