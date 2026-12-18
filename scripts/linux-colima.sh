@@ -9,7 +9,8 @@
 #
 # Parameters (environment):
 #   COLIMA_HOME  colima profile dir on the external disk (default /Volumes/DataExt/tmp/colima);
-#                rejected if it contains `..` or resolves outside /Volumes/DataExt/
+#                may not exist yet (created, then resolved with pwd -P); rejected if it
+#                contains `..` or resolves outside /Volumes/DataExt/ (or is the root itself)
 #   LINUX_DIR    host dir shared with the VM and the container (default
 #                /Volumes/DataExt/tmp/editroom-linux; same external-dir guard)
 #   CARGO_JOBS   cargo parallelism inside the container for check-only work (default 4)
@@ -159,6 +160,11 @@ run_selftest() {
   write_rc "$dir/extra-rc.txt" "" "" ""
   printf 'stray\t0\t1\tcmd stray\n' >> "$dir/extra-rc.txt"
   check fail unexpected-row   "$dir/extra-rc.txt" "$dir/good-summary.txt"
+  # A legacy/non-tab "rustup_install=N" line in rc.txt must not be silently
+  # accepted (the real script now writes it to rustup-install.rc instead).
+  write_rc "$dir/rustup-rc.txt" "" "" ""
+  printf 'rustup_install=0\n' >> "$dir/rustup-rc.txt"
+  check fail legacy-rustup-line "$dir/rustup-rc.txt" "$dir/good-summary.txt"
   : > "$dir/empty-file.txt"
   check fail empty-file       "$dir/empty-file.txt" "$dir/good-summary.txt"
   check fail missing-file     "$dir/does-not-exist.txt" "$dir/good-summary.txt"
@@ -215,7 +221,9 @@ require_external_dir() { # require_external_dir <name> <path> <must-exist: 0|1>
 }
 
 LINUX_DIR="$(require_external_dir LINUX_DIR "$LINUX_DIR" 0)" || exit 2
-COLIMA_HOME="$(require_external_dir COLIMA_HOME "$COLIMA_HOME" 1)" || exit 2
+# COLIMA_HOME may not exist yet: the guard creates it (mkdir -p) and checks the
+# real path with pwd -P, so a fresh machine reaches the profile-creation branch.
+COLIMA_HOME="$(require_external_dir COLIMA_HOME "$COLIMA_HOME" 0)" || exit 2
 
 export COLIMA_HOME
 export DOCKER_HOST="unix://$COLIMA_HOME/default/docker.sock"
@@ -437,7 +445,9 @@ run_gate() { # run_gate <name> <command...>
 if ! rustup toolchain list 2>/dev/null | grep -q '^1\.100\.0'; then
   rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy \
     > "$logs/rustup-install.log" 2>&1
-  echo "rustup_install=$?" >> "$rc_file"
+  # Keep rc.txt strictly one 4-column row per gate: the rustup result goes to
+  # its own file, not into the gate table.
+  printf '%s\n' "$?" > "$logs/rustup-install.rc"
 fi
 
 run_gate cargo-fetch   cargo fetch
@@ -450,7 +460,7 @@ run_gate gen-media     scripts/gen-test-media.sh --demo
 if command -v xvfb-run > /dev/null 2>&1; then
   run_gate smoke xvfb-run -a scripts/smoke.sh
 else
-  echo "smoke$'\t'127$'\t'0$'\txvfb-run not found" >> "$rc_file"
+  printf 'smoke\t127\t0\txvfb-run not found\n' >> "$rc_file"
 fi
 
 echo "=== editroom-rs Linux verification (colima container) ==="

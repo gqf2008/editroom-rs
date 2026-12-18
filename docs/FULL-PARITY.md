@@ -83,7 +83,7 @@
 
 ## 8. 跨平台与打包
 - [~] Linux 172：真机已连、Rust 1.100.0 安装、project 58 测试通过；workspace 构建被缺 FFmpeg/ALSA 系统开发库阻塞（apt 清单在 docs/PLATFORM.md，未 sudo）；Xvfb 开窗未到达
-- [~] Linux colima 容器（2026-12-18 续做，`scripts/linux-colima.sh` + `docs/evidence/p2/wave3-platform/`）：合并 main 8e4c5fb 后 build/fmt/clippy/clippy-evidence 通过（LGPL-only FFmpeg 8.1.4，tarball sha256 固定；8 门禁裁决含 `--selftest`）；测试 999/1000（run14 为 998/1000，随后修好 `render` kerning 测试口径并在 host 与 Linux 容器验证 `editroom-render --lib` 156/156；剩 1 failed 为 virtiofs 大小写不敏感挂载属性，容器 ext4 单测通过 `linux-colima-test-ext4.log`）；Xvfb 窗口打开并渲染（`linux-xvfb-demo.jpg`，`linux-xvfb-capture.sh` 可复跑）；`scripts/smoke.sh` 仍失败于 GPUI 0.3.0 Linux 未实现 `render_to_image`；`package-linux.sh`/AppImage 未跑
+- [~] Linux colima 容器（2026-12-18 续做，`scripts/linux-colima.sh` + `docs/evidence/p2/wave3-platform/`）：合并 main 8e4c5fb 后 build/fmt/clippy/clippy-evidence 通过（LGPL-only FFmpeg 8.1.4，tarball sha256 固定；8 门禁裁决含 `--selftest`）；测试 999/1000（**推算，未重跑整轮**：run14 为 998/1000，随后修好 `render` kerning 测试口径并在 host 与 Linux 容器验证 `editroom-render --lib` 156/156；剩 1 failed 为 virtiofs 大小写不敏感挂载属性，容器 ext4 单测通过 `linux-colima-test-ext4.log`）；Xvfb 窗口打开并渲染（`linux-xvfb-demo.jpg`，`linux-xvfb-capture.sh` 可复跑）；`scripts/smoke.sh` 仍失败于 GPUI 0.3.0 Linux 未实现 `render_to_image`；`package-linux.sh`/AppImage 未跑
 - [~] Windows：`cargo metadata --filter-platform`、`editroom-project`/`editroom-audio`/`editroom-settings` 的 windows-gnu check 通过；完整 check 停缺 Windows FFmpeg 前缀；静态发现 `spikes/a-video-to-gpui` 用 `libc::rusage`、`locate_ffmpeg` 无 `.exe` 等（`windows-crosscheck.log`）；**未在 Windows 实机验证**，package-windows.ps1 未运行
 - [x] macOS DMG 脚本实跑（6.6MB ad-hoc，包内 headless 导出冒烟通过）；Linux/Windows 脚本与配方（Linux 缺系统库未产出）
 
@@ -100,7 +100,7 @@
 | HDR / Log 源色彩管理、倒放内存 Reverser、HEVC alpha | 未实现 / 回退 | SDR 处理；倒放向后 seek；HEVC alpha 本机 FFmpeg 解不出→不透明回退 |
 | Audio Scrubbing UI / 按拍剪辑 UI / 多标签页 | 未接 UI | 引擎/纯函数/命令表已有；单工程明确 no-op |
 | 真实 whisper/CLIP 模型 | 未运行 | 框架+假 CLI/loopback HTTP 契约+降级已验证；模型不入库 |
-| 跨平台 | Linux 容器已验证 build/test/clippy（918/919）与 Xvfb 渲染，smoke 受 GPUI `render_to_image` 限制；Windows 仅检查 | 见 `docs/PLATFORM.md` §1.5/§2.4；DMG ad-hoc 未公证 |
+| 跨平台 | Linux 容器已验证 build/fmt/clippy/clippy-evidence 与 Xvfb 渲染；测试 999/1000（推算，未重跑整轮：run14 998/1000，kerning 测试修复后 host 与 Linux 容器 `editroom-render --lib` 156/156；唯一余项为 virtiofs 大小写不敏感挂载属性，容器 ext4 单测通过）；smoke 受 GPUI `render_to_image` 限制；Windows 仅交叉检查（未实机验证） | 见 `docs/PLATFORM.md` §1.5/§2.4；DMG ad-hoc 未公证 |
 | 解锁真上屏/可听设备音画同步 | 部分 | `--demo` 壳窗口 screencapture 已拿；真实 editor 窗口与可听设备同步未测 |
 
 ## 11. 已知不可移植 / 降级（明确标注）

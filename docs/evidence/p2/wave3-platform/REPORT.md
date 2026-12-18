@@ -2,7 +2,7 @@
 
 ## 续做记录（2026-12-18 21:35–23:45 CST，team/platform3e；已 `git merge main` 到 8e4c5fb）
 
-### 1. Linux 验证（colima VM + Ubuntu 24.04 容器）— build/两套 clippy 通过；合并 main 后测试 998/1000（run14），修复 render kerning 测试后 999/1000
+### 1. Linux 验证（colima VM + Ubuntu 24.04 容器）— build/两套 clippy 通过；合并 main 后测试 998/1000（run14），修复 render kerning 测试后 999/1000（推算，未重跑整轮）
 
 **环境**：colima 0.10.1（macOS Virtualization.framework；profile **4 vCPU / 6 GiB / 20 GiB root + 40 GiB 数据盘**，
 profile 缺失时脚本用 `colima start --cpu 4 --memory 6 --disk 40` 创建，已存在则复用）；VM 数据在**外盘**

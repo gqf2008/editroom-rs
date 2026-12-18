@@ -139,8 +139,10 @@ remote_status=$?
 
 ymax="$(awk -F= '/lavfi\.signalstats\.YMAX=/ {print $2; exit}' "$raw_log")"
 yavg="$(awk -F= '/lavfi\.signalstats\.YAVG=/ {print $2; exit}' "$raw_log")"
+window_found="$(awk -F= '/^window_found=/ {print $2; exit}' "$raw_log")"
 verdict="FAIL"
-if [ -f "$png" ] && [ -n "$ymax" ] && awk -v y="$ymax" 'BEGIN { exit !(y >= 32) }'; then
+if [ "$window_found" = "1" ] && [ -f "$png" ] && [ -n "$ymax" ] \
+    && awk -v y="$ymax" 'BEGIN { exit !(y >= 32) }'; then
   verdict="NON-BLANK"
 fi
 
@@ -164,14 +166,14 @@ log="$out_dir/linux-xvfb-capture.log"
   cat "$raw_log"
   echo
   echo "--- summary ---"
-  echo "window: $(grep -m1 '^window_found=' "$raw_log" || echo 'window_found=?')"
+  echo "window: window_found=${window_found:-?} (must be 1 for a non-blank verdict)"
   echo "image: xvfb-root.png ${dims}, $(stat -f %z "$png" 2>/dev/null || echo 0) bytes"
-  echo "signalstats: YMAX=${ymax:-?} YAVG=${yavg:-?} (non-blank requires YMAX >= 32)"
+  echo "signalstats: YMAX=${ymax:-?} YAVG=${yavg:-?} (non-blank requires window_found=1 and YMAX >= 32)"
   echo "1600px JPEG for the record: $(basename "$jpg") ($(stat -f %z "$jpg" 2>/dev/null || echo 0) bytes)"
   echo "verdict: $verdict"
 } > "$log"
 
-echo "linux-xvfb-capture: window=$(grep -m1 '^window_found=' "$raw_log" || echo 'window_found=?') YMAX=${ymax:-?} YAVG=${yavg:-?} -> $verdict ($log)"
+echo "linux-xvfb-capture: window_found=${window_found:-?} YMAX=${ymax:-?} YAVG=${yavg:-?} -> $verdict ($log)"
 if [ "$remote_status" -ne 0 ] || [ "$verdict" != "NON-BLANK" ]; then
   echo "linux-xvfb-capture: FAILED" >&2
   exit 1
