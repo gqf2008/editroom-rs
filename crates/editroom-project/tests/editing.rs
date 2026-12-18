@@ -43,13 +43,8 @@ fn clip(
         asset_id,
         start,
         duration,
-        source_start: 0.0,
-        speed: 1.0,
-        gain_db: 0.0,
-        fade_in: 0.0,
-        fade_out: 0.0,
         link_id,
-        other: BTreeMap::new(),
+        ..Clip::default()
     }
 }
 
@@ -201,10 +196,10 @@ fn split_makes_two_pieces_with_reset_fades_and_source() {
     base.speed = 2.0;
     base.fade_in = 3.0;
     base.fade_out = 4.0;
-    base.other.insert(
-        "grade".to_string(),
-        serde_json::json!({"look": "filmPrint"}),
-    );
+    base.grade = Some(editroom_project::ColorGrade {
+        look: Some("Film print".into()),
+        ..Default::default()
+    });
     let left_id = base.id;
     project.clips.push(base);
 
@@ -220,8 +215,9 @@ fn split_makes_two_pieces_with_reset_fades_and_source() {
     // sourceStart follows the speed: 2 + (4 - 0) * 2 = 10.
     assert_eq!(right.source_start, 10.0);
     assert_eq!(left.source_start, 2.0);
-    // Unmodelled fields carry over to both pieces.
-    assert_eq!(right.other.get("grade"), left.other.get("grade"));
+    // The grade carries over to both pieces.
+    assert_eq!(right.grade, left.grade);
+    assert!(right.grade.is_some());
 }
 
 #[test]
@@ -445,9 +441,7 @@ fn trim_enforces_minimum_length_and_source_bounds() {
     // doesn't move sourceStart.
     let mut frozen = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 5.0, None);
     frozen.source_start = 3.0;
-    frozen
-        .other
-        .insert("freeze".to_string(), serde_json::json!(true));
+    frozen.freeze = Some(true);
     let frozen_id = frozen.id;
     project.clips.push(frozen);
     project
@@ -462,9 +456,15 @@ fn trim_enforces_minimum_length_and_source_bounds() {
 
     // A speed-ramped clip refuses to trim.
     let mut ramped = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 5.0, None);
-    ramped
-        .other
-        .insert("ramp".to_string(), serde_json::json!({"speed": 2}));
+    ramped.ramp = Some(editroom_project::SpeedRamp {
+        in_from: 0.0,
+        in_to: 1.0,
+        out_from: 4.0,
+        out_to: 5.0,
+        start_speed: 2.0,
+        end_speed: 2.0,
+        other: Default::default(),
+    });
     let ramped_id = ramped.id;
     project.clips.push(ramped);
     assert!(matches!(
@@ -735,9 +735,7 @@ fn trim_head_never_starts_an_image_or_freeze_before_zero() {
     let image = clip(v1, ClipKind::Image, None, 0.0, 5.0, None);
     let mut frozen = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 5.0, None);
     frozen.source_start = 3.0;
-    frozen
-        .other
-        .insert("freeze".to_string(), serde_json::json!(true));
+    frozen.freeze = Some(true);
     let (image_id, frozen_id) = (image.id, frozen.id);
     project.clips.push(image);
     project.clips.push(frozen);

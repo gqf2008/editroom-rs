@@ -46,12 +46,8 @@ fn clip(
         start,
         duration,
         source_start,
-        speed: 1.0,
-        gain_db: 0.0,
-        fade_in: 0.0,
-        fade_out: 0.0,
         link_id: link,
-        other: Default::default(),
+        ..Clip::default()
     }
 }
 

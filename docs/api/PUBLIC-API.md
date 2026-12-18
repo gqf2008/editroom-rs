@@ -544,30 +544,53 @@ pub use mixer::
  pub const fn none() -> CommandOutcome
  pub const fn playhead(at: f64) -> CommandOutcome
  pub const fn shell(request: ShellRequest) -> CommandOutcome
+ pub const fn tab(step: TabStep) -> CommandOutcome
  pub fn active_export(&self) -> Option<&ExportJob>
+ pub fn add_dissolve(
  pub fn add_marker(&mut self, t: f64, name: impl Into<String>) -> Result<Marker, EditorError>
+ pub fn add_solid(&mut self, at: f64) -> Result<ClipId, EditorError>
+ pub fn add_text(&mut self, at: f64) -> Result<ClipId, EditorError>
+ pub fn add_track(&mut self, kind: TrackKind) -> Result<TrackId, EditorError>
+ pub fn all_captioned(&self, selection: &[ClipId]) -> bool
  pub fn append_to_timeline(
+ pub fn audio_levels(&self, clip: ClipId) -> Option<(f64, f64)>
  pub fn backend(&self) -> Option<VideoBackend>
  pub fn begin_group(
  pub fn begin(clip: ClipId, edge: Edge, pointer_time: f64) -> TrimDrag
+ pub fn can_caption(&self, selection: &[ClipId]) -> bool
+ pub fn can_paste_grade(&self, clips: &[ClipId]) -> bool
+ pub fn can_paste_properties(&self, clips: &[ClipId]) -> bool
  pub fn cancel(&self)
+ pub fn clear_grade(&mut self, clip: ClipId) -> Result<(), EditorError>
  pub fn clear_in_out(&mut self)
+ pub fn clear_markers(&mut self)
  pub fn clip_rect(&self, clip: &ClipRow) -> Option<Rect>
  pub fn clip_visuals(&self, clip: ClipId) -> ClipVisuals<'_>
  pub fn clip(&self) -> ClipId
  pub fn clip(&self) -> Option<ClipId>
+ pub fn close_all_gaps(
  pub fn contains(&self, x: f64, y: f64) -> bool
+ pub fn copied_grade(&self) -> Option<&GradeCopy>
+ pub fn copied_properties(&self) -> Option<&CopiedProperties>
+ pub fn copy_grade(&mut self, clips: &[ClipId]) -> bool
+ pub fn copy_properties(&mut self, clips: &[ClipId]) -> bool
+ pub fn delete_gap(&mut self, track: TrackId, at: f64) -> Result<bool, EditorError>
  pub fn delete_marker(&mut self, id: MarkerId)
  pub fn delete(&mut self, clips: &[ClipId], ripple: bool) -> Result<(), EditorError>
+ pub fn detach_audio(&mut self, clips: &[ClipId]) -> Result<(), EditorError>
+ pub fn duplicate(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn edge(&self) -> Edge
  pub fn empty() -> Editor
  pub fn end(&self) -> f64
+ pub fn even_out_levels(
+ pub fn export_settings(&self) -> &ExportSettings
  pub fn finish_group(self, timeline: &TimelineSnapshot) -> Vec<TrimEdit>
  pub fn finish_save(&mut self, prepared: SavePrepared)
  pub fn finish(self) -> Option<TrimEdit>
  pub fn for_timeline(
  pub fn frame(&self) -> Option<&StillFrame>
  pub fn frame(&self) -> Option<Arc<BgraFrame>>
+ pub fn freeze_frame(
  pub fn group(&self) -> &[ClipId]
  pub fn history(&self) -> &History
  pub fn import_probed(
@@ -580,13 +603,18 @@ pub use mixer::
  pub fn kind(&self) -> TrimKind
  pub fn last_job_error(&self) -> Option<&JobError>
  pub fn library(&self) -> Vec<LibraryItem<'_>>
+ pub fn match_sequence(&mut self, asset: AssetId) -> Result<(), EditorError>
+ pub fn matchable_asset(&self, selection: &[ClipId]) -> Option<AssetId>
  pub fn missing_assets(&self) -> Vec<AssetId>
+ pub fn move_clips_with(
  pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError>
  pub fn new(video_track: usize, audio_track: usize) -> TimelineTarget
  pub fn open(path: &Path) -> Result<Editor, EditorError>
  pub fn open(project: &Project, options: PlayerOptions) -> Result<Playback, EditorError>
  pub fn options(&self) -> PlayerOptions
  pub fn output(&self) -> &Path
+ pub fn paste_grade(&mut self, clips: &[ClipId]) -> Result<usize, EditorError>
+ pub fn paste_properties(&mut self, clips: &[ClipId]) -> Result<usize, EditorError>
  pub fn path(&self) -> &Path
  pub fn pause(&self)
  pub fn pending_jobs(&self) -> usize
@@ -599,19 +627,46 @@ pub use mixer::
  pub fn project(&self) -> &Project
  pub fn redo(&mut self) -> bool
  pub fn relink(&mut self, asset: AssetId, path: &Path) -> Result<(), EditorError>
+ pub fn remove_caption_track(&mut self) -> Result<(), EditorError>
+ pub fn remove_track(&mut self, track: TrackId) -> Result<(), EditorError>
+ pub fn remove_transition(&mut self, clip: ClipId) -> Result<(), EditorError>
+ pub fn rename_track(&mut self, track: TrackId, name: &str) -> Result<(), EditorError>
+ pub fn render_plan_with(&self, settings: &ExportSettings) -> RenderPlan
+ pub fn render_plan(&self) -> RenderPlan
  pub fn request_filmstrip(&mut self, clip: ClipId, max_frames: usize, height: u32)
  pub fn request_frame(&mut self, t: f64)
  pub fn request_thumbnail(&mut self, asset: AssetId, max_width: u32)
  pub fn request_waveform(&mut self, clip: ClipId, peaks_per_second: u32)
  pub fn result(&self) -> Option<&Result<ExportReport, EditorError>>
+ pub fn reverse(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn revision(&self) -> u64
+ pub fn ripple_trim_range(
+ pub fn ripple_trim(
  pub fn row_at(&self, y: f64) -> Option<&RowGeometry>
  pub fn save(&mut self, path: &Path) -> Result<(), EditorError>
  pub fn seek(&self, to: Duration)
+ pub fn sequence_matches(&self, asset: AssetId) -> bool
+ pub fn set_caption_text(
  pub fn set_clip_gain(&mut self, clip: ClipId, db: f64) -> Result<(), EditorError>
- pub fn set_in_point(&mut self, t: Option<f64>)
- pub fn set_out_point(&mut self, t: Option<f64>)
+ pub fn set_duck(
+ pub fn set_eq(&mut self, clip: ClipId, eq: Option<Equalizer>) -> Result<(), EditorError>
+ pub fn set_export_crop(&mut self, crop: Option<NormalizedCrop>) -> Result<(), EditorError>
+ pub fn set_export_settings(&mut self, settings: ExportSettings) -> Result<(), EditorError>
+ pub fn set_fade(
+ pub fn set_fps(&mut self, fps: f64) -> Result<(), EditorError>
+ pub fn set_grade(
+ pub fn set_hdr(&mut self, on: bool) -> Result<(), EditorError>
+ pub fn set_in_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
+ pub fn set_loudness_target(&mut self, target: Option<f64>) -> Result<(), EditorError>
+ pub fn set_out_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
+ pub fn set_ramp(
+ pub fn set_reframe(
+ pub fn set_sequence(&mut self, width: u32, height: u32) -> Result<(), EditorError>
+ pub fn set_speed(
+ pub fn set_track_gain(&mut self, track: TrackId, db: f64) -> Result<(), EditorError>
  pub fn set_track_switch(
+ pub fn set_transition(
+ pub fn set_true_peak(&mut self, db: Option<f64>) -> Result<(), EditorError>
  pub fn snap_within(&self, t: f64, targets: &[f64], pixels: f64) -> Option<(f64, f64)>
  pub fn snap(&self, t: f64, targets: &[f64]) -> Option<(f64, f64)>
  pub fn split_at(&mut self, t: f64, selection: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
@@ -619,11 +674,13 @@ pub use mixer::
  pub fn start_export_with(
  pub fn start_export(&mut self, output: PathBuf) -> Result<ExportJob, EditorError>
  pub fn stats(&self) -> PlayerStats
+ pub fn sticky_trim(
  pub fn stop(&self)
  pub fn sync_timeline(&mut self, project: &Project) -> Result<(), EditorError>
  pub fn time(&self, x: f64) -> f64
  pub fn timeline_snapshot(&self) -> TimelineSnapshot
  pub fn title(&self) -> &str
+ pub fn toggle_captions(&mut self, selection: &[ClipId]) -> Result<usize, EditorError>
  pub fn trim_group(&mut self, clips: &[ClipId], edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn undo(&mut self) -> bool
@@ -637,6 +694,7 @@ pub use mixer::
  pub(crate) fn from_frames(frames: Vec<BgraFrame>, max_frames: usize, height: u32) -> Filmstrip
  pub(crate) fn invalidate_asset(&mut self, asset: AssetId)
  pub(crate) fn new() -> Visuals
+ pub(crate) fn put_waveform_for_test(
  pub(crate) fn shutdown(&mut self, deadline: Instant)
  pub(crate) fn shutdown(&self, deadline: Instant)
  pub(crate) fn start(results: Sender<JobResult>) -> Pool
@@ -672,6 +730,7 @@ pub const RANGE_EDGE_HIT_HALF_WIDTH: f64
 pub const ROW_GAP: f64
 pub const RULER_HEIGHT: f64
 pub const SNAP_PIXELS: f64
+pub const STANDARD_FRAME_RATES: [f64; 11]
 pub const THUMBNAIL_WIDTH: u32
 pub const VIDEO_AUDIO_DIVIDER_HEIGHT: f64
 pub enum Edge
@@ -679,6 +738,7 @@ pub enum EditorError
 pub enum HitTarget
 pub enum MenuLocation
 pub enum ShellRequest
+pub enum TabStep
 pub enum TrackSwitch
 pub enum TrimKind
 pub fn all_shortcuts() -> impl Iterator<Item
@@ -706,6 +766,7 @@ pub fn selectable_group(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<Cl
 pub fn snap_frame(fps: f64, t: f64) -> f64
 pub fn snap_targets(timeline: &TimelineSnapshot, excluding: &[ClipId]) -> Vec<f64>
 pub fn snapshot(project: &Project) -> TimelineSnapshot
+pub fn standard_fps(fps: f64) -> f64
 pub mod commands;
 pub mod document;
 pub mod error;
@@ -959,104 +1020,398 @@ pub(crate) struct TransportClock
 
 ## editroom-project
 
+ pub const ALL: [EqualizerPreset; 5]
+ pub const ALL: [HueRange; 7]
+ pub const ATTACK: f64
+ pub const BLACK: Rgba
+ pub const DB_RANGE: (f64, f64)
+ pub const LOUDNESS_TARGETS: [Option<f64>; 4]
+ pub const MAX_CHARS: usize
+ pub const MAX_SECONDS: f64
+ pub const MIDTONE_RANGE: (f64, f64)
+ pub const PAUSE: f64
+ pub const RELEASE: f64
+ pub const RUMBLE_HZ: f64
+ pub const RUMBLE_Q: f64
+ pub const SCALE_RANGE: (f64, f64)
+ pub const SIZE_RANGE: (f64, f64)
+ pub const TRACKING_RANGE: (f64, f64)
+ pub const WHITE: Rgba
+ pub fn across(&self) -> f64
+ pub fn active(&self) -> bool
+ pub fn add_captions(&mut self, ids: &[ClipId]) -> usize
  pub fn add_marker(&mut self, t: f64, name: impl Into<String>) -> Result<Marker, EditError>
+ pub fn add_solid_clip(&mut self, at: f64) -> Result<ClipId, EditError>
+ pub fn add_text_clip(&mut self, at: f64) -> Result<ClipId, EditError>
+ pub fn add_track(&mut self, kind: TrackKind) -> TrackId
+ pub fn alignment(&self) -> CaptionAlign
+ pub fn amount(&self, u: f64) -> f64
  pub fn append_asset(
+ pub fn apply(self, x: f64) -> f64
+ pub fn asset_of(&self, clip: &Clip) -> Option<&MediaAsset>
  pub fn asset(&self, id: crate::AssetId) -> Option<&MediaAsset>
+ pub fn at(&self, u: f64) -> Option<ClipTransform>
+ pub fn audio_crossfade(&self, clip: &Clip) -> AudioCrossfade
+ pub fn axis_reach(&self) -> f64
+ pub fn bands(&self) -> [EqualizerBand; 3]
+ pub fn blocks_for_clip(
+ pub fn blocks(
  pub fn can_redo(&self) -> bool
+ pub fn can_remove_effects(&self, selection: &[ClipId]) -> bool
+ pub fn can_reset_properties(&self, selection: &[ClipId]) -> bool
  pub fn can_undo(&self) -> bool
+ pub fn caption_targets(&self, ids: &[ClipId]) -> Vec<ClipId>
+ pub fn captioned_clips(&self) -> Vec<&Clip>
+ pub fn carried(&self, edited: &BTreeMap<ClipId, Clip>) -> BTreeMap<ClipId, Clip>
+ pub fn ceiling_db(&self) -> f64
+ pub fn clamp_fades(&mut self)
+ pub fn clamp_offsets(&mut self)
+ pub fn clamped_axis(&self, v: f64) -> f64
+ pub fn clamped(mut self) -> Equalizer
+ pub fn clear_grade(&mut self, clip_id: ClipId) -> Result<(), EditError>
  pub fn clip_at(&self, track_id: crate::TrackId, t: f64) -> Option<&Clip>
+ pub fn clip_default() -> Rgba
+ pub fn clip_name(&self, clip: &Clip) -> String
  pub fn clip(&self, id: crate::ClipId) -> Option<&Clip>
  pub fn clips_on(&self, track_id: crate::TrackId) -> Vec<&Clip>
+ pub fn close_all_gaps(&mut self, track: TrackId)
+ pub fn colour(&self) -> f64
+ pub fn compile(project: &Project, settings: &ExportSettings) -> RenderPlan
+ pub fn copied_properties(&self, selection: &[ClipId]) -> Option<CopiedProperties>
+ pub fn covered(&self) -> Vec<f64>
+ pub fn crop_window(&self, width: u32, height: u32) -> NormalizedCrop
+ pub fn cropped(&self, range: (f64, f64)) -> crate::Project
+ pub fn crops(&self, width: u32, height: u32) -> bool
+ pub fn default_caption_targets(&self) -> Vec<ClipId>
+ pub fn delete_gap(&mut self, track: TrackId, at: f64) -> bool
  pub fn delete_marker(&mut self, id: Uuid)
  pub fn delete(&mut self, ids: &[ClipId]) -> Result<(), EditError>
+ pub fn deserialize<'de, D, T>(
  pub fn deserialize<'de, D: Deserializer<'de>>(
+ pub fn dissolve_target(&self, playhead: f64, selection: &[ClipId]) -> Option<ClipId>
+ pub fn drawn(
+ pub fn drop_shadow(&self) -> Option<TextShadow>
+ pub fn duplicate_clips(&mut self, ids: &[ClipId]) -> Result<Vec<ClipId>, EditError>
  pub fn duration(&self) -> f64
+ pub fn edit_points(&self) -> Vec<f64>
  pub fn end_of_track(&self, track_id: crate::TrackId) -> f64
  pub fn end(&self) -> f64
+ pub fn equalizer_spans(&self) -> BTreeMap<TrackId, Vec<EqualizerSpan>>
+ pub fn equalizer(self) -> Equalizer
+ pub fn extremes(&self, mid: f64) -> (f64, f64)
+ pub fn fade_gain_at(&self, t: f64) -> f64
+ pub fn file_extension(&self) -> &'static str
+ pub fn file_time_at(&self, t: f64, file_length: f64) -> f64
+ pub fn fills(&self) -> bool
+ pub fn first_free_video_spot(&self, from: f64, duration: f64) -> Option<(TrackId, f64)>
+ pub fn fit(&mut self, length: f64)
+ pub fn fits(&self, changed: &BTreeMap<ClipId, Clip>) -> bool
+ pub fn frame_at(&self, t: f64) -> FramePlan
+ pub fn frame_index(&self, index: u64) -> FramePlan
+ pub fn frame_layer(&self, t: f64) -> FrameLayer
+ pub fn free_track(&self, kind: TrackKind, start: f64, duration: f64) -> Option<TrackId>
+ pub fn freeze_frame(
+ pub fn from_clip(clip: &crate::model::Clip) -> SourceClock
  pub fn from_json(json: &str) -> Result<Project, EditError>
+ pub fn from_key(key: &str) -> Option<BlendMode>
+ pub fn gain_at(&self, t: f64, spans: &[(f64, f64)]) -> f64
+ pub fn gain_at(&self, t: f64) -> f64
+ pub fn gamma(&self) -> f64
+ pub fn gap_on(&self, track: TrackId, t: f64) -> Option<(f64, f64)>
+ pub fn grade_copy_of(&self, clip_id: ClipId) -> Result<GradeCopy, EditError>
+ pub fn has_any(&self) -> bool
+ pub fn has_cube_look(&self) -> bool
+ pub fn has_grade(&self) -> bool
+ pub fn head_room(&self, clip: &Clip) -> f64
+ pub fn hue(self) -> Option<f64>
+ pub fn id(&self) -> String
+ pub fn in_curve(&self) -> FadeCurve
  pub fn is_audible(&self, track: &Track) -> bool
+ pub fn is_bold(&self) -> bool
+ pub fn is_captioned(&self) -> bool
+ pub fn is_empty(&self) -> bool
+ pub fn is_finite(&self) -> bool
+ pub fn is_freeze(&self) -> bool
+ pub fn is_graded(&self) -> bool
+ pub fn is_identity(&self) -> bool
  pub fn is_locked(&self, track_id: crate::TrackId) -> bool
+ pub fn is_neutral(&self) -> bool
+ pub fn is_none(&self) -> bool
+ pub fn is_ramped(&self) -> bool
+ pub fn is_reversed(&self) -> bool
+ pub fn is_transformable(&self) -> bool
+ pub fn is_zero(&self) -> bool
+ pub fn keeps_log(&self) -> bool
+ pub fn key(self) -> String
+ pub fn label(self) -> &'static str
  pub fn labels(&self) -> impl Iterator<Item
+ pub fn level_gains(
+ pub fn level_offset(level: f64) -> f64
  pub fn limit(&self) -> usize
  pub fn load(path: impl AsRef<Path>) -> Result<Project, EditError>
+ pub fn look_label(&self) -> String
+ pub fn make_room_for_transitions(&mut self, ids: &[ClipId])
+ pub fn marker_list(&self) -> Vec<&Marker>
  pub fn markers(&self) -> &[Marker]
+ pub fn mid_point(&self) -> f64
+ pub fn mid_range(&self) -> (f64, f64)
+ pub fn midtones_at(&self, x: f64) -> Option<f64>
+ pub fn mirrored(&self, length: f64) -> SpeedRamp
+ pub fn mix(&self) -> (f64, f64)
+ pub fn move_clips(
  pub fn new() -> History
+ pub fn new(bass: f64, mid: f64, treble: f64, cut_rumble: bool) -> Equalizer
  pub fn new(kind: TrackKind) -> Track
  pub fn new(time: f64, name: impl Into<String>) -> Marker
  pub fn new(width: u32, height: u32, fps: f64) -> Project
+ pub fn next_touching<'a>(&'a self, clip: &Clip) -> Option<&'a Clip>
+ pub fn offset(&self, scale: f64) -> (f64, f64)
+ pub fn offset(&self) -> (f64, f64, f64)
+ pub fn out_curve(&self) -> FadeCurve
+ pub fn paste_grade(&mut self, ids: &[ClipId], copy: &GradeCopy) -> Result<usize, EditError>
+ pub fn paste_properties(
+ pub fn placed_clips(&self, clips: &[Clip], offset: f64) -> Result<Vec<Clip>, EditError>
+ pub fn play_range(&self) -> Option<(f64, f64)>
+ pub fn playback_window(&self) -> (f64, f64, f64, f64)
+ pub fn plays_backwards(&self) -> bool
+ pub fn plays_source(&self) -> bool
+ pub fn preset(&self) -> Option<EqualizerPreset>
+ pub fn previous_touching<'a>(&'a self, clip: &Clip) -> Option<&'a Clip>
+ pub fn progress(&self, t: f64) -> f64
+ pub fn pull_left(&mut self, track: TrackId, from: f64, by: f64) -> f64
  pub fn push(&mut self, project: &Project, label: impl Into<String>)
  pub fn redo(&mut self, project: &mut Project) -> Option<&str>
+ pub fn remove_caption_track(&mut self)
+ pub fn remove_captions(&mut self, ids: &[ClipId])
+ pub fn remove_effects(&mut self, selection: &[ClipId])
+ pub fn remove_track(&mut self, id: TrackId) -> bool
+ pub fn rename_track(&mut self, track_id: TrackId, name: &str) -> Result<(), EditError>
+ pub fn rename(&mut self, new_name: &str)
+ pub fn render_size(&self, width: u32, height: u32) -> (u32, u32)
+ pub fn reset_properties(&mut self, selection: &[ClipId])
  pub fn resolve_moved_media(&mut self, project_dir: impl AsRef<Path>) -> usize
+ pub fn resolve_overlaps(&mut self, keeping: &[ClipId])
+ pub fn resting_across(align: CaptionAlign) -> f64
+ pub fn retime(
+ pub fn retime(&mut self, ids: &[ClipId], sticky: bool, change: impl Fn(&mut Clip))
+ pub fn reveals(&self) -> bool
+ pub fn reverse_clips(&mut self, ids: &[ClipId]) -> Result<Vec<ClipId>, EditError>
  pub fn ripple_delete(&mut self, ids: &[ClipId]) -> Result<(), EditError>
+ pub fn ripple_remove(&mut self, from: f64, to: f64, tracks: &[TrackId])
  pub fn save(&self, path: impl AsRef<Path>) -> Result<(), EditError>
+ pub fn scaled(&self, from: f64, to: f64) -> AxisMove
+ pub fn scaled(&self, from: f64, to: f64) -> ZoomMove
+ pub fn serialize<S, T>(
  pub fn serialize<S: Serializer>(uuid: &Option<Uuid>, serializer: S) -> Result<S::Ok, S::Error>
+ pub fn set_audio_levels(&mut self, gains: &[(ClipId, f64)])
+ pub fn set_caption_text(&mut self, block: &CaptionBlock, text: &str)
+ pub fn set_clip_eq(&mut self, clip_id: ClipId, eq: Option<Equalizer>) -> Result<(), EditError>
  pub fn set_clip_gain(&mut self, clip_id: ClipId, db: f64) -> Result<(), EditError>
+ pub fn set_duck(
+ pub fn set_fades(
+ pub fn set_fps(&mut self, fps: f64) -> Result<(), EditError>
+ pub fn set_grade(
+ pub fn set_hdr(&mut self, on: bool)
  pub fn set_hidden(&mut self, track_id: TrackId, hidden: bool) -> Result<(), EditError>
  pub fn set_in_point(&mut self, t: Option<f64>)
  pub fn set_locked(&mut self, track_id: TrackId, locked: bool) -> Result<(), EditError>
  pub fn set_muted(&mut self, track_id: TrackId, muted: bool) -> Result<(), EditError>
  pub fn set_out_point(&mut self, t: Option<f64>)
+ pub fn set_ramp(
+ pub fn set_reversed_from(
+ pub fn set_sequence(&mut self, width: u32, height: u32) -> Result<(), EditError>
  pub fn set_solo(&mut self, track_id: TrackId, solo: bool) -> Result<(), EditError>
+ pub fn set_speed(&mut self, ids: &[ClipId], speed: f64, sticky: bool) -> Result<(), EditError>
+ pub fn set_track_gain(&mut self, track_id: TrackId, db: f64) -> Result<(), EditError>
+ pub fn set_transition(
+ pub fn shift(&mut self, d: f64, length: f64)
+ pub fn shift(&self, range: HueRange) -> HueShift
+ pub fn shifted(&self, d: f64) -> SpeedRamp
+ pub fn shows_outline(&self) -> bool
+ pub fn shows_shadow(&self) -> bool
  pub fn snap_frame(&self, t: f64) -> f64
+ pub fn snap_targets(&self, excluding: &[ClipId]) -> Vec<f64>
+ pub fn source_after(&self, s0: f64, dt: f64, mid: f64) -> f64
+ pub fn source_at(&self, t: f64) -> f64
+ pub fn source_length(&self) -> f64
+ pub fn source_limit(&self, clip: &Clip) -> Option<f64>
+ pub fn source_time_at(&self, t: f64) -> f64
+ pub fn span(&self, s0: f64, s1: f64, mid: f64) -> f64
+ pub fn speed_at_source(&self, s: f64) -> f64
+ pub fn speed_at(&self, s: f64, mid: f64) -> f64
+ pub fn speed_range(&self) -> (f64, f64)
  pub fn split_at_playhead(
  pub fn split(&mut self, clip_id: ClipId, t: f64) -> Result<Vec<ClipId>, EditError>
  pub fn stamp_relative_paths(&mut self, project_dir: impl AsRef<Path>)
+ pub fn start_scale(&self) -> f64
+ pub fn start_time(&self, length: f64) -> f64
+ pub fn starter(mode: ZoomMode, from: f64, length: f64) -> AxisMove
+ pub fn starter(mode: ZoomMode, length: f64) -> ZoomMove
+ pub fn sticky_trim_group(
+ pub fn tail_room(&self, clip: &Clip) -> f64
+ pub fn tallness(self) -> Option<f64>
+ pub fn target_time(&self, length: f64) -> f64
+ pub fn text(&self) -> String
+ pub fn timeline_span(&self, from: f64, to: f64) -> f64
+ pub fn timeline_span(&self, s0: f64, s1: f64) -> f64
+ pub fn title(self) -> &'static str
  pub fn to_json(&self) -> Result<String, EditError>
  pub fn track_index(&self, track_id: crate::TrackId) -> Option<(TrackKind, usize)>
  pub fn track_kind(&self) -> TrackKind
  pub fn track_kind(self) -> TrackKind
  pub fn track(&self, id: crate::TrackId) -> Option<&Track>
+ pub fn transition_plan_between(
+ pub fn transition_plan(&self, clip: &Clip) -> TransitionPlan
+ pub fn transition_span(&self, a: &Clip, b: &Clip) -> Option<TransitionSpan>
+ pub fn trim_blockers(&self, changed: &BTreeMap<ClipId, Clip>) -> Vec<(ClipId, bool)>
  pub fn trim_group_head(&mut self, clip_ids: &[ClipId], to: f64) -> Result<(), EditError>
  pub fn trim_group_tail(&mut self, clip_ids: &[ClipId], to: f64) -> Result<(), EditError>
+ pub fn trim_head_to(&mut self, t: f64)
  pub fn trim_head(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError>
+ pub fn trim_tail_to(&mut self, t: f64)
  pub fn trim_tail(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError>
  pub fn undo(&mut self, project: &mut Project) -> Option<&str>
+ pub fn unlink(&mut self, ids: &[ClipId])
  pub fn url(&self) -> &str
  pub fn uses_source(&self) -> bool
  pub fn uses_source(self) -> bool
+ pub fn video_bitrate(&self, width: u32, height: u32, fps: f64) -> u64
  pub fn with_limit(limit: usize) -> History
- pub(crate) fn clamp_fades(&mut self)
- pub(crate) fn is_freeze(&self) -> bool
- pub(crate) fn is_ramped(&self) -> bool
+ pub fn zoomed_offset(&self) -> (f64, f64)
+ pub fn zoomed_time(&self, length: f64) -> f64
+ pub(crate) const TRIM_EPS: f64
+ pub(crate) fn check_trim(
+ pub(crate) fn ensure_track(&self, track_id: TrackId, kind: TrackKind) -> Result<(), EditError>
+ pub(crate) fn index_of(&self, clip_id: ClipId) -> Option<usize>
  pub(crate) fn linked(&self, ids: &[ClipId]) -> Vec<ClipId>
- pub(crate) fn plays_source(&self) -> bool
- pub(crate) fn source_time_at(&self, t: f64) -> f64
- pub(crate) fn timeline_span(&self, from: f64, to: f64) -> f64
- pub(crate) fn trim_head_to(&mut self, t: f64)
- pub(crate) fn trim_tail_to(&mut self, t: f64)
+ pub(crate) fn min_clip_duration(&self) -> f64
+ pub(crate) fn split_ids(&mut self, ids: &[ClipId], t: f64) -> Vec<ClipId>
  pub(crate) fn unlocked(&self, ids: &[ClipId]) -> Vec<ClipId>
+ pub(crate) fn update_track(
+pub const BUILT_IN_LOOKS: &[&str]
 pub const DEFAULT_LIMIT: usize
 pub const MAX_PROJECT_BYTES: u64
 pub const MIN_CLIP: f64
+pub const RETIRED_LOOKS: &[&str]
+pub enum BlendMode
+pub enum CaptionAlign
 pub enum ClipKind
 pub enum EditError
+pub enum EqualizerPreset
+pub enum ExportCodec
+pub enum ExportFormat
+pub enum ExportQuality
+pub enum ExportShape
+pub enum FadeCurve
+pub enum HueRange
+pub enum LayerSource
 pub enum MarkerTint
 pub enum MediaKind
 pub enum TrackKind
+pub enum TransitionKind
+pub enum ZoomMode
+pub fn caption_words_in_clip(
 pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error>
+pub fn fade_gain(
+pub fn is_built_in_look(name: &str) -> bool
+pub fn render_plan(project: &Project) -> RenderPlan
 pub fn serialize<S: Serializer>(uuid: &Uuid, serializer: S) -> Result<S::Ok, S::Error>
+pub mod captions;
+pub mod effects;
 pub mod error;
+pub mod export;
+pub mod grade;
 pub mod history;
+pub mod map
 pub mod model;
 pub mod option
+pub mod ramp;
+pub mod render;
+pub mod text;
+pub mod transition;
+pub struct AudioClipPlan
+pub struct AudioCrossfade
+pub struct AudioPlan
+pub struct AudioTrackPlan
+pub struct AxisMove
+pub struct CaptionBlock
+pub struct CaptionFix
+pub struct CaptionLayout;
+pub struct CaptionStyle
+pub struct CaptionTrack
+pub struct CaptionWord
+pub struct ChromaKey
 pub struct Clip
+pub struct ClipBlend
+pub struct ClipMask
+pub struct ClipTransform
+pub struct ColorGrade
+pub struct CopiedProperties
+pub struct DuckSpec
+pub struct Equalizer
+pub struct EqualizerBand
+pub struct EqualizerSpan
+pub struct ExportSettings
+pub struct FadeSpan
+pub struct FilmGrain
+pub struct FrameLayer
+pub struct FramePlan
+pub struct GradeCopy
+pub struct GradePlan
 pub struct History
+pub struct HueSaturation
+pub struct HueShift
+pub struct LayerEffects
+pub struct LevelsAdjust
+pub struct LoudnessPlan
+pub struct LutRef
 pub struct Marker
 pub struct MediaAsset
+pub struct MoveOptions
+pub struct NormalizedCrop
+pub struct OutputSpec
 pub struct Project
+pub struct RenderLayerPlan
+pub struct RenderPlan
+pub struct RenderTransition
+pub struct ReverseSource
+pub struct Rgba
+pub struct SourceClock
+pub struct SpeedRamp
+pub struct TextDraw
+pub struct TextOutline
+pub struct TextShadow
+pub struct TextStyle
 pub struct Track
+pub struct TranscriptWord
+pub struct Transition
+pub struct TransitionEdge
+pub struct TransitionPlan
+pub struct TransitionSpan
+pub struct VoiceIsolation
+pub struct WheelPoint
+pub struct ZoomMove
 pub type AssetId
 pub type ClipId
 pub type TrackId
+pub use captions::
+pub use crate::effects::
+pub use effects::
 pub use error::EditError;
+pub use export::
+pub use grade::
 pub use history::History;
 pub use model::
+pub use ops::MoveOptions;
 pub use project::Project;
-pub(crate) fn default_color() -> serde_json::Value
+pub use ramp::
+pub use render::
+pub use text::
+pub use transition::
+pub(crate) const MAX_TIME: f64
 pub(crate) fn default_fps() -> f64
 pub(crate) fn default_height() -> u32
 pub(crate) fn default_speed() -> f64
-pub(crate) fn default_text() -> serde_json::Value
 pub(crate) fn default_width() -> u32
 pub(crate) fn new_clip(
 

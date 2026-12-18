@@ -72,32 +72,40 @@ fn unmodelled_fields_survive_the_round_trip_verbatim() {
     let project = sample();
     // Clip-level extras.
     let graded = &project.clips[1];
+    let grade = graded.grade.as_ref().expect("grade is a typed field");
+    assert_eq!(grade.look.as_deref(), Some("filmPrint"));
+    assert_eq!(grade.temperature, 0.1);
     assert_eq!(
-        graded.other.get("grade"),
-        Some(&serde_json::json!({
-            "amount": 0.8, "look": "filmPrint", "temperature": 0.1
-        }))
+        grade.other.get("amount"),
+        Some(&serde_json::json!(0.8)),
+        "the unknown grade key is kept"
     );
-    assert_eq!(
-        graded.other.get("color").map(|c| c["r"].as_f64()),
-        Some(Some(0.16))
-    );
-    assert_eq!(
-        graded.other.get("text").map(|t| t["fontName"].as_str()),
-        Some(Some("Helvetica"))
-    );
+    assert_eq!(graded.color.r, 0.16);
+    assert_eq!(graded.text.font_name, "Helvetica");
     let frozen = &project.clips[2];
-    assert_eq!(frozen.other.get("freeze"), Some(&serde_json::json!(true)));
+    assert!(frozen.is_freeze());
     // Project-level extras.
-    for key in [
-        "magicHistory",
-        "captions",
-        "captionFixes",
-        "folders",
-        "hiddenMedia",
-    ] {
+    for key in ["magicHistory", "folders", "hiddenMedia"] {
         assert!(project.other.contains_key(key), "{key} should be kept");
     }
+    // Captions are typed, with unknown keys inside kept verbatim.
+    let captions = project.captions.as_ref().expect("captions typed");
+    assert_eq!(
+        captions.other.get("blocks"),
+        Some(&serde_json::json!([
+            {"duration": 1.5, "id": "EEEEEEEE-E000-4000-8000-000000000001",
+             "start": 0.5, "text": "Hello"}
+        ])),
+        "unknown caption keys stay"
+    );
+    assert_eq!(captions.style, editroom_project::CaptionStyle::default());
+    let fixes = project.caption_fixes.as_ref().expect("caption fixes");
+    assert_eq!(fixes.len(), 1);
+    let entry = fixes.values().next().expect("one file");
+    assert_eq!(
+        entry[0].other.get("from"),
+        Some(&serde_json::json!("hell o"))
+    );
     assert_eq!(
         project.other.get("hiddenMedia"),
         Some(&serde_json::json!(["/Volumes/Media/B-roll/old.mov"]))
@@ -442,4 +450,35 @@ fn loading_rejects_invalid_dimensions_rate_and_non_finite_numbers() {
             "{needle}: {error}"
         );
     }
+}
+
+#[test]
+fn caption_fixes_read_both_swift_pair_arrays_and_objects() {
+    // Swift's JSONEncoder writes a UUID-keyed dictionary as an unkeyed
+    // alternating key/value array; hand-written files use an object.
+    let base = r#"{"version":1,"project":{"clips":[],"captionFixes":PAYLOAD}}"#;
+    let pair = r#"["BBBBBBBB-B000-4000-8000-000000000001",[{"start":1.5,"text":"hi"}]]"#;
+    let object = r#"{"BBBBBBBB-B000-4000-8000-000000000001":[{"start":1.5,"text":"hi"}]}"#;
+    let from_pair = Project::from_json(&base.replace("PAYLOAD", pair)).expect("pair array reads");
+    let from_object =
+        Project::from_json(&base.replace("PAYLOAD", object)).expect("object map reads");
+    assert_eq!(from_pair.caption_fixes, from_object.caption_fixes);
+    let fixes = from_pair.caption_fixes.as_ref().expect("fixes");
+    let list = fixes.values().next().expect("one file");
+    assert_eq!(list[0].start, 1.5);
+    assert_eq!(list[0].text, "hi");
+    // Writing emits the alternating array form the original reads back.
+    let saved: serde_json::Value =
+        serde_json::from_str(&from_pair.to_json().expect("json")).expect("json");
+    let written = &saved["project"]["captionFixes"];
+    assert!(
+        written.is_array(),
+        "written as Swift's alternating array: {written}"
+    );
+    assert_eq!(
+        written[0], "BBBBBBBB-B000-4000-8000-000000000001",
+        "uppercase uuid key"
+    );
+    let reread = Project::from_json(&from_pair.to_json().expect("json")).expect("re-read");
+    assert_eq!(reread, from_pair, "round trip is lossless");
 }

@@ -46,13 +46,7 @@ fn video_clip(track_id: Uuid, asset_id: Uuid) -> Clip {
         asset_id: Some(asset_id),
         start: 0.0,
         duration: 2.0,
-        source_start: 0.0,
-        speed: 1.0,
-        gain_db: 0.0,
-        fade_in: 0.0,
-        fade_out: 0.0,
-        link_id: None,
-        other: BTreeMap::new(),
+        ..Clip::default()
     }
 }
 

@@ -17,7 +17,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::effects::{
+    ChromaKey, ClipBlend, ClipMask, ClipTransform, Equalizer, FadeCurve, FilmGrain, HueSaturation,
+    LevelsAdjust, VoiceIsolation,
+};
+use crate::grade::ColorGrade;
+use crate::ramp::{SourceClock, SpeedRamp};
 use crate::serde_uuid;
+use crate::text::{Rgba, TextShadow, TextStyle};
+use crate::transition::{ReverseSource, Transition};
 use crate::{AssetId, ClipId, TrackId};
 
 /// Shortest a clip may be after a trim (`Project.minClip` in the original,
@@ -48,7 +56,7 @@ pub(crate) fn default_fps() -> f64 {
 }
 
 /// Video or audio (`TrackKind` in the original).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
     Video,
@@ -66,7 +74,7 @@ impl fmt::Display for TrackKind {
 
 /// What a clip shows (`ClipKind` in the original): `"video"`, `"audio"`,
 /// `"image"`, `"solid"` or `"text"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClipKind {
     Video,
@@ -173,25 +181,34 @@ impl Track {
             other: BTreeMap::new(),
         }
     }
+
+    /// Names the track, without spaces round the name; a blank one leaves it
+    /// unnamed (original `Track.rename`).
+    pub fn rename(&mut self, new_name: &str) {
+        let trimmed = new_name.trim();
+        self.name = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        };
+    }
 }
 
 /// One clip on the timeline (original `Clip`, `Project.swift:167–262`).
 ///
 /// Timing: the clip plays from `start` for `duration` seconds of timeline
 /// time; its footage begins `source_start` seconds into its asset and runs at
-/// `speed` times normal rate.
+/// `speed` times normal rate (or along `ramp` when it has one).
 ///
-/// Everything this crate doesn't model yet — `color`, `text`, `grade`,
-/// `transform`, `transitionIn`, the effect and keyframe settings — lives in
-/// `other`, verbatim. Clips created by this crate carry the original's default
-/// `color` and `text`, because the original's decoder requires those keys.
+/// Every field the original's `Clip` declares has a typed home here. Fields
+/// this crate doesn't model yet are collected into `other`, verbatim.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
     #[serde(with = "serde_uuid")]
     pub id: ClipId,
     /// The track the clip sits on (JSON key `trackID`).
     #[serde(rename = "trackID", with = "serde_uuid")]
-    pub track_id: ClipId,
+    pub track_id: TrackId,
     pub kind: ClipKind,
     /// The media the clip plays; none for solids and titles (JSON key
     /// `assetID`).
@@ -210,12 +227,24 @@ pub struct Clip {
     pub source_start: f64,
     #[serde(default = "default_speed")]
     pub speed: f64,
-    #[serde(rename = "gainDB", default)]
-    pub gain_db: f64,
     #[serde(rename = "fadeIn", default)]
     pub fade_in: f64,
     #[serde(rename = "fadeOut", default)]
     pub fade_out: f64,
+    #[serde(
+        rename = "fadeInCurve",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fade_in_curve: Option<FadeCurve>,
+    #[serde(
+        rename = "fadeOutCurve",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fade_out_curve: Option<FadeCurve>,
+    #[serde(rename = "gainDB", default)]
+    pub gain_db: f64,
     /// Links a video clip to the audio clip of its own sound, so edits hit
     /// both (JSON key `linkID`).
     #[serde(
@@ -225,9 +254,133 @@ pub struct Clip {
         skip_serializing_if = "Option::is_none"
     )]
     pub link_id: Option<Uuid>,
+    #[serde(default = "default_color")]
+    pub color: Rgba,
+    #[serde(default)]
+    pub text: TextStyle,
+    /// Colour correction for visual clips; `None` means untouched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<ColorGrade>,
+    /// Size and placement for video, image and solid clips.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<ClipTransform>,
+    /// A transition into this clip from the clip that ends where it starts,
+    /// on the same track (JSON key `transitionIn`).
+    #[serde(
+        rename = "transitionIn",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transition_in: Option<Transition>,
+    /// A freeze frame: shows the single frame at `source_start` for its whole
+    /// length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeze: Option<bool>,
+    /// Set on a reversed clip: where its footage came from, so reversing
+    /// again restores it (JSON key `reversedFrom`).
+    #[serde(
+        rename = "reversedFrom",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reversed_from: Option<ReverseSource>,
+    /// Plays its source backwards (source time `s` is time `length - s` in
+    /// the file).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reversed: Option<bool>,
+    /// The speed changing across the clip; `None` plays at `speed` throughout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp: Option<SpeedRamp>,
+    /// A sound clip whose speech shows on the caption track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captioned: Option<bool>,
+    /// Effects added to a video, photo or solid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<ClipMask>,
+    #[serde(
+        rename = "greenScreen",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub green_screen: Option<ChromaKey>,
+    #[serde(
+        rename = "dropShadow",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub drop_shadow: Option<TextShadow>,
+    #[serde(
+        rename = "hueSaturation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hue_saturation: Option<HueSaturation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levels: Option<LevelsAdjust>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grain: Option<FilmGrain>,
+    /// How the picture combines with what's under it (JSON key `blend`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<ClipBlend>,
+    #[serde(
+        rename = "voiceIsolation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub voice_isolation: Option<VoiceIsolation>,
+    /// An equalizer, on a sound clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eq: Option<Equalizer>,
     /// Fields this crate doesn't model yet, kept verbatim for the original.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
+}
+
+fn default_color() -> Rgba {
+    Rgba::clip_default()
+}
+
+impl Default for Clip {
+    /// A placeholder clip (nil ids, defaults everywhere). Tests and builders
+    /// use it with struct-update syntax `..Clip::default()`.
+    fn default() -> Self {
+        Clip {
+            id: Uuid::nil(),
+            track_id: Uuid::nil(),
+            kind: ClipKind::Video,
+            asset_id: None,
+            start: 0.0,
+            duration: 0.0,
+            source_start: 0.0,
+            speed: 1.0,
+            gain_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            fade_in_curve: None,
+            fade_out_curve: None,
+            link_id: None,
+            color: Rgba::clip_default(),
+            text: TextStyle::default(),
+            grade: None,
+            transform: None,
+            transition_in: None,
+            freeze: None,
+            reversed_from: None,
+            reversed: None,
+            ramp: None,
+            captioned: None,
+            mask: None,
+            green_screen: None,
+            drop_shadow: None,
+            hue_saturation: None,
+            levels: None,
+            grain: None,
+            blend: None,
+            voice_isolation: None,
+            eq: None,
+            other: BTreeMap::new(),
+        }
+    }
 }
 
 impl Clip {
@@ -246,40 +399,81 @@ impl Clip {
         self.kind.uses_source()
     }
 
-    /// A freeze frame shows one frame for its whole length. The flag is a
-    /// field this crate doesn't model yet, so it is read from `other`.
-    pub(crate) fn is_freeze(&self) -> bool {
-        self.other
-            .get("freeze")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
+    /// A freeze frame shows one frame for its whole length
+    /// (original `Clip.isFreeze`).
+    pub fn is_freeze(&self) -> bool {
+        self.freeze == Some(true)
     }
 
-    /// Plays through its source over time (so speed and source limits apply);
-    /// a freeze frame doesn't (original `Clip.playsSource`).
-    pub(crate) fn plays_source(&self) -> bool {
+    /// Plays its source backwards (original `Clip.playsBackwards`).
+    pub fn plays_backwards(&self) -> bool {
+        self.reversed == Some(true)
+    }
+
+    /// Reversed either way: playing backwards, or (in older projects) using a
+    /// reversed copy of a file (original `Clip.isReversed`).
+    pub fn is_reversed(&self) -> bool {
+        self.plays_backwards() || self.reversed_from.is_some()
+    }
+
+    /// Plays through its source over time (so speed and source limits
+    /// apply); a freeze frame doesn't (original `Clip.playsSource`).
+    pub fn plays_source(&self) -> bool {
         self.uses_source() && !self.is_freeze()
     }
 
-    /// True while the clip plays through a speed ramp (`Clip.isRamped`).
-    /// The ramp itself is a field this crate doesn't model yet.
-    pub(crate) fn is_ramped(&self) -> bool {
-        match &self.other.get("ramp") {
-            Some(Value::Null) | None => false,
-            Some(_) => true,
+    /// Clips that can be scaled and moved in the frame (original
+    /// `Clip.isTransformable`).
+    pub fn is_transformable(&self) -> bool {
+        matches!(
+            self.kind,
+            ClipKind::Video | ClipKind::Image | ClipKind::Solid
+        )
+    }
+
+    /// True while the clip plays through a speed ramp (original
+    /// `Clip.isRamped`).
+    pub fn is_ramped(&self) -> bool {
+        self.ramp.is_some() && self.plays_source()
+    }
+
+    /// Whether the clip shows the speech on the caption track.
+    pub fn is_captioned(&self) -> bool {
+        self.captioned == Some(true)
+    }
+
+    /// Whether the clip carries a grade that changes its picture.
+    pub fn has_grade(&self) -> bool {
+        self.grade.as_ref().is_some_and(ColorGrade::is_graded)
+    }
+
+    /// The footage showing at timeline time `t` (any time, before or after
+    /// the clip too) (original `Clip.sourceTime(at:)`).
+    pub fn source_time_at(&self, t: f64) -> f64 {
+        SourceClock::from_clip(self).source_at(t)
+    }
+
+    /// Where in the file the footage at timeline time `t` sits. Reversed
+    /// clips read the file from the other end (`length - source time`);
+    /// forward clips read their source time directly.
+    pub fn file_time_at(&self, t: f64, file_length: f64) -> f64 {
+        let s = self.source_time_at(t);
+        if self.plays_backwards() {
+            (file_length - s).clamp(0.0, file_length)
+        } else {
+            s
         }
     }
 
-    /// The footage showing at timeline time `t`, without a ramp
-    /// (original `Clip.sourceTime(at:)`, linear branch).
-    pub(crate) fn source_time_at(&self, t: f64) -> f64 {
-        self.source_start + (t - self.start) * self.speed
-    }
-
     /// Timeline seconds to play footage from `s0` to `s1`
-    /// (original `Clip.timelineSpan(from:to:)`, linear branch — P1 has no
-    /// speed ramps). A zero speed cannot reach any footage.
-    pub(crate) fn timeline_span(&self, from: f64, to: f64) -> f64 {
+    /// (original `Clip.timelineSpan(from:to:)`). A zero speed cannot reach
+    /// any footage.
+    pub fn timeline_span(&self, from: f64, to: f64) -> f64 {
+        if let Some(ramp) = &self.ramp
+            && self.plays_source()
+        {
+            return ramp.span(from, to, self.speed);
+        }
         if self.speed > 1e-9 {
             (to - from) / self.speed
         } else {
@@ -287,17 +481,89 @@ impl Clip {
         }
     }
 
+    /// Footage the clip covers (original `Clip.sourceLength`).
+    pub fn source_length(&self) -> f64 {
+        if self.is_ramped() {
+            self.source_time_at(self.end()) - self.source_start
+        } else {
+            self.duration * self.speed
+        }
+    }
+
+    /// The speed at a point in its footage (original `speed(atSource:)`).
+    pub fn speed_at_source(&self, s: f64) -> f64 {
+        if let Some(ramp) = &self.ramp
+            && self.plays_source()
+        {
+            return ramp.speed_at(s, self.speed);
+        }
+        self.speed
+    }
+
+    /// The slowest and fastest it plays (original `Clip.speedRange`).
+    pub fn speed_range(&self) -> (f64, f64) {
+        if let Some(ramp) = &self.ramp
+            && self.plays_source()
+        {
+            return ramp.extremes(self.speed);
+        }
+        (self.speed, self.speed)
+    }
+
+    /// Changes how it plays while keeping the same footage: its length
+    /// follows (original `Clip.retime`).
+    pub fn retime(
+        &mut self,
+        snap: impl Fn(f64) -> f64,
+        minimum: f64,
+        change: impl FnOnce(&mut Clip),
+    ) {
+        if !self.plays_source() {
+            change(self);
+            return;
+        }
+        let s0 = self.source_start;
+        let length = self.source_length();
+        change(self);
+        self.duration = snap(self.timeline_span(s0, s0 + length)).max(minimum);
+        self.clamp_fades();
+    }
+
+    /// The fade-in curve in use (original `inCurve`).
+    pub fn in_curve(&self) -> FadeCurve {
+        self.fade_in_curve.unwrap_or(FadeCurve::Linear)
+    }
+
+    /// The fade-out curve in use (original `outCurve`).
+    pub fn out_curve(&self) -> FadeCurve {
+        self.fade_out_curve.unwrap_or(FadeCurve::Linear)
+    }
+
+    /// Level from the fades at a time on the timeline, 0...1 (original
+    /// `fadeGain(at:)`).
+    pub fn fade_gain_at(&self, t: f64) -> f64 {
+        let mut g = 1.0_f64;
+        if self.fade_in > 0.0 {
+            g = g.min(self.in_curve().apply((t - self.start) / self.fade_in));
+        }
+        if self.fade_out > 0.0 {
+            g = g.min(self.out_curve().apply((self.end() - t) / self.fade_out));
+        }
+        g.clamp(0.0, 1.0)
+    }
+
     /// Keeps fades inside the clip after a trim (original `Clip.clampFades`).
-    pub(crate) fn clamp_fades(&mut self) {
-        self.fade_in = self.fade_in.clamp(0.0, self.duration);
-        self.fade_out = self.fade_out.clamp(0.0, self.duration - self.fade_in);
+    pub fn clamp_fades(&mut self) {
+        self.fade_in = self.fade_in.clamp(0.0, self.duration.max(0.0));
+        self.fade_out = self
+            .fade_out
+            .clamp(0.0, (self.duration - self.fade_in).max(0.0));
     }
 
     /// Trims the clip's head to `t`, pulling its source in point along
-    /// (original `Clip.trimHead(to:)`). Keyframe curves inside `transform`
-    /// are carried verbatim and not shifted — a recorded gap for the fields
-    /// this crate doesn't model yet.
-    pub(crate) fn trim_head_to(&mut self, t: f64) {
+    /// (original `Clip.trimHead(to:)`). A zoom or X/Y move stays on the
+    /// picture it was on.
+    pub fn trim_head_to(&mut self, t: f64) {
         let delta = t - self.start;
         let new_source = self.source_time_at(t);
         self.start = t;
@@ -306,12 +572,36 @@ impl Clip {
             self.source_start = new_source.max(0.0);
         }
         self.clamp_fades();
+        if let Some(transform) = &mut self.transform {
+            let length = self.duration;
+            if let Some(zoom) = &mut transform.zoom {
+                zoom.shift(delta, length);
+            }
+            if let Some(move_x) = &mut transform.x_move {
+                move_x.shift(delta, length);
+            }
+            if let Some(move_y) = &mut transform.y_move {
+                move_y.shift(delta, length);
+            }
+        }
     }
 
     /// Trims the clip's tail to `t` (original `Clip.trimTail(to:)`).
-    pub(crate) fn trim_tail_to(&mut self, t: f64) {
+    pub fn trim_tail_to(&mut self, t: f64) {
         self.duration = t - self.start;
         self.clamp_fades();
+        if let Some(transform) = &mut self.transform {
+            let length = self.duration;
+            if let Some(zoom) = &mut transform.zoom {
+                zoom.fit(length);
+            }
+            if let Some(move_x) = &mut transform.x_move {
+                move_x.fit(length);
+            }
+            if let Some(move_y) = &mut transform.y_move {
+                move_y.fit(length);
+            }
+        }
     }
 }
 
@@ -393,9 +683,15 @@ impl Marker {
     }
 }
 
+pub use crate::effects::{AxisMove, ZoomMode};
+/// Types a clip can carry, re-exported for callers that only depend on the
+/// project crate's model module.
+pub use crate::effects::{ClipBlend as ClipBlendMode, HueRange, HueShift};
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effects::{ZoomMode, ZoomMove};
 
     #[test]
     fn clip_defaults_apply_when_keys_are_missing() {
@@ -411,6 +707,13 @@ mod tests {
         assert_eq!(clip.fade_in, 0.0);
         assert_eq!(clip.link_id, None);
         assert!(clip.other.is_empty());
+        assert_eq!(clip.color, Rgba::clip_default());
+        assert_eq!(clip.text, TextStyle::default());
+        assert!(clip.grade.is_none() && clip.transform.is_none() && clip.ramp.is_none());
+        let json = serde_json::to_value(&clip).expect("json");
+        assert!(json.get("color").is_some(), "color is always written");
+        assert!(json.get("text").is_some(), "text is always written");
+        assert!(json.get("grade").is_none(), "absent optionals stay absent");
     }
 
     #[test]
@@ -439,11 +742,9 @@ mod tests {
             duration: 10.0,
             source_start: 2.0,
             speed: 2.0,
-            gain_db: 0.0,
             fade_in: 1.0,
             fade_out: 3.0,
-            link_id: None,
-            other: BTreeMap::new(),
+            ..Clip::default()
         };
         clip.trim_head_to(2.0);
         assert_eq!(clip.start, 2.0);
@@ -463,13 +764,9 @@ mod tests {
             asset_id: None,
             start: 5.0,
             duration: 10.0,
-            source_start: 0.0,
-            speed: 1.0,
-            gain_db: 0.0,
             fade_in: 4.0,
             fade_out: 4.0,
-            link_id: None,
-            other: BTreeMap::new(),
+            ..Clip::default()
         };
         clip.trim_tail_to(7.0);
         assert_eq!(clip.duration, 2.0);
@@ -478,24 +775,120 @@ mod tests {
     }
 
     #[test]
-    fn freeze_and_ramp_flags_read_from_other() {
+    fn freeze_and_ramp_flags_are_typed() {
         let base = r#"{"id":"AAAAAAAA-0000-4000-8000-000000000001",
                         "trackID":"AAAAAAAA-0000-4000-8000-000000000002",
-                        "kind":"video","start":0,"duration":1,"FREEZE_KEY":true,"ramp":null}"#;
-        let plain: Clip = serde_json::from_str(base.replace("FREEZE_KEY", "nothing").as_str())
-            .expect("plain clip");
-        assert!(!plain.is_freeze());
-        assert!(!plain.is_ramped());
-        let frozen: Clip = serde_json::from_str(base.replace("FREEZE_KEY", "freeze").as_str())
-            .expect("frozen clip");
-        assert!(frozen.is_freeze());
-        assert!(!frozen.plays_source());
-        let ramped: Clip = serde_json::from_str(
-            base.replace("FREEZE_KEY", "nothing")
-                .replace("\"ramp\":null", "\"ramp\":{\"speed\":2}")
-                .as_str(),
+                        "kind":"video","start":0,"duration":1,"freeze":true,
+                        "ramp":{"inFrom":0,"inTo":1,"outFrom":1,"outTo":2,"startSpeed":2,"endSpeed":0.5}}"#;
+        let clip: Clip = serde_json::from_str(base).expect("frozen clipped");
+        assert!(clip.is_freeze());
+        assert!(!clip.plays_source());
+        assert!(!clip.is_ramped(), "a freeze frame has no ramp");
+        let mut moving = clip.clone();
+        moving.freeze = None;
+        assert!(moving.is_ramped());
+        let r = moving.ramp.clone().expect("ramp");
+        assert!((moving.source_time_at(0.5) - r.source_after(0.0, 0.5, 1.0)).abs() < 1e-12);
+        let reached = moving.source_time_at(0.5);
+        assert!(reached > 0.0 && reached < 1.0, "{reached}");
+        let json = serde_json::to_value(&moving).expect("json");
+        assert_eq!(json["ramp"]["startSpeed"], 2.0);
+        let plain: Clip = serde_json::from_str(
+            r#"{"id":"AAAAAAAA-0000-4000-8000-000000000001",
+                "trackID":"AAAAAAAA-0000-4000-8000-000000000002",
+                "kind":"video","start":0,"duration":1,"ramp":null}"#,
         )
-        .expect("ramped clip");
-        assert!(ramped.is_ramped());
+        .expect("null ramp");
+        assert!(plain.ramp.is_none());
+        assert!(!plain.is_ramped());
+    }
+
+    #[test]
+    fn fade_curve_and_transform_trim_follow_the_original() {
+        let mut clip = Clip {
+            id: Uuid::new_v4(),
+            track_id: Uuid::new_v4(),
+            kind: ClipKind::Video,
+            start: 0.0,
+            duration: 6.0,
+            fade_in: 2.0,
+            fade_in_curve: Some(FadeCurve::EaseIn),
+            fade_out: 2.0,
+            fade_out_curve: Some(FadeCurve::Smooth),
+            ..Clip::default()
+        };
+        assert_eq!(clip.fade_gain_at(0.0), 0.0);
+        assert!((clip.fade_gain_at(2.0) - 1.0).abs() < 1e-12);
+        assert_eq!(clip.fade_gain_at(3.0), 1.0);
+        assert!((clip.fade_gain_at(4.0) - 1.0).abs() < 1e-12);
+        assert!((clip.fade_gain_at(5.0) - 0.5).abs() < 1e-12);
+        assert_eq!(clip.in_curve(), FadeCurve::EaseIn);
+        assert_eq!(clip.out_curve(), FadeCurve::Smooth);
+
+        let mut transform = ClipTransform {
+            scale: 2.0,
+            ..Default::default()
+        };
+        transform.zoom = Some(ZoomMove::starter(ZoomMode::ZoomIn, 6.0));
+        clip.transform = Some(transform);
+        let before = clip.transform.clone().expect("transform");
+        clip.trim_head_to(1.0);
+        let after = clip.transform.clone().expect("transform");
+        let b0 = before.zoom.expect("zoom");
+        let a0 = after.zoom.expect("zoom");
+        assert_eq!(a0.p1, 0.0, "shifted points clamp at the clip's start");
+        assert!((a0.p2 - (b0.p2 - 1.0)).abs() < 1e-12);
+        assert!((b0.p1 - 0.0).abs() < 1e-12);
+        clip.trim_tail_to(3.0);
+        let fit = clip
+            .transform
+            .as_ref()
+            .and_then(|t| t.zoom.clone())
+            .expect("zoom");
+        assert_eq!(fit.p1, 0.0);
+        assert!(
+            (fit.p2 - 0.5).abs() < 1e-12,
+            "fitted into the new 2s length"
+        );
+    }
+
+    #[test]
+    fn reversed_clips_map_file_time_from_the_end() {
+        let mut clip = Clip {
+            id: Uuid::new_v4(),
+            track_id: Uuid::new_v4(),
+            kind: ClipKind::Video,
+            start: 10.0,
+            duration: 4.0,
+            source_start: 2.0,
+            speed: 1.0,
+            ..Clip::default()
+        };
+        assert_eq!(clip.file_time_at(10.0, 20.0), 2.0);
+        clip.reversed = Some(true);
+        assert!(clip.plays_backwards());
+        assert!(clip.is_reversed());
+        assert_eq!(clip.file_time_at(10.0, 20.0), 18.0);
+        assert_eq!(clip.file_time_at(11.0, 20.0), 17.0);
+    }
+
+    #[test]
+    fn retime_keeps_the_source_span() {
+        let mut clip = Clip {
+            id: Uuid::new_v4(),
+            track_id: Uuid::new_v4(),
+            kind: ClipKind::Video,
+            asset_id: None,
+            start: 0.0,
+            duration: 4.0,
+            source_start: 1.0,
+            speed: 1.0,
+            ..Clip::default()
+        };
+        clip.retime(|t| (t * 30.0).round() / 30.0, 1.0 / 30.0, |c| c.speed = 2.0);
+        // Footage covered was 4 s: at 2x it lasts 2 s on the timeline.
+        assert!((clip.duration - 2.0).abs() < 1e-9);
+        assert_eq!(clip.source_start, 1.0);
+        assert_eq!(clip.source_length(), 4.0);
     }
 }

@@ -66,13 +66,8 @@ fn clip(
         asset_id,
         start,
         duration,
-        source_start: 0.0,
-        speed: 1.0,
-        gain_db: 0.0,
-        fade_in: 0.0,
-        fade_out: 0.0,
         link_id: link,
-        other: Default::default(),
+        ..Clip::default()
     }
 }
 
@@ -202,8 +197,8 @@ fn labels(editor: &Editor) -> Vec<String> {
 // ------------------------------------------------------------------ the table
 
 #[test]
-fn the_table_holds_the_43_p1_commands() {
-    assert_eq!(commands().len(), 43);
+fn the_table_holds_every_portable_original_command() {
+    assert_eq!(commands().len(), 58);
     for id in [
         "new",
         "open",
@@ -212,6 +207,8 @@ fn the_table_holds_the_43_p1_commands() {
         "importMedia",
         "export",
         "closeTab",
+        "previousTab",
+        "nextTab",
         "undo",
         "redo",
         "playPause",
@@ -231,15 +228,28 @@ fn the_table_holds_the_43_p1_commands() {
         "skimming",
         "audioScrubbing",
         "split",
+        "addDissolve",
+        "evenOutLevels",
         "detachAudio",
         "duplicate",
         "freezeFrame",
+        "reverse",
+        "copyProperties",
+        "pasteProperties",
+        "copyGrade",
+        "pasteGrade",
+        "matchSequence",
         "revealInMedia",
         "delete",
         "rippleDelete",
         "rippleTrimStart",
         "rippleTrimEnd",
+        "closeAllGaps",
         "addText",
+        "addSolid",
+        "captions",
+        "addVideoTrack",
+        "addAudioTrack",
         "addMarker",
         "clearMarkers",
         "setIn",
@@ -250,15 +260,6 @@ fn the_table_holds_the_43_p1_commands() {
         "zoomToFit",
     ] {
         assert!(find(CommandId(id)).is_some(), "{id} should be in the table");
-    }
-    for id in [
-        "previousTab",
-        "nextTab",
-        "addDissolve",
-        "reverse",
-        "copyGrade",
-    ] {
-        assert!(find(CommandId(id)).is_none(), "{id} is P2");
     }
 }
 
@@ -272,14 +273,22 @@ fn a_fresh_editor_enables_only_what_needs_nothing() {
         "undo",
         "redo",
         "split",
+        "addDissolve",
         "detachAudio",
         "duplicate",
         "freezeFrame",
+        "reverse",
+        "copyProperties",
+        "pasteProperties",
+        "copyGrade",
+        "pasteGrade",
+        "matchSequence",
         "revealInMedia",
         "delete",
         "rippleDelete",
         "rippleTrimStart",
         "rippleTrimEnd",
+        "captions",
         "clearMarkers",
         "clearInOut",
     ] {
@@ -319,6 +328,13 @@ fn a_fresh_editor_enables_only_what_needs_nothing() {
         "zoomIn",
         "zoomOut",
         "zoomToFit",
+        "previousTab",
+        "nextTab",
+        "evenOutLevels",
+        "closeAllGaps",
+        "addSolid",
+        "addVideoTrack",
+        "addAudioTrack",
     ] {
         assert!(enabled(&editor, id, &empty), "{id} is always available");
     }
@@ -411,8 +427,36 @@ fn the_editing_commands_follow_the_originals_enabled_conditions() {
     let elsewhere = context(4.0, &[sample.tail]);
     assert!(enabled(editor, "split", &elsewhere));
 
+    // Full-parity commands on the selection.
+    assert!(enabled(editor, "reverse", &video));
+    assert!(enabled(editor, "copyProperties", &video));
+    assert!(enabled(editor, "copyGrade", &video));
+    assert!(!enabled(editor, "pasteProperties", &video));
+    assert!(!enabled(editor, "pasteGrade", &video));
+    assert!(
+        enabled(editor, "captions", &video),
+        "the linked sound can be captioned"
+    );
+    assert!(!enabled(editor, "captions", &none));
+    assert!(
+        !enabled(editor, "addDissolve", &video),
+        "nothing touches the sample's clips"
+    );
+    assert!(
+        !enabled(editor, "matchSequence", &video),
+        "the sequence already matches"
+    );
+    assert!(
+        !enabled(editor, "copyGrade", &music),
+        "audio is not gradable"
+    );
+    assert!(
+        !enabled(editor, "reverse", &locked),
+        "a clip on a locked track does not reverse"
+    );
+
     // After setting the in and out points, Clear In and Out turns on.
-    sample.editor.set_in_point(Some(2.0));
+    sample.editor.set_in_point(Some(2.0)).expect("set in");
     assert!(enabled(&sample.editor, "clearInOut", &none));
 }
 
@@ -847,49 +891,303 @@ fn save_writes_the_open_file_and_asks_for_a_path_when_there_is_none() {
 }
 
 #[test]
-fn commands_the_project_cannot_do_yet_report_unimplemented() {
-    let mut sample = open_sample("unimplemented");
+fn detach_duplicate_freeze_ripple_trim_and_add_text_edit_and_undo() {
+    // Detach Audio clears the link on the group in one step.
+    let mut sample = open_sample("detach");
     let ctx = context(4.0, &[sample.video]);
-    for id in [
-        "detachAudio",
-        "duplicate",
-        "freezeFrame",
-        "rippleTrimStart",
-        "rippleTrimEnd",
-        "addText",
-    ] {
-        assert!(
-            enabled(&sample.editor, id, &ctx),
-            "{id} is enabled per the original"
-        );
-        match run(&mut sample.editor, id, &ctx) {
-            Err(EditorError::Unimplemented(message)) => {
-                assert!(message.contains("commands:"), "{id}: {message}");
-            }
-            other => panic!("{id} should report Unimplemented, got {other:?}"),
-        }
-        assert!(labels(&sample.editor).is_empty(), "{id} changes nothing");
-    }
+    run(&mut sample.editor, "detachAudio", &ctx).expect("detach");
+    assert_eq!(labels(&sample.editor), ["Detach Audio"]);
+    assert!(
+        sample
+            .editor
+            .project()
+            .clips
+            .iter()
+            .all(|c| c.id != sample.video && c.id != sample.sound || c.link_id.is_none())
+    );
+    run(&mut sample.editor, "undo", &ctx).expect("undo");
+    assert!(
+        sample
+            .editor
+            .project()
+            .clip(sample.video)
+            .expect("video")
+            .link_id
+            .is_some()
+    );
+
+    // Duplicate copies the linked pair right after it, in one step.
+    let mut sample = open_sample("duplicate");
+    let ctx = context(4.0, &[sample.video]);
+    let before = sample.editor.project().clips.len();
+    run(&mut sample.editor, "duplicate", &ctx).expect("duplicate");
+    assert_eq!(labels(&sample.editor), ["Duplicate"]);
+    let clips = &sample.editor.project().clips;
+    assert!(clips.len() > before);
+    let copies: Vec<_> = clips
+        .iter()
+        .filter(|c| {
+            c.id != sample.video && c.id != sample.sound && c.start >= 6.0 && c.end() <= 10.0 + 1e-9
+        })
+        .collect();
+    assert!(!copies.is_empty(), "copies land after the selection");
+    run(&mut sample.editor, "undo", &ctx).expect("undo");
+    assert_eq!(sample.editor.project().clips.len(), before);
+
+    // Freeze Frame splits at the playhead and inserts a held frame.
+    let mut sample = open_sample("freeze");
+    let ctx = context(4.0, &[sample.video]);
+    run(&mut sample.editor, "freezeFrame", &ctx).expect("freeze");
+    assert_eq!(labels(&sample.editor), ["Freeze Frame"]);
+    let freeze = sample
+        .editor
+        .project()
+        .clips
+        .iter()
+        .find(|c| c.is_freeze())
+        .expect("freeze clip");
+    assert_eq!((freeze.start, freeze.duration), (4.0, 2.0));
+    assert_eq!(freeze.kind, ClipKind::Video);
+    run(&mut sample.editor, "undo", &ctx).expect("undo");
+    assert!(sample.editor.project().clips.iter().all(|c| !c.is_freeze()));
+
+    // Ripple Trim Start at 4.0: trims from the nearest edit (2.0) to the
+    // playhead and seeks there.
+    let mut sample = open_sample("ripple");
+    let outcome = run(&mut sample.editor, "rippleTrimStart", &context(4.0, &[])).expect("ripple");
+    assert_eq!(outcome.playhead, Some(2.0));
+    assert_eq!(labels(&sample.editor), ["Ripple Trim"]);
+    let music = sample.editor.project().clip(sample.music).expect("music");
+    assert_eq!(music.start, 0.0);
+    assert!(
+        music.duration < 8.0,
+        "the 2..4 stretch is gone: {}",
+        music.duration
+    );
+    run(&mut sample.editor, "undo", &context(4.0, &[])).expect("undo");
+    assert_eq!(
+        sample
+            .editor
+            .project()
+            .clip(sample.music)
+            .expect("music")
+            .duration,
+        8.0
+    );
+
+    // Ripple Trim End leaves the playhead alone.
+    let mut sample = open_sample("ripple-end");
+    let outcome = run(&mut sample.editor, "rippleTrimEnd", &context(4.0, &[])).expect("ripple");
+    assert_eq!(outcome.playhead, None);
+    assert_eq!(labels(&sample.editor), ["Ripple Trim"]);
+
+    // Add Text puts a five-second title on the first free video spot.
+    let mut sample = open_sample("add-text");
+    run(&mut sample.editor, "addText", &context(0.0, &[])).expect("add text");
+    let text = sample
+        .editor
+        .project()
+        .clips
+        .iter()
+        .find(|c| c.kind == ClipKind::Text)
+        .expect("text clip");
+    assert_eq!(text.duration, 5.0);
+    assert_eq!(text.text.string, "Text");
+    assert_eq!(labels(&sample.editor), ["Add Text"]);
+
+    // Reverse toggles the clip and its linked sound.
+    let mut sample = open_sample("reverse");
+    let ctx = context(4.0, &[sample.video]);
+    run(&mut sample.editor, "reverse", &ctx).expect("reverse");
+    assert!(
+        sample
+            .editor
+            .project()
+            .clip(sample.video)
+            .expect("v")
+            .plays_backwards()
+    );
+    assert!(
+        sample
+            .editor
+            .project()
+            .clip(sample.sound)
+            .expect("s")
+            .plays_backwards()
+    );
+    assert_eq!(labels(&sample.editor), ["Reverse"]);
+    run(&mut sample.editor, "reverse", &ctx).expect("reverse back");
+    assert!(
+        !sample
+            .editor
+            .project()
+            .clip(sample.video)
+            .expect("v")
+            .plays_backwards()
+    );
+}
+
+#[test]
+fn copy_paste_grade_and_properties_commands() {
+    let mut sample = open_sample("copy-paste");
+    // Give the video a grade and the sound some gain, then copy them.
+    sample
+        .editor
+        .set_grade(
+            sample.video,
+            Some(editroom_editor::ColorGrade {
+                exposure: 0.6,
+                ..Default::default()
+            }),
+        )
+        .expect("grade");
+    let ctx = context(0.0, &[sample.video]);
+    assert!(enabled(&sample.editor, "copyGrade", &ctx));
+    run(&mut sample.editor, "copyGrade", &ctx).expect("copy grade");
+    assert_eq!(
+        labels(&sample.editor),
+        ["Set Grade"],
+        "copying is no undo step"
+    );
+    assert!(sample.editor.copied_grade().is_some());
+
+    // Paste Grade needs a gradable selection; the tail clip is video too.
+    let tail_ctx = context(0.0, &[sample.tail]);
+    assert!(enabled(&sample.editor, "pasteGrade", &tail_ctx));
+    run(&mut sample.editor, "pasteGrade", &tail_ctx).expect("paste grade");
+    assert_eq!(
+        sample
+            .editor
+            .project()
+            .clip(sample.tail)
+            .expect("tail")
+            .grade
+            .as_ref()
+            .expect("grade")
+            .exposure,
+        0.6
+    );
+    assert_eq!(
+        labels(&sample.editor).last().map(String::as_str),
+        Some("Paste Grade")
+    );
+    run(&mut sample.editor, "undo", &tail_ctx).expect("undo");
+    assert!(
+        sample
+            .editor
+            .project()
+            .clip(sample.tail)
+            .expect("tail")
+            .grade
+            .is_none()
+    );
+
+    // Copy Properties from the linked pair, paste onto another clip.
+    let pair_ctx = context(0.0, &[sample.video, sample.sound]);
+    assert!(enabled(&sample.editor, "copyProperties", &pair_ctx));
+    run(&mut sample.editor, "copyProperties", &pair_ctx).expect("copy props");
+    assert!(sample.editor.copied_properties().is_some());
+    assert_eq!(
+        labels(&sample.editor),
+        ["Set Grade"],
+        "the pasted grade was undone before copying properties"
+    );
+    let tail_ctx = context(0.0, &[sample.tail]);
+    assert!(enabled(&sample.editor, "pasteProperties", &tail_ctx));
+    run(&mut sample.editor, "pasteProperties", &tail_ctx).expect("paste props");
+    assert!(
+        sample
+            .editor
+            .project()
+            .clip(sample.tail)
+            .expect("tail")
+            .grade
+            .is_some()
+    );
+
+    // Clear Grade drops the grade group as one step.
+    sample.editor.clear_grade(sample.video).expect("clear");
+    assert!(
+        sample
+            .editor
+            .project()
+            .clip(sample.video)
+            .expect("v")
+            .grade
+            .is_none()
+    );
+    assert_eq!(
+        labels(&sample.editor).last().map(String::as_str),
+        Some("Clear Grade")
+    );
+}
+
+#[test]
+fn add_dissolve_puts_a_transition_on_the_selected_cut() {
+    let sample = open_sample("dissolve");
+    // Add a clip that touches the tail clip's start: tail is 8..10; add a
+    // clip at 10..12 on V1.
+    let mut project = sample.editor.project().clone();
+    let v1 = project.video_tracks[0].id;
+    let asset = sample.video_asset;
+    let mut touching = Clip {
+        id: ClipId::new_v4(),
+        track_id: v1,
+        kind: ClipKind::Video,
+        asset_id: Some(asset),
+        start: 10.0,
+        duration: 2.0,
+        ..Clip::default()
+    };
+    touching.source_start = 0.0;
+    let touching_id = touching.id;
+    project.clips.push(touching);
+    let path = sample.path.with_extension("dissolve.room");
+    std::fs::write(&path, project.to_json().expect("json")).expect("write");
+    let mut editor = Editor::open(&path).expect("open");
+    let ctx = context(9.9, &[touching_id]);
+    assert!(enabled(&editor, "addDissolve", &ctx));
+    run(&mut editor, "addDissolve", &ctx).expect("dissolve");
+    let clip = editor.project().clip(touching_id).expect("clip");
+    let transition = clip.transition_in.as_ref().expect("transition inserted");
+    assert_eq!(transition.kind, editroom_editor::TransitionKind::Dissolve);
+    assert_eq!(labels(&editor), ["Add Dissolve"]);
+    run(&mut editor, "undo", &ctx).expect("undo");
+    assert!(
+        editor
+            .project()
+            .clip(touching_id)
+            .expect("c")
+            .transition_in
+            .is_none()
+    );
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
 fn every_command_runs_on_the_sample_without_panicking() {
     // One fresh sample per command, at a playhead and selection where most
     // editing commands are enabled.
-    let unimplemented = [
-        "detachAudio",
-        "duplicate",
-        "freezeFrame",
-        "rippleTrimStart",
-        "rippleTrimEnd",
-        "addText",
-    ];
     // Commands that are enabled but legitimately leave the document alone:
     // each has to say why here.
-    let exempt_no_op = [(
-        "save",
-        "writes the open project file; the document state itself does not change",
-    )];
+    let exempt_no_op = [
+        (
+            "save",
+            "writes the open project file; the document state itself does not change",
+        ),
+        (
+            "copyProperties",
+            "fills the shell's clipboard; the document itself does not change",
+        ),
+        (
+            "copyGrade",
+            "fills the shell's clipboard; the document itself does not change",
+        ),
+        (
+            "evenOutLevels",
+            "leaves clips without a waveform alone; the sample has none cached",
+        ),
+    ];
     let mut ok = 0;
     for spec in commands() {
         let mut sample = open_sample("every");
@@ -900,11 +1198,10 @@ fn every_command_runs_on_the_sample_without_panicking() {
         let result = (spec.run)(&mut sample.editor, &ctx);
         match result {
             Ok(outcome) => {
-                assert!(
-                    outcome.playhead.is_none() || outcome.shell.is_none(),
-                    "{}: an outcome carries one or the other",
-                    spec.id.0
-                );
+                let set = i32::from(outcome.playhead.is_some())
+                    + i32::from(outcome.shell.is_some())
+                    + i32::from(outcome.tab.is_some());
+                assert!(set <= 1, "{}: an outcome carries one request", spec.id.0);
                 if is_enabled && outcome == CommandOutcome::none() {
                     let changed = sample.editor.revision() != before_revision
                         || sample.editor.project() != &before_project;
@@ -918,17 +1215,10 @@ fn every_command_runs_on_the_sample_without_panicking() {
                 }
                 ok += 1;
             }
-            Err(EditorError::Unimplemented(_)) => {
-                assert!(
-                    unimplemented.contains(&spec.id.0),
-                    "{} is not expected to be unimplemented",
-                    spec.id.0
-                );
-            }
             Err(other) => panic!("{} failed: {other}", spec.id.0),
         }
     }
-    assert!(ok >= 35, "most commands run: {ok}");
+    assert!(ok >= 50, "most commands run: {ok}");
 }
 
 // ------------------------------------------- review P1/P2 regressions
@@ -975,7 +1265,6 @@ fn project_with_clips(name: &str, clips: &[(f64, f64, f64, bool)]) -> Custom {
         row.speed = speed;
         project.clips.push(row);
     }
-    let mut project = project;
     if clips.iter().any(|&(_, _, _, ramped)| ramped) {
         let json = project.to_json().expect("serialize project").replace(
             "\"speed\": 2.0",

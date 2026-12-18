@@ -10,10 +10,10 @@
 //! `JSONEncoder` (`.prettyPrinted`, `.sortedKeys`). Project files use the
 //! original extensions `room` and `cutplay`.
 //!
-//! Fields this crate does not model yet (clip `color`/`text`/`grade`,
-//! `transform`, effect settings, project `magicHistory`/`captions`/`folders`…)
-//! are collected into each struct's flattened `other` map and written back
-//! verbatim on save, so nothing is lost opening a project and saving it again.
+//! Fields this crate does not model yet (project `magicHistory`/`folders`/
+//! `hiddenMedia`, or anything a newer original adds) are collected into each
+//! struct's flattened `other` map and written back verbatim on save, so
+//! nothing is lost opening a project and saving it again.
 //!
 //! Times are `f64` seconds, IDs are UUIDs. UUIDs serialize uppercase with
 //! hyphens, matching Swift's `uuidString`.
@@ -24,20 +24,48 @@
 
 use uuid::Uuid;
 
+pub mod captions;
 mod edit;
+pub mod effects;
 pub mod error;
+pub mod export;
+pub mod grade;
 pub mod history;
 pub mod model;
+mod ops;
 mod project;
 mod query;
+pub mod ramp;
+pub mod render;
 mod serde_uuid;
+pub mod text;
+pub mod transition;
 
+pub use captions::{CaptionBlock, CaptionFix, CaptionStyle, CaptionTrack};
+pub use effects::{
+    BlendMode, ChromaKey, ClipBlend, ClipMask, ClipTransform, CopiedProperties, Equalizer,
+    EqualizerPreset, FadeCurve, FilmGrain, HueSaturation, LevelsAdjust, VoiceIsolation,
+};
 pub use error::EditError;
+pub use export::{
+    ExportCodec, ExportFormat, ExportQuality, ExportSettings, ExportShape, NormalizedCrop,
+};
+pub use grade::{ColorGrade, GradeCopy, WheelPoint};
 pub use history::History;
 pub use model::{
     Clip, ClipKind, MIN_CLIP, Marker, MarkerTint, MediaAsset, MediaKind, Track, TrackKind,
 };
+pub use ops::MoveOptions;
 pub use project::Project;
+pub use ramp::{SourceClock, SpeedRamp};
+pub use render::{
+    AudioClipPlan, AudioPlan, AudioTrackPlan, DuckSpec, FrameLayer, FramePlan, GradePlan,
+    LayerSource, RenderLayerPlan, RenderPlan, RenderTransition,
+};
+pub use text::{Rgba, TextOutline, TextShadow, TextStyle};
+pub use transition::{
+    AudioCrossfade, Transition, TransitionEdge, TransitionKind, TransitionPlan, TransitionSpan,
+};
 
 /// A clip's id (`Clip.id` in the original).
 pub type ClipId = Uuid;

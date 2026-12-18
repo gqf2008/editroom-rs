@@ -1,14 +1,14 @@
-//! The command table: everything the original gives a keyboard shortcut to,
-//! with its title, where it lives in the UI and its default keys.
+//! The command table: everything the original gives a keyboard shortcut or a
+//! menu item to, with its title, where it lives in the UI and its default
+//! keys.
 //!
 //! - [`commands()`] is one static table. An id is the original's
 //!   `ShortcutAction.rawValue` (`App/Shortcuts.swift:106`), so a shortcuts
 //!   file saved by the original maps onto it key for key — plus the menu
-//!   items the original has without a `ShortcutAction` (Clear All Markers,
-//!   Filmstrips), which carry an id of their own. The table covers the
-//!   commands in P1's scope; the original's P2 commands (dissolves, reverse,
-//!   copy/paste grade and properties, captions, tabs) join later and are
-//!   listed at the bottom.
+//!   items the original has without a `ShortcutAction` (Even Out Audio
+//!   Levels, Match Sequence to Clip, Close All Gaps, Add Solid, Add Video /
+//!   Audio Track, Captions, Clear All Markers, Filmstrips), which carry an
+//!   id of their own.
 //! - [`CommandSpec::shortcuts`] are GPUI keystroke strings
 //!   (`gpui::Keystroke::parse` syntax: `cmd-k`, `shift-cmd-z`, `space`,
 //!   `backspace`, `delete`, `left`, `home`, `\`), the original's defaults in
@@ -18,18 +18,19 @@
 //!   (the original's `ShortcutStore`); that store lives with the shell.
 //! - [`CommandSpec::menu`] is where the command shows: a menu-bar menu
 //!   (`File`, `Edit`, `Clip`, `Marker`, `View` — the original's menus, with
-//!   `Mark` spelled `Marker`), a toolbar (`Timeline`: the timeline toolbar's
-//!   tool and toggle buttons; `Playback`: the transport controls under the
-//!   viewer), or `None` for keys only. Entries sharing a menu keep the
-//!   original's order; dividers are the shell's business.
+//!   `Mark` spelled `Marker`), the tabs (`Tabs`: Show Previous / Next Tab), a
+//!   toolbar (`Timeline`: the timeline toolbar's tool and toggle buttons;
+//!   `Playback`: the transport controls under the viewer), or `None` for
+//!   keys only. Entries sharing a menu keep the original's order; dividers
+//!   are the shell's business.
 //! - [`CommandSpec::enabled`] is evaluated on the editor thread before a
 //!   menu opens or a key runs, with the [`CommandContext`] the document does
 //!   not know (the playhead, the selection, the pointer); [`CommandSpec::run`]
 //!   performs the command on the editor thread and is one undo step when it
 //!   edits. Anything the shell has to do afterwards — move the playhead, ask
-//!   for a file, toggle the player or a mode, zoom — comes back as a
-//!   [`CommandOutcome`] / [`ShellRequest`], never as a side effect on the
-//!   editor.
+//!   for a file, toggle the player or a mode, zoom, switch tabs — comes back
+//!   as a [`CommandOutcome`] / [`ShellRequest`], never as a side effect on
+//!   the editor.
 //! - A key runs only when its command is enabled and the focus is not in a
 //!   text field — the original's `KeyCombo.typesText` rule
 //!   (`Shortcuts.swift:48`: only keys without ⌘ or ⌃ type text). The
@@ -44,51 +45,66 @@
 //! the toolbar, `TimelinePanel.swift:38–65`; the transport,
 //! `PreviewView.swift:384–431`).
 //!
-//! | id | title | menu | keys | enabled | run |
-//! | --- | --- | --- | --- | --- | --- |
-//! | `new` | New | File | ⌘N, ⌘T | always | shell: new project |
-//! | `open` | Open… | File | ⌘O | always | shell: open panel |
-//! | `save` | Save | File | ⌘S | always | `Editor::save` to the open file, else shell: Save As |
-//! | `saveAs` | Save As… | File | ⇧⌘S | always | shell: Save As panel |
-//! | `importMedia` | Import Media… | File | ⌘I | always | shell: import panel |
-//! | `export` | Export… | File | ⌘E | always | shell: export sheet |
-//! | `closeTab` | Close | File | ⌘W | always | shell: close the tab |
-//! | `undo` | Undo | Edit | ⌘Z | `History::can_undo` | `Editor::undo` |
-//! | `redo` | Redo | Edit | ⇧⌘Z | `History::can_redo` | `Editor::redo` |
-//! | `playPause` | Play / Pause | Playback | Space | always | shell: toggle the player |
-//! | `stepBack` | Back One Frame | Playback | ← | always | playhead − 1 frame (frame grid, ≥ 0) |
-//! | `stepForward` | Forward One Frame | Playback | → | always | playhead + 1 frame |
-//! | `previousEdit` | Previous Edit | Playback | ↑, ⇧← | always | playhead → previous edit point |
-//! | `nextEdit` | Next Edit | Playback | ↓, ⇧→ | always | playhead → next edit point |
-//! | `goToStart` | Go to Start | Playback | Home | always | playhead = 0 |
-//! | `goToEnd` | Go to End | Playback | End | always | playhead = project duration |
-//! | `loop` | Loop Playback | Playback | L | always | shell: toggle loop |
-//! | `fullScreenViewer` | Full Screen Viewer | Playback | F | always | shell: toggle the full-screen viewer |
-//! | `selectTool` | Select Tool | Timeline | V, A | always | shell: select tool |
-//! | `cutTool` | Cut Tool | Timeline | C | always | shell: cut tool |
-//! | `snapping` | Snapping | Timeline | S | always | shell: toggle snapping |
-//! | `sticky` | Sticky Edges | Timeline | R | always | shell: toggle sticky edges |
-//! | `skimming` | Skimming | Timeline | K | always | shell: toggle skimming |
-//! | `audioScrubbing` | Audio Scrubbing | Timeline | ⇧S | always | shell: toggle audio scrubbing |
-//! | `thumbnails` | Filmstrips | Timeline | — | always | shell: toggle filmstrips |
-//! | `split` | Split at Playhead | Clip | ⌘K | a clip under the playhead can split | `Editor::split_at` |
-//! | `detachAudio` | Detach Audio | Clip | ⇧⌘L | a selected clip is linked | not yet: the project has no unlink |
-//! | `duplicate` | Duplicate | Clip | ⇧⌘D | the unlocked selection is not empty | not yet: the project has no copy |
-//! | `freezeFrame` | Freeze Frame | Clip | ⌥F | a selected video clip under the playhead | not yet: the project has no freeze frame |
-//! | `revealInMedia` | Reveal in Media | Clip | ⇧F | a selected clip has a library item | shell: reveal the asset |
-//! | `delete` | Delete | Clip | ⌫, ⌦ | the selection is not empty | `Editor::delete(…, ripple: false)` |
-//! | `rippleDelete` | Ripple Delete | Clip | ⇧⌫, ⇧⌦ | the selection is not empty | `Editor::delete(…, ripple: true)` |
-//! | `rippleTrimStart` | Ripple Trim Start to Playhead | Clip | Q | `canRippleTrim` | not yet: the project has no ripple remove |
-//! | `rippleTrimEnd` | Ripple Trim End to Playhead | Clip | W | `canRippleTrim` | not yet: the project has no ripple remove |
-//! | `addText` | Add Text | Clip | ⌃T | always | not yet: the project has no text clip |
-//! | `addMarker` | Add Marker | Marker | M | always | `Editor::add_marker`, or shell: edit the marker already there |
-//! | `clearMarkers` | Clear All Markers | Marker | — | there is a marker | clears the markers as one step |
-//! | `setIn` | Set In | Marker | I | always | `Editor::set_in_point(Some(playhead))` |
-//! | `setOut` | Set Out | Marker | O | always | `Editor::set_out_point(Some(playhead))` |
-//! | `clearInOut` | Clear In and Out | Marker | ⇧X | in or out is set | clears both as one step |
-//! | `zoomIn` | Zoom In | View | ⌘=, =, ⇧= | always | shell: zoom by 1.4 |
-//! | `zoomOut` | Zoom Out | View | ⌘-, - | always | shell: zoom by 1/1.4 |
-//! | `zoomToFit` | Zoom to Fit | View | ⌘0, ⇧Z, \ | always | shell: fit the timeline |
+//! | id | title | menu | keys |
+//! | --- | --- | --- | --- |
+//! | `new` | New | File | ⌘N, ⌘T |
+//! | `open` | Open… | File | ⌘O |
+//! | `save` | Save | File | ⌘S |
+//! | `saveAs` | Save As… | File | ⇧⌘S |
+//! | `importMedia` | Import Media… | File | ⌘I |
+//! | `export` | Export… | File | ⌘E |
+//! | `closeTab` | Close | File | ⌘W |
+//! | `previousTab` | Show Previous Tab | Tabs | ⇧⌘[ |
+//! | `nextTab` | Show Next Tab | Tabs | ⇧⌘] |
+//! | `undo` | Undo | Edit | ⌘Z |
+//! | `redo` | Redo | Edit | ⇧⌘Z |
+//! | `playPause` | Play / Pause | Playback | Space |
+//! | `stepBack` | Back One Frame | Playback | ← |
+//! | `stepForward` | Forward One Frame | Playback | → |
+//! | `previousEdit` | Previous Edit | Playback | ↑, ⇧← |
+//! | `nextEdit` | Next Edit | Playback | ↓, ⇧→ |
+//! | `goToStart` | Go to Start | Playback | Home |
+//! | `goToEnd` | Go to End | Playback | End |
+//! | `loop` | Loop Playback | Playback | L |
+//! | `fullScreenViewer` | Full Screen Viewer | Playback | F |
+//! | `selectTool` | Select Tool | Timeline | V, A |
+//! | `cutTool` | Cut Tool | Timeline | C |
+//! | `thumbnails` | Filmstrips | Timeline | — |
+//! | `snapping` | Snapping | Timeline | S |
+//! | `sticky` | Sticky Edges | Timeline | R |
+//! | `skimming` | Skimming | Timeline | K |
+//! | `audioScrubbing` | Audio Scrubbing | Timeline | ⇧S |
+//! | `split` | Split at Playhead | Clip | ⌘K |
+//! | `addDissolve` | Add Dissolve | Clip | ⌘D |
+//! | `evenOutLevels` | Even Out Audio Levels | Clip | — |
+//! | `detachAudio` | Detach Audio | Clip | ⇧⌘L |
+//! | `duplicate` | Duplicate | Clip | ⇧⌘D |
+//! | `freezeFrame` | Freeze Frame | Clip | ⌥F |
+//! | `reverse` | Reverse | Clip | ⌥R |
+//! | `copyProperties` | Copy Properties | Clip | ⌥⌘C |
+//! | `pasteProperties` | Paste Properties | Clip | ⌥⌘V |
+//! | `copyGrade` | Copy Grade | Clip | ⇧⌘C |
+//! | `pasteGrade` | Paste Grade | Clip | ⇧⌘V |
+//! | `matchSequence` | Match Sequence to Clip | Clip | — |
+//! | `revealInMedia` | Reveal in Media | Clip | ⇧F |
+//! | `delete` | Delete | Clip | ⌫, ⌦ |
+//! | `rippleDelete` | Ripple Delete | Clip | ⇧⌫, ⇧⌦ |
+//! | `rippleTrimStart` | Ripple Trim Start to Playhead | Clip | Q |
+//! | `rippleTrimEnd` | Ripple Trim End to Playhead | Clip | W |
+//! | `closeAllGaps` | Close All Gaps | Clip | — |
+//! | `addText` | Add Text | Clip | ⌃T |
+//! | `addSolid` | Add Solid | Clip | — |
+//! | `captions` | Add Captions / Remove Captions | Clip | — |
+//! | `addVideoTrack` | Add Video Track | Clip | — |
+//! | `addAudioTrack` | Add Audio Track | Clip | — |
+//! | `addMarker` | Add Marker | Marker | M |
+//! | `clearMarkers` | Clear All Markers | Marker | — |
+//! | `setIn` | Set In | Marker | I |
+//! | `setOut` | Set Out | Marker | O |
+//! | `clearInOut` | Clear In and Out | Marker | ⇧X |
+//! | `zoomIn` | Zoom In | View | ⌘=, =, ⇧= |
+//! | `zoomOut` | Zoom Out | View | ⌘-, - |
+//! | `zoomToFit` | Zoom to Fit | View | ⌘0, ⇧Z, \ |
 //!
 //! Notes on the table against the original:
 //!
@@ -115,50 +131,18 @@
 //!   the playhead the original opens that marker's panel instead of adding
 //!   one (`EditorModel.swift:1206–1214`); `run` returns
 //!   [`ShellRequest::EditMarker`] for that.
-//! - **Commands whose document edit is not in `editroom-project` yet**
-//!   (`detachAudio`, `duplicate`, `freezeFrame`, `rippleTrimStart`,
-//!   `rippleTrimEnd`, `addText`) are in the table with the original's keys,
-//!   titles, menus and enabled condition; `run` answers
-//!   [`EditorError::Unimplemented`](crate::EditorError::Unimplemented) so
-//!   the status line says what is missing instead of an edit silently not
-//!   happening.
-//! - **`clearInOut` and `clearMarkers`** each clear as one undo step. The
-//!   `Editor` has no dedicated methods for them yet; `run` does the same
-//!   one-step bookkeeping as `Editor`'s own edits (see `record_step`).
-//!
-//! # In the original, not in P1's table
-//!
-//! Shortcuts (`ShortcutAction`):
-//!
-//! - `previousTab` / `nextTab` (Show Previous/Next Tab, ⇧⌘[ / ⇧⌘]) — tabs are
-//!   P2 (`EditroomApp.swift:348–354`).
-//! - `addDissolve` (Add Dissolve, ⌘D) — transitions are P2
-//!   (`EditroomApp.swift:274–275`).
-//! - `reverse` (Reverse, ⌥R) — P2 (`EditroomApp.swift:283–284`).
-//! - `copyProperties` / `pasteProperties` / `copyGrade` / `pasteGrade`
-//!   (⌥⌘C, ⌥⌘V, ⇧⌘C, ⇧⌘V) — P2 (`EditroomApp.swift:286–297`).
-//! - Captions and the transcript: `captionsFromMenu` (Clip menu,
-//!   `EditroomApp.swift:316–317`, `ShortcutAction` has no case for it).
-//!
-//! Menu items without a `ShortcutAction` (all in the original's menus, none
-//! in P1's table because the document has no operation for them yet):
-//!
-//! - File: Open Recent, Clear Menu (`EditroomApp.swift:250–257`).
-//! - Clip: Even Out Audio Levels, Match Sequence to Clip, Close All Gaps,
-//!   Add Solid, Add Video Track, Add Audio Track
-//!   (`EditroomApp.swift:276,299–300,312,315,319–320`).
-//! - Mark: nothing beyond the table (Delete Marker lives in the marker's
-//!   panel, not the menu).
-//! - Timeline toolbar: the In/Out range readout's seek and Clear buttons
-//!   (`TimelinePanel.swift:78–94`) — Clear is `clearInOut`; the readout's
-//!   clicks seek to the in/out point without a command.
-//! - Playback: the timecode field (seek to a typed time,
-//!   `PreviewView.swift:384`).
+//! - **`captions`**: the original's menu title is dynamic (`Add Captions` /
+//!   `Remove Captions`); the static title here is `Add Captions` and `run`
+//!   toggles like `EditorModel.captionsFromMenu`. Transcript work belongs to
+//!   the analysis service; this command only marks/removes the clips.
+//! - **`evenOutLevels`** reads the waveforms already cached in the editor;
+//!   clips without a waveform yet are left alone, as in the original.
+//! - **`previousTab` / `nextTab`** carry a [`TabStep`] in the outcome — the
+//!   shell owns tabs, and the original disables them with fewer than two.
 
-use std::collections::HashSet;
 use std::path::Path;
 
-use editroom_project::{AssetId, ClipId, ClipKind, Marker, Project, TrackId};
+use editroom_project::{AssetId, ClipId, ClipKind, Marker, Project, TrackKind};
 
 use crate::MarkerId;
 use crate::error::EditorError;
@@ -174,10 +158,13 @@ pub struct CommandId(pub &'static str);
 pub enum MenuLocation {
     /// The File menu: New, Open, Save, Import, Export, Close.
     File,
+    /// The tabs: Show Previous / Next Tab.
+    Tabs,
     /// The Edit menu: Undo, Redo.
     Edit,
-    /// The Clip menu: Split, Detach Audio, Duplicate, Delete, Ripple Delete,
-    /// Ripple Trim, Reveal in Media, Add Text.
+    /// The Clip menu: Split, transitions, detach, duplicate, freeze, reverse,
+    /// copy/paste properties and grade, sequence match, reveal, delete,
+    /// ripple, trim, gaps, text, solid, captions and tracks.
     Clip,
     /// The timeline toolbar: the tools and its toggles (Snapping, Sticky
     /// Edges, Skimming, Audio Scrubbing, Filmstrips).
@@ -208,6 +195,13 @@ pub struct CommandContext {
     pub pointer: Option<(f64, f64)>,
 }
 
+/// A tab switch the shell should perform after a tab command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabStep {
+    Previous,
+    Next,
+}
+
 /// What the shell has to do after a command ran: the state the document does
 /// not own.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -221,6 +215,8 @@ pub struct CommandOutcome {
     /// A request for shell state or a shell panel (file dialogs, the
     /// player, the tool, a toggle, the zoom, revealing a library item).
     pub shell: Option<ShellRequest>,
+    /// A tab switch the shell should perform (`Show Previous/Next Tab`).
+    pub tab: Option<TabStep>,
 }
 
 impl CommandOutcome {
@@ -229,6 +225,7 @@ impl CommandOutcome {
         CommandOutcome {
             playhead: None,
             shell: None,
+            tab: None,
         }
     }
 
@@ -237,6 +234,7 @@ impl CommandOutcome {
         CommandOutcome {
             playhead: Some(at),
             shell: None,
+            tab: None,
         }
     }
 
@@ -245,6 +243,16 @@ impl CommandOutcome {
         CommandOutcome {
             playhead: None,
             shell: Some(request),
+            tab: None,
+        }
+    }
+
+    /// The shell switches tabs.
+    pub const fn tab(step: TabStep) -> CommandOutcome {
+        CommandOutcome {
+            playhead: None,
+            shell: None,
+            tab: Some(step),
         }
     }
 }
@@ -387,6 +395,78 @@ fn enabled_freeze_frame(editor: &crate::Editor, context: &CommandContext) -> boo
     freeze_target(editor, context).is_some()
 }
 
+/// `canAddDissolve` (`EditorModel.swift:2989,2968–2979`): a selected cut is
+/// available (a non-audio clip with a touching predecessor, on an unlocked
+/// track).
+fn enabled_add_dissolve(editor: &crate::Editor, context: &CommandContext) -> bool {
+    editor
+        .project()
+        .dissolve_target(context.playhead, &context.selection)
+        .is_some()
+}
+
+/// `canReverse` (`EditorModel.swift:2991`): a selected clip plays its source
+/// on an unlocked track.
+fn enabled_reverse(editor: &crate::Editor, context: &CommandContext) -> bool {
+    let project = editor.project();
+    project.clips.iter().any(|clip| {
+        context.selection.contains(&clip.id)
+            && clip.plays_source()
+            && !project.is_locked(clip.track_id)
+    })
+}
+
+/// `canCopyProperties` (`EditorModel.swift:2618`): the selection is one clip
+/// (a video and its own sound count as one).
+fn enabled_copy_properties(editor: &crate::Editor, context: &CommandContext) -> bool {
+    editor
+        .project()
+        .copied_properties(&context.selection)
+        .is_some()
+}
+
+/// `canPasteProperties` (`EditorModel.swift:2619`).
+fn enabled_paste_properties(editor: &crate::Editor, context: &CommandContext) -> bool {
+    editor.can_paste_properties(&context.selection)
+}
+
+/// `canCopyGrade` (`EditorModel.swift:2760`): exactly one gradable clip
+/// (video or image, unlocked).
+fn enabled_copy_grade(editor: &crate::Editor, context: &CommandContext) -> bool {
+    let project = editor.project();
+    let mut count = 0;
+    for clip in &project.clips {
+        if context.selection.contains(&clip.id)
+            && matches!(clip.kind, ClipKind::Video | ClipKind::Image)
+            && !project.is_locked(clip.track_id)
+        {
+            count += 1;
+        }
+    }
+    count == 1
+}
+
+/// `canPasteGrade` (`EditorModel.swift:2761`): a grade is on the clipboard
+/// and a gradable clip is selected.
+fn enabled_paste_grade(editor: &crate::Editor, context: &CommandContext) -> bool {
+    editor.can_paste_grade(&context.selection)
+}
+
+/// `Match Sequence to Clip` is disabled when the sequence already matches
+/// the selected video (`EditroomApp.swift:299–300`).
+fn enabled_match_sequence(editor: &crate::Editor, context: &CommandContext) -> bool {
+    editor
+        .matchable_asset(&context.selection)
+        .is_some_and(|asset| !editor.sequence_matches(asset))
+}
+
+/// `canCaption` (`EditorModel.swift:2995`): the picked clips have sound to
+/// caption (the transcript service availability check belongs to the
+/// analysis crate).
+fn enabled_captions(editor: &crate::Editor, context: &CommandContext) -> bool {
+    editor.can_caption(&context.selection)
+}
+
 /// `revealableAsset != nil` (`EditorModel.swift:1692–1695,301–302`): a
 /// selected clip has a library item; the earliest clip by start wins.
 fn enabled_reveal_in_media(editor: &crate::Editor, context: &CommandContext) -> bool {
@@ -405,8 +485,12 @@ fn enabled_delete(_editor: &crate::Editor, context: &CommandContext) -> bool {
 /// enables both Ripple Trim items with this one check
 /// (`EditroomApp.swift:308–311`).
 fn enabled_ripple_trim(editor: &crate::Editor, context: &CommandContext) -> bool {
-    ripple_trim_range(editor, context, true).is_some()
-        || ripple_trim_range(editor, context, false).is_some()
+    editor
+        .ripple_trim_range(context.playhead, &context.selection, true)
+        .is_some()
+        || editor
+            .ripple_trim_range(context.playhead, &context.selection, false)
+            .is_some()
 }
 
 /// A clip under the playhead can be split: `splitAtPlayhead`'s targets
@@ -500,6 +584,22 @@ fn run_close_tab(
     Ok(CommandOutcome::shell(ShellRequest::CloseTab))
 }
 
+/// Show Previous Tab (`EditroomApp.swift:349–350`): the shell owns tabs.
+fn run_previous_tab(
+    _editor: &mut crate::Editor,
+    _context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    Ok(CommandOutcome::tab(TabStep::Previous))
+}
+
+/// Show Next Tab (`EditroomApp.swift:351–352`).
+fn run_next_tab(
+    _editor: &mut crate::Editor,
+    _context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    Ok(CommandOutcome::tab(TabStep::Next))
+}
+
 /// Edit › Undo: `EditorModel.undo` (`EditorModel.swift:1035–1050`); one
 /// step, `Editor::undo`.
 fn run_undo(
@@ -554,6 +654,7 @@ fn run_previous_edit(
     Ok(CommandOutcome {
         playhead: jump_playhead(editor, context, false),
         shell: None,
+        tab: None,
     })
 }
 
@@ -565,6 +666,7 @@ fn run_next_edit(
     Ok(CommandOutcome {
         playhead: jump_playhead(editor, context, true),
         shell: None,
+        tab: None,
     })
 }
 
@@ -675,39 +777,117 @@ fn run_split(
     Ok(CommandOutcome::none())
 }
 
-/// Detach Audio: `unlink(ids: selection)` (`EditorModel.swift:2321–2324`,
-/// `Project.swift:1289–1292`) — clears the link so the video and its sound
-/// move apart. `editroom-project` has no unlink yet.
-fn run_detach_audio(
-    _editor: &mut crate::Editor,
-    _context: &CommandContext,
+/// Add Dissolve: `EditorModel.addTransitionAtPlayhead` (`EditorModel.swift:2972`).
+fn run_add_dissolve(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    Err(EditorError::Unimplemented(
-        "commands: detachAudio: the project crate has no unlink",
-    ))
+    let _ = editor.add_dissolve(context.playhead, &context.selection)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Even Out Audio Levels: `EditorModel.evenOutLevels` (`EditorModel.swift:2891`).
+fn run_even_out_levels(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.even_out_levels(&context.selection, false)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Detach Audio: `unlink(ids: selection)` (`EditorModel.swift:2321–2324`,
+/// `Project.swift:1289–1292`).
+fn run_detach_audio(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    if !context.selection.is_empty() {
+        editor.detach_audio(&context.selection)?;
+    }
+    Ok(CommandOutcome::none())
 }
 
 /// Duplicate: copies the selection (and links) right after it
-/// (`EditorModel.swift:2862–2887`). `editroom-project` has no copy yet.
+/// (`EditorModel.swift:2862–2887`).
 fn run_duplicate(
-    _editor: &mut crate::Editor,
-    _context: &CommandContext,
+    editor: &mut crate::Editor,
+    context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    Err(EditorError::Unimplemented(
-        "commands: duplicate: the project crate has no copy",
-    ))
+    if !context.selection.is_empty() {
+        let _ = editor.duplicate(&context.selection)?;
+    }
+    Ok(CommandOutcome::none())
 }
 
 /// Freeze Frame: splits at the playhead and holds the frame, shifting what
-/// follows (`EditorModel.swift:2523–2545`). `editroom-project` has no freeze
-/// frame yet.
+/// follows (`EditorModel.swift:2523–2545`).
 fn run_freeze_frame(
-    _editor: &mut crate::Editor,
-    _context: &CommandContext,
+    editor: &mut crate::Editor,
+    context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    Err(EditorError::Unimplemented(
-        "commands: freezeFrame: the project crate has no freeze frame",
-    ))
+    if let Some(clip) = freeze_target(editor, context) {
+        let _ = editor.freeze_frame(clip, context.playhead, 2.0)?;
+    }
+    Ok(CommandOutcome::none())
+}
+
+/// Reverse: `EditorModel.reverseSelection` (`EditorModel.swift:2553–2581`).
+fn run_reverse(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    if !context.selection.is_empty() {
+        let _ = editor.reverse(&context.selection)?;
+    }
+    Ok(CommandOutcome::none())
+}
+
+/// Copy Properties: `EditorModel.copyProperties` (`EditorModel.swift:2621`).
+fn run_copy_properties(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.copy_properties(&context.selection);
+    Ok(CommandOutcome::none())
+}
+
+/// Paste Properties: `EditorModel.pasteProperties` (`EditorModel.swift:2628`).
+fn run_paste_properties(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.paste_properties(&context.selection)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Copy Grade: `EditorModel.copyGrade` (`EditorModel.swift:2764`).
+fn run_copy_grade(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.copy_grade(&context.selection);
+    Ok(CommandOutcome::none())
+}
+
+/// Paste Grade: `EditorModel.pasteGrade` (`EditorModel.swift:2770`).
+fn run_paste_grade(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.paste_grade(&context.selection)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Match Sequence to Clip: `EditorModel.matchSequence(to:)`
+/// (`EditorModel.swift:3045`).
+fn run_match_sequence(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    if let Some(asset) = editor.matchable_asset(&context.selection) {
+        editor.match_sequence(asset)?;
+    }
+    Ok(CommandOutcome::none())
 }
 
 /// Reveal in Media: the selected clip's library item is picked in the Media
@@ -750,39 +930,81 @@ fn run_ripple_delete(
 /// Ripple Trim Start to Playhead: `rippleTrim(head: true)`
 /// (`EditorModel.swift:2175–2186`) removes from the nearest edit before the
 /// playhead up to the playhead on the tracks involved and closes the gap,
-/// then `seek(to: a)` — the playhead lands on the new edit. Neede
-/// `Project.rippleRemove` (`Project.swift:953`), which `editroom-project`
-/// does not have yet.
+/// then `seek(to: a)` — the playhead lands on the new edit.
 fn run_ripple_trim_start(
-    _editor: &mut crate::Editor,
-    _context: &CommandContext,
+    editor: &mut crate::Editor,
+    context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    Err(EditorError::Unimplemented(
-        "commands: rippleTrimStart: the project crate has no ripple remove",
-    ))
+    match editor.ripple_trim(context.playhead, &context.selection, true)? {
+        Some(at) => Ok(CommandOutcome::playhead(at)),
+        None => Ok(CommandOutcome::none()),
+    }
 }
 
 /// Ripple Trim End to Playhead: `rippleTrim(head: false)`
 /// (`EditorModel.swift:2175–2186`); the playhead stays put.
 fn run_ripple_trim_end(
-    _editor: &mut crate::Editor,
-    _context: &CommandContext,
+    editor: &mut crate::Editor,
+    context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    Err(EditorError::Unimplemented(
-        "commands: rippleTrimEnd: the project crate has no ripple remove",
-    ))
+    editor.ripple_trim(context.playhead, &context.selection, false)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Close All Gaps: `EditorModel.closeAllGaps` (`EditorModel.swift:2594`).
+fn run_close_all_gaps(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.close_all_gaps(&context.selection, None)?;
+    Ok(CommandOutcome::none())
 }
 
 /// Add Text: `addAtPlayhead(.text)` (`EditorModel.swift:2127–2143`,
 /// `ContentView.swift:244`) puts a title clip at the first free spot from
-/// the playhead. `editroom-project` has no clip insertion yet.
+/// the playhead.
 fn run_add_text(
-    _editor: &mut crate::Editor,
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.add_text(context.playhead)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Add Solid: `addAtPlayhead(.solid)` (`EditroomApp.swift:315`).
+fn run_add_solid(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.add_solid(context.playhead)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Captions: `EditorModel.captionsFromMenu` (`EditorModel.swift:2388–2405`).
+fn run_captions(
+    editor: &mut crate::Editor,
+    context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.toggle_captions(&context.selection)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Add Video Track: `EditorModel.addTrack(.video)` (`EditroomApp.swift:319`).
+fn run_add_video_track(
+    editor: &mut crate::Editor,
     _context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    Err(EditorError::Unimplemented(
-        "commands: addText: the project crate has no text clip",
-    ))
+    editor.add_track(TrackKind::Video)?;
+    Ok(CommandOutcome::none())
+}
+
+/// Add Audio Track: `EditorModel.addTrack(.audio)` (`EditroomApp.swift:320`).
+fn run_add_audio_track(
+    editor: &mut crate::Editor,
+    _context: &CommandContext,
+) -> Result<CommandOutcome, EditorError> {
+    editor.add_track(TrackKind::Audio)?;
+    Ok(CommandOutcome::none())
 }
 
 /// Add Marker: `addMarker` (`EditorModel.swift:1206–1214`) — at the nearest
@@ -826,12 +1048,7 @@ fn run_clear_markers(
     editor: &mut crate::Editor,
     _context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    if editor.project().markers().is_empty() {
-        return Ok(CommandOutcome::none());
-    }
-    let before = editor.project.clone();
-    editor.project.markers = None;
-    record_step(editor, before, LABEL_CLEAR_MARKERS);
+    editor.clear_markers();
     Ok(CommandOutcome::none())
 }
 
@@ -842,7 +1059,7 @@ fn run_set_in(
     editor: &mut crate::Editor,
     context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    editor.set_in_point(Some(context.playhead));
+    editor.set_in_point(Some(context.playhead))?;
     Ok(CommandOutcome::none())
 }
 
@@ -852,7 +1069,7 @@ fn run_set_out(
     editor: &mut crate::Editor,
     context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    editor.set_out_point(Some(context.playhead));
+    editor.set_out_point(Some(context.playhead))?;
     Ok(CommandOutcome::none())
 }
 
@@ -862,14 +1079,7 @@ fn run_clear_in_out(
     editor: &mut crate::Editor,
     _context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    let project = editor.project();
-    if project.in_point.is_none() && project.out_point.is_none() {
-        return Ok(CommandOutcome::none());
-    }
-    let before = editor.project.clone();
-    editor.project.in_point = None;
-    editor.project.out_point = None;
-    record_step(editor, before, LABEL_CLEAR_IN_OUT);
+    editor.clear_in_out();
     Ok(CommandOutcome::none())
 }
 
@@ -902,16 +1112,11 @@ fn run_zoom_to_fit(
 
 // ---- Helpers
 
-const LABEL_CLEAR_MARKERS: &str = "Clear All Markers";
-const LABEL_CLEAR_IN_OUT: &str = "Clear In and Out";
 const LABEL_ADD_MARKER: &str = "Add Marker";
 
 /// Records a change made directly on `editor.project` as one undo step,
 /// with the same bookkeeping as `Editor`'s own edits (`document.rs`,
-/// `changed_since`): the state before the change goes on the undo stack,
-/// the document becomes dirty and the revision moves. Used only by
-/// `clearInOut` and `clearMarkers`, which the `Editor` has no method for
-/// yet.
+/// `changed_since`). Used only by the zero-frame-rate Add Marker fallback.
 fn record_step(editor: &mut crate::Editor, before: Project, label: &str) {
     if editor.project == before {
         return;
@@ -1021,94 +1226,10 @@ fn split_targets(editor: &crate::Editor, context: &CommandContext) -> Vec<ClipId
         .into_iter()
         .filter(|id| {
             project.clip(*id).is_some_and(|clip| {
-                !clip_is_ramped(clip) && t > clip.start + half && t < clip.end() - half
+                !clip.is_ramped() && t > clip.start + half && t < clip.end() - half
             })
         })
         .collect()
-}
-
-/// Whether the clip plays through a speed ramp (`Clip.isRamped`,
-/// `Project.swift`: the ramp lives in the clip's unmodelled `other` fields;
-/// `null` or absent means no ramp). Mirrors `editroom_project`'s rule over
-/// the project's public fields; `Project.split_at_playhead` leaves ramped
-/// clips unsplit this phase.
-fn clip_is_ramped(clip: &editroom_project::Clip) -> bool {
-    match clip.other.get("ramp") {
-        None => false,
-        Some(value) => !value.is_null(),
-    }
-}
-
-/// `rippleTrimRange(head:)` (`EditorModel.swift:2190–2208`): the stretch
-/// `[a, b]` Ripple Trim removes on `tracks` — the nearest edit from the
-/// playhead on the unlocked clips under it, on the selected clips' tracks
-/// (and their linked partners') when any clip under the playhead is
-/// selected, otherwise on every track — and the tracks that may change.
-/// `None` when nothing is under the playhead or the stretch is shorter than
-/// half a frame.
-fn ripple_trim_range(
-    editor: &crate::Editor,
-    context: &CommandContext,
-    head: bool,
-) -> Option<(f64, f64, Vec<TrackId>)> {
-    let project = editor.project();
-    let t = context.playhead;
-    let under: Vec<_> = project
-        .clips
-        .iter()
-        .filter(|clip| clip.start < t && clip.end() > t && !project.is_locked(clip.track_id))
-        .collect();
-    let selected: Vec<_> = under
-        .iter()
-        .copied()
-        .filter(|clip| context.selection.contains(&clip.id))
-        .collect();
-    let tracks: HashSet<TrackId> = if selected.is_empty() {
-        project
-            .video_tracks
-            .iter()
-            .chain(&project.audio_tracks)
-            .map(|track| track.id)
-            .collect()
-    } else {
-        let ids: Vec<ClipId> = selected.iter().map(|clip| clip.id).collect();
-        let linked = linked_clip_ids(project, &ids);
-        project
-            .clips
-            .iter()
-            .filter(|clip| linked.contains(&clip.id))
-            .map(|clip| clip.track_id)
-            .collect()
-    };
-    let edges: Vec<_> = under
-        .iter()
-        .copied()
-        .filter(|clip| tracks.contains(&clip.track_id))
-        .collect();
-    if edges.is_empty() {
-        return None;
-    }
-    let (a, b) = if head {
-        let a = edges
-            .iter()
-            .map(|clip| clip.start)
-            .fold(f64::NEG_INFINITY, f64::max);
-        (a, t)
-    } else {
-        let b = edges
-            .iter()
-            .map(|clip| clip.end())
-            .fold(f64::INFINITY, f64::min);
-        (t, b)
-    };
-    if b <= a || b - a < half_frame(project.fps) {
-        return None;
-    }
-    let unlocked_tracks: Vec<TrackId> = tracks
-        .into_iter()
-        .filter(|track| !project.is_locked(*track))
-        .collect();
-    Some((a, b, unlocked_tracks))
 }
 
 /// `seek(to:)` (`EditorModel.swift:1366–1398`): the playhead is held at
@@ -1220,6 +1341,23 @@ static TABLE: &[CommandSpec] = &[
         ["cmd-w"],
         enabled_always,
         run_close_tab
+    ),
+    // Tabs (`CommandGroup(before: .windowArrangement)`, `EditroomApp.swift:348–354`)
+    command!(
+        "previousTab",
+        "Show Previous Tab",
+        MenuLocation::Tabs,
+        ["shift-cmd-["],
+        enabled_always,
+        run_previous_tab
+    ),
+    command!(
+        "nextTab",
+        "Show Next Tab",
+        MenuLocation::Tabs,
+        ["shift-cmd-]"],
+        enabled_always,
+        run_next_tab
     ),
     // Edit (`CommandGroup(replacing: .undoRedo)`, `EditroomApp.swift:268–271`)
     command!(
@@ -1381,6 +1519,22 @@ static TABLE: &[CommandSpec] = &[
         run_split
     ),
     command!(
+        "addDissolve",
+        "Add Dissolve",
+        MenuLocation::Clip,
+        ["cmd-d"],
+        enabled_add_dissolve,
+        run_add_dissolve
+    ),
+    command!(
+        "evenOutLevels",
+        "Even Out Audio Levels",
+        MenuLocation::Clip,
+        [],
+        enabled_always,
+        run_even_out_levels
+    ),
+    command!(
         "detachAudio",
         "Detach Audio",
         MenuLocation::Clip,
@@ -1403,6 +1557,54 @@ static TABLE: &[CommandSpec] = &[
         ["alt-f"],
         enabled_freeze_frame,
         run_freeze_frame
+    ),
+    command!(
+        "reverse",
+        "Reverse",
+        MenuLocation::Clip,
+        ["alt-r"],
+        enabled_reverse,
+        run_reverse
+    ),
+    command!(
+        "copyProperties",
+        "Copy Properties",
+        MenuLocation::Clip,
+        ["alt-cmd-c"],
+        enabled_copy_properties,
+        run_copy_properties
+    ),
+    command!(
+        "pasteProperties",
+        "Paste Properties",
+        MenuLocation::Clip,
+        ["alt-cmd-v"],
+        enabled_paste_properties,
+        run_paste_properties
+    ),
+    command!(
+        "copyGrade",
+        "Copy Grade",
+        MenuLocation::Clip,
+        ["shift-cmd-c"],
+        enabled_copy_grade,
+        run_copy_grade
+    ),
+    command!(
+        "pasteGrade",
+        "Paste Grade",
+        MenuLocation::Clip,
+        ["shift-cmd-v"],
+        enabled_paste_grade,
+        run_paste_grade
+    ),
+    command!(
+        "matchSequence",
+        "Match Sequence to Clip",
+        MenuLocation::Clip,
+        [],
+        enabled_match_sequence,
+        run_match_sequence
     ),
     command!(
         "revealInMedia",
@@ -1445,12 +1647,52 @@ static TABLE: &[CommandSpec] = &[
         run_ripple_trim_end
     ),
     command!(
+        "closeAllGaps",
+        "Close All Gaps",
+        MenuLocation::Clip,
+        [],
+        enabled_always,
+        run_close_all_gaps
+    ),
+    command!(
         "addText",
         "Add Text",
         MenuLocation::Clip,
         ["ctrl-t"],
         enabled_always,
         run_add_text
+    ),
+    command!(
+        "addSolid",
+        "Add Solid",
+        MenuLocation::Clip,
+        [],
+        enabled_always,
+        run_add_solid
+    ),
+    command!(
+        "captions",
+        "Add Captions",
+        MenuLocation::Clip,
+        [],
+        enabled_captions,
+        run_captions
+    ),
+    command!(
+        "addVideoTrack",
+        "Add Video Track",
+        MenuLocation::Clip,
+        [],
+        enabled_always,
+        run_add_video_track
+    ),
+    command!(
+        "addAudioTrack",
+        "Add Audio Track",
+        MenuLocation::Clip,
+        [],
+        enabled_always,
+        run_add_audio_track
     ),
     // The Mark menu (`CommandMenu("Mark")`, `EditroomApp.swift:324–333`)
     command!(
@@ -1523,6 +1765,8 @@ static TABLE: &[CommandSpec] = &[
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     #[test]
@@ -1532,6 +1776,82 @@ mod tests {
         ids.sort_by_key(|id| id.0);
         ids.dedup();
         assert_eq!(ids.len(), total);
+    }
+
+    #[test]
+    fn the_table_covers_every_portable_shortcut_action() {
+        // Every case of `ShortcutAction` in `App/Shortcuts.swift:106–114`.
+        let shortcut_actions = [
+            "new",
+            "open",
+            "save",
+            "saveAs",
+            "importMedia",
+            "export",
+            "closeTab",
+            "previousTab",
+            "nextTab",
+            "undo",
+            "redo",
+            "playPause",
+            "stepBack",
+            "stepForward",
+            "previousEdit",
+            "nextEdit",
+            "goToStart",
+            "goToEnd",
+            "loop",
+            "fullScreenViewer",
+            "selectTool",
+            "cutTool",
+            "split",
+            "addDissolve",
+            "detachAudio",
+            "duplicate",
+            "freezeFrame",
+            "reverse",
+            "copyProperties",
+            "pasteProperties",
+            "copyGrade",
+            "pasteGrade",
+            "delete",
+            "rippleDelete",
+            "rippleTrimStart",
+            "rippleTrimEnd",
+            "addText",
+            "revealInMedia",
+            "addMarker",
+            "setIn",
+            "setOut",
+            "clearInOut",
+            "zoomIn",
+            "zoomOut",
+            "zoomToFit",
+            "snapping",
+            "sticky",
+            "skimming",
+            "audioScrubbing",
+        ];
+        assert_eq!(shortcut_actions.len(), 49);
+        for id in shortcut_actions {
+            assert!(find(CommandId(id)).is_some(), "{id} is missing");
+        }
+        // Menu items with no ShortcutAction.
+        let menu_only = [
+            "clearMarkers",
+            "thumbnails",
+            "evenOutLevels",
+            "matchSequence",
+            "closeAllGaps",
+            "addSolid",
+            "addVideoTrack",
+            "addAudioTrack",
+            "captions",
+        ];
+        for id in menu_only {
+            assert!(find(CommandId(id)).is_some(), "{id} is missing");
+        }
+        assert_eq!(commands().len(), 58);
     }
 
     #[test]
@@ -1620,9 +1940,9 @@ mod tests {
                 .map(|spec| spec.id.0)
                 .collect()
         };
-        // EditroomApp.swift:247–267 (File), 268–271 (Edit), 272–321 (Clip),
-        // 324–333 (Mark), 334–347 (View); TimelinePanel.swift:38–65; the
-        // ShortcutAction order for the transport.
+        // EditroomApp.swift:247–267 (File), 348–354 (Tabs), 268–271 (Edit),
+        // 272–321 (Clip), 324–333 (Mark), 334–347 (View);
+        // TimelinePanel.swift:38–65; the ShortcutAction order for transport.
         assert_eq!(
             ids_in(MenuLocation::File),
             [
@@ -1635,20 +1955,34 @@ mod tests {
                 "closeTab"
             ]
         );
+        assert_eq!(ids_in(MenuLocation::Tabs), ["previousTab", "nextTab"]);
         assert_eq!(ids_in(MenuLocation::Edit), ["undo", "redo"]);
         assert_eq!(
             ids_in(MenuLocation::Clip),
             [
                 "split",
+                "addDissolve",
+                "evenOutLevels",
                 "detachAudio",
                 "duplicate",
                 "freezeFrame",
+                "reverse",
+                "copyProperties",
+                "pasteProperties",
+                "copyGrade",
+                "pasteGrade",
+                "matchSequence",
                 "revealInMedia",
                 "delete",
                 "rippleDelete",
                 "rippleTrimStart",
                 "rippleTrimEnd",
-                "addText"
+                "closeAllGaps",
+                "addText",
+                "addSolid",
+                "captions",
+                "addVideoTrack",
+                "addAudioTrack"
             ]
         );
         assert_eq!(
@@ -1712,6 +2046,21 @@ mod tests {
         assert_eq!(shortcut("selectTool"), ["v", "a"]);
         assert_eq!(shortcut("thumbnails"), Vec::<&str>::new());
         assert_eq!(shortcut("clearMarkers"), Vec::<&str>::new());
+        // The full-parity commands, against `Shortcuts.swift:198–254`.
+        assert_eq!(shortcut("previousTab"), ["shift-cmd-["]);
+        assert_eq!(shortcut("nextTab"), ["shift-cmd-]"]);
+        assert_eq!(shortcut("addDissolve"), ["cmd-d"]);
+        assert_eq!(shortcut("reverse"), ["alt-r"]);
+        assert_eq!(shortcut("copyProperties"), ["alt-cmd-c"]);
+        assert_eq!(shortcut("pasteProperties"), ["alt-cmd-v"]);
+        assert_eq!(shortcut("copyGrade"), ["shift-cmd-c"]);
+        assert_eq!(shortcut("pasteGrade"), ["shift-cmd-v"]);
+        assert_eq!(shortcut("addText"), ["ctrl-t"]);
+        assert_eq!(shortcut("detachAudio"), ["shift-cmd-l"]);
+        assert_eq!(shortcut("duplicate"), ["shift-cmd-d"]);
+        assert_eq!(shortcut("freezeFrame"), ["alt-f"]);
+        assert_eq!(shortcut("rippleTrimStart"), ["q"]);
+        assert_eq!(shortcut("rippleTrimEnd"), ["w"]);
         assert_eq!(
             find(CommandId("split")).map(|spec| spec.menu),
             Some(MenuLocation::Clip)
@@ -1727,6 +2076,18 @@ mod tests {
         assert_eq!(
             find(CommandId("audioScrubbing")).map(|spec| spec.title),
             Some("Audio Scrubbing")
+        );
+        assert_eq!(
+            find(CommandId("addDissolve")).map(|spec| spec.title),
+            Some("Add Dissolve")
+        );
+        assert_eq!(
+            find(CommandId("copyProperties")).map(|spec| spec.title),
+            Some("Copy Properties")
+        );
+        assert_eq!(
+            find(CommandId("previousTab")).map(|spec| spec.title),
+            Some("Show Previous Tab")
         );
         assert!(find(CommandId("nope")).is_none());
     }

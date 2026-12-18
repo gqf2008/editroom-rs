@@ -65,8 +65,8 @@ pub mod visuals;
 
 mod jobs;
 
-pub use commands::{CommandContext, CommandId, CommandSpec, MenuLocation};
-pub use document::{Edge, Editor, TimelineTarget, TrackSwitch};
+pub use commands::{CommandContext, CommandId, CommandOutcome, CommandSpec, MenuLocation, TabStep};
+pub use document::{Edge, Editor, TimelineTarget, TrackSwitch, standard_fps};
 pub use error::EditorError;
 pub use export_job::ExportJob;
 pub use import::{ImportOutcome, LibraryItem};
@@ -76,7 +76,11 @@ pub use visuals::{ClipVisuals, Filmstrip, StillFrame};
 
 pub use editroom_export::{ExportReport, Strategy};
 pub use editroom_media::{BgraFrame, PlayerOptions, PlayerStats, VideoBackend, Waveform};
-pub use editroom_project::{AssetId, ClipId, History, Marker, MediaAsset, Project, TrackId};
+pub use editroom_project::{
+    AssetId, ClipId, ColorGrade, Equalizer, ExportFormat, ExportSettings, ExportShape, FadeCurve,
+    GradeCopy, History, Marker, MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan,
+    TrackId, Transition, TransitionKind,
+};
 
 /// A marker's id (`Marker.id` in the original).
 ///
