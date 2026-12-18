@@ -500,12 +500,17 @@ pub struct EditorBackend {
     /// The stamp the provider statuses were derived at (settings edits hot
     /// reload into `ProviderSettings`; refresh the rows when it moves).
     magic_providers_stamp: Option<editroom_settings::Stamp>,
+    /// A provider Check running on a worker thread: (provider name, result).
+    magic_check: Option<(String, std::sync::mpsc::Receiver<Result<String, String>>)>,
     composed_export: Option<crate::backend::export_composed::ComposedExportJob>,
     // ---- Audio scrubbing (see `scrub`) -----------------------------------
     scrub: Option<scrub::ScrubAudio>,
     scrub_unavailable: Option<String>,
     scrub_status: String,
     scrub_last_time: Option<f64>,
+    /// When the last snippet was decoded/played (throttles rapid pointer
+    /// moves so the UI-thread decode runs at most ~25 times/s).
+    scrub_last_play: Option<std::time::Instant>,
     scrub_requests: u64,
     scrub_played: u64,
     scrub_clips: usize,
@@ -554,11 +559,13 @@ impl EditorBackend {
             magic: crate::view_model::MagicView::default(),
             magic_plan: None,
             magic_providers_stamp: None,
+            magic_check: None,
             composed_export: None,
             scrub: None,
             scrub_unavailable: None,
             scrub_status: String::new(),
             scrub_last_time: None,
+            scrub_last_play: None,
             scrub_requests: 0,
             scrub_played: 0,
             scrub_clips: 0,
@@ -585,10 +592,12 @@ impl EditorBackend {
         self.magic = crate::view_model::MagicView::default();
         self.magic_plan = None;
         self.magic_providers_stamp = None;
+        self.magic_check = None;
         self.scrub_requests = 0;
         self.scrub_played = 0;
         self.scrub_clips = 0;
         self.scrub_last_time = None;
+        self.scrub_last_play = None;
         if let Some(audio) = &self.scrub {
             audio.stop();
         }
@@ -803,6 +812,19 @@ impl EditorBackend {
     /// tick (poll jobs, issue missing requests, advance playback).
     fn refresh(&mut self) -> WorkspaceView {
         self.poll_io();
+        wave1::poll_magic_check(self);
+        // Hot-reloaded switch: when audio scrubbing is turned off (in the
+        // Settings panel or in the file), close the output stream instead of
+        // keeping the audio device open for the rest of the session.
+        if self.scrub.is_some()
+            && !editroom_settings::Settings::current()
+                .bool(editroom_settings::keys::app::AUDIO_SCRUBBING)
+        {
+            if let Some(audio) = self.scrub.take() {
+                audio.stop();
+            }
+            self.scrub_status = "off".to_string();
+        }
         let Some(editor) = self.editor.as_mut() else {
             return empty_view();
         };
@@ -1966,6 +1988,7 @@ fn empty_view() -> WorkspaceView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::InspectorAction;
     use crate::view_model::Waveform;
 
     fn clip(
@@ -2565,5 +2588,163 @@ mod tests {
         };
         assert_eq!(mapped.peaks, vec![0.3, 0.1]);
         assert_eq!(mapped.peaks_per_second, 50.0);
+    }
+    #[test]
+    fn pause_stops_a_playing_transport() {
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.playing = true;
+        Backend::pause(&mut backend);
+        assert!(!backend.playing, "pause turns a playing transport off");
+        // Pausing an already paused backend is a no-op.
+        Backend::pause(&mut backend);
+        assert!(!backend.playing);
+        backend.shutdown();
+    }
+
+    #[test]
+    fn inspector_text_transform_and_blend_actions_go_through_the_editor_setters() {
+        let mut f = fixture("inspector-text-transform");
+        // Geometry on the video clip: scale, position, rotation, opacity and
+        // blend mode all land in the model through the public setters.
+        f.backend.set_selection(vec![f.a]);
+        let _ = f.backend.snapshot();
+        f.backend
+            .inspector_apply(&InspectorAction::SetTransformScale(1.5))
+            .expect("scale");
+        f.backend
+            .inspector_apply(&InspectorAction::SetTransformOffset {
+                x: Some(0.1),
+                y: Some(-0.05),
+            })
+            .expect("offset");
+        f.backend
+            .inspector_apply(&InspectorAction::SetTransformRotation(15.0))
+            .expect("rotation");
+        f.backend
+            .inspector_apply(&InspectorAction::SetOpacity(75.0))
+            .expect("opacity");
+        f.backend
+            .inspector_apply(&InspectorAction::SetBlendMode("multiply".into()))
+            .expect("blend mode");
+        {
+            let project = f.backend.editor.as_ref().unwrap().project();
+            let clip = project.clip(f.a).unwrap();
+            let tf = clip.transform.as_ref().expect("transform");
+            assert!((tf.scale - 1.5).abs() < 1e-9);
+            assert!((tf.x - 0.1).abs() < 1e-9);
+            assert!((tf.y + 0.05).abs() < 1e-9);
+            assert_eq!(
+                tf.other.get("rotation").and_then(|v| v.as_f64()),
+                Some(15.0)
+            );
+            let blend = clip.blend.as_ref().expect("blend");
+            assert!(blend.on);
+            assert_eq!(blend.mode, editroom_project::BlendMode::Multiply);
+            assert!((blend.opacity - 75.0).abs() < 1e-9);
+        }
+        // The snapshot exposes the same numbers to the inspector.
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("detail");
+        let tf = detail.transform.as_ref().expect("transform detail");
+        assert!((tf.scale - 1.5).abs() < 1e-9);
+        assert!((tf.rotation - 15.0).abs() < 1e-9);
+        assert!((tf.opacity - 0.75).abs() < 1e-9);
+        assert_eq!(tf.blend_mode, "Multiply");
+        // An unknown blend mode is refused and changes nothing.
+        assert!(
+            f.backend
+                .inspector_apply(&InspectorAction::SetBlendMode("nope".into()))
+                .is_err()
+        );
+        // Undo reverts the blend-mode step only (one step per action).
+        f.backend
+            .inspector_apply(&InspectorAction::SetTransformReset)
+            .expect("reset");
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .clip(f.a)
+                .unwrap()
+                .transform
+                .is_none()
+        );
+        // Titles: every text-style action goes through set_text_style /
+        // set_text_string and shows up in the detail.
+        let text_id = f
+            .backend
+            .editor
+            .as_mut()
+            .unwrap()
+            .add_text(0.0)
+            .expect("add text");
+        f.backend.set_selection(vec![text_id]);
+        let _ = f.backend.snapshot();
+        for action in [
+            InspectorAction::SetTextString("Hello".into()),
+            InspectorAction::SetTextFont("Helvetica".into()),
+            InspectorAction::SetTextBold(false),
+            InspectorAction::SetTextSize(150.0),
+            InspectorAction::SetTextColorHex("#FF8000".into()),
+            InspectorAction::SetTextPosition {
+                x: Some(0.25),
+                y: Some(0.4),
+            },
+            InspectorAction::SetTextTracking(Some(12.5)),
+            InspectorAction::SetTextOutline(true),
+            InspectorAction::SetTextShadow(true),
+        ] {
+            f.backend.inspector_apply(&action).expect("text action");
+        }
+        {
+            let project = f.backend.editor.as_ref().unwrap().project();
+            let style = &project.clip(text_id).unwrap().text;
+            assert_eq!(style.string, "Hello");
+            assert_eq!(style.font_name, "Helvetica");
+            assert!(!style.bold);
+            assert!((style.size - 150.0).abs() < 1e-9);
+            assert!((style.color.r - 1.0).abs() < 0.01);
+            assert!((style.color.g - 0.50196).abs() < 0.01);
+            assert!((style.x - 0.25).abs() < 1e-9);
+            assert!((style.y - 0.4).abs() < 1e-9);
+            assert_eq!(style.tracking, Some(12.5));
+            assert!(style.shows_outline());
+            assert!(style.shows_shadow());
+        }
+        // A bad colour is refused and leaves the style untouched.
+        assert!(
+            f.backend
+                .inspector_apply(&InspectorAction::SetTextColorHex("red".into()))
+                .is_err()
+        );
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("detail");
+        let text = detail.text.as_ref().expect("text detail");
+        assert_eq!(text.string, "Hello");
+        assert_eq!(text.tracking, Some(12.5));
+
+        // Sound clips have no picture: no GEOMETRY detail, and transform /
+        // text actions are refused by the editor.
+        f.backend.set_selection(vec![f.audio_clip]);
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("audio detail");
+        assert!(
+            detail.transform.is_none(),
+            "audio clips never show a GEOMETRY section"
+        );
+        assert!(detail.text.is_none());
+        assert!(
+            f.backend
+                .inspector_apply(&InspectorAction::SetTransformScale(1.5))
+                .is_err()
+        );
+        assert!(
+            f.backend
+                .inspector_apply(&InspectorAction::SetTextString("x".into()))
+                .is_err()
+        );
+        f.backend.shutdown();
     }
 }

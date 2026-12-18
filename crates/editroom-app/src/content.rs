@@ -26,7 +26,7 @@ use editroom_editor::interaction::{
 
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
 use crate::backend::BackendHandle;
-use crate::confirm::{PendingAction, SaveAsFlow};
+use crate::confirm::{PendingAction, SaveAsFlow, TabBinding, resume_after_save};
 use crate::state::{
     DialogKind, DialogState, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
 };
@@ -144,6 +144,8 @@ enum DragState {
 /// One project tab that is not currently active: its own editor session
 /// (document, undo stack, caches, playback) and its own view state.
 struct TabSlot {
+    /// Stable identity of this tab slot (never reused while the app runs).
+    id: u64,
     backend: Option<BackendHandle>,
     ui: Option<UiState>,
     title: String,
@@ -174,6 +176,14 @@ pub struct Workspace {
     /// undo stack, caches and playback) and `UiState`.
     tabs: Vec<TabSlot>,
     active_tab: usize,
+    /// Next tab slot id.
+    next_tab_id: u64,
+    /// Bumped whenever the active tab session changes (switch / close /
+    /// open): a continuation armed before the change can never fire after.
+    tab_generation: u64,
+    /// The clip whose inspector detail was shown last frame (clears a stale
+    /// LUT error when the selection changes).
+    shown_lut_clip: Option<u64>,
 }
 
 impl Workspace {
@@ -208,12 +218,16 @@ impl Workspace {
             save_as_after: SaveAsFlow::default(),
             settings_stamp: None,
             tabs: vec![TabSlot {
+                id: 1,
                 backend: None,
                 ui: None,
                 title: String::new(),
                 dirty: false,
             }],
             active_tab: 0,
+            next_tab_id: 2,
+            tab_generation: 1,
+            shown_lut_clip: None,
         };
         workspace.sync_settings_from_file();
         workspace
@@ -563,14 +577,30 @@ impl Workspace {
         }
     }
 
+    /// The binding a pending continuation armed right now would carry.
+    fn current_binding(&self) -> TabBinding {
+        TabBinding {
+            tab_id: self.tabs.get(self.active_tab).map(|s| s.id).unwrap_or(0),
+            generation: self.tab_generation,
+        }
+    }
+
     /// Switches to the tab at `index`: the current session (its `Editor`
     /// with undo history, caches and playback, plus its view state) is put
     /// into its slot and the target's is taken out — nothing is recreated
-    /// and nothing is lost.
+    /// and nothing is lost. The tab being left is paused (no background
+    /// audio / second player) and its scrub snippet stopped; pending
+    /// save-as continuations and unsaved prompts are cancelled.
     pub(crate) fn switch_tab(&mut self, index: usize) {
         if index == self.active_tab || index >= self.tabs.len() {
             return;
         }
+        // Leaving: pause playback, silence scrubbing, drop any armed
+        // continuation/prompt so a stale save event cannot fire for another
+        // tab.
+        suspend_backend(&self.backend);
+        self.save_as_after.cancel();
+        self.ui.unsaved.cancel();
         let snapshot = self.backend.snapshot();
         if let Some(slot) = self.tabs.get_mut(self.active_tab) {
             slot.title = snapshot.project_name.clone();
@@ -585,9 +615,14 @@ impl Workspace {
             .expect("an inactive tab always has a backend");
         self.ui = slot.ui.take().unwrap_or_default();
         self.active_tab = index;
+        self.tab_generation = self.tab_generation.wrapping_add(1).max(1);
+        // Defensive: an inactive tab should already be paused, but never
+        // resume a session with a second player sounding.
+        suspend_backend(&self.backend);
         // Transient interaction state never crosses tabs.
         self.drag = DragState::None;
         self.seen_backend_status = None;
+        self.shown_lut_clip = None;
         self.ui.dialog = None;
         self.ui.export_open = false;
         self.ui.panel = Panel::None;
@@ -598,6 +633,7 @@ impl Workspace {
         self.ui.move_preview = None;
         self.ui.trim_preview = None;
         self.ui.ripple_preview = None;
+        self.ui.unsaved.cancel();
         self.settings_stamp = None;
     }
 
@@ -607,7 +643,10 @@ impl Workspace {
         let backend = BackendHandle::new(Box::new(crate::backend::EditorBackend::new(
             editroom_editor::Editor::empty(),
         )));
+        let id = self.next_tab_id;
+        self.next_tab_id = self.next_tab_id.wrapping_add(1).max(1);
         self.tabs.push(TabSlot {
+            id,
             backend: Some(backend),
             ui: Some(UiState::new()),
             title: "Untitled".to_string(),
@@ -629,7 +668,10 @@ impl Workspace {
             .and_then(|stem| stem.to_str())
             .unwrap_or("Untitled")
             .to_string();
+        let id = self.next_tab_id;
+        self.next_tab_id = self.next_tab_id.wrapping_add(1).max(1);
         self.tabs.push(TabSlot {
+            id,
             backend: Some(backend),
             ui: Some(UiState::new()),
             title,
@@ -650,6 +692,12 @@ impl Workspace {
             return;
         }
         let removed = self.active_tab;
+        // The tab being closed: pause and silence it before it is dropped;
+        // cancel any continuation armed on it.
+        suspend_backend(&self.backend);
+        self.save_as_after.cancel();
+        self.ui.unsaved.cancel();
+        let closing_id = self.tabs.get(removed).map(|s| s.id);
         self.tabs.remove(removed);
         let next = if removed >= self.tabs.len() {
             self.tabs.len() - 1
@@ -663,9 +711,16 @@ impl Workspace {
             .expect("an inactive tab always has a backend");
         self.ui = slot.ui.take().unwrap_or_default();
         self.active_tab = next;
+        self.tab_generation = self.tab_generation.wrapping_add(1).max(1);
+        // Defensive: never come back to a tab with a leftover player/scrub.
+        suspend_backend(&self.backend);
         self.drag = DragState::None;
         self.seen_backend_status = None;
+        self.shown_lut_clip = None;
+        self.ui.dialog = None;
+        self.ui.text_focus = TextFocus::None;
         self.settings_stamp = None;
+        let _ = closing_id;
         self.ui.status = Some(format!(
             "Closed tab {removed}; {} tab(s) open",
             self.tabs.len()
@@ -707,6 +762,20 @@ impl Workspace {
             .with(|backend| backend.inspector_apply(&action));
         if touches_lut {
             self.ui.lut_error = result.as_ref().err().cloned();
+            if result.is_ok() {
+                match &action {
+                    InspectorAction::SetLut { path: Some(path) } => {
+                        self.ui.lut_path = path.trim().to_string();
+                    }
+                    InspectorAction::SetLut { path: None } => self.ui.lut_path.clear(),
+                    InspectorAction::Look(Some(look))
+                        if look.to_ascii_lowercase().ends_with(".cube") =>
+                    {
+                        self.ui.lut_path = look.trim().to_string();
+                    }
+                    _ => {}
+                }
+            }
         }
         match result {
             Ok(message) => {
@@ -1058,7 +1127,8 @@ impl Workspace {
                     Err(error) => {
                         eprintln!("editroom-app: save failed: {error}");
                         self.ui.status = Some(format!("Save failed: {error}"));
-                        if let Some(action) = self.save_as_after.take_for_recovery() {
+                        let binding = self.current_binding();
+                        if let Some(action) = self.save_as_after.take_for_recovery(binding) {
                             let _ = self.ui.unsaved.request(action, true);
                         }
                     }
@@ -1189,7 +1259,8 @@ impl Workspace {
             .is_some();
         if !has_path {
             let action = self.ui.unsaved.save().expect("pending action");
-            self.save_as_after.arm(action);
+            let binding = self.current_binding();
+            self.save_as_after.arm(action, binding);
             self.ui.dialog = Some(DialogState {
                 kind: DialogKind::SaveAs,
                 text: String::new(),
@@ -1200,7 +1271,8 @@ impl Workspace {
         let action = self.ui.unsaved.save().expect("pending action");
         match self.backend.with(|backend| backend.save_to(None)) {
             Ok(path) => {
-                self.save_as_after.arm(action);
+                let binding = self.current_binding();
+                self.save_as_after.arm(action, binding);
                 self.ui.status = Some(format!("Saving {}…", path.display()));
             }
             Err(error) => {
@@ -1225,12 +1297,31 @@ impl Workspace {
                     self.backend.with(|backend| backend.seek(0.0));
                 }
                 crate::backend::BackendEvent::Saved(_) => {
-                    if let Some(action) = self.save_as_after.take_after_save() {
-                        self.perform_pending_core(action);
+                    // Only the tab/generation that armed the continuation may
+                    // resume it, and the dirty state is re-checked: an edit
+                    // made while the save was in flight brings the Save /
+                    // Discard / Cancel panel back instead of being lost.
+                    let binding = self.current_binding();
+                    let dirty = self.backend.with(|backend| backend.is_dirty());
+                    match resume_after_save(
+                        &mut self.save_as_after,
+                        binding,
+                        dirty,
+                        &mut self.ui.unsaved,
+                    ) {
+                        Some(crate::confirm::FlowStep::Proceed(action)) => {
+                            self.perform_pending_core(action);
+                        }
+                        Some(crate::confirm::FlowStep::Confirm) => {
+                            self.ui.dialog = None;
+                            self.ui.text_focus = TextFocus::None;
+                        }
+                        None => {}
                     }
                 }
                 crate::backend::BackendEvent::SaveFailed(_) => {
-                    if let Some(action) = self.save_as_after.take_for_recovery() {
+                    let binding = self.current_binding();
+                    if let Some(action) = self.save_as_after.take_for_recovery(binding) {
                         let _ = self.ui.unsaved.request(action, true);
                     }
                 }
@@ -1479,7 +1570,14 @@ impl Workspace {
             gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
             gpui::ScrollDelta::Lines(p) => p.y * 24.0,
         };
-        self.ui.settings_scroll = (self.ui.settings_scroll - delta).clamp(0.0, 1400.0);
+        let (viewport, content) = self
+            .ui
+            .settings_metrics
+            .lock()
+            .map(|metrics| *metrics)
+            .unwrap_or((0.0, 0.0));
+        let max = (content - viewport).max(0.0);
+        self.ui.settings_scroll = (self.ui.settings_scroll - delta).clamp(0.0, max);
         cx.notify();
     }
 
@@ -2120,6 +2218,11 @@ impl Render for Workspace {
             cx.update_global::<ShellGlobal, _>(|shell, _| shell.backend = active);
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        let selected_clip = snapshot.inspector.detail.as_ref().map(|d| d.clip_id);
+        if selected_clip != self.shown_lut_clip {
+            self.shown_lut_clip = selected_clip;
+            self.ui.lut_error = None;
+        }
         if let Some(slot) = self.tabs.get_mut(self.active_tab) {
             slot.title = snapshot.project_name.clone();
             slot.dirty = !snapshot.saved;
@@ -3328,6 +3431,10 @@ impl Workspace {
         Ok(())
     }
 
+    pub(crate) fn script_inspector_scroll(&mut self, px: f64) {
+        self.ui.inspector_scroll = (px as f32).clamp(0.0, 900.0);
+    }
+
     pub(crate) fn script_panel(&mut self, name: &str) -> Result<(), String> {
         self.ui.panel = match name {
             "none" => Panel::None,
@@ -3389,9 +3496,7 @@ impl Workspace {
             "string" => InspectorAction::SetTextString(value.to_string()),
             "font" => InspectorAction::SetTextFont(value.to_string()),
             "bold" => InspectorAction::SetTextBold(
-                crate::settings_ui::parse_value("app.snapping", value)
-                    .map(|v| v.as_bool().unwrap_or(false))
-                    .map_err(|_| format!("bad bool {value:?}"))?,
+                crate::settings_ui::parse_bool(value).map_err(|_| format!("bad bool {value:?}"))?,
             ),
             "size" => InspectorAction::SetTextSize(
                 value
@@ -3414,14 +3519,10 @@ impl Workspace {
                 InspectorAction::SetTextTracking((number.abs() >= 1e-9).then_some(number))
             }
             "outline" => InspectorAction::SetTextOutline(
-                crate::settings_ui::parse_value("app.snapping", value)
-                    .map(|v| v.as_bool().unwrap_or(false))
-                    .map_err(|_| format!("bad bool {value:?}"))?,
+                crate::settings_ui::parse_bool(value).map_err(|_| format!("bad bool {value:?}"))?,
             ),
             "shadow" => InspectorAction::SetTextShadow(
-                crate::settings_ui::parse_value("app.snapping", value)
-                    .map(|v| v.as_bool().unwrap_or(false))
-                    .map_err(|_| format!("bad bool {value:?}"))?,
+                crate::settings_ui::parse_bool(value).map_err(|_| format!("bad bool {value:?}"))?,
             ),
             other => return Err(format!("unknown text field {other:?}")),
         };
@@ -3814,12 +3915,19 @@ impl Workspace {
             "lut_path": self.ui.lut_path,
             "lut_error": self.ui.lut_error,
             "lut_error_present": self.ui.lut_error.is_some(),
-            "status": self.ui.status,
             "tab_count": self.tabs.len(),
             "active_tab": self.active_tab,
             "tabs": self.tabs.iter().map(|slot| slot.title.clone()).collect::<Vec<_>>(),
         })
     }
+}
+
+/// Pauses a tab's backend and silences any scrub snippet: called when the
+/// tab is left or restored so no background tab keeps playing audio or
+/// holds a second playing transport.
+fn suspend_backend(backend: &BackendHandle) {
+    backend.with(|backend| backend.pause());
+    backend.with(|backend| backend.stop_scrub());
 }
 
 /// Resolves a settings key name to the `&'static str` of the key table.
@@ -3853,6 +3961,48 @@ mod tests {
         assert!((sticky_delta(4.8, 5.0) - (-0.2)).abs() < 1e-9);
         assert!((sticky_delta(5.4, 5.0) - 0.4).abs() < 1e-9);
         assert_eq!(sticky_delta(5.0, 5.0), 0.0);
+    }
+
+    #[test]
+    fn suspending_a_backend_pauses_playback_and_stops_scrubbing() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            playing: bool,
+            paused: Arc<AtomicUsize>,
+            scrubs_stopped: Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn is_playing(&self) -> bool {
+                self.playing
+            }
+            fn toggle_play(&mut self) {
+                if self.playing {
+                    self.paused.fetch_add(1, Ordering::SeqCst);
+                    self.playing = false;
+                }
+            }
+            fn stop_scrub(&mut self) {
+                self.scrubs_stopped.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let paused = Arc::new(AtomicUsize::new(0));
+        let stopped = Arc::new(AtomicUsize::new(0));
+        let handle = BackendHandle::new(Box::new(Probe {
+            playing: true,
+            paused: Arc::clone(&paused),
+            scrubs_stopped: Arc::clone(&stopped),
+        }));
+        suspend_backend(&handle);
+        assert_eq!(paused.load(Ordering::SeqCst), 1, "playing tab is paused");
+        assert_eq!(stopped.load(Ordering::SeqCst), 1, "scrub is stopped");
+        // A paused tab stays paused (no toggle on), scrub still stops.
+        suspend_backend(&handle);
+        assert_eq!(paused.load(Ordering::SeqCst), 1);
+        assert_eq!(stopped.load(Ordering::SeqCst), 2);
     }
 
     #[test]

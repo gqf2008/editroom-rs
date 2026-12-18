@@ -18,6 +18,14 @@
 //! No audio output device (headless machines, CI, a machine with no sound
 //! card): the scrubber reports why once on stderr and in the session's
 //! `audio_scrub.status`, and stays silent — scrubbing never fails an edit.
+//!
+//! Lifecycle / cost: the snippet decode runs synchronously on the UI thread
+//! but is throttled/coalesced to at most one decode every
+//! [`MIN_SCRUB_INTERVAL`] (40 ms, ~25 Hz), so rapid pointer moves do not
+//! decode on every event. The output stream is opened on the first scrub
+//! with the switch on and **closed** (dropped) when `app.audioScrubbing` is
+//! turned off (checked on the next frame refresh) or when the project is
+//! reset. Audibility of the 80 ms bursts was not verified by ear.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -29,6 +37,10 @@ use editroom_editor::Editor;
 use editroom_project::Project;
 
 use super::EditorBackend;
+
+/// Minimum time between two decoded/played scrub snippets (throttle /
+/// coalesce: ~25 snippets per second at most, even for rapid pointer moves).
+pub const MIN_SCRUB_INTERVAL: Duration = Duration::from_millis(40);
 
 /// State the cpal callback touches: the snippet to play and where in it the
 /// player is. The callback only holds this lock for the copy/process.
@@ -222,13 +234,27 @@ pub(super) fn scrub_audio(backend: &mut EditorBackend, at: f64) {
     backend.scrub_requests += 1;
     backend.scrub_last_time = Some(at);
     if !Settings::current().bool(keys::app::AUDIO_SCRUBBING) {
+        // Close the output stream when the switch is off.
+        if let Some(audio) = backend.scrub.take() {
+            audio.stop();
+        }
         backend.scrub_status = "off".to_string();
+        return;
+    }
+    if backend
+        .scrub_last_play
+        .is_some_and(|last| last.elapsed() < MIN_SCRUB_INTERVAL)
+    {
+        // Coalesce rapid drag events: skip this decode/restart.
         return;
     }
     if backend.scrub.is_none() && backend.scrub_unavailable.is_none() {
         match ScrubAudio::open() {
             Ok(audio) => {
-                eprintln!("editroom-app: audio scrubbing ready (default output stream open)");
+                eprintln!(
+                    "editroom-app: audio scrubbing stream opened (default output device; \
+                     audibility not ear-verified)"
+                );
                 backend.scrub = Some(audio);
                 backend.scrub_status = "ready".to_string();
             }
@@ -244,6 +270,7 @@ pub(super) fn scrub_audio(backend: &mut EditorBackend, at: f64) {
     };
     let (samples, contributors) = build_scrub_window(editor.project(), at);
     audio.play(samples);
+    backend.scrub_last_play = Some(std::time::Instant::now());
     backend.scrub_played += 1;
     backend.scrub_clips = contributors;
     backend.scrub_status = if contributors == 0 {

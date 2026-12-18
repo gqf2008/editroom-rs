@@ -47,6 +47,7 @@
 //! relink <library-index> <path>   relink a library item to a new file
 //! wait <ms>                       sleep (frames still drawn)
 //! panel <settings|magic|search|mcp|none>  open a side panel
+//! inspector-scroll <px>           scroll the inspector (for section screenshots)
 //! shot <name>                     capture <capture-dir>/<name>.png
 //! compare-shot <name> <min>       current frame vs <name>.png mean abs diff
 //! assert <dotted.path=value>      assert the session JSON snapshot
@@ -101,6 +102,7 @@ pub enum ScriptStep {
     Relink { index: usize, path: PathBuf },
     Wait(u64),
     Panel(String),
+    InspectorScroll(f64),
     Shot(String),
     CompareShot { name: String, min: f64 },
     Assert { path: String, expected: String },
@@ -426,6 +428,10 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
             "panel" => {
                 need(2)?;
                 ScriptStep::Panel(tokens[1].clone())
+            }
+            "inspector-scroll" => {
+                need(2)?;
+                ScriptStep::InspectorScroll(parse_num(&tokens[1], "px", line_no)?)
             }
             "shot" => {
                 need(2)?;
@@ -911,6 +917,7 @@ pub mod runner {
             ScriptStep::Relink { .. } => "relink",
             ScriptStep::Wait(_) => "wait",
             ScriptStep::Panel(_) => "panel",
+            ScriptStep::InspectorScroll(_) => "inspector-scroll",
             ScriptStep::Shot(_) => "shot",
             ScriptStep::CompareShot { .. } => "compare-shot",
             ScriptStep::Assert { .. } => "assert",
@@ -1003,6 +1010,10 @@ pub mod runner {
                 ScriptStep::ExportCancel(path) => ws.script_export_cancel(path.clone()),
                 ScriptStep::Relink { index, path } => ws.script_relink(*index, path),
                 ScriptStep::Panel(name) => ws.script_panel(name),
+                ScriptStep::InspectorScroll(px) => {
+                    ws.script_inspector_scroll(*px);
+                    Ok(())
+                }
                 _ => Ok(()),
             })
         })

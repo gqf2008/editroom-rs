@@ -127,7 +127,9 @@ pub fn slider_action_value(action: SliderAction, ratio: f64) -> InspectorAction 
             out_curve: None,
         },
         SliderAction::Gain => InspectorAction::SetGain(-24.0 + ratio * 36.0),
-        SliderAction::TextSize => InspectorAction::SetTextSize(12.0 + ratio * 588.0),
+        SliderAction::TextSize => InspectorAction::SetTextSize(
+            TEXT_SIZE_SLIDER.0 + ratio * (TEXT_SIZE_SLIDER.1 - TEXT_SIZE_SLIDER.0),
+        ),
         SliderAction::TextX => InspectorAction::SetTextPosition {
             x: Some(-1.0 + ratio * 3.0),
             y: None,
@@ -215,7 +217,10 @@ fn slider_ratio(action: SliderAction, detail: &InspectorDetail) -> f64 {
         SliderAction::TextSize => detail
             .text
             .as_ref()
-            .map(|t| ((t.size - 12.0) / 588.0).clamp(0.0, 1.0))
+            .map(|t| {
+                ((t.size - TEXT_SIZE_SLIDER.0) / (TEXT_SIZE_SLIDER.1 - TEXT_SIZE_SLIDER.0))
+                    .clamp(0.0, 1.0)
+            })
             .unwrap_or(0.17),
         SliderAction::TextX => detail
             .text
@@ -282,7 +287,10 @@ fn slider_value_text(action: SliderAction, ratio: f64, detail: &InspectorDetail)
             format!("{:.2}s", ratio * 2.0)
         }
         SliderAction::Gain => format!("{:+.1} dB", -24.0 + ratio * 36.0),
-        SliderAction::TextSize => format!("{:.0}", 12.0 + ratio * 588.0),
+        SliderAction::TextSize => format!(
+            "{:.0}",
+            TEXT_SIZE_SLIDER.0 + ratio * (TEXT_SIZE_SLIDER.1 - TEXT_SIZE_SLIDER.0)
+        ),
         SliderAction::TextX | SliderAction::TextY => {
             let _ = detail;
             format!("{:+.2}", -1.0 + ratio * 3.0)
@@ -296,6 +304,11 @@ fn slider_value_text(action: SliderAction, ratio: f64, detail: &InspectorDetail)
         SliderAction::Opacity => format!("{:.0}%", ratio * 100.0),
     }
 }
+
+/// The title size slider's range in points (the original Inspector's
+/// `textSection` Size row: 12…600); the shared constant keeps the slider
+/// position, the action value and the value text in sync.
+pub const TEXT_SIZE_SLIDER: (f64, f64) = (12.0, 600.0);
 
 /// `#RRGGBB` for a text colour (alpha shown separately when not opaque).
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String {
@@ -1927,6 +1940,99 @@ mod tests {
             "+0°"
         );
         assert_eq!(slider_value_text(SliderAction::Opacity, 1.0, &d), "100%");
+        // The new sliders invert exactly: the value from the action fed
+        // back into the detail recovers the same ratio (including the title
+        // size range 12..600 shared by the action, ratio and value text).
+        let mut edited = detail();
+        edited.text = Some(crate::view_model::TextDetail {
+            string: String::new(),
+            font_name: String::new(),
+            bold: false,
+            size: 110.0,
+            color: (1.0, 1.0, 1.0, 1.0),
+            x: 0.5,
+            y: 0.5,
+            tracking: None,
+            outline_on: false,
+            shadow_on: false,
+        });
+        edited.transform = Some(crate::view_model::TransformDetail {
+            scale: 1.0,
+            x: 0.0,
+            y: 0.0,
+            rotation: 0.0,
+            opacity: 1.0,
+            blend: None,
+            blend_mode: "Normal".into(),
+            blend_on: false,
+        });
+        for ratio in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let size = match slider_action_value(SliderAction::TextSize, ratio) {
+                InspectorAction::SetTextSize(size) => size,
+                other => panic!("unexpected {other:?}"),
+            };
+            assert!(
+                size >= TEXT_SIZE_SLIDER.0 - 1e-9 && size <= TEXT_SIZE_SLIDER.1 + 1e-9,
+                "size {size} stays in the slider range"
+            );
+            assert_eq!(
+                slider_value_text(SliderAction::TextSize, ratio, &edited),
+                format!("{size:.0}")
+            );
+            edited.text.as_mut().unwrap().size = size;
+            assert!(
+                (slider_ratio(SliderAction::TextSize, &edited) - ratio).abs() < 1e-9,
+                "TextSize ratio {ratio}"
+            );
+            // TextTracking / TextX / TextY.
+            let tracking = match slider_action_value(SliderAction::TextTracking, ratio) {
+                InspectorAction::SetTextTracking(v) => v.unwrap_or(0.0),
+                other => panic!("unexpected {other:?}"),
+            };
+            edited.text.as_mut().unwrap().tracking = Some(tracking);
+            assert!((slider_ratio(SliderAction::TextTracking, &edited) - ratio).abs() < 1e-6);
+            edited.text.as_mut().unwrap().x = match slider_action_value(SliderAction::TextX, ratio)
+            {
+                InspectorAction::SetTextPosition { x: Some(x), .. } => x,
+                other => panic!("unexpected {other:?}"),
+            };
+            assert!((slider_ratio(SliderAction::TextX, &edited) - ratio).abs() < 1e-9);
+            edited.text.as_mut().unwrap().y = match slider_action_value(SliderAction::TextY, ratio)
+            {
+                InspectorAction::SetTextPosition { y: Some(y), .. } => y,
+                other => panic!("unexpected {other:?}"),
+            };
+            assert!((slider_ratio(SliderAction::TextY, &edited) - ratio).abs() < 1e-9);
+            // Geometry: scale, x, y, rotation, opacity.
+            edited.transform.as_mut().unwrap().scale =
+                match slider_action_value(SliderAction::TransformScale, ratio) {
+                    InspectorAction::SetTransformScale(scale) => scale,
+                    other => panic!("unexpected {other:?}"),
+                };
+            assert!((slider_ratio(SliderAction::TransformScale, &edited) - ratio).abs() < 1e-9);
+            edited.transform.as_mut().unwrap().x =
+                match slider_action_value(SliderAction::TransformX, ratio) {
+                    InspectorAction::SetTransformOffset { x: Some(x), .. } => x,
+                    other => panic!("unexpected {other:?}"),
+                };
+            assert!((slider_ratio(SliderAction::TransformX, &edited) - ratio).abs() < 1e-9);
+            edited.transform.as_mut().unwrap().rotation =
+                match slider_action_value(SliderAction::TransformRotation, ratio) {
+                    InspectorAction::SetTransformRotation(deg) => deg,
+                    other => panic!("unexpected {other:?}"),
+                };
+            assert!((slider_ratio(SliderAction::TransformRotation, &edited) - ratio).abs() < 1e-9);
+            edited.transform.as_mut().unwrap().opacity =
+                match slider_action_value(SliderAction::Opacity, ratio) {
+                    InspectorAction::SetOpacity(opacity) => opacity / 100.0,
+                    other => panic!("unexpected {other:?}"),
+                };
+            assert!((slider_ratio(SliderAction::Opacity, &edited) - ratio).abs() < 1e-9);
+        }
+        assert_eq!(
+            slider_value_text(SliderAction::TextSize, 1.0, &d),
+            format!("{:.0}", TEXT_SIZE_SLIDER.1)
+        );
         // Title colour hex round trip and refusal.
         assert_eq!(color_to_hex((1.0, 0.5, 0.0, 1.0)), "#FF8000");
         let (r, g, b, a) = parse_hex_color("#ff8000").unwrap();

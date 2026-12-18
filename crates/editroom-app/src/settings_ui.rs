@@ -34,17 +34,25 @@ pub fn value_text(value: &Value) -> String {
     }
 }
 
+/// Parses a boolean spelling without borrowing an unrelated settings key
+/// (used by the script's text-style boolean fields).
+pub fn parse_bool(text: &str) -> Result<bool, String> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "true" | "on" | "1" | "yes" => Ok(true),
+        "false" | "off" | "0" | "no" => Ok(false),
+        other => Err(format!("expected true or false, got {other:?}")),
+    }
+}
+
 /// Parses the text typed into the panel for `key` into its declared type.
 /// Unknown keys and malformed numbers are refused with a readable reason.
 pub fn parse_value(key: &str, text: &str) -> Result<Value, String> {
     let declared = keys::lookup(key).ok_or_else(|| format!("{key:?} is not a settings key"))?;
     let trimmed = text.trim();
     match declared.kind {
-        Kind::Bool => match trimmed.to_ascii_lowercase().as_str() {
-            "true" | "on" | "1" | "yes" => Ok(Value::Bool(true)),
-            "false" | "off" | "0" | "no" => Ok(Value::Bool(false)),
-            other => Err(format!("{key}: expected true or false, got {other:?}")),
-        },
+        Kind::Bool => parse_bool(trimmed)
+            .map(Value::Bool)
+            .map_err(|error| format!("{key}: {error}")),
         Kind::U64 => trimmed
             .parse::<u64>()
             .map(Value::U64)
@@ -58,7 +66,41 @@ pub fn parse_value(key: &str, text: &str) -> Result<Value, String> {
             }
             Ok(Value::F64(number))
         }
-        Kind::String => Ok(Value::String(text.to_string())),
+        Kind::String => {
+            let value = text.to_string();
+            if declared.name == keys::app::THEME
+                && !matches!(
+                    value.as_str(),
+                    "system" | "light" | "dark" | "grey" | "amber"
+                )
+            {
+                return Err(format!(
+                    "{key}: expected system, light, dark, grey or amber, got {value:?}"
+                ));
+            }
+            Ok(Value::String(value))
+        }
+    }
+}
+
+/// Range rules the panel and the script both enforce before writing:
+/// `magic.timeoutSeconds` 1..=600, `mcp.port` 1..=65535,
+/// `analysis.whisperTimeoutSecs` > 0. Returns a readable reason.
+pub fn validate_range(key: &str, value: &Value) -> Result<(), String> {
+    match (key, value) {
+        (keys::magic::TIMEOUT_SECONDS, Value::U64(seconds)) if !(1..=600).contains(seconds) => {
+            Err(format!("{key}: expected 1..=600 seconds, got {seconds}"))
+        }
+        (keys::mcp::PORT, Value::U64(port)) if !(1..=65535).contains(port) => {
+            Err(format!("{key}: expected a TCP port 1..=65535, got {port}"))
+        }
+        (keys::analysis::WHISPER_TIMEOUT_SECS, Value::F64(seconds)) if *seconds <= 0.0 => Err(
+            format!("{key}: the timeout must be greater than 0, got {seconds}"),
+        ),
+        (keys::analysis::WHISPER_TIMEOUT_SECS, Value::F64(seconds)) if *seconds > 86_400.0 => Err(
+            format!("{key}: the timeout must be at most 86400 seconds, got {seconds}"),
+        ),
+        _ => Ok(()),
     }
 }
 
@@ -66,6 +108,7 @@ pub fn parse_value(key: &str, text: &str) -> Result<Value, String> {
 /// key's type. The single write path shared by the panel and the E2E script.
 pub fn commit_text(settings: &Settings, key: &str, text: &str) -> Result<(), String> {
     let value = parse_value(key, text)?;
+    validate_range(key, &value)?;
     settings.set(key, value).map_err(|error| error.to_string())
 }
 
@@ -198,6 +241,43 @@ mod tests {
         assert!(commit_text(&settings, keys::mcp::PORT, "abc").is_err());
         assert!(toggle_bool(&settings, keys::magic::BASE_URL).is_err());
         // Release the directory.
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn range_rules_refuse_out_of_range_values() {
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-settings-range-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let settings = Settings::load_from(&path);
+        for (key, bad) in [
+            (keys::mcp::PORT, "0"),
+            (keys::mcp::PORT, "70000"),
+            (keys::magic::TIMEOUT_SECONDS, "0"),
+            (keys::magic::TIMEOUT_SECONDS, "601"),
+            (keys::analysis::WHISPER_TIMEOUT_SECS, "0"),
+            (keys::analysis::WHISPER_TIMEOUT_SECS, "-5"),
+            (keys::app::THEME, "purple"),
+        ] {
+            assert!(
+                commit_text(&settings, key, bad).is_err(),
+                "{key}={bad} must be refused"
+            );
+        }
+        // The boundary values and the allowed theme names are accepted.
+        commit_text(&settings, keys::mcp::PORT, "1").unwrap();
+        commit_text(&settings, keys::mcp::PORT, "65535").unwrap();
+        commit_text(&settings, keys::magic::TIMEOUT_SECONDS, "1").unwrap();
+        commit_text(&settings, keys::magic::TIMEOUT_SECONDS, "600").unwrap();
+        commit_text(&settings, keys::analysis::WHISPER_TIMEOUT_SECS, "0.5").unwrap();
+        commit_text(&settings, keys::app::THEME, "grey").unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

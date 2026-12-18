@@ -164,9 +164,12 @@ setting-external app.audioScrubbing false
 assert ui.audio_scrubbing=false
 scrub 1.5
 # The hot-reloaded switch is off in the UI, so the drag does not reach the
-# scrubber at all (still one request).
+# scrubber at all (still one request) and the output stream was closed on
+# the next refresh.
 assert audio_scrub.requests=1
 assert audio_scrub.enabled=false
+assert audio_scrub.device=not_opened
+assert audio_scrub.status=off
 # ---- Magic provider rows: local / remote status + connectivity error -----
 assert magic.providers.0.name=local
 assert magic.providers.0.remote=false
@@ -186,6 +189,8 @@ panel magic
 shot 02_magic_provider
 panel none
 setting-reset magic.baseUrl
+# A magic.* change clears the old check result before the next check.
+assert magic.provider_check=null
 magic-check openai-compat
 assert magic.provider_check.ok=false
 # Back to the official endpoint: the provider row refreshes to remote.
@@ -240,7 +245,9 @@ text-set outline true
 assert text.outline_on=true
 text-set shadow true
 assert text.shadow_on=true
+inspector-scroll 180
 shot 03_text_style
+inspector-scroll 0
 # ---- Inspector: geometry (through Editor::set_transform*/opacity/blend) --
 select 0
 seek 1
@@ -257,7 +264,9 @@ assert transform.opacity=0.75
 transform-set blend multiply
 assert transform.blend_mode=Multiply
 assert transform.blend=Multiply
+inspector-scroll 780
 shot 04_transform
+inspector-scroll 0
 # ---- Real .cube LUT files: 3D, 1D, invalid ------------------------------
 select 0
 lut $work/swap.cube
@@ -273,11 +282,21 @@ lut $work/bad.cube
 assert ui.lut_error_present=true
 assert grade.look=$work/ramp.cube
 assert lut.ok=true
+# Selecting another clip clears the stale error; the invalid file did not
+# replace the look.
+select 1
+assert ui.lut_error_present=false
+select 0
+assert grade.look=$work/ramp.cube
 lut $work/ramp.cube
 assert ui.lut_error_present=false
+assert ui.lut_path=$work/ramp.cube
 lut $work/swap.cube
 assert lut.summary=swap · 3D · size 2
+assert ui.lut_path=$work/swap.cube
+inspector-scroll 300
 shot 05_lut
+inspector-scroll 0
 # Normal blend so the LUT-graded picture is visible over the black canvas
 # (multiply over nothing renders black, which cannot show a LUT change).
 transform-set blend normal
@@ -288,6 +307,7 @@ export $work/out_lut.mp4
 assert export.state=done
 assert-exists $work/out_lut.mp4
 lut none
+assert ui.lut_path=
 export $work/out_nolut.mp4
 assert export.state=done
 assert-exists $work/out_nolut.mp4
@@ -299,6 +319,8 @@ assert export.message=export cancelled
 # ---- Cut to Beat on the 120 BPM click track (clip 3) ---------------------
 select 3
 assert clips.3.kind=audio
+# Sound clips have no picture: no GEOMETRY detail.
+assert transform=null
 command cutToBeat
 assert-min clip_count=6
 shot 06_cut_to_beat
@@ -483,8 +505,8 @@ fi
 {
   echo
   echo "## audio scrubbing"
-  if grep -q "audio scrubbing ready" "$work/stderr.txt"; then
-    echo "device: default output stream opened (audible scrub path exercised)"
+  if grep -q "audio scrubbing stream opened" "$work/stderr.txt"; then
+    echo "device: default output stream opened (stream opened only; audibility not ear-verified)"
   elif grep -q "audio scrubbing unavailable" "$work/stderr.txt"; then
     echo "device: unavailable — degraded to silence:"
     grep "audio scrubbing unavailable" "$work/stderr.txt"

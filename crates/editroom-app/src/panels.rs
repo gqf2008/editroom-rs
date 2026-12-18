@@ -72,7 +72,7 @@ pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Worksp
                                 .on_click(action_listener(cx, UiAction::TogglePanel(ui.panel))),
                         ),
                 )
-                .child(body),
+                .child(div().flex_1().min_h_0().flex().flex_col().child(body)),
         )
 }
 
@@ -284,70 +284,98 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
         let model = snap.string(keys::magic::MODEL);
         panel = panel.child(text_line(
             &format!(
-                "Settings (hot reload): remoteEnabled={} · allowInsecureHttp={} · baseUrl={} · model={} — edit them in the Settings panel",
+                "Settings (hot reload): remoteEnabled={} · allowInsecureHttp={}",
                 snap.bool(keys::magic::REMOTE_ENABLED),
                 snap.bool(keys::magic::ALLOW_INSECURE_HTTP),
-                if base.is_empty() { "(official defaults)" } else { base.as_str() },
-                if model.is_empty() { "(provider default)" } else { model.as_str() },
+            ),
+            true,
+        ));
+        panel = panel.child(text_line(
+            &format!(
+                "baseUrl={} · model={} — edit them in the Settings panel",
+                if base.is_empty() {
+                    "(official defaults)"
+                } else {
+                    base.as_str()
+                },
+                if model.is_empty() {
+                    "(provider default)"
+                } else {
+                    model.as_str()
+                },
             ),
             true,
         ));
     }
     for (index, provider) in m.providers.iter().enumerate() {
-        let mut row = div()
+        let mut header = format!(
+            "{} {} [{}] {}",
+            if provider.available { "●" } else { "○" },
+            provider.name,
+            if provider.remote {
+                "remote"
+            } else {
+                "local rules"
+            },
+            if provider.available { "ready" } else { "off" },
+        );
+        if provider.requires_key {
+            header.push_str(" · key: env only");
+        }
+        let row = div()
             .id(SharedString::from(format!("magic-provider-{index}")))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(8.0))
             .when(!provider.available, |row| row.opacity(0.7))
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(10.5))
-                    .text_color(rgb(if provider.available {
-                        theme::DARK.text
-                    } else {
-                        theme::DARK.text_dim
-                    }))
-                    .child(SharedString::from(format!(
-                        "{} {} [{}] {} — {}",
-                        if provider.available { "●" } else { "○" },
-                        provider.name,
-                        if provider.remote {
-                            "remote"
-                        } else {
-                            "local rules"
-                        },
-                        if provider.available { "ready" } else { "off" },
-                        provider.status
-                    ))),
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(rgb(if provider.available {
+                                theme::DARK.text
+                            } else {
+                                theme::DARK.text_dim
+                            }))
+                            .truncate()
+                            .child(SharedString::from(header)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(9.0))
+                            .text_color(rgb(theme::DARK.text_faint))
+                            .child(SharedString::from(provider.status.clone())),
+                    ),
             )
             .child(
-                div()
-                    .id(SharedString::from(format!("magic-check-{index}")))
-                    .h(px(22.0))
-                    .px(px(8.0))
-                    .rounded(px(6.0))
-                    .bg(rgb(theme::DARK.button))
-                    .text_size(px(10.0))
-                    .text_color(rgb(theme::DARK.text))
-                    .flex()
-                    .items_center()
-                    .child("Check")
-                    .on_click(action_listener(
-                        cx,
-                        UiAction::MagicCheckProvider(provider.name.clone()),
-                    )),
+                div().flex_none().child(
+                    div()
+                        .id(SharedString::from(format!("magic-check-{index}")))
+                        .h(px(22.0))
+                        .px(px(10.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::DARK.button))
+                        .text_size(px(10.0))
+                        .text_color(rgb(theme::DARK.text))
+                        .flex()
+                        .items_center()
+                        .child("Check")
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::MagicCheckProvider(provider.name.clone()),
+                        )),
+                ),
             );
-        if provider.requires_key {
-            row = row.child(
-                div()
-                    .text_size(px(9.0))
-                    .text_color(rgb(theme::DARK.text_faint))
-                    .child("key: env only"),
-            );
-        }
         panel = panel.child(row);
+    }
+    if let Some(name) = &m.provider_checking {
+        panel = panel.child(text_line(&format!("Checking {name}…"), true));
     }
     if let Some((name, ok, message)) = &m.provider_check {
         panel = panel.child(
@@ -392,16 +420,36 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
     panel
 }
 
+fn settings_metric_canvas(
+    metrics: std::sync::Arc<std::sync::Mutex<(f32, f32)>>,
+    which: usize,
+) -> impl IntoElement {
+    crate::widgets::canvas_of(move |bounds, _window, _cx| {
+        if let Ok(mut guard) = metrics.lock() {
+            let height = f32::from(bounds.size.height);
+            if which == 0 {
+                guard.0 = height;
+            } else {
+                guard.1 = height;
+            }
+        }
+    })
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
     use editroom_settings::{Settings, keys};
     let snapshot = Settings::current().snapshot();
-    let mut panel = div().flex().flex_col().gap(px(6.0));
+    // The card is a fixed height at most: the file header stays visible and
+    // the key list (plus credentials/privacy) scrolls inside the remaining
+    // space, clamped to the real content height.
+    let mut panel = div().flex().flex_col().gap(px(6.0)).flex_1().min_h_0();
     panel = panel
         .child(label("SETTINGS FILE (hot reload)"))
-        .child(text_line(
-            &format!("File: {}", snapshot.path.display()),
-            true,
-        ))
+        .child(text_line(&format!("File: {}", snapshot.path.display()), true))
         .child(text_line(
             &format!(
                 "Status: {} · stamp {} · origin: file = settings.json, default = built-in default · {} key(s)",
@@ -421,7 +469,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
     }
     // Every key of the table, grouped by area: bool keys are switches,
     // string/number keys are text fields committed with Enter (or Save).
-    let mut list = div().flex().flex_col().gap(px(4.0));
+    let mut list = div().flex().flex_col().gap(px(4.0)).relative();
     let mut area = "";
     for key in keys::all() {
         let key_area = crate::settings_ui::area_label(key.name);
@@ -568,22 +616,11 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                 ),
         );
     }
-    let scrolled = div()
-        .id("settings-scroll")
-        .flex_1()
-        .max_h(px(400.0))
-        .overflow_hidden()
-        .relative()
-        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _w, cx| {
-            this.on_settings_scroll(event, cx);
-        }))
-        .child(list.mt(px(-ui.settings_scroll)));
-    panel = panel.child(scrolled);
-    panel = panel.child(label(
-        "CREDENTIALS (environment variables — values never shown or stored)",
+    list = list.child(label(
+        "CREDENTIALS (environment variables — only checked for presence; never shown or stored)",
     ));
     for (name, set) in crate::settings_ui::credential_status() {
-        panel = panel.child(text_line(
+        list = list.child(text_line(
             &format!(
                 "{name}: {}",
                 if set {
@@ -595,18 +632,25 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
             true,
         ));
     }
-    panel = panel.child(label("PRIVACY"));
-    panel = panel.child(text_line(
-        "Every switch above is read from the settings file on each use (hot reload): editing the file outside the app takes effect without a restart. Credentials (API keys) stay in environment variables and are never written here or printed. No telemetry.",
-        true,
-    ));
-    panel = panel.child(button(
-        "Close",
-        "settings-close",
-        UiAction::TogglePanel(Panel::Settings),
-        cx,
-    ));
-    panel
+    list = list
+        .child(label("PRIVACY"))
+        .child(text_line(
+            "Every switch above is read from the settings file on each use (hot reload): editing the file outside the app takes effect without a restart. Credentials (API keys) stay in environment variables and are never written here or printed. No telemetry.",
+            true,
+        ))
+        .child(settings_metric_canvas(ui.settings_metrics.clone(), 1));
+    let scroller = div()
+        .id("settings-scroll")
+        .flex_1()
+        .min_h_0()
+        .relative()
+        .overflow_hidden()
+        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _w, cx| {
+            this.on_settings_scroll(event, cx);
+        }))
+        .child(settings_metric_canvas(ui.settings_metrics.clone(), 0))
+        .child(list.mt(px(-ui.settings_scroll)));
+    panel.child(scroller)
 }
 
 fn mcp_panel(cx: &mut Context<Workspace>) -> gpui::Div {

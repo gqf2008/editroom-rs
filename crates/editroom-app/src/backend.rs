@@ -65,6 +65,13 @@ pub trait Backend: Send {
         self.seek(to);
     }
     fn toggle_play(&mut self) {}
+    /// Pauses playback when the transport is playing (used when a tab is
+    /// left/restored so no background tab keeps playing audio).
+    fn pause(&mut self) {
+        if self.is_playing() {
+            self.toggle_play();
+        }
+    }
     /// Starts playback (the `--play` capture flag).
     fn start_playback(&mut self) {
         self.toggle_play();

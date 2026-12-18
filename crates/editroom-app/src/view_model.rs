@@ -459,6 +459,8 @@ pub struct MagicView {
     pub providers: Vec<ProviderRowView>,
     /// The last connectivity/configuration check: (provider, ok, message).
     pub provider_check: Option<(String, bool, String)>,
+    /// The provider whose Check is running in the background, if any.
+    pub provider_checking: Option<String>,
     /// One human-readable line per planned step.
     pub lines: Vec<String>,
     pub planned: bool,

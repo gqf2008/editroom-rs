@@ -280,7 +280,9 @@ pub(super) fn inspector_detail(
         shadow_on: clip.text.shows_shadow(),
     });
 
-    let transform = if clip.kind != ProjectClipKind::Text {
+    // Only clips that have a picture can be transformed (video/image/solid);
+    // sound clips and titles never show a GEOMETRY section.
+    let transform = if clip.is_transformable() {
         let tf = clip.transform.clone();
         let (scale, x, y) = tf
             .as_ref()
@@ -1519,6 +1521,13 @@ pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend) {
     if backend.magic_providers_stamp == Some(stamp) && !backend.magic.providers.is_empty() {
         return;
     }
+    if backend.magic_providers_stamp != Some(stamp) {
+        // The magic.* settings changed: an old check result (and any check
+        // still running against the old settings) is stale.
+        backend.magic.provider_check = None;
+        backend.magic.provider_checking = None;
+        backend.magic_check = None;
+    }
     backend.magic_providers_stamp = Some(stamp);
     backend.magic.providers = provider_statuses();
     backend.magic.provider = "Local rules (default)".to_string();
@@ -1543,56 +1552,108 @@ fn provider_statuses() -> Vec<ProviderRowView> {
         .collect()
 }
 
+/// Per-address and total connect timeouts of a local-endpoint check: short
+/// so the background worker finishes quickly even when a host resolves to
+/// several unreachable addresses.
+pub(super) const PROBE_ADDR_TIMEOUT: Duration = Duration::from_millis(300);
+pub(super) const PROBE_TOTAL_BUDGET: Duration = Duration::from_millis(1200);
+
 /// Validates a provider's configuration (switches, URL, key presence) with
 /// `ProviderSettings::build`, and — only for a configured **local** endpoint
-/// — probes its TCP port so a connectivity error is shown. Remote endpoints
-/// are never contacted here (no paid service is called automatically).
+/// — probes its TCP ports so a connectivity error is shown. Remote endpoints
+/// are never contacted here (no paid service is called automatically). Runs
+/// on a worker thread (see [`magic_check_provider`]); pure over its inputs so
+/// it is unit-testable without global settings.
+pub(super) fn run_provider_check(
+    settings: &ProviderSettings,
+    name: &str,
+) -> Result<String, String> {
+    settings
+        .build(name)
+        .map(|_| ())
+        .map_err(|error| error.to_string())?;
+    if name == "local" {
+        return Ok("local rules ready (offline, deterministic)".to_string());
+    }
+    match settings.base_url.as_deref() {
+        Some(base) if editroom_magic::http::is_local_endpoint(base) => {
+            let elapsed = probe_local_endpoint(base)
+                .map_err(|error| format!("connectivity error for {base}: {error}"))?;
+            Ok(format!(
+                "{name}: local endpoint {base} reachable in {:.0} ms",
+                elapsed.as_secs_f64() * 1000.0
+            ))
+        }
+        Some(base) => Ok(format!(
+            "{name}: configuration valid for {base} (remote request not sent automatically)"
+        )),
+        None => Ok(format!(
+            "{name}: configuration valid (official remote endpoint; not contacted automatically)"
+        )),
+    }
+}
+
+/// Starts a provider check on a worker thread (never blocks the UI thread
+/// while a TCP probe runs). Returns immediately with a "Checking …" line;
+/// [`poll_magic_check`] applies the result on the next refresh.
 pub(super) fn magic_check_provider(
     backend: &mut EditorBackend,
     name: &str,
 ) -> Result<String, String> {
-    let settings = ProviderSettings::from_env();
-    let outcome: Result<String, String> = (|| {
-        settings
-            .build(name)
-            .map(|_| ())
-            .map_err(|error| error.to_string())?;
-        if name == "local" {
-            return Ok("local rules ready (offline, deterministic)".to_string());
-        }
-        match settings.base_url.as_deref() {
-            Some(base) if editroom_magic::http::is_local_endpoint(base) => {
-                let elapsed = probe_local_endpoint(base)
-                    .map_err(|error| format!("connectivity error for {base}: {error}"))?;
-                Ok(format!(
-                    "{name}: local endpoint {base} reachable in {:.0} ms",
-                    elapsed.as_secs_f64() * 1000.0
-                ))
-            }
-            Some(base) => Ok(format!(
-                "{name}: configuration valid for {base} (remote request not sent automatically)"
-            )),
-            None => Ok(format!(
-                "{name}: configuration valid (official remote endpoint; not contacted automatically)"
-            )),
-        }
-    })();
-    match &outcome {
-        Ok(message) => {
-            backend.magic.provider_check = Some((name.to_string(), true, message.clone()));
-            backend.magic.error = None;
-        }
-        Err(message) => {
-            backend.magic.provider_check = Some((name.to_string(), false, message.clone()));
-            backend.magic.error = Some(message.clone());
-        }
+    if backend.magic_check.is_some() {
+        return Err("a provider check is already running".to_string());
     }
-    outcome
+    let settings = ProviderSettings::from_env();
+    let provider = name.to_string();
+    let worker_provider = provider.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("editroom-magic-check".to_string())
+        .spawn(move || {
+            let _ = tx.send(run_provider_check(&settings, &worker_provider));
+        })
+        .map_err(|error| format!("cannot start the provider check worker: {error}"))?;
+    backend.magic_check = Some((provider.clone(), rx));
+    backend.magic.provider_check = None;
+    backend.magic.provider_checking = Some(provider.clone());
+    Ok(format!("Checking {provider}…"))
 }
 
-/// A short TCP connect to a local endpoint's host:port (the scheme's default
-/// port when none is written).
-fn probe_local_endpoint(url: &str) -> Result<std::time::Duration, String> {
+/// Polls a running provider check (called from `EditorBackend::refresh`).
+pub(super) fn poll_magic_check(backend: &mut EditorBackend) {
+    let Some((name, rx)) = &backend.magic_check else {
+        return;
+    };
+    let result = match rx.try_recv() {
+        Ok(result) => Some(result),
+        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(
+            "the provider check worker stopped without a result".to_string(),
+        )),
+    };
+    let Some(result) = result else {
+        return;
+    };
+    let name = name.clone();
+    backend.magic_check = None;
+    backend.magic.provider_checking = None;
+    match result {
+        Ok(message) => {
+            backend.magic.provider_check = Some((name, true, message.clone()));
+            backend.magic.error = None;
+            backend.status = Some(message);
+        }
+        Err(message) => {
+            backend.magic.provider_check = Some((name.clone(), false, message.clone()));
+            backend.magic.error = Some(message.clone());
+            backend.status = Some(format!("Magic {name}: {message}"));
+        }
+    }
+}
+
+/// Resolves a local endpoint URL to every socket address of its host:port
+/// (the scheme's default port when none is written).
+pub(super) fn local_endpoint_addresses(url: &str) -> Result<Vec<std::net::SocketAddr>, String> {
     use std::net::ToSocketAddrs;
     let (scheme, rest) = url
         .split_once("://")
@@ -1600,23 +1661,63 @@ fn probe_local_endpoint(url: &str) -> Result<std::time::Duration, String> {
     let authority = rest.split('/').next().unwrap_or(rest);
     let default_port = if scheme.eq_ignore_ascii_case("https") {
         443
-    } else {
+    } else if scheme.eq_ignore_ascii_case("http") {
         80
+    } else {
+        return Err(format!(
+            "unsupported URL scheme {scheme:?} (only http:// and https://)"
+        ));
     };
     let authority = if authority.contains(':') {
         authority.to_string()
     } else {
         format!("{authority}:{default_port}")
     };
-    let address = authority
+    let addresses: Vec<std::net::SocketAddr> = authority
         .to_socket_addrs()
         .map_err(|error| format!("cannot resolve {authority}: {error}"))?
-        .next()
-        .ok_or_else(|| format!("{authority} resolved to no address"))?;
+        .collect();
+    if addresses.is_empty() {
+        return Err(format!("{authority} resolved to no address"));
+    }
+    Ok(addresses)
+}
+
+/// Tries every resolved address within the per-address and total timeouts;
+/// the first successful connect wins, otherwise the last error (or the
+/// exhausted budget) is returned.
+pub(super) fn probe_addresses(
+    addresses: &[std::net::SocketAddr],
+    per_address: Duration,
+    budget: Duration,
+) -> Result<Duration, String> {
+    if addresses.is_empty() {
+        return Err("resolved to no address".to_string());
+    }
     let started = std::time::Instant::now();
-    std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(800))
-        .map_err(|error| error.to_string())?;
-    Ok(started.elapsed())
+    let mut last_error = String::new();
+    for address in addresses {
+        let elapsed = started.elapsed();
+        if elapsed >= budget {
+            return Err(format!(
+                "probe budget ({:.0} ms) exhausted; last error: {last_error}",
+                budget.as_secs_f64() * 1000.0
+            ));
+        }
+        let remaining = budget.saturating_sub(elapsed);
+        let timeout = per_address.min(remaining).max(Duration::from_millis(1));
+        match std::net::TcpStream::connect_timeout(address, timeout) {
+            Ok(_) => return Ok(started.elapsed()),
+            Err(error) => last_error = format!("{address}: {error}"),
+        }
+    }
+    Err(last_error)
+}
+
+/// A short TCP probe of a local endpoint (every resolved address).
+pub(super) fn probe_local_endpoint(url: &str) -> Result<Duration, String> {
+    let addresses = local_endpoint_addresses(url)?;
+    probe_addresses(&addresses, PROBE_ADDR_TIMEOUT, PROBE_TOTAL_BUDGET)
 }
 
 /// Applies the stored plan to the open Editor through
@@ -1742,7 +1843,7 @@ pub(super) fn cancel_export(backend: &EditorBackend) {
 
 /// Whether background work has settled for the E2E script.
 pub(super) fn script_is_idle(backend: &EditorBackend) -> bool {
-    if backend.io.is_some() {
+    if backend.io.is_some() || backend.magic_check.is_some() {
         return false;
     }
     if export_running(backend) {
@@ -1984,6 +2085,7 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
                 "ok": ok,
                 "message": message,
             })),
+            "provider_checking": view.magic.provider_checking,
         },
     });
     if let Some(obj) = root.as_object_mut() {
@@ -2001,4 +2103,110 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
         );
     }
     root
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn probe_addresses_tries_every_resolved_address_within_the_budget() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let open = listener.local_addr().expect("addr");
+        let closed_listener = TcpListener::bind("127.0.0.1:0").expect("closed listener");
+        let closed = closed_listener.local_addr().expect("addr");
+        drop(closed_listener);
+        // Only a closed address: the error names it (connection refused).
+        let err = probe_addresses(
+            &[closed],
+            Duration::from_millis(200),
+            Duration::from_millis(500),
+        );
+        assert!(err.is_err());
+        // A closed address first, an open one second: iteration continues to
+        // the second address and succeeds.
+        let ok = probe_addresses(
+            &[closed, open],
+            Duration::from_millis(200),
+            Duration::from_millis(800),
+        );
+        assert!(ok.is_ok(), "second address opened: {ok:?}");
+        // An empty list and a zero budget are refused, never panic.
+        assert!(
+            probe_addresses(&[], Duration::from_millis(10), Duration::from_millis(10)).is_err()
+        );
+        assert!(
+            probe_addresses(
+                &[closed, open],
+                Duration::from_millis(50),
+                Duration::from_millis(0)
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn local_endpoint_addresses_parses_host_and_default_port() {
+        let addrs = local_endpoint_addresses("http://127.0.0.1:9/mcp").expect("addresses");
+        assert_eq!(addrs[0].port(), 9);
+        let default_port = local_endpoint_addresses("http://127.0.0.1/v1").expect("addresses");
+        assert_eq!(default_port[0].port(), 80);
+        let https = local_endpoint_addresses("https://localhost").expect("addresses");
+        assert_eq!(https[0].port(), 443);
+        assert!(!https.is_empty());
+        assert!(local_endpoint_addresses("ftp://x").is_err());
+        assert!(local_endpoint_addresses("not a url").is_err());
+    }
+
+    #[test]
+    fn run_provider_check_validates_configuration_and_probes_local_endpoints() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let addr = listener.local_addr().expect("addr");
+        let mut settings = ProviderSettings::default();
+        assert!(
+            run_provider_check(&settings, "local")
+                .expect("local")
+                .contains("local rules")
+        );
+        // Remote endpoints are off by default: the build refuses with the
+        // reason instead of contacting anything.
+        let err = run_provider_check(&settings, "openai-compat").unwrap_err();
+        assert!(err.contains("remote"), "{err}");
+        settings.remote_enabled = true;
+        let err = run_provider_check(&settings, "openai-compat").unwrap_err();
+        assert!(err.contains("OPENAI_API_KEY"), "{err}");
+        settings.remote_enabled = false;
+        settings.base_url = Some(format!("http://{addr}/v1"));
+        let ok = run_provider_check(&settings, "openai-compat").expect("local endpoint");
+        assert!(ok.contains("reachable"), "{ok}");
+        // After the listener is gone the same check is a connectivity error.
+        drop(listener);
+        let err = run_provider_check(&settings, "openai-compat").unwrap_err();
+        assert!(err.contains("connectivity error"), "{err}");
+        assert!(run_provider_check(&settings, "unknown-provider").is_err());
+    }
+
+    #[test]
+    fn a_settings_change_clears_the_old_provider_check() {
+        let mut backend = super::super::EditorBackend::new(Editor::empty());
+        backend.magic.provider_check =
+            Some(("openai-compat".to_string(), false, "old".to_string()));
+        backend.magic.provider_checking = Some("openai-compat".to_string());
+        backend.magic_providers_stamp = None;
+        ensure_provider_statuses(&mut backend);
+        assert!(backend.magic.provider_check.is_none());
+        assert!(backend.magic.provider_checking.is_none());
+        assert!(
+            backend
+                .magic
+                .providers
+                .iter()
+                .any(|provider| provider.name == "openai-compat")
+        );
+        // The same stamp keeps a fresh check result on the next refresh.
+        backend.magic.provider_check = Some(("local".to_string(), true, "ok".to_string()));
+        ensure_provider_statuses(&mut backend);
+        assert!(backend.magic.provider_check.is_some());
+    }
 }

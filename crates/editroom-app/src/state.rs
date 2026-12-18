@@ -242,6 +242,9 @@ pub struct UiState {
     pub inspector_scroll: f32,
     /// Vertical scroll of the Settings panel's key list, in points.
     pub settings_scroll: f32,
+    /// The Settings list's (viewport height, content height) recorded by the
+    /// last paint, so scrolling clamps to the real list height.
+    pub settings_metrics: Arc<Mutex<(f32, f32)>>,
 }
 
 impl UiState {
@@ -293,6 +296,7 @@ impl UiState {
             ripple_preview: None,
             inspector_scroll: 0.0,
             settings_scroll: 0.0,
+            settings_metrics: Arc::new(Mutex::new((0.0, 0.0))),
         }
     }
 
