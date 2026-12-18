@@ -12,7 +12,10 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
 - `67a72d9` feat(app): wire Wave-1 capabilities into the GPUI shell (inspector, preview compose, export, timeline, panels, E2E script)
 - `97a45f7` fix(render): record the clippy-clean typed adapter that the render merge gates ran on（cherry-pick main `cb35505`）
 - `905b91a` test(app): drive Media SearchIndex search from the E2E script and assert the degraded flag
-- 本提交：docs(evidence): p2 ui report, E2E log + 8 screenshots, gates
+- `870243f` docs(evidence): p2 ui report, E2E log + 8 screenshots
+- `827775a` docs(evidence): record clean-tree gates
+- `374c2bf` fix(app): review P1/P2 — sticky trim path, export range/true-peak/custom, script hardening, targeting and caching
+- 本提交：docs(evidence): refresh E2E log (89 steps) / screenshots / report for the review fixes + gates
 
 ## 写前检索 / 复用结论
 
@@ -37,7 +40,8 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
 - 全部 58 条命令可运行：`content.rs:413` `run_command_core` 取 `commands::find(id)` → `CommandSpec::enabled` 门控 →
   `Backend::run_command`（编辑器后端 `editor.rs` 调 `spec.run`）→ 消费 `CommandOutcome.playhead` / `shell` / `tab`。
   `addDissolve`、`rippleTrimStart/End`（Q/W，含 `ripple_preview` 高亮区间）、`move`（拖动+吸附 ghost，`lanes_move_core`→
-  `EditorBackend::plan_move`→`move_clips_with`，`content.rs:1322,1400`）、sticky trim（`Editor::sticky_trim`，`content.rs:1445`）、
+  `EditorBackend::plan_move`→`move_clips_with`，`content.rs:1322,1400`）、sticky trim（`finish_trim_core` 用 `sticky_delta(preview, edge_time)` 直接调 `Editor::sticky_trim`，`content.rs`；
+  不再经过对非 Normal kind 恒返回 `None` 的 `TrimDrag::finish`，相邻 clip 被携带移动并有 app 单测 + E2E 断言）、
   `detachAudio`、`freezeFrame`、`duplicate`、`addText`、`reverse`、`copy/pasteProperties`、`copy/pasteGrade`（inspector 按钮同路径）、
   `captions`、`evenOutLevels`、in/out/clear、markers 等全部经命令表运行。
 - `CommandSpec::enabled` 反映到菜单 `MenuItem::disabled`（`main.rs:72-116` 每 150ms 依据 `command_enabled`/`command_title`
@@ -75,7 +79,9 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
 - 淡入淡出曲线：按 `fadeInCurve/fadeOutCurve` 采样 8 段绘制曲线（`draw_fades`，`lanes.rs:544`）；速度百分比标签保留，
   并增加 `· FREEZE` / `· REV` / `· RAMP` 标记。
 - 文本 clip：标签显示 `Aa <text>`（`text_string`，`view_model.rs` `ClipView` 扩展）。
-- sticky trim 预览：沿 P1 `trim_preview` 竖线（sticky 拖拽走同一拖拽状态并实时更新）；ripple trim 预览：Q/W 触发前由
+- sticky trim 预览：沿 P1 `trim_preview` 竖线（sticky 拖拽走同一拖拽状态并实时更新）；松手时 `finish_trim_core` 以
+  `sticky_delta(preview, edge_time)` 调 `Backend::sticky_trim`（`Editor::sticky_trim`），E2E 拖动 clip 1 尾边缘到 4.8s
+  断言相邻 clip 3 被携带到 4.8s、undo 一并恢复；ripple trim 预览：Q/W 触发前由
   `Backend::ripple_range` 计算区间并以 SNAP 色带高亮（`ui.ripple_preview`）。
 - 移动拖动：`DragState::Move` + `Manager::plan_move`（吸附到其它片段边缘/标尺 0 点、8px 容差、ghost 矩形 +
   snap 引导线，`content.rs:1322-1394`；松开提交一次 `move_clips`）。
@@ -130,19 +136,24 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
   `click`/`drag` 在窗口坐标系经 `lane_bounds`/`ruler_bounds` 走 `lanes_*_core`/`ruler_*_core` 命中与拖拽逻辑；
   `click-clip`/`drag-edge`/`drag-clip` 由快照几何算窗口坐标后走同一 hit-test / TrimDrag / Move 逻辑。
 - 日志全部 stderr，stdout 为空（e2e-p2.sh 断言 stdout bytes 0）；截图用 `Window::render_to_image`（离屏，无需屏幕录制）。
-- `scripts/e2e-p2.sh`：73 步，覆盖初始项目保存、SearchIndex 搜索（degraded + 命中）、trim 拖尾边缘、move 拖拽、
-  click-clip + seek + ⌘K split、⌘Z/⇧⌘Z undo/redo、调色 exposure + Golden hour look（预览像素 mean abs diff 2.348）、
-  addDissolve 转场、addText 文字片段 + 拖拽裁切、Magic plan 预览 + Confirm Apply 加 marker、保存 final.room、
-  导出面板截图、竖向 1080×1920 + −14 LUFS + mp4 合成导出、重新打开工程并断言 grade/transition/marker 持久化。
-- 普通单测：`preview_worker`（合成判定/预览缩放）、`export_composed`（尺寸/曲线映射）、`script`（解析/断言）、
-  `state`（导出选项→请求）、`inspector`（滑杆反演/曲线/wipe 循环）、原有 app 单测（共 52 个，`cargo test -p editroom-app` 全过）。
+- `scripts/e2e-p2.sh`：**89 步**，覆盖初始项目保存、SearchIndex 搜索（degraded + 命中）、trim 拖尾边缘、move 拖拽、
+  click-clip + seek + ⌘K split、⌘Z/⇧⌘Z undo/redo、**sticky trim 拖尾边缘（携带相邻 clip 并 undo）**、
+  调色 exposure + Golden hour look（预览像素 mean abs diff **2.034**）、addDissolve 转场、addText 文字片段 + 拖拽裁切、
+  Magic plan 预览 + Confirm Apply 加 marker、保存 final.room、导出面板截图、竖向 1080×1920 + −14 LUFS + mp4 合成导出、
+  重新打开工程并断言 grade/transition/marker 持久化、**in/out 1..3s range 导出（2.0s，重编码路径）**。
+- 普通单测：`preview_worker`（合成判定/预览缩放）、`export_composed`（尺寸/custom+height、曲线映射、audio_plan range/
+  true-peak/EQ force_limit、mux args range 重编码、overwrite 拒绝）、`script`（解析/断言/shot 名称校验）、
+  `state`（导出选项→请求）、`inspector`（滑杆反演/曲线/wipe 循环）、`backend::editor`（sticky_trim 携带相邻 clip+一步
+  undo、plan_move 吸附/clamp/提交+undo、inspector_apply grade/transition 目标 clip/audio 轨 mute），以及原有 app 单测
+  （共 **59 个**，`cargo test -p editroom-app` 全过）。
 
 ## E2E 证据
 
-- 日志：`docs/evidence/p2/ui/e2e.log`（HEAD `905b91a`，`exit=0`，stdout 0 bytes，73 步 `script OK`）。
+- 日志：`docs/evidence/p2/ui/e2e.log`（HEAD `374c2bf`，`exit=0`，stdout 0 bytes，89 步 `script OK`）。
 - 导出校验（日志内）：`out_vertical.mp4` h264+aac 48k stereo，`1080x1920`（1920×1080 序列按 Vertical 9:16 reframe），
   `duration=7.5s`，`size=520889`；ffmpeg ebur128 测得 **−14.0 LUFS**（请求 −14 LUFS）。
-- 调色预览像素证据：`compare-shot 03_before_grade 0.2` → mean abs diff **2.348**（阈值 0.2）。
+- range 导出（`out_range.mp4`，in=1s out=3s）：`duration=2.000000`、`1080x1920`、audio `aac`（range mux 走重编码而非 copy）。
+- 调色预览像素证据：`compare-shot 03_before_grade 0.2` → mean abs diff **2.034**（阈值 0.2）。
 - 截图（全分辨率 2940×1846 PNG，8 张，`docs/evidence/p2/ui/shots/`）：
   `01_initial.png`、`02_after_trim.png`、`03_before_grade.png`、`04_after_grade.png`、`05_transition_text.png`、
   `06_magic_preview.png`、`07_export_sheet.png`、`08_final.png`。
@@ -158,6 +169,26 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
   混流阶段无细粒度进度（ffmpeg 子进程无 `-progress` 解析）。
 - 播放统计：`Playback::stats()` 自 Player::open 起单调计数（frames_shown/late、audio_underruns、lateness p50/p95）。
 
+## 独立评审修复（ACCEPT WITH CHANGES：0 P0 / 1 P1 / 12 P2）
+
+修复提交 `374c2bf`；回归在 `cargo test -p editroom-app`（59 个）与 `scripts/e2e-p2.sh`（89 步）中。
+
+| 条目 | 修复 | 测试/证据 |
+| --- | --- | --- |
+| P1 sticky trim 死路径 | `content.rs` `finish_trim_core(drag, preview)`：sticky 分支不再调 `drag.finish()`（对非 Normal 恒 `None`），改用 `sticky_delta(preview, edge_time)` → `Backend::sticky_trim` → `Editor::sticky_trim`；正常 trim 仍走 `drag.finish()` | 单测 `backend::editor::tests::sticky_trim_moves_the_following_clip_and_undoes_in_one_step`、`content::tests::sticky_trim_delta_follows_the_previewed_edge`；e2e sticky 步骤（断言 clips.1.duration=0.3、clips.3.start=4.8、undo 恢复 0.5/5） |
+| P2-1 `Box::leak` | `widgets::pill_prominent` 改收 `impl Into<SharedString>`；`card_button` 直接传 `label.to_string()` | 编译/clippy |
+| P2-2 true peak As mixed 无效 | `audio_plan`：`force_limit = request.true_peak.is_some() \|\| any_eq`（含 eq/voice_isolation on） | `audio_plan_applies_range_clips_and_true_peak_limits` |
+| P2-3 range + copy | `build_mux_args`：`range_start>0` 或 Web 质量时对 mp4/mov/mkv 选编码器重编码（libopenh264→videotoolbox→libx264；无编码器报错），仅 High 无 range 时 copy | `mux_args_reencode_for_a_range_and_copy_for_a_plain_high_export`；e2e 1..3s range 导出 2.0s/1080x1920/aac |
+| P2-4 custom Height | `output_size` custom：`height Some` 时按 `h * cw / ch` 求宽（修死公式）；导出面板 custom 时隐藏 Height 行（用下方 W/H 步进） | `output_sizes_follow_the_shape_options`（960x720、608x1080 用例） |
+| P2-5 脚本静默覆盖 | `ScriptStep::Export { path, overwrite }`，`export <path> [--overwrite]`；默认 `overwrite=false`，`begin_export_core` 返回 Result 并透传错误 | `script::tests::parses_the_script_verbs_and_rejects_bad_lines`、`an_existing_target_is_refused_without_overwrite` |
+| P2-6 shot 名/脚本参数 | `safe_shot_name` 只允许单段 `[A-Za-z0-9_-]`（shot/compare-shot）；capture 参数拒绝 `--script` 与 `--capture` 同给 | 解析负向测试（`../evil`、`a/b`、`/etc/passwd`、`..`） |
+| P2-7 SearchSelect | `UiAction::SearchSelect` 同步 `Backend::select_library(id)` | 代码路径 |
+| P2-8 Magic provider 行 | 仅状态展示：移除 `on_click`/`MagicProvider` 动作与 `magic_provider` 状态，不可用行降透明并标 `off` | 面板渲染 |
+| P2-9 性能 | `project_needs_compositing` 按 revision 缓存（`composed_revision`）；`SearchIndex`/转写缓存按素材签名缓存（`search_library_key`/`search_index`/`search_meta`），仅库变化时重建，编辑 revision 不重建 | 代码路径；E2E 全部步骤照常通过 |
+| P2-10 音频区指向错轨 | `inspector_detail` 用 audio target 的 track 计算 `track_muted/solo/is_audio`；`TrackSwitch { audio: true }` 在 `inspector_apply` 解析 audio target 轨 | `inspector_actions_edit_the_model_in_one_step_and_target_the_right_clip_and_track`（选视频 clip，mute 落在 A1，V1 不动，detail 显示音频轨状态） |
+| P2-11 转场目标 | 转场动作携带 `clip`（`TransitionDetail.clip_id` 视图 id），`inspector_apply` 经 `ids.clip_by_view` 直接定位，不再按 selection/playhead 重新推导（删除 `resolve_transition_target`）；`SliderAction::TransitionDuration/Softness` 也带 clip | 同上测试（选 C、playhead 0 仍精确改 clip B 的 transition） |
+| P2-12 单测 | 新增 sticky/move/inspector_apply/audio_plan/range(mux args)/overwrite/sticky_delta/script 安全名等测试；未覆盖项见下节 | 59 app tests |
+
 ## 未验证项 / 缺口（如实）
 
 1. **文本样式与几何/变换编辑为只读**：`editroom-editor` 当前公开 API 没有 `set_text_style` / `set_transform` / opacity /
@@ -171,8 +202,9 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
 4. **LUT `.cube` UI 路径**：输入框/Apply 已接到 `grade.look`（与 render 适配器一致），E2E 未在界面层加载真实 `.cube`
    文件（render crate 的 LUT 单测已覆盖解析/采样）；界面层 LUT 实时预览属未验证。
 5. **导出画质细粒度**：`export_composed` 的编码参数固定（VideoToolbox q65 / OpenH264 6Mbps / x264 crf18）；
-   High 画质直接 copy，Web 画质在混流阶段用计算码率（bpp 0.085）重编码；Bitrate 数值不可自定义滑杆。
-   In→Out range 在混流阶段 `-ss/-t` 裁剪（音频 plan 同步按 range 生成），并非只合成 range 帧（多花合成时间）。
+   High 且无 range 时直接 copy（未改动合成出的 H.264），Web 画质或 In→Out range 在混流阶段重编码（range 不再 copy，
+   避免只切到关键帧；无可用 H.264 编码器时报错而非静默近似 copy）；Bitrate 数值不可自定义滑杆。
+   In→Out range 仍在合成阶段渲染完整时间线、混流阶段 `-ss/-t` 裁剪（音频 plan 同步按 range 生成），多花合成时间。
 6. **导出像素级对照**：E2E 验证了导出文件的尺寸/时长/音轨/响度与格式，但未做「导出抽帧 vs 预览帧」逐像素对照
    （不同尺寸/编码损失）；grade/transition/text 生效由合成路径与预览像素差（2.348）间接近证，导出抽帧比对为未验证。
 7. **解锁会话真实上屏**：本机运行 e2e 时会话为 unlocked，但全部截图仍用 `Window::render_to_image` 离屏渲染，未做
@@ -180,8 +212,8 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
 8. **Search 转写/标签**：无本机 tag 模型与 whisper CLI 的降级路径已运行（degraded=true、原因可见）；带真实缓存转写
    的命中/片段高亮与本地 tag 模型可用路径未在本机验证。
 9. **Linux/Windows**：仅 macOS 构建/测试运行；跨平台字体/窗口未验证（沿用 P1 结论）。
-10. **Audio Scrubbing** 仍未实现（命令保持提示）；**Sticky trim** 已实现但 E2E 只通过工具栏切换与代码路径/单测覆盖，
-    未在 e2e 脚本中做 sticky 拖拽断言（普通 trim 已端到端验证）。
+10. **Audio Scrubbing** 仍未实现（命令保持提示）；**Sticky trim** 已修复并端到端验证（e2e 拖动 clip 1 尾边缘使
+    相邻 clip 3 被携带、undo 恢复；app 单测 `sticky_trim_moves_the_following_clip_and_undoes_in_one_step`）。
 11. **演示后端**：`--demo` 的静态 inspector 保持不变；editor 后端的标题栏多出 Search/MCP/Settings 按钮与时间线转场
     徽标，ui-align 会生成新的对比图（脚本 exit 0），对齐证据不在本分支更新范围。
 
