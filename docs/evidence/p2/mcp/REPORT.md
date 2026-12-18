@@ -355,3 +355,92 @@
   duration 做 `MIN_CLIP`/一帧校验；回归 `default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds`（V1 0–10 s 默认 add_text 不改 V1，显式 V1 裁成 7 s）。
 - **`add_clip`**：图片 duration 上限 3600 s（默认 5 s）、`source_start` 对图片归 0；MCP 小项：`add_track` 的 label 同一步 undo、清理死代码。
 - 测试/证据：`cargo test -p editroom-mcp` 54 passed；`scripts/mcp-smoke.py` 210 checks PASS（`mcp.log` 已重出，HEAD `7bfc757`）。
+
+## 10. Wave 3 C 更新（2026-12-18，分支 `team/mcp3c`）
+
+> **本节取代** §1/§3.1/§9.1 中关于「13 个原版工具未列入 / 7 个受限项 / 62 工具」的旧状态。
+> 代码：`24bd6cc`（工具+受限项+合成导出选项）、`a9d3aaa`（mcp-smoke 扩展）；证据：`docs/evidence/p2/wave3-mcp-export/`
+> （长工程导出内存）、本目录 `mcp.log`（323 checks PASS）、`docs/evidence/p2/GATES-INDEX.md`（门禁索引）。
+>
+> 测试：`cargo test -p editroom-mcp` = **64 个测试全绿**（lib 50 + flow 1 + http 9 + stdio 4；`engine_tests.rs` 新增
+> `wave3_tools_validation_notes_captions_titles_solids_and_auto_edit` 覆盖 13 新工具与受限项的成功/负向路径）；
+> `cargo clippy -p editroom-mcp -p editroom-media --all-targets -- -D warnings` 干净；`scripts/mcp-smoke.sh` **323 checks PASS**。
+
+### 10.1 工具集覆盖（原版 45/45 全部接通）
+
+`tools/list` 定义 **77** 个（64 个既有 + 13 个原版工具；含任务别名 `add_title`/`duplicate_clip`/`set_transition`/`save_project` 等）。
+原版 45 工具：**✅ 38 + ◐ 7 全部完成（本节起均为 ✅；仅保留下述诚实限制项）**；无整工具 `unsupported`。
+
+| # | 原版工具 | 本节状态 | 实现要点 / 复用（file:line） |
+| ---: | --- | --- | --- |
+| 4 | `download_media` | ✅ 设置门控 | `engine.rs::tool_download_media` + `download.rs::fetch/record_source`；复用 `editroom_media::probe`（`crates/editroom-media/src/probe.rs:101`）验音频 ≥1 s、`Editor::import`（`crates/editroom-editor/src/document.rs:288`）。**只认设置键 `mcp.allowDownload`**（`settings.rs::allow_download`，热加载，无任何 env 开关）；默认关时工具报错说明。只允许 https，明文 http 仅 loopback；`text/*`/html/json 拒绝；2xx、≤200 MiB（流式写 `.part` 超限截断）、120 s 总超时、≤5 重定向；落盘在项目/`--save` 旁的 `Downloaded Music/`（否则设置文件旁），拒绝符号链接/非目录文件夹，文件名清洗/去重、canonicalize 后必须直系落在该文件夹；`Sources.txt` 记录来源/页面/许可；导入成功后才返回 asset。 |
+| 5 | `analyze_media` | ✅（视频模型项降级） | `analysis.rs::analyze_audio`：`editroom_media::decode_audio_stereo`（`media/audio.rs:88`）→ `editroom_audio::detect_beats`（`beat.rs:52`）/ `measure`（`loudness.rs:102`）；`analyze_video`：`editroom_media::filmstrip`（`video.rs:605`）统计场景切换/亮度，最佳时刻/人脸/美学无内置模型→`unavailable` + 原因（不伪造）。 |
+| 6 | `get_transcript` | ✅（需本地 CLI） | `analysis.rs::transcript`：`WhisperCli::discover`（`analysis/whisper_cli.rs:184`，读 `analysis.*` 设置）→ `TranscriptStore::transcribe`（`store.rs:64` 缓存）→ sentences/pauses/words；无 CLI/模型/关闭时 `status: unavailable` + note。 |
+| 7 | `look_at_media` | ✅ | `analysis.rs::contact_sheet_jpeg` 复用 `editroom_analysis::contact_sheet`（`contact_sheet.rs:89`）；返回 MCP **image(JPEG) + text** 两个 content block（同原版，见 §10.4）；音频报错指向 analyze_media。 |
+| 8 | `note_media` | ✅ | `analysis.rs::save_note/load_note` 复用 `editroom_analysis::JsonCache`（`cache.rs:115`）+ `default_cache_dir`（`cache.rs:37`，受 `analysis.cacheDir` 设置控制）；按 asset 路径 FNV 键存本机，`list_media` 回填 `notes`。 |
+| 9 | `get_frame` | ✅ | `engine.rs::tool_get_frame` 复用 `Editor::render_preview_at`（`crates/editroom-editor/src/preview.rs:98`，合成后的画面：调色/LUT/转场/文字/叠加）→ `analysis.rs::frame_png`（缩放长边 640，PNG base64）；返回 **image(PNG) + text** block；`preview_notes()` 附到 note。 |
+| 12 | `move_clip` | ✅ 跨轨 | 复用 `Editor::move_clips_with` + `MoveOptions.track_delta`（`editor/document.rs:832`、`project/ops.rs:31,566`）；同类型轨之间、链接音频随同索引迁移；start 帧对齐；跨类型轨报错。`move_clips` 同步支持同一 `track_delta`/delta 组。 |
+| 16 | `set_captions` | ✅（转写缺失降级） | 复用 `Project::add_captions/remove_captions/remove_caption_track/set_caption_text`（`project/ops.rs:1667,1693,1719,1728`）、`CaptionLayout::blocks`（`captions.rs:335`）、`TranscriptStore::cached/transcribe`；完整风格字段（size/position/highlight/color/highlight_color/outline/outline_color/shadow*/align/x/reveal/hidden/font/bold/tracking）、`edit` 以时间找 block 生成 fix；无转写时保留样式/flag 并给 `note`（不伪造 captions 文本）。 |
+| 19 | `remove_range` | ✅ | `engine.rs::tool_remove_range` 复用 `Project::ripple_remove`（`project/ops.rs:751`），跨轨切边界并合拢；单 undo 步 label `Ripple Delete`；locked 轨跳过，全锁报错。 |
+| 21 | `list_looks` | ✅ | `editroom_project::grade::BUILT_IN_LOOKS`（`grade.rs:170`）。 |
+| 22 | `set_audio` | ✅ fade 曲线 | `engine.rs::tool_set_audio` 单 undo 步写 gain/fade/curve（clamp -60..12、fade 钳到 clip 时长、`clamp_fades` 与 `Project::set_fades` `ops.rs:422`/`Editor::set_fade` `document.rs:1280` 同语义）；`fade_in_curve/fade_out_curve` ∈ linear/easeIn/easeOut/smooth（`FadeCurve` `effects.rs:17`），非法报错。 |
+| 26 | `playback` | ✅ 输出状态 | 除 play/pause/seek（负值钳 0）外，返回 `audio_output`：`editroom_media::default_output_device()`（新公开函数，`media/audio.rs`：cpal 默认输出设备名/采样率/声道；`available:false, reason` 当无设备）与 `video_backend:"software"`；注明 headless 不实际出画出声。 |
+| 28 | `auto_edit` | ✅ | `engine.rs::tool_auto_edit` 复用 `AutoPlanner::decide`（`magic/planner.rs:1298`）→ `Choreographer::choreograph`（`1422`）→ `plan_from_edits`（`draft.rs:1068`）→ `editroom_magic::apply_plan`（`apply.rs:77`，经 `Editor::apply_project` 单 undo 步）；库里有 ≥8 s 音频时自动加音乐床（MusicChoice::Add）；返回 project + `plan` 摘要。 |
+| 30 | `export` | ✅ 合成导出 + 选项 | 见 §10.2。 |
+| 32 | `search_media` | ✅ 内容搜索+降级 | `analysis.rs::search` 复用 `SearchIndex`（`analysis/search.rs:103`）、`TranscriptStore::cached`、`TagStore::cached`、`ExternalCmdTagger::discover`（`tags.rs:537`）、`Transcript::occurrences`；`shows` 查场景 tags+名称+cached 转写，`said` 查 cached 转写；tagger/whisper 不可用或关闭时 `degraded:true` + `note`（含 `semantic scene tags unavailable (...)` / `transcripts unavailable (...)`）；`query` 作为 shows 别名，空参数报错。 |
+| 33 | `set_marker` | ✅ 改/颜色 | `engine.rs::set_marker_common` 复用 `Editor::apply_project_change`（`editor/document.rs:706`，单 undo 步）直接写 `Marker{time,name,tint}`；六色全支持（`MarkerTint` `model.rs:117`），`marker_id` 可改 time/name/color，新 marker 帧对齐+半帧重复校验、默认名 `Marker N`；`add_marker` 同步支持颜色。 |
+| 38 | `set_title_style` | ✅ | 单/多 title 同 undo 步（label `Title style`）；复用 `TextStyle/TextOutline/TextShadow`（`project/text.rs`）与 `apply_project_change`；支持 text/font/size/bold/color/x/y/outline*/shadow*/tracking 及 clamp；`clip_json` 输出 `style`（font/size/bold/color/x/y/tracking/outline/shadow），`clip_json` 对 solid 输出 `color`。未用 `Editor::set_text_style`（`document.rs:1321`）因它一次只收一个 clip 且直接替换整份 TextStyle。 |
+| 43 | `set_track` | ✅ label/gain | 复用 `apply_project_change` 单 undo 步 + `Track::rename`（`model.rs:249`）；label（空清除）、hidden（仅 video）、muted、solo（仅 audio）、locked、gain_db（clamp -60..12），至少给一项。`track_details` 输出 label/gain_db。 |
+| 44 | `add_solid` | ✅ | 复用 `ClipKind::Solid` + `Rgba` + `apply_project_change`；color 默认黑、start/duration 帧对齐/最小长度校验、默认首个空闲未锁视频轨（否则同一步新建轨）、显式轨道 resolve_overlaps。未用 `Project::add_solid_clip`（`ops.rs:1294`）因它固定 5 s@playhead 且无颜色/轨道参数。 |
+| 45 | `set_solid_color` | ✅ | 校验 solid+未锁轨后 `apply_project_change` 写 `Clip.color`；hex 解析 `#RRGGBB`/缺省 `#` 均接受（如 `#1A1A1A`），非法报 `Colors are hex, like #FF4A1C.`。 |
+
+### 10.2 导出（合成导出 + 全部导出选项）
+
+- `engine.rs::tool_export` 改走 `Editor::start_composed_export`（`crates/editroom-editor/src/composed.rs:219`）+
+  `ComposedExportOptions::from_settings`（`composed.rs:110`）；视频容器 mp4，编码器走允许列表（`h264_videotoolbox` → `libopenh264`，
+  不链接 GPL x265/x264）。选项：`path`（脚本直接指定路径，扩展名校验）、`name`（工程导出名/标题，自动去重与
+  `exportDir`/工程旁/`--save` 旁/Movies/设置目录）、`format`（`video`→mp4，`audio`→WAV）、`shape`（original/vertical/square/portrait）、
+  `height`（144..4320，整数）、`codec`（h264；hevc 明确报不可用）、`quality`（high/web，接受并回显）、`include_audio`（默认 true）、
+  `loudness`（−40..−5 LUFS，交给 DSP 两遍归一化+true-peak 限幅并回报实测 LUFS/dBTP）、`range_only`（使用 set_in_out 区间，
+  无区间报错）、`reframe_x/reframe_y`（0..1 钳制，裁剪中心）、`wait`（默认 true 等完；false 立即返回 `started`，`export_status`
+  轮询更新进度/完成）、`overwrite`、`timeout_seconds`（1..600，超时取消并读最终结果）。
+- `format: "audio"`：`editroom-export` 的 `audio_render_plan` + `render_audio` + `write_wav_f32`（48 kHz 立体声 32-bit float WAV，
+  同 DSP 混音/响度/限幅）；返回 `ffprobe`、`loudness_lufs`、`true_peak_dbtp`、`audio_mix{normalized,gain_db,limit_db}`。
+- 守卫不变：`check_export_target` 规范化比较拒绝工程文件/素材/`--save` 文件/符号链接；存在目标需 `overwrite`；失败/取消记录到
+  `export_status`；shutdown 取消在途导出。
+- 限制（诚实记录）：**HEVC 导出不可用**（合成导出只允许 H.264；产品禁 GPL x265/x264）；`quality` 仅回显，合成导出使用编码器
+  默认码控（`ExportSettings::video_bitrate` 未接入 ffmpeg 参数）；HDR 工程与非 mp4/wav 容器（mov/mkv/webm）仍不支持；
+  `wait` 缺省为 true 以保持本服务器既有客户端契约（原版缺省立即返回）。
+- 长工程实测见 `docs/evidence/p2/wave3-mcp-export/REPORT.md`：1 h×3 视频轨（64×36@1fps，3600 帧）峰值 11.4 MiB / +1.2 MiB /
+  1.88 s（并发负载 load≈9.9 下）；**带可听音频轨的内存不随时长受控**（60→300 s 增量 83.7→391.3 MiB，比值 4.68；2 轨 300 s
+  +666.2 MiB，外推 1 h 双轨 +7.8 GiB），已知技术债「长工程内存随 PCM 线性增长」，建议改分块流式混音。
+
+### 10.3 安全与测试
+
+- **行为开关只认文件设置**：`mcp.allowDownload`（默认 false）由 `editroom-settings` 热加载，只能通过设置文件/`set_setting` 改；
+  无环境变量开关。`EDITROOM_SETTINGS_PATH` 只是文件位置（冒烟测试用来隔离到临时目录）。
+- **外部输入校验**：URL scheme/host/长度/控制字符；响应状态/Content-Type/大小上限/重定向/超时/超时清理 `.part`；
+  落盘 canonicalize 父子关系 + 文件夹非符号链接；文件名清洗；asset/clip id UUID 校验；所有数值有限性与范围校验；
+  未知参数由 `validate_known_args` 拒绝（每个新工具都声明 schema）。
+- 日志 stderr；stdout 协议纯净（冒烟断言 http stdout 0 bytes、stdio 回包换行 JSON）。
+- 冒烟扩展（`scripts/mcp-smoke.py`，**323 checks PASS**，日志 `docs/evidence/p2/mcp/mcp.log`）：设置隔离；13 新工具成功+负向；
+  7 受限项成功+负向；本地回环 HTTP 测试服务器 + `mcp.allowDownload` 关→开→关（`set_setting` 热加载）、web 页/短音频/非音频拒绝、
+  `Downloaded Music/Sources.txt` 落盘与清理；导出 WAV/命名/竖屏 range/后台 wait=false 与全部负向参数。
+- 单元/集成测试：`crates/editroom-mcp/src/engine_tests.rs` 新增 `wave3_tools_validation_notes_captions_titles_solids_and_auto_edit`
+  （无外部 ffmpeg 二进制即可跑：手写 2 s WAV、image crate 生成 PNG、solid 合成帧、auto_edit 图片 cut、全部失败路径）；原有
+  `set_audio`/`set_track`/marker 旧 unsupported 断言更新为新行为断言。
+
+### 10.4 协议内容块
+
+`protocol.rs::tool_success` 新增：payload 带 `__mcp_content`（MCP content block 数组）时直接作为 `result.content` 返回（`isError:false`），
+用于 `look_at_media`（`[{type:image,mimeType:image/jpeg,data},{type:text,text}]`）与 `get_frame`
+（`[{type:image,mimeType:image/png,data},{type:text,text:"Frame at Xs."}]`），与原始 `MCPTools.swift` 一致；其他工具仍是文本 JSON（不变）。
+
+### 10.5 未验证 / 风险
+
+- 真实 whisper/CLIP 模型路径：本路只用关闭 provider 的降级路径验证（真实模型运行归 Wave 3 D）；`set_captions` 的
+  `edit` 成功路径需要 cached/可用转写（单测/冒烟只覆盖「无转写时 No caption at」负向与样式/flag 成功路径）。
+- `download_media` 未访问公网（仅回环测试服务器；https 远端未实测；外网下载是否允许由 Owner 配置 `mcp.allowDownload` 决定）。
+- `analyze_media` 视频的 best_moments/faces/aesthetics 仅 `unavailable` 标注（无内置模型）。
+- `export` HEVC/quality 码率/HDR 等限制见 §10.2；长音频内存见 §10.2 与 wave3-mcp-export REPORT。
+- 长工程视频实验是 64×36@1fps 缩放（3600 帧），不代表 1080p30 耗时；完整 1 h 多轨音频未实跑（线性外推）。

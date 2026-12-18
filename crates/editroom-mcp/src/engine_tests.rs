@@ -1527,6 +1527,10 @@ fn wave3_tools_validation_notes_captions_titles_solids_and_auto_edit() {
             .is_some_and(|list| list.contains(&json!("Mono")))
     );
 
+    // auto_edit with nothing to cut from reports why (no video/image media).
+    let message = err(&mut engine, "auto_edit", json!({}));
+    assert!(message.contains("no video or image media"), "{message}");
+
     // Import the tone and the picture.
     let imported = ok(
         &mut engine,

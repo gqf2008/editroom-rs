@@ -1,0 +1,14 @@
+# editroom-mcp long-project export memory benchmark (Wave 3 C)
+# machine: macOS-27.2.1-arm64-arm-64bit-Mach-O / 10 cpus / arm64
+# python 3.14.7, ffmpeg /opt/homebrew/bin/ffmpeg
+# load_average_start: 9.88 11.72 9.64
+# metric: peak RSS sampled from `ps -o rss= -p <server pid>` every 20 ms (includes the editroom-mcp server process; MiB = KiB/1024)
+# command: python3 scripts/mcp-long-export.py --bin <editroom-mcp> --work <dir> --log <file>
+RESULT_JSON {"baseline_rss_mib": 10.1, "case": "video-1h-3tracks", "delta_rss_mib": 1.2, "elapsed_s": 1.88, "export_elapsed_s": 1.763, "ffprobe_duration": 3600.0, "format": "video", "output_mib": 0.09, "path": "video-1h.mp4", "peak_rss_mib": 11.4, "status": "done"}
+RESULT_JSON {"baseline_rss_mib": 10.2, "case": "audio-60s-1track", "delta_rss_mib": 83.7, "elapsed_s": 0.401, "export_elapsed_s": 0.307, "ffprobe_duration": 60.0, "format": "audio", "output_mib": 21.97, "path": "audio-60s-1t.wav", "peak_rss_mib": 93.9, "status": "done"}
+RESULT_JSON {"baseline_rss_mib": 10.2, "case": "audio-300s-1track", "delta_rss_mib": 391.3, "elapsed_s": 1.746, "export_elapsed_s": 1.428, "ffprobe_duration": 300.0, "format": "audio", "output_mib": 109.86, "path": "audio-300s-1t.wav", "peak_rss_mib": 401.5, "status": "done"}
+RESULT_JSON {"baseline_rss_mib": 10.2, "case": "audio-300s-2tracks", "delta_rss_mib": 666.2, "elapsed_s": 1.984, "export_elapsed_s": 1.658, "ffprobe_duration": 300.0, "format": "audio", "output_mib": 109.86, "path": "audio-300s-2t.wav", "peak_rss_mib": 676.4, "status": "done"}
+SCALE_JSON {"audio_1track_300s_vs_60s_ratio": 4.68, "audio_300s_delta_mib": 391.3, "audio_60s_delta_mib": 83.7, "expected_linear_ratio": 5.0}
+EXTRAPOLATE_JSON {"audio_2tracks_300s_delta_mib": 666.2, "audio_2tracks_300s_vs_1track_ratio": 1.7, "delta_mib_per_second_2tracks": 2.2207, "note": "linear in duration x audible tracks: 48 kHz stereo f32 PCM is 0.366 MiB/s per copy (~1.29 GiB for 1 h per copy); render_audio keeps each clip PCM, the mix buffer and the normalised copy in memory", "projected_1h_delta_mib_2tracks": 7994.4, "projected_1h_peak_mib_2tracks": 8004.6}
+# load_average_end: 9.59 11.59 9.62
+# note: time figures are wall-clock under the load_average above; RSS is unaffected by CPU contention
