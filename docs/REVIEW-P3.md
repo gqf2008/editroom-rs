@@ -87,3 +87,13 @@
 ## 合并后最终门禁
 
 见 `docs/FULL-PARITY.md` §12 与 `docs/evidence/p2/wave3-final-gates/summary.txt`（干净 main 复跑 `scripts/gates.sh` 10 项全 0）。
+
+## 追加：真上屏测量（issue 10，`team/onscreen4` → `c898964`，分支 HEAD `8be8887`）
+
+评审结论：**ACCEPT WITH CHANGES → 7 条 P2 文档/证据项修复后合并**（无 P0/P1）。
+
+已核对：6 张截图均为 2940×1846 真实 `screencapture -l` 上屏窗口图（非 `--demo`、非离屏），YAVG 与 `shots-verify.log` sha256 逐张一致；`scripts/onscreen-capture.sh` 选窗改为「on-screen layer-0 且面积最大」，magic prompt 改 `0:05 Intro` 避开既有 marker；01:05 异常轮（01 显示 41:08 黑预览、03 无 Export 面板，原因未定位）两张 PNG 入库 `logs/abnormal-run3/` 并记 issue 12；Spike A 28 行 RESULT_ROW 无 exit 2，live 10 行 `window_active_ratio=1.0`、`refresh_hz=60.0`、realtime 30.0 fps、max 1080p 60.0 / 4K 58.4–58.5、upload 60.0（数字与日志逐项一致）；Spike B live 60 s：3600 帧、11833 callbacks、mean +4.02 ms ≈ `--lead-ms` 4.167 ms、drift −0.12 ms；默认输出 ToDesk Virtual Audio（48 kHz/2ch/F32/256 帧/5.33 ms），未改系统设置、内建扬声器路径未实跑、绝对物理校准（issue 3）仍阻塞；`logs/session.log` 测量前后 unlocked；`git diff --check` 干净。
+
+P2 修复：播放头时间码换算（6.40 s / 7.57 s）；`received=423` 口径（含 2 s 预热，窗口内 shown=360/dropped=2）；异常轮可复核物 + issue 12；复现命令对齐 `EDITROOM_APP`/target；CGWindow bounds 与 `screencapture -o` 约 1 pt 差异注记；`env.log` 状态行；旧 `wave3-platform/REPORT.md` 两处加 2026-12-19 更正指向（1000×1000 为 GPUI 辅助窗而非权限占位；默认输出 ToDesk Virtual Audio）。
+
+结论：FULL-PARITY §9 真上屏截图与 present 帧率转 `[x]`；音画同步保持 `[~]`（设备时钟 live 数字已入库，内建可听扬声器与绝对校准未做，issue 10 标「基本完成」）。
