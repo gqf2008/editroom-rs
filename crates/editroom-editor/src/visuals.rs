@@ -157,8 +157,9 @@ struct Thumb {
 /// source span. A result is kept only while this is still true.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Subject {
-    /// A library item's poster, from the file it pointed at.
-    Asset { path: String },
+    /// A library item's poster, from the file it pointed at and the width
+    /// that was asked for (capped by the source's own width).
+    Asset { path: String, max_width: u32 },
     /// A clip's filmstrip or waveform, from the range it played.
     Clip(Span),
 }
@@ -237,7 +238,9 @@ fn params_hash(parts: impl Hash) -> u64 {
 fn describe(request: &Request, key: JobKey) -> String {
     match key {
         JobKey::Thumbnail(_) => match &request.subject {
-            Subject::Asset { path } => format!("thumbnail of {}", PathBuf::from(path).display()),
+            Subject::Asset { path, .. } => {
+                format!("thumbnail of {}", PathBuf::from(path).display())
+            }
             Subject::Clip(span) => format!("thumbnail of {}", span.path),
         },
         JobKey::Filmstrip(clip) => format!("filmstrip of clip {clip}"),
@@ -277,7 +280,7 @@ impl Editor {
         }
         let path = item.url().to_owned();
         let cached = self.visuals.thumbs.get(&asset).is_some_and(|thumb| {
-            thumb.path == path && (thumb.max_width == max_width || thumb.frame.width <= max_width)
+            thumb.path == path && (thumb.max_width >= max_width || thumb.frame.width >= max_width)
         });
         if cached {
             return;
@@ -285,7 +288,10 @@ impl Editor {
         let key = JobKey::Thumbnail(asset);
         let request = Request {
             params: params_hash(max_width),
-            subject: Subject::Asset { path: path.clone() },
+            subject: Subject::Asset {
+                path: path.clone(),
+                max_width,
+            },
         };
         if self.was_tried(key, &request) || self.is_pending(key, &request) {
             return;
@@ -630,19 +636,22 @@ impl Editor {
     fn keep(&mut self, key: JobKey, request: &Request, output: crate::jobs::VisualOutput) -> bool {
         use crate::jobs::VisualOutput;
         match (&request.subject, key, output) {
-            (Subject::Asset { path }, JobKey::Thumbnail(asset), VisualOutput::Thumbnail(frame)) => {
+            (
+                Subject::Asset { path, max_width },
+                JobKey::Thumbnail(asset),
+                VisualOutput::Thumbnail(frame),
+            ) => {
                 let Some(item) = self.project.asset(asset) else {
                     return false;
                 };
                 if item.url() != path {
                     return false; // relinked to another file since
                 }
-                let max_width = frame.width;
                 self.visuals.thumbs.insert(
                     asset,
                     Thumb {
                         path: path.clone(),
-                        max_width,
+                        max_width: *max_width,
                         frame,
                     },
                 );

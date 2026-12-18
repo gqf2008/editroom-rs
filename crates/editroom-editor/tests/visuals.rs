@@ -136,8 +136,8 @@ fn repeated_requests_are_coalesced_to_the_newest() {
     }
     editor.request_waveform(clip, 40);
     editor.request_waveform(clip, 40);
-    editor.request_thumbnail(asset, 200);
-    editor.request_thumbnail(asset, 200);
+    editor.request_thumbnail(asset, 640);
+    editor.request_thumbnail(asset, 640);
     assert_eq!(editor.pending_jobs(), 3, "one job per clip or asset");
 
     // A clip that is not there, or has no picture, queues nothing.
@@ -158,11 +158,15 @@ fn repeated_requests_are_coalesced_to_the_newest() {
         "the newest request won"
     );
     let thumb = editor.library()[0].thumb.clone().expect("poster");
-    assert_eq!(thumb.width, 200, "made for the width asked for");
+    assert_eq!(
+        thumb.width, 320,
+        "the wider request was made; the 320 px source caps it"
+    );
 
     // The same requests again are answered from the cache.
     editor.request_filmstrip(clip, 12, 60);
     editor.request_waveform(clip, 40);
+    editor.request_thumbnail(asset, 640);
     editor.request_thumbnail(asset, 200);
     assert_eq!(editor.pending_jobs(), 0);
 }
@@ -317,5 +321,38 @@ fn dropping_the_editor_takes_no_longer_than_the_shutdown_budget() {
         started.elapsed() < Duration::from_millis(1500),
         "drop took {:?}",
         started.elapsed()
+    );
+}
+
+#[test]
+fn a_thumbnail_asked_for_smaller_first_is_replaced_by_a_wider_request() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let asset = editor.project().assets[0].id;
+    // Replace the import's 480 px request while it is still queued.
+    editor.request_thumbnail(asset, 120);
+    wait_for_jobs(&mut editor, WAIT);
+    let small = editor.library()[0].thumb.clone().expect("a poster");
+    assert_eq!(small.width, 120, "the smaller request won");
+
+    editor.request_thumbnail(asset, 320);
+    assert_eq!(
+        editor.pending_jobs(),
+        1,
+        "the wider poster is not served by the small cached one"
+    );
+    wait_for_jobs(&mut editor, WAIT);
+    let wide = editor.library()[0].thumb.clone().expect("a poster");
+    assert_eq!(wide.width, 320, "the wider poster replaced the small one");
+
+    // A request narrower than what is cached is answered from the cache.
+    editor.request_thumbnail(asset, 200);
+    assert_eq!(editor.pending_jobs(), 0);
+    assert_eq!(
+        editor.library()[0].thumb.clone().expect("poster").width,
+        320
     );
 }
