@@ -19,7 +19,8 @@ use crate::frame::Rgba;
 use crate::reframe::FitMode;
 use crate::source::SpeedRamp;
 use crate::spec::{
-    LayerSource, RenderLayer, RenderSpec, TransformSpec, TransitionInstance, validate_render_spec,
+    ClipEffects, LayerSource, RenderLayer, RenderSpec, TransformSpec, TransitionInstance,
+    validate_render_spec,
 };
 use crate::text::{TextAlign, TextOutline, TextShadow, TextSpec};
 use crate::transition::{FadeCurve, TransitionKind, TransitionSpec, WipeDirection, WipeSpec};
@@ -196,6 +197,7 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
     } else {
         None
     };
+    let effects = clip_effects(clip);
     Ok(RenderLayer {
         id: clip.id.to_string(),
         track,
@@ -212,6 +214,7 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
         transform,
         animation,
         blend,
+        effects,
         fit: None,
         // Clip.clampFades: fade_in <= duration, fade_out <= duration - fade_in.
         fade_in: clip.fade_in.clamp(0.0, clip.duration.max(0.0)),
@@ -222,6 +225,46 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
         fade_in_curve,
         fade_out_curve,
     })
+}
+
+/// The clip's effects as the compositor draws them (the original
+/// `RenderLayer.init`, `TimelineCompositor.swift:79–89`): titles have none;
+/// Hue/Saturation and Levels are for footage only; an effect that is
+/// switched off is dropped, as is grain with no amount; the mask's own
+/// shadow is cast before a separately added one.
+fn clip_effects(clip: &Clip) -> ClipEffects {
+    if clip.kind == ClipKind::Text {
+        return ClipEffects::default();
+    }
+    let footage = matches!(clip.kind, ClipKind::Video | ClipKind::Image);
+    let mask = clip.mask.clone().filter(|mask| mask.on);
+    let drop_shadow = mask
+        .as_ref()
+        .and_then(|mask| mask.drop_shadow())
+        .or_else(|| clip.drop_shadow.clone().filter(|shadow| shadow.on));
+    ClipEffects {
+        mask,
+        green_screen: clip.green_screen.clone().filter(|key| key.on),
+        grain: clip
+            .grain
+            .clone()
+            .filter(|grain| grain.on && grain.amount > 0.0),
+        hue_saturation: if footage {
+            clip.hue_saturation
+                .clone()
+                .filter(|hs| hs.on && !hs.is_neutral())
+        } else {
+            None
+        },
+        levels: if footage {
+            clip.levels
+                .clone()
+                .filter(|levels| levels.on && !levels.is_neutral())
+        } else {
+            None
+        },
+        drop_shadow,
+    }
 }
 
 /// Parses an RGBA object `{r,g,b,a}` in 0...1.

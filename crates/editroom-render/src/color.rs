@@ -581,6 +581,19 @@ impl BakedGrade {
         self.dimension
     }
 
+    /// Wraps an already-baked RGB cube: `dimension` grid points per axis,
+    /// `values` in red-fastest order `((b * n + g) * n + r) * 3 + channel`
+    /// (the order `bake` and the original's `CIColorCube` data use). The
+    /// compositor bakes Hue/Saturation + Levels and HDR source conversions
+    /// into the same cube shape so every layer effect is one trilinear
+    /// lookup. `None` when `values` does not fit `dimension`.
+    pub fn from_cube(dimension: usize, values: Vec<f32>) -> Option<BakedGrade> {
+        if dimension < 2 || values.len() != dimension * dimension * dimension * 3 {
+            return None;
+        }
+        Some(BakedGrade { dimension, values })
+    }
+
     /// Trilinear lookup of one RGB triple (0...1).
     pub fn sample(&self, rgb: [f32; 3]) -> [f32; 3] {
         let size = self.dimension;
