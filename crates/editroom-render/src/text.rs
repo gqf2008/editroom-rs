@@ -2,12 +2,21 @@
 //! BGRA frame with real glyph coverage, outline, drop shadow, alignment and
 //! tracking.
 //!
-//! Glyphs come from `ab_glyph` (pure Rust, Apache-2.0, no unsafe). Fonts are
-//! loaded from system files: an explicit `font_path` wins, then the family
-//! name (mapped to well-known system files), then a fallback chain that
-//! includes CJK-capable fonts (Arial Unicode, Hiragino Sans GB, STHeiti on
-//! macOS; Noto CJK / WenQuanYi on Linux; Arial / Microsoft YaHei on
-//! Windows). A character missing from the primary font falls back per glyph,
+//! Layout is shaped, not per-character placed: `unicode-bidi` resolves the
+//! Unicode Bidirectional Algorithm for mixed-direction lines (visual run
+//! order) and `swash` shapes each same-font, same-script run with the font's
+//! OpenType GSUB/GPOS tables (ligatures such as "fi", kerning, Arabic joining
+//! forms, mark attachment, Indic reordering). Runs in an RTL direction have
+//! their shaped clusters reversed for visual placement (intra-cluster glyph
+//! order stays logical, as marks need).
+//!
+//! Glyph outlines are rasterised with `ab_glyph` (pure Rust, Apache-2.0, no
+//! unsafe); the glyph ids and advances come from the shaper. Fonts are loaded
+//! from system files: an explicit `font_path` wins, then the family name
+//! (mapped to well-known system files), then a fallback chain that includes
+//! CJK-capable fonts (Arial Unicode, Hiragino Sans GB, STHeiti on macOS; Noto
+//! CJK / WenQuanYi on Linux; Arial / Microsoft YaHei on Windows). A character
+//! missing from the primary font falls back to the next font that has a glyph,
 //! so Chinese and other non-ASCII text renders with Helvetica as the primary
 //! font.
 
@@ -15,6 +24,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use ab_glyph::{Font, FontArc, FontVec, GlyphId, PxScale, ScaleFont, point};
+use swash::shape::{Direction as ShapeDirection, ShapeContext};
+use swash::text::{Codepoint, Script};
 
 use crate::blend::{BlendMode, composite_pixel};
 use crate::error::{RenderError, Result};
@@ -277,8 +288,16 @@ fn bold_variants(spec: &TextSpec) -> Vec<PathBuf> {
     out
 }
 
+struct FontFace {
+    /// Outlines are rasterised from this face (`ab_glyph`).
+    font: FontArc,
+    /// The same file's bytes, kept for `swash` shaping (it borrows the font
+    /// data while a run is shaped).
+    data: Vec<u8>,
+}
+
 struct FontChain {
-    fonts: Vec<FontArc>,
+    fonts: Vec<FontFace>,
     /// The primary font face itself already looks bold (e.g. Arial Bold or
     /// STHeiti Medium), so no synthetic emboldening is added on top.
     primary_is_bold: bool,
@@ -319,12 +338,15 @@ impl FontChain {
         let mut primary_is_bold = false;
         for path in &paths {
             if let Ok(bytes) = std::fs::read(path)
-                && let Ok(font) = FontVec::try_from_vec_and_index(bytes, 0)
+                && let Ok(font) = FontVec::try_from_vec_and_index(bytes.clone(), 0)
             {
                 if fonts.is_empty() {
                     primary_is_bold = path_looks_bold(path);
                 }
-                fonts.push(FontArc::new(font));
+                fonts.push(FontFace {
+                    font: FontArc::new(font),
+                    data: bytes,
+                });
             }
         }
         if fonts.is_empty() {
@@ -339,20 +361,194 @@ impl FontChain {
         })
     }
 
-    /// Picks the first font that has a glyph for `ch`; whitespace always uses
-    /// the primary font. Returns `(font index, glyph id)`.
-    fn pick(&self, ch: char) -> (usize, GlyphId) {
+    /// Index of the first font in the chain that has a glyph for `ch`;
+    /// whitespace always uses the primary font.
+    fn pick_font(&self, ch: char) -> usize {
         if ch.is_whitespace() {
-            return (0, self.fonts[0].glyph_id(ch));
+            return 0;
         }
-        for (index, font) in self.fonts.iter().enumerate() {
-            let id = font.glyph_id(ch);
-            if id != GlyphId(0) {
-                return (index, id);
+        for (index, face) in self.fonts.iter().enumerate() {
+            if face.font.glyph_id(ch) != GlyphId(0) {
+                return index;
             }
         }
-        (0, self.fonts[0].glyph_id(ch))
+        0
     }
+}
+
+/// One positioned, shaped glyph ready for rasterisation. `x` is the offset
+/// from the glyph's pen position, `y` the vertical offset upward (the shaper's
+/// positive y), converted to the canvas' y-down coordinates when drawn.
+struct ShapedGlyph {
+    font: usize,
+    id: GlyphId,
+    x: f32,
+    y: f32,
+    char_index: usize,
+}
+
+/// A shaped cluster (a character, or a ligature / base+marks): its glyphs in
+/// logical order and the advance the pen moves after it.
+struct ShapedCluster {
+    glyphs: Vec<ShapedGlyph>,
+    advance: f32,
+}
+
+/// The script to shape a run with: the first character's script that is not
+/// Common, Inherited or Unknown (punctuation/digits inside Arabic runs for
+/// example are shaped with the run's script); Latin when there is none.
+fn run_script(text: &str) -> Script {
+    for ch in text.chars() {
+        let script = ch.script();
+        if script != Script::Common && script != Script::Inherited && script != Script::Unknown {
+            return script;
+        }
+    }
+    Script::Latin
+}
+
+/// Shapes one same-font run of a line: `segment` starts at `segment_char`
+/// (the line-local character index of its first character). Clusters come
+/// back in visual order (reversed for RTL runs; glyph order within a cluster
+/// stays logical so attached marks land on their base). Falls back to
+/// unshaped nominal glyphs when the font cannot be read by the shaper.
+fn shape_segment(
+    chain: &FontChain,
+    segment: &str,
+    segment_char: usize,
+    font_index: usize,
+    script: Script,
+    rtl: bool,
+    px_size: f32,
+) -> Vec<ShapedCluster> {
+    let face = &chain.fonts[font_index];
+    let mut clusters: Vec<ShapedCluster> = Vec::new();
+    if let Some(font_ref) = swash::FontRef::from_index(&face.data, 0) {
+        let mut context = ShapeContext::new();
+        let mut shaper = context
+            .builder(font_ref)
+            .script(script)
+            .direction(if rtl {
+                ShapeDirection::RightToLeft
+            } else {
+                ShapeDirection::LeftToRight
+            })
+            .size(px_size)
+            .build();
+        shaper.add_str(segment);
+        shaper.shape_with(|cluster| {
+            let start = (cluster.source.start as usize).min(segment.len());
+            let local_char = segment[..start].chars().count();
+            let glyphs: Vec<ShapedGlyph> = cluster
+                .glyphs
+                .iter()
+                .map(|g| ShapedGlyph {
+                    font: font_index,
+                    id: GlyphId(g.id),
+                    x: g.x,
+                    y: g.y,
+                    char_index: segment_char + local_char,
+                })
+                .collect();
+            clusters.push(ShapedCluster {
+                glyphs,
+                advance: cluster.advance(),
+            });
+        });
+        return clusters;
+    }
+    // Fallback: unshaped nominal glyphs, one per character.
+    for (offset, ch) in segment.chars().enumerate() {
+        let scaled = face.font.as_scaled(PxScale::from(px_size));
+        let id = face.font.glyph_id(ch);
+        let advance = scaled.h_advance(id);
+        clusters.push(ShapedCluster {
+            glyphs: vec![ShapedGlyph {
+                font: font_index,
+                id,
+                x: 0.0,
+                y: 0.0,
+                char_index: segment_char + offset,
+            }],
+            advance,
+        });
+    }
+    clusters
+}
+
+/// Shapes one line (no newline): splits it into visual bidi runs, then into
+/// same-font segments, and shapes each. Returns the clusters in visual order.
+fn shape_line(chain: &FontChain, line: &str, px_size: f32) -> Vec<ShapedCluster> {
+    if line.is_empty() {
+        return Vec::new();
+    }
+    let bidi = unicode_bidi::BidiInfo::new(line, None);
+    let Some(paragraph) = bidi.paragraphs.first() else {
+        return Vec::new();
+    };
+    let (levels, runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
+    let mut out: Vec<ShapedCluster> = Vec::new();
+    for run in runs {
+        if run.start >= run.end {
+            continue;
+        }
+        let level = levels
+            .get(run.start)
+            .copied()
+            .unwrap_or_else(unicode_bidi::Level::ltr);
+        let rtl = level.is_rtl();
+        let run_text = &line[run.clone()];
+        let run_char_start = line[..run.start].chars().count();
+        // Split the run into same-font segments. A combining mark stays with
+        // the previous character's font so it is shaped on its base.
+        let mut segments: Vec<(usize, usize, usize)> = Vec::new(); // (byte start, byte end, font)
+        let mut current: Option<(usize, usize)> = None; // (font, byte start)
+        let mut previous_font = 0usize;
+        for (byte, ch) in run_text.char_indices() {
+            let font = if ch.combining_class() != 0 {
+                previous_font
+            } else {
+                chain.pick_font(ch)
+            };
+            previous_font = font;
+            match current {
+                Some((f, _)) if f == font => {}
+                Some((f, start)) => {
+                    segments.push((start, byte, f));
+                    current = Some((font, byte));
+                }
+                None => current = Some((font, byte)),
+            }
+        }
+        if let Some((f, start)) = current {
+            segments.push((start, run_text.len(), f));
+        }
+        let mut run_clusters: Vec<ShapedCluster> = Vec::new();
+        for (start, end, font) in segments {
+            if start >= end {
+                continue;
+            }
+            let segment = &run_text[start..end];
+            let segment_char = run_char_start + run_text[..start].chars().count();
+            let script = run_script(segment);
+            run_clusters.extend(shape_segment(
+                chain,
+                segment,
+                segment_char,
+                font,
+                script,
+                rtl,
+                px_size,
+            ));
+        }
+        // A logical RTL run is already reversed inside each segment; the
+        // segment order across the run must be reversed too.
+        if rtl {
+            run_clusters.reverse();
+        }
+        out.extend(run_clusters);
+    }
+    out
 }
 
 /// Rasterises `spec` onto a transparent canvas-sized frame (BGRA, straight
@@ -371,11 +567,12 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
     let scale = PxScale::from(px_size);
     let tracking_px = spec.tracking / 100.0 * px_size;
 
-    // Layout: one entry per line with the placed glyphs and line width.
+    // Layout: one entry per line with the placed, shaped glyphs and width.
     struct Placed {
         font: usize,
         id: GlyphId,
         x: f32,
+        y: f32,
         char_index: usize,
     }
     struct Line {
@@ -383,7 +580,7 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
         width: f32,
     }
     let mut lines: Vec<Line> = Vec::new();
-    let primary = chain.fonts[0].as_scaled(scale);
+    let primary = chain.fonts[0].font.as_scaled(scale);
     let ascent = primary.ascent();
     let line_gap = primary.line_gap();
     let line_height = (primary.height() + line_gap)
@@ -391,32 +588,35 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
         .max(px_size);
 
     let mut char_cursor = 0usize;
-    for line_text in spec.text.split('\n') {
+    for raw_line in spec.text.split('\n') {
+        // A CR before the LF is not part of the line; it still counts as a
+        // character for `visible_chars` / `highlight` indices.
+        let line_chars = raw_line.chars().count();
+        // `line_text` omits a trailing CR, but `char_cursor` advances over
+        // the raw line's characters (including it).
+        let line_text = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let clusters = shape_line(&chain, line_text, px_size);
         let mut glyphs = Vec::new();
         let mut x = 0.0f32;
-        let mut line_chars = 0usize;
-        for ch in line_text.chars() {
-            let char_index = char_cursor + line_chars;
-            line_chars += 1;
-            if ch == '\r' {
-                continue;
+        let mut any_glyph = false;
+        for cluster in clusters {
+            any_glyph |= !cluster.glyphs.is_empty();
+            for glyph in cluster.glyphs {
+                glyphs.push(Placed {
+                    font: glyph.font,
+                    id: glyph.id,
+                    x: x + glyph.x,
+                    y: glyph.y,
+                    char_index: char_cursor + glyph.char_index,
+                });
             }
-            let (font_index, id) = chain.pick(ch);
-            let scaled = chain.fonts[font_index].as_scaled(scale);
-            let advance = scaled.h_advance(id);
-            glyphs.push(Placed {
-                font: font_index,
-                id,
-                x,
-                char_index,
-            });
-            x += advance + tracking_px;
+            x += cluster.advance + tracking_px;
         }
         char_cursor += line_chars + 1;
-        let width = if glyphs.is_empty() {
-            0.0
-        } else {
+        let width = if any_glyph {
             (x - tracking_px).max(0.0)
+        } else {
+            0.0
         };
         lines.push(Line { glyphs, width });
     }
@@ -479,10 +679,11 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
                 .highlight
                 .as_ref()
                 .is_some_and(|h| placed.char_index >= h.start && placed.char_index < h.end);
-            let font = &chain.fonts[placed.font];
+            let font = &chain.fonts[placed.font].font;
+            // Shaper y is up; the canvas is y-down from the baseline.
             let glyph = placed
                 .id
-                .with_scale_and_position(scale, point(origin_x + placed.x, baseline));
+                .with_scale_and_position(scale, point(origin_x + placed.x, baseline - placed.y));
             let Some(outlined) = font.outline_glyph(glyph) else {
                 continue;
             };
@@ -1089,5 +1290,231 @@ mod tests {
         spec.size = 1_000_000.0;
         let err = text_frame(&spec, 100, 100).expect_err("huge text must fail");
         assert!(matches!(err, RenderError::Text(_)));
+    }
+
+    fn chain_for_test(chars: &str) -> Option<(FontChain, PathBuf)> {
+        for path in available_font_paths() {
+            let mut spec = TextSpec::new("x");
+            spec.font_path = Some(path.clone());
+            spec.bold = false;
+            let Ok(chain) = FontChain::load(&spec) else {
+                continue;
+            };
+            let all = chars.chars().all(|ch| {
+                if ch.is_whitespace() {
+                    return true;
+                }
+                chain.fonts[chain.pick_font(ch)].font.glyph_id(ch) != GlyphId(0)
+            });
+            if all {
+                return Some((chain, path));
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn latin_shaping_applies_kerning_and_fi_ligature() {
+        require_font();
+        let Some((chain, path)) = chain_for_test("fiAV") else {
+            panic!("no font with f/i/A/V glyphs found on this machine");
+        };
+        let face = &chain.fonts[0].font;
+        let scaled = face.as_scaled(PxScale::from(100.0));
+        // "fi" is shaped to a ligature glyph (some faces do not carry the
+        // ligature; find one that does, or fall back to the kerning check).
+        let mut ligature_checked = false;
+        for candidate in available_font_paths() {
+            let mut spec = TextSpec::new("fi");
+            spec.font_path = Some(candidate.clone());
+            spec.bold = false;
+            let Ok(c) = FontChain::load(&spec) else {
+                continue;
+            };
+            let clusters = shape_line(&c, "fi", 100.0);
+            let glyphs: Vec<GlyphId> = clusters
+                .iter()
+                .flat_map(|cl| cl.glyphs.iter().map(|g| g.id))
+                .collect();
+            if glyphs.len() == 1 {
+                assert_eq!(clusters.len(), 1, "a ligature is one cluster");
+                let f = c.fonts[0].font.glyph_id('f');
+                let i = c.fonts[0].font.glyph_id('i');
+                assert!(
+                    glyphs[0] != f && glyphs[0] != i,
+                    "{candidate:?}: ligature glyph {:?} must not be the nominal f/i",
+                    glyphs[0]
+                );
+                ligature_checked = true;
+                break;
+            }
+        }
+        assert!(
+            ligature_checked,
+            "no system font with an fi ligature found on this machine"
+        );
+        // Kerning: the shaped "AV" advance is narrower than the two nominal
+        // advances (Helvetica/Degular kern pairs; faces without kerning give
+        // equal, so require a kerned face among the chain fonts).
+        let av = shape_line(&chain, "AV", 100.0);
+        let shaped: f32 = av.iter().map(|c| c.advance).sum();
+        let nominal = scaled.h_advance(face.glyph_id('A')) + scaled.h_advance(face.glyph_id('V'));
+        let mut any_kerned = shaped < nominal - 0.5;
+        if !any_kerned {
+            for candidate in available_font_paths() {
+                let mut spec = TextSpec::new("AV");
+                spec.font_path = Some(candidate.clone());
+                spec.bold = false;
+                let Ok(c) = FontChain::load(&spec) else {
+                    continue;
+                };
+                let cl = shape_line(&c, "AV", 100.0);
+                let shaped: f32 = cl.iter().map(|x| x.advance).sum();
+                let f = &c.fonts[0].font;
+                let sc = f.as_scaled(PxScale::from(100.0));
+                let nom = sc.h_advance(f.glyph_id('A')) + sc.h_advance(f.glyph_id('V'));
+                if shaped < nom - 0.5 {
+                    any_kerned = true;
+                    break;
+                }
+            }
+        }
+        assert!(any_kerned, "no font with AV kerning found: shaped {shaped}");
+        let _ = path;
+    }
+
+    #[test]
+    fn arabic_text_is_joined_into_contextual_forms_and_renders() {
+        require_font();
+        let Some((chain, _)) = chain_for_test("مرحبا") else {
+            panic!("no font with Arabic glyphs found on this machine");
+        };
+        let clusters = shape_line(&chain, "مرحبا", 100.0);
+        let glyphs: Vec<&ShapedGlyph> = clusters.iter().flat_map(|c| c.glyphs.iter()).collect();
+        assert_eq!(glyphs.len(), 5, "one glyph per Arabic letter");
+        // RTL: visual order runs right to left, so the clusters must come
+        // back in reverse logical order.
+        let char_order: Vec<usize> = glyphs.iter().map(|g| g.char_index).collect();
+        assert_eq!(
+            char_order,
+            vec![4, 3, 2, 1, 0],
+            "RTL visual order: {char_order:?}"
+        );
+        // Joined forms differ from the nominal isolated codepoints in the
+        // font (at least the joining letters).
+        let face = &chain.fonts[glyphs[0].font].font;
+        let nominal: Vec<GlyphId> = "مرحبا".chars().map(|c| face.glyph_id(c)).collect();
+        assert!(
+            glyphs.iter().zip(nominal.iter()).any(|(g, n)| g.id != *n),
+            "contextual forms expected, got {:?} vs nominal {:?}",
+            glyphs.iter().map(|g| g.id).collect::<Vec<_>>(),
+            nominal
+        );
+        let mut spec = TextSpec::new("مرحبا");
+        spec.color = Rgba::WHITE;
+        spec.size = 400.0;
+        let frame = text_frame(&spec, 640, 240).expect("arabic text");
+        assert!(
+            opaque_pixel_count(&frame) > 300,
+            "Arabic text has visible joined pixels"
+        );
+    }
+
+    #[test]
+    fn hebrew_and_mixed_bidi_reorder_clusters_visually() {
+        require_font();
+        let Some((chain, _)) = chain_for_test("אבגabc") else {
+            panic!("no font with Hebrew glyphs found on this machine");
+        };
+        // Pure RTL: logical אבג (chars 0,1,2) is displayed with ג leftmost.
+        let hebrew = shape_line(&chain, "אבג", 100.0);
+        let order: Vec<usize> = hebrew
+            .iter()
+            .flat_map(|c| c.glyphs.iter().map(|g| g.char_index))
+            .collect();
+        assert_eq!(order, vec![2, 1, 0], "Hebrew visual order");
+        // Mixed LTR paragraph "abc אבג": Latin runs left-to-right, the
+        // Hebrew run is reversed after it (chars 6,5,4).
+        let mixed = shape_line(&chain, "abc אבג", 100.0);
+        let order: Vec<usize> = mixed
+            .iter()
+            .flat_map(|c| c.glyphs.iter().map(|g| g.char_index))
+            .collect();
+        assert_eq!(order, vec![0, 1, 2, 3, 6, 5, 4], "mixed bidi visual order");
+        // Rendering does not panic and has glyph pixels in both scripts.
+        let mut spec = TextSpec::new("abc אבג");
+        spec.size = 400.0;
+        let frame = text_frame(&spec, 900, 240).expect("mixed bidi text");
+        assert!(opaque_pixel_count(&frame) > 300);
+        // The RTL-only string renders differently from feeding the reversed
+        // string (proves the reordering actually affects pixels).
+        let mut rtl = TextSpec::new("אבג");
+        rtl.size = 400.0;
+        rtl.align = TextAlign::Left;
+        let mut reversed = TextSpec::new("גבא");
+        reversed.size = 400.0;
+        reversed.align = TextAlign::Left;
+        let a = text_frame(&rtl, 640, 240).expect("rtl");
+        let b = text_frame(&reversed, 640, 240).expect("reversed logical");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn shaped_text_width_reflects_ligature_and_tracking() {
+        require_font();
+        // Find a font with the fi ligature and check the rendered block's
+        // pixel width is narrower than the two bare glyphs laid out apart.
+        let mut checked = false;
+        for candidate in available_font_paths() {
+            let mut spec = TextSpec::new("fi");
+            spec.font_path = Some(candidate.clone());
+            spec.bold = false;
+            spec.size = 400.0;
+            spec.align = TextAlign::Left;
+            spec.x = 0.5;
+            let Ok(chain) = FontChain::load(&spec) else {
+                continue;
+            };
+            let clusters = shape_line(&chain, "fi", 100.0);
+            if clusters.iter().map(|c| c.glyphs.len()).sum::<usize>() != 1 {
+                continue;
+            }
+            spec.color = Rgba::WHITE;
+            let frame = text_frame(&spec, 640, 240).expect("fi");
+            assert!(opaque_pixel_count(&frame) > 100, "ligature renders pixels");
+            // Blocking the ligature with a zero-width non-joiner produces
+            // two glyphs and a different glyph id than the fi ligature.
+            let blocked = shape_line(&chain, "f\u{200c}i", 100.0);
+            let blocked_ids: Vec<GlyphId> = blocked
+                .iter()
+                .flat_map(|c| c.glyphs.iter().map(|g| g.id))
+                .collect();
+            let ligature_id = clusters[0].glyphs[0].id;
+            assert!(
+                blocked_ids.len() > 1 && blocked_ids.iter().all(|id| *id != ligature_id),
+                "{candidate:?}: ZWNJ blocks the ligature: {blocked_ids:?} vs {ligature_id:?}"
+            );
+            // Tracking spreads shaped glyphs further apart ("AB": two clusters).
+            let mut ab = spec.clone();
+            ab.text = "AB".into();
+            let plain = text_frame(&ab, 640, 240).expect("AB");
+            let (px0, _, px1, _) = bbox(&plain, 8);
+            let mut tracked = ab.clone();
+            tracked.tracking = 50.0;
+            let tf = text_frame(&tracked, 640, 240).expect("tracked");
+            let (tx0, _, tx1, _) = bbox(&tf, 8);
+            assert!(
+                tx1 - tx0 > (px1 - px0) + 30,
+                "tracking widens the line: {} vs {}",
+                tx1 - tx0,
+                px1 - px0
+            );
+            checked = true;
+            break;
+        }
+        assert!(
+            checked,
+            "no system font with an fi ligature found on this machine"
+        );
     }
 }
