@@ -1,0 +1,488 @@
+# Wave-3 UI E2E — 2026-12-18 22:05:17 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui3a
+git HEAD: 3d2bf04a9ec00f83519b4476ac785c5846ad0a5a
+uncommitted files: 20
+E2E_OUT_DIR: docs/evidence/p2/wave3-ui
+app: /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/debug/editroom-app
+script: /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/e2e.txt
+settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/settings.json
+shots: docs/evidence/p2/wave3-ui/shots
+lock state: locked
+
+## script
+# ---- Settings panel / settings file: defaults, writes, hot reload --------
+assert ui.settings.status_raw=missing
+assert ui.snapping=true
+assert ui.settings.values.app.snapping=true
+assert ui.settings.origin.app.snapping=default
+setting-toggle app.snapping
+assert ui.snapping=false
+assert ui.settings.values.app.snapping=false
+assert ui.settings.origin.app.snapping=file
+assert ui.settings.status_raw=loaded
+setting-set magic.baseUrl http://127.0.0.1:9/mcp
+assert ui.settings.values.magic.baseUrl=http://127.0.0.1:9/mcp
+assert ui.settings.origin.magic.baseUrl=file
+setting-set mcp.port 48011
+assert ui.settings.values.mcp.port=48011
+setting-set analysis.whisperLanguage zh
+assert ui.settings.values.analysis.whisperLanguage=zh
+setting-reset mcp.port
+assert ui.settings.values.mcp.port=47920
+assert ui.settings.origin.mcp.port=default
+# External edit of the file (bypasses Settings::set): next read hot-reloads.
+setting-external app.skimming false
+assert ui.settings.values.app.skimming=false
+assert ui.settings.origin.app.skimming=file
+assert ui.skimming=false
+panel settings
+shot 01_settings_panel
+panel none
+# ---- Audio scrubbing: switch + scrubber path -----------------------------
+setting-toggle app.audioScrubbing
+assert ui.audio_scrubbing=true
+assert ui.settings.values.app.audioScrubbing=true
+scrub 1.0
+assert audio_scrub.enabled=true
+assert audio_scrub.requests=1
+setting-external app.audioScrubbing false
+assert ui.audio_scrubbing=false
+scrub 1.5
+# The hot-reloaded switch is off in the UI, so the drag does not reach the
+# scrubber at all (still one request).
+assert audio_scrub.requests=1
+assert audio_scrub.enabled=false
+# ---- Magic provider rows: local / remote status + connectivity error -----
+assert magic.providers.0.name=local
+assert magic.providers.0.remote=false
+assert magic.providers.0.available=true
+assert magic.providers.1.name=openai-compat
+# magic.baseUrl is a local endpoint right now, so the provider is local.
+assert magic.providers.1.remote=false
+magic-check local
+assert magic.provider_check.name=local
+assert magic.provider_check.ok=true
+# magic.baseUrl is a local endpoint (127.0.0.1:9): an unreachable port is a
+# connectivity error shown in the Magic panel.
+magic-check openai-compat
+assert magic.provider_check.name=openai-compat
+assert magic.provider_check.ok=false
+panel magic
+shot 02_magic_provider
+panel none
+setting-reset magic.baseUrl
+magic-check openai-compat
+assert magic.provider_check.ok=false
+# Back to the official endpoint: the provider row refreshes to remote.
+assert magic.providers.1.remote=true
+# ---- Grade sliders / colour wheel + transition controls ------------------
+save /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/base.room
+assert clip_count=4
+select 0
+seek 1
+wheel shadows 0.3 -0.2
+assert grade.shadows.0=0.3
+assert grade.shadows.1=-0.2
+grade exposure 0.5
+assert grade.exposure=0.5
+look "Golden hour"
+assert grade.look=Golden hour
+select 1
+seek 4
+command addDissolve
+assert clips.1.transition=dissolve
+transition-duration 1.5
+assert transition.duration=1.5
+transition-kind wipe
+assert transition.kind=wipe
+transition-direction rightToLeft
+assert transition.direction=rightToLeft
+transition-softness 0.4
+assert transition.softness=0.4
+# ---- Inspector: title text style (through Editor::set_text_*) -----------
+seek 0
+command addText
+assert clip_count=5
+select 4
+assert clips.4.kind=text
+seek 1.5
+text-set string Hello Wave3
+assert text.string=Hello Wave3
+text-set font Helvetica
+assert text.font_name=Helvetica
+text-set bold false
+assert text.bold=false
+text-set size 150
+assert text.size=150
+text-set color #FF8000
+text-set x 0.25
+assert text.x=0.25
+text-set y 0.4
+assert text.y=0.4
+text-set tracking 12.5
+assert text.tracking=12.5
+text-set outline true
+assert text.outline_on=true
+text-set shadow true
+assert text.shadow_on=true
+shot 03_text_style
+# ---- Inspector: geometry (through Editor::set_transform*/opacity/blend) --
+select 0
+seek 1
+transform-set scale 1.5
+assert transform.scale=1.5
+transform-set x 0.1
+transform-set y -0.05
+assert transform.x=0.1
+assert transform.y=-0.05
+transform-set rotation 15
+assert transform.rotation=15
+transform-set opacity 75
+assert transform.opacity=0.75
+transform-set blend multiply
+assert transform.blend_mode=Multiply
+assert transform.blend=Multiply
+shot 04_transform
+# ---- Real .cube LUT files: 3D, 1D, invalid ------------------------------
+select 0
+lut /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/swap.cube
+assert grade.look=/Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/swap.cube
+assert lut.ok=true
+assert lut.summary=swap · 3D · size 2
+assert ui.lut_error_present=false
+lut /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/ramp.cube
+assert grade.look=/Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/ramp.cube
+assert lut.ok=true
+assert lut.summary=ramp · 1D · size 4
+lut /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/bad.cube
+assert ui.lut_error_present=true
+assert grade.look=/Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/ramp.cube
+assert lut.ok=true
+lut /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/ramp.cube
+assert ui.lut_error_present=false
+lut /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/swap.cube
+assert lut.summary=swap · 3D · size 2
+shot 05_lut
+# Normal blend so the LUT-graded picture is visible over the black canvas
+# (multiply over nothing renders black, which cannot show a LUT change).
+transform-set blend normal
+# ---- Export with and without the LUT (pixel comparison in the shell) -----
+export-set shape original
+export-set height 480
+export /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/out_lut.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/out_lut.mp4
+lut none
+export /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/out_nolut.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/out_nolut.mp4
+lut /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/swap.cube
+# ---- Export cancel: stops the job and leaves no output -------------------
+export-cancel /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/cancelled.mp4
+assert export.state=failed
+assert export.message=export cancelled
+# ---- Cut to Beat on the 120 BPM click track (clip 3) ---------------------
+select 3
+assert clips.3.kind=audio
+command cutToBeat
+assert-min clip_count=6
+shot 06_cut_to_beat
+# ---- Relink a library item to a new path ---------------------------------
+relink 0 /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/clip1b.mp4
+assert ui.status=Relinked to /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/clip1b.mp4
+assert library.0.offline=false
+# ---- Multiple project tabs: state and undo survive switching ------------
+select 0
+transform-set scale 2.0
+assert transform.scale=2
+save /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/final.room
+assert-exists /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/final.room
+tab-new
+assert ui.tab_count=2
+assert ui.active_tab=1
+assert empty=true
+assert clip_count=0
+open /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/base.room
+assert clip_count=4
+assert empty=false
+shot 07_second_tab
+tab-switch 0
+assert ui.active_tab=0
+assert ui.tab_count=2
+assert-min clip_count=6
+select 0
+assert transform.scale=2
+key cmd-z
+assert transform.scale=1.5
+shot 08_two_tabs
+command nextTab
+assert ui.active_tab=1
+assert clip_count=4
+command previousTab
+assert ui.active_tab=0
+
+## run
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/e2e.txt: 189 step(s), captures -> docs/evidence/p2/wave3-ui/shots
+editroom-app: script [00] ok: "assert"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "setting-toggle"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "assert"
+editroom-app: script [09] ok: "setting-set"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "setting-set"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "setting-set"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "setting-reset"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "assert"
+editroom-app: script [19] ok: "setting-external"
+editroom-app: script [20] ok: "assert"
+editroom-app: script [21] ok: "assert"
+editroom-app: script [22] ok: "assert"
+editroom-app: script [23] ok: "panel"
+editroom-app: script shot 01_settings_panel: 2940x1846 px, 10485 colours -> docs/evidence/p2/wave3-ui/shots/01_settings_panel.png
+editroom-app: script [24] ok: "shot"
+editroom-app: script [25] ok: "panel"
+editroom-app: script [26] ok: "setting-toggle"
+editroom-app: script [27] ok: "assert"
+editroom-app: script [28] ok: "assert"
+editroom-app: audio scrubbing ready (default output stream open)
+editroom-app: script [29] ok: "scrub"
+editroom-app: script [30] ok: "assert"
+editroom-app: script [31] ok: "assert"
+editroom-app: script [32] ok: "setting-external"
+editroom-app: script [33] ok: "assert"
+editroom-app: script [34] ok: "scrub"
+editroom-app: script [35] ok: "assert"
+editroom-app: script [36] ok: "assert"
+editroom-app: script [37] ok: "assert"
+editroom-app: script [38] ok: "assert"
+editroom-app: script [39] ok: "assert"
+editroom-app: script [40] ok: "assert"
+editroom-app: script [41] ok: "assert"
+editroom-app: script [42] ok: "magic-check"
+editroom-app: script [43] ok: "assert"
+editroom-app: script [44] ok: "assert"
+editroom-app: magic provider openai-compat: connectivity error for http://127.0.0.1:9/mcp: Connection refused (os error 61)
+editroom-app: script [45] ok: "magic-check"
+editroom-app: script [46] ok: "assert"
+editroom-app: script [47] ok: "assert"
+editroom-app: script [48] ok: "panel"
+editroom-app: script shot 02_magic_provider: 2940x1846 px, 13533 colours -> docs/evidence/p2/wave3-ui/shots/02_magic_provider.png
+editroom-app: script [49] ok: "shot"
+editroom-app: script [50] ok: "panel"
+editroom-app: script [51] ok: "setting-reset"
+editroom-app: magic provider openai-compat: unsupported: openai-compat: remote endpoints are off by default (privacy); turn on magic.remoteEnabled in the settings file (Settings panel, Magic) and set OPENAI_API_KEY, or point magic.baseUrl at a local endpoint
+editroom-app: script [52] ok: "magic-check"
+editroom-app: script [53] ok: "assert"
+editroom-app: script [54] ok: "assert"
+editroom-app: script [55] ok: "save"
+editroom-app: script [56] ok: "assert"
+editroom-app: script [57] ok: "select"
+editroom-app: script [58] ok: "seek"
+editroom-app: script [59] ok: "wheel"
+editroom-app: script [60] ok: "assert"
+editroom-app: script [61] ok: "assert"
+editroom-app: script [62] ok: "grade"
+editroom-app: script [63] ok: "assert"
+editroom-app: script [64] ok: "look"
+editroom-app: script [65] ok: "assert"
+editroom-app: script [66] ok: "select"
+editroom-app: script [67] ok: "seek"
+editroom-app: script [68] ok: "command"
+editroom-app: script [69] ok: "assert"
+editroom-app: script [70] ok: "transition-duration"
+editroom-app: script [71] ok: "assert"
+editroom-app: script [72] ok: "transition-kind"
+editroom-app: script [73] ok: "assert"
+editroom-app: script [74] ok: "transition-direction"
+editroom-app: script [75] ok: "assert"
+editroom-app: script [76] ok: "transition-softness"
+editroom-app: script [77] ok: "assert"
+editroom-app: script [78] ok: "seek"
+editroom-app: script [79] ok: "command"
+editroom-app: script [80] ok: "assert"
+editroom-app: script [81] ok: "select"
+editroom-app: script [82] ok: "assert"
+editroom-app: script [83] ok: "seek"
+editroom-app: script [84] ok: "text-set"
+editroom-app: script [85] ok: "assert"
+editroom-app: script [86] ok: "text-set"
+editroom-app: script [87] ok: "assert"
+editroom-app: script [88] ok: "text-set"
+editroom-app: script [89] ok: "assert"
+editroom-app: script [90] ok: "text-set"
+editroom-app: script [91] ok: "assert"
+editroom-app: script [92] ok: "text-set"
+editroom-app: script [93] ok: "text-set"
+editroom-app: script [94] ok: "assert"
+editroom-app: script [95] ok: "text-set"
+editroom-app: script [96] ok: "assert"
+editroom-app: script [97] ok: "text-set"
+editroom-app: script [98] ok: "assert"
+editroom-app: script [99] ok: "text-set"
+editroom-app: script [100] ok: "assert"
+editroom-app: script [101] ok: "text-set"
+editroom-app: script [102] ok: "assert"
+editroom-app: script shot 03_text_style: 2940x1846 px, 19249 colours -> docs/evidence/p2/wave3-ui/shots/03_text_style.png
+editroom-app: script [103] ok: "shot"
+editroom-app: script [104] ok: "select"
+editroom-app: script [105] ok: "seek"
+editroom-app: script [106] ok: "transform-set"
+editroom-app: script [107] ok: "assert"
+editroom-app: script [108] ok: "transform-set"
+editroom-app: script [109] ok: "transform-set"
+editroom-app: script [110] ok: "assert"
+editroom-app: script [111] ok: "assert"
+editroom-app: script [112] ok: "transform-set"
+editroom-app: script [113] ok: "assert"
+editroom-app: script [114] ok: "transform-set"
+editroom-app: script [115] ok: "assert"
+editroom-app: script [116] ok: "transform-set"
+editroom-app: script [117] ok: "assert"
+editroom-app: script [118] ok: "assert"
+editroom-app: script shot 04_transform: 2940x1846 px, 5220 colours -> docs/evidence/p2/wave3-ui/shots/04_transform.png
+editroom-app: script [119] ok: "shot"
+editroom-app: script [120] ok: "select"
+editroom-app: script [121] ok: "lut"
+editroom-app: script [122] ok: "assert"
+editroom-app: script [123] ok: "assert"
+editroom-app: script [124] ok: "assert"
+editroom-app: script [125] ok: "assert"
+editroom-app: script [126] ok: "lut"
+editroom-app: script [127] ok: "assert"
+editroom-app: script [128] ok: "assert"
+editroom-app: script [129] ok: "assert"
+editroom-app: inspector: LUT /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/bad.cube: expected 24 entries, found 0
+editroom-app: script [130] ok: "lut"
+editroom-app: script [131] ok: "assert"
+editroom-app: script [132] ok: "assert"
+editroom-app: script [133] ok: "assert"
+editroom-app: script [134] ok: "lut"
+editroom-app: script [135] ok: "assert"
+editroom-app: script [136] ok: "lut"
+editroom-app: script [137] ok: "assert"
+editroom-app: script shot 05_lut: 2940x1846 px, 5220 colours -> docs/evidence/p2/wave3-ui/shots/05_lut.png
+editroom-app: script [138] ok: "shot"
+editroom-app: script [139] ok: "transform-set"
+editroom-app: script [140] ok: "export-set"
+editroom-app: script [141] ok: "export-set"
+editroom-app: script [142] ok: "export"
+editroom-app: script [143] ok: "assert"
+editroom-app: script [144] ok: "assert-exists"
+editroom-app: script [145] ok: "lut"
+editroom-app: script [146] ok: "export"
+editroom-app: script [147] ok: "assert"
+editroom-app: script [148] ok: "assert-exists"
+editroom-app: script [149] ok: "lut"
+editroom-app: script [150] ok: "export-cancel"
+editroom-app: script [151] ok: "assert"
+editroom-app: script [152] ok: "assert"
+editroom-app: script [153] ok: "select"
+editroom-app: script [154] ok: "assert"
+editroom-app: script [155] ok: "command"
+editroom-app: script [156] ok: "assert-min"
+editroom-app: script shot 06_cut_to_beat: 2940x1846 px, 17462 colours -> docs/evidence/p2/wave3-ui/shots/06_cut_to_beat.png
+editroom-app: script [157] ok: "shot"
+editroom-app: script [158] ok: "relink"
+editroom-app: script [159] ok: "assert"
+editroom-app: script [160] ok: "assert"
+editroom-app: script [161] ok: "select"
+editroom-app: script [162] ok: "transform-set"
+editroom-app: script [163] ok: "assert"
+editroom-app: script [164] ok: "save"
+editroom-app: script [165] ok: "assert-exists"
+editroom-app: script [166] ok: "tab-new"
+editroom-app: script [167] ok: "assert"
+editroom-app: script [168] ok: "assert"
+editroom-app: script [169] ok: "assert"
+editroom-app: script [170] ok: "assert"
+editroom-app: script [171] ok: "open"
+editroom-app: script [172] ok: "assert"
+editroom-app: script [173] ok: "assert"
+editroom-app: script shot 07_second_tab: 2940x1846 px, 24857 colours -> docs/evidence/p2/wave3-ui/shots/07_second_tab.png
+editroom-app: script [174] ok: "shot"
+editroom-app: script [175] ok: "tab-switch"
+editroom-app: script [176] ok: "assert"
+editroom-app: script [177] ok: "assert"
+editroom-app: script [178] ok: "assert-min"
+editroom-app: script [179] ok: "select"
+editroom-app: script [180] ok: "assert"
+editroom-app: script [181] ok: "key"
+editroom-app: script [182] ok: "assert"
+editroom-app: script shot 08_two_tabs: 2940x1846 px, 17920 colours -> docs/evidence/p2/wave3-ui/shots/08_two_tabs.png
+editroom-app: script [183] ok: "shot"
+editroom-app: script [184] ok: "command"
+editroom-app: script [185] ok: "assert"
+editroom-app: script [186] ok: "assert"
+editroom-app: script [187] ok: "command"
+editroom-app: script [188] ok: "assert"
+editroom-app: stats: no player open
+editroom-app: script OK (189 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## settings file (/Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/settings.json)
+{
+  "app.snapping": false,
+  "app.audioScrubbing": false,
+  "analysis.whisperLanguage": "zh",
+  "app.skimming": false
+}
+
+settings check app.snapping: ok
+settings check app.skimming: ok
+settings check app.audioScrubbing: ok
+settings check analysis.whisperLanguage: ok
+settings check mcp.port reset (absent): ok
+settings check magic.baseUrl reset (absent): ok
+settings check no credential keys: ok
+
+## exports
+-rw-r--r--@ 1 sqb  staff  710493 12月 18 22:05 /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/out_lut.mp4
+-rw-r--r--@ 1 sqb  staff  706148 12月 18 22:05 /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/out_nolut.mp4
+ls: /Volumes/DataExt/tmp/cargo-targets/ui3a-8a0c65bb/e2e-wave3/cancelled.mp4: No such file or directory
+index=0
+codec_name=h264
+codec_type=video
+width=854
+height=480
+index=1
+codec_name=aac
+codec_type=audio
+duration=11.000000
+size=710493
+index=0
+codec_name=h264
+codec_type=video
+width=854
+height=480
+index=1
+codec_name=aac
+codec_type=audio
+duration=11.000000
+size=706148
+LUT export pixel comparison: frames 1229760 bytes, mean abs diff 73.380/255, changed pixels 265286/409920 (rc=0)
+
+## audio scrubbing
+device: default output stream opened (audible scrub path exercised)
+
+## screenshots
+-rw-r--r--@ 1 sqb  staff  729838 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/01_settings_panel.png
+-rw-r--r--@ 1 sqb  staff  804182 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/02_magic_provider.png
+-rw-r--r--@ 1 sqb  staff  716348 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/03_text_style.png
+-rw-r--r--@ 1 sqb  staff  439779 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/04_transform.png
+-rw-r--r--@ 1 sqb  staff  450523 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/05_lut.png
+-rw-r--r--@ 1 sqb  staff  784833 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/06_cut_to_beat.png
+-rw-r--r--@ 1 sqb  staff  604653 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/07_second_tab.png
+-rw-r--r--@ 1 sqb  staff  813933 12月 18 22:05 docs/evidence/p2/wave3-ui/shots/08_two_tabs.png
+shot_count=8
