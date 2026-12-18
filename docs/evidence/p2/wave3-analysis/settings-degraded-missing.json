@@ -1,0 +1,10 @@
+{
+  "analysis.whisperEnabled": true,
+  "analysis.whisperBin": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+  "analysis.whisperModel": "/Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin",
+  "analysis.whisperFlavor": "whisper-cpp",
+  "analysis.whisperLanguage": "en",
+  "analysis.taggerEnabled": true,
+  "analysis.taggerCmd": "/Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger",
+  "analysis.cacheDir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-missing"
+}

@@ -1,0 +1,1 @@
+real_models: tagging failed for coast.jpg: Some("provider cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) failed: exited with status 2: clip-tagger: CLIP model not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-clip/onnx/model_quantized.onnx (pass --model-dir)\n")

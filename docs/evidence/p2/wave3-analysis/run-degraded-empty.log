@@ -1,0 +1,8 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=false flavor=None program=None model=None reason=Some("no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp")
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("no local tagger configured: set analysis.taggerCmd or analysis.taggerUrl in the settings file (environment fallback: EDITROOM_TAGGER_CMD or EDITROOM_TAGGER_URL), or install editroom-tagger on PATH; searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-empty
+REAL_ANALYSIS search index entries=2 degraded=true reason=Some("no local tagger configured: set analysis.taggerCmd or analysis.taggerUrl in the settings file (environment fallback: EDITROOM_TAGGER_CMD or EDITROOM_TAGGER_URL), or install editroom-tagger on PATH; searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="coast" degraded=true hits=1 coast.jpg [30.0 filename]
+REAL_ANALYSIS search query="speech" degraded=true hits=1 speech_en.wav [30.0 filename]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-empty.json

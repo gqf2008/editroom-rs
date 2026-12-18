@@ -368,3 +368,72 @@ fn parse_tags_json_handles_bad_payloads() {
     let empty = parse_tags_json("{\"tags\":[]}", "p", "v").expect("empty list");
     assert!(empty.tags.is_empty());
 }
+
+#[test]
+fn tagger_version_follows_static_script_and_model_directory_identity() {
+    let dir = scratch("tagger-version-identity");
+    let counter = dir.join("calls.txt");
+    let program = fake_tagger(&dir, &counter);
+    let script = dir.join("wrapper.py");
+    std::fs::write(&script, b"print('v1')\n").expect("wrapper script");
+    let model_dir = common::fresh_subdir(&dir, "model");
+    let model_file = model_dir.join("weights.bin");
+    std::fs::write(&model_file, b"model v1").expect("model file");
+    let media = dir.join("clip.mp4");
+    std::fs::write(&media, b"fake video").expect("media");
+    let args: Vec<String> = vec![
+        script.display().to_string(),
+        "--model-dir".to_owned(),
+        model_dir.display().to_string(),
+        "--input".to_owned(),
+        "{input}".to_owned(),
+    ];
+    let store = TagStore::new(dir.join("cache"));
+    let request = TagRequest::new(&media).duration(2.0).frames(2);
+
+    let first = ExternalCmdTagger::command_with_args(
+        program.clone(),
+        args.clone(),
+        Duration::from_secs(10),
+    );
+    let second = ExternalCmdTagger::command_with_args(
+        program.clone(),
+        args.clone(),
+        Duration::from_secs(10),
+    );
+    assert_eq!(
+        first.version(),
+        second.version(),
+        "the same files must give a stable version"
+    );
+    assert!(matches!(store.tag(&first, &request), Outcome::Ready(_)));
+    assert!(matches!(store.tag(&second, &request), Outcome::Ready(_)));
+    assert_eq!(call_count(&counter), 1, "the second tagger hits the cache");
+
+    // Replacing the model weights changes the provider version and misses.
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&model_file, b"model v2 with a different size").expect("model v2");
+    let changed_model = ExternalCmdTagger::command_with_args(
+        program.clone(),
+        args.clone(),
+        Duration::from_secs(10),
+    );
+    assert_ne!(first.version(), changed_model.version());
+    assert!(matches!(
+        store.tag(&changed_model, &request),
+        Outcome::Ready(_)
+    ));
+    assert_eq!(call_count(&counter), 2);
+
+    // Editing the wrapper script changes the version and misses again.
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&script, b"print('v2 changed')\n").expect("wrapper v2");
+    let changed_script =
+        ExternalCmdTagger::command_with_args(program, args, Duration::from_secs(10));
+    assert_ne!(changed_model.version(), changed_script.version());
+    assert!(matches!(
+        store.tag(&changed_script, &request),
+        Outcome::Ready(_)
+    ));
+    assert_eq!(call_count(&counter), 3);
+}
