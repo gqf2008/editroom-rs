@@ -15,80 +15,91 @@
 | mcp-parity | 新 editroom-mcp：本机 HTTP + stdio 桥 + 工具集，客户端脚本证据 | ☑ 0a9ebc9（评审修复+core 适配后合并） |
 | magic-parity | 新 editroom-magic：MagicPlan/规则规划器、预演/确认/应用、provider（本地可配端点 / 自带 key 远端，默认关 / Apple 仅 macOS feature-gate）、自然语言→编辑证据 | ☑ 263d3ac（评审修复+typed 适配后合并） |
 | platform-parity | Linux（172 真机构建/测试/Xvfb）日志、Windows 配置检查文档、打包脚本（DMG/AppImage） | ☑ 908cf3d（Linux 被系统开发库阻塞，如实记录） |
-| ui-parity（Wave 2） | editroom-app：检查器（调色/LUT/转场/变速/文本/EQ/响度/画幅）、导出面板选项、Magic、搜索/转写、MCP 状态、标签页/设置、时间线绘制、E2E 脚本钩子 | ◐ 并行中 |
-| e2e-parity（Wave 2） | 交互 E2E 脚本驱动（trim/split/undo/save/export/调色/转场）、播放质量指标、解锁会话真上屏 | ◐ 由 ui-parity 内置钩子 + 待做指标/上屏 |
-| integration-parity（Wave 2） | editroom-editor 合成预览/合成导出、Magic/MCP 接通 core 新能力、render adapter | ◐ 并行中 |
+| ui-parity（Wave 2） | editroom-app：检查器（调色/LUT/转场/变速/文本/EQ/响度/画幅）、导出面板选项、Magic、搜索/转写、MCP 状态、标签页/设置、时间线绘制、E2E 脚本钩子 | ☑ e3a1013（评审 P1/P2 修复后合并） |
+| e2e-parity（Wave 2） | 交互 E2E 脚本驱动（trim/split/undo/save/export/调色/转场）、播放质量指标、解锁会话真上屏 | ☑ ac7434c（89 步 E2E、播放指标、解锁 screencapture） |
+| integration-parity（Wave 2） | editroom-editor 合成预览/合成导出、Magic/MCP 接通 core 新能力、render adapter | ☑ def7308（评审 3 P1 + P2 修复后合并） |
 
 ## 1. 调色（原版 `Model/ColorGrade.swift`、`UI/InspectorView.swift`、SelfTest）
-- [ ] Exposure / Contrast / White Balance / Saturation / Temperature / Tint 参数模型 + 真实像素渲染
-- [ ] Shadows / Midtones / Highlights 色轮
-- [ ] 内置 looks（filmPrint/goldenHour/bleachBypass/pastel…）
-- [ ] LUT 加载/套用 `.cube`（含 1D/3D 解析、错误处理）
-- [ ] 色调整组复制/粘贴（⇧⌘C / ⇧⌘V，撤销步）
-- [ ] 监视器实时预览（播放/静止帧均生效）
-- [ ] 导出 mp4 生效（ffprobe + 像素证据）
+- [x] Exposure / Contrast / White Balance / Saturation / Temperature / Tint 参数模型 + 真实像素渲染（core + render `color.rs`；证据 p2/render、p2/integration）
+- [x] Shadows / Midtones / Highlights 色轮（core `WheelPoint` + render `GradeRecipe`；inspector 可拖）
+- [x] 内置 looks（8+1，`color.rs` 对照原版；像素测试）
+- [x] LUT 加载/套用 `.cube`（`lut.rs` 1D/3D、domain、上限 128³/64MiB、trilinear+strength；单测与 Editor 预览测试）
+- [x] 色调整组复制/粘贴（core `copy_grade/paste_grade` + 命令表 + inspector 按钮）
+- [x] 监视器实时预览（app 预览 worker 走 `editroom_render`；调色前后像素 diff 2.034，证据 p2/ui）
+- [x] 导出 mp4 生效（导出 vs 预览 mean abs diff 2.03–2.12/255；ffprobe/ebur128 证据 p2/integration、p2/ui）
 验收：同一帧 raw vs graded 像素差非零且方向符合参数；LUT identity vs 已知变换可复现；导出文件抽帧与预览一致性阈值内；撤销恢复。
 
 ## 2. 转场与变速 / 叠加与文字
-- [ ] Speed ramp（SpeedRamp 模型 + SourceClock 映射 + 播放/导出生效）
-- [ ] 转场：dissolve / wipe / black（+ 方向、时长、曲线、可调 fade 曲线）
-- [ ] 叠加层：透明 overlay（ProRes 4444 实测；HEVC alpha 在 macOS 测/其它平台降级并标注）、画中画（位置/缩放/不透明度/混合）
-- [ ] 标题/文字片段（TextStyle/字体/位置/描边/时间范围）+ 渲染
-- [ ] 定格帧（freeze frame）
-- [ ] 倒放（原版 Reverser；至少 P2 范围：镜像时间映射 + 逆向解码/内存缓冲）
-- [ ] 蒙版/绿幕/投影等 ClipEffects（如范围允许）
+- [x] Speed ramp（core `ramp.rs`/`source_time_at`、render `source.rs`、导出/预览路径；带 ramp 的 clip trim/split 仍按 P1 拒绝）
+- [x] 转场：dissolve / wipe / dipToBlack（方向/softness/curve；`transition.rs`+渲染+inspector+导出）
+- [x] 叠加层：ProRes 4444 alpha 实测合成（`alpha.rs` + integration 导出）；HEVC alpha ⚠ 本机 FFmpeg 8.1 解不出 alpha → 回退记录；画中画 transform/blend 18 种
+- [x] 标题/文字片段（模型+渲染+中文回退+描边/阴影；inspector 文本样式控件目前只读，见遗留）
+- [x] 定格帧（core `freeze_frame` + 命令 + render SourceClock + 导出）
+- [~] 倒放：模型/命令/时间镜像/向后 seek 渲染已做；未做 Reverser 内存缓冲与独立性能测量（标注未验证）
+- [~] ClipEffects：模型 + IR + MCP set_effects；渲染消费未实现（mask/greenScreen/grain/hueSat/levels/dropShadow 在 API 响应中列 unsupported_effects）
 
 ## 3. 音频
-- [ ] 每轨音量/静音/独奏、电平表（真实 RMS/峰值/回落/触顶）
-- [ ] 镜像波形与混音一致、淡入淡出曲线
-- [ ] 按拍剪辑 cut-to-beat（节拍检测 + 按拍切/对齐）
-- [ ] EQ 预设（3 段 + 低切，双二阶，参数滑变防爆音）
-- [ ] 响度归一化：测量（EBU R128 LUFS）+ 拉平 + 导出目标（如 −14 LUFS，−1 dBTP 限幅）
-- [ ] 导出响度目标与竖屏/方形 reframing
-- [ ] Voice Isolation：跨平台降噪/人声增强替代（或 macOS feature-gate）并明确标注
-- [ ] 音频刮擦（Audio Scrubbing）与 ducking（A1 下压，如原版）
+- [x] 每轨音量/静音/独奏、电平表（editroom-audio `mixer/meter` + inspector 真实读数）
+- [x] 镜像波形 + fade 曲线（linear/easeIn/easeOut/smooth，`fade.rs` 与原版 fadeGain 对齐）
+- [~] 节拍检测 + cut-to-beat 纯函数/测试已做（`beat.rs`，合成 120/90 BPM）；UI 按拍剪辑入口未接（命令/菜单未接）
+- [x] EQ 预设（RBJ 双二阶 4 段、5 预设与原版一致、~3ms 滑变；inspector 预设与测试）
+- [x] 响度归一化（BS.1770/R128；−23 LUFS 参考测 −22.993；−14 目标实测 −14.0 LUFS）
+- [x] 导出响度目标 + reframe（vertical/square/custom；ffprobe 480×854/1080×1920 与 ebur128 证据）
+- [x] Voice Isolation ⚠ 跨平台降噪/人声增强**替代**（谱减+带通+压缩/扩展；明确标注非 Apple Voice Isolation）
+- [~] ducking（A1 下压、可听性判断）已做并有测试；AudioScrubber 引擎已做（`scrub.rs`），UI Audio Scrubbing 未接（明确未实现）
 
 ## 4. 编辑能力补全（原版 `EditorModel.swift`、`commands`）
-- [ ] move_clips（含吸附与链接组）
-- [ ] ripple trim start/end（Q/W）
-- [ ] sticky trim（R）
-- [ ] detach audio（⇧⌘L）
-- [ ] freeze frame（⌥F）
-- [ ] duplicate（⇧⌘D）
-- [ ] Add Text（⌃T）
-- [ ] 其它原版快捷键/菜单（addDissolve ⌘D、reverse ⌥R、copy/paste properties ⌥⌘C/V、copy/paste grade ⇧⌘C/V、tabs 等）
-- [ ] `Editor::relink` 与应用内入口、offline 即时刷新
-- [ ] 所有操作可撤销（每步一标签），有回归测试
+- [x] move_clips（core `ops.rs` + 命令 + UI 拖动/吸附/链接组/undo；测试）
+- [x] ripple trim start/end（core + 命令 Q/W + UI 预览）
+- [x] sticky trim（core `sticky_trim` + UI 拖动经 preview delta + 单测/E2E）
+- [x] detach audio（core + 命令 + UI）
+- [x] freeze frame（core + 命令 + UI）
+- [x] duplicate（core + 命令 + UI）
+- [x] Add Text（core + 命令 + UI；文本样式编辑只读，见 §10）
+- [x] 58 条命令表全接通（49 ShortcutAction + 9 菜单项）；tabs 为单工程明确 no-op
+- [x] relink + offline 即时刷新 + 媒体库 Relink 入口
+- [x] 所有编辑一步撤销语义 + 回归测试
 
 ## 5. 媒体与格式 / 性能
-- [ ] MXF / MKV / WebM 等 FFmpeg 可读格式：探测、缩略图、播放、导出（测试生成夹具）
-- [ ] 长工程（数百片段）绘制/命中/内存压测（有时间/内存数字）
-- [ ] 内容搜索：按物体/场景检索 clip（可选本地模型/CLI；无模型降级 + UI 标注；模型不入库）
-- [ ] 全量转写（whisper 兼容 CLI，逐词时间戳、缓存；缺失时降级 + 标注）
-- [ ] 转写搜索 / 字幕（Captions）如范围允许
+- [x] 格式矩阵 7/7（MXF MPEG2/DNxHD、MKV、WebM、AVI、MOV）：probe/缩略图/导出；证据 p2/analysis/format-matrix.log（注：导出目标仅 H.264/AAC mp4/mkv/webm/mov）
+- [x] 400 片段压测（snapshot ~46µs、hit_test ~3.6µs、编辑 ~1.5ms、内存 +10.8MiB；p2/analysis/stress.log，受并行负载）
+- [x] 内容搜索框架 + 可选本地 tagger（CLI/loopback HTTP 契约、假 CLI 测试）+ 降级关键词/元数据/转写搜索 + UI degraded 标注；未用真实 ONNX/CLIP 模型运行
+- [x] 转写框架（whisper.cpp/ctranslate2/openai-whisper CLI 探测、JSON/SRT/VTT 解析、缓存失效、假 CLI 测试）；未装真实模型运行
+- [x] 转写搜索 + Captions 模型/CaptionLayout/渲染 API/命令；UI 字幕编辑有限
 
 ## 6. Magic AI（原版 `Magic/`）
-- [ ] MagicPlan / MagicEdit / Choreographer IR；规则规划器（时长/节奏/画幅/音乐/点名素材/指向修改）
-- [ ] 预演（plan/preview）→ 用户确认 → 应用（一步撤销）
-- [ ] Provider：本地规则默认；可配置本地 OpenAI/Anthropic 兼容端点；远端 Claude/OpenAI 由用户自带 key（默认关、隐私说明、不入库）；Apple 本地模式仅 macOS feature-gate
-- [ ] 自然语言→编辑→结果证据（docs/evidence/p2/magic）
+- [x] MagicPlan/MagicEdit/Choreographer + 中英规则规划器（证据 p2/magic）
+- [x] dry-run/preview 无副作用 + 确认应用（`Editor::apply_project` 一步撤销；24 种 MagicEdit 全生效）
+- [x] Provider：LocalRules 默认；openai-compat/anthropic-compat（本地端点 http、远端 HTTPS 经 pinned ureq+rustls，BYO env key、默认关、错误脱敏、路径不泄漏）；apple-local 仅 macOS feature-gate 占位（未编译验证）
+- [x] 证据 p2/magic：中文完整提示词 dry-run/apply → 1080×1920 10s + 标题/4 dissolve/音乐；合成导出 mp4 ffprobe
 
 ## 7. MCP 服务器（原版 `MCP/`）
-- [ ] 127.0.0.1:47920 HTTP Streamable MCP + `--mcp` stdio 桥；Host/Origin 校验；JSON-RPC 2.0
-- [ ] 工具集：读工程、定位、加/移/剪片段、trim/split、标记、入出点、调色/转场/变速、导出、媒体列表/搜索、撤销重做、保存等（对齐原版 50 工具中可移植者）
-- [ ] 外部 MCP 客户端脚本跑通并留证据
+- [x] 127.0.0.1 HTTP + stdio 桥、Host/Origin/超时/上限/会话校验（`editroom-mcp`）
+- [x] 62 工具定义（含原版 schema 修正：set_transform/set_effects/set_speed_ramp/set_grade/add_title 默认轨等）；原版 45 工具中 13 个未列入（清单见 p2/mcp/REPORT §9.1）
+- [x] `scripts/mcp-smoke.sh/.py` 210 checks PASS（p2/mcp/mcp.log 脱敏）
 
 ## 8. 跨平台与打包
-- [ ] Linux（172 真机）：构建/测试日志、Xvfb 下开窗/截图尝试、未验证项写明
-- [ ] Windows：target/cfg 配置检查与文档（不声称已验证）
-- [ ] 打包：macOS DMG 脚本 + 本机构建证据；Linux AppImage/tar 配方；Windows 安装器脚本/文档
+- [~] Linux 172：真机已连、Rust 1.100.0 安装、project 58 测试通过；workspace 构建被缺 FFmpeg/ALSA 系统开发库阻塞（apt 清单在 docs/PLATFORM.md，未 sudo）；Xvfb 开窗未到达
+- [~] Windows：`cargo metadata --filter-platform` 与 project check 通过；完整 check 停缺 FFmpeg 前缀；package-windows.ps1 草稿未运行
+- [x] macOS DMG 脚本实跑（6.6MB ad-hoc，包内 headless 导出冒烟通过）；Linux/Windows 脚本与配方（Linux 缺系统库未产出）
 
 ## 9. 交互 E2E 自动化与播放指标
-- [ ] 脚本驱动窗口：trim/split/undo/save/export/调色/转场 回放 + 回归证据
-- [ ] 播放质量：PlayerStats frames shown/late p50/p95、audio underruns
-- [ ] 解锁会话时补真上屏截图与音画同步测量（未解锁则注明）
+- [x] 脚本驱动窗口（`--script` 指令：key/command/click/drag-edge/... 走真实 Workspace 逻辑）：89 步 E2E（trim/move/⌘K split/undo/redo/调色+look/dissolve/text/Magic/marker/save/open/导出/range/sticky/搜索）exit 0，证据 `docs/evidence/p2/e2e/` 与 `docs/E2E.md`
+- [x] 播放质量（`scripts/playback-metrics.sh`，player_bench 10s×4 组）：1080p software 240 shown/1 late/p50 0.66ms/p95 2.42ms/1 underrun(cpu 34.4%)；1080p videotoolbox 240/3/5.19/9.15/1(14.4%)；720p software 301/0/0.47/1.18/0；720p videotoolbox 301/2/0.74/1.19/0；`silent:true` 墙钟口径、含启动 lead-in（`docs/evidence/p2/e2e/playback.{log,json}`）
+- [~] 解锁后 `screencapture -x` / `capture-window.sh` 成功（`docs/evidence/p2/e2e/editroom-app-screencapture.png`，抓的是 `--demo` 对齐壳窗口）；真实 editor 窗口上屏截屏、可听设备时钟下的音画同步与真上屏 present 帧率未测（已注明）
 
-## 10. 已知不可移植 / 降级（明确标注）
+## 10. 最终遗留矩阵（完整复刻后仍存在，均已在各 REPORT/REVIEW-P2 记录）
+| 项 | 现状 | 说明/回退 |
+| --- | --- | --- |
+| 文本样式 / 几何变换 inspector 控件 | 只读 | `editroom-editor` 缺 set_text_style/set_transform 公开 setter；模型/渲染/导出/MCP 已支持 |
+| ClipEffects 渲染（mask/greenScreen/grain/hueSat/levels/dropShadow） | 仅模型+IR+MCP | render 不消费；MCP 响应列 `unsupported_effects` |
+| HDR / Log 源色彩管理、倒放内存 Reverser、HEVC alpha | 未实现 / 回退 | SDR 处理；倒放向后 seek；HEVC alpha 本机 FFmpeg 解不出→不透明回退 |
+| Audio Scrubbing UI / 按拍剪辑 UI / 多标签页 | 未接 UI | 引擎/纯函数/命令表已有；单工程明确 no-op |
+| 真实 whisper/CLIP 模型 | 未运行 | 框架+假 CLI/loopback HTTP 契约+降级已验证；模型不入库 |
+| 跨平台 | Linux 缺 dev 包、Windows 仅检查 | 见 `docs/PLATFORM.md`；DMG ad-hoc 未公证 |
+| 解锁真上屏/可听设备音画同步 | 部分 | `--demo` 壳窗口 screencapture 已拿；真实 editor 窗口与可听设备同步未测 |
+
+## 11. 已知不可移植 / 降级（明确标注）
 | 原版能力 | 状态 | 回退 |
 | --- | --- | --- |
 | Vision 场景标签/人脸/美学 | ⚠ | 本地可选模型/CLI；无模型仅关键词/元数据搜索并 UI 标注 |
@@ -110,3 +121,6 @@
 | mcp-parity | `0a9ebc9` | `docs/evidence/p2/mcp/` | GATES GREEN（10d08cf，10 项；合并后复跑 GREEN） | 仅 macOS；未接 GUI 进程（独立 headless Editor）；部分工具在 core 合并后已可用（待 integration 补） |
 | magic-parity | `263d3ac` | `docs/evidence/p2/magic/` | GATES GREEN（dc56528，10 项；合并后复跑 GREEN） | 远端 HTTPS 未调用真实收费服务；Apple 本地仅占位；AutoPlanner/Improver 基础版 |
 | platform-parity | `908cf3d` | `docs/evidence/p2/platform/`、`docs/PLATFORM.md` | GATES GREEN | Linux 缺系统开发库（apt 清单已列）；Windows 仅配置检查；DMG ad-hoc 未公证 |
+| ui-parity | `e3a1013` | `docs/evidence/p2/ui/`（REPORT、e2e.log 89 步、8 张 PNG、gates） | GATES GREEN | 文本/变换控件只读；单工程 tab；Audio Scrubbing 未接 UI；E2E 合成 1080p 正确性为主 |
+| integration-parity | `def7308` | `docs/evidence/p2/integration/`（ffprobe/ebur128 −14.0 LUFS/compare 2.03/255）、刷新 p2/mcp（210 checks）与 p2/magic | GATES GREEN | mask/greenScreen/grain/hueSat/levels/dropShadow 仅模型；HEVC alpha 回退；mkv/webm/mov 仅单测；reframe 单次缩放 |
+| e2e-parity | `ac7434c` | `docs/evidence/p2/e2e/`、`docs/E2E.md` | GATES GREEN | 可听设备同步/真上屏 present/真实 editor 窗口截屏未测；每负载单次 10 s |
