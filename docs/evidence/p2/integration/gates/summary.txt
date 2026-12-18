@@ -1,0 +1,15 @@
+gates @ 2026-12-18 16:05:57 +0800 · HEAD 2f248e5 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/integration-parity
+build            exit=0  252s  cargo build --workspace -j 2
+test             exit=0  136s  cargo test --workspace -j 2
+clippy           exit=0  112s  cargo clippy --workspace --all-targets -j 2 -- -D warnings
+fmt              exit=0    1s  cargo fmt --all -- --check
+build-evidence   exit=0  134s  cargo build -p editroom-app --features evidence -j 2
+clippy-evidence  exit=0   11s  cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings
+api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
+dup-ledger       exit=0    0s  python3 scripts/dup-ledger.py --check
+dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
+demo-media       exit=0    6s  scripts/gen-demo-media.sh
+smoke            exit=0    3s  scripts/smoke.sh
+summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 demo-media=0 smoke=0
+GATES GREEN

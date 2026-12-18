@@ -165,8 +165,11 @@ ffmpeg 成功后才原子 rename；失败/取消/回调 panic 由 `editroom-rend
 
 环境：macOS arm64（Darwin 27.2.0），Rust 1.100.0；所有 cargo `-j 2`；使用本 worktree 自己的外盘 target 目录
 （`/Volumes/DataExt/tmp/cargo-targets/integration-parity-c30a629d`，未覆盖主仓库/其他 worktree）。
-门禁：`CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/integration/gates scripts/gates.sh`（干净树 HEAD + 未提交文件数见 `gates/summary.txt`），
-逐项退出码与汇总见 `gates/summary.txt`；另单跑：
+门禁：在干净树（HEAD `2f248e5`，`uncommitted files: 0`，2026-12-18 16:05:57 +0800）上运行
+`CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/integration/gates scripts/gates.sh`，结果 **GATES GREEN**，11 项全 0（日志见 `gates/`）：
+`build=0 (252s) test=0 (136s) clippy=0 (112s) fmt=0 (1s) build-evidence=0 (134s) clippy-evidence=0 (11s) api-snapshot=0 (0s)
+dup-ledger=0 (0s) dup-selftest=0 (0s) demo-media=0 (6s) smoke=0 (3s)`；`gates/summary.txt` 记录该 HEAD 与未提交文件数 0
+（门禁日志与本节回填随后的文档提交不改源码）。另单跑：
 `cargo test -p editroom-editor --test integration`（9 tests）、`cargo test -p editroom-render`（108 lib + 2 parity + 1 doc）、
 `cargo test -p editroom-magic`（79 lib + 7 cli）、`cargo test -p editroom-mcp`（53）、
 `MCP_SMOKE_LOG=docs/evidence/p2/mcp/mcp.log CARGO_JOBS=2 scripts/mcp-smoke.sh`（183 checks PASS）、

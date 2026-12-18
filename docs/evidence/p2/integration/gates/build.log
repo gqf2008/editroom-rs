@@ -1,0 +1,63 @@
+   Compiling rand_core v0.10.1
+   Compiling getrandom v0.4.4
+   Compiling fastrand v2.5.0
+   Compiling rustix v1.1.6
+   Compiling errno v0.3.15
+   Compiling uuid v1.29.3
+   Compiling futures-io v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling read-fonts v0.41.0
+   Compiling futures-executor v0.3.34
+   Compiling thiserror v1.0.69
+   Compiling tempfile v3.27.0
+   Compiling accesskit v0.24.1
+   Compiling futures v0.3.34
+   Compiling convert_case v0.11.0
+   Compiling harfrust v0.12.0
+   Compiling skrifa v0.44.0
+   Compiling thiserror-impl v1.0.69
+   Compiling wait-timeout v0.2.1
+   Compiling bit-vec v0.10.2
+   Compiling fnv v1.0.7
+   Compiling quick-error v1.2.3
+   Compiling usvg v0.49.0
+   Compiling rusty-fork v0.3.1
+   Compiling cbindgen v0.28.0
+   Compiling bit-set v0.11.1
+   Compiling proptest-macro v0.6.0
+   Compiling gpui v0.3.0
+   Compiling futures-lite v2.7.0
+   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-project)
+   Compiling rand v0.10.5
+   Compiling crossbeam-queue v0.3.14
+   Compiling rand_xorshift v0.5.0
+   Compiling chacha20 v0.10.2
+   Compiling atomic v0.5.3
+   Compiling static_assertions v1.1.0
+   Compiling fixedbitset v0.5.9
+   Compiling core_detect v1.0.0
+   Compiling unarray v0.1.4
+   Compiling pollster v0.2.5
+   Compiling gpui_scheduler v0.3.0
+   Compiling postage v0.5.0
+   Compiling proptest v1.12.0
+   Compiling futures-concurrency v7.7.1
+   Compiling resvg v0.49.0
+   Compiling gpui_platform_apple v0.3.0
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-export)
+   Compiling gpui_http_client v0.3.0
+   Compiling accesskit_consumer v0.38.0
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-render)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-editor)
+   Compiling accesskit_macos v0.26.3
+   Compiling gpui_platform_macos v0.3.0
+   Compiling rustls v0.23.49
+   Compiling gpui_platform v0.3.0
+   Compiling ureq v2.12.1
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-magic)
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-mcp)
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/spikes/a-video-to-gpui)
+   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/spikes/b-audio-sync)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-app)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-analysis)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 4m 12s
