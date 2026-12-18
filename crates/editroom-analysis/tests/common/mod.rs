@@ -11,10 +11,15 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 /// A fresh folder for one test under `<target>/editroom-analysis-tests/<name>`.
 pub fn scratch(name: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
-    let dir = PathBuf::from(base)
-        .join("editroom-analysis-tests")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&dir);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = PathBuf::from(base).join(format!(
+        "editroom-analysis-tests/{name}-{}-{}-{nanos}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&dir).expect("scratch folder creates");
     dir
 }
