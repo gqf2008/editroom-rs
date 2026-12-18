@@ -34,7 +34,7 @@ use editroom_export::{
 };
 use editroom_project::{ClipKind, FadeCurve, MediaKind, Project, TrackKind};
 use editroom_render::{
-    Container as RenderContainer, ExportOptions as RenderExportOptions, FitMode, MediaProvider,
+    Container as RenderContainer, ExportOptions as RenderExportOptions, MediaProvider,
     export_composed, render_spec_from_project,
 };
 
@@ -291,16 +291,15 @@ fn run_export(
     // Output size from the shape options.
     let (out_w, out_h) = output_size(&project, &request);
     let mut spec = render_spec_from_project(&project).map_err(|e| e.to_string())?;
-    let aspect_changed = {
-        let pa = f64::from(project.width.max(1)) / f64::from(project.height.max(1));
-        let oa = f64::from(out_w) / f64::from(out_h);
-        (oa - pa).abs() > 0.01
-    };
-    spec.width = out_w;
-    spec.height = out_h;
-    if aspect_changed {
-        spec.fit = FitMode::Fill;
-    }
+    // Reframing is the compositor's cover-canvas crop (same geometry as the
+    // export sheet's preview overlay): keep the project-sized spec and ask
+    // for the output window, rather than swapping the canvas and filling.
+    spec.reframe = Some(editroom_render::ReframeOutput {
+        width: out_w,
+        height: out_h,
+        center_x: 0.5,
+        center_y: 0.5,
+    });
 
     let output = state.output.clone();
     if let Some(parent) = output.parent()

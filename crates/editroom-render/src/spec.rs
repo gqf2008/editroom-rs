@@ -282,6 +282,12 @@ pub struct RenderSpec {
     pub transitions: Vec<TransitionInstance>,
     /// Total timeline duration; 0 means "use the furthest layer/transition end".
     pub duration: f64,
+    /// Output shape/crop for a reframed export or preview: the compositor
+    /// lays every layer out on the aspect-preserving cover canvas (see
+    /// [`crate::reframe::cover_canvas`]) and crops the output-sized window
+    /// around the crop centre, the original `CompositionBuilder.build`
+    /// reframe semantics. `None` composes directly at `width × height`.
+    pub reframe: Option<ReframeOutput>,
 }
 
 impl RenderSpec {
@@ -296,6 +302,7 @@ impl RenderSpec {
             layers: Vec::new(),
             transitions: Vec::new(),
             duration: 0.0,
+            reframe: None,
         }
     }
 
@@ -350,6 +357,33 @@ pub fn validate_render_spec(spec: &RenderSpec) -> Result<()> {
             "output size {}x{} is outside 1..={MAX_DIMENSION} and the {} MP limit",
             spec.width, spec.height, 64
         )));
+    }
+    if let Some(rf) = &spec.reframe {
+        if !rf.center_x.is_finite() || !rf.center_y.is_finite() {
+            return Err(RenderError::InvalidSpec(format!(
+                "reframe centre ({}, {}) is not finite",
+                rf.center_x, rf.center_y
+            )));
+        }
+        if checked_bgra_len(rf.width, rf.height).is_none() {
+            return Err(RenderError::InvalidSpec(format!(
+                "reframe output size {}x{} exceeds the frame limits",
+                rf.width, rf.height
+            )));
+        }
+        let (cw, ch, _, _) = crate::reframe::cover_canvas(
+            spec.width,
+            spec.height,
+            rf.width,
+            rf.height,
+            rf.center_x,
+            rf.center_y,
+        );
+        if checked_bgra_len(cw, ch).is_none() {
+            return Err(RenderError::InvalidSpec(format!(
+                "reframe cover canvas {cw}x{ch} exceeds the frame limits"
+            )));
+        }
     }
     if !(spec.fps > 0.0 && spec.fps.is_finite()) {
         return Err(RenderError::InvalidSpec(format!("fps is {}", spec.fps)));
