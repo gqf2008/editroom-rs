@@ -68,7 +68,7 @@ HuggingFace 在线下载**的量化权重（外盘此前只有 whisper 模型与
 - 复用结论（AGENTS §8 写前检索）：
   - 复用 `editroom_media::probe`（`crates/editroom-media/src/probe.rs:101`）与 `editroom_media::decode_audio`
     （`crates/editroom-media/src/audio.rs:46`）做容器抽音频；不新增 FFmpeg 调用或外部 `ffmpeg` 进程。
-  - 复用既有 `expand_placeholders`（`crates/editroom-analysis/src/tags.rs:1092`）做单趟占位符展开；
+  - 复用既有 `expand_placeholders`（`crates/editroom-analysis/src/tags.rs:1124`）做单趟占位符展开；
     `WhisperCli::build_args`（`src/whisper_cli.rs`）、`ExternalCmdTagger::from_config_in`（`src/tags.rs`）扩展参数语义，未另起新 provider。
   - 复用 `TranscriptStore`/`TagStore`/`SearchIndex`/`WhisperCli`/`ExternalCmdTagger` 与 `parse_whisper_json`/`parse_srt`/`parse_vtt`；
     `sample_times`、缓存键、`Outcome` 形状未变。
