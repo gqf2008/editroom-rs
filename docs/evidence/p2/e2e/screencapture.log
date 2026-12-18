@@ -1,0 +1,23 @@
+# Real on-screen capture — 2026-12-18 16:58:40 +0800
+git HEAD: e8f622572d16ff7d7b4f688aa87aeeb89aa30f82
+uncommitted files (excluding docs/evidence/p2/e2e/ and the git-ignored .media symlink): 0
+session lock state now: unlocked
+
+## lock state observations this session
+- 2026-12-18 16:44 +0800: `ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -` contained "CGSSessionScreenIsLocked": true -> locked.
+- 2026-12-18 16:53 +0800: same command, "CGSSessionScreenIsLocked" key absent -> unlocked (UserIsActive assertion present).
+
+## full-display capture (screencapture -x)
+command: screencapture -x /Volumes/DataExt/tmp/cargo-targets/e2e-parity-0c81403c/screencapture-test.png
+exit: 0
+stderr: (empty)
+file: 2940x1912 PNG, 3091076 bytes
+note: full-desktop capture; NOT committed (it shows the whole desktop, not just the app) and deleted after the dimension check.
+
+## app window capture (scripts/capture-window.sh, --demo shell)
+command: CARGO_JOBS=4 scripts/capture-window.sh docs/evidence/p2/e2e/editroom-app-screencapture.png
+exit: 0
+build: Finished `dev` profile [optimized + debuginfo] target(s) in 55.96s
+output: CAPTURE OK: window 64564 -> docs/evidence/p2/e2e/editroom-app-screencapture.png
+file: 2940x1846 PNG, 420912 bytes (full resolution, committed)
+scope: real `screencapture -x -o -l <windowid>` of the editroom-app window (the aligned --demo shell launched by that script), unlocked session. Offscreen screenshots in docs/evidence/p2/e2e/shots/ are `Window::render_to_image` captures, not on-screen captures.

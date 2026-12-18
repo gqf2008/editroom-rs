@@ -231,6 +231,7 @@ fn main() {
         ),
         format!(r#""duration_s": {total:.3}"#),
         format!(r#""seconds": {wall:.2}"#),
+        format!(r#""frames_decoded": {}"#, stats.frames_decoded),
         format!(r#""frames_shown": {}"#, stats.frames_shown),
         format!(r#""shown_fps_avg": {fps_avg:.2}"#),
         format!(r#""shown_fps_min_second": {fps_min}"#),
@@ -248,6 +249,8 @@ fn main() {
             r#""lateness_max_ms": {:.2}"#,
             stats.lateness_max.as_secs_f64() * 1000.0
         ),
+        format!(r#""lateness_samples": {}"#, stats.lateness_samples),
+        format!(r#""unsupported_clips": {}"#, stats.unsupported_clips),
         format!(r#""cpu_percent": {cpu:.1}"#),
     ];
     if !per_second.is_empty() {

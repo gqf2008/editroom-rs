@@ -1,0 +1,59 @@
+# P2 playback metrics — 2026-12-18 16:57:12 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity
+git HEAD: e8f622572d16ff7d7b4f688aa87aeeb89aa30f82
+uncommitted files: 0
+machine: Mac16,12 · macOS 27.2.1 · Apple M4 · 10 logical CPUs · 16 GB RAM
+toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+session lock state: unlocked
+bench binary: /Volumes/DataExt/tmp/cargo-targets/e2e-parity-0c81403c/release/examples/player_bench
+seconds per run: 10 (PLAYBACK_SECONDS)
+counters window: PlayerStats is monotonic since Player::open (includes decode lead-in before play() and the whole play window)
+audio: silent=true (real audio pipeline/ring/callback counts underruns; zeros to device; system clock is master)
+threads: 2 player workers (audio render, video decode/present) + CoreAudio callback thread + bench main thread polling at 60 Hz
+cpu_percent: process-wide getrusage delta over the play window / wall time
+lateness: max(0, now - scheduled slot) per published frame; frames_late = decoded after its slot (> 1 frame step)
+
+## timelines (ffprobe)
+.media/demo/dillama-arrival.mp4: h264 1920 1080 24/1 12.000000 
+.media/demo/dillama-fence.mp4: h264 1920 1080 24/1 10.000000 
+.media/demo/dillama-jump.mp4: h264 1920 1080 24/1 10.000000 
+.media/clip-a.mp4: h264 1280 720 30/1 12.000000 
+.media/clip-c.mov: hevc 1280 720 25/1 8.000000 
+
+## run: load=1080p_3clip backend=software timeline=dillama-arrival.mp4,… seconds=10
+$ player_bench /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-arrival.mp4 --timeline /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-arrival.mp4,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-fence.mp4,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-jump.mp4 --backend software --seconds 10
+exit=0
+--- stderr ---
+editroom-media: audio stream error: A buffer underrun or overrun occurred.
+--- end stderr ---
+--- stdout (RESULT_JSON) ---
+{"source": "/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-arrival.mp4", "backend_requested": "software", "backend_actual": "software", "fallback_reason": null, "duration_s": 32.000, "seconds": 10.00, "frames_decoded": 246, "frames_shown": 240, "shown_fps_avg": 24.00, "shown_fps_min_second": 24, "frames_late": 1, "audio_underruns": 1, "lateness_p50_ms": 0.66, "lateness_p95_ms": 2.42, "lateness_max_ms": 49.72, "lateness_samples": 240, "unsupported_clips": 0, "cpu_percent": 34.4, "per_second_shown": [25, 24, 24, 24, 24, 24, 24, 24, 24]}
+--- end stdout ---
+
+## run: load=1080p_3clip backend=videotoolbox timeline=dillama-arrival.mp4,… seconds=10
+$ player_bench /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-arrival.mp4 --timeline /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-arrival.mp4,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-fence.mp4,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-jump.mp4 --backend videotoolbox --seconds 10
+exit=0
+--- stdout (RESULT_JSON) ---
+{"source": "/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/demo/dillama-arrival.mp4", "backend_requested": "videotoolbox", "backend_actual": "videotoolbox", "fallback_reason": null, "duration_s": 32.000, "seconds": 10.00, "frames_decoded": 246, "frames_shown": 240, "shown_fps_avg": 24.00, "shown_fps_min_second": 23, "frames_late": 3, "audio_underruns": 1, "lateness_p50_ms": 5.19, "lateness_p95_ms": 9.15, "lateness_max_ms": 137.99, "lateness_samples": 240, "unsupported_clips": 0, "cpu_percent": 14.4, "per_second_shown": [25, 23, 25, 23, 25, 23, 25, 23, 25]}
+--- end stdout ---
+
+## run: load=720p_3clip backend=software timeline=clip-a.mp4,… seconds=10
+$ player_bench /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4 --timeline /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-c.mov,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4 --backend software --seconds 10
+exit=0
+--- stdout (RESULT_JSON) ---
+{"source": "/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4", "backend_requested": "software", "backend_actual": "software", "fallback_reason": null, "duration_s": 32.000, "seconds": 10.00, "frames_decoded": 308, "frames_shown": 301, "shown_fps_avg": 30.09, "shown_fps_min_second": 29, "frames_late": 0, "audio_underruns": 0, "lateness_p50_ms": 0.47, "lateness_p95_ms": 1.18, "lateness_max_ms": 12.93, "lateness_samples": 301, "unsupported_clips": 0, "cpu_percent": 13.7, "per_second_shown": [31, 30, 30, 29, 31, 30, 30, 30, 30]}
+--- end stdout ---
+
+## run: load=720p_3clip backend=videotoolbox timeline=clip-a.mp4,… seconds=10
+$ player_bench /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4 --timeline /Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-c.mov,/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4 --backend videotoolbox --seconds 10
+exit=0
+--- stdout (RESULT_JSON) ---
+{"source": "/Volumes/DataExt/GitHub/editroom-rs/.worktrees/e2e-parity/.media/clip-a.mp4", "backend_requested": "videotoolbox", "backend_actual": "videotoolbox", "fallback_reason": null, "duration_s": 32.000, "seconds": 10.00, "frames_decoded": 308, "frames_shown": 301, "shown_fps_avg": 30.09, "shown_fps_min_second": 30, "frames_late": 2, "audio_underruns": 0, "lateness_p50_ms": 0.74, "lateness_p95_ms": 1.19, "lateness_max_ms": 87.68, "lateness_samples": 301, "unsupported_clips": 0, "cpu_percent": 9.7, "per_second_shown": [31, 30, 30, 30, 30, 30, 30, 30, 30]}
+--- end stdout ---
+
+## summary
+run	requested	actual	fallback	duration_s	seconds	frames_decoded	frames_shown	shown_fps_avg	frames_late	audio_underruns	lateness_p50_ms	lateness_p95_ms	lateness_max_ms	cpu_percent
+1080p_3clip/software	software	software	None	32.0	10.0	246	240	24.0	1	1	0.66	2.42	49.72	34.4
+1080p_3clip/videotoolbox	videotoolbox	videotoolbox	None	32.0	10.0	246	240	24.0	3	1	5.19	9.15	137.99	14.4
+720p_3clip/software	software	software	None	32.0	10.0	308	301	30.09	0	0	0.47	1.18	12.93	13.7
+720p_3clip/videotoolbox	videotoolbox	videotoolbox	None	32.0	10.0	308	301	30.09	2	0	0.74	1.19	87.68	9.7

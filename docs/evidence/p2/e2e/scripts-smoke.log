@@ -1,0 +1,38 @@
+# Other scripts smoke — 2026-12-18 17:05:25 +0800
+git HEAD: 2b0463a750856c93576bc1f41f46161bb9426798
+tree: clean (uncommitted files: 0; untracked local .media test-media symlink excluded, same rule as gates.sh)
+
+## 1) scripts/smoke.sh
+command: CARGO_JOBS=4 scripts/smoke.sh
+exit=0
+editroom-app: captured 2940x1846 px, 202542 colours -> /Volumes/DataExt/tmp/cargo-targets/e2e-parity-0c81403c/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame
+
+## 2) scripts/mcp-smoke.sh
+command: MCP_SMOKE_LOG=/Volumes/DataExt/tmp/cargo-targets/e2e-parity-0c81403c/mcp-smoke.log CARGO_JOBS=4 scripts/mcp-smoke.sh
+exit=0
+MCP SMOKE OK: 210 checks passed
+log: /Volumes/DataExt/tmp/cargo-targets/e2e-parity-0c81403c/mcp-smoke.log
+(log kept out of the repo at the temp path above so docs/evidence/p2/mcp/mcp.log is not overwritten)
+
+## 3) scripts/p1-evidence.sh
+command: CARGO_JOBS=4 scripts/p1-evidence.sh
+exit=0
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.77s
+P1 EVIDENCE OK: docs/evidence/p1/{a_media_library.png,b_timeline.png,c_playback.png,d_ffprobe.txt,chain.log}
+note: tracked docs/evidence/p1 files it rewrote were restored with git checkout -- docs/evidence/p1 (no diff left)
+
+## 4) scripts/ui-align.sh
+command: CARGO_JOBS=4 scripts/ui-align.sh
+exit=0
+UI-ALIGN: capture 2940x1846 px → 1470x923 pt
+UI-ALIGN OK: comparisons in docs/evidence/ui-alignment/
+note: tracked docs/evidence/ui-alignment files it rewrote were restored with git checkout -- docs/evidence/ui-alignment (no diff left)
+
+## 5) scripts/magic-evidence.sh
+command: CARGO_JOBS=4 scripts/magic-evidence.sh
+exit=0
+== 6. prompt history
+MAGIC EVIDENCE OK
+note: tracked docs/evidence/p2/magic files it rewrote were restored with git checkout -- docs/evidence/p2/magic (no diff left)
+

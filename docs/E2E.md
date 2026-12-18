@@ -1,0 +1,266 @@
+# E2E 自动化与播放指标
+
+本文件说明两条自动化证据链的用法与口径（对应 `docs/FULL-PARITY.md` §9）：
+
+1. **交互 E2E**：`editroom-app --script` 在离屏窗口里驱动真实的 `Workspace`
+   （按键/命令/时间线拖拽/检查器/Magic/导出），`scripts/e2e-p2.sh` 是标准脚本。
+2. **播放质量指标**：`crates/editroom-media/examples/player_bench.rs` +
+   `scripts/playback-metrics.sh`，采集 `PlayerStats`（frames decoded/shown/late、
+   audio underruns、lateness p50/p95/max）。
+
+证据都在 `docs/evidence/p2/e2e/`，结论与数字见 `docs/evidence/p2/e2e/REPORT.md`。
+
+## 1. 前提与构建
+
+- macOS + Metal 工具链、FFmpeg/ffprobe（AGENTS.md §11）。GPUI 的离屏抓帧走
+  `Window::render_to_image`，因此 app 必须以 `--features evidence` 构建；
+  没有该特性时 `--script` / `--capture` 明确报错。
+- 测试素材生成到 `.media`（git-ignored，不入库）：
+  `scripts/gen-test-media.sh`（共享测试片源）或 `scripts/gen-demo-media.sh`
+  （`--demo` 壳用的 7 段 1080p/480p 片源）。
+- cargo 一律带 job 上限（本仓库用 `CARGO_JOBS=4`），构建产物经
+  `scripts/lib/target-dir.sh` 落在仓库外的 per-worktree target 目录。
+- 退出码是唯一权威；E2E/app 日志写 stderr，stdout 保持为空（`e2e-p2.sh` 断言
+  `stdout bytes: 0`）。
+
+## 2. 交互 E2E：`--script`
+
+### 2.1 调用方式
+
+```bash
+cargo build -p editroom-app --features evidence -j 4
+<target_dir>/debug/editroom-app --size 1480x940 --stats \
+  --import clip1.mp4 --import clip2.mp4 --import tone.wav --append \
+  --script /path/to/e2e.txt --capture-dir docs/evidence/p2/e2e/shots
+```
+
+- `--script <file>`：逐行执行脚本（见 §2.2）；与 `--capture` / headless `--export`
+  互斥；`--capture-dir` 只能与 `--script` 一起用（缺省为脚本同目录下的 `captures/`）。
+- `--stats`：退出前向 stderr 打印一行 `Playback::stats()` 计数
+  （无打开的播放器时打印 `stats: no player open`）。
+- 其余 flag（`--import`/`--append`/`--open`/`--select`/`--save` …）先构建初始工程，
+  再进入脚本模式，与普通 CLI 共用 `capture.rs` 的参数解析。
+- 退出码：0 全部步骤成功；1 某步失败/窗口打不开；2 脚本解析错误或参数错误。
+  失败时 stderr 打 `editroom-app: script [NN] FAIL: <原因>` 并停在失败步骤。
+
+`scripts/e2e-p2.sh` 封装了上述流程（生成 320×180 测试片源 → 构建 evidence 版 →
+跑 89 步脚本 → ffprobe/ebur128 校验导出 → 截图数量校验）：
+
+```bash
+CARGO_JOBS=4 scripts/e2e-p2.sh
+CARGO_JOBS=4 E2E_OUT_DIR=docs/evidence/p2/e2e scripts/e2e-p2.sh  # 指定证据目录
+```
+
+缺省输出目录是 `docs/evidence/p2/ui`（保持 P2 UI 报告引用；`E2E_OUT_DIR` 可覆盖）。
+日志头部记录时间、cwd、HEAD SHA、运行前 uncommitted 文件数（不含 `.media` 与本次
+输出目录）、app/script/shots 路径和会话锁屏状态。截图在脚本开始时清空旧 PNG，
+结束时要求 1..=8 张。脚本对导出文件做真实校验：竖向 1080×1920、有音轨、
+ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 ≈2 s 且为 AAC。
+
+### 2.2 指令语法
+
+每行一条指令，`#` 开头为注释；token 用空白分隔，支持双引号分组和 `\` 转义。
+`shot` / `compare-shot` 的名字必须是单个安全文件名段（`[A-Za-z0-9_-]`，≤64 字符）。
+
+| 指令 | 语义 |
+| --- | --- |
+| `key <keystroke>` | 走窗口真实 key handler（如 `key cmd-k`、`key cmd-z`、`key shift-cmd-z`、`key escape`） |
+| `command <id>` | 以共享命令表 id 运行一条命令（`run_command_core`，受 `enabled` 门控） |
+| `click <x> <y>` | 窗口坐标点击：时间线命中测试 |
+| `drag <x1> <y1> <x2> <y2>` | 窗口坐标拖拽：时间线 lanes 拖拽 |
+| `click-clip <index>` | 点击 clip 中心（命中测试 + 选中），index 为快照顺序 |
+| `drag-edge <index> head\|tail <to>` | 拖 clip 头/尾边缘到时间线 `<to>` 秒（走 TrimDrag；sticky 命令开启时携带相邻 clip） |
+| `drag-clip <index> <delta>` | 拖移 clip（ghost/吸附/一次提交） |
+| `select <index>` | 按文档索引选中 clip |
+| `grade <field> <value>` | 检查器调色滑杆动作（exposure/contrast/saturation/temperature/tint/…） |
+| `look <name\|none>` | 检查器内置 Look 选择 |
+| `transition-kind <kind>` | 转场类型（`dissolve` / `dipToBlack` / `wipe`） |
+| `transition-duration <seconds>` | 转场时长 |
+| `prompt <text> [--apply]` | Magic 规划（`--apply` 同时确认应用） |
+| `magic-apply` | 确认应用已规划的 Magic 步骤 |
+| `seek <seconds>` | 移动播放头 |
+| `search <query>` | 在媒体库搜索框输入查询（走 `SearchIndex`，可断言降级标志） |
+| `export-set <field> <value>` | 导出面板选项：`container`/`shape`/`height`/`quality`/`loudness`/`range`/`audio` |
+| `export <path> [--overwrite]` | 按当前面板选项做合成导出；目标已存在且无 `--overwrite` 时拒绝 |
+| `save <path>` | `Editor::save`（后台线程） |
+| `open <path>` | 打开 `.room` 工程 |
+| `wait <ms>` | 等待（期间仍绘帧） |
+| `shot <name>` | 当前窗口离屏抓帧写 `<capture-dir>/<name>.png`；颜色数 <12 判空白失败 |
+| `compare-shot <name> <min>` | 当前帧与 `<capture-dir>/<name>.png` 的平均绝对像素差（每 4 个 RGBA 像素取样，取 RGB 三通道均值）须 ≥ min |
+| `assert <path=value>` | 断言会话 JSON 快照；值按数字/布尔/`null`/JSON 字面量匹配（否则字符串相等） |
+| `assert-exists <path>` | 断言文件存在 |
+
+执行每条非 `assert`/`shot` 指令后会等待后台工作空闲（最多 180 s；assert 20 s、
+assert-exists 30 s、shot/compare-shot 20 s）。
+
+### 2.3 `assert` 快照路径
+
+快照由 `crates/editroom-app/src/backend/editor/wave1.rs:1373` `script_state` 生成：
+
+- 根：`project_name`, `saved`, `dirty`, `empty`, `editable`, `duration`, `playhead`,
+  `selection_count`, `clip_count`, `marker_count`, `status`
+- `clips.<i>.{id,name,kind,start,duration,speed_percent,offline,graded,selected,transition,freeze,reversed,text,gain_db,fade_in,fade_out,ramp,linked}`
+- `tracks.<i>.{label,kind,muted,solo,hidden,locked,gain_db}`
+- `markers.<i>.{time,name}`
+- `grade.{exposure,contrast,saturation,temperature,tint,look,look_intensity,off,graded,shadows}`
+- `transition.{kind,duration,direction,softness}` / `text.{string,font_name,bold,size,x,y,outline_on,shadow_on}`
+- `eq.{on,preset,bass,mid,treble,cut_rumble}` / `gain_db` / `speed`
+- `export.{output,progress,state,message}`（`state` 为 `running|done|failed`）
+- `search.{query,hit_count,degraded,reason,transcript_status}` / `search_view.hits.<i>.{name,sources,snippet,score}`
+- `magic.{planned,can_apply,steps,summary,applied,error}`
+- `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
+- `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）
+
+## 3. `scripts/e2e-p2.sh` 覆盖表（89 步）
+
+89 步的动词分布：`assert` 33、`shot` 8、`command` 8、`seek` 7、`key` 5、`select` 4、
+`export-set` 4、`drag-edge` 3、`assert-exists` 3、`save` 2、`search` 2、`export` 2、
+`drag-clip`/`click-clip`/`grade`/`look`/`compare-shot`/`prompt`/`magic-apply`/`open` 各 1。
+
+| 步骤区间 | 操作 | 断言/产出 |
+| --- | --- | --- |
+| 0–7 | 初始工程 `save base.room`；`search clip1` 再 `search ""`；`shot 01_initial` | `clip_count=3`；`search.query=clip1`、`search.degraded=true`、`search.hit_count=1` |
+| 8–13 | `select 0`；`command snapping`；`drag-edge 0 tail 2.5`；`shot 02_after_trim` | trim 拖尾：`clips.0.duration=2.5`、`clips.0.start=0` |
+| 14–15 | `drag-clip 1 0.5`（move 拖拽 + 吸附 + 提交） | `clips.1.start=4.5` |
+| 16–23 | `click-clip 1`、`seek 5`、`key cmd-k`（split）、`key cmd-z`（undo）、`key shift-cmd-z`（redo） | split 后 `clip_count=4`；undo 回 3；redo 回 4 |
+| 24–31 | `command sticky`；`drag-edge 1 tail 4.8`（sticky trim）；`key cmd-z`；再次 `command sticky` | 相邻 clip 被携带：`clips.1.duration=0.3`、`clips.3.start=4.8`；undo 恢复 0.5/5 |
+| 32–40 | `select 0`、`seek 1`、`shot 03_before_grade`；`grade exposure 0.8`；`look "Golden hour"`；`compare-shot 03_before_grade 0.2`；`shot 04_after_grade` | `grade.exposure=0.8`、`grade.look=Golden hour`；预览像素 mean abs diff **2.034**（阈值 0.2） |
+| 41–44 | `select 1`、`seek 5`、`command addDissolve` | `clips.3.transition=dissolve` |
+| 45–54 | `seek 0`、`command addText`、`drag-edge 4 tail 7.5`、`seek 1.5`、`shot 05_transition_text` | `clip_count=5`、`clips.4.kind=text`、start 0、duration 5 → 拖尾 7.5 |
+| 55–64 | `prompt add a marker at 0:02 Intro`；`shot 06_magic_preview`；`magic-apply`；`save final.room` | `magic.planned=true`、`magic.steps=1`；应用后 `marker_count=1`、`markers.0.time=2`、`magic.planned=false`；`assert-exists final.room` |
+| 65–67 | `command export` 打开导出面板；`shot 07_export_sheet`；`key escape` | 导出面板截图 |
+| 68–73 | `export-set shape vertical` / `loudness -14` / `container mp4`；`export out_vertical.mp4` | `export.state=done`、文件存在；ffprobe 校验 1080×1920 h264 + aac 48k stereo，duration 7.5 s，size 520889 B；ebur128 实测 **−14.0 LUFS** |
+| 74–80 | `open final.room`；`select 0`；`shot 08_final` | 重开持久化：`clip_count=5`、`grade.exposure=0.8`、`clips.3.transition=dissolve`、`marker_count=1` |
+| 81–88 | `seek 1` + `command setIn`；`seek 3` + `command setOut`；`export-set range inout`；`export out_range.mp4` | `export.state=done`；ffprobe 校验 duration **2.000000 s**、1080×1920、aac（range 重编码路径） |
+
+8 张截图（2940×1846 离屏 PNG，`docs/evidence/p2/e2e/shots/`）：
+`01_initial`、`02_after_trim`、`03_before_grade`、`04_after_grade`、
+`05_transition_text`、`06_magic_preview`、`07_export_sheet`、`08_final`。
+
+> 分辨率说明：E2E 导出按工程序列 1920×1080 做缩到 1080×1920 的竖向合成，
+> 在 debug 版 app 里逐帧 CPU 合成，range 导出要跑完整条 7.5 s 时间线的合成；
+> 这不是播放/合成性能基准（性能数字见 §4 的 release 基准）。
+
+## 4. 播放质量指标（PlayerStats）
+
+### 4.1 运行方式
+
+```bash
+CARGO_JOBS=4 scripts/playback-metrics.sh
+CARGO_JOBS=4 PLAYBACK_SECONDS=10 scripts/playback-metrics.sh
+PLAYBACK_OUT_DIR=docs/evidence/p2/e2e scripts/playback-metrics.sh
+```
+
+脚本会：缺失时调用 `scripts/gen-demo-media.sh` 生成 `.media` 测试素材 → 构建
+`cargo build -p editroom-media --release --example player_bench` → 跑 4 组
+（`{1080p_3clip, 720p_3clip} × {software, videotoolbox}`，每组 `--seconds 10`）→
+覆盖写 `playback.log`（环境/时间线/原始 stderr 与 RESULT_JSON/汇总表）和
+`playback.json`（JSON 数组，RESULT_JSON 加上 `run/load/timeline/seconds_requested`）。
+任一 run 非 0 或未输出 JSON 时脚本非 0；`videotoolbox` 若回退会如实记录在
+`backend_actual` / `fallback_reason`（本机实测无常回退）。
+
+底层单次命令：
+
+```bash
+cargo run -p editroom-media --release -j 4 --example player_bench -- \
+  .media/demo/dillama-arrival.mp4 \
+  --timeline .media/demo/dillama-arrival.mp4,.media/demo/dillama-fence.mp4,.media/demo/dillama-jump.mp4 \
+  --backend software --seconds 10
+```
+
+### 4.2 时间线与负载
+
+| 负载 | 3 段素材（总长 32 s） | 分辨率/编码/帧率 |
+| --- | --- | --- |
+| `1080p_3clip` | `demo/dillama-arrival.mp4` 12 s + `dillama-fence.mp4` 10 s + `dillama-jump.mp4` 10 s | 1920×1080 H.264 (all) @24 fps |
+| `720p_3clip` | `clip-a.mp4` 12 s + `clip-c.mov` 8 s + `clip-a.mp4` 12 s | 1280×720：clip-a H.264@30 / clip-c HEVC@25 / clip-a H.264@30（ffprobe 见 `playback.log`） |
+
+每次只播前 10 s（`PLAYBACK_SECONDS`），不跑完 32 s，避免单次测量过长。
+
+### 4.3 口径（重要）
+
+- **PlayerStats 窗口**：所有计数自 `Player::open` 起单调累加，包含 `play()` 之前的
+  解码 lead-in 以及整个 `--seconds` 播放窗口；不是只统计播放窗口内的增量。
+  `shown_fps_avg = frames_shown / wall`（wall 为播放窗口秒数）；
+  `per_second_shown` 是播放窗口内每秒增量；`cpu_percent` 是播放窗口内进程级
+  `getrusage`（user+sys）差值除以 wall，**不是单线程**。
+- **frames_decoded / frames_shown / frames_late**：`frames_decoded` 为任何后端解码的
+  视频帧数；`frames_shown` 为按时槽发布（publish）的帧数；每发布一帧记录
+  `lateness = max(0, now − 该帧排定时刻)`；`frames_late` 为解码/发布晚于其时间槽
+  （超过 1 个帧间隔）的帧数（可能被跳过或迟到显示）。
+- **lateness p50/p95/max**：对已发布帧的 lateness 样本取分位；样本环形缓冲最多
+  4096 条（`engine.rs` `LATENESS_SAMPLES`），本测量每组 240–301 个样本，
+  `lateness_samples` 与 `frames_shown` 一致。这是**音画证据**：帧相对排定显示的迟到，
+  不是音频设备输出延迟。
+- **audio_underruns**：cpal 回调在 ring 缓冲区取不到音频数据（mix underrun）的次数；
+  `player_bench` 固定 `silent: true`：音频设备与管线是真实的（打开设备、渲染线程、
+  ring、回调都在跑并计数 underrun），但送给设备的采样是全零，主时钟用系统墙钟而非
+  输出设备时钟（见 `player.rs` `PlayerOptions::silent` 文档）。因此：
+  - 能回答「音频管线是否断粮、视频帧是否按时槽发布、解码/轮询 CPU 开销」；
+  - **不能**回答真实可听输出下的音画同步、设备时钟漂移或蓝牙延迟
+    （本机真机上屏/可听同步测量未做，见 §6 未验证项）。
+- **线程口径**：`Player::open` 起 2 个 worker 线程（`editroom-audio-render`、
+  `editroom-video`）+ CoreAudio 输出回调线程 + benchmark 主线程（60 Hz 轮询
+  `frame()`/`position()`/`stats()`）。
+- **机器/会话**：`playback.log` 头部记录机器型号/系统/CPU/内存、rustc/cargo、
+  HEAD、uncommitted 数、会话锁屏状态（`ioreg -n Root -d1 -a | plutil -extract
+  IOConsoleUsers` 的 `CGSSessionScreenIsLocked`）。锁屏不影响 silent 基准
+  （不用 display link，也不抓屏），但非 silent/真上屏测量需解锁后复测。
+
+### 4.4 本次结果摘要（原值见 `docs/evidence/p2/e2e/playback.log` / `.json`）
+
+机器：Mac16,12 · macOS 27.2.1 · Apple M4 · 10 逻辑核 · 16 GB RAM；
+rustc/cargo 1.100.0；会话在测量时为 unlocked；每组 10 s。
+
+| run | backend_actual | frames_decoded | frames_shown | shown_fps_avg | frames_late | audio_underruns | late p50 / p95 / max (ms) | cpu% (process) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 1080p_3clip / software | software | 246 | 240 | 24.00 | 1 | 1 | 0.66 / 2.42 / 49.72 | 34.4 |
+| 1080p_3clip / videotoolbox | videotoolbox | 246 | 240 | 24.00 | 3 | 1 | 5.19 / 9.15 / 137.99 | 14.4 |
+| 720p_3clip / software | software | 308 | 301 | 30.09 | 0 | 0 | 0.47 / 1.18 / 12.93 | 13.7 |
+| 720p_3clip / videotoolbox | videotoolbox | 308 | 301 | 30.09 | 2 | 0 | 0.74 / 1.19 / 87.68 | 9.7 |
+
+观察：两只后端都正常启用（`fallback_reason=null`）；VideoToolbox 进程 CPU 明显低于
+software，但 lateness 分位更高（解码/送帧在异步回调里，迟到样本抬高 max）。1080p
+两组各有 1 次 audio underrun（启动阶段；stderr 有 `audio stream error: A buffer
+underrun or overrun occurred.`），720p 两组为 0。每组的 `frames_decoded` 比
+`frames_shown` 多 6–7 帧（lead-in/预解码），`shown_fps_avg` 与片源帧率一致（24 /
+30）。这些数字来自本机一次运行，不是统计均值；复跑命令见 §4.1。
+
+## 5. 锁屏 / 真上屏
+
+- 本会话开始检查时（16:44 +0800）`CGSSessionScreenIsLocked: true`（锁屏）；
+  16:53 再查时该键消失（已解锁），`screencapture -x` 返回 0。
+- 真上屏窗口图：`CARGO_JOBS=4 scripts/capture-window.sh
+  docs/evidence/p2/e2e/editroom-app-screencapture.png` exit 0
+  （`CAPTURE OK: window 64564`，2940×1846 PNG 420912 B，已入库）。
+  它抓的是 editroom-app 的 `--demo` 对齐壳窗口（该脚本固定启动 `--demo`），
+  不是 e2e 的真实 editor 工作区；`screencapture -x` 的整屏图（2940×1912）只用于
+  确认可用性，未入库并已删除。
+- 8 张 E2E 截图仍是 `Window::render_to_image` 的**离屏**渲染，不是屏幕抓图。
+  锁屏时不会跑 display link，这些离屏路径不受锁屏影响。
+
+## 6. 其它脚本与门禁
+
+常用回归命令与本次退出码记录在 `docs/evidence/p2/e2e/REPORT.md`：
+`scripts/smoke.sh`、`scripts/mcp-smoke.sh`（`MCP_SMOKE_LOG` 指定临时日志避免覆盖
+已入库 mcp 证据）、`scripts/p1-evidence.sh`（跑后 `git checkout -- docs/evidence/p1`
+还原）、`scripts/ui-align.sh`（跑后还原 `docs/evidence/ui-alignment`）、
+`scripts/magic-evidence.sh`（跑后还原 `docs/evidence/p2/magic`）、以及干净树上的
+`CARGO_JOBS=4 LOG_DIR=docs/evidence/p2/e2e/gates scripts/gates.sh`。
+
+## 7. 未验证项
+
+1. **可听输出 / 设备时钟下的音画同步**：`player_bench` 固定 `silent: true`
+   （设备时钟被系统墙钟替代，输出全零）；真实扬声器/耳机输出、蓝牙高延迟设备下的
+   audio_underruns 与 lateness 未测。`screencapture` 可用的解锁环境只补了窗口截图，
+   未做「真上屏 + 可听」的播放同步测量。
+2. **真实上屏的呈现帧率/present 延迟**：player_bench 是 60 Hz 轮询离屏 `frame()`，
+   不含 GPUI display link、`nextDrawable` 等待和屏幕 present；不能外推为上屏结论。
+3. **真实 editor 工作区的窗口截图**：`capture-window.sh` 只抓 `--demo` 对齐壳；
+   真实 editor（带工程打开）的屏幕抓图未做。
+4. **1080p 合成的实时性**：e2e 的合成导出在 debug 构建下逐帧 CPU 合成，仅验证正确性
+   （尺寸/时长/响度/像素差），不是性能数字；release 合成帧耗时见
+   `docs/evidence/p2/render/REPORT.md`。
+5. **Linux/Windows**：E2E 与播放指标仅在 macOS（Metal/VideoToolbox）验证。
+6. **VideoToolbox 与 software 的样本噪声**：每组仅 1 次 10 s 运行，未做重复运行统计；
+   `audio_underruns=1`（1080p）发生于启动阶段，未做多次复现区分。
