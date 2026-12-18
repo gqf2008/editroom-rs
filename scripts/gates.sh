@@ -20,7 +20,6 @@ summary_file=""
 if [ -n "$log_dir" ]; then
   mkdir -p "$log_dir"
   summary_file="$log_dir/summary.txt"
-  : > "$summary_file"
 fi
 
 # Prints to stdout and mirrors the line into $log_dir/summary.txt.
@@ -59,6 +58,11 @@ GATES=()
 # (the untracked `.media` test-media symlink is excluded: it is never committed).
 head_sha="$(git rev-parse --short HEAD 2>/dev/null)" || head_sha="no commit yet"
 uncommitted="$(git status --porcelain 2>/dev/null | awk '$2 != ".media"' | wc -l | tr -d ' ')"
+# Truncate the summary only after the tree's uncommitted count was measured,
+# so this run's own output file does not count as an uncommitted change.
+if [ -n "$summary_file" ]; then
+  : > "$summary_file"
+fi
 emit "gates @ $stamp · HEAD $head_sha · uncommitted files: $uncommitted · $(rustc --version) · $(cargo --version | cut -d' ' -f1-2)"
 emit "CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-<unset>}"
 gate build           cargo build --workspace -j "$jobs"
