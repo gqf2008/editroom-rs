@@ -348,3 +348,173 @@ fn the_environment_is_only_a_fallback_for_paths_and_commands() {
         assert!(key.starts_with("analysis."), "{key}");
     }
 }
+
+#[test]
+fn extra_args_without_placeholders_append_to_the_defaults() {
+    let dir = scratch("config-extra-args");
+    let media = dir.join("clip.wav");
+    std::fs::write(&media, b"media").expect("media");
+
+    // Tagger: `analysis.taggerArgs` without a placeholder is appended after
+    // the default template (`DEFAULT_TAGGER_ARGS`).
+    let counter = dir.join("tagger-calls.txt");
+    let program = fake_tagger(&dir, &counter);
+    let mut config = AnalysisConfig::default();
+    config.tagger_cmd = Some(program);
+    config.tagger_args = Some(vec!["--top".to_owned(), "5".to_owned()]);
+    let tagger = ExternalCmdTagger::from_config_in(&config, &[]);
+    assert!(tagger.available(), "{:?}", tagger.status());
+    let tags = TagStore::new(dir.join("cache-tags"))
+        .tag(&tagger, &TagRequest::new(&media).duration(2.0).frames(1))
+        .value()
+        .cloned()
+        .expect("tags");
+    assert!(tags.shows("beach", false));
+    let recorded = std::fs::read_to_string(&counter).expect("tagger calls");
+    assert!(
+        recorded
+            .trim()
+            .starts_with(&format!("--input {}", media.display())),
+        "{recorded}"
+    );
+    assert!(recorded.trim().ends_with("--top 5"), "{recorded}");
+    assert!(recorded.contains("--duration 2.000"), "{recorded}");
+    assert!(recorded.contains("--frames 1"), "{recorded}");
+
+    // `{model}` is not a tagger placeholder: a taggerArgs list containing it
+    // must keep the default template and append the extra arguments instead
+    // of replacing the template.
+    let counter_model = dir.join("tagger-calls-model.txt");
+    let program_model = fake_tagger(&dir, &counter_model);
+    let mut config = AnalysisConfig::default();
+    config.tagger_cmd = Some(program_model);
+    config.tagger_args = Some(vec!["--model".to_owned(), "{model}".to_owned()]);
+    let tagger = ExternalCmdTagger::from_config_in(&config, &[]);
+    assert!(tagger.available(), "{:?}", tagger.status());
+    let _ = TagStore::new(dir.join("cache-tags-model"))
+        .tag(&tagger, &TagRequest::new(&media).duration(2.0).frames(1))
+        .value()
+        .cloned()
+        .expect("tags");
+    let recorded = std::fs::read_to_string(&counter_model).expect("tagger calls");
+    assert!(
+        recorded
+            .trim()
+            .starts_with(&format!("--input {}", media.display())),
+        "{recorded}"
+    );
+    assert!(recorded.trim().ends_with("--model {model}"), "{recorded}");
+
+    // Whisper: `analysis.whisperArgs` without a placeholder keeps the preset
+    // (`-m`, `-f`, `-of`, `-ojf`) and appends the extra flags after it.
+    let whisper_counter = dir.join("whisper-calls.txt");
+    let body = r#"printf '%s
+' "$*" >> "__COUNTER__"
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-of" ]; then out="$a"; fi
+  prev="$a"
+done
+printf '%s' '{"transcription":[{"text":"hello there","offsets":{"from":0,"to":1500}}]}' > "$out.json"
+"#
+    .replace("__COUNTER__", &whisper_counter.display().to_string());
+    let whisper_bin = shell_script(&dir.join("rec-whisper-cli"), &body);
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let mut config = AnalysisConfig::default();
+    config.whisper_bin = Some(whisper_bin);
+    config.whisper_model = Some(model.clone());
+    config.whisper_flavor = Some(editroom_analysis::CliFlavor::WhisperCpp);
+    config.whisper_args = Some(vec!["-t".to_owned(), "4".to_owned(), "-ng".to_owned()]);
+    let provider = config.whisper_cli();
+    assert!(provider.available(), "{:?}", provider.status());
+    let outcome = TranscriptStore::new(dir.join("cache-whisper")).transcribe(
+        &provider,
+        &editroom_analysis::TranscriptRequest::new(&media),
+    );
+    assert!(matches!(outcome, Outcome::Ready(_)), "{outcome:?}");
+    let args = std::fs::read_to_string(&whisper_counter).expect("whisper calls");
+    let line = args.lines().next().unwrap_or_default();
+    assert!(line.contains("-ojf"), "{line}");
+    assert!(line.contains(&format!("-m {}", model.display())), "{line}");
+    assert!(line.contains(&format!("-f {}", media.display())), "{line}");
+    assert!(line.ends_with("-t 4 -ng"), "{line}");
+}
+
+#[test]
+fn settings_file_timeout_and_missing_model_reach_the_provider() {
+    let dir = scratch("config-settings-timeout");
+    let counter = dir.join("slow-calls.txt");
+    let slow = shell_script(
+        &dir.join("slow-whisper-cli"),
+        &format!(
+            "printf 'called\\n' >> \"{}\"\nsleep 10\n",
+            counter.display()
+        ),
+    );
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let media = dir.join("clip.wav");
+    std::fs::write(&media, b"media").expect("media");
+    let settings_path = dir.join("settings.json");
+    let write_settings = |model_path: &str, timeout: f64| {
+        std::fs::write(
+            &settings_path,
+            format!(
+                "{{\"analysis.whisperBin\": \"{}\", \"analysis.whisperModel\": \"{}\", \
+                  \"analysis.whisperFlavor\": \"whisper-cpp\", \
+                  \"analysis.whisperTimeoutSecs\": {timeout}, \
+                  \"analysis.cacheDir\": \"{}\"}}",
+                slow.display(),
+                model_path,
+                dir.join("cache").display()
+            ),
+        )
+        .expect("settings");
+    };
+
+    // `analysis.whisperTimeoutSecs` from the settings file kills the CLI.
+    // The timeout leaves enough room for the shell to reach its first line
+    // (`printf` into the counter) before the process group is killed.
+    write_settings(&model.display().to_string(), 0.8);
+    let settings = editroom_settings::Settings::load_from(&settings_path);
+    let config = AnalysisConfig::from_settings(&settings);
+    assert!(config.whisper_timeout >= std::time::Duration::from_millis(500));
+    assert!(config.whisper_timeout <= std::time::Duration::from_millis(1000));
+    let provider = config.whisper_cli();
+    assert!(provider.available(), "{:?}", provider.status());
+    let started = std::time::Instant::now();
+    let outcome = TranscriptStore::new(dir.join("cache")).transcribe(
+        &provider,
+        &editroom_analysis::TranscriptRequest::new(&media),
+    );
+    assert!(outcome.is_failed(), "{outcome:?}");
+    let reason = outcome.reason().unwrap_or_default();
+    assert!(reason.contains("timed out"), "{reason}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "timeout must kill the child promptly"
+    );
+
+    // A missing model path in the settings file makes the provider
+    // unavailable with the path in the reason (never starts the CLI).
+    let missing = dir.join("missing.bin");
+    write_settings(&missing.display().to_string(), 0.8);
+    let settings = editroom_settings::Settings::load_from(&settings_path);
+    let config = AnalysisConfig::from_settings(&settings);
+    let cli = config.whisper_cli();
+    let status = cli.status();
+    assert!(!status.available);
+    let reason = status.reason.clone().unwrap_or_default();
+    assert!(reason.contains("model file not found"), "{reason}");
+    assert!(reason.contains("missing.bin"), "{reason}");
+    let outcome = TranscriptStore::new(dir.join("cache-2"))
+        .transcribe(&cli, &editroom_analysis::TranscriptRequest::new(&media));
+    assert!(outcome.is_unavailable(), "{outcome:?}");
+    assert_eq!(
+        call_count(&counter),
+        1,
+        "only the first run started the CLI"
+    );
+}

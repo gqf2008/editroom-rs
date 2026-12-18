@@ -1,0 +1,6 @@
+label small-zh
+model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_zh.wav duration_s 15.087
+wall_s 1.590 user_s 0.66 sys_s 0.29 rtf_wall 0.1054
+max_rss_bytes 892043264 peak_footprint_bytes 883934648
+whisper_timings_s load 0.341 encode 0.260 decode 0.007 total 1.450

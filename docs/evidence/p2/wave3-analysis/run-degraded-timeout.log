@@ -1,0 +1,8 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-timeout
+REAL_ANALYSIS warm-transcript file=speech_en.wav outcome=failed warm_ms=17.500 reason=Some("provider whisper-cli timed out after 0.0 s and was killed")
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="quick" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-timeout.json

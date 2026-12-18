@@ -1,0 +1,84 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-switches-off",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 170832,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "coast.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+      "tags": {
+        "outcome": "skipped",
+        "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "transcription is disabled in the settings file (analysis.whisperEnabled = false)"
+      }
+    }
+  ],
+  "label": "degraded-switches-off",
+  "search": {
+    "degraded": true,
+    "queries": [
+      {
+        "degraded": true,
+        "query": "coast",
+        "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only",
+        "results": [
+          {
+            "degraded": true,
+            "filename_match": true,
+            "metadata_match": false,
+            "name": "coast.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+            "score": 30.0,
+            "sources": [
+              "filename"
+            ],
+            "tag_matches": [],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": false,
+        "searched_transcript": true
+      }
+    ],
+    "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only",
+    "tagger_status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+    }
+  },
+  "started": "2026-12-18T14:05:11Z",
+  "tagger": {
+    "backend": "None",
+    "status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+    }
+  },
+  "whisper": {
+    "flavor": null,
+    "language": "en",
+    "model": "/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin",
+    "program": null,
+    "status": {
+      "available": false,
+      "provider": "whisper-cli",
+      "reason": "transcription is disabled in the settings file (analysis.whisperEnabled = false)"
+    }
+  }
+}

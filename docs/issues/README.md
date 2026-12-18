@@ -11,3 +11,4 @@
 | 4 | 在 Windows 与 Linux 机器上跑通门禁与 Spike A（含 Linux 的 `x11` / `wayland` 特性） | `docs/ARCHITECTURE.md` §9 U3；评审 B-1 | 三平台 `scripts/gates.sh` 退出码 0 | 待办（没有机器） |
 | 5 | P1 开工前按顺序做四项前置：上屏补测（第 1 条）→ 延迟校准（第 3 条）→ 硬解 spike → 时间线画布 spike；片源换成 ≥ 60 s 不循环的 | `docs/ARCHITECTURE.md` §6；评审 D-7 | 四项各有入库的实测数字，之后才锁 P1 的数字验收 | 待办 |
 | 6 | P1 播放器：帧缓冲池化；流中途色域变化时重建 swscale | `docs/ARCHITECTURE.md` §4.3、§9 R6；评审 A-8、C-3 | 播放器运行期间稳定状态下没有每帧的缓冲分配；色域变化的片源颜色正确 | 待办（P1 设计项） |
+| 7 | app 导出面板缺少裁剪中心（reframe centre）输入与对应的预览叠加层；当前 app 合成导出固定用中心 (0.5, 0.5) | Wave 3 评审 P2-12；`editroom-app/backend/export_composed.rs` | 导出面板可设 `reframe` 中心并在预览里显示裁剪框；`ExportRequest` 带上中心并传给 `RenderSpec::reframe`；E2E 覆盖 | 待办 |

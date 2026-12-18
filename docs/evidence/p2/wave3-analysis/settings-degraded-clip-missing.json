@@ -1,0 +1,7 @@
+{
+  "analysis.whisperEnabled": false,
+  "analysis.taggerEnabled": true,
+  "analysis.taggerCmd": "/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python",
+  "analysis.taggerArgs": "/Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-clip --input {input} --duration {duration} --times {times} --frames {frames}",
+  "analysis.cacheDir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-clip-missing"
+}

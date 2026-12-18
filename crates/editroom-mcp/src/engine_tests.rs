@@ -288,19 +288,37 @@ fn wav_flow_edit_markers_history_save_open() {
         json!({"clip_id": clip_id, "gain_db": -9}),
     );
     assert_eq!(gain["clip"]["gain_db"], json!(-9.0));
-    // set_audio: gain works, non-zero fades are unsupported.
+    // set_audio: gain, fades and fade curves in one undo step.
     let audio = ok(
         &mut engine,
         "set_audio",
         json!({"clip_id": clip_id, "gain_db": -3}),
     );
     assert_eq!(audio["clip"]["gain_db"], json!(-3.0));
+    let audio = ok(
+        &mut engine,
+        "set_audio",
+        json!({"clip_id": clip_id, "fade_in": 0.02, "fade_out": 0.03,
+               "fade_in_curve": "easeIn", "fade_out_curve": "smooth"}),
+    );
+    assert_eq!(audio["fade_in"], json!(0.02));
+    assert_eq!(audio["fade_out"], json!(0.03));
+    assert_eq!(audio["fade_in_curve"], json!("easeIn"));
+    assert_eq!(audio["fade_out_curve"], json!("smooth"));
+    assert_eq!(audio["undo_steps"], json!(1));
+    assert_eq!(audio["clip"]["fade_in"], json!(0.02));
     let message = err(
         &mut engine,
         "set_audio",
-        json!({"clip_id": clip_id, "fade_in": 0.1}),
+        json!({"clip_id": clip_id, "fade_in_curve": "wiggly"}),
     );
-    assert!(message.contains("unsupported"), "{message}");
+    assert!(message.contains("fade curve is"), "{message}");
+    let message = err(
+        &mut engine,
+        "set_audio",
+        json!({"clip_id": clip_id, "fade_out": -1}),
+    );
+    assert!(message.contains("must be 0 or more"), "{message}");
     let message = err(&mut engine, "set_audio", json!({"clip_id": clip_id}));
     assert!(message.contains("Give gain_db"), "{message}");
 
@@ -329,12 +347,14 @@ fn wav_flow_edit_markers_history_save_open() {
         message.contains("hidden applies to video tracks only"),
         "{message}"
     );
-    let message = err(
+    let track = ok(
         &mut engine,
         "set_track",
-        json!({"track": "A1", "label": "Voice"}),
+        json!({"track": "A1", "label": "Voice", "gain_db": -4.5}),
     );
-    assert!(message.contains("unsupported"), "{message}");
+    assert_eq!(track["track"]["label"], json!("Voice"));
+    assert_eq!(track["track"]["gain_db"], json!(-4.5));
+    assert_eq!(track["undo_steps"], json!(1));
     let track = ok(
         &mut engine,
         "set_track",
@@ -344,14 +364,24 @@ fn wav_flow_edit_markers_history_save_open() {
     assert_eq!(track["track"]["locked"], json!(true));
     assert_eq!(
         track["undo_labels"],
-        json!(["Unmute Track", "Lock Track"]),
-        "each changed switch is one undo step, in a fixed order"
+        json!(["Track"]),
+        "all of a set_track call is one undo step, like the original"
     );
     ok(
         &mut engine,
         "set_track",
-        json!({"track": "A1", "locked": false}),
+        json!({"track": "A1", "locked": false, "label": ""}),
     );
+    let cleared = ok(&mut engine, "list_commands", json!({}));
+    assert!(cleared["count"].as_u64().unwrap_or(0) > 0);
+    let message = err(&mut engine, "set_track", json!({"track": "A1"}));
+    assert!(message.contains("Give label"), "{message}");
+    let clamped = ok(
+        &mut engine,
+        "set_track",
+        json!({"track": "A1", "gain_db": 99}),
+    );
+    assert_eq!(clamped["track"]["gain_db"], json!(12.0));
     let message = err(
         &mut engine,
         "set_track_mute",
@@ -391,12 +421,13 @@ fn wav_flow_edit_markers_history_save_open() {
         json!({"time": 0.1, "name": "again"}),
     );
     assert!(duplicate.contains("already sits"), "{duplicate}");
-    let red = err(
+    let red = ok(
         &mut engine,
         "add_marker",
         json!({"time": 0.2, "color": "red"}),
     );
-    assert!(red.contains("unsupported"), "{red}");
+    assert_eq!(red["marker"]["color"], json!("red"));
+    ok(&mut engine, "undo", json!({}));
     let bad_color = err(
         &mut engine,
         "add_marker",
@@ -409,12 +440,21 @@ fn wav_flow_edit_markers_history_save_open() {
         json!({"time": 0.2, "name": "second"}),
     );
     assert_eq!(ok(&mut engine, "get_markers", json!({}))["count"], json!(2));
+    let changed_marker = ok(
+        &mut engine,
+        "set_marker",
+        json!({"marker_id": marker_id, "name": "changed", "color": "green", "time": 0.4}),
+    );
+    assert_eq!(changed_marker["name"], json!("changed"));
+    assert_eq!(changed_marker["color"], json!("green"));
+    assert_eq!(changed_marker["marker"]["time"], json!(0.4));
+    assert_eq!(changed_marker["changed"], json!(true));
     let message = err(
         &mut engine,
         "set_marker",
-        json!({"marker_id": marker_id, "name": "changed"}),
+        json!({"marker_id": "00000000-0000-4000-8000-000000000000", "name": "x"}),
     );
-    assert!(message.contains("unsupported"), "{message}");
+    assert!(message.contains("No marker"), "{message}");
     let message = err(
         &mut engine,
         "delete_marker",
@@ -916,6 +956,9 @@ fn shutdown_saves_a_dirty_project_to_the_auto_save_path() {
 
 #[test]
 fn helper_parsers_and_json_shapes() {
+    assert_eq!(sanitize_export_name(" a/b\\c:d\n "), "a-b-c-d");
+    assert_eq!(sanitize_export_name(".. "), "Untitled");
+    assert_eq!(sanitize_export_name(""), "Untitled");
     let project = editroom_project::Project::new(1920, 1080, 30.0);
     assert_eq!(
         parse_track_ref(&project, "v1").expect("v1"),
@@ -1415,4 +1458,531 @@ fn default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_se
         json!({"asset_id": image.id, "start": 200.0, "duration": 4000.0}),
     );
     assert!(message.contains("longer than"), "{message}");
+}
+
+/// A tone of `seconds` at 8 kHz mono 16-bit PCM (the download check needs at
+/// least one second of playable audio).
+fn write_wav_seconds(path: &Path, seconds: f64) {
+    let sample_rate: u32 = 8000;
+    let samples: u32 = (seconds * f64::from(sample_rate)).round() as u32;
+    let data_len = samples * 2;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+    bytes.extend_from_slice(b"WAVE");
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&sample_rate.to_le_bytes());
+    bytes.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_len.to_le_bytes());
+    for index in 0..samples {
+        let phase = index as f32 / sample_rate as f32 * 440.0 * std::f32::consts::TAU;
+        let sample = (phase.sin() * 8000.0) as i16;
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    fs::write(path, bytes).expect("write wav");
+}
+
+fn write_png(path: &Path) {
+    let mut image = image::RgbaImage::new(32, 32);
+    for (x, y, pixel) in image.enumerate_pixels_mut() {
+        *pixel = image::Rgba([(x * 7) as u8, (y * 7) as u8, 128, 255]);
+    }
+    image.save(path).expect("write png");
+}
+
+#[test]
+fn wave3_tools_validation_notes_captions_titles_solids_and_auto_edit() {
+    let dir = scratch("wave3-tools");
+    let wav = dir.join("tone-long.wav");
+    write_wav_seconds(&wav, 2.0);
+    let pic = dir.join("still.png");
+    write_png(&pic);
+    let mut engine = new_engine(None);
+
+    // download_media is refused while mcp.allowDownload is off (the default).
+    let message = err(
+        &mut engine,
+        "download_media",
+        json!({"url": "https://example.com/a.mp3", "source_page": "x", "licence": "y"}),
+    );
+    assert!(
+        message.contains("mcp.allowDownload"),
+        "download gate: {message}"
+    );
+    let message = err(
+        &mut engine,
+        "download_media",
+        json!({"url": "https://example.com/a.mp3"}),
+    );
+    assert!(message.contains("mcp.allowDownload"), "{message}");
+
+    // list_looks returns the built-in looks.
+    let looks = ok(&mut engine, "list_looks", json!({}));
+    assert!(
+        looks
+            .as_array()
+            .is_some_and(|list| list.contains(&json!("Mono")))
+    );
+
+    // auto_edit with nothing to cut from reports why (no video/image media).
+    let message = err(&mut engine, "auto_edit", json!({}));
+    assert!(message.contains("no video or image media"), "{message}");
+
+    // Import the tone and the picture.
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [wav.display().to_string(), pic.display().to_string()]}),
+    );
+    let imported_items = imported["imported"].as_array().expect("imported");
+    assert_eq!(imported_items.len(), 2);
+    let wav_id = imported_items
+        .iter()
+        .find(|item| item["kind"] == json!("audio"))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let png_id = imported_items
+        .iter()
+        .find(|item| item["kind"] == json!("image"))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // analyze_media on the short tone and its error paths.
+    let analyzed = ok(&mut engine, "analyze_media", json!({"asset_id": wav_id}));
+    assert_eq!(analyzed["bpm"], Value::Null);
+    assert!(analyzed["note"].as_str().unwrap().contains("six seconds"));
+    let message = err(
+        &mut engine,
+        "analyze_media",
+        json!({"asset_id": wav_id, "moment_length": -2}),
+    );
+    assert!(message.contains("moment_length"), "{message}");
+    let message = err(
+        &mut engine,
+        "analyze_media",
+        json!({"asset_id": "00000000-0000-4000-8000-000000000000"}),
+    );
+    assert!(message.contains("No media with id"), "{message}");
+    let message = err(&mut engine, "analyze_media", json!({}));
+    assert!(
+        message.contains("missing required argument `asset_id`"),
+        "{message}"
+    );
+
+    // get_transcript degrades cleanly when no whisper CLI/model is configured.
+    let transcript = ok(&mut engine, "get_transcript", json!({"asset_id": wav_id}));
+    assert_eq!(transcript["asset_id"], json!(wav_id.to_uppercase()));
+    let status = transcript["status"].as_str().unwrap_or("");
+    assert!(
+        ["ready", "unavailable", "failed", "no_speech"].contains(&status),
+        "{transcript}"
+    );
+    let message = err(&mut engine, "get_transcript", json!({"asset_id": "nope"}));
+    assert!(message.contains("invalid asset id"), "{message}");
+
+    // look_at_media refuses audio and returns an image block for the photo.
+    let message = err(&mut engine, "look_at_media", json!({"asset_id": wav_id}));
+    assert!(message.contains("sound only"), "{message}");
+    let looked = ok(&mut engine, "look_at_media", json!({"asset_id": png_id}));
+    let blocks = looked["__mcp_content"].as_array().expect("content");
+    assert_eq!(blocks[0]["type"], json!("image"));
+    assert_eq!(blocks[0]["mimeType"], json!("image/jpeg"));
+    assert!(blocks[0]["data"].as_str().unwrap().starts_with("/9j/"));
+    assert!(blocks[1]["text"].as_str().unwrap().contains("a photo"));
+    let message = err(
+        &mut engine,
+        "look_at_media",
+        json!({"asset_id": png_id, "times": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}),
+    );
+    assert!(message.contains("at most 12"), "{message}");
+
+    // note_media round-trips through list_media.
+    let noted = ok(
+        &mut engine,
+        "note_media",
+        json!({"asset_id": wav_id, "notes": "0-2s a steady tone"}),
+    );
+    assert_eq!(noted["saved"], json!(true));
+    let listed = ok(&mut engine, "list_media", json!({}));
+    let tone = listed["media"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == json!(wav_id.to_uppercase()))
+        .expect("tone item");
+    assert_eq!(tone["notes"], json!("0-2s a steady tone"));
+    let message = err(
+        &mut engine,
+        "note_media",
+        json!({"asset_id": wav_id, "notes": "  "}),
+    );
+    assert!(message.contains("Give notes"), "{message}");
+
+    // get_frame refuses an empty timeline.
+    let message = err(&mut engine, "get_frame", json!({}));
+    assert!(message.contains("timeline is empty"), "{message}");
+
+    // add_clip the tone on A1; remove_range cuts across a clip boundary.
+    let added = ok(
+        &mut engine,
+        "add_clip",
+        json!({"asset_id": wav_id, "track": "A1", "duration": 1.5}),
+    );
+    let audio_clip = added["added"][0]["id"].as_str().unwrap().to_owned();
+    let message = err(
+        &mut engine,
+        "remove_range",
+        json!({"start": 0.8, "end": 0.5}),
+    );
+    assert!(message.contains("end has to be after start"), "{message}");
+    let removed = ok(
+        &mut engine,
+        "remove_range",
+        json!({"start": 0.5, "end": 1.0, "tracks": ["A1"]}),
+    );
+    assert_eq!(
+        removed["removed"],
+        json!({"start": 0.5, "end": 1.0, "duration": 0.5})
+    );
+    assert_eq!(removed["changed"], json!(true));
+    let after = ok(&mut engine, "list_clips", json!({"track": "A1"}));
+    let total: f64 = after["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|clip| clip["duration"].as_f64().unwrap())
+        .sum();
+    assert!((total - 1.0).abs() < 0.05, "ripple remove left {total}s");
+    let message = err(
+        &mut engine,
+        "remove_range",
+        json!({"start": 0.5, "end": 1.0, "tracks": ["V9"]}),
+    );
+    assert!(message.contains("There's no track"), "{message}");
+    ok(&mut engine, "undo", json!({}));
+
+    // set_captions: style, hidden, notes about missing transcripts, remove.
+    let caps = ok(
+        &mut engine,
+        "set_captions",
+        json!({"clip_ids": [audio_clip], "size": 96, "position": 0.8,
+               "highlight": false, "color": "#FF0000", "highlight_color": "#00FF00",
+               "outline": false, "outline_color": "#111111",
+               "shadow": true, "shadow_color": "#222222", "shadow_opacity": 0.5,
+               "shadow_blur": 10, "shadow_distance": 4, "shadow_angle": 90,
+               "align": "left", "x": 0.1, "reveal": true, "hidden": true,
+               "font": "Helvetica", "bold": false, "tracking": 5}),
+    );
+    let captions = &caps["captions"];
+    assert_eq!(captions["size"], json!(96.0));
+    assert_eq!(captions["position"], json!(0.8));
+    assert_eq!(captions["highlight"], json!(false));
+    assert_eq!(captions["color"], json!("#FF0000"));
+    assert_eq!(captions["highlight_color"], json!("#00FF00"));
+    assert_eq!(captions["outline"], json!(false));
+    assert_eq!(captions["outline_color"], json!("#111111"));
+    assert_eq!(captions["shadow"]["color"], json!("#222222"));
+    assert_eq!(captions["shadow"]["angle"], json!(90.0));
+    assert_eq!(captions["align"], json!("left"));
+    assert_eq!(captions["x"], json!(0.1));
+    assert_eq!(captions["reveal"], json!(true));
+    assert_eq!(captions["hidden"], json!(true));
+    assert_eq!(captions["font"], json!("Helvetica"));
+    assert_eq!(captions["bold"], json!(false));
+    assert_eq!(captions["tracking"], json!(5.0));
+    assert_eq!(captions["clip_ids"], json!([audio_clip.to_uppercase()]));
+    assert!(
+        caps["note"].as_str().is_some(),
+        "missing transcript note: {caps}"
+    );
+    let restyled = ok(&mut engine, "set_captions", json!({"size": 70}));
+    assert_eq!(restyled["captions"]["size"], json!(70.0));
+    assert_eq!(
+        restyled["captions"]["clip_ids"],
+        json!([audio_clip.to_uppercase()]),
+        "without clip_ids an existing caption track is only restyled, not re-targeted"
+    );
+    let image_clip = ok(
+        &mut engine,
+        "add_clip",
+        json!({"asset_id": png_id, "track": "V1", "duration": 0.5}),
+    )["added"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let message = err(
+        &mut engine,
+        "set_captions",
+        json!({"clip_ids": [image_clip]}),
+    );
+    assert!(message.contains("no sound to caption"), "{message}");
+    ok(&mut engine, "undo", json!({}));
+    let message = err(
+        &mut engine,
+        "set_captions",
+        json!({"clip_ids": ["not-a-uuid"]}),
+    );
+    assert!(message.contains("invalid clip id"), "{message}");
+    let removed_caps = ok(
+        &mut engine,
+        "set_captions",
+        json!({"clip_ids": [audio_clip], "remove": true}),
+    );
+    assert_eq!(removed_caps["captions"], Value::Null);
+
+    // set_title_style on one and on several titles, and its errors.
+    let title = ok(
+        &mut engine,
+        "add_text",
+        json!({"text": "Hi", "duration": 1.0}),
+    );
+    let title_id = title["clip_id"].as_str().unwrap().to_owned();
+    let styled = ok(
+        &mut engine,
+        "set_title_style",
+        json!({"clip_id": title_id, "text": "Hello", "size": 72, "bold": false,
+               "color": "#FF4A1C", "x": 0.25, "y": 0.75, "outline": true,
+               "outline_color": "#00FF00", "outline_width": 4, "shadow": true,
+               "shadow_color": "#0000FF", "shadow_opacity": 0.5, "shadow_blur": 8,
+               "shadow_distance": 6, "shadow_angle": 90, "tracking": 12,
+               "font": "System"}),
+    );
+    let clip = &styled["clips"][0];
+    assert_eq!(clip["text"], json!("Hello"));
+    assert_eq!(clip["style"]["size"], json!(72.0));
+    assert_eq!(clip["style"]["bold"], json!(false));
+    assert_eq!(clip["style"]["color"], json!("#FF4A1C"));
+    assert_eq!(clip["style"]["x"], json!(0.25));
+    assert_eq!(clip["style"]["y"], json!(0.75));
+    assert_eq!(clip["style"]["tracking"], json!(12.0));
+    assert_eq!(clip["style"]["outline"]["color"], json!("#00FF00"));
+    assert_eq!(clip["style"]["shadow"]["color"], json!("#0000FF"));
+    assert_eq!(clip["style"]["shadow"]["angle"], json!(90.0));
+    assert_eq!(styled["undo_steps"], json!(1));
+    let title2 = ok(
+        &mut engine,
+        "add_text",
+        json!({"text": "Two", "start": 1.0, "duration": 1.0}),
+    );
+    let title2_id = title2["clip_id"].as_str().unwrap().to_owned();
+    let both = ok(
+        &mut engine,
+        "set_title_style",
+        json!({"clip_ids": [title_id, title2_id], "color": "#123456"}),
+    );
+    assert_eq!(both["clips"].as_array().map(Vec::len), Some(2));
+    assert!(
+        both["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|clip| clip["style"]["color"] == json!("#123456"))
+    );
+    let message = err(
+        &mut engine,
+        "set_title_style",
+        json!({"clip_id": audio_clip, "color": "#FFFFFF"}),
+    );
+    assert!(message.contains("isn't a title"), "{message}");
+    let message = err(&mut engine, "set_title_style", json!({"clip_id": title_id}));
+    assert!(message.contains("Give at least one"), "{message}");
+    let message = err(
+        &mut engine,
+        "set_title_style",
+        json!({"clip_id": title_id, "color": "red"}),
+    );
+    assert!(message.contains("Colors are hex"), "{message}");
+
+    // add_solid / set_solid_color and their errors.
+    let message = err(&mut engine, "add_solid", json!({"color": "#NOPE"}));
+    assert!(message.contains("Colors are hex"), "{message}");
+    let message = err(&mut engine, "add_solid", json!({"duration": 0.0001}));
+    assert!(message.contains("minimum clip length"), "{message}");
+    let solid = ok(
+        &mut engine,
+        "add_solid",
+        json!({"color": "#112233", "start": 2.0, "duration": 1.0}),
+    );
+    let solid_id = solid["clip_id"].as_str().unwrap().to_owned();
+    assert_eq!(solid["clip"]["kind"], json!("solid"));
+    assert_eq!(solid["clip"]["color"], json!("#112233"));
+    assert_eq!(solid["changed"], json!(true));
+    let recolored = ok(
+        &mut engine,
+        "set_solid_color",
+        json!({"clip_id": solid_id, "color": "#AABBCC"}),
+    );
+    assert_eq!(recolored["clips"][0]["color"], json!("#AABBCC"));
+    let message = err(
+        &mut engine,
+        "set_solid_color",
+        json!({"clip_id": title_id, "color": "#FFFFFF"}),
+    );
+    assert!(message.contains("isn't a solid"), "{message}");
+    let message = err(
+        &mut engine,
+        "set_solid_color",
+        json!({"clip_id": solid_id, "color": "white"}),
+    );
+    assert!(message.contains("Colors are hex"), "{message}");
+    let message = err(&mut engine, "add_solid", json!({"track": "A1"}));
+    assert!(message.contains("audio track"), "{message}");
+    let default_solid = ok(&mut engine, "add_solid", json!({}));
+    assert_eq!(default_solid["clip"]["color"], json!("#000000"));
+    ok(&mut engine, "undo", json!({}));
+
+    // A composed frame of a solid colour, without needing an external ffmpeg
+    // binary: set a tiny sequence, put a solid on it and read the frame back.
+    ok(
+        &mut engine,
+        "set_sequence",
+        json!({"width": 64, "height": 36}),
+    );
+    ok(
+        &mut engine,
+        "add_solid",
+        json!({"color": "#FF0000", "start": 0.0, "duration": 2.0}),
+    );
+    let frame = ok(&mut engine, "get_frame", json!({"time": 2.5}));
+    let blocks = frame["__mcp_content"].as_array().expect("content");
+    assert_eq!(blocks[0]["type"], json!("image"));
+    assert_eq!(blocks[0]["mimeType"], json!("image/png"));
+    assert!(
+        blocks[0]["data"]
+            .as_str()
+            .unwrap()
+            .starts_with("iVBORw0KGgo"),
+        "PNG data"
+    );
+    assert!(
+        blocks[1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Frame at 2.5s.")
+    );
+    assert!(frame["width"].as_u64().unwrap() <= 64);
+    assert!(frame["height"].as_u64().unwrap() <= 36);
+    let message = err(&mut engine, "get_frame", json!({"time": -1}));
+    assert!(message.contains("0 or more"), "{message}");
+
+    // auto_edit builds a cut from the picture in the library (one undo step).
+    ok(&mut engine, "add_track", json!({"kind": "video"}));
+    let _ = ok(&mut engine, "undo", json!({}));
+    // Clear the timeline first so the auto cut is easy to check.
+    let clips = ok(&mut engine, "list_clips", json!({}));
+    let ids: Vec<String> = clips["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|clip| clip["id"].as_str().unwrap().to_owned())
+        .collect();
+    if !ids.is_empty() {
+        ok(&mut engine, "delete_clips", json!({"clip_ids": ids}));
+    }
+    let edited = ok(&mut engine, "auto_edit", json!({}));
+    assert_eq!(edited["changed"], json!(true));
+    assert_eq!(edited["undo_steps"], json!(1));
+    assert!(
+        edited["clips"]
+            .as_array()
+            .map(|clips| clips.iter().any(|clip| clip["kind"] == json!("image")))
+            .unwrap_or(false),
+        "auto_edit made a cut from the image: {edited}"
+    );
+    assert!(edited["plan"]["shots"].as_u64().unwrap_or(0) >= 1);
+    ok(&mut engine, "undo", json!({}));
+}
+
+#[test]
+fn search_media_shows_matches_paths_and_reports_degradation() {
+    let dir = scratch("beachpath");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav);
+    let mut engine = new_engine(None);
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [wav.display().to_string()]}),
+    );
+    assert_eq!(imported["imported"].as_array().map(Vec::len), Some(1));
+    // The asset name is "tone"; the query matches its folder path only.
+    let found = ok(&mut engine, "search_media", json!({"shows": "beachpath"}));
+    assert_eq!(found["count"], json!(1), "{found}");
+    assert_eq!(found["found"][0]["matched_in"], json!("path"), "{found}");
+    assert!(
+        found["note"]
+            .as_str()
+            .unwrap_or("")
+            .contains("semantic scene tags unavailable"),
+        "{found}"
+    );
+    assert!(
+        found["note"].as_str().unwrap_or("").contains("paths"),
+        "{found}"
+    );
+    let message = err(&mut engine, "search_media", json!({}));
+    assert!(message.contains("Give query"), "{message}");
+}
+
+#[test]
+fn audio_export_rejects_wait_false_and_echoes_only_effective_settings() {
+    let dir = scratch("audio-export");
+    let wav = dir.join("tone.wav");
+    write_wav_seconds(&wav, 1.2);
+    let mut engine = new_engine(None);
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [wav.display().to_string()]}),
+    );
+    let asset_id = imported["imported"][0]["id"].as_str().unwrap().to_owned();
+    ok(
+        &mut engine,
+        "add_clip",
+        json!({"asset_id": asset_id, "track": "A1", "duration": 1.0}),
+    );
+    let out = dir.join("out.wav");
+    let message = err(
+        &mut engine,
+        "export",
+        json!({"path": out.display().to_string(), "format": "audio", "wait": false}),
+    );
+    assert!(
+        message.contains("wait: false is not available for audio"),
+        "{message}"
+    );
+    let exported = ok(
+        &mut engine,
+        "export",
+        json!({"path": out.display().to_string(), "format": "audio",
+               "shape": "vertical", "height": 180, "quality": "web",
+               "loudness": -16.0, "timeout_seconds": 10, "wait": true}),
+    );
+    assert_eq!(exported["status"], json!("done"));
+    assert_eq!(exported["format"], json!("audio"));
+    assert_eq!(exported["synchronous"], json!(true));
+    assert_eq!(exported["timeout_applied"], json!(false));
+    assert_eq!(exported["settings"]["format"], json!("audio"));
+    assert_eq!(exported["settings"]["loudness"], json!(-16.0));
+    assert_eq!(
+        exported["settings"]["not_applied"],
+        json!(["shape", "height", "quality"])
+    );
+    assert!(out.is_file() && fs::metadata(&out).unwrap().len() > 0);
+    let message = err(
+        &mut engine,
+        "export",
+        json!({"path": out.display().to_string(), "format": "audio"}),
+    );
+    assert!(message.contains("already exists"), "{message}");
 }

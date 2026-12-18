@@ -1,0 +1,20 @@
+{"check":"text_shaping","sample":"latin_fi","text":"fi office","frame":"1100x340","opaque_pixels":6047}
+{"check":"text_shaping","sample":"arabic","text":"مرحبا بالعالم","frame":"1100x340","opaque_pixels":4624}
+{"check":"text_shaping","sample":"hebrew_bidi","text":"abc אבג","frame":"1100x340","opaque_pixels":5345}
+{"check":"text_shaping","sample":"mixed_cjk","text":"你好 Editroom","frame":"1100x340","opaque_pixels":10962}
+{"check":"reframe_cover_canvas","project":"1920x1080","output":"1080x1920","canvas":"3413x1920","offset":"1167,0"}
+{"check":"reframe_export","size":"180x320","frames":4,"encoder":"h264_videotoolbox","preview_crop_diff":0.353,"export_vs_direct_diff":1.256,"ffprobe":"h264 180x320"}
+{"check":"alpha","codec":"hevc_ayuv","probe_codec":"hevc","probe_pix_fmt":"yuv420p","alpha_used":true,"centre_rgba":"0.996,0.000,0.000,0.498","over_blue_rgba":"0.498,0.000,0.502,1.000","note":"HEVC alpha decoded by FFmpeg and used"}
+{"check":"alpha","codec":"hevc_yuv420p","probe_codec":"hevc","probe_pix_fmt":"yuv420p","alpha_used":false,"centre_rgba":"0.996,0.000,0.000,1.000","over_blue_rgba":"0.996,0.000,0.000,1.000","note":"HEVC alpha not supported by this ffmpeg decoder: this ffmpeg's HEVC decoder list [hevc] does not report alpha output; the decoded frames' alpha channel decides; falling back to opaque"}
+{"check":"alpha","codec":"prores4444","probe_codec":"prores","probe_pix_fmt":"yuva444p12le","alpha_used":true,"centre_rgba":"1.000,0.000,0.000,0.502","over_blue_rgba":"0.502,0.000,0.498,1.000","note":""}
+{"check":"alpha_encoders","hevc_videotoolbox_alpha_plane":true,"prores_ks_4444":true,"ffmpeg":"8.1","fallback":"ProRes 4444 when hevc_videotoolbox cannot carry an alpha plane"}
+{"check":"source_color_probe","file":"hlg.mp4","transfer":"arib-std-b67","primaries":"bt2020","detected":"hlg","supported":true}
+{"check":"source_color_probe","file":"pq.mp4","transfer":"smpte2084","primaries":"bt2020","detected":"pq","supported":true}
+{"check":"source_color_probe","file":"sdr.mp4","transfer":"bt709","primaries":"bt709","detected":"standard","supported":true}
+{"check":"hdr_grey_0.5_to_rec709","source":"standard","out_rgb":"0.502,0.502,0.502","notes":""}
+{"check":"hdr_grey_0.5_to_rec709","source":"hlg","out_rgb":"0.341,0.341,0.341","notes":""}
+{"check":"hdr_grey_0.5_to_rec709","source":"pq","out_rgb":"0.404,0.404,0.404","notes":""}
+{"check":"hdr_grey_0.5_to_rec709","source":"appleLog","out_rgb":"0.502,0.502,0.502","notes":"m: Apple Log conversion is not supported: ffprobe 8.1 reports Apple Log clips as bt709 with no LogTransferFunction side data (so the tag is not reliably readable through this pipeline), and there is no verified reference conversion on this machine to validate the log curve against; pixels pass through unchanged as SDR Rec.709"}
+{"check":"apple_test_clip","file":"hlg.mov","detected":"hlg","supported":true,"unsupported_reason":None}
+{"check":"apple_test_clip","file":"pq.mov","detected":"pq","supported":true,"unsupported_reason":None}
+{"check":"apple_test_clip","file":"applelog.mov","detected":"standard","supported":true,"unsupported_reason":None}

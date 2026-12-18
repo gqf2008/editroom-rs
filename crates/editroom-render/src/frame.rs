@@ -197,6 +197,44 @@ impl Frame {
         }
     }
 
+    /// An integer window of this frame: `(x, y)` is the top-left corner and
+    /// `width × height` the output size. Pixels outside the frame read as
+    /// transparent. Returns an empty `0×0` frame for invalid dimensions
+    /// (zero, above the frame limits, or overflowing).
+    pub fn crop(&self, x: u32, y: u32, width: u32, height: u32) -> Frame {
+        let Some(len) = checked_bgra_len(width, height) else {
+            return Frame {
+                width: 0,
+                height: 0,
+                data: Vec::new(),
+            };
+        };
+        let mut out = Frame {
+            width,
+            height,
+            data: vec![0; len],
+        };
+        if self.width == 0 || self.height == 0 || width == 0 || height == 0 {
+            return out;
+        }
+        // Copy row by row the part of the window that lies inside the frame.
+        let src_stride = self.width as usize * 4;
+        let dst_stride = width as usize * 4;
+        let copy_w = width.min(self.width.saturating_sub(x));
+        if copy_w == 0 || y >= self.height || x >= self.width {
+            return out;
+        }
+        let copy_h = height.min(self.height - y);
+        for row in 0..copy_h {
+            let src_start = (y + row) as usize * src_stride + x as usize * 4;
+            let dst_start = row as usize * dst_stride;
+            let bytes = copy_w as usize * 4;
+            out.data[dst_start..dst_start + bytes]
+                .copy_from_slice(&self.data[src_start..src_start + bytes]);
+        }
+        out
+    }
+
     /// The smallest `(x0, y0, x1, y1)` rectangle (end exclusive) holding
     /// every pixel with non-zero alpha, or `None` when the frame is fully
     /// transparent.
@@ -355,6 +393,30 @@ mod tests {
         assert!(Frame::try_filled(10_000, 10_000, Rgba::WHITE).is_err());
         let ok = Frame::try_filled(4, 2, Rgba::WHITE).expect("small frame");
         assert_eq!(ok.pixels(), 8);
+    }
+
+    #[test]
+    fn crop_takes_an_integer_window_and_handles_edges() {
+        let mut src = Frame::filled(4, 3, Rgba::new(1.0, 0.0, 0.0, 1.0));
+        src.set(2, 1, Rgba::new(0.0, 1.0, 0.0, 1.0));
+        let out = src.crop(1, 1, 2, 2);
+        assert_eq!((out.width, out.height), (2, 2));
+        assert!(
+            out.get(1, 0).g > 0.9,
+            "green pixel lands at the window's (1,0)"
+        );
+        assert!(out.get(0, 0).r > 0.9);
+        // A window crossing the frame edge is transparent outside.
+        let edge = src.crop(3, 2, 2, 2);
+        assert!(edge.get(0, 0).r > 0.9, "inside corner copied");
+        assert_eq!(edge.get(1, 0), Rgba::TRANSPARENT);
+        assert_eq!(edge.get(0, 1), Rgba::TRANSPARENT);
+        // Invalid sizes yield an empty frame.
+        assert_eq!(
+            (src.crop(0, 0, 0, 2).width, src.crop(0, 0, 0, 2).height),
+            (0, 0)
+        );
+        assert_eq!(src.crop(0, 0, 20_000, 2).width, 0);
     }
 
     #[test]

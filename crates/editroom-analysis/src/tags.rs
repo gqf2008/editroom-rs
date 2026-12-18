@@ -554,12 +554,29 @@ impl ExternalCmdTagger {
                 disabled_reason(SETTINGS_TAGGER_ENABLED)
             ));
         }
-        let args = config.tagger_args.clone().unwrap_or_else(|| {
-            DEFAULT_TAGGER_ARGS
+        let default_args: Vec<String> = DEFAULT_TAGGER_ARGS
+            .iter()
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        // `analysis.taggerArgs` is documented as extra arguments and works
+        // as one: without a placeholder they are appended after the default
+        // template; with a `{input}`-style placeholder the whole list is a
+        // template that replaces the default (the historical behaviour).
+        let args = match &config.tagger_args {
+            Some(args)
+                if args
+                    .iter()
+                    .any(|arg| contains_placeholder(arg, TAGGER_PLACEHOLDERS)) =>
+            {
+                args.clone()
+            }
+            Some(args) => default_args
                 .iter()
-                .map(|arg| (*arg).to_owned())
-                .collect()
-        });
+                .cloned()
+                .chain(args.iter().cloned())
+                .collect(),
+            None => default_args,
+        };
         if let Some(program) = &config.tagger_cmd {
             if !program.is_file() {
                 return Self::unavailable(format!(
@@ -625,6 +642,19 @@ impl ExternalCmdTagger {
                             .unwrap_or(0)
                     ));
                 }
+                // Static path arguments (the wrapper script, a model
+                // directory, ...) are part of the provider identity too, so
+                // replacing the script or the weights invalidates cached
+                // tags without needing a new settings key.
+                for arg in args {
+                    if arg.trim().is_empty() || arg.contains('{') || arg.contains('}') {
+                        continue;
+                    }
+                    if let Some(identity) = static_path_identity(Path::new(arg)) {
+                        hasher_input.push_str("\npatharg:");
+                        hasher_input.push_str(&identity);
+                    }
+                }
             }
             Some(TaggerBackend::Http { url, .. }) => {
                 hasher_input.push_str("http\n");
@@ -636,7 +666,7 @@ impl ExternalCmdTagger {
             None => hasher_input.push_str("none"),
         }
         let version = format!(
-            "external-cmd-tagger/v1/{:016x}",
+            "external-cmd-tagger/v2/{:016x}",
             fnv1a64(hasher_input.as_bytes())
         );
         ExternalCmdTagger {
@@ -676,6 +706,76 @@ impl ExternalCmdTagger {
             .map(|arg| expand_placeholders(arg, &vars))
             .collect()
     }
+}
+
+fn modified_nanos(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|delta| delta.as_nanos())
+        .unwrap_or(0)
+}
+
+fn collect_dir_identity(dir: &Path, prefix: &str, depth: u8, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            )
+        })
+        .collect();
+    names.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, path) in names {
+        if out.len() >= 64 {
+            return;
+        }
+        let relative = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if meta.is_file() {
+            out.push(format!(
+                "file:{relative}:{}:{}",
+                meta.len(),
+                modified_nanos(&meta)
+            ));
+        } else if meta.is_dir() && depth < 2 {
+            out.push(format!("dir:{relative}:{}", modified_nanos(&meta)));
+            collect_dir_identity(&path, &relative, depth + 1, out);
+        }
+    }
+}
+
+/// Identity of a static path argument in a command tagger's template: a file
+/// (path, size, mtime) or a directory (its entries up to two levels, sorted,
+/// capped at 64 entries). `None` for tokens that are not existing paths.
+fn static_path_identity(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.is_file() {
+        return Some(format!(
+            "file:{}:{}:{}",
+            path.display(),
+            meta.len(),
+            modified_nanos(&meta)
+        ));
+    }
+    if meta.is_dir() {
+        let mut parts = vec![format!("dir:{}:{}", path.display(), modified_nanos(&meta))];
+        collect_dir_identity(path, "", 0, &mut parts);
+        parts.sort();
+        parts.truncate(66);
+        return Some(parts.join("\n"));
+    }
+    None
 }
 
 impl Tagger for ExternalCmdTagger {
@@ -1084,6 +1184,24 @@ pub(crate) fn tail_of(text: &str, limit: usize) -> String {
         start += 1;
     }
     format!("…{}", &text[start..])
+}
+
+/// Placeholders the whisper argument expander substitutes (matches the
+/// `analysis.whisperArgs` row of `docs/SETTINGS.md`).
+pub(crate) const WHISPER_PLACEHOLDERS: &[&str] =
+    &["input", "model", "language", "output_dir", "output_base"];
+
+/// Placeholders the tagger argument expander substitutes (matches the
+/// `analysis.taggerArgs` row of `docs/SETTINGS.md`).
+pub(crate) const TAGGER_PLACEHOLDERS: &[&str] = &["input", "duration", "times", "frames"];
+
+/// Whether `token` contains `{name}` for one of `names`. Each provider passes
+/// its own placeholder list, so e.g. a tagger argument containing `{model}`
+/// is not mistaken for a full tagger template (and vice versa).
+pub(crate) fn contains_placeholder(token: &str, names: &[&str]) -> bool {
+    names
+        .iter()
+        .any(|name| token.contains(&format!("{{{name}}}")))
 }
 
 /// Expands `{name}` placeholders in `template` in a single pass. Values are

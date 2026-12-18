@@ -480,7 +480,13 @@ pub fn export_composed(
             (start, frames as u64)
         }
     };
-    let (out_width, out_height) = match &options.reframe {
+    // Reframing is part of the composition: the compositor lays layers out
+    // on the aspect-preserving cover canvas and crops the output window
+    // (the original `CompositionBuilder.build` reframe branch), so there is
+    // no post-compose resample. An explicit `options.reframe` overrides a
+    // reframe already on the spec.
+    let effective_reframe = options.reframe.or(spec.reframe);
+    let (out_width, out_height) = match &effective_reframe {
         Some(rf) => {
             if !rf.center_x.is_finite() || !rf.center_y.is_finite() {
                 return Err(RenderError::InvalidSpec(format!(
@@ -566,7 +572,10 @@ pub fn export_composed(
         )));
     }
 
-    let mut compositor = Compositor::new(spec.clone())?;
+    let mut render_spec = spec.clone();
+    render_spec.reframe = effective_reframe;
+    validate_render_spec(&render_spec)?;
+    let mut compositor = Compositor::new(render_spec)?;
     let (encoder, enc_args) =
         select_encoder_for(&ffmpeg, options.container, options.encoder.as_deref())?;
     let audio_enc = if audio_abs.is_some() {
@@ -654,7 +663,7 @@ pub fn export_composed(
             return Err(RenderError::Cancelled);
         }
         let t = range_start + frame_time(index, fps);
-        let mut frame = match compositor.render_frame(t, provider) {
+        let frame = match compositor.render_frame(t, provider) {
             Ok(frame) => frame,
             Err(error) => {
                 drop(stdin);
@@ -663,15 +672,6 @@ pub fn export_composed(
                 return Err(error);
             }
         };
-        if let Some(rf) = &options.reframe {
-            frame = crate::reframe::reframe_centered(
-                &frame,
-                rf.width,
-                rf.height,
-                rf.center_x,
-                rf.center_y,
-            );
-        }
         if frame.width != out_width || frame.height != out_height {
             drop(stdin);
             child_guard.kill_and_reap();
@@ -1163,6 +1163,88 @@ mod tests {
         let diff = compare_exported_frame(&ffmpeg, &out, 64, 48, 0.0, &direct).expect("compare");
         // H.264 at q 65 / crf 18 with 4:2:0 chroma: well under 10/255 mean.
         assert!(diff < 10.0, "mean abs diff exported vs direct: {diff:.3}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reframed_export_composes_on_the_cover_canvas_and_crops_like_the_preview() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-render-reframe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let out = dir.join("reframed.mp4");
+        let _ = std::fs::remove_file(&out);
+
+        // 64x36 project: a red full-frame solid with a blue 16x9 box on the
+        // left edge (x -0.375, scale 0.25 on the 64x36 canvas -> x 0..16,
+        // y 13.5..22.5). Reframe to 36x36 around the centre: cover canvas
+        // 64x36, output window x 14..50.
+        let make_spec = || {
+            let mut spec = RenderSpec::new(64, 36, 10.0);
+            spec.duration = 0.3;
+            spec.layers.push(RenderLayer::solid(
+                "base",
+                Rgba::new(1.0, 0.0, 0.0, 1.0),
+                0.0,
+                0.3,
+            ));
+            let mut left = RenderLayer::solid("left", Rgba::new(0.0, 0.0, 1.0, 1.0), 0.0, 0.3);
+            left.transform = crate::spec::TransformSpec {
+                x: -0.375,
+                y: 0.0,
+                scale: 0.25,
+                rotation: 0.0,
+                opacity: 1.0,
+            };
+            spec.layers.push(left);
+            spec.reframe = Some(crate::spec::ReframeOutput {
+                width: 36,
+                height: 36,
+                center_x: 0.5,
+                center_y: 0.5,
+            });
+            spec
+        };
+        let spec = make_spec();
+        let mut comp = Compositor::new(spec.clone()).expect("comp");
+        let direct = comp
+            .render_frame(frame_time(0, 10.0), &mut NoFrames)
+            .expect("direct frame");
+        assert_eq!((direct.width, direct.height), (36, 36));
+        assert!(
+            direct.get(0, 18).b > 0.9 && direct.get(4, 18).r > 0.9,
+            "window x 14..50: blue box at the left edge, red after: {:?} {:?}",
+            direct.get(0, 18),
+            direct.get(4, 18)
+        );
+        // Preview consistency: the same frame composed at project resolution
+        // (what the preview shows) and cropped with reframe_centered has the
+        // same geometry (flat colours here, so the near-identical window
+        // differs only at the blue/red boundary's antialiasing).
+        let mut preview_spec = spec.clone();
+        preview_spec.reframe = None;
+        let mut preview_comp = Compositor::new(preview_spec).expect("preview comp");
+        let preview = preview_comp
+            .render_frame(frame_time(0, 10.0), &mut NoFrames)
+            .expect("preview frame");
+        let cropped = crate::reframe::reframe_centered(&preview, 36, 36, 0.5, 0.5);
+        assert!(
+            mean_abs_diff(&direct, &cropped) < 2.0,
+            "cover-canvas export vs preview crop: {:.3}",
+            mean_abs_diff(&direct, &cropped)
+        );
+
+        let options = options_for(&ffmpeg);
+        let cancel = AtomicBool::new(false);
+        let report = export_composed(&spec, &mut NoFrames, &out, &options, &mut |_| {}, &cancel)
+            .expect("export");
+        assert_eq!((report.width, report.height), (36, 36));
+        assert_eq!(report.frames, 3);
+        let probe = editroom_export::ffprobe(&out, &ffmpeg).expect("ffprobe");
+        let video = &probe.streams[0];
+        assert_eq!((video.width, video.height), (Some(36), Some(36)));
+        let diff = compare_exported_frame(&ffmpeg, &out, 36, 36, 0.0, &direct).expect("compare");
+        assert!(diff < 10.0, "exported reframed frame diff: {diff:.3}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,0 +1,6 @@
+label small
+model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav duration_s 16.454
+wall_s 1.680 user_s 0.46 sys_s 0.33 rtf_wall 0.1021
+max_rss_bytes 849592320 peak_footprint_bytes 885573048
+whisper_timings_s load 0.639 encode 0.250 decode 0.007 total 1.567

@@ -1,0 +1,1 @@
+real_models: transcript failed for speech_en.wav: Some("provider whisper-cli timed out after 0.0 s and was killed")

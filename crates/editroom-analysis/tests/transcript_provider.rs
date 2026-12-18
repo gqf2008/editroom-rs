@@ -514,3 +514,84 @@ fn detection_picks_known_names_and_ignores_unrelated_main() {
     let found = detect_program_in(&[main]).expect("main found");
     assert_eq!(found.1, CliFlavor::WhisperCpp);
 }
+
+/// Writes a 16 kHz mono 16-bit PCM WAV holding `samples` zero samples.
+fn write_wav(path: &Path, samples: usize) {
+    let data_bytes = (samples * 2) as u32;
+    let mut bytes = Vec::with_capacity(44 + data_bytes as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&16_000u32.to_le_bytes());
+    bytes.extend_from_slice(&(16_000u32 * 2).to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_bytes.to_le_bytes());
+    bytes.resize(bytes.len() + data_bytes as usize, 0);
+    std::fs::write(path, bytes).expect("write wav");
+}
+
+#[test]
+fn whisper_cpp_video_input_is_extracted_to_a_wav_before_running_the_cli() {
+    let dir = scratch("transcript-extract");
+    let counter = dir.join("calls.txt");
+    let json = r#"{"transcription":[{"text":"from video","offsets":{"from":0,"to":500}}]}"#;
+    let body = format!(
+        "printf '%s\\n' \"$*\" >> \"{counter}\"\nout=\"\"; prev=\"\"; input=\"\"\n\
+         for a in \"$@\"; do\n\
+           if [ \"$prev\" = \"-of\" ]; then out=\"$a\"; fi\n\
+           if [ \"$prev\" = \"-f\" ]; then input=\"$a\"; fi\n\
+           prev=\"$a\"\n\
+         done\n\
+         printf '%s' '{json}' > \"$out.json\"\n",
+        counter = counter.display(),
+    );
+    let script = shell_script(&dir.join("fake-whisper-cli"), &body);
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+
+    // A real WAV payload under a video-container extension: FFmpeg probes it
+    // as audio, so the provider must hand whisper.cpp an extracted WAV.
+    let media = dir.join("clip.mov");
+    write_wav(&media, 8000);
+    let provider = whisper_cli(&script, &model);
+    let outcome = TranscriptStore::new(dir.join("cache"))
+        .transcribe(&provider, &TranscriptRequest::new(&media));
+    let Outcome::Ready(transcript) = outcome else {
+        panic!("expected Ready, got {outcome:?}");
+    };
+    assert!(transcript.text().contains("from video"));
+    let call = std::fs::read_to_string(&counter).expect("calls");
+    let line = call.lines().next().expect("one call");
+    let args: Vec<&str> = line.split_whitespace().collect();
+    let input_at = args.iter().position(|arg| *arg == "-f").expect("-f");
+    let handed = args[input_at + 1];
+    assert!(
+        handed.ends_with("/audio.wav"),
+        "the CLI must get the extracted WAV, got {handed}"
+    );
+    assert_ne!(handed, media.display().to_string());
+
+    // A native audio extension is passed through untouched.
+    let counter2 = dir.join("calls-native.txt");
+    let body2 = body.replace(
+        &counter.display().to_string(),
+        &counter2.display().to_string(),
+    );
+    let script2 = shell_script(&dir.join("fake-whisper-native"), &body2);
+    let wav = dir.join("speech.wav");
+    write_wav(&wav, 8000);
+    let provider = whisper_cli(&script2, &model);
+    let outcome = TranscriptStore::new(dir.join("cache-native"))
+        .transcribe(&provider, &TranscriptRequest::new(&wav));
+    assert!(matches!(outcome, Outcome::Ready(_)), "{outcome:?}");
+    let call = std::fs::read_to_string(&counter2).expect("calls");
+    assert!(
+        call.contains(&format!("-f {}", wav.display())),
+        "native wav is passed through: {call}"
+    );
+}

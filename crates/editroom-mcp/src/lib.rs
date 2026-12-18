@@ -16,7 +16,9 @@
 
 #![forbid(unsafe_code)]
 
+mod analysis;
 mod cli;
+mod download;
 mod engine;
 mod http;
 mod protocol;

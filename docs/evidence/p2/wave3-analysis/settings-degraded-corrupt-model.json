@@ -1,0 +1,10 @@
+{
+  "analysis.whisperEnabled": true,
+  "analysis.whisperBin": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+  "analysis.whisperModel": "/Volumes/DataExt/tmp/analysis-bench/fixtures/corrupt-model.bin",
+  "analysis.whisperFlavor": "whisper-cpp",
+  "analysis.whisperLanguage": "en",
+  "analysis.whisperTimeoutSecs": 60,
+  "analysis.taggerEnabled": false,
+  "analysis.cacheDir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-corrupt-model"
+}

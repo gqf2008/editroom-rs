@@ -14,7 +14,7 @@
 //! falling back to SRT then VTT when only subtitles were written.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -26,13 +26,14 @@ use crate::config::{
 use crate::error::{AnalysisError, Result};
 use crate::provider::{Provider, ProviderStatus, TranscriptRequest};
 use crate::tags::{
-    CommandOutput, executable_name, expand_placeholders, is_executable, path_dirs, run_command,
-    run_command_status, tail_of,
+    CommandOutput, WHISPER_PLACEHOLDERS, contains_placeholder, executable_name,
+    expand_placeholders, is_executable, path_dirs, run_command, run_command_status, tail_of,
 };
 
 pub use crate::config::WHISPER_ENV_VARS;
 use crate::transcript::{
-    Segment, Transcript, Word, normalize_transcript, parse_timestamp, round_time, split_words,
+    Segment, Transcript, Word, is_cjk_char, join_words, normalize_transcript, parse_timestamp,
+    round_time, split_words, word_units,
 };
 
 /// Which whisper-compatible CLI family a program is.
@@ -81,6 +82,10 @@ pub struct WhisperCliConfig {
     /// (`output_dir` + input stem, for whisper.cpp's `-of`). A `{language}`
     /// token (and a `-l`/`--language` flag right before it) is dropped when
     /// no language is set for flavours that auto-detect.
+    ///
+    /// `analysis.whisperArgs` holds extra arguments: a list without any
+    /// placeholder is **appended after** the flavour's preset, while a list
+    /// containing a placeholder is a full template that replaces the preset.
     pub args: Option<Vec<String>>,
     /// Language code; `None` lets whisper.cpp auto-detect (`-l auto`) and
     /// omits the flag for the other flavours.
@@ -214,11 +219,21 @@ impl WhisperCli {
             .map(|resolved| resolved.flavor)
             .or(self.config.flavor)
             .unwrap_or(CliFlavor::WhisperCpp);
-        let template = self
-            .config
-            .args
-            .clone()
-            .unwrap_or_else(|| preset_args(flavor, self.word_timestamps(request)));
+        let preset = preset_args(flavor, self.word_timestamps(request));
+        // Extra arguments (no placeholder) are appended after the preset; a
+        // list with a placeholder is a complete template (legacy
+        // EDITROOM_WHISPER_ARGS) that replaces it.
+        let (template, extra): (Vec<String>, Vec<String>) = match &self.config.args {
+            Some(args)
+                if args
+                    .iter()
+                    .any(|arg| contains_placeholder(arg, WHISPER_PLACEHOLDERS)) =>
+            {
+                (args.clone(), Vec::new())
+            }
+            Some(args) => (preset, args.clone()),
+            None => (preset, Vec::new()),
+        };
         let language = request
             .language
             .clone()
@@ -230,7 +245,18 @@ impl WhisperCli {
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let mut out: Vec<String> = Vec::with_capacity(template.len());
+        let input = request.asset_path.to_string_lossy().into_owned();
+        let work = work_dir.to_string_lossy().into_owned();
+        let output = output_base.to_string_lossy().into_owned();
+        let language_value = language.as_deref().unwrap_or("");
+        let vars = [
+            ("input", input.as_str()),
+            ("model", model.as_str()),
+            ("language", language_value),
+            ("output_dir", work.as_str()),
+            ("output_base", output.as_str()),
+        ];
+        let mut out: Vec<String> = Vec::with_capacity(template.len() + extra.len());
         for token in template {
             if token == "{language}" && language.is_none() {
                 // Drop the placeholder and the flag that would have taken it.
@@ -239,18 +265,10 @@ impl WhisperCli {
                 }
                 continue;
             }
-            let input = request.asset_path.to_string_lossy().into_owned();
-            let work = work_dir.to_string_lossy().into_owned();
-            let output = output_base.to_string_lossy().into_owned();
-            let language_value = language.as_deref().unwrap_or("");
-            let vars = [
-                ("input", input.as_str()),
-                ("model", model.as_str()),
-                ("language", language_value),
-                ("output_dir", work.as_str()),
-                ("output_base", output.as_str()),
-            ];
             out.push(expand_placeholders(&token, &vars));
+        }
+        for token in &extra {
+            out.push(expand_placeholders(token, &vars));
         }
         out
     }
@@ -382,7 +400,9 @@ impl Provider for WhisperCli {
                 request.asset_path.display()
             )));
         }
-        let work_dir = default_cache_dir().join("work").join(unique_stamp());
+        let work_root = default_cache_dir().join("work");
+        cleanup_stale_work(&work_root);
+        let work_dir = work_root.join(unique_stamp());
         create_private_dir(&work_dir)
             .map_err(|error| AnalysisError::Io(format!("{}: {error}", work_dir.display())))?;
         let _guard = WorkDirGuard(work_dir.clone());
@@ -392,7 +412,16 @@ impl Provider for WhisperCli {
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_else(|| "input".to_owned());
         let output_base = work_dir.join(&stem);
-        let args = self.build_args(request, &work_dir, &output_base);
+        // whisper.cpp's CLI decodes only wav/flac/mp3/ogg (miniaudio); for a
+        // video container or another container with audio (mp4, mov, m4a, ...)
+        // the audio is decoded through editroom-media into a 16 kHz mono WAV
+        // in the private work directory first. Other flavours decode video
+        // themselves, so the original path is passed through.
+        let mut cli_request = request.clone();
+        if resolved.flavor == CliFlavor::WhisperCpp && !is_whisper_cpp_audio(&request.asset_path) {
+            cli_request.asset_path = extract_audio_input(&request.asset_path, &work_dir)?;
+        }
+        let args = self.build_args(&cli_request, &work_dir, &output_base);
         let output = run_command(&resolved.program, &args, self.config.timeout, self.name())?;
         let mut transcript = parse_outputs(&work_dir, &stem, &output)?;
         if transcript.language.is_empty() {
@@ -415,6 +444,192 @@ impl Drop for WorkDirGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// Containers whisper.cpp's CLI decodes itself (miniaudio).
+const WHISPER_CPP_AUDIO_EXTENSIONS: &[&str] = &["wav", "flac", "mp3", "ogg"];
+/// Sample rate of the WAV extracted for whisper.cpp (its native rate).
+const EXTRACT_SAMPLE_RATE: u32 = 16_000;
+/// Longest source duration the whisper.cpp WAV extraction accepts (4 hours).
+/// Extraction decodes the whole audio into memory and writes a 16-bit WAV;
+/// longer inputs are rejected with a clear error instead of risking memory
+/// exhaustion.
+const MAX_EXTRACT_SECONDS: f64 = 4.0 * 3600.0;
+/// Work directories older than this are removed when a transcription starts
+/// (a run killed before its guard could clean up leaves one behind).
+const WORK_DIR_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Refuses a source longer than [`MAX_EXTRACT_SECONDS`], saying why.
+fn check_extract_duration(asset_path: &Path, duration: Duration) -> Result<()> {
+    let seconds = duration.as_secs_f64();
+    if seconds > MAX_EXTRACT_SECONDS {
+        let message = format!(
+            "{} is {:.0} s long; whisper.cpp audio extraction is limited to {:.0} minutes (convert the audio to a single file and transcribe that instead)",
+            asset_path.display(),
+            seconds,
+            MAX_EXTRACT_SECONDS / 60.0
+        );
+        eprintln!("editroom-analysis: {message}");
+        return Err(AnalysisError::InvalidInput(message));
+    }
+    Ok(())
+}
+
+/// Removes work directories under `work_root` older than [`WORK_DIR_MAX_AGE`].
+/// The age comes from the `<pid>-<nanos>-<counter>` name (`cache::unique_stamp`)
+/// when it matches, else from the directory's modification time. Errors are
+/// reported on stderr and never fail a transcription.
+fn cleanup_stale_work(work_root: &Path) {
+    let Ok(entries) = std::fs::read_dir(work_root) else {
+        return;
+    };
+    let now_nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|delta| delta.as_nanos())
+        .unwrap_or(0);
+    let max_age_nanos = WORK_DIR_MAX_AGE.as_nanos();
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_dir() {
+            continue;
+        }
+        let created_nanos = entry
+            .file_name()
+            .to_str()
+            .and_then(stamp_nanos)
+            .unwrap_or_else(|| {
+                metadata
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|delta| delta.as_nanos())
+                    .unwrap_or(now_nanos)
+            });
+        if now_nanos.saturating_sub(created_nanos) > max_age_nanos {
+            match std::fs::remove_dir_all(&path) {
+                Ok(()) => removed += 1,
+                Err(error) => eprintln!(
+                    "editroom-analysis: could not remove stale work directory {}: {error}",
+                    path.display()
+                ),
+            }
+        }
+    }
+    if removed > 0 {
+        eprintln!(
+            "editroom-analysis: removed {removed} stale whisper work dir(s) from {}",
+            work_root.display()
+        );
+    }
+}
+
+/// The nanosecond timestamp in a `unique_stamp` directory name
+/// (`<pid>-<nanos>-<counter>`).
+fn stamp_nanos(name: &str) -> Option<u128> {
+    let mut parts = name.split('-');
+    let _pid = parts.next()?;
+    let nanos = parts.next()?.parse::<u128>().ok()?;
+    parts.next()?;
+    parts.next().is_none().then_some(nanos)
+}
+
+fn is_whisper_cpp_audio(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|extension| WHISPER_CPP_AUDIO_EXTENSIONS.contains(&extension.as_str()))
+}
+
+/// Returns the file path to hand to whisper.cpp: `asset_path` when it is an
+/// audio container the CLI reads itself (or when FFmpeg cannot probe it at
+/// all and the CLI should have its say), else a 16 kHz mono 16-bit WAV
+/// decoded into `work_dir`. A file with no audio stream is a clear
+/// `InvalidInput` error instead of a confusing CLI failure.
+fn extract_audio_input(asset_path: &Path, work_dir: &Path) -> Result<PathBuf> {
+    let info = match editroom_media::probe(asset_path) {
+        Ok(info) => info,
+        Err(_) => return Ok(asset_path.to_path_buf()),
+    };
+    if info.audio.is_none() {
+        return Err(AnalysisError::InvalidInput(format!(
+            "{} has no audio stream to transcribe",
+            asset_path.display()
+        )));
+    }
+    if info.duration.is_zero() {
+        eprintln!(
+            "editroom-analysis: {} reports no duration; extracting at most {:.0} s of audio",
+            asset_path.display(),
+            MAX_EXTRACT_SECONDS
+        );
+    }
+    check_extract_duration(asset_path, info.duration)?;
+    let to = if info.duration.is_zero() {
+        Duration::from_secs_f64(MAX_EXTRACT_SECONDS)
+    } else {
+        info.duration + Duration::from_millis(250)
+    };
+    let pcm = editroom_media::decode_audio(asset_path, Duration::ZERO, to, EXTRACT_SAMPLE_RATE)
+        .map_err(|error| {
+            AnalysisError::Media(format!(
+                "could not extract audio from {}: {error}",
+                asset_path.display()
+            ))
+        })?;
+    let channels = usize::from(pcm.channels.max(1));
+    let frames = pcm.samples.len() / channels;
+    let limit_frames = (MAX_EXTRACT_SECONDS * f64::from(EXTRACT_SAMPLE_RATE)) as usize;
+    if frames > limit_frames {
+        let message = format!(
+            "{} extracted {frames} frames; whisper.cpp audio extraction is limited to {:.0} minutes",
+            asset_path.display(),
+            MAX_EXTRACT_SECONDS / 60.0
+        );
+        eprintln!("editroom-analysis: {message}");
+        return Err(AnalysisError::InvalidInput(message));
+    }
+    let lead = (pcm.start.as_secs_f64() * f64::from(EXTRACT_SAMPLE_RATE))
+        .round()
+        .max(0.0) as usize;
+    let data_bytes = (lead + frames)
+        .checked_mul(2)
+        .filter(|bytes| *bytes <= u32::MAX as usize - 64)
+        .ok_or_else(|| AnalysisError::Media("audio is too long to extract".to_owned()))?;
+    let mut bytes = Vec::with_capacity(44 + data_bytes);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&((36 + data_bytes) as u32).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // mono
+    bytes.extend_from_slice(&EXTRACT_SAMPLE_RATE.to_le_bytes());
+    bytes.extend_from_slice(&(EXTRACT_SAMPLE_RATE * 2).to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes()); // block align
+    bytes.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(data_bytes as u32).to_le_bytes());
+    bytes.resize(bytes.len() + lead * 2, 0);
+    for frame in 0..frames {
+        let mut sum = 0.0_f32;
+        for channel in 0..channels {
+            sum += pcm
+                .samples
+                .get(frame * channels + channel)
+                .copied()
+                .unwrap_or(0.0);
+        }
+        let value = (sum / channels as f32).clamp(-1.0, 1.0);
+        let sample = (value * 32_767.0).round() as i16;
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    let extracted = work_dir.join("audio.wav");
+    std::fs::write(&extracted, bytes)
+        .map_err(|error| AnalysisError::Io(format!("{}: {error}", extracted.display())))?;
+    Ok(extracted)
 }
 
 fn parse_outputs(work_dir: &Path, stem: &str, output: &CommandOutput) -> Result<Transcript> {
@@ -498,8 +713,12 @@ fn compute_version(config: &WhisperCliConfig, resolved: Option<&Resolved>) -> St
         Some(args) => input.push_str(&args.join("\u{1f}")),
         None => input.push_str("preset"),
     }
-    input.push_str(&format!("\nword={}", config.word_timestamps));
-    format!("whisper-cli/v1/{:016x}", fnv1a64(input.as_bytes()))
+    input.push_str(&format!(
+        "\nlang={}\nword={}",
+        config.language.as_deref().unwrap_or("auto"),
+        config.word_timestamps
+    ));
+    format!("whisper-cli/v3/{:016x}", fnv1a64(input.as_bytes()))
 }
 
 fn file_identity(path: &Path) -> String {
@@ -658,13 +877,13 @@ fn parse_standard_segments(segments: &[Value], transcript: &mut Transcript) {
         }
         transcript.words.extend(words);
         let segment_text = if text.is_empty() {
-            transcript
-                .words
-                .iter()
-                .filter(|word| word.start >= start && word.end <= end)
-                .map(|word| word.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" ")
+            join_words(
+                transcript
+                    .words
+                    .iter()
+                    .filter(|word| word.start >= start && word.end <= end)
+                    .map(|word| word.text.as_str()),
+            )
         } else {
             text
         };
@@ -770,12 +989,74 @@ fn words_from_token_values(tokens: &[Value], seg_start: f64, seg_end: f64) -> Op
     }
     let mut words: Vec<Word> = Vec::new();
     let mut current: Option<Word> = None;
+    let seg_lo = seg_start.min(seg_end);
+    let seg_hi = seg_end.max(seg_start);
     for token in raw {
-        let starts_new = token.text.starts_with(char::is_whitespace);
         let trimmed = token.text.trim().to_owned();
         if trimmed.is_empty() {
             continue;
         }
+        // A punctuation-only token joins the word before it (whisper.cpp
+        // can emit ASCII "," as its own token between CJK tokens); current
+        // is usually None after a CJK token, so the previous Word in the
+        // list is extended too. No punctuation-only Word is produced.
+        if !trimmed.chars().any(char::is_alphanumeric) {
+            let end = round_time(token.end.clamp(seg_lo, seg_hi));
+            if let Some(word) = current.as_mut() {
+                word.text.push_str(&trimmed);
+                word.end = word.end.max(end);
+            } else if let Some(last) = words.last_mut() {
+                last.text.push_str(&trimmed);
+                last.end = last.end.max(end);
+            }
+            continue;
+        }
+        // Chinese/Japanese tokens carry no leading spaces: each CJK
+        // ideograph/kana becomes its own word (time split inside the token
+        // proportionally), otherwise the whole sentence would collapse into
+        // one word and CJK phrase search could not match.
+        if trimmed.chars().any(is_cjk_char) {
+            if let Some(word) = current.take() {
+                words.push(word);
+            }
+            let units = word_units(&trimmed);
+            let weights: Vec<usize> = units
+                .iter()
+                .map(|unit| {
+                    unit.chars()
+                        .filter(|ch| ch.is_alphanumeric())
+                        .count()
+                        .max(1)
+                })
+                .collect();
+            let total = weights.iter().sum::<usize>().max(1);
+            let span = (token.end - token.start).max(0.0);
+            let mut cursor = token.start;
+            for (index, unit) in units.iter().enumerate() {
+                let unit_end = if index + 1 == units.len() {
+                    token.end.max(cursor)
+                } else {
+                    cursor + span * weights[index] as f64 / total as f64
+                };
+                if unit.chars().any(char::is_alphanumeric) {
+                    let start = round_time(cursor.clamp(seg_lo, seg_hi));
+                    let end = round_time(unit_end.clamp(start, seg_hi.max(start)));
+                    words.push(Word {
+                        start,
+                        end,
+                        text: unit.clone(),
+                        confidence: token.confidence,
+                    });
+                } else if let Some(last) = words.last_mut() {
+                    // Punctuation attaches to the word before it.
+                    last.text.push_str(unit);
+                    last.end = last.end.max(round_time(unit_end.clamp(seg_lo, seg_hi)));
+                }
+                cursor = unit_end;
+            }
+            continue;
+        }
+        let starts_new = token.text.starts_with(char::is_whitespace);
         match current.as_mut() {
             Some(word) if !starts_new => {
                 word.text.push_str(&trimmed);
@@ -784,16 +1065,10 @@ fn words_from_token_values(tokens: &[Value], seg_start: f64, seg_end: f64) -> Op
                     word.confidence = Some((prev + next) / 2.0);
                 }
             }
-            Some(word) if !trimmed.chars().any(char::is_alphanumeric) => {
-                word.text.push_str(&trimmed);
-                word.end = word.end.max(token.end);
-            }
             _ => {
                 if let Some(word) = current.take() {
                     words.push(word);
                 }
-                let seg_lo = seg_start.min(seg_end);
-                let seg_hi = seg_end.max(seg_start);
                 let start = token.start.clamp(seg_lo, seg_hi);
                 let end = token.end.clamp(start, seg_hi.max(start));
                 current = Some(Word {
@@ -1118,6 +1393,68 @@ mod tests {
     }
 
     #[test]
+    fn extra_args_append_to_the_preset_while_a_template_replaces_it() {
+        let base = WhisperCliConfig {
+            program: None,
+            model: Some(PathBuf::from("/models/m.bin")),
+            flavor: Some(CliFlavor::WhisperCpp),
+            args: None,
+            language: None,
+            timeout: Duration::from_secs(5),
+            word_timestamps: true,
+        };
+        let request = TranscriptRequest::new("/x/clip.wav");
+        let cli = WhisperCli::new(base.clone());
+        let preset = cli.build_args(&request, Path::new("/w"), Path::new("/w/clip"));
+        assert!(preset.contains(&"-ojf".to_owned()));
+        assert!(preset.contains(&"-m".to_owned()));
+
+        // `analysis.whisperArgs` without a placeholder is extra arguments:
+        // appended after the preset, leaving the preset intact.
+        let cli = WhisperCli::new(WhisperCliConfig {
+            args: Some(vec!["-t".to_owned(), "8".to_owned(), "-ng".to_owned()]),
+            ..base.clone()
+        });
+        let args = cli.build_args(&request, Path::new("/w"), Path::new("/w/clip"));
+        assert_eq!(&args[..preset.len()], &preset[..]);
+        assert_eq!(
+            &args[preset.len()..],
+            &["-t".to_owned(), "8".to_owned(), "-ng".to_owned()]
+        );
+
+        // With a placeholder the list is a full template (the legacy
+        // EDITROOM_WHISPER_ARGS meaning) and replaces the preset.
+        let cli = WhisperCli::new(WhisperCliConfig {
+            args: Some(vec![
+                "-m".to_owned(),
+                "{model}".to_owned(),
+                "-f".to_owned(),
+                "{input}".to_owned(),
+            ]),
+            ..base.clone()
+        });
+        let args = cli.build_args(&request, Path::new("/w"), Path::new("/w/clip"));
+        assert_eq!(
+            args,
+            vec![
+                "-m".to_owned(),
+                "/models/m.bin".to_owned(),
+                "-f".to_owned(),
+                "/x/clip.wav".to_owned()
+            ]
+        );
+
+        // A configured default language is part of the provider version, so
+        // changing `analysis.whisperLanguage` invalidates cached transcripts.
+        let auto_version = WhisperCli::new(base.clone()).version().to_owned();
+        let zh = WhisperCli::new(WhisperCliConfig {
+            language: Some("zh".to_owned()),
+            ..base
+        });
+        assert_ne!(auto_version, zh.version());
+    }
+
+    #[test]
     fn preset_args_and_language_placeholder_handling() {
         let cfg = WhisperCliConfig {
             program: None,
@@ -1190,6 +1527,139 @@ mod tests {
             transcript.text()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_cjk_tokens_into_separate_words_and_finds_chinese_phrases() {
+        let json = r#"{
+            "result": {"language": "zh"},
+            "transcription": [
+                {
+                    "offsets": {"from": 0, "to": 2400},
+                    "text": " 今天天气很好，我们一起去公园散步吧。",
+                    "tokens": [
+                        {"text": " 今天", "offsets": {"from": 0, "to": 600}, "p": 0.9},
+                        {"text": "天气", "offsets": {"from": 600, "to": 1000}, "p": 0.9},
+                        {"text": "很好", "offsets": {"from": 1000, "to": 1400}, "p": 0.8},
+                        {"text": "，", "offsets": {"from": 1400, "to": 1500}, "p": 0.9},
+                        {"text": "我们", "offsets": {"from": 1500, "to": 1900}, "p": 0.9},
+                        {"text": "一起", "offsets": {"from": 1900, "to": 2200}, "p": 0.9},
+                        {"text": "去", "offsets": {"from": 2200, "to": 2400}, "p": 0.9},
+                        {"text": "公园", "offsets": {"from": 2400, "to": 2700}, "p": 0.9},
+                        {"text": "散步", "offsets": {"from": 2700, "to": 3000}, "p": 0.9},
+                        {"text": "[_TT_1]", "offsets": {"from": 0, "to": 0}}
+                    ]
+                }
+            ]
+        }"#;
+        let transcript = parse_whisper_json(json).expect("parse");
+        let words: Vec<&str> = transcript.words.iter().map(|w| w.text.as_str()).collect();
+        assert!(words.len() > 4, "CJK tokens must not collapse: {words:?}");
+        assert_eq!(words[0], "今");
+        assert_eq!(words[1], "天");
+        assert!(words.contains(&"好，"), "{words:?}");
+        // Displayed text has no spaces between CJK neighbours.
+        assert!(
+            transcript.text().starts_with("今天天气很好，"),
+            "{}",
+            transcript.text()
+        );
+        assert!(transcript.says("天气", false));
+        assert!(transcript.says("公园", false));
+        assert!(transcript.says("公园散步", false));
+        let hits = crate::transcript::search_transcript(&transcript, "天气", None, false);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!((hits[0].start - 0.6).abs() < 1e-6, "{:?}", hits[0]);
+        assert!(transcript.snippet("天气", false).is_some());
+        assert!(!transcript.occurrences("天气").is_empty());
+    }
+
+    #[test]
+    fn ascii_punctuation_tokens_join_the_previous_word_and_keep_phrases_searchable() {
+        // The real whisper.cpp Chinese token stream: the comma is its own
+        // token with no leading space and no CJK character.
+        let json = r#"{
+            "result": {"language": "zh"},
+            "transcription": [
+                {
+                    "offsets": {"from": 0, "to": 1200},
+                    "text": "很好,我们",
+                    "tokens": [
+                        {"text": "很好", "offsets": {"from": 0, "to": 600}, "p": 0.9},
+                        {"text": ",", "offsets": {"from": 600, "to": 700}, "p": 0.9},
+                        {"text": "我们", "offsets": {"from": 700, "to": 1200}, "p": 0.9}
+                    ]
+                }
+            ]
+        }"#;
+        let transcript = parse_whisper_json(json).expect("parse");
+        let words: Vec<&str> = transcript.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, vec!["很", "好,", "我", "们"], "{words:?}");
+        assert!(
+            transcript
+                .words
+                .iter()
+                .all(|word| word.text.chars().any(char::is_alphanumeric)),
+            "no punctuation-only word: {words:?}"
+        );
+        assert_eq!(transcript.text(), "很好,我们");
+        // The merged punctuation token extends the previous word's end.
+        assert!(
+            (transcript.words[1].end - 0.7).abs() < 1e-6,
+            "{:?}",
+            transcript.words[1]
+        );
+        // Phrases across the comma match (`tokens()` drops the punctuation).
+        assert!(transcript.says("很好我们", false));
+        assert!(transcript.says("好我", false));
+        let hits = crate::transcript::search_transcript(&transcript, "很好我们", None, false);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!(hits[0].context.contains("很好,我们") || hits[0].context.contains("好,"));
+        assert_eq!(transcript.occurrences("好我").len(), 1);
+        assert!(transcript.snippet("很好我们", false).is_some());
+    }
+
+    #[test]
+    fn stale_work_directories_are_removed_and_fresh_ones_kept() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-cleanup"))
+            .join("editroom-analysis-tests")
+            .join(format!("cleanup-{}", crate::cache::unique_stamp()));
+        let root = base.join("work");
+        std::fs::create_dir_all(&root).expect("work root");
+        let now_nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|delta| delta.as_nanos())
+            .unwrap_or(0);
+        let old = root.join(format!("1-{}-0", now_nanos - 25 * 3600 * 1_000_000_000));
+        let fresh = root.join(crate::cache::unique_stamp());
+        std::fs::create_dir_all(&old).expect("old dir");
+        std::fs::create_dir_all(&fresh).expect("fresh dir");
+        std::fs::write(old.join("audio.wav"), b"leftover").expect("leftover file");
+        std::fs::write(root.join("not-a-dir"), b"x").expect("file");
+        cleanup_stale_work(&root);
+        assert!(!old.exists(), "stale work dir must be removed");
+        assert!(fresh.exists(), "fresh work dir must be kept");
+        assert!(root.join("not-a-dir").exists(), "files are left alone");
+        cleanup_stale_work(&root.join("does-not-exist"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn extraction_duration_limit_is_reported_clearly() {
+        let path = Path::new("/media/long.mov");
+        assert!(check_extract_duration(path, Duration::from_secs(3600)).is_ok());
+        let error =
+            check_extract_duration(path, Duration::from_secs_f64(MAX_EXTRACT_SECONDS + 1.0))
+                .expect_err("over the limit");
+        match error {
+            AnalysisError::InvalidInput(message) => {
+                assert!(message.contains("limited to 240 minutes"), "{message}");
+                assert!(message.contains("/media/long.mov"), "{message}");
+            }
+            other => panic!("expected InvalidInput, got {other:?}"),
+        }
     }
 
     #[test]
