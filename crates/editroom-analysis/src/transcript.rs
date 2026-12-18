@@ -492,15 +492,21 @@ fn is_cjk_letter(ch: char) -> bool {
 
 /// Splits text into display words: whitespace-separated Latin words stay
 /// whole, each CJK ideograph/kana becomes its own unit (Chinese and
-/// Japanese do not use spaces), and punctuation attaches to the word before
-/// it (leading punctuation attaches to the next word instead). A unit always
-/// holds at least one alphanumeric character, so no pure-punctuation Word is
-/// produced. Used by [`split_words`] and by the whisper token parser.
+/// Japanese do not use spaces), and punctuation attaches to the word it
+/// touches: directly after a word it stays with that word (`Hello.`), while
+/// at the start or after a gap it goes with the next word (`(world)`,
+/// `Hello (world)` -> `Hello`, `(world)`). A unit always holds at least one
+/// alphanumeric character, so no pure-punctuation Word is produced. Used by
+/// [`split_words`] and by the whisper token parser.
 pub(crate) fn word_units(text: &str) -> Vec<String> {
     let mut units: Vec<String> = Vec::new();
     let mut current = String::new();
-    // Punctuation that arrived before any word starts the next word.
+    // Punctuation awaiting the next word (leading punctuation, or punctuation
+    // after a gap such as `Hello (world)` -> `Hello`, `(world)`).
     let mut pending = String::new();
+    // True after whitespace, so punctuation that follows a gap starts the
+    // next word instead of sticking to the word before the gap.
+    let mut after_gap = false;
     fn flush(units: &mut Vec<String>, current: &mut String, pending: &mut String) {
         if !current.is_empty() {
             let mut unit = std::mem::take(pending);
@@ -512,16 +518,21 @@ pub(crate) fn word_units(text: &str) -> Vec<String> {
     for ch in text.chars() {
         if ch.is_whitespace() {
             flush(&mut units, &mut current, &mut pending);
+            after_gap = true;
         } else if is_cjk_letter(ch) {
             flush(&mut units, &mut current, &mut pending);
             let mut unit = std::mem::take(&mut pending);
             unit.push(ch);
             units.push(unit);
+            after_gap = false;
         } else if is_cjk_char(ch) || !(ch.is_alphanumeric() || ch == '\'') {
-            // CJK punctuation and ASCII punctuation attach to the current
-            // word, else to the unit before it, else wait for the next word.
+            // CJK punctuation and ASCII punctuation attach to the word they
+            // touch; after a gap (or at the start) they attach to the next
+            // word instead, and when touching a word they attach to it.
             if !current.is_empty() {
                 current.push(ch);
+            } else if after_gap || units.is_empty() {
+                pending.push(ch);
             } else if let Some(last) = units.last_mut() {
                 last.push(ch);
             } else {
@@ -529,6 +540,7 @@ pub(crate) fn word_units(text: &str) -> Vec<String> {
             }
         } else {
             current.push(ch);
+            after_gap = false;
         }
     }
     flush(&mut units, &mut current, &mut pending);
@@ -540,26 +552,48 @@ pub(crate) fn word_units(text: &str) -> Vec<String> {
     units
 }
 
-/// Characters that sit next to each other without a space in displayed text:
-/// CJK characters, CJK/fullwidth punctuation and ASCII punctuation (whisper
-/// emits ASCII `,`/`.` for Chinese, and "很好,我们" must not gain spaces).
-fn joins_without_space(ch: char) -> bool {
-    is_cjk_char(ch) || ch.is_ascii_punctuation()
+/// The kind of the nearest real character on one side of a word, skipping
+/// boundary ASCII punctuation and whitespace: `Some(true)` for CJK,
+/// `Some(false)` for any other character, `None` when the word has no
+/// non-punctuation character at all (a punctuation-only word).
+fn side_is_cjk(text: &str, from_end: bool) -> Option<bool> {
+    let mut chars: Vec<char> = text.chars().collect();
+    if from_end {
+        chars.reverse();
+    }
+    for ch in chars {
+        if ch.is_whitespace() || ch.is_ascii_punctuation() {
+            continue;
+        }
+        return Some(is_cjk_char(ch));
+    }
+    None
 }
 
-/// Joins word texts back into a sentence: no space between CJK neighbours
-/// (including punctuation around them), a space everywhere else.
+/// Joins word texts back into a sentence: no space only when the nearest
+/// real character on both sides is CJK (boundary ASCII punctuation and
+/// whitespace are looked through, so `很好` + `,` + `我们` / `好,` + `我们`
+/// stay tight, while `Hello.` + `(world)` and `我们` + `(world)` keep their
+/// space). Punctuation-only words attach to the previous output.
 pub(crate) fn join_words<'a>(words: impl IntoIterator<Item = &'a str>) -> String {
     let mut out = String::new();
-    let mut previous_joined = false;
+    let mut previous_cjk = false;
+    let mut has_word = false;
     for text in words {
-        let starts_joined = text.chars().next().is_some_and(joins_without_space);
-        let ends_joined = text.chars().last().is_some_and(joins_without_space);
-        if !out.is_empty() && !(previous_joined && starts_joined) {
-            out.push(' ');
+        match (side_is_cjk(text, false), side_is_cjk(text, true)) {
+            (Some(starts_cjk), Some(ends_cjk)) => {
+                if has_word && !(previous_cjk && starts_cjk) {
+                    out.push(' ');
+                }
+                out.push_str(text);
+                previous_cjk = ends_cjk;
+                has_word = true;
+            }
+            _ => {
+                // Punctuation/whitespace-only text: attach it where it is.
+                out.push_str(text);
+            }
         }
-        out.push_str(text);
-        previous_joined = ends_joined;
     }
     out
 }
@@ -658,6 +692,12 @@ mod tests {
         // Leading punctuation attaches to the next word, not a bare word.
         assert_eq!(word_units(",你好"), vec![",你", "好"]);
         assert_eq!(join_words([",", "你", "好"]), ",你好");
+        // A gap before punctuation: the punctuation belongs to the next word.
+        let words = split_words("Hello (world)", 0.0, 2.0);
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, vec!["Hello", "(world)"], "{texts:?}");
+        let plain = texts.join(" ");
+        assert_eq!(plain, "Hello (world)");
     }
 
     #[test]
@@ -678,9 +718,23 @@ mod tests {
         );
         // ASCII punctuation between CJK neighbours joins without spaces too.
         assert_eq!(join_words(["很", "好", ",", "我", "们"]), "很好,我们");
+        // Latin / mixed text keeps its spaces: boundary ASCII punctuation
+        // is looked through to the nearest real character on each side.
+        assert_eq!(join_words(["Hello.", "(world)"]), "Hello. (world)");
+        assert_eq!(join_words(["我们", "(world)"]), "我们 (world)");
+        assert_eq!(join_words(["Hello.", "我们"]), "Hello. 我们");
+        assert_eq!(join_words(["好,", "我们"]), "好,我们");
+        assert_eq!(join_words(["Hello", ",", "world"]), "Hello, world");
         // Leading/trailing punctuation never produces a punctuation-only unit.
         assert_eq!(word_units(",你好。"), vec![",你", "好。"]);
         assert!(word_units("...").is_empty());
+        // Punctuation after a gap starts the next word (`Hello (world)`).
+        assert_eq!(word_units("Hello (world)"), vec!["Hello", "(world)"]);
+        assert_eq!(
+            join_words(word_units("Hello (world)").iter().map(String::as_str)),
+            "Hello (world)"
+        );
+        assert_eq!(word_units("Hello. (world)"), vec!["Hello.", "(world)"]);
     }
 
     #[test]

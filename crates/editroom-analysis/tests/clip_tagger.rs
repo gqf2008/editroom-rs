@@ -13,6 +13,26 @@ use std::process::{Command, Output};
 
 use common::{scratch, shell_script};
 
+/// The script needs a `python3` interpreter; minimal/containerised Linux
+/// images may not have one, so the fixture tests skip (with a printed
+/// reason) instead of failing there.
+fn python3_available() -> bool {
+    match Command::new("python3").arg("--version").output() {
+        Ok(output) if output.status.success() => true,
+        Ok(output) => {
+            eprintln!(
+                "clip_tagger tests skipped: `python3 --version` failed with {}",
+                output.status
+            );
+            false
+        }
+        Err(error) => {
+            eprintln!("clip_tagger tests skipped: python3 not available: {error}");
+            false
+        }
+    }
+}
+
 fn script_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/analysis-clip-tagger.py")
 }
@@ -49,6 +69,9 @@ fn stderr(output: &Output) -> String {
 
 #[test]
 fn ffprobe_failure_is_reported_and_exits_non_zero() {
+    if !python3_available() {
+        return;
+    }
     let dir = scratch("clip-tagger-probe-fail");
     let media = dir.join("clip.wav");
     std::fs::write(&media, b"not really audio").expect("media");
@@ -80,6 +103,9 @@ fn ffprobe_failure_is_reported_and_exits_non_zero() {
 
 #[test]
 fn confirmed_audio_only_returns_empty_tags_and_exits_zero() {
+    if !python3_available() {
+        return;
+    }
     let dir = scratch("clip-tagger-audio-only");
     let media = dir.join("voice.wav");
     std::fs::write(&media, b"audio bytes").expect("media");
@@ -99,6 +125,9 @@ fn confirmed_audio_only_returns_empty_tags_and_exits_zero() {
 
 #[test]
 fn video_stream_without_extractable_frames_exits_non_zero() {
+    if !python3_available() {
+        return;
+    }
     let dir = scratch("clip-tagger-no-frames");
     let media = dir.join("clip.mp4");
     std::fs::write(&media, b"video bytes").expect("media");
