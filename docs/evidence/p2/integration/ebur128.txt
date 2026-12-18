@@ -4,8 +4,8 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'docs/evidence/p2/integration/composed.m
     minor_version   : 512
     compatible_brands: isomiso2avc1mp41
     encoder         : Lavf62.12.100
-  Duration: 00:00:02.40, start: 0.000000, bitrate: 430 kb/s
-  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 360x640, 225 kb/s, 30 fps, 30 tbr, 15360 tbn (default)
+  Duration: 00:00:02.40, start: 0.000000, bitrate: 439 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 360x640, 234 kb/s, 30 fps, 30 tbr, 15360 tbn (default)
     Metadata:
       handler_name    : VideoHandler
       encoder         : Lavc62.28.100 h264_videotoolbox
@@ -16,7 +16,7 @@ Stream mapping:
   Stream #0:1 (aac) -> ebur128:default
   ebur128:out0 -> Stream #0:0 (pcm_s16le)
   Stream #0:0 -> #0:1 (h264 (native) -> wrapped_avframe (native))
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.0999792  TARGET:-23 LUFS    M:-120.7 S:-120.7     I: -70.0 LUFS       LRA:   0.0 LU  FTPK: -15.1 -15.1 dBFS  TPK: -15.1 -15.1 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.0999792  TARGET:-23 LUFS    M:-120.7 S:-120.7     I: -70.0 LUFS       LRA:   0.0 LU  FTPK: -15.1 -15.1 dBFS  TPK: -15.1 -15.1 dBFS
 Output #0, null, to 'pipe:':
   Metadata:
     major_brand     : isom
@@ -30,30 +30,30 @@ Output #0, null, to 'pipe:':
     Metadata:
       encoder         : Lavc62.28.100 wrapped_avframe
       handler_name    : VideoHandler
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.199979   TARGET:-23 LUFS    M:-120.7 S:-120.7     I: -70.0 LUFS       LRA:   0.0 LU  FTPK:  -8.4  -8.4 dBFS  TPK:  -8.4  -8.4 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.299979   TARGET:-23 LUFS    M:-120.7 S:-120.7     I: -70.0 LUFS       LRA:   0.0 LU  FTPK:  -7.9  -7.9 dBFS  TPK:  -7.9  -7.9 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.399979   TARGET:-23 LUFS    M: -15.5 S:-120.7     I: -15.5 LUFS       LRA:   0.0 LU  FTPK:  -7.8  -7.8 dBFS  TPK:  -7.8  -7.8 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.499979   TARGET:-23 LUFS    M: -14.1 S:-120.7     I: -14.8 LUFS       LRA:   0.0 LU  FTPK:  -8.6  -8.7 dBFS  TPK:  -7.8  -7.8 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.599979   TARGET:-23 LUFS    M: -13.7 S:-120.7     I: -14.4 LUFS       LRA:   0.0 LU  FTPK:  -8.8  -8.8 dBFS  TPK:  -7.8  -7.8 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.699979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -14.2 LUFS       LRA:   0.0 LU  FTPK:  -8.5  -8.4 dBFS  TPK:  -7.8  -7.8 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.799979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -14.0 LUFS       LRA:   0.0 LU  FTPK:  -7.7  -7.7 dBFS  TPK:  -7.7  -7.7 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.899979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.9 LUFS       LRA:   0.0 LU  FTPK:  -7.4  -7.4 dBFS  TPK:  -7.4  -7.4 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 0.999979   TARGET:-23 LUFS    M: -13.4 S:-120.7     I: -13.9 LUFS       LRA:   0.0 LU  FTPK:  -7.3  -7.4 dBFS  TPK:  -7.3  -7.4 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.099979   TARGET:-23 LUFS    M: -13.4 S:-120.7     I: -13.8 LUFS       LRA:   0.0 LU  FTPK:  -7.1  -7.0 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.199979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.8 LUFS       LRA:   0.0 LU  FTPK:  -7.3  -7.5 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.299979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -7.1  -7.1 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.399979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -7.6  -7.4 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.499979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -7.3  -7.4 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.599979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.1  -8.2 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.699979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.3  -8.4 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.799979   TARGET:-23 LUFS    M: -13.7 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.7  -8.8 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.899979   TARGET:-23 LUFS    M: -13.7 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -9.0  -9.0 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 1.999979   TARGET:-23 LUFS    M: -13.8 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.3  -8.3 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 2.099979   TARGET:-23 LUFS    M: -14.1 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.8  -8.6 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 2.199979   TARGET:-23 LUFS    M: -14.9 S:-120.7     I: -13.8 LUFS       LRA:   0.0 LU  FTPK: -10.8 -10.8 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 2.299979   TARGET:-23 LUFS    M: -16.3 S:-120.7     I: -13.9 LUFS       LRA:   0.0 LU  FTPK: -15.6 -15.5 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] t: 2.399979   TARGET:-23 LUFS    M: -18.7 S:-120.7     I: -14.0 LUFS       LRA:   0.0 LU  FTPK: -21.2 -21.2 dBFS  TPK:  -7.1  -7.0 dBFS
-[Parsed_ebur128_0 @ 0x762cc21b00] Summary:
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.199979   TARGET:-23 LUFS    M:-120.7 S:-120.7     I: -70.0 LUFS       LRA:   0.0 LU  FTPK:  -8.4  -8.4 dBFS  TPK:  -8.4  -8.4 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.299979   TARGET:-23 LUFS    M:-120.7 S:-120.7     I: -70.0 LUFS       LRA:   0.0 LU  FTPK:  -7.9  -7.9 dBFS  TPK:  -7.9  -7.9 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.399979   TARGET:-23 LUFS    M: -15.5 S:-120.7     I: -15.5 LUFS       LRA:   0.0 LU  FTPK:  -7.8  -7.8 dBFS  TPK:  -7.8  -7.8 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.499979   TARGET:-23 LUFS    M: -14.1 S:-120.7     I: -14.8 LUFS       LRA:   0.0 LU  FTPK:  -8.6  -8.7 dBFS  TPK:  -7.8  -7.8 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.599979   TARGET:-23 LUFS    M: -13.7 S:-120.7     I: -14.4 LUFS       LRA:   0.0 LU  FTPK:  -8.8  -8.8 dBFS  TPK:  -7.8  -7.8 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.699979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -14.2 LUFS       LRA:   0.0 LU  FTPK:  -8.5  -8.4 dBFS  TPK:  -7.8  -7.8 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.799979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -14.0 LUFS       LRA:   0.0 LU  FTPK:  -7.7  -7.7 dBFS  TPK:  -7.7  -7.7 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.899979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.9 LUFS       LRA:   0.0 LU  FTPK:  -7.4  -7.4 dBFS  TPK:  -7.4  -7.4 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 0.999979   TARGET:-23 LUFS    M: -13.4 S:-120.7     I: -13.9 LUFS       LRA:   0.0 LU  FTPK:  -7.3  -7.4 dBFS  TPK:  -7.3  -7.4 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.099979   TARGET:-23 LUFS    M: -13.4 S:-120.7     I: -13.8 LUFS       LRA:   0.0 LU  FTPK:  -7.1  -7.0 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.199979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.8 LUFS       LRA:   0.0 LU  FTPK:  -7.3  -7.5 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.299979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -7.1  -7.1 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.399979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -7.6  -7.4 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.499979   TARGET:-23 LUFS    M: -13.5 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -7.3  -7.4 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.599979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.1  -8.2 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.699979   TARGET:-23 LUFS    M: -13.6 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.3  -8.4 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.799979   TARGET:-23 LUFS    M: -13.7 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.7  -8.8 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.899979   TARGET:-23 LUFS    M: -13.7 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -9.0  -9.0 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 1.999979   TARGET:-23 LUFS    M: -13.8 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.3  -8.3 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 2.099979   TARGET:-23 LUFS    M: -14.1 S:-120.7     I: -13.7 LUFS       LRA:   0.0 LU  FTPK:  -8.8  -8.6 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 2.199979   TARGET:-23 LUFS    M: -14.9 S:-120.7     I: -13.8 LUFS       LRA:   0.0 LU  FTPK: -10.8 -10.8 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 2.299979   TARGET:-23 LUFS    M: -16.3 S:-120.7     I: -13.9 LUFS       LRA:   0.0 LU  FTPK: -15.6 -15.5 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] t: 2.399979   TARGET:-23 LUFS    M: -18.7 S:-120.7     I: -14.0 LUFS       LRA:   0.0 LU  FTPK: -21.2 -21.2 dBFS  TPK:  -7.1  -7.0 dBFS
+[Parsed_ebur128_0 @ 0x7c2ec21b00] Summary:
 
   Integrated loudness:
     I:         -14.0 LUFS
@@ -67,5 +67,5 @@ Output #0, null, to 'pipe:':
 
   True peak:
     Peak:       -7.0 dBFS
-[out#0/null @ 0x762cc203c0] video:30KiB audio:452KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
-frame=   72 fps=0.0 q=-0.0 Lsize=N/A time=00:00:02.40 bitrate=N/A speed=99.7x elapsed=0:00:00.02    
+[out#0/null @ 0x7c2ec203c0] video:30KiB audio:452KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=   72 fps=0.0 q=-0.0 Lsize=N/A time=00:00:02.40 bitrate=N/A speed= 244x elapsed=0:00:00.00    

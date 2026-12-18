@@ -1,7 +1,7 @@
-# P2 Magic evidence (team/magic-parity) — 2026-12-18 15:52:41 +0800
+# P2 Magic evidence (team/magic-parity) — 2026-12-18 16:38:40 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity
-git rev-parse HEAD: 895b5b5fd6c299717625b6523314441cf333c7fa
-lock state: unlocked
+git rev-parse HEAD: 7bfc757ac25eb2f431a25cd3c8cb520536a8a0df
+lock state: locked
 rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
 cargo: cargo 1.100.0
 ffmpeg: ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers
@@ -27,463 +27,41 @@ done: /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/media
 $ cargo build -p editroom-app -j 2
 exit=0 (expected zero) stdout=0 bytes
 --- stderr ---
-   Compiling quote v1.0.47
-   Compiling memchr v2.8.4
-   Compiling serde_core v1.0.230
-   Compiling syn v3.0.10
-   Compiling syn v2.0.119
-   Compiling block2 v0.6.2
-   Compiling dispatch2 v0.3.1
-   Compiling synstructure v0.14.0
-   Compiling objc2-core-foundation v0.3.2
-   Compiling libm v0.2.16
-   Compiling stable_deref_trait v1.2.1
-   Compiling num-traits v0.2.19
-   Compiling serde_derive v1.0.230
-   Compiling zerofrom-derive v0.1.8
-   Compiling smallvec v1.16.6
-   Compiling yoke-derive v0.8.4
-   Compiling zerofrom v0.1.8
-   Compiling hashbrown v0.17.2
-   Compiling equivalent v1.0.3
-   Compiling foldhash v0.2.0
-   Compiling objc2-foundation v0.3.2
-   Compiling yoke v0.8.4
-   Compiling zerovec-derive v0.11.7
-   Compiling simd-adler32 v0.3.10
-   Compiling displaydoc v0.2.7
-   Compiling zerovec v0.11.9
-   Compiling serde_json v1.0.157
-   Compiling bytemuck_derive v1.12.1
-   Compiling rustc-hash v2.1.5
-   Compiling writeable v0.6.4
-   Compiling adler2 v2.0.1
-   Compiling crossbeam-utils v0.8.23
-   Compiling tinystr v0.8.5
-   Compiling serde v1.0.230
-   Compiling zerocopy v0.8.66
-   Compiling litemap v0.8.3
-   Compiling icu_locale_core v2.4.0
-   Compiling bytemuck v1.25.2
-   Compiling miniz_oxide v0.9.1
-   Compiling potential_utf v0.1.6
-   Compiling zerotrie v0.2.5
-   Compiling zerocopy-derive v0.8.66
-   Compiling num_cpus v1.17.0
-   Compiling semver v1.0.28
-   Compiling crc32fast v1.5.6
-   Compiling utf_types v1.0.0
-   Compiling utf8_iter v1.1.0
-   Compiling rustc_version v0.4.1
-   Compiling icu_provider v2.4.0
-   Compiling indexmap v2.15.0
-   Compiling log v0.4.35
-   Compiling pin-project-lite v0.2.19
-   Compiling arrayvec v0.7.9
-   Compiling futures-core v0.3.34
-   Compiling crossbeam-epoch v0.9.21
-   Compiling nom v7.1.3
-   Compiling icu_collections v2.4.0
-   Compiling uuid v1.29.3
-   Compiling version_check v0.9.5
-   Compiling futures-sink v0.3.34
-   Compiling icu_normalizer_data v2.4.0
-   Compiling crossbeam-deque v0.8.8
-   Compiling scopeguard v1.2.0
-   Compiling icu_properties_data v2.4.0
-   Compiling lock_api v0.4.14
-   Compiling slotmap v1.1.1
-   Compiling flate2 v1.1.11
-   Compiling cexpr v0.6.0
-   Compiling getrandom v0.3.4
-   Compiling rayon-core v1.13.0
-   Compiling bindgen v0.73.2
-   Compiling futures-channel v0.3.34
-   Compiling font-types v0.12.7
-   Compiling miniz_oxide v0.8.9
-   Compiling futures-macro v0.3.34
-   Compiling parking_lot_core v0.9.12
-   Compiling once_cell v1.21.4
-   Compiling float-cmp v0.9.0
-   Compiling futures-io v0.3.34
-   Compiling slab v0.4.12
-   Compiling futures-task v0.3.34
-   Compiling winnow v1.0.5
-   Compiling rustix v1.1.6
-   Compiling toml_parser v1.1.7+spec-1.1.0
-   Compiling futures-util v0.3.34
-   Compiling strict-num v0.1.1
-   Compiling read-fonts v0.41.0
-   Compiling ffmpeg-sys-next v9.1.1
-   Compiling icu_properties v2.4.0
-   Compiling icu_normalizer v2.4.0
-   Compiling toml_datetime v0.6.11
-   Compiling serde_spanned v0.6.9
-   Compiling polycool v0.4.0
-   Compiling fdeflate v0.3.7
-   Compiling toml_datetime v1.1.3+spec-1.1.0
-   Compiling serde_spanned v1.1.3
-   Compiling errno v0.3.15
-   Compiling either v1.19.0
-   Compiling winnow v0.7.15
-   Compiling objc-sys v0.3.5
-   Compiling weezl v0.1.12
-   Compiling arrayref v0.3.9
-   Compiling ttf-parser v0.25.1
-   Compiling zune-core v0.5.5
-   Compiling core-foundation-sys v0.8.7
-   Compiling anyhow v1.0.105
-   Compiling icu_locale_fallback_data v2.4.0
-   Compiling byteorder v1.5.1
-   Compiling percent-encoding v2.3.2
-   Compiling toml_write v0.1.2
-   Compiling ref-cast v1.0.27
-   Compiling quick-error v2.0.1
-   Compiling toml_writer v1.2.0+spec-1.1.0
-   Compiling toml v1.2.3+spec-1.1.0
-   Compiling toml_edit v0.22.27
-   Compiling form_urlencoded v1.2.3
-   Compiling core-foundation v0.10.1
-   Compiling zune-jpeg v0.5.17
-   Compiling tiny-skia-path v0.12.0
-   Compiling objc2-core-audio v0.3.2
-   Compiling png v0.18.1
-   Compiling kurbo v0.13.1
-   Compiling rand_core v0.9.5
-   Compiling idna_adapter v1.2.2
-   Compiling futures-executor v0.3.34
-   Compiling ppv-lite86 v0.2.21
-   Compiling half v2.7.1
-   Compiling pathfinder_simd v0.5.7
-   Compiling objc2-metal v0.3.2
-   Compiling num-integer v0.1.47
-   Compiling euclid v0.22.14
-   Compiling ref-cast-impl v1.0.27
-   Compiling foreign-types-macros v0.2.4
-   Compiling enumn v0.1.14
-   Compiling serde_derive_internals v0.30.0
-   Compiling memmap2 v0.9.12
-   Compiling color_quant v1.1.0
-   Compiling icu_segmenter_data v2.4.0
-   Compiling foreign-types-shared v0.3.1
-   Compiling heck v0.5.0
-   Compiling byteorder-lite v0.1.0
-   Compiling fastrand v2.5.0
-   Compiling unicode-segmentation v1.14.0
-   Compiling parking v2.2.1
-   Compiling bytes v1.12.2
-   Compiling gimli v0.34.1
-   Compiling cbindgen v0.28.0
-   Compiling tinyvec v1.13.3
-   Compiling siphasher v1.0.5
-   Compiling heapless v0.9.4
-   Compiling svgtypes v0.16.2
-   Compiling tempfile v3.27.0
-   Compiling schemars_derive v1.2.3
-   Compiling fontdb v0.24.0
-   Compiling addr2line v0.27.1
-   Compiling http v1.6.0
-   Compiling event-listener v5.4.2
-   Compiling convert_case v0.10.0
-   Compiling image-webp v0.2.5
-   Compiling foreign-types v0.5.0
-   Compiling gif v0.14.2
-   Compiling accesskit v0.24.1
-   Compiling rand_chacha v0.9.0
-   Compiling futures v0.3.34
-   Compiling parking_lot v0.12.5
-   Compiling idna v1.1.0
-   Compiling objc2-audio-toolbox v0.3.2
-   Compiling core-graphics-types v0.2.0
-   Compiling toml v0.8.23
-   Compiling embed-resource v3.0.12
-   Compiling hash32 v0.3.1
-   Compiling rayon v1.12.0
-   Compiling skrifa v0.44.0
-   Compiling harfrust v0.12.0
-   Compiling spin v0.9.9
-   Compiling simplecss v0.2.2
-   Compiling zune-inflate v0.2.55
-   Compiling roxmltree v0.21.3
-   Compiling object v0.40.0
-   Compiling aho-corasick v1.1.5
-   Compiling base64 v0.23.1
-   Compiling unicode-bidi v0.3.18
-   Compiling rustc-demangle v0.1.28
-   Compiling ryu v1.0.23
-   Compiling imagesize v0.15.0
-   Compiling pxfm v0.2.2
-   Compiling lebe v0.5.3
-   Compiling option-ext v0.2.0
-   Compiling xmlwriter v0.1.0
-   Compiling dyn-clone v1.0.20
-   Compiling unicode-vo v0.1.0
-   Compiling regex-syntax v0.8.12
-   Compiling heck v0.4.1
-   Compiling fax v0.2.7
-   Compiling thiserror v2.0.21
-   Compiling bit_field v0.10.4
-   Compiling data-url v0.3.2
-   Compiling pico-args v0.5.0
-   Compiling unicode-script v0.5.9
-   Compiling usvg v0.49.0
-   Compiling exr v1.74.3
-   Compiling tiff v0.11.3
-   Compiling regex-automata v0.4.19
-   Compiling schemars v1.2.3
-   Compiling transpose v0.2.3
-   Compiling dirs-sys v0.5.0
-   Compiling moxcms v0.8.2
-   Compiling serde_urlencoded v0.7.1
-   Compiling backtrace v0.3.77
-   Compiling ffmpeg-next v9.1.0
-   Compiling flume v0.12.0
-   Compiling gpui v0.3.0
-   Compiling icu_locale_fallback v2.4.0
-   Compiling core-graphics v0.24.0
-   Compiling objc2 v0.5.3
-   Compiling coreaudio-rs v0.14.2
-   Compiling url v2.5.9
-   Compiling rand v0.9.5
-   Compiling derive_more-impl v2.1.1
-   Compiling event-listener-strategy v0.5.4
-   Compiling http-body v1.1.0
-   Compiling strum_macros v0.28.0
-   Compiling lyon_geom v1.0.20
-   Compiling primal-check v0.3.4
-   Compiling tiny-skia v0.12.0
-   Compiling concurrent-queue v2.5.0
-   Compiling rgb v0.8.53
-   Compiling qoi v0.4.1
-   Compiling num-complex v0.4.6
-   Compiling objc2-core-graphics v0.3.2
-   Compiling smol_str v0.3.7
-   Compiling thiserror-impl v2.0.21
-   Compiling pin-project-internal v1.2.0
-   Compiling gpui_derive_refineable v0.3.0
-   Compiling profiling-procmacros v1.0.18
-   Compiling same-file v1.0.6
-   Compiling zed-font-kit v0.3.0
-   Compiling svg_fmt v0.4.5
-   Compiling jiff-core v0.1.8
-   Compiling web-time v1.1.0
-   Compiling async-task v4.8.0
-   Compiling gpui_scheduler v0.3.0
-   Compiling jiff v0.2.46
-   Compiling profiling v1.0.18
-   Compiling etagere v0.2.15
-   Compiling walkdir v2.5.1
-   Compiling cpal v0.18.2
-   Compiling gpui_refineable v0.3.0
-   Compiling pin-project v1.2.0
-   Compiling gpui_shared_string v0.3.0
-   Compiling objc2-quartz-core v0.3.2
-   Compiling rustfft v6.4.1
-   Compiling image v0.25.10
-   Compiling resvg v0.49.0
-   Compiling async-channel v2.5.0
-   Compiling lyon_path v1.0.19
-   Compiling derive_more v2.1.1
-   Compiling strum v0.28.0
-   Compiling gpui_http_client v0.3.0
-   Compiling icu_segmenter v2.4.0
-   Compiling pathfinder_geometry v0.5.1
-   Compiling objc2-foundation v0.2.2
-   Compiling core-text v21.0.0
-   Compiling gpui_sum_tree v0.3.0
-   Compiling dirs v6.0.0
-   Compiling gpui_platform_apple v0.3.0
-   Compiling regex v1.13.2
-   Compiling gpui_util v0.3.0
-   Compiling gpui-macros v0.3.0
-   Compiling objc2-core-video v0.3.2
-   Compiling itertools v0.14.0
-   Compiling taffy v0.16.1
-   Compiling spin v0.10.1
-   Compiling hashbrown v0.16.1
-   Compiling raw-window-handle v0.6.2
-   Compiling pollster v0.4.0
-   Compiling lazy_static v1.5.1
-   Compiling inventory v0.3.27
-   Compiling waker-fn v1.2.0
-   Compiling float-ord v0.3.2
-   Compiling seahash v4.1.0
-   Compiling accesskit_consumer v0.38.0
-   Compiling objc2-app-kit v0.2.2
-   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-media)
-   Compiling editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-audio)
-   Compiling owned_ttf_parser v0.25.1
-   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-project)
-   Compiling objc2-uniform-type-identifiers v0.3.2
-   Compiling objc2-core-text v0.3.2
-   Compiling objc2-security v0.3.2
-   Compiling link-section v0.19.5
-   Compiling linktime-proc-macro v0.2.3
-   Compiling ctor v1.0.15
-   Compiling ab_glyph v0.2.32
-   Compiling objc2-app-kit v0.3.2
    Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-export)
-   Compiling accesskit_macos v0.26.3
-   Compiling objc2-user-notifications v0.3.2
-   Compiling gpui_platform_macos v0.3.0
    Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-render)
    Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-editor)
-   Compiling gpui_platform v0.3.0
    Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 8m 30s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 12.13s
 --- end stderr ---
 
 ## build-magic
 $ cargo build -p editroom-magic -j 2
 exit=0 (expected zero) stdout=0 bytes
 --- stderr ---
-   Compiling zerofrom v0.1.8
-   Compiling stable_deref_trait v1.2.1
-   Compiling bindgen v0.73.2
-   Compiling yoke v0.8.4
-   Compiling zerovec v0.11.9
-   Compiling tinystr v0.8.5
-   Compiling writeable v0.6.4
-   Compiling litemap v0.8.3
-   Compiling icu_locale_core v2.4.0
-   Compiling potential_utf v0.1.6
-   Compiling zerotrie v0.2.5
-   Compiling icu_provider v2.4.0
-   Compiling icu_collections v2.4.0
-   Compiling ring v0.17.14
-   Compiling zeroize v1.9.2
-   Compiling rustls-pki-types v1.16.0
-   Compiling smallvec v1.16.6
-   Compiling icu_normalizer v2.4.0
-   Compiling serde v1.0.230
-   Compiling icu_properties v2.4.0
-   Compiling getrandom v0.2.17
-   Compiling untrusted v0.9.0
-   Compiling idna_adapter v1.2.2
-   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-project)
-   Compiling ffmpeg-sys-next v9.1.1
-   Compiling ffmpeg-next v9.1.0
-   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-media)
-   Compiling rustls v0.23.49
-   Compiling form_urlencoded v1.2.3
    Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-export)
-   Compiling idna v1.1.0
-   Compiling rustls-webpki v0.103.17
-   Compiling webpki-roots v1.0.12
-   Compiling once_cell v1.21.4
-   Compiling subtle v2.6.1
-   Compiling log v0.4.35
-   Compiling webpki-roots v0.26.11
    Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-render)
-   Compiling url v2.5.9
-   Compiling base64 v0.22.1
-   Compiling ureq v2.12.1
    Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-editor)
    Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-magic)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 1m 18s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 10.19s
 --- end stderr ---
 
 ## apple-local-clippy
 $ cargo clippy -p editroom-magic --features apple-local --all-targets -j 2 -- -D warnings
 exit=0 (expected zero) stdout=0 bytes
 --- stderr ---
-    Checking libc v0.2.191
-    Checking zerofrom v0.1.8
-    Checking stable_deref_trait v1.2.1
-    Checking objc2-encode v4.1.0
-    Checking objc2 v0.6.5
-    Checking yoke v0.8.4
-    Checking bitflags v2.13.2
-   Compiling cfg-if v1.0.5
-   Compiling memchr v2.8.4
-   Compiling libloading v0.8.9
-   Compiling nom v7.1.3
-    Checking zerovec v0.11.9
-   Compiling clang-sys v1.9.1
-   Compiling cexpr v0.6.0
-   Compiling bindgen v0.73.2
-    Checking num-traits v0.2.19
-   Compiling num_cpus v1.17.0
-    Checking block2 v0.6.2
-    Checking dispatch2 v0.3.1
-    Checking objc2-core-foundation v0.3.2
-    Checking tinystr v0.8.5
-    Checking objc2-foundation v0.3.2
-    Checking objc2-core-audio-types v0.3.2
-    Checking utf_types v1.0.0
-    Checking writeable v0.6.4
-    Checking litemap v0.8.3
-    Checking icu_locale_core v2.4.0
-    Checking utf8_iter v1.1.0
-    Checking objc2-core-audio v0.3.2
-    Checking serde_core v1.0.230
-    Checking num-integer v0.1.47
-    Checking zerotrie v0.2.5
-    Checking potential_utf v0.1.6
-    Checking icu_collections v2.4.0
-    Checking icu_provider v2.4.0
-    Checking objc2-audio-toolbox v0.3.2
-    Checking zeroize v1.9.2
-    Checking strength_reduce v0.2.4
-    Checking transpose v0.2.3
-    Checking rustls-pki-types v1.16.0
-    Checking coreaudio-rs v0.14.2
-    Checking icu_properties_data v2.4.0
-    Checking icu_normalizer_data v2.4.0
-    Checking zmij v1.0.23
-    Checking getrandom v0.4.4
-    Checking primal-check v0.3.4
-    Checking num-complex v0.4.6
-    Checking mach2 v0.6.0
-    Checking itoa v1.0.19
-    Checking smallvec v1.16.6
-    Checking dasp_sample v0.11.0
-    Checking serde_json v1.0.157
-    Checking cpal v0.18.2
-    Checking icu_normalizer v2.4.0
-    Checking serde v1.0.230
-    Checking rustfft v6.4.1
-    Checking uuid v1.29.3
-    Checking icu_properties v2.4.0
-    Checking getrandom v0.2.17
-    Checking untrusted v0.9.0
-    Checking ttf-parser v0.25.1
-    Checking owned_ttf_parser v0.25.1
-    Checking ring v0.17.14
-    Checking idna_adapter v1.2.2
-    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-project)
-    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-audio)
-    Checking percent-encoding v2.3.2
-    Checking ab_glyph_rasterizer v0.1.10
-    Checking ab_glyph v0.2.32
-    Checking form_urlencoded v1.2.3
-    Checking idna v1.1.0
-    Checking rustls-webpki v0.103.17
-    Checking webpki-roots v1.0.12
-    Checking subtle v2.6.1
-    Checking log v0.4.35
-    Checking once_cell v1.21.4
-    Checking rustls v0.23.49
-    Checking webpki-roots v0.26.11
-    Checking url v2.5.9
-    Checking base64 v0.22.1
-    Checking ureq v2.12.1
-   Compiling ffmpeg-sys-next v9.1.1
-   Compiling ffmpeg-next v9.1.0
-    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-media)
     Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-export)
     Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-render)
     Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-editor)
     Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-magic)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 30.55s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1.78s
 --- end stderr ---
 
 ## apple-local-test
 $ cargo test -p editroom-magic --features apple-local -j 2
-exit=0 (expected zero) stdout=6764 bytes
+exit=0 (expected zero) stdout=6845 bytes
 --- stderr ---
    Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-magic)
-    Finished `test` profile [optimized + debuginfo] target(s) in 33.80s
+    Finished `test` profile [optimized + debuginfo] target(s) in 11.52s
      Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/integration-parity/debug/build/editroom-magic/f05070eef1d6ae53/out/editroom_magic-f05070eef1d6ae53)
      Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/integration-parity/debug/build/editroom-magic/7162e27dd9ebf045/out/editroom_magic-7162e27dd9ebf045)
      Running tests/cli.rs (/Volumes/DataExt/tmp/cargo-targets/integration-parity/debug/build/editroom-magic/cf1703eade081317/out/cli-cf1703eade081317)
@@ -491,53 +69,53 @@ exit=0 (expected zero) stdout=6764 bytes
 --- end stderr ---
 --- stdout (first 48 lines) ---
 
-running 80 tests
-test brain::tests::a_chinese_range_prompt_reads_the_span_and_remove ... ok
-test brain::tests::grade_and_zoom_words_are_understood ... ok
+running 81 tests
 test brain::tests::chinese_request_reads_every_field ... ok
-test brain::tests::cannot_do_is_reported_not_guessed ... ok
+test brain::tests::a_chinese_range_prompt_reads_the_span_and_remove ... ok
 test brain::tests::english_request_reads_duration_frame_music_and_title ... ok
-test brain::tests::marker_remove_mute_loudness_and_freeze_parse ... ok
+test brain::tests::cannot_do_is_reported_not_guessed ... ok
+test brain::tests::grade_and_zoom_words_are_understood ... ok
 test brain::tests::split_time_is_not_taken_for_duration ... ok
-test brain::tests::named_assets_finds_mentions_and_file_names ... ok
 test cli::tests::apply_needs_save_or_export ... ok
+test brain::tests::marker_remove_mute_loudness_and_freeze_parse ... ok
+test brain::tests::named_assets_finds_mentions_and_file_names ... ok
 test cli::tests::contradicting_or_incomplete_flags_are_usage_errors ... ok
 test cli::tests::parse_args_reads_the_documented_flags ... ok
 test cli::tests::providers_list_has_local_and_keeps_remote_off_by_default ... ok
-test draft::tests::a_failing_step_leaves_the_document_untouched ... ok
 test draft::tests::a_blade_without_a_piece_id_for_a_named_clip_is_an_error ... ok
 test draft::tests::a_failed_edit_leaves_the_project_untouched_and_prechecks_place ... ok
+test draft::tests::a_failing_step_leaves_the_document_untouched ... ok
 test draft::tests::an_added_marker_on_top_of_an_existing_one_is_a_clear_error ... ok
 test draft::tests::a_plan_applies_atomically_and_undoes_in_one_step ... ok
-test apply::tests::a_title_place_type_and_fades_apply_and_undo_as_one_step ... ok
-test draft::tests::place_overwrites_and_blade_splits_with_pieces ... ok
-test apply::tests::supported_steps_apply_through_the_editor_as_one_undo_step ... ok
-test apply::tests::previously_unsupported_steps_apply_through_the_editor ... ok
-test draft::tests::trim_tail_then_remove_cuts_to_length ... ok
 test draft::tests::draft_undo_redo_walks_whole_calls ... ok
-test apply::tests::move_speed_ramp_freeze_transition_zoom_mute_relayout_inout_loudness_apply ... ok
 test draft::tests::fingerprint_ignores_ids_but_not_content ... ok
-test apply::tests::place_and_blade_map_the_plan_ids ... ok
+test draft::tests::trim_tail_then_remove_cuts_to_length ... ok
+test draft::tests::place_overwrites_and_blade_splits_with_pieces ... ok
 test history::tests::adding_puts_the_prompt_first_once_and_caps_at_20 ... ok
 test history::tests::the_default_path_honours_the_override ... ok
 test draft::tests::grade_look_transition_title_zoom_and_frame_land_in_the_document ... ok
-test history::tests::a_corrupt_history_file_is_reported ... ok
+test http::tests::a_real_http_error_status_is_returned_not_thrown ... ok
+test http::tests::chunked_responses_are_decoded ... ok
+test http::tests::https_urls_are_validated_and_routed_to_the_tls_client ... ok
 test http::tests::invalid_urls_and_headers_are_refused_before_connecting ... ok
 test http::tests::local_and_loopback_endpoints_are_recognised_and_metadata_is_not_local ... ok
-test http::tests::chunked_responses_are_decoded ... ok
-test ir::tests::a_non_finite_number_is_refused ... ok
-test http::tests::a_real_http_error_status_is_returned_not_thrown ... ok
-test ir::tests::a_plan_waiting_for_a_later_step_is_invalid ... ok
 test http::tests::post_json_sends_headers_and_reads_the_body ... ok
-test http::tests::https_urls_are_validated_and_routed_to_the_tls_client ... ok
+test ir::tests::a_non_finite_number_is_refused ... ok
+test ir::tests::a_plan_waiting_for_a_later_step_is_invalid ... ok
 test ir::tests::ease_curves_hit_their_ends ... ok
+test ir::tests::edits_round_trip_through_json ... ok
+test ir::tests::plan_round_trips_and_validates ... ok
 test ir::tests::seeded_random_is_repeatable ... ok
 test mentions::tests::a_chinese_span_does_not_panic_on_a_multibyte_look_back ... ok
 test mentions::tests::a_name_must_end_at_a_word_boundary ... ok
-test ir::tests::plan_round_trips_and_validates ... ok
 test mentions::tests::clip_marker_and_folder_mentions_are_found ... ok
 test mentions::tests::media_and_keyword_mentions_are_found ... ok
 test mentions::tests::pointers_sort_selection_and_read_range ... ok
+test mentions::tests::quoted_words_handles_every_quote_style ... ok
+test mentions::tests::spans_need_introducers_for_unit_times ... ok
+test mentions::tests::times_parse_clocks_and_units ... ok
+test planner::tests::a_chinese_range_remove_does_not_panic_and_removes_the_range ... ok
+test planner::tests::a_marker_mention_names_a_time_for_a_split_and_markers_parse ... ok
 --- end stdout ---
 
 == 3. base project: import 3 videos + music, append, save
@@ -546,24 +124,24 @@ $ /Volumes/DataExt/tmp/cargo-targets/integration-parity/debug/editroom-app --new
 exit=0 (expected zero) stdout=0 bytes
 --- stderr ---
 editroom-app: export   0%
-editroom-app: export   2%
-editroom-app: export  11%
-editroom-app: export  19%
-editroom-app: export  27%
-editroom-app: export  35%
-editroom-app: export  43%
-editroom-app: export  51%
-editroom-app: export  59%
-editroom-app: export  68%
-editroom-app: export  76%
-editroom-app: export  84%
-editroom-app: export  92%
+editroom-app: export   5%
+editroom-app: export  13%
+editroom-app: export  21%
+editroom-app: export  29%
+editroom-app: export  37%
+editroom-app: export  45%
+editroom-app: export  54%
+editroom-app: export  62%
+editroom-app: export  70%
+editroom-app: export  78%
+editroom-app: export  86%
+editroom-app: export  94%
 editroom-app: export  99%
 editroom-app: export 100%
-editroom-app: exported /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/base-export.mp4 (Reencode { video_encoder: "h264_videotoolbox" } strategy, 6.57s)
+editroom-app: exported /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/base-export.mp4 (Reencode { video_encoder: "h264_videotoolbox" } strategy, 6.42s)
 --- end stderr ---
 
-base.room sha256: 22974848bb21b1f39780bcc25c6a22421447e17a87280ce64d93fd804ff6d6a4
+base.room sha256: 73900ee3b8c074e0eed35a1390acda4e07de046052fcbf294844353c4d223f5a
 base.room: 1920x1080 fps=30.0 clips={'video': 3, 'audio': 4} assets=4
 base.room duration: 50.0
 == 4. full prompt: dry-run, then apply
@@ -575,25 +153,25 @@ exit=0 (expected zero) stdout=6665 bytes
   "changed": false,
   "mode": "dry-run",
   "preview": [
-    " 1. [Delete] Delete clip-a (18be9539), clip-a (aa79c006), clip-b (aee895b5), clip-b (d11de92f), clip-c (12c8d051), clip-c (c032b093), music (b025ffb7) (leave gap)",
+    " 1. [Delete] Delete clip-a (ed3b4496), clip-a (0526dc4e), clip-b (70be48f8), clip-b (a5959ecf), clip-c (685d42f3), clip-c (89fcc1ef), music (161c8427) (leave gap)",
     " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
     " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
-    " 4. [Dissolve] Add Dissolve (0.5s) into fa64d91a  (after: 2, 3)  (at: 0.64s)",
+    " 4. [Dissolve] Add Dissolve (0.5s) into 177fc5d5  (after: 2, 3)  (at: 0.64s)",
     " 5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)",
-    " 6. [Dissolve] Add Dissolve (0.5s) into d304d58f  (after: 5)  (at: 1.60s)",
+    " 6. [Dissolve] Add Dissolve (0.5s) into fa685593  (after: 5)  (at: 1.60s)",
     " 7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)",
-    " 8. [Dissolve] Add Dissolve (0.5s) into dc7a7658  (after: 7)  (at: 2.56s)",
+    " 8. [Dissolve] Add Dissolve (0.5s) into 4b1a8e29  (after: 7)  (at: 2.56s)",
     " 9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)",
-    "10. [Dissolve] Add Dissolve (0.5s) into 04e31b57  (after: 9)  (at: 3.52s)",
-    "11. [Fade out] Fade out 04e31b57 over 0.6s  (after: 10)  (at: 3.98s)",
+    "10. [Dissolve] Add Dissolve (0.5s) into 6edc4f50  (after: 9)  (at: 3.52s)",
+    "11. [Fade out] Fade out 6edc4f50 over 0.6s  (after: 10)  (at: 3.98s)",
     "12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s",
-    "13. [Trip] Type \"Trip\" into title 6155e8dd  (after: 12)  (at: 0.50s)",
-    "14. [Fade in] Fade in 6155e8dd over 0.4s  (after: 13)  (at: 0.80s)",
-    "15. [Fade out] Fade out 6155e8dd over 0.5s  (after: 14)  (at: 1.02s)",
+    "13. [Trip] Type \"Trip\" into title 48e6e6ab  (after: 12)  (at: 0.50s)",
+    "14. [Fade in] Fade in 48e6e6ab over 0.4s  (after: 13)  (at: 0.80s)",
+    "15. [Fade out] Fade out 48e6e6ab over 0.5s  (after: 14)  (at: 1.02s)",
     "16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
-    "17. [Fade in] Fade in c94aa79a over 0.3s  (after: 16)  (at: 0.50s)",
-    "18. [Fade out] Fade out c94aa79a over 0.8s  (after: 17)  (at: 0.72s)",
-    "19. [−2 dB] Set gain of c94aa79a to -2.0 dB  (after: 18)  (at: 0.94s)",
+    "17. [Fade in] Fade in 77df3074 over 0.3s  (after: 16)  (at: 0.50s)",
+    "18. [Fade out] Fade out 77df3074 over 0.8s  (after: 17)  (at: 0.72s)",
+    "19. [−2 dB] Set gain of 77df3074 to -2.0 dB  (after: 18)  (at: 0.94s)",
     "20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)"
   ],
   "prompt": "剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化",
@@ -606,7 +184,7 @@ exit=0 (expected zero) stdout=6665 bytes
       "index": 0,
       "label": "Delete",
       "perform_time": 0.14,
-      "preview": "Delete clip-a (18be9539), clip-a (aa79c006), clip-b (aee895b5), clip-b (d11de92f), clip-c (12c8d051), clip-c (c032b093), music (b025ffb7) (leave gap)"
+      "preview": "Delete clip-a (ed3b4496), clip-a (0526dc4e), clip-b (70be48f8), clip-b (a5959ecf), clip-c (685d42f3), clip-c (89fcc1ef), music (161c8427) (leave gap)"
     },
     {
       "after": [
@@ -621,27 +199,27 @@ exit=0 (expected zero) stdout=6665 bytes
     },
 --- end stdout ---
 
-base.room sha256 after dry-run: 22974848bb21b1f39780bcc25c6a22421447e17a87280ce64d93fd804ff6d6a4 (unchanged: yes)
+base.room sha256 after dry-run: 73900ee3b8c074e0eed35a1390acda4e07de046052fcbf294844353c4d223f5a (unchanged: yes)
 dry-run: mode=dry-run provider=local steps=20 changed=False
-   1. [Delete] Delete clip-a (18be9539), clip-a (aa79c006), clip-b (aee895b5), clip-b (d11de92f), clip-c (12c8d051), clip-c (c032b093), music (b025ffb7) (leave gap)
+   1. [Delete] Delete clip-a (ed3b4496), clip-a (0526dc4e), clip-b (70be48f8), clip-b (a5959ecf), clip-c (685d42f3), clip-c (89fcc1ef), music (161c8427) (leave gap)
    2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)
    3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)
-   4. [Dissolve] Add Dissolve (0.5s) into fa64d91a  (after: 2, 3)  (at: 0.64s)
+   4. [Dissolve] Add Dissolve (0.5s) into 177fc5d5  (after: 2, 3)  (at: 0.64s)
    5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)
-   6. [Dissolve] Add Dissolve (0.5s) into d304d58f  (after: 5)  (at: 1.60s)
+   6. [Dissolve] Add Dissolve (0.5s) into fa685593  (after: 5)  (at: 1.60s)
    7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)
-   8. [Dissolve] Add Dissolve (0.5s) into dc7a7658  (after: 7)  (at: 2.56s)
+   8. [Dissolve] Add Dissolve (0.5s) into 4b1a8e29  (after: 7)  (at: 2.56s)
    9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)
-  10. [Dissolve] Add Dissolve (0.5s) into 04e31b57  (after: 9)  (at: 3.52s)
-  11. [Fade out] Fade out 04e31b57 over 0.6s  (after: 10)  (at: 3.98s)
+  10. [Dissolve] Add Dissolve (0.5s) into 6edc4f50  (after: 9)  (at: 3.52s)
+  11. [Fade out] Fade out 6edc4f50 over 0.6s  (after: 10)  (at: 3.98s)
   12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s
-  13. [Trip] Type "Trip" into title 6155e8dd  (after: 12)  (at: 0.50s)
-  14. [Fade in] Fade in 6155e8dd over 0.4s  (after: 13)  (at: 0.80s)
-  15. [Fade out] Fade out 6155e8dd over 0.5s  (after: 14)  (at: 1.02s)
+  13. [Trip] Type "Trip" into title 48e6e6ab  (after: 12)  (at: 0.50s)
+  14. [Fade in] Fade in 48e6e6ab over 0.4s  (after: 13)  (at: 0.80s)
+  15. [Fade out] Fade out 48e6e6ab over 0.5s  (after: 14)  (at: 1.02s)
   16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s
-  17. [Fade in] Fade in c94aa79a over 0.3s  (after: 16)  (at: 0.50s)
-  18. [Fade out] Fade out c94aa79a over 0.8s  (after: 17)  (at: 0.72s)
-  19. [−2 dB] Set gain of c94aa79a to -2.0 dB  (after: 18)  (at: 0.94s)
+  17. [Fade in] Fade in 77df3074 over 0.3s  (after: 16)  (at: 0.50s)
+  18. [Fade out] Fade out 77df3074 over 0.8s  (after: 17)  (at: 0.72s)
+  19. [−2 dB] Set gain of 77df3074 to -2.0 dB  (after: 18)  (at: 0.94s)
   20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)
 ## full-apply
 $ /Volumes/DataExt/tmp/cargo-targets/integration-parity/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化' --apply --save /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic.room --json --history-file /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/history.json
@@ -652,25 +230,25 @@ exit=0 (expected zero) stdout=10786 bytes
   "export": null,
   "mode": "apply",
   "preview": [
-    " 1. [Delete] Delete clip-a (18be9539), clip-a (aa79c006), clip-b (aee895b5), clip-b (d11de92f), clip-c (12c8d051), clip-c (c032b093), music (b025ffb7) (leave gap)",
+    " 1. [Delete] Delete clip-a (ed3b4496), clip-a (0526dc4e), clip-b (70be48f8), clip-b (a5959ecf), clip-c (685d42f3), clip-c (89fcc1ef), music (161c8427) (leave gap)",
     " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
     " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
-    " 4. [Dissolve] Add Dissolve (0.5s) into 56d6a5f5  (after: 2, 3)  (at: 0.64s)",
+    " 4. [Dissolve] Add Dissolve (0.5s) into 99a207be  (after: 2, 3)  (at: 0.64s)",
     " 5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)",
-    " 6. [Dissolve] Add Dissolve (0.5s) into 2dd6d6b4  (after: 5)  (at: 1.60s)",
+    " 6. [Dissolve] Add Dissolve (0.5s) into c0370a55  (after: 5)  (at: 1.60s)",
     " 7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)",
-    " 8. [Dissolve] Add Dissolve (0.5s) into 4562782d  (after: 7)  (at: 2.56s)",
+    " 8. [Dissolve] Add Dissolve (0.5s) into b09217ad  (after: 7)  (at: 2.56s)",
     " 9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)",
-    "10. [Dissolve] Add Dissolve (0.5s) into 417da9ff  (after: 9)  (at: 3.52s)",
-    "11. [Fade out] Fade out 417da9ff over 0.6s  (after: 10)  (at: 3.98s)",
+    "10. [Dissolve] Add Dissolve (0.5s) into c1b8eebb  (after: 9)  (at: 3.52s)",
+    "11. [Fade out] Fade out c1b8eebb over 0.6s  (after: 10)  (at: 3.98s)",
     "12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s",
-    "13. [Trip] Type \"Trip\" into title 01b1f38b  (after: 12)  (at: 0.50s)",
-    "14. [Fade in] Fade in 01b1f38b over 0.4s  (after: 13)  (at: 0.80s)",
-    "15. [Fade out] Fade out 01b1f38b over 0.5s  (after: 14)  (at: 1.02s)",
+    "13. [Trip] Type \"Trip\" into title 969e92aa  (after: 12)  (at: 0.50s)",
+    "14. [Fade in] Fade in 969e92aa over 0.4s  (after: 13)  (at: 0.80s)",
+    "15. [Fade out] Fade out 969e92aa over 0.5s  (after: 14)  (at: 1.02s)",
     "16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
-    "17. [Fade in] Fade in 914f8516 over 0.3s  (after: 16)  (at: 0.50s)",
-    "18. [Fade out] Fade out 914f8516 over 0.8s  (after: 17)  (at: 0.72s)",
-    "19. [−2 dB] Set gain of 914f8516 to -2.0 dB  (after: 18)  (at: 0.94s)",
+    "17. [Fade in] Fade in 9fe8178a over 0.3s  (after: 16)  (at: 0.50s)",
+    "18. [Fade out] Fade out 9fe8178a over 0.8s  (after: 17)  (at: 0.72s)",
+    "19. [−2 dB] Set gain of 9fe8178a to -2.0 dB  (after: 18)  (at: 0.94s)",
     "20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)"
   ],
   "project": {
@@ -690,7 +268,7 @@ exit=0 (expected zero) stdout=10786 bytes
       {
         "duration": 2.0,
         "gain_db": 0.0,
-        "id": "7ab57dbd-ba3b-41f4-bbc7-1486a78949a9",
+        "id": "9d3ebd9b-dbdc-424a-970b-99ea68ea0151",
         "kind": "video",
         "linked": true,
         "name": "clip-a",
@@ -706,14 +284,14 @@ project: 1080x1920 fps=30.0 duration=10.000 clips=12
   last clip end: 10.000
 ## full-export
 $ /Volumes/DataExt/tmp/cargo-targets/integration-parity/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic.room --export /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic-full.mp4 --overwrite --json
-exit=0 (expected zero) stdout=804 bytes
+exit=0 (expected zero) stdout=805 bytes
 --- stderr ---
 editroom-magic: exporting /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic-full.mp4 …
 --- end stderr ---
 --- stdout (first 48 lines) ---
 {
   "export": {
-    "elapsed_seconds": 16.0104365,
+    "elapsed_seconds": 8.773171916,
     "output": {
       "duration": 10.0,
       "format": "mov,mp4,m4a,3gp,3g2,mj2",
@@ -767,24 +345,24 @@ avg_frame_rate=0/0
 duration=10.000000
 format_name=mov,mp4,m4a,3gp,3g2,mj2
 duration=10.000000
-size=836241
-bit_rate=668992
+size=860312
+bit_rate=688249
 --- end stdout ---
 
 full prompt export: mode=export strategy=reencode:h264_videotoolbox output=10.0s
 == 5. exportable prompt: apply, save, export mp4, ffprobe
 ## export-apply
 $ /Volumes/DataExt/tmp/cargo-targets/integration-parity/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐' --apply --save /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/export.room --export /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic.mp4 --overwrite --json --history-file /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/history.json
-exit=0 (expected zero) stdout=8522 bytes
+exit=0 (expected zero) stdout=8520 bytes
 --- stderr ---
 editroom-magic: exporting /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic.mp4 (11 clips) …
-editroom-magic: exported /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic.mp4 (15.31s)
+editroom-magic: exported /Volumes/DataExt/tmp/cargo-targets/integration-parity/magic-evidence/magic.mp4 (8.02s)
 --- end stderr ---
 --- stdout (first 48 lines) ---
 {
   "changed": true,
   "export": {
-    "elapsed_seconds": 15.305923791,
+    "elapsed_seconds": 8.01548275,
     "output": {
       "duration": 10.0,
       "format": "mov,mp4,m4a,3gp,3g2,mj2",
@@ -816,17 +394,17 @@ editroom-magic: exported /Volumes/DataExt/tmp/cargo-targets/integration-parity/m
   },
   "mode": "apply",
   "preview": [
-    " 1. [Delete] Delete clip-a (18be9539), clip-a (aa79c006), clip-b (aee895b5), clip-b (d11de92f), clip-c (12c8d051), clip-c (c032b093), music (b025ffb7) (leave gap)",
+    " 1. [Delete] Delete clip-a (ed3b4496), clip-a (0526dc4e), clip-b (70be48f8), clip-b (a5959ecf), clip-c (685d42f3), clip-c (89fcc1ef), music (161c8427) (leave gap)",
     " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
     " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
     " 4. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 1)  (at: 0.14s)",
     " 5. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 1)  (at: 0.14s)",
     " 6. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 1)  (at: 0.14s)",
-    " 7. [Fade out] Fade out 047bca42 over 0.6s  (after: 6)  (at: 0.64s)",
+    " 7. [Fade out] Fade out dfde0049 over 0.6s  (after: 6)  (at: 0.64s)",
     " 8. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
-    " 9. [Fade in] Fade in 7f85e641 over 0.3s  (after: 8)  (at: 0.50s)",
-    "10. [Fade out] Fade out 7f85e641 over 0.8s  (after: 9)  (at: 0.72s)",
-    "11. [−2 dB] Set gain of 7f85e641 to -2.0 dB  (after: 10)  (at: 0.94s)",
+    " 9. [Fade in] Fade in eb440947 over 0.3s  (after: 8)  (at: 0.50s)",
+    "10. [Fade out] Fade out eb440947 over 0.8s  (after: 9)  (at: 0.72s)",
+    "11. [−2 dB] Set gain of eb440947 to -2.0 dB  (after: 10)  (at: 0.94s)",
     "12. [Frame] Set frame to 1080×1920  (after: 2, 3, 4, 5, 7, 11)  (at: 1.18s)"
   ],
 --- end stdout ---
@@ -851,8 +429,8 @@ avg_frame_rate=0/0
 duration=10.000000
 format_name=mov,mp4,m4a,3gp,3g2,mj2
 duration=10.000000
-size=638526
-bit_rate=510820
+size=657312
+bit_rate=525849
 --- end stdout ---
 
 == 6. prompt history

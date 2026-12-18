@@ -1,5 +1,5 @@
 # editroom-mcp smoke evidence
-# HEAD 895b5b5 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
+# HEAD 7bfc757 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
 # reproduce: scripts/mcp-smoke.sh
 # client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
 # server: editroom-mcp --http new --port 0 --save <work>/autosave.room
@@ -64,6 +64,7 @@
 #   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call move_clips -> ok
 #   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call get_clip -> ok
 #   editroom-mcp: tools/call duplicate -> ok
 #   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call detach_audio -> ok
@@ -82,6 +83,8 @@
 #   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call set_effects -> ok
 #   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_effects -> ok
+#   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call set_speed_ramp -> ok
 #   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call reverse_clip -> ok
@@ -89,6 +92,23 @@
 #   editroom-mcp: tools/call add_track -> ok
 #   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call set_sequence -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_transform -> error: unknown argument `bogus` for tool `set_transform`; allowed arguments: clip_id, focus_x, focus_y, from_focus_x, from_focus_y, remove, reset, scale, x, x_from, x_
+#   editroom-mcp: tools/call set_effects -> error: unknown field `sparkle` in grain; allowed: remove, on, amount, size, roughness, chroma
+#   editroom-mcp: tools/call set_grade -> error: No look called NoSuchLook. list_looks has the built-in ones.
+#   editroom-mcp: tools/call set_grade -> error: No file at /nonexistent/x.cube.
+#   editroom-mcp: tools/call set_transform -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_effects -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_text -> error: duration 0.001s is shorter than the minimum clip length 0.033333s
+#   editroom-mcp: tools/call add_track -> ok
 #   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call add_clip -> ok
 #   editroom-mcp: tools/call undo -> ok
@@ -222,6 +242,7 @@ PASS undo move_clip
 PASS move_clips moves clips
 PASS move_clips changes the project
 PASS undo move_clips
+PASS get right video clip
 PASS duplicate copies a clip
 PASS duplicate reports a change
 PASS undo duplicate
@@ -249,6 +270,9 @@ PASS undo set_transform
 PASS set_effects sets grain
 PASS set_effects reports a change
 PASS undo set_effects
+PASS set_effects sets the equalizer
+PASS set_effects reports a change
+PASS undo set_effects
 PASS set_speed_ramp sets a ramp
 PASS set_speed_ramp reports a change
 PASS undo set_speed_ramp
@@ -261,6 +285,29 @@ PASS undo add_track
 PASS set_sequence resizes
 PASS set_sequence reports a change
 PASS undo set_sequence
+PASS set_transform rejects unknown arguments
+PASS set_effects rejects unknown effect fields
+PASS set_grade rejects unknown look names
+PASS set_grade rejects a missing .cube file
+PASS set_transform with zoom and pan
+PASS set_transform zoom/pan land on the typed transform
+PASS undo zoom transform
+PASS set_effects reports unsupported renderer effects
+PASS unsupported_effects lists grain
+PASS undo grain
+PASS V1 clips before title
+PASS add_text adds a default title above V1
+PASS default add_text picks a track above V1
+PASS V1 clips after title
+PASS default add_text does not trim V1
+PASS second default title takes another free track
+PASS second default title uses a different track
+PASS undo second title
+PASS undo first title
+PASS add_text rejects a sub-frame duration
+PASS add_track with a label is one undo step
+PASS add_track label applies in the same undo step
+PASS undo labelled track
 PASS add_clip at an arbitrary start
 PASS add_clip places at start 7.0
 PASS undo placed add_clip
@@ -293,4 +340,4 @@ PASS stdio export finishes and writes stdio-out.mp4
 PASS stdio project has 4 clips and 1 marker
 PASS stdio bridge exits 0 on EOF
 PASS stdio stderr carries the startup log, stdout stayed protocol-only
-MCP SMOKE OK: 183 checks passed
+MCP SMOKE OK: 210 checks passed

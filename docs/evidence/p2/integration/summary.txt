@@ -1,14 +1,14 @@
 timeline duration: 2.400s
 ffmpeg args: 34
 strategy: reencode:h264_videotoolbox
-elapsed: 6518.0 ms
-bytes: 129274
+elapsed: 3095.8 ms
+bytes: 131897
 audio frames: 115200
 audio normalized: true
 audio gain_db: 1.58
 audio limit_db: Some(-1.5)
 audio before: -15.58 LUFS, true peak -8.57 dBTP
 audio after: -14.00 LUFS, true peak -6.99 dBTP
-mean_abs_diff: 2.1202
+mean_abs_diff: 2.0267
 threshold: 14.0
 verdict: PASS

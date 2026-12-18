@@ -144,13 +144,14 @@ ffmpeg 成功后才原子 rename；失败/取消/回调 panic 由 `editroom-rend
 `docs/evidence/p2/integration/`（由 `CARGO_JOBS=2 scripts/p2-integration-evidence.sh` 生成，exit 0）：
 
 - 场景（`crates/editroom-editor/examples/integration_evidence.rs`）：序列 640×360@30；V1 clip-a `clip-a.mp4`（0–1.4 s，source 0.5，`warm_print.cube` look + 曝光 0.35/对比 10/饱和 15/色温 6）经 Smooth dissolve 0.5 s 到 clip-b（`clip-b.mp4`，source 0.5，Golden hour look 0.8）；V2 `overlay.mov`（ProRes 4444 `yuva444p10le`，50 % 红）；V3 标题 `Editroom · Integration`（Helvetica 粗体，72，描边 6，阴影 10/5）；A2 `music.m4a` 0–2.4 s（增益 −6 dB、fade 0.2/0.4、EQ bass +2/treble +1）。导出：vertical 9:16 → 360×640，−14 LUFS，−1.5 dBTP，mp4，`h264_videotoolbox` + `aac`。
-- `ffprobe.txt`：h264 360×640 yuv420p **30/1 fps**，`nb_read_frames=72`，duration **2.400000**；aac 48 kHz stereo 2.400 s；size 129274 bytes。
+- `ffprobe.txt`：h264 360×640 yuv420p **30/1 fps**，`nb_read_frames=72`，duration **2.400000**；aac 48 kHz stereo 2.400 s；size 131897 bytes。
 - `ebur128.txt`（`ffmpeg -filter_complex ebur128=peak=true`）：**Integrated I = −14.0 LUFS**（最终摘要行），`Peak: −7.0 dBFS`。
   口径说明：混音后 DSP 报告（`summary.txt`）：归一化前 −15.58 LUFS / true peak −8.57 dBTP → 增益 +1.58 dB → −14.00 LUFS（limiter ceiling −1.5 dBTP 已启用但信号峰值仅 −6.99 dBTP，未触限幅）。
 - `compare.txt`：t=1.10 s（dissolve 中点）`render_preview_at` 的 640×360 帧经同一 `reframe_centered(360×640, 0.5, 0.5)` 与 `composed.mp4` 抽帧比较：
-  **mean abs diff = 2.1202 / 255**（阈值 14，PASS）。口径：导出为 H.264 有损编码 + VT 编码器 yuv420p 色彩转换；预览是同一合成器的 BGRA 直接帧。
-- `frame_direct_1.10s.png`（360×640，预览 reframe 后）与 `frame_export_1.10s.png`（从 composed.mp4 抽取）入库；`composed.mp4`（129 KB）入库；`summary.txt`/`warm_print.cube` 入库。
-- MCP 证据：`docs/evidence/p2/mcp/mcp.log`（183 checks PASS，旧 137 项基础上改为新工具成功/错误断言，HEAD 由脚本注入为代码提交 `18fc2d0`）。
+  **mean abs diff = 2.0267 / 255**（阈值 14，PASS）。口径：导出为 H.264 有损编码 + VT 编码器 yuv420p 色彩转换；预览是同一合成器的 BGRA 直接帧。
+- `summary.txt`（本次重跑，评审修复后）：`elapsed 3095.8 ms`、`bytes 131897`（同时机器上有并行负载，仅作量级参考）。
+- `frame_direct_1.10s.png`（360×640，预览 reframe 后）与 `frame_export_1.10s.png`（从 composed.mp4 抽取）入库；`composed.mp4`（132 KB）入库；`summary.txt`/`warm_print.cube` 入库。
+- MCP 证据：`docs/evidence/p2/mcp/mcp.log`（**210 checks PASS**，HEAD 由脚本注入为评审修复代码提交 `7bfc757`）。
 - Magic 证据：`docs/evidence/p2/magic/` 由 `scripts/magic-evidence.sh` 重建（完整提示词导出成功 + `ffprobe-full.txt` + 重新生成的 REPORT.md）。
 - 门禁日志：`docs/evidence/p2/integration/gates/`（`LOG_DIR=docs/evidence/p2/integration/gates scripts/gates.sh`，见 §8）。
 
@@ -176,9 +177,9 @@ ffmpeg 成功后才原子 rename；失败/取消/回调 panic 由 `editroom-rend
 `build=0 (252s) test=0 (136s) clippy=0 (112s) fmt=0 (1s) build-evidence=0 (134s) clippy-evidence=0 (11s) api-snapshot=0 (0s)
 dup-ledger=0 (0s) dup-selftest=0 (0s) demo-media=0 (6s) smoke=0 (3s)`；`gates/summary.txt` 记录该 HEAD 与未提交文件数 0
 （门禁日志与本节回填随后的文档提交不改源码）。另单跑：
-`cargo test -p editroom-editor --test integration`（9 tests）、`cargo test -p editroom-render`（108 lib + 2 parity + 1 doc）、
-`cargo test -p editroom-magic`（79 lib + 7 cli）、`cargo test -p editroom-mcp`（53）、
-`MCP_SMOKE_LOG=docs/evidence/p2/mcp/mcp.log CARGO_JOBS=2 scripts/mcp-smoke.sh`（183 checks PASS）、
+`cargo test -p editroom-editor --test integration`（10 tests）、`cargo test -p editroom-render`（110 lib + 2 parity + 1 doc）、
+`cargo test -p editroom-magic`（80 lib + 7 cli）、`cargo test -p editroom-mcp`（54：40 lib + flow 1 + http 9 + stdio 4）、
+`MCP_SMOKE_LOG=docs/evidence/p2/mcp/mcp.log CARGO_JOBS=2 scripts/mcp-smoke.sh`（210 checks PASS）、
 `CARGO_JOBS=2 scripts/p2-integration-evidence.sh`（exit 0）、`CARGO_JOBS=2 scripts/magic-evidence.sh`（见 magic.log / REPORT）。
 
 ## 9. 未验证 / 剩余风险
