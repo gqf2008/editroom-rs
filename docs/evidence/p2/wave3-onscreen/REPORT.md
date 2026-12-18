@@ -51,13 +51,15 @@
 命令（`EDITROOM_APP` 指向先构建好的 evidence 二进制；`CARGO_JOBS=2`）：
 
 ```bash
-CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/onscreen4-6f2376fc \
 EDITROOM_APP=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app \
 CARGO_JOBS=2 scripts/onscreen-capture.sh docs/evidence/p2/wave3-onscreen/shots
 # 退出码 0；ONSCREEN-CAPTURE OK: 6 shots
 ```
 
-evidence 构建：`cargo build -p editroom-app --features evidence -j 2` rc=0（`logs/build.log`）。
+注：设置了 `EDITROOM_APP` 时脚本不构建、也不使用 `CARGO_TARGET_DIR`（未设置 `EDITROOM_APP` 时脚本才用
+`scripts/lib/target-dir.sh` 算出的 worktree target `onscreen4-6f2376fc` 做 evidence 构建）。本次 app 二进制是提前在
+worktree 里用共享 target 构建的：`CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
+cargo build -p editroom-app --features evidence -j 2` rc=0（`logs/build.log`，二进制时间 00:53）。
 工程由 app 自己的 CLI 从 `.media` 真实素材创建并保存（不是 `--demo` 壳）：`shots/real-media.room`
 （4 个媒体引用：`clip-a.mp4`、`clip-b.mp4`、`clip-c.mov`、`music.m4a`；标记 `2:Intro`）。
 `shots/capture.log` 记录每张图的窗口 id、onscreen、bounds、PNG 大小；`logs/shots-verify.log` 记录 `sips` 尺寸、
@@ -66,8 +68,8 @@ evidence 构建：`cargo build -p editroom-app --features evidence -j 2` rc=0（
 | 文件（`shots/`） | 状态 | 窗口 id / bounds (pt) | PNG 尺寸 / 字节 | YAVG | 画面 |
 | --- | --- | --- | --- | ---: | --- |
 | `01_editor_paused.png` | paused @ 2.00 s | 66403 · 1470×923+0+33 | 2940×1846 / 550,984 | 65.11 | 真实 editor：媒体库、预览（clip-a testsrc 帧）、时间线、标记 Intro |
-| `02_playing.png` | `--play` 播放中 | 66412 · 1472×925+-1+32 | 2940×1846 / 560,944 | 65.09 | 播放中（暂停图标、播放头 ~6.1 s、解码统计行） |
-| `02b_playing_later.png` | 1 s 后 | 同上 | 2940×1846 / 564,242 | 64.74 | 播放中，帧与播放头前进（~7.2 s） |
+| `02_playing.png` | `--play` 播放中 | 66412 · 1472×925+-1+32 | 2940×1846 / 560,944 | 65.09 | 播放中（暂停图标、播放头 6.40 s = 时间码 00:00:06:12，按 30 fps 记 6 + 12/30 s；解码统计行） |
+| `02b_playing_later.png` | 1 s 后 | 同上 | 2940×1846 / 564,242 | 64.74 | 播放中，帧与播放头前进（7.57 s = 时间码 00:00:07:17，按 30 fps 记 7 + 17/30 s） |
 | `03_export_panel.png` | `command export` | 66421 · 1470×923+0+33 | 2940×1846 / 580,715 | 58.90 | Export 面板（路径、Format/Resolution/Quality/Loudness、Start/Close） |
 | `04_magic_panel.png` | `prompt …` | 66430 · 1470×923+0+33 | 2940×1846 / 630,449 | 49.66 | Magic 面板：prompt、provider 行、计划 `[1] Add marker "Intro" at 5s` |
 | `05_graded.png` | select+grade+look | 66439 · 1470×923+0+33 | 2940×1846 / 583,362 | 66.82 | Inspector 选中 clip-a：Look=Golden hour、Exposure +0.80、预览已调色 |
@@ -75,10 +77,17 @@ evidence 构建：`cargo build -p editroom-app --features evidence -j 2` rc=0（
 每张 YMAX=235 / YMIN=16（非空白、非全黑、非占位图）。原始日志与脚本文件：`shots/capture.log`、`shots/*.app.log`、
 `shots/*.txt`、`shots/real-media.room`、`shots/build-project.out`。
 
+注（尺寸口径）：`CGWindow` bounds 报的是 1472×925 pt（部分轮次 1470×923 pt），比 `screencapture -o`（不含窗口阴影）
+截到的内容 1470×923 pt @2x → 2940×1846 px 大约大 1 pt（= 2 px），属于窗口边界含阴影/标题栏取整的差异。
+
 **过程说明（如实记录）**：修复后第二次运行（01:05，同命令同二进制）6 张都拿到，但 01 与 03 的画面状态与命令行不符
 （01 显示 0:41:08 且预览黑；03 显示 0:16:18 且没有 Export 面板），02 字节也与后一轮不同；同命令 01:07 重跑得到与命令行
-一致的画面（01 字节数与手工同参抓图 550,984 B 相同；04/05 两轮字节相同）。01:05 那轮的原因未定位，其 PNG 未入库，
-三轮原文都保留在 `shots/capture.log`（另有 `logs/onscreen-capture-attempt1.log`）。入库的是 01:07 这一轮。
+一致的画面（01 字节数与手工同参抓图 550,984 B 相同；04/05 两轮字节相同）。01:05 那轮的原因未定位，其 01/03 两张异常
+PNG 已入库到 `logs/abnormal-run3/` 供复核：`01_editor_paused.png` 381,255 B sha256
+`b5d15a5609ae767691f2bbba383f6aeded4ed914e497685d9e258eff473d0403`、`03_export_panel.png` 380,544 B sha256
+`f7710464ffe395f56bd64c6032383d16660a87af52bad5b8cd7111f96812edd6`（均 2940×1846，YAVG 36.60 / 36.59；
+校验与 01:05 轮 capture.log 原文在 `logs/abnormal-run3/verify.log`）；三轮 capture.log 原文都在 `shots/capture.log`
+（另有 `logs/onscreen-capture-attempt1.log`）。入库到 `shots/` 的是 01:07 这一轮。
 
 ## 2. 真上屏 present 帧率（Spike A，解锁会话）
 
@@ -111,8 +120,8 @@ SPIKE_JOBS=2 SPIKE_RESULTS_DIR=docs/evidence/p2/wave3-onscreen/logs/spike-a spik
 
 读法：
 
-- **按片源帧率的真实上屏播放（realtime）四档都稳在 30.0 fps**（12 s 内 360 个不同帧；`received=423` 是解码侧总量，
-  `dropped=2`）。CPU 是进程级（整机 1000%）：1080p 约 28–30%（每显示一帧进程 CPU 9.2–9.8 ms），
+- **按片源帧率的真实上屏播放（realtime）四档都稳在 30.0 fps**（12 s 测量窗口内 `shown=360`、`dropped=2`；
+  `received=423` 是 UI 侧收到总量，含 2 s 预热与收尾）。CPU 是进程级（整机 1000%）：1080p 约 28–30%（每显示一帧进程 CPU 9.2–9.8 ms），
   4K30 约 100–113%（每帧 33.3–37.7 ms），其中解码线程整个生命周期占 16.2–16.7%。
 - **显示器刷新是 60 Hz**（`refresh_hz=60.0`）；`max`（能画多快画多快）1080p 做到 60.0 fps，
   4K 只到 58.4–58.5 fps（12 s 丢了 645–688 帧里的多数，shown 701/702/720），CPU 545–636%、每帧进程 CPU 93–109 ms ——
@@ -204,7 +213,8 @@ live 行要点（`beeps-wav`，60.00 s，3600 帧 = 60 Hz 刷新每一拍一帧�
   未测屏幕上真实看到的那一帧延迟。
 - **数值稳定性**：Spike A/B 每个 live 运行只跑 1 次 12 s / 60 s，且机器非空载（其他会话进程，load 2.8–5.7）；
   没有做重复轮次的出入统计。
-- **截图 01:05 轮次异常**：见 §1.2 的过程说明（原因未定位；入库轮次 01:07 已验证）。
+- **截图 01:05 轮次异常**：见 §1.2 的过程说明；两张异常 PNG 与 sha256/signalstats 在 `logs/abnormal-run3/`（原因未定位，
+  触发条件未知；跟踪见 `docs/issues/README.md` issue 12；入库轮次 01:07 已验证）。
 - **未跑全量门禁（`scripts/gates.sh`）**：本分支没有改 Rust 代码（只改 `scripts/onscreen-capture.sh` 与
   `docs/` 文档/证据），在 worktree 做了脚本语法、索引门禁与 fmt 检查（见提交说明）；合并前仍应由 Leader 在 main 上跑全量门禁。
 

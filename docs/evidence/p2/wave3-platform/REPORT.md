@@ -177,6 +177,8 @@ implemented for this platform")`，只有 macOS 平台与 test 平台实现）�
   spikes/b-audio-sync/run_all.sh             # live
   ```
   （同时需给运行进程授予「屏幕录制」权限——19:09 解锁时曾得到 1000×1000 占位图，见 `onscreen-capture-attempt.log`。）
+  （**2026-12-19 更正**：见下方更新块与 `docs/evidence/p2/wave3-onscreen/REPORT.md` §0/§1——1000×1000 不是权限占位图；
+  测量时默认输出是 ToDesk Virtual Audio。）
 
 > **2026-12-19 更新（`team/onscreen4`）**：解锁会话已跑完，证据在 `docs/evidence/p2/wave3-onscreen/REPORT.md`。
 > 6 张真实 editor 窗口 PNG（2940×1846，`shots/`）；Spike A `realtime` 30.0 fps（1080p/4K）、`max` 1080p 60.0 / 4K 58.4–58.5 fps、
@@ -212,6 +214,7 @@ implemented for this platform")`，只有 macOS 平台与 test 平台实现）�
 - **真上屏截屏**：`scripts/onscreen-capture.sh` 已写（真实窗口、非 `--demo`、非离屏），在**已解锁**会话（`CGSSessionScreenIsLocked` 不存在）中实跑一次（`onscreen-capture-attempt.log`）：
   - 工程由真实媒体经 app CLI 建立并保存成功（`real-media.room`，4 素材）；
   - 01/02 截图得到 **1000×1000 占位图**（macOS Screen Recording 权限未授予该进程时的典型结果），03/04 窗口找不到（`screencapture -l` 报 `could not create image from window`）；
+    （**2026-12-19 更正**：1000×1000 / 21,435 B 是 GPUI 500×500 pt 辅助窗口的真截图，不是权限占位图；见 `docs/evidence/p2/wave3-onscreen/REPORT.md` §0/§1。）
   - 结论：本会话未取得真实 editor 窗口上屏截图；需给终端/运行进程授予「屏幕录制」权限后在解锁会话重跑本脚本。**未验证**。
 - **真上屏 present 帧率 / 可听设备时钟音画同步**：未做（同受截屏/上屏验证环境限制；`docs/evidence/p2/e2e/playback.*` 为 `silent:true` 墙钟口径）。
 - **Linux（colima 一次性环境）**：WIP 阶段已用 `COLIMA_HOME=/Volumes/DataExt/tmp/colima` 启动并构建镜像（外盘 9.4G，单会话中已 `colima stop`）；容器内 FFmpeg 8.x LGPL 构建、workspace build/test/clippy、Xvfb smoke 均**未跑完**；`scripts/linux-verify.sh` 的 colima 模式待续。
