@@ -3476,7 +3476,7 @@ impl Engine {
             });
             match final_result {
                 Some(Ok((strategy, elapsed, ffprobe, audio))) => {
-                    return Ok(self.finish_export_ok(
+                    let mut payload = self.finish_export_ok(
                         &target,
                         strategy,
                         elapsed,
@@ -3484,7 +3484,9 @@ impl Engine {
                         audio,
                         loudness,
                         Some("completed before cancellation took effect"),
-                    ));
+                    );
+                    payload["settings"] = settings_echo.clone();
+                    return Ok(payload);
                 }
                 Some(Err(message)) => {
                     let cancelled = message.to_lowercase().contains("cancel");
@@ -3535,8 +3537,10 @@ impl Engine {
         match job.wait() {
             Ok(report) => {
                 let (strategy, elapsed, ffprobe, audio) = report_parts(report);
-                Ok(self
-                    .finish_export_ok(&target, strategy, elapsed, ffprobe, audio, loudness, None))
+                let mut payload = self
+                    .finish_export_ok(&target, strategy, elapsed, ffprobe, audio, loudness, None);
+                payload["settings"] = settings_echo.clone();
+                Ok(payload)
             }
             Err(error) => {
                 let message = error.to_string();

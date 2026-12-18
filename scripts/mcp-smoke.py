@@ -17,15 +17,21 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import http.server
+import io
 import json
+import math
 import os
 import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import wave
 
 REQUIRED_TOOLS = [
     "get_project", "get_timeline", "list_clips", "get_clip", "list_media",
@@ -39,7 +45,58 @@ REQUIRED_TOOLS = [
     "add_transition", "set_transition", "set_speed", "set_speed_ramp",
     "reverse_clip", "add_track", "set_sequence", "set_effects", "set_transform",
     "undo", "redo", "save", "export", "open_project", "import_media",
+    "download_media", "analyze_media", "get_transcript", "look_at_media",
+    "note_media", "get_frame", "set_captions", "remove_range", "list_looks",
+    "auto_edit", "set_title_style", "add_solid", "set_solid_color",
+    "get_settings", "set_setting", "playback", "export_status", "set_audio",
+    "set_marker", "set_track",
 ]
+
+
+def make_wav(seconds: float, rate: int = 8000) -> bytes:
+    """A small 440 Hz mono 16-bit WAV for the local download test server."""
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(rate)
+        frames = b"".join(
+            struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * index / rate)))
+            for index in range(int(seconds * rate))
+        )
+        output.writeframes(frames)
+    return buffer.getvalue()
+
+
+class MediaServerHandler(http.server.BaseHTTPRequestHandler):
+    """Loopback test server for download_media: one good audio file, one too
+    short, one bogus audio payload and one web page."""
+
+    payloads = {
+        "/track.wav": (make_wav(1.2), "audio/wav"),
+        "/short.wav": (make_wav(0.2), "audio/wav"),
+        "/bogus.wav": (b"this is not audio at all", "audio/wav"),
+        "/page.html": (b"<html><body>not a file</body></html>", "text/html"),
+    }
+
+    def do_GET(self) -> None:
+        path = self.path.split("?", 1)[0]
+        payload, mime = self.payloads.get(path, (b"not found", "text/plain"))
+        status = 200 if path in self.payloads else 404
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
+def start_media_server() -> tuple[http.server.ThreadingHTTPServer, int]:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MediaServerHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, int(server.server_address[1])
 
 
 class Log:
@@ -154,6 +211,20 @@ class Client:
             payload = None
         return False, text, payload
 
+    def call_content(self, name: str, arguments: dict | None = None) -> tuple[bool, list, str]:
+        """Calls a tool and returns the raw MCP content blocks (for image tools)."""
+        status, _, body = self.post_rpc("tools/call", {"name": name, "arguments": arguments or {}})
+        if status != 200 or body is None:
+            return True, [], f"HTTP {status}"
+        if "error" in body:
+            return True, [], body["error"].get("message", "")
+        result = body.get("result", {})
+        content = result.get("content", [])
+        if result.get("isError"):
+            text = next((block.get("text", "") for block in content if block.get("type") == "text"), "")
+            return True, content, text
+        return False, content, ""
+
 
 def wait_for_server(process: subprocess.Popen, stderr_path: str, log: Log) -> int:
     pattern = re.compile(r"listening on http://127\.0\.0\.1:(\d+)/mcp")
@@ -181,11 +252,22 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
     autosave = os.path.join(work, "autosave.room")
     server_out = os.path.join(work, "http.stdout")
     server_err = os.path.join(work, "http.stderr")
+    settings_path = os.path.join(work, "settings.json")
+    with open(settings_path, "w", encoding="utf-8") as settings_file:
+        json.dump({
+            "analysis.whisperEnabled": False,
+            "analysis.taggerEnabled": False,
+            "analysis.cacheDir": os.path.join(work, "analysis-cache"),
+        }, settings_file)
+    server = start_media_server()
+    media_port = server[1]
+    media_server = server[0]
     out_file = open(server_out, "wb")
     err_file = open(server_err, "wb")
     process = subprocess.Popen(
         [bin_path, "--http", "new", "--port", "0", "--save", autosave],
         stdout=out_file, stderr=err_file, stdin=subprocess.DEVNULL,
+        env=dict(os.environ, EDITROOM_SETTINGS_PATH=settings_path),
     )
     try:
         port = wait_for_server(process, server_err, log)
@@ -649,6 +731,443 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
         log.check("reopened project has 4 clips",
                   len(reloaded.get("clips", [])) == 4)
 
+        # ---- Wave 3 C: the 13 new tools and the 7 finished restricted ones --
+        music_asset = asset_by_name.get("music", "")
+        looks = client.call("list_looks", {})
+        log.check("list_looks returns the built-in looks",
+                  not looks[0] and isinstance(looks[2], list) and "Mono" in looks[2],
+                  looks[1][:160])
+        analyzed = call_ok("analyze_media on the music track", "analyze_media",
+                           {"asset_id": music_asset})
+        log.check("analyze_media reports duration and beat fields",
+                  isinstance(analyzed.get("duration"), (int, float))
+                  and "bpm" in analyzed and "bar_starts" in analyzed,
+                  json.dumps(analyzed)[:200])
+        call_err("analyze_media rejects a negative moment_length",
+                 "analyze_media", {"asset_id": music_asset, "moment_length": -1},
+                 "moment_length")
+        call_err("analyze_media rejects an unknown asset",
+                 "analyze_media", {"asset_id": "00000000-0000-4000-8000-000000000000"},
+                 "No media with id")
+
+        transcript = call_ok("get_transcript degrades without a whisper CLI",
+                             "get_transcript", {"asset_id": music_asset})
+        log.check("get_transcript reports unavailable with a note",
+                  transcript.get("status") == "unavailable"
+                  and "whisper" in transcript.get("note", "").lower(),
+                  json.dumps(transcript)[:200])
+        call_err("get_transcript rejects a bad asset id",
+                 "get_transcript", {"asset_id": "not-a-uuid"}, "invalid asset id")
+
+        failed, blocks, text = client.call_content("look_at_media", {"asset_id": clip_asset})
+        log.check("look_at_media returns an image block and a text note",
+                  not failed and len(blocks) == 2
+                  and blocks[0].get("type") == "image"
+                  and blocks[0].get("mimeType") == "image/jpeg"
+                  and str(blocks[0].get("data", "")).startswith("/9j/")
+                  and blocks[1].get("type") == "text"
+                  and "left to right" in blocks[1].get("text", ""),
+                  (text or json.dumps(blocks)[:200]))
+        call_err("look_at_media refuses a sound-only item",
+                 "look_at_media", {"asset_id": music_asset}, "sound only")
+        call_err("look_at_media rejects too many frames",
+                 "look_at_media", {"asset_id": clip_asset, "frames": 99},
+                 "whole number from 1 to 12")
+
+        noted = call_ok("note_media saves notes", "note_media",
+                        {"asset_id": clip_asset, "notes": "0-3s test pattern"})
+        log.check("note_media reports saved", noted.get("saved") is True)
+        media_after_note = call_ok("list_media after note_media", "list_media", {})
+        clip_item = next((item for item in media_after_note.get("media", [])
+                          if item.get("id") == clip_asset.upper()), {})
+        log.check("list_media hands the note back",
+                  clip_item.get("notes") == "0-3s test pattern",
+                  json.dumps(clip_item)[:160])
+        call_err("note_media rejects empty notes",
+                 "note_media", {"asset_id": clip_asset, "notes": "  "}, "Give notes")
+
+        expected_frame = os.path.join(work, "frame.png")
+        failed, blocks, text = client.call_content("get_frame", {"time": 0.5})
+        log.check("get_frame returns a PNG image block and a note",
+                  not failed and len(blocks) == 2
+                  and blocks[0].get("type") == "image"
+                  and blocks[0].get("mimeType") == "image/png"
+                  and str(blocks[0].get("data", "")).startswith("iVBORw0KGgo")
+                  and "Frame at 0.5s." in blocks[1].get("text", ""),
+                  (text or json.dumps(blocks)[:200]))
+        call_err("get_frame rejects a negative time", "get_frame", {"time": -1},
+                 "0 or more")
+        del expected_frame
+
+        clips_now = reloaded.get("clips", [])
+        audio_clip = next((clip for clip in clips_now if clip.get("kind") == "audio"), {})
+        audio_clip_id = audio_clip.get("id", "")
+        video_clip = next((clip for clip in clips_now if clip.get("kind") == "video"), {})
+        video_clip_id = video_clip.get("id", "")
+        video_clip_start = video_clip.get("start", 0.0)
+
+        # set_captions style + remove, degrading cleanly with no whisper CLI.
+        caps = call_ok("set_captions captions a sound clip and sets the style",
+                       "set_captions",
+                       {"clip_ids": [audio_clip_id], "size": 80, "position": 0.8,
+                        "highlight": False, "color": "#FF0000",
+                        "highlight_color": "#00FF00", "outline": False,
+                        "outline_color": "#111111", "shadow": True,
+                        "shadow_color": "#222222", "shadow_opacity": 0.5,
+                        "shadow_blur": 10, "shadow_distance": 4, "shadow_angle": 90,
+                        "align": "left", "x": 0.1, "reveal": True, "hidden": False,
+                        "font": "Helvetica", "bold": False, "tracking": 5})
+        captions = caps.get("captions") or {}
+        log.check("set_captions stores the style and clip flags",
+                  captions.get("size") == 80 and captions.get("position") == 0.8
+                  and captions.get("color") == "#FF0000"
+                  and captions.get("highlight_color") == "#00FF00"
+                  and captions.get("outline") is False
+                  and captions.get("shadow", {}).get("color") == "#222222"
+                  and captions.get("align") == "left"
+                  and captions.get("x") == 0.1
+                  and captions.get("reveal") is True
+                  and captions.get("bold") is False
+                  and captions.get("tracking") == 5
+                  and captions.get("clip_ids") == [audio_clip_id.upper()],
+                  json.dumps(captions)[:240])
+        log.check("set_captions explains missing transcripts",
+                  "transcripts" in caps.get("note", ""), caps.get("note", "")[:160])
+        call_err("set_captions edit needs a known caption time",
+                 "set_captions", {"clip_ids": [audio_clip_id],
+                                  "edit": [{"at": 0.5, "text": "x"}]},
+                 "No caption at")
+        removed_caps = call_ok("set_captions remove takes captions off",
+                               "set_captions",
+                               {"clip_ids": [audio_clip_id], "remove": True})
+        log.check("set_captions remove leaves no caption track",
+                  removed_caps.get("captions") is None)
+        call_err("set_captions rejects unknown clip ids",
+                 "set_captions", {"clip_ids": ["not-a-uuid"]}, "invalid clip id")
+
+        # remove_range cuts across clips on the chosen tracks and undoes.
+        removed = call_ok("remove_range cuts 0.4..0.6 on V1", "remove_range",
+                          {"start": 0.4, "end": 0.6, "tracks": ["V1"]})
+        log.check("remove_range reports the removed span",
+                  removed.get("removed") == {"start": 0.4, "end": 0.6, "duration": 0.2}
+                  and removed.get("changed") is True,
+                  json.dumps(removed)[:200])
+        call_ok("undo remove_range", "undo", {})
+        log.check("undo remove_range restores 4 clips",
+                  call_ok("list_clips after undo remove_range", "list_clips", {}).get("count") == 4)
+        call_err("remove_range rejects end before start", "remove_range",
+                 {"start": 0.6, "end": 0.4}, "end has to be after start")
+
+        # set_marker changes an existing marker's name, time and colour.
+        marker_id = reloaded.get("markers", [{}])[0].get("id", "")
+        moved_marker = call_ok("set_marker renames and recolours an existing marker",
+                               "set_marker",
+                               {"marker_id": marker_id, "name": "renamed",
+                                "color": "green", "time": 0.7})
+        log.check("set_marker updates the existing marker",
+                  moved_marker.get("name") == "renamed"
+                  and moved_marker.get("color") == "green"
+                  and moved_marker.get("time") == 0.7
+                  and moved_marker.get("changed") is True,
+                  json.dumps(moved_marker)[:200])
+        call_ok("undo set_marker change", "undo", {})
+        call_err("set_marker rejects an unknown marker id", "set_marker",
+                 {"marker_id": "00000000-0000-4000-8000-000000000000", "name": "x"},
+                 "No marker")
+
+        # set_track label + gain in one undo step.
+        track = call_ok("set_track sets label and gain_db", "set_track",
+                        {"track": "A1", "label": "Voice", "gain_db": -6})
+        log.check("set_track stores label and gain in one step",
+                  track.get("track", {}).get("label") == "Voice"
+                  and track.get("track", {}).get("gain_db") == -6
+                  and track.get("undo_steps") == 1,
+                  json.dumps(track)[:200])
+        call_ok("undo set_track", "undo", {})
+        call_err("set_track with no attribute is rejected", "set_track",
+                 {"track": "A1"}, "Give label")
+
+        # move_clip across tracks (V1 -> V2) and its errors.
+        moved_track = call_ok("move_clip moves a video clip to V2", "move_clip",
+                              {"clip_id": video_clip_id, "start": video_clip_start,
+                               "track": "V2"})
+        moved_video = next((clip for clip in moved_track.get("clips", [])
+                            if clip.get("id") == video_clip_id), {})
+        log.check("move_clip lands the clip on V2",
+                  moved_video.get("track") == "V2" and moved_track.get("changed") is True,
+                  json.dumps(moved_track)[:200])
+        call_ok("undo cross-track move", "undo", {})
+        call_err("move_clip refuses a track of the other kind", "move_clip",
+                 {"clip_id": video_clip_id, "start": video_clip_start, "track": "A1"},
+                 "audio track; the clip is video")
+
+        # set_audio gain + fades + fade curves.
+        audio_set = call_ok("set_audio sets gain, fades and curves", "set_audio",
+                            {"clip_id": audio_clip_id, "gain_db": -3,
+                             "fade_in": 0.05, "fade_out": 0.05,
+                             "fade_in_curve": "easeIn", "fade_out_curve": "smooth"})
+        log.check("set_audio stores gain, fades and curves",
+                  audio_set.get("clip", {}).get("gain_db") == -3
+                  and audio_set.get("fade_in") == 0.05
+                  and audio_set.get("fade_out") == 0.05
+                  and audio_set.get("fade_in_curve") == "easeIn"
+                  and audio_set.get("fade_out_curve") == "smooth"
+                  and audio_set.get("undo_steps") == 1,
+                  json.dumps(audio_set)[:240])
+        call_ok("undo set_audio", "undo", {})
+        call_err("set_audio rejects an unknown fade curve", "set_audio",
+                 {"clip_id": audio_clip_id, "fade_in_curve": "wiggly"}, "fade curve is")
+
+        # playback reports the default output device and format.
+        playback = call_ok("playback seek reports audio output info", "playback",
+                           {"action": "seek", "time": 0.5})
+        log.check("playback returns audio_output state",
+                  isinstance(playback.get("audio_output"), dict)
+                  and "available" in playback.get("audio_output", {})
+                  and playback.get("playhead") == 0.5,
+                  json.dumps(playback)[:200])
+
+        # set_title_style.
+        title_style_src = call_ok("add_text for set_title_style", "add_text",
+                                  {"text": "Style me", "start": 5.0, "duration": 0.5})
+        style_clip_id = title_style_src.get("clip_id", "")
+        styled = call_ok("set_title_style styles a title", "set_title_style",
+                         {"clip_id": style_clip_id, "text": "Styled", "size": 64,
+                          "bold": False, "color": "#FF4A1C", "x": 0.4, "y": 0.6,
+                          "outline": True, "outline_color": "#00FF00",
+                          "outline_width": 3, "shadow": True,
+                          "shadow_color": "#0000FF", "shadow_opacity": 0.4,
+                          "shadow_blur": 6, "shadow_distance": 3,
+                          "shadow_angle": 90, "tracking": 4})
+        styled_clip = (styled.get("clips") or [{}])[0]
+        style = styled_clip.get("style", {})
+        log.check("set_title_style updates the text and style",
+                  styled_clip.get("text") == "Styled" and style.get("size") == 64
+                  and style.get("color") == "#FF4A1C"
+                  and style.get("outline", {}).get("color") == "#00FF00"
+                  and style.get("shadow", {}).get("color") == "#0000FF"
+                  and style.get("tracking") == 4,
+                  json.dumps(styled)[:240])
+        call_err("set_title_style refuses a non-title clip", "set_title_style",
+                 {"clip_id": video_clip_id, "color": "#FFFFFF"}, "isn't a title")
+        call_err("set_title_style rejects a non-hex colour", "set_title_style",
+                 {"clip_id": style_clip_id, "color": "red"}, "Colors are hex")
+        call_ok("undo set_title_style", "undo", {})
+        call_ok("undo add_text style source", "undo", {})
+
+        # add_solid / set_solid_color.
+        solid = call_ok("add_solid adds a colour card", "add_solid",
+                        {"color": "#336699", "start": 5.0, "duration": 0.5})
+        solid_id = solid.get("clip_id", "")
+        log.check("add_solid creates a solid clip with its colour",
+                  solid.get("clip", {}).get("kind") == "solid"
+                  and solid.get("clip", {}).get("color") == "#336699")
+        recolored = call_ok("set_solid_color changes a solid", "set_solid_color",
+                            {"clip_id": solid_id, "color": "#669933"})
+        log.check("set_solid_color stores the new colour",
+                  (recolored.get("clips") or [{}])[0].get("color") == "#669933")
+        call_err("set_solid_color refuses a non-solid clip", "set_solid_color",
+                 {"clip_id": video_clip_id, "color": "#FFFFFF"}, "isn't a solid")
+        call_ok("undo set_solid_color", "undo", {})
+        call_ok("undo add_solid", "undo", {})
+
+        # search_media content search degrades to names and cached transcripts.
+        shows_search = call_ok("search_media shows falls back to names", "search_media",
+                               {"shows": "clip"})
+        log.check("search_media shows finds clip-a and reports degradation",
+                  shows_search.get("count", 0) >= 1
+                  and "semantic scene tags unavailable" in shows_search.get("note", ""),
+                  json.dumps(shows_search)[:200])
+        call_err("search_media needs a query", "search_media", {}, "Give query")
+
+        # export sheet options: WAV audio, named export, vertical range crop,
+        # background wait: false and the validation errors.
+        wav_out = os.path.join(work, "audio-out.wav")
+        wav_export = call_ok("export format audio writes a WAV with loudness",
+                             "export",
+                             {"path": wav_out, "format": "audio",
+                              "loudness": -16.0, "wait": True,
+                              "timeout_seconds": 240})
+        wav_streams = (wav_export.get("ffprobe") or {}).get("streams", [])
+        wav_audio = next((s for s in wav_streams if s.get("kind") == "audio"), {})
+        log.check("WAV export finishes with a pcm_f32le audio stream",
+                  wav_export.get("status") == "done"
+                  and wav_export.get("format") == "audio"
+                  and os.path.isfile(wav_out) and os.path.getsize(wav_out) > 0
+                  and wav_audio.get("codec") == "pcm_f32le",
+                  json.dumps(wav_export)[:240])
+        log.check("WAV export reports a measured loudness near -16 LUFS",
+                  isinstance(wav_export.get("loudness_lufs"), (int, float))
+                  and abs(wav_export["loudness_lufs"] + 16.0) <= 1.5,
+                  str(wav_export.get("loudness_lufs")))
+        named = call_ok("export name saves beside the project", "export",
+                        {"name": "named-sound", "format": "audio"})
+        log.check("named audio export lands in the project folder",
+                  named.get("status") == "done"
+                  and named.get("path", "").endswith("named-sound.wav")
+                  and os.path.isfile(os.path.join(work, "named-sound.wav")),
+                  json.dumps(named)[:200])
+
+        call_ok("set_in_out for range export", "set_in_out",
+                {"in": 0.1, "out": 0.5})
+        vertical_out = os.path.join(work, "vertical.mp4")
+        vertical = call_ok("export shape vertical height 180 range_only",
+                           "export",
+                           {"path": vertical_out, "shape": "vertical", "height": 180,
+                            "include_audio": False, "range_only": True,
+                            "reframe_x": 0.25, "reframe_y": 0.5, "wait": True,
+                            "timeout_seconds": 240})
+        v_streams = (vertical.get("ffprobe") or {}).get("streams", [])
+        v_video = next((s for s in v_streams if s.get("kind") == "video"), {})
+        v_audio = next((s for s in v_streams if s.get("kind") == "audio"), None)
+        v_duration = (vertical.get("ffprobe") or {}).get("duration", 0)
+        log.check("vertical range export is 180x320 h264 with no audio and ~0.4s",
+                  vertical.get("status") == "done"
+                  and v_video.get("codec") == "h264"
+                  and v_video.get("width") == 180 and v_video.get("height") == 320
+                  and v_audio is None
+                  and isinstance(v_duration, (int, float))
+                  and 0.25 <= v_duration <= 0.55
+                  and vertical.get("settings", {}).get("shape") == "vertical"
+                  and vertical.get("settings", {}).get("range_only") is True,
+                  json.dumps(vertical)[:240])
+        call_ok("clear_in_out after range export", "clear_in_out", {})
+        call_err("export rejects hevc honestly", "export",
+                 {"path": os.path.join(work, "bad.mp4"), "codec": "hevc"},
+                 "hevc export is not available")
+        call_err("export rejects an unknown shape", "export",
+                 {"path": os.path.join(work, "bad.mp4"), "shape": "wide"},
+                 "shape is original")
+        call_err("export rejects an out-of-range loudness", "export",
+                 {"path": os.path.join(work, "bad.mp4"), "loudness": 0},
+                 "loudness is a LUFS target")
+        call_err("export rejects an unknown format", "export",
+                 {"path": os.path.join(work, "bad.mp4"), "format": "gif"},
+                 "format is video or audio")
+        call_err("export range_only needs an in/out range", "export",
+                 {"path": os.path.join(work, "bad.mp4"), "range_only": True},
+                 "There's no in/out range")
+        call_err("export format audio needs include_audio", "export",
+                 {"path": os.path.join(work, "bad.wav"), "format": "audio",
+                  "include_audio": False},
+                 "include_audio")
+        call_err("export audio path must end in .wav", "export",
+                 {"path": os.path.join(work, "bad.mp4"), "format": "audio"},
+                 "must end in .wav")
+
+        call_ok("set_in_out for background export", "set_in_out",
+                {"in": 0.1, "out": 0.3})
+        bg_out = os.path.join(work, "background.mp4")
+        bg_start = call_ok("export wait false returns started", "export",
+                           {"path": bg_out, "shape": "square", "height": 180,
+                            "include_audio": False, "range_only": True, "wait": False})
+        log.check("wait: false returns started", bg_start.get("status") == "started",
+                  json.dumps(bg_start)[:160])
+        bg_entry: dict = {}
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            failed, _, status_payload = client.call("export_status", {})
+            status_payload = status_payload or {}
+            entry = next((item for item in status_payload.get("exports", [])
+                          if item.get("file") == bg_out), None)
+            if entry and (entry.get("status") == "done"
+                          or str(entry.get("status", "")).startswith("failed")):
+                bg_entry = entry
+                break
+            time.sleep(0.2)
+        log.check("background export finishes and export_status reports done",
+                  bg_entry.get("status") == "done" and os.path.isfile(bg_out),
+                  json.dumps(bg_entry)[:200])
+        call_ok("clear_in_out after background export", "clear_in_out", {})
+
+        # ---- download_media: settings gate, local server, cleanup ----------
+        download_url = f"http://127.0.0.1:{media_port}/track.wav"
+        call_err("download_media is refused while mcp.allowDownload is off",
+                 "download_media",
+                 {"url": download_url, "source_page": "x", "licence": "CC0"},
+                 "mcp.allowDownload")
+        settings_now = call_ok("get_settings before enabling download",
+                               "get_settings", {})
+        allow_entry = next((item for item in settings_now.get("settings", [])
+                            if item.get("key") == "mcp.allowDownload"), {})
+        log.check("get_settings reports mcp.allowDownload off by default",
+                  allow_entry.get("value") is False, json.dumps(settings_now)[:200])
+        turned_on = call_ok("set_setting enables mcp.allowDownload", "set_setting",
+                            {"key": "mcp.allowDownload", "value": True})
+        log.check("set_setting writes mcp.allowDownload true",
+                  turned_on.get("value") is True, json.dumps(turned_on)[:160])
+        settings_after = call_ok("get_settings after enabling download",
+                                 "get_settings", {})
+        allow_entry = next((item for item in settings_after.get("settings", [])
+                            if item.get("key") == "mcp.allowDownload"), {})
+        log.check("get_settings is hot-reloaded with allowDownload true",
+                  allow_entry.get("value") is True)
+        call_err("download_media refuses plain http to a remote host",
+                 "download_media",
+                 {"url": "http://example.com/a.wav", "source_page": "x",
+                  "licence": "CC0"}, "https")
+        call_err("download_media refuses a web page",
+                 "download_media",
+                 {"url": f"http://127.0.0.1:{media_port}/page.html",
+                  "source_page": "x", "licence": "CC0"}, "web page")
+        call_err("download_media refuses audio shorter than one second",
+                 "download_media",
+                 {"url": f"http://127.0.0.1:{media_port}/short.wav",
+                  "source_page": "x", "licence": "CC0"}, "isn't audio")
+        call_err("download_media refuses a file that is not playable audio",
+                 "download_media",
+                 {"url": f"http://127.0.0.1:{media_port}/bogus.wav",
+                  "source_page": "x", "licence": "CC0"}, "isn't audio")
+        downloaded = call_ok("download_media fetches loopback audio with the gate on",
+                             "download_media",
+                             {"url": download_url, "name": "Test Track",
+                              "source_page": "http://127.0.0.1/page.html",
+                              "licence": "CC0"})
+        saved_to = downloaded.get("saved_to", "")
+        download_dir = os.path.join(work, "Downloaded Music")
+        sources_txt = os.path.join(download_dir, "Sources.txt")
+        log.check("download_media saves audio and adds it to the library",
+                  downloaded.get("added", {}).get("kind") == "audio"
+                  and saved_to == os.path.join(download_dir, "Test Track.wav")
+                  and os.path.isfile(saved_to)
+                  and os.path.isfile(sources_txt),
+                  json.dumps(downloaded)[:200])
+        with open(sources_txt, "r", encoding="utf-8") as handle:
+            source_text = handle.read()
+        log.check("Sources.txt records the source page and licence",
+                  "Found on: http://127.0.0.1/page.html" in source_text
+                  and "Licence: CC0" in source_text, source_text[:160])
+        download_media = call_ok("list_media after download_media", "list_media", {})
+        log.check("list_media includes the downloaded track",
+                  any(item.get("name") == "Test Track"
+                      for item in download_media.get("media", [])))
+        turned_off = call_ok("set_setting turns mcp.allowDownload off again",
+                             "set_setting",
+                             {"key": "mcp.allowDownload", "value": False})
+        log.check("set_setting writes mcp.allowDownload false",
+                  turned_off.get("value") is False)
+        call_err("download_media is refused again after turning the switch off",
+                 "download_media",
+                 {"url": download_url, "source_page": "x", "licence": "CC0"},
+                 "mcp.allowDownload")
+        call_err("set_setting refuses an unknown key", "set_setting",
+                 {"key": "mcp.bogus", "value": 1}, "not a setting")
+        log.note("# download test files live under <work>/Downloaded Music and are removed with the work folder")
+
+        # auto_edit replaces the timeline in one undo step and undo restores it.
+        before_auto = call_ok("list_clips before auto_edit", "list_clips", {})
+        auto = call_ok("auto_edit builds a cut from the library", "auto_edit", {})
+        log.check("auto_edit makes a non-empty cut in one undo step",
+                  auto.get("changed") is True and auto.get("undo_steps") == 1
+                  and len(auto.get("clips", [])) > 0
+                  and any(clip.get("kind") == "video" for clip in auto.get("clips", []))
+                  and auto.get("plan", {}).get("shots", 0) >= 1,
+                  json.dumps(auto.get("plan", {}))[:200])
+        call_ok("undo auto_edit", "undo", {})
+        log.check("undo auto_edit restores the timeline",
+                  call_ok("list_clips after undoing auto_edit", "list_clips", {})
+                  .get("count") == before_auto.get("count"))
+
         time.sleep(0.1)
     finally:
         process.terminate()
@@ -657,6 +1176,8 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+        media_server.shutdown()
+        media_server.server_close()
         out_file.close()
         err_file.close()
 
@@ -684,9 +1205,17 @@ def run_stdio(bin_path: str, media_dir: str, work: str, log: Log) -> list[str]:
     out_mp4 = os.path.join(work, "stdio-out.mp4")
     stderr_path = os.path.join(work, "stdio.stderr")
     stderr_file = open(stderr_path, "wb")
+    settings_path = os.path.join(work, "stdio-settings.json")
+    with open(settings_path, "w", encoding="utf-8") as settings_file:
+        json.dump({
+            "analysis.whisperEnabled": False,
+            "analysis.taggerEnabled": False,
+            "analysis.cacheDir": os.path.join(work, "analysis-cache"),
+        }, settings_file)
     process = subprocess.Popen(
         [bin_path, "--stdio", "--open", "new", "--save", autosave],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr_file,
+        env=dict(os.environ, EDITROOM_SETTINGS_PATH=settings_path),
     )
     assert process.stdin is not None and process.stdout is not None
     next_id = 0
