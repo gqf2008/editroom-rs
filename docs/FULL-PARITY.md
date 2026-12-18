@@ -125,7 +125,9 @@
 | integration-parity | `def7308` | `docs/evidence/p2/integration/`（ffprobe/ebur128 −14.0 LUFS/compare 2.03/255）、刷新 p2/mcp（210 checks）与 p2/magic | GATES GREEN | mask/greenScreen/grain/hueSat/levels/dropShadow 仅模型；HEVC alpha 回退；mkv/webm/mov 仅单测；reframe 单次缩放 |
 | e2e-parity | `ac7434c` | `docs/evidence/p2/e2e/`、`docs/E2E.md` | GATES GREEN | 可听设备同步/真上屏 present/真实 editor 窗口截屏未测；每负载单次 10 s |
 
-## 12. Wave 3 — 完整复刻收尾（可行性预扫，2026-12-18 17:25 CST）
+## 12. Wave 3 — 完整复刻收尾（可行性预扫，2026-12-18 17:25 CST；17:40 补充 Owner 铁律）
+
+**Owner 铁律（立即生效）**：行为开关禁止用环境变量；一律文件式设置（`editroom-settings` + Settings 面板 + 热加载 + 界面可见）。Wave 3 增设基座路 `settings-base`（新 crate + 迁移 `EDITROOM_MAGIC_REMOTE`/`EDITROOM_MAGIC_ALLOW_INSECURE_HTTP`），A/C/D 三路随后接入。
 
 预扫事实：main @ `cdfd6a2` 干净；本机 10 核 / 16 GB，内盘余 30 GiB、外盘余 681 GiB；`colima 0.10.1`/`limactl`/`podman 5.8.1` 已装（colima 未运行；`~/.lima/siptest` 属其它任务，不动）；无 whisper CLI；会话**已解锁**（`CGSSessionScreenIsLocked` 键消失）；FFmpeg 8.1（Homebrew，GPL 构建，仅本机测试用）。
 
@@ -133,7 +135,7 @@
 | --- | --- | --- | --- | --- |
 | A 编辑器与界面 | editor setter（text style/transform/opacity/blend）、检查器可编辑、Audio Scrubbing、cut-to-beat、多标签、`.cube` 文件加载、滑杆/色轮控件、Magic provider 可操作 | UI 改动需真窗口截图（已解锁，可 screencapture）；多标签涉及工作区状态机（先做「每标签一个 Editor」最小实现） | 做不了的控件如实标只读并写原因 | 无 |
 | B 渲染 | mask/greenScreen/grain/hueSat/levels/dropShadow 渲染、reframe 改 cover 画布合成后裁剪、文字 shaping、Reverser 内存缓冲、HEVC alpha、HDR/Log | shaping 需新增 shaping 依赖（rustybuzz/swash，固定版本+许可评估）；HEVC alpha 取决于本机 FFmpeg 无 alpha 解码 → 只能验证回退；HDR/Log 需色彩变换（自实现 PQ/HLG→Rec.709 传递函数，无新依赖）或明确不支持 | 像素测试 + 导出证据；做不了的写原因 | 无（新增依赖按 §8 由 Leader 决定并留痕） |
-| C MCP 与导出 | 原版剩余 13 工具 + 7 个 ◐ 受限项、export plan 测试夹具并行冲突、长工程导出内存数字、E2E 扩覆盖、门禁证据归并 | `download_media`/`analyze_media` 涉及外网与媒体下载 → 默认关闭、显式开关；`get_transcript/search_media` 依赖 D 的真实模型才能出真实结果（先用契约/假 CLI 验证）；E2E 扩覆盖属 app（归 A） | 工具逐项标注「已实现/受限/未移植原因」 | `download_media` 默认关（需 `EDITROOM_MCP_ALLOW_DOWNLOAD=1`），是否允许外网下载由 Owner 事后确认 |
+| C MCP 与导出 | 原版剩余 13 工具 + 7 个 ◐ 受限项、export plan 测试夹具并行冲突、长工程导出内存数字、E2E 扩覆盖、门禁证据归并 | `download_media`/`analyze_media` 涉及外网与媒体下载 → 默认关闭、显式开关；`get_transcript/search_media` 依赖 D 的真实模型才能出真实结果（先用契约/假 CLI 验证）；E2E 扩覆盖属 app（归 A） | 工具逐项标注「已实现/受限/未移植原因」 | `download_media` 默认关：开关为设置项 `mcp.allowDownload`（Owner 铁律：行为开关禁用环境变量，一律文件式设置 + Settings 面板 + 热加载）；是否允许外网下载由 Owner 事后确认 |
 | D 分析真实模型 | 在外盘装 whisper.cpp + ggml 模型、本地 CLIP/场景模型，跑真实转写与内容搜索 | 需联网下载源码与权重（外盘 `/Volumes/DataExt/tmp/models`，不入库）；模型许可需逐一核对；16 GB 内存下用 base/small 级模型；Metal 构建需 cmake + Xcode Metal 工具链（已具备） | 记录耗时/抽检准确率/降级体验；拿不到模型的项如实写「未运行」 | 无（权重不入库；若需大模型再议） |
 | E 平台与真上屏 | colima 一次性 Linux（外盘）跑 build/test/Xvfb smoke；Windows 交叉检查与打包脚本；真实 editor 窗口上屏截屏、present 帧率、可听设备音画同步 | colima 首启需虚拟化权限与外盘 `COLIMA_HOME`；Lima `siptest` 不动；Windows 无真机；可听设备同步会短暂出声 | 镜像/数据全落外盘、用完清理；Windows 标「未在实机验证」 | Windows 真机验证需 Owner 提供机器（本路只做交叉检查） |
 

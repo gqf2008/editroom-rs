@@ -17,3 +17,13 @@ serde_json = "=1.0.157"
 # Text rasterisation. Pure Rust, Apache-2.0, no unsafe; loaded from a pinned
 # exact version so glyph metrics and coverage cannot drift under us.
 ab_glyph = "=0.2.32"
+# Text shaping (OpenType GSUB/GPOS/GDEF, AAT morx/kerx; Arabic joining, Indic
+# reordering, ligatures, mark attachment). Pure Rust, `Apache-2.0 OR MIT`, no
+# unsafe in the shaping path. Pinned exact to the version the workspace lock
+# already carries (GPUI's web platform uses it), so it adds no new package to
+# the dependency graph; only its `std` feature is on (no scaler, no renderer:
+# ab_glyph rasterises). See docs/evidence/p2/wave3-render/REPORT.md.
+swash = { version = "=0.2.11", default-features = false, features = ["std"] }
+# Unicode Bidirectional Algorithm (UBA) for mixed-direction titles. Pure Rust,
+# `MIT OR Apache-2.0`, maintained by Servo; the version the lock already has.
+unicode-bidi = "=0.3.18"

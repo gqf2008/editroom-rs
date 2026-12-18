@@ -1454,6 +1454,7 @@ dependencies = [
  "editroom-export",
  "editroom-media",
  "editroom-project",
+ "editroom-settings",
  "image",
  "serde",
  "serde_json",
@@ -1510,6 +1511,7 @@ version = "0.1.0"
 dependencies = [
  "editroom-editor",
  "editroom-project",
+ "editroom-settings",
  "serde",
  "serde_json",
  "ureq",
@@ -1520,9 +1522,17 @@ dependencies = [
 name = "editroom-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "editroom-analysis",
+ "editroom-audio",
  "editroom-editor",
+ "editroom-magic",
+ "editroom-media",
  "editroom-project",
+ "editroom-settings",
+ "image",
  "serde_json",
+ "ureq",
  "uuid",
 ]
 
@@ -1553,6 +1563,15 @@ dependencies = [
  "editroom-media",
  "editroom-project",
  "serde",
+ "serde_json",
+ "swash",
+ "unicode-bidi",
+]
+
+[[package]]
+name = "editroom-settings"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 

@@ -28,14 +28,15 @@ pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// The crate's cache directory when the caller does not pass one:
-/// `$EDITROOM_ANALYSIS_CACHE`, else `$XDG_CACHE_HOME/editroom-analysis`, else
-/// `~/.cache/editroom-analysis`, else the OS temporary directory.
+/// The crate's cache directory when the caller does not pass one: the
+/// configured `analysis.cacheDir` (settings file, else the
+/// `EDITROOM_ANALYSIS_CACHE` fallback; see
+/// [`AnalysisConfig::load`](crate::config::AnalysisConfig::load)), else
+/// `$XDG_CACHE_HOME/editroom-analysis`, else `~/.cache/editroom-analysis`,
+/// else the OS temporary directory.
 pub fn default_cache_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("EDITROOM_ANALYSIS_CACHE")
-        && !dir.is_empty()
-    {
-        return PathBuf::from(dir);
+    if let Some(dir) = crate::config::AnalysisConfig::load().cache_dir {
+        return dir;
     }
     if let Some(dir) = std::env::var_os("XDG_CACHE_HOME")
         && !dir.is_empty()
