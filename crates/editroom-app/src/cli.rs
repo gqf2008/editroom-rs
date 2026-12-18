@@ -90,8 +90,20 @@ pub fn apply_actions(editor: &mut Editor, args: &Args) -> Result<(), String> {
             TrimSide::Head => Edge::Head,
             TrimSide::Tail => Edge::Tail,
         };
+        // Trim the clip together with its linked group (the picture and its
+        // own sound, or the pieces of a trimmed linked pair) by one shared
+        // delta, exactly like the GUI's trim_group: trimming only one half
+        // left the linked audio longer than the video.
+        let mut group = vec![clip.id];
+        if let Some(link) = clip.link {
+            for other in &clips {
+                if other.id != clip.id && other.link == Some(link) {
+                    group.push(other.id);
+                }
+            }
+        }
         editor
-            .trim(clip.id, edge, trim.to)
+            .trim_group(&group, edge, trim.to)
             .map_err(|error| format!("trim clip {}: {error}", trim.clip))?;
     }
     if let Some(path) = &args.save {
@@ -116,7 +128,7 @@ pub fn run_headless(args: &Args) -> i32 {
     let Some(output) = &args.export else {
         return 0;
     };
-    let job = match editor.start_export(output.clone()) {
+    let job = match editor.start_export_with(output.clone(), args.overwrite) {
         Ok(job) => job,
         Err(error) => {
             eprintln!("editroom-app: export failed to start: {error}");
@@ -338,6 +350,49 @@ mod tests {
             "trim applied: {}",
             first_video.duration
         );
+        // The linked audio piece moved by the same delta: both halves of the
+        // trimmed linked pair end together (no audio-only tail / hole).
+        if let Some(link) = first_video.link {
+            let linked: Vec<_> = snap
+                .clips
+                .iter()
+                .filter(|clip| clip.link == Some(link))
+                .collect();
+            assert!(
+                linked.len() >= 2,
+                "the split kept the first clip and its linked partner"
+            );
+            for clip in &linked {
+                assert!(
+                    (clip.start - first_video.start).abs() < 1e-6
+                        && (clip.end() - first_video.end()).abs() < 1e-6,
+                    "linked clip {:?} {}..{} does not match the trimmed video {}..{}",
+                    clip.kind,
+                    clip.start,
+                    clip.end(),
+                    first_video.start,
+                    first_video.end()
+                );
+            }
+        }
+        // Every linked group on the reopened timeline stays time-aligned
+        // after split + trim (split created linked right-hand pieces too).
+        for a in &snap.clips {
+            if let Some(link) = a.link {
+                for b in snap.clips.iter().filter(|b| b.link == Some(link)) {
+                    assert!(
+                        (a.start - b.start).abs() < 1e-6 && (a.end() - b.end()).abs() < 1e-6,
+                        "linked group {link:?} drifted: {:?} {}..{} vs {:?} {}..{}",
+                        a.kind,
+                        a.start,
+                        a.end(),
+                        b.kind,
+                        b.start,
+                        b.end()
+                    );
+                }
+            }
+        }
 
         // The backend maps the reopened project onto the window's view
         // models: library items, tracks, clips on V1/A1, markers, title.
@@ -457,5 +512,64 @@ mod tests {
         };
         assert_eq!(run_headless(&args2), 0);
         assert!(dir.join("out2.mp4").is_file());
+
+        // An existing export target is refused without --overwrite and left
+        // untouched; --overwrite replaces it.
+        let before = std::fs::read(dir.join("out2.mp4")).expect("first export bytes");
+        let refused = Args {
+            overwrite: false,
+            ..args2.clone()
+        };
+        assert_ne!(
+            run_headless(&refused),
+            0,
+            "existing target needs --overwrite"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("out2.mp4")).expect("bytes after refusal"),
+            before,
+            "the refused export did not touch the existing file"
+        );
+        let allowed = Args {
+            overwrite: true,
+            ..args2.clone()
+        };
+        assert_eq!(run_headless(&allowed), 0, "--overwrite replaces the target");
+        assert!(dir.join("out2.mp4").is_file());
+
+        // The exporter refuses to overwrite the project file or a source
+        // media file even with --overwrite.
+        let room_bytes = std::fs::read(&room).expect("room bytes");
+        let over_project = Args {
+            open: Some(room.clone()),
+            export: Some(room.clone()),
+            overwrite: true,
+            ..Default::default()
+        };
+        assert_ne!(
+            run_headless(&over_project),
+            0,
+            "exporting over the project file is refused"
+        );
+        assert_eq!(
+            std::fs::read(&room).expect("room bytes after refusal"),
+            room_bytes
+        );
+        let clip_bytes = std::fs::read(&video).expect("clip bytes");
+        let over_asset = Args {
+            open: Some(room.clone()),
+            export: Some(video.clone()),
+            overwrite: true,
+            ..Default::default()
+        };
+        assert_ne!(
+            run_headless(&over_asset),
+            0,
+            "exporting over a source asset is refused"
+        );
+        assert_eq!(
+            std::fs::read(&video).expect("clip bytes after refusal"),
+            clip_bytes
+        );
     }
 }

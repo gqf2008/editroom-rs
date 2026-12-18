@@ -14,11 +14,15 @@
 //! which the editor backend turns into `Editor` calls (each one undo step).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use editroom_editor::commands::CommandOutcome;
-use editroom_editor::{AssetId, ClipId, CommandContext, Edge, TimelineSnapshot};
+use editroom_editor::{AssetId, BgraFrame, ClipId, CommandContext, Edge, TimelineSnapshot};
+use gpui::RenderImage;
 
-use crate::view_model::{LibraryItemId, Seconds, WorkspaceView};
+use crate::view_model::{
+    ClipKind, ClipView, InspectorState, LibraryItemId, Seconds, WorkspaceView,
+};
 
 pub mod demo;
 pub mod editor;
@@ -28,6 +32,19 @@ pub mod real;
 pub use editor::EditorBackend;
 pub use handle::BackendHandle;
 pub use real::RealBackend;
+
+/// Something the backend finished on a background thread that the shell
+/// wants to react to (refresh the selection after an open, run the action
+/// that waited for a save, …). The backend also puts the human-readable
+/// outcome into `WorkspaceView::status`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BackendEvent {
+    Opened(PathBuf),
+    OpenFailed(String),
+    Saved(PathBuf),
+    SaveFailed(String),
+    Imported { count: usize, failed: usize },
+}
 
 /// The interface between the editor's data and the visible shell. Mutators
 /// the current backend does not support keep the default no-op (the demo
@@ -59,10 +76,24 @@ pub trait Backend: Send {
     // -- media ---------------------------------------------------------------
     /// Imports files into the media library; failures are logged to stderr
     /// and surfaced in `WorkspaceView::status` / `decode_failures`.
-    fn import(&mut self, _paths: &[PathBuf]) {}
+    fn import(&mut self, _paths: &[PathBuf]) -> Result<(), String> {
+        Err("the demo shell cannot import media; run without --demo to use the editor".into())
+    }
     /// Appends one library item to the timeline (video → V1, audio → A1).
     fn append_asset(&mut self, _library_id: LibraryItemId) -> Result<(), String> {
         Err("The demo shell has no project to append to; create a new project (⌘N)".into())
+    }
+
+    /// Whether the open project has unsaved changes (the demo shell never
+    /// does: it has no editable document).
+    fn is_dirty(&self) -> bool {
+        false
+    }
+
+    /// Takes the events of background file operations completed since the
+    /// last call (a cheap drain; normally empty).
+    fn take_events(&mut self) -> Vec<BackendEvent> {
+        Vec::new()
     }
 
     /// Releases background workers before the process exits.
@@ -120,7 +151,9 @@ pub trait Backend: Send {
         Err("the demo shell cannot open projects; pass --demo only for the demo".into())
     }
     /// Starts a new empty project.
-    fn new_project(&mut self) {}
+    fn new_project(&mut self) -> Result<(), String> {
+        Err("the demo shell cannot create projects; run without --demo to use the editor".into())
+    }
     /// Saves the project: to `path` when given, else to the file it came from.
     fn save_to(&mut self, _path: Option<&Path>) -> Result<PathBuf, String> {
         Err("the demo shell cannot save projects".into())
@@ -138,9 +171,72 @@ pub trait Backend: Send {
     fn reveal_asset(&mut self, _asset: AssetId) -> bool {
         false
     }
-    /// Starts exporting to `output` in the background.
-    fn start_export(&mut self, _output: PathBuf) -> Result<(), String> {
+    /// Starts exporting to `output` in the background. An existing target
+    /// must be confirmed by the caller (`overwrite`).
+    fn start_export(&mut self, output: PathBuf) -> Result<(), String> {
+        self.start_export_with(output, false)
+    }
+    fn start_export_with(&mut self, _output: PathBuf, _overwrite: bool) -> Result<(), String> {
         Err("export needs an open project".into())
     }
     fn cancel_export(&mut self) {}
+}
+
+/// One frame of BGRA pixels into a GPUI `RenderImage`: the buffer is handed
+/// over untouched (GPUI's texture bytes are in that order), and a buffer that
+/// does not match its dimensions is refused instead of showing garbage.
+/// Shared by the editor and demo backends (one conversion, not two copies).
+pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>> {
+    let data = frame.data.clone();
+    image::RgbaImage::from_raw(frame.width, frame.height, data)
+        .map(|image| Arc::new(RenderImage::new(vec![image::Frame::new(image)])))
+}
+
+/// The inspector's numbers for the selected clip(s): the selected clip's own
+/// fades, its linked partner's for the AUDIO FADE rows, and the track label
+/// from the caller's track list. Shared by both backends.
+pub(crate) fn inspector_state_for(
+    selected: Option<&ClipView>,
+    clips: &[ClipView],
+    track_label: impl FnOnce(&ClipView) -> String,
+) -> InspectorState {
+    let (video_clip, audio_clip) = match selected {
+        None => (None, None),
+        Some(clip) if clip.kind == ClipKind::Audio => {
+            let video = clip.linked.and_then(|id| clips.iter().find(|o| o.id == id));
+            (video, Some(clip))
+        }
+        Some(clip) => {
+            let audio = clips.iter().find(|o| o.linked == Some(clip.id));
+            (Some(clip), audio)
+        }
+    };
+    InspectorState {
+        clip_name: selected
+            .map(|clip| clip.name.clone())
+            .unwrap_or_else(|| "Sequence".into()),
+        header_kind: selected.map(|clip| clip.kind).unwrap_or(ClipKind::Video),
+        track_label: selected.map(track_label).unwrap_or_default(),
+        range_start: selected.map(|clip| clip.start).unwrap_or(0.0),
+        range_end: selected
+            .map(|clip| clip.start + clip.duration)
+            .unwrap_or(0.0),
+        speed_percent: selected.and_then(|clip| clip.speed_percent).unwrap_or(100),
+        gain_db: selected.map(|clip| clip.gain_db).unwrap_or(0.0),
+        speed_needle: 0.5,
+        gain_needle: 0.5,
+        scale: 100,
+        x: 0,
+        y: 0,
+        wheel_shadows: (0.5, 0.5),
+        wheel_mid: (0.5, 0.5),
+        wheel_highlights: (0.5, 0.5),
+        has_transition_dot: false,
+        selection_empty: selected.is_none(),
+        fade_in: video_clip.map(|clip| clip.fade_in).unwrap_or(0.0),
+        fade_out: video_clip.map(|clip| clip.fade_out).unwrap_or(0.0),
+        audio_fade_in: audio_clip.map(|clip| clip.fade_in).unwrap_or(0.0),
+        audio_fade_out: audio_clip.map(|clip| clip.fade_out).unwrap_or(0.0),
+        grade_exposure: 0.0,
+    }
 }

@@ -16,6 +16,21 @@ cd "$repo"
 jobs="${CARGO_JOBS:-8}"
 log_dir="${LOG_DIR:-}"
 stamp="$(date '+%Y-%m-%d %H:%M:%S %z')"
+summary_file=""
+if [ -n "$log_dir" ]; then
+  mkdir -p "$log_dir"
+  summary_file="$log_dir/summary.txt"
+  : > "$summary_file"
+fi
+
+# Prints to stdout and mirrors the line into $log_dir/summary.txt.
+emit() {
+  if [ -n "$summary_file" ]; then
+    printf '%s\n' "$*" | tee -a "$summary_file"
+  else
+    printf '%s\n' "$*"
+  fi
+}
 
 gate() { # gate <name> <command...>
   local name="$1"; shift
@@ -24,14 +39,13 @@ gate() { # gate <name> <command...>
   local started=$SECONDS
   "$@" > "$log" 2>&1
   local status=$?
-  printf '%-16s exit=%s  %3ss  %s\n' "$name" "$status" "$((SECONDS - started))" "$*"
+  emit "$(printf '%-16s exit=%s  %3ss  %s' "$name" "$status" "$((SECONDS - started))" "$*")"
   if [ "$status" -ne 0 ]; then
     echo "----- last 40 lines of $name -----"
     tail -40 "$log"
     echo "---------------------------------"
   fi
   if [ -n "$log_dir" ]; then
-    mkdir -p "$log_dir"
     cp "$log" "$log_dir/$name.log"
   fi
   rm -f "$log"
@@ -41,11 +55,12 @@ gate() { # gate <name> <command...>
 
 FAILED=0
 GATES=()
-# Which tree was gated: the commit, and how many files on top of it are uncommitted.
+# Which tree was gated: the commit, and how many files on top of it are uncommitted
+# (the untracked `.media` test-media symlink is excluded: it is never committed).
 head_sha="$(git rev-parse --short HEAD 2>/dev/null)" || head_sha="no commit yet"
-uncommitted="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
-echo "gates @ $stamp · HEAD $head_sha · uncommitted files: $uncommitted · $(rustc --version) · $(cargo --version | cut -d' ' -f1-2)"
-echo "CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-<unset>}"
+uncommitted="$(git status --porcelain 2>/dev/null | awk '$2 != ".media"' | wc -l | tr -d ' ')"
+emit "gates @ $stamp · HEAD $head_sha · uncommitted files: $uncommitted · $(rustc --version) · $(cargo --version | cut -d' ' -f1-2)"
+emit "CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-<unset>}"
 gate build           cargo build --workspace -j "$jobs"
 gate test            cargo test --workspace -j "$jobs"
 gate clippy          cargo clippy --workspace --all-targets -j "$jobs" -- -D warnings
@@ -59,11 +74,16 @@ gate clippy-evidence cargo clippy -p editroom-app --features evidence --all-targ
 gate api-snapshot    scripts/api-snapshot.sh --check
 gate dup-ledger      python3 scripts/dup-ledger.py --check
 gate dup-selftest    python3 scripts/dup-ledger.py --selftest
+# The smoke demo shell needs .media/demo; generate it on demand (idempotent)
+# when the shared test media has not been created yet.
+if [ ! -f "$repo/.media/demo/dillama-arrival.mp4" ] || [ ! -f "$repo/.media/music.m4a" ]; then
+  gate demo-media    scripts/gen-demo-media.sh
+fi
 gate smoke           scripts/smoke.sh
 
-echo "summary: ${GATES[*]}"
+emit "summary: ${GATES[*]}"
 if [ "$FAILED" -ne 0 ]; then
-  echo "GATES FAILED"
+  emit "GATES FAILED"
   exit 1
 fi
-echo "GATES GREEN"
+emit "GATES GREEN"

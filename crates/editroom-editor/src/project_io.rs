@@ -80,18 +80,71 @@ impl Editor {
     /// dirty. Each asset's `relativePath` is written relative to the file's
     /// folder (`Project::stampRelativePaths`), in the file and in memory.
     pub fn save(&mut self, path: &Path) -> Result<(), EditorError> {
+        let prepared = self.prepare_save(path)?;
+        let prepared = prepared.write()?;
+        self.finish_save(prepared);
+        Ok(())
+    }
+
+    /// The first half of a save, done on the editor thread: resolves the
+    /// target (refusing a directory), stamps a copy of the project for the
+    /// file's folder and captures the revision. [`SavePrepared::write`] does
+    /// the blocking serialise + fsync + rename on a worker thread and
+    /// [`Editor::finish_save`] applies the result back on the editor thread.
+    pub fn prepare_save(&self, path: &Path) -> Result<SavePrepared, EditorError> {
         let path = std::path::absolute(path)?;
+        if let Ok(metadata) = std::fs::metadata(&path)
+            && !metadata.is_file()
+        {
+            return Err(EditorError::Unsupported(format!(
+                "cannot save the project to {}: the target is not a regular file",
+                path.display()
+            )));
+        }
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
         // Stamp a copy: a failed write must leave the document in memory as
         // it was (and the file it last saved to, if any, un-stamped).
         let mut saved = self.project.clone();
         saved.stamp_relative_paths(&folder);
-        write_project_atomic(&saved, &path)?;
-        self.project = saved;
-        self.project_path = Some(path.clone());
-        self.title = title_of(&path);
-        self.dirty = false;
-        Ok(())
+        Ok(SavePrepared {
+            project: saved,
+            path,
+            revision: self.revision,
+        })
+    }
+
+    /// The second half of a save, on the editor thread after the file was
+    /// written: makes `path` the project's file and clears the dirty flag —
+    /// but only when no edit happened while the write was in flight, so a
+    /// concurrent edit is not silently forgotten.
+    pub fn finish_save(&mut self, prepared: SavePrepared) {
+        if self.revision == prepared.revision {
+            self.project = prepared.project;
+            self.dirty = false;
+        }
+        self.project_path = Some(prepared.path.clone());
+        self.title = title_of(&prepared.path);
+    }
+}
+
+/// A save ready to be written on a worker thread ([`Editor::prepare_save`]).
+#[derive(Debug)]
+pub struct SavePrepared {
+    project: Project,
+    path: PathBuf,
+    revision: u64,
+}
+
+impl SavePrepared {
+    /// The target file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Writes the stamped project atomically (temp file + fsync + rename).
+    /// Returns `self` so [`Editor::finish_save`] can update the session.
+    pub fn write(self) -> Result<SavePrepared, EditorError> {
+        write_project_atomic(&self.project, &self.path).map(|()| self)
     }
 }
 
@@ -157,5 +210,24 @@ mod tests {
         assert_eq!(title_of(Path::new("/a/b/Film.room")), "Film");
         assert_eq!(title_of(Path::new("x")), "x");
         assert_eq!(title_of(Path::new("/")), "Untitled");
+    }
+
+    #[test]
+    fn saving_to_a_directory_is_refused() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-editor-tests").join("save-dir");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let mut editor = Editor::empty();
+        let error = editor
+            .save(&dir)
+            .expect_err("a directory cannot be a project file");
+        assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+        assert!(
+            editor.project_path().is_none(),
+            "the failed save changed nothing"
+        );
     }
 }

@@ -1,5 +1,8 @@
 # evidence — Phase 0 验收证据
 
+> P1（`team/app-wiring`）评审修复后的证据在 [`p1/`](p1/README.md)：a/b/c 截图、d ffprobe 原始输出、
+> `chain.log` 与门禁 `summary.txt`；本页及以下内容是 Phase 0 的证据，保留不动。
+
 每一项验收对应这个目录里的文件。所有命令都在同一台机器上执行（Apple M4，10 核，16 GB，macOS 27.2.1，Rust 1.100.0，
 FFmpeg 8.1；明细见 `environment.txt`）。会话在整个任务期间一直是**锁屏**状态，影响见下面两节。
 

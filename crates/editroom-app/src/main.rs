@@ -3,12 +3,13 @@
 //! Two runs share this binary:
 //!
 //! - the window (`editroom-app`, `--capture …`, `--open …`, `--new`, …):
-//!   the demo shell by default (`backend::real`, the aligned reference
-//!   look), or the real editor (`backend::editor` over
-//!   `editroom_editor::Editor` + `Playback`) when a project is named or
-//!   created;
+//!   the real editor (`backend::editor` over `editroom_editor::Editor` +
+//!   `Playback`; an empty project with no flags), or — only with an explicit
+//!   `--demo` — the aligned demo shell (`backend::real`);
 //! - headless `--export <out.mp4>`: the scripted CLI chain over `Editor`
 //!   with no window and no event loop (`cli::run_headless`).
+
+#![forbid(unsafe_code)]
 
 mod backend;
 // Argument parsing stays in every build; the offscreen render itself is
@@ -16,6 +17,7 @@ mod backend;
 #[cfg_attr(not(feature = "evidence"), allow(dead_code))]
 mod capture;
 mod cli;
+mod confirm;
 mod content;
 mod icons;
 mod inspector;
@@ -98,16 +100,28 @@ fn main() {
         std::process::exit(cli::run_headless(&args));
     }
 
-    let project = if args.is_real_project() {
-        match cli::build_editor(&args) {
-            Ok(editor) => Some(editor),
+    // Refuse a capture this build cannot make before constructing a backend
+    // or starting playback (a product build has no offscreen renderer).
+    #[cfg(not(feature = "evidence"))]
+    if args.capture.is_some() {
+        eprintln!(
+            "editroom-app: --capture needs a build with `--features evidence` \
+             (cargo build -p editroom-app --features evidence)"
+        );
+        std::process::exit(1);
+    }
+
+    // Default: the real editor (an empty project unless project flags name
+    // one). The aligned demo shell is explicit-only (`--demo`).
+    let backend: Box<dyn backend::Backend> = match args.backend_choice() {
+        capture::BackendChoice::Demo => Box::new(backend::RealBackend::new()),
+        capture::BackendChoice::Editor => match cli::build_editor(&args) {
+            Ok(editor) => Box::new(backend::EditorBackend::new(editor)),
             Err(error) => {
                 eprintln!("editroom-app: {error}");
                 std::process::exit(1);
             }
-        }
-    } else {
-        None
+        },
     };
 
     application().run(move |cx: &mut App| {
@@ -126,10 +140,7 @@ fn main() {
             ui.initial_zoom = Some(seconds.max(0.5));
             ui.zoom_seconds = Some(seconds.max(0.5));
         }
-        let mut backend: Box<dyn backend::Backend> = match project {
-            Some(editor) => Box::new(backend::EditorBackend::new(editor)),
-            None => Box::new(backend::RealBackend::new()),
-        };
+        let mut backend = backend;
         if let Some(t) = ui.initial_time {
             backend.seek(t);
         }
@@ -180,17 +191,6 @@ fn main() {
             let run = capture::CaptureRun { opened, args };
             cx.spawn(async move |cx| run.start(cx).await).detach();
             return;
-        }
-        #[cfg(not(feature = "evidence"))]
-        if args.capture.is_some() {
-            // `render_to_image` is behind GPUI's test-support feature, so a
-            // product build cannot capture; say so instead of silently
-            // opening a normal window.
-            eprintln!(
-                "editroom-app: --capture needs a build with `--features evidence` \
-                 (cargo build -p editroom-app --features evidence)"
-            );
-            std::process::exit(1);
         }
         cx.spawn(async move |cx| {
             if let Ok(handle) = opened.await {

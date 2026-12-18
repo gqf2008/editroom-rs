@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Bounds, Pixels};
 
+use crate::confirm::UnsavedFlow;
 use crate::theme;
 
 /// The timeline tool (Shortcuts: V or A select, C cut).
@@ -63,11 +64,17 @@ pub struct UiState {
     pub text_focus: TextFocus,
     /// The open path prompt, if any.
     pub dialog: Option<DialogState>,
+    /// A pending New / Open / Close waiting on the unsaved-changes panel.
+    pub unsaved: UnsavedFlow,
     /// The export sheet.
     pub export_open: bool,
     pub export_path: String,
+    /// An existing export target waiting for the overwrite confirmation.
+    pub export_overwrite: Option<std::path::PathBuf>,
     /// A short message for the status toast (errors and confirmations).
     pub status: Option<String>,
+    /// The open project's name, shown in the unsaved-changes confirmation.
+    pub project_name: String,
     /// The timeline toolbar toggles: the original's defaults are snapping,
     /// skimming and filmstrips on, sticky edges and audio scrubbing off
     /// (`EditorModel.swift:119–160`). Sticky edges and audio scrubbing are
@@ -105,9 +112,12 @@ impl UiState {
             initial_zoom: None,
             text_focus: TextFocus::None,
             dialog: None,
+            unsaved: UnsavedFlow::default(),
             export_open: false,
             export_path: String::new(),
+            export_overwrite: None,
             status: None,
+            project_name: String::new(),
             snapping: true,
             sticky: false,
             skimming: true,

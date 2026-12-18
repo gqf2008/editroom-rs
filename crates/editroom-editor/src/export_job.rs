@@ -149,6 +149,19 @@ impl Editor {
     /// comes back as `Err(Export(Unsupported))` in [`ExportJob::result`],
     /// not from this call.
     pub fn start_export(&mut self, output: PathBuf) -> Result<ExportJob, EditorError> {
+        self.start_export_with(output, false)
+    }
+
+    /// [`Editor::start_export`] with an explicit overwrite decision: an
+    /// existing target is refused unless `overwrite` is true. Regardless of
+    /// that, a target that is the project file or one of the source assets
+    /// is always refused. The write itself is atomic (temp file in the same
+    /// directory, renamed into place on success).
+    pub fn start_export_with(
+        &mut self,
+        output: PathBuf,
+        overwrite: bool,
+    ) -> Result<ExportJob, EditorError> {
         // The slot of an export that has finished frees up for the next one.
         if self.export.as_ref().is_some_and(ExportJob::is_finished) {
             self.export = None;
@@ -159,11 +172,44 @@ impl Editor {
                 running.output().display()
             )));
         }
+        let target = std::path::absolute(&output)?;
+        if let Some(project) = self.project_path.as_deref() {
+            let project = std::path::absolute(project)?;
+            if project == target {
+                return Err(EditorError::Unsupported(format!(
+                    "refusing to export over the project file {}",
+                    target.display()
+                )));
+            }
+        }
+        for asset in &self.project.assets {
+            let asset_path = Path::new(asset.url());
+            if let Ok(abs) = std::path::absolute(asset_path)
+                && abs == target
+            {
+                return Err(EditorError::Unsupported(format!(
+                    "refusing to export over source media {}",
+                    target.display()
+                )));
+            }
+        }
+        if target.is_dir() {
+            return Err(EditorError::Unsupported(format!(
+                "export target {} is a directory",
+                target.display()
+            )));
+        }
+        if target.exists() && !overwrite {
+            return Err(EditorError::Unsupported(format!(
+                "export target {} already exists; choose another path or pass --overwrite",
+                target.display()
+            )));
+        }
         let ffmpeg = editroom_export::locate_ffmpeg().ok_or(EditorError::Export(
             editroom_export::ExportError::FfmpegNotFound,
         ))?;
         let state = Arc::new(ExportState {
-            output,
+            output: target,
             progress: AtomicU32::new(0),
             cancelled: AtomicBool::new(false),
             result: OnceLock::new(),

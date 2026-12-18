@@ -340,8 +340,7 @@ mod tests {
             let last_video = geometry
                 .rows
                 .iter()
-                .filter(|row| row.track.is_some() && row.kind == editroom_project::TrackKind::Video)
-                .last()
+                .rfind(|row| row.track.is_some() && row.kind == editroom_project::TrackKind::Video)
                 .expect("video rows");
             assert_eq!(
                 layout.divider_y as f64,

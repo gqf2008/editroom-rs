@@ -20,7 +20,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use editroom_project::{AssetId, ClipId, EditError, History, Marker, Project, TrackId, TrackKind};
+use editroom_project::{
+    AssetId, ClipId, EditError, History, Marker, MediaAsset, Project, TrackId, TrackKind,
+};
 
 use crate::MarkerId;
 use crate::error::EditorError;
@@ -199,16 +201,66 @@ impl Editor {
     /// isn't undone", `EditorModel.undo`), an undo here takes the items
     /// out again with everything else in the step.
     pub fn import(&mut self, paths: &[PathBuf]) -> ImportOutcome {
-        let before = self.project.clone();
-        let mut outcome = ImportOutcome::default();
+        // Probe first (the shell does this on its own thread and calls
+        // `import_probed`), then apply the probed assets in one step.
+        let mut assets = Vec::with_capacity(paths.len());
+        let mut failed = Vec::new();
         for path in paths {
-            match self.import_one(path) {
-                Ok(asset) => {
-                    if !outcome.added.contains(&asset) {
-                        outcome.added.push(asset);
+            match std::path::absolute(path) {
+                Ok(absolute) => {
+                    if let Some(known) = self
+                        .project
+                        .assets
+                        .iter()
+                        .find(|asset| Path::new(&asset.path) == absolute)
+                    {
+                        assets.push(known.clone());
+                        continue;
                     }
                 }
-                Err(error) => outcome.failed.push((path.clone(), error)),
+                Err(error) => {
+                    failed.push((path.clone(), EditorError::Io(error)));
+                    continue;
+                }
+            }
+            match probe_asset(path) {
+                Ok(asset) => assets.push(asset),
+                Err(error) => failed.push((path.clone(), error)),
+            }
+        }
+        self.import_probed(assets, failed)
+    }
+
+    /// Applies already-probed library items from a background import thread:
+    /// an asset whose path is already in the library is not added twice.
+    /// One undo step when anything was added; thumbnails are queued.
+    pub fn import_probed(
+        &mut self,
+        assets: Vec<MediaAsset>,
+        failed: Vec<(PathBuf, EditorError)>,
+    ) -> ImportOutcome {
+        let before = self.project.clone();
+        let mut outcome = ImportOutcome {
+            added: Vec::new(),
+            failed,
+        };
+        for asset in assets {
+            let known = self
+                .project
+                .assets
+                .iter()
+                .find(|existing| existing.path == asset.path)
+                .map(|existing| existing.id);
+            let id = match known {
+                Some(id) => id,
+                None => {
+                    let id = asset.id;
+                    self.project.assets.push(asset);
+                    id
+                }
+            };
+            if !outcome.added.contains(&id) {
+                outcome.added.push(id);
             }
         }
         if self.changed_since(before, IMPORT_LABEL) {
@@ -217,24 +269,6 @@ impl Editor {
             }
         }
         outcome
-    }
-
-    /// Adds one file, or finds it already there.
-    fn import_one(&mut self, path: &Path) -> Result<AssetId, EditorError> {
-        let absolute = std::path::absolute(path).map_err(EditorError::Io)?;
-        let known = self
-            .project
-            .assets
-            .iter()
-            .find(|asset| Path::new(&asset.path) == absolute)
-            .map(|asset| asset.id);
-        if let Some(known) = known {
-            return Ok(known);
-        }
-        let asset = probe_asset(path)?;
-        let id = asset.id;
-        self.project.assets.push(asset);
-        Ok(id)
     }
 
     /// Library items whose file is gone (original `EditorModel.missingAssets`):

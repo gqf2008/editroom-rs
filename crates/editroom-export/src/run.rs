@@ -15,8 +15,11 @@
 //!   latency is bounded by well under a second;
 //! - a drop guard kills, joins and reaps no matter how the function exits —
 //!   including a panic inside the caller's progress callback — so no orphan
-//!   or zombie survives, and an output file this run created is removed when
-//!   the run did not complete.
+//!   or zombie survives;
+//! - the output is written to a fresh temporary file in the destination's
+//!   directory and renamed over the destination only after ffmpeg exits 0.
+//!   A failed or cancelled run removes its temporary file and never touches
+//!   an existing destination (the caller decides overwrite policy).
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -54,15 +57,15 @@ pub struct ExportReport {
     pub output: Option<MediaSummary>,
 }
 
-/// Runs the plan's ffmpeg command with `output` as the final argument.
+/// Runs the plan's ffmpeg command, writing to a temporary file in the
+/// destination's directory and renaming it over `output` on success.
 ///
 /// `on_progress` fires on the calling thread as ffmpeg reports (a few times
 /// a second); values never go backwards. When `cancel` flips to true the
-/// child is killed, the incomplete output is removed and
-/// [`ExportError::Cancelled`] is returned. On any failure an output file
-/// this run created is removed; a file that already existed before the run
-/// is left alone (it may still be the previous, intact export — this run
-/// never had the right to destroy it).
+/// child is killed, the temporary file is removed and
+/// [`ExportError::Cancelled`] is returned. On any failure the temporary file
+/// is removed; a destination that already existed is left byte-for-byte
+/// alone (overwrite permission is the caller's decision).
 pub fn export(
     plan: &ExportPlan,
     ffmpeg: &Path,
@@ -76,9 +79,13 @@ pub fn export(
     if !ffmpeg::is_executable(ffmpeg) {
         return Err(ExportError::FfmpegNotFound);
     }
+    // Absolute paths also keep a destination that starts with '-' from being
+    // read as an ffmpeg option.
+    let output_abs = std::path::absolute(output).map_err(ExportError::Io)?;
+    let temp = temp_output_path(&output_abs);
 
     let mut command: Vec<String> = plan.command.clone();
-    command.push(output.to_string_lossy().into_owned());
+    command.push(temp.to_string_lossy().into_owned());
 
     let started = Instant::now();
     let child = Command::new(ffmpeg)
@@ -109,9 +116,7 @@ pub fn export(
     let mut guard = Guard {
         child: Some(Arc::clone(&child)),
         stderr_thread,
-        output: PathBuf::from(output),
-        keep_output: false,
-        existed_before: output.exists(),
+        temp: Some(temp.clone()),
     };
 
     if let Some(pipe) = stdout_pipe {
@@ -154,10 +159,8 @@ pub fn export(
         // still cleans up the partial output.
         Err(err) => return Err(ExportError::Io(err)),
     };
-    guard.keep_output = status.success();
     let elapsed = started.elapsed();
-    guard.finish(); // child reaped: Drop now only joins and cleans the file
-
+    guard.finish(); // child reaped: Drop now only joins and cleans the temp file
     if !status.success() {
         if cancel.load(Ordering::SeqCst) {
             return Err(ExportError::Cancelled);
@@ -172,8 +175,16 @@ pub fn export(
             stderr,
         });
     }
+    // Success: move the complete file over the destination atomically. The
+    // rename replaces an existing destination in one step, so it can never
+    // be observed half-written.
+    if let Err(error) = std::fs::rename(&temp, &output_abs) {
+        return Err(ExportError::Io(error));
+    }
+    guard.temp = None;
+    let _ = guard.take_stderr(); // join the stderr drain before returning
 
-    let probed = crate::ffmpeg::ffprobe(output, ffmpeg).ok();
+    let probed = crate::ffmpeg::ffprobe(&output_abs, ffmpeg).ok();
     Ok(ExportReport {
         strategy: plan.strategy.clone(),
         command,
@@ -239,9 +250,8 @@ fn parse_clock(text: &str) -> Option<f64> {
 struct Guard {
     child: Option<Arc<Mutex<Child>>>,
     stderr_thread: Option<JoinHandle<Vec<u8>>>,
-    output: PathBuf,
-    keep_output: bool,
-    existed_before: bool,
+    /// The temporary output file to remove unless the rename succeeded.
+    temp: Option<PathBuf>,
 }
 
 impl Guard {
@@ -261,7 +271,8 @@ impl Guard {
 impl Drop for Guard {
     fn drop(&mut self) {
         // A run that never reached its wait (early error, callback panic):
-        // kill, reap, join. `keep_output` is false, so the partial file goes.
+        // kill, reap, join. The temporary file goes; an existing destination
+        // was never touched.
         if let Some(child) = self.child.take() {
             kill(&child);
             if let Ok(mut kid) = child.lock() {
@@ -271,8 +282,35 @@ impl Drop for Guard {
         if let Some(handle) = self.stderr_thread.take() {
             let _ = handle.join();
         }
-        if !self.keep_output && !self.existed_before {
-            let _ = std::fs::remove_file(&self.output);
+        if let Some(temp) = self.temp.take() {
+            let _ = std::fs::remove_file(temp);
+        }
+    }
+}
+
+/// A fresh hidden temporary path next to `output`, keeping its extension so
+/// ffmpeg picks the same container format.
+fn temp_output_path(output: &Path) -> PathBuf {
+    use std::sync::atomic::AtomicU64;
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = output
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("output");
+    loop {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".editroom-tmp-{}-{}-{}",
+            std::process::id(),
+            n,
+            name
+        ));
+        if !candidate.exists() {
+            return candidate;
         }
     }
 }

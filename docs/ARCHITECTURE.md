@@ -83,13 +83,18 @@ P1 先用路径 A，P2 评估「子窗口交换链」与「给 GPUI 提补丁」
   标题栏显示工程名与 dirty 点（demo 外壳仍显示 "Editroom"）。视图只读 `backend::Backend::snapshot()` 的视图模型（`view_model.rs`），
   不在 UI 线程解码或 probe。
 - 两个后端实现同一 `Backend` trait（`crates/editroom-app/src/backend.rs`）：
-  - `backend::editor::EditorBackend`（`backend/editor.rs`）：持有 `editroom_editor::Editor` + `Playback`。`snapshot()` 每帧
-    `Editor::poll_jobs()`，对可见内容发 `request_thumbnail / request_filmstrip / request_waveform / request_frame`，把
+  - `backend::editor::EditorBackend`（`backend/editor.rs`）：**默认后端**（无参数启动为 `Editor::empty()`，或 `--open/--new/--import`
+    的工程）。持有 `editroom_editor::Editor` + `Playback`。`snapshot()` 每帧 `poll_io()`（后台 import 探测 / 读 `.room` /
+    写盘+fsync 的结果经 channel 回 UI 线程应用）与 `Editor::poll_jobs()`，对可见内容发
+    `request_thumbnail / request_filmstrip / request_waveform / request_frame`，把
     `project()` / `timeline_snapshot()` / `library()` / `clip_visuals()` 映射成 `WorkspaceView`；播放时显示 `Playback::frame()`，
-    暂停/定位用 `Editor::frame()`；工程 revision 变化后 `Playback::sync_timeline`。导出走 `Editor::start_export` 的 `ExportJob`，
-    导出面板与 CLI `--export` 共用。
-  - `backend::real::RealBackend`：保留的 demo 外壳（`.media/demo` 经 `editroom-media` 解码），默认无参数与 `--demo` 使用，
-    保证 `scripts/smoke.sh` 与 `scripts/ui-align.sh` 的对齐画面不变。
+    暂停/定位用 `Editor::frame()`（仅当 `StillFrame::t` 等于当前 playhead，否则继续显示播放器最后解码帧直到新静帧到达）；
+    缺失文件的素材由 `Editor::missing_assets()` 标为 offline（库条目与时间线片段）；工程 revision 变化后清理已消失片段/素材的
+    视图缓存与 IdTable 并 `Playback::sync_timeline`。`File › New/Open/Close` 在 `is_dirty()` 时先弹 Save / Discard / Cancel 确认。
+    导出走 `Editor::start_export_with` 的 `ExportJob`（目标存在需覆盖确认或 CLI `--overwrite`；拒绝工程文件/源素材；同目录临时
+    文件成功后 rename），导出面板与 CLI `--export` 共用。
+  - `backend::real::RealBackend`：只读 demo 外壳（`.media/demo` 经 `editroom-media` 解码），**仅显式 `--demo` 使用**
+    （默认启动不再走它）；`scripts/smoke.sh` 与 `scripts/ui-align.sh` 调用时带 `--demo`，保证对齐画面不变。
 - 时间线画布是自绘元素（`canvas` + `paint_quad` / `paint_path`，`timeline/lanes.rs`），鼠标交互经
   `editroom_editor::interaction`：`hit_test`、`apply_click`、`marquee`、`scrub_time`、`cut_at_with`、`TrimDrag`
   （`content.rs` 的 lanes/ruler 监听器；trim 拖动有竖线预览、松手一步 `Editor::trim_group`）。选中的片段在快照里高亮。

@@ -3,7 +3,9 @@
 # render one frame offscreen and fail unless the frame has content.
 #
 # Works while the session is locked: it uses the app's own renderer, not
-# `screencapture`. Needs macOS (Metal) for now.
+# `screencapture`. Needs macOS (Metal) for now, and the demo media in
+# `.media/demo` (`scripts/gen-demo-media.sh`; `scripts/gates.sh` generates it
+# when missing). The capture runs the aligned demo shell with `--demo`.
 #
 #   scripts/smoke.sh                    print the verdict, keep nothing
 #   SPIKE_KEEP_PNG=docs/evidence scripts/smoke.sh   also copy the frame there
@@ -27,7 +29,7 @@ if [ "$status" -ne 0 ]; then
   echo "SMOKE FAIL: build exit $status"
   exit "$status"
 fi
-"$target_dir/debug/editroom-app" --capture "$png"
+"$target_dir/debug/editroom-app" --demo --capture "$png"
 status=$?
 case "$status" in
   0) echo "SMOKE OK: window rendered a non-blank frame" ;;

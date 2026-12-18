@@ -70,7 +70,7 @@ pub use document::{Edge, Editor, TimelineTarget, TrackSwitch};
 pub use error::EditorError;
 pub use export_job::ExportJob;
 pub use import::{ImportOutcome, LibraryItem};
-pub use project_io::{PROJECT_EXTENSIONS, is_project_file};
+pub use project_io::{PROJECT_EXTENSIONS, SavePrepared, is_project_file};
 pub use timeline_map::{ClipRow, MarkerRow, TimelineSnapshot, TrackRow};
 pub use visuals::{ClipVisuals, Filmstrip, StillFrame};
 

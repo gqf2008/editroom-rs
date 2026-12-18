@@ -152,10 +152,13 @@ probe and compare equal unless noted.
 The shell has two backends behind the same `Backend` trait (`crates/editroom-app/src/backend.rs`):
 
 - `backend::real` + `backend::demo` — the **demo shell** this ui-alignment evidence was captured from: it draws the demo cut
-  (`backend/demo.rs`) decoded directly through `editroom_media` (thumbnails, filmstrips, waveforms, viewer still). Unchanged by the
-  wiring branch, so the comparison images here stay valid.
-- `backend::editor::EditorBackend` — the **real editor session**: an `editroom_editor::Editor` (+ `Playback`) mapped onto the same
-  view models. `--open` / `--new` / `--import` (or any project/edit flag) and every in-window Open/New use it.
+  (`backend/demo.rs`) decoded directly through `editroom_media` (thumbnails, filmstrips, waveforms, viewer still). Since the review
+  fixes it is selected **only with an explicit `--demo`** (it used to be the default); `scripts/ui-align.sh` and `scripts/smoke.sh`
+  pass `--demo`, and `backend/real.rs` only gained the `offline: false` library view field. The capture geometry and drawn pixels are
+  unchanged, so the comparison images here stay valid (re-checked with `CARGO_JOBS=4 scripts/ui-align.sh`).
+- `backend::editor::EditorBackend` — the **real editor session** (the default): an `editroom_editor::Editor` (+ `Playback`) mapped
+  onto the same view models. No arguments (empty project), `--open` / `--new` / `--import` (or any project/edit flag), and every
+  in-window Open/New use it.
 
 Candidate implementations checked before writing the wiring (all reused — no parallel implementation of the same concern):
 

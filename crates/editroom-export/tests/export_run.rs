@@ -106,7 +106,21 @@ fn stream_copy_preserves_duration_and_codecs() {
     let report = export(&plan, &ffmpeg, &out, &mut |_progress| {}, &cancelled)
         .expect("copy export succeeds");
     assert!(out.exists());
-    assert_eq!(report.command.last().map(String::as_str), out.to_str());
+    // The command wrote to a hidden temp beside the destination; the
+    // destination is the renamed result, so the command's last arg is the
+    // temp path in the same directory, never the destination itself.
+    let last = report.command.last().expect("command has an output");
+    let last_path = std::path::Path::new(last);
+    assert_ne!(last_path, out.as_path());
+    assert_eq!(last_path.parent(), out.parent());
+    assert!(
+        last_path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with(".editroom-tmp-")
+    );
+    assert!(!last_path.exists(), "the temp file was renamed away");
 
     let source = common::probe(&src, &ffmpeg);
     let summary = report.output.as_ref().expect("report carries the probe");
@@ -361,6 +375,44 @@ fn a_failed_run_reports_ffmpeg_and_cleans_its_output() {
     assert!(
         !out.exists(),
         "the partial output of a failed run is removed"
+    );
+}
+
+/// A failed export writes to a temporary file and leaves an existing target
+/// byte-for-byte intact (the old code passed -y and wrote over it in place).
+#[test]
+fn a_failed_run_does_not_destroy_an_existing_target() {
+    let Some(ffmpeg) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let dir = common::case_dir("run-fail-keep");
+    let src = common::gen_video(&ffmpeg, &dir, 4.0, false);
+    let mut project = build_project(&[video_asset(&src, 4.0, false)]);
+    project.set_out_point(Some(3.0));
+    let plan = plan(&project, &ffmpeg).expect("plan succeeds");
+    let out = dir.join("existing.mp4");
+    let sentinel = b"previous export that must survive a failed run";
+    std::fs::write(&out, sentinel).expect("sentinel target");
+    // Corrupt the source after planning so ffmpeg fails mid-run.
+    std::fs::write(&src, b"not video").expect("corrupts the fixture");
+    let cancelled = AtomicBool::new(false);
+    let result = export(&plan, &ffmpeg, &out, &mut |_step| {}, &cancelled);
+    assert!(result.is_err(), "the corrupted source fails the export");
+    assert_eq!(
+        std::fs::read(&out).expect("target still there"),
+        sentinel,
+        "the existing target must not be modified by a failed run"
+    );
+    let leftovers: Vec<String> = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".editroom-tmp-"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "temporary files left behind: {leftovers:?}"
     );
 }
 

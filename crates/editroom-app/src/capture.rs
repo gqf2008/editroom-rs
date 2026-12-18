@@ -2,11 +2,12 @@
 //!
 //! The CLI serves three runs (all of them parse the same [`Args`]):
 //!
-//! - the demo shell (`--demo`, or no edit/project arguments at all): the
-//!   aligned demo cut behind `backend::real`;
-//! - the real editor (`--open`, `--new`, `--import`, …): `editroom_editor::Editor`
-//!   behind `backend::editor`, optionally scripted with `--append`,
-//!   `--select`, `--split`, `--marker`, `--trim`, `--save` and `--export`;
+//! - the real editor (the default, with `--open`, `--new`, `--import`, … or
+//!   no flags at all): `editroom_editor::Editor` behind `backend::editor`,
+//!   optionally scripted with `--append`, `--select`, `--split`, `--marker`,
+//!   `--trim`, `--save` and `--export`;
+//! - the demo shell (`--demo` only): the aligned demo cut behind
+//!   `backend::real` (used by `scripts/smoke.sh` and `scripts/ui-align.sh`);
 //! - the offscreen evidence run `--capture <png> [--size WxH] [--at <sec>]
 //!   [--zoom <sec>] [--play]`: open the window, drive frames by timer (no
 //!   display link on a locked session), render offscreen, write one PNG and
@@ -51,7 +52,8 @@ pub struct Args {
     pub zoom: Option<f64>,
     /// `--play`: capture while `Playback` is running.
     pub play: bool,
-    /// `--demo`: force the demo shell (default with no project/edit flags).
+    /// `--demo`: the aligned demo shell instead of the real editor. Cannot
+    /// be combined with project or export flags.
     pub demo: bool,
     /// `--open <path>`: `Editor::open` a `.room` / `.cutplay` file.
     pub open: Option<PathBuf>,
@@ -73,21 +75,44 @@ pub struct Args {
     pub save: Option<PathBuf>,
     /// `--export <out.mp4>`: headless export.
     pub export: Option<PathBuf>,
+    /// `--overwrite`: allow the export to replace an existing target file.
+    pub overwrite: bool,
+}
+
+/// Which backend the window runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendChoice {
+    /// The real editor session (`EditorBackend` over `Editor::empty()` or a
+    /// project from the CLI flags).
+    Editor,
+    /// The aligned demo shell (`RealBackend`, the reference look). Only with
+    /// an explicit `--demo`.
+    Demo,
 }
 
 impl Args {
-    /// Whether the real editor (rather than the demo shell) is wanted.
-    pub fn is_real_project(&self) -> bool {
-        !self.demo
-            && (self.open.is_some()
-                || self.new_project
-                || !self.imports.is_empty()
-                || self.append
-                || self.split.is_some()
-                || !self.markers.is_empty()
-                || self.select.is_some()
-                || self.trim.is_some()
-                || self.save.is_some())
+    /// The backend the window should create: the real editor unless `--demo`
+    /// was passed explicitly.
+    pub fn backend_choice(&self) -> BackendChoice {
+        if self.demo {
+            BackendChoice::Demo
+        } else {
+            BackendChoice::Editor
+        }
+    }
+
+    /// Whether any flag names or edits a project (not allowed with --demo).
+    fn has_project_flags(&self) -> bool {
+        self.open.is_some()
+            || self.new_project
+            || !self.imports.is_empty()
+            || self.append
+            || self.split.is_some()
+            || !self.markers.is_empty()
+            || self.select.is_some()
+            || self.trim.is_some()
+            || self.save.is_some()
+            || self.export.is_some()
     }
 
     /// Whether this invocation runs without a window (`--export`).
@@ -211,6 +236,7 @@ where
             "--export" => {
                 parsed.export = Some(PathBuf::from(next_value(&mut argv, "--export")?));
             }
+            "--overwrite" => parsed.overwrite = true,
             other => return Err(format!("unknown argument: {other:?}")),
         }
     }
@@ -219,6 +245,11 @@ where
     }
     if parsed.open.is_some() && parsed.new_project {
         return Err("--open and --new are mutually exclusive".to_string());
+    }
+    if parsed.demo && parsed.has_project_flags() {
+        return Err(
+            "--demo is the read-only demo shell and cannot be combined with --open/--new/--import/--append/--select/--split/--marker/--trim/--save/--export; omit --demo for the real editor".to_string(),
+        );
     }
     Ok(parsed)
 }
@@ -445,7 +476,7 @@ mod tests {
         assert_eq!(parsed.size, Some((1714.0, 1021.0)));
         assert_eq!(parsed.at, Some(15.3));
         assert_eq!(parsed.zoom, Some(4.0));
-        assert!(!parsed.is_real_project());
+        assert_eq!(parsed.backend_choice(), BackendChoice::Editor);
     }
 
     #[test]
@@ -497,8 +528,18 @@ mod tests {
             parsed.export.as_deref(),
             Some(std::path::Path::new("out.mp4"))
         );
-        assert!(parsed.is_real_project());
+        assert!(!parsed.overwrite, "overwrite is opt-in");
+        assert_eq!(parsed.backend_choice(), BackendChoice::Editor);
         assert!(parsed.is_headless());
+        let overwrite = parse_args_from(args(&[
+            "--open",
+            "a.room",
+            "--export",
+            "out.mp4",
+            "--overwrite",
+        ]))
+        .unwrap();
+        assert!(overwrite.overwrite);
     }
 
     #[test]
@@ -518,7 +559,35 @@ mod tests {
             parsed.capture.as_deref(),
             Some(std::path::Path::new("a.png"))
         );
-        assert!(!parsed.is_real_project());
+        assert_eq!(parsed.backend_choice(), BackendChoice::Demo);
+    }
+
+    #[test]
+    fn default_start_is_the_real_editor_and_demo_is_explicit_only() {
+        let parsed = parse_args_from(args(&[])).unwrap();
+        assert_eq!(parsed.backend_choice(), BackendChoice::Editor);
+        assert!(!parsed.demo);
+        let demo = parse_args_from(args(&["--demo"])).unwrap();
+        assert_eq!(demo.backend_choice(), BackendChoice::Demo);
+        // --demo cannot silently swallow project or export flags.
+        for conflict in [
+            vec!["--demo", "--open", "a.room"],
+            vec!["--demo", "--new"],
+            vec!["--demo", "--import", "a.mp4"],
+            vec!["--demo", "--append"],
+            vec!["--demo", "--split", "1"],
+            vec!["--demo", "--marker", "1:M"],
+            vec!["--demo", "--select", "0"],
+            vec!["--demo", "--trim", "0:tail:1"],
+            vec!["--demo", "--save", "x.room"],
+            vec!["--demo", "--export", "x.mp4"],
+        ] {
+            let err = parse_args_from(args(&conflict))
+                .expect_err(&format!("--demo must reject {conflict:?}"));
+            assert!(err.contains("--demo"), "{err}");
+        }
+        // Capture options stay valid with --demo.
+        assert!(parse_args_from(args(&["--demo", "--capture", "a.png", "--at", "1"])).is_ok());
     }
 
     #[test]

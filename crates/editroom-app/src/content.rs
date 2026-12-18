@@ -24,6 +24,7 @@ use editroom_editor::interaction::{
 };
 
 use crate::backend::BackendHandle;
+use crate::confirm::PendingAction;
 use crate::state::{DialogKind, DialogState, TextFocus, Tool, UiState};
 use crate::theme;
 use crate::view_model::{ExportPhase, WorkspaceView};
@@ -58,7 +59,12 @@ pub enum UiAction {
     Focus(TextFocus),
     DialogSubmit,
     DialogCancel,
+    ConfirmSave,
+    ConfirmDiscard,
+    ConfirmCancel,
     ExportStart,
+    ExportOverwriteReplace,
+    ExportOverwriteCancel,
     ExportCancel,
     ExportClose,
 }
@@ -104,6 +110,9 @@ pub struct Workspace {
     /// The last backend status shown, so a newly reported error overrides a
     /// stale UI toast.
     seen_backend_status: Option<String>,
+    /// The action to run once a Save As prompt (opened by the unsaved panel
+    /// for a project that has no file yet) succeeded.
+    save_as_after: Option<PendingAction>,
 }
 
 impl Workspace {
@@ -117,7 +126,13 @@ impl Workspace {
                 cx.background_executor()
                     .timer(Duration::from_millis(33))
                     .await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                if this
+                    .update(cx, |this, cx| {
+                        this.drain_backend_events(cx);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -129,6 +144,7 @@ impl Workspace {
             focus_handle,
             drag: DragState::None,
             seen_backend_status: None,
+            save_as_after: None,
         }
     }
 
@@ -175,7 +191,28 @@ impl Workspace {
                 self.ui.text_focus = TextFocus::None;
                 cx.notify();
             }
+            UiAction::ConfirmSave => self.confirm_save(cx),
+            UiAction::ConfirmDiscard => {
+                if let Some(action) = self.ui.unsaved.discard() {
+                    self.perform_pending(action, cx);
+                }
+                cx.notify();
+            }
+            UiAction::ConfirmCancel => {
+                self.ui.unsaved.cancel();
+                cx.notify();
+            }
             UiAction::ExportStart => self.start_export_from_panel(window, cx),
+            UiAction::ExportOverwriteReplace => {
+                if let Some(path) = self.ui.export_overwrite.take() {
+                    self.begin_export(path, true, cx);
+                }
+                cx.notify();
+            }
+            UiAction::ExportOverwriteCancel => {
+                self.ui.export_overwrite = None;
+                cx.notify();
+            }
             UiAction::ExportCancel => {
                 self.backend.with(|backend| backend.cancel_export());
                 self.set_status("Cancelling export…", cx);
@@ -231,11 +268,7 @@ impl Workspace {
     ) {
         match request {
             ShellRequest::NewProject => {
-                self.backend.with(|backend| backend.new_project());
-                self.drag = DragState::None;
-                self.ui.tool = Tool::Select;
-                self.backend.with(|backend| backend.seek(0.0));
-                self.set_status("New project", cx);
+                self.request_action(PendingAction::NewProject, cx);
             }
             ShellRequest::OpenProject => {
                 self.ui.dialog = Some(DialogState {
@@ -268,10 +301,7 @@ impl Workspace {
             }
             ShellRequest::ShowExport => self.open_export_panel(cx),
             ShellRequest::CloseTab => {
-                self.set_status(
-                    "Single-window editor: closing a tab is not implemented (use ⌘W close / ⌘Q quit)",
-                    cx,
-                );
+                self.request_action(PendingAction::CloseTab, cx);
             }
             ShellRequest::TogglePlay => {
                 self.backend.with(|backend| backend.toggle_play());
@@ -369,7 +399,20 @@ impl Workspace {
             return;
         }
         let path = PathBuf::from(&raw);
-        let result = self.backend.with(|backend| backend.start_export(path));
+        self.ui.text_focus = TextFocus::None;
+        if path.exists() {
+            // Existing target: ask before replacing it.
+            self.ui.export_overwrite = Some(path);
+            cx.notify();
+            return;
+        }
+        self.begin_export(path, false, cx);
+    }
+
+    fn begin_export(&mut self, path: PathBuf, overwrite: bool, cx: &mut Context<Self>) {
+        let result = self
+            .backend
+            .with(|backend| backend.start_export_with(path, overwrite));
         match result {
             Ok(()) => {
                 self.ui.text_focus = TextFocus::None;
@@ -395,18 +438,7 @@ impl Workspace {
                     self.set_status("Open cancelled: no path given", cx);
                     return;
                 }
-                match self.backend.with(|backend| backend.open(Path::new(&raw))) {
-                    Ok(()) => {
-                        self.drag = DragState::None;
-                        self.ui.tool = Tool::Select;
-                        self.backend.with(|backend| backend.seek(0.0));
-                        self.set_status(format!("Opened {raw}"), cx);
-                    }
-                    Err(error) => {
-                        eprintln!("editroom-app: open failed: {error}");
-                        self.set_status(format!("Open failed: {error}"), cx);
-                    }
-                }
+                self.request_action(PendingAction::OpenProject(PathBuf::from(&raw)), cx);
             }
             DialogKind::SaveAs => {
                 if raw.is_empty() {
@@ -417,10 +449,17 @@ impl Workspace {
                     .backend
                     .with(|backend| backend.save_to(Some(Path::new(&raw))))
                 {
-                    Ok(path) => self.set_status(format!("Saved {}", path.display()), cx),
+                    Ok(path) => {
+                        // The write happens on the backend's worker thread;
+                        // the Saved event runs any pending action.
+                        self.set_status(format!("Saving {}…", path.display()), cx);
+                    }
                     Err(error) => {
                         eprintln!("editroom-app: save failed: {error}");
                         self.set_status(format!("Save failed: {error}"), cx);
+                        if let Some(action) = self.save_as_after.take() {
+                            let _ = self.ui.unsaved.request(action, true);
+                        }
                     }
                 }
             }
@@ -435,13 +474,136 @@ impl Workspace {
                     self.set_status("Import cancelled: no path given", cx);
                     return;
                 }
-                let count = paths.len();
-                self.backend.with(|backend| backend.import(&paths));
-                let failed = self.backend.snapshot().status;
-                match failed {
-                    Some(error) => self.set_status(format!("Import failed: {error}"), cx),
-                    None => self.set_status(format!("Imported {count} file(s)"), cx),
+                match self.backend.with(|backend| backend.import(&paths)) {
+                    Ok(()) => self.set_status("Importing…", cx),
+                    Err(error) => {
+                        eprintln!("editroom-app: import failed: {error}");
+                        self.set_status(format!("Import failed: {error}"), cx);
+                    }
                 }
+            }
+        }
+    }
+
+    // ---- unsaved changes and deferred project actions --------------------
+
+    /// A New / Open / Close request: runs when the project is clean, else
+    /// raises the Save / Discard / Cancel panel and keeps the action pending.
+    fn request_action(&mut self, action: PendingAction, cx: &mut Context<Self>) {
+        let dirty = self.backend.with(|backend| backend.is_dirty());
+        match self.ui.unsaved.request(action, dirty) {
+            crate::confirm::FlowStep::Proceed(action) => self.perform_pending(action, cx),
+            crate::confirm::FlowStep::Confirm => {
+                self.ui.dialog = None;
+                self.ui.text_focus = TextFocus::None;
+                cx.notify();
+            }
+        }
+    }
+
+    fn perform_pending(&mut self, action: PendingAction, cx: &mut Context<Self>) {
+        match action {
+            PendingAction::NewProject => match self.backend.with(|backend| backend.new_project()) {
+                Ok(()) => {
+                    self.drag = DragState::None;
+                    self.ui.tool = Tool::Select;
+                    self.backend.with(|backend| backend.seek(0.0));
+                    self.set_status("New project", cx);
+                }
+                Err(error) => {
+                    eprintln!("editroom-app: new project failed: {error}");
+                    self.set_status(format!("New project failed: {error}"), cx);
+                }
+            },
+            PendingAction::OpenProject(path) => self.open_path(&path, cx),
+            PendingAction::CloseTab => {
+                self.set_status(
+                    "Single-window editor: closing a tab is not implemented (use ⌘W close / ⌘Q quit)",
+                    cx,
+                );
+            }
+        }
+    }
+
+    fn open_path(&mut self, path: &Path, cx: &mut Context<Self>) {
+        match self.backend.with(|backend| backend.open(path)) {
+            Ok(()) => {
+                self.drag = DragState::None;
+                self.ui.tool = Tool::Select;
+                self.ui.selected_marker = None;
+                self.set_status(format!("Opening {}…", path.display()), cx);
+                // The project is read on a worker thread; the Opened event
+                // resets the playhead after the new editor is installed.
+            }
+            Err(error) => {
+                eprintln!("editroom-app: open failed: {error}");
+                self.set_status(format!("Open failed: {error}"), cx);
+            }
+        }
+    }
+
+    /// The unsaved panel's Save: save to the project's file and then run the
+    /// pending action; a project with no file yet asks for a path first.
+    fn confirm_save(&mut self, cx: &mut Context<Self>) {
+        if self.ui.unsaved.pending().is_none() {
+            return;
+        }
+        let has_path = self
+            .backend
+            .with(|backend| backend.project_path())
+            .is_some();
+        if !has_path {
+            let action = self.ui.unsaved.save().expect("pending action");
+            self.save_as_after = Some(action);
+            self.ui.dialog = Some(DialogState {
+                kind: DialogKind::SaveAs,
+                text: String::new(),
+            });
+            self.ui.text_focus = TextFocus::DialogPath;
+            cx.notify();
+            return;
+        }
+        let action = self.ui.unsaved.save().expect("pending action");
+        match self.backend.with(|backend| backend.save_to(None)) {
+            Ok(path) => {
+                // The Save runs on a worker thread; its Saved event runs the
+                // pending action once the file is durably in place.
+                self.save_as_after = Some(action);
+                self.set_status(format!("Saving {}…", path.display()), cx);
+            }
+            Err(error) => {
+                eprintln!("editroom-app: save failed: {error}");
+                self.set_status(format!("Save failed: {error}"), cx);
+                let _ = self.ui.unsaved.request(action, true);
+            }
+        }
+    }
+
+    /// Drains the background file-operation events (opened/saved/imported)
+    /// that the backend collected while refresh() polled its worker.
+    fn drain_backend_events(&mut self, cx: &mut Context<Self>) {
+        let _ = self.backend.snapshot();
+        let events = self.backend.with(|backend| backend.take_events());
+        for event in events {
+            match event {
+                crate::backend::BackendEvent::Opened(_) => {
+                    self.drag = DragState::None;
+                    self.ui.tool = Tool::Select;
+                    self.ui.selected_marker = None;
+                    self.backend.with(|backend| backend.seek(0.0));
+                }
+                crate::backend::BackendEvent::Saved(_) => {
+                    if let Some(action) = self.save_as_after.take() {
+                        self.perform_pending(action, cx);
+                    }
+                }
+                crate::backend::BackendEvent::SaveFailed(_) => {
+                    if let Some(action) = self.save_as_after.take() {
+                        let _ = self.ui.unsaved.request(action, true);
+                    }
+                }
+                crate::backend::BackendEvent::OpenFailed(_)
+                | crate::backend::BackendEvent::Imported { .. } => {}
             }
         }
     }
@@ -455,23 +617,28 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
+        if self.ui.unsaved.is_open() {
+            match keystroke.key.as_str() {
+                "escape" => {
+                    self.ui.unsaved.cancel();
+                    cx.notify();
+                }
+                "enter" => self.confirm_save(cx),
+                _ => {}
+            }
+            return;
+        }
         let typing_target = if self.ui.dialog.is_some() {
             TextFocus::DialogPath
         } else {
             self.ui.text_focus
         };
-        if typing_target != TextFocus::None {
-            let platform_shortcut = keystroke.modifiers.platform || keystroke.modifiers.control;
-            // The original's typesText rule: only keys without ⌘ or ⌃ type
-            // text; everything else stays a shortcut. While a dialog is up,
-            // every key goes to its text field. Text input consumes every
-            // such key — including ←/→/Home/End and ⌫ — so the timeline
-            // shortcuts for those keys never fire while typing.
-            let handle_text = typing_target == TextFocus::DialogPath || !platform_shortcut;
-            if handle_text {
-                let _ = self.edit_text(typing_target, keystroke, window, cx);
-                return;
-            }
+        if text_input_consumes(
+            typing_target,
+            keystroke.modifiers.platform || keystroke.modifiers.control,
+        ) {
+            let _ = self.edit_text(typing_target, keystroke, window, cx);
+            return;
         }
         // A click-selected marker is deleted with plain ⌫ / ⌦ (the clip
         // selection, when any, keeps the delete command's meaning).
@@ -930,17 +1097,8 @@ impl Workspace {
             .iter()
             .find(|path| editroom_editor::is_project_file(path))
         {
-            match self.backend.with(|backend| backend.open(project)) {
-                Ok(()) => {
-                    self.drag = DragState::None;
-                    self.ui.tool = Tool::Select;
-                    self.set_status(format!("Opened {}", project.display()), cx);
-                }
-                Err(error) => {
-                    eprintln!("editroom-app: open failed: {error}");
-                    self.set_status(format!("Open failed: {error}"), cx);
-                }
-            }
+            let project = project.clone();
+            self.request_action(PendingAction::OpenProject(project), cx);
             return;
         }
         let media: Vec<PathBuf> = dropped
@@ -952,14 +1110,24 @@ impl Workspace {
             self.set_status("No supported media files in the drop", cx);
             return;
         }
-        let count = media.len();
-        self.backend.with(|backend| backend.import(&media));
-        let failed = self.backend.snapshot().status;
-        match failed {
-            Some(error) => self.set_status(format!("Import failed: {error}"), cx),
-            None => self.set_status(format!("Imported {count} file(s)"), cx),
+        match self.backend.with(|backend| backend.import(&media)) {
+            Ok(()) => self.set_status("Importing…", cx),
+            Err(error) => {
+                eprintln!("editroom-app: import failed: {error}");
+                self.set_status(format!("Import failed: {error}"), cx);
+            }
         }
     }
+}
+
+/// Whether a keystroke while `typing_target` is focused belongs to the text
+/// field and must not fall through to timeline commands. The original's
+/// typesText rule: only keys without ⌘ or ⌃ type text, except while a dialog
+/// is up, where every key goes to its text field. Text input consumes every
+/// such key — including ←/→/Home/End and ⌫.
+fn text_input_consumes(typing_target: TextFocus, platform_shortcut: bool) -> bool {
+    typing_target != TextFocus::None
+        && (typing_target == TextFocus::DialogPath || !platform_shortcut)
 }
 
 /// Maps a keystroke to the command whose shortcut it matches, on the shared
@@ -995,6 +1163,7 @@ impl Render for Workspace {
             window.focus(&self.focus_handle, cx);
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        self.ui.project_name = snapshot.project_name.clone();
         // A backend error must not be hidden behind an old UI toast ("Opened
         // …"): whenever the backend reports a new status, it wins.
         if snapshot.status != self.seen_backend_status {
@@ -1084,6 +1253,12 @@ impl Render for Workspace {
         }
         if let Some(dialog) = dialog {
             root = root.child(dialog_overlay(&dialog, &self.ui, cx));
+        }
+        if let Some(pending) = self.ui.unsaved.pending().cloned() {
+            root = root.child(confirm_overlay(&pending, &self.ui, cx));
+        }
+        if let Some(path) = self.ui.export_overwrite.clone() {
+            root = root.child(overwrite_overlay(&path, cx));
         }
         root
     }
@@ -1367,6 +1542,138 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
         )
 }
 
+/// The export overwrite panel: replacing an existing file needs an explicit
+/// confirmation.
+fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .w(px(480.0))
+                .p(px(18.0))
+                .rounded(px(12.0))
+                .bg(rgb(theme::DARK.panel))
+                .border_1()
+                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Replace Existing File?"),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(rgb(theme::DARK.text_dim))
+                        .child(format!("{} already exists. Replace it?", path.display())),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(card_button(
+                            "Cancel",
+                            "overwrite-cancel",
+                            UiAction::ExportOverwriteCancel,
+                            false,
+                            cx,
+                        ))
+                        .child(card_button(
+                            "Replace",
+                            "overwrite-replace",
+                            UiAction::ExportOverwriteReplace,
+                            true,
+                            cx,
+                        )),
+                ),
+        )
+}
+
+/// The unsaved-changes panel (New / Open / Close): Save, Discard or Cancel.
+fn confirm_overlay(
+    pending: &PendingAction,
+    ui: &UiState,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
+    let what = match pending {
+        PendingAction::NewProject => "starting a new project".to_string(),
+        PendingAction::OpenProject(path) => format!("opening {}", path.display()),
+        PendingAction::CloseTab => "closing this project".to_string(),
+    };
+    let name = if ui.project_name.is_empty() {
+        "This project".to_string()
+    } else {
+        ui.project_name.clone()
+    };
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .w(px(480.0))
+                .p(px(18.0))
+                .rounded(px(12.0))
+                .bg(rgb(theme::DARK.panel))
+                .border_1()
+                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Unsaved Changes"),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(rgb(theme::DARK.text_dim))
+                        .child(format!(
+                            "{name} has unsaved changes. Save them before {what}?"
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(card_button(
+                            "Cancel",
+                            "confirm-cancel",
+                            UiAction::ConfirmCancel,
+                            false,
+                            cx,
+                        ))
+                        .child(card_button(
+                            "Discard",
+                            "confirm-discard",
+                            UiAction::ConfirmDiscard,
+                            false,
+                            cx,
+                        ))
+                        .child(card_button(
+                            "Save",
+                            "confirm-save",
+                            UiAction::ConfirmSave,
+                            true,
+                            cx,
+                        )),
+                ),
+        )
+}
+
 /// The export sheet: output path, Start / Cancel, progress bar, and the
 /// result of the last export.
 fn export_overlay(
@@ -1499,3 +1806,28 @@ fn export_overlay(
 // so the drag handlers only call them.
 #[allow(dead_code)]
 fn _uses(_: Bounds<Pixels>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_focus_consumes_keys_that_would_otherwise_run_commands() {
+        // Search focus: plain arrows/Home/End/⌫ stay in the text field …
+        for target in [
+            TextFocus::Search,
+            TextFocus::ExportPath,
+            TextFocus::DialogPath,
+        ] {
+            assert!(text_input_consumes(target, false), "{target:?}");
+        }
+        // … while ⌘ shortcuts still run outside a dialog.
+        assert!(!text_input_consumes(TextFocus::Search, true));
+        assert!(!text_input_consumes(TextFocus::ExportPath, true));
+        // A dialog takes every key.
+        assert!(text_input_consumes(TextFocus::DialogPath, true));
+        // No focus: nothing is consumed.
+        assert!(!text_input_consumes(TextFocus::None, false));
+        assert!(!text_input_consumes(TextFocus::None, true));
+    }
+}
