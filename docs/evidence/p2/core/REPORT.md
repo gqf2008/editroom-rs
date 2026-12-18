@@ -197,8 +197,9 @@ P2：
 smoke 才通过；`.media` 不入库。`cargo test --workspace` 首次编译因 worktree 独立 target 目录较慢
 （约 20+ 分钟，机器上另有 6 路并行构建），缓存后复跑全绿。
 
-整条 `CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/core/gates scripts/gates.sh` 在干净树上重跑（绑定本
-评审修复提交；uncommitted 0），结果：**GATES GREEN**，10 项全 0（`build=0 test=0 clippy=0 fmt=0
-build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0`）；逐项日志见
-`gates/`，`gates/summary.txt` 记录了门禁时的 HEAD 与 uncommitted 计数（随后仅追加门禁日志与报告
-的文档提交，不改源码）。
+整条 `CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/core/gates scripts/gates.sh` 在干净树（HEAD `b2ee3cf`，
+uncommitted files: 0）上重跑，结果：**GATES GREEN**，10 项全 0：
+`build=0 (25s) test=0 (31s) clippy=0 (2s) fmt=0 (1s) build-evidence=0 (2s) clippy-evidence=0 (2s)
+api-snapshot=0 (1s) dup-ledger=0 (0s) dup-selftest=0 (0s) smoke=0 (5s)`；逐项日志见 `gates/`，
+`gates/summary.txt` 记录了门禁时的 HEAD `b2ee3cf` 与 `uncommitted files: 0`（随后仅追加门禁日志与
+报告引用的文档提交，不改源码）。
