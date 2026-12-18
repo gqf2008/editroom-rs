@@ -76,7 +76,9 @@ pub fn library_panel(
                 }
             },
         );
-        let dimensions = if !item.audio_only && item.width > 0 && item.height > 0 {
+        let dimensions = if item.offline {
+            Some("Offline".to_string())
+        } else if !item.audio_only && item.width > 0 && item.height > 0 {
             Some(format!("{}×{}", item.width, item.height))
         } else {
             None

@@ -21,7 +21,7 @@
 //! playing — the player running, a decoded frame present (when the cut has
 //! video), the playhead moved past its start and the background jobs done.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -156,6 +156,10 @@ pub struct EditorBackend {
     library_selected: Option<AssetId>,
     failures: usize,
     seen_job_error: Option<String>,
+    /// Library assets whose file is missing on disk; refreshed when the
+    /// project revision moves or a project is opened.
+    offline: HashSet<AssetId>,
+    offline_revision: Option<u64>,
     export: Option<ExportJob>,
     ids: IdTable,
     cache: VisualCache,
@@ -180,6 +184,8 @@ impl EditorBackend {
             library_selected: None,
             failures: 0,
             seen_job_error: None,
+            offline: HashSet::new(),
+            offline_revision: None,
             export: None,
             ids: IdTable::default(),
             cache: VisualCache::default(),
@@ -202,6 +208,9 @@ impl EditorBackend {
         self.frame_key = None;
         self.status = None;
         self.seen_job_error = None;
+        self.failures = 0;
+        self.offline.clear();
+        self.offline_revision = None;
         self.editor = Some(editor);
     }
 
@@ -319,6 +328,14 @@ impl EditorBackend {
         };
         let arrived = editor.poll_jobs();
         let _ = arrived;
+
+        // Offline items: a library asset whose file is gone. Refreshed when
+        // the document revision moves (open, import, relink, undo) so the
+        // mapping is the editor's own missing_assets() view.
+        if self.offline_revision != Some(editor.revision()) {
+            self.offline = editor.missing_assets().into_iter().collect();
+            self.offline_revision = Some(editor.revision());
+        }
 
         // A failed background job (decode / probe) is reported once per new
         // message, logged to stderr and counted so capture refuses success.
@@ -468,6 +485,7 @@ impl EditorBackend {
                 width: item.asset.width.max(0) as u32,
                 height: item.asset.height.max(0) as u32,
                 audio_only: item.asset.kind == MediaKind::Audio,
+                offline: self.offline.contains(&item.asset.id),
                 selected: self.library_selected == Some(item.asset.id),
                 thumb,
                 scrub: None,
@@ -528,7 +546,9 @@ impl EditorBackend {
             }
             let offline = row
                 .asset
-                .map(|asset| editor.project().asset(asset).is_none())
+                .map(|asset| {
+                    self.offline.contains(&asset) || editor.project().asset(asset).is_none()
+                })
                 .unwrap_or(false);
             let source = row.asset.map(|asset| self.ids.asset_view_id(asset));
             let track = track_pos.get(&row.track).copied().unwrap_or(0);
@@ -790,13 +810,14 @@ impl Backend for EditorBackend {
         self.loop_on = !self.loop_on;
     }
 
-    fn import(&mut self, paths: &[PathBuf]) {
+    fn import(&mut self, paths: &[PathBuf]) -> Result<(), String> {
         let Some(editor) = self.editor.as_mut() else {
-            return;
+            return Err("no project is open".into());
         };
         let outcome = editor.import(paths);
         if outcome.failed.is_empty() {
             self.status = None;
+            Ok(())
         } else {
             let mut msg = format!("{} file(s) could not be imported:", outcome.failed.len());
             for (path, error) in &outcome.failed {
@@ -804,7 +825,8 @@ impl Backend for EditorBackend {
                 msg.push_str(&format!("\n{}: {error}", path.display()));
             }
             self.failures += outcome.failed.len();
-            self.status = Some(msg);
+            self.status = Some(msg.clone());
+            Err(msg)
         }
     }
 
@@ -960,8 +982,9 @@ impl Backend for EditorBackend {
         Ok(())
     }
 
-    fn new_project(&mut self) {
+    fn new_project(&mut self) -> Result<(), String> {
         self.reset_with(Editor::empty());
+        Ok(())
     }
 
     fn save_to(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
@@ -1283,6 +1306,79 @@ mod tests {
         assert!(empty.selection_empty);
         assert_eq!(empty.clip_name, "Sequence");
         assert_eq!(empty.track_label, "");
+    }
+
+    #[test]
+    fn missing_files_map_to_offline_library_items_and_clips() {
+        use editroom_project::{MediaAsset, MediaKind, Project, TrackKind};
+
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-app-tests").join("offline-mapping");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let room = dir.join("missing.room");
+        let missing = dir.join("gone.mp4");
+
+        let mut project = Project::new(1920, 1080, 30.0);
+        let asset = MediaAsset {
+            id: editroom_project::Marker::new(0.0, "").id,
+            path: missing.display().to_string(),
+            relative_path: None,
+            playable_path: None,
+            name: "gone".into(),
+            kind: MediaKind::Video,
+            duration: 4.0,
+            width: 640,
+            height: 360,
+            fps: 30.0,
+            has_audio: false,
+            bookmark: None,
+            other: Default::default(),
+        };
+        project.assets.push(asset.clone());
+        let video = project
+            .video_tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Video)
+            .expect("video track")
+            .id;
+        let audio = project
+            .audio_tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        project
+            .append_asset(asset.id, video, audio)
+            .expect("append");
+        project.save(&room).expect("save .room");
+
+        let editor = Editor::open(&room).expect("open .room with a missing file");
+        let mut backend = EditorBackend::new(editor);
+        let view = backend.snapshot();
+        assert_eq!(view.library.len(), 1);
+        assert!(
+            view.library[0].offline,
+            "library item whose file is missing is offline"
+        );
+        assert!(!view.timeline.clips.is_empty());
+        assert!(
+            view.timeline.clips.iter().all(|clip| clip.offline),
+            "every clip playing the missing asset is offline"
+        );
+
+        // Putting the file back and refreshing on a new revision clears it.
+        std::fs::write(&missing, b"now it exists").expect("touch the file");
+        let editor = backend.editor.as_mut().expect("editor");
+        editor
+            .add_marker(0.0, "bumped")
+            .expect("marker bumps revision");
+        let view = backend.snapshot();
+        assert!(!view.library[0].offline, "the offline flag is refreshed");
+        assert!(view.timeline.clips.iter().all(|clip| !clip.offline));
+        backend.shutdown();
     }
 
     #[test]

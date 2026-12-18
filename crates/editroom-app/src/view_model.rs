@@ -36,6 +36,8 @@ pub struct LibraryItemView {
     pub width: u32,
     pub height: u32,
     pub audio_only: bool,
+    /// The file the library item points at is gone from disk.
+    pub offline: bool,
     pub selected: bool,
     /// The tile's picture, already rendered (backend generates and caches).
     pub thumb: Option<Arc<RenderImage>>,

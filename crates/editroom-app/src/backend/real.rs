@@ -186,6 +186,7 @@ fn build_view(
             width: 0,
             height: 0,
             audio_only: asset.audio_only,
+            offline: false,
             selected: false,
             thumb: data.thumbs.get(i).cloned().flatten(),
             scrub: None,
