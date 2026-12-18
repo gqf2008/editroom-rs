@@ -101,6 +101,9 @@ pub struct Workspace {
     pub ui: UiState,
     pub focus_handle: FocusHandle,
     drag: DragState,
+    /// The last backend status shown, so a newly reported error overrides a
+    /// stale UI toast.
+    seen_backend_status: Option<String>,
 }
 
 impl Workspace {
@@ -125,6 +128,7 @@ impl Workspace {
             ui,
             focus_handle,
             drag: DragState::None,
+            seen_backend_status: None,
         }
     }
 
@@ -294,16 +298,22 @@ impl Workspace {
                 cx.notify();
             }
             ShellRequest::ToggleStickyEdges => {
-                self.ui.sticky = !self.ui.sticky;
-                cx.notify();
+                // Sticky edges are not implemented yet: keep the chip off and
+                // say so instead of silently reporting a trim that never moved
+                // the neighbours.
+                self.ui.sticky = false;
+                self.set_status(
+                    "Sticky Edges are not implemented in this build; trims use the ordinary edge trim",
+                    cx,
+                );
             }
             ShellRequest::ToggleSkimming => {
                 self.ui.skimming = !self.ui.skimming;
                 cx.notify();
             }
             ShellRequest::ToggleAudioScrubbing => {
-                self.ui.audio_scrubbing = !self.ui.audio_scrubbing;
-                cx.notify();
+                self.ui.audio_scrubbing = false;
+                self.set_status("Audio Scrubbing is not implemented in this build", cx);
             }
             ShellRequest::ToggleFilmstrips => {
                 self.ui.filmstrips = !self.ui.filmstrips;
@@ -445,9 +455,28 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
+        let typing_target = if self.ui.dialog.is_some() {
+            TextFocus::DialogPath
+        } else {
+            self.ui.text_focus
+        };
+        if typing_target != TextFocus::None {
+            let platform_shortcut = keystroke.modifiers.platform || keystroke.modifiers.control;
+            // The original's typesText rule: only keys without ⌘ or ⌃ type
+            // text; everything else stays a shortcut. While a dialog is up,
+            // every key goes to its text field. Text input consumes every
+            // such key — including ←/→/Home/End and ⌫ — so the timeline
+            // shortcuts for those keys never fire while typing.
+            let handle_text = typing_target == TextFocus::DialogPath || !platform_shortcut;
+            if handle_text {
+                let _ = self.edit_text(typing_target, keystroke, window, cx);
+                return;
+            }
+        }
         // A click-selected marker is deleted with plain ⌫ / ⌦ (the clip
         // selection, when any, keeps the delete command's meaning).
-        if self.ui.selected_marker.is_some()
+        if typing_target == TextFocus::None
+            && self.ui.selected_marker.is_some()
             && !keystroke.modifiers.platform
             && !keystroke.modifiers.control
             && !keystroke.modifiers.shift
@@ -462,21 +491,6 @@ impl Workspace {
             }
             cx.notify();
             return;
-        }
-        let typing_target = if self.ui.dialog.is_some() {
-            TextFocus::DialogPath
-        } else {
-            self.ui.text_focus
-        };
-        if typing_target != TextFocus::None {
-            let platform_shortcut = keystroke.modifiers.platform || keystroke.modifiers.control;
-            // The original's typesText rule: only keys without ⌘ or ⌃ type
-            // text; everything else stays a shortcut. While a dialog is up,
-            // every key goes to its text field.
-            let handle_text = typing_target == TextFocus::DialogPath || !platform_shortcut;
-            if handle_text && self.edit_text(typing_target, keystroke, window, cx) {
-                return;
-            }
         }
         if let Some(id) = command_for_keystroke(keystroke) {
             self.run_command(id, window, cx);
@@ -582,8 +596,7 @@ impl Workspace {
         lane_width: f32,
     ) -> TimelineGeometry {
         let duration = snapshot.duration;
-        let visible = self.ui.zoom_seconds.unwrap_or(duration).max(0.1);
-        let pps = (lane_width as f64 / visible).clamp(0.05, 2400.0);
+        let pps = self.ui.pps(lane_width, duration);
         let mut geometry =
             TimelineGeometry::for_timeline(snapshot, pps, theme::TRACK_ROW_HEIGHT as f64);
         geometry.scroll_x = self.ui.scroll_x_seconds * pps;
@@ -729,7 +742,17 @@ impl Workspace {
                 self.ui.trim_preview = Some(step.to);
             }
             DragState::Marquee { .. } => {}
-            DragState::Scrub | DragState::None => {}
+            DragState::Scrub => {}
+            DragState::None => {
+                // Skimming (on by default in the original): hovering the
+                // lanes previews the frame under the pointer while paused.
+                if self.ui.skimming && !self.backend.with(|backend| backend.is_playing()) {
+                    let t = pointer_time.clamp(0.0, snapshot.duration.max(0.0));
+                    if (t - self.playhead_for()).abs() > 1e-3 {
+                        self.backend.with(|backend| backend.seek(t));
+                    }
+                }
+            }
         }
         cx.notify();
     }
@@ -972,6 +995,14 @@ impl Render for Workspace {
             window.focus(&self.focus_handle, cx);
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        // A backend error must not be hidden behind an old UI toast ("Opened
+        // …"): whenever the backend reports a new status, it wins.
+        if snapshot.status != self.seen_backend_status {
+            self.seen_backend_status = snapshot.status.clone();
+            if let Some(error) = &snapshot.status {
+                self.ui.status = Some(error.clone());
+            }
+        }
         let status = self.ui.status.clone().or_else(|| snapshot.status.clone());
         let search = self.ui.search.clone();
         let searching = self.ui.text_focus == TextFocus::Search;

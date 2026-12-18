@@ -49,6 +49,11 @@ pub trait Backend: Send {
     fn start_playback(&mut self) {
         self.toggle_play();
     }
+    /// Whether the transport is currently playing (skimming pauses while
+    /// playing, like the original).
+    fn is_playing(&self) -> bool {
+        false
+    }
     fn toggle_loop(&mut self) {}
 
     // -- media ---------------------------------------------------------------

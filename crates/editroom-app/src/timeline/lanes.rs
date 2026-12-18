@@ -35,6 +35,9 @@ pub struct LanesContent {
     pub scroll_y: f32,
     pub playhead: f64,
     pub empty: bool,
+    /// The toolbar's Strip toggle: when off, video clips draw without their
+    /// filmstrip frames (the "Filmstrips" command flips this).
+    pub show_filmstrips: bool,
     /// A trim drag's previewed edge time (drawn as a snap-coloured line).
     pub trim_preview: Option<f64>,
 }
@@ -245,6 +248,7 @@ fn draw_clip(
     // Filmstrip tiles (under the label), clipped to the block by only
     // drawing tiles that intersect it.
     if c.kind == ClipKind::Video
+        && content.show_filmstrips
         && !c.offline
         && let Some(tiles) = &c.film_tiles
         && !tiles.is_empty()
@@ -607,6 +611,7 @@ pub fn lanes_content(
         scroll_y: state.scroll_y,
         playhead,
         empty: timeline.clips.is_empty(),
+        show_filmstrips: state.filmstrips,
         trim_preview: state.trim_preview,
     }
 }

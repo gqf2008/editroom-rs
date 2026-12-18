@@ -207,9 +207,12 @@ pub fn transport_bar(transport: &TransportState, cx: &mut Context<Workspace>) ->
                 .items_center()
                 .gap(px(4.0))
                 .child(
+                    // The original's transport row: Previous Edit, Back One
+                    // Frame, Play/Pause, Forward One Frame, Next Edit
+                    // (PreviewView.swift:422–429).
                     widgets::icon_button(Icon::ToStart, 32.0, true)
-                        .id("transport-start")
-                        .on_click(action_listener(cx, UiAction::Command("goToStart"))),
+                        .id("transport-prev-edit")
+                        .on_click(action_listener(cx, UiAction::Command("previousEdit"))),
                 )
                 .child(
                     widgets::icon_button(Icon::StepBack, 32.0, true)
@@ -230,8 +233,8 @@ pub fn transport_bar(transport: &TransportState, cx: &mut Context<Workspace>) ->
                 )
                 .child(
                     widgets::icon_button(Icon::ToEnd, 32.0, true)
-                        .id("transport-end")
-                        .on_click(action_listener(cx, UiAction::Command("goToEnd"))),
+                        .id("transport-next-edit")
+                        .on_click(action_listener(cx, UiAction::Command("nextEdit"))),
                 ),
         )
         .child(

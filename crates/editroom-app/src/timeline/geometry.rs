@@ -52,29 +52,32 @@ pub struct YLayout {
 
 impl YLayout {
     /// Bands in draw order: + Video zone, video tracks, the 9pt divider,
-    /// audio tracks, then the + Audio zone. Every band is followed by the
-    /// 1pt gap its header draws as a hairline, so the two columns line up
-    /// pixel for pixel.
+    /// audio tracks, then the + Audio zone. The row tops and gaps are
+    /// identical to `editroom_editor::interaction::TimelineGeometry::for_timeline`
+    /// (the single layout rule the hit tests use): the zone is exactly 26 pt,
+    /// every track row is followed by its 1 pt gap, and the 9 pt divider
+    /// follows the last video row's gap. Both sides are locked together by
+    /// `y_layout_matches_interaction_geometry` below.
     pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self {
-        const ZONE: f32 = 26.0;
-        const GAP: f32 = 1.0;
-        const DIVIDER: f32 = 9.0;
-        let mut y = 0.0;
+        use editroom_editor::interaction::{
+            NEW_TRACK_ZONE_HEIGHT, ROW_GAP, VIDEO_AUDIO_DIVIDER_HEIGHT,
+        };
+        let mut y = 0.0_f32;
         let video_zone_y = y;
-        y += ZONE + GAP;
+        y += NEW_TRACK_ZONE_HEIGHT as f32;
         let mut track_y = Vec::with_capacity(video_tracks + audio_tracks);
         for _ in 0..video_tracks {
             track_y.push(y);
-            y += row_height + GAP;
+            y += row_height + ROW_GAP as f32;
         }
         let divider_y = y;
-        y += DIVIDER + GAP;
+        y += VIDEO_AUDIO_DIVIDER_HEIGHT as f32;
         for _ in 0..audio_tracks {
             track_y.push(y);
-            y += row_height + GAP;
+            y += row_height + ROW_GAP as f32;
         }
         let audio_zone_y = y;
-        y += ZONE;
+        y += NEW_TRACK_ZONE_HEIGHT as f32;
         Self {
             video_zone_y,
             track_y,
@@ -284,22 +287,73 @@ mod tests {
     #[test]
     fn y_layout_rows_match_the_mock() {
         let layout = YLayout::new(2, 2, 56.0);
-        // + Video zone (26 + the 1pt hairline), then V2, V1.
+        // + Video zone (26 pt, no trailing gap), then V2, V1.
         assert_eq!(layout.video_zone_y, 0.0);
-        assert_eq!(layout.track_top(0), 27.0);
-        assert_eq!(layout.track_top(1), 84.0);
-        // Divider at 141 (84+56+1), 9pt + its 1pt hairline; A1, A2 after it.
-        assert_eq!(layout.divider_y, 141.0);
-        assert_eq!(layout.track_top(2), 151.0);
-        assert_eq!(layout.track_top(3), 208.0);
-        // The + Audio zone sits under the audio rows, at 265.
-        assert_eq!(layout.audio_zone_y, 265.0);
-        assert_eq!(layout.content_height, 291.0);
+        assert_eq!(layout.track_top(0), 26.0);
+        assert_eq!(layout.track_top(1), 83.0);
+        // Divider at 140 (83+56+1), 9pt; A1, A2 after it.
+        assert_eq!(layout.divider_y, 140.0);
+        assert_eq!(layout.track_top(2), 149.0);
+        assert_eq!(layout.track_top(3), 206.0);
+        // The + Audio zone sits under the audio rows, at 263.
+        assert_eq!(layout.audio_zone_y, 263.0);
+        assert_eq!(layout.content_height, 289.0);
         // Point inside A2's lane resolves to track 3.
-        assert_eq!(layout.track_at(212.0), Some(3));
-        assert_eq!(layout.track_at(146.0), None); // the divider band
+        assert_eq!(layout.track_at(210.0), Some(3));
+        assert_eq!(layout.track_at(145.0), None); // the divider band
         assert_eq!(layout.track_at(10.0), None); // the + Video zone
-        assert_eq!(layout.track_at(270.0), None); // the + Audio zone
+        assert_eq!(layout.track_at(268.0), None); // the + Audio zone
+    }
+
+    #[test]
+    fn y_layout_matches_interaction_geometry() {
+        // Drawing (`lanes.rs` / `YLayout`) and hit testing
+        // (`interaction::TimelineGeometry`) must use the same row tops; a
+        // 1 pt drift here made the visual clip edges disagree with clicks.
+        use editroom_editor::interaction::{ROW_GAP, TimelineGeometry};
+        for row_height in [30.0_f32, 54.0, 62.0, 110.0] {
+            let project = editroom_editor::Project::new(1920, 1080, 30.0);
+            let snapshot = editroom_editor::timeline_map::snapshot(&project);
+            let video = snapshot
+                .tracks
+                .iter()
+                .filter(|t| t.kind == editroom_project::TrackKind::Video)
+                .count();
+            let audio = snapshot.tracks.len() - video;
+            let layout = YLayout::new(video, audio, row_height);
+            let geometry = TimelineGeometry::for_timeline(&snapshot, 100.0, row_height as f64);
+            let track_rows: Vec<_> = geometry
+                .rows
+                .iter()
+                .filter(|row| row.track.is_some())
+                .collect();
+            assert_eq!(track_rows.len(), layout.track_y.len());
+            for (i, row) in track_rows.iter().enumerate() {
+                assert_eq!(
+                    layout.track_top(i) as f64,
+                    row.y,
+                    "row {i} top at row_height {row_height}"
+                );
+                assert_eq!(layout.row_height as f64, row.height);
+            }
+            // The divider starts after the last video row and its gap.
+            let last_video = geometry
+                .rows
+                .iter()
+                .filter(|row| row.track.is_some() && row.kind == editroom_project::TrackKind::Video)
+                .last()
+                .expect("video rows");
+            assert_eq!(
+                layout.divider_y as f64,
+                last_video.y + last_video.height + ROW_GAP
+            );
+            // The + Audio zone is where the interaction layout puts its strip.
+            assert_eq!(layout.audio_zone_y as f64, geometry.new_audio_zone_y);
+            assert_eq!(
+                layout.content_height as f64, geometry.content_height,
+                "content height includes the + Audio zone"
+            );
+        }
     }
 
     #[test]

@@ -227,6 +227,12 @@ fn ruler_row(
                 this.on_ruler_up(event, window, cx)
             }),
         )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                this.on_ruler_up(event, window, cx)
+            }),
+        )
         .child(canvas.flex_1().h_full())
 }
 

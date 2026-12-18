@@ -782,6 +782,10 @@ impl Backend for EditorBackend {
         self.start_playback();
     }
 
+    fn is_playing(&self) -> bool {
+        self.playing
+    }
+
     fn toggle_loop(&mut self) {
         self.loop_on = !self.loop_on;
     }

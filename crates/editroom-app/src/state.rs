@@ -68,8 +68,10 @@ pub struct UiState {
     pub export_path: String,
     /// A short message for the status toast (errors and confirmations).
     pub status: Option<String>,
-    /// The timeline toolbar toggles (on by default: snapping and filmstrips
-    /// and sticky edges as the mock draws them).
+    /// The timeline toolbar toggles: the original's defaults are snapping,
+    /// skimming and filmstrips on, sticky edges and audio scrubbing off
+    /// (`EditorModel.swift:119–160`). Sticky edges and audio scrubbing are
+    /// not implemented in this shell yet; their chips stay off and say so.
     pub snapping: bool,
     pub sticky: bool,
     pub skimming: bool,
@@ -107,8 +109,8 @@ impl UiState {
             export_path: String::new(),
             status: None,
             snapping: true,
-            sticky: true,
-            skimming: false,
+            sticky: false,
+            skimming: true,
             audio_scrubbing: false,
             filmstrips: true,
             pointer: None,
@@ -121,10 +123,16 @@ impl UiState {
     }
 
     /// Pixels per second for a given lane width, fitted to the project
-    /// duration unless zoomed.
+    /// duration unless zoomed, clamped to the original's zoom range
+    /// (`TimelineViewState.minPPS`/`maxPPS`). This is the single source for
+    /// both drawing (`lanes.rs` / `ruler.rs`) and interaction geometry
+    /// (`content.rs`), so they can never disagree after a zoom.
     pub fn pps(&self, lane_width: f32, duration: f64) -> f64 {
         let visible = self.zoom_seconds.unwrap_or(duration).max(0.1);
-        lane_width as f64 / visible
+        (lane_width as f64 / visible).clamp(
+            editroom_editor::interaction::MIN_PIXELS_PER_SECOND,
+            editroom_editor::interaction::MAX_PIXELS_PER_SECOND,
+        )
     }
 
     /// The media panel drags between 190 and 440 (Workspace.swift:169–173).
@@ -144,5 +152,54 @@ impl UiState {
 impl Default for UiState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_original_toggles() {
+        let ui = UiState::new();
+        // Snapping, skimming and filmstrips are on; sticky edges and audio
+        // scrubbing are off (EditorModel.swift defaults).
+        assert!(ui.snapping);
+        assert!(ui.skimming);
+        assert!(ui.filmstrips);
+        assert!(!ui.sticky);
+        assert!(!ui.audio_scrubbing);
+        assert_eq!(ui.tool, Tool::Select);
+    }
+
+    #[test]
+    fn pps_is_clamped_for_drawing_and_hit_testing_alike() {
+        let mut ui = UiState::new();
+        // A 1000 pt lane showing 0.1 s would be 10 000 px/s: clamped to max.
+        ui.zoom_seconds = Some(0.1);
+        assert_eq!(
+            ui.pps(1000.0, 50.0),
+            editroom_editor::interaction::MAX_PIXELS_PER_SECOND
+        );
+        // A very long project (1e9 s) across a narrow lane would be below min.
+        ui.zoom_seconds = None;
+        assert_eq!(
+            ui.pps(100.0, 1.0e9),
+            editroom_editor::interaction::MIN_PIXELS_PER_SECOND
+        );
+        // The extreme --zoom 0.5 with a short cut stays clamp-consistent too.
+        ui.zoom_seconds = Some(0.5);
+        let pps = ui.pps(1300.0, 10.0);
+        assert_eq!(pps, editroom_editor::interaction::MAX_PIXELS_PER_SECOND);
+        // Unclamped middle: 1300 px over 4 s.
+        ui.zoom_seconds = Some(4.0);
+        assert!((ui.pps(1300.0, 50.0) - 325.0).abs() < 1e-9);
+        // Zero duration / zero width do not divide by zero or produce NaN.
+        ui.zoom_seconds = None;
+        assert!(ui.pps(0.0, 0.0).is_finite());
+        assert_eq!(
+            ui.pps(0.0, 0.0),
+            editroom_editor::interaction::MIN_PIXELS_PER_SECOND
+        );
     }
 }
