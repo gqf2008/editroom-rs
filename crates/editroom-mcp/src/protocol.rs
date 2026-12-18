@@ -100,14 +100,8 @@ impl SessionStore {
         let mut sessions = lock(&self.sessions);
         if sessions.len() >= 256 {
             // Bound the table: drop the oldest sessions.
-            let mut ordered: Vec<(String, Instant)> = sessions
-                .iter()
-                .map(|(key, info)| (key.clone(), info.last_seen))
-                .collect();
-            ordered.sort_by_key(|(_, seen)| *seen);
-            for (key, _) in ordered.into_iter().take(sessions.len() - 255) {
-                sessions.remove(&key);
-            }
+            let excess = sessions.len() - 255;
+            evict_oldest(&mut sessions, excess);
         }
         sessions.insert(
             id.clone(),
@@ -120,19 +114,27 @@ impl SessionStore {
     }
 
     /// Notes activity for a session id; unknown ids are remembered so the
-    /// client shows up like the original's `"Agent"` fallback.
+    /// client shows up like the original's `"Agent"` fallback. The table
+    /// stays bounded at 256 entries (the oldest session is evicted).
     pub(crate) fn touch(&self, id: &str) {
         if id.is_empty() {
             return;
         }
         let mut sessions = lock(&self.sessions);
-        sessions
-            .entry(id.to_owned())
-            .and_modify(|info| info.last_seen = Instant::now())
-            .or_insert_with(|| SessionInfo {
+        if let Some(info) = sessions.get_mut(id) {
+            info.last_seen = Instant::now();
+            return;
+        }
+        if sessions.len() >= 256 {
+            evict_oldest(&mut sessions, 1);
+        }
+        sessions.insert(
+            id.to_owned(),
+            SessionInfo {
                 client: "Agent".to_owned(),
                 last_seen: Instant::now(),
-            });
+            },
+        );
     }
 
     /// Forgets a session (`DELETE /mcp`).
@@ -145,6 +147,18 @@ impl SessionStore {
     /// The display name of a session, for log lines.
     pub(crate) fn client_name(&self, id: &str) -> Option<String> {
         lock(&self.sessions).get(id).map(|info| info.client.clone())
+    }
+}
+
+/// Removes the `count` least-recently-seen sessions (bounded session table).
+fn evict_oldest(sessions: &mut HashMap<String, SessionInfo>, count: usize) {
+    let mut ordered: Vec<(String, Instant)> = sessions
+        .iter()
+        .map(|(key, info)| (key.clone(), info.last_seen))
+        .collect();
+    ordered.sort_by_key(|(_, seen)| *seen);
+    for (key, _) in ordered.into_iter().take(count) {
+        sessions.remove(&key);
     }
 }
 
@@ -625,6 +639,34 @@ mod tests {
         .body
         .expect("body");
         assert_eq!(body["error"]["code"], json!(-32000));
+    }
+
+    #[test]
+    fn the_session_table_is_bounded() {
+        let store = SessionStore::new();
+        for index in 0..300 {
+            let id = store.create(Some(&format!("client-{index}")));
+            assert!(!id.is_empty());
+        }
+        // Creating past the cap evicts the oldest sessions.
+        let mut live = 0;
+        for index in 0..300 {
+            if store.client_name(&format!("client-{index}")).is_some() {
+                live += 1;
+            }
+        }
+        assert!(live <= 256, "table bounded to 256 (found {live})");
+        // Touching unknown ids also stays bounded.
+        for index in 0..300 {
+            store.touch(&format!("unknown-{index}"));
+        }
+        let mut total = 0;
+        for index in 0..300 {
+            if store.client_name(&format!("unknown-{index}")).is_some() {
+                total += 1;
+            }
+        }
+        assert!(total <= 256, "unknown touches remain bounded ({total})");
     }
 
     #[test]

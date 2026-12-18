@@ -651,6 +651,43 @@ fn wav_flow_edit_markers_history_save_open() {
 }
 
 #[test]
+fn add_clip_by_path_imports_first_and_chains_its_undo_labels() {
+    let dir = scratch("add-by-path");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav);
+    let mut engine = new_engine(None);
+    let added = ok(
+        &mut engine,
+        "add_clip",
+        json!({"path": wav.display().to_string(), "track": "A1", "duration": 0.25}),
+    );
+    assert_eq!(added["added"].as_array().map(Vec::len), Some(1));
+    assert_eq!(added["added"][0]["duration"], json!(0.25));
+    assert_eq!(added["imported_asset"]["name"], json!("tone"));
+    assert_eq!(
+        added["undo_labels"],
+        json!(["Import", "Add to Timeline", "Trim"]),
+        "import, append and the duration trim are reported as separate steps"
+    );
+    assert_eq!(added["undo_steps"], json!(3));
+    // The path form also accepts a file that is already in the library.
+    let another = ok(
+        &mut engine,
+        "add_clip",
+        json!({"path": wav.display().to_string(), "track": "A1", "start": 0.25}),
+    );
+    assert_eq!(another["undo_steps"], json!(1));
+    assert!(another.get("imported_asset").is_none());
+    // A folder is rejected (import_media takes folders).
+    let message = err(
+        &mut engine,
+        "add_clip",
+        json!({"path": dir.display().to_string()}),
+    );
+    assert!(message.contains("is a folder"), "{message}");
+}
+
+#[test]
 fn dirty_project_needs_force_to_open_another() {
     let dir = scratch("dirty-open");
     let wav = dir.join("tone.wav");
