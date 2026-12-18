@@ -12,3 +12,6 @@
 # The runs cited by the docs are copied into docs/evidence/ by hand.
 spikes/*/.media/
 spikes/*/results/
+
+# Generated demo/test clips for the media engine (scripts/gen-test-media.sh).
+/.media/
