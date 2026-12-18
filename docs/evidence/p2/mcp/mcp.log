@@ -1,5 +1,5 @@
 # editroom-mcp smoke evidence
-# HEAD f94934f
+# HEAD 10d08cf (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
 # reproduce: scripts/mcp-smoke.sh
 # client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
 # server: editroom-mcp --http new --port 0 --save <work>/autosave.room
@@ -40,6 +40,8 @@
 #   editroom-mcp: tools/call set_track_solo -> ok
 #   editroom-mcp: tools/call set_track_solo -> ok
 #   editroom-mcp: tools/call set_playhead -> ok
+#   editroom-mcp: tools/call playback -> ok
+#   editroom-mcp: tools/call set_playhead -> ok
 #   editroom-mcp: tools/call get_playhead -> ok
 #   editroom-mcp: tools/call find_clip -> ok
 #   editroom-mcp: tools/call clip_at_time -> ok
@@ -48,6 +50,9 @@
 #   editroom-mcp: tools/call undo -> ok
 #   editroom-mcp: tools/call redo -> ok
 #   editroom-mcp: tools/call delete_marker -> ok
+#   editroom-mcp: tools/call save -> ok
+#   editroom-mcp: tools/call save -> error: save path must end in .room or .cutplay (a project file): <media>/clip-a.mp4
+#   editroom-mcp: tools/call save -> error: refusing to overwrite existing file <work>/other.room: choose a new path (only the project
 #   editroom-mcp: tools/call save -> ok
 #   editroom-mcp: tools/call export -> ok
 #   editroom-mcp: tools/call export -> error: export failed to start: unsupported: export target <work>/smoke.mp4 already exists; choose
@@ -144,6 +149,10 @@ PASS set_track_mute A1 off
 PASS set_track_solo A1 on
 PASS set_track_solo soloes A1
 PASS set_track_solo A1 off
+PASS set_playhead -1 clamps to 0
+PASS negative set_playhead clamps to 0 with clamped flag
+PASS playback seek -2 clamps to 0
+PASS negative playback seek clamps to 0 with clamped flag
 PASS set_playhead 0.5
 PASS set_playhead snaps to the frame grid
 PASS get_playhead
@@ -164,6 +173,10 @@ PASS delete_marker leaves one marker
 PASS save to smoke.room
 PASS save reports the project clean and the file exists
 PASS saved .room is a version 1 document with 4 clips and 1 marker
+PASS save to a non-project extension is refused
+PASS save over another existing .room is refused
+PASS save to the project's own file again
+PASS saving to the project's own file is allowed
 PASS export to smoke.mp4
 PASS export finishes with status done and a file on disk
 PASS exported mp4 has h264 video and aac audio via ffprobe
@@ -207,4 +220,4 @@ PASS stdio export finishes and writes stdio-out.mp4
 PASS stdio project has 4 clips and 1 marker
 PASS stdio bridge exits 0 on EOF
 PASS stdio stderr carries the startup log, stdout stayed protocol-only
-MCP SMOKE OK: 129 checks passed
+MCP SMOKE OK: 137 checks passed

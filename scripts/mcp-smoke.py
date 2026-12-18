@@ -406,6 +406,13 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
         log.check("set_track_solo soloes A1", solo_on.get("track", {}).get("solo") is True)
         call_ok("set_track_solo A1 off", "set_track_solo", {"track": "A1", "solo": False})
 
+        clamped = call_ok("set_playhead -1 clamps to 0", "set_playhead", {"time": -1})
+        log.check("negative set_playhead clamps to 0 with clamped flag",
+                  clamped.get("playhead") == 0 and clamped.get("clamped") is True)
+        seek_negative = call_ok("playback seek -2 clamps to 0", "playback",
+                                {"action": "seek", "time": -2})
+        log.check("negative playback seek clamps to 0 with clamped flag",
+                  seek_negative.get("playhead") == 0 and seek_negative.get("clamped") is True)
         playhead = call_ok("set_playhead 0.5", "set_playhead", {"time": 0.5})
         log.check("set_playhead snaps to the frame grid", playhead.get("playhead") == 0.5)
         now = call_ok("get_playhead", "get_playhead", {})
@@ -451,6 +458,19 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
         except (OSError, json.JSONDecodeError) as error:
             log.check("saved .room is a version 1 document with 4 clips and 1 marker",
                       False, str(error))
+
+        # ---- save path guards ----------------------------------------------
+        other_room = os.path.join(work, "other.room")
+        with open(other_room, "w", encoding="utf-8") as handle:
+            handle.write("{}")
+        call_err("save to a non-project extension is refused",
+                 "save", {"path": clip_path}, "must end in .room or .cutplay")
+        call_err("save over another existing .room is refused",
+                 "save", {"path": other_room}, "refusing to overwrite existing file")
+        again = call_ok("save to the project's own file again", "save",
+                        {"path": saved_room})
+        log.check("saving to the project's own file is allowed",
+                  again.get("dirty") is False and os.path.isfile(saved_room))
 
         # ---- export ---------------------------------------------------------
         out_mp4 = os.path.join(work, "smoke.mp4")
@@ -690,10 +710,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="editroom-mcp external client smoke test")
     parser.add_argument("--bin", required=True, help="path to the editroom-mcp binary")
     parser.add_argument("--media-dir", required=True, help="folder with clip-a.mp4 and music.m4a")
-    parser.add_argument("--log", default="docs/evidence/p2/mcp/mcp.log")
+    parser.add_argument("--log", default="",
+                        help="where to write the log (default: a temp file under the system temp dir; MCP_SMOKE_LOG in scripts/mcp-smoke.sh overrides it)")
     parser.add_argument("--head", default="unknown")
     args = parser.parse_args()
 
+    log_path = args.log
+    if not log_path:
+        handle, log_path = tempfile.mkstemp(prefix="editroom-mcp-smoke-", suffix=".log")
+        os.close(handle)
+    args.log = log_path
     work = tempfile.mkdtemp(prefix="editroom-mcp-smoke-")
     scrub_pairs = [
         (work, "<work>"),
@@ -716,7 +742,7 @@ def main() -> int:
 
     header = [
         "# editroom-mcp smoke evidence",
-        f"# HEAD {args.head}",
+        f"# HEAD {args.head} (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)",
         "# reproduce: scripts/mcp-smoke.sh",
         "# client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)",
         "# server: editroom-mcp --http new --port 0 --save <work>/autosave.room",
