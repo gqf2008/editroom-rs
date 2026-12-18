@@ -708,6 +708,7 @@ pub use mixer::
  pub fn begin_group(
  pub fn begin(clip: ClipId, edge: Edge, pointer_time: f64) -> TrimDrag
  pub fn can_caption(&self, selection: &[ClipId]) -> bool
+ pub fn can_cut_to_beats(&self, selection: &[ClipId]) -> bool
  pub fn can_paste_grade(&self, clips: &[ClipId]) -> bool
  pub fn can_paste_properties(&self, clips: &[ClipId]) -> bool
  pub fn cancel(&self)
@@ -724,6 +725,7 @@ pub use mixer::
  pub fn copied_properties(&self) -> Option<&CopiedProperties>
  pub fn copy_grade(&mut self, clips: &[ClipId]) -> bool
  pub fn copy_properties(&mut self, clips: &[ClipId]) -> bool
+ pub fn cut_to_beats(&mut self, clips: &[ClipId], beats: &[f64]) -> Result<usize, EditorError>
  pub fn delete_gap(&mut self, track: TrackId, at: f64) -> Result<bool, EditorError>
  pub fn delete_marker(&mut self, id: MarkerId)
  pub fn delete(&mut self, clips: &[ClipId], ripple: bool) -> Result<(), EditorError>
@@ -800,6 +802,8 @@ pub use mixer::
  pub fn save(&mut self, path: &Path) -> Result<(), EditorError>
  pub fn seek(&self, to: Duration)
  pub fn sequence_matches(&self, asset: AssetId) -> bool
+ pub fn set_blend_mode(&mut self, clip: ClipId, mode: BlendMode) -> Result<(), EditorError>
+ pub fn set_blend(&mut self, clip: ClipId, blend: Option<ClipBlend>) -> Result<(), EditorError>
  pub fn set_caption_text(
  pub fn set_clip_gain(&mut self, clip: ClipId, db: f64) -> Result<(), EditorError>
  pub fn set_duck(
@@ -813,13 +817,20 @@ pub use mixer::
  pub fn set_in_out(
  pub fn set_in_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
  pub fn set_loudness_target(&mut self, target: Option<f64>) -> Result<(), EditorError>
+ pub fn set_opacity(&mut self, clip: ClipId, percent: f64) -> Result<(), EditorError>
  pub fn set_out_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
  pub fn set_ramp(
  pub fn set_reframe(
  pub fn set_sequence(&mut self, width: u32, height: u32) -> Result<(), EditorError>
  pub fn set_speed(
+ pub fn set_text_string(
+ pub fn set_text_style(&mut self, clip: ClipId, style: TextStyle) -> Result<(), EditorError>
  pub fn set_track_gain(&mut self, track: TrackId, db: f64) -> Result<(), EditorError>
  pub fn set_track_switch(
+ pub fn set_transform_offset(
+ pub fn set_transform_rotation(
+ pub fn set_transform_scale(&mut self, clip: ClipId, scale: f64) -> Result<(), EditorError>
+ pub fn set_transform(
  pub fn set_transition(
  pub fn set_true_peak(&mut self, db: Option<f64>) -> Result<(), EditorError>
  pub fn snap_within(&self, t: f64, targets: &[f64], pixels: f64) -> Option<(f64, f64)>
@@ -838,7 +849,9 @@ pub use mixer::
  pub fn timeline_snapshot(&self) -> TimelineSnapshot
  pub fn title(&self) -> &str
  pub fn to_bgra_frame(&self, t: f64) -> editroom_media::BgraFrame
+ pub fn toggle_axis_move(
  pub fn toggle_captions(&mut self, selection: &[ClipId]) -> Result<usize, EditorError>
+ pub fn toggle_zoom(&mut self, clips: &[ClipId]) -> Result<(), EditorError>
  pub fn trim_group(&mut self, clips: &[ClipId], edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn undo(&mut self) -> bool
@@ -892,7 +905,12 @@ pub const ROW_GAP: f64
 pub const RULER_HEIGHT: f64
 pub const SNAP_PIXELS: f64
 pub const STANDARD_FRAME_RATES: [f64; 11]
+pub const TEXT_POSITION_RANGE: (f64, f64)
+pub const TEXT_SIZE_RANGE: (f64, f64)
+pub const TEXT_TRACKING_RANGE: (f64, f64)
 pub const THUMBNAIL_WIDTH: u32
+pub const TRANSFORM_OFFSET_LIMIT: f64
+pub const TRANSFORM_ROTATION_LIMIT: f64
 pub const VIDEO_AUDIO_DIVIDER_HEIGHT: f64
 pub enum Edge
 pub enum EditorError
@@ -901,6 +919,7 @@ pub enum MenuLocation
 pub enum ShellRequest
 pub enum TabStep
 pub enum TrackSwitch
+pub enum TransformAxis
 pub enum TrimKind
 pub fn all_shortcuts() -> impl Iterator<Item
 pub fn apply_click(
