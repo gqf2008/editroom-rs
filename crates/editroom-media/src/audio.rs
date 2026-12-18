@@ -79,6 +79,29 @@ pub fn decode_audio(path: &Path, from: Duration, to: Duration, sample_rate: u32)
     })
 }
 
+/// Decodes the audio in `[from, to]` (source time) to interleaved **stereo**
+/// f32 at `sample_rate`: like [`decode_audio`], then adapting whatever
+/// channel layout the source has to two channels (mono is centred in both,
+/// wider layouts are averaged and spread — see `convert_channels`). This is
+/// the PCM feed the 48 kHz stereo audio mixer (`editroom-audio`) consumes;
+/// the FFmpeg decoder and resampler are the same ones playback uses.
+pub fn decode_audio_stereo(
+    path: &Path,
+    from: Duration,
+    to: Duration,
+    sample_rate: u32,
+) -> Result<Pcm> {
+    let pcm = decode_audio(path, from, to, sample_rate)?;
+    let channels = usize::from(pcm.channels).max(1);
+    let samples = convert_channels(&pcm.samples, channels, 2);
+    Ok(Pcm {
+        sample_rate: pcm.sample_rate,
+        channels: 2,
+        samples,
+        start: pcm.start,
+    })
+}
+
 /// One decoded, resampled span of audio and where it sits in the source.
 pub(crate) struct Chunk {
     pub(crate) start: Duration,
@@ -668,4 +691,89 @@ fn convert_channels(samples: &[f32], from: usize, to: usize) -> Vec<f32> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod stereo_tests {
+    use super::*;
+    use std::io::Write;
+
+    /// `convert_channels`: mono becomes both channels, stereo passes through,
+    /// and wider layouts are averaged across the target.
+    #[test]
+    fn convert_channels_spreads_mono_and_keeps_stereo() {
+        assert_eq!(
+            convert_channels(&[0.25, -0.5], 1, 2),
+            vec![0.25, 0.25, -0.5, -0.5]
+        );
+        assert_eq!(
+            convert_channels(&[0.1, 0.2, 0.3, 0.4], 2, 2),
+            vec![0.1, 0.2, 0.3, 0.4]
+        );
+        // 4-channel frame averaged into both stereo channels.
+        let quad = convert_channels(&[0.1, 0.2, 0.3, 0.4], 4, 2);
+        assert_eq!(quad, vec![0.25, 0.25]);
+        assert_eq!(convert_channels(&[], 2, 2), Vec::<f32>::new());
+    }
+
+    /// Writes a tiny PCM16 WAV file by hand (no extra dependency).
+    fn write_wav(path: &Path, rate: u32, channels: u16, samples: &[i16]) {
+        let data_len = (samples.len() * 2) as u32;
+        let mut file = std::fs::File::create(path).expect("create wav");
+        file.write_all(b"RIFF").unwrap();
+        file.write_all(&(36 + data_len).to_le_bytes()).unwrap();
+        file.write_all(b"WAVEfmt ").unwrap();
+        file.write_all(&16u32.to_le_bytes()).unwrap();
+        file.write_all(&1u16.to_le_bytes()).unwrap(); // PCM
+        file.write_all(&channels.to_le_bytes()).unwrap();
+        file.write_all(&rate.to_le_bytes()).unwrap();
+        let byte_rate = rate * u32::from(channels) * 2;
+        file.write_all(&byte_rate.to_le_bytes()).unwrap();
+        file.write_all(&(channels * 2).to_le_bytes()).unwrap();
+        file.write_all(&16u16.to_le_bytes()).unwrap();
+        file.write_all(b"data").unwrap();
+        file.write_all(&data_len.to_le_bytes()).unwrap();
+        for sample in samples {
+            file.write_all(&sample.to_le_bytes()).unwrap();
+        }
+    }
+
+    #[test]
+    fn decode_audio_stereo_centres_mono_and_resamples_to_48k() {
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base).join("editroom-media-tests");
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let path = dir.join(format!("mono-{}.wav", std::process::id()));
+        // 0.25 s of a 1 kHz sine at amplitude 0.5, 24 kHz mono (so the
+        // resampler is exercised too).
+        let rate = 24_000u32;
+        let frames = rate as usize / 4;
+        let samples: Vec<i16> = (0..frames)
+            .map(|i| {
+                let t = i as f64 / f64::from(rate);
+                ((2.0 * std::f64::consts::PI * 1000.0 * t).sin() * 0.5 * 32767.0) as i16
+            })
+            .collect();
+        write_wav(&path, rate, 1, &samples);
+        let pcm = decode_audio_stereo(&path, Duration::ZERO, Duration::from_millis(250), 48_000)
+            .expect("decode_audio_stereo succeeds");
+        assert_eq!(pcm.sample_rate, 48_000);
+        assert_eq!(pcm.channels, 2);
+        // 0.25 s at 48 kHz is 12 000 frames; the resampler's tail can be a
+        // few dozen frames short (callers pad with silence), never long.
+        let frames = pcm.samples.len() / 2;
+        assert!(
+            (11_900..=12_000).contains(&frames),
+            "decoded {frames} frames for 0.25 s"
+        );
+        assert_eq!(
+            pcm.samples[0], pcm.samples[1],
+            "mono lands in both channels"
+        );
+        let middle = 6_000 * 2;
+        assert!((pcm.samples[middle] - pcm.samples[middle + 1]).abs() < 1e-6);
+        let peak = pcm.samples.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+        assert!((peak - 0.5).abs() < 0.02, "peak {peak}");
+        let _ = std::fs::remove_file(&path);
+    }
 }
