@@ -1,0 +1,15 @@
+    Checking once_cell v1.21.4
+    Checking read-fonts v0.41.0
+    Checking tempfile v3.27.0
+    Checking rusty-fork v0.3.1
+    Checking proptest v1.12.0
+    Checking harfrust v0.12.0
+    Checking skrifa v0.44.0
+    Checking usvg v0.49.0
+    Checking resvg v0.49.0
+    Checking gpui v0.3.0
+    Checking gpui_platform_apple v0.3.0
+    Checking gpui_platform_macos v0.3.0
+    Checking gpui_platform v0.3.0
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 22.17s

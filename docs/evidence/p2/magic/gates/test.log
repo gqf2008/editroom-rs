@@ -1,0 +1,685 @@
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-magic)
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/spikes/a-video-to-gpui)
+   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/spikes/b-audio-sync)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-app)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-editor)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-export)
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-media)
+   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-project)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 00s
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-app/ddc19eda1258b7a0/out/editroom_app-ddc19eda1258b7a0)
+
+running 43 tests
+test backend::editor::tests::a_still_only_matches_the_playhead_it_was_decoded_for ... ok
+test backend::editor::tests::bgra_to_render_checks_the_buffer_shape ... ok
+test backend::editor::tests::inspector_follows_selection_and_linked_audio ... ok
+test backend::editor::tests::marker_tints_map_to_distinct_flag_colours ... ok
+test backend::real::tests::a1_twins_never_overlap ... ok
+test backend::editor::tests::failed_thumbnail_conversion_is_remembered_not_retried_every_tick ... ok
+test backend::editor::tests::opening_another_project_clears_failures ... ok
+test backend::editor::tests::waveform_mapping_keeps_peaks_and_rate ... ok
+test backend::editor::tests::visual_cache_rebuilds_after_a_trim_and_prunes_removed_clips ... ok
+test backend::real::tests::build_view_maps_tracks_clips_and_inspector ... ok
+test backend::real::tests::inspector_uses_real_fade_values_and_empty_state ... ok
+test backend::real::tests::viewer_target_follows_the_playhead_and_overlay ... ok
+test backend::real::tests::window_waveform_slices_the_clip_window ... ok
+test backend::real::tests::demo_dir_is_relative_to_the_workspace_root ... ok
+test capture::tests::parse_args_accepts_demo_capture_and_play ... ok
+test capture::tests::default_start_is_the_real_editor_and_demo_is_explicit_only ... ok
+test capture::tests::parse_args_reads_capture_path_and_options ... ok
+test capture::tests::parse_args_without_capture_parses_project_flags ... ok
+test capture::tests::parse_args_rejects_missing_and_invalid_values ... ok
+test cli::tests::empty_project_maps_to_an_empty_workspace ... ok
+test confirm::tests::cancel_keeps_the_request_unperformed_and_clear ... ok
+test confirm::tests::cancelling_save_as_disarms_the_pending_action ... ok
+test backend::editor::tests::missing_files_map_to_offline_library_items_and_clips ... ok
+test confirm::tests::clean_projects_proceed_and_dirty_ones_ask ... ok
+test confirm::tests::save_and_discard_both_hand_the_action_back_once ... ok
+test content::tests::text_focus_consumes_keys_that_would_otherwise_run_commands ... ok
+test state::tests::defaults_match_the_original_toggles ... ok
+test state::tests::pps_is_clamped_for_drawing_and_hit_testing_alike ... ok
+test timeline::geometry::tests::hit_test_finds_clips_and_trim_edges ... ok
+test timeline::geometry::tests::needle_maps_linear_and_log_ranges ... ok
+test timeline::geometry::tests::ruler_step_selects_coarse_intervals_when_zoomed_out ... ok
+test timeline::geometry::tests::timecode_formats_frames_from_fps ... ok
+test timeline::geometry::tests::timecode_zero_fps_falls_back_to_30 ... ok
+test timeline::geometry::tests::x_map_roundtrips_time_through_scroll_and_zoom ... ok
+test timeline::geometry::tests::y_layout_matches_interaction_geometry ... ok
+test timeline::geometry::tests::y_layout_rows_match_the_mock ... ok
+test timeline::lanes::tests::text_width_run_counts_utf8_bytes ... ok
+test timeline::lanes::tests::waveform_bars_are_clipped_to_the_visible_canvas ... ok
+test timeline::ruler::tests::tick_plan_gives_the_first_label_and_step ... ok
+test timeline::ruler::tests::tick_plan_rejects_degenerate_maps_instead_of_looping ... ok
+test widgets::tests::text_run_len_counts_utf8_bytes_not_chars ... ok
+test widgets::tests::wheel_metrics_match_the_original_color_wheel ... ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b4ccc0000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b4ccc0000] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b4ccc0000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x7b4ccc0000] moov atom not found
+test cli::tests::scripted_cli_chain_round_trips_a_project_and_exports ... ok
+
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.65s
+
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/c0e40dd5f6c44c73/out/editroom_editor-c0e40dd5f6c44c73)
+
+running 23 tests
+test commands::tests::defaults_follow_the_original ... ok
+test error::tests::editor_error_is_send_and_sync ... ok
+test commands::tests::menus_keep_the_originals_order ... ok
+test commands::tests::ids_are_unique ... ok
+test commands::tests::no_two_commands_share_a_shortcut ... ok
+test error::tests::display_of_each_variant ... ok
+test commands::tests::all_shortcuts_are_unique_and_complete ... ok
+test import::tests::fresh_ids_are_distinct ... ok
+test import::tests::image_and_media_paths_match_by_extension ... ok
+test commands::tests::every_shortcut_is_a_well_formed_gpui_keystroke ... ok
+test import::tests::name_is_the_file_name_without_extension ... ok
+test import::tests::probing_a_missing_file_reports_it ... ok
+test project_io::tests::project_files_are_known_by_extension ... ok
+test project_io::tests::title_is_the_file_stem ... ok
+test timeline_map::tests::clips_carry_links_and_source_limits ... ok
+test timeline_map::tests::clips_carry_timing_names_and_links ... ok
+test timeline_map::tests::media_timeline_stacks_video_and_mixes_audio ... ok
+test project_io::tests::saving_to_a_directory_is_refused ... ok
+test export_job::tests::a_failed_export_thread_start_is_reported_and_frees_the_slot ... ok
+test timeline_map::tests::tracks_come_in_display_order_with_their_own_indices ... ok
+test jobs::tests::tracked_threads_signal_on_return_and_on_panic ... ok
+test timeline_map::tests::source_limit_is_none_for_freeze_images_and_missing_assets ... ok
+test jobs::tests::a_busy_thread_is_left_behind_at_the_deadline ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/commands.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/e50eab87e9766adc/out/commands-e50eab87e9766adc)
+
+running 15 tests
+test a_zero_frame_rate_project_is_refused_at_load ... ok
+test a_fresh_editor_enables_only_what_needs_nothing ... ok
+test commands_the_project_cannot_do_yet_report_unimplemented ... ok
+test playhead_commands_report_the_new_position ... ok
+test reveal_in_media_picks_the_earliest_selected_clip_with_a_library_item ... ok
+test the_table_holds_the_43_p1_commands ... ok
+test playhead_jumps_snap_to_the_frame_grid_and_clamp_at_zero ... ok
+test the_editing_commands_follow_the_originals_enabled_conditions ... ok
+test shell_commands_ask_the_shell_without_touching_the_document ... ok
+test delete_and_ripple_delete_lift_linked_clips_and_record_one_step ... ok
+test split_enabled_agrees_with_what_split_at_playhead_actually_splits ... ok
+test save_writes_the_open_file_and_asks_for_a_path_when_there_is_none ... ok
+test split_splits_the_selection_and_its_links_as_one_step ... ok
+test markers_and_in_out_points_are_single_steps ... ok
+test every_command_runs_on_the_sample_without_panicking ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/export.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/073c005c5313f495/out/export-073c005c5313f495)
+
+running 5 tests
+test an_empty_timeline_fails_in_the_result_not_when_starting ... ok
+test cancelling_stops_the_export_and_removes_the_partial_file ... ok
+test dropping_the_editor_cancels_the_export_it_started ... ok
+test export_reports_monotonic_progress_and_a_probed_result ... ok
+test a_second_export_while_one_runs_is_busy ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.60s
+
+     Running tests/fixtures.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/7317cdbb4b907aa2/out/fixtures-7317cdbb4b907aa2)
+
+running 1 test
+test a_failed_fixture_command_removes_its_partial_output ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/interaction.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/6ca8b32ca497a67c/out/interaction-6ca8b32ca497a67c)
+
+running 37 tests
+test gain_line_values_round_trip_and_land_where_the_original_puts_them ... ok
+test hit_target_knows_its_clip ... ok
+test clip_rect_is_start_to_end_on_its_rows_band ... ok
+test hit_test_at_a_seam_belongs_to_the_clip_that_starts_there ... ok
+test fade_handles_stay_inside_the_clip ... ok
+test edit_points_are_the_sorted_unique_clip_edges_markers_and_zero ... ok
+test cut_at_snaps_the_blade_and_refuses_within_half_a_frame_of_an_edge ... ok
+test for_timeline_clamps_zoom_and_row_height_like_set_view ... ok
+test apply_click_selects_the_linked_group_with_shift_add_and_remove ... ok
+test a_grabbed_clip_that_disappears_invalidates_the_pending_edit ... ok
+test hit_test_fade_dots_only_when_set_in_the_top_of_a_wide_enough_clip ... ok
+test hit_test_in_the_ruler_prefers_playhead_then_marker_then_range_edge ... ok
+test hit_test_never_hits_locked_tracks_and_reports_lanes_elsewhere ... ok
+test hit_test_over_a_clip_finds_body_edges_gain_and_fade_dots ... ok
+test hit_test_takes_the_first_clip_in_document_order ... ok
+test marker_hit_measures_wide_characters_as_two_cells ... ok
+test marquee_takes_unlocked_clips_it_touches_and_their_links ... ok
+test no_usable_frame_rate_snaps_nothing_and_never_divides_by_zero ... ok
+test rect_contains_is_half_open_at_the_max_edges ... ok
+test retain_existing_drops_gone_clips_and_duplicates ... ok
+test row_at_follows_the_lanes ... ok
+test rows_follow_the_original_layout ... ok
+test scrub_time_snaps_to_targets_or_the_frame_grid_and_clamps_at_zero ... ok
+test selectable_group_expands_links_and_drops_locked_tracks ... ok
+test snap_takes_the_nearest_target_within_eight_pixels ... ok
+test snap_targets_are_zero_markers_in_out_and_clip_edges ... ok
+test sticky_trim_ignores_neighbours_and_applies_nothing ... ok
+test trim_drag_finishes_with_none_when_nothing_moved ... ok
+test trim_drag_follows_the_pointer_on_the_frame_grid ... ok
+test trim_drag_limits_are_shared_by_the_whole_group ... ok
+test trim_drag_snaps_to_targets_and_the_playhead_unless_snapping_is_off ... ok
+test trim_drag_stops_at_neighbours_minimum_length_and_source_ends ... ok
+test trim_limits_follow_plays_source_not_source_limit ... ok
+test x_and_time_round_trip_with_scroll ... ok
+test trim_head_to_a_non_grid_source_start_is_accepted ... ok
+test trim_group_edits_are_accepted_by_the_editor ... ok
+test trim_drag_edits_are_accepted_by_the_editor ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/playback.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/e669b013be1fbe89/out/playback-e669b013be1fbe89)
+
+running 1 test
+test playback_reports_the_player_error_or_runs_the_live_engine ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests/project_files.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/76e5ee67d7faef84/out/project_files-76e5ee67d7faef84)
+
+running 8 tests
+test saving_is_atomic_and_a_failed_save_leaves_the_old_file_alone ... ok
+test a_failed_save_does_not_stamp_the_in_memory_project ... ok
+test relative_paths_for_save_and_open_are_resolved_from_the_current_folder ... ok
+test open_leaves_a_path_alone_when_the_file_is_still_where_it_was_saved ... ok
+test missing_assets_finds_lost_media_and_relink_restores_it_as_one_step ... ok
+test relink_refuses_a_wrong_kind_or_unreadable_file_without_changing_anything ... ok
+test a_project_folder_moved_as_a_whole_finds_its_media_again ... ok
+test save_writes_relative_paths_and_open_round_trips ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/session.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/de475720fede570a/out/session-de475720fede570a)
+
+running 16 tests
+test clear_in_out_clears_both_as_one_undo_step ... ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x782150b200] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78214e3200] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78214e3200] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78214b2080] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x78214b2080] moov atom not found
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x782150b200] moov atom not found
+test importing_a_file_already_in_the_library_adds_nothing ... ok
+test importing_the_same_file_twice_in_one_call_adds_it_once ... ok
+test append_targets_tracks_by_index_and_refuses_what_is_not_there ... ok
+test times_that_overflow_the_frame_grid_are_refused_and_saves_stay_readable ... ok
+test import_separates_readable_files_from_unreadable_ones ... ok
+test split_on_a_locked_track_is_refused ... ok
+test refused_edits_leave_the_document_untouched ... ok
+test every_edit_is_one_labelled_undo_step_and_sets_the_dirty_flag ... ok
+test edits_that_change_nothing_record_no_step ... ok
+test append_puts_video_on_v1_and_its_sound_on_a1 ... ok
+test markers_points_and_switches_follow_the_original ... ok
+test trim_refuses_to_overlap_a_neighbour_or_leave_less_than_a_frame ... ok
+test trim_group_trims_linked_clips_together_as_one_undo_step ... ok
+test undo_and_redo_walk_the_steps_back_and_forth ... ok
+test trim_group_is_all_or_nothing_on_limits_and_locks ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/shutdown.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/53ef0a2a70bf9ac1/out/shutdown-53ef0a2a70bf9ac1)
+
+running 1 test
+test dropping_the_editor_ends_its_threads ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests/visuals.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-editor/681cde0301bcf795/out/visuals-681cde0301bcf795)
+
+running 9 tests
+test a_failed_job_is_reported_once_and_not_retried_for_the_same_request ... ok
+test a_later_success_of_the_same_kind_clears_the_last_job_error ... ok
+test the_still_frame_follows_the_latest_request ... ok
+test repeated_requests_are_coalesced_to_the_newest ... ok
+test a_thumbnail_asked_for_smaller_first_is_replaced_by_a_wider_request ... ok
+test requesting_other_waveform_peaks_replaces_the_cached_waveform ... ok
+test dropping_the_editor_takes_no_longer_than_the_shutdown_budget ... ok
+test a_trim_makes_the_stale_strip_go_and_the_clip_may_ask_again ... ok
+test poll_jobs_collects_posters_strips_and_waveforms ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-export/704c54ac857a51b9/out/editroom_export-704c54ac857a51b9)
+
+running 10 tests
+test run::tests::cancel_flag_read_round_trips ... ok
+test ffmpeg::tests::rational_parsing_rejects_zero_denominator ... ok
+test run::tests::duration_math_for_progress ... ok
+test error::tests::display_names_the_clip_and_the_reason ... ok
+test run::tests::progress_line_rejects_non_numeric_stamps ... ok
+test run::tests::progress_lines_parse_all_three_shapes ... ok
+test tests::shell_placeholder_still_reports ... ok
+test ffmpeg::tests::probe_summary_parses_shapes ... ok
+test error::tests::display_of_ffmpeg_failure_carries_command_and_stderr ... ok
+test run::tests::wait_on_reports_spawn_failure_as_error ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/export_run.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-export/d6b1340735602ef0/out/export_run-d6b1340735602ef0)
+
+running 7 tests
+test a_failed_run_reports_ffmpeg_and_cleans_its_output ... ok
+test a_failed_run_does_not_destroy_an_existing_target ... ok
+test stream_copy_preserves_duration_and_codecs ... ok
+test an_hevc_source_stream_copies_with_the_hvc1_tag ... ok
+test cancellation_kills_removes_and_leaves_no_orphan ... ok
+test progress_is_monotonic_and_reaches_the_end ... ok
+test reencode_makes_the_timeline_length_with_sound ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.39s
+
+     Running tests/plan.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-export/96c2adf540ebe1fb/out/plan-96c2adf540ebe1fb)
+
+running 25 tests
+test a_broken_ffmpeg_path_is_reported ... ok
+test a_head_or_tail_trim_reencodes ... ok
+test ffprobe_reads_generated_fixtures ... ok
+test one_untrimmed_clip_stream_copies ... ok
+test a_solo_elsewhere_silences_the_rest ... ok
+test gain_and_fades_land_in_the_audio_filter ... ok
+test unsupported_no_clips_at_all ... ok
+test muted_audio_tracks_are_skipped ... ok
+test an_independent_audio_clip_mixes_in ... ok
+test unsupported_freeze_frame ... ok
+test unsupported_empty_range ... ok
+test in_out_range_carries_through ... ok
+test unsupported_missing_asset_file ... ok
+test unsupported_overlapping_video ... ok
+test unsupported_hdr_project ... ok
+test unsupported_reversed ... ok
+test unsupported_reversed_from ... ok
+test a_gap_becomes_a_black_input ... ok
+test unsupported_speed_ramp ... ok
+test unsupported_text_solid_image ... ok
+test without_videotoolbox_the_plan_falls_back_to_libx264 ... ok
+test unsupported_speed ... ok
+test three_sequential_clips_concat_and_mix ... ok
+test with_no_usable_encoder_the_plan_refuses ... ok
+test unsupported_transition ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.49s
+
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-magic/4f16e46500a3178a/out/editroom_magic-4f16e46500a3178a)
+
+running 78 tests
+test brain::tests::a_chinese_range_prompt_reads_the_span_and_remove ... ok
+test brain::tests::cannot_do_is_reported_not_guessed ... ok
+test brain::tests::english_request_reads_duration_frame_music_and_title ... ok
+test brain::tests::grade_and_zoom_words_are_understood ... ok
+test brain::tests::marker_remove_mute_loudness_and_freeze_parse ... ok
+test brain::tests::chinese_request_reads_every_field ... ok
+test brain::tests::named_assets_finds_mentions_and_file_names ... ok
+test brain::tests::split_time_is_not_taken_for_duration ... ok
+test cli::tests::apply_needs_save_or_export ... ok
+test cli::tests::parse_args_reads_the_documented_flags ... ok
+test cli::tests::contradicting_or_incomplete_flags_are_usage_errors ... ok
+test cli::tests::providers_list_has_local_and_keeps_remote_off_by_default ... ok
+test draft::tests::a_blade_without_a_piece_id_for_a_named_clip_is_an_error ... ok
+test draft::tests::a_failing_step_leaves_the_document_untouched ... ok
+test draft::tests::a_failed_edit_leaves_the_project_untouched_and_prechecks_place ... ok
+test draft::tests::a_plan_applies_atomically_and_undoes_in_one_step ... ok
+test draft::tests::an_added_marker_on_top_of_an_existing_one_is_a_clear_error ... ok
+test apply::tests::supported_steps_apply_through_the_editor_and_report_undo_steps ... ok
+test apply::tests::place_and_blade_map_the_editors_new_clip_ids ... ok
+test draft::tests::draft_undo_redo_walks_whole_calls ... ok
+test draft::tests::fingerprint_ignores_ids_but_not_content ... ok
+test draft::tests::place_overwrites_and_blade_splits_with_pieces ... ok
+test draft::tests::trim_tail_then_remove_cuts_to_length ... ok
+test apply::tests::a_title_place_is_unsupported_with_a_clear_reason ... ok
+test draft::tests::grade_look_transition_title_zoom_and_frame_land_in_the_document ... ok
+test apply::tests::an_unreachable_step_is_reported_not_hidden ... ok
+test history::tests::adding_puts_the_prompt_first_once_and_caps_at_20 ... ok
+test history::tests::the_default_path_honours_the_override ... ok
+test http::tests::local_and_loopback_endpoints_are_recognised_and_metadata_is_not_local ... ok
+test http::tests::invalid_urls_and_headers_are_refused_before_connecting ... ok
+test ir::tests::a_non_finite_number_is_refused ... ok
+test history::tests::a_corrupt_history_file_is_reported ... ok
+test ir::tests::a_plan_waiting_for_a_later_step_is_invalid ... ok
+test ir::tests::ease_curves_hit_their_ends ... ok
+test http::tests::a_real_http_error_status_is_returned_not_thrown ... ok
+test http::tests::chunked_responses_are_decoded ... ok
+test http::tests::post_json_sends_headers_and_reads_the_body ... ok
+test ir::tests::seeded_random_is_repeatable ... ok
+test mentions::tests::a_chinese_span_does_not_panic_on_a_multibyte_look_back ... ok
+test ir::tests::edits_round_trip_through_json ... ok
+test http::tests::https_urls_are_validated_and_routed_to_the_tls_client ... ok
+test ir::tests::plan_round_trips_and_validates ... ok
+test mentions::tests::a_name_must_end_at_a_word_boundary ... ok
+test mentions::tests::clip_marker_and_folder_mentions_are_found ... ok
+test mentions::tests::media_and_keyword_mentions_are_found ... ok
+test mentions::tests::pointers_sort_selection_and_read_range ... ok
+test mentions::tests::quoted_words_handles_every_quote_style ... ok
+test mentions::tests::spans_need_introducers_for_unit_times ... ok
+test mentions::tests::times_parse_clocks_and_units ... ok
+test planner::tests::a_chinese_range_remove_does_not_panic_and_removes_the_range ... ok
+test planner::tests::a_marker_mention_names_a_time_for_a_split_and_markers_parse ... ok
+test planner::tests::auto_plan_builds_a_new_cut_from_the_library ... ok
+test planner::tests::english_prompt_cuts_and_adds_title_and_music ... ok
+test planner::tests::pointed_edits_target_the_selected_clip ... ok
+test planner::tests::reorder_swaps_named_shots ... ok
+test planner::tests::pointing_at_a_named_clip_and_removing_it_closes_the_gap ... ok
+test planner::tests::split_at_time_and_marker_and_loudness_work ... ok
+test planner::tests::empty_or_nonsense_requests_give_clear_errors ... ok
+test planner::tests::pace_tightens_the_edit ... ok
+test preview::tests::each_edit_describes_its_action_target_and_parameters ... ok
+test preview::tests::preview_of_a_real_plan_has_one_line_per_step ... ok
+test planner::tests::zoom_and_freeze_use_the_clip_under_the_playhead ... ok
+test provider::tests::a_plan_waiting_for_a_later_step_is_rejected ... ok
+test planner::tests::the_evidence_prompt_plans_cut_vertical_music_title_and_dissolve ... ok
+test provider::tests::an_unknown_edit_op_in_a_plan_is_an_error ... ok
+test provider::tests::local_rules_implements_the_provider_trait ... ok
+test provider::tests::plain_http_is_refused_for_keys_outside_loopback_without_the_explicit_switch ... ok
+test provider::tests::a_missing_content_field_is_reported ... ok
+test history::tests::a_history_round_trips_through_a_file ... ok
+test provider::tests::a_provider_http_error_is_reported_with_its_status_and_the_key_redacted ... ok
+test provider::tests::an_invalid_plan_json_from_a_provider_is_an_error ... ok
+test provider::tests::anthropic_compat_sends_the_request_and_parses_text_blocks ... ok
+test provider::tests::remote_providers_are_off_by_default_and_local_endpoints_need_no_remote_flag ... ok
+test provider::tests::the_default_https_providers_work_when_remote_is_enabled_with_a_key ... ok
+test provider::tests::the_folder_mention_summary_never_carries_the_absolute_path ... ok
+test provider::tests::openai_compat_sends_the_request_and_parses_the_plan ... ok
+test provider::tests::a_local_endpoint_never_receives_the_provider_env_key ... ok
+test http::tests::a_slow_drip_response_hits_the_total_deadline ... ok
+
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-magic/896c864cc7538de5/out/editroom_magic-896c864cc7538de5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-magic/55773ea594959e93/out/cli-55773ea594959e93)
+
+running 7 tests
+test providers_json_keeps_remote_off_by_default ... ok
+test an_unintelligible_request_fails_with_a_clear_message_and_exit_1 ... ok
+test dry_run_prints_the_plan_and_changes_nothing ... ok
+test apply_without_save_or_export_is_a_usage_error_and_changes_nothing ... ok
+test apply_saves_the_edited_project_as_one_undo_step ... ok
+test a_length_and_frame_request_makes_a_vertical_cut ... ok
+test usage_errors_exit_2_and_missing_files_exit_1 ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-media/1480d08a15f6c943/out/editroom_media-1480d08a15f6c943)
+
+running 32 tests
+test error::tests::only_eagain_and_eof_are_retryable ... ok
+test frame::tests::zero_rotation_of_a_tight_buffer_is_a_copy ... ok
+test frame::tests::padded_stride_is_packed_row_by_row ... ok
+test frame::tests::scaled_of_uniform_is_uniform ... ok
+test frame::tests::rotation_180_mirrors ... ok
+test frame::tests::rotation_90_swaps_dimensions_and_maps_pixels ... ok
+test hw::tests::format_callback_prefers_videotoolbox ... ok
+test hw::tests::device_creation_is_reported_honestly ... ok
+test mix::tests::off_speed_clips_are_silent_and_reported ... ok
+test mix::tests::overlap_sums_like_a_crossfade_with_exact_edges ... ok
+test frame::tests::scaled_keeps_ratio_and_never_upscales ... ok
+test mix::tests::windows_clamp_to_the_clip_span ... ok
+test mix::tests::impulse_lands_at_the_sample_exact_position ... ok
+test player::tests::player_options_defaults ... ok
+test pool::tests::buckets_hold_at_most_the_budget ... ok
+test pool::tests::take_and_put_round_trips_the_buffer ... ok
+test pool::tests::wrongly_sized_buffers_are_not_stored ... ok
+test probe::tests::color_and_range_names_cover_the_common_cases ... ok
+test probe::tests::probe_of_a_missing_file_is_not_found ... ok
+test mix::tests::overlapping_clips_sum_with_gains_and_mute ... ok
+test probe::tests::rational_as_f64_and_zero_den ... ok
+test ring::tests::clear_drops_pending_samples ... ok
+test ring::tests::write_and_read_wrap_correctly ... ok
+test timeline::tests::timeline_duration_is_the_last_clip_end ... ok
+test video::tests::filmstrip_targets_are_even_and_inclusive ... ok
+test video::tests::filmstrip_targets_of_a_reversed_window ... ok
+test ring::tests::spsc_threads_transfer_in_order ... ok
+test clock::tests::transport_clock_audio_mode_freezes_and_jumps ... ok
+test player::tests::callback_is_silent_while_paused ... ok
+test player::tests::callback_counts_underruns_on_an_empty_ring ... ok
+test player::tests::a_failed_open_spawns_no_worker_threads ... ok
+test player::tests::dropping_the_last_handle_joins_the_workers ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/audio.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-media/996f1c0568b104c3/out/audio-996f1c0568b104c3)
+
+running 13 tests
+gen   clip-a.mp4
+test default_output_format_matches_a_sane_device ... ok
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+done: /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/editroom-media-tests
+test decode_audio_of_a_video_file_seeks_its_audio_stream ... ok
+test decode_audio_resamples_to_the_requested_rate ... ok
+test decode_audio_keeps_the_source_channels ... ok
+test waveform_rejects_zero_buckets_per_second ... ok
+test waveform_of_a_video_file_uses_its_audio_track ... ok
+test filmstrip_is_one_decode_pass ... ok
+test waveform_buckets_cover_the_window ... ok
+test decode_audio_from_lands_on_the_requested_time ... ok
+test decode_audio_full_length_matches_duration ... ok
+test decode_audio_window_start_is_energy_verified ... ok
+test filmstrip_takes_evenly_spaced_frames ... ok
+test filmstrip_of_a_tiny_window_returns_fewer_frames ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.64s
+
+     Running tests/decode.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-media/6574f5020a8a0aaf/out/decode-6574f5020a8a0aaf)
+
+running 10 tests
+skip clip-a.mp4 (exists)
+skip clip-b.mp4 (exists)
+skip clip-c.mov (exists)
+skip music.m4a (exists)
+skip voice.wav (exists)
+done: /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/editroom-media-tests
+test next_frame_after_seek_stays_on_grid ... ok
+test thumbnail_is_sized_and_not_blank ... ok
+[mpeg4 @ 0x7c4b276a00] Failed setup for format videotoolbox_vld: hwaccel initialisation returned error.
+test videotoolbox_falls_back_for_unsupported_input ... ok
+test ten_bit_source_decodes_to_bgra ... ok
+test rotated_metadata_swaps_dimensions ... ok
+test frame_at_hits_the_expected_frames ... ok
+test next_frame_counts_every_frame_of_the_hevc_clip ... ok
+test videotoolbox_engages_for_h264_and_matches_software ... ok
+test next_frame_counts_every_frame_of_clip_a ... ok
+test seek_reproduces_the_sequential_decode ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.07s
+
+     Running tests/perf.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-media/b89e1869d6dd2566/out/perf-b89e1869d6dd2566)
+
+running 4 tests
+test filmstrip_one_pass ... ignored, performance measurement; run with --ignored
+test seek_latency_1080p ... ignored, performance measurement; run with --ignored
+test sequential_decode_fps_1080p ... ignored, performance measurement; run with --ignored
+test sequential_decode_fps_4k ... ignored, performance measurement; run with --ignored
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/player.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-media/0a5c7444636d4975/out/player-0a5c7444636d4975)
+
+running 7 tests
+skip clip-a.mp4 (exists)
+skip clip-b.mp4 (exists)
+skip clip-c.mov (exists)
+skip music.m4a (exists)
+skip voice.wav (exists)
+done: /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/editroom-media-tests
+test paused_seek_lands_in_the_second_segment ... ok
+test dropping_the_player_releases_everything ... ok
+test off_speed_clips_are_counted_and_skipped ... ok
+test swapping_the_timeline_mid_play_does_not_interrupt ... ok
+test playing_across_a_boundary_does_not_gap ... ok
+test playing_two_seconds_tracks_the_wall_clock ... ok
+test reaching_the_end_stops_at_the_end ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.57s
+
+     Running tests/probe.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-media/467eec862a20255b/out/probe-467eec862a20255b)
+
+running 5 tests
+test probe_of_a_missing_file_is_not_found ... ok
+skip clip-a.mp4 (exists)
+skip clip-b.mp4 (exists)
+skip clip-c.mov (exists)
+skip music.m4a (exists)
+skip voice.wav (exists)
+done: /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/editroom-media-tests
+test probe_reports_clip_a_facts ... ok
+test probe_reports_clip_b_and_clip_c ... ok
+test probe_reports_audio_only_files ... ok
+test audio_only_refuses_video_operations ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-project/5ba67498cdd21976/out/editroom_project-5ba67498cdd21976)
+
+running 21 tests
+test model::tests::trim_head_moves_start_duration_and_source ... ok
+test history::tests::pushing_drops_the_redo_tail ... ok
+test history::tests::undo_redo_round_trip_with_labels ... ok
+test model::tests::trim_tail_clamps_fades ... ok
+test model::tests::clip_defaults_apply_when_keys_are_missing ... ok
+test history::tests::the_stack_caps_at_the_limit ... ok
+test model::tests::uuid_json_is_uppercase_and_reads_any_case ... ok
+test model::tests::freeze_and_ramp_flags_read_from_other ... ok
+test project::tests::envelope_carries_version_and_project ... ok
+test project::tests::path_components_resolve_dotdot_lexically ... ok
+test project::tests::relative_path_climbs_out_of_the_project_dir ... ok
+test project::tests::document_number_ranges_are_validated ... ok
+test project::tests::sort_keys_orders_nested_objects ... ok
+test project::tests::standardized_rebuilds_paths ... ok
+test query::tests::clip_at_takes_the_clip_covering_the_time ... ok
+test query::tests::duration_is_the_latest_clip_end ... ok
+test query::tests::end_of_track_and_clips_on_are_sorted ... ok
+test query::tests::is_audible_follows_mute_and_solo ... ok
+test project::tests::load_rejects_directories_and_oversized_files ... ok
+test query::tests::snap_frame_rounds_to_the_frame_grid ... ok
+test query::tests::track_index_reports_each_array_position ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/editing.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-project/276f4929849e2978/out/editing-276f4929849e2978)
+
+running 20 tests
+test in_out_points_and_track_switches_set ... ok
+test append_asset_validates_tracks_and_assets ... ok
+test markers_snap_and_refuse_duplicates ... ok
+test append_asset_rejects_wrong_or_missing_or_locked_tracks ... ok
+test errors_display_specifically ... ok
+test delete_keeps_clips_on_locked_tracks ... ok
+test delete_lifts_and_ripple_delete_closes_the_gap ... ok
+test split_at_playhead_takes_the_selection_or_everything_under ... ok
+test append_asset_routes_audio_and_stills_by_kind ... ok
+test append_asset_puts_video_and_its_sound_on_both_tracks ... ok
+test split_makes_two_pieces_with_reset_fades_and_source ... ok
+test split_moves_linked_partners_to_one_new_link ... ok
+test split_near_an_edge_or_off_the_clip_is_a_no_op ... ok
+test trim_enforces_minimum_length_and_source_bounds ... ok
+test trim_group_moves_every_clip_or_none ... ok
+test trim_head_and_tail_move_start_duration_source ... ok
+test trim_head_never_starts_an_image_or_freeze_before_zero ... ok
+test trim_ignores_clips_moving_with_the_group_or_sharing_its_link ... ok
+test trim_minimum_length_follows_the_frame_rate ... ok
+test trim_stops_at_neighbours_on_the_same_track ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/paths.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-project/6320b773e149835b/out/paths-6320b773e149835b)
+
+running 5 tests
+test stamping_writes_the_path_relative_to_the_project_folder ... ok
+test media_that_is_still_where_it_was_is_left_alone ... ok
+test a_stamped_project_round_trips_through_a_file ... ok
+test a_moved_project_folder_finds_its_media_again ... ok
+test a_linked_folder_that_moved_drags_its_files_along ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/roundtrip.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-project/66aa2da2bb0bfdea/out/roundtrip-66aa2da2bb0bfdea)
+
+running 12 tests
+test a_broken_document_names_the_problem ... ok
+test loading_rejects_invalid_dimensions_rate_and_non_finite_numbers ... ok
+test the_sample_matches_the_expected_shape ... ok
+test clip_and_asset_helpers_behave ... ok
+test saving_a_non_finite_project_fails_without_writing_a_file ... ok
+test defaults_fill_in_for_lenient_reads ... ok
+test saved_keys_match_the_originals_names ... ok
+test unmodelled_fields_survive_the_round_trip_verbatim ... ok
+test to_json_refuses_non_finite_numbers_instead_of_writing_null ... ok
+test loading_saving_and_loading_again_is_lossless ... ok
+test saving_through_a_file_stamps_and_matches ... ok
+test uuids_serialize_uppercase_but_read_either_case ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-spike-a-video/bc66121b71cefd92/out/spike_a_video-bc66121b71cefd92)
+
+running 5 tests
+test stats::tests::samples_summarise_in_the_order_they_came ... ok
+test stats::tests::percentiles_of_an_odd_run ... ok
+test stats::tests::no_samples_give_zeroes ... ok
+test stats::tests::percentiles_of_an_even_run ... ok
+test decoder::tests::only_eagain_and_eof_are_retryable ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-spike-b-audio/969b95b3fbf9dd74/out/spike_b_audio-969b95b3fbf9dd74)
+
+running 13 tests
+test audio::tests::heard_time_is_anchored_to_the_callback ... ok
+test audio::tests::heard_time_extrapolates_past_u32_nanoseconds ... ok
+test pcm::tests::at_is_silent_instead_of_panicking ... ok
+test pcm::tests::only_eagain_and_eof_are_retryable ... ok
+test pcm::tests::at_selects_the_channel_and_wraps_at_the_end ... ok
+test pcm::tests::start_offset_needs_a_common_rate ... ok
+test stats::tests::no_samples_give_zeroes ... ok
+test stats::tests::percentiles_of_an_even_run ... ok
+test stats::tests::percentiles_of_an_odd_run ... ok
+test stats::tests::samples_summarise_in_the_order_they_came ... ok
+test pcm::tests::start_offset_finds_untrimmed_priming ... ok
+test pcm::tests::start_offset_is_zero_for_the_same_audio ... ok
+test audio::tests::jitter_list_never_grows ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests editroom_editor
+
+running 1 test
+test crates/editroom-editor/src/lib.rs - (line 29) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.84s; merged doctests compilation took 0.77s
+   Doc-tests editroom_export
+
+running 1 test
+test crates/editroom-export/src/lib.rs - (line 12) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.43s; merged doctests compilation took 0.41s
+   Doc-tests editroom_magic
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests editroom_media
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests editroom_project
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
