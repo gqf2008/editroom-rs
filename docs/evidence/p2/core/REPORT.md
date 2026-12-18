@@ -50,7 +50,7 @@ JSON 键名照原版 `Project.swift` / `ColorGrade.swift` / `SpeedRamp.swift` / 
 | --- | --- | --- | --- |
 | move_clips（链接组/吸附/轨道与时间边界/覆盖） | `ops.rs:553` + `resolve_overlaps :466` | `document.rs:709/717`、`MoveOptions` | — |
 | ripple trim Q/W | `ops.rs:716 ripple_remove` | `document.rs:741 ripple_trim_range` / `:828 ripple_trim` | `commands.rs:934` |
-| sticky trim R | `ops.rs:999 sticky_trim_group` + `carried`/`fits`/`trim_blockers` | `document.rs:855 sticky_trim` | 工具栏 Sticky 开关（shell 拖拽调用） |
+| sticky trim R | `ops.rs:1008 sticky_trim_group` + `carried`/`fits`/`trim_blockers` | `document.rs:855 sticky_trim` | 工具栏 Sticky 开关（shell 拖拽调用） |
 | detach audio ⇧⌘L | `ops.rs:455 unlink` | `document.rs:875` | `commands.rs:800` |
 | freeze frame ⌥F | `ops.rs:1093` | `document.rs:886` | `commands.rs:824` |
 | duplicate ⇧⌘D | `ops.rs:1200` + `placed_clips` | `document.rs:903` | `commands.rs:812` |
@@ -146,3 +146,8 @@ matchSequence、closeAllGaps、addSolid、addVideoTrack、addAudioTrack、captio
 说明：worktree 初始没有 `.media/demo`，先运行 `scripts/gen-demo-media.sh`（exit 0）生成 demo 素材，
 smoke 才通过；`.media` 不入库。`cargo test --workspace` 首次编译因 worktree 独立 target 目录较慢
 （约 20+ 分钟，机器上另有 6 路并行构建），缓存后复跑全绿。
+
+整条 `CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/core/gates scripts/gates.sh`（HEAD `1c82814`，
+uncommitted 0）结果：**GATES GREEN**，10 项全 0：
+`build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0
+dup-selftest=0 smoke=0`；逐项日志与本报告同目录的 `gates/`。
