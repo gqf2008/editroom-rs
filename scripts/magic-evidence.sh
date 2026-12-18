@@ -249,8 +249,8 @@ read = lambda name: (work / name).read_text() if (work / name).exists() else ""
 def sha(path):
     return subprocess.run(["shasum", "-a", "256", str(path)], capture_output=True, text=True).stdout.split()[0]
 
-dry_ok = "changed=False" in read("full-dry-run.stdout") or '"changed": false' in read("full-dry-run.stdout")
 base_unchanged = "unchanged: yes" in log
+dry = json.loads(read("full-dry-run.stdout")) if read("full-dry-run.stdout").strip().startswith("{") else None
 full = json.loads(read("full-apply.stdout")) if read("full-apply.stdout").strip().startswith("{") else None
 exp = json.loads(read("export-apply.stdout")) if read("export-apply.stdout").strip().startswith("{") else None
 ffprobe = read("ffprobe.stdout")
@@ -275,14 +275,14 @@ lines.append("```text")
 lines.append("剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化")
 lines.append("```")
 lines.append("")
-if full:
+if dry and full:
     p = full["project"]
     clips = p["clips"]
     titles = [c for c in clips if c["kind"] == "text"]
     transitions = [c for c in clips if c.get("transition")]
     music = [c for c in clips if c["kind"] == "audio" and not c.get("linked")]
     shots = [c for c in clips if c["kind"] in ("video", "image")]
-    lines.append(f"- **dry-run**：{len(full['steps'])} 步计划、`changed={str(full['changed']).lower()}`、provider `{full['provider']}`；`base.room` 的 sha256 前后一致：`{str(base_unchanged).lower()}`。")
+    lines.append(f"- **dry-run**：{len(dry['steps'])} 步计划、`changed={str(dry['changed']).lower()}`、provider `{dry['provider']}`；`base.room` 的 sha256 前后一致：`{str(base_unchanged).lower()}`。")
     lines.append(f"- **apply**：`undo.steps={full['undo']['steps']}`（Project 草稿 + History 一步撤销），undo label `{full['undo']['label']}`；保存到 `magic.room`。")
     lines.append(f"- **结果**：画幅 {p['width']}×{p['height']}，时长 {p['duration']:.3f} s，镜头 {len(shots)} 个："
                  + "、".join(f"{s['name']}@{s['start']:.2f}+{s['duration']:.2f}s" for s in shots) + "；")
