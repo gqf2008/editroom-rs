@@ -98,6 +98,10 @@ pub struct RenderLayer {
     pub grade: GradeParams,
     /// Position, scale, rotation and opacity of the layer.
     pub transform: TransformSpec,
+    /// The project's typed transform with zoom / X / Y animation
+    /// (`ClipTransform::at(t - start)`), evaluated per frame; `None` uses
+    /// `transform` unchanged. Text layers ignore transforms.
+    pub animation: Option<editroom_project::ClipTransform>,
     pub blend: BlendMode,
     /// Per-layer framing override; `None` uses [`RenderSpec::fit`].
     pub fit: Option<FitMode>,
@@ -135,6 +139,7 @@ impl RenderLayer {
             source_length: None,
             grade: GradeParams::default(),
             transform: TransformSpec::default(),
+            animation: None,
             blend: BlendMode::Normal,
             fit: None,
             fade_in: 0.0,
@@ -415,16 +420,42 @@ pub fn validate_render_spec(spec: &RenderSpec) -> Result<()> {
     Ok(())
 }
 
+/// Output size and crop centre applied to each composed frame before it is
+/// encoded (the export sheet's reframing: scale the sequence canvas to cover
+/// the output, then take the output-sized window around `(center_x, center_y)`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReframeOutput {
+    pub width: u32,
+    pub height: u32,
+    pub center_x: f64,
+    pub center_y: f64,
+}
+
 /// Options for a composed export.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportOptions {
     /// Explicit ffmpeg path; `None` uses [`editroom_export::locate_ffmpeg`].
     pub ffmpeg: Option<PathBuf>,
     /// Explicit video encoder name (e.g. `h264_videotoolbox`); `None` picks
-    /// the best available one (VideoToolbox → OpenH264 → libx264).
+    /// the best available one for the container (VideoToolbox → OpenH264 for
+    /// mp4/mov/mkv; libvpx-vp9 → libvpx for webm). GPL encoders are never
+    /// selected.
     pub encoder: Option<String>,
-    /// Container extension: `mp4` or `mov`.
+    /// Explicit audio encoder name; `None` picks aac for mp4/mov/mkv and
+    /// libopus → opus → libvorbis → vorbis for webm.
+    pub audio_encoder: Option<String>,
+    /// Container: `mp4`, `mov`, `mkv` or `webm`.
     pub container: Container,
+    /// Optional 32-bit float WAV mixed beforehand (by `editroom-export`'s DSP
+    /// audio stage) to mux as the output's audio stream. `None` writes a
+    /// silent (video-only) file.
+    pub audio: Option<PathBuf>,
+    /// Timeline range `(start, end)` in seconds to export; `None` exports the
+    /// whole composition. Times outside the composition render as its
+    /// background.
+    pub range: Option<(f64, f64)>,
+    /// Optional post-compose output size and crop centre.
+    pub reframe: Option<ReframeOutput>,
     /// Replace an existing destination file. `false` (the default) refuses
     /// to overwrite and leaves the existing file untouched.
     pub overwrite: bool,
@@ -439,7 +470,11 @@ impl Default for ExportOptions {
         ExportOptions {
             ffmpeg: None,
             encoder: None,
+            audio_encoder: None,
             container: Container::Mp4,
+            audio: None,
+            range: None,
+            reframe: None,
             overwrite: false,
             protected_paths: Vec::new(),
         }
@@ -452,6 +487,8 @@ pub enum Container {
     #[default]
     Mp4,
     Mov,
+    Mkv,
+    Webm,
 }
 
 impl Container {
@@ -459,7 +496,14 @@ impl Container {
         match self {
             Container::Mp4 => "mp4",
             Container::Mov => "mov",
+            Container::Mkv => "mkv",
+            Container::Webm => "webm",
         }
+    }
+
+    /// Whether the container uses VP8/VP9 video and Opus/Vorbis audio.
+    pub fn is_webm(self) -> bool {
+        self == Container::Webm
     }
 }
 
@@ -489,4 +533,7 @@ pub struct ExportReport {
     pub bytes: u64,
     /// Wall time of the whole export.
     pub elapsed_ms: f64,
+    /// The ffmpeg argument list that was run (without the program name;
+    /// the last entry is the temporary output path that was renamed).
+    pub command: Vec<String>,
 }

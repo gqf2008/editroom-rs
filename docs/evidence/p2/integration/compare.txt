@@ -1,0 +1,6 @@
+composed export vs Editor::render_preview_at at t=1.10s
+preview frame: 640x360 (sequence canvas), reframed to 360x640 (cover, centre 0.5,0.5) the same way the export reframes
+exported frame: 360x640 extracted from composed.mp4 with ffmpeg -ss 1.100000
+mean absolute per-channel difference: 2.0267 / 255
+threshold: 14.0
+verdict: PASS

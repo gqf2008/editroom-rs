@@ -1,0 +1,8 @@
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-export)
+    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-render)
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-editor)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-mcp)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-magic)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-analysis)
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 4.63s

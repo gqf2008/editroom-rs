@@ -231,7 +231,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "get_grade",
             "Get grade",
-            "Unsupported in this build: the editor core does not model clip grades yet (see the error).",
+            "One clip's colour grade (look, look_intensity, exposure, contrast, saturation, temperature, tint and the off flag) and whether it changes the picture.",
             json!({"clip_id": text("A clip's id.")}),
             &["clip_id"],
             true,
@@ -268,14 +268,14 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "add_clip",
             "Add clip",
-            "Adds a library item to the timeline at the end of its track (the headless Editor::append_to_timeline placement). `asset_id` names a library item; `path` (relative, absolute or ~/...) is resolved to an absolute path, imported if not yet in the library, and returned as `imported_asset.path`. A video with sound becomes a linked video+audio pair. `duration` shorter than the media is applied by trimming the tail (extra undo step); a start other than the track's free end or a non-zero source_start returns unsupported.",
+            "Places a library item on the timeline: `asset_id` names a library item; `path` (relative, absolute or ~/...) is resolved to an absolute path, imported if not yet in the library, and returned as `imported_asset.path`. A video with sound becomes a linked video+audio pair. `start` (default: the end of the track), `source_start` and `duration` are all honoured (frame-snapped); clips overlapped by the new one are trimmed/split to make room. One undo step (plus Import when a path was imported).",
             json!({
                 "asset_id": text("A library item's id."),
                 "path": text("Path of a media file (imported first if it isn't in the library)."),
                 "track": text("V1, V2… for video/photos; A1, A2… for audio (default V1 or A1)."),
-                "start": num("Must equal the end of the track (the only placement this build supports)."),
-                "duration": num("Clip length in seconds (default: the rest of the media; 5 for a photo)."),
-                "source_start": num("Must be 0 in this build (offsetting the source needs a move/placement API)."),
+                "start": num("Where the clip starts in seconds (default: the end of the track)."),
+                "duration": num("Clip length in seconds (default: the rest of the media from source_start; 5 for a photo)."),
+                "source_start": num("Where in the source the clip starts, in seconds (default 0)."),
             }),
             &[],
             false,
@@ -283,7 +283,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "move_clip",
             "Move clip",
-            "Moves a clip (and anything linked to it) to a new start time and optionally another track. Unsupported in this build: Editor::move_clips is not implemented yet.",
+            "Moves a clip (and anything linked to it) to a new start time on its track; overlapping clips are resolved. One undo step.",
             json!({
                 "clip_id": text("A clip's id."),
                 "start": num("New start time in seconds."),
@@ -295,7 +295,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "move_clips",
             "Move clips",
-            "Moves several clips in one call. Unsupported in this build: Editor::move_clips is not implemented yet.",
+            "Moves several clips by one shared offset in one call (Editor::move_clips); the targets must share the same delta.",
             json!({
                 "moves": {
                     "type": "array",
@@ -380,7 +380,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "duplicate",
             "Duplicate clip",
-            "Copies a clip (and anything linked to it) to another time. Unsupported in this build: no Editor::duplicate yet.",
+            "Copies a clip (and anything linked to it) to another time (default: straight after the clip; `start` moves the copies there). One undo step.",
             json!({
                 "clip_id": text("A clip's id."),
                 "start": num("Where the copy starts (default: straight after the clip)."),
@@ -391,7 +391,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "duplicate_clip",
             "Duplicate clip (original name)",
-            "Original name for duplicate. Unsupported in this build: no Editor::duplicate yet.",
+            "Original name for duplicate. Copies a clip and its links right after it, or to `start`.",
             json!({
                 "clip_id": text("A clip's id."),
                 "start": num("Where the copy starts."),
@@ -402,7 +402,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "detach_audio",
             "Detach audio",
-            "Unlinks a video from its sound. Unsupported in this build: no Editor::detach_audio yet.",
+            "Unlinks a video clip from its sound (and its sound from the video). One undo step.",
             json!({"clip_id": text("The video's or its sound's id.")}),
             &["clip_id"],
             false,
@@ -410,7 +410,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "freeze_frame",
             "Freeze frame",
-            "Holds one frame of a video clip for a length of time. Unsupported in this build: no Editor::freeze_frame yet.",
+            "Splits a video clip at `at` (default its middle), inserts a freeze frame holding that frame for `seconds` (default 2) and shifts what follows along. One undo step.",
             json!({
                 "clip_id": text("A video clip's id."),
                 "at": num("Timeline time inside the clip (default: its middle)."),
@@ -422,7 +422,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "add_text",
             "Add text",
-            "Adds a text title clip. Unsupported in this build: no Editor::add_text yet (title clips can't be created through the editor core).",
+            "Adds a title clip with the given text at `start` (default 0) for `duration` seconds (default 3). Without `track`, the first video track above V1 that is free over that span is used (a new video track is added when none is free) and nothing already on the timeline is trimmed; an explicit video `track` makes room by trimming what is there. One undo step.",
             text_props(),
             &["text"],
             false,
@@ -430,7 +430,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "add_title",
             "Add title (original name)",
-            "Original name for add_text. Unsupported in this build: no Editor::add_text yet.",
+            "Original name for add_text. Adds a title clip; without `track` it goes on the first free video track above V1 (or a new track), never trimming V1.",
             text_props(),
             &["text"],
             false,
@@ -449,7 +449,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "set_audio",
             "Set audio level",
-            "Sets a clip's gain in dB (clamped to -60...12). fade_in/fade_out are unsupported in this build (no Editor fade API).",
+            "Sets a clip's gain in dB (clamped to -60...12). fade_in/fade_out are not applied by this tool (use set_effects with eq/voiceIsolation).",
             json!({
                 "clip_id": text("A clip's id."),
                 "gain_db": num("Sound level in dB, -60...12."),
@@ -579,22 +579,26 @@ pub(crate) fn definitions() -> Vec<Value> {
             &[],
             false,
         ),
-        // ---- Not yet available in the editor core ----
+        // ---- Grades, transitions, speed, effects ----
         tool(
             "set_grade",
             "Color",
-            "Unsupported in this build: the editor core does not model clip grades yet (see the error).",
+            "The Color effect (look, exposure, contrast, saturation, temperature, wheels) for video and photo clips; titles and solids have their own color. Leave out what shouldn't change. `look` is a built-in look name, an existing .cube file path, or \"none\". One undo step for all clips.",
             json!({
-                "clip_ids": strings("Clips to grade."),
+                "clip_ids": strings("Clips to grade (video and photo clips)."),
                 "clip_id": text("A single clip's id (alias of clip_ids)."),
-                "look": text("A look name, a .cube path, or \"none\"."),
+                "look": text("A built-in look name, a .cube file path, or \"none\"."),
                 "look_intensity": num("0...1."),
                 "exposure": num("Stops, -2...2."),
                 "contrast": num("-50...50."),
                 "saturation": num("-100...100."),
-                "temperature": num("-50...50."),
-                "tint": num("-50...50."),
-                "enabled": flag("Switch the grade off without losing it."),
+                "temperature": num("-50...50, negative is cooler."),
+                "tint": num("-50...50, positive is toward magenta."),
+                "shadows_level": num("Brightness of the darks, -100...100."),
+                "midtones_level": num("Brightness of the middle tones, -100...100."),
+                "highlights_level": num("Brightness of the brights, -100...100."),
+                "enabled": flag("false switches the grade off without losing it; true switches it back on."),
+                "look_expects": one_of("For Apple Log footage with a .cube look: log or rec709.", &["log", "rec709"]),
             }),
             &[],
             false,
@@ -602,7 +606,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "add_transition",
             "Add transition",
-            "Sets a transition into a clip. Unsupported in this build: no Editor transition API yet.",
+            "Sets a transition into a clip (from the clip before it on the same track), making room where the footage is short; kind none removes it. One undo step.",
             transition_props(),
             &["clip_id", "kind"],
             false,
@@ -610,7 +614,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "set_transition",
             "Set transition (original name)",
-            "Original name for add_transition. Unsupported in this build: no Editor transition API yet.",
+            "Original name for add_transition. Sets or removes the transition into a clip.",
             transition_props(),
             &["clip_id", "kind"],
             false,
@@ -618,12 +622,136 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "set_speed",
             "Set speed",
-            "Speeds a clip up or slows it down. Unsupported in this build: no Editor::set_speed yet.",
+            "Sets a clip's playback speed (0.05...100; 1 is normal); its length follows its footage and linked clips follow. One undo step.",
             json!({
                 "clip_id": text("A clip's id."),
                 "speed": num("0.05...100; 1 is normal."),
             }),
             &["clip_id", "speed"],
+            false,
+        ),
+        tool(
+            "set_speed_ramp",
+            "Set speed ramp",
+            "A speed ramp on a clip (and its linked sound): it plays at `around` speed, eases into `speed` for the part of the file from `from` to `to`, then eases back. Times are seconds in the file, like source_start. The clip's length changes and clips after it move to stay butted up. remove: true takes the ramp away (its speed stays).",
+            json!({
+                "clip_id": text("A clip's id."),
+                "speed": num("The speed from `from` to `to`, 0.05...100 (1 is normal)."),
+                "from": num("Seconds in the file where it reaches `speed` (default: the clip's start, so no ease in)."),
+                "to": num("Seconds in the file where it starts easing back (default: the clip's end, so no ease out)."),
+                "ease": num("Seconds of the file each ease takes (default 0.4)."),
+                "around": num("The speed before and after (default 1)."),
+                "remove": flag("Take the clip's ramp away (its speed stays)."),
+            }),
+            &["clip_id"],
+            false,
+        ),
+        tool(
+            "reverse_clip",
+            "Reverse clip",
+            "Plays a clip (and its linked partners) backwards, or forwards again. One undo step.",
+            json!({"clip_id": text("A clip's id.")}),
+            &["clip_id"],
+            false,
+        ),
+        tool(
+            "add_track",
+            "Add track",
+            "Adds an empty video or audio track on top of the others of its kind, optionally with a label. One undo step.",
+            json!({
+                "kind": one_of("Track kind.", &["video", "audio"]),
+                "label": text("Optional track label."),
+            }),
+            &["kind"],
+            false,
+        ),
+        tool(
+            "set_sequence",
+            "Set sequence",
+            "Sets the sequence frame size (width, height) and optionally its frame rate and HDR range. One undo step.",
+            json!({
+                "width": int("Sequence width in pixels."),
+                "height": int("Sequence height in pixels."),
+                "fps": num("Frame rate (optional)."),
+                "hdr": flag("HDR on/off (optional)."),
+            }),
+            &["width", "height"],
+            false,
+        ),
+        tool(
+            "set_effects",
+            "Hue/saturation, levels, grain, blend mode, mask, green screen and voice isolation",
+            "Effects on a video, photo or solid, and Voice Isolation and the equalizer on sound. voice_isolation / equalizer apply to a sound clip or a video's linked sound; hue_saturation / levels are for video and photos; mask, blend, grain and green_screen are for pictures. Give an object to add or change one (leave out what shouldn't change); {\"remove\": true} or false takes it off. Effects the current composed renderer does not draw are listed in the result's `unsupported_effects`.",
+            json!({
+                "clip_id": text("A video, photo, solid or sound clip's id."),
+                "voice_isolation": {
+                    "type": "object",
+                    "description": "remove, on, amount (0...100, default 100).",
+                },
+                "equalizer": {
+                    "type": "object",
+                    "description": "remove, on, preset (clearer_voice, background_music, fuller, crisper, phone_call, flat), bass/mid/treble (dB, -12...12), low_cut (boolean).",
+                },
+                "hue_saturation": {
+                    "type": "object",
+                    "description": "remove, on, range (master, reds, yellows, greens, cyans, blues, magentas), hue (-180...180), saturation/lightness (-100...100). Each range keeps its own values.",
+                },
+                "levels": {
+                    "type": "object",
+                    "description": "remove, on, black (0...254), white (1...255), midtones (0...255).",
+                },
+                "mask": {
+                    "type": "object",
+                    "description": "remove, on, x/y (centre, -1...2), width/height (0.02...2 of the frame), corners (0...100), feather (0...200), shadow (0...100).",
+                },
+                "blend": {
+                    "type": "object",
+                    "description": "remove, on, mode (normal, darken, multiply, color_burn, linear_burn, lighten, screen, color_dodge, add, overlay, soft_light, hard_light, difference, exclusion, hue, saturation, color, luminosity; default screen), opacity (0...100).",
+                },
+                "grain": {
+                    "type": "object",
+                    "description": "remove, on, amount (0...100, default 45), size (0...100, default 30), roughness (0...100, default 10), chroma (0...100, default 10).",
+                },
+                "green_screen": {
+                    "type": "object",
+                    "description": "remove, on, screen (green or blue), threshold (0...100, default 40), feather (0...100, default 10).",
+                },
+            }),
+            &["clip_id"],
+            false,
+        ),
+        tool(
+            "set_transform",
+            "Position, scale and zoom",
+            "Moves and scales a video, photo or solid in the frame, for reframing (keeping a subject in a vertical crop, a picture-in-picture). With zoom, it animates over the clip between the full frame and this scale and framing. A title's place is set with set_title_style.",
+            json!({
+                "clip_id": text("A clip's id."),
+                "scale": num("1 fits the frame; 2 is twice as big (0.05...10). With zoom, how far in it goes (default 2)."),
+                "x": num("Offset of its centre across, as a fraction of the frame's width (-5...5)."),
+                "y": num("Offset down, as a fraction of the frame's height (-5...5)."),
+                "focus_x": num("Instead of x: the point to frame, across the picture (0 left edge, 0.5 centre, 1 right edge)."),
+                "focus_y": num("Instead of y: the point to frame, down the picture (0 top, 0.5 centre, 1 bottom)."),
+                "zoom": one_of("Animate: in, in_out, out, or off (stay at this framing).", &["in", "in_out", "out", "off"]),
+                "zoom_from": num("Starting scale when animating zoom (default 1.0, full frame)."),
+                "zoom_seconds": num("How long each move takes (default a quarter of the clip, 0.5 to 2 seconds)."),
+                "zoom_start": num("Seconds into the clip when the move starts (default 0; for out, default so it ends with the clip)."),
+                "zoom_smooth": flag("Eased in and out (default true), or false for an even pace."),
+                "x_move": one_of("Animate X (pan): in, in_out, out or off.", &["in", "in_out", "out", "off"]),
+                "x_from": num("Starting X offset when animating X (-5...5; default 0). x_from without x_move enables a full-clip pan."),
+                "from_focus_x": num("Instead of x_from: starting focus point across the picture (0...1)."),
+                "x_seconds": num("Duration of the X move in seconds."),
+                "x_start": num("Seconds into the clip when the X move starts."),
+                "x_smooth": flag("Eased X move (default true), or false for constant-speed linear pan."),
+                "y_move": one_of("Animate Y (tilt): in, in_out, out or off.", &["in", "in_out", "out", "off"]),
+                "y_from": num("Starting Y offset when animating Y (-5...5; default 0). y_from without y_move enables a full-clip pan/tilt."),
+                "from_focus_y": num("Instead of y_from: starting focus point down the picture (0...1)."),
+                "y_seconds": num("Duration of the Y move in seconds."),
+                "y_start": num("Seconds into the clip when the Y move starts."),
+                "y_smooth": flag("Eased Y move (default true), or false for constant-speed linear motion."),
+                "reset": flag("Back to fitted and centred, with no zoom or position animation (alias: remove)."),
+                "remove": flag("Alias of reset."),
+            }),
+            &["clip_id"],
             false,
         ),
         // ---- History, saving, export ----
@@ -754,6 +882,12 @@ mod tests {
             "add_transition",
             "set_transition",
             "set_speed",
+            "set_speed_ramp",
+            "reverse_clip",
+            "add_track",
+            "set_sequence",
+            "set_effects",
+            "set_transform",
             "undo",
             "redo",
             "save",

@@ -21,7 +21,7 @@ use crate::lut::CubeLut;
 use crate::project::layer_fit;
 use crate::reframe::fit_placement;
 use crate::source::SourceClock;
-use crate::spec::{LayerSource, RenderLayer, RenderSpec, validate_render_spec};
+use crate::spec::{LayerSource, RenderLayer, RenderSpec, TransformSpec, validate_render_spec};
 use crate::text::TextCache;
 use crate::transition::{TransitionKind, WipeSpec, interval_progress, wipe_coverage};
 
@@ -159,7 +159,8 @@ impl Compositor {
                 let progress = ((layer.end() - ft) / fade_out) as f32;
                 fade = fade.min(layer.fade_out_curve.apply(progress));
             }
-            let mut opacity = layer.transform.opacity.clamp(0.0, 1.0) * fade.clamp(0.0, 1.0);
+            let layer_transform = effective_transform(layer, t);
+            let mut opacity = layer_transform.opacity.clamp(0.0, 1.0) * fade.clamp(0.0, 1.0);
 
             let mut wipe: Option<(f32, WipeSpec)> = None;
             let mut hidden = false;
@@ -218,7 +219,14 @@ impl Compositor {
                 LayerSource::Solid { color } => {
                     // Solids are not graded; they are placed with the same
                     // fit -> transform -> inverse mapping as media layers.
-                    composite_solid(&mut out, *color, layer, opacity, wipe.as_ref());
+                    composite_solid(
+                        &mut out,
+                        *color,
+                        layer,
+                        layer_transform,
+                        opacity,
+                        wipe.as_ref(),
+                    );
                 }
                 LayerSource::Text(text_spec) => {
                     let raster = self.text_cache.get_or_rasterize(text_spec, width, height)?;
@@ -246,6 +254,7 @@ impl Compositor {
                         &mut out,
                         &source,
                         layer,
+                        layer_transform,
                         fit,
                         opacity,
                         wipe.as_ref(),
@@ -278,15 +287,41 @@ fn layer_bounds(spec: &RenderSpec, layer: &RenderLayer) -> (f64, f64) {
     (start, end)
 }
 
+/// The layer's transform at timeline time `t`: the static transform, or the
+/// project transform's zoom / X / Y animation evaluated at `t - start`.
+fn effective_transform(layer: &RenderLayer, t: f64) -> TransformSpec {
+    let base = layer.transform;
+    let Some(animation) = &layer.animation else {
+        return base;
+    };
+    match animation.at(t - layer.start) {
+        Some(tf) => TransformSpec {
+            x: tf.x as f32,
+            y: tf.y as f32,
+            scale: tf.scale as f32,
+            rotation: base.rotation,
+            opacity: base.opacity,
+        },
+        // `at` returns None for the plain full frame (scale 1, no offset).
+        None => TransformSpec {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            rotation: base.rotation,
+            opacity: base.opacity,
+        },
+    }
+}
+
 fn composite_solid(
     out: &mut Frame,
     color: Rgba,
     layer: &RenderLayer,
+    tf: TransformSpec,
     opacity: f32,
     wipe: Option<&(f32, WipeSpec)>,
 ) {
     let (cw, ch) = (out.width as f32, out.height as f32);
-    let tf = layer.transform;
     if tf.scale.abs() < 1e-6 {
         return;
     }
@@ -409,13 +444,13 @@ fn composite_media(
     out: &mut Frame,
     source: &Frame,
     layer: &RenderLayer,
+    tf: TransformSpec,
     fit: crate::reframe::FitMode,
     opacity: f32,
     wipe: Option<&(f32, WipeSpec)>,
     grade: Option<&BakedGrade>,
 ) {
     let (cw, ch) = (out.width as f32, out.height as f32);
-    let tf = layer.transform;
     if tf.scale.abs() < 1e-6 {
         return;
     }

@@ -212,9 +212,17 @@ print(f"  shots: {[(c['name'], c['start'], c['duration']) for c in clips if c['k
 latest_ends = [c["start"] + c["duration"] for c in clips]
 print(f"  last clip end: {max(latest_ends):.3f}")
 PY
-run_step full-export-attempt "$magic" --open "$work/magic.room" --export "$work/magic-full.mp4" \
-  --overwrite --json any
-say "full-project export: see the exit code above; the P1 exporter refuses text clips/transitions (expected until editroom-render lands)."
+run_step full-export "$magic" --open "$work/magic.room" --export "$work/magic-full.mp4" \
+  --overwrite --json zero
+run_step ffprobe-full "$ffprobe_bin" -v error \
+  -show_entries format=format_name,duration,size,bit_rate:stream=codec_name,codec_type,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,duration \
+  -of default=noprint_wrappers=1 "$work/magic-full.mp4" zero
+cp "$work/ffprobe-full.stdout" "$out_dir/ffprobe-full.txt"
+python3 - "$work/full-export.stdout" >> "$log" <<'PY2'
+import json, sys
+r = json.load(open(sys.argv[1]))
+print(f"full prompt export: mode={r.get('mode')} strategy={r.get('export', {}).get('strategy')} output={r.get('export', {}).get('output', {}).get('duration')}s")
+PY2
 
 prompt_export='剪成 10 秒，竖屏，配乐'
 show "== 5. exportable prompt: apply, save, export mp4, ffprobe"
@@ -335,11 +343,21 @@ if exp:
 else:
     lines.append("- 本次运行没有生成导出结果（见 `magic.log`）。")
 lines.append("")
-lines.append("### 完整提示词的导出尝试")
+lines.append("### 完整提示词的导出（含标题与转场）")
 lines.append("")
-lines.append("P1 的 `editroom-export` 拒绝对文本片段/转场导出（`ExportError::Unsupported`；合成器由 P2 的 `editroom-render` 提供），")
-lines.append("所以 `magic.room` 的 `--export` 尝试会失败并以退出码 1 + 明确原因记录在 `magic.log` 的 `full-export-attempt` 段；")
-lines.append("这不是静默失败，也不影响自然语言 → 编辑 → 结果的闭环（可导出提示词已经导出并用 ffprobe 校验）。")
+full_export = json.loads(read("full-export.stdout")) if read("full-export.stdout").strip().startswith("{") else None
+if full_export:
+    fe = full_export.get("export") or {}
+    fo = fe.get("output") or {}
+    lines.append(f"- `magic --open magic.room --export magic-full.mp4` 经 `editroom-editor` 的合成导出（`start_composed_export_from_settings` → editroom-render 合成器）+ ffmpeg：")
+    lines.append(f"  strategy `{fe.get('strategy')}`，输出时长 {fo.get('duration', 0):.3f} s，{fe.get('elapsed_seconds', 0):.2f} s。")
+    lines.append("- `ffprobe` 原始输出（`ffprobe-full.txt`）：")
+    lines.append("")
+    lines.append("```text")
+    lines.append(read("ffprobe-full.stdout").strip())
+    lines.append("```")
+else:
+    lines.append("- 本次运行没有生成完整提示词导出结果（见 `magic.log`）。")
 lines.append("")
 lines.append("### 提示词历史")
 lines.append("")
@@ -371,12 +389,7 @@ lines.append("```")
 lines.append("")
 lines.append("## 未验证 / 局限")
 lines.append("")
-lines.append("- **`Editor` 内的一步撤销未实现**：`editroom-editor::Editor` 没有公开的「整体替换 project」入口，")
-lines.append("  `apply_plan(&mut Editor, &plan)` 只能走现有公开 API（追加到轨尾、trim、split、delete、gain、marker、")
-lines.append("  轨静音、in/out），每个成功的 Editor 调用各占一步撤销，grade/look/transition/speed/标题文本/画幅/定帧/")
-lines.append("  zoom/move 等步骤报告为 `unsupported` 并给出原因（`editroom-magic` 的 `apply` 模块测试覆盖）；")
-lines.append("  需要 core-parity 在 `editroom-editor` 提供 `Editor::apply_project(Project, label)` 或等价的 `edit_with`。")
-lines.append("  本证据的 apply 走的是 Project 草稿 + `History` 一步撤销路径（`apply_plan_with_history`，单测覆盖）。")
+lines.append("- **Magic apply 路径**：`Editor::apply_project(Project, label)` 已在 editroom-editor 提供，`apply_plan(&mut Editor, &plan)` 把整份草稿作为一步撤销装入 Editor，24 种 `MagicEdit` 全部生效（`editroom-magic` 的 `apply` 单测覆盖）；其中 clip 级 `SetMute` 写入 `clip.other[\"muted\"]` 并被 `editroom-export` 的音频计划读取（静音、不解码），导出静音由 `muted_clip_is_skipped_by_the_audio_plan_and_typed_eq_has_no_legacy_fallback` 覆盖。本证据的 CLI apply 走 Project 草稿 + `History` 一步撤销路径（`apply_plan_with_history`），两条路径产出同一目标工程。")
 lines.append("- **远端 HTTPS provider 未对真实服务调用**：`ureq =2.12.1` + `rustls 0.23`（+ ring / webpki-roots）提供 TLS，")
 lines.append("  默认 `https://api.openai.com` / `https://api.anthropic.com` 的 URL 构造、开关与 key 注入有单测（mock HTTP 与")
 lines.append("  https URL 校验；未向收费服务发请求，遵守 Owner「不调用付费 AI 服务」）；真实远端响应未实测。")

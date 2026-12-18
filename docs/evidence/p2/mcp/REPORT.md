@@ -13,10 +13,10 @@
 | 新增依赖 | 0 个新 crate：`editroom-editor` / `editroom-project`（workspace path）、`serde_json = "=1.0.157"`、`uuid = "=1.29.3"`（均已存在于 `Cargo.lock`，MIT OR Apache-2.0；零新增供应链） |
 | HTTP | `editroom-mcp --http <project.room\|new> [--port 47920] [--save <path>]`：绑 `127.0.0.1`，HTTP/1.1 + JSON-RPC 2.0，MCP Streamable HTTP 的 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`，以及 `resources/list`、`resources/templates/list`、`prompts/list`（空表，同原版） |
 | stdio | `editroom-mcp --stdio [--open <project.room\|new>] [--save <path>]`：MCP stdio 传输的换行分隔 JSON（每行一条 JSON-RPC），与 HTTP 共用同一套 handler；`open_project` 可在运行中切换工程 |
-| 工具 | `tools/list` 共 **56** 个定义（含 4 个原版名别名），其中 **43** 个可实际执行、**13** 个定义（**10** 个规范工具名 + 3 个别名）按任务要求显式返回 `unsupported` 并注明原因 |
+| 工具 | `tools/list` 共 **62** 个定义（见 §9 更新；原 56 + 6 新定义），原 13 个 unsupported 定义均已接通，**无整工具恒 unsupported**；未列入的原版工具 13 个见 §9.1；所有工具参数按 JSON Schema 校验未知键 |
 | 并发 | 单一 worker 线程独占 `Editor`，工具调用串行；排队超过 `busy_timeout`（默认 15 s，同原版 toolWait）的调用被取消且不执行，回复 `isError: true` 的 busy 文本（同原版语义：什么都没改） |
-| 证据日志 | `docs/evidence/p2/mcp/mcp.log`（137 项外部客户端断言，重跑逐字节一致）；门禁日志 `docs/evidence/p2/mcp/gates/` |
-| 单元/集成测试 | 53 个测试（39 lib 单测 + flow 1 + http 9 + stdio 4） |
+| 证据日志 | `docs/evidence/p2/mcp/mcp.log`（集成/评审后 **210** 项外部客户端断言，重跑逐字节一致；见 §9.2/§9.3）；门禁日志 `docs/evidence/p2/mcp/gates/` |
+| 单元/集成测试 | 54 个测试（40 lib 单测 + flow 1 + http 9 + stdio 4；§9 新增回归） |
 
 ## 2. 传输与协议
 
@@ -303,3 +303,55 @@
 | 6 | `--save` 在 `open_project` 后不重置 | `open_project` 成功后 `self.auto_save.take()`，结果附 `auto_save_cleared`；之后不带 path 的 `save` 只写新工程自身文件或报未保存；CLI 帮助/工具描述更新 | `engine::tests::open_project_clears_the_auto_save_target`（旧目标不再产生文件、新工程自身文件可保存） |
 | 7 | 测试缺口：stdio 超长行、重复 CL、408、431 行超长、重复 Origin；flow SKIPPED 可见性 | 新增 4 类 HTTP 用例与 stdio 4 MiB 超长行用例；`scripts/mcp-smoke.sh` 启动前检查 ffmpeg（缺失直接失败），`tests/flow.rs` 无 ffmpeg 打印 SKIPPED 跳过；报告说明门禁不会在无 ffmpeg 时静默通过 | `tests::stdio::stdio_bridge_refuses_an_oversized_line_and_keeps_serving`；上述 http 用例；`scripts/mcp-smoke.sh` ffmpeg 检查 |
 | 8 | 文档：unsupported 规范名数、mcp.log HEAD/默认路径、绝对路径提示、负 seek、数值轨道排序、提交信息不符 | 规范 unsupported 名数为 **10**（+3 别名=13 定义）；`scripts/mcp-smoke.py` 默认日志写系统临时文件（打印路径），`MCP_SMOKE_LOG` 指定证据路径，`HEAD` 行由脚本运行时注入、`MCP_SMOKE_HEAD` 可覆盖并在日志头说明；工具描述/报告写明路径解析为绝对路径；负 seek 钳 0 并返回 `clamped`（`set_playhead`/`playback`）；`compare_clips` 按数值轨道索引排序；报告 §4.3 说明 `f94934f` 提交信息与 diff 不符之处 | `engine::tests::wav_flow_edit_markers_history_save_open`（负 seek）、`clips_sort_by_numeric_track_index_not_track_name_spelling`、`smoke` 137 项（含负 seek/保存守卫断言） |
+
+## 9. integration-parity 更新（Wave-2 接通，2026-12-18）
+
+> 本节由 `team/integration-parity` 追加，**取代** §1/§3.1/§3.2 中此前标为 `unsupported` 的条目（历史记录保留）。
+> 代码提交 `18fc2d0`；测试 `cargo test -p editroom-mcp` 53 passed；冒烟 `scripts/mcp-smoke.py` **183 checks PASS**（`mcp.log` 已重出）。
+
+### 9.1 工具集变化
+
+- `tools/list` 定义数 **62**（原 56 + 6 个新定义：`set_speed_ramp`、`reverse_clip`、`add_track`、`set_sequence`、`set_effects`、`set_transform`）；
+  **没有**整工具恒返回 `unsupported` 的规范名了。
+- 新接通（engine.rs 位置见 integration REPORT §4）：`get_grade` / `set_grade`（typed `ColorGrade`）、`add_transition` / `set_transition`、
+  `set_speed`、`duplicate` / `duplicate_clip`（可选 `start`）、`detach_audio`、`freeze_frame`、`add_text` / `add_title`、`reverse_clip`、
+  `add_track`、`set_sequence`、`set_speed_ramp`、`set_effects`（eq/voiceIsolation/mask/greenScreen/dropShadow/hueSaturation/levels/grain）、
+  `set_transform`（含 rotation/opacity 于 `transform.other`）；`set_in_out` 改为 `Editor::set_in_out` 单步撤销；`add_clip` 支持任意
+  `start`/`source_start`/`duration`（帧对齐、重叠按 `resolve_overlaps` 裁让、1 个 undo 步 + 需要时的 Import 步）；`move_clip`/`move_clips` 同轨移动。
+- 原版 45 工具状态更新：✅ 25、◐ 7（`move_clip` 仅同轨换轨 unsupported、`set_audio` fade 不支持、`playback` 无输出、`export` 仍走旧 P1 导出、
+  `search_media` 仅文本、`set_marker` 不支持改既有 marker/color、`set_track` 不支持 label/gain）、✘ 13 未列入 tools/list：
+  `download_media`、`analyze_media`、`get_transcript`、`look_at_media`、`note_media`、`get_frame`、`set_captions`、`remove_range`、`list_looks`、
+  `auto_edit`、`set_title_style`、`add_solid`、`set_solid_color`（原因同 §3.1：缺联网/analysis 依赖/捕获渲染/删除范围语义/静帧合成未接（本轮已提供
+  `Editor::render_preview_at` 但尚未包装成工具）/magic 规划器未接/无对应编辑 API）。
+- 受限行为：`set_grade` 对非 video/image 报错（不静默）；`set_effects` 只写模型字段（渲染面未实现的效果见 render REPORT）；`set_transform` 拒绝 Text 剪贴；
+  `add_clip` 的 duration 超媒体/负 start/锁定轨在改文档前拒绝并回滚 Import；`add_text` 默认 track=V1、start=0、duration=3。
+- 安全守卫未放松：Host/Origin、路径规范化、保存/导出目标守卫、busy/超时/关闭取消逻辑不变；`export` 仍用标准化路径检查并等待完成。
+
+### 9.2 测试与证据更新
+
+- `engine_tests.rs`：`wav_flow_edit_markers_history_save_open` 的 add_clip 断言更新为任意 start/source_start 成功 + 单步撤销，并新增 grade/get_grade、
+  duplicate、detach_audio、freeze_frame（audio 被清晰拒绝）、add_text/add_title、set_speed、set_transition、set_speed_ramp、set_effects、set_transform、
+  reverse_clip、add_track、set_sequence 的成功/校验断言（每项后 undo）；`add_clip` 相关旧断言（`Trim` 步、非末尾 start unsupported）更新。
+- `tests/flow.rs`：旧 unsupported 段改为成功调用 + undo 断言（set_grade/get_grade、duplicate、detach_audio、freeze_frame、add_text、set_speed、
+  add_transition、set_transform、set_effects、reverse_clip、add_track、set_sequence、任意 start/source_start 的 add_clip）；`add_clip` 限制时长改为 1 个撤销步。
+- `scripts/mcp-smoke.py`：REQUIRED_TOOLS 加入 5 个新名；HTTP 序列把旧 unsupported 断言改为 set_grade/get_grade/move_clip/move_clips/13 个新工具成功 + undo，
+  `add_clip` 任意 start/source_start 成功 + undo，超长 duration 错误路径；stdio `add_clip` 断言 undo_steps 从 2 改为 1。评审修复后补充原版 schema 调用、未知参数错误、look 校验、zoom/animation、默认 add_text 不裁 V1、unsupported_effects 等断言，**210 checks PASS**（`mcp.log` HEAD `7bfc757`）。
+
+### 9.3 评审修复（ACCEPT WITH CHANGES，2026-12-18，提交 `7bfc757`）
+
+- **未知参数**：`engine.rs::validate_known_args` 在每个 `tools/call` 前按 `tools/list` 的 `inputSchema.properties` 校验，未声明的顶层参数一律报错
+  `unknown argument 'x' for tool '…'; allowed arguments: …`（不再静默丢弃造成假成功）；嵌套 effect 对象由 `reject_unknown_keys` 校验。
+- **`set_transform`**：按原版 `MCPTools.swift:1309-1520` 重写 schema 与实现：`clip_id, scale(0.05...10), x/y(±5), focus_x/focus_y,
+  zoom(in|in_out|out|off), zoom_from, zoom_seconds, zoom_start, zoom_smooth, x_move/x_from/from_focus_x/x_seconds/x_start/x_smooth,
+  y_move/... , reset(别名 remove)`；经 core `ClipTransform` 的 `ZoomMove`/`AxisMove` 存储（`starter`/`fit`/`clamp_offsets`）；title/audio 明确报错。
+- **`set_effects`**：按原版改为 `clip_id` + 顶层 `voice_isolation/equalizer/hue_saturation/levels/mask/blend/grain/green_screen`，每项支持对象 / `false` / `{remove:true}`，
+  未知字段与未知 blend/preset/range/screen 报错，数值范围钳制同原版；声音效果落到 audio clip 或 video 的 linked audio clip；
+  render 未消费但已存进模型的 `mask/green_screen/hue_saturation/levels/grain` 在结果 `unsupported_effects` 中列出并附 `note`（不暗示已渲染）。
+- **`set_speed_ramp`**：按原版改为 `clip_id, speed, from, to, ease(0.4), around(1), remove`；文件秒→points 换算、`Project::set_ramp`（sticky=false）与
+  `retime` 清 ramp；`remove` 无需 speed；区间外/无 from/to 明确报错。
+- **`set_grade`**：补 `shadows_level/midtones_level/highlights_level`（±100 clamp）与 `look_expects(log|rec709)`；`look` 校验内置名或 `.cube`
+  文件存在且含 `LUT_3D_SIZE`/`LUT_1D_SIZE`（缺失报 `No file at …`，未知报 `No look called …`）；非 video/image 报错同原版措辞。
+- **`add_text`/`add_title`**：无 `track` 时取 V1 之上第一个空闲视频轨，否则同一 undo 步新建轨；只有显式 `track` 才裁让；start/duration 帧对齐，
+  duration 做 `MIN_CLIP`/一帧校验；回归 `default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds`（V1 0–10 s 默认 add_text 不改 V1，显式 V1 裁成 7 s）。
+- **`add_clip`**：图片 duration 上限 3600 s（默认 5 s）、`source_start` 对图片归 0；MCP 小项：`add_track` 的 label 同一步 undo、清理死代码。
+- 测试/证据：`cargo test -p editroom-mcp` 54 passed；`scripts/mcp-smoke.py` 210 checks PASS（`mcp.log` 已重出，HEAD `7bfc757`）。

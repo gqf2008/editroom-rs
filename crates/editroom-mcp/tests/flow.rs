@@ -87,8 +87,8 @@ fn full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export() {
         "the pair is linked both ways"
     );
     assert_eq!(payload["trimmed"], json!(true));
-    assert_eq!(payload["undo_steps"], json!(2), "append + tail trim");
-    assert_eq!(payload["undo_labels"], json!(["Add to Timeline", "Trim"]));
+    assert_eq!(payload["undo_steps"], json!(1), "one placement step");
+    assert_eq!(payload["undo_labels"], json!(["Add to Timeline"]));
     let video_id = video_clip["id"].as_str().unwrap().to_owned();
     let audio_id = audio_clip["id"].as_str().unwrap().to_owned();
     assert!(auto_save.is_file(), "auto-save ran after the edit");
@@ -416,23 +416,83 @@ fn full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export() {
         );
     }
 
-    // 10. Unsupported tools and validation errors.
+    // 10. P2 parity tools (grades, transitions, speed, text, effects,
+    //     transforms, tracks, sequence) and validation errors.
     let grade = call_tool(
         port,
         &mut session,
         "set_grade",
-        json!({"clip_ids": [video_id]}),
+        json!({"clip_ids": [right_video_id], "look": "Mono", "exposure": 0.5}),
     );
-    assert!(grade.is_error);
-    assert!(grade.text.contains("unsupported"), "{}", grade.text);
+    let grade_payload = grade.ok();
+    assert_eq!(grade_payload["changed"], json!(true));
     let get_grade = call_tool(
         port,
         &mut session,
         "get_grade",
-        json!({"clip_id": video_id}),
+        json!({"clip_id": right_video_id}),
     );
-    assert!(get_grade.is_error);
-    assert!(get_grade.text.contains("unsupported"), "{}", get_grade.text);
+    let grade_payload = get_grade.ok();
+    assert_eq!(grade_payload["grade"]["look"], json!("Mono"));
+    assert_eq!(grade_payload["grade"]["exposure"], json!(0.5));
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    // Look validation: unknown names and missing .cube files are errors.
+    let unknown_look = call_tool(
+        port,
+        &mut session,
+        "set_grade",
+        json!({"clip_ids": [right_video_id], "look": "NoSuchLook"}),
+    );
+    assert!(unknown_look.is_error, "{}", unknown_look.text);
+    assert!(
+        unknown_look.text.contains("No look called"),
+        "{}",
+        unknown_look.text
+    );
+    let missing_cube = call_tool(
+        port,
+        &mut session,
+        "set_grade",
+        json!({"clip_ids": [right_video_id], "look": "/nonexistent/look.cube"}),
+    );
+    assert!(missing_cube.is_error, "{}", missing_cube.text);
+    assert!(
+        missing_cube.text.contains("No file at"),
+        "{}",
+        missing_cube.text
+    );
+    // Levels and look_expects are part of the grade schema.
+    let levels = call_tool(
+        port,
+        &mut session,
+        "set_grade",
+        json!({"clip_ids": [right_video_id], "shadows_level": 200.0,
+               "midtones_level": -20.0, "highlights_level": 10.0,
+               "look_expects": "rec709"}),
+    );
+    let levels_payload = levels.ok();
+    assert_eq!(
+        levels_payload["clips"][0]["grade"]["shadowsLevel"],
+        json!(100.0)
+    );
+    assert_eq!(
+        levels_payload["clips"][0]["grade"]["midtonesLevel"],
+        json!(-20.0)
+    );
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    // A look from the original tool `look_expects` value must be log/rec709.
+    let bad_expects = call_tool(
+        port,
+        &mut session,
+        "set_grade",
+        json!({"clip_ids": [right_video_id], "look_expects": "log2"}),
+    );
+    assert!(bad_expects.is_error, "{}", bad_expects.text);
+    assert!(
+        bad_expects.text.contains("look_expects"),
+        "{}",
+        bad_expects.text
+    );
     // Moving clips works now that the editor core implements move_clips.
     let moved = call_tool(
         port,
@@ -449,40 +509,228 @@ fn full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export() {
     );
     assert!(!moved_many.is_error, "{}", moved_many.text);
     for (name, args) in [
-        ("duplicate", json!({"clip_id": video_id})),
-        ("detach_audio", json!({"clip_id": video_id})),
-        ("freeze_frame", json!({"clip_id": video_id})),
-        ("add_text", json!({"text": "hi"})),
-        ("set_speed", json!({"clip_id": video_id, "speed": 2.0})),
+        ("duplicate", json!({"clip_id": right_video_id})),
+        ("detach_audio", json!({"clip_id": right_video_id})),
+        ("freeze_frame", json!({"clip_id": right_video_id})),
+        ("add_text", json!({"text": "hi", "start": 0.0})),
+        (
+            "set_speed",
+            json!({"clip_id": right_video_id, "speed": 2.0}),
+        ),
         (
             "add_transition",
-            json!({"clip_id": video_id, "kind": "dissolve"}),
+            json!({"clip_id": right_video_id, "kind": "dissolve", "duration": 0.2}),
         ),
+        (
+            "set_transform",
+            json!({"clip_id": right_video_id, "scale": 0.8, "x": 0.1}),
+        ),
+        (
+            "set_effects",
+            json!({"clip_id": right_video_id, "grain": {"on": true, "amount": 20.0}}),
+        ),
+        (
+            "set_effects",
+            json!({"clip_id": audio_id, "equalizer": {"preset": "clearer_voice", "bass": 2.0}}),
+        ),
+        ("reverse_clip", json!({"clip_id": right_video_id})),
+        ("add_track", json!({"kind": "video"})),
+        ("set_sequence", json!({"width": 640, "height": 360})),
     ] {
         let reply = call_tool(port, &mut session, name, args);
-        assert!(reply.is_error, "{name} should fail");
-        assert!(reply.text.contains("unsupported"), "{name}: {}", reply.text);
+        assert!(!reply.is_error, "{name} should succeed: {}", reply.text);
+        // Undo so the following checks see the earlier timeline.
+        call_tool(port, &mut session, "undo", json!({})).ok();
     }
-    let bad_start = call_tool(
+    // set_transform's original zoom/focus/animation fields reach the clip's
+    // typed transform.
+    let zoomed = call_tool(
         port,
         &mut session,
-        "add_clip",
-        json!({"asset_id": asset_id, "start": 5.0}),
+        "set_transform",
+        json!({"clip_id": right_video_id, "zoom": "in", "scale": 2.0,
+               "zoom_seconds": 0.5, "zoom_from": 1.0, "focus_x": 0.25,
+               "x_move": "in", "x_from": 0.2, "x_seconds": 0.5}),
     );
-    assert!(bad_start.is_error);
-    assert!(bad_start.text.contains("unsupported"), "{}", bad_start.text);
-    let bad_source = call_tool(
+    let zoomed = zoomed.ok();
+    let transform = &zoomed["clips"][0]["transform"];
+    assert_eq!(transform["zoom"]["mode"], json!("in"), "{transform}");
+    assert_eq!(transform["xMove"]["mode"], json!("in"), "{transform}");
+    assert_eq!(transform["scale"], json!(2.0));
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    let reset = call_tool(
         port,
         &mut session,
-        "add_clip",
-        json!({"asset_id": asset_id, "source_start": 0.5}),
+        "set_transform",
+        json!({"clip_id": right_video_id, "reset": true}),
     );
-    assert!(bad_source.is_error);
+    assert!(!reset.is_error, "{}", reset.text);
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    let bad_zoom = call_tool(
+        port,
+        &mut session,
+        "set_transform",
+        json!({"clip_id": right_video_id, "zoom": "sideways"}),
+    );
+    assert!(bad_zoom.is_error, "{}", bad_zoom.text);
+    assert!(bad_zoom.text.contains("zoom is in"), "{}", bad_zoom.text);
+    // set_effects reports model-stored effects the renderer does not draw.
+    let grain = call_tool(
+        port,
+        &mut session,
+        "set_effects",
+        json!({"clip_id": right_video_id, "grain": {"on": true, "amount": 20.0}}),
+    );
+    let grain = grain.ok();
+    assert_eq!(grain["unsupported_effects"], json!(["grain"]), "{grain}");
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    let bad_blend = call_tool(
+        port,
+        &mut session,
+        "set_effects",
+        json!({"clip_id": right_video_id, "blend": {"mode": "glow"}}),
+    );
+    assert!(bad_blend.is_error, "{}", bad_blend.text);
     assert!(
-        bad_source.text.contains("unsupported"),
+        bad_blend.text.contains("No blend mode"),
         "{}",
-        bad_source.text
+        bad_blend.text
     );
+    let bad_effect_arg = call_tool(
+        port,
+        &mut session,
+        "set_effects",
+        json!({"clip_id": right_video_id, "grain": {"on": true, "sparkle": 1}}),
+    );
+    assert!(bad_effect_arg.is_error, "{}", bad_effect_arg.text);
+    assert!(
+        bad_effect_arg.text.contains("unknown field `sparkle`"),
+        "{}",
+        bad_effect_arg.text
+    );
+    // Unknown top-level arguments never get a fake success.
+    let unknown_arg = call_tool(
+        port,
+        &mut session,
+        "set_transform",
+        json!({"clip_id": right_video_id, "bogus": 1}),
+    );
+    assert!(unknown_arg.is_error, "{}", unknown_arg.text);
+    assert!(
+        unknown_arg.text.contains("unknown argument `bogus`"),
+        "{}",
+        unknown_arg.text
+    );
+    // set_speed_ramp takes file seconds and restores with remove.
+    let right_clip = call_tool(
+        port,
+        &mut session,
+        "get_clip",
+        json!({"clip_id": right_video_id}),
+    );
+    let right_clip = right_clip.ok();
+    let ss = right_clip["source_start"].as_f64().unwrap_or(0.0);
+    let dur = right_clip["duration"].as_f64().unwrap_or(0.2);
+    let ramped = call_tool(
+        port,
+        &mut session,
+        "set_speed_ramp",
+        json!({"clip_id": right_video_id, "speed": 0.5, "around": 1.0,
+               "from": ss + dur * 0.5, "to": ss + dur * 0.75, "ease": 0.04}),
+    );
+    assert!(!ramped.is_error, "{}", ramped.text);
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    // add_text without a track goes on a free track above V1 and never
+    // trims what is on V1.
+    let before_v1: Vec<String> =
+        call_tool(port, &mut session, "list_clips", json!({"track": "V1"})).ok()["clips"]
+            .as_array()
+            .expect("V1 clips")
+            .iter()
+            .map(|c| {
+                format!(
+                    "{}:{}:{}",
+                    c["id"].as_str().unwrap_or(""),
+                    c["start"],
+                    c["duration"]
+                )
+            })
+            .collect();
+    let title = call_tool(
+        port,
+        &mut session,
+        "add_text",
+        json!({"text": "Above", "start": 0.0, "duration": 0.5}),
+    );
+    let title = title.ok();
+    assert_ne!(
+        title["track"],
+        json!("V1"),
+        "default title is above V1: {title}"
+    );
+    let after_v1: Vec<String> = call_tool(port, &mut session, "list_clips", json!({"track": "V1"}))
+        .ok()["clips"]
+        .as_array()
+        .expect("V1 clips")
+        .iter()
+        .map(|c| {
+            format!(
+                "{}:{}:{}",
+                c["id"].as_str().unwrap_or(""),
+                c["start"],
+                c["duration"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        before_v1, after_v1,
+        "V1 clips must not be trimmed by a default title"
+    );
+    // A second default title at the same span takes another free track (or
+    // adds one) rather than trimming the first title or V1.
+    let title2 = call_tool(
+        port,
+        &mut session,
+        "add_text",
+        json!({"text": "Above too", "start": 0.0, "duration": 0.5}),
+    );
+    let title2 = title2.ok();
+    assert_ne!(title2["track"], title["track"], "{title2}");
+    assert_ne!(title2["track"], json!("V1"));
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    // Short durations are refused with the frame-grid minimum length.
+    let short_title = call_tool(
+        port,
+        &mut session,
+        "add_text",
+        json!({"text": "Tiny", "duration": 0.001}),
+    );
+    assert!(short_title.is_error, "{}", short_title.text);
+    assert!(
+        short_title.text.contains("minimum clip length"),
+        "{}",
+        short_title.text
+    );
+    // add_clip places at any start and with a non-zero source_start.
+    let placed = call_tool(
+        port,
+        &mut session,
+        "add_clip",
+        json!({"asset_id": asset_id, "start": 5.0, "duration": 0.5}),
+    );
+    assert!(!placed.is_error, "{}", placed.text);
+    assert_eq!(placed.ok()["added"][0]["start"], json!(5.0));
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    let sourced = call_tool(
+        port,
+        &mut session,
+        "add_clip",
+        json!({"asset_id": asset_id, "start": 5.0, "source_start": 0.5, "duration": 0.5}),
+    );
+    assert!(!sourced.is_error, "{}", sourced.text);
+    assert_eq!(sourced.ok()["added"][0]["source_start"], json!(0.5));
+    call_tool(port, &mut session, "undo", json!({})).ok();
     let split_outside = call_tool(
         port,
         &mut session,

@@ -53,12 +53,14 @@
 #![forbid(unsafe_code)]
 
 pub mod commands;
+pub mod composed;
 pub mod document;
 pub mod error;
 pub mod export_job;
 pub mod import;
 pub mod interaction;
 pub mod playback;
+pub mod preview;
 pub mod project_io;
 pub mod timeline_map;
 pub mod visuals;
@@ -66,10 +68,12 @@ pub mod visuals;
 mod jobs;
 
 pub use commands::{CommandContext, CommandId, CommandOutcome, CommandSpec, MenuLocation, TabStep};
+pub use composed::ComposedExportOptions;
 pub use document::{Edge, Editor, TimelineTarget, TrackSwitch, standard_fps};
 pub use error::EditorError;
 pub use export_job::ExportJob;
 pub use import::{ImportOutcome, LibraryItem};
+pub use preview::PreviewFrame;
 pub use project_io::{PROJECT_EXTENSIONS, SavePrepared, is_project_file};
 pub use timeline_map::{ClipRow, MarkerRow, TimelineSnapshot, TrackRow};
 pub use visuals::{ClipVisuals, Filmstrip, StillFrame};

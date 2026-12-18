@@ -17,10 +17,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use editroom_editor::commands::{CommandContext, commands};
-use editroom_editor::{Edge, Editor, MarkerId, TimelineTarget, TrackSwitch};
+use editroom_editor::{Edge, Editor, MarkerId, TrackSwitch};
+use editroom_project::effects::{AxisMove, BlendMode, HueRange, ZoomMode, ZoomMove};
 use editroom_project::{
-    AssetId, Clip, ClipId, ClipKind, MIN_CLIP, Marker, MarkerTint, MediaAsset, MediaKind, Project,
-    Track, TrackId, TrackKind,
+    AssetId, ChromaKey, Clip, ClipId, ClipKind, ClipMask, ClipTransform, Equalizer,
+    EqualizerPreset, FilmGrain, HueSaturation, LevelsAdjust, MIN_CLIP, Marker, MarkerTint,
+    MediaAsset, MediaKind, Project, Track, TrackId, TrackKind, Transition, TransitionKind,
 };
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -474,6 +476,7 @@ impl Engine {
             "save_project" => "save",
             other => other,
         };
+        validate_known_args(name, canonical, args.map)?;
         match canonical {
             "get_project" => Ok(self.project_value()),
             "get_timeline" => {
@@ -520,13 +523,7 @@ impl Engine {
             "find_clip" => self.tool_find_clip(args),
             "find_empty_space" => self.tool_find_empty_space(args),
             "clip_at_time" => self.tool_clip_at_time(args),
-            "get_grade" => {
-                let _ = self.clip_arg(args, "clip_id")?;
-                Err(unsupported(
-                    "get_grade",
-                    "the editor core does not model clip grades yet: the raw `grade` field is preserved in the project document, but there is no Editor grade API to read a grade model. Listed for core-parity.",
-                ))
-            }
+            "get_grade" => self.tool_get_grade(args),
             "export_status" => {
                 if self.exports.is_empty() {
                     Ok(
@@ -551,54 +548,21 @@ impl Engine {
             }
             "delete_clips" => self.tool_delete_clips(args, false),
             "ripple_delete" => self.tool_delete_clips(args, true),
-            "duplicate" => {
-                let id = self.clip_arg(args, "clip_id")?;
-                let _ = args.number_opt("start")?;
-                Err(unsupported(
-                    "duplicate",
-                    &format!(
-                        "no Editor::duplicate_clip yet for clip {}; listed for core-parity.",
-                        uuid_string(id)
-                    ),
-                ))
-            }
+            "duplicate" => self.tool_duplicate(args),
             "detach_audio" => {
                 let id = self.clip_arg(args, "clip_id")?;
-                Err(unsupported(
-                    "detach_audio",
-                    &format!(
-                        "no Editor::detach_audio yet for clip {} (the project has no unlink operation exposed); listed for core-parity.",
-                        uuid_string(id)
-                    ),
-                ))
+                let mut labels = Vec::new();
+                self.apply(&mut labels, |editor| editor.detach_audio(&[id]))?;
+                let changed = !labels.is_empty();
+                let mut extra = Map::new();
+                extra.insert(
+                    "clips".into(),
+                    json!(self.clips_json(&linked_group(self.project(), id))),
+                );
+                Ok(self.edit_result(extra, &labels, changed))
             }
-            "freeze_frame" => {
-                let id = self.clip_arg(args, "clip_id")?;
-                let _ = args.number_opt("at")?;
-                let _ = args.number_opt("seconds")?;
-                Err(unsupported(
-                    "freeze_frame",
-                    &format!(
-                        "no Editor::freeze_frame yet for clip {}; listed for core-parity.",
-                        uuid_string(id)
-                    ),
-                ))
-            }
-            "add_text" => {
-                let words = args.string_req("text")?;
-                if words.trim().is_empty() {
-                    return Err(ToolError::new("The title needs some text."));
-                }
-                let _ = args.number_opt("start")?;
-                let _ = args.number_opt("duration")?;
-                if let Some(track) = args.string_opt("track")? {
-                    let _ = parse_track_ref(self.project(), &track)?;
-                }
-                Err(unsupported(
-                    "add_text",
-                    "no Editor::add_text yet: the project model has title clips, but the editor core cannot create one; listed for core-parity.",
-                ))
-            }
+            "freeze_frame" => self.tool_freeze_frame(args),
+            "add_text" => self.tool_add_text(args),
             "set_clip_gain" => self.tool_set_clip_gain(args),
             "set_audio" => self.tool_set_audio(args),
             "set_track_mute" => self.tool_track_switch(args, TrackSwitch::Muted, "muted"),
@@ -620,45 +584,15 @@ impl Engine {
             "set_out_point" => self.tool_set_out_point(args),
             "clear_in_out" => self.tool_clear_in_out(),
             "set_in_out" => self.tool_set_in_out(args),
-            "set_grade" => {
-                let clips = self.clip_ids_or_single(args)?;
-                let _ = clips;
-                Err(unsupported(
-                    "set_grade",
-                    "the editor core does not model clip grades yet (no Editor::set_grade); listed for core-parity.",
-                ))
-            }
-            "add_transition" => {
-                let id = self.clip_arg(args, "clip_id")?;
-                let kind = args.string_req("kind")?;
-                if !["dissolve", "dipToBlack", "wipe", "none"].contains(&kind.as_str()) {
-                    return Err(ToolError::new(
-                        "kind is dissolve, dipToBlack, wipe or none.",
-                    ));
-                }
-                let _ = args.number_opt("duration")?;
-                Err(unsupported(
-                    "add_transition",
-                    &format!(
-                        "no Editor transition API yet for clip {}; listed for core-parity.",
-                        uuid_string(id)
-                    ),
-                ))
-            }
-            "set_speed" => {
-                let id = self.clip_arg(args, "clip_id")?;
-                let speed = args.number_req("speed")?;
-                if !(0.05..=100.0).contains(&speed) {
-                    return Err(ToolError::new("speed must be between 0.05 and 100."));
-                }
-                Err(unsupported(
-                    "set_speed",
-                    &format!(
-                        "no Editor::set_speed yet for clip {}; listed for core-parity.",
-                        uuid_string(id)
-                    ),
-                ))
-            }
+            "set_grade" => self.tool_set_grade(args),
+            "add_transition" => self.tool_add_transition(args),
+            "set_speed" => self.tool_set_speed(args),
+            "set_speed_ramp" => self.tool_set_speed_ramp(args),
+            "reverse_clip" => self.tool_reverse_clip(args),
+            "add_track" => self.tool_add_track(args),
+            "set_sequence" => self.tool_set_sequence(args),
+            "set_effects" => self.tool_set_effects(args),
+            "set_transform" => self.tool_set_transform(args),
             "undo" => self.tool_undo(),
             "redo" => self.tool_redo(),
             "history" => match args.string_req("action")?.as_str() {
@@ -1155,59 +1089,57 @@ impl Engine {
                 "track {track_raw} is locked; unlock it before adding a clip"
             )));
         }
-        if let Some(start) = args.number_opt("start")? {
-            if !start.is_finite() || start < 0.0 {
-                return Err(ToolError::new("start must be 0 or more"));
-            }
-            if (start - expected_start).abs() > frame * 0.5 + 1e-9 {
-                return Err(unsupported(
-                    "add_clip",
-                    &format!(
-                        "start {start}s is not available: Editor::append_to_timeline only places a clip at the end of its track ({}s on {track_raw}); the editor core has no place-at / move operation yet",
-                        round3(expected_start)
-                    ),
-                ));
-            }
-        }
-        if let Some(source_start) = args.number_opt("source_start")? {
-            if !source_start.is_finite() || source_start < 0.0 {
-                return Err(ToolError::new("source_start must be 0 or more"));
-            }
-            if source_start > 1e-9 {
-                return Err(unsupported(
-                    "add_clip",
-                    "source_start is not available: the editor core has no placement API that offsets a clip's source without moving its start; add the clip and trim its head instead",
-                ));
-            }
-        }
-        let available = payload_duration(&asset, fps);
-        let duration_req = args.number_opt("duration")?;
-        if let Some(duration) = duration_req {
-            if !duration.is_finite() || duration <= 0.0 {
-                return Err(ToolError::new("duration must be a positive number"));
-            }
-            let minimum = MIN_CLIP.max(frame);
-            if duration < minimum - 1e-9 {
-                return Err(ToolError::new(format!(
-                    "duration {duration}s is shorter than the minimum clip length {minimum:.6}s"
-                )));
-            }
-            if duration > available + 1e-9 {
-                return Err(ToolError::new(format!(
-                    "duration {duration}s is longer than {} ({}s available)",
-                    asset.name,
-                    round3(available)
-                )));
-            }
-        }
-        let target = match kind {
-            TrackKind::Video => TimelineTarget::new(index, 0),
-            TrackKind::Audio => TimelineTarget::new(0, index),
+        // Placement: any start/source_start/duration that fits the media.
+        let track_end = expected_start;
+        let start_raw = args.number_opt("start")?;
+        let start = match start_raw {
+            Some(value) => snap_time(self.project(), value, "start")?,
+            None => track_end,
         };
+        let is_image = asset.kind == MediaKind::Image;
+        // Stills are not limited by a file length: up to an hour by default
+        // (matching the original's free image duration), default 5 s.
+        let available = if is_image {
+            3600.0
+        } else {
+            payload_duration(&asset, fps)
+        };
+        let raw_source = args.number_opt("source_start")?.unwrap_or(0.0);
+        if !raw_source.is_finite() || raw_source < 0.0 {
+            return Err(ToolError::new("source_start must be 0 or more"));
+        }
+        let source_start = if is_image { 0.0 } else { raw_source };
+        if source_start >= available - 1e-9 {
+            return Err(ToolError::new(format!(
+                "source_start {source_start}s is at or past the end of {} ({}s available)",
+                asset.name,
+                round3(available)
+            )));
+        }
+        let remaining = available - source_start;
+        let duration_req = args.number_opt("duration")?;
+        let default_duration = if is_image { 5.0 } else { remaining };
+        let duration = duration_req.unwrap_or(default_duration);
+        if !duration.is_finite() || duration <= 0.0 {
+            return Err(ToolError::new("duration must be a positive number"));
+        }
+        let minimum = MIN_CLIP.max(frame);
+        if duration < minimum - 1e-9 {
+            return Err(ToolError::new(format!(
+                "duration {duration}s is shorter than the minimum clip length {minimum:.6}s"
+            )));
+        }
+        if duration > remaining + 1e-6 {
+            return Err(ToolError::new(format!(
+                "source_start {source_start}s + duration {duration}s is longer than {} ({}s available)",
+                asset.name,
+                round3(available)
+            )));
+        }
+        let trimmed = duration_req.is_some() && duration < remaining - 1e-6;
 
-        // All validation passed: now make the changes, rolling back the
-        // steps of this call if a later step fails.
-        let mut asset_id = asset.id;
+        // All validation passed: make the changes, rolling back the steps of
+        // this call if the placement fails.
         if let Some(import_path) = pending_import {
             let rev = self.editor.revision();
             let outcome = self.editor.import(std::slice::from_ref(&import_path));
@@ -1233,46 +1165,87 @@ impl Engine {
                     "the imported media disappeared from the library",
                 ));
             };
-            asset_id = imported.id;
             imported_asset = Some(asset_json(&imported));
         }
-        let rev = self.editor.revision();
-        let created = match self.editor.append_to_timeline(&[asset_id], target) {
-            Ok(created) => created,
-            Err(error) => {
-                let message = error.to_string();
-                self.rollback_steps(labels.len());
-                return Err(ToolError::new(message));
-            }
-        };
-        self.note_step(&mut labels, rev);
-        if created.is_empty() {
-            self.rollback_steps(labels.len());
-            return Err(ToolError::new(format!(
-                "couldn't make a clip from {}",
-                asset.name
-            )));
-        }
-        let mut trimmed = false;
-        if let Some(duration) = duration_req
-            && duration < available - 1e-6
-        {
-            let to = expected_start + duration;
-            let rev = self.editor.revision();
-            match self.editor.trim_group(&created, Edge::Tail, to) {
-                Ok(()) => {
-                    self.note_step(&mut labels, rev);
-                    trimmed = true;
+        let resolved_asset = imported_asset
+            .as_ref()
+            .and_then(|value| value.get("id").and_then(Value::as_str))
+            .and_then(|raw| parse_uuid(raw, "asset id").ok())
+            .unwrap_or(asset.id);
+        let kind_for_clips = asset.kind;
+        let has_audio = asset.has_audio;
+        let created: Vec<ClipId> =
+            match self.apply_project_change(&mut labels, "Add to Timeline", |project| {
+                let (video_track, audio_track) = match kind {
+                    TrackKind::Video => {
+                        let v = project.video_tracks[index].id;
+                        let a = project.audio_tracks.first().map(|t| t.id);
+                        (Some(v), a)
+                    }
+                    TrackKind::Audio => {
+                        let a = project.audio_tracks[index].id;
+                        (None, Some(a))
+                    }
+                };
+                let link =
+                    (matches!(kind_for_clips, MediaKind::Video) && has_audio).then(ClipId::new_v4);
+                let mut added = Vec::new();
+                let mut push_clip =
+                    |track: TrackId, clip_kind: ClipKind, link_id: Option<ClipId>| {
+                        let clip = Clip {
+                            id: ClipId::new_v4(),
+                            track_id: track,
+                            kind: clip_kind,
+                            asset_id: Some(resolved_asset),
+                            start,
+                            duration,
+                            source_start,
+                            speed: 1.0,
+                            link_id,
+                            ..Clip::default()
+                        };
+                        added.push(clip.id);
+                        project.clips.push(clip);
+                    };
+                match kind_for_clips {
+                    MediaKind::Audio => {
+                        let a = audio_track.ok_or_else(|| {
+                            ToolError::new("the project has no audio track to place the clip on")
+                        })?;
+                        push_clip(a, ClipKind::Audio, None);
+                    }
+                    MediaKind::Image => {
+                        let v = video_track.ok_or_else(|| {
+                            ToolError::new("the project has no video track to place the clip on")
+                        })?;
+                        push_clip(v, ClipKind::Image, None);
+                    }
+                    MediaKind::Video if has_audio => {
+                        let v = video_track.ok_or_else(|| {
+                            ToolError::new("the project has no video track to place the clip on")
+                        })?;
+                        let a = audio_track.ok_or_else(|| {
+                            ToolError::new("the video has sound but the project has no audio track")
+                        })?;
+                        push_clip(v, ClipKind::Video, link);
+                        push_clip(a, ClipKind::Audio, link);
+                    }
+                    MediaKind::Video => {
+                        let v = video_track.ok_or_else(|| {
+                            ToolError::new("the project has no video track to place the clip on")
+                        })?;
+                        push_clip(v, ClipKind::Video, None);
+                    }
                 }
+                project.resolve_overlaps(&added);
+                Ok(added)
+            }) {
+                Ok(created) => created,
                 Err(error) => {
-                    let message = error.to_string();
                     self.rollback_steps(labels.len());
-                    return Err(ToolError::new(format!(
-                        "add_clip could not limit the duration and was rolled back: {message}"
-                    )));
+                    return Err(error);
                 }
-            }
-        }
+            };
         let project = self.project();
         let clips: Vec<Value> = created
             .iter()
@@ -1291,7 +1264,7 @@ impl Engine {
                     .collect::<Vec<_>>()
             ),
         );
-        extra.insert("asset_id".into(), json!(uuid_string(asset_id)));
+        extra.insert("asset_id".into(), json!(uuid_string(resolved_asset)));
         extra.insert("track".into(), json!(format_track_name(kind, index)));
         extra.insert("trimmed".into(), json!(trimmed));
         if let Some(imported) = imported_asset {
@@ -2021,20 +1994,10 @@ impl Engine {
         }
         let before = self.editor.revision();
         let mut labels = Vec::new();
-        if let Some(start) = in_snap {
-            let rev = self.editor.revision();
-            self.editor
-                .set_in_point(Some(start))
-                .map_err(|error| ToolError::new(error.to_string()))?;
-            self.note_step(&mut labels, rev);
-        }
-        if let Some(end) = out_snap {
-            let rev = self.editor.revision();
-            self.editor
-                .set_out_point(Some(end))
-                .map_err(|error| ToolError::new(error.to_string()))?;
-            self.note_step(&mut labels, rev);
-        }
+        self.editor
+            .set_in_out(in_snap, out_snap)
+            .map_err(|error| ToolError::new(error.to_string()))?;
+        self.note_step(&mut labels, before);
         let changed = self.editor.revision() != before;
         let mut extra = Map::new();
         extra.insert("range".into(), self.range_value());
@@ -2290,6 +2253,1429 @@ impl Engine {
         }
     }
 
+    // ---- P2 parity tools (grades, transitions, speed, text, effects) ------
+
+    /// Runs a change against a clone of the project and installs the result
+    /// as one undo step through [`Editor::apply_project`].
+    fn apply_project_change<T>(
+        &mut self,
+        labels: &mut Vec<String>,
+        label: &str,
+        change: impl FnOnce(&mut Project) -> Result<T, ToolError>,
+    ) -> Result<T, ToolError> {
+        let before = self.editor.revision();
+        let mut target = self.project().clone();
+        let value = change(&mut target)?;
+        self.editor
+            .apply_project(target, label)
+            .map_err(|error| ToolError::new(error.to_string()))?;
+        self.note_step(labels, before);
+        Ok(value)
+    }
+
+    fn clips_json(&self, ids: &[ClipId]) -> Vec<Value> {
+        let project = self.project();
+        ids.iter()
+            .filter_map(|id| project.clip(*id))
+            .map(|clip| clip_json(project, clip))
+            .collect()
+    }
+
+    fn ensure_clip_unlocked(&self, id: ClipId) -> Result<Clip, ToolError> {
+        let clip = self
+            .project()
+            .clip(id)
+            .cloned()
+            .ok_or_else(|| ToolError::new(format!("No clip with id {}", uuid_string(id))))?;
+        if self.project().is_locked(clip.track_id) {
+            return Err(ToolError::new(format!(
+                "track {} is locked; unlock it first",
+                track_name(self.project(), clip.track_id)
+            )));
+        }
+        Ok(clip)
+    }
+
+    fn tool_get_grade(&self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let clip = self.project().clip(id).expect("clip_arg checked the clip");
+        let grade = clip.grade.clone().unwrap_or_default();
+        Ok(json!({
+            "clip_id": uuid_string(id),
+            "grade": serde_json::to_value(&grade).unwrap_or(Value::Null),
+            "graded": clip.grade.as_ref().is_some_and(|g| g.is_graded()),
+            "clip": clip_json(self.project(), clip),
+        }))
+    }
+
+    fn tool_set_grade(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let clips = self.clip_ids_or_single(args)?;
+        let look_raw = args.string_opt("look")?;
+        let look_intensity = args.number_opt("look_intensity")?;
+        let exposure = args.number_opt("exposure")?;
+        let contrast = args.number_opt("contrast")?;
+        let saturation = args.number_opt("saturation")?;
+        let temperature = args.number_opt("temperature")?;
+        let tint = args.number_opt("tint")?;
+        let shadows_level = args.number_opt("shadows_level")?;
+        let midtones_level = args.number_opt("midtones_level")?;
+        let highlights_level = args.number_opt("highlights_level")?;
+        let enabled = args.bool_opt("enabled")?;
+        let look_expects = args.string_opt("look_expects")?;
+        if look_raw.is_none()
+            && look_intensity.is_none()
+            && exposure.is_none()
+            && contrast.is_none()
+            && saturation.is_none()
+            && temperature.is_none()
+            && tint.is_none()
+            && shadows_level.is_none()
+            && midtones_level.is_none()
+            && highlights_level.is_none()
+            && enabled.is_none()
+            && look_expects.is_none()
+        {
+            return Err(ToolError::new(
+                "Nothing to change: give clip_ids and at least one setting.",
+            ));
+        }
+        let look = match &look_raw {
+            Some(raw) => validate_look(raw)?,
+            None => None,
+        };
+        let look_given = look_raw.is_some();
+        let look_expects = match look_expects.as_deref() {
+            Some("log") => Some(true),
+            Some("rec709") => Some(false),
+            Some(other) => {
+                return Err(ToolError::new(format!(
+                    "look_expects is log or rec709 (got {other})."
+                )));
+            }
+            None => None,
+        };
+        for id in &clips {
+            let clip = self.ensure_clip_unlocked(*id)?;
+            match clip.kind {
+                ClipKind::Video | ClipKind::Image => {}
+                ClipKind::Audio => {
+                    return Err(ToolError::new(format!(
+                        "clip {} is sound; it has no color",
+                        uuid_string(*id)
+                    )));
+                }
+                ClipKind::Text => {
+                    return Err(ToolError::new(format!(
+                        "clip {} is a title: its color, outline and shadow are set with set_title_style",
+                        uuid_string(*id)
+                    )));
+                }
+                ClipKind::Solid => {
+                    return Err(ToolError::new(format!(
+                        "clip {} is a solid: its color is set with set_solid_color",
+                        uuid_string(*id)
+                    )));
+                }
+            }
+        }
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Color", |project| {
+            for id in &clips {
+                let clip = project
+                    .clips
+                    .iter_mut()
+                    .find(|c| c.id == *id)
+                    .ok_or_else(|| {
+                        ToolError::new(format!("clip {} disappeared", uuid_string(*id)))
+                    })?;
+                let mut grade = clip.grade.clone().unwrap_or_default();
+                if look_given {
+                    grade.look = look.clone();
+                }
+                if let Some(v) = look_intensity {
+                    grade.look_intensity = v.clamp(0.0, 1.0);
+                }
+                if let Some(v) = exposure {
+                    grade.exposure = v.clamp(-2.0, 2.0);
+                }
+                if let Some(v) = contrast {
+                    grade.contrast = v.clamp(-50.0, 50.0);
+                }
+                if let Some(v) = saturation {
+                    grade.saturation = v.clamp(-100.0, 100.0);
+                }
+                if let Some(v) = temperature {
+                    grade.temperature = v.clamp(-50.0, 50.0);
+                }
+                if let Some(v) = tint {
+                    grade.tint = v.clamp(-50.0, 50.0);
+                }
+                if let Some(v) = shadows_level {
+                    grade.shadows_level = v.clamp(-100.0, 100.0);
+                }
+                if let Some(v) = midtones_level {
+                    grade.midtones_level = v.clamp(-100.0, 100.0);
+                }
+                if let Some(v) = highlights_level {
+                    grade.highlights_level = v.clamp(-100.0, 100.0);
+                }
+                if let Some(enabled) = enabled {
+                    grade.off = !enabled;
+                }
+                if let Some(log) = look_expects {
+                    grade.look_is_log = if log { Some(true) } else { None };
+                }
+                clip.grade = if grade.is_neutral() {
+                    None
+                } else {
+                    Some(grade)
+                };
+            }
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clips".into(), json!(self.clips_json(&clips)));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_add_transition(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let kind_raw = args.string_req("kind")?;
+        let duration = args.number_opt("duration")?.unwrap_or(0.5);
+        if !duration.is_finite() || duration < 0.0 {
+            return Err(ToolError::new("duration must be a non-negative number"));
+        }
+        let kind = match kind_raw.trim().to_ascii_lowercase().as_str() {
+            "dissolve" => Some(TransitionKind::Dissolve),
+            "dip_to_black" | "diptoblack" | "dip-to-black" => Some(TransitionKind::DipToBlack),
+            "wipe" => Some(TransitionKind::Wipe),
+            "none" => None,
+            _ => {
+                return Err(ToolError::new(
+                    "kind is dissolve, dipToBlack, wipe or none.",
+                ));
+            }
+        };
+        let mut labels = Vec::new();
+        match kind {
+            Some(kind) => {
+                let transition = Transition {
+                    kind,
+                    duration,
+                    ..Transition::default()
+                };
+                self.apply(&mut labels, |editor| {
+                    editor.set_transition(id, Some(transition))
+                })?;
+            }
+            None => {
+                self.apply(&mut labels, |editor| editor.remove_transition(id))?;
+            }
+        }
+        let changed = !labels.is_empty();
+        let clip = self.project().clip(id).expect("checked");
+        let mut extra = Map::new();
+        extra.insert(
+            "transition_in".into(),
+            serde_json::to_value(&clip.transition_in).unwrap_or(Value::Null),
+        );
+        extra.insert("clip".into(), clip_json(self.project(), clip));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_speed(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let speed = args.number_req("speed")?;
+        if !speed.is_finite() || !(0.05..=100.0).contains(&speed) {
+            return Err(ToolError::new("speed must be between 0.05 and 100."));
+        }
+        self.ensure_clip_unlocked(id)?;
+        let mut labels = Vec::new();
+        self.apply(&mut labels, |editor| editor.set_speed(&[id], speed, false))?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert(
+            "clips".into(),
+            json!(self.clips_json(&linked_group(self.project(), id))),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_speed_ramp(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let clip = self.ensure_clip_unlocked(id)?;
+        if !clip.plays_source() {
+            return Err(ToolError::new("Only video and sound clips have a speed."));
+        }
+        let ids: Vec<ClipId> = linked_group(self.project(), id)
+            .into_iter()
+            .filter(|cid| {
+                self.project()
+                    .clip(*cid)
+                    .is_some_and(|c| !self.project().is_locked(c.track_id))
+            })
+            .collect();
+        let mut labels = Vec::new();
+        if args.bool_opt("remove")?.unwrap_or(false) {
+            self.apply_project_change(&mut labels, "No ramp", |project| {
+                project.retime(&ids, false, |c| c.ramp = None);
+                Ok(())
+            })?;
+            let changed = !labels.is_empty();
+            let mut extra = Map::new();
+            extra.insert("clips".into(), json!(self.clips_json(&ids)));
+            return Ok(self.edit_result(extra, &labels, changed));
+        }
+        let Some(speed_raw) = args.number_opt("speed")? else {
+            return Err(ToolError::new("speed is needed (or remove: true)."));
+        };
+        let speed = speed_raw.clamp(0.05, 100.0);
+        let s0 = clip.source_start;
+        let length = clip.source_length().max(1e-6);
+        let s1 = s0 + length;
+        let ease = args.number_opt("ease")?.unwrap_or(0.4).max(0.04);
+        let around = args.number_opt("around")?.unwrap_or(1.0).clamp(0.05, 100.0);
+        let from = args.number_opt("from")?.map(|value| value.clamp(s0, s1));
+        let to = args
+            .number_opt("to")?
+            .map(|value| value.clamp(from.unwrap_or(s0), s1));
+        if from.is_none() && to.is_none() {
+            return Err(ToolError::new(
+                "Give from and/or to (seconds in the file); for one speed throughout, use set_speed.",
+            ));
+        }
+        let f = |s: f64| ((s - s0) / length).clamp(0.0, 1.0);
+        let mut points = (0.0, 0.0, 1.0, 1.0);
+        if let Some(from) = from
+            && from > s0 + 1e-3
+        {
+            points.0 = f(from - ease);
+            points.1 = f(from);
+        }
+        if let Some(to) = to
+            && to < s1 - 1e-3
+        {
+            points.2 = f(to);
+            points.3 = f(to + ease);
+        }
+        if points.1 - points.0 < 0.001 && points.3 - points.2 < 0.001 {
+            return Err(ToolError::new(format!(
+                "That ramp would sit outside the clip: from and to should be inside its part of the file ({:.2}–{:.2}s).",
+                s0, s1
+            )));
+        }
+        let label = if speed < around {
+            "Slow-mo ramp"
+        } else {
+            "Speed ramp"
+        };
+        self.apply_project_change(&mut labels, label, |project| {
+            project
+                .set_ramp(&ids, speed, points, around, around, false)
+                .map_err(|error| ToolError::new(error.to_string()))?;
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clips".into(), json!(self.clips_json(&ids)));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_duplicate(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let start = match args.number_opt("start")? {
+            Some(value) => Some(snap_time(self.project(), value, "start")?),
+            None => None,
+        };
+        let mut labels = Vec::new();
+        let copies = self.apply_project_change(&mut labels, "Duplicate", |project| {
+            let copies = project
+                .duplicate_clips(&[id])
+                .map_err(|error| ToolError::new(error.to_string()))?;
+            if copies.is_empty() {
+                return Err(ToolError::new(
+                    "nothing to duplicate: the clip is locked or gone",
+                ));
+            }
+            if let Some(start) = start {
+                let first = copies
+                    .iter()
+                    .filter_map(|c| project.clip(*c))
+                    .map(|c| c.start)
+                    .fold(f64::INFINITY, f64::min);
+                let delta = start - first;
+                if delta.abs() > 1e-9 {
+                    project
+                        .move_clips(&copies, delta, editroom_project::MoveOptions::default())
+                        .map_err(|error| ToolError::new(error.to_string()))?;
+                }
+            }
+            Ok(copies)
+        })?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert(
+            "copied_ids".into(),
+            json!(copies.iter().map(|id| uuid_string(*id)).collect::<Vec<_>>()),
+        );
+        extra.insert("copies".into(), json!(self.clips_json(&copies)));
+        extra.insert(
+            "copy".into(),
+            json!(self.clips_json(&copies).into_iter().next()),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_freeze_frame(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let clip = self.ensure_clip_unlocked(id)?;
+        if clip.kind != ClipKind::Video {
+            return Err(ToolError::new(format!(
+                "clip {} is {}; freeze frame works on video clips",
+                uuid_string(id),
+                kind_str(clip.kind)
+            )));
+        }
+        let at = match args.number_opt("at")? {
+            Some(value) => snap_time(self.project(), value, "at")?,
+            None => clip.start + clip.duration / 2.0,
+        };
+        let seconds = args.number_opt("seconds")?.unwrap_or(2.0);
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return Err(ToolError::new("seconds must be a positive number"));
+        }
+        let mut labels = Vec::new();
+        let new_id = self.apply(&mut labels, |editor| editor.freeze_frame(id, at, seconds))?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clip_id".into(), json!(uuid_string(new_id)));
+        extra.insert(
+            "clip".into(),
+            json!(clip_json(
+                self.project(),
+                self.project().clip(new_id).expect("new clip")
+            )),
+        );
+        extra.insert(
+            "clips".into(),
+            json!(self.clips_json(&linked_group(self.project(), new_id))),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_add_text(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let words = args.string_req("text")?.trim().to_string();
+        if words.is_empty() {
+            return Err(ToolError::new("The title needs some text."));
+        }
+        let fps = self.project().fps.max(1.0 / 1000.0);
+        let raw_start = args.number_opt("start")?.unwrap_or(0.0).max(0.0);
+        if !raw_start.is_finite() {
+            return Err(ToolError::new("start is not a number"));
+        }
+        let start = self.project().snap_frame(raw_start);
+        let raw_duration = args.number_opt("duration")?.unwrap_or(3.0);
+        if !raw_duration.is_finite() || raw_duration <= 0.0 {
+            return Err(ToolError::new("duration must be a positive number"));
+        }
+        let minimum = MIN_CLIP.max(1.0 / fps);
+        if raw_duration < minimum - 1e-9 {
+            return Err(ToolError::new(format!(
+                "duration {raw_duration}s is shorter than the minimum clip length {minimum:.6}s"
+            )));
+        }
+        let duration = self.project().snap_frame(raw_duration);
+        if duration < minimum - 1e-9 {
+            return Err(ToolError::new(format!(
+                "duration {raw_duration}s snaps to {duration:.6}s, shorter than the minimum clip length {minimum:.6}s"
+            )));
+        }
+        let explicit_track = match args.string_opt("track")? {
+            Some(raw) => {
+                let (kind, index) = parse_track_ref(self.project(), &raw)?;
+                if kind != TrackKind::Video {
+                    return Err(ToolError::new(format!(
+                        "{raw} is an audio track; titles sit on video tracks"
+                    )));
+                }
+                let track = self.project().video_tracks[index].id;
+                if self.project().is_locked(track) {
+                    return Err(ToolError::new(format!(
+                        "track {raw} is locked; unlock it before adding a title"
+                    )));
+                }
+                Some(track)
+            }
+            None => None,
+        };
+        let text = editroom_project::TextStyle {
+            string: words,
+            ..editroom_project::TextStyle::default()
+        };
+        let mut labels = Vec::new();
+        let id = self.apply_project_change(&mut labels, "Add Title", |project| {
+            let track = match explicit_track {
+                Some(track) => track,
+                None => {
+                    let free = project
+                        .video_tracks
+                        .iter()
+                        .skip(1)
+                        .find(|track| {
+                            !project.clips.iter().any(|clip| {
+                                clip.track_id == track.id
+                                    && clip.start < start + duration
+                                    && clip.end() > start
+                            })
+                        })
+                        .map(|track| track.id);
+                    match free {
+                        Some(track) => track,
+                        None => project.add_track(TrackKind::Video),
+                    }
+                }
+            };
+            let clip = Clip {
+                id: ClipId::new_v4(),
+                track_id: track,
+                kind: ClipKind::Text,
+                start,
+                duration,
+                text: text.clone(),
+                ..Clip::default()
+            };
+            let id = clip.id;
+            project.clips.push(clip);
+            if explicit_track.is_some() {
+                project.resolve_overlaps(&[id]);
+            }
+            Ok(id)
+        })?;
+        let changed = !labels.is_empty();
+        let clip = self.project().clip(id).expect("new title");
+        let track_label = track_name(self.project(), clip.track_id);
+        let mut extra = Map::new();
+        extra.insert("clip_id".into(), json!(uuid_string(id)));
+        extra.insert("clip".into(), json!(clip_json(self.project(), clip)));
+        extra.insert("track".into(), json!(track_label));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_reverse_clip(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let mut labels = Vec::new();
+        let clips = self.apply(&mut labels, |editor| editor.reverse(&[id]))?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert(
+            "reversed".into(),
+            json!(
+                self.project()
+                    .clip(id)
+                    .and_then(|c| c.reversed)
+                    .unwrap_or(false)
+            ),
+        );
+        extra.insert("clips".into(), json!(self.clips_json(&clips)));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_add_track(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let kind_raw = args.string_req("kind")?;
+        let kind = match kind_raw.trim().to_ascii_lowercase().as_str() {
+            "video" => TrackKind::Video,
+            "audio" => TrackKind::Audio,
+            _ => return Err(ToolError::new("kind is video or audio.")),
+        };
+        let label = args.string_opt("label")?;
+        let mut labels = Vec::new();
+        let track = self.apply_project_change(&mut labels, "Add Track", |project| {
+            let track = project.add_track(kind);
+            if let Some(label) = label.as_deref() {
+                let trimmed = label.trim();
+                let name = if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                };
+                let tracks = match kind {
+                    TrackKind::Video => &mut project.video_tracks,
+                    TrackKind::Audio => &mut project.audio_tracks,
+                };
+                if let Some(found) = tracks.iter_mut().find(|t| t.id == track) {
+                    found.name = name;
+                }
+            }
+            Ok(track)
+        })?;
+        let changed = !labels.is_empty();
+        let project = self.project();
+        let (track_kind, index) = project.track_index(track).unwrap_or((kind, 0));
+        let mut extra = Map::new();
+        extra.insert("track_id".into(), json!(uuid_string(track)));
+        extra.insert(
+            "track_name".into(),
+            json!(format_track_name(track_kind, index)),
+        );
+        extra.insert(
+            "track".into(),
+            json!(track_details(
+                project,
+                project.track(track).expect("added track")
+            )),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_sequence(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let width_raw = args.number_req("width")?;
+        let height_raw = args.number_req("height")?;
+        let dim = |value: f64, what: &str| -> Result<u32, ToolError> {
+            if !value.is_finite() || value < 2.0 || value > 16384.0 || value.fract() != 0.0 {
+                return Err(ToolError::new(format!(
+                    "{what} must be a whole number between 2 and 16384"
+                )));
+            }
+            Ok(value as u32)
+        };
+        let width = dim(width_raw, "width")?;
+        let height = dim(height_raw, "height")?;
+        let fps = args.number_opt("fps")?;
+        if let Some(fps) = fps
+            && (!fps.is_finite() || fps <= 0.0 || fps > 1000.0)
+        {
+            return Err(ToolError::new(
+                "fps must be a positive number (at most 1000)",
+            ));
+        }
+        let hdr = args.bool_opt("hdr")?;
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Set Sequence", |project| {
+            project
+                .set_sequence(width, height)
+                .map_err(|error| ToolError::new(error.to_string()))?;
+            if let Some(fps) = fps {
+                project
+                    .set_fps(fps)
+                    .map_err(|error| ToolError::new(error.to_string()))?;
+            }
+            if let Some(hdr) = hdr {
+                project.set_hdr(hdr);
+            }
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let project = self.project();
+        let mut extra = Map::new();
+        extra.insert(
+            "sequence".into(),
+            json!({
+                "width": project.width,
+                "height": project.height,
+                "fps": project.fps,
+                "hdr": project.hdr.unwrap_or(false),
+                "duration": round3(project.duration()),
+            }),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_effects(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let clip = self.ensure_clip_unlocked(id)?;
+        let effect_keys = [
+            "voice_isolation",
+            "equalizer",
+            "hue_saturation",
+            "levels",
+            "mask",
+            "blend",
+            "grain",
+            "green_screen",
+        ];
+        let provided: Vec<&str> = effect_keys
+            .iter()
+            .copied()
+            .filter(|key| args.get(key).is_some())
+            .collect();
+        if provided.is_empty() {
+            return Err(ToolError::new(
+                "Nothing to change: give clip_id and at least one of voice_isolation, equalizer, hue_saturation, levels, mask, blend, grain or green_screen.",
+            ));
+        }
+        let is_audio = clip.kind == ClipKind::Audio;
+        let sound_ids: Vec<ClipId> = if is_audio {
+            vec![clip.id]
+        } else if let Some(link) = clip.link_id {
+            self.project()
+                .clips
+                .iter()
+                .filter(|c| c.kind == ClipKind::Audio && c.link_id == Some(link))
+                .map(|c| c.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let clip_display = clip
+            .asset_id
+            .and_then(|asset| self.project().asset(asset))
+            .map(|asset| asset.name.clone())
+            .unwrap_or_else(|| match clip.kind {
+                ClipKind::Solid => "Solid".to_string(),
+                ClipKind::Text => "Title".to_string(),
+                _ => uuid_string(clip.id),
+            });
+
+        // ---- Sound effects: voice_isolation / equalizer --------------------
+        #[derive(Clone)]
+        struct VoicePatch {
+            removed: bool,
+            on: Option<bool>,
+            amount: Option<f64>,
+        }
+        #[derive(Clone)]
+        struct EqPatch {
+            removed: bool,
+            preset: Option<Equalizer>,
+            on: Option<bool>,
+            bass: Option<f64>,
+            mid: Option<f64>,
+            treble: Option<f64>,
+            low_cut: Option<bool>,
+        }
+        let mut voice_patch: Option<VoicePatch> = None;
+        if let Some(value) = args.get("voice_isolation") {
+            let removed = effect_removed(value, "voice_isolation")?;
+            let mut patch = VoicePatch {
+                removed,
+                on: None,
+                amount: None,
+            };
+            if !removed {
+                let empty = Map::new();
+                let object = effect_object(value, "voice_isolation", &["remove", "on", "amount"])?
+                    .unwrap_or(&empty);
+                let oa = Args { map: object };
+                patch.on = oa.bool_opt("on")?;
+                patch.amount = oa.number_opt("amount")?;
+            }
+            if sound_ids.is_empty() {
+                return Err(ToolError::new(format!(
+                    "{clip_display} has no sound to enhance."
+                )));
+            }
+            voice_patch = Some(patch);
+        }
+        let mut eq_patch: Option<EqPatch> = None;
+        if let Some(value) = args.get("equalizer") {
+            let removed = effect_removed(value, "equalizer")?;
+            let mut patch = EqPatch {
+                removed,
+                preset: None,
+                on: None,
+                bass: None,
+                mid: None,
+                treble: None,
+                low_cut: None,
+            };
+            if !removed {
+                let empty = Map::new();
+                let object = effect_object(
+                    value,
+                    "equalizer",
+                    &["remove", "on", "preset", "bass", "mid", "treble", "low_cut"],
+                )?
+                .unwrap_or(&empty);
+                let oa = Args { map: object };
+                if let Some(preset_key) = oa.string_opt("preset")? {
+                    let key = preset_key.trim().to_lowercase();
+                    if key != "flat" {
+                        let found = EqualizerPreset::ALL
+                            .iter()
+                            .copied()
+                            .find(|preset| preset.key() == key)
+                            .ok_or_else(|| {
+                                let mut keys: Vec<String> = vec!["flat".to_string()];
+                                keys.extend(EqualizerPreset::ALL.iter().map(|p| p.key()));
+                                ToolError::new(format!("preset is one of {}.", keys.join(", ")))
+                            })?;
+                        patch.preset = Some(found.equalizer());
+                    } else {
+                        patch.preset = Some(Equalizer::default());
+                    }
+                }
+                patch.on = oa.bool_opt("on")?;
+                patch.bass = oa.number_opt("bass")?;
+                patch.mid = oa.number_opt("mid")?;
+                patch.treble = oa.number_opt("treble")?;
+                patch.low_cut = oa.bool_opt("low_cut")?;
+            }
+            if sound_ids.is_empty() {
+                return Err(ToolError::new(format!(
+                    "{clip_display} has no sound to equalize."
+                )));
+            }
+            eq_patch = Some(patch);
+        }
+
+        // ---- Picture effects ------------------------------------------------
+        let mut mask_patch: Option<Option<ClipMask>> = None;
+        if let Some(value) = args.get("mask") {
+            mask_patch = Some(if effect_removed(value, "mask")? {
+                None
+            } else {
+                let empty = Map::new();
+                let object = effect_object(
+                    value,
+                    "mask",
+                    &[
+                        "remove", "on", "x", "y", "width", "height", "corners", "feather", "shadow",
+                    ],
+                )?
+                .unwrap_or(&empty);
+                let oa = Args { map: object };
+                let mut m = clip.mask.clone().unwrap_or_default();
+                m.on = oa.bool_opt("on")?.unwrap_or(true);
+                if let Some(v) = oa.number_opt("x")? {
+                    m.x = v.clamp(-1.0, 2.0);
+                }
+                if let Some(v) = oa.number_opt("y")? {
+                    m.y = v.clamp(-1.0, 2.0);
+                }
+                if let Some(v) = oa.number_opt("width")? {
+                    m.width = v.clamp(0.02, 2.0);
+                }
+                if let Some(v) = oa.number_opt("height")? {
+                    m.height = v.clamp(0.02, 2.0);
+                }
+                if let Some(v) = oa.number_opt("corners")? {
+                    m.corners = v.clamp(0.0, 100.0);
+                }
+                if let Some(v) = oa.number_opt("feather")? {
+                    m.feather = v.clamp(0.0, 200.0);
+                }
+                if let Some(v) = oa.number_opt("shadow")? {
+                    m.shadow = Some(v.clamp(0.0, 100.0));
+                }
+                Some(m)
+            });
+        }
+        let mut green_patch: Option<Option<ChromaKey>> = None;
+        if let Some(value) = args.get("green_screen") {
+            green_patch = Some(if effect_removed(value, "green_screen")? {
+                None
+            } else {
+                if clip.kind == ClipKind::Solid {
+                    return Err(ToolError::new("A solid has no screen to take out."));
+                }
+                let empty = Map::new();
+                let object = effect_object(
+                    value,
+                    "green_screen",
+                    &["remove", "on", "screen", "threshold", "feather"],
+                )?
+                .unwrap_or(&empty);
+                let oa = Args { map: object };
+                let mut k = clip.green_screen.clone().unwrap_or_default();
+                k.on = oa.bool_opt("on")?.unwrap_or(true);
+                if let Some(screen) = oa.string_opt("screen")? {
+                    match screen.trim().to_ascii_lowercase().as_str() {
+                        "green" => k.blue = false,
+                        "blue" => k.blue = true,
+                        other => {
+                            return Err(ToolError::new(format!(
+                                "screen is green or blue (got {other})."
+                            )));
+                        }
+                    }
+                }
+                if let Some(v) = oa.number_opt("threshold")? {
+                    k.threshold = v.clamp(0.0, 100.0);
+                }
+                if let Some(v) = oa.number_opt("feather")? {
+                    k.feather = v.clamp(0.0, 100.0);
+                }
+                Some(k)
+            });
+        }
+        let mut blend_patch: Option<Option<editroom_project::ClipBlend>> = None;
+        if let Some(value) = args.get("blend") {
+            blend_patch = Some(if effect_removed(value, "blend")? {
+                None
+            } else {
+                let empty = Map::new();
+                let object = effect_object(value, "blend", &["remove", "on", "mode", "opacity"])?
+                    .unwrap_or(&empty);
+                let oa = Args { map: object };
+                let mut b = clip.blend.clone().unwrap_or_default();
+                b.on = oa.bool_opt("on")?.unwrap_or(true);
+                if let Some(name) = oa.string_opt("mode")? {
+                    let mode = BlendMode::from_key(&name).ok_or_else(|| {
+                        let keys: Vec<String> = [
+                            BlendMode::Normal,
+                            BlendMode::Darken,
+                            BlendMode::Multiply,
+                            BlendMode::ColorBurn,
+                            BlendMode::LinearBurn,
+                            BlendMode::Lighten,
+                            BlendMode::Screen,
+                            BlendMode::ColorDodge,
+                            BlendMode::Add,
+                            BlendMode::Overlay,
+                            BlendMode::SoftLight,
+                            BlendMode::HardLight,
+                            BlendMode::Difference,
+                            BlendMode::Exclusion,
+                            BlendMode::Hue,
+                            BlendMode::Saturation,
+                            BlendMode::Color,
+                            BlendMode::Luminosity,
+                        ]
+                        .iter()
+                        .map(|m| m.key())
+                        .collect();
+                        ToolError::new(format!(
+                            "No blend mode {name}. One of: {}.",
+                            keys.join(", ")
+                        ))
+                    })?;
+                    b.mode = mode;
+                }
+                if let Some(v) = oa.number_opt("opacity")? {
+                    b.opacity = v.clamp(0.0, 100.0);
+                }
+                Some(b)
+            });
+        }
+        let mut grain_patch: Option<Option<FilmGrain>> = None;
+        if let Some(value) = args.get("grain") {
+            grain_patch = Some(if effect_removed(value, "grain")? {
+                None
+            } else {
+                let empty = Map::new();
+                let object = effect_object(
+                    value,
+                    "grain",
+                    &["remove", "on", "amount", "size", "roughness", "chroma"],
+                )?
+                .unwrap_or(&empty);
+                let oa = Args { map: object };
+                let mut g = clip.grain.clone().unwrap_or_default();
+                g.on = oa.bool_opt("on")?.unwrap_or(true);
+                if let Some(v) = oa.number_opt("amount")? {
+                    g.amount = v.clamp(0.0, 100.0);
+                }
+                if let Some(v) = oa.number_opt("size")? {
+                    g.size = v.clamp(0.0, 100.0);
+                }
+                if let Some(v) = oa.number_opt("roughness")? {
+                    g.roughness = v.clamp(0.0, 100.0);
+                }
+                if let Some(v) = oa.number_opt("chroma")? {
+                    g.chroma = Some(v.clamp(0.0, 100.0));
+                }
+                Some(g)
+            });
+        }
+        let footage = matches!(clip.kind, ClipKind::Video | ClipKind::Image);
+        let mut hue_patch: Option<Option<HueSaturation>> = None;
+        if let Some(value) = args.get("hue_saturation") {
+            if effect_removed(value, "hue_saturation")? {
+                hue_patch = Some(None);
+            } else {
+                if !footage {
+                    return Err(ToolError::new("Hue/Saturation is for video and photos."));
+                }
+                let empty = Map::new();
+                let object = effect_object(
+                    value,
+                    "hue_saturation",
+                    &["remove", "on", "range", "hue", "saturation", "lightness"],
+                )?
+                .unwrap_or(&empty);
+                let oa = Args { map: object };
+                let mut v = clip.hue_saturation.clone().unwrap_or_default();
+                v.on = oa.bool_opt("on")?.unwrap_or(true);
+                let range = match oa.string_opt("range")?.as_deref() {
+                    None | Some("") => HueRange::Master,
+                    Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                        "master" => HueRange::Master,
+                        "reds" => HueRange::Reds,
+                        "yellows" => HueRange::Yellows,
+                        "greens" => HueRange::Greens,
+                        "cyans" => HueRange::Cyans,
+                        "blues" => HueRange::Blues,
+                        "magentas" => HueRange::Magentas,
+                        other => {
+                            return Err(ToolError::new(format!(
+                                "range is master, reds, yellows, greens, cyans, blues or magentas (got {other})."
+                            )));
+                        }
+                    },
+                };
+                let mut shift = v.shift(range);
+                if let Some(x) = oa.number_opt("hue")? {
+                    shift.hue = x.clamp(-180.0, 180.0);
+                }
+                if let Some(x) = oa.number_opt("saturation")? {
+                    shift.saturation = x.clamp(-100.0, 100.0);
+                }
+                if let Some(x) = oa.number_opt("lightness")? {
+                    shift.lightness = x.clamp(-100.0, 100.0);
+                }
+                if shift.is_zero() {
+                    v.shifts.remove(&range);
+                } else {
+                    v.shifts.insert(range, shift);
+                }
+                hue_patch = Some(Some(v));
+            }
+        }
+        let mut levels_patch: Option<Option<LevelsAdjust>> = None;
+        if let Some(value) = args.get("levels") {
+            if effect_removed(value, "levels")? {
+                levels_patch = Some(None);
+            } else {
+                if !footage {
+                    return Err(ToolError::new("Levels is for video and photos."));
+                }
+                let empty = Map::new();
+                let object = effect_object(
+                    value,
+                    "levels",
+                    &["remove", "on", "black", "white", "midtones"],
+                )?
+                .unwrap_or(&empty);
+                let oa = Args { map: object };
+                let mut v = clip.levels.clone().unwrap_or_default();
+                v.on = oa.bool_opt("on")?.unwrap_or(true);
+                if let Some(x) = oa.number_opt("black")? {
+                    v.black = x.clamp(0.0, 254.0);
+                }
+                if let Some(x) = oa.number_opt("white")? {
+                    v.white = x.clamp(1.0, 255.0);
+                }
+                if let Some(x) = oa.number_opt("midtones")? {
+                    v.midtones = v.midtones_at(x);
+                }
+                if v.white <= v.black {
+                    v.white = (v.black + 1.0).min(255.0);
+                }
+                levels_patch = Some(Some(v));
+            }
+        }
+
+        let picture_fields_touched = mask_patch.is_some()
+            || green_patch.is_some()
+            || blend_patch.is_some()
+            || grain_patch.is_some()
+            || hue_patch.is_some()
+            || levels_patch.is_some();
+        if is_audio {
+            if picture_fields_touched {
+                return Err(ToolError::new(
+                    "Sound takes voice_isolation and equalizer; the other effects are for pictures.",
+                ));
+            }
+        } else if !clip.is_transformable() {
+            return Err(ToolError::new(if clip.kind == ClipKind::Text {
+                "Titles have their own outline and shadow: set_title_style."
+            } else {
+                "Sound has no picture."
+            }));
+        }
+        let (voice_patch, eq_patch) = (voice_patch, eq_patch);
+        let (mask_patch, green_patch, blend_patch) = (mask_patch, green_patch, blend_patch);
+        let (grain_patch, hue_patch, levels_patch) = (grain_patch, hue_patch, levels_patch);
+        let sound_targets = sound_ids.clone();
+        let picture_target = (!is_audio).then_some(id);
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Effects", |project| {
+            for sound_id in &sound_targets {
+                let Some(sound) = project.clips.iter_mut().find(|c| c.id == *sound_id) else {
+                    continue;
+                };
+                if let Some(patch) = &voice_patch {
+                    if patch.removed {
+                        sound.voice_isolation = None;
+                    } else {
+                        let mut e = sound.voice_isolation.clone().unwrap_or_default();
+                        e.on = patch.on.unwrap_or(true);
+                        if let Some(amount) = patch.amount {
+                            e.amount = amount.clamp(0.0, 100.0);
+                        }
+                        sound.voice_isolation = Some(e);
+                    }
+                }
+                if let Some(patch) = &eq_patch {
+                    if patch.removed {
+                        sound.eq = None;
+                    } else {
+                        let mut e = patch
+                            .preset
+                            .clone()
+                            .or_else(|| sound.eq.clone())
+                            .unwrap_or_default();
+                        e.on = patch.on.unwrap_or(true);
+                        if let Some(v) = patch.bass {
+                            e.bass = v.clamp(Equalizer::DB_RANGE.0, Equalizer::DB_RANGE.1);
+                        }
+                        if let Some(v) = patch.mid {
+                            e.mid = v.clamp(Equalizer::DB_RANGE.0, Equalizer::DB_RANGE.1);
+                        }
+                        if let Some(v) = patch.treble {
+                            e.treble = v.clamp(Equalizer::DB_RANGE.0, Equalizer::DB_RANGE.1);
+                        }
+                        if let Some(cut) = patch.low_cut {
+                            e.cut_rumble = cut;
+                        }
+                        sound.eq = Some(e);
+                    }
+                }
+            }
+            if let Some(target) = picture_target
+                && let Some(picture) = project.clips.iter_mut().find(|c| c.id == target)
+            {
+                if let Some(patch) = &mask_patch {
+                    picture.mask = patch.clone();
+                }
+                if let Some(patch) = &green_patch {
+                    picture.green_screen = patch.clone();
+                }
+                if let Some(patch) = &blend_patch {
+                    picture.blend = patch.clone();
+                }
+                if let Some(patch) = &grain_patch {
+                    picture.grain = patch.clone();
+                }
+                if let Some(patch) = &hue_patch {
+                    picture.hue_saturation = patch.clone();
+                }
+                if let Some(patch) = &levels_patch {
+                    picture.levels = patch.clone();
+                }
+            }
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let mut affected = vec![id];
+        if !is_audio && (voice_patch.is_some() || eq_patch.is_some()) {
+            affected.extend(sound_targets.iter().copied());
+        }
+        let mut extra = Map::new();
+        extra.insert("clips".into(), json!(self.clips_json(&affected)));
+        // Effects stored on the model that the current composed renderer does
+        // not draw yet are reported, never silently implied to be visible.
+        let mut unsupported = Vec::new();
+        if let Some(picture) = self.project().clip(id)
+            && picture.kind != ClipKind::Audio
+        {
+            if picture.mask.as_ref().is_some_and(|m| m.on) {
+                unsupported.push("mask");
+            }
+            if picture.green_screen.as_ref().is_some_and(|k| k.on) {
+                unsupported.push("green_screen");
+            }
+            if picture
+                .hue_saturation
+                .as_ref()
+                .is_some_and(|h| h.on && !h.is_neutral())
+            {
+                unsupported.push("hue_saturation");
+            }
+            if picture
+                .levels
+                .as_ref()
+                .is_some_and(|l| l.on && !l.is_neutral())
+            {
+                unsupported.push("levels");
+            }
+            if picture.grain.as_ref().is_some_and(|g| g.on) {
+                unsupported.push("grain");
+            }
+        }
+        extra.insert("unsupported_effects".into(), json!(unsupported));
+        if !unsupported.is_empty() {
+            extra.insert(
+                "note".into(),
+                json!(format!(
+                    "stored on the clip; the current composed renderer does not draw: {}",
+                    unsupported.join(", ")
+                )),
+            );
+        }
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_transform(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let clip = self.ensure_clip_unlocked(id)?;
+        if !clip.is_transformable() {
+            return Err(ToolError::new(if clip.kind == ClipKind::Text {
+                "Titles are placed with set_title_style."
+            } else {
+                "Sound has no picture to move."
+            }));
+        }
+        let reset =
+            args.bool_opt("reset")?.unwrap_or(false) || args.bool_opt("remove")?.unwrap_or(false);
+        let mut tf = if reset {
+            ClipTransform::default()
+        } else {
+            clip.transform.clone().unwrap_or_default()
+        };
+        if let Some(s) = args.number_opt("scale")? {
+            tf.scale = s.clamp(ClipTransform::SCALE_RANGE.0, ClipTransform::SCALE_RANGE.1);
+        }
+        if let Some(x) = args.number_opt("x")? {
+            tf.x = x.clamp(-5.0, 5.0);
+        }
+        if let Some(y) = args.number_opt("y")? {
+            tf.y = y.clamp(-5.0, 5.0);
+        }
+        let length = clip.duration;
+        if let Some(zoom) = args.string_opt("zoom")? {
+            match zoom.as_str() {
+                "off" => tf.zoom = None,
+                "in" | "in_out" | "out" => {
+                    let mode = match zoom.as_str() {
+                        "in" => ZoomMode::ZoomIn,
+                        "out" => ZoomMode::ZoomOut,
+                        _ => ZoomMode::InOut,
+                    };
+                    if args.number_opt("scale")?.is_none() && tf.scale <= 1.01 {
+                        tf.scale = 2.0;
+                    }
+                    let mut move_ = ZoomMove::starter(mode, length);
+                    let default_span = if move_.p2 - move_.p1 > 0.0 {
+                        move_.p2 - move_.p1
+                    } else {
+                        move_.p4 - move_.p3
+                    };
+                    let cap = if mode == ZoomMode::InOut {
+                        length / 2.0
+                    } else {
+                        length
+                    };
+                    let span = match args.number_opt("zoom_seconds")? {
+                        Some(s) => s.max(0.05).min(cap),
+                        None => default_span,
+                    };
+                    let start = args.number_opt("zoom_start")?;
+                    match mode {
+                        ZoomMode::ZoomIn => {
+                            move_.p1 = start.unwrap_or(0.0);
+                            move_.p2 = move_.p1 + span;
+                            move_.p3 = length;
+                            move_.p4 = length;
+                        }
+                        ZoomMode::ZoomOut => {
+                            move_.p1 = 0.0;
+                            move_.p2 = 0.0;
+                            move_.p3 = start.unwrap_or(length - span);
+                            move_.p4 = move_.p3 + span;
+                        }
+                        ZoomMode::InOut => {
+                            move_.p1 = start.unwrap_or(0.0);
+                            move_.p2 = move_.p1 + span;
+                            move_.p3 = move_.p2.max(length - span);
+                            move_.p4 = length;
+                        }
+                    }
+                    if let Some(smooth) = args.bool_opt("zoom_smooth")? {
+                        move_.smooth = smooth;
+                    }
+                    if let Some(from) = args.number_opt("zoom_from")? {
+                        let clamped =
+                            from.clamp(ClipTransform::SCALE_RANGE.0, ClipTransform::SCALE_RANGE.1);
+                        move_.from = if (clamped - 1.0).abs() < 1e-4 {
+                            None
+                        } else {
+                            Some(clamped)
+                        };
+                    }
+                    move_.fit(length);
+                    tf.zoom = Some(move_);
+                }
+                _ => return Err(ToolError::new("zoom is in, in_out, out or off.")),
+            }
+        } else {
+            if let Some(smooth) = args.bool_opt("zoom_smooth")?
+                && let Some(zm) = tf.zoom.as_mut()
+            {
+                zm.smooth = smooth;
+            }
+            if let Some(from) = args.number_opt("zoom_from")?
+                && let Some(zm) = tf.zoom.as_mut()
+            {
+                let clamped =
+                    from.clamp(ClipTransform::SCALE_RANGE.0, ClipTransform::SCALE_RANGE.1);
+                zm.from = if (clamped - 1.0).abs() < 1e-4 {
+                    None
+                } else {
+                    Some(clamped)
+                };
+            }
+        }
+        if let Some(fx) = args.number_opt("focus_x")? {
+            tf.x = (-(fx.clamp(0.0, 1.0) - 0.5) * tf.scale).clamp(-5.0, 5.0);
+        }
+        if let Some(fy) = args.number_opt("focus_y")? {
+            tf.y = (-(fy.clamp(0.0, 1.0) - 0.5) * tf.scale).clamp(-5.0, 5.0);
+        }
+
+        // Animated X / Y position moves (pan / tilt / dolly) — original
+        // `parseAxisMove`.
+        let scale = tf.scale;
+        let parse_axis = |args: &Args<'_>,
+                          prefix: &str,
+                          focus_key: &str,
+                          existing: Option<&AxisMove>|
+         -> Result<Option<AxisMove>, ToolError> {
+            let explicit_mode = args.string_opt(&format!("{prefix}_move"))?;
+            let from_raw = args.number_opt(&format!("{prefix}_from"))?;
+            let from_focus = args
+                .number_opt(focus_key)?
+                .map(|v| (-((v.clamp(0.0, 1.0)) - 0.5) * scale).clamp(-5.0, 5.0));
+            let from_val = from_focus.or(from_raw).map(|v| v.clamp(-5.0, 5.0));
+            let smooth_arg = args.bool_opt(&format!("{prefix}_smooth"))?;
+            let sec_arg = args.number_opt(&format!("{prefix}_seconds"))?;
+            let start_arg = args.number_opt(&format!("{prefix}_start"))?;
+            let mode_str = explicit_mode.clone().or_else(|| {
+                if from_val.is_some() && existing.is_none() {
+                    Some("in".to_string())
+                } else {
+                    None
+                }
+            });
+            if let Some(mode_str) = mode_str {
+                let mode = match mode_str.as_str() {
+                    "off" => return Ok(None),
+                    "in" => ZoomMode::ZoomIn,
+                    "out" => ZoomMode::ZoomOut,
+                    "in_out" => ZoomMode::InOut,
+                    other => {
+                        return Err(ToolError::new(format!(
+                            "{prefix}_move is in, in_out, out or off (got {other})."
+                        )));
+                    }
+                };
+                let from = from_val.or(existing.map(|e| e.from)).unwrap_or(0.0);
+                let mut move_ = AxisMove::starter(mode, from, length);
+                let default_span = if explicit_mode.is_none() && mode == ZoomMode::ZoomIn {
+                    length
+                } else if move_.p2 - move_.p1 > 0.0 {
+                    move_.p2 - move_.p1
+                } else {
+                    move_.p4 - move_.p3
+                };
+                let cap = if mode == ZoomMode::InOut {
+                    length / 2.0
+                } else {
+                    length
+                };
+                let span = match sec_arg {
+                    Some(s) => s.max(0.05).min(cap),
+                    None => default_span,
+                };
+                match mode {
+                    ZoomMode::ZoomIn => {
+                        move_.p1 = start_arg.unwrap_or(0.0);
+                        move_.p2 = move_.p1 + span;
+                        move_.p3 = length;
+                        move_.p4 = length;
+                    }
+                    ZoomMode::ZoomOut => {
+                        move_.p1 = 0.0;
+                        move_.p2 = 0.0;
+                        move_.p3 = start_arg.unwrap_or(length - span);
+                        move_.p4 = move_.p3 + span;
+                    }
+                    ZoomMode::InOut => {
+                        move_.p1 = start_arg.unwrap_or(0.0);
+                        move_.p2 = move_.p1 + span;
+                        move_.p3 = move_.p2.max(length - span);
+                        move_.p4 = length;
+                    }
+                }
+                move_.smooth = smooth_arg.or(existing.map(|e| e.smooth)).unwrap_or(true);
+                move_.fit(length);
+                return Ok(Some(move_));
+            }
+            let Some(mut cur) = existing.cloned() else {
+                return Ok(None);
+            };
+            if let Some(from_val) = from_val {
+                cur.from = from_val;
+            }
+            if let Some(smooth_arg) = smooth_arg {
+                cur.smooth = smooth_arg;
+            }
+            if sec_arg.is_some() || start_arg.is_some() {
+                let cap = if cur.mode == ZoomMode::InOut {
+                    length / 2.0
+                } else {
+                    length
+                };
+                let span = match sec_arg {
+                    Some(s) => s.max(0.05).min(cap),
+                    None => {
+                        if cur.mode == ZoomMode::ZoomOut {
+                            cur.p4 - cur.p3
+                        } else {
+                            cur.p2 - cur.p1
+                        }
+                    }
+                };
+                match cur.mode {
+                    ZoomMode::ZoomIn => {
+                        cur.p1 = start_arg.unwrap_or(cur.p1);
+                        cur.p2 = cur.p1 + span;
+                        cur.p3 = length;
+                        cur.p4 = length;
+                    }
+                    ZoomMode::ZoomOut => {
+                        cur.p1 = 0.0;
+                        cur.p2 = 0.0;
+                        cur.p3 = start_arg.unwrap_or(length - span);
+                        cur.p4 = cur.p3 + span;
+                    }
+                    ZoomMode::InOut => {
+                        cur.p1 = start_arg.unwrap_or(cur.p1);
+                        cur.p2 = cur.p1 + span;
+                        cur.p3 = cur.p2.max(length - span);
+                        cur.p4 = length;
+                    }
+                }
+                cur.fit(length);
+            }
+            Ok(Some(cur))
+        };
+        tf.x_move = parse_axis(args, "x", "from_focus_x", tf.x_move.as_ref())?;
+        tf.y_move = parse_axis(args, "y", "from_focus_y", tf.y_move.as_ref())?;
+        tf.clamp_offsets();
+        let set = tf;
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Transform", |project| {
+            let clip = project
+                .clips
+                .iter_mut()
+                .find(|c| c.id == id)
+                .ok_or_else(|| ToolError::new(format!("clip {} disappeared", uuid_string(id))))?;
+            clip.transform = if set.is_identity() {
+                None
+            } else {
+                Some(set.clone())
+            };
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clips".into(), json!(self.clips_json(&[id])));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
     // ---- Shared argument helpers -------------------------------------------
 
     fn clip_arg(&self, args: &Args<'_>, key: &str) -> Result<ClipId, ToolError> {
@@ -2456,6 +3842,138 @@ fn tint_str(tint: MarkerTint) -> &'static str {
         MarkerTint::Purple => "purple",
         MarkerTint::Red => "red",
     }
+}
+
+/// Rejects arguments the tool's JSON Schema does not declare, instead of
+/// silently dropping them (a client sending `{zoom: "in"}` to a tool that
+/// does not know `zoom` must be told, not get a fake success).
+fn validate_known_args(
+    name: &str,
+    canonical: &str,
+    args: &Map<String, Value>,
+) -> Result<(), ToolError> {
+    let defs = crate::tools::definitions();
+    let def = defs
+        .iter()
+        .find(|def| def.get("name").and_then(Value::as_str) == Some(name))
+        .or_else(|| {
+            defs.iter()
+                .find(|def| def.get("name").and_then(Value::as_str) == Some(canonical))
+        });
+    let Some(props) = def
+        .and_then(|def| def.get("inputSchema"))
+        .and_then(|schema| schema.get("properties"))
+        .and_then(Value::as_object)
+    else {
+        return Ok(());
+    };
+    for key in args.keys() {
+        if !props.contains_key(key) {
+            let allowed: Vec<&str> = props.keys().map(String::as_str).collect();
+            return Err(ToolError::new(format!(
+                "unknown argument `{key}` for tool `{name}`; allowed arguments: {}",
+                if allowed.is_empty() {
+                    "(none)".to_string()
+                } else {
+                    allowed.join(", ")
+                }
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn reject_unknown_keys(
+    object: &Map<String, Value>,
+    allowed: &[&str],
+    what: &str,
+) -> Result<(), ToolError> {
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(ToolError::new(format!(
+                "unknown field `{key}` in {what}; allowed: {}",
+                allowed.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Whether an effect value asks to take the effect off (`false`, `null`, or
+/// `{"remove": true}`).
+fn effect_removed(value: &Value, what: &str) -> Result<bool, ToolError> {
+    match value {
+        Value::Bool(false) | Value::Null => Ok(true),
+        Value::Bool(true) => Ok(false),
+        Value::Object(object) => match object.get("remove") {
+            Some(Value::Bool(true)) => Ok(true),
+            None | Some(Value::Bool(false)) => Ok(false),
+            Some(_) => Err(ToolError::new(format!(
+                "{what}.remove must be true or false"
+            ))),
+        },
+        _ => Err(ToolError::new(format!(
+            "{what} must be an object (or false / {{remove: true}} to take it off)"
+        ))),
+    }
+}
+
+/// The object of an effect value, rejecting unknown fields; `None` for
+/// `true`/`null`/`false` (the caller creates a default effect for `true`).
+fn effect_object<'a>(
+    value: &'a Value,
+    what: &str,
+    allowed: &[&str],
+) -> Result<Option<&'a Map<String, Value>>, ToolError> {
+    match value {
+        Value::Bool(_) | Value::Null => Ok(None),
+        Value::Object(object) => {
+            reject_unknown_keys(object, allowed, what)?;
+            Ok(Some(object))
+        }
+        _ => Err(ToolError::new(format!("{what} must be an object"))),
+    }
+}
+
+/// Validates a `set_grade` look: a built-in look name, `"none"` (clears it),
+/// or an existing readable `.cube` file path.
+fn validate_look(raw: &str) -> Result<Option<String>, ToolError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    if editroom_project::grade::is_built_in_look(trimmed) {
+        return Ok(Some(trimmed.to_string()));
+    }
+    let path = expand_tilde(trimmed);
+    if path
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .ends_with(".cube")
+    {
+        if !path.is_file() {
+            return Err(ToolError::new(format!("No file at {}.", path.display())));
+        }
+        let text = fs::read_to_string(&path)
+            .map_err(|error| ToolError::new(format!("Cannot read {}: {error}", path.display())))?;
+        let readable = text.lines().any(|line| {
+            let line = line.trim();
+            line.starts_with("LUT_3D_SIZE") || line.starts_with("LUT_1D_SIZE")
+        });
+        if !readable {
+            return Err(ToolError::new(format!(
+                "{} isn't a 3D .cube LUT Editroom can read (it needs a LUT_3D_SIZE line and that many³ rows of three numbers).",
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            )));
+        }
+        let absolute_path = absolute(&path).map_err(ToolError::new)?;
+        return Ok(Some(absolute_path.display().to_string()));
+    }
+    Err(ToolError::new(format!(
+        "No look called {trimmed}. list_looks has the built-in ones."
+    )))
 }
 
 fn parse_clip_kind(raw: &str) -> Result<ClipKind, ToolError> {
@@ -2676,10 +4194,36 @@ fn clip_json(project: &Project, clip: &Clip) -> Value {
     if clip.fade_out > 0.0 {
         object.insert("fade_out".into(), json!(round3(clip.fade_out)));
     }
-    if let Some(transition) = clip.other.get("transitionIn")
+    if let Some(transition) = &clip.transition_in {
+        object.insert(
+            "transition_in".into(),
+            serde_json::to_value(transition).unwrap_or(Value::Null),
+        );
+    } else if let Some(transition) = clip.other.get("transitionIn")
         && !transition.is_null()
     {
         object.insert("transition_in".into(), transition.clone());
+    }
+    if let Some(grade) = &clip.grade {
+        object.insert(
+            "grade".into(),
+            serde_json::to_value(grade).unwrap_or(Value::Null),
+        );
+    }
+    if let Some(transform) = &clip.transform {
+        object.insert(
+            "transform".into(),
+            serde_json::to_value(transform).unwrap_or(Value::Null),
+        );
+    }
+    if clip.freeze == Some(true) {
+        object.insert("freeze_frame".into(), json!(true));
+    }
+    if clip.reversed == Some(true) {
+        object.insert("reversed".into(), json!(true));
+    }
+    if clip.kind == ClipKind::Text {
+        object.insert("text".into(), json!(clip.text.string));
     }
     Value::Object(object)
 }
@@ -2812,6 +4356,12 @@ fn is_mutating(name: &str) -> bool {
             | "add_transition"
             | "set_transition"
             | "set_speed"
+            | "set_speed_ramp"
+            | "reverse_clip"
+            | "add_track"
+            | "set_sequence"
+            | "set_effects"
+            | "set_transform"
             | "undo"
             | "redo"
             | "history"

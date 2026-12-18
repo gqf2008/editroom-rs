@@ -330,7 +330,11 @@ fn run_export(
     let render_options = RenderExportOptions {
         ffmpeg: Some(ffmpeg.clone()),
         encoder: None,
+        audio_encoder: None,
         container: RenderContainer::Mp4,
+        audio: None,
+        range: None,
+        reframe: None,
         overwrite: true,
         protected_paths: protected,
     };

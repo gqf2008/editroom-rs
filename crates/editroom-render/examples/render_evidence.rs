@@ -245,10 +245,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = out_dir.join("composed_export.mp4");
     let options = ExportOptions {
         ffmpeg: Some(ffmpeg.clone()),
-        encoder: None,
         container: Container::Mp4,
         overwrite: true,
-        protected_paths: Vec::new(),
+        ..ExportOptions::default()
     };
     let cancel = AtomicBool::new(false);
     let mut provider = MediaProvider::new(Some(ffmpeg.clone()));

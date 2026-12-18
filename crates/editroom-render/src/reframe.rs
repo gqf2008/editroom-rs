@@ -180,6 +180,78 @@ pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame {
     out
 }
 
+/// Reframes `src` to a `width × height` output by scaling it to cover the
+/// output and taking an output-sized window around `(center_x, center_y)` in
+/// the scaled canvas (0…1; clamped to the canvas). This is the original
+/// `ExportSettings.reframe` / `CompositionBuilder` crop maths and matches
+/// `editroom_export::Reframe::canvas_and_offset`. Bilinear sampling with edge
+/// clamping; an invalid output size yields an empty frame.
+pub fn reframe_centered(
+    src: &Frame,
+    width: u32,
+    height: u32,
+    center_x: f64,
+    center_y: f64,
+) -> Frame {
+    if checked_bgra_len(width, height).is_none() {
+        return Frame {
+            width: 0,
+            height: 0,
+            data: Vec::new(),
+        };
+    }
+    if width == src.width && height == src.height {
+        return src.clone();
+    }
+    let mut out = Frame::filled(width, height, Rgba::BLACK);
+    if src.width == 0 || src.height == 0 {
+        return out;
+    }
+    let sw = src.width as f32;
+    let sh = src.height as f32;
+    let scale = (width as f32 / sw).max(height as f32 / sh);
+    let scaled_w = sw * scale;
+    let scaled_h = sh * scale;
+    let cx = if center_x.is_finite() {
+        center_x.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let cy = if center_y.is_finite() {
+        center_y.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let ox =
+        (cx as f32 * scaled_w - width as f32 / 2.0).clamp(0.0, (scaled_w - width as f32).max(0.0));
+    let oy = (cy as f32 * scaled_h - height as f32 / 2.0)
+        .clamp(0.0, (scaled_h - height as f32).max(0.0));
+    for y in 0..height {
+        for x in 0..width {
+            let sx = (ox + x as f32 + 0.5) / scale;
+            let sy = (oy + y as f32 + 0.5) / scale;
+            if sx < 0.0 || sy < 0.0 || sx >= src.width as f32 || sy >= src.height as f32 {
+                continue;
+            }
+            let sample = src.sample_bilinear(sx, sy);
+            if sample.a <= 0.0 {
+                continue;
+            }
+            out.set(
+                x,
+                y,
+                crate::blend::composite_pixel(
+                    Rgba::BLACK,
+                    sample,
+                    1.0,
+                    crate::blend::BlendMode::Normal,
+                ),
+            );
+        }
+    }
+    out
+}
+
 /// Scales a frame to a new size using `fit` placement (letterbox with black
 /// or fill-crop), i.e. [`reframe`] with a black background.
 pub fn scale_to_fit(src: &Frame, width: u32, height: u32, fit: FitMode) -> Frame {
@@ -358,5 +430,34 @@ mod tests {
         let f = fit_placement(1920, 1080, 1080, 1920, FitMode::Fill);
         assert!((f.height - 1920.0).abs() < 1e-3);
         assert!(f.left < 0.0, "fill overflows horizontally");
+    }
+
+    #[test]
+    fn reframe_centered_covers_and_crops_around_the_center() {
+        // 64x16 red/green halves into a 16x16 square (cover): the middle of
+        // the 64-wide picture is kept, left/right cropped away.
+        let mut src = Frame::filled(64, 16, Rgba::new(1.0, 0.0, 0.0, 1.0));
+        for y in 0..16 {
+            for x in 32..64 {
+                src.set(x, y, Rgba::new(0.0, 1.0, 0.0, 1.0));
+            }
+        }
+        // Centred window covers x = 24..40 of the source: left half red,
+        // right half green (the boundary at x=32 lands in the middle).
+        let out = reframe_centered(&src, 16, 16, 0.5, 0.5);
+        assert_eq!((out.width, out.height), (16, 16));
+        assert!(close(out.get(2, 8).r, 1.0) || close(out.get(2, 8).g, 1.0));
+        // Center shifted to the far left keeps only red; far right only green.
+        let left = reframe_centered(&src, 16, 16, 0.0, 0.5);
+        assert!(left.get(14, 8).r > 0.9 && left.get(14, 8).g < 0.1);
+        let right = reframe_centered(&src, 16, 16, 1.0, 0.5);
+        assert!(right.get(1, 8).g > 0.9 && right.get(1, 8).r < 0.1);
+        // Identity size and uniform colour is exact (fast path).
+        let flat = Frame::filled(8, 8, Rgba::new(0.2, 0.4, 0.6, 1.0));
+        let same = reframe_centered(&flat, 8, 8, 0.5, 0.5);
+        assert_eq!(same, flat);
+        // Invalid sizes yield an empty frame.
+        let bad = reframe_centered(&flat, 0, 8, 0.5, 0.5);
+        assert_eq!((bad.width, bad.height), (0, 0));
     }
 }

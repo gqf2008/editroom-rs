@@ -1,6 +1,8 @@
 //! Composed export: render every frame with the CPU [`Compositor`] and pipe
-//! raw BGRA frames into an `ffmpeg` subprocess that encodes H.264 into mp4
-//! or mov (no audio track; audio is mixed and merged by the audio pipeline).
+//! raw BGRA frames into an `ffmpeg` subprocess that encodes them into mp4,
+//! mov, mkv (H.264) or webm (VP9/VP8). An optional pre-mixed 32-bit float WAV
+//! (rendered by `editroom-export`'s DSP audio stage) is muxed as the audio
+//! stream; frames can be reframed to another output size at the same time.
 //!
 //! Process discipline, as `editroom-export` does it:
 //! - the output is written to a fresh temporary file beside the destination
@@ -17,11 +19,12 @@
 //! - ffmpeg's stderr is drained on its own thread so a chatty encoder cannot
 //!   wedge the pipe; the error message carries what ffmpeg said.
 //!
-//! Encoder selection: `editroom-export`'s private helper picks
-//! `h264_videotoolbox` then `libx264` (`plan.rs:537–563`); this crate mirrors
-//! that preference but inserts LGPL `libopenh264` before the GPL `libx264`
-//! fallback: `h264_videotoolbox` → `libopenh264` → `libx264`. The crate never
-//! links FFmpeg or any encoder itself; ffmpeg is a subprocess.
+//! Encoder selection for H.264 containers: `h264_videotoolbox` then
+//! `libopenh264` (BSD), and nothing else — the GPL `libx264`/`libx265` and
+//! `x265` encoders are never auto-selected (a machine that has neither h264
+//! encoder fails with `Unsupported`). WebM uses `libvpx-vp9` → `libvpx` and
+//! `libopus` → `opus` → `libvorbis` → `vorbis`. The crate never links FFmpeg
+//! or any encoder itself; ffmpeg is a subprocess.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -118,7 +121,7 @@ fn run_with_timeout(
     Ok((status, stdout, stderr))
 }
 
-fn query_encoders(ffmpeg: &Path, timeout: Duration) -> Result<Vec<String>> {
+fn query_encoders(ffmpeg: &Path, timeout: Duration, kind: char) -> Result<Vec<String>> {
     let (status, stdout, stderr) =
         run_with_timeout(ffmpeg, &["-hide_banner", "-encoders"], timeout)?;
     if !status.success() {
@@ -133,7 +136,7 @@ fn query_encoders(ffmpeg: &Path, timeout: Duration) -> Result<Vec<String>> {
         let mut fields = line.split_whitespace();
         if let (Some(flags), Some(name)) = (fields.next(), fields.next())
             && flags.len() == 6
-            && flags.starts_with('V')
+            && flags.starts_with(kind)
         {
             names.push(name.to_string());
         }
@@ -141,13 +144,18 @@ fn query_encoders(ffmpeg: &Path, timeout: Duration) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// Lists the encoders the given ffmpeg has (first word of each `-encoders`
-/// line after the flag field), bounded by a timeout.
+/// Lists the video encoders the given ffmpeg has (first word of each
+/// `-encoders` line after the flag field), bounded by a timeout.
 pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>> {
-    query_encoders(ffmpeg, ENCODER_QUERY_TIMEOUT)
+    query_encoders(ffmpeg, ENCODER_QUERY_TIMEOUT, 'V')
 }
 
-/// The encoder arguments for one encoder name.
+/// Lists the audio encoders the given ffmpeg has, bounded by a timeout.
+pub fn available_audio_encoders(ffmpeg: &Path) -> Result<Vec<String>> {
+    query_encoders(ffmpeg, ENCODER_QUERY_TIMEOUT, 'A')
+}
+
+/// The encoder arguments for one video encoder name.
 fn encoder_args(name: &str) -> Vec<&'static str> {
     match name {
         "h264_videotoolbox" => vec![
@@ -166,18 +174,53 @@ fn encoder_args(name: &str) -> Vec<&'static str> {
             "-pix_fmt",
             "yuv420p",
         ],
-        "libx264" => vec![
-            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+        "libvpx-vp9" => vec![
+            "-c:v",
+            "libvpx-vp9",
+            "-b:v",
+            "0",
+            "-crf",
+            "32",
+            "-pix_fmt",
+            "yuv420p",
         ],
+        "libvpx" => vec!["-c:v", "libvpx", "-b:v", "6000000", "-pix_fmt", "yuv420p"],
         _ => vec!["-pix_fmt", "yuv420p"],
     }
 }
 
+fn encoder_args_for(name: &str, container: Container) -> Result<Vec<String>> {
+    let allowed = if container.is_webm() {
+        ["libvpx-vp9", "libvpx"].as_slice()
+    } else {
+        ["h264_videotoolbox", "libopenh264"].as_slice()
+    };
+    if !allowed.contains(&name) {
+        return Err(RenderError::Export(format!(
+            "encoder {name} is not allowed for {} (allowed: {})",
+            container.extension(),
+            allowed.join(", ")
+        )));
+    }
+    Ok(encoder_args(name).into_iter().map(str::to_string).collect())
+}
+
 /// Picks the video encoder: the explicit `preferred` name when given (must
-/// be available), else `h264_videotoolbox` → `libopenh264` → `libx264`.
-pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)> {
+/// be available and allowed for `container`), else `h264_videotoolbox` →
+/// `libopenh264` for mp4/mov/mkv and `libvpx-vp9` → `libvpx` for webm.
+/// GPL encoders (libx264/libx265/x265) are never selected.
+pub fn select_encoder_for(
+    ffmpeg: &Path,
+    container: Container,
+    preferred: Option<&str>,
+) -> Result<(String, Vec<String>)> {
     let available = available_encoders(ffmpeg)?;
     let choose = |name: &str| available.iter().any(|e| e == name);
+    let order: &[&str] = if container.is_webm() {
+        &["libvpx-vp9", "libvpx"]
+    } else {
+        &["h264_videotoolbox", "libopenh264"]
+    };
     let encoder = match preferred {
         Some(name) => {
             if !choose(name) {
@@ -188,21 +231,101 @@ pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String,
             }
             name.to_string()
         }
-        None => ["h264_videotoolbox", "libopenh264", "libx264"]
-            .into_iter()
+        None => order
+            .iter()
+            .copied()
             .find(|name| choose(name))
             .ok_or_else(|| {
                 RenderError::Export(format!(
-                    "{} has none of h264_videotoolbox, libopenh264 or libx264",
-                    ffmpeg.display()
+                    "{} has none of {} for {} (GPL encoders are not used)",
+                    ffmpeg.display(),
+                    order.join(", "),
+                    container.extension()
                 ))
             })?
             .to_string(),
     };
-    let args = encoder_args(&encoder)
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+    let args = encoder_args_for(&encoder, container)?;
+    Ok((encoder, args))
+}
+
+/// Picks a video encoder for the default H.264 containers (mp4/mov/mkv):
+/// `h264_videotoolbox` → `libopenh264`, else an error.
+pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)> {
+    select_encoder_for(ffmpeg, Container::Mp4, preferred)
+}
+
+fn audio_encoder_args(name: &str) -> Vec<String> {
+    let bitrate = match name {
+        "aac" => "192k",
+        "libopus" | "opus" => "128k",
+        "libvorbis" | "vorbis" => "160k",
+        _ => return Vec::new(),
+    };
+    vec![
+        "-c:a".into(),
+        name.to_string(),
+        "-b:a".into(),
+        bitrate.into(),
+    ]
+}
+
+fn audio_encoder_args_for(name: &str, container: Container) -> Result<Vec<String>> {
+    let allowed = if container.is_webm() {
+        ["libopus", "opus", "libvorbis", "vorbis"].as_slice()
+    } else {
+        ["aac"].as_slice()
+    };
+    if !allowed.contains(&name) {
+        return Err(RenderError::Export(format!(
+            "audio encoder {name} is not allowed for {} (allowed: {})",
+            container.extension(),
+            allowed.join(", ")
+        )));
+    }
+    Ok(audio_encoder_args(name))
+}
+
+/// Picks an audio encoder for a container: the explicit `preferred` name when
+/// given, else `aac` for mp4/mov/mkv and `libopus` → `opus` → `libvorbis` →
+/// `vorbis` for webm.
+pub fn select_audio_encoder(
+    ffmpeg: &Path,
+    container: Container,
+    preferred: Option<&str>,
+) -> Result<(String, Vec<String>)> {
+    let available = available_audio_encoders(ffmpeg)?;
+    let choose = |name: &str| available.iter().any(|e| e == name);
+    let order: &[&str] = if container.is_webm() {
+        &["libopus", "opus", "libvorbis", "vorbis"]
+    } else {
+        &["aac"]
+    };
+    let encoder = match preferred {
+        Some(name) => {
+            if !choose(name) {
+                return Err(RenderError::Export(format!(
+                    "requested audio encoder {name} is not available in {}",
+                    ffmpeg.display()
+                )));
+            }
+            name.to_string()
+        }
+        None => order
+            .iter()
+            .copied()
+            .find(|name| choose(name))
+            .ok_or_else(|| {
+                RenderError::Export(format!(
+                    "{} has none of {} for {} audio",
+                    ffmpeg.display(),
+                    order.join(", "),
+                    container.extension()
+                ))
+            })?
+            .to_string(),
+    };
+    let args = audio_encoder_args_for(&encoder, container)?;
     Ok((encoder, args))
 }
 
@@ -305,18 +428,6 @@ fn absolute(path: &Path) -> Option<PathBuf> {
     std::path::absolute(path).ok()
 }
 
-/// Whether two paths name the same file, comparing canonical paths when both
-/// exist and absolute paths otherwise.
-fn paths_same(a: &Path, b: &Path) -> bool {
-    if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        return ca == cb;
-    }
-    match (absolute(a), absolute(b)) {
-        (Some(aa), Some(bb)) => aa == bb,
-        _ => a == b,
-    }
-}
-
 /// Composes and exports `spec` to `output`.
 ///
 /// `on_progress` runs on the calling thread after each frame is written.
@@ -339,12 +450,54 @@ pub fn export_composed(
         return Err(RenderError::Cancelled);
     }
     validate_render_spec(spec)?;
-    let total_frames = spec.total_frames();
-    if total_frames == 0 {
-        return Err(RenderError::InvalidSpec(
-            "timeline is empty (duration <= 0); nothing to export".into(),
-        ));
-    }
+    let (range_start, total_frames) = match options.range {
+        None => {
+            let total = spec.total_frames();
+            if total == 0 {
+                return Err(RenderError::InvalidSpec(
+                    "timeline is empty (duration <= 0); nothing to export".into(),
+                ));
+            }
+            (0.0, total)
+        }
+        Some((start, end)) => {
+            if !start.is_finite() || !end.is_finite() || start < 0.0 {
+                return Err(RenderError::InvalidSpec(format!(
+                    "export range {start}..{end} is not a finite non-negative range"
+                )));
+            }
+            if end <= start {
+                return Err(RenderError::InvalidSpec(
+                    "export range is empty (end <= start); nothing to export".into(),
+                ));
+            }
+            let frames = ((end - start) * spec.fps).round();
+            if !frames.is_finite() || frames < 1.0 {
+                return Err(RenderError::InvalidSpec(
+                    "export range is shorter than one frame".into(),
+                ));
+            }
+            (start, frames as u64)
+        }
+    };
+    let (out_width, out_height) = match &options.reframe {
+        Some(rf) => {
+            if !rf.center_x.is_finite() || !rf.center_y.is_finite() {
+                return Err(RenderError::InvalidSpec(format!(
+                    "reframe centre ({}, {}) is not finite",
+                    rf.center_x, rf.center_y
+                )));
+            }
+            if crate::frame::checked_bgra_len(rf.width, rf.height).is_none() {
+                return Err(RenderError::InvalidSpec(format!(
+                    "reframe output size {}x{} exceeds the frame limits",
+                    rf.width, rf.height
+                )));
+            }
+            (rf.width, rf.height)
+        }
+        None => (spec.width, spec.height),
+    };
     let ffmpeg = match &options.ffmpeg {
         Some(path) => path.clone(),
         None => editroom_export::locate_ffmpeg().ok_or_else(|| {
@@ -363,12 +516,27 @@ pub fn export_composed(
     let output_abs = absolute(output).ok_or_else(|| {
         RenderError::Export(format!("cannot resolve output path {}", output.display()))
     })?;
+    let audio_abs = match &options.audio {
+        Some(path) => {
+            let abs = absolute(path).ok_or_else(|| {
+                RenderError::Export(format!("cannot resolve audio path {}", path.display()))
+            })?;
+            if !abs.is_file() {
+                return Err(RenderError::Export(format!(
+                    "audio input {} does not exist",
+                    abs.display()
+                )));
+            }
+            Some(abs)
+        }
+        None => None,
+    };
 
     // Refuse to write over any input media or protected file (project file).
     for layer in &spec.layers {
         if let LayerSource::Media { path } = &layer.source
             && !path.is_empty()
-            && paths_same(&output_abs, Path::new(path))
+            && editroom_export::paths_same(&output_abs, Path::new(path))
         {
             return Err(RenderError::Export(format!(
                 "refusing to overwrite input media {} with the export output",
@@ -377,12 +545,19 @@ pub fn export_composed(
         }
     }
     for protected in &options.protected_paths {
-        if paths_same(&output_abs, protected) {
+        if editroom_export::paths_same(&output_abs, protected) {
             return Err(RenderError::Export(format!(
                 "refusing to overwrite protected file {} with the export output",
                 protected.display()
             )));
         }
+    }
+    if let Some(audio) = &audio_abs
+        && editroom_export::paths_same(&output_abs, audio)
+    {
+        return Err(RenderError::Export(
+            "refusing to export the output over the audio input".into(),
+        ));
     }
     if output_abs.exists() && !options.overwrite {
         return Err(RenderError::Export(format!(
@@ -392,23 +567,59 @@ pub fn export_composed(
     }
 
     let mut compositor = Compositor::new(spec.clone())?;
-    let (encoder, enc_args) = select_encoder(&ffmpeg, options.encoder.as_deref())?;
+    let (encoder, enc_args) =
+        select_encoder_for(&ffmpeg, options.container, options.encoder.as_deref())?;
+    let audio_enc = if audio_abs.is_some() {
+        Some(select_audio_encoder(
+            &ffmpeg,
+            options.container,
+            options.audio_encoder.as_deref(),
+        )?)
+    } else {
+        None
+    };
     let fps = spec.fps;
     let duration = total_frames as f64 / fps;
 
     let temp = temp_output_path(&output_abs, options.container);
     let mut temp_guard = TempGuard::new(temp.clone());
 
+    let mut args: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-y".into(),
+        "-f".into(),
+        "rawvideo".into(),
+        "-pix_fmt".into(),
+        "bgra".into(),
+        "-s".into(),
+        format!("{out_width}x{out_height}"),
+        "-r".into(),
+        fps_arg(fps),
+        "-i".into(),
+        "-".into(),
+    ];
+    if let Some(audio) = &audio_abs {
+        args.push("-i".into());
+        args.push(audio.display().to_string());
+        args.extend(["-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into()]);
+    } else {
+        args.push("-an".into());
+    }
+    args.extend(enc_args);
+    if let Some((_, audio_args)) = &audio_enc {
+        args.extend(audio_args.iter().cloned());
+    }
+    if matches!(options.container, Container::Mp4 | Container::Mov) {
+        args.extend(["-movflags".into(), "+faststart".into()]);
+    }
+    args.push(temp.display().to_string());
+
     let mut command = Command::new(&ffmpeg);
     command
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
-        .args(["-f", "rawvideo", "-pix_fmt", "bgra"])
-        .args(["-s", &format!("{}x{}", spec.width, spec.height)])
-        .args(["-r", &fps_arg(fps), "-i", "-"])
-        .arg("-an")
-        .args(&enc_args)
-        .args(["-movflags", "+faststart"])
-        .arg(&temp)
+        .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -442,8 +653,8 @@ pub fn export_composed(
             let _ = stderr_thread.join();
             return Err(RenderError::Cancelled);
         }
-        let t = frame_time(index, fps);
-        let frame = match compositor.render_frame(t, provider) {
+        let t = range_start + frame_time(index, fps);
+        let mut frame = match compositor.render_frame(t, provider) {
             Ok(frame) => frame,
             Err(error) => {
                 drop(stdin);
@@ -452,13 +663,22 @@ pub fn export_composed(
                 return Err(error);
             }
         };
-        if frame.width != spec.width || frame.height != spec.height {
+        if let Some(rf) = &options.reframe {
+            frame = crate::reframe::reframe_centered(
+                &frame,
+                rf.width,
+                rf.height,
+                rf.center_x,
+                rf.center_y,
+            );
+        }
+        if frame.width != out_width || frame.height != out_height {
             drop(stdin);
             child_guard.kill_and_reap();
             let _ = stderr_thread.join();
             return Err(RenderError::Export(format!(
-                "compositor returned {}x{} for a {}x{} export",
-                frame.width, frame.height, spec.width, spec.height
+                "compositor returned {}x{} for a {out_width}x{out_height} export",
+                frame.width, frame.height
             )));
         }
         if let Err(error) = stdin.write_all(&frame.data) {
@@ -500,11 +720,12 @@ pub fn export_composed(
         frames: written_frames,
         duration,
         fps,
-        width: spec.width,
-        height: spec.height,
+        width: out_width,
+        height: out_height,
         encoder,
         bytes,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+        command: args,
     })
 }
 
@@ -578,10 +799,7 @@ mod tests {
     fn options_for(ffmpeg: &Path) -> ExportOptions {
         ExportOptions {
             ffmpeg: Some(ffmpeg.to_path_buf()),
-            encoder: None,
-            container: Container::Mp4,
-            overwrite: false,
-            protected_paths: Vec::new(),
+            ..ExportOptions::default()
         }
     }
 
@@ -601,11 +819,32 @@ mod tests {
     }
 
     #[test]
+    fn only_allowed_encoders_are_accepted_per_container() {
+        // GPL encoders are refused outright, even when explicitly named.
+        assert!(encoder_args_for("libx264", Container::Mp4).is_err());
+        assert!(encoder_args_for("libx265", Container::Mp4).is_err());
+        assert!(encoder_args_for("x265", Container::Mp4).is_err());
+        assert!(encoder_args_for("h264_videotoolbox", Container::Mp4).is_ok());
+        assert!(encoder_args_for("libopenh264", Container::Mkv).is_ok());
+        assert!(encoder_args_for("h264_videotoolbox", Container::Webm).is_err());
+        assert!(encoder_args_for("libvpx-vp9", Container::Webm).is_ok());
+        assert!(encoder_args_for("libvpx", Container::Webm).is_ok());
+        assert!(audio_encoder_args_for("aac", Container::Mp4).is_ok());
+        assert!(audio_encoder_args_for("aac", Container::Webm).is_err());
+        assert!(audio_encoder_args_for("libopus", Container::Webm).is_ok());
+        assert!(audio_encoder_args_for("libopus", Container::Mov).is_err());
+        assert_eq!(Container::Mkv.extension(), "mkv");
+        assert_eq!(Container::Webm.extension(), "webm");
+        assert!(Container::Webm.is_webm());
+        assert!(!Container::Mp4.is_webm());
+    }
+
+    #[test]
     fn encoder_selection_prefers_videotoolbox_and_honours_explicit_choice() {
         let ffmpeg = require_ffmpeg();
         let available = available_encoders(&ffmpeg).expect("encoders");
         let (name, args) = select_encoder(&ffmpeg, None).expect("auto encoder");
-        let expected = ["h264_videotoolbox", "libopenh264", "libx264"]
+        let expected = ["h264_videotoolbox", "libopenh264"]
             .into_iter()
             .find(|n| available.iter().any(|a| a == n))
             .expect("one h264 encoder");
@@ -632,7 +871,8 @@ mod tests {
         std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").expect("write script");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let started = Instant::now();
-        let err = query_encoders(&script, Duration::from_millis(200)).expect_err("must time out");
+        let err =
+            query_encoders(&script, Duration::from_millis(200), 'V').expect_err("must time out");
         assert!(err.to_string().contains("timed out"), "{err}");
         assert!(
             started.elapsed() < Duration::from_secs(5),
@@ -931,10 +1171,7 @@ mod tests {
         let spec = tiny_spec();
         let options = ExportOptions {
             ffmpeg: Some(PathBuf::from("/nonexistent/ffmpeg")),
-            encoder: None,
-            container: Container::Mp4,
-            overwrite: false,
-            protected_paths: Vec::new(),
+            ..ExportOptions::default()
         };
         let cancel = AtomicBool::new(false);
         let err = export_composed(

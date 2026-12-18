@@ -70,6 +70,7 @@ mod audio;
 mod error;
 mod ffmpeg;
 mod options;
+mod paths;
 mod plan;
 mod run;
 
@@ -79,7 +80,8 @@ pub use audio::{
 pub use error::{ExportError, Result};
 pub use ffmpeg::{MediaSummary, StreamSummary, ffprobe, locate_ffmpeg};
 pub use options::{Container, ExportOptions, Reframe, Shape};
-pub use plan::{ExportPlan, Strategy, plan, plan_with};
+pub use paths::paths_same;
+pub use plan::{ExportPlan, Strategy, audio_render_plan, plan, plan_with};
 pub use run::{ExportProgress, ExportReport, export};
 
 /// Capability level reported by the desktop shell's Phase 0 info panel

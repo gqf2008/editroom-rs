@@ -359,6 +359,28 @@ fn export_summary(report: &editroom_editor::ExportReport, path: &Path) -> Value 
     })
 }
 
+/// Applies a plan's loudness target (stored in `project.other.loudness` by
+/// `MagicEdit::SetLoudness`) to the editor's export settings, so the
+/// composed export normalises the mix to it.
+fn apply_project_loudness(editor: &mut Editor, project: &Project) {
+    if let Some(loudness) = project.other.get("loudness") {
+        if let Some(target) = loudness
+            .get("targetLUFS")
+            .and_then(serde_json::Value::as_f64)
+            && editor.set_loudness_target(Some(target)).is_err()
+        {
+            eprintln!("editroom-magic: ignoring an invalid loudness target {target}");
+        }
+        if let Some(peak) = loudness
+            .get("truePeakDB")
+            .and_then(serde_json::Value::as_f64)
+            && editor.set_true_peak(Some(peak)).is_err()
+        {
+            eprintln!("editroom-magic: ignoring an invalid true-peak ceiling {peak}");
+        }
+    }
+}
+
 fn run_export(
     project: &Project,
     room_path: &Path,
@@ -368,7 +390,8 @@ fn run_export(
 ) -> Result<Value> {
     save_project_atomic(project, room_path)?;
     let mut editor = Editor::open(room_path)?;
-    let job = editor.start_export_with(export_path.to_path_buf(), overwrite)?;
+    apply_project_loudness(&mut editor, project);
+    let job = editor.start_composed_export_from_settings(export_path.to_path_buf(), overwrite)?;
     eprintln!(
         "editroom-magic: exporting {} ({} clips) …",
         export_path.display(),
@@ -476,7 +499,9 @@ fn run_inner(args: &[String]) -> Result<()> {
             ));
         }
         let mut editor = Editor::open(&open_path)?;
-        let job = editor.start_export_with(export_path.clone(), parsed.overwrite)?;
+        apply_project_loudness(&mut editor, &project);
+        let job =
+            editor.start_composed_export_from_settings(export_path.clone(), parsed.overwrite)?;
         eprintln!("editroom-magic: exporting {} …", export_path.display());
         let report = match job.wait() {
             Ok(report) => report.clone(),

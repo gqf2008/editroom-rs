@@ -78,6 +78,15 @@ impl TextShadow {
     }
 }
 
+/// A character range of [`TextSpec::text`] (counting every character) drawn
+/// in `color` over the base fill — the lit word of a caption.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextHighlight {
+    pub start: usize,
+    pub end: usize,
+    pub color: Rgba,
+}
+
 /// A title's text and style (`TextStyle` in the original `Project.swift:59–88`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSpec {
@@ -100,6 +109,11 @@ pub struct TextSpec {
     pub shadow: Option<TextShadow>,
     /// Extra space between letters as a percentage of the type size.
     pub tracking: f32,
+    /// Draw only the first `n` characters (the rest keep their space in the
+    /// layout, so nothing moves while a caption's words appear).
+    pub visible_chars: Option<usize>,
+    /// Colour a character range over the fill (caption active word).
+    pub highlight: Option<TextHighlight>,
 }
 
 impl Default for TextSpec {
@@ -117,6 +131,8 @@ impl Default for TextSpec {
             outline: None,
             shadow: None,
             tracking: 0.0,
+            visible_chars: None,
+            highlight: None,
         }
     }
 }
@@ -360,6 +376,7 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
         font: usize,
         id: GlyphId,
         x: f32,
+        char_index: usize,
     }
     struct Line {
         glyphs: Vec<Placed>,
@@ -373,10 +390,14 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
         .max(ascent - primary.descent())
         .max(px_size);
 
+    let mut char_cursor = 0usize;
     for line_text in spec.text.split('\n') {
         let mut glyphs = Vec::new();
         let mut x = 0.0f32;
+        let mut line_chars = 0usize;
         for ch in line_text.chars() {
+            let char_index = char_cursor + line_chars;
+            line_chars += 1;
             if ch == '\r' {
                 continue;
             }
@@ -387,9 +408,11 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
                 font: font_index,
                 id,
                 x,
+                char_index,
             });
             x += advance + tracking_px;
         }
+        char_cursor += line_chars + 1;
         let width = if glyphs.is_empty() {
             0.0
         } else {
@@ -431,7 +454,16 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
     }
 
     // Rasterise glyph coverage into one mask (max over overlapping glyphs).
+    // Characters beyond `visible_chars` keep their layout space but draw
+    // nothing; `highlight` glyphs also rasterise into a second mask drawn in
+    // the highlight colour over the fill.
     let mut fill = vec![0.0f32; mask_w * mask_h];
+    let mut highlight_fill = spec
+        .highlight
+        .as_ref()
+        .filter(|h| h.start < h.end)
+        .map(|_| vec![0.0f32; mask_w * mask_h]);
+    let visible = spec.visible_chars.unwrap_or(usize::MAX);
     for (line_index, line) in lines.iter().enumerate() {
         let baseline = pad + ascent + line_index as f32 * line_height;
         let origin_x = match spec.align {
@@ -440,6 +472,13 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
             TextAlign::Right => pad + (block_width - line.width),
         };
         for placed in &line.glyphs {
+            if placed.char_index >= visible {
+                continue;
+            }
+            let in_highlight = spec
+                .highlight
+                .as_ref()
+                .is_some_and(|h| placed.char_index >= h.start && placed.char_index < h.end);
             let font = &chain.fonts[placed.font];
             let glyph = placed
                 .id
@@ -457,8 +496,15 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
                     return;
                 }
                 let index = py as usize * mask_w + px as usize;
+                let coverage = coverage.clamp(0.0, 1.0);
                 if coverage > fill[index] {
-                    fill[index] = coverage.clamp(0.0, 1.0);
+                    fill[index] = coverage;
+                }
+                if in_highlight
+                    && let Some(mask) = highlight_fill.as_mut()
+                    && coverage > mask[index]
+                {
+                    mask[index] = coverage;
                 }
             });
         }
@@ -466,7 +512,11 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
     if synthetic_bold {
         // Fractional radii round up to at least one pixel so small text still
         // gets visible synthetic weight.
-        fill = dilate(&fill, mask_w, mask_h, bold_radius.round().max(1.0) as i32);
+        let radius = bold_radius.round().max(1.0) as i32;
+        fill = dilate(&fill, mask_w, mask_h, radius);
+        if let Some(mask) = highlight_fill.as_mut() {
+            *mask = dilate(mask, mask_w, mask_h, radius);
+        }
     }
 
     // A stroke of 2*outlineW centred on the glyph edge shows outlineW outside
@@ -520,6 +570,9 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
         draw_mask(&mut out, mask, mask_w, mask_h, left, top, outline.color);
     }
     draw_mask(&mut out, &fill, mask_w, mask_h, left, top, spec.color);
+    if let (Some(highlight), Some(mask)) = (&spec.highlight, &highlight_fill) {
+        draw_mask(&mut out, mask, mask_w, mask_h, left, top, highlight.color);
+    }
     Ok(out)
 }
 
@@ -728,6 +781,20 @@ fn text_key(spec: &TextSpec, width: u32, height: u32) -> u64 {
     spec.y.to_bits().hash(&mut hasher);
     spec.align.hash(&mut hasher);
     spec.tracking.to_bits().hash(&mut hasher);
+    spec.visible_chars.hash(&mut hasher);
+    if let Some(highlight) = &spec.highlight {
+        1u8.hash(&mut hasher);
+        highlight.start.hash(&mut hasher);
+        highlight.end.hash(&mut hasher);
+        for channel in [
+            highlight.color.r,
+            highlight.color.g,
+            highlight.color.b,
+            highlight.color.a,
+        ] {
+            channel.to_bits().hash(&mut hasher);
+        }
+    }
     if let Some(outline) = &spec.outline {
         1u8.hash(&mut hasher);
         outline.width.to_bits().hash(&mut hasher);

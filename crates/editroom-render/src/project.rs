@@ -156,6 +156,15 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
             parse_transform_and_blend(other)
         }
     };
+    // Zoom / X / Y animation comes from the typed transform; titles ignore
+    // transforms entirely.
+    let animation = if is_title {
+        None
+    } else {
+        clip.transform
+            .clone()
+            .filter(|tf| tf.zoom.is_some() || tf.x_move.is_some() || tf.y_move.is_some())
+    };
     let map_curve = |c: editroom_project::FadeCurve| match c {
         editroom_project::FadeCurve::Linear => FadeCurve::Linear,
         editroom_project::FadeCurve::EaseIn => FadeCurve::EaseIn,
@@ -201,6 +210,7 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
         source_length,
         grade,
         transform,
+        animation,
         blend,
         fit: None,
         // Clip.clampFades: fade_in <= duration, fade_out <= duration - fade_in.
