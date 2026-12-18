@@ -81,6 +81,10 @@ pub struct ClipRow {
     /// Linked to a clip of the other kind (video with its own sound), so
     /// edits hit both.
     pub linked: bool,
+    /// The link's id: every clip of one linked pair (or group) carries the
+    /// same value; `None` when the clip is linked to nothing. `linked` is
+    /// `link.is_some()` — the selection and trim rules group by this value.
+    pub link: Option<editroom_project::ClipId>,
     pub fade_in: f64,
     pub fade_out: f64,
     /// The clip's gain in dB.
@@ -144,6 +148,7 @@ pub fn snapshot(project: &Project) -> TimelineSnapshot {
                 .map(|asset| asset.name.clone())
                 .unwrap_or_default(),
             linked: clip.link_id.is_some(),
+            link: clip.link_id,
             fade_in: clip.fade_in,
             fade_out: clip.fade_out,
             gain_db: clip.gain_db,
@@ -335,6 +340,14 @@ mod tests {
             .find(|row| row.id == video_clip)
             .expect("video");
         assert!(video.linked, "the video clip is linked to its sound");
+        assert_eq!(video.link, project.clip(video_clip).expect("clip").link_id);
+        assert!(video.link.is_some());
+        let sound = snapshot
+            .clips
+            .iter()
+            .find(|row| row.link == video.link && row.id != video.id)
+            .expect("the linked partner shares the link id");
+        assert_eq!(sound.kind, ClipKind::Audio);
         assert_eq!(video.name, "a");
         assert_eq!(
             (video.start, video.duration, video.source_start),
@@ -346,6 +359,7 @@ mod tests {
             .find(|row| row.id == audio_clip)
             .expect("audio");
         assert!(!bare.linked);
+        assert_eq!(bare.link, None);
         assert_eq!(bare.end(), 4.0);
     }
 
