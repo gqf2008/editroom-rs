@@ -1,0 +1,595 @@
+//! The document session: importing, putting clips on the timeline, and every
+//! edit as one labelled undo step that sets the dirty flag.
+
+mod common;
+
+use std::path::Path;
+
+use common::{case_dir, editor_with_sequence, fixtures};
+use editroom_editor::{Edge, Editor, EditorError, TimelineTarget, TrackSwitch};
+use editroom_project::{ClipKind, EditError, MediaKind};
+
+fn labels(editor: &Editor) -> Vec<String> {
+    editor.history().labels().map(str::to_owned).collect()
+}
+
+/// The video clips on V1, earliest first.
+fn video_clips(editor: &Editor) -> Vec<editroom_project::Clip> {
+    let v1 = editor.project().video_tracks[0].id;
+    let mut clips: Vec<_> = editor
+        .project()
+        .clips
+        .iter()
+        .filter(|clip| clip.track_id == v1 && clip.kind == ClipKind::Video)
+        .cloned()
+        .collect();
+    clips.sort_by(|a, b| a.start.total_cmp(&b.start));
+    clips
+}
+
+/// An id no clip or asset has: a marker's.
+fn alien_id(editor: &mut Editor) -> editroom_project::ClipId {
+    editor.add_marker(99.0, "alien").expect("marker").id
+}
+
+#[test]
+fn import_separates_readable_files_from_unreadable_ones() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let mut editor = Editor::empty();
+    assert_eq!(editor.title(), "Untitled");
+    assert_eq!(editor.project_path(), None);
+    assert!(!editor.is_dirty());
+    assert_eq!(editor.revision(), 0);
+
+    let outcome = editor.import(&[
+        fixtures.clip1.clone(),
+        fixtures.broken.clone(),
+        fixtures.voice.clone(),
+        fixtures.clip2.clone(),
+        fixtures.clip3.clone(),
+    ]);
+
+    assert_eq!(outcome.added.len(), 4, "three clips and the voice");
+    assert_eq!(outcome.failed.len(), 1, "the broken file alone");
+    assert_eq!(outcome.failed[0].0, fixtures.broken);
+    assert!(editor.is_dirty(), "adding media is a change");
+    assert_eq!(labels(&editor), ["Import"], "the whole import is one step");
+
+    let clip = editor.project().asset(outcome.added[0]).expect("clip1");
+    assert_eq!(clip.name, "clip1");
+    assert_eq!(clip.kind, MediaKind::Video);
+    assert!(clip.has_audio);
+    assert_eq!((clip.width, clip.height), (320, 180));
+    assert!((clip.fps - 30.0).abs() < 0.01, "{}", clip.fps);
+    assert!((clip.duration - 4.0).abs() < 0.1, "{}", clip.duration);
+    assert_eq!(Path::new(&clip.path), fixtures.clip1.as_path());
+    assert!(Path::new(&clip.path).is_absolute());
+    assert_eq!(clip.relative_path, None, "stamped only on save");
+
+    let voice = editor.project().asset(outcome.added[1]).expect("voice");
+    assert_eq!(voice.kind, MediaKind::Audio);
+    assert_eq!((voice.width, voice.height, voice.fps), (0, 0, 0.0));
+    assert!((voice.duration - 3.0).abs() < 0.05, "{}", voice.duration);
+    assert!(voice.has_audio);
+
+    let library = editor.library();
+    assert_eq!(
+        library
+            .iter()
+            .map(|item| item.asset.name.as_str())
+            .collect::<Vec<_>>(),
+        ["clip1", "voice", "clip2", "clip3"],
+        "import order"
+    );
+    assert!(
+        library.iter().all(|item| item.thumb.is_none()),
+        "no poster yet"
+    );
+    assert!(
+        editor.pending_jobs() >= 3,
+        "a poster is queued for each picture: {}",
+        editor.pending_jobs()
+    );
+}
+
+#[test]
+fn importing_a_file_already_in_the_library_adds_nothing() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let mut editor = Editor::empty();
+    let first = editor.import(&[fixtures.clip1.clone(), fixtures.broken.clone()]);
+    let again = editor.import(&[fixtures.clip1.clone(), fixtures.broken.clone()]);
+    assert_eq!(again.added, first.added, "the same item, not a second one");
+    assert_eq!(again.failed.len(), 1, "the broken file is reported again");
+    assert_eq!(editor.project().assets.len(), 1);
+    assert_eq!(editor.revision(), 1, "nothing changed the second time");
+    assert_eq!(labels(&editor), ["Import"]);
+
+    let empty = editor.import(&[]);
+    assert!(empty.added.is_empty() && empty.failed.is_empty());
+    assert_eq!(editor.revision(), 1);
+}
+
+#[test]
+fn append_puts_video_on_v1_and_its_sound_on_a1() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let editor = editor_with_sequence();
+    assert_eq!(
+        labels(&editor),
+        ["Import", "Add to Timeline"],
+        "one step for the call"
+    );
+
+    let project = editor.project();
+    let v1 = project.video_tracks[0].id;
+    let a1 = project.audio_tracks[0].id;
+    assert_eq!(project.clips.len(), 7, "three linked pairs and the voice");
+
+    let videos = video_clips(&editor);
+    assert_eq!(videos.len(), 3);
+    let starts = [0.0, 4.0, 8.0];
+    let durations = [4.0, 4.0, 6.0];
+    for (index, clip) in videos.iter().enumerate() {
+        assert_eq!(clip.track_id, v1, "every picture on V1");
+        assert_eq!(
+            (clip.start, clip.duration),
+            (starts[index], durations[index])
+        );
+        assert_eq!(clip.source_start, 0.0);
+        let link = clip.link_id.expect("a clip with sound is linked");
+        let sound: Vec<_> = project
+            .clips
+            .iter()
+            .filter(|other| other.link_id == Some(link))
+            .collect();
+        assert_eq!(sound.len(), 2, "the picture and its own sound");
+        let audio = sound
+            .iter()
+            .find(|other| other.kind == ClipKind::Audio)
+            .expect("the sound");
+        assert_eq!(audio.track_id, a1, "the sound on A1");
+        assert_eq!((audio.start, audio.duration), (clip.start, clip.duration));
+        assert_eq!(audio.asset_id, clip.asset_id);
+    }
+
+    let voice: Vec<_> = project
+        .clips
+        .iter()
+        .filter(|clip| clip.kind == ClipKind::Audio && clip.link_id.is_none())
+        .collect();
+    assert_eq!(
+        voice.len(),
+        1,
+        "audio-only media goes to the audio track alone"
+    );
+    assert_eq!(voice[0].track_id, a1);
+    assert_eq!(voice[0].start, 14.0, "after the last clip on A1");
+    assert!((voice[0].duration - 3.0).abs() < 1e-9);
+
+    let snapshot = editor.timeline_snapshot();
+    assert_eq!(snapshot.clips.len(), 7);
+    assert_eq!(
+        (snapshot.width, snapshot.height, snapshot.fps),
+        (1920, 1080, 30.0)
+    );
+    assert_eq!(snapshot.duration, 17.0);
+}
+
+#[test]
+fn append_targets_tracks_by_index_and_refuses_what_is_not_there() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let mut editor = Editor::empty();
+    let imported = editor.import(&[fixtures.clip1.clone(), fixtures.voice.clone()]);
+    let alien = alien_id(&mut editor);
+    let revision = editor.revision();
+
+    assert!(
+        editor
+            .append_to_timeline(&[], TimelineTarget::default())
+            .expect("nothing")
+            .is_empty()
+    );
+    assert_eq!(
+        editor.revision(),
+        revision,
+        "appending nothing is not a change"
+    );
+
+    let error = editor
+        .append_to_timeline(&imported.added[0..1].to_vec(), TimelineTarget::new(5, 0))
+        .unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    assert_eq!(editor.revision(), revision);
+
+    let error = editor
+        .append_to_timeline(&[imported.added[0], alien], TimelineTarget::default())
+        .unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::AssetNotFound(_))),
+        "{error}"
+    );
+    assert!(editor.project().clips.is_empty(), "all or nothing");
+    assert_eq!(editor.revision(), revision);
+
+    let created = editor
+        .append_to_timeline(&imported.added, TimelineTarget::new(1, 1))
+        .expect("clips");
+    assert_eq!(created.len(), 3);
+    let project = editor.project();
+    for clip in &project.clips {
+        let (kind, index) = project.track_index(clip.track_id).expect("track");
+        assert_eq!(index, 1, "{} clips land on the second track", kind);
+    }
+}
+
+#[test]
+fn every_edit_is_one_labelled_undo_step_and_sets_the_dirty_flag() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let room = case_dir("labels").join("cut.room");
+    editor.save(&room).expect("save");
+    assert!(!editor.is_dirty());
+
+    let project = editor.project();
+    let v1 = project.video_tracks[0].id;
+    let a1 = project.audio_tracks[0].id;
+    let a2 = project.audio_tracks[1].id;
+    let videos = video_clips(&editor);
+    let (_first, second, third) = (videos[0].id, videos[1].id, videos[2].id);
+    let sound_of_first = project
+        .clips
+        .iter()
+        .find(|clip| clip.link_id == videos[0].link_id && clip.kind == ClipKind::Audio)
+        .expect("sound")
+        .id;
+
+    let pieces = editor.split_at(2.0, &[]).expect("split at playhead");
+    assert_eq!(pieces.len(), 2, "the first clip and its sound");
+    let pieces2 = editor.split(second, 6.0).expect("split");
+    assert_eq!(pieces2.len(), 2);
+    editor.trim(third, Edge::Head, 9.0).expect("trim head");
+    editor.trim(third, Edge::Tail, 12.0).expect("trim tail");
+    editor.delete(&[pieces[1]], false).expect("delete");
+    assert!(
+        editor.project().clip(pieces[0]).is_none(),
+        "lifting one of a linked pair lifts both"
+    );
+    editor.delete(&[pieces2[0]], true).expect("ripple delete");
+    let later = video_clips(&editor);
+    assert_eq!(later.last().expect("third").start, 7.0, "the gap closed");
+
+    let marker = editor.add_marker(3.0, "").expect("marker");
+    assert_eq!(marker.name, "Marker 1", "an unnamed marker is numbered");
+    editor.add_marker(5.0, "Cue").expect("marker");
+    editor.delete_marker(marker.id);
+
+    editor.set_in_point(Some(1.004));
+    editor.set_out_point(Some(9.0));
+    editor
+        .set_track_switch(a1, TrackSwitch::Muted, true)
+        .expect("mute");
+    editor
+        .set_track_switch(a2, TrackSwitch::Solo, true)
+        .expect("solo");
+    editor.set_clip_gain(sound_of_first, -6.0).expect("gain");
+    editor
+        .set_track_switch(v1, TrackSwitch::Locked, true)
+        .expect("lock");
+
+    assert!(editor.is_dirty());
+    assert_eq!(
+        labels(&editor),
+        [
+            "Import",
+            "Add to Timeline",
+            "Split at Playhead",
+            "Split",
+            "Trim",
+            "Trim",
+            "Delete",
+            "Ripple Delete",
+            "Add Marker",
+            "Add Marker",
+            "Delete Marker",
+            "Set In",
+            "Set Out",
+            "Mute Track",
+            "Solo Track",
+            "Set Gain",
+            "Lock Track",
+        ]
+    );
+
+    let project = editor.project();
+    assert_eq!(project.in_point, Some(1.0), "snapped to the frame grid");
+    assert_eq!(project.out_point, Some(9.0));
+    assert_eq!(project.markers().len(), 1);
+    assert_eq!(project.markers()[0].name, "Cue");
+    assert!(project.track(a1).expect("a1").muted);
+    assert!(project.track(a2).expect("a2").solo);
+    assert!(project.track(v1).expect("v1").locked);
+    let sound = project.clip(sound_of_first).expect("sound");
+    assert_eq!(sound.gain_db, -6.0);
+
+    // Undo everything, one step at a time, back to the saved cut.
+    let saved = editroom_project::Project::load(&room).expect("reload");
+    let mut undone = 0;
+    while editor.history().labels().count() > 2 {
+        assert!(editor.undo());
+        undone += 1;
+    }
+    assert_eq!(undone, 15, "every step after the save, one at a time");
+    assert!(
+        *editor.project() == saved,
+        "undo walks back to the saved document"
+    );
+    assert_eq!(labels(&editor), ["Import", "Add to Timeline"]);
+    assert!(editor.is_dirty(), "an undo is a change to the file on disk");
+}
+
+#[test]
+fn undo_and_redo_walk_the_steps_back_and_forth() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut bare = Editor::empty();
+    assert!(!bare.undo() && !bare.redo(), "nothing to walk yet");
+    let mut editor = editor_with_sequence();
+    let base = editor.project().clone();
+
+    let third = video_clips(&editor)[2].id;
+    editor.split_at(2.0, &[]).expect("split");
+    editor.trim(third, Edge::Tail, 10.0).expect("trim");
+    let after = editor.project().clone();
+    let final_revision = editor.revision();
+
+    assert!(editor.undo());
+    assert!(editor.undo());
+    assert!(*editor.project() == base);
+    assert_eq!(
+        editor.revision(),
+        final_revision + 2,
+        "an undo is a revision too"
+    );
+    assert_eq!(
+        editor.history().labels().count(),
+        2,
+        "import and add remain"
+    );
+    assert!(editor.redo());
+    assert!(editor.redo());
+    assert!(*editor.project() == after);
+    assert!(!editor.redo());
+
+    assert!(editor.undo());
+    editor.add_marker(1.0, "x").expect("marker");
+    assert!(
+        !editor.history().can_redo(),
+        "a new step drops the redo tail"
+    );
+    assert_eq!(
+        labels(&editor),
+        [
+            "Import",
+            "Add to Timeline",
+            "Split at Playhead",
+            "Add Marker"
+        ]
+    );
+}
+
+#[test]
+fn edits_that_change_nothing_record_no_step() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let alien = alien_id(&mut editor);
+    let revision = editor.revision();
+    let before = editor.project().clone();
+    let first = video_clips(&editor)[0].id;
+    let (v1, a1) = (
+        editor.project().video_tracks[0].id,
+        editor.project().audio_tracks[0].id,
+    );
+
+    assert!(
+        editor
+            .split_at(100.0, &[])
+            .expect("nothing under")
+            .is_empty()
+    );
+    assert!(
+        editor
+            .split(first, 0.01)
+            .expect("too near the start")
+            .is_empty()
+    );
+    editor
+        .delete(&[alien], false)
+        .expect("unknown clip is a no-op");
+    editor
+        .delete(&[alien], true)
+        .expect("unknown clip is a no-op");
+    editor.set_in_point(None);
+    editor.set_out_point(None);
+    editor.delete_marker(v1);
+    editor
+        .set_track_switch(a1, TrackSwitch::Muted, false)
+        .expect("already unmuted");
+    editor.set_in_point(Some(f64::NAN));
+    editor.set_out_point(Some(f64::INFINITY));
+
+    assert!(
+        *editor.project() == before,
+        "nothing of the above changed the document"
+    );
+    assert_eq!(editor.revision(), revision, "no change, no step");
+    assert_eq!(labels(&editor), ["Import", "Add to Timeline", "Add Marker"]);
+}
+
+#[test]
+fn refused_edits_leave_the_document_untouched() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let alien = alien_id(&mut editor);
+    let videos = video_clips(&editor);
+    let (first, third) = (videos[0].id, videos[2].id);
+    let before = editor.project().clone();
+    let revision = editor.revision();
+
+    let error = editor.trim(first, Edge::Tail, 20.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrimBeyondSource { .. })),
+        "{error}"
+    );
+    let error = editor.trim(first, Edge::Head, 3.99).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrimTooShort { .. })),
+        "{error}"
+    );
+    let error = editor.trim(first, Edge::Head, -1.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrimBeyondSource { .. })),
+        "{error}"
+    );
+    let error = editor.split(alien, 1.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::ClipNotFound(_))),
+        "{error}"
+    );
+    let error = editor.add_marker(f64::NAN, "x").unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    let error = editor.split_at(f64::NAN, &[]).unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    let error = editor.set_clip_gain(first, f64::NAN).unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    let error = editor.move_clips(&[first], 1.0).unwrap_err();
+    assert!(matches!(error, EditorError::Unimplemented(_)), "{error}");
+
+    assert!(
+        *editor.project() == before,
+        "every refusal put the document back"
+    );
+    assert_eq!(editor.revision(), revision);
+
+    // A locked track's clips can't be trimmed or changed by hand.
+    let v1 = editor.project().video_tracks[0].id;
+    editor
+        .set_track_switch(v1, TrackSwitch::Locked, true)
+        .expect("lock");
+    let locked = editor.project().clone();
+    let error = editor.trim(third, Edge::Tail, 10.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrackLocked { .. })),
+        "{error}"
+    );
+    let error = editor.set_clip_gain(third, 1.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrackLocked { .. })),
+        "{error}"
+    );
+    assert!(*editor.project() == locked);
+}
+
+#[test]
+fn markers_points_and_switches_follow_the_original() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let marker = editor.add_marker(3.0, "Cue").expect("marker");
+    assert_eq!(marker.time, 3.0);
+    let error = editor.add_marker(3.01, "too close").unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::MarkerAlreadyAt { .. })),
+        "{error}"
+    );
+    assert_eq!(
+        editor.add_marker(2.008, "").expect("marker").time,
+        2.0,
+        "nearest frame"
+    );
+
+    editor.set_out_point(Some(1.0));
+    editor.set_in_point(Some(2.0));
+    assert_eq!(
+        editor.project().out_point,
+        None,
+        "an out point at or before the in point goes"
+    );
+    assert_eq!(editor.project().in_point, Some(2.0));
+    editor.set_out_point(Some(5.0));
+    editor.set_in_point(Some(5.0));
+    assert_eq!(editor.project().in_point, Some(5.0));
+    assert_eq!(
+        editor.project().out_point,
+        None,
+        "the out point the new in point reached goes"
+    );
+
+    let (v1, a1) = (
+        editor.project().video_tracks[0].id,
+        editor.project().audio_tracks[0].id,
+    );
+    editor
+        .set_track_switch(a1, TrackSwitch::Solo, true)
+        .expect("solo");
+    assert!(editor.project().track(a1).expect("a1").solo);
+    let error = editor
+        .set_track_switch(a1, TrackSwitch::Hidden, true)
+        .unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    let error = editor
+        .set_track_switch(v1, TrackSwitch::Solo, true)
+        .unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    let error = editor
+        .set_track_switch(marker.id, TrackSwitch::Locked, true)
+        .unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrackNotFound(_))),
+        "{error}"
+    );
+    let a2 = editor.project().audio_tracks[1].id;
+    assert!(
+        !editor
+            .project()
+            .is_audible(editor.project().track(a2).expect("a2"))
+    );
+    assert_eq!(
+        labels(&editor),
+        [
+            "Import",
+            "Add to Timeline",
+            "Add Marker",
+            "Add Marker",
+            "Set Out",
+            "Set In",
+            "Set Out",
+            "Set In",
+            "Solo Track"
+        ],
+        "each change that stuck is a step; refusals are not"
+    );
+}
