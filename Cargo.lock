@@ -1439,7 +1439,8 @@ dependencies = [
 name = "editroom-export"
 version = "0.1.0"
 dependencies = [
- "editroom-media",
+ "editroom-project",
+ "serde_json",
 ]
 
 [[package]]
