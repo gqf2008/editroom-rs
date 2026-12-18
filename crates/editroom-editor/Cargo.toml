@@ -14,3 +14,4 @@ description = "GUI-free editor core for editroom-rs: the document session (proje
 editroom-project.workspace = true
 editroom-media.workspace = true
 editroom-export.workspace = true
+editroom-render.workspace = true

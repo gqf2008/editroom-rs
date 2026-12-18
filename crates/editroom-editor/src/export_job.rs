@@ -35,18 +35,43 @@ pub struct ExportJob {
 }
 
 /// What the export thread and its handles share.
-struct ExportState {
-    output: PathBuf,
+pub(crate) struct ExportState {
+    pub(crate) output: PathBuf,
     /// 0…1000, per-mille of the planned length; 1000 once finished well.
-    progress: AtomicU32,
-    cancelled: AtomicBool,
+    pub(crate) progress: AtomicU32,
+    pub(crate) cancelled: AtomicBool,
     /// Set exactly once, when the export thread is done.
-    result: OnceLock<Result<ExportReport, EditorError>>,
+    pub(crate) result: OnceLock<Result<ExportReport, EditorError>>,
     /// Signalled when `result` is set, for `wait`.
-    done: Mutex<()>,
-    done_cv: Condvar,
+    pub(crate) done: Mutex<()>,
+    pub(crate) done_cv: Condvar,
     /// The thread, for a bounded join when the editor shuts down.
-    thread: Mutex<Option<crate::jobs::Tracked>>,
+    pub(crate) thread: Mutex<Option<crate::jobs::Tracked>>,
+}
+
+impl ExportState {
+    pub(crate) fn new(output: PathBuf) -> ExportState {
+        ExportState {
+            output,
+            progress: AtomicU32::new(0),
+            cancelled: AtomicBool::new(false),
+            result: OnceLock::new(),
+            done: Mutex::new(()),
+            done_cv: Condvar::new(),
+            thread: Mutex::new(None),
+        }
+    }
+
+    /// Records the outcome, bumps progress to done on success and wakes
+    /// `wait`.
+    pub(crate) fn finish(&self, outcome: Result<ExportReport, EditorError>) {
+        if outcome.is_ok() {
+            self.progress.store(1000, Ordering::SeqCst);
+        }
+        let _ = self.result.set(outcome);
+        drop(self.done.lock());
+        self.done_cv.notify_all();
+    }
 }
 
 impl std::fmt::Debug for ExportJob {
@@ -61,6 +86,11 @@ impl std::fmt::Debug for ExportJob {
 }
 
 impl ExportJob {
+    /// Wraps a shared state (used by the composed export path).
+    pub(crate) fn from_state(state: Arc<ExportState>) -> ExportJob {
+        ExportJob { state }
+    }
+
     /// The file being written.
     pub fn output(&self) -> &Path {
         &self.state.output

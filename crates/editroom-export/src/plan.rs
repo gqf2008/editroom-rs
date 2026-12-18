@@ -18,6 +18,7 @@
 
 use std::path::Path;
 
+use editroom_audio::fade::FadeCurve;
 use editroom_project::{Clip, ClipKind, Project};
 
 use crate::audio::{
@@ -972,16 +973,46 @@ fn build_audio_plan(
                 if let Some(why) = unsupported_effects(clip) {
                     return Err(unsupported_clip(clip.id, why));
                 }
-                let eq = clip.other.get("eq").and_then(parse_equalizer);
+                let eq = clip
+                    .eq
+                    .as_ref()
+                    .map(|e| {
+                        editroom_audio::Equalizer {
+                            on: e.on,
+                            cut_rumble: e.cut_rumble,
+                            bass: e.bass,
+                            mid: e.mid,
+                            treble: e.treble,
+                        }
+                        .clamped()
+                    })
+                    .filter(editroom_audio::Equalizer::active)
+                    .or_else(|| clip.other.get("eq").and_then(parse_equalizer));
                 if eq.is_some() {
                     any_eq = true;
                 }
-                let fade_in_curve = parse_fade_curve(clip.other.get("fadeInCurve"));
-                let fade_out_curve = parse_fade_curve(clip.other.get("fadeOutCurve"));
-                let voice_isolation = clip
-                    .other
-                    .get("voiceIsolation")
-                    .and_then(parse_voice_isolation);
+                let map_curve = |c: editroom_project::FadeCurve| match c {
+                    editroom_project::FadeCurve::Linear => FadeCurve::Linear,
+                    editroom_project::FadeCurve::EaseIn => FadeCurve::EaseIn,
+                    editroom_project::FadeCurve::EaseOut => FadeCurve::EaseOut,
+                    editroom_project::FadeCurve::Smooth => FadeCurve::Smooth,
+                };
+                let fade_in_curve = clip
+                    .fade_in_curve
+                    .map(map_curve)
+                    .unwrap_or_else(|| parse_fade_curve(clip.other.get("fadeInCurve")));
+                let fade_out_curve = clip
+                    .fade_out_curve
+                    .map(map_curve)
+                    .unwrap_or_else(|| parse_fade_curve(clip.other.get("fadeOutCurve")));
+                let voice_isolation = match &clip.voice_isolation {
+                    Some(v) if v.on => Some(v.amount.clamp(0.0, 100.0)),
+                    Some(_) => None,
+                    None => clip
+                        .other
+                        .get("voiceIsolation")
+                        .and_then(parse_voice_isolation),
+                };
                 if voice_isolation.is_some() {
                     any_voice = true;
                 }
@@ -1077,6 +1108,65 @@ fn build_audio_plan(
         force_limit: any_eq,
         tracks: tracks_plan,
     }))
+}
+
+/// Builds the DSP audio mix plan for `project` over `range` (when `None`,
+/// the project's in/out points or the whole timeline) without the video
+/// graph: the composed export path (render video + mix audio separately) uses
+/// this to render the WAV it hands to ffmpeg. Validates the loudness/peak
+/// options as `plan_with` does and returns the plan (`None` when there is no
+/// audible audio in range or `include_audio` is false) with its notes.
+pub fn audio_render_plan(
+    project: &Project,
+    options: &ExportOptions,
+    range: Option<(f64, f64)>,
+) -> Result<(Option<AudioRenderPlan>, Vec<String>)> {
+    if project.fps <= 0.0 {
+        return Err(ExportError::Unsupported(format!(
+            "project fps is {} (must be positive)",
+            num(project.fps)
+        )));
+    }
+    if project.width == 0 || project.height == 0 {
+        return Err(ExportError::Unsupported(format!(
+            "project frame size is {}x{} (must be positive)",
+            project.width, project.height
+        )));
+    }
+    if let Some(target) = options.loudness_lufs
+        && (!target.is_finite() || !(-70.0..=0.0).contains(&target))
+    {
+        return Err(ExportError::Unsupported(format!(
+            "loudness target {target} LUFS is outside the measurable range (−70…0)"
+        )));
+    }
+    if let Some(ceiling) = options.true_peak_db
+        && (!ceiling.is_finite() || ceiling > 0.0)
+    {
+        return Err(ExportError::Unsupported(format!(
+            "true-peak ceiling {ceiling} dBTP must be finite and at most 0 dBTP"
+        )));
+    }
+    let range = range.unwrap_or((
+        project.in_point.unwrap_or(0.0).max(0.0),
+        project.out_point.unwrap_or_else(|| project.duration()),
+    ));
+    if !range.0.is_finite() || !range.1.is_finite() || range.1 <= range.0 {
+        return Err(ExportError::Unsupported(
+            "nothing to mix: the audio range is empty".into(),
+        ));
+    }
+    let total = range.1 - range.0;
+    let mut notes = Vec::new();
+    if !options.include_audio {
+        notes.push("audio excluded by the export options: the export is silent".into());
+        return Ok((None, notes));
+    }
+    let plan = build_audio_plan(project, range, total, options, &mut notes)?;
+    if plan.is_none() {
+        notes.push("no audio clips in range: the export is silent".into());
+    }
+    Ok((plan, notes))
 }
 
 /// The `plan_with` re-encode: video clips laid out in sequence at the

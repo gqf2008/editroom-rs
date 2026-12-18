@@ -1485,6 +1485,7 @@ dependencies = [
  "editroom-export",
  "editroom-media",
  "editroom-project",
+ "editroom-render",
 ]
 
 [[package]]

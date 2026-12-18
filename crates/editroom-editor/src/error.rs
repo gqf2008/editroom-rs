@@ -13,6 +13,8 @@ pub enum EditorError {
     Media(editroom_media::Error),
     /// Planning or running an export failed.
     Export(editroom_export::ExportError),
+    /// Compositing a preview frame (or a composed export) failed.
+    Render(editroom_render::RenderError),
     /// The request can't be honoured by this phase or by this file (an
     /// image asked for a waveform, a clip that plays no media, …). The
     /// message says what and why.
@@ -32,6 +34,7 @@ impl fmt::Display for EditorError {
             EditorError::Edit(error) => fmt::Display::fmt(error, f),
             EditorError::Media(error) => fmt::Display::fmt(error, f),
             EditorError::Export(error) => fmt::Display::fmt(error, f),
+            EditorError::Render(error) => fmt::Display::fmt(error, f),
             EditorError::Unsupported(why) => write!(f, "unsupported: {why}"),
             EditorError::Io(error) => fmt::Display::fmt(error, f),
             EditorError::Busy(what) => write!(f, "busy: {what}"),
@@ -46,6 +49,7 @@ impl std::error::Error for EditorError {
             EditorError::Edit(error) => Some(error),
             EditorError::Media(error) => Some(error),
             EditorError::Export(error) => Some(error),
+            EditorError::Render(error) => Some(error),
             EditorError::Io(error) => Some(error),
             EditorError::Unsupported(_) | EditorError::Busy(_) | EditorError::Unimplemented(_) => {
                 None
@@ -69,6 +73,12 @@ impl From<editroom_media::Error> for EditorError {
 impl From<editroom_export::ExportError> for EditorError {
     fn from(error: editroom_export::ExportError) -> Self {
         EditorError::Export(error)
+    }
+}
+
+impl From<editroom_render::RenderError> for EditorError {
+    fn from(error: editroom_render::RenderError) -> Self {
+        EditorError::Render(error)
     }
 }
 

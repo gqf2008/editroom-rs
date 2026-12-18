@@ -51,6 +51,7 @@ const LABEL_CLEAR_IN: &str = "Clear In";
 const LABEL_SET_OUT: &str = "Set Out";
 const LABEL_CLEAR_OUT: &str = "Clear Out";
 const LABEL_CLEAR_IN_OUT: &str = "Clear In and Out";
+const LABEL_SET_IN_OUT: &str = "Set In and Out";
 const LABEL_GAIN: &str = "Set Gain";
 const LABEL_RELINK: &str = "Relink";
 const LABEL_MOVE: &str = "Move";
@@ -188,6 +189,9 @@ pub struct Editor {
     /// Export options the render plan and exporter consume (not part of the
     /// project document, as in the original).
     pub(crate) export_settings: ExportSettings,
+    /// Cached composed-preview session (compositor + media provider), rebuilt
+    /// whenever `revision` moves.
+    pub(crate) preview: Option<crate::preview::PreviewCache>,
 }
 
 impl Editor {
@@ -211,6 +215,7 @@ impl Editor {
             copied_grade: None,
             copied_properties: None,
             export_settings: ExportSettings::default(),
+            preview: None,
         }
     }
 
@@ -628,6 +633,80 @@ impl Editor {
             Ok(())
         });
         Ok(())
+    }
+
+    /// Sets and/or clears the in and out points as **one undo step**
+    /// (original `Project.setInOut` / the MCP `set_in_out` single mutation):
+    /// `None` clears the point. Both times must be usable frame times; when
+    /// both are given the out point must be after the in point (otherwise
+    /// the call is refused and nothing changes). Crossing an existing point
+    /// with a single edge clears the other, as the separate setters do.
+    pub fn set_in_out(
+        &mut self,
+        in_point: Option<f64>,
+        out_point: Option<f64>,
+    ) -> Result<(), EditorError> {
+        for (value, what) in [(in_point, "in point"), (out_point, "out point")] {
+            if let Some(t) = value
+                && !self.valid_time(t)
+            {
+                return Err(EditorError::Unsupported(format!(
+                    "{what} is not a usable frame time ({t})"
+                )));
+            }
+        }
+        let in_snap = in_point.map(|t| self.project.snap_frame(t));
+        let out_snap = out_point.map(|t| self.project.snap_frame(t));
+        if let (Some(start), Some(end)) = (in_snap, out_snap)
+            && end <= start
+        {
+            return Err(EditorError::Unsupported(format!(
+                "out point {end} must be after the in point {start}"
+            )));
+        }
+        if in_snap.is_none() && out_snap.is_none() {
+            self.clear_in_out();
+            return Ok(());
+        }
+        self.edit(LABEL_SET_IN_OUT, |project| {
+            if let Some(t) = in_snap {
+                project.set_in_point(Some(t));
+                if project.out_point.is_some_and(|out| out <= t) {
+                    project.set_out_point(None);
+                }
+            }
+            if let Some(t) = out_snap {
+                project.set_out_point(Some(t));
+                if project.in_point.is_some_and(|inn| inn >= t) {
+                    project.set_in_point(None);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Replaces the whole project document as **one undo step** labelled
+    /// `label` (the original Magic apply path's single `model.mutate`).
+    /// The candidate is validated by serialising it first (non-finite or
+    /// out-of-range numbers are refused and nothing changes); an identical
+    /// document records no step. The revision moves, so preview caches and
+    /// views rebuild.
+    pub fn apply_project(
+        &mut self,
+        project: Project,
+        label: impl Into<String>,
+    ) -> Result<(), EditorError> {
+        project.to_json().map_err(EditorError::Edit)?;
+        let label = label.into();
+        let label = if label.trim().is_empty() {
+            "Apply Project".to_string()
+        } else {
+            label
+        };
+        self.edit(&label, |current| {
+            *current = project;
+            Ok(())
+        })
     }
 
     /// Turns one of a track's switches on or off. `Hidden` is for video

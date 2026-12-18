@@ -71,19 +71,21 @@ pub use color::{GradeParams, WheelPoint, builtin_look_names, is_builtin_look, le
 pub use compositor::{Compositor, FrameProvider, NoFrames};
 pub use error::{RenderError, Result};
 pub use export::{
-    available_encoders, compare_exported_frame, export_composed, frame_time, select_encoder,
+    available_audio_encoders, available_encoders, compare_exported_frame, export_composed,
+    frame_time, select_audio_encoder, select_encoder, select_encoder_for,
 };
 pub use frame::{Frame, Rgba, mean_abs_diff};
 pub use lut::{CubeLut, LutError, MAX_1D_SIZE, MAX_3D_SIZE};
 pub use media::{MediaProvider, decode_single_frame};
 pub use project::render_spec_from_project;
 pub use reframe::{
-    FitMode, Placement, ReframeSpec, fit_placement, parse_aspect, reframe, scale_to_fit,
+    FitMode, Placement, ReframeSpec, fit_placement, parse_aspect, reframe, reframe_centered,
+    scale_to_fit,
 };
 pub use source::{SourceClock, SpeedRamp};
 pub use spec::{
-    Container, ExportOptions, ExportProgress, ExportReport, LayerSource, RenderLayer, RenderSpec,
-    TransformSpec, TransitionInstance,
+    Container, ExportOptions, ExportProgress, ExportReport, LayerSource, ReframeOutput,
+    RenderLayer, RenderSpec, TransformSpec, TransitionInstance,
 };
 pub use text::{
     TextAlign, TextOutline, TextShadow, TextSpec, available_font_paths, opaque_pixel_count,

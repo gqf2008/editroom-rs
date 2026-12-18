@@ -1,0 +1,139 @@
+//! Composed preview frames: the timeline as the compositor renders it at a
+//! time `t` (grades, LUTs, transitions, overlays, text, freeze/speed/reverse),
+//! through `editroom_render::render_spec_from_project` + `Compositor`.
+//!
+//! The compositor is expensive to build (it validates the spec, loads and
+//! bakes `.cube` LUTs into 33³ tables and keeps rasterised text), so the
+//! editor holds one [`PreviewCache`] keyed by [`Editor::revision`] and
+//! rebuilds it only when the document changed. The media provider is kept
+//! with it so successive frames reuse open decoders.
+//!
+//! Cost per frame is the CPU compositor's: a 1080p graded layer takes on the
+//! order of 100–200 ms on one core (see `docs/evidence/p2/render/REPORT.md`),
+//! so this is a still/scrub preview path, not a real-time playback path.
+//! One call on a changed revision also pays `Compositor::new` (LUT bake)
+//! once.
+
+use editroom_render::{Compositor, Frame, MediaProvider, render_spec_from_project};
+
+use crate::Editor;
+use crate::error::EditorError;
+
+/// One composed preview frame: BGRA8, straight alpha, rows tightly packed —
+/// the same layout as [`editroom_media::BgraFrame`] and the compositor's
+/// [`Frame`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreviewFrame {
+    pub width: u32,
+    pub height: u32,
+    /// `width * height * 4` bytes in B, G, R, A order.
+    pub data: Vec<u8>,
+}
+
+impl PreviewFrame {
+    /// Converts to the media crate's display frame type (timestamp `t`).
+    pub fn to_bgra_frame(&self, t: f64) -> editroom_media::BgraFrame {
+        let pts =
+            std::time::Duration::try_from_secs_f64(t.max(0.0)).unwrap_or(std::time::Duration::ZERO);
+        editroom_media::BgraFrame {
+            width: self.width,
+            height: self.height,
+            data: self.data.clone(),
+            pts,
+        }
+    }
+
+    /// The mean absolute per-channel difference (0…255) between two frames
+    /// of the same size; `None` when their sizes differ.
+    pub fn mean_abs_diff(&self, other: &PreviewFrame) -> Option<f64> {
+        if self.width != other.width
+            || self.height != other.height
+            || self.data.len() != other.data.len()
+            || self.data.is_empty()
+        {
+            return None;
+        }
+        let sum: u64 = self
+            .data
+            .iter()
+            .zip(&other.data)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        Some(sum as f64 / self.data.len() as f64)
+    }
+
+    fn from_render(frame: Frame) -> PreviewFrame {
+        PreviewFrame {
+            width: frame.width,
+            height: frame.height,
+            data: frame.data,
+        }
+    }
+}
+
+/// The cached compositor and decoder set for one document revision.
+pub(crate) struct PreviewCache {
+    revision: u64,
+    compositor: Compositor,
+    provider: MediaProvider,
+}
+
+impl Editor {
+    /// Renders the composed preview at timeline time `t` (seconds): every
+    /// visible video track, its grade/LUT, transitions, overlays, titles,
+    /// freeze/speed/ramp/reversed source clocks, exactly as the composed
+    /// export renders it at the sequence size.
+    ///
+    /// The compositor and its media provider are cached on the editor and
+    /// rebuilt only when the document's revision changes (any edit or undo).
+    /// Time outside the timeline renders the background (black).
+    ///
+    /// Errors: a non-finite `t`; a project the renderer refuses (zero size,
+    /// bad numbers, an unreadable `.cube` look, a font that cannot be
+    /// rasterised); media that cannot be decoded is skipped by the renderer
+    /// and recorded in [`Editor::preview_notes`].
+    pub fn render_preview_at(&mut self, t: f64) -> Result<PreviewFrame, EditorError> {
+        if !t.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "preview time is not a number ({t})"
+            )));
+        }
+        let revision = self.revision();
+        let stale = self
+            .preview
+            .as_ref()
+            .is_none_or(|cache| cache.revision != revision);
+        if stale {
+            let spec = render_spec_from_project(&self.project)?;
+            let compositor = Compositor::new(spec)?;
+            self.preview = Some(PreviewCache {
+                revision,
+                compositor,
+                provider: MediaProvider::new(None),
+            });
+        }
+        let cache = self
+            .preview
+            .as_mut()
+            .expect("the preview cache was just built");
+        let frame = cache.compositor.render_frame(t, &mut cache.provider)?;
+        Ok(PreviewFrame::from_render(frame))
+    }
+
+    /// Non-fatal notes from the renderer's last preview build: unknown
+    /// reversed length fallbacks, undecodable media, HEVC alpha fallbacks,
+    /// empty media paths (deduplicated, bounded). Empty before the first
+    /// frame or when nothing was skipped.
+    pub fn preview_notes(&self) -> Vec<String> {
+        let Some(cache) = &self.preview else {
+            return Vec::new();
+        };
+        let mut notes: Vec<String> = cache.compositor.notes().to_vec();
+        for note in cache.provider.notes() {
+            if !notes.contains(note) {
+                notes.push(note.clone());
+            }
+        }
+        notes
+    }
+}
