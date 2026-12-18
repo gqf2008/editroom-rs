@@ -3,11 +3,22 @@
 //!
 //! The crate owns no codecs itself: it reads the project document
 //! ([`editroom_project::Project`]), decides *how* the timeline can be
-//! produced ([`plan`]), and runs the machine's `ffmpeg` binary to do it
-//! ([`export`]), reporting progress and honouring cancellation. Which
-//! encoders actually run is the user's ffmpeg's business — this crate never
-//! links FFmpeg, so the licence terms of the product are untouched by
-//! whatever the installed binary carries (`docs/ARCHITECTURE.md` §4.6, §8).
+//! produced ([`plan`], or [`plan_with`] for loudness targets, multi-track
+//! mixing, fade curves / EQ / ducking and reframed outputs), and runs the
+//! machine's `ffmpeg` binary to do the encoding ([`export`]), reporting
+//! progress and honouring cancellation. Which encoders actually run is the
+//! user's ffmpeg's business — this crate never links the user's FFmpeg
+//! binary, so the licence terms of the product are untouched by whatever
+//! the installed binary carries (`docs/ARCHITECTURE.md` §4.6, §8).
+//!
+//! `plan_with` adds a Rust DSP audio render before ffmpeg runs: clips are
+//! decoded to 48 kHz stereo through `editroom-media` (FFmpeg's LGPL
+//! libraries, dynamically linked, the same decoder playback uses) and mixed
+//! by `editroom-audio` (gains, fade curves, EQ, mute/solo, ducking, voice
+//! isolation substitute, speed resampling), measured with EBU R128 and
+//! normalised through a two-pass gain + true-peak limiter. The mixed WAV is
+//! handed to ffmpeg as the audio input alongside the video graph, which can
+//! reframe/crop the picture to 9:16, 1:1, 4:5 or any custom aspect.
 //!
 //! ```no_run
 //! use std::sync::atomic::AtomicBool;
@@ -54,14 +65,20 @@
 
 #![forbid(unsafe_code)]
 
+mod audio;
 mod error;
 mod ffmpeg;
+mod options;
 mod plan;
 mod run;
 
+pub use audio::{
+    AudioClipPlan, AudioRenderPlan, AudioRenderReport, AudioTrackPlan, render_audio, write_wav_f32,
+};
 pub use error::{ExportError, Result};
 pub use ffmpeg::{MediaSummary, StreamSummary, ffprobe, locate_ffmpeg};
-pub use plan::{ExportPlan, Strategy, plan};
+pub use options::{Container, ExportOptions, Reframe, Shape};
+pub use plan::{ExportPlan, Strategy, plan, plan_with};
 pub use run::{ExportProgress, ExportReport, export};
 
 /// Capability level reported by the desktop shell's Phase 0 info panel
