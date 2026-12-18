@@ -1,0 +1,20 @@
+=== ext4 target-dir re-run of the one case-sensitivity test (virtiofs mount artifact) ===
+time: 2026-12-18T15:43:08Z
+HEAD: d45cf943163aaffea91fdc3a4062e0e8b7a9705c (team/platform3e; source synced into the container at this commit)
+container: Ubuntu 24.04.5 LTS Linux 6.8.0-100-generic aarch64
+why: in the full test gate CARGO_TARGET_DIR is on the virtiofs mount (/Volumes/DataExt/... -> host APFS,
+     case-insensitive), so util::tests::paths_equal_is_case_sensitive_on_linux fails there; the test's
+     scratch dir follows CARGO_TARGET_DIR. Re-running the same test binary with CARGO_TARGET_DIR on the
+     container's ext4 overlay (/tmp/mcp-ext4) checks the Linux code path itself.
+
+command (inside container):
+  CARGO_TARGET_DIR=/tmp/mcp-ext4 /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/build/editroom-mcp/935f183f58326cc2/out/editroom_mcp-935f183f58326cc2 util::tests::paths_equal_is_case_sensitive_on_linux --exact
+
+--- output ---
+
+running 1 test
+test util::tests::paths_equal_is_case_sensitive_on_linux ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 60 filtered out; finished in 0.01s
+
+test_rc=0

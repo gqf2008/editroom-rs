@@ -1,0 +1,44 @@
+=== Linux X11/Xvfb window capture — 2026-12-18T23:43:20+0800 ===
+host: macOS host: macOS 27.2.1 arm64 (Mac16,12); container on colima VM: Ubuntu 24.04.5 LTS Linux 6.8.0-100-generic aarch64
+HEAD: d45cf943163aaffea91fdc3a4062e0e8b7a9705c (uncommitted files: 4)
+command: COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-xvfb-capture.sh /Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform3e/docs/evidence/p2/wave3-platform
+note: scripts/smoke.sh fails on Linux because gpui 0.3.0's Linux platform does not implement
+      Window::render_to_image ('render_to_image not implemented for this platform', exit 4).
+      This capture proves the real GPUI X11 window opens and paints under Xvfb instead.
+
+window_found=1
+--- xwininfo -root -tree (head) ---
+
+xwininfo: Window id: 0x21f (the root window) (has no name)
+
+  Root window id: 0x21f (the root window) (has no name)
+  Parent window id: 0x0 (none)
+     3 children:
+     0x200001 "editroom-rs": ()  1480x940+62+30  +62+30
+     0x200000 (has no name): ()  1x1+0+0  +0+0
+     0x400000 (has no name): ()  1x1+0+0  +0+0
+
+import_rc=0
+--- app log ---
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+[swscaler @ 0xfc7ec4250340] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0xfc7ec4270be0] No accelerated colorspace conversion found from yuv420p to bgra.
+xvfb_run_rc=0
+--- image ---
+-rw-r--r-- 1 builder builder 176843 Dec 18 15:43 /Volumes/DataExt/tmp/editroom-linux/logs/xvfb-root.png
+e66101441707663c14401fc5ec2df5d7  /Volumes/DataExt/tmp/editroom-linux/logs/xvfb-root.png
+--- signalstats ---
+lavfi.signalstats.YMIN=16
+lavfi.signalstats.YAVG=62.2293
+lavfi.signalstats.YMAX=235
+lavfi.signalstats.UAVG=127.793
+lavfi.signalstats.VAVG=126.678
+lavfi.signalstats.SATAVG=25.428
+
+--- summary ---
+window: window_found=1
+image: xvfb-root.png 1600x1000, 176843 bytes
+signalstats: YMAX=235 YAVG=62.2293 (non-blank requires YMAX >= 32)
+1600px JPEG for the record: linux-xvfb-demo.jpg (243684 bytes)
+verdict: NON-BLANK

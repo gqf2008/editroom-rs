@@ -1,0 +1,27 @@
+=== onscreen probe while session locked — 2026-12-18T21:36:06+0800 ===
+host: Mac16,12 27.2.1   (same session as the earlier attempt)
+
+--- lock state: ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - - ---
+(CGSSessionScreenIsLocked=true, CGSSessionScreenLockedTime=1797594697; other session fields redacted)
+CGSSessionScreenIsLocked present => state=locked (scripts/onscreen-capture.sh exits 1 at its lock guard)
+
+--- probe: screencapture -x /Volumes/DataExt/tmp/probe.png ---
+exit=0  bytes=106971  dims 2940x1912  md5=754cfe8faf78df248b5079e92323965d
+sips: pixelWidth 2940, pixelHeight 1912
+ffmpeg -vf signalstats,metadata=print:
+  YMIN=16 YLOW=16 YAVG=16 YHIGH=16 YMAX=16 UAVG=128 VAVG=128 SATAVG=0 HUEAVG=180
+  => every pixel is limited-range black (Y=16, chroma 128): the capture has the display's
+     dimensions but no image content while the session is locked. Not a usable screenshot.
+1600px JPEG of the probe (for the record): onscreen-probe-locked.jpg (27649 bytes)
+
+--- blocked (not measured): ---
+- scripts/onscreen-capture.sh (real editor window, non-demo) -> blocked: session locked
+- real onscreen present fps (spike A realtime/max/upload; spike B live) -> blocked: session locked
+- audible output-device-clock A/V sync (spike B live / non-silent player) -> blocked: session locked
+audio output device visible in this session (system_profiler SPAudioDataType):
+  MacBook Air扬声器 — Default Output Device: Yes, 48000 Hz, 2 ch, Transport: Built-in
+
+--- rerun when unlocked (ioreg must NOT show CGSSessionScreenIsLocked) ---
+  scripts/onscreen-capture.sh docs/evidence/p2/wave3-platform/screens
+  spikes/a-video-to-gpui/run_all.sh   (realtime / max / upload need an unlocked session)
+  spikes/b-audio-sync/run_all.sh      (live mode needs an unlocked session)

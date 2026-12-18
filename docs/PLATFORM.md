@@ -9,8 +9,9 @@
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
 | **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
+| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-18 续做） | ✅ 已验证（setup 见 §1.5；`ldd` 无 x264/x265；合并 main 后） | ⚠ 999/1000（run14 为 998/1000；随后修复 `render` kerning 测试口径并验证 `editroom-render --lib` 156/156；剩 1 failed 为 virtiofs 大小写不敏感挂载属性，容器 ext4 单测通过 `linux-colima-test-ext4.log`） | ✅ fmt / clippy / clippy-evidence（修 main.rs 1 处 Linux-only warning + evidence 代码 2 处静态发现后） | ⚠ 窗口在 Xvfb 下打开并渲染（`scripts/linux-xvfb-capture.sh`，`linux-xvfb-demo.jpg`）；`scripts/smoke.sh` 退出 4：GPUI 0.3.0 Linux 不实现 `render_to_image` | 未跑 `package-linux.sh`/AppImage | 见 §1.5，证据 `docs/evidence/p2/wave3-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
-| **Windows**（`x86_64-pc-windows-msvc`） | ⚠ 仅配置检查（`cargo metadata`、`editroom-project` 的 `cargo check` ✅；完整 check 见 §2） | ❌ 未验证 | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 草稿，未运行 | 见 §2 |
+| **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；`editroom-app` 停缺 Windows FFmpeg 前缀；完整 check 见 §2） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 草稿，未运行 | 见 §2 |
 
 证据文件：
 
@@ -101,6 +102,55 @@ sudo apt-get install -y \
 后续步骤：装好上述包（或备好 FFmpeg 8 前缀）后直接重跑 `scripts/linux-verify.sh`；
 所有门禁退出码应全部为 0，届时把 `linux.log` 更新为通过版本。
 
+### 1.5 Linux：colima 容器验证（2026-12-18 续做，证据 `docs/evidence/p2/wave3-platform/`）
+
+- 脚本：`scripts/linux-colima.sh`（新增）。
+  `COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1 LOG_FILE=docs/evidence/p2/wave3-platform/linux-colima.log
+  scripts/linux-colima.sh`；`scripts/linux-colima.sh --selftest` 只验门禁裁决逻辑（10 个负向/正向夹具）。
+  最低配置（profile 缺失时脚本以此创建）：**4 vCPU / 6 GiB / 20 GiB root + 40 GiB 数据盘**（`colima start --cpu 4
+  --memory 6 --disk 40`）。VM 数据/镜像/构建产物全在外盘（`COLIMA_HOME=/Volumes/DataExt/tmp/colima`；
+  `/Volumes/DataExt/tmp/editroom-linux/vm/{src,target}`），容器 `editroom-linux`（Ubuntu 24.04 arm64，Rust 1.100.0，
+  `colima stop/start` 后由脚本自动 `docker start`）。`COLIMA_HOME`/`LINUX_DIR` 拒绝 `..` 并经 `pwd -P` 校验为
+  `/Volumes/DataExt/` 之下的真实路径。
+- FFmpeg：产品链接 **LGPL-only 8.1.4**（`/opt/ffmpeg`，`--disable-gpl --disable-nonfree --disable-version3`，
+  `ldd` 无 x264/x265，tarball SHA-256 在脚本内硬编码并 `sha256sum -c` 校验）；另有**仅测试用** CLI
+  `/usr/local/bin/ffmpeg`（`/opt/ffmpeg-test`，含 libopenh264 + 仅作片源生成器的 libx264/libx265/libvpx/libopus），
+  `locate_ffmpeg()` 先找到它。apt GPL `ffmpeg`（`/usr/bin`）只给 `gen-test-media.sh` 生成测试素材。容器内还装
+  `python3-pil`（`analysis` clip_tagger 测试）、CJK 字体、`imagemagick`+`x11-utils`（Xvfb 抓图）。
+  **残余供应链风险**：`ubuntu:24.04` 镜像与 `sh.rustup.rs` 安装脚本未按摘要固定。
+- 门禁裁决：外层独立断言 8 个期望门禁（`cargo-fetch fmt build test clippy clippy-evidence gen-media smoke`）在
+  `rc.txt` 各有且仅有一行、rc=0、无未知/畸形行，且 `summary.txt` 有 `=== end ===` 结束标记；缺失/重复/为空/
+  提前退出均判红（`--selftest` 覆盖）。远端门禁子命令 stdin 重定向自 `/dev/null`（否则会吃掉 `bash -s` 的脚本余下行）。
+- 结果（`linux-colima.log`，run14，HEAD 含 merge main 8e4c5fb）：`fetch` 0（1s）/ `fmt` 0（1s）/ `build --workspace -j 1`
+  0（142s）/ `test --workspace --no-fail-fast -j 1` **101（998 passed, 2 failed）**（112s）/ `clippy --all-targets -j 4
+  -- -D warnings` 0（6s）/ `clippy -p editroom-app --features evidence --all-targets -j 4 -- -D warnings` 0（1s）/
+  `gen-test-media.sh --demo` 0 / `xvfb-run -a scripts/smoke.sh` **4**（124s）；裁决打印 `verify: gate test exit=101`、
+  `verify: gate smoke exit=4` → 脚本退出 1。
+  - 失败 1 `editroom-mcp util::tests::paths_equal_is_case_sensitive_on_linux`：scratch 在 virtiofs（宿主 APFS，
+    大小写不敏感）上；`linux-colima-test-ext4.log`（HEAD `d45cf94`，容器内 `CARGO_TARGET_DIR=/tmp/mcp-ext4` 跑同一
+    测试二进制）→ **1 passed**。
+  - 失败 2 `editroom-render text::tests::latin_shaping_applies_kerning_and_fi_ligature`（merge main 带入）——**已修**：
+    原测试用 ab_glyph `h_advance`（按字体行高缩放，DejaVu 0.859× em）当 nominal，与 swash `.size(100)`（px/em）的
+    shaped 不同口径（nominal=117.53 vs shaped=130.42；kerning 本身已生效）。改为同一 `shape_line`/同一字体分别量
+    `"A"`、`"V"` 之和与 `"AV"` 比较（保留 `fi` ligature 断言）。验证：host 与 Linux 容器 `cargo test -p editroom-render
+    --lib -j 2` 均 **156 passed, 0 failed**，host `clippy -p editroom-render --all-targets -D warnings` rc 0；未重跑
+    整轮 8 门禁（据此全量应为 999/1000，唯一余项为上面的挂载属性）。
+  - `smoke.sh` 失败原因：GPUI 0.3.0 Linux 平台未实现 `Window::render_to_image`（`gpui-0.3.0/src/platform.rs:1552`
+    默认 bail）；窗口实际已在 Xvfb 下打开并渲染（`scripts/linux-xvfb-capture.sh`：xwininfo 见
+    `"editroom-rs" 1480x940+62+30`，`import -window root` 1600×1000，YMAX=235 YAVG=62.23，非空白，截图
+    `linux-xvfb-demo.jpg`）。
+- 6 GiB VM 限制：build/test 并行链接大二进制会被 OOM（`ld terminated with signal 9`）；用 `LINK_JOBS=1`（串行链接）。
+- 本路修复（随分支提交）：`crates/editroom-app/src/main.rs` Linux 下未用 `window` 参数（非 evidence clippy 唯一 1 处
+  红）；`capture.rs`/`script.rs` 的同类问题是 evidence 特性代码里的静态发现并修复（由 `clippy-evidence` 门禁覆盖）；
+  `crates/editroom-analysis/src/tags.rs` `kill_process_group()` 的 `kill -KILL -<pid>` 在 Ubuntu procps-ng 4.0.4 上
+  会 SIGKILL 自己的进程组 → 纯函数 `kill_process_group_args` 产出 `kill -KILL -- -<pid>` + 单测断言 argv（Linux 验证
+  暴露的真 bug）。
+- 复用结论：复用 `scripts/linux-verify.sh` 的约定（门禁名、`rc.txt`、summary、`LOG_FILE`、命令自身退出码），
+  不复用其 ssh 实现（传输/容器/FFmpeg 构建都不同）；`scripts/gen-test-media.sh` 与 `scripts/smoke.sh` 原样作为门禁；
+  `scripts/linux-xvfb-capture.sh` 单独成脚本（smoke 的读回帧只存在于 macOS GPUI）。详见 REPORT.md §1。
+- 未验证：`scripts/package-linux.sh`/AppImage 未跑；Xvfb 下 E2E 脚本未跑；Wayland 未测；全量测试未整体在 ext4 target
+  下复跑。
+
 ## 2. Windows
 
 **结论：仅做了配置层面的检查，没有任何 Windows 上的构建、运行或打包验证。** 证据见
@@ -147,6 +197,18 @@ sudo apt-get install -y \
   Windows crate 仍在编译。本机是 macOS，没有 Windows 版 FFmpeg 的 headers/导入库，因此这**不是**代码问题的
   证据，但也不能算 Windows 构建验证。
 - **未验证**：在真实 Windows 上构建/链接/测试/开窗/打包；这些必须在一台 Windows 机器（或 Windows CI）上补。
+
+### 2.4 2026-12-18 续做交叉检查（`docs/evidence/p2/wave3-platform/windows-crosscheck.log`）
+
+- `cargo check --target x86_64-pc-windows-gnu -p editroom-project -p editroom-audio -p editroom-settings` → exit 0；
+  `-p editroom-app` → exit 101（`ffmpeg-sys-next` 找不到 FFmpeg 前缀；环境限制，不是代码结论）。
+- 静态核对发现（**均未在 Windows 上验证**，详见 `windows-crosscheck.log`）：
+  `spikes/a-video-to-gpui/src/sysinfo.rs` 无条件使用 `libc::rusage/getrusage/RUSAGE_SELF`（libc Windows 无此符号，
+  `cargo build --workspace` 在 Windows 会编译失败）；`editroom-export/src/ffmpeg.rs` 的 `locate_ffmpeg`/`ffprobe_path`
+  只找无 `.exe` 的 `ffmpeg`/`ffprobe` 与 Unix 路径且不查 PATH，`package-windows.ps1` 也不拷贝 `ffmpeg.exe`/`ffprobe.exe`；
+  `cli.rs` 默认导出目录 / `magic/history.rs` / `mcp/util.rs` 的 `~` 展开只看 `$HOME`；
+  `analysis/src/tags.rs` 非 Unix 的 `kill_process_group` 是空操作；多个测试文件整文件 `#![cfg(unix)]`。
+- `scripts/package-windows.ps1` 仍未在任何 PowerShell 上运行。
 
 ## 3. 打包
 

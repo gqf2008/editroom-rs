@@ -1,0 +1,33 @@
+=== Latin shaping kerning test fix — verification at HEAD 1098f29 ===
+host: macOS 27.2.1 arm64; Linux: colima container ubuntu 24.04.5 arm64 (DejaVu/Liberation/Noto fonts)
+
+--- commands ---
+host:    CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94 cargo test -p editroom-render --lib -j 2 -- latin_shaping
+host:    CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94 cargo test -p editroom-render --lib -j 2
+host:    CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94 cargo clippy -p editroom-render --all-targets -j 2 -- -D warnings
+linux:   docker exec -i -e CARGO_TARGET_DIR=/Volumes/DataExt/tmp/editroom-linux/vm/target -e CARGO_BUILD_JOBS=2 \
+           -e PKG_CONFIG_PATH=/opt/ffmpeg/lib/pkgconfig -e HOME=/home/builder \
+           -e PATH=/home/builder/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+           editroom-linux bash -c 'cd /Volumes/DataExt/tmp/editroom-linux/vm/src && cargo test -p editroom-render --lib -j 2 -- latin_shaping < /dev/null'
+linux:   same docker exec with: cargo test -p editroom-render --lib -j 2
+         (after colima start + docker start editroom-linux + rsync worktree -> vm/src)
+host clippy: rc 0 (editroom-render, --all-targets, -D warnings)
+
+--- host: cargo test -p editroom-render --lib -j 2 -- latin_shaping ---
+running 1 test
+test text::tests::latin_shaping_applies_kerning_and_fi_ligature ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.35s
+
+--- host: cargo test -p editroom-render --lib -j 2 ---
+test result: ok. 156 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s
+
+--- Linux container: cargo test -p editroom-render --lib -j 2 -- latin_shaping ---
+running 1 test
+test text::tests::latin_shaping_applies_kerning_and_fi_ligature ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.04s
+
+--- Linux container: cargo test -p editroom-render --lib -j 2 ---
+test result: ok. 156 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+note: the full 8-gate colima script was not re-run for this one-test fix; the affected crate's
+      lib tests pass on both host and the Linux container (156 passed, 0 failed each).
