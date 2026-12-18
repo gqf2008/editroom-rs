@@ -1,0 +1,280 @@
+//! Every settings key: its stable name, type, default and meaning.
+//!
+//! The names are the contract of the settings file: other crates name keys
+//! through these constants and the file on disk carries the same strings.
+//! A published name never changes (a renamed key is a new key, and the old
+//! one keeps being preserved as an unknown key). `docs/SETTINGS.md` has the
+//! same table with the Settings panel control and the original's item for
+//! each key.
+
+use std::sync::LazyLock;
+
+use crate::value::{Kind, Value};
+
+/// Magic: `magic.*`.
+pub mod magic {
+    /// Let the OpenAI- and Anthropic-compatible providers reach **remote**
+    /// endpoints. Off (the default) only a local endpoint (loopback or a
+    /// private LAN address, see `magic.baseUrl`) is ever contacted.
+    /// Replaces the `EDITROOM_MAGIC_REMOTE` environment variable.
+    pub const REMOTE_ENABLED: &str = "magic.remoteEnabled";
+
+    /// Allow an API key to be sent over plain `http://` to a host that is
+    /// not loopback. Off by default. Replaces the
+    /// `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` environment variable.
+    pub const ALLOW_INSECURE_HTTP: &str = "magic.allowInsecureHttp";
+
+    /// Root URL of the compatible providers. Empty (the default) means the
+    /// official endpoint of each provider (`https://api.openai.com`,
+    /// `https://api.anthropic.com`); a loopback or private LAN URL is a
+    /// local endpoint and needs no key from the environment.
+    pub const BASE_URL: &str = "magic.baseUrl";
+
+    /// Model name asked of both compatible providers when the file sets
+    /// one. Empty (the default) means each provider's own default model.
+    pub const MODEL: &str = "magic.model";
+
+    /// Total deadline of one request to a compatible provider, in seconds
+    /// (`1..=600`).
+    pub const TIMEOUT_SECONDS: &str = "magic.timeoutSeconds";
+
+    /// Record the prompts sent with Magic in the prompt history file (the
+    /// texts only, never a key). On by default.
+    pub const HISTORY_ENABLED: &str = "magic.historyEnabled";
+}
+
+/// The MCP server other apps edit through: `mcp.*`.
+pub mod mcp {
+    /// Let the MCP server download a media file from the Internet
+    /// (`download_media`). Off by default: nothing is fetched from the
+    /// network without this switch.
+    pub const ALLOW_DOWNLOAD: &str = "mcp.allowDownload";
+
+    /// TCP port the MCP server listens on (the original's `MCPServer.port`).
+    pub const PORT: &str = "mcp.port";
+}
+
+/// Transcript and content analysis: `analysis.*`.
+pub mod analysis {
+    /// Use the local whisper-compatible command line for transcripts. On
+    /// by default; off leaves captions/search without a transcript source.
+    pub const WHISPER_ENABLED: &str = "analysis.whisperEnabled";
+
+    /// The whisper-compatible program (`whisper-cli`, `whisper-ctranslate2`,
+    /// …). Empty (the default) means the first one found on `PATH`.
+    pub const WHISPER_BIN: &str = "analysis.whisperBin";
+
+    /// The whisper model to load. Empty (the default) means the program's
+    /// own default; no model is bundled.
+    pub const WHISPER_MODEL: &str = "analysis.whisperModel";
+
+    /// Extra arguments for the whisper command line, split on whitespace.
+    pub const WHISPER_ARGS: &str = "analysis.whisperArgs";
+
+    /// The local tagger program that tags frames (an ONNX/CLIP wrapper).
+    /// Empty (the default) means none is configured.
+    pub const TAGGER_CMD: &str = "analysis.taggerCmd";
+
+    /// Extra arguments for the tagger program, split on whitespace.
+    pub const TAGGER_ARGS: &str = "analysis.taggerArgs";
+
+    /// A local HTTP tagger endpoint (`http://127.0.0.1:port/tag`) used when
+    /// no tagger program is set. Empty (the default) means none.
+    pub const TAGGER_URL: &str = "analysis.taggerUrl";
+}
+
+/// The editor itself: `app.*`.
+pub mod app {
+    /// The theme: `system` (the default, follows the OS), `light`, `dark`,
+    /// `grey` or `amber` (the original's Appearance choices).
+    pub const THEME: &str = "app.theme";
+
+    /// Hear sound while dragging the playhead or skimming. Off by default
+    /// (the original's View › Audio Scrubbing).
+    pub const AUDIO_SCRUBBING: &str = "app.audioScrubbing";
+
+    /// Draw filmstrips (thumbnails) on video clips. On by default (the
+    /// original's View › Filmstrips).
+    pub const FILMSTRIPS: &str = "app.filmstrips";
+
+    /// Snap dragged edges to playhead, markers and clip edges. On by
+    /// default (the original's View › Snapping).
+    pub const SNAPPING: &str = "app.snapping";
+
+    /// Preview frames while hovering the timeline. On by default (the
+    /// original's View › Skimming).
+    pub const SKIMMING: &str = "app.skimming";
+}
+
+/// One key of the table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    /// The stable name as written in the file.
+    pub name: &'static str,
+    /// The type every value of this key has.
+    pub kind: Kind,
+    /// The value in effect when the file does not hold one.
+    pub default: Value,
+    /// What the key controls, in a sentence.
+    pub doc: &'static str,
+}
+
+/// Every key of this version, grouped by area (Magic, MCP, analysis, app).
+pub fn all() -> &'static [Key] {
+    static TABLE: LazyLock<Vec<Key>> = LazyLock::new(|| {
+        vec![
+            Key {
+                name: magic::REMOTE_ENABLED,
+                kind: Kind::Bool,
+                default: Value::Bool(false),
+                doc: "Let the compatible providers reach remote endpoints (off: local endpoints only).",
+            },
+            Key {
+                name: magic::ALLOW_INSECURE_HTTP,
+                kind: Kind::Bool,
+                default: Value::Bool(false),
+                doc: "Allow a key over plain http:// to a host that is not loopback.",
+            },
+            Key {
+                name: magic::BASE_URL,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "Root URL of the compatible providers; empty is each provider's official endpoint.",
+            },
+            Key {
+                name: magic::MODEL,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "Model asked of both compatible providers; empty is each provider's default.",
+            },
+            Key {
+                name: magic::TIMEOUT_SECONDS,
+                kind: Kind::U64,
+                default: Value::U64(120),
+                doc: "Total deadline of one provider request, in seconds (1..=600).",
+            },
+            Key {
+                name: magic::HISTORY_ENABLED,
+                kind: Kind::Bool,
+                default: Value::Bool(true),
+                doc: "Record the prompts sent with Magic in the prompt history file.",
+            },
+            Key {
+                name: mcp::ALLOW_DOWNLOAD,
+                kind: Kind::Bool,
+                default: Value::Bool(false),
+                doc: "Let the MCP server download media from the Internet (download_media).",
+            },
+            Key {
+                name: mcp::PORT,
+                kind: Kind::U64,
+                default: Value::U64(47920),
+                doc: "TCP port the MCP server listens on.",
+            },
+            Key {
+                name: analysis::WHISPER_ENABLED,
+                kind: Kind::Bool,
+                default: Value::Bool(true),
+                doc: "Use the local whisper-compatible command line for transcripts.",
+            },
+            Key {
+                name: analysis::WHISPER_BIN,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "The whisper-compatible program; empty is the first one found on PATH.",
+            },
+            Key {
+                name: analysis::WHISPER_MODEL,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "The whisper model to load; empty is the program's own default.",
+            },
+            Key {
+                name: analysis::WHISPER_ARGS,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "Extra arguments for the whisper command line, split on whitespace.",
+            },
+            Key {
+                name: analysis::TAGGER_CMD,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "The local tagger program; empty configures none.",
+            },
+            Key {
+                name: analysis::TAGGER_ARGS,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "Extra arguments for the tagger program, split on whitespace.",
+            },
+            Key {
+                name: analysis::TAGGER_URL,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "A local HTTP tagger endpoint, used when no tagger program is set.",
+            },
+            Key {
+                name: app::THEME,
+                kind: Kind::String,
+                default: Value::String("system".to_string()),
+                doc: "The theme: system (default), light, dark, grey or amber.",
+            },
+            Key {
+                name: app::AUDIO_SCRUBBING,
+                kind: Kind::Bool,
+                default: Value::Bool(false),
+                doc: "Hear sound while dragging the playhead or skimming.",
+            },
+            Key {
+                name: app::FILMSTRIPS,
+                kind: Kind::Bool,
+                default: Value::Bool(true),
+                doc: "Draw filmstrips on video clips.",
+            },
+            Key {
+                name: app::SNAPPING,
+                kind: Kind::Bool,
+                default: Value::Bool(true),
+                doc: "Snap dragged edges to the playhead, markers and clip edges.",
+            },
+            Key {
+                name: app::SKIMMING,
+                kind: Kind::Bool,
+                default: Value::Bool(true),
+                doc: "Preview frames while hovering the timeline.",
+            },
+        ]
+    });
+    &TABLE
+}
+
+/// The key called `name`; `None` for a key this version does not know (a
+/// newer version's key, which is preserved but not interpreted).
+pub fn lookup(name: &str) -> Option<&'static Key> {
+    all().iter().find(|key| key.name == name)
+}
+
+/// Whether `name` is a key of this version.
+pub fn contains(name: &str) -> bool {
+    lookup(name).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_unique_and_their_defaults_have_their_type() {
+        let table = all();
+        for (index, key) in table.iter().enumerate() {
+            assert_eq!(lookup(key.name), Some(key), "{} must be found by name", key.name);
+            assert!(table[..index].iter().all(|other| other.name != key.name), "{} is listed twice", key.name);
+            assert_eq!(key.default.kind(), Some(key.kind), "{}: default has another type", key.name);
+            assert!(!key.doc.is_empty(), "{} has no doc", key.name);
+            assert!(key.name.contains('.'), "{} is not in an area", key.name);
+        }
+        assert!(contains(app::THEME));
+        assert!(!contains("future.key"));
+        assert_eq!(lookup("future.key"), None);
+    }
+}
