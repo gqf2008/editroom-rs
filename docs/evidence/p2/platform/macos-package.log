@@ -1,0 +1,83 @@
+# macOS packaging evidence — scripts/package-macos.sh
+# date: 2026-12-18 13:28 +0800 (DMG created 13:28; log written 13:37 +0800)
+# host: Darwin 27.2.0 arm64, rustc rustc 1.100.0 (0ef1bc386 2026-11-09)
+# tree: HEAD d55b3ff + new scripts/package-macos.sh (uncommitted when run)
+# command: CARGO_JOBS=4 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94 scripts/package-macos.sh
+# exit code: 0
+
+=== script output (build lines condensed from macos-package-run.log) ===
+package-macos: building editroom-app release (jobs=4, target=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2m 08s
+/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app: replacing existing signature
+/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app: valid on disk
+/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app: satisfies its Designated Requirement
+created: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom-0.1.0-macos-arm64.dmghdiutil: WARNING: 'hdiutil create -volname -format ...' is deprecated. Please use 'diskutil image create from/blank --volumeName --format ...' instead.
+package-macos: app  /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app ( 18M)
+package-macos: dmg  /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom-0.1.0-macos-arm64.dmg (6955748 bytes, 6.6M)
+package-macos: sha256 6e7fa3b084b8c4c60adb452ac2bcc1a8ece938d852b642ba27f8c92f4c7949a4
+
+=== artifact ===
+-rw-r--r--@ 1 sqb  staff  6955748 12月 18 13:28 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom-0.1.0-macos-arm64.dmg
+/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app/Contents:
+total 16
+drwxr-xr-x@ 3 sqb  staff   96 12月 18 13:28 _CodeSignature
+drwxr-xr-x@ 7 sqb  staff  224 12月 18 13:28 .
+drwxr-xr-x@ 3 sqb  staff   96 12月 18 13:28 ..
+-rw-r--r--@ 1 sqb  staff  914 12月 18 13:28 Info.plist
+drwxr-xr-x@ 3 sqb  staff   96 12月 18 13:28 MacOS
+-rw-r--r--@ 1 sqb  staff    8 12月 18 13:28 PkgInfo
+drwxr-xr-x@ 2 sqb  staff   64 12月 18 13:28 Resources
+
+/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app/Contents/MacOS:
+total 36456
+drwxr-xr-x@ 3 sqb  staff        96 12月 18 13:28 .
+drwxr-xr-x@ 7 sqb  staff       224 12月 18 13:28 ..
+-rwxr-xr-x@ 1 sqb  staff  18663440 12月 18 13:28 editroom-app
+sha256: 6e7fa3b084b8c4c60adb452ac2bcc1a8ece938d852b642ba27f8c92f4c7949a4  /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom-0.1.0-macos-arm64.dmg
+hdiutil verify:
+已验证CRC32 $2027EDFA
+hdiutil: verify: checksum of "/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom-0.1.0-macos-arm64.dmg" is VALID
+plutil -lint Info.plist: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app/Contents/Info.plist: OK
+
+=== codesign (ad-hoc) ===
+Executable=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app/Contents/MacOS/editroom-app
+Identifier=io.editroomrs.Editroom
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20400 size=36591 flags=0x2(adhoc) hashes=1137+3 location=embedded
+Signature=adhoc
+Info.plist entries=12
+TeamIdentifier=not set
+Sealed Resources version=2 rules=13 files=0
+codesign verify exit=0
+
+=== non-system linked libraries (otool -L) ===
+/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom.app/Contents/MacOS/editroom-app:
+	/opt/homebrew/opt/ffmpeg/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.26.100)
+	/opt/homebrew/opt/ffmpeg/lib/libavformat.62.dylib (compatibility version 62.0.0, current version 62.12.100)
+	/opt/homebrew/opt/ffmpeg/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.5.100)
+	/opt/homebrew/opt/ffmpeg/lib/libswresample.6.dylib (compatibility version 6.0.0, current version 6.3.100)
+	/opt/homebrew/opt/ffmpeg/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.28.100)
+
+=== packaged app runtime smoke (headless export) ===
+command: Editroom.app/Contents/MacOS/editroom-app --new --import .media/clip-a.mp4 --append --export <target>/dist/smoke-export.mp4
+exit code: 0 ; stdout bytes: 0
+stderr:
+editroom-app: export   0%
+editroom-app: export  99%
+editroom-app: export 100%
+editroom-app: exported /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/smoke-export.mp4 (StreamCopy strategy, 0.07s)
+-rw-r--r--@ 1 sqb  staff  424162 12月 18 13:28 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/smoke-export.mp4
+codec_name=h264
+width=1280
+height=720
+codec_name=aac
+duration=12.000000
+size=424162
+
+=== limits (not verified / caveats) ===
+- The signature is ad-hoc (codesign -s -), not Developer ID and not notarized.
+- The bundle links the build machine's Homebrew FFmpeg (/opt/homebrew/opt/ffmpeg, a --enable-gpl build).
+  It is a local packaging smoke artifact, NOT a redistributable release (ARCHITECTURE.md §8).
+- No app icon is bundled (Contents/Resources is empty).
+- The GUI window of the packaged app was not opened/screenshotted in this run; only the headless --export path ran.
+- DMG stays on the external disk and is not committed to the repository.
