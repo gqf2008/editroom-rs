@@ -115,9 +115,10 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
 
     for stream in input.streams() {
         let parameters = stream.parameters();
-        // The codec context is *not* opened: `avcodec_parameters_to_context`
-        // fills width/height/format/colorspace/range from the container, and
-        // that is all probing needs (P0 spike A, `Probe::read`).
+        // `avcodec_parameters_to_context` fills width/height/format/
+        // colorspace/range straight from the container; opening the decoder
+        // wrapper is how the typed accessors reach them, and nothing is
+        // decoded (P0 spike A, `Probe::read`).
         let context =
             ffmpeg::codec::Context::from_parameters(parameters.clone()).map_err(|error| {
                 Error::Probe(format!(
