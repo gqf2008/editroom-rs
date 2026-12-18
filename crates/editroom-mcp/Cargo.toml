@@ -15,6 +15,9 @@ description = "Cross-platform MCP server (Streamable HTTP on 127.0.0.1 plus a st
 editroom-editor.workspace = true
 editroom-settings.workspace = true
 editroom-project.workspace = true
+# WAV audio export (format: audio) through the same DSP audio mix the composed
+# video export uses.
+editroom-export.workspace = true
 # analyse_media / get_transcript / search_media / look_at_media reuse the
 # analysis crate's providers, stores, search index and contact sheets.
 editroom-analysis = { path = "../editroom-analysis" }

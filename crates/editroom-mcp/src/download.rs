@@ -21,7 +21,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::protocol::ToolError;
 
 /// Audio extensions the original keeps (`MediaDownload.audioTypes`).
-pub(crate) const AUDIO_TYPES: [&str; 8] = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac"];
+pub(crate) const AUDIO_TYPES: [&str; 8] =
+    ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac"];
 /// Largest download kept (200 MiB, like the original).
 pub(crate) const MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// Overall request timeout.
@@ -35,8 +36,6 @@ const CHUNK: usize = 64 * 1024;
 pub(crate) struct Request<'a> {
     pub url: &'a str,
     pub name: Option<&'a str>,
-    pub source_page: Option<&'a str>,
-    pub licence: Option<&'a str>,
     pub folder: &'a Path,
 }
 
@@ -46,7 +45,6 @@ pub(crate) struct Fetched {
     /// The file in the Downloaded Music folder.
     pub path: PathBuf,
     pub bytes: u64,
-    pub content_type: Option<String>,
     /// The URL after redirects.
     pub final_url: String,
 }
@@ -165,7 +163,6 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
     Ok(Fetched {
         path: destination,
         bytes,
-        content_type: content_type.map(|mime| mime.split(';').next().unwrap_or("").trim().to_owned()),
         final_url,
     })
 }
@@ -178,9 +175,9 @@ fn stream_to_file(reader: impl Read, path: &Path) -> Result<u64, ToolError> {
     let mut buffer = vec![0_u8; CHUNK];
     let mut total = 0_u64;
     loop {
-        let read = reader.read(&mut buffer).map_err(|error| {
-            ToolError::new(format!("Couldn't download it: {error}"))
-        })?;
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| ToolError::new(format!("Couldn't download it: {error}")))?;
         if read == 0 {
             break;
         }
@@ -190,13 +187,11 @@ fn stream_to_file(reader: impl Read, path: &Path) -> Result<u64, ToolError> {
                 "That file is over 200 MB, too big for a music track.",
             ));
         }
-        std::io::Write::write_all(&mut file, &buffer[..read]).map_err(|error| {
-            ToolError::new(format!("{}: {error}", path.display()))
-        })?;
+        std::io::Write::write_all(&mut file, &buffer[..read])
+            .map_err(|error| ToolError::new(format!("{}: {error}", path.display())))?;
     }
-    std::io::Write::flush(&mut file).map_err(|error| {
-        ToolError::new(format!("{}: {error}", path.display()))
-    })?;
+    std::io::Write::flush(&mut file)
+        .map_err(|error| ToolError::new(format!("{}: {error}", path.display())))?;
     Ok(total)
 }
 
@@ -232,9 +227,8 @@ pub(crate) fn record_source(
     };
     let mut bytes = existing;
     bytes.extend_from_slice(entry.as_bytes());
-    std::fs::write(&note, bytes).map_err(|error| {
-        ToolError::new(format!("cannot write {}: {error}", note.display()))
-    })
+    std::fs::write(&note, bytes)
+        .map_err(|error| ToolError::new(format!("cannot write {}: {error}", note.display())))
 }
 
 /// `YYYY-MM-DDThh:mm:ssZ` for now (UTC), without a date crate.
@@ -276,21 +270,20 @@ fn split_scheme_and_host(url: &str) -> Result<(String, String), ToolError> {
             "url is needed: the https link to the audio file.",
         ));
     }
-    if url.chars().any(|c| c.is_control() || c == '\\' || c == '"' || c == '\'' || !c.is_ascii()) {
+    if url
+        .chars()
+        .any(|c| c.is_control() || c == '\\' || c == '"' || c == '\'' || !c.is_ascii())
+    {
         return Err(ToolError::new(format!(
             "url has characters a link cannot have: {url}"
         )));
     }
     let Some((scheme, rest)) = url.split_once("://") else {
-        return Err(ToolError::new(
-            "Use an https link to the audio file.",
-        ));
+        return Err(ToolError::new("Use an https link to the audio file."));
     };
     let scheme = scheme.to_ascii_lowercase();
     if scheme != "https" && scheme != "http" {
-        return Err(ToolError::new(
-            "Use an https link to the audio file.",
-        ));
+        return Err(ToolError::new("Use an https link to the audio file."));
     }
     let authority = rest
         .split(['/', '?', '#'])
@@ -308,9 +301,7 @@ fn split_scheme_and_host(url: &str) -> Result<(String, String), ToolError> {
         host.split(':').next().unwrap_or("").to_owned()
     };
     if host.is_empty() {
-        return Err(ToolError::new(
-            "Use an https link to the audio file.",
-        ));
+        return Err(ToolError::new("Use an https link to the audio file."));
     }
     Ok((scheme, host))
 }
@@ -399,8 +390,7 @@ fn percent_decode(text: &str) -> String {
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%'
-            && index + 2 < bytes.len() + 0
-            && index + 2 <= bytes.len() - 1
+            && index + 2 < bytes.len()
             && let Ok(value) = u8::from_str_radix(&text[index + 1..index + 3], 16)
         {
             out.push(value);
@@ -419,8 +409,10 @@ fn clean_name(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
         .map(|c| {
-            if matches!(c, '/' | '\\' | ':' | '?' | '%' | '*' | '|' | '"' | '<' | '>')
-                || c.is_control()
+            if matches!(
+                c,
+                '/' | '\\' | ':' | '?' | '%' | '*' | '|' | '"' | '<' | '>'
+            ) || c.is_control()
             {
                 ' '
             } else {
@@ -441,9 +433,7 @@ fn free_name(folder: &Path, base: &str, extension: &str) -> PathBuf {
     let mut candidate = folder.join(base).with_extension(extension);
     let mut n = 2;
     while candidate.exists() {
-        candidate = folder
-            .join(format!("{base} {n}"))
-            .with_extension(extension);
+        candidate = folder.join(format!("{base} {n}")).with_extension(extension);
         n += 1;
     }
     candidate
@@ -487,7 +477,11 @@ mod tests {
             "flac"
         );
         assert_eq!(
-            extension_for("https://h/download", None, Some("audio/x-m4a; charset=binary")),
+            extension_for(
+                "https://h/download",
+                None,
+                Some("audio/x-m4a; charset=binary")
+            ),
             "m4a"
         );
         assert_eq!(extension_for("https://h/download", None, None), "mp3");
@@ -511,7 +505,10 @@ mod tests {
         let first = free_name(&dir, "Song", "mp3");
         std::fs::write(&first, b"x").expect("write");
         let second = free_name(&dir, "Song", "mp3");
-        assert!(second.to_string_lossy().ends_with("Song 2.mp3"), "{second:?}");
+        assert!(
+            second.to_string_lossy().ends_with("Song 2.mp3"),
+            "{second:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -519,7 +516,8 @@ mod tests {
     fn civil_dates_match_the_calendar() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(19_723), (2024, 1, 1));
-        assert_eq!(civil_from_days(20_386), (2025, 9, 1));
+        assert_eq!(civil_from_days(20_332), (2025, 9, 1));
+        assert_eq!(civil_from_days(20_386), (2025, 10, 25));
         assert_eq!(civil_from_days(-1), (1969, 12, 31));
         assert!(iso8601_now().ends_with('Z'));
     }

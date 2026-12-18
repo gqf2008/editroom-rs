@@ -183,7 +183,15 @@ pub(crate) fn tool_failure(message: &str) -> Value {
 }
 
 /// A `tools/call` success result: the payload pretty-printed JSON as text.
+///
+/// A payload carrying `__mcp_content` (an array of MCP content blocks, used
+/// by the picture tools `look_at_media` / `get_frame`) is sent as those
+/// blocks directly — the original's `[image, text]` shape — instead of a
+/// JSON text block.
 pub(crate) fn tool_success(payload: &Value) -> Value {
+    if let Some(blocks) = payload.get("__mcp_content").and_then(Value::as_array) {
+        return json!({"content": blocks, "isError": false});
+    }
     let text = serde_json::to_string_pretty(payload).unwrap_or_else(|_| "{}".to_owned());
     json!({"content": [{"type": "text", "text": text}], "isError": false})
 }

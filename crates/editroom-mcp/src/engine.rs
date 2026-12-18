@@ -9,7 +9,7 @@
 //! missing capability — those are listed for core-parity in the report.
 
 use std::cmp::Ordering as CmpOrdering;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,12 +17,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use editroom_editor::commands::{CommandContext, commands};
-use editroom_editor::{Edge, Editor, MarkerId, TrackSwitch};
+use editroom_editor::{ComposedExportOptions, Edge, Editor, MarkerId, TrackSwitch};
 use editroom_project::effects::{AxisMove, BlendMode, HueRange, ZoomMode, ZoomMove};
 use editroom_project::{
-    AssetId, ChromaKey, Clip, ClipId, ClipKind, ClipMask, ClipTransform, Equalizer,
-    EqualizerPreset, FilmGrain, HueSaturation, LevelsAdjust, MIN_CLIP, Marker, MarkerTint,
-    MediaAsset, MediaKind, Project, Track, TrackId, TrackKind, Transition, TransitionKind,
+    AssetId, CaptionBlock, CaptionStyle, CaptionTrack, ChromaKey, Clip, ClipId, ClipKind, ClipMask,
+    ClipTransform, Equalizer, EqualizerPreset, ExportCodec, ExportFormat, ExportQuality,
+    ExportSettings, ExportShape, FadeCurve, FilmGrain, HueSaturation, LevelsAdjust, MIN_CLIP,
+    Marker, MarkerTint, MediaAsset, MediaKind, Project, Rgba, TextOutline, TextShadow, Track,
+    TrackId, TrackKind, Transition, TransitionKind,
 };
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -503,10 +505,34 @@ impl Engine {
             }
             "get_clip" => self.tool_get_clip(args),
             "list_media" => {
-                let media: Vec<Value> = self.project().assets.iter().map(asset_json).collect();
+                let media: Vec<Value> = self
+                    .project()
+                    .assets
+                    .iter()
+                    .map(|asset| {
+                        let mut value = asset_json(asset);
+                        if let Some(note) = crate::analysis::load_note(Path::new(&asset.path)) {
+                            value["notes"] = json!(note);
+                        }
+                        value
+                    })
+                    .collect();
                 Ok(json!({"count": media.len(), "media": media}))
             }
             "search_media" => self.tool_search_media(args),
+            "download_media" => self.tool_download_media(args),
+            "analyze_media" => self.tool_analyze_media(args),
+            "get_transcript" => self.tool_get_transcript(args),
+            "look_at_media" => self.tool_look_at_media(args),
+            "note_media" => self.tool_note_media(args),
+            "get_frame" => self.tool_get_frame(args),
+            "set_captions" => self.tool_set_captions(args),
+            "remove_range" => self.tool_remove_range(args),
+            "list_looks" => Ok(json!(editroom_project::grade::BUILT_IN_LOOKS)),
+            "auto_edit" => self.tool_auto_edit(),
+            "set_title_style" => self.tool_set_title_style(args),
+            "add_solid" => self.tool_add_solid(args),
+            "set_solid_color" => self.tool_set_solid_color(args),
             "get_markers" => {
                 let markers = self.markers_value();
                 let count = markers.as_array().map(Vec::len).unwrap_or(0);
@@ -526,15 +552,7 @@ impl Engine {
             "find_empty_space" => self.tool_find_empty_space(args),
             "clip_at_time" => self.tool_clip_at_time(args),
             "get_grade" => self.tool_get_grade(args),
-            "export_status" => {
-                if self.exports.is_empty() {
-                    Ok(
-                        json!({"exports": [], "note": "Nothing exporting, and nothing finished recently."}),
-                    )
-                } else {
-                    Ok(json!({"exports": self.exports}))
-                }
-            }
+            "export_status" => Ok(self.tool_export_status()),
             "import_media" => self.tool_import_media(args),
             "open_project" => self.tool_open_project(args),
             "add_clip" => self.tool_add_clip(args),
@@ -571,15 +589,7 @@ impl Engine {
             "set_track_solo" => self.tool_track_switch(args, TrackSwitch::Solo, "solo"),
             "set_track" => self.tool_set_track(args),
             "add_marker" => self.tool_add_marker(args),
-            "set_marker" => {
-                if args.string_opt("marker_id")?.is_some() {
-                    return Err(unsupported(
-                        "set_marker",
-                        "changing an existing marker is not available yet: the editor core has no Editor::set_marker (only add_marker/delete_marker); listed for core-parity.",
-                    ));
-                }
-                self.tool_add_marker(args)
-            }
+            "set_marker" => self.tool_set_marker(args),
             "delete_marker" => self.tool_delete_marker(args),
             "delete_markers" => self.tool_delete_markers(args),
             "set_in_point" => self.tool_set_in_point(args),
@@ -608,7 +618,931 @@ impl Engine {
         }
     }
 
+    // ---- Wave 3 C: the remaining original tools ---------------------------
+
+    fn asset_arg(&self, args: &Args<'_>, key: &str) -> Result<MediaAsset, ToolError> {
+        let raw = args.string_req(key)?;
+        let id = parse_uuid(&raw, "asset id")?;
+        self.project().asset(id).cloned().ok_or_else(|| {
+            ToolError::new(format!("No media with id {raw}; list_media lists them."))
+        })
+    }
+
+    /// Where `download_media` saves: a "Downloaded Music" folder beside the
+    /// project (or its --save target), else beside the settings file.
+    fn download_folder(&self) -> Result<PathBuf, ToolError> {
+        let base = self
+            .editor
+            .project_path()
+            .and_then(|path| path.parent())
+            .map(Path::to_path_buf)
+            .or_else(|| {
+                self.auto_save
+                    .as_ref()
+                    .and_then(|path| path.parent())
+                    .map(Path::to_path_buf)
+            })
+            .or_else(|| crate::settings::path().parent().map(Path::to_path_buf))
+            .ok_or_else(|| {
+                ToolError::new("no Downloaded Music folder could be chosen; save the project first")
+            })?;
+        Ok(base.join("Downloaded Music"))
+    }
+
+    fn tool_download_media(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let settings = editroom_settings::Settings::current();
+        if !crate::settings::allow_download(settings) {
+            return Err(ToolError::new(
+                "download_media is off: turn on mcp.allowDownload in the settings file (the Settings panel) first. Nothing is fetched from the network while it is off.",
+            ));
+        }
+        let url = args.string_req("url")?;
+        if url.trim().is_empty() {
+            return Err(ToolError::new(
+                "url is needed: the https link to the audio file.",
+            ));
+        }
+        let name = args.string_opt("name")?;
+        let source_page = args.string_opt("source_page")?;
+        let licence = args.string_opt("licence")?;
+        let folder = self.download_folder()?;
+        if let Ok(meta) = fs::symlink_metadata(&folder)
+            && (meta.file_type().is_symlink() || !meta.is_dir())
+        {
+            return Err(ToolError::new(format!(
+                "{} is not a plain folder; refusing to download into it",
+                folder.display()
+            )));
+        }
+        let fetched = crate::download::fetch(&crate::download::Request {
+            url: &url,
+            name: name.as_deref(),
+            folder: &folder,
+        })?;
+        // The saved path must sit directly in the chosen folder.
+        let canonical_folder = fs::canonicalize(&folder).map_err(|error| {
+            let _ = fs::remove_file(&fetched.path);
+            ToolError::new(format!("cannot resolve {}: {error}", folder.display()))
+        })?;
+        let canonical_dest = fs::canonicalize(&fetched.path).map_err(|error| {
+            let _ = fs::remove_file(&fetched.path);
+            ToolError::new(format!(
+                "cannot resolve {}: {error}",
+                fetched.path.display()
+            ))
+        })?;
+        if canonical_dest.parent() != Some(canonical_folder.as_path()) {
+            let _ = fs::remove_file(&fetched.path);
+            return Err(ToolError::new(format!(
+                "the download did not land inside {}",
+                folder.display()
+            )));
+        }
+        // Only keep it if it really is sound, at least a second long (the
+        // original's AVAsset check).
+        let playable = editroom_media::probe(&fetched.path)
+            .is_ok_and(|info| info.audio.is_some() && info.duration.as_secs_f64() >= 1.0 - 1e-6);
+        if !playable {
+            let _ = fs::remove_file(&fetched.path);
+            return Err(ToolError::new(
+                "That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.",
+            ));
+        }
+        crate::download::record_source(
+            &folder,
+            &fetched.path,
+            &fetched.final_url,
+            source_page.as_deref(),
+            licence.as_deref(),
+        )?;
+        let before = self.editor.revision();
+        let outcome = self.editor.import(std::slice::from_ref(&fetched.path));
+        let mut labels = Vec::new();
+        self.note_step(&mut labels, before);
+        let changed = self.editor.revision() != before;
+        let Some(asset_id) = outcome.added.first().copied() else {
+            let _ = fs::remove_file(&fetched.path);
+            let detail = outcome
+                .failed
+                .first()
+                .map(|(_, error)| error.to_string())
+                .unwrap_or_else(|| "not a media file".to_owned());
+            return Err(ToolError::new(format!(
+                "Downloaded it, but couldn't add it to the library: {detail}"
+            )));
+        };
+        let asset =
+            self.project().asset(asset_id).cloned().ok_or_else(|| {
+                ToolError::new("Downloaded it, but couldn't add it to the library.")
+            })?;
+        let mut extra = Map::new();
+        extra.insert("added".into(), json!(asset_json(&asset)));
+        extra.insert("saved_to".into(), json!(fetched.path.display().to_string()));
+        extra.insert("bytes".into(), json!(fetched.bytes));
+        extra.insert(
+            "note".into(),
+            json!("In the library now; add it with add_clip."),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_analyze_media(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let asset = self.asset_arg(args, "asset_id")?;
+        if let Some(moment) = args.number_opt("moment_length")?
+            && (!moment.is_finite() || moment <= 0.0)
+        {
+            return Err(ToolError::new("moment_length must be a positive number"));
+        }
+        let path = PathBuf::from(asset.url());
+        if !path.is_file() {
+            return Err(ToolError::new(format!("No file at {}", path.display())));
+        }
+        if asset.kind == MediaKind::Audio {
+            crate::analysis::analyze_audio(&path, asset.duration)
+        } else {
+            Ok(crate::analysis::analyze_video(&path, &asset))
+        }
+    }
+
+    fn tool_get_transcript(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let asset = self.asset_arg(args, "asset_id")?;
+        let words = args.bool_opt("words")?.unwrap_or(false);
+        let provider = crate::analysis::transcript_provider();
+        Ok(crate::analysis::transcript(&provider, &asset, words))
+    }
+
+    fn tool_look_at_media(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let asset = self.asset_arg(args, "asset_id")?;
+        if asset.kind == MediaKind::Audio {
+            return Err(ToolError::new(format!(
+                "{} is sound only; analyze_media finds its beats.",
+                asset.name
+            )));
+        }
+        let frames = match args.number_opt("frames")? {
+            Some(value) if value.fract() == 0.0 && (1.0..=12.0).contains(&value) => value as usize,
+            Some(_) => return Err(ToolError::new("frames must be a whole number from 1 to 12")),
+            None => 6,
+        };
+        let times = match args.get("times") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(items)) => {
+                if items.len() > 12 {
+                    return Err(ToolError::new("times lists at most 12 times"));
+                }
+                let mut out = Vec::with_capacity(items.len());
+                for (index, item) in items.iter().enumerate() {
+                    let Some(t) = item.as_f64().filter(|v| v.is_finite()) else {
+                        return Err(ToolError::new(format!(
+                            "times[{index}] must be a finite number"
+                        )));
+                    };
+                    if t < 0.0 {
+                        return Err(ToolError::new(format!("times[{index}] must be 0 or more")));
+                    }
+                    out.push(t);
+                }
+                Some(out)
+            }
+            Some(_) => return Err(ToolError::new("times must be an array of numbers")),
+        };
+        let path = PathBuf::from(asset.url());
+        if !path.is_file() {
+            return Err(ToolError::new(format!("No file at {}", path.display())));
+        }
+        let (data, sheet_times, width, height) =
+            crate::analysis::contact_sheet_jpeg(&path, frames, times)?;
+        let note = if asset.kind == MediaKind::Image {
+            format!("{}, a photo.", asset.name)
+        } else {
+            let list: Vec<String> = sheet_times.iter().map(|t| format!("{:.1}s", t)).collect();
+            format!(
+                "{}, {}s long. Frames at {}, left to right, top to bottom.",
+                asset.name,
+                round3(asset.duration),
+                list.join(", ")
+            )
+        };
+        let saved = match crate::analysis::load_note(Path::new(&asset.path)) {
+            Some(text) => {
+                format!(" Its saved notes: {text} Update them with note_media if you see more.")
+            }
+            None => " Save what you see with note_media.".to_owned(),
+        };
+        Ok(json!({
+            "__mcp_content": [
+                {"type": "image", "data": data, "mimeType": "image/jpeg"},
+                {"type": "text", "text": format!("{note}{saved}")},
+            ],
+            "asset_id": uuid_string(asset.id),
+            "width": width,
+            "height": height,
+            "times": sheet_times.iter().map(|t| round3(*t)).collect::<Vec<_>>(),
+        }))
+    }
+
+    fn tool_note_media(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let asset = self.asset_arg(args, "asset_id")?;
+        let notes = args.string_req("notes")?.trim().to_owned();
+        if notes.is_empty() {
+            return Err(ToolError::new("Give notes: what's in it, with times."));
+        }
+        crate::analysis::save_note(Path::new(&asset.path), &notes)?;
+        Ok(json!({
+            "saved": true,
+            "asset_id": uuid_string(asset.id),
+            "name": asset.name,
+            "text": format!("Saved. list_media will show it with {}.", asset.name),
+        }))
+    }
+
+    fn tool_get_frame(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        if self.project().clips.is_empty() {
+            return Err(ToolError::new("The timeline is empty."));
+        }
+        let t = args.number_opt("time")?.unwrap_or(self.playhead);
+        if !t.is_finite() || t < 0.0 {
+            return Err(ToolError::new("time must be 0 or more"));
+        }
+        let frame = self.editor.render_preview_at(t).map_err(|error| {
+            ToolError::new(format!(
+                "Couldn't render a frame at {}s: {error}",
+                round3(t)
+            ))
+        })?;
+        let (data, width, height) =
+            crate::analysis::frame_png(&frame, crate::analysis::FRAME_MAX_SIDE)?;
+        let notes = self.editor.preview_notes();
+        let mut text = format!("Frame at {}s.", round3(t));
+        if !notes.is_empty() {
+            text.push_str(&format!(" Notes: {}.", notes.join("; ")));
+        }
+        Ok(json!({
+            "__mcp_content": [
+                {"type": "image", "data": data, "mimeType": "image/png"},
+                {"type": "text", "text": text},
+            ],
+            "time": round3(t),
+            "width": width,
+            "height": height,
+        }))
+    }
+
+    fn tool_remove_range(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let project = self.project();
+        let raw_start = args.number_req("start")?;
+        let raw_end = args.number_req("end")?;
+        if !raw_start.is_finite() || !raw_end.is_finite() {
+            return Err(ToolError::new(
+                "end has to be after start (and start 0 or more).",
+            ));
+        }
+        let a = raw_start.max(0.0);
+        let b = raw_end.max(0.0);
+        let fps = project.fps.max(1.0 / 1000.0);
+        let a = project.snap_frame(a);
+        let b = project.snap_frame(b);
+        if raw_start < 0.0 || b <= a + 0.5 / fps {
+            return Err(ToolError::new(
+                "end has to be after start (and start 0 or more).",
+            ));
+        }
+        let tracks: Vec<TrackId> = match args.string_array_opt("tracks")? {
+            Some(names) if !names.is_empty() => {
+                let mut out = Vec::new();
+                for name in names {
+                    let id = track_id_arg(project, &name)?;
+                    if !out.contains(&id) {
+                        out.push(id);
+                    }
+                }
+                out
+            }
+            _ => project
+                .video_tracks
+                .iter()
+                .chain(project.audio_tracks.iter())
+                .filter(|track| !track.locked)
+                .map(|track| track.id)
+                .collect(),
+        };
+        let tracks: Vec<TrackId> = tracks
+            .into_iter()
+            .filter(|id| !project.is_locked(*id))
+            .collect();
+        if tracks.is_empty() {
+            return Err(ToolError::new("Every track is locked."));
+        }
+        let track_count = tracks.len();
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Ripple Delete", |project| {
+            project.ripple_remove(a, b, &tracks);
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let message = format!(
+            "Took {}s out ({}–{}s) on {} track{}; everything after it moved up.",
+            round3(b - a),
+            round3(a),
+            round3(b),
+            track_count,
+            if track_count == 1 { "" } else { "s" }
+        );
+        let mut extra = Map::new();
+        extra.insert(
+            "removed".into(),
+            json!({"start": round3(a), "end": round3(b), "duration": round3(b - a)}),
+        );
+        extra.insert("tracks".into(), json!(track_count));
+        extra.insert("message".into(), json!(message));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_auto_edit(&mut self) -> Result<Value, ToolError> {
+        let project = self.project().clone();
+        let mut recipe = editroom_magic::LocalRecipe::default();
+        if project
+            .assets
+            .iter()
+            .any(|asset| asset.kind == MediaKind::Audio && asset.duration >= 8.0)
+        {
+            recipe.music = editroom_magic::MusicChoice::Add;
+        }
+        let decision = editroom_magic::AutoPlanner::decide(&project, &recipe, None)
+            .map_err(|error| ToolError::new(error.to_string()))?;
+        let edits = editroom_magic::Choreographer::choreograph(&project, &decision, &recipe)
+            .map_err(|error| ToolError::new(error.to_string()))?;
+        let plan = editroom_magic::plan_from_edits(&project, edits)
+            .map_err(|error| ToolError::new(error.to_string()))?;
+        let before = self.editor.revision();
+        editroom_magic::apply_plan(&mut self.editor, &plan)
+            .map_err(|error| ToolError::new(error.to_string()))?;
+        let mut labels = Vec::new();
+        self.note_step(&mut labels, before);
+        let changed = self.editor.revision() != before;
+        let mut value = self.project_value();
+        if let Some(object) = value.as_object_mut() {
+            object.insert("changed".into(), json!(changed));
+            object.insert("undo_label".into(), json!(labels.last()));
+            object.insert("undo_labels".into(), json!(labels));
+            object.insert("undo_steps".into(), json!(labels.len()));
+            object.insert(
+                "plan".into(),
+                json!({
+                    "shots": decision.shots.len(),
+                    "seconds": round3(decision.total),
+                    "music": decision.music.is_some(),
+                    "title": decision.title,
+                }),
+            );
+        }
+        Ok(value)
+    }
+
+    // ---- Captions ---------------------------------------------------------
+
+    fn tool_set_captions(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw_ids = args.string_array_opt("clip_ids")?.unwrap_or_default();
+        let mut given: Vec<ClipId> = Vec::new();
+        for raw in &raw_ids {
+            let id = parse_uuid(raw, "clip id")?;
+            if self.project().clip(id).is_none() {
+                return Err(ToolError::new(format!(
+                    "No clip with id {raw}. get_project has them."
+                )));
+            }
+            if !given.contains(&id) {
+                given.push(id);
+            }
+        }
+        let remove = args.bool_opt("remove")?.unwrap_or(false);
+        let hidden = args.bool_opt("hidden")?;
+        let mut style = self
+            .project()
+            .captions
+            .as_ref()
+            .map(|track| track.style.clone())
+            .unwrap_or_default();
+        let style_changed = apply_caption_style_args(args, &mut style)?;
+
+        // Parse caption fixes up front so a bad edit never changes the document.
+        let mut edit_specs: Vec<(f64, String)> = Vec::new();
+        match args.get("edit") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(items)) => {
+                for (index, item) in items.iter().enumerate() {
+                    let Some(object) = item.as_object() else {
+                        return Err(ToolError::new(format!(
+                            "edit[{index}] must be an object with at and text"
+                        )));
+                    };
+                    let Some(at) = object.get("at").and_then(Value::as_f64) else {
+                        return Err(ToolError::new(format!(
+                            "edit[{index}] needs at (a number, timeline seconds)"
+                        )));
+                    };
+                    let Some(text) = object.get("text").and_then(Value::as_str) else {
+                        return Err(ToolError::new(format!(
+                            "edit[{index}] needs text (a string)"
+                        )));
+                    };
+                    if !at.is_finite() {
+                        return Err(ToolError::new(format!(
+                            "edit[{index}].at must be a finite number"
+                        )));
+                    }
+                    edit_specs.push((at, text.to_owned()));
+                }
+            }
+            Some(_) => return Err(ToolError::new("edit must be an array of {at, text}")),
+        }
+
+        if remove {
+            let targets: Vec<ClipId> = if given.is_empty() {
+                Vec::new()
+            } else {
+                self.project().caption_targets(&given)
+            };
+            let mut labels = Vec::new();
+            self.apply_project_change(&mut labels, "Captions", |project| {
+                if given.is_empty() {
+                    project.remove_caption_track();
+                } else {
+                    project.remove_captions(&targets);
+                }
+                Ok(())
+            })?;
+            let changed = !labels.is_empty();
+            let (transcripts, unavailable) = caption_transcripts(self.project());
+            let mut extra = Map::new();
+            extra.insert(
+                "captions".into(),
+                captions_json(self.project(), &transcripts),
+            );
+            if let Some(reason) = unavailable {
+                extra.insert(
+                    "note".into(),
+                    json!(format!("transcripts unavailable ({reason})")),
+                );
+            }
+            return Ok(self.edit_result(extra, &labels, changed));
+        }
+
+        let project = self.project();
+        let had_captions = project.captions.is_some();
+        let candidate_targets: Vec<ClipId> = if given.is_empty() {
+            if had_captions {
+                Vec::new()
+            } else {
+                project.default_caption_targets()
+            }
+        } else {
+            project.caption_targets(&given)
+        };
+        let targets: Vec<ClipId> = candidate_targets
+            .into_iter()
+            .filter(|id| {
+                project
+                    .clip(*id)
+                    .is_some_and(|clip| !project.is_locked(clip.track_id))
+            })
+            .collect();
+        if !given.is_empty() && targets.is_empty() {
+            return Err(ToolError::new("Those clips have no sound to caption."));
+        }
+        if !had_captions && targets.is_empty() {
+            return Err(ToolError::new(
+                "There's no one talking to caption: give clip_ids of clips with speech.",
+            ));
+        }
+        if !edit_specs.is_empty() && !had_captions && targets.is_empty() {
+            return Err(ToolError::new("There are no captions to edit."));
+        }
+
+        // The project as it will be once captions are added and styled, so
+        // edits are found on the blocks the caller will see.
+        let mut after = project.clone();
+        if !targets.is_empty() {
+            after.add_captions(&targets);
+        }
+        if after.captions.is_none() {
+            after.captions = Some(CaptionTrack::default());
+        }
+        if let Some(track) = after.captions.as_mut() {
+            track.style = style.clone();
+            if let Some(hidden) = hidden {
+                track.hidden = hidden;
+            }
+        }
+        let (transcripts, unavailable) = caption_transcripts(&after);
+        let mut fixes: Vec<(CaptionBlock, String)> = Vec::new();
+        if !edit_specs.is_empty() {
+            let blocks = editroom_project::captions::CaptionLayout::blocks(&after, &|id: Uuid| {
+                transcripts.get(&id).cloned()
+            });
+            for (at, text) in &edit_specs {
+                let near = blocks
+                    .iter()
+                    .find(|block| *at >= block.start && *at < block.end)
+                    .or_else(|| {
+                        blocks
+                            .iter()
+                            .min_by(|a, b| {
+                                let da = ((a.start + a.end) / 2.0 - at).abs();
+                                let db = ((b.start + b.end) / 2.0 - at).abs();
+                                da.total_cmp(&db)
+                            })
+                            .filter(|block| *at >= block.start - 0.5 && *at < block.end + 0.5)
+                    });
+                let Some(block) = near else {
+                    return Err(ToolError::new(format!("No caption at {:.2}s.", at)));
+                };
+                fixes.push((block.clone(), text.clone()));
+            }
+        }
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Captions", |project| {
+            if !targets.is_empty() {
+                project.add_captions(&targets);
+            }
+            if project.captions.is_none() {
+                project.captions = Some(CaptionTrack::default());
+            }
+            if let Some(track) = project.captions.as_mut() {
+                track.style = style.clone();
+                if let Some(hidden) = hidden {
+                    track.hidden = hidden;
+                }
+            }
+            for (block, text) in &fixes {
+                project.set_caption_text(block, text);
+            }
+            Ok(())
+        })?;
+        let _ = style_changed;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert(
+            "captions".into(),
+            captions_json(self.project(), &transcripts),
+        );
+        if let Some(reason) = unavailable {
+            extra.insert(
+                "note".into(),
+                json!(format!(
+                    "transcripts unavailable ({reason}); caption flags and style are stored, and captions fill in once a whisper-compatible CLI is configured (analysis.* settings)"
+                )),
+            );
+        }
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    // ---- Title style, solids, markers ------------------------------------
+
+    fn tool_set_title_style(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw_ids: Vec<String> = match args.string_array_opt("clip_ids")? {
+            Some(ids) if !ids.is_empty() => ids,
+            _ => match args.string_opt("clip_id")? {
+                Some(id) => vec![id],
+                None => {
+                    return Err(ToolError::new(
+                        "clip_id or clip_ids is needed (see get_project).",
+                    ));
+                }
+            },
+        };
+        let mut ids: Vec<ClipId> = Vec::new();
+        for raw in &raw_ids {
+            let id = parse_uuid(raw, "clip id")?;
+            let Some(clip) = self.project().clip(id) else {
+                return Err(ToolError::new(format!(
+                    "No clip with id {raw}. get_project has them."
+                )));
+            };
+            if clip.kind != ClipKind::Text {
+                let name = clip
+                    .asset_id
+                    .and_then(|asset| self.project().asset(asset))
+                    .map(|asset| asset.name.clone())
+                    .unwrap_or_else(|| kind_str(clip.kind).to_owned());
+                return Err(ToolError::new(format!("{name} isn't a title.")));
+            }
+            if self.project().is_locked(clip.track_id) {
+                let name = clip
+                    .asset_id
+                    .and_then(|asset| self.project().asset(asset))
+                    .map(|asset| asset.name.clone())
+                    .unwrap_or_else(|| "The title".to_owned());
+                return Err(ToolError::new(format!("{name} is on a locked track.")));
+            }
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let font = args.string_opt("font")?.map(|f| {
+            let trimmed = f.trim().to_owned();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("system") {
+                String::new()
+            } else {
+                trimmed
+            }
+        });
+        let color = match args.string_opt("color")? {
+            Some(raw) => Some(parse_hex_color(&raw)?),
+            None => None,
+        };
+        let words = args.string_opt("text")?;
+        let size = args.number_opt("size")?.map(|v| v.clamp(12.0, 600.0));
+        let bold = args.bool_opt("bold")?;
+        let x = args.number_opt("x")?.map(|v| v.clamp(0.0, 1.0));
+        let y = args.number_opt("y")?.map(|v| v.clamp(0.0, 1.0));
+        let outline_on = args.bool_opt("outline")?;
+        let outline_color = match args.string_opt("outline_color")? {
+            Some(raw) => Some(parse_hex_color(&raw)?),
+            None => None,
+        };
+        let outline_width = args
+            .number_opt("outline_width")?
+            .map(|v| v.clamp(1.0, 40.0));
+        let shadow_on = args.bool_opt("shadow")?;
+        let shadow_color = match args.string_opt("shadow_color")? {
+            Some(raw) => Some(parse_hex_color(&raw)?),
+            None => None,
+        };
+        let shadow_opacity = args
+            .number_opt("shadow_opacity")?
+            .map(|v| v.clamp(0.0, 1.0));
+        let shadow_blur = args.number_opt("shadow_blur")?.map(|v| v.clamp(0.0, 60.0));
+        let shadow_distance = args
+            .number_opt("shadow_distance")?
+            .map(|v| v.clamp(0.0, 60.0));
+        let shadow_angle = args.number_opt("shadow_angle")?.map(|a| {
+            let r = a.rem_euclid(360.0);
+            if (r - 360.0).abs() < 1e-9 { 0.0 } else { r }
+        });
+        let tracking = args.number_opt("tracking")?.map(|v| v.clamp(-50.0, 100.0));
+        let outline_set =
+            outline_on.is_some() || outline_color.is_some() || outline_width.is_some();
+        let shadow_set = shadow_on.is_some()
+            || shadow_color.is_some()
+            || shadow_opacity.is_some()
+            || shadow_blur.is_some()
+            || shadow_distance.is_some()
+            || shadow_angle.is_some();
+        if font.is_none()
+            && color.is_none()
+            && words.is_none()
+            && size.is_none()
+            && bold.is_none()
+            && x.is_none()
+            && y.is_none()
+            && tracking.is_none()
+            && !outline_set
+            && !shadow_set
+        {
+            return Err(ToolError::new(
+                "Give at least one of text, font, size, bold, color, x, y, tracking, outline…, shadow….",
+            ));
+        }
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Title style", |project| {
+            for id in &ids {
+                let Some(index) = project.clips.iter().position(|clip| clip.id == *id) else {
+                    continue;
+                };
+                let style = &mut project.clips[index].text;
+                if let Some(words) = &words {
+                    style.string = words.clone();
+                }
+                if let Some(font) = &font {
+                    style.font_name = font.clone();
+                }
+                if let Some(color) = color {
+                    style.color = color;
+                }
+                if let Some(size) = size {
+                    style.size = size;
+                }
+                if let Some(bold) = bold {
+                    style.bold = bold;
+                }
+                if let Some(x) = x {
+                    style.x = x;
+                }
+                if let Some(y) = y {
+                    style.y = y;
+                }
+                if let Some(tracking) = tracking {
+                    style.tracking = if tracking == 0.0 {
+                        None
+                    } else {
+                        Some(tracking)
+                    };
+                }
+                if outline_set {
+                    let outline = style.outline.get_or_insert_with(TextOutline::default);
+                    outline.on = outline_on.unwrap_or(true);
+                    if let Some(color) = outline_color {
+                        outline.color = color;
+                    }
+                    if let Some(width) = outline_width {
+                        outline.width = width;
+                    }
+                }
+                if shadow_set {
+                    let shadow = style.shadow.get_or_insert_with(TextShadow::default);
+                    shadow.on = shadow_on.unwrap_or(true);
+                    if let Some(color) = shadow_color {
+                        shadow.color = color;
+                    }
+                    if let Some(opacity) = shadow_opacity {
+                        shadow.opacity = opacity;
+                    }
+                    if let Some(blur) = shadow_blur {
+                        shadow.blur = blur;
+                    }
+                    if let Some(distance) = shadow_distance {
+                        shadow.distance = distance;
+                    }
+                    if let Some(angle) = shadow_angle {
+                        shadow.angle = if (angle - 180.0).abs() < 1e-9 {
+                            None
+                        } else {
+                            Some(angle)
+                        };
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clips".into(), json!(self.clips_json(&ids)));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_add_solid(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let color = match args.string_opt("color")? {
+            Some(raw) => parse_hex_color(&raw)?,
+            None => Rgba::BLACK,
+        };
+        let raw_start = args.number_opt("start")?.unwrap_or(0.0);
+        if !raw_start.is_finite() {
+            return Err(ToolError::new("start is not a number"));
+        }
+        let start = snap_time(self.project(), raw_start, "start")?;
+        let raw_duration = args.number_opt("duration")?.unwrap_or(3.0);
+        if !raw_duration.is_finite() || raw_duration <= 0.0 {
+            return Err(ToolError::new("duration must be a positive number"));
+        }
+        let fps = self.project().fps.max(1.0 / 1000.0);
+        let minimum = MIN_CLIP.max(1.0 / fps);
+        if raw_duration < minimum - 1e-9 {
+            return Err(ToolError::new(format!(
+                "duration {raw_duration}s is shorter than the minimum clip length {minimum:.6}s"
+            )));
+        }
+        let duration = self.project().snap_frame(raw_duration);
+        if duration < minimum - 1e-9 {
+            return Err(ToolError::new(format!(
+                "duration {raw_duration}s snaps to {duration:.6}s, shorter than the minimum clip length {minimum:.6}s"
+            )));
+        }
+        let explicit_track = match args.string_opt("track")? {
+            Some(raw) => {
+                let (kind, index) = parse_track_ref(self.project(), &raw)?;
+                if kind != TrackKind::Video {
+                    return Err(ToolError::new(format!(
+                        "{raw} is an audio track; solids sit on video tracks"
+                    )));
+                }
+                let track = self.project().video_tracks[index].id;
+                if self.project().is_locked(track) {
+                    return Err(ToolError::new(format!(
+                        "track {raw} is locked; unlock it before adding a solid"
+                    )));
+                }
+                Some(track)
+            }
+            None => None,
+        };
+        let mut labels = Vec::new();
+        let id = self.apply_project_change(&mut labels, "Add Solid", |project| {
+            let track = match explicit_track {
+                Some(track) => track,
+                None => project
+                    .video_tracks
+                    .iter()
+                    .find(|track| {
+                        !track.locked
+                            && !project.clips.iter().any(|clip| {
+                                clip.track_id == track.id
+                                    && clip.start < start + duration
+                                    && clip.end() > start
+                            })
+                    })
+                    .map(|track| track.id)
+                    .unwrap_or_else(|| project.add_track(TrackKind::Video)),
+            };
+            let clip = Clip {
+                id: ClipId::new_v4(),
+                track_id: track,
+                kind: ClipKind::Solid,
+                start,
+                duration,
+                color,
+                ..Clip::default()
+            };
+            let id = clip.id;
+            project.clips.push(clip);
+            if explicit_track.is_some() {
+                project.resolve_overlaps(&[id]);
+            }
+            Ok(id)
+        })?;
+        let changed = !labels.is_empty();
+        let clip = self.project().clip(id).expect("new solid").clone();
+        let mut extra = Map::new();
+        extra.insert("clip_id".into(), json!(uuid_string(id)));
+        extra.insert(
+            "track".into(),
+            json!(track_name(self.project(), clip.track_id)),
+        );
+        extra.insert("clip".into(), json!(clip_json(self.project(), &clip)));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_solid_color(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let raw_color = args.string_req("color")?;
+        let color = parse_hex_color(&raw_color)?;
+        let clip = self.ensure_clip_unlocked(id)?;
+        if clip.kind != ClipKind::Solid {
+            return Err(ToolError::new("That clip isn't a solid."));
+        }
+        let mut labels = Vec::new();
+        self.apply_project_change(&mut labels, "Color", |project| {
+            if let Some(found) = project.clips.iter_mut().find(|clip| clip.id == id) {
+                found.color = color;
+            }
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clips".into(), json!(self.clips_json(&[id])));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
     // ---- Read tools -------------------------------------------------------
+
+    fn tool_export_status(&mut self) -> Value {
+        if let Some(job) = self.editor.active_export().cloned() {
+            let file = job.output().display().to_string();
+            if job.is_finished() {
+                let (status, extra) = match job.result() {
+                    Some(Ok(report)) => {
+                        let (strategy, elapsed, ffprobe, audio) = report_parts(report);
+                        (
+                            "done".to_owned(),
+                            Some(json!({
+                                "strategy": strategy,
+                                "elapsed_seconds": elapsed,
+                                "ffprobe": ffprobe,
+                                "audio": audio,
+                            })),
+                        )
+                    }
+                    Some(Err(error)) => (format!("failed: {error}"), None),
+                    None => ("running".to_owned(), None),
+                };
+                if let Some(record) = self.exports.iter_mut().rev().find(|record| {
+                    record.get("file").and_then(Value::as_str) == Some(file.as_str())
+                }) {
+                    record["status"] = json!(status);
+                    if let Some(Value::Object(extra)) = extra
+                        && let Some(object) = record.as_object_mut()
+                    {
+                        for (key, value) in extra {
+                            object.entry(key).or_insert(value);
+                        }
+                    }
+                }
+            } else if let Some(record) =
+                self.exports.iter_mut().rev().find(|record| {
+                    record.get("file").and_then(Value::as_str) == Some(file.as_str())
+                })
+                && record.get("status").and_then(Value::as_str) == Some("started")
+            {
+                record["status"] = json!("running");
+                record["progress"] = json!(round3(job.progress()));
+            }
+        }
+        if self.exports.is_empty() {
+            json!({"exports": [], "note": "Nothing exporting, and nothing finished recently."})
+        } else {
+            json!({"exports": self.exports})
+        }
+    }
 
     fn tool_get_clip(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
         let project = self.project();
@@ -635,49 +1569,24 @@ impl Engine {
     }
 
     fn tool_search_media(&self, args: &Args<'_>) -> Result<Value, ToolError> {
-        let query = args
-            .string_opt("query")?
-            .or(args.string_opt("shows")?)
-            .unwrap_or_default();
+        let query = args.string_opt("query")?;
+        let shows = args.string_opt("shows")?;
         let said = args.string_opt("said")?.unwrap_or_default();
-        let words: Vec<String> = query
-            .split_whitespace()
-            .map(|word| word.to_lowercase())
-            .filter(|word| !word.is_empty())
-            .collect();
-        if words.is_empty() && said.trim().is_empty() {
+        let shows_query = shows
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .or_else(|| {
+                query
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+            })
+            .unwrap_or("");
+        if shows_query.is_empty() && said.trim().is_empty() {
             return Err(ToolError::new("Give query (or shows / said)."));
         }
-        let mut found = Vec::new();
-        if !words.is_empty() {
-            for asset in &self.project().assets {
-                let name = asset.name.to_lowercase();
-                let path = asset.path.to_lowercase();
-                let in_name = words.iter().all(|word| name.contains(word));
-                let in_path = words.iter().all(|word| path.contains(word));
-                if in_name || in_path {
-                    found.push(json!({
-                        "asset_id": uuid_string(asset.id),
-                        "name": asset.name,
-                        "kind": media_kind_str(asset.kind),
-                        "matched_in": if in_name { "name" } else { "path" },
-                    }));
-                }
-            }
-        }
-        let mut notes = Vec::new();
-        if args.string_opt("shows")?.is_some() {
-            notes.push("semantic scene tags are not available in this build; shows is matched against names and paths only");
-        }
-        if !said.trim().is_empty() {
-            notes.push("transcripts are not available in this build (get_transcript is not ported); said matched nothing");
-        }
-        let mut out = json!({"found": found, "count": found.len(),
-            "times": "Seconds in each file, like source_start."});
-        if !notes.is_empty() {
-            out["note"] = json!(notes.join("; "));
-        }
-        Ok(out)
+        Ok(crate::analysis::search(self.project(), shows_query, &said))
     }
 
     fn tool_set_playhead(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
@@ -697,7 +1606,8 @@ impl Engine {
 
     fn tool_playback(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
         let mut clamped = false;
-        match args.string_req("action")?.as_str() {
+        let action = args.string_req("action")?;
+        match action.as_str() {
             "play" => self.playing = true,
             "pause" => self.playing = false,
             "seek" => {
@@ -707,13 +1617,27 @@ impl Engine {
             }
             _ => return Err(ToolError::new("action is play, pause or seek.")),
         }
+        let audio_output = match editroom_media::default_output_device() {
+            Ok(device) => json!({
+                "available": true,
+                "device": device.name,
+                "sample_rate": device.sample_rate,
+                "channels": device.channels,
+            }),
+            Err(error) => json!({
+                "available": false,
+                "reason": error.to_string(),
+            }),
+        };
         Ok(json!({
-            "action": args.string_req("action")?,
+            "action": action,
             "playhead": round3(self.playhead),
             "playing": self.playing,
             "clamped": clamped,
             "duration": round3(self.project().duration()),
-            "note": "headless MCP server: there is no media output, so play/pause only track state; seek moves the playhead (negative times clamp to 0, like the original).",
+            "audio_output": audio_output,
+            "video_backend": "software",
+            "note": "headless MCP server: no frames or sound are rendered or played, so play/pause only track transport state and seek moves the playhead (negative times clamp to 0, like the original). The audio_output entry reports the machine's default cpal output device and format.",
         }))
     }
 
@@ -1311,17 +2235,13 @@ impl Engine {
             .clip(id)
             .cloned()
             .ok_or_else(|| ToolError::new("clip disappeared"))?;
-        if let Some(track_raw) = args.string_opt("track")? {
-            let target = track_id_arg(self.project(), &track_raw)?;
-            if target != clip.track_id {
-                return Err(unsupported(
-                    "move_clip",
-                    "moving a clip to another track is not available: the editor core has no move-to-track operation yet",
-                ));
-            }
-        }
-        let delta = start - clip.start;
-        self.try_move(&[id], delta)
+        let track_delta = match args.string_opt("track")? {
+            Some(track_raw) => self.track_delta_for(&clip, &track_raw)?,
+            None => 0,
+        };
+        let snapped = snap_time(self.project(), start, "start")?;
+        let delta = snapped - clip.start;
+        self.try_move(&[id], delta, track_delta)
     }
 
     fn tool_move_clips(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
@@ -1335,6 +2255,7 @@ impl Engine {
         }
         let mut ids: Vec<ClipId> = Vec::new();
         let mut delta: Option<f64> = None;
+        let mut track_delta: Option<i32> = None;
         for (position, item) in raw_moves.iter().enumerate() {
             let object = item
                 .as_object()
@@ -1350,16 +2271,12 @@ impl Engine {
                 .clip(id)
                 .cloned()
                 .ok_or_else(|| ToolError::new("clip disappeared"))?;
-            if let Some(track_raw) = move_args.string_opt("track")? {
-                let target = track_id_arg(self.project(), &track_raw)?;
-                if target != clip.track_id {
-                    return Err(unsupported(
-                        "move_clips",
-                        "moving a clip to another track is not available: the editor core has no move-to-track operation yet",
-                    ));
-                }
-            }
-            let this_delta = start - clip.start;
+            let this_track_delta = match move_args.string_opt("track")? {
+                Some(track_raw) => self.track_delta_for(&clip, &track_raw)?,
+                None => 0,
+            };
+            let snapped = snap_time(self.project(), start, "start")?;
+            let this_delta = snapped - clip.start;
             match delta {
                 Some(existing) if (existing - this_delta).abs() > 1e-9 => {
                     return Err(unsupported(
@@ -1370,26 +2287,85 @@ impl Engine {
                 None => delta = Some(this_delta),
                 _ => {}
             }
+            match track_delta {
+                Some(existing) if existing != this_track_delta => {
+                    return Err(unsupported(
+                        "move_clips",
+                        "moves to different tracks cannot be expressed as one track_delta for the group",
+                    ));
+                }
+                None => track_delta = Some(this_track_delta),
+                _ => {}
+            }
             ids.push(id);
         }
-        self.try_move(&ids, delta.unwrap_or(0.0))
+        self.try_move(&ids, delta.unwrap_or(0.0), track_delta.unwrap_or(0))
     }
 
-    fn try_move(&mut self, ids: &[ClipId], delta: f64) -> Result<Value, ToolError> {
+    /// The track index change needed to move `clip` to `raw` (same kind of
+    /// track only), refusing a track of the other kind or an unknown track.
+    fn track_delta_for(&self, clip: &Clip, raw: &str) -> Result<i32, ToolError> {
+        let project = self.project();
+        let (target_kind, target_index) = parse_track_ref(project, raw)?;
+        let clip_kind = clip.kind.track_kind();
+        if target_kind != clip_kind {
+            return Err(ToolError::new(format!(
+                "{raw} is a {} track; the clip is {}",
+                if target_kind == TrackKind::Video {
+                    "video"
+                } else {
+                    "audio"
+                },
+                kind_str(clip.kind)
+            )));
+        }
+        let tracks = if clip_kind == TrackKind::Video {
+            &project.video_tracks
+        } else {
+            &project.audio_tracks
+        };
+        let current = tracks
+            .iter()
+            .position(|track| track.id == clip.track_id)
+            .ok_or_else(|| {
+                ToolError::new(format!("clip {} is not on a track", uuid_string(clip.id)))
+            })?;
+        Ok(target_index as i32 - current as i32)
+    }
+
+    fn try_move(
+        &mut self,
+        ids: &[ClipId],
+        delta: f64,
+        track_delta: i32,
+    ) -> Result<Value, ToolError> {
         let before = self.editor.revision();
-        match self.editor.move_clips(ids, delta) {
-            Ok(()) => {
+        let options = editroom_project::MoveOptions {
+            track_delta,
+            snap_tolerance: None,
+        };
+        match self.editor.move_clips_with(ids, delta, options) {
+            Ok(applied) => {
                 let mut labels = Vec::new();
                 self.note_step(&mut labels, before);
                 let changed = self.editor.revision() != before;
                 let project = self.project();
-                let clips: Vec<Value> = ids
+                let mut group: Vec<ClipId> = Vec::new();
+                for id in ids {
+                    for member in linked_group(project, *id) {
+                        if !group.contains(&member) {
+                            group.push(member);
+                        }
+                    }
+                }
+                let clips: Vec<Value> = group
                     .iter()
                     .filter_map(|id| project.clip(*id))
                     .map(|clip| clip_json(project, clip))
                     .collect();
                 let mut extra = Map::new();
                 extra.insert("clips".into(), json!(clips));
+                extra.insert("applied_delta".into(), json!(round3(applied)));
                 Ok(self.edit_result(extra, &labels, changed))
             }
             Err(editroom_editor::EditorError::Unimplemented(message)) => Err(unsupported(
@@ -1716,42 +2692,97 @@ impl Engine {
         let gain_db = args.number_opt("gain_db")?;
         let fade_in = args.number_opt("fade_in")?;
         let fade_out = args.number_opt("fade_out")?;
-        if gain_db.is_none() && fade_in.is_none() && fade_out.is_none() {
-            return Err(ToolError::new("Give gain_db, fade_in or fade_out."));
+        let in_curve = match args.string_opt("fade_in_curve")? {
+            Some(raw) => Some(parse_fade_curve(&raw)?),
+            None => None,
+        };
+        let out_curve = match args.string_opt("fade_out_curve")? {
+            Some(raw) => Some(parse_fade_curve(&raw)?),
+            None => None,
+        };
+        if gain_db.is_none()
+            && fade_in.is_none()
+            && fade_out.is_none()
+            && in_curve.is_none()
+            && out_curve.is_none()
+        {
+            return Err(ToolError::new(
+                "Give gain_db, fade_in, fade_out or a fade curve.",
+            ));
         }
         for (name, value) in [("fade_in", fade_in), ("fade_out", fade_out)] {
-            if let Some(value) = value {
-                if !value.is_finite() || value < 0.0 {
-                    return Err(ToolError::new(format!("{name} must be 0 or more")));
-                }
-                if value > 1e-9 {
-                    return Err(unsupported(
-                        "set_audio",
-                        "fade_in/fade_out are not editable yet: the fade fields are in the project model but the editor core has no Editor fade API; listed for core-parity.",
-                    ));
-                }
+            if let Some(value) = value
+                && (!value.is_finite() || value < 0.0)
+            {
+                return Err(ToolError::new(format!("{name} must be 0 or more")));
             }
         }
+        if let Some(db) = gain_db
+            && !db.is_finite()
+        {
+            return Err(ToolError::new("gain_db must be a finite number"));
+        }
+        let _clip = self.ensure_clip_unlocked(clip_id)?;
+        let clamped_gain = gain_db.map(|db| db.clamp(-60.0, 12.0));
         let mut labels = Vec::new();
-        if let Some(db) = gain_db {
-            if !db.is_finite() {
-                return Err(ToolError::new("gain_db must be a finite number"));
+        self.apply_project_change(&mut labels, "Set Audio", |project| {
+            let Some(found) = project.clips.iter_mut().find(|clip| clip.id == clip_id) else {
+                return Err(ToolError::new("clip disappeared"));
+            };
+            if let Some(db) = clamped_gain {
+                found.gain_db = db;
             }
-            let clamped = db.clamp(-60.0, 12.0);
-            self.apply(&mut labels, |editor| editor.set_clip_gain(clip_id, clamped))?;
-        }
+            if let Some(value) = fade_in {
+                found.fade_in = value.min(found.duration.max(0.0));
+            }
+            if let Some(value) = fade_out {
+                found.fade_out = value.min(found.duration.max(0.0));
+            }
+            if let Some(curve) = in_curve {
+                found.fade_in_curve = Some(curve);
+            }
+            if let Some(curve) = out_curve {
+                found.fade_out_curve = Some(curve);
+            }
+            found.clamp_fades();
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
         let project = self.project();
         let clip = project
             .clip(clip_id)
             .map(|clip| clip_json(project, clip))
             .unwrap_or(Value::Null);
-        let changed = !labels.is_empty();
         let mut extra = Map::new();
         extra.insert("clip".into(), clip);
+        extra.insert("gain_db".into(), json!(clamped_gain.map(round3)));
         extra.insert(
-            "gain_db".into(),
-            json!(gain_db.map(|db| round3(db.clamp(-60.0, 12.0)))),
+            "fade_in".into(),
+            json!(self.project().clip(clip_id).map(|c| round3(c.fade_in))),
         );
+        extra.insert(
+            "fade_out".into(),
+            json!(self.project().clip(clip_id).map(|c| round3(c.fade_out))),
+        );
+        extra.insert(
+            "fade_in_curve".into(),
+            json!(
+                self.project()
+                    .clip(clip_id)
+                    .and_then(|c| c.fade_in_curve)
+                    .map(|c| serde_json::to_value(c).unwrap_or(Value::Null))
+            ),
+        );
+        extra.insert(
+            "fade_out_curve".into(),
+            json!(
+                self.project()
+                    .clip(clip_id)
+                    .and_then(|c| c.fade_out_curve)
+                    .map(|c| serde_json::to_value(c).unwrap_or(Value::Null))
+            ),
+        );
+        let _ = clip;
         Ok(self.edit_result(extra, &labels, changed))
     }
 
@@ -1783,24 +2814,27 @@ impl Engine {
     fn tool_set_track(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
         let raw_track = args.string_req("track")?;
         let track_id = track_id_arg(self.project(), &raw_track)?;
-        if args.get("label").is_some_and(|v| !v.is_null()) {
-            return Err(unsupported(
-                "set_track",
-                "renaming a track is not editable yet: the editor core has no Editor track-label API; listed for core-parity.",
-            ));
-        }
-        if args.get("gain_db").is_some_and(|v| !v.is_null()) {
-            return Err(unsupported(
-                "set_track",
-                "track gain_db is not editable yet: the editor core has no Editor track-gain API; listed for core-parity.",
-            ));
-        }
+        let label = args.string_opt("label")?;
         let hidden = args.bool_opt("hidden")?;
         let muted = args.bool_opt("muted")?;
         let solo = args.bool_opt("solo")?;
         let locked = args.bool_opt("locked")?;
-        if hidden.is_none() && muted.is_none() && solo.is_none() && locked.is_none() {
-            return Err(ToolError::new("Give hidden, muted, solo or locked."));
+        let gain_db = args.number_opt("gain_db")?;
+        if label.is_none()
+            && hidden.is_none()
+            && muted.is_none()
+            && solo.is_none()
+            && locked.is_none()
+            && gain_db.is_none()
+        {
+            return Err(ToolError::new(
+                "Give label, hidden, muted, solo, locked or gain_db.",
+            ));
+        }
+        if let Some(db) = gain_db
+            && !db.is_finite()
+        {
+            return Err(ToolError::new("gain_db must be a finite number"));
         }
         let kind = self
             .project()
@@ -1817,37 +2851,41 @@ impl Engine {
                 "solo applies to audio tracks only; track {raw_track} is a video track"
             )));
         }
+        let clamped_gain = gain_db.map(|db| db.clamp(-60.0, 12.0));
         let mut labels = Vec::new();
-        let mut applied = 0usize;
-        let switches: [(TrackSwitch, Option<bool>); 4] = [
-            (TrackSwitch::Hidden, hidden),
-            (TrackSwitch::Muted, muted),
-            (TrackSwitch::Solo, solo),
-            (TrackSwitch::Locked, locked),
-        ];
-        for (switch, value) in switches {
-            let Some(value) = value else { continue };
-            let rev = self.editor.revision();
-            if let Err(error) = self.editor.set_track_switch(track_id, switch, value) {
-                for _ in 0..applied {
-                    let _ = self.editor.undo();
-                }
-                labels.clear();
-                return Err(ToolError::new(error.to_string()));
+        self.apply_project_change(&mut labels, "Track", |project| {
+            let track = project
+                .video_tracks
+                .iter_mut()
+                .chain(project.audio_tracks.iter_mut())
+                .find(|track| track.id == track_id)
+                .ok_or_else(|| ToolError::new(format!("There's no track {raw_track}.")))?;
+            if let Some(label) = &label {
+                track.rename(label);
             }
-            if self.editor.revision() != rev {
-                if let Some(label) = self.top_label() {
-                    labels.push(label);
-                }
-                applied += 1;
+            if let Some(value) = hidden {
+                track.hidden = value;
             }
-        }
+            if let Some(value) = muted {
+                track.muted = value;
+            }
+            if let Some(value) = solo {
+                track.solo = value;
+            }
+            if let Some(value) = locked {
+                track.locked = value;
+            }
+            if let Some(value) = clamped_gain {
+                track.gain_db = value;
+            }
+            Ok(())
+        })?;
+        let changed = !labels.is_empty();
         let project = self.project();
         let track = project
             .track(track_id)
             .map(|track| track_details(project, track))
             .unwrap_or(Value::Null);
-        let changed = !labels.is_empty();
         let mut extra = Map::new();
         extra.insert("track".into(), track);
         Ok(self.edit_result(extra, &labels, changed))
@@ -1856,23 +2894,118 @@ impl Engine {
     // ---- Markers and in/out ------------------------------------------------
 
     fn tool_add_marker(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
-        let time = args.number_req("time")?;
-        let name = args.string_opt("name")?.unwrap_or_default();
-        if let Some(color) = args.string_opt("color")? {
-            let tint = parse_tint(&color)?;
-            if tint != MarkerTint::Yellow {
-                return Err(unsupported(
-                    "add_marker",
-                    "only yellow markers can be created in this build: Editor::add_marker always makes a yellow marker (no marker tint API); listed for core-parity.",
-                ));
+        self.set_marker_common(args, false)
+    }
+
+    fn tool_set_marker(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        self.set_marker_common(args, true)
+    }
+
+    fn set_marker_common(
+        &mut self,
+        args: &Args<'_>,
+        allow_modify: bool,
+    ) -> Result<Value, ToolError> {
+        let tint = match args.string_opt("color")? {
+            Some(raw) => Some(parse_tint(&raw)?),
+            None => None,
+        };
+        let raw_time = args.number_opt("time")?;
+        let name = args.string_opt("name")?;
+        let marker_id = if allow_modify {
+            args.string_opt("marker_id")?
+        } else {
+            None
+        };
+        if let Some(raw_id) = marker_id {
+            let id = parse_uuid(&raw_id, "marker id")?;
+            if !self
+                .project()
+                .markers()
+                .iter()
+                .any(|marker| marker.id == id)
+            {
+                return Err(ToolError::new(format!(
+                    "No marker {raw_id}; get_project lists them."
+                )));
             }
+            let time = match raw_time {
+                Some(value) => Some(snap_time(self.project(), value, "time")?),
+                None => None,
+            };
+            let mut labels = Vec::new();
+            self.apply_project_change(&mut labels, "Marker", |project| {
+                if let Some(markers) = &mut project.markers
+                    && let Some(marker) = markers.iter_mut().find(|marker| marker.id == id)
+                {
+                    if let Some(time) = time {
+                        marker.time = time;
+                    }
+                    if let Some(name) = &name {
+                        marker.name = name.clone();
+                    }
+                    if let Some(tint) = tint {
+                        marker.tint = tint;
+                    }
+                }
+                Ok(())
+            })?;
+            let marker = self
+                .project()
+                .markers()
+                .iter()
+                .find(|marker| marker.id == id)
+                .cloned()
+                .ok_or_else(|| ToolError::new("The marker didn't stick."))?;
+            let changed = !labels.is_empty();
+            let mut extra = Map::new();
+            extra.insert("id".into(), json!(uuid_string(marker.id)));
+            extra.insert("time".into(), json!(round3(marker.time)));
+            extra.insert("name".into(), json!(marker.name));
+            extra.insert("color".into(), json!(tint_str(marker.tint)));
+            extra.insert("marker".into(), json!(marker_json(&marker)));
+            extra.insert("markers".into(), self.markers_value());
+            return Ok(self.edit_result(extra, &labels, changed));
         }
-        let snapped = snap_time(self.project(), time, "time")?;
+        let Some(raw_time) = raw_time else {
+            return Err(ToolError::new("time is needed for a new marker."));
+        };
+        let snapped = snap_time(self.project(), raw_time, "time")?;
+        let marker_name = name
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| format!("Marker {}", self.project().markers().len() + 1));
+        let marker_tint = tint.unwrap_or(MarkerTint::Yellow);
         let mut labels = Vec::new();
-        let marker = self.apply(&mut labels, |editor| editor.add_marker(snapped, name))?;
+        let marker = self.apply_project_change(&mut labels, "Add Marker", |project| {
+            let half = 0.5 / project.fps.max(1e-6);
+            if project
+                .markers()
+                .iter()
+                .any(|marker| (marker.time - snapped).abs() < half)
+            {
+                return Err(ToolError::new(format!(
+                    "a marker already sits within half a frame of {snapped:.6}s"
+                )));
+            }
+            let marker = Marker {
+                id: Uuid::new_v4(),
+                time: snapped,
+                name: marker_name.clone(),
+                tint: marker_tint,
+            };
+            project
+                .markers
+                .get_or_insert_with(Vec::new)
+                .push(marker.clone());
+            Ok(marker)
+        })?;
         let changed = !labels.is_empty();
         let mut extra = Map::new();
-        extra.insert("marker".into(), marker_json(&marker));
+        extra.insert("id".into(), json!(uuid_string(marker.id)));
+        extra.insert("time".into(), json!(round3(marker.time)));
+        extra.insert("name".into(), json!(marker.name));
+        extra.insert("color".into(), json!(tint_str(marker.tint)));
+        extra.insert("marker".into(), json!(marker_json(&marker)));
         extra.insert("markers".into(), self.markers_value());
         Ok(self.edit_result(extra, &labels, changed))
     }
@@ -2106,30 +3239,195 @@ impl Engine {
         if self.is_shutting_down() {
             return Err(ToolError::new("export cancelled: server is shutting down"));
         }
-        let raw_path = args.string_req("path")?;
-        if raw_path.trim().is_empty() {
-            return Err(ToolError::new("path must not be empty"));
-        }
-        let target = absolute(&expand_tilde(&raw_path)).map_err(ToolError::new)?;
-        if target
-            .extension()
-            .map(|ext| !ext.eq_ignore_ascii_case("mp4"))
-            .unwrap_or(true)
-        {
-            return Err(ToolError::new(format!(
-                "export path must end in .mp4 (this build exports mp4): {}",
-                target.display()
-            )));
-        }
-        self.check_export_target(&target)?;
-        let overwrite = args.bool_opt("overwrite")?.unwrap_or(false);
         let timeout_seconds = args.number_opt("timeout_seconds")?.unwrap_or(240.0);
         if !timeout_seconds.is_finite() || !(1.0..=600.0).contains(&timeout_seconds) {
             return Err(ToolError::new("timeout_seconds must be between 1 and 600"));
         }
         let timeout = Duration::from_secs_f64(timeout_seconds);
+        let overwrite = args.bool_opt("overwrite")?.unwrap_or(false);
+        let wait = args.bool_opt("wait")?.unwrap_or(true);
+
+        let format = match args.string_opt("format")?.as_deref() {
+            None | Some("video") => ExportFormat::Mp4,
+            Some("audio") => ExportFormat::Wav,
+            Some(_) => return Err(ToolError::new("format is video or audio.")),
+        };
+        let shape = match args.string_opt("shape")?.as_deref() {
+            None | Some("original") => ExportShape::Original,
+            Some("vertical") => ExportShape::Vertical,
+            Some("square") => ExportShape::Square,
+            Some("portrait") => ExportShape::Portrait,
+            Some(_) => {
+                return Err(ToolError::new(
+                    "shape is original, vertical, square or portrait.",
+                ));
+            }
+        };
+        let height = match args.number_opt("height")? {
+            Some(value) => {
+                if value.fract() != 0.0 || !(144.0..=4320.0).contains(&value) {
+                    return Err(ToolError::new("height is 144…4320."));
+                }
+                Some(value as u32)
+            }
+            None => None,
+        };
+        let codec = match args.string_opt("codec")?.as_deref() {
+            None | Some("h264") => ExportCodec::H264,
+            Some("hevc") => ExportCodec::Hevc,
+            Some(_) => return Err(ToolError::new("codec is h264 or hevc.")),
+        };
+        if codec == ExportCodec::Hevc {
+            return Err(ToolError::new(
+                "hevc export is not available: the composed export uses the allowed H.264 encoders (h264_videotoolbox / libopenh264); no GPL/x265 encoder is linked.",
+            ));
+        }
+        let quality = match args.string_opt("quality")?.as_deref() {
+            None | Some("high") => ExportQuality::High,
+            Some("web") => ExportQuality::Web,
+            Some(_) => return Err(ToolError::new("quality is high or web.")),
+        };
+        let include_audio = args.bool_opt("include_audio")?.unwrap_or(true);
+        let loudness = match args.number_opt("loudness")? {
+            Some(value) => {
+                if !(-40.0..=-5.0).contains(&value) {
+                    return Err(ToolError::new(
+                        "loudness is a LUFS target, -40…-5 (like -14).",
+                    ));
+                }
+                Some(value)
+            }
+            None => None,
+        };
+        let range_only = args.bool_opt("range_only")?.unwrap_or(false);
+        let reframe_x = args.number_opt("reframe_x")?.unwrap_or(0.5).clamp(0.0, 1.0);
+        let reframe_y = args.number_opt("reframe_y")?.unwrap_or(0.5).clamp(0.0, 1.0);
+        let project = self.project().clone();
+        let range = if range_only {
+            if project.in_point.is_none() && project.out_point.is_none() {
+                return Err(ToolError::new(
+                    "There's no in/out range; set_in_out sets one.",
+                ));
+            }
+            let a = project.in_point.unwrap_or(0.0).max(0.0);
+            let b = project.out_point.unwrap_or_else(|| project.duration());
+            let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+            if hi - lo < 1.0 / project.fps.max(1e-6) {
+                return Err(ToolError::new(
+                    "There's no in/out range; set_in_out sets one.",
+                ));
+            }
+            Some((lo, hi))
+        } else {
+            None
+        };
+
+        let expected_ext = if format == ExportFormat::Wav {
+            "wav"
+        } else {
+            "mp4"
+        };
+        let target = if let Some(raw_path) = args.string_opt("path")? {
+            if raw_path.trim().is_empty() {
+                return Err(ToolError::new("path must not be empty"));
+            }
+            let out = absolute(&expand_tilde(&raw_path)).map_err(ToolError::new)?;
+            let extension = out.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+            if !extension.eq_ignore_ascii_case(expected_ext) {
+                return Err(ToolError::new(format!(
+                    "export path must end in .{expected_ext} ({})",
+                    if format == ExportFormat::Wav {
+                        "an audio wav"
+                    } else {
+                        "this build exports mp4"
+                    }
+                )));
+            }
+            out
+        } else {
+            let folder = self.export_folder(&project)?;
+            let raw_name = args.string_opt("name")?.unwrap_or_else(|| {
+                project
+                    .export_name
+                    .clone()
+                    .unwrap_or_else(|| self.editor.title().to_owned())
+            });
+            let base: String = raw_name
+                .trim()
+                .replace(['/', ':'], "-")
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+            let base = if base.trim().is_empty() || base == "." || base == ".." {
+                "Untitled".to_owned()
+            } else {
+                base
+            };
+            let mut candidate = folder.join(format!("{base}.{expected_ext}"));
+            let mut n = 2;
+            while candidate.exists()
+                || self.exports.iter().any(|record| {
+                    record.get("file").and_then(Value::as_str)
+                        == Some(candidate.to_string_lossy().as_ref())
+                })
+            {
+                candidate = folder.join(format!("{base} {n}.{expected_ext}"));
+                n += 1;
+            }
+            candidate
+        };
+        self.check_export_target(&target)?;
+        let settings_echo = json!({
+            "format": if format == ExportFormat::Wav { "audio" } else { "video" },
+            "shape": match shape { ExportShape::Original => "original", ExportShape::Vertical => "vertical", ExportShape::Square => "square", ExportShape::Portrait => "portrait" },
+            "height": height,
+            "codec": "h264",
+            "quality": match quality { ExportQuality::High => "high", ExportQuality::Web => "web" },
+            "include_audio": include_audio,
+            "loudness": loudness,
+            "range_only": range_only,
+            "reframe_x": round3(reframe_x),
+            "reframe_y": round3(reframe_y),
+        });
+
+        if format == ExportFormat::Wav {
+            return self.export_wav(
+                &target,
+                &project,
+                loudness,
+                range,
+                overwrite,
+                include_audio,
+                settings_echo,
+            );
+        }
+        let settings = ExportSettings {
+            format: ExportFormat::Mp4,
+            height,
+            codec,
+            quality,
+            include_audio,
+            loudness,
+            true_peak_db: None,
+            shape,
+            custom_size: None,
+            reframe: (reframe_x, reframe_y),
+            crop: None,
+            range_only: range.is_some(),
+        };
+        let mut options = ComposedExportOptions::from_settings(&settings, &project)
+            .map_err(|error| ToolError::new(format!("export failed to start: {error}")))?;
+        options.range = range;
+        options.overwrite = overwrite;
+        if let Some(auto) = &self.auto_save {
+            options.protected_paths.push(auto.clone());
+        }
+        let size = {
+            let (w, h) = options.reframe.render_size(project.width, project.height);
+            format!("{w}×{h}")
+        };
         let started = Instant::now();
-        let job = match self.editor.start_export_with(target.clone(), overwrite) {
+        let job = match self.editor.start_composed_export(target.clone(), options) {
             Ok(job) => job,
             Err(error) => {
                 self.record_export(json!({
@@ -2139,6 +3437,20 @@ impl Engine {
                 return Err(ToolError::new(format!("export failed to start: {error}")));
             }
         };
+        if !wait {
+            self.record_export(json!({
+                "file": target.display().to_string(),
+                "status": "started",
+            }));
+            return Ok(json!({
+                "file": target.display().to_string(),
+                "path": target.display().to_string(),
+                "size": size,
+                "status": "started",
+                "settings": settings_echo,
+                "note": "export started in the background; export_status says how it is going",
+            }));
+        }
         // Wait for completion, a timeout or a shutdown request.
         let stop = loop {
             if job.is_finished() {
@@ -2154,9 +3466,6 @@ impl Engine {
         };
         if let Some(reason) = stop {
             job.cancel();
-            // Give ffmpeg a moment to stop (killing it and removing the
-            // partial file), then read the job's final result to decide the
-            // status instead of assuming the cancel won.
             let grace = Instant::now() + Duration::from_secs(5);
             while !job.is_finished() && Instant::now() < grace {
                 std::thread::sleep(Duration::from_millis(20));
@@ -2166,12 +3475,14 @@ impl Engine {
                 Err(error) => Err(error.to_string()),
             });
             match final_result {
-                Some(Ok((strategy, elapsed, ffprobe))) => {
+                Some(Ok((strategy, elapsed, ffprobe, audio))) => {
                     return Ok(self.finish_export_ok(
                         &target,
                         strategy,
                         elapsed,
                         ffprobe,
+                        audio,
+                        loudness,
                         Some("completed before cancellation took effect"),
                     ));
                 }
@@ -2223,8 +3534,9 @@ impl Engine {
         }
         match job.wait() {
             Ok(report) => {
-                let (strategy, elapsed, ffprobe) = report_parts(report);
-                Ok(self.finish_export_ok(&target, strategy, elapsed, ffprobe, None))
+                let (strategy, elapsed, ffprobe, audio) = report_parts(report);
+                Ok(self
+                    .finish_export_ok(&target, strategy, elapsed, ffprobe, audio, loudness, None))
             }
             Err(error) => {
                 let message = error.to_string();
@@ -2237,14 +3549,206 @@ impl Engine {
         }
     }
 
+    /// Folder for a named export: the project's remembered export folder,
+    /// else beside the project (or its --save file), else Movies, else the
+    /// settings folder.
+    fn export_folder(&self, project: &Project) -> Result<PathBuf, ToolError> {
+        if let Some(dir) = project.export_dir.as_deref() {
+            let expanded = expand_tilde(dir);
+            if expanded.is_dir() {
+                return Ok(expanded);
+            }
+        }
+        if let Some(dir) = self
+            .editor
+            .project_path()
+            .and_then(|path| path.parent())
+            .or_else(|| self.auto_save.as_ref().and_then(|path| path.parent()))
+        {
+            return Ok(dir.to_path_buf());
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let movies = PathBuf::from(&home).join("Movies");
+            if movies.is_dir() {
+                return Ok(movies);
+            }
+            return Ok(PathBuf::from(home));
+        }
+        crate::settings::path()
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| ToolError::new("no folder to export into; pass path"))
+    }
+
+    /// `format: audio` export: the DSP audio mix (gain, fades, EQ, ducking,
+    /// loudness target and true-peak limiter) written as a 32-bit float WAV.
+    #[allow(clippy::too_many_arguments)]
+    fn export_wav(
+        &mut self,
+        target: &Path,
+        project: &Project,
+        loudness: Option<f64>,
+        range: Option<(f64, f64)>,
+        overwrite: bool,
+        include_audio: bool,
+        settings_echo: Value,
+    ) -> Result<Value, ToolError> {
+        if !include_audio {
+            return Err(ToolError::new(
+                "include_audio: false leaves nothing to write for format audio.",
+            ));
+        }
+        if !project
+            .clips
+            .iter()
+            .any(|clip| clip.kind == ClipKind::Audio)
+        {
+            return Err(ToolError::new("There's no sound on the timeline."));
+        }
+        if target.is_dir() {
+            let message = format!("export target {} is a directory", target.display());
+            return Err(ToolError::new(format!("export failed to start: {message}")));
+        }
+        if target.exists() && !overwrite {
+            self.record_export(json!({
+                "file": target.display().to_string(),
+                "status": format!("failed: export target {} already exists; choose another path or pass overwrite", target.display()),
+            }));
+            return Err(ToolError::new(format!(
+                "export failed to start: export target {} already exists; choose another path or pass overwrite",
+                target.display()
+            )));
+        }
+        let render_range = range.unwrap_or((0.0, project.duration()));
+        let options = editroom_export::ExportOptions {
+            container: editroom_export::Container::Mp4,
+            loudness_lufs: loudness,
+            true_peak_db: None,
+            reframe: editroom_export::Reframe::default(),
+            include_audio: true,
+        };
+        let started = Instant::now();
+        let (plan, notes) = match editroom_export::audio_render_plan(
+            project,
+            &options,
+            Some(render_range),
+        ) {
+            Ok((Some(plan), notes)) => (plan, notes),
+            Ok((None, _)) => {
+                let message = "There's no sound on the timeline.".to_owned();
+                self.record_export(json!({"file": target.display().to_string(), "status": format!("failed: {message}")}));
+                return Err(ToolError::new(message));
+            }
+            Err(error) => {
+                let message = format!("export failed: {error}");
+                self.record_export(json!({"file": target.display().to_string(), "status": format!("failed: {error}")}));
+                return Err(ToolError::new(message));
+            }
+        };
+        let cancel = Arc::clone(&self.shutdown);
+        let (samples, report) = match editroom_export::render_audio(&plan, &cancel) {
+            Ok(value) => value,
+            Err(error) => {
+                self.record_export(json!({"file": target.display().to_string(), "status": format!("failed: {error}")}));
+                return Err(ToolError::new(format!("the export failed: {error}")));
+            }
+        };
+        let elapsed = started.elapsed();
+        let parent = target.parent().unwrap_or_else(|| Path::new("."));
+        if let Err(error) = fs::create_dir_all(parent) {
+            self.record_export(
+                json!({"file": target.display().to_string(), "status": format!("failed: {error}")}),
+            );
+            return Err(ToolError::new(format!(
+                "export failed: cannot create {}: {error}",
+                parent.display()
+            )));
+        }
+        let stem = target
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "export".to_owned());
+        let temp = parent.join(format!(".{stem}.{}.part.wav", std::process::id()));
+        if let Err(error) = editroom_export::write_wav_f32(&temp, &samples, 48_000, 2) {
+            let _ = fs::remove_file(&temp);
+            self.record_export(
+                json!({"file": target.display().to_string(), "status": format!("failed: {error}")}),
+            );
+            return Err(ToolError::new(format!(
+                "cannot write the wav export: {error}"
+            )));
+        }
+        if target.exists() && overwrite {
+            let _ = fs::remove_file(target);
+        }
+        if let Err(error) = fs::rename(&temp, target) {
+            let _ = fs::remove_file(&temp);
+            self.record_export(
+                json!({"file": target.display().to_string(), "status": format!("failed: {error}")}),
+            );
+            return Err(ToolError::new(format!(
+                "cannot move the wav export into place: {error}"
+            )));
+        }
+        let file_size = fs::metadata(target).ok().map(|meta| meta.len());
+        let duration = samples.len() as f64 / 2.0 / 48_000.0;
+        let mut payload = json!({
+            "file": target.display().to_string(),
+            "path": target.display().to_string(),
+            "status": "done",
+            "format": "audio",
+            "strategy": "audio_mix",
+            "elapsed_seconds": round3(elapsed.as_secs_f64()),
+            "file_size_bytes": file_size,
+            "duration": round3(duration),
+            "settings": settings_echo,
+            "summary": self.summary(),
+        });
+        let mut record = Map::new();
+        record.insert("file".into(), json!(target.display().to_string()));
+        record.insert("status".into(), json!("done"));
+        record.insert("duration".into(), json!(round3(duration)));
+        if let Some(after) = &report.after {
+            payload["loudness_lufs"] = json!(round3(after.lufs));
+            payload["true_peak_dbtp"] = json!(round3(after.true_peak_db));
+            record.insert("loudness_lufs".into(), json!(round3(after.lufs)));
+            if let Some(target_lufs) = loudness
+                && (after.lufs - target_lufs).abs() > 1.0
+            {
+                payload["note"] = json!(format!(
+                    "The target was {:.0} LUFS; the sound is too quiet or too short to reach it.",
+                    target_lufs
+                ));
+            }
+        }
+        if let Some(ffmpeg) = editroom_export::locate_ffmpeg()
+            && let Ok(summary) = editroom_export::ffprobe(target, &ffmpeg)
+        {
+            payload["ffprobe"] = summary_json(&summary);
+        }
+        payload["audio_mix"] = json!({
+            "normalized": report.normalized,
+            "gain_db": round3(report.gain_db),
+            "limit_db": report.limit_db.map(round3),
+        });
+        if !notes.is_empty() {
+            payload["notes"] = json!(notes);
+        }
+        self.record_export(Value::Object(record));
+        Ok(payload)
+    }
+
     /// Records and returns a successful export's payload (`note` is set when
     /// the job completed just as a timeout/shutdown cancel was requested).
+    #[allow(clippy::too_many_arguments)]
     fn finish_export_ok(
         &mut self,
         target: &Path,
         strategy: Value,
         elapsed: f64,
         ffprobe: Option<Value>,
+        audio: Option<Value>,
+        loudness_target: Option<f64>,
         note: Option<&str>,
     ) -> Value {
         let file_size = fs::metadata(target).ok().map(|meta| meta.len());
@@ -2257,8 +3761,14 @@ impl Engine {
         {
             record.insert("duration".into(), duration.clone());
         }
+        if let Some(audio) = &audio
+            && let Some(lufs) = audio.get("loudness_lufs")
+        {
+            record.insert("loudness_lufs".into(), lufs.clone());
+        }
         self.record_export(Value::Object(record));
         let mut payload = json!({
+            "file": target.display().to_string(),
             "path": target.display().to_string(),
             "status": "done",
             "strategy": strategy,
@@ -2267,8 +3777,32 @@ impl Engine {
             "ffprobe": ffprobe,
             "summary": self.summary(),
         });
+        if let Some(audio) = audio {
+            if let Some(lufs) = audio.get("loudness_lufs") {
+                payload["loudness_lufs"] = lufs.clone();
+                if let Some(target_lufs) = loudness_target
+                    && let Some(lufs_value) = lufs.as_f64()
+                    && (lufs_value - target_lufs).abs() > 1.0
+                {
+                    payload["note"] = json!(format!(
+                        "The target was {:.0} LUFS; the sound is too quiet or too short to reach it.",
+                        target_lufs
+                    ));
+                }
+            }
+            if let Some(peak) = audio.get("true_peak_dbtp") {
+                payload["true_peak_dbtp"] = peak.clone();
+            }
+            payload["audio"] = audio;
+        }
         if let Some(note) = note {
-            payload["note"] = json!(note);
+            match payload.get_mut("note") {
+                Some(Value::String(existing)) => {
+                    existing.push_str("; ");
+                    existing.push_str(note);
+                }
+                _ => payload["note"] = json!(note),
+            }
         }
         payload
     }
@@ -3841,6 +5375,322 @@ impl Args<'_> {
 
 // ---- Value helpers ---------------------------------------------------------
 
+fn parse_hex_color(raw: &str) -> Result<Rgba, ToolError> {
+    let text = raw.trim();
+    let hex = text.strip_prefix('#').unwrap_or(text);
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(ToolError::new("Colors are hex, like #FF4A1C."));
+    }
+    let value = u32::from_str_radix(hex, 16).expect("six hex digits");
+    Ok(Rgba {
+        r: f64::from((value >> 16) & 0xff) / 255.0,
+        g: f64::from((value >> 8) & 0xff) / 255.0,
+        b: f64::from(value & 0xff) / 255.0,
+        a: 1.0,
+    })
+}
+
+fn hex_color(color: &Rgba) -> String {
+    let channel = |v: f64| ((v.clamp(0.0, 1.0) * 255.0).round() as u32).min(255);
+    format!(
+        "#{:02X}{:02X}{:02X}",
+        channel(color.r),
+        channel(color.g),
+        channel(color.b)
+    )
+}
+
+fn parse_fade_curve(raw: &str) -> Result<FadeCurve, ToolError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "linear" => Ok(FadeCurve::Linear),
+        "easein" | "ease_in" | "ease-in" | "exponential" => Ok(FadeCurve::EaseIn),
+        "easeout" | "ease_out" | "ease-out" | "logarithmic" => Ok(FadeCurve::EaseOut),
+        "smooth" | "s-curve" | "scurve" => Ok(FadeCurve::Smooth),
+        _ => Err(ToolError::new(
+            "fade curve is linear, easeIn (exponential), easeOut (logarithmic) or smooth.",
+        )),
+    }
+}
+
+/// Applies `set_captions`' style arguments to `style` in place; returns
+/// whether any style argument was given.
+fn apply_caption_style_args(args: &Args<'_>, style: &mut CaptionStyle) -> Result<bool, ToolError> {
+    let mut any = false;
+    if let Some(value) = args.number_opt("size")? {
+        any = true;
+        style.size = value.clamp(CaptionStyle::SIZE_RANGE.0, CaptionStyle::SIZE_RANGE.1);
+    }
+    if let Some(value) = args.number_opt("position")? {
+        any = true;
+        style.y = value.clamp(0.1, 0.95);
+    }
+    if let Some(value) = args.bool_opt("highlight")? {
+        any = true;
+        style.highlight = value;
+    }
+    if let Some(raw) = args.string_opt("font")? {
+        any = true;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("system") {
+            style.font_name = None;
+        } else if trimmed.chars().any(char::is_control) {
+            return Err(ToolError::new(
+                "font must be a font family name without control characters.",
+            ));
+        } else {
+            style.font_name = Some(trimmed.to_owned());
+        }
+    }
+    if let Some(value) = args.bool_opt("bold")? {
+        any = true;
+        style.bold = if value { None } else { Some(false) };
+    }
+    if let Some(value) = args.number_opt("tracking")? {
+        any = true;
+        let clamped = value.clamp(
+            CaptionStyle::TRACKING_RANGE.0,
+            CaptionStyle::TRACKING_RANGE.1,
+        );
+        style.tracking = if clamped == 0.0 { None } else { Some(clamped) };
+    }
+    if let Some(raw) = args.string_opt("color")? {
+        any = true;
+        style.text_color = parse_hex_color(&raw)?;
+    }
+    if let Some(raw) = args.string_opt("highlight_color")? {
+        any = true;
+        style.highlight_color = parse_hex_color(&raw)?;
+    }
+    if let Some(value) = args.bool_opt("outline")? {
+        any = true;
+        style.outline = value;
+    }
+    if let Some(raw) = args.string_opt("outline_color")? {
+        any = true;
+        style.outline_color = parse_hex_color(&raw)?;
+    }
+    let shadow_on = args.bool_opt("shadow")?;
+    let shadow_color = match args.string_opt("shadow_color")? {
+        Some(raw) => Some(parse_hex_color(&raw)?),
+        None => None,
+    };
+    let shadow_opacity = args.number_opt("shadow_opacity")?;
+    let shadow_blur = args.number_opt("shadow_blur")?;
+    let shadow_distance = args.number_opt("shadow_distance")?;
+    let shadow_angle = args.number_opt("shadow_angle")?;
+    if shadow_on.is_some()
+        || shadow_color.is_some()
+        || shadow_opacity.is_some()
+        || shadow_blur.is_some()
+        || shadow_distance.is_some()
+        || shadow_angle.is_some()
+    {
+        any = true;
+        let shadow = style.shadow.get_or_insert_with(TextShadow::default);
+        shadow.on = shadow_on.unwrap_or(true);
+        if let Some(color) = shadow_color {
+            shadow.color = color;
+        }
+        if let Some(opacity) = shadow_opacity {
+            shadow.opacity = opacity.clamp(0.0, 1.0);
+        }
+        if let Some(blur) = shadow_blur {
+            shadow.blur = blur.clamp(0.0, 60.0);
+        }
+        if let Some(distance) = shadow_distance {
+            shadow.distance = distance.clamp(0.0, 60.0);
+        }
+        if let Some(angle) = shadow_angle {
+            let r = angle.rem_euclid(360.0);
+            let r = if (r - 360.0).abs() < 1e-9 { 0.0 } else { r };
+            shadow.angle = if (r - 180.0).abs() < 1e-9 {
+                None
+            } else {
+                Some(r)
+            };
+        }
+    }
+    if let Some(raw) = args.string_opt("align")? {
+        any = true;
+        style.align = match raw.trim().to_ascii_lowercase().as_str() {
+            "left" => Some(editroom_project::captions::CaptionAlign::Left),
+            "center" => None,
+            "right" => Some(editroom_project::captions::CaptionAlign::Right),
+            _ => return Err(ToolError::new("align is left, center or right.")),
+        };
+    }
+    if let Some(value) = args.number_opt("x")? {
+        any = true;
+        let clamped = value.clamp(0.0, 1.0);
+        let resting = CaptionStyle::resting_across(style.alignment());
+        style.x = if (clamped - resting).abs() < 1e-9 {
+            None
+        } else {
+            Some(clamped)
+        };
+    }
+    if let Some(value) = args.bool_opt("reveal")? {
+        any = true;
+        style.reveal = if value { Some(true) } else { None };
+    }
+    Ok(any)
+}
+
+fn caption_style_json(style: &CaptionStyle) -> Map<String, Value> {
+    let mut out = Map::new();
+    out.insert("size".into(), json!(style.size));
+    out.insert("position".into(), json!(style.y));
+    out.insert("highlight".into(), json!(style.highlight));
+    out.insert("color".into(), json!(hex_color(&style.text_color)));
+    out.insert(
+        "highlight_color".into(),
+        json!(hex_color(&style.highlight_color)),
+    );
+    out.insert("outline".into(), json!(style.outline));
+    out.insert(
+        "outline_color".into(),
+        json!(hex_color(&style.outline_color)),
+    );
+    if let Some(font) = style.font_name.as_deref().filter(|f| !f.is_empty()) {
+        out.insert("font".into(), json!(font));
+    }
+    if style.bold == Some(false) {
+        out.insert("bold".into(), json!(false));
+    }
+    if let Some(tracking) = style.tracking {
+        out.insert("tracking".into(), json!(round3(tracking)));
+    }
+    if let Some(shadow) = &style.shadow {
+        out.insert(
+            "shadow".into(),
+            json!({
+                "on": shadow.on,
+                "color": hex_color(&shadow.color),
+                "opacity": round3(shadow.opacity),
+                "blur": round3(shadow.blur),
+                "distance": round3(shadow.distance),
+                "angle": round3(shadow.angle.unwrap_or(180.0)),
+            }),
+        );
+    }
+    if style.alignment() != editroom_project::captions::CaptionAlign::Center {
+        let align = match style.alignment() {
+            editroom_project::captions::CaptionAlign::Left => "left",
+            editroom_project::captions::CaptionAlign::Right => "right",
+            editroom_project::captions::CaptionAlign::Center => "center",
+        };
+        out.insert("align".into(), json!(align));
+    }
+    if let Some(x) = style.x {
+        out.insert("x".into(), json!(round3(x)));
+    }
+    if style.reveals() {
+        out.insert("reveal".into(), json!(true));
+    }
+    out
+}
+
+fn captions_json(
+    project: &Project,
+    transcripts: &HashMap<Uuid, Vec<editroom_project::captions::TranscriptWord>>,
+) -> Value {
+    let Some(track) = &project.captions else {
+        return Value::Null;
+    };
+    let blocks = editroom_project::captions::CaptionLayout::blocks(project, &|id: Uuid| {
+        transcripts.get(&id).cloned()
+    });
+    let mut out = caption_style_json(&track.style);
+    out.insert("hidden".into(), json!(track.hidden));
+    out.insert(
+        "clip_ids".into(),
+        json!(
+            project
+                .captioned_clips()
+                .iter()
+                .map(|clip| uuid_string(clip.id))
+                .collect::<Vec<_>>()
+        ),
+    );
+    out.insert("count".into(), json!(blocks.len()));
+    out.insert(
+        "captions".into(),
+        json!(
+            blocks
+                .iter()
+                .take(60)
+                .map(|block| json!({
+                    "start": round3(block.start),
+                    "end": round3(block.end),
+                    "text": block.text(),
+                }))
+                .collect::<Vec<_>>()
+        ),
+    );
+    Value::Object(out)
+}
+
+/// Transcript words for every asset used by a captioned clip (from the
+/// analysis cache, or a fresh local whisper run when a provider is
+/// available), plus the reason transcripts are unavailable when they are.
+fn caption_transcripts(
+    project: &Project,
+) -> (
+    HashMap<Uuid, Vec<editroom_project::captions::TranscriptWord>>,
+    Option<String>,
+) {
+    let provider = editroom_analysis::WhisperCli::discover();
+    let status = editroom_analysis::Provider::status(&provider);
+    let store = editroom_analysis::TranscriptStore::with_default_dir();
+    let mut map: HashMap<Uuid, Vec<editroom_project::captions::TranscriptWord>> = HashMap::new();
+    let mut reason: Option<String> = None;
+    for clip in project.captioned_clips() {
+        let Some(asset_id) = clip.asset_id else {
+            continue;
+        };
+        if map.contains_key(&asset_id) {
+            continue;
+        }
+        let Some(asset) = project.asset(asset_id) else {
+            continue;
+        };
+        let path = PathBuf::from(asset.url());
+        if !path.is_file() {
+            continue;
+        }
+        let request = editroom_analysis::TranscriptRequest::new(&path);
+        let transcript = if let Some(cached) = store.cached(&provider, &request) {
+            Some(cached)
+        } else if status.available {
+            store.transcribe(&provider, &request).value().cloned()
+        } else {
+            reason = status
+                .reason
+                .clone()
+                .or_else(|| Some("provider unavailable".to_owned()));
+            None
+        };
+        if let Some(transcript) = transcript {
+            map.insert(
+                asset_id,
+                transcript
+                    .words
+                    .iter()
+                    .map(|word| editroom_project::captions::TranscriptWord {
+                        start: word.start,
+                        end: word.end,
+                        text: word.text.clone(),
+                    })
+                    .collect(),
+            );
+        }
+    }
+    if !status.available && reason.is_none() && !map.is_empty() {
+        reason = status.reason.clone();
+    }
+    (map, reason)
+}
+
 fn parse_uuid(raw: &str, what: &str) -> Result<Uuid, ToolError> {
     Uuid::parse_str(raw.trim())
         .map_err(|_| ToolError::new(format!("invalid {what}: `{raw}` is not a UUID")))
@@ -4251,6 +6101,38 @@ fn clip_json(project: &Project, clip: &Clip) -> Value {
     }
     if clip.kind == ClipKind::Text {
         object.insert("text".into(), json!(clip.text.string));
+        let mut style = json!({
+            "font": if clip.text.font_name.is_empty() { "System" } else { clip.text.font_name.as_str() },
+            "size": round3(clip.text.size),
+            "bold": clip.text.bold,
+            "color": hex_color(&clip.text.color),
+            "x": round3(clip.text.x),
+            "y": round3(clip.text.y),
+        });
+        if let Some(tracking) = clip.text.tracking {
+            style["tracking"] = json!(round3(tracking));
+        }
+        if let Some(outline) = &clip.text.outline {
+            style["outline"] = json!({
+                "on": outline.on,
+                "color": hex_color(&outline.color),
+                "width": round3(outline.width),
+            });
+        }
+        if let Some(shadow) = &clip.text.shadow {
+            style["shadow"] = json!({
+                "on": shadow.on,
+                "color": hex_color(&shadow.color),
+                "opacity": round3(shadow.opacity),
+                "blur": round3(shadow.blur),
+                "distance": round3(shadow.distance),
+                "angle": round3(shadow.angle.unwrap_or(180.0)),
+            });
+        }
+        object.insert("style".into(), style);
+    }
+    if clip.kind == ClipKind::Solid {
+        object.insert("color".into(), json!(hex_color(&clip.color)));
     }
     Value::Object(object)
 }
@@ -4278,30 +6160,50 @@ enum ExportStop {
 }
 
 /// Extracts the owned, serialisable parts of an `ExportReport`.
-fn report_parts(report: &editroom_editor::ExportReport) -> (Value, f64, Option<Value>) {
+fn summary_json(summary: &editroom_export::MediaSummary) -> Value {
+    json!({
+        "format": summary.format,
+        "duration": round3(summary.duration),
+        "streams": summary.streams.iter().map(|stream| json!({
+            "kind": stream.kind,
+            "codec": stream.codec,
+            "width": stream.width,
+            "height": stream.height,
+            "fps": stream.fps.map(round3),
+            "sample_rate": stream.sample_rate,
+            "channels": stream.channels,
+            "duration": stream.duration.map(round3),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn report_parts(
+    report: &editroom_editor::ExportReport,
+) -> (Value, f64, Option<Value>, Option<Value>) {
     let strategy = match &report.strategy {
         editroom_editor::Strategy::StreamCopy => json!("stream_copy"),
         editroom_editor::Strategy::Reencode { video_encoder } => {
             json!(format!("reencode:{video_encoder}"))
         }
     };
-    let ffprobe = report.output.as_ref().map(|summary| {
-        json!({
-            "format": summary.format,
-            "duration": round3(summary.duration),
-            "streams": summary.streams.iter().map(|stream| json!({
-                "kind": stream.kind,
-                "codec": stream.codec,
-                "width": stream.width,
-                "height": stream.height,
-                "fps": stream.fps.map(round3),
-                "sample_rate": stream.sample_rate,
-                "channels": stream.channels,
-                "duration": stream.duration.map(round3),
-            })).collect::<Vec<_>>(),
+    let ffprobe = report.output.as_ref().map(summary_json);
+    let audio = report.audio.as_ref().and_then(|audio| {
+        audio.after.as_ref().map(|after| {
+            json!({
+                "loudness_lufs": round3(after.lufs),
+                "true_peak_dbtp": round3(after.true_peak_db),
+                "gain_db": round3(audio.gain_db),
+                "limit_db": audio.limit_db.map(round3),
+                "normalized": audio.normalized,
+            })
         })
     });
-    (strategy, round3(report.elapsed.as_secs_f64()), ffprobe)
+    (
+        strategy,
+        round3(report.elapsed.as_secs_f64()),
+        ffprobe,
+        audio,
+    )
 }
 
 fn payload_duration(asset: &MediaAsset, fps: f64) -> f64 {
@@ -4351,6 +6253,7 @@ fn is_mutating(name: &str) -> bool {
     matches!(
         name,
         "import_media"
+            | "download_media"
             | "add_clip"
             | "move_clip"
             | "move_clips"
@@ -4389,6 +6292,12 @@ fn is_mutating(name: &str) -> bool {
             | "set_sequence"
             | "set_effects"
             | "set_transform"
+            | "set_captions"
+            | "remove_range"
+            | "auto_edit"
+            | "set_title_style"
+            | "add_solid"
+            | "set_solid_color"
             | "undo"
             | "redo"
             | "history"

@@ -40,7 +40,7 @@ pub(crate) const FRAME_MAX_SIDE: u32 = 640;
 /// `analyze_media` for a sound file: tempo, beats, bar starts and loudness
 /// over the first [`ANALYZE_MAX_SECS`].
 pub(crate) fn analyze_audio(path: &Path, duration: f64) -> Result<Value, ToolError> {
-    let window = duration.min(ANALYZE_MAX_SECS).max(0.0);
+    let window = duration.clamp(0.0, ANALYZE_MAX_SECS);
     if window < 6.0 {
         return Ok(json!({
             "duration": round3(duration),
@@ -48,15 +48,17 @@ pub(crate) fn analyze_audio(path: &Path, duration: f64) -> Result<Value, ToolErr
             "note": "the sound is shorter than the six seconds beat tracking needs.",
         }));
     }
-    let pcm = editroom_media::decode_audio_stereo(path, Duration::ZERO, Duration::from_secs_f64(window), 48_000)
-        .map_err(|error| ToolError::new(format!("Couldn't read the sound: {error}")))?;
-    let mut out = match json!({
-        let mono = resample_mono(&pcm.samples, 2, 48_000.0, BEAT_RATE);
+    let pcm = editroom_media::decode_audio_stereo(
+        path,
+        Duration::ZERO,
+        Duration::from_secs_f64(window),
+        48_000,
+    )
+    .map_err(|error| ToolError::new(format!("Couldn't read the sound: {error}")))?;
+    let mut out = json!({
+        "duration": round3(duration),
         "bpm": Value::Null,
-    }) {
-        value => value,
-    };
-    out = json!({});
+    });
     let mono = resample_mono(&pcm.samples, 2, 48_000.0, BEAT_RATE);
     match editroom_audio::detect_beats(&mono, BEAT_RATE) {
         Some(music) => {
@@ -76,7 +78,10 @@ pub(crate) fn analyze_audio(path: &Path, duration: f64) -> Result<Value, ToolErr
         }
         None => {
             out["bpm"] = Value::Null;
-            out["note"] = json!("no steady beat found in the first {}s.", round3(window));
+            out["note"] = json!(format!(
+                "no steady beat found in the first {}s.",
+                round3(window)
+            ));
         }
     }
     out["duration"] = json!(round3(duration));
@@ -106,8 +111,7 @@ pub(crate) fn analyze_video(path: &Path, asset: &MediaAsset) -> Value {
         "fps": round3(asset.fps),
         "has_audio": asset.has_audio,
     });
-    let samples = ((duration * SCENE_SAMPLES_PER_SEC).round() as usize)
-        .clamp(2, SCENE_MAX_SAMPLES);
+    let samples = ((duration * SCENE_SAMPLES_PER_SEC).round() as usize).clamp(2, SCENE_MAX_SAMPLES);
     match editroom_media::filmstrip(
         path,
         Duration::ZERO,
@@ -119,18 +123,16 @@ pub(crate) fn analyze_video(path: &Path, asset: &MediaAsset) -> Value {
             let stats: Vec<FrameStat> = frames.iter().map(frame_stat).collect();
             let cuts: Vec<Value> = stats
                 .windows(2)
-                .enumerate()
-                .filter_map(|(index, pair)| {
+                .filter_map(|pair| {
                     let distance = pair[0].distance_to(&pair[1]);
-                    (distance > SCENE_CUT_DISTANCE)
-                        .then(|| json!(round3(pair[1].time)))
+                    (distance > SCENE_CUT_DISTANCE).then(|| json!(round3(pair[1].time)))
                 })
                 .collect();
             let brightness = stats.iter().map(|s| s.mean_luma).sum::<f32>() / stats.len() as f32;
             out["average_brightness"] = json!(round3(brightness as f64));
             out["scene_changes"] = Value::Array(cuts.clone());
             out["shot_count"] = json!(cuts.len() + 1);
-            out["scene_sample_interval"] = json!(round3(duration / samples.len().max(1) as f64));
+            out["scene_sample_interval"] = json!(round3(duration / samples.max(1) as f64));
         }
         Ok(_) => {}
         Err(error) => {
@@ -138,7 +140,10 @@ pub(crate) fn analyze_video(path: &Path, asset: &MediaAsset) -> Value {
         }
     }
     out["unavailable"] = json!([
-        "best_moments", "has_faces", "filmed", "looks_like_a_screenshot_or_document"
+        "best_moments",
+        "has_faces",
+        "filmed",
+        "looks_like_a_screenshot_or_document"
     ]);
     out["unavailable_reason"] = json!(
         "those need the on-device scene/face/aesthetics model (Vision on macOS); this build has no bundled model, so it analyses frames statistically only"
@@ -156,8 +161,9 @@ fn frame_stat(frame: &editroom_media::BgraFrame) -> FrameStat {
     let mut histogram = [0_f32; 16];
     let mut sum = 0_f64;
     let mut count = 0_u64;
-    for pixel in frame.data.chunks_exact(4) {
-        let luma = 0.114 * f64::from(pixel[0]) + 0.587 * f64::from(pixel[1]) + 0.299 * f64::from(pixel[2]);
+    for pixel in frame.data.as_chunks::<4>().0 {
+        let luma =
+            0.114 * f64::from(pixel[0]) + 0.587 * f64::from(pixel[1]) + 0.299 * f64::from(pixel[2]);
         sum += luma;
         count += 1;
         let bin = ((luma / 16.0) as usize).min(15);
@@ -201,7 +207,12 @@ fn resample_mono(samples: &[f32], channels: usize, rate_in: f64, rate_out: f64) 
         let frac = (position - base as f64) as f32;
         let mut value = 0.0_f32;
         for channel in 0..channels {
-            let a = f64::from(samples.get(base * channels + channel).copied().unwrap_or(0.0));
+            let a = f64::from(
+                samples
+                    .get(base * channels + channel)
+                    .copied()
+                    .unwrap_or(0.0),
+            );
             let b = f64::from(
                 samples
                     .get((base + 1) * channels + channel)
@@ -225,11 +236,7 @@ pub(crate) fn transcript_provider() -> WhisperCli {
 
 /// `get_transcript`: runs (or reuses) the whisper CLI through the analysis
 /// crate's cache and shapes the answer like the original `transcriptJSON`.
-pub(crate) fn transcript(
-    provider: &WhisperCli,
-    asset: &MediaAsset,
-    words: bool,
-) -> Value {
+pub(crate) fn transcript(provider: &WhisperCli, asset: &MediaAsset, words: bool) -> Value {
     let path = Path::new(asset.url());
     let mut out = json!({
         "asset_id": uuid_string(asset.id),
@@ -254,7 +261,8 @@ pub(crate) fn transcript(
             out["status"] = json!("ready");
             out["language"] = json!(transcript.language);
             out["provider"] = json!(transcript.provider);
-            out["times"] = json!("Seconds in the file. A clip plays the file from its source_start.");
+            out["times"] =
+                json!("Seconds in the file. A clip plays the file from its source_start.");
             let sentences: Vec<Value> = transcript
                 .sentences(0.5)
                 .iter()
@@ -292,7 +300,10 @@ pub(crate) fn transcript(
         }
         editroom_analysis::Outcome::Failed { error, .. } => {
             out["status"] = json!("failed");
-            out["note"] = json!(format!("Couldn't hear what's said in {}: {error}", asset.name));
+            out["note"] = json!(format!(
+                "Couldn't hear what's said in {}: {error}",
+                asset.name
+            ));
         }
     }
     out
@@ -305,7 +316,7 @@ pub(crate) fn transcript(
 pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
     let provider = transcript_provider();
     let tagger = ExternalCmdTagger::discover();
-    let tagger_status: ProviderStatus = Provider::status(&tagger);
+    let tagger_status: ProviderStatus = editroom_analysis::Tagger::status(&tagger);
     let transcripts = TranscriptStore::with_default_dir();
     let tags = TagStore::with_default_dir();
     let mut entries: Vec<SearchEntry> = Vec::with_capacity(project.assets.len());
@@ -328,12 +339,12 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
         });
     }
     let index = SearchIndex::new(entries, tagger_status.clone());
-    let mut found: Vec<Value> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let shows = shows.trim();
     let said = said.trim();
     let mut order: Vec<(String, Value)> = Vec::new();
-    let show_words: Vec<&str> = shows
+    let shows_lower = shows.to_lowercase();
+    let show_words: Vec<&str> = shows_lower
         .split_whitespace()
         .filter(|word| !["a", "an", "the", "of", "in", "on", "at", "with"].contains(word))
         .collect();
@@ -342,7 +353,7 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
         if response.degraded
             && let Some(reason) = &response.reason
         {
-            notes.push(format!("scene tags unavailable ({reason}); shows matched names and cached transcripts only"));
+            notes.push(format!("semantic scene tags unavailable ({reason}); shows matched names and cached transcripts only"));
         }
         let mut unseen = 0usize;
         for (position, asset) in project.assets.iter().enumerate() {
@@ -357,7 +368,7 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
             let tag_hits = entry
                 .tags
                 .as_ref()
-                .map(|tags| tags.matching(shows, true))
+                .map(|tags| tags.matching_with(&shows_lower, true))
                 .unwrap_or_default();
             if !name_hit && tag_hits.is_empty() {
                 continue;
@@ -409,7 +420,8 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
             if places.is_empty() {
                 continue;
             }
-            let hit = json!({"asset_id": uuid_string(asset.id), "name": asset.name, "said": places});
+            let hit =
+                json!({"asset_id": uuid_string(asset.id), "name": asset.name, "said": places});
             order.push((uuid_string(asset.id), hit));
         }
         if unheard > 0 {
@@ -430,8 +442,7 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
             .iter_mut()
             .find(|value| value.get("asset_id").and_then(Value::as_str) == Some(id.as_str()))
         {
-            if let (Some(existing), Some(new)) = (existing.as_object_mut(), hit.as_object())
-            {
+            if let (Some(existing), Some(new)) = (existing.as_object_mut(), hit.as_object()) {
                 for (key, value) in new {
                     existing.insert(key.clone(), value.clone());
                 }
@@ -440,7 +451,7 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
             merged.push(hit);
         }
     }
-    found = merged;
+    let found = merged;
     let mut out = json!({
         "found": found,
         "count": found.len(),
@@ -455,9 +466,6 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
 
 // ---- Notes ----------------------------------------------------------------
 
-#[derive(Clone, Debug, serde_json::Value)]
-pub(crate) struct NoteRecord;
-
 /// The on-machine store for media notes (never in the project, like the
 /// original's `MediaNotes`), beside the analysis cache.
 fn notes_cache() -> JsonCache {
@@ -468,8 +476,8 @@ fn notes_cache() -> JsonCache {
 /// uses for its fingerprints, over the absolute path alone so a note
 /// survives the file being replaced or moved next to the project).
 fn note_key(path: &Path) -> String {
-    let mut hash: u64 = 0xcbf2_9f48_4222_2325;
-    for byte in path.to_string_lossy().encode_utf8().flat_map(char::to_utf8) {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in path.to_string_lossy().bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -524,11 +532,11 @@ pub(crate) fn frame_png(
 ) -> Result<(String, u32, u32), ToolError> {
     let (width, height) = (frame.width, frame.height);
     let mut rgba = Vec::with_capacity(frame.data.len());
-    for pixel in frame.data.chunks_exact(4) {
+    for pixel in frame.data.as_chunks::<4>().0 {
         rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
     }
-    let image =
-        image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| ToolError::new("frame has no pixels"))?;
+    let image = image::RgbaImage::from_raw(width, height, rgba)
+        .ok_or_else(|| ToolError::new("frame has no pixels"))?;
     let scale = f64::from(max_side) / f64::from(width.max(height).max(1));
     let (out_width, out_height) = if scale < 1.0 {
         let w = ((f64::from(width) * scale).round() as u32).max(1);
@@ -537,7 +545,12 @@ pub(crate) fn frame_png(
     } else {
         (width, height)
     };
-    let resized = image::imageops::resize(&image, out_width, out_height, image::imageops::FilterType::Triangle);
+    let resized = image::imageops::resize(
+        &image,
+        out_width,
+        out_height,
+        image::imageops::FilterType::Triangle,
+    );
     let mut bytes = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new(&mut bytes);
     image::ImageEncoder::write_image(
@@ -560,12 +573,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mono_resample_picks_the_midpoint_rate() {
-        let stereo = vec![0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0];
+    fn mono_resample_averages_channels_and_keeps_the_span() {
+        let stereo = vec![0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0];
         let mono = resample_mono(&stereo, 2, 48_000.0, 24_000.0);
         assert_eq!(mono.len(), 2);
-        assert!((mono[0] - 0.25).abs() < 1e-6 || (mono[0] - 0.0).abs() < 1e-6);
-        assert!((mono[1] - 0.75).abs() < 1e-6 || (mono[1] - 1.0).abs() < 1e-6);
+        assert!((mono[0] - 0.0).abs() < 1e-6, "{mono:?}");
+        assert!((mono[1] - 2.0).abs() < 1e-6, "{mono:?}");
+        // An asymmetric pair is averaged to mono.
+        let two_frames = vec![0.0, 1.0, 0.0, 1.0];
+        let mono = resample_mono(&two_frames, 2, 48_000.0, 24_000.0);
+        assert_eq!(mono.len(), 1);
+        assert!((mono[0] - 0.5).abs() < 1e-6, "{mono:?}");
     }
 
     #[test]

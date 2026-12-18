@@ -24,7 +24,8 @@ mod timeline;
 mod video;
 
 pub use audio::{
-    Pcm, Waveform, decode_audio, decode_audio_stereo, default_output_format, waveform,
+    OutputDeviceInfo, Pcm, Waveform, decode_audio, decode_audio_stereo, default_output_device,
+    default_output_format, waveform,
 };
 pub use error::{Error, Result};
 pub use frame::BgraFrame;
