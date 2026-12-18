@@ -65,7 +65,6 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 ## Settings 面板与热加载（Wave 3 路 A，已接入）
 
-## Settings 面板与热加载（Wave 3 路 A，已接入）
 
 - `editroom-app` Settings 面板（标题栏 Settings 按钮）列出**全部 25 个键**（按 `magic.*` / `mcp.*` / `analysis.*` / `app.*` 分组，带 `docs/SETTINGS.md` 的说明）：
   - `bool` 键：ON/OFF 开关，点击即写 `Settings::set`（原子写文件）；
