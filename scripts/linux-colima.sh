@@ -266,7 +266,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libfontconfig1-dev libfreetype6-dev libasound2-dev \
       libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
       xvfb xauth fonts-dejavu-core fonts-liberation \
-      ffmpeg libopenh264-dev libx264-dev libx265-dev libvpx-dev libopus-dev fonts-noto-cjk \
+      ffmpeg libopenh264-dev libx264-dev libx265-dev libvpx-dev libopus-dev python3-pil fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 501 -s /bin/bash builder \
     && mkdir -p /opt/ffmpeg && chown builder:builder /opt/ffmpeg
@@ -373,6 +373,18 @@ if ! docker exec "$container" sh -c 'e=$(/usr/local/bin/ffmpeg -hide_banner -enc
   fi
   docker exec -u root "$container" sh -c \
     'ln -sf /opt/ffmpeg-test/bin/ffmpeg /usr/local/bin/ffmpeg && ln -sf /opt/ffmpeg-test/bin/ffprobe /usr/local/bin/ffprobe'
+fi
+
+# 3c. python3-pil for scripts/analysis-clip-tagger.py (analysis clip_tagger tests).
+if ! docker exec "$container" python3 -c 'import PIL' > /dev/null 2>&1; then
+  say "linux-colima: installing python3-pil in $container"
+  docker exec -u root "$container" sh -c \
+    "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pil > '$LINUX_DIR/logs/apt-pil.log' 2>&1"
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    say "linux-colima: apt-get install python3-pil failed (exit $status; see $LINUX_DIR/logs/apt-pil.log)"
+    exit "$status"
+  fi
 fi
 
 # 4. Source sync (rsync --delete only touches $LINUX_DIR/vm/src).
