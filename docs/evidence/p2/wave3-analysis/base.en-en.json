@@ -17,12 +17,12 @@
       "name": "speech_en.wav",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
       "tags": {
-        "cold_ms": 331.49616599999996,
+        "cold_ms": 99.04775000000001,
         "count": 0,
         "outcome": "ready",
         "reason": null,
         "top": [],
-        "warm_ms": 0.08954200000000001,
+        "warm_ms": 0.048374999999999994,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -35,12 +35,12 @@
           "reference_length": 45,
           "value": 0.044444444444444446
         },
-        "cold_ms": 904.83,
+        "cold_ms": 836.772208,
         "language": "en",
         "outcome": "ready",
         "probe_words": [],
         "reason": null,
-        "rtf": 0.05499086311642969,
+        "rtf": 0.05085466435657597,
         "sample_words": [
           {
             "confidence": 0.34204,
@@ -63,7 +63,7 @@
         ],
         "segments": 3,
         "text": "quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cashed so a second search costs almost nothing. We measure speed and accuracy on real audio.",
-        "warm_ms": 0.10074999999999999,
+        "warm_ms": 0.25854099999999997,
         "warm_outcome": "ready",
         "warm_same_text": true,
         "words": 44
@@ -85,7 +85,7 @@
       "name": "speech_video.mp4",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
       "tags": {
-        "cold_ms": 2869.4112920000002,
+        "cold_ms": 1845.290125,
         "count": 7,
         "outcome": "ready",
         "reason": null,
@@ -185,18 +185,18 @@
             ]
           }
         ],
-        "warm_ms": 0.087209,
+        "warm_ms": 0.06979199999999999,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
       "transcript": {
         "accuracy": null,
-        "cold_ms": 715.259833,
+        "cold_ms": 506.679,
         "language": "en",
         "outcome": "ready",
         "probe_words": [],
         "reason": null,
-        "rtf": 0.03862094130669546,
+        "rtf": 0.027358477321814255,
         "sample_words": [
           {
             "confidence": 0.854259,
@@ -219,7 +219,7 @@
         ],
         "segments": 3,
         "text": "The quick brown fox jumps over the lazy dog, editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing, we measure speed and accuracy on real audio.",
-        "warm_ms": 0.077375,
+        "warm_ms": 0.07420800000000001,
         "warm_outcome": "ready",
         "warm_same_text": true,
         "words": 45
@@ -240,7 +240,7 @@
       "name": "slideshow.mp4",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
       "tags": {
-        "cold_ms": 2434.115958,
+        "cold_ms": 1462.759208,
         "count": 8,
         "outcome": "ready",
         "reason": null,
@@ -330,15 +330,15 @@
             ]
           }
         ],
-        "warm_ms": 0.114417,
+        "warm_ms": 0.06575,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
       "transcript": {
-        "cold_ms": 4.913583,
+        "cold_ms": 4.424875,
         "outcome": "failed",
         "reason": "invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe",
-        "warm_ms": 4.804708000000001,
+        "warm_ms": 4.324709,
         "warm_outcome": "failed",
         "warm_same_text": false
       }
@@ -353,7 +353,7 @@
       "name": "coast.jpg",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
       "tags": {
-        "cold_ms": 1386.134625,
+        "cold_ms": 848.605792,
         "count": 7,
         "outcome": "ready",
         "reason": null,
@@ -422,15 +422,15 @@
             ]
           }
         ],
-        "warm_ms": 0.0965,
+        "warm_ms": 0.052500000000000005,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
       "transcript": {
-        "cold_ms": 0.546292,
+        "cold_ms": 0.470125,
         "outcome": "failed",
         "reason": "invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe",
-        "warm_ms": 0.440417,
+        "warm_ms": 0.386375,
         "warm_outcome": "failed",
         "warm_same_text": false
       }
@@ -787,16 +787,16 @@
     "tagger_status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+      "version": "external-cmd-tagger/v2/fd8c5933f36bb7c6"
     }
   },
-  "started": "2026-12-18T13:52:30Z",
+  "started": "2026-12-18T14:04:53Z",
   "tagger": {
     "backend": "Some(Command { program: \"/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python\", args: [\"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py\", \"--model-dir\", \"/Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32\", \"--input\", \"{input}\", \"--duration\", \"{duration}\", \"--times\", \"{times}\", \"--frames\", \"{frames}\"], timeout: 120s })",
     "status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+      "version": "external-cmd-tagger/v2/fd8c5933f36bb7c6"
     }
   },
   "whisper": {
@@ -807,7 +807,7 @@
     "status": {
       "available": true,
       "provider": "whisper-cli",
-      "version": "whisper-cli/v2/7db8e8d404f40f82"
+      "version": "whisper-cli/v3/7db8e8d404f40f82"
     }
   }
 }

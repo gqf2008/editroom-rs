@@ -2,15 +2,15 @@ REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-small.bin") reason=None
 REAL_ANALYSIS tagger available=true provider=cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) reason=None
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/small-zh
-REAL_ANALYSIS transcript file=speech_zh.wav dur=15.087s cold_ms=1488.2 lang=zh segments=1 words=61 rtf=0.0986 text="今天天气很好 , 我们一起去公园散步吧。本地语音转写可以保护隐私 , 转写结果会被缓存起来。第二次搜索几乎不需要等待。这是第四段测试录音。"
+REAL_ANALYSIS transcript file=speech_zh.wav dur=15.087s cold_ms=1943.5 lang=zh segments=1 words=59 rtf=0.1288 text="今天天气很好,我们一起去公园散步吧。本地语音转写可以保护隐私,转写结果会被缓存起来。第二次搜索几乎不需要等待。这是第四段测试录音。"
 REAL_ANALYSIS words file=speech_zh.wav "今" start=0.060s end=0.275s
 REAL_ANALYSIS words file=speech_zh.wav "天" start=0.275s end=0.490s
 REAL_ANALYSIS words file=speech_zh.wav "天" start=0.610s end=0.890s
 REAL_ANALYSIS accuracy file=speech_zh.wav metric=cer 0.0000 (S=0 D=0 I=0 / 59)
-REAL_ANALYSIS cache-hit file=speech_zh.wav transcript warm_ms=0.124
-REAL_ANALYSIS tags file=speech_zh.wav cold_ms=271.7 warm_ms=0.097 count=0 top=[]
-REAL_ANALYSIS warm-transcript file=slideshow.mp4 outcome=failed warm_ms=5.715 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
-REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=2420.8 warm_ms=0.114 count=8 top=[mountain 0.63@2.50/3.50; ocean 0.26@0.50/1.50/4.50/5.50; sunset sunrise 0.18@4.50/5.50; lake 0.11@0.50/1.50; desert 0.09@2.50/3.50; bright 0.09@4.50/5.50; blue 0.07@0.50/1.50/4.50/5.50; beach 0.07@0.50/1.50]
+REAL_ANALYSIS cache-hit file=speech_zh.wav transcript warm_ms=0.306
+REAL_ANALYSIS tags file=speech_zh.wav cold_ms=170.4 warm_ms=0.113 count=0 top=[]
+REAL_ANALYSIS warm-transcript file=slideshow.mp4 outcome=failed warm_ms=5.515 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=2440.0 warm_ms=0.102 count=8 top=[mountain 0.63@2.50/3.50; ocean 0.26@0.50/1.50/4.50/5.50; sunset sunrise 0.18@4.50/5.50; lake 0.11@0.50/1.50; desert 0.09@2.50/3.50; bright 0.09@4.50/5.50; blue 0.07@0.50/1.50/4.50/5.50; beach 0.07@0.50/1.50]
 REAL_ANALYSIS search index entries=2 degraded=false reason=None
 REAL_ANALYSIS search query="beach" degraded=false hits=1 slideshow.mp4 [100.7 tags:beach(0.07)]
 REAL_ANALYSIS search query="公园" degraded=false hits=1 speech_zh.wav [50.0 transcript x1]

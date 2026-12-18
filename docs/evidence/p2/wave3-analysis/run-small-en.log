@@ -2,23 +2,23 @@ REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-small.bin") reason=None
 REAL_ANALYSIS tagger available=true provider=cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) reason=None
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/small
-REAL_ANALYSIS transcript file=speech_en.wav dur=16.454s cold_ms=1762.9 lang=en segments=4 words=44 rtf=0.1071 text="quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS transcript file=speech_en.wav dur=16.454s cold_ms=1509.6 lang=en segments=4 words=44 rtf=0.0917 text="quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
 REAL_ANALYSIS words file=speech_en.wav "quick" start=0.010s end=0.290s
 REAL_ANALYSIS words file=speech_en.wav "brown" start=0.400s end=0.780s
 REAL_ANALYSIS words file=speech_en.wav "fox" start=0.780s end=1.010s
 REAL_ANALYSIS accuracy file=speech_en.wav metric=wer 0.0222 (S=0 D=1 I=0 / 45)
-REAL_ANALYSIS cache-hit file=speech_en.wav transcript warm_ms=0.110
-REAL_ANALYSIS tags file=speech_en.wav cold_ms=273.8 warm_ms=0.094 count=0 top=[]
-REAL_ANALYSIS transcript file=speech_video.mp4 dur=18.520s cold_ms=1487.9 lang=en segments=5 words=45 rtf=0.0803 text="The quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine. And the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS cache-hit file=speech_en.wav transcript warm_ms=0.062
+REAL_ANALYSIS tags file=speech_en.wav cold_ms=87.8 warm_ms=0.055 count=0 top=[]
+REAL_ANALYSIS transcript file=speech_video.mp4 dur=18.520s cold_ms=1088.0 lang=en segments=5 words=45 rtf=0.0587 text="The quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine. And the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
 REAL_ANALYSIS words file=speech_video.mp4 "The" start=0.020s end=0.210s
 REAL_ANALYSIS words file=speech_video.mp4 "quick" start=0.210s end=0.570s
 REAL_ANALYSIS words file=speech_video.mp4 "brown" start=0.570s end=0.920s
-REAL_ANALYSIS cache-hit file=speech_video.mp4 transcript warm_ms=0.099
-REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=2752.7 warm_ms=0.115 count=7 top=[ocean 0.25@1.54/4.63/7.72/10.80/13.89/16.98; mountain 0.10@1.54/4.63/7.72/10.80/13.89/16.98; lake 0.10@1.54/4.63/7.72/10.80/13.89/16.98; blue 0.08@1.54/4.63/7.72/10.80/13.89/16.98; beach 0.07@1.54/4.63/7.72/10.80/13.89/16.98; red 0.05@1.54/4.63/7.72/10.80/13.89; orange 0.04@1.54/4.63/7.72]
-REAL_ANALYSIS warm-transcript file=slideshow.mp4 outcome=failed warm_ms=4.677 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
-REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=2481.8 warm_ms=0.112 count=8 top=[mountain 0.63@2.50/3.50; ocean 0.26@0.50/1.50/4.50/5.50; sunset sunrise 0.18@4.50/5.50; lake 0.11@0.50/1.50; desert 0.09@2.50/3.50; bright 0.09@4.50/5.50; blue 0.07@0.50/1.50/4.50/5.50; beach 0.07@0.50/1.50]
-REAL_ANALYSIS warm-transcript file=coast.jpg outcome=failed warm_ms=0.648 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe")
-REAL_ANALYSIS tags file=coast.jpg cold_ms=1364.6 warm_ms=0.091 count=7 top=[ocean 0.29@0.00; mountain 0.08@0.00; beach 0.07@0.00; colorful 0.06@0.00; lake 0.05@0.00; blue 0.05@0.00; red 0.04@0.00]
+REAL_ANALYSIS cache-hit file=speech_video.mp4 transcript warm_ms=0.055
+REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=1667.5 warm_ms=0.081 count=7 top=[ocean 0.25@1.54/4.63/7.72/10.80/13.89/16.98; mountain 0.10@1.54/4.63/7.72/10.80/13.89/16.98; lake 0.10@1.54/4.63/7.72/10.80/13.89/16.98; blue 0.08@1.54/4.63/7.72/10.80/13.89/16.98; beach 0.07@1.54/4.63/7.72/10.80/13.89/16.98; red 0.05@1.54/4.63/7.72/10.80/13.89; orange 0.04@1.54/4.63/7.72]
+REAL_ANALYSIS warm-transcript file=slideshow.mp4 outcome=failed warm_ms=5.555 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=1735.5 warm_ms=0.081 count=8 top=[mountain 0.63@2.50/3.50; ocean 0.26@0.50/1.50/4.50/5.50; sunset sunrise 0.18@4.50/5.50; lake 0.11@0.50/1.50; desert 0.09@2.50/3.50; bright 0.09@4.50/5.50; blue 0.07@0.50/1.50/4.50/5.50; beach 0.07@0.50/1.50]
+REAL_ANALYSIS warm-transcript file=coast.jpg outcome=failed warm_ms=0.420 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe")
+REAL_ANALYSIS tags file=coast.jpg cold_ms=997.3 warm_ms=0.125 count=7 top=[ocean 0.29@0.00; mountain 0.08@0.00; beach 0.07@0.00; colorful 0.06@0.00; lake 0.05@0.00; blue 0.05@0.00; red 0.04@0.00]
 REAL_ANALYSIS search index entries=4 degraded=false reason=None
 REAL_ANALYSIS search query="beach" degraded=false hits=3 coast.jpg [100.7 tags:beach(0.07)] | slideshow.mp4 [100.7 tags:beach(0.07)] | speech_video.mp4 [100.7 tags:beach(0.07)]
 REAL_ANALYSIS search query="mountain" degraded=false hits=3 slideshow.mp4 [106.3 tags:mountain(0.63)] | speech_video.mp4 [101.0 tags:mountain(0.10)] | coast.jpg [100.8 tags:mountain(0.08)]

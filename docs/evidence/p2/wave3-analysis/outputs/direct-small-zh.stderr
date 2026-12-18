@@ -6,43 +6,43 @@ whisper_init_with_params_no_state: dtw        = 0
 ggml_metal_has_tensor: tensor API disabled for pre-M5 and pre-A19 devices
 ggml_metal_library_init: using embedded metal library
 ggml_metal_library_compile_all: compiled 'fa_aux' library in 0.002 sec
-ggml_metal_library_compile_all: compiled 'fa_f16' library in 0.023 sec
-ggml_metal_library_compile_all: compiled 'fa_f32' library in 0.009 sec
-ggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.007 sec
-ggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.009 sec
+ggml_metal_library_compile_all: compiled 'fa_f16' library in 0.003 sec
+ggml_metal_library_compile_all: compiled 'fa_f32' library in 0.004 sec
+ggml_metal_library_compile_all: compiled 'fa_q4_0' library in 0.012 sec
+ggml_metal_library_compile_all: compiled 'fa_q4_1' library in 0.025 sec
 ggml_metal_library_compile_all: compiled 'fa_q5_0' library in 0.004 sec
-ggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.005 sec
-ggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.005 sec
-ggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.020 sec
-ggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.009 sec
-ggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.002 sec
-ggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.004 sec
+ggml_metal_library_compile_all: compiled 'fa_q5_1' library in 0.007 sec
+ggml_metal_library_compile_all: compiled 'fa_q8_0' library in 0.025 sec
+ggml_metal_library_compile_all: compiled 'fa_tensor' library in 0.022 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_f16' library in 0.024 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_f32' library in 0.019 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q4_0' library in 0.019 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q4_1' library in 0.022 sec
 ggml_metal_library_compile_all: compiled 'fa_vec_q5_0' library in 0.021 sec
-ggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.012 sec
-ggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.010 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q5_1' library in 0.017 sec
+ggml_metal_library_compile_all: compiled 'fa_vec_q8_0' library in 0.015 sec
 ggml_metal_library_compile_all: compiled 'mul_mv' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.017 sec
-ggml_metal_library_compile_all: compiled 'mul_mm' library in 0.015 sec
-ggml_metal_library_compile_all: compiled 'mul_mm_tensor' library in 0.008 sec
-ggml_metal_library_compile_all: compiled 'quantize' library in 0.008 sec
+ggml_metal_library_compile_all: compiled 'mul_mv_mma' library in 0.013 sec
+ggml_metal_library_compile_all: compiled 'mul_mm' library in 0.010 sec
+ggml_metal_library_compile_all: compiled 'mul_mm_tensor' library in 0.006 sec
+ggml_metal_library_compile_all: compiled 'quantize' library in 0.004 sec
 ggml_metal_library_compile_all: compiled 'softmax' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'norm' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'unary' library in 0.000 sec
+ggml_metal_library_compile_all: compiled 'norm' library in 0.000 sec
+ggml_metal_library_compile_all: compiled 'unary' library in 0.003 sec
 ggml_metal_library_compile_all: compiled 'binbcast' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'reduce' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'tri' library in 0.000 sec
-ggml_metal_library_compile_all: compiled 'ssm' library in 0.007 sec
-ggml_metal_library_compile_all: compiled 'wkv' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'solve_tri' library in 0.005 sec
-ggml_metal_library_compile_all: compiled 'rope' library in 0.010 sec
-ggml_metal_library_compile_all: compiled 'conv' library in 0.007 sec
-ggml_metal_library_compile_all: compiled 'upscale' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'argsort' library in 0.006 sec
-ggml_metal_library_compile_all: compiled 'pool' library in 0.005 sec
-ggml_metal_library_compile_all: compiled 'misc' library in 0.004 sec
-ggml_metal_library_compile_all: loaded 37 libraries from embedded data in 0.023 sec (max single = 0.023 sec)
+ggml_metal_library_compile_all: compiled 'reduce' library in 0.002 sec
+ggml_metal_library_compile_all: compiled 'tri' library in 0.010 sec
+ggml_metal_library_compile_all: compiled 'ssm' library in 0.016 sec
+ggml_metal_library_compile_all: compiled 'wkv' library in 0.009 sec
+ggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.018 sec
+ggml_metal_library_compile_all: compiled 'solve_tri' library in 0.015 sec
+ggml_metal_library_compile_all: compiled 'rope' library in 0.000 sec
+ggml_metal_library_compile_all: compiled 'conv' library in 0.008 sec
+ggml_metal_library_compile_all: compiled 'upscale' library in 0.000 sec
+ggml_metal_library_compile_all: compiled 'argsort' library in 0.000 sec
+ggml_metal_library_compile_all: compiled 'pool' library in 0.000 sec
+ggml_metal_library_compile_all: compiled 'misc' library in 0.005 sec
+ggml_metal_library_compile_all: loaded 37 libraries from embedded data in 0.026 sec (max single = 0.025 sec)
 ggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)
 ggml_metal_device_init: GPU name:   MTL0 (Apple M4)
 ggml_metal_device_init: GPU family: MTLGPUFamilyApple9  (1009)
@@ -104,31 +104,31 @@ output_vtt: saving output to '/Volumes/DataExt/tmp/analysis-bench/out/direct-sma
 output_srt: saving output to '/Volumes/DataExt/tmp/analysis-bench/out/direct-small-zh.srt'
 output_json: saving output to '/Volumes/DataExt/tmp/analysis-bench/out/direct-small-zh.json'
 
-whisper_print_timings:     load time =   246.76 ms
+whisper_print_timings:     load time =   341.20 ms
 whisper_print_timings:     fallbacks =   0 p /   0 h
-whisper_print_timings:      mel time =    13.14 ms
-whisper_print_timings:   sample time =   201.47 ms /   358 runs (     0.56 ms per run)
-whisper_print_timings:   encode time =   248.99 ms /     1 runs (   248.99 ms per run)
-whisper_print_timings:   decode time =     8.96 ms /     1 runs (     8.96 ms per run)
-whisper_print_timings:   batchd time =   677.95 ms /   355 runs (     1.91 ms per run)
+whisper_print_timings:      mel time =    16.60 ms
+whisper_print_timings:   sample time =   146.12 ms /   358 runs (     0.41 ms per run)
+whisper_print_timings:   encode time =   259.64 ms /     1 runs (   259.64 ms per run)
+whisper_print_timings:   decode time =     6.93 ms /     1 runs (     6.93 ms per run)
+whisper_print_timings:   batchd time =   592.20 ms /   355 runs (     1.67 ms per run)
 whisper_print_timings:   prompt time =     0.00 ms /     1 runs (     0.00 ms per run)
-whisper_print_timings:    total time =  1467.56 ms
+whisper_print_timings:    total time =  1449.95 ms
 ggml_metal_free: deallocating
-        1.62 real         0.68 user         0.28 sys
-           889520128  maximum resident set size
+        1.59 real         0.66 user         0.29 sys
+           892043264  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-               56696  page reclaims
-                  18  page faults
+               57039  page reclaims
+                   9  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                   0  voluntary context switches
-                2825  involuntary context switches
-          5739438460  instructions retired
-          2188356031  cycles elapsed
-           880362912  peak memory footprint
+                   9  voluntary context switches
+                5925  involuntary context switches
+          5819522526  instructions retired
+          2022278929  cycles elapsed
+           883934648  peak memory footprint

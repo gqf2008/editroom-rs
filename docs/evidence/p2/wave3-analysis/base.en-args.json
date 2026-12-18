@@ -17,12 +17,12 @@
       "name": "speech_en.wav",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
       "tags": {
-        "cold_ms": 230.136416,
+        "cold_ms": 93.6655,
         "count": 0,
         "outcome": "ready",
         "reason": null,
         "top": [],
-        "warm_ms": 0.09275,
+        "warm_ms": 0.094125,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -35,12 +35,12 @@
           "reference_length": 45,
           "value": 0.044444444444444446
         },
-        "cold_ms": 767.1474579999999,
+        "cold_ms": 719.6285829999999,
         "language": "en",
         "outcome": "ready",
         "probe_words": [],
         "reason": null,
-        "rtf": 0.04662323403622227,
+        "rtf": 0.04373528386815564,
         "sample_words": [
           {
             "confidence": 0.34204,
@@ -63,7 +63,7 @@
         ],
         "segments": 3,
         "text": "quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cashed so a second search costs almost nothing. We measure speed and accuracy on real audio.",
-        "warm_ms": 0.0815,
+        "warm_ms": 0.06179199999999999,
         "warm_outcome": "ready",
         "warm_same_text": true,
         "words": 44
@@ -108,16 +108,16 @@
     "tagger_status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+      "version": "external-cmd-tagger/v2/fd8c5933f36bb7c6"
     }
   },
-  "started": "2026-12-18T13:52:49Z",
+  "started": "2026-12-18T14:05:06Z",
   "tagger": {
     "backend": "Some(Command { program: \"/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python\", args: [\"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py\", \"--model-dir\", \"/Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32\", \"--input\", \"{input}\", \"--duration\", \"{duration}\", \"--times\", \"{times}\", \"--frames\", \"{frames}\"], timeout: 120s })",
     "status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+      "version": "external-cmd-tagger/v2/fd8c5933f36bb7c6"
     }
   },
   "whisper": {
@@ -128,7 +128,7 @@
     "status": {
       "available": true,
       "provider": "whisper-cli",
-      "version": "whisper-cli/v2/bba465fdcf8e15e7"
+      "version": "whisper-cli/v3/bba465fdcf8e15e7"
     }
   }
 }

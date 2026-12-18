@@ -17,10 +17,10 @@
       "name": "coast.jpg",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
       "tags": {
-        "cold_ms": 65.641459,
+        "cold_ms": 97.080791,
         "outcome": "failed",
         "reason": "provider cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) failed: exited with status 2: clip-tagger: CLIP model not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-clip/onnx/model_quantized.onnx (pass --model-dir)\n",
-        "warm_ms": 64.624375,
+        "warm_ms": 93.10725000000001,
         "warm_outcome": "failed",
         "warm_same_tags": false
       },
@@ -62,16 +62,16 @@
     "tagger_status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/d0179e2d2becf36c"
+      "version": "external-cmd-tagger/v2/96fc516fd8e1b4d3"
     }
   },
-  "started": "2026-12-18T13:52:55Z",
+  "started": "2026-12-18T14:05:12Z",
   "tagger": {
     "backend": "Some(Command { program: \"/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python\", args: [\"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py\", \"--model-dir\", \"/Volumes/DataExt/tmp/analysis-bench/fixtures/missing-clip\", \"--input\", \"{input}\", \"--duration\", \"{duration}\", \"--times\", \"{times}\", \"--frames\", \"{frames}\"], timeout: 120s })",
     "status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/d0179e2d2becf36c"
+      "version": "external-cmd-tagger/v2/96fc516fd8e1b4d3"
     }
   },
   "whisper": {

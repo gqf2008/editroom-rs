@@ -42,9 +42,8 @@
 在状态描述追加：
 「已完成（`team/analysis3d`）：配置修正（`whisperArgs/taggerArgs` 额外参数语义、`whisperLanguage` 进缓存版本、视频抽音频、
 CJK 拆词+搜索）、真实 whisper.cpp 基准（2 模型，英/中，WER/CER/RTF/RSS/SRT/VTT/JSON）、真实 CLIP 打标+搜索、
-6 个降级场景与测试、可复现脚本 `scripts/analysis-real-bench.sh`、证据 `docs/evidence/p2/wave3-analysis/`（REPORT/machine/fixtures/
-bench-summary/run-*/direct-*）。未验证：其它 whisper flavor、量化模型对比、App 面板接真实 tagger、长视频内存、taggerUrl 真实服务。」
+6 个降级场景与测试、可复现脚本 `scripts/analysis-real-bench.sh`、证据 `docs/evidence/p2/wave3-analysis/`（REPORT/machine/fixtures/bench-summary/bench-script.log/run-*/outputs/direct-*/clip-4images）。未验证：其它 whisper flavor、量化模型对比、App 面板接真实 tagger、长视频内存、taggerUrl 真实服务。」
 
 ### 新增工作流证据表行（如 Leader 需要）
 
-| Wave 3 D | `team/analysis3d` 合并提交 | `docs/evidence/p2/wave3-analysis/` | `editroom-analysis` test 86 passed（lib 52 + 集成 34）/ clippy 0 / fmt 0 / api-snapshot 0 / dup-ledger 0；workspace `gates.sh` 待 Leader | 见 REPORT §6 未验证清单 |
+| Wave 3 D | `team/analysis3d` 合并提交 | `docs/evidence/p2/wave3-analysis/` | `editroom-analysis` test 94 passed（lib 56 + 集成 38）/ clippy 0 / fmt 0 / api-snapshot 0 / dup-ledger 0；workspace `gates.sh` 待 Leader | 见 REPORT §6 未验证清单 |

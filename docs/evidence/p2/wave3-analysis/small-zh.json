@@ -17,30 +17,30 @@
       "name": "speech_zh.wav",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_zh.wav",
       "tags": {
-        "cold_ms": 271.66358299999996,
+        "cold_ms": 170.354,
         "count": 0,
         "outcome": "ready",
         "reason": null,
         "top": [],
-        "warm_ms": 0.097,
+        "warm_ms": 0.1125,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
       "transcript": {
         "accuracy": {
           "counts": "S=0 D=0 I=0",
-          "hypothesis": "今天天气很好 , 我们一起去公园散步吧。本地语音转写可以保护隐私 , 转写结果会被缓存起来。第二次搜索几乎不需要等待。这是第四段测试录音。",
+          "hypothesis": "今天天气很好,我们一起去公园散步吧。本地语音转写可以保护隐私,转写结果会被缓存起来。第二次搜索几乎不需要等待。这是第四段测试录音。",
           "metric": "cer",
           "reference": "今天天气很好，我们一起去公园散步吧。本地语音转写可以保护隐私，转写结果会被缓存起来，第二次搜索几乎不需要等待。这是第四段测试录音。",
           "reference_length": 59,
           "value": 0.0
         },
-        "cold_ms": 1488.183166,
+        "cold_ms": 1943.465875,
         "language": "zh",
         "outcome": "ready",
         "probe_words": [],
         "reason": null,
-        "rtf": 0.09864295572159146,
+        "rtf": 0.12882098295019218,
         "sample_words": [
           {
             "confidence": 0.66643,
@@ -62,11 +62,11 @@
           }
         ],
         "segments": 1,
-        "text": "今天天气很好 , 我们一起去公园散步吧。本地语音转写可以保护隐私 , 转写结果会被缓存起来。第二次搜索几乎不需要等待。这是第四段测试录音。",
-        "warm_ms": 0.12362500000000001,
+        "text": "今天天气很好,我们一起去公园散步吧。本地语音转写可以保护隐私,转写结果会被缓存起来。第二次搜索几乎不需要等待。这是第四段测试录音。",
+        "warm_ms": 0.30554200000000004,
         "warm_outcome": "ready",
         "warm_same_text": true,
-        "words": 61
+        "words": 59
       }
     },
     {
@@ -84,7 +84,7 @@
       "name": "slideshow.mp4",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
       "tags": {
-        "cold_ms": 2420.755084,
+        "cold_ms": 2439.956916,
         "count": 8,
         "outcome": "ready",
         "reason": null,
@@ -174,15 +174,15 @@
             ]
           }
         ],
-        "warm_ms": 0.11379099999999999,
+        "warm_ms": 0.102208,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
       "transcript": {
-        "cold_ms": 5.362375,
+        "cold_ms": 6.404375,
         "outcome": "failed",
         "reason": "invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe",
-        "warm_ms": 5.714833,
+        "warm_ms": 5.514749999999999,
         "warm_outcome": "failed",
         "warm_same_text": false
       }
@@ -316,16 +316,16 @@
     "tagger_status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+      "version": "external-cmd-tagger/v2/fd8c5933f36bb7c6"
     }
   },
-  "started": "2026-12-18T13:52:50Z",
+  "started": "2026-12-18T14:05:06Z",
   "tagger": {
     "backend": "Some(Command { program: \"/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python\", args: [\"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py\", \"--model-dir\", \"/Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32\", \"--input\", \"{input}\", \"--duration\", \"{duration}\", \"--times\", \"{times}\", \"--frames\", \"{frames}\"], timeout: 120s })",
     "status": {
       "available": true,
       "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
-      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+      "version": "external-cmd-tagger/v2/fd8c5933f36bb7c6"
     }
   },
   "whisper": {
@@ -336,7 +336,7 @@
     "status": {
       "available": true,
       "provider": "whisper-cli",
-      "version": "whisper-cli/v2/abef5db0c6306474"
+      "version": "whisper-cli/v3/abef5db0c6306474"
     }
   }
 }

@@ -21,10 +21,10 @@
         "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
       },
       "transcript": {
-        "cold_ms": 18.239042,
+        "cold_ms": 16.718291999999998,
         "outcome": "failed",
         "reason": "provider whisper-cli timed out after 0.0 s and was killed",
-        "warm_ms": 15.865333,
+        "warm_ms": 17.499875000000003,
         "warm_outcome": "failed",
         "warm_same_text": false
       }
@@ -51,7 +51,7 @@
       "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
     }
   },
-  "started": "2026-12-18T13:52:55Z",
+  "started": "2026-12-18T14:05:11Z",
   "tagger": {
     "backend": "None",
     "status": {
@@ -68,7 +68,7 @@
     "status": {
       "available": true,
       "provider": "whisper-cli",
-      "version": "whisper-cli/v2/7db8e8d404f40f82"
+      "version": "whisper-cli/v3/7db8e8d404f40f82"
     }
   }
 }

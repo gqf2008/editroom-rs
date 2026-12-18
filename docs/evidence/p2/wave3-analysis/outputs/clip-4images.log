@@ -1,0 +1,28 @@
+== coast.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "ocean", "confidence": 0.2932, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "mountain", "confidence": 0.0768, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "beach", "confidence": 0.0727, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "colorful", "confidence": 0.0604, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}, {"name": "lake", "confidence": 0.0504, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "blue", "confidence": 0.0467, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}, {"name": "red", "confidence": 0.0443, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}]}
+real 1.73
+user 2.84
+sys 0.22
+exit=0
+== mountain.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/mountain.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "mountain", "confidence": 0.7857, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}]}
+real 1.22
+user 2.91
+sys 0.15
+exit=0
+== night.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/night.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "blue", "confidence": 0.635, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}, {"name": "ocean", "confidence": 0.1013, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}]}
+real 1.21
+user 2.89
+sys 0.14
+exit=0
+== sunset.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/sunset.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "ocean", "confidence": 0.3252, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "mountain", "confidence": 0.1889, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "sunset sunrise", "confidence": 0.1029, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "dark", "confidence": 0.0459, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}]}
+real 1.00
+user 2.59
+sys 0.12
+exit=0

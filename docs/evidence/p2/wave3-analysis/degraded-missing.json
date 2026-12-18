@@ -102,7 +102,7 @@
       "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist"
     }
   },
-  "started": "2026-12-18T13:52:54Z",
+  "started": "2026-12-18T14:05:11Z",
   "tagger": {
     "backend": "None",
     "status": {

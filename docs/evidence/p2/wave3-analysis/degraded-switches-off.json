@@ -61,7 +61,7 @@
       "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
     }
   },
-  "started": "2026-12-18T13:52:54Z",
+  "started": "2026-12-18T14:05:11Z",
   "tagger": {
     "backend": "None",
     "status": {

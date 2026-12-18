@@ -102,7 +102,7 @@
       "reason": "no local tagger configured: set analysis.taggerCmd or analysis.taggerUrl in the settings file (environment fallback: EDITROOM_TAGGER_CMD or EDITROOM_TAGGER_URL), or install editroom-tagger on PATH; searching metadata, file names and transcripts only"
     }
   },
-  "started": "2026-12-18T13:52:54Z",
+  "started": "2026-12-18T14:05:11Z",
   "tagger": {
     "backend": "None",
     "status": {
