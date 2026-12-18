@@ -8,4 +8,7 @@ authors.workspace = true
 description = "Export pipeline for editroom-rs (FFmpeg process based)"
 
 [dependencies]
-editroom-media.workspace = true
+editroom-project.workspace = true
+# Pinned exact, same version the project crate pins (AGENTS.md §8). Used to
+# parse ffprobe's JSON output; MIT OR Apache-2.0.
+serde_json = "=1.0.157"

@@ -6,7 +6,26 @@
 
 ## editroom-export
 
+pub enum ExportError
+pub enum Strategy
+pub fn encoders(ffmpeg: &Path) -> Result<BTreeMap<String, ()>>
+pub fn export(
 pub fn exporter_capability() -> String
+pub fn ffprobe(file: &Path, ffmpeg: &Path) -> Result<MediaSummary>
+pub fn locate_ffmpeg() -> Option<PathBuf>
+pub fn plan(project: &Project, ffmpeg: &Path) -> Result<ExportPlan>
+pub struct ExportPlan
+pub struct ExportProgress
+pub struct ExportReport
+pub struct MediaSummary
+pub struct StreamSummary
+pub type Result<T>
+pub use error::
+pub use ffmpeg::
+pub use plan::
+pub use run::
+pub(crate) fn is_executable(path: &Path) -> bool
+pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> ExportError
 
 ## editroom-media
 
