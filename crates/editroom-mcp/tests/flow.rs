@@ -386,6 +386,36 @@ fn full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export() {
             .any(|item| item["status"].as_str().unwrap_or("").starts_with("failed"))
     );
 
+    // The save guard also refuses the active/finished export target through
+    // a symlink with a project extension.
+    #[cfg(unix)]
+    {
+        let alias = dir.join("alias.room");
+        let _ = fs::remove_file(&alias);
+        std::os::unix::fs::symlink(&out_mp4, &alias).expect("symlink to export");
+        let reply = call_tool(
+            port,
+            &mut session,
+            "save",
+            json!({"path": alias.display().to_string()}),
+        );
+        assert!(reply.is_error, "saving over the export target must fail");
+        assert!(reply.text.contains("export target"), "{}", reply.text);
+        // Saving over the library media is refused too.
+        let reply = call_tool(
+            port,
+            &mut session,
+            "save",
+            json!({"path": clip.display().to_string()}),
+        );
+        assert!(reply.is_error);
+        assert!(
+            reply.text.contains("must end in .room or .cutplay"),
+            "{}",
+            reply.text
+        );
+    }
+
     // 10. Unsupported tools and validation errors.
     let grade = call_tool(
         port,

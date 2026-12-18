@@ -19,7 +19,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -272,10 +272,46 @@ fn parse_head(head: &str) -> Result<Head, u16> {
     })
 }
 
+enum ReadFailure {
+    Closed,
+    Timeout,
+}
+
+/// Reads once with the request's shared deadline; each wait is bounded by
+/// what is left of the total budget, so slow-trickle clients cannot stretch
+/// one request out indefinitely.
+fn read_some(
+    stream: &mut TcpStream,
+    buffer: &mut [u8],
+    deadline: Instant,
+) -> Result<usize, ReadFailure> {
+    loop {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            return Err(ReadFailure::Timeout);
+        };
+        if remaining.is_zero() {
+            return Err(ReadFailure::Timeout);
+        }
+        let _ = stream.set_read_timeout(Some(remaining));
+        match stream.read(buffer) {
+            Ok(read) => return Ok(read),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock
+                    || error.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                return Err(ReadFailure::Timeout);
+            }
+            Err(_) => return Err(ReadFailure::Closed),
+        }
+    }
+}
+
 /// Serves one HTTP connection until the single request is answered (the
-/// response always closes the connection).
+/// response always closes the connection). The request head and body share
+/// one total deadline (`request_timeout`).
 pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let deadline = Instant::now() + core.request_timeout;
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_nonblocking(false);
 
@@ -290,18 +326,14 @@ pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>) {
             send_empty(&mut stream, 431, &[]);
             return;
         }
-        match stream.read(&mut chunk) {
+        match read_some(&mut stream, &mut chunk, deadline) {
             Ok(0) => return,
             Ok(read) => buffer.extend_from_slice(&chunk[..read]),
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock
-                    || error.kind() == std::io::ErrorKind::TimedOut =>
-            {
+            Err(ReadFailure::Timeout) => {
                 send_empty(&mut stream, 408, &[]);
                 return;
             }
-            Err(_) => return,
+            Err(ReadFailure::Closed) => return,
         }
     };
     if head_end > MAX_HEADER_BYTES {
@@ -341,7 +373,13 @@ pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>) {
         send_empty(&mut stream, 403, &[]);
         return;
     }
-    if let Some(origin) = header_value(headers, "origin")
+    let origins = header_values(headers, "origin");
+    if origins.len() > 1 {
+        // Ambiguous Origin headers: refuse as a malformed request.
+        send_empty(&mut stream, 400, &[]);
+        return;
+    }
+    if let Some(origin) = origins.first().copied()
         && !origin_allowed(origin)
     {
         eprintln!(
@@ -395,22 +433,28 @@ pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>) {
         }
     }
     let lengths = header_values(headers, "content-length");
-    let mut content_length: usize = 0;
-    let mut seen_length: Option<usize> = None;
-    for raw in lengths {
-        let Ok(value) = raw.trim().parse::<usize>() else {
-            send_empty(&mut stream, 400, &[]);
-            return;
-        };
-        if let Some(previous) = seen_length
-            && previous != value
-        {
-            send_empty(&mut stream, 400, &[]);
-            return;
-        }
-        seen_length = Some(value);
-        content_length = value;
+    if lengths.len() > 1 {
+        // Duplicate Content-Length headers are ambiguous (request smuggling):
+        // refuse them whether the values match or not.
+        send_empty(&mut stream, 400, &[]);
+        return;
     }
+    let content_length: usize = match lengths.first() {
+        Some(raw) => {
+            if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+                send_empty(&mut stream, 400, &[]);
+                return;
+            }
+            match raw.parse::<usize>() {
+                Ok(value) => value,
+                Err(_) => {
+                    send_empty(&mut stream, 400, &[]);
+                    return;
+                }
+            }
+        }
+        None => 0,
+    };
     if content_length > core.max_body_bytes {
         eprintln!(
             "editroom-mcp: refused request body of {content_length} bytes (limit {})",
@@ -424,21 +468,17 @@ pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>) {
     while body.len() < content_length {
         let remaining = content_length - body.len();
         let mut tmp = vec![0u8; remaining.min(8192)];
-        match stream.read(&mut tmp) {
+        match read_some(&mut stream, &mut tmp, deadline) {
             Ok(0) => {
                 send_empty(&mut stream, 400, &[]);
                 return;
             }
             Ok(read) => body.extend_from_slice(&tmp[..read]),
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock
-                    || error.kind() == std::io::ErrorKind::TimedOut =>
-            {
+            Err(ReadFailure::Timeout) => {
                 send_empty(&mut stream, 408, &[]);
                 return;
             }
-            Err(_) => return,
+            Err(ReadFailure::Closed) => return,
         }
     }
 

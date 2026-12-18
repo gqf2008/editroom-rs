@@ -8,9 +8,12 @@
 //! its arguments and answers with a clear `unsupported` error naming the
 //! missing capability — those are listed for core-parity in the report.
 
+use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use editroom_editor::commands::{CommandContext, commands};
@@ -24,7 +27,7 @@ use uuid::Uuid;
 
 use crate::protocol::ToolError;
 use crate::server::InitialProject;
-use crate::util::{absolute, expand_tilde, round3, uuid_string};
+use crate::util::{absolute, expand_tilde, paths_equal, round3, uuid_string};
 use crate::worker::WorkerHandler;
 
 /// A tiny helper so the match arms read like `ToolError::new("...")`.
@@ -45,6 +48,9 @@ pub(crate) struct Engine {
     playing: bool,
     exports: Vec<Value>,
     auto_save: Option<PathBuf>,
+    /// Set by the worker when the server is shutting down: long calls (the
+    /// export wait loop) notice it and cancel.
+    shutdown: Arc<AtomicBool>,
 }
 
 impl Engine {
@@ -63,7 +69,24 @@ impl Engine {
             }
         };
         let auto_save = match auto_save {
-            Some(path) => Some(absolute(&path)?),
+            Some(path) => {
+                let resolved = absolute(&path)?;
+                if !editroom_editor::is_project_file(&resolved) {
+                    return Err(format!(
+                        "the --save path {} must end in .room or .cutplay (a project file)",
+                        resolved.display()
+                    ));
+                }
+                if let Ok(meta) = fs::metadata(&resolved)
+                    && meta.is_dir()
+                {
+                    return Err(format!(
+                        "the --save path {} is a directory",
+                        resolved.display()
+                    ));
+                }
+                Some(resolved)
+            }
             None => None,
         };
         Ok(Engine {
@@ -72,14 +95,30 @@ impl Engine {
             playing: false,
             exports: Vec::new(),
             auto_save,
+            shutdown: Arc::new(AtomicBool::new(false)),
         })
     }
 
-    /// Saves a dirty document on shutdown when `--save` was given.
+    /// Saves a dirty document on shutdown when `--save` was given; cancels a
+    /// still-running export first.
     pub(crate) fn shutdown(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        if let Some(job) = self.editor.active_export()
+            && !job.is_finished()
+        {
+            job.cancel();
+        }
         if self.editor.is_dirty()
             && let Some(path) = self.auto_save.clone()
         {
+            if let Err(error) = self.check_save_target(&path, false) {
+                eprintln!(
+                    "editroom-mcp: refusing to auto-save to {} on shutdown: {}",
+                    path.display(),
+                    error.message
+                );
+                return;
+            }
             match self.editor.save(&path) {
                 Ok(()) => eprintln!(
                     "editroom-mcp: saved the project to {} on shutdown",
@@ -89,6 +128,119 @@ impl Engine {
                     "editroom-mcp: could not save the project to {} on shutdown: {error}",
                     path.display()
                 ),
+            }
+        }
+    }
+
+    /// Whether the server asked the worker to stop (checked by the export
+    /// wait loop).
+    fn is_shutting_down(&self) -> bool {
+        self.shutdown.load(Ordering::SeqCst)
+    }
+
+    /// Validates a save target before `Editor::save` may write it:
+    /// - explicit `path` and the `--save` target must be a project file
+    ///   (`.room` / `.cutplay`, case-insensitive);
+    /// - never a directory, never any library asset (its `path` or
+    ///   `playablePath`), never the active export target;
+    /// - an explicit path that already exists is refused unless it is the
+    ///   project's own file or the `--save` target (so a stray path cannot
+    ///   clobber another file or project).
+    ///
+    /// Comparisons use `paths_equal`, which resolves symlinks, case-folded
+    /// volumes and missing targets (see `util::paths_equal`).
+    fn check_save_target(&self, target: &Path, explicit: bool) -> Result<(), ToolError> {
+        let is_auto_save = self
+            .auto_save
+            .as_ref()
+            .is_some_and(|auto| paths_equal(auto, target));
+        if (explicit || is_auto_save) && !editroom_editor::is_project_file(target) {
+            return Err(ToolError::new(format!(
+                "save path must end in .room or .cutplay (a project file): {}",
+                target.display()
+            )));
+        }
+        if let Ok(meta) = fs::metadata(target)
+            && meta.is_dir()
+        {
+            return Err(ToolError::new(format!(
+                "cannot save the project to {}: the target is a directory",
+                target.display()
+            )));
+        }
+        for asset in &self.project().assets {
+            for candidate in [asset.path.as_str(), asset.url()] {
+                if paths_equal(target, Path::new(candidate)) {
+                    return Err(ToolError::new(format!(
+                        "refusing to save the project over media {}: choose a different project path",
+                        target.display()
+                    )));
+                }
+            }
+        }
+        if let Some(job) = self.editor.active_export()
+            && paths_equal(target, job.output())
+        {
+            return Err(ToolError::new(format!(
+                "refusing to save the project over the export target {}: choose a different project path",
+                target.display()
+            )));
+        }
+        let is_own_file = self
+            .editor
+            .project_path()
+            .is_some_and(|current| paths_equal(target, current));
+        if explicit && !is_own_file && !is_auto_save && target.exists() {
+            return Err(ToolError::new(format!(
+                "refusing to overwrite existing file {}: choose a new path (only the project's own file or the --save target may be overwritten)",
+                target.display()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Validates an export target against the project file, the library's
+    /// media and the `--save` file with normalized comparisons (the editor
+    /// core's own export guard is lexical; this closes symlink / case gaps
+    /// before `Editor::start_export_with` runs).
+    fn check_export_target(&self, target: &Path) -> Result<(), ToolError> {
+        if let Some(project) = self.editor.project_path()
+            && paths_equal(target, project)
+        {
+            return Err(ToolError::new(format!(
+                "refusing to export over the project file {}: choose a different path",
+                target.display()
+            )));
+        }
+        for asset in &self.project().assets {
+            for candidate in [asset.path.as_str(), asset.url()] {
+                if paths_equal(target, Path::new(candidate)) {
+                    return Err(ToolError::new(format!(
+                        "refusing to export over media {}: choose a different path",
+                        target.display()
+                    )));
+                }
+            }
+        }
+        if let Some(auto) = &self.auto_save
+            && paths_equal(target, auto)
+        {
+            return Err(ToolError::new(format!(
+                "refusing to export over the project's --save file {}: choose a different path",
+                target.display()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Undoes the `steps` most recent editor steps when a multi-step tool
+    /// fails part-way. The document content is restored; the history keeps
+    /// the undone steps on its redo stack and the dirty flag stays set
+    /// (the public Editor API has no reset for those).
+    fn rollback_steps(&mut self, steps: usize) {
+        for _ in 0..steps {
+            if !self.editor.undo() {
+                break;
             }
         }
     }
@@ -212,18 +364,7 @@ impl Engine {
             .iter()
             .filter(|clip| track_filter.is_none_or(|track| clip.track_id == track))
             .collect();
-        clips.sort_by(|a, b| {
-            let key = |clip: &Clip| {
-                (
-                    track_name(project, clip.track_id),
-                    clip.start,
-                    uuid_string(clip.id),
-                )
-            };
-            key(a)
-                .partial_cmp(&key(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        clips.sort_by(|a, b| compare_clips(project, a, b));
         clips
             .into_iter()
             .map(|clip| clip_json(project, clip))
@@ -277,6 +418,17 @@ impl Engine {
             return value;
         }
         let path = self.auto_save.clone().expect("checked above");
+        if let Err(error) = self.check_save_target(&path, false) {
+            eprintln!(
+                "editroom-mcp: auto-save to {} refused: {}",
+                path.display(),
+                error.message
+            );
+            if let Some(object) = value.as_object_mut() {
+                object.insert("autosave_error".into(), json!(error.message));
+            }
+            return value;
+        }
         match self.editor.save(&path) {
             Ok(()) => {
                 let saved_to = path.display().to_string();
@@ -594,24 +746,28 @@ impl Engine {
 
     fn tool_set_playhead(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
         let time = args.number_req("time")?;
-        let snapped = snap_time(self.project(), time, "time")?;
+        let clamped = time < 0.0;
+        let snapped = snap_time(self.project(), time.max(0.0), "time")?;
         let old = self.playhead;
         self.playhead = snapped;
         Ok(json!({
             "playhead": round3(snapped),
             "requested": round3(time),
+            "clamped": clamped,
             "changed": (snapped - old).abs() > 1e-9,
             "duration": round3(self.project().duration()),
         }))
     }
 
     fn tool_playback(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let mut clamped = false;
         match args.string_req("action")?.as_str() {
             "play" => self.playing = true,
             "pause" => self.playing = false,
             "seek" => {
                 let time = args.number_req("time")?;
-                self.playhead = snap_time(self.project(), time, "time")?;
+                clamped = time < 0.0;
+                self.playhead = snap_time(self.project(), time.max(0.0), "time")?;
             }
             _ => return Err(ToolError::new("action is play, pause or seek.")),
         }
@@ -619,8 +775,9 @@ impl Engine {
             "action": args.string_req("action")?,
             "playhead": round3(self.playhead),
             "playing": self.playing,
+            "clamped": clamped,
             "duration": round3(self.project().duration()),
-            "note": "headless MCP server: there is no media output, so play/pause only track state; seek moves the playhead.",
+            "note": "headless MCP server: there is no media output, so play/pause only track state; seek moves the playhead (negative times clamp to 0, like the original).",
         }))
     }
 
@@ -704,18 +861,7 @@ impl Engine {
                 true
             })
             .collect();
-        matches.sort_by(|a, b| {
-            let key = |clip: &Clip| {
-                (
-                    track_name(project, clip.track_id),
-                    clip.start,
-                    uuid_string(clip.id),
-                )
-            };
-            key(a)
-                .partial_cmp(&key(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        matches.sort_by(|a, b| compare_clips(project, a, b));
         let clips: Vec<Value> = matches.into_iter().map(|c| clip_json(project, c)).collect();
         Ok(json!({"count": clips.len(), "matches": clips}))
     }
@@ -813,18 +959,7 @@ impl Engine {
                     .iter()
                     .filter(|clip| clip.start <= time && time < clip.end()),
             );
-            clips.sort_by(|a, b| {
-                let key = |clip: &Clip| {
-                    (
-                        track_name(project, clip.track_id),
-                        clip.start,
-                        uuid_string(clip.id),
-                    )
-                };
-                key(a)
-                    .partial_cmp(&key(b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
+            clips.sort_by(|a, b| compare_clips(project, a, b));
         }
         let out: Vec<Value> = clips.into_iter().map(|c| clip_json(project, c)).collect();
         Ok(json!({"time": round3(time), "count": out.len(), "clips": out}))
@@ -908,12 +1043,14 @@ impl Engine {
             })?;
             (editor, resolved.display().to_string())
         };
+        let auto_save_cleared = self.auto_save.take().is_some();
         self.editor = editor;
         self.playhead = 0.0;
         self.playing = false;
         self.exports.clear();
         Ok(json!({
             "opened": opened,
+            "auto_save_cleared": auto_save_cleared,
             "summary": self.summary(),
             "project": self.project_value(),
         }))
@@ -925,6 +1062,11 @@ impl Engine {
         let before_rev = self.editor.revision();
         let mut labels: Vec<String> = Vec::new();
         let mut imported_asset: Option<Value> = None;
+        // Resolve the media without touching the document: a path outside
+        // the library is probed (`probe_asset`) and only imported after all
+        // arguments have validated, so a rejected call leaves neither a new
+        // asset nor an undo step behind.
+        let mut pending_import: Option<PathBuf> = None;
         let asset: MediaAsset = if let Some(raw) = args.string_opt("asset_id")? {
             let id = parse_uuid(&raw, "asset id")?;
             self.project().asset(id).cloned().ok_or_else(|| {
@@ -949,39 +1091,25 @@ impl Engine {
                 .assets
                 .iter()
                 .find(|asset| {
-                    Path::new(asset.url()) == resolved.as_path()
-                        || Path::new(&asset.path) == resolved.as_path()
+                    paths_equal(Path::new(asset.url()), &resolved)
+                        || paths_equal(Path::new(&asset.path), &resolved)
                 })
                 .cloned()
             {
                 existing
             } else {
-                let rev = self.editor.revision();
-                let outcome = self.editor.import(std::slice::from_ref(&resolved));
-                self.note_step(&mut labels, rev);
-                if let Some((_, error)) = outcome.failed.first() {
-                    return Err(ToolError::new(format!(
-                        "could not import {}: {error}",
-                        resolved.display()
-                    )));
-                }
-                let Some(id) = outcome.added.first().copied() else {
-                    return Err(ToolError::new(format!(
-                        "could not import {}",
-                        resolved.display()
-                    )));
-                };
-                let asset = self.project().asset(id).cloned().ok_or_else(|| {
-                    ToolError::new("the imported media disappeared from the library")
+                let probed = editroom_editor::import::probe_asset(&resolved).map_err(|error| {
+                    ToolError::new(format!("could not import {}: {error}", resolved.display()))
                 })?;
-                imported_asset = Some(asset_json(&asset));
-                asset
+                pending_import = Some(resolved);
+                probed
             }
         } else {
             return Err(ToolError::new("give asset_id (from list_media) or path"));
         };
 
-        // Which track?
+        // Which track? Validate the track, its kind and its lock before any
+        // document change (a locked track used to import the media first).
         let default_track = if asset.kind == MediaKind::Audio {
             "A1"
         } else {
@@ -1007,15 +1135,26 @@ impl Engine {
                 )));
             }
         }
-
-        let project = self.project();
-        let fps = project.fps;
-        let frame = if fps > 0.0 { 1.0 / fps } else { 1.0 / 30.0 };
-        let track_id = match kind {
-            TrackKind::Video => project.video_tracks[index].id,
-            TrackKind::Audio => project.audio_tracks[index].id,
+        let (fps, frame, expected_start, track_locked) = {
+            let project = self.project();
+            let fps = project.fps;
+            let frame = if fps > 0.0 { 1.0 / fps } else { 1.0 / 30.0 };
+            let track_id = match kind {
+                TrackKind::Video => project.video_tracks[index].id,
+                TrackKind::Audio => project.audio_tracks[index].id,
+            };
+            (
+                fps,
+                frame,
+                project.end_of_track(track_id),
+                project.is_locked(track_id),
+            )
         };
-        let expected_start = project.end_of_track(track_id);
+        if track_locked {
+            return Err(ToolError::new(format!(
+                "track {track_raw} is locked; unlock it before adding a clip"
+            )));
+        }
         if let Some(start) = args.number_opt("start")? {
             if !start.is_finite() || start < 0.0 {
                 return Err(ToolError::new("start must be 0 or more"));
@@ -1065,11 +1204,50 @@ impl Engine {
             TrackKind::Video => TimelineTarget::new(index, 0),
             TrackKind::Audio => TimelineTarget::new(0, index),
         };
-        let asset_id = asset.id;
-        let created = self.apply(&mut labels, |editor| {
-            editor.append_to_timeline(&[asset_id], target)
-        })?;
+
+        // All validation passed: now make the changes, rolling back the
+        // steps of this call if a later step fails.
+        let mut asset_id = asset.id;
+        if let Some(import_path) = pending_import {
+            let rev = self.editor.revision();
+            let outcome = self.editor.import(std::slice::from_ref(&import_path));
+            self.note_step(&mut labels, rev);
+            if let Some((_, error)) = outcome.failed.first() {
+                let message = error.to_string();
+                self.rollback_steps(labels.len());
+                return Err(ToolError::new(format!(
+                    "could not import {}: {message}",
+                    import_path.display()
+                )));
+            }
+            let Some(id) = outcome.added.first().copied() else {
+                self.rollback_steps(labels.len());
+                return Err(ToolError::new(format!(
+                    "could not import {}",
+                    import_path.display()
+                )));
+            };
+            let Some(imported) = self.project().asset(id).cloned() else {
+                self.rollback_steps(labels.len());
+                return Err(ToolError::new(
+                    "the imported media disappeared from the library",
+                ));
+            };
+            asset_id = imported.id;
+            imported_asset = Some(asset_json(&imported));
+        }
+        let rev = self.editor.revision();
+        let created = match self.editor.append_to_timeline(&[asset_id], target) {
+            Ok(created) => created,
+            Err(error) => {
+                let message = error.to_string();
+                self.rollback_steps(labels.len());
+                return Err(ToolError::new(message));
+            }
+        };
+        self.note_step(&mut labels, rev);
         if created.is_empty() {
+            self.rollback_steps(labels.len());
             return Err(ToolError::new(format!(
                 "couldn't make a clip from {}",
                 asset.name
@@ -1087,9 +1265,10 @@ impl Engine {
                     trimmed = true;
                 }
                 Err(error) => {
-                    let _ = self.editor.undo();
+                    let message = error.to_string();
+                    self.rollback_steps(labels.len());
                     return Err(ToolError::new(format!(
-                        "add_clip could not limit the duration and was rolled back: {error}"
+                        "add_clip could not limit the duration and was rolled back: {message}"
                     )));
                 }
             }
@@ -1898,20 +2077,21 @@ impl Engine {
 
     fn tool_save(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
         let explicit = args.string_opt("path")?;
-        let path = if let Some(raw) = explicit {
+        let (path, is_explicit) = if let Some(raw) = explicit {
             if raw.trim().is_empty() {
                 return Err(ToolError::new("path must not be empty"));
             }
-            absolute(&expand_tilde(&raw)).map_err(ToolError::new)?
+            (absolute(&expand_tilde(&raw)).map_err(ToolError::new)?, true)
         } else if let Some(auto) = &self.auto_save {
-            auto.clone()
+            (auto.clone(), false)
         } else if let Some(current) = self.editor.project_path() {
-            current.to_path_buf()
+            (current.to_path_buf(), false)
         } else {
             return Err(ToolError::new(
                 "This project has never been saved; pass path or start the server with --save <path>.",
             ));
         };
+        self.check_save_target(&path, is_explicit)?;
         self.editor.save(&path).map_err(|error| {
             ToolError::new(format!("saving {} failed: {error}", path.display()))
         })?;
@@ -1925,6 +2105,9 @@ impl Engine {
     }
 
     fn tool_export(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        if self.is_shutting_down() {
+            return Err(ToolError::new("export cancelled: server is shutting down"));
+        }
         let raw_path = args.string_req("path")?;
         if raw_path.trim().is_empty() {
             return Err(ToolError::new("path must not be empty"));
@@ -1940,6 +2123,7 @@ impl Engine {
                 target.display()
             )));
         }
+        self.check_export_target(&target)?;
         let overwrite = args.bool_opt("overwrite")?.unwrap_or(false);
         let timeout_seconds = args.number_opt("timeout_seconds")?.unwrap_or(240.0);
         if !timeout_seconds.is_finite() || !(1.0..=600.0).contains(&timeout_seconds) {
@@ -1957,66 +2141,115 @@ impl Engine {
                 return Err(ToolError::new(format!("export failed to start: {error}")));
             }
         };
-        loop {
+        // Wait for completion, a timeout or a shutdown request.
+        let stop = loop {
             if job.is_finished() {
-                break;
+                break None;
+            }
+            if self.is_shutting_down() {
+                break Some(ExportStop::Shutdown);
             }
             if started.elapsed() >= timeout {
-                job.cancel();
-                self.record_export(json!({
-                    "file": target.display().to_string(),
-                    "status": "cancelled (timeout)",
-                }));
-                return Err(ToolError::new(format!(
-                    "export timed out after {}s and was cancelled: {}",
-                    round3(timeout_seconds),
-                    target.display()
-                )));
+                break Some(ExportStop::Timeout(round3(timeout_seconds)));
             }
             std::thread::sleep(Duration::from_millis(20));
-        }
-        let report_result = job.wait();
-        let (strategy, elapsed, ffprobe, error_message) = match report_result {
-            Ok(report) => {
-                let strategy = match &report.strategy {
-                    editroom_editor::Strategy::StreamCopy => json!("stream_copy"),
-                    editroom_editor::Strategy::Reencode { video_encoder } => {
-                        json!(format!("reencode:{video_encoder}"))
-                    }
-                };
-                let ffprobe = report.output.as_ref().map(|summary| {
-                    json!({
-                        "format": summary.format,
-                        "duration": round3(summary.duration),
-                        "streams": summary.streams.iter().map(|stream| json!({
-                            "kind": stream.kind,
-                            "codec": stream.codec,
-                            "width": stream.width,
-                            "height": stream.height,
-                            "fps": stream.fps.map(round3),
-                            "sample_rate": stream.sample_rate,
-                            "channels": stream.channels,
-                            "duration": stream.duration.map(round3),
-                        })).collect::<Vec<_>>(),
-                    })
-                });
-                (
-                    strategy,
-                    round3(report.elapsed.as_secs_f64()),
-                    ffprobe,
-                    None,
-                )
-            }
-            Err(error) => ("unknown".into(), 0.0, None, Some(error.to_string())),
         };
-        if let Some(message) = error_message {
-            self.record_export(json!({
-                "file": target.display().to_string(),
-                "status": format!("failed: {message}"),
-            }));
-            return Err(ToolError::new(format!("the export failed: {message}")));
+        if let Some(reason) = stop {
+            job.cancel();
+            // Give ffmpeg a moment to stop (killing it and removing the
+            // partial file), then read the job's final result to decide the
+            // status instead of assuming the cancel won.
+            let grace = Instant::now() + Duration::from_secs(5);
+            while !job.is_finished() && Instant::now() < grace {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let final_result = job.result().map(|result| match result {
+                Ok(report) => Ok(report_parts(report)),
+                Err(error) => Err(error.to_string()),
+            });
+            match final_result {
+                Some(Ok((strategy, elapsed, ffprobe))) => {
+                    return Ok(self.finish_export_ok(
+                        &target,
+                        strategy,
+                        elapsed,
+                        ffprobe,
+                        Some("completed before cancellation took effect"),
+                    ));
+                }
+                Some(Err(message)) => {
+                    let cancelled = message.to_lowercase().contains("cancel");
+                    let status = match (&reason, cancelled) {
+                        (ExportStop::Shutdown, _) => "cancelled: shutdown".to_owned(),
+                        (ExportStop::Timeout(_), true) => "cancelled: timeout".to_owned(),
+                        (ExportStop::Timeout(_), false) => format!("failed: {message}"),
+                    };
+                    self.record_export(json!({
+                        "file": target.display().to_string(),
+                        "status": status,
+                    }));
+                    return Err(ToolError::new(match &reason {
+                        ExportStop::Shutdown => {
+                            format!("export cancelled: server is shutting down ({message})")
+                        }
+                        ExportStop::Timeout(seconds) if cancelled => format!(
+                            "export timed out after {seconds}s and was cancelled: {}",
+                            target.display()
+                        ),
+                        ExportStop::Timeout(seconds) => format!(
+                            "export failed while being cancelled after {seconds}s: {message}"
+                        ),
+                    }));
+                }
+                None => {
+                    let status = match reason {
+                        ExportStop::Shutdown => "cancelling: shutdown",
+                        ExportStop::Timeout(_) => "cancelling: timeout",
+                    };
+                    self.record_export(json!({
+                        "file": target.display().to_string(),
+                        "status": status,
+                    }));
+                    return Err(ToolError::new(match reason {
+                        ExportStop::Shutdown => format!(
+                            "export cancellation was requested (server shutting down) but ffmpeg has not stopped yet: {}",
+                            target.display()
+                        ),
+                        ExportStop::Timeout(seconds) => format!(
+                            "export timed out after {seconds}s; cancellation was requested but ffmpeg has not stopped yet: {}",
+                            target.display()
+                        ),
+                    }));
+                }
+            }
         }
-        let file_size = fs::metadata(&target).ok().map(|meta| meta.len());
+        match job.wait() {
+            Ok(report) => {
+                let (strategy, elapsed, ffprobe) = report_parts(report);
+                Ok(self.finish_export_ok(&target, strategy, elapsed, ffprobe, None))
+            }
+            Err(error) => {
+                let message = error.to_string();
+                self.record_export(json!({
+                    "file": target.display().to_string(),
+                    "status": format!("failed: {message}"),
+                }));
+                Err(ToolError::new(format!("the export failed: {message}")))
+            }
+        }
+    }
+
+    /// Records and returns a successful export's payload (`note` is set when
+    /// the job completed just as a timeout/shutdown cancel was requested).
+    fn finish_export_ok(
+        &mut self,
+        target: &Path,
+        strategy: Value,
+        elapsed: f64,
+        ffprobe: Option<Value>,
+        note: Option<&str>,
+    ) -> Value {
+        let file_size = fs::metadata(target).ok().map(|meta| meta.len());
         let mut record = Map::new();
         record.insert("file".into(), json!(target.display().to_string()));
         record.insert("status".into(), json!("done"));
@@ -2027,7 +2260,7 @@ impl Engine {
             record.insert("duration".into(), duration.clone());
         }
         self.record_export(Value::Object(record));
-        Ok(json!({
+        let mut payload = json!({
             "path": target.display().to_string(),
             "status": "done",
             "strategy": strategy,
@@ -2035,7 +2268,11 @@ impl Engine {
             "file_size_bytes": file_size,
             "ffprobe": ffprobe,
             "summary": self.summary(),
-        }))
+        });
+        if let Some(note) = note {
+            payload["note"] = json!(note);
+        }
+        payload
     }
 
     fn record_export(&mut self, record: Value) {
@@ -2094,6 +2331,10 @@ impl WorkerHandler for Engine {
 
     fn shutdown(&mut self) {
         Engine::shutdown(self);
+    }
+
+    fn cancel_flag(&self) -> Option<Arc<AtomicBool>> {
+        Some(Arc::clone(&self.shutdown))
     }
 }
 
@@ -2307,6 +2548,26 @@ fn track_name(project: &Project, track_id: TrackId) -> String {
     }
 }
 
+/// Numeric track order for clip listings: audio tracks (A1, A2, … A10) first,
+/// then video tracks (V1, V2, … V10), by track index rather than by the
+/// lexicographic spelling (`V10` sorts after `V2`, not before it).
+fn track_order(project: &Project, track_id: TrackId) -> (u8, usize) {
+    match project.track_index(track_id) {
+        Some((TrackKind::Audio, index)) => (0, index),
+        Some((TrackKind::Video, index)) => (1, index),
+        None => (2, usize::MAX),
+    }
+}
+
+/// Clip order for `get_project`, `list_clips`, `find_clip` and
+/// `clip_at_time`: track order, then start time, then id.
+fn compare_clips(project: &Project, a: &Clip, b: &Clip) -> CmpOrdering {
+    track_order(project, a.track_id)
+        .cmp(&track_order(project, b.track_id))
+        .then_with(|| a.start.partial_cmp(&b.start).unwrap_or(CmpOrdering::Equal))
+        .then_with(|| uuid_string(a.id).cmp(&uuid_string(b.id)))
+}
+
 fn track_details(project: &Project, track: &Track) -> Value {
     let (kind, index) = project.track_index(track.id).unwrap_or((track.kind, 0));
     let mut object = Map::new();
@@ -2429,6 +2690,39 @@ fn linked_group(project: &Project, clip_id: ClipId) -> Vec<ClipId> {
         }
     }
     ids
+}
+
+/// Why the export wait loop stopped before the job finished.
+enum ExportStop {
+    Timeout(f64),
+    Shutdown,
+}
+
+/// Extracts the owned, serialisable parts of an `ExportReport`.
+fn report_parts(report: &editroom_editor::ExportReport) -> (Value, f64, Option<Value>) {
+    let strategy = match &report.strategy {
+        editroom_editor::Strategy::StreamCopy => json!("stream_copy"),
+        editroom_editor::Strategy::Reencode { video_encoder } => {
+            json!(format!("reencode:{video_encoder}"))
+        }
+    };
+    let ffprobe = report.output.as_ref().map(|summary| {
+        json!({
+            "format": summary.format,
+            "duration": round3(summary.duration),
+            "streams": summary.streams.iter().map(|stream| json!({
+                "kind": stream.kind,
+                "codec": stream.codec,
+                "width": stream.width,
+                "height": stream.height,
+                "fps": stream.fps.map(round3),
+                "sample_rate": stream.sample_rate,
+                "channels": stream.channels,
+                "duration": stream.duration.map(round3),
+            })).collect::<Vec<_>>(),
+        })
+    });
+    (strategy, round3(report.elapsed.as_secs_f64()), ffprobe)
 }
 
 fn payload_duration(asset: &MediaAsset, fps: f64) -> f64 {

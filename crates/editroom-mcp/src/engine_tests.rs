@@ -518,8 +518,18 @@ fn wav_flow_edit_markers_history_save_open() {
         message.contains("action is play, pause or seek"),
         "{message}"
     );
-    let message = err(&mut engine, "set_playhead", json!({"time": -1.0}));
-    assert!(message.contains("0 or more"), "{message}");
+    // Negative seek clamps to 0 (like the original playback seek).
+    let clamped = ok(&mut engine, "set_playhead", json!({"time": -1.0}));
+    assert_eq!(clamped["playhead"], json!(0.0));
+    assert_eq!(clamped["clamped"], json!(true));
+    assert_eq!(clamped["requested"], json!(-1.0));
+    let playback = ok(
+        &mut engine,
+        "playback",
+        json!({"action": "seek", "time": -3.0}),
+    );
+    assert_eq!(playback["playhead"], json!(0.0));
+    assert_eq!(playback["clamped"], json!(true));
 
     // unsupported tools (validated first)
     let message = err(
@@ -627,12 +637,24 @@ fn wav_flow_edit_markers_history_save_open() {
     assert_eq!(saved["saved_to"], json!(explicit.display().to_string()));
     assert_eq!(saved["title"], json!("explicit"));
     assert!(explicit.is_file());
+    let folder = dir.join("folder.room");
+    fs::create_dir_all(&folder).expect("folder");
+    let message = err(
+        &mut engine,
+        "save",
+        json!({"path": folder.display().to_string()}),
+    );
+    assert!(message.contains("is a directory"), "{message}");
+    // A path without the project extension is refused before anything else.
     let message = err(
         &mut engine,
         "save",
         json!({"path": dir.display().to_string()}),
     );
-    assert!(message.contains("saving"), "{message}");
+    assert!(
+        message.contains("must end in .room or .cutplay"),
+        "{message}"
+    );
 
     // open_project: clean project opens without force; a missing file errors
     let opened = ok(
@@ -807,4 +829,357 @@ fn fake_asset(kind: MediaKind, duration: f64) -> MediaAsset {
         bookmark: None,
         other: Default::default(),
     }
+}
+
+#[test]
+fn save_refuses_media_non_project_existing_and_symlink_targets() {
+    let dir = scratch("save-guard");
+    // A WAV file named `.room` is probed as media by content, so it is a
+    // library asset that also has a project-file extension.
+    let media_room = dir.join("tone.room");
+    write_wav(&media_room);
+    let before = fs::read(&media_room).expect("read media");
+    let mut engine = new_engine(None);
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [media_room.display().to_string()]}),
+    );
+    assert_eq!(imported["imported"].as_array().map(Vec::len), Some(1));
+    assert_eq!(imported["imported"][0]["kind"], json!("audio"));
+
+    let message = err(
+        &mut engine,
+        "save",
+        json!({"path": media_room.display().to_string()}),
+    );
+    assert!(
+        message.contains("refusing to save the project over media"),
+        "{message}"
+    );
+    assert_eq!(
+        fs::read(&media_room).expect("read media"),
+        before,
+        "media untouched"
+    );
+
+    #[cfg(target_os = "macos")]
+    {
+        let upper = dir.join("TONE.ROOM");
+        let message = err(
+            &mut engine,
+            "save",
+            json!({"path": upper.display().to_string()}),
+        );
+        assert!(
+            message.contains("refusing to save the project over media"),
+            "case variant on a case-insensitive volume: {message}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        let link = dir.join("alias.room");
+        std::os::unix::fs::symlink(&media_room, &link).expect("symlink");
+        let message = err(
+            &mut engine,
+            "save",
+            json!({"path": link.display().to_string()}),
+        );
+        assert!(
+            message.contains("refusing to save the project over media"),
+            "symlink to the media asset: {message}"
+        );
+    }
+
+    // Non-project extension is refused even for a new file.
+    let notes = dir.join("notes.txt");
+    fs::write(&notes, b"notes").expect("write notes");
+    let message = err(
+        &mut engine,
+        "save",
+        json!({"path": notes.display().to_string()}),
+    );
+    assert!(
+        message.contains("must end in .room or .cutplay"),
+        "{message}"
+    );
+    let bad_new = dir.join("new.txt");
+    let message = err(
+        &mut engine,
+        "save",
+        json!({"path": bad_new.display().to_string()}),
+    );
+    assert!(
+        message.contains("must end in .room or .cutplay"),
+        "{message}"
+    );
+    assert!(!bad_new.exists());
+
+    // Another existing file (even another .room) is not overwritten.
+    let other = dir.join("other.room");
+    fs::write(&other, b"{}").expect("write other");
+    let message = err(
+        &mut engine,
+        "save",
+        json!({"path": other.display().to_string()}),
+    );
+    assert!(
+        message.contains("refusing to overwrite existing file"),
+        "{message}"
+    );
+
+    // The project's own file may be saved again.
+    let own = dir.join("film.room");
+    let saved = ok(
+        &mut engine,
+        "save",
+        json!({"path": own.display().to_string()}),
+    );
+    assert_eq!(saved["dirty"], json!(false));
+    ok(&mut engine, "add_marker", json!({"time": 1.0, "name": "m"}));
+    let saved = ok(
+        &mut engine,
+        "save",
+        json!({"path": own.display().to_string()}),
+    );
+    assert_eq!(saved["saved_to"], json!(own.display().to_string()));
+    assert_eq!(saved["dirty"], json!(false));
+}
+
+#[test]
+fn auto_save_target_guard_refuses_media_and_bad_extension() {
+    let dir = scratch("autosave-guard");
+    let bad = dir.join("save.wav");
+    let message = match Engine::new(InitialProject::New, Some(bad.clone())) {
+        Ok(_) => panic!("a non-project --save path must be refused"),
+        Err(message) => message,
+    };
+    assert!(
+        message.contains("must end in .room or .cutplay"),
+        "{message}"
+    );
+
+    let media_room = dir.join("tone.room");
+    write_wav(&media_room);
+    let before = fs::read(&media_room).expect("read media");
+    let mut engine = new_engine(Some(media_room.clone()));
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [media_room.display().to_string()]}),
+    );
+    assert_eq!(imported["imported"].as_array().map(Vec::len), Some(1));
+    assert!(
+        imported["autosave_error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("refusing to save the project over media"),
+        "auto-save refuses to overwrite the media file: {imported}"
+    );
+    assert_eq!(
+        fs::read(&media_room).expect("read media"),
+        before,
+        "the --save target that is a media file is never overwritten"
+    );
+    let message = err(&mut engine, "save", json!({}));
+    assert!(
+        message.contains("refusing to save the project over media"),
+        "{message}"
+    );
+    // A proper project path still saves.
+    let fine = dir.join("ok.room");
+    let saved = ok(
+        &mut engine,
+        "save",
+        json!({"path": fine.display().to_string()}),
+    );
+    assert_eq!(saved["dirty"], json!(false));
+}
+
+#[test]
+fn open_project_clears_the_auto_save_target() {
+    let dir = scratch("open-clears-autosave");
+    let auto = dir.join("auto.room");
+    let mut engine = new_engine(Some(auto.clone()));
+    let opened = ok(&mut engine, "open_project", json!({"path": "new"}));
+    assert_eq!(opened["auto_save_cleared"], json!(true));
+    ok(&mut engine, "add_marker", json!({"time": 1.0, "name": "x"}));
+    assert!(
+        !auto.exists(),
+        "the old --save target is not written after open_project"
+    );
+    let message = err(&mut engine, "save", json!({}));
+    assert!(message.contains("never been saved"), "{message}");
+
+    let room = dir.join("film.room");
+    ok(
+        &mut engine,
+        "save",
+        json!({"path": room.display().to_string()}),
+    );
+    let opened = ok(
+        &mut engine,
+        "open_project",
+        json!({"path": room.display().to_string()}),
+    );
+    assert_eq!(opened["auto_save_cleared"], json!(false));
+    ok(&mut engine, "add_marker", json!({"time": 2.0, "name": "y"}));
+    let saved = ok(&mut engine, "save", json!({}));
+    assert_eq!(saved["saved_to"], json!(room.display().to_string()));
+    assert_eq!(saved["dirty"], json!(false));
+}
+
+#[test]
+fn add_clip_validates_before_importing_and_rolls_back_on_failure() {
+    let dir = scratch("add-prevalidate");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav);
+    let mut engine = new_engine(None);
+    ok(
+        &mut engine,
+        "set_track",
+        json!({"track": "A1", "locked": true}),
+    );
+    let before = ok(&mut engine, "get_project", json!({}));
+    let message = err(
+        &mut engine,
+        "add_clip",
+        json!({"path": wav.display().to_string(), "track": "A1"}),
+    );
+    assert!(message.contains("is locked"), "{message}");
+    let after = ok(&mut engine, "get_project", json!({}));
+    assert_eq!(
+        after["revision"], before["revision"],
+        "a rejected add_clip records no undo step"
+    );
+    assert_eq!(
+        ok(&mut engine, "list_media", json!({}))["count"],
+        json!(0),
+        "a rejected add_clip never imports the media"
+    );
+
+    ok(
+        &mut engine,
+        "set_track",
+        json!({"track": "A1", "locked": false}),
+    );
+    let before = ok(&mut engine, "get_project", json!({}));
+    let message = err(
+        &mut engine,
+        "add_clip",
+        json!({"path": wav.display().to_string(), "track": "A1", "duration": 9.0}),
+    );
+    assert!(message.contains("longer than"), "{message}");
+    let after = ok(&mut engine, "get_project", json!({}));
+    assert_eq!(after["revision"], before["revision"]);
+    assert_eq!(ok(&mut engine, "list_media", json!({}))["count"], json!(0));
+
+    // The valid call still chains import + append + trim.
+    let added = ok(
+        &mut engine,
+        "add_clip",
+        json!({"path": wav.display().to_string(), "track": "A1", "duration": 0.25}),
+    );
+    assert_eq!(
+        added["undo_labels"],
+        json!(["Import", "Add to Timeline", "Trim"])
+    );
+    assert_eq!(ok(&mut engine, "list_media", json!({}))["count"], json!(1));
+}
+
+#[test]
+fn export_guard_refuses_project_media_and_symlink_targets() {
+    let dir = scratch("export-guard");
+    let media_mp4 = dir.join("media.mp4");
+    write_wav(&media_mp4);
+    let mut engine = new_engine(None);
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [media_mp4.display().to_string()]}),
+    );
+    assert_eq!(imported["imported"].as_array().map(Vec::len), Some(1));
+    let message = err(
+        &mut engine,
+        "export",
+        json!({"path": media_mp4.display().to_string(), "overwrite": true}),
+    );
+    assert!(
+        message.contains("refusing to export over media"),
+        "{message}"
+    );
+    #[cfg(unix)]
+    {
+        let link = dir.join("alias.mp4");
+        std::os::unix::fs::symlink(&media_mp4, &link).expect("symlink");
+        let message = err(
+            &mut engine,
+            "export",
+            json!({"path": link.display().to_string(), "overwrite": true}),
+        );
+        assert!(
+            message.contains("refusing to export over media"),
+            "symlink to media: {message}"
+        );
+    }
+    // A project document saved under a `.mp4` name is still protected.
+    let room = dir.join("film.room");
+    ok(
+        &mut engine,
+        "save",
+        json!({"path": room.display().to_string()}),
+    );
+    let project_mp4 = dir.join("project.mp4");
+    fs::copy(&room, &project_mp4).expect("copy project");
+    ok(
+        &mut engine,
+        "open_project",
+        json!({"path": project_mp4.display().to_string()}),
+    );
+    let message = err(
+        &mut engine,
+        "export",
+        json!({"path": project_mp4.display().to_string(), "overwrite": true}),
+    );
+    assert!(
+        message.contains("refusing to export over the project file"),
+        "{message}"
+    );
+}
+
+#[test]
+fn clips_sort_by_numeric_track_index_not_track_name_spelling() {
+    let mut project = editroom_project::Project::new(1920, 1080, 30.0);
+    for _ in 0..10 {
+        project.video_tracks.push(Track::new(TrackKind::Video));
+    }
+    let v2 = project.video_tracks[1].id;
+    let v10 = project.video_tracks[9].id;
+    let a1 = project.audio_tracks[0].id;
+    let make = |track_id, start| Clip {
+        id: uuid::Uuid::new_v4(),
+        track_id,
+        kind: ClipKind::Video,
+        asset_id: None,
+        start,
+        duration: 1.0,
+        source_start: 0.0,
+        speed: 1.0,
+        gain_db: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        link_id: None,
+        other: Default::default(),
+    };
+    project.clips.push(make(v10, 0.0));
+    project.clips.push(make(v2, 5.0));
+    project.clips.push(make(a1, 1.0));
+    let mut clips: Vec<&Clip> = project.clips.iter().collect();
+    clips.sort_by(|left, right| compare_clips(&project, left, right));
+    let order: Vec<uuid::Uuid> = clips.iter().map(|clip| clip.track_id).collect();
+    assert_eq!(
+        order,
+        vec![a1, v2, v10],
+        "audio first, then V2 before V10 (numeric track index, not spelling)"
+    );
 }

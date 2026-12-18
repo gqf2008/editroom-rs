@@ -237,3 +237,50 @@ fn stdio_bridge_fails_cleanly_on_a_missing_project() {
         "no protocol on stdout for a failed start"
     );
 }
+
+#[test]
+fn stdio_bridge_refuses_an_oversized_line_and_keeps_serving() {
+    let mut child = Command::new(bin())
+        .args(["--stdio", "--open", "new"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn editroom-mcp --stdio");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let stdout = child.stdout.take().expect("stdout");
+    let mut reader = BufReader::new(stdout);
+
+    // Larger than the 4 MiB line limit, with a newline so the stream can
+    // resynchronise on the next message.
+    let mut oversized = vec![b'a'; 4 * 1024 * 1024 + 100];
+    oversized.push(b'\n');
+    stdin.write_all(&oversized).expect("write oversized line");
+    stdin.flush().expect("flush oversized line");
+
+    let mut line = String::new();
+    reader.read_line(&mut line).expect("read error reply");
+    let error: Value = serde_json::from_str(&line).expect("error reply is JSON");
+    assert_eq!(error["error"]["code"], json!(-32600));
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("too large"),
+        "{error}"
+    );
+
+    // The bridge is still usable afterwards.
+    let ping =
+        serde_json::to_string(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"})).unwrap();
+    writeln!(stdin, "{ping}").expect("write ping");
+    stdin.flush().expect("flush ping");
+    let mut reply = String::new();
+    reader.read_line(&mut reply).expect("read ping reply");
+    let parsed: Value = serde_json::from_str(&reply).expect("ping reply is JSON");
+    assert_eq!(parsed["result"], json!({}));
+
+    drop(stdin);
+    let status = child.wait().expect("wait");
+    assert!(status.success(), "exit 0 on EOF: {status:?}");
+}

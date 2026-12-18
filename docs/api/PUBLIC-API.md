@@ -534,6 +534,7 @@ pub(crate) fn instructions() -> &'static str
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T>
 pub(crate) fn ok(id: Value, result: Value) -> Value
 pub(crate) fn origin_allowed(raw: &str) -> bool
+pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool
 pub(crate) fn round3(value: f64) -> f64
 pub(crate) fn run(engine: &mut Engine) -> i32
 pub(crate) fn tool_failure(message: &str) -> Value

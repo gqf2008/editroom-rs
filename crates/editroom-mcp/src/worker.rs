@@ -3,6 +3,7 @@
 //! away without running (the original's busy reply: nothing changed).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -20,6 +21,12 @@ pub(crate) trait WorkerHandler: Send + 'static {
     fn call(&mut self, name: &str, args: Value) -> Result<Value, ToolError>;
     /// Runs once when the worker stops (auto-save, flushing).
     fn shutdown(&mut self) {}
+    /// A flag the worker sets before asking the worker thread to stop, so a
+    /// long in-flight call (an export) can stop early instead of blocking
+    /// shutdown. Handlers that never block may ignore it.
+    fn cancel_flag(&self) -> Option<Arc<AtomicBool>> {
+        None
+    }
 }
 
 /// The result of submitting a tool call.
@@ -64,17 +71,27 @@ impl Slot {
     }
 }
 
-/// Handle to the worker thread. Dropping (or `shutdown`) stops it after the
-/// current call finishes and runs the handler's shutdown hook.
+/// How long `shutdown` waits for the queued shutdown command to be handled
+/// (an in-flight export cancels itself when the flag flips).
+const SHUTDOWN_ACK_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long `shutdown` waits for the worker thread to be joined before it
+/// leaves it to exit on its own.
+const SHUTDOWN_JOIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Handle to the worker thread. Dropping (or `shutdown`) asks the handler to
+/// stop (setting its cancel flag for in-flight exports), waits for the
+/// shutdown hook and joins with a bound.
 pub(crate) struct Worker {
     tx: Sender<Command>,
     handle: Mutex<Option<JoinHandle<()>>>,
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Worker {
     /// Spawns the single worker thread owning `handler`. A handler panic is
     /// caught and turned into a tool error so the worker stays alive.
     pub(crate) fn spawn<H: WorkerHandler>(mut handler: H) -> std::io::Result<Worker> {
+        let cancel = handler.cancel_flag();
         let (tx, rx) = mpsc::channel::<Command>();
         let handle = thread::Builder::new()
             .name("editroom-mcp-worker".to_owned())
@@ -120,6 +137,7 @@ impl Worker {
         Ok(Worker {
             tx,
             handle: Mutex::new(Some(handle)),
+            cancel,
         })
     }
 
@@ -168,17 +186,46 @@ impl Worker {
         }
     }
 
-    /// Stops the worker: queued calls finish (unless cancelled), the
-    /// shutdown hook runs, and the thread is joined. Idempotent.
+    /// Stops the worker: sets the handler's cancel flag (so an in-flight
+    /// export aborts instead of waiting out its timeout), queues the
+    /// shutdown command, waits for the shutdown hook and joins the thread
+    /// with a bound. Idempotent.
     pub(crate) fn shutdown(&self) {
         let mut guard = lock(&self.handle);
         let Some(handle) = guard.take() else {
             return;
         };
+        if let Some(cancel) = &self.cancel {
+            cancel.store(true, Ordering::SeqCst);
+        }
         let (ack_tx, ack_rx) = mpsc::channel();
         let _ = self.tx.send(Command::Shutdown { ack: ack_tx });
-        let _ = ack_rx.recv_timeout(Duration::from_secs(15));
-        let _ = handle.join();
+        let _ = ack_rx.recv_timeout(SHUTDOWN_ACK_TIMEOUT);
+        // std has no join-with-timeout: wait for the thread on a helper and
+        // bound how long shutdown blocks on it.
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = thread::Builder::new()
+            .name("editroom-mcp-worker-join".to_owned())
+            .spawn(move || {
+                let _ = handle.join();
+                let _ = done_tx.send(());
+            });
+        match waiter {
+            Ok(waiter) => {
+                if done_rx.recv_timeout(SHUTDOWN_JOIN_TIMEOUT).is_ok() {
+                    let _ = waiter.join();
+                } else {
+                    // The helper stays around until the worker exits; the
+                    // server does not block on a stuck handler any longer.
+                    eprintln!(
+                        "editroom-mcp: the worker is still finishing; leaving it to exit on its own"
+                    );
+                }
+            }
+            Err(error) => {
+                eprintln!("editroom-mcp: could not start the worker join thread: {error}");
+            }
+        }
     }
 }
 
@@ -293,6 +340,57 @@ mod tests {
             _ => panic!("the worker must still answer after a caught panic"),
         }
         worker.shutdown();
+    }
+
+    struct Cancellable {
+        cancel: Arc<AtomicBool>,
+        started: Arc<AtomicBool>,
+    }
+
+    impl WorkerHandler for Cancellable {
+        fn call(&mut self, _name: &str, _args: Value) -> Result<Value, ToolError> {
+            self.started.store(true, Ordering::SeqCst);
+            while !self.cancel.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(ToolError::new("export cancelled"))
+        }
+
+        fn cancel_flag(&self) -> Option<Arc<AtomicBool>> {
+            Some(Arc::clone(&self.cancel))
+        }
+    }
+
+    #[test]
+    fn shutdown_sets_the_cancel_flag_so_an_inflight_call_stops_quickly() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let started = Arc::new(AtomicBool::new(false));
+        let worker = Worker::spawn(Cancellable {
+            cancel: Arc::clone(&cancel),
+            started: Arc::clone(&started),
+        })
+        .expect("worker");
+        let outcome = thread::scope(|scope| {
+            let call = scope.spawn(|| worker.call("long", json!({}), Duration::from_secs(5)));
+            let wait_until = Instant::now() + Duration::from_secs(5);
+            while !started.load(Ordering::SeqCst) {
+                assert!(Instant::now() < wait_until, "the call should start");
+                thread::sleep(Duration::from_millis(5));
+            }
+            let started_shutdown = Instant::now();
+            worker.shutdown();
+            assert!(
+                started_shutdown.elapsed() < Duration::from_secs(3),
+                "shutdown must not wait out a long in-flight call: {:?}",
+                started_shutdown.elapsed()
+            );
+            call.join().expect("call thread")
+        });
+        assert!(cancel.load(Ordering::SeqCst), "the cancel flag was set");
+        match outcome {
+            CallOutcome::Done(Err(error)) => assert!(error.message.contains("cancelled")),
+            _ => panic!("expected the cancelled call's error"),
+        }
     }
 
     #[test]

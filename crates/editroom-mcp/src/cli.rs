@@ -27,8 +27,10 @@ usage:
   --stdio            run the MCP stdio bridge (newline-delimited JSON-RPC on
                      stdin/stdout). --open selects the initial project (default
                      'new'); open_project switches projects at run time.
-  --save <path>      auto-save the project to <path> after every successful
-                     mutating tool and on shutdown.
+  --save <path>      auto-save the project to <path> (must end in .room or
+                     .cutplay; never a library media file) after every
+                     successful mutating tool and on shutdown. Cleared when
+                     open_project switches projects.
 ";
 
 /// Parses the arguments (without the program name) and runs the CLI.

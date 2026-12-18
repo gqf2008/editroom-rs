@@ -167,7 +167,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "set_playhead",
             "Set playhead",
-            "Moves the server's playhead to a time (snapped to the frame grid, never before 0).",
+            "Moves the server's playhead to a time (snapped to the frame grid; negative times clamp to 0 like the original seek).",
             json!({"time": num("Timeline seconds.")}),
             &["time"],
             false,
@@ -175,7 +175,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "playback",
             "Playback",
-            "Play, pause or move the playhead. This headless server has no media output: play/pause only track state, seek moves the playhead.",
+            "Play, pause or move the playhead. This headless server has no media output: play/pause only track state, seek moves the playhead (negative times clamp to 0, like the original).",
             json!({
                 "action": one_of("What to do.", &["play", "pause", "seek"]),
                 "time": num("Timeline seconds, for seek."),
@@ -248,17 +248,17 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "import_media",
             "Import media",
-            "Adds files (or every media file in folders) to the library. Each file is probed once; unreadable files are reported in `failed` and the rest still import.",
-            json!({"paths": strings("Paths of files or folders (absolute, or ~/...).")}),
+            "Adds files (or every media file in folders) to the library. Each file is probed once; unreadable files are reported in `failed` and the rest still import. Paths may be relative or ~/...; they are resolved to absolute paths and returned as such in `path`.",
+            json!({"paths": strings("Paths of files or folders (relative, absolute, or ~/...); resolved to absolute paths.")}),
             &["paths"],
             false,
         ),
         tool(
             "open_project",
             "Open project",
-            "Opens a project file (.room / .cutplay), or \"new\" for an empty project, replacing the one currently open. Refuses to discard unsaved changes unless force is true.",
+            "Opens a project file (.room / .cutplay), or \"new\" for an empty project, replacing the one currently open. The path is resolved to an absolute path (the result's `opened`). Refuses to discard unsaved changes unless force is true. Clears the server's --save auto-save target after switching.",
             json!({
-                "path": text("Path to a project file, or \"new\" for an empty project."),
+                "path": text("Path to a project file (relative, absolute, or ~/...), or \"new\" for an empty project."),
                 "force": flag("Discard unsaved changes (default false)."),
             }),
             &["path"],
@@ -268,7 +268,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "add_clip",
             "Add clip",
-            "Adds a library item to the timeline at the end of its track (the headless Editor::append_to_timeline placement). A video with sound becomes a linked video+audio pair. `duration` shorter than the media is applied by trimming the tail (extra undo step); a start other than the track's free end or a non-zero source_start returns unsupported.",
+            "Adds a library item to the timeline at the end of its track (the headless Editor::append_to_timeline placement). `asset_id` names a library item; `path` (relative, absolute or ~/...) is resolved to an absolute path, imported if not yet in the library, and returned as `imported_asset.path`. A video with sound becomes a linked video+audio pair. `duration` shorter than the media is applied by trimming the tail (extra undo step); a start other than the track's free end or a non-zero source_start returns unsupported.",
             json!({
                 "asset_id": text("A library item's id."),
                 "path": text("Path of a media file (imported first if it isn't in the library)."),
@@ -654,25 +654,25 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "save",
             "Save project",
-            "Saves the project atomically to the given path, or to the project's file / the server's --save path when omitted.",
-            json!({"path": text("Where to save (.room). Default: the project's file or --save.")}),
+            "Saves the project atomically to the given path, or to the project's file / the server's --save path when omitted. An explicit path must end in .room or .cutplay, must not be any library media or the active export target (symlinks and case variants are resolved), and must not be another existing file: only the project's own file or the --save target may be overwritten.",
+            json!({"path": text("Where to save: must be a .room or .cutplay path (absolute or ~/...). Default: the project's file or --save.")}),
             &[],
             false,
         ),
         tool(
             "save_project",
             "Save project (original name)",
-            "Original name for save. Saves to the project's file / --save, or to an optional path.",
-            json!({"path": text("Where to save (.room). Default: the project's file or --save.")}),
+            "Original name for save. Saves to the project's file / --save, or to an optional .room/.cutplay path; the same path guards apply.",
+            json!({"path": text("Optional .room or .cutplay path. Default: the project's file or --save.")}),
             &[],
             false,
         ),
         tool(
             "export",
             "Export",
-            "Exports the timeline to an mp4 file and waits for it to finish (default timeout 240 s). Refuses an existing file unless overwrite is true. Returns the path, strategy, elapsed time, file size and the ffprobe summary.",
+            "Exports the timeline to an mp4 file and waits for it to finish (default timeout 240 s). Refuses an existing file unless overwrite is true, and refuses the project file, library media or --save file (symlinks and case variants are resolved). Returns the path, strategy, elapsed time, file size and the ffprobe summary.",
             json!({
-                "path": text("Output file path (must end in .mp4)."),
+                "path": text("Output file path (must end in .mp4; relative or ~/... paths are resolved to absolute)."),
                 "overwrite": flag("Replace an existing file (default false)."),
                 "timeout_seconds": num("How long to wait before cancelling (1...600, default 240)."),
             }),

@@ -7,7 +7,7 @@ mod common;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{call_tool, initialize, loopback_headers, post_rpc, raw_bytes, raw_request};
 use editroom_mcp::{InitialProject, McpServer, McpServerConfig};
@@ -161,6 +161,15 @@ fn host_and_origin_must_be_loopback() {
         400
     );
 
+    // Duplicate Origin headers are ambiguous and refused as malformed.
+    let mut headers = loopback_headers(port);
+    headers.push(("Origin".to_owned(), "http://127.0.0.1".to_owned()));
+    headers.push(("Origin".to_owned(), "http://localhost".to_owned()));
+    assert_eq!(
+        raw_request(port, "POST", "/mcp", &headers, Some(body)).status,
+        400
+    );
+
     server.shutdown();
 }
 
@@ -216,6 +225,21 @@ fn methods_paths_and_framing() {
         format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: abc\r\n\r\n");
     assert_eq!(raw_bytes(port, request.as_bytes()).status, 400);
 
+    // Content-Length must be plain digits: a leading sign is refused.
+    let signed =
+        format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: +2\r\n\r\n{{}}");
+    assert_eq!(raw_bytes(port, signed.as_bytes()).status, 400);
+
+    // Duplicate Content-Length headers (different or identical) are refused.
+    let differing = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{{}}"
+    );
+    assert_eq!(raw_bytes(port, differing.as_bytes()).status, 400);
+    let identical = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{{}}"
+    );
+    assert_eq!(raw_bytes(port, identical.as_bytes()).status, 400);
+
     server.shutdown();
 }
 
@@ -229,6 +253,13 @@ fn oversized_headers_and_bodies_are_refused() {
     big.push_str(&"a".repeat(17 * 1024));
     big.push_str("\r\nContent-Length: 0\r\n\r\n");
     assert_eq!(raw_bytes(port, big.as_bytes()).status, 431);
+
+    // A single header line over 8 KiB is refused even when the whole block
+    // is under the 16 KiB limit.
+    let mut long_line = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Pad: ");
+    long_line.push_str(&"b".repeat(9 * 1024));
+    long_line.push_str("\r\nContent-Length: 0\r\n\r\n");
+    assert_eq!(raw_bytes(port, long_line.as_bytes()).status, 431);
 
     // Body over the configured limit (256 bytes).
     let headers = loopback_headers(port);
@@ -423,5 +454,49 @@ fn the_worker_busy_timeout_turns_away_a_call_that_never_starts() {
     let reply = call_tool(port, &mut session, "get_playhead", json!({}));
     assert!(!reply.is_error);
     assert_eq!(reply.ok()["playhead"], json!(0.0));
+    server.shutdown();
+}
+
+#[test]
+fn slow_or_trickling_requests_hit_one_total_deadline() {
+    let mut config = McpServerConfig::new(InitialProject::New);
+    config.port = 0;
+    config.request_timeout = Duration::from_millis(150);
+    let mut server = McpServer::start(config).expect("server");
+    let port = server.port();
+
+    // A head that never finishes.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    let partial = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Slow: ");
+    stream.write_all(partial.as_bytes()).expect("write");
+    stream.flush().expect("flush");
+    let started = Instant::now();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).expect("read refusal");
+    assert_eq!(common::parse_response(&response).status, 408);
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "the request deadline is enforced"
+    );
+
+    // A head that arrives at once but a body that trickles: the same total
+    // deadline covers head and body.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    let head =
+        format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 100\r\n\r\n{{");
+    stream.write_all(head.as_bytes()).expect("write head");
+    stream.flush().expect("flush");
+    let mut response = Vec::new();
+    stream
+        .read_to_end(&mut response)
+        .expect("read body timeout");
+    assert_eq!(common::parse_response(&response).status, 408);
+
     server.shutdown();
 }

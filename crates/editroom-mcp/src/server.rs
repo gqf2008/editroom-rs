@@ -45,10 +45,13 @@ pub struct McpServerConfig {
     pub busy_timeout: Duration,
     /// Largest accepted HTTP request body.
     pub max_body_bytes: usize,
+    /// Total time allowed to receive one HTTP request (head + body).
+    pub request_timeout: Duration,
 }
 
 impl McpServerConfig {
-    /// Defaults: port 47920, 15 s busy timeout, 4 MiB body limit, no auto-save.
+    /// Defaults: port 47920, 15 s busy timeout, 4 MiB body limit, 30 s
+    /// request deadline, no auto-save.
     pub fn new(project: InitialProject) -> McpServerConfig {
         McpServerConfig {
             project,
@@ -56,6 +59,7 @@ impl McpServerConfig {
             auto_save: None,
             busy_timeout: Duration::from_secs(15),
             max_body_bytes: 4 * 1024 * 1024,
+            request_timeout: Duration::from_secs(30),
         }
     }
 }
@@ -67,13 +71,13 @@ pub(crate) struct ServerCore {
     pub worker: Worker,
     pub busy_timeout: Duration,
     pub max_body_bytes: usize,
+    pub request_timeout: Duration,
 }
 
 struct ServerInner {
     stop: Arc<AtomicBool>,
     accept: JoinHandle<()>,
     core: Arc<ServerCore>,
-    active: Arc<AtomicUsize>,
 }
 
 /// A running MCP HTTP server. Dropping it stops the listener, the worker
@@ -99,6 +103,7 @@ impl McpServer {
             worker,
             busy_timeout: config.busy_timeout,
             max_body_bytes: config.max_body_bytes,
+            request_timeout: config.request_timeout,
         });
         let stop = Arc::new(AtomicBool::new(false));
         let active = Arc::new(AtomicUsize::new(0));
@@ -112,12 +117,7 @@ impl McpServer {
         };
         Ok(McpServer {
             addr,
-            inner: Some(ServerInner {
-                stop,
-                accept,
-                core,
-                active,
-            }),
+            inner: Some(ServerInner { stop, accept, core }),
         })
     }
 
@@ -136,8 +136,9 @@ impl McpServer {
         format!("http://127.0.0.1:{}/mcp", self.addr.port())
     }
 
-    /// Stops the server: the listener stops accepting, the worker finishes
-    /// its current call and runs the engine's shutdown hook (auto-save).
+    /// Stops the server: the listener stops accepting, the worker's cancel
+    /// flag aborts an in-flight export, its shutdown hook runs (auto-save)
+    /// and its thread is joined with a bound. Idempotent.
     pub fn shutdown(&mut self) {
         let Some(inner) = self.inner.take() else {
             return;
@@ -145,7 +146,6 @@ impl McpServer {
         inner.stop.store(true, Ordering::SeqCst);
         let _ = inner.accept.join();
         inner.core.worker.shutdown();
-        let _ = inner.active.load(Ordering::SeqCst);
     }
 }
 
