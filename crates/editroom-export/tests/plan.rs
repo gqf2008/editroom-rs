@@ -692,3 +692,78 @@ fn ffprobe_reads_generated_fixtures() {
     assert_eq!(audio.sample_rate, Some(48000));
     assert_eq!(audio.channels, Some(1), "the sine source is mono");
 }
+
+/// A fake `ffmpeg` whose `-encoders` output lists exactly `names`; used to
+/// drive the encoder-selection branches without a second real ffmpeg.
+fn fake_ffmpeg(dir: &Path, names: &[&str]) -> PathBuf {
+    std::fs::create_dir_all(dir).expect("fake bin dir creates");
+    let path = dir.join("ffmpeg");
+    // Real `-encoders` lines look like " V....D libx264  ...": the parser
+    // reads the second whitespace field as the encoder name. The flag may
+    // sit anywhere in the argv (the crate passes -hide_banner first), so
+    // the fake scans every argument.
+    let list: String = names
+        .iter()
+        .map(|name| format!(" V....D {name}\n"))
+        .collect();
+    let body = format!(
+        "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = -encoders ]; then\n    cat <<'LIST'\n{list}LIST\n    exit 0\n  fi\ndone\nexit 1\n"
+    );
+    std::fs::write(&path, body).expect("fake ffmpeg writes");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    path
+}
+
+/// A trimmed timeline (so the copy path cannot win) planned against a
+/// controlled encoder list.
+fn trimmed_project(ffmpeg: &Path) -> (Project, PathBuf) {
+    let dir = common::case_dir("plan-encoder-choice");
+    let src = common::gen_video(ffmpeg, &dir, 4.0, false);
+    let mut project = fresh_project(&[video_asset(&src, 4.0, false)]);
+    append_all(&mut project);
+    project.set_out_point(Some(3.0));
+    (project, dir)
+}
+
+#[test]
+fn without_videotoolbox_the_plan_falls_back_to_libx264() {
+    let Some(real) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let (project, dir) = trimmed_project(&real);
+    let fake_dir = dir.join("bin");
+    let fake = fake_ffmpeg(&fake_dir, &["libx264", "aac"]);
+    let plan = plan(&project, &fake).expect("plan succeeds");
+    assert_eq!(
+        plan.strategy,
+        Strategy::Reencode {
+            video_encoder: "libx264".into()
+        }
+    );
+    assert!(has_pair(&plan.command, "-c:v", "libx264"));
+    assert!(has_pair(&plan.command, "-preset", "medium"));
+    assert!(has_pair(&plan.command, "-crf", "18"));
+}
+
+#[test]
+fn with_no_usable_encoder_the_plan_refuses() {
+    let Some(real) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let (project, dir) = trimmed_project(&real);
+    let fake = fake_ffmpeg(&dir.join("bin-empty"), &["aac", "wavpack"]);
+    expect_unsupported(&project, &fake, "no H.264 encoder");
+}
+
+#[test]
+fn a_broken_ffmpeg_path_is_reported() {
+    let nowhere = PathBuf::from("/nonexistent/editroom-export/ffmpeg");
+    let project = fresh_project(&[]);
+    match plan(&project, &nowhere) {
+        Err(ExportError::FfmpegNotFound) => {}
+        other => panic!("expected FfmpegNotFound, got {other:?}"),
+    }
+}
