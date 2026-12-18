@@ -883,11 +883,19 @@ fn every_command_runs_on_the_sample_without_panicking() {
         "rippleTrimEnd",
         "addText",
     ];
+    // Commands that are enabled but legitimately leave the document alone:
+    // each has to say why here.
+    let exempt_no_op = [(
+        "save",
+        "writes the open project file; the document state itself does not change",
+    )];
     let mut ok = 0;
     for spec in commands() {
         let mut sample = open_sample("every");
         let ctx = context(4.0, &[sample.video]);
         let is_enabled = (spec.enabled)(&sample.editor, &ctx);
+        let before_revision = sample.editor.revision();
+        let before_project = sample.editor.project().clone();
         let result = (spec.run)(&mut sample.editor, &ctx);
         match result {
             Ok(outcome) => {
@@ -896,6 +904,17 @@ fn every_command_runs_on_the_sample_without_panicking() {
                     "{}: an outcome carries one or the other",
                     spec.id.0
                 );
+                if is_enabled && outcome == CommandOutcome::none() {
+                    let changed = sample.editor.revision() != before_revision
+                        || sample.editor.project() != &before_project;
+                    let exempt = exempt_no_op.iter().any(|(id, _)| *id == spec.id.0);
+                    assert!(
+                        changed || exempt,
+                        "{}: enabled command returned Ok(none) without changing anything \
+                         (and is not a documented exemption)",
+                        spec.id.0
+                    );
+                }
                 ok += 1;
             }
             Err(EditorError::Unimplemented(_)) => {
@@ -907,7 +926,269 @@ fn every_command_runs_on_the_sample_without_panicking() {
             }
             Err(other) => panic!("{} failed: {other}", spec.id.0),
         }
-        let _ = is_enabled;
     }
     assert!(ok >= 35, "most commands run: {ok}");
+}
+
+// ------------------------------------------- review P1/P2 regressions
+
+struct Custom {
+    editor: Editor,
+    path: PathBuf,
+}
+
+impl Drop for Custom {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn open_custom(name: &str, project: &Project) -> Custom {
+    let dir = std::env::temp_dir().join(format!("editroom-editor-commands-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let path = dir.join(format!("{name}.room"));
+    std::fs::write(&path, project.to_json()).expect("write project");
+    let editor = Editor::open(&path).expect("open project");
+    Custom { editor, path }
+}
+
+/// A 30 fps project with one video track, one 10 s asset and the clips given
+/// as `(start, duration, speed, ramped)`.
+fn project_with_clips(name: &str, clips: &[(f64, f64, f64, bool)]) -> Custom {
+    let mut project = Project::new(1920, 1080, 30.0);
+    let v1 = project.video_tracks[0].id;
+    let asset_id = AssetId::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, "clip", 10.0, false));
+    for &(start, duration, speed, _ramped) in clips {
+        let mut row = clip(
+            ClipId::new_v4(),
+            v1,
+            ClipKind::Video,
+            Some(asset_id),
+            start,
+            duration,
+            None,
+        );
+        row.speed = speed;
+        project.clips.push(row);
+    }
+    let mut project = project;
+    if clips.iter().any(|&(_, _, _, ramped)| ramped) {
+        let json = project.to_json().replace(
+            "\"speed\": 2.0",
+            "\"speed\": 2.0, \"ramp\": {\"speed\": 2.0}",
+        );
+        project = Project::from_json(&json).expect("ramped project");
+    }
+    open_custom(name, &project)
+}
+
+/// P1: goToEnd / previousEdit / nextEdit all honour the
+/// `CommandOutcome::playhead` contract: `max(0, snapFrame(t))`.
+#[test]
+fn playhead_jumps_snap_to_the_frame_grid_and_clamp_at_zero() {
+    // Non-grid clip edges at 0.51..1.51 (30 fps snaps them to 0.5 and 1.5).
+    let mut sample = project_with_clips("playhead-snap", &[(0.51, 1.0, 1.0, false)]);
+    let at = |t: f64| context(t, &[]);
+    assert_eq!(
+        run(&mut sample.editor, "previousEdit", &at(0.8))
+            .expect("run")
+            .playhead,
+        Some(0.5),
+        "0.51 snaps to the frame grid at 0.5"
+    );
+    assert_eq!(
+        run(&mut sample.editor, "nextEdit", &at(0.8))
+            .expect("run")
+            .playhead,
+        Some(1.5),
+        "1.51 snaps to 1.5"
+    );
+    let duration = sample.editor.project().duration();
+    assert!((duration - 1.51).abs() < 1e-12);
+    assert_eq!(
+        run(&mut sample.editor, "goToEnd", &at(0.0))
+            .expect("run")
+            .playhead,
+        Some(1.5),
+        "goToEnd snaps the clip's non-grid end to the frame grid"
+    );
+
+    // A clip starting before zero: the edit point off the front clamps to 0.
+    let mut negative = project_with_clips("playhead-negative", &[(-0.5, 1.0, 1.0, false)]);
+    assert_eq!(
+        run(&mut negative.editor, "previousEdit", &at(0.0))
+            .expect("run")
+            .playhead,
+        Some(0.0),
+        "the edit at -0.5 is clamped to zero"
+    );
+    assert_eq!(
+        run(&mut negative.editor, "nextEdit", &at(-1.0))
+            .expect("run")
+            .playhead,
+        Some(0.0),
+        "a jump to a negative edit lands at zero"
+    );
+    for (id, t) in [("goToEnd", 0.0), ("stepBack", 0.0), ("stepForward", 0.0)] {
+        let p = run(&mut negative.editor, id, &at(t))
+            .expect("run")
+            .playhead
+            .expect("playhead");
+        assert!(p >= 0.0 && p.is_finite(), "{id}: {p}");
+    }
+}
+
+/// P1/P2: Split's enabled condition is the same fact as what
+/// `Project::split_at_playhead` actually splits — ramped clips, the half-frame
+/// window and non-grid playheads included.
+#[test]
+fn split_enabled_agrees_with_what_split_at_playhead_actually_splits() {
+    let mut custom = project_with_clips(
+        "split-consistency",
+        &[(2.0, 4.0, 1.0, false), (2.0, 4.0, 2.0, true)],
+    );
+    let clips: Vec<_> = custom
+        .editor
+        .project()
+        .clips
+        .iter()
+        .map(|clip| (clip.id, clip.speed > 1.5))
+        .collect();
+    let plain = clips.iter().find(|(_, ramp)| !ramp).expect("plain").0;
+    let ramped = clips.iter().find(|(_, ramp)| *ramp).expect("ramped").0;
+
+    let playheads = [
+        0.0, 1.5, 2.0, 2.01, 2.016, 2.02, 3.0, 4.0, 4.007, 5.98, 5.99, 6.0, 7.0,
+    ];
+    let selections: Vec<Vec<ClipId>> = vec![
+        Vec::new(),
+        vec![plain],
+        vec![ramped],
+        vec![plain, ramped],
+        vec![plain, plain],
+    ];
+    for t in playheads {
+        for selection in &selections {
+            let mut expected_project = custom.editor.project().clone();
+            let expected = expected_project
+                .split_at_playhead(t, selection)
+                .expect("split_at_playhead");
+            let ctx = context(t, selection);
+            let is_enabled = enabled(&custom.editor, "split", &ctx);
+            assert_eq!(
+                is_enabled,
+                !expected.is_empty(),
+                "t={t} selection={selection:?}: enabled disagrees with split_at_playhead"
+            );
+            if is_enabled {
+                let before = labels(&custom.editor).len();
+                let revision = custom.editor.revision();
+                let outcome = run(&mut custom.editor, "split", &ctx).expect("split");
+                assert_eq!(outcome, CommandOutcome::none());
+                assert_eq!(
+                    labels(&custom.editor).len(),
+                    before + 1,
+                    "t={t}: an enabled split records one undo step"
+                );
+                assert_ne!(custom.editor.revision(), revision);
+                assert!(custom.editor.undo());
+                assert_eq!(
+                    custom.editor.project().clips.len(),
+                    2,
+                    "undone back to the input"
+                );
+            } else {
+                let before = labels(&custom.editor).len();
+                let outcome = run(&mut custom.editor, "split", &ctx).expect("split");
+                assert_eq!(outcome, CommandOutcome::none());
+                assert_eq!(
+                    labels(&custom.editor).len(),
+                    before,
+                    "t={t}: a disabled split records no step"
+                );
+            }
+        }
+    }
+
+    // The named cases explicitly: ramped only, half-frame window, non-grid.
+    let ramped_ctx = context(4.0, &[ramped]);
+    assert!(!enabled(&custom.editor, "split", &ramped_ctx));
+    assert_eq!(
+        run(&mut custom.editor, "split", &ramped_ctx).expect("split"),
+        CommandOutcome::none()
+    );
+    assert!(
+        labels(&custom.editor).is_empty(),
+        "a ramped clip does not split"
+    );
+
+    let half_ctx = context(2.01, &[plain]);
+    assert!(
+        !enabled(&custom.editor, "split", &half_ctx),
+        "2.01 is within half a frame of the clip's start at 2.0"
+    );
+    let gridless = context(4.007, &[plain]);
+    assert!(enabled(&custom.editor, "split", &gridless));
+    run(&mut custom.editor, "split", &gridless).expect("split");
+    assert_eq!(
+        labels(&custom.editor),
+        ["Split at Playhead"],
+        "a non-grid playhead splits when it is clear of the edges"
+    );
+}
+
+/// P2: with no usable frame rate the commands never divide by zero or produce
+/// a non-finite playhead.
+#[test]
+fn commands_survive_a_zero_frame_rate() {
+    let mut project = Project::new(1920, 1080, 0.0);
+    let v1 = project.video_tracks[0].id;
+    let asset_id = AssetId::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, "clip", 10.0, false));
+    let id = ClipId::new_v4();
+    project.clips.push(clip(
+        id,
+        v1,
+        ClipKind::Video,
+        Some(asset_id),
+        1.0,
+        2.0,
+        None,
+    ));
+    let mut custom = open_custom("zero-fps", &project);
+    let at = |t: f64| context(t, &[]);
+    for id in [
+        "stepBack",
+        "stepForward",
+        "goToStart",
+        "goToEnd",
+        "previousEdit",
+        "nextEdit",
+    ] {
+        if let Some(t) = run(&mut custom.editor, id, &at(1.5)).expect("run").playhead {
+            assert!(t.is_finite() && t >= 0.0, "{id}: {t}");
+        }
+    }
+    // Split has no half-frame window to work with at fps 0; the project's own
+    // splitter produces nothing there, so enabled is false rather than
+    // promising a no-op.
+    assert!(
+        !enabled(&custom.editor, "split", &context(1.5, &[id])),
+        "split is disabled when the project's half-frame window is unusable"
+    );
+    // Ripple trim's range check cannot subtract an infinity.
+    let _ = enabled(&custom.editor, "rippleTrimStart", &at(1.5));
+    let _ = enabled(&custom.editor, "rippleTrimEnd", &at(1.5));
+    // Add Marker records the un-snapped playhead instead of letting the
+    // project's unguarded snap divide by zero.
+    run(&mut custom.editor, "addMarker", &at(1.5)).expect("addMarker");
+    let marker = &custom.editor.project().markers()[0];
+    assert!(marker.time.is_finite());
+    assert_eq!(marker.time, 1.5);
+    assert_eq!(labels(&custom.editor), ["Add Marker"]);
 }
