@@ -61,13 +61,15 @@ pub fn fixtures() -> Option<&'static Fixtures> {
         .as_deref()
 }
 
-/// A fresh folder for one test, under the fixtures' scratch directory.
+/// A fresh folder for one test, under the fixtures' scratch directory:
+/// `<name>-<pid>-<stamp>`, new on every call. The folder is never reused, so
+/// test binaries running in parallel (or two cargo runs sharing one target
+/// directory) cannot delete each other's fixtures.
 pub fn case_dir(name: &str) -> PathBuf {
     let dir = fixtures()
         .expect("ffmpeg: the test needs fixtures")
         .scratch
-        .join(name);
-    let _ = std::fs::remove_dir_all(&dir);
+        .join(format!("{name}-{}-{}", std::process::id(), unique_stamp()));
     std::fs::create_dir_all(&dir).expect("case dir creates");
     dir
 }
