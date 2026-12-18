@@ -83,7 +83,7 @@
 
 ## 8. 跨平台与打包
 - [~] Linux 172：真机已连、Rust 1.100.0 安装、project 58 测试通过；workspace 构建被缺 FFmpeg/ALSA 系统开发库阻塞（apt 清单在 docs/PLATFORM.md，未 sudo）；Xvfb 开窗未到达
-- [x] Linux colima 容器（2026-12-18 续做，`scripts/linux-colima.sh` + `docs/evidence/p2/wave3-platform/`）：build/fmt/clippy 通过（LGPL-only FFmpeg 8.1.4），测试 918/919（唯一失败是 virtiofs 大小写不敏感挂载，ext4 下单测通过）；Xvfb 窗口打开并渲染（`linux-xvfb-demo.jpg`）；`scripts/smoke.sh` 仍失败于 GPUI 0.3.0 Linux 未实现 `render_to_image`；package-linux/AppImage 未跑
+- [~] Linux colima 容器（2026-12-18 续做，`scripts/linux-colima.sh` + `docs/evidence/p2/wave3-platform/`）：合并 main 8e4c5fb 后 build/fmt/clippy/clippy-evidence 通过（LGPL-only FFmpeg 8.1.4，tarball sha256 固定；8 门禁裁决含 `--selftest`）；测试 998/1000（2 failed：1 为 virtiofs 大小写不敏感挂载属性，容器 ext4 单测通过 `linux-colima-test-ext4.log`；1 为 main 的 B 路 `render` kerning 测试口径 bug，归 B 路修）；Xvfb 窗口打开并渲染（`linux-xvfb-demo.jpg`，`linux-xvfb-capture.sh` 可复跑）；`scripts/smoke.sh` 仍失败于 GPUI 0.3.0 Linux 未实现 `render_to_image`；`package-linux.sh`/AppImage 未跑
 - [~] Windows：`cargo metadata --filter-platform`、`editroom-project`/`editroom-audio`/`editroom-settings` 的 windows-gnu check 通过；完整 check 停缺 Windows FFmpeg 前缀；静态发现 `spikes/a-video-to-gpui` 用 `libc::rusage`、`locate_ffmpeg` 无 `.exe` 等（`windows-crosscheck.log`）；**未在 Windows 实机验证**，package-windows.ps1 未运行
 - [x] macOS DMG 脚本实跑（6.6MB ad-hoc，包内 headless 导出冒烟通过）；Linux/Windows 脚本与配方（Linux 缺系统库未产出）
 

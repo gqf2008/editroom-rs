@@ -2,7 +2,7 @@
 host: Mac16,12 27.2.1   (same session as the earlier attempt)
 
 --- lock state: ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - - ---
-[{"kCGSSessionOnConsoleKey":true,"kCGSSessionSystemSafeBoot":false,"kCGSSessionSecureInputPID":606,"kCGSSessionGroupIDKey":20,"CGSSessionUniqueSessionUUID":"A5802E9E-9691-4999-95FE-766378631FF8","kCGSSessionUserNameKey":"sqb","kCGSSessionIDKey":257,"CGSSessionScreenLockedTime":1797594697,"kCGSessionLoginDoneKey":true,"kCGSessionLongUserNameKey":"SQB","CGSSessionScreenIsLocked":true,"kCGSSessionAuditIDKey":100015,"kSCSecuritySessionID":100015,"kCGSSessionLoginwindowSafeLogin":false,"kCGSSessionUserIDKey":501}]
+(CGSSessionScreenIsLocked=true, CGSSessionScreenLockedTime=1797594697; other session fields redacted)
 CGSSessionScreenIsLocked present => state=locked (scripts/onscreen-capture.sh exits 1 at its lock guard)
 
 --- probe: screencapture -x /Volumes/DataExt/tmp/probe.png ---

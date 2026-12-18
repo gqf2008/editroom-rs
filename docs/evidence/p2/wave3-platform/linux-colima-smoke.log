@@ -1,9 +1,11 @@
    Compiling editroom-app v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 42.62s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 33.63s
+[swscaler @ 0xf536402559f0] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0xf53640272230] No accelerated colorspace conversion found from yuv420p to bgra.
 libEGL warning: DRI3 error: Could not get DRI3 device
 libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
-[swscaler @ 0xe18fc4258ee0] No accelerated colorspace conversion found from yuv420p to bgra.
-[swscaler @ 0xe18fc4273db0] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
 editroom-app: render failed: render_to_image not implemented for this platform
 editroom-app: render failed: render_to_image not implemented for this platform
 editroom-app: render failed: render_to_image not implemented for this platform

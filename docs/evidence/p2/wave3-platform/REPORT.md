@@ -1,85 +1,134 @@
 # Wave 3 E — 平台与真上屏
 
-## 续做记录（2026-12-18 21:35–23:10 CST，team/platform3e，基于 main 3d2bf04）
+## 续做记录（2026-12-18 21:35–23:45 CST，team/platform3e；已 `git merge main` 到 8e4c5fb）
 
-### 1. Linux 验证（colima VM + Ubuntu 24.04 容器）— 已跑通 build/clippy/fmt，测试 918/919
+### 1. Linux 验证（colima VM + Ubuntu 24.04 容器）— build/两套 clippy 通过；合并 main 后测试 998/1000
 
-**环境**：colima 0.10.1（macOS Virtualization.framework，profile 4 vCPU / 6 GiB / 20 GiB root + 40 GiB 数据盘）；
-VM 数据在**外盘** `/Volumes/DataExt/tmp/colima`（`COLIMA_HOME` 指定，9–10 GB）；容器 `editroom-linux`（Ubuntu 24.04.5
-arm64，Rust 1.100.0，uid 501 = 宿主 uid）；源码与构建产物在**外盘** `/Volumes/DataExt/tmp/editroom-linux/vm/{src,target}`
-（virtiofs 挂载，容器内同路径）；`PKG_CONFIG_PATH=/opt/ffmpeg/lib/pkgconfig`。
+**环境**：colima 0.10.1（macOS Virtualization.framework；profile **4 vCPU / 6 GiB / 20 GiB root + 40 GiB 数据盘**，
+profile 缺失时脚本用 `colima start --cpu 4 --memory 6 --disk 40` 创建，已存在则复用）；VM 数据在**外盘**
+`/Volumes/DataExt/tmp/colima`（`COLIMA_HOME` 指定，10 GB）；容器 `editroom-linux`（Ubuntu 24.04.5 arm64，Rust 1.100.0，
+uid 501 = 宿主 uid；`colima stop/start` 后容器会停在 Exited，脚本会自动 `docker start`）；源码与构建产物在**外盘**
+`/Volumes/DataExt/tmp/editroom-linux/vm/{src,target}`（virtiofs 挂载，容器内同路径）；
+`PKG_CONFIG_PATH=/opt/ffmpeg/lib/pkgconfig`。`COLIMA_HOME`/`LINUX_DIR` 由脚本守卫：拒绝 `..`、`pwd -P` 解析后必须严格
+位于 `/Volumes/DataExt/` 之下（不能是根本身）。
 
 **FFmpeg**
 - 产品链接：**LGPL-only FFmpeg 8.1.4** 源码编译到 `/opt/ffmpeg`：
   `--disable-gpl --disable-nonfree --disable-version3 --enable-shared`（configure 原文见 `linux-colima.log`）；
   libavcodec 62.28.104 / libavformat 62.12.104 / libavutil 60.26.104 / libswscale 9.5.104 / libswresample 6.3.104；
-  `ldd libavcodec.so.* libavformat.so.* | grep -ci x264|x265` = **0**。tarball sha256
-  `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac`（`/opt/ffmpeg/src/SHA256SUMS`）。
+  `ldd libavcodec.so.* libavformat.so.* | grep -ci x264|x265` = **0**。tarball `ffmpeg-8.1.4.tar.xz` 的 SHA-256 在脚本里
+  硬编码为 `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac`，下载后 `sha256sum -c -` 不符即失败
+  （`/opt/ffmpeg/src/SHA256SUMS`）。**残余供应链风险**：`ubuntu:24.04` 基础镜像与 `sh.rustup.rs` 安装脚本未按摘要固定
+  （生产构建应改用 digest 固定镜像与校验过的 rustup-init）。
 - 测试用 CLI（**不链接进产品**）：`/usr/local/bin/ffmpeg`(+`ffprobe`) → `/opt/ffmpeg-test/bin/*`，8.1.4，
   `--enable-gpl --enable-libx264 --enable-libx265 --enable-libopenh264 --enable-libvpx --enable-libopus`：
   `editroom-export` 的 `locate_ffmpeg()` 在 `/usr/local/bin` 找到它；导出 planner 只用其中的 `libopenh264`（代码拒绝
   x264/x265），libx264/libx265 只给测试片源生成器用（AGENTS.md §11）；`/usr/bin/ffmpeg`（apt 6.1.1 GPL）仍用于
-  `gen-test-media.sh`（`FFMPEG_BIN=/usr/bin/ffmpeg`）。安装 Noto CJK 字体（`fonts-noto-cjk`）供 render 文本测试。
+  `gen-test-media.sh`（`FFMPEG_BIN=/usr/bin/ffmpeg`）。容器内另有 `fonts-noto-cjk`（render 文本测试）、
+  `python3-pil`（合并后 `analysis` 的 `clip_tagger` 测试跑 `scripts/analysis-clip-tagger.py` 需要 PIL）、
+  `imagemagick`+`x11-utils`（`scripts/linux-xvfb-capture.sh` 用，按需安装）。
 
 **一键脚本（本路新增）** `scripts/linux-colima.sh`：
 ```bash
 COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1 \
   LOG_FILE=docs/evidence/p2/wave3-platform/linux-colima.log scripts/linux-colima.sh
+scripts/linux-colima.sh --selftest      # 只验门禁裁决逻辑的负向夹具（无需 VM）
 ```
-启动/复用 colima → 复用/构建 base image（Ubuntu 24.04 + dev 库 + Rust 1.100.0）→ 构建 LGPL FFmpeg（若缺）与测试 CLI
-→ rsync 源码到外盘 → 容器内逐门禁跑 `cargo fetch` / `fmt` / `build` / `test --no-fail-fast` / `clippy` /
+启动/复用 colima → 复用或启动容器（缺则建 base image：Ubuntu 24.04 + dev 库 + Rust 1.100.0）→ 构建 LGPL FFmpeg（若缺）
+与测试 CLI → 安装 python3-pil（若缺）→ rsync 源码到外盘 → 容器内逐门禁跑
+`cargo fetch` / `fmt` / `build` / `test --no-fail-fast` / `clippy` / `clippy-evidence` /
 `gen-test-media.sh --demo` / `xvfb-run -a scripts/smoke.sh`，每条门禁自己的退出码+耗时写入 `rc.txt` 与汇总
-（`linux-colima.log`）。**退出码 0 仅当所有门禁 0**。
+（`linux-colima.log`）。
+**裁决（P1-1 修复）**：不再只 grep `exit=[1-9]`。外层 `verify_gate_results` 独立断言期望门禁列表
+（`cargo-fetch fmt build test clippy clippy-evidence gen-media smoke`，8 个）在 `rc.txt` 中**各有且仅有一行**、
+rc 为数字且等于 0、无格式错误/未知行，且 `summary.txt` 以 `=== end ===` 结尾（远端提前退出或缺行即失败）；
+`--selftest` 用 10 个夹具（good / 缺门禁 / 重复 / 非 0 / 空 rc / 无结束标记 / summary 为空 / 多余行 / rc 文件为空 /
+文件缺失）验证该裁决——缺行等全部判红（本机 selftest 全 PASS，rc 0）。run14 实测：test/smoke 非 0 时脚本打印
+`verify: gate test exit=101` / `verify: gate smoke exit=4` 并 `SCRIPT_RC=1`（不假绿）。
 
-**最终门禁**（`linux-colima.log`；容器 UTC 15:06 = CST 23:06）：
+**最终门禁**（`linux-colima.log`；run14，容器 UTC 15:41 = CST 23:41，HEAD 含 merge main 8e4c5fb）：
 
 | 门禁 | 退出码 | 耗时 | 说明 |
 | --- | --- | --- | --- |
 | `cargo fetch` | 0 | 1s | |
-| `cargo fmt --all -- --check` | 0 | 0s | |
+| `cargo fmt --all -- --check` | 0 | 1s | |
 | `cargo build --workspace -j 1` | 0 | 142s | 全 workspace 编译+链接通过（含 GPUI Linux x11/wayland、cpal/ALSA、ffmpeg-next 对 FFmpeg 8.1.4） |
-| `cargo test --workspace --no-fail-fast -j 1` | **101** | 114s | **918 passed, 1 failed**（见下） |
-| `cargo clippy --workspace --all-targets -j 4 -- -D warnings` | 0 | 8s | 修复 3 处 Linux-only warning 后转绿 |
+| `cargo test --workspace --no-fail-fast -j 1` | **101** | 112s | **998 passed, 2 failed**（见下） |
+| `cargo clippy --workspace --all-targets -j 4 -- -D warnings` | 0 | 6s | 修 main.rs 的 1 处 Linux-only warning 后转绿 |
+| `cargo clippy -p editroom-app --features evidence --all-targets -j 4 -- -D warnings` | 0 | 1s | 新增门禁；覆盖 evidence 特性代码（capture.rs/script.rs 的 warning 已修） |
 | `scripts/gen-test-media.sh --demo` | 0 | 0s | 素材由 apt GPL `ffmpeg` CLI 生成（测试数据） |
-| `xvfb-run -a scripts/smoke.sh` | **4** | 133s | 窗口在 Xvfb 下打开并解码完成（`ready=true, decode failures=0`），但 GPUI 0.3.0 Linux 后端不实现 `Window::render_to_image`（见下） |
+| `xvfb-run -a scripts/smoke.sh` | **4** | 124s | 窗口在 Xvfb 下打开并解码完成（`ready=true, decode failures=0`），但 GPUI 0.3.0 Linux 后端不实现 `Window::render_to_image`（见下） |
 
-**唯一失败测试**：`editroom-mcp` `util::tests::paths_equal_is_case_sensitive_on_linux` —— 测试在
-`CARGO_TARGET_DIR`（本环境是 virtiofs → 宿主 APFS，大小写不敏感）里建 `Clip.MP4` 再断言与 `clip.mp4` 不相等；在
-Linux ext4 上该断言成立，在大小写不敏感挂载上失败。**该测试二进制以 `CARGO_TARGET_DIR=/tmp/mcp-ext4`（容器内 ext4）
-重跑单测：1 passed（rc 0）** → 失败是挂载文件系统属性，不是 Linux 代码缺陷。其余 918 个测试（含 compose 导出、
-声音导出、格式矩阵、MCP flow、tagger/transcript、contact sheet、render、editor、app CLI 等）全部通过。
+**两个失败测试**（合并 main 8e4c5fb 后；修复前 run13 是 3 个——`clip_tagger` 缺 PIL 已通过容器内装 `python3-pil`
+解决，现 3/3 通过）：
+1. `editroom-mcp` `util::tests::paths_equal_is_case_sensitive_on_linux` —— scratch 目录跟随 `CARGO_TARGET_DIR`
+   （本环境是 virtiofs → 宿主 APFS，大小写不敏感），在 ext4 上断言成立。**已按评审要求重跑并留日志**：
+   `linux-colima-test-ext4.log`（HEAD `d45cf94`，容器内 `CARGO_TARGET_DIR=/tmp/mcp-ext4`，同一测试二进制，
+   `util::tests::paths_equal_is_case_sensitive_on_linux --exact` → **1 passed, test_rc=0**）。挂载属性，不是 Linux 代码缺陷。
+2. `editroom-render` `text::tests::latin_shaping_applies_kerning_and_fi_ligature`（**main 的 B 路合并带入的新测试，
+   本次未修**，属 B 的文本 shaping 范围）：Linux 容器里 DejaVu/Liberation/Noto CJK/Noto Sans 全部失败，报
+   `no font with AV kerning found: shaped 130.41992`。临时插桩（仅容器内副本，已还原）得到
+   `shaped=130.41992 nominal=117.53356 face A adv=58.76678 V adv=58.76678`（DejaVuSans.ttf）——**kerning 实际已生效**
+   （DejaVu em 口径名义 advance = 136.82，kern -131/2048 em = -6.40 → 130.42），但测试的 `nominal` 用 ab_glyph
+   `ScaleFont::h_advance` 计算，ab_glyph 的 `h_scale_factor = scale / height_unscaled` 按字体行高（2384/2048 = 1.164）
+   缩放，而 swash `.size(100)` 是 px/em，两者相差 0.859×，所以 nominal 永远偏小、断言在 DejaVu 上必红（macOS 的
+   Helvetica 行高比例不同才侥幸通过）。**建议**（未在本分支改）：测试用同一 shaper 量单字 advance（或按
+   `units_per_em` 缩放）再比较；这是测试口径 bug，不影响 Linux 实际 shaping 结果。
+   其余 998 个测试（含 compose 导出、声音导出、格式矩阵、MCP flow、tagger/transcript、contact sheet、render、
+   editor、app CLI 等）全部通过。
 
-**真实窗口证据（补充 smoke）**：`linux-xvfb-capture.log` + `linux-xvfb-demo.jpg`：在 Xvfb 1600×1000 下跑
-`editroom-app --demo`，`xwininfo -root -tree` 见 `"editroom-rs" 1480x940+62+30`，`import -window root` 截得
-1600×1000 非空白图（YAVG 62.35、YMAX 235、SATAVG 25.4；缩略图/时间线/预览/检查器齐全，见 jpg）。
+**真实窗口证据（补充 smoke）**：`scripts/linux-xvfb-capture.sh`（新增，可复跑）：容器内 Xvfb 1600×1000 跑
+`editroom-app --demo` → `xwininfo -root -tree` 等到 `"editroom-rs" 1480x940+62+30` → `import -window root` →
+要求 `signalstats YMAX >= 32`。最新一次（HEAD `d45cf94`，`linux-xvfb-capture.log`）
+`window_found=1`、1600×1000 176,843 字节、`YMAX=235 YAVG=62.23` → **NON-BLANK**，1600px JPEG 为 `linux-xvfb-demo.jpg`。
 结论：**GPUI Linux X11 窗口能开、能渲染**；`scripts/smoke.sh`（要求 `--capture` 读回一帧）在 Linux 上失败的根因是
 GPUI 0.3.0 平台层没有实现 `render_to_image`（`gpui-0.3.0/src/platform.rs:1552` 默认 `bail!("render_to_image not
-implemented for this platform")`，只有 macOS 平台与 test 平台实现），不是本仓库代码。Linux 的冒烟需要换用 X11 抓图路径
-或等 GPUI 支持（**未实现**；本次只留下手工命令与证据）。
+implemented for this platform")`，只有 macOS 平台与 test 平台实现），不是本仓库代码。
+重跑：`COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-xvfb-capture.sh docs/evidence/p2/wave3-platform`
+（需先用 `scripts/linux-colima.sh` 起过 VM/容器并编译过 `editroom-app`；脚本按需在容器内装 imagemagick/x11-utils）。
 
 **失败与修复记录**（详细命令/输出在 `/Volumes/DataExt/tmp/editroom-linux/logs/`）：
 1. `docker exec` 未加 `-i` → 远端 `bash -s` 读到空 stdin、空跑 exit 0；脚本已加 `-i`。
 2. 6 GiB VM 上 `cargo build --workspace -j 4`（及 `-j 2`）链接被 `SIGKILL`：`ld terminated with signal 9 [Killed]`
    （同时链接 editroom-app 与 spike-b-audio 两个大二进制）→ 脚本新增 `LINK_JOBS`，build/test 用 `-j 1`（串行链接）
-   通过；`clippy`/`smoke` 仍 `-j 4`。
-3. Linux-only 编译警告导致 `clippy -D warnings` 判红：`crates/editroom-app/src/{main.rs:274, capture.rs:351,
-   script.rs:481}` 闭包参数 `window` 只在 `#[cfg(target_os = "macos")]` 内使用 → 加
-   `#[cfg(not(target_os = "macos"))] let _ = window;`；clippy 转绿。
+   通过；`clippy`/`clippy-evidence`/`smoke` 仍 `-j 4`。
+3. Linux-only 编译警告导致 `clippy -D warnings` 判红（**评审更正**）：非 evidence 构建只有 **1 处** —
+   `crates/editroom-app/src/main.rs:274`（闭包参数 `window` 只在 `#[cfg(target_os = "macos")]` 内使用）；另 **2 处**
+   是 evidence 特性代码的静态发现并修复（`capture.rs:351`、`script.rs:481`，两处均在 `#[cfg(feature = "evidence")]`
+   代码块内，由新增的 `clippy-evidence` 门禁覆盖）。三处均加 `#[cfg(not(target_os = "macos"))] let _ = window;`。
 4. 远端脚本从 stdin 读（`bash -s`），`cargo test` 的子进程继承了 stdin，吃掉后续 clippy/gen-media 两行（表现：rc.txt
    缺门禁）→ `run_gate` 对子命令加 `< /dev/null`。
 5. 导出/格式矩阵测试先因「`/usr/bin/ffmpeg` 既无 h264_videotoolbox 也无 libopenh264」全部失败（46 failed），再因测试
-   片源 `-c:v libx264` 失败 → 建 test-only CLI（libopenh264 → +libx264/libx265/libvpx/libopus）+ CJK 字体，最终
-   只剩 1 个挂载属性失败。
-6. **Linux 真 bug（已修）**：`crates/editroom-analysis/src/tags.rs` `kill_process_group()` 执行
+   片源 `-c:v libx264` 失败 → 建 test-only CLI（libopenh264 → +libx264/libx265/libvpx/libopus）+ CJK 字体。
+6. **Linux 真 bug（已修，P2-5）**：`crates/editroom-analysis/src/tags.rs` `kill_process_group()` 执行
    `kill -KILL -<pid>`；Ubuntu 24.04 的 procps-ng 4.0.4 把 `-<pid>` 当选项，结果 **SIGKILL 了自己的进程组**
    （`cargo test` / 容器 shell 被杀，`docker exec` 退 137；run8/run9 可复现两次，且用 `/usr/bin/kill -KILL -<session
-   pgid>` 最小复现）→ 改为 `kill -KILL -- -<pid>`（macOS BSD kill 同样接受 `--`，本机 `kill -KILL -- -999999`
-   rc=1；容器内 `--` 用法只杀目标组）。修复后 tagger 超时测试通过、全量测试不再中途被杀。这一条在 macOS 上被 BSD
-   kill 的解析掩盖，是 Linux 验证才暴露的。
+   pgid>` 最小复现）→ 现在由纯函数 `kill_process_group_args(pid)` 生成 `["kill","-KILL","--","-<pid>"]`，
+   `kill_process_group()` 用它 spawn，单测
+   `kill_process_group_argv_ends_options_before_the_group_id` 断言该 argv（`cargo test -p editroom-analysis` 通过）；
+   stale 注释同步更新。macOS BSD kill 同样接受 `--`（`/bin/kill -KILL -- -999999` rc=1 验证）。这一条在 macOS 上
+   被 BSD kill 的解析掩盖，是 Linux 验证才暴露的。
+7. `colima stop` → `colima start` 后容器仍在但 Exited，`docker inspect` 成功 `docker exec` 失败 → 脚本检测
+   `.State.Running` 并 `docker start`；另在 profile 缺失时按最低配置 `--cpu 4 --memory 6 --disk 40` 创建。
+8. 合并 main 后新测试 `clip_tagger` 报 `No module named 'PIL'` → 脚本/容器装 `python3-pil`（现 `clip_tagger` 3/3 通过）。
+9. 门禁裁决假绿隐患（P1-1）：见上「裁决」——已改为独立断言 8 门禁各一行 + 结束标记 + `--selftest` 负向夹具。
+
+**前检索 / 复用结论（P2-8）**：
+- 候选 `scripts/linux-verify.sh`（ssh 到 tap-gpu-01 的既有 Linux 验证脚本，含 `run_gate`/`rc.txt`/summary 的结构）：
+  **复用其结构约定**（门禁名、`rc.txt` 制表符列、summary 与 `LOG_FILE` 契约、退出码由命令自身捕获），**不复用其
+  实现**：传输层不同（ssh+rsync 远程主机 vs colima VM+容器+外盘挂载），且它没有 Docker/FFmpeg 构建、外盘目录守卫、
+  并行链接限制、clippy-evidence 门禁；把它参数化成双后端需要大改一个已交付脚本，风险高于收益，故另起
+  `scripts/linux-colima.sh`；两者都只有约 15 行门禁循环，若将来出现第三个 Linux 目标再抽共享
+  `scripts/lib/`（目前无该共享门禁库；`scripts/lib/target-dir.sh` 仅用于宿主 cargo target 选择，容器内显式
+  `CARGO_TARGET_DIR` 无需它）。
+- `scripts/gen-test-media.sh`、`scripts/smoke.sh`：**原样复用**作为门禁命令（未改动）。
+- `scripts/linux-xvfb-capture.sh`（新增）与 `smoke.sh` 分工：smoke 的读回帧路径只存在于 macOS GPUI；Linux 抓图走 X11
+  `import`，故单独成脚本，避免在 smoke.sh 里按平台分叉。
+- 代码侧：`kill_process_group` 改为同文件纯函数 + 单测，未引入近似重复实现；`libc::kill` 未采用（避免新增依赖面）。
 
 **未验证 / 限制**：`scripts/smoke.sh` 在 Linux 上因 GPUI 局限仍失败；未跑 `scripts/package-linux.sh`/AppImage；
-未在 Xvfb 下跑 E2E 脚本；Wayland 未测；VM 里只链接一次（未跨命令行验证链接 OOM 的确切内存边界）；全量测试在
-ext4 target 下未整体复跑（单测已用 ext4 验证）。
+未在 Xvfb 下跑 E2E 脚本；Wayland 未测；全量测试在 ext4 target 下未整体复跑（单测已用 ext4 验证）；B 的
+`latin_shaping_applies_kerning_and_fi_ligature` 测试口径问题未在本分支修。
 
 ### 2. Windows 交叉检查（**未在 Windows 实机验证**）
 
@@ -109,7 +158,8 @@ ext4 target 下未整体复跑（单测已用 ext4 验证）。
 
 - 2026-12-18 21:36 +0800 探测：`ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -` 含
   `CGSSessionScreenIsLocked: true`（`CGSSessionScreenLockedTime: 1797594697`）→ **locked**，`scripts/onscreen-capture.sh`
-  在锁屏守卫处直接 exit 1，未运行（不伪造）。
+  在锁屏守卫处直接 exit 1，未运行（不伪造）。`onscreen-probe-locked.log` 只保留
+  `CGSSessionScreenIsLocked`/`CGSSessionScreenLockedTime` 两项，其余会话字段（用户名/会话 UUID 等）已脱敏。
 - `screencapture -x /Volumes/DataExt/tmp/probe.png` 退出 0、**106,971 字节、2940×1912**，但 `ffmpeg signalstats`:
   `YMIN=YLOW=YAVG=YHIGH=YMAX=16, U/V=128, SATAVG=0` → **全黑**（锁屏时只有尺寸没有画面）；md5
   `754cfe8faf78df248b5079e92323965d`。记录：`onscreen-probe-locked.log` + `onscreen-probe-locked.jpg`。
@@ -124,20 +174,22 @@ ext4 target 下未整体复跑（单测已用 ext4 验证）。
   ```
   （同时需给运行进程授予「屏幕录制」权限——19:09 解锁时曾得到 1000×1000 占位图，见 `onscreen-capture-attempt.log`。）
 
-### 4. 磁盘与清理（2026-12-18 23:10 CST）
+### 4. 磁盘与清理（2026-12-18 23:43 CST）
 
-- `COLIMA_HOME=/Volumes/DataExt/tmp/colima colima stop` 已执行（`The instance colima has shut down`，随后 `colima
-  status` 报 not running）；VM 数据保留在外盘 `/Volumes/DataExt/tmp/colima`（**10G**，含磁盘/镜像/已装 FFmpeg 与
-  cargo 目标缓存），下次 `colima start` 可直接复用。容器 `editroom-linux` 及其中 `/opt/ffmpeg`（产品链接的 LGPL-only
-  库）、`/opt/ffmpeg-test`（测试 CLI）、`/usr/local/bin/ffmpeg` 都在 VM 磁盘里。
-- 外盘占用：`/Volumes/DataExt/tmp/editroom-linux` **17G**（`vm/target` 16G + 源码 26M + logs 1.9M）；
+- `COLIMA_HOME=/Volumes/DataExt/tmp/colima colima stop` 已执行（`The instance colima has shut down`）；VM 数据保留在
+  外盘 `/Volumes/DataExt/tmp/colima`（**10G**，含磁盘/镜像/已装 FFmpeg 与 cargo 目标缓存），下次 `colima start`
+  可直接复用（脚本会自动 `docker start` 容器）。容器及其中 `/opt/ffmpeg`（产品链接的 LGPL-only 库）、
+  `/opt/ffmpeg-test`（测试 CLI）、`/usr/local/bin/ffmpeg` 都在 VM 磁盘里。
+- 外盘占用：`/Volumes/DataExt/tmp/editroom-linux` **22G**（`vm/target` 约 21G + logs 数 MB）；
   `/Volumes/DataExt/tmp/cargo-targets/platform3e-b377bf0b`（本路 Windows 交叉 check 的 target）818M；
   `/Volumes/DataExt/tmp/cargo-targets` 总量约 377G（其它历史任务，未动）。
-- `df -h`（结束时）：内盘 `/` 26Gi 可用（会话开始 29Gi 可用；本任务所有编译/镜像/target 均在外盘，期间内盘变化来自
-  其它会话与 harness；`/private/tmp/claude-501` 133M 为 harness 目录，未清）；外盘 `/Volumes/DataExt` 597Gi 可用。
-- 已删除本次临时物：`/Volumes/DataExt/tmp/probe.png`、`probe.jpg`、`xvfb-root.jpg`（已把缩小的 JPEG 与日志复制进
-  `docs/evidence/p2/wave3-platform/`）。`/Volumes/DataExt/tmp/editroom-linux/logs/` 保留原始 FFmpeg 构建日志、各次
-  门禁日志（`run6..run11-*`、`ffmpeg*-build.log`、`windows-check-gnu-*.log`）供复核，均在外盘、不入库。
+- `df -h`（结束时）：内盘 `/` 26Gi 可用；外盘 `/Volumes/DataExt` 587Gi 可用。本任务所有编译/镜像/target 均在外盘；
+  本路宿主验证复用了共享外盘 target `/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94`（host 上
+  `cargo test -p editroom-analysis`、`cargo clippy -p editroom-analysis`、`cargo clippy -p editroom-app [--features
+  evidence]` 均 rc 0）。
+- 已删除临时物：`/Volumes/DataExt/tmp/probe.png`、`probe.jpg`、`xvfb-root.jpg`。`/Volumes/DataExt/tmp/editroom-linux/logs/`
+  保留原始 FFmpeg 构建日志、各次门禁日志与宿主检查日志（`run*-*`、`ffmpeg*-build.log`、
+  `windows-check-gnu-*.log`、`host-*-cli*py.log`），均在外盘、不入库。
 
 ---
 
