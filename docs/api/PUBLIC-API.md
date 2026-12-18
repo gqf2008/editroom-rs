@@ -889,6 +889,198 @@ pub(crate) fn parse_fade_curve(value: Option<&Value>) -> FadeCurve
 pub(crate) fn parse_voice_isolation(value: &Value) -> Option<f64>
 pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> ExportError
 
+## editroom-magic
+
+ pub fn add(&mut self, text: &str, tab: &str) -> bool
+ pub fn apply(&mut self, edits: Vec<MagicEdit>) -> Result<()>
+ pub fn available(&self) -> Vec<ProviderInfo>
+ pub fn base(&self) -> &Project
+ pub fn build_default(&self, name: Option<&str>) -> Result<Box<dyn MagicProvider>>
+ pub fn build(&self, name: &str) -> Result<Box<dyn MagicProvider>>
+ pub fn can_redo(&self) -> bool
+ pub fn can_undo(&self) -> bool
+ pub fn choreograph(
+ pub fn choreograph(&mut self) -> Result<()>
+ pub fn clip_ids(&self) -> Vec<ClipId>
+ pub fn decide(
+ pub fn default_path() -> PathBuf
+ pub fn describe(&self, project: Option<&Project>) -> String
+ pub fn dissolve(duration: f64) -> MagicTransition
+ pub fn edits_vec(&self) -> Vec<MagicEdit>
+ pub fn edits(&self) -> impl Iterator<Item
+ pub fn edits(&self) -> Vec<MagicEdit>
+ pub fn endpoint(&self) -> String
+ pub fn files_for(&self, request: &str, only: bool) -> Vec<AssetId>
+ pub fn from_edits(base: &Project, edits: Vec<MagicEdit>) -> Result<MagicPlan>
+ pub fn from_env() -> ProviderSettings
+ pub fn from_project(
+ pub fn from_project(project: &Project, playhead: f64, selected: Vec<ClipId>) -> MagicPointers
+ pub fn has_subfolders(&self) -> bool
+ pub fn in_out(x: f64) -> f64
+ pub fn is_empty(&self) -> bool
+ pub fn label(&self) -> String
+ pub fn label(self) -> &'static str
+ pub fn load(path: &Path) -> Result<MagicHistory>
+ pub fn new(
+ pub fn new() -> MagicHistory
+ pub fn new(project: Project) -> MagicDraft
+ pub fn new(seed: u64) -> SeededRandom
+ pub fn new(steps: Vec<ChoreographedStep>) -> MagicPlan
+ pub fn next_f64(&mut self) -> f64
+ pub fn out(x: f64) -> f64
+ pub fn parse(prompt: &str, project: &Project) -> LocalRecipe
+ pub fn perform_time(&self) -> f64
+ pub fn plan(&self, prompt: &str, context: &MagicContext) -> Result<MagicPlan>
+ pub fn plan(&self) -> Result<MagicPlan>
+ pub fn preview(&self, project: Option<&Project>) -> String
+ pub fn project(&self) -> &Project
+ pub fn range(self) -> (f64, f64)
+ pub fn raw(self) -> &'static str
+ pub fn record(path: &Path, text: &str, tab: &str) -> Result<MagicHistory>
+ pub fn redo(&mut self) -> Result<bool>
+ pub fn relax(project: &Project) -> Result<MagicPlan>
+ pub fn repace(project: &Project, speed: f64) -> Result<MagicPlan>
+ pub fn save(&self, path: &Path) -> Result<()>
+ pub fn set(self, grade: &mut serde_json::Value, value: f64)
+ pub fn snapshot(&self) -> Project
+ pub fn summary_json(&self) -> Value
+ pub fn summary(&self) -> String
+ pub fn texts(&self) -> Vec<&str>
+ pub fn tighten(project: &Project) -> Result<MagicPlan>
+ pub fn to_json(self) -> serde_json::Value
+ pub fn undo_label(&self, prompt: &str) -> String
+ pub fn undo(&mut self) -> Result<bool>
+ pub fn unsupported(&self) -> Vec<(usize, &str)>
+ pub fn validate(&self) -> Result<()>
+ pub fn value(self, grade: Option<&serde_json::Value>) -> f64
+pub const HISTORY_LIMIT: usize
+pub const MAX_RESPONSE_BYTES: usize
+pub const PLAN_PROMPT: &str
+pub const USAGE: &str
+pub enum FrameShape
+pub enum MagicEdit
+pub enum MagicError
+pub enum MagicGradeKey
+pub enum MagicMention
+pub enum MusicChoice
+pub enum MuteTarget
+pub enum Pace
+pub enum TitleSpot
+pub enum TransitionKind
+pub enum ZoomMode
+pub fn apply_edit(project: &mut Project, edit: &MagicEdit) -> Result<()>
+pub fn apply_plan_draft(base: &Project, plan: &MagicPlan) -> Result<Project>
+pub fn apply_plan_with_history(
+pub fn apply_plan(editor: &mut Editor, plan: &MagicPlan) -> Result<ApplyReport>
+pub fn clip_labels(project: &Project) -> Vec<ClipLabel>
+pub fn clip_name(project: &Project, clip: &Clip) -> String
+pub fn clock(t: f64) -> String
+pub fn contains_any(text: &str, words: &[&str]) -> bool
+pub fn context_after(text: &str, index: usize, n: usize) -> &str
+pub fn context_before(text: &str, index: usize, n: usize) -> &str
+pub fn default_color() -> Value
+pub fn default_text() -> Value
+pub fn default_transition(kind: TransitionKind) -> MagicTransition
+pub fn describe_edit(edit: &MagicEdit, project: Option<&Project>) -> String
+pub fn find(text: &str, project: &Project) -> Vec<MentionHit>
+pub fn folder_labels(project: &Project) -> Vec<FolderLabel>
+pub fn grade_value(clip: &Clip, key: MagicGradeKey) -> f64
+pub fn has_visual_media(project: &Project) -> bool
+pub fn is_audio(project: &Project, asset: AssetId) -> bool
+pub fn is_local_endpoint(url: &str) -> bool
+pub fn is_loopback_endpoint(url: &str) -> bool
+pub fn marker_labels(project: &Project) -> Vec<MarkerLabel>
+pub fn marker_time(project: &Project, marker: Uuid) -> Option<f64>
+pub fn named_assets(prompt: &str, project: &Project) -> Vec<AssetId>
+pub fn new_title_clip(track_id: TrackId, start: f64, duration: f64) -> Clip
+pub fn only_direct(request: &str) -> bool
+pub fn parse_args(args: &[String]) -> Result<CliArgs>
+pub fn parse_plan_json(text: &str) -> Result<MagicPlan>
+pub fn parse(prompt: &str, project: &Project) -> LocalRecipe
+pub fn pick_music_asset(project: &Project, chosen: Option<AssetId>) -> Option<&MediaAsset>
+pub fn plain(text: &str, project: &Project) -> String
+pub fn plan_clip_ids(plan: &MagicPlan) -> BTreeSet<ClipId>
+pub fn plan_from_edits(base: &Project, edits: Vec<MagicEdit>) -> Result<MagicPlan>
+pub fn plan(prompt: &str, context: &MagicContext) -> Result<MagicPlan>
+pub fn post_json(
+pub fn project_fingerprint(project: &Project) -> Value
+pub fn project_has_media(project: &Project) -> bool
+pub fn quoted_words(text: &str) -> Option<String>
+pub fn run(args: Vec<String>) -> i32
+pub fn save_project_atomic(project: &Project, path: &Path) -> Result<()>
+pub fn span(text: &str, fps: f64) -> Option<(f64, f64, String)>
+pub fn step_supported(edit: &MagicEdit) -> bool
+pub fn sync_typed_fields(project: &mut Project)
+pub fn times(text: &str, fps: f64) -> Vec<TypedTime>
+pub fn validate_url(url: &str) -> Result<()>
+pub mod apply;
+pub mod brain;
+pub mod cli;
+pub mod draft;
+pub mod ease
+pub mod error;
+pub mod history;
+pub mod http;
+pub mod ir;
+pub mod mentions;
+pub mod planner;
+pub mod preview;
+pub mod provider;
+pub struct AnthropicCompat
+pub struct AppleLocal;
+pub struct ApplyReport
+pub struct AutoPlanner;
+pub struct ChoreographedStep
+pub struct Choreographer;
+pub struct CliArgs
+pub struct ClipLabel
+pub struct DecisionMusic
+pub struct DecisionShot
+pub struct DraftApplyReport
+pub struct EditDecision
+pub struct FolderLabel
+pub struct HttpResponse
+pub struct LocalImprover;
+pub struct LocalRecipe
+pub struct LocalRules;
+pub struct MagicClipInfo
+pub struct MagicContext
+pub struct MagicDraft
+pub struct MagicHistory
+pub struct MagicHistoryEntry
+pub struct MagicMediaInfo
+pub struct MagicPlan
+pub struct MagicPointers
+pub struct MagicTransition
+pub struct MarkerLabel
+pub struct MarkerSummary
+pub struct MentionHit
+pub struct OpenAiCompat
+pub struct ProviderInfo
+pub struct ProviderSettings
+pub struct RelayoutItem
+pub struct SeededRandom
+pub struct SpeedRamp
+pub struct StepOutcome
+pub struct TimelineSummary
+pub struct TypedTime
+pub struct ZoomWish
+pub trait MagicProvider
+pub type MagicTask
+pub type Result<T>
+pub use apply::
+pub use brain::
+pub use draft::
+pub use error::
+pub use history::
+pub use ir::
+pub use mentions::
+pub use planner::
+pub use preview::describe_edit;
+pub use provider::
+pub(crate) fn parse_uuid(text: &str, what: &str) -> Result<Uuid>
+pub(crate) fn transition_kind_from_words(text: &str) -> Option<TransitionKind>
+
 ## editroom-mcp
 
  pub fn endpoint(&self) -> String

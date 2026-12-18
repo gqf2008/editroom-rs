@@ -1,0 +1,44 @@
+[package]
+name = "editroom-magic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Magic for editroom-rs: the planning IR, the local rule planner, preview/confirm/apply with a one-step undo, provider abstraction and privacy switches"
+
+[lib]
+name = "editroom_magic"
+path = "src/lib.rs"
+
+[[bin]]
+name = "editroom-magic"
+path = "src/main.rs"
+
+# `apple-local` is the placeholder for the original's Apple FoundationModels
+# path. It only compiles on macOS and returns `MagicError::Unsupported`: the
+# on-device model has no cross-platform API (docs/REFERENCE-MAP.md §4).
+[features]
+default = []
+apple-local = []
+
+# Dependency review (AGENTS.md §8):
+# - editroom-project / editroom-editor: workspace crates (this repository).
+# - serde 1.0.230, serde_json 1.0.157, uuid 1.29.3: the exact versions the
+#   workspace already pins in editroom-project and editroom-export (all MIT OR
+#   Apache-2.0, already in Cargo.lock — no new downloads, no new supply chain).
+# - ureq =2.12.1 (MIT OR Apache-2.0; pure Rust HTTP client) with
+#   default-features off and only the `tls` feature: TLS for the remote
+#   OpenAI/Anthropic HTTPS endpoints over rustls 0.23.49 (Apache-2.0 OR ISC
+#   OR MIT), ring 0.17.14 (Apache-2.0 AND ISC), rustls-webpki 0.103.17
+#   (ISC) and webpki-roots 0.26.11 / 1.0.12 (CDLA-Permissive-2.0, the
+#   Mozilla CA root list). All permissive, no copyleft. The http:// path
+#   stays on the small std::net::TcpStream HTTP/1.1 client.
+#   No regex crate: the rule parser is hand-written.
+[dependencies]
+editroom-project.workspace = true
+editroom-editor.workspace = true
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+uuid = { version = "=1.29.3", features = ["v4", "serde"] }
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }

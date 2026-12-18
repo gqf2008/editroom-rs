@@ -1,0 +1,545 @@
+# P2 Magic evidence (team/magic-parity) — 2026-12-18 14:28:01 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity
+git rev-parse HEAD: 38d2037e81bd0d78d6022d865cd9c27266116453
+lock state: unlocked
+rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo: cargo 1.100.0
+ffmpeg: ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers
+ffprobe: /opt/homebrew/bin/ffprobe
+target dir: /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9
+work dir: /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence
+
+== 1. test media
+## media
+$ env MEDIA_DIR=/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/media scripts/gen-test-media.sh
+exit=0 (expected zero) stdout=167 bytes
+--- stdout (first 48 lines) ---
+gen   clip-a.mp4
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+done: /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/media
+--- end stdout ---
+
+== 2. build editroom-app and editroom-magic
+## build-app
+$ cargo build -p editroom-app -j 2
+exit=0 (expected zero) stdout=0 bytes
+--- stderr ---
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling bindgen v0.73.2
+   Compiling serde_derive_internals v0.30.0
+   Compiling memmap2 v0.9.12
+   Compiling gimli v0.34.1
+   Compiling heck v0.5.0
+   Compiling byteorder-lite v0.1.0
+   Compiling bytes v1.12.2
+   Compiling cbindgen v0.28.0
+   Compiling once_cell v1.21.4
+   Compiling tinyvec v1.13.3
+   Compiling foreign-types-shared v0.3.1
+   Compiling siphasher v1.0.5
+   Compiling heapless v0.9.4
+   Compiling unicode-segmentation v1.14.0
+   Compiling parking v2.2.1
+   Compiling color_quant v1.1.0
+   Compiling icu_segmenter_data v2.4.0
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling gif v0.14.2
+   Compiling event-listener v5.4.2
+   Compiling convert_case v0.10.0
+   Compiling svgtypes v0.16.2
+   Compiling foreign-types v0.5.0
+   Compiling fontdb v0.24.0
+   Compiling http v1.6.0
+   Compiling ffmpeg-sys-next v9.1.1
+   Compiling image-webp v0.2.5
+   Compiling addr2line v0.27.1
+   Compiling ref-cast v1.0.27
+   Compiling schemars_derive v1.2.3
+   Compiling accesskit v0.24.1
+   Compiling pathfinder_simd v0.5.7
+   Compiling rand_chacha v0.9.0
+   Compiling futures v0.3.34
+   Compiling parking_lot v0.12.5
+   Compiling idna v1.1.0
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling embed-resource v3.0.12
+   Compiling objc-sys v0.3.5
+   Compiling core-graphics-types v0.2.0
+   Compiling toml v0.8.23
+   Compiling anyhow v1.0.105
+   Compiling rayon v1.12.0
+   Compiling hash32 v0.3.1
+   Compiling skrifa v0.44.0
+   Compiling harfrust v0.12.0
+   Compiling serde_json v1.0.157
+   Compiling spin v0.9.9
+   Compiling simplecss v0.2.2
+   Compiling zune-inflate v0.2.55
+   Compiling object v0.40.0
+   Compiling aho-corasick v1.1.5
+   Compiling roxmltree v0.21.3
+   Compiling ryu v1.0.23
+   Compiling unicode-bidi v0.3.18
+   Compiling imagesize v0.15.0
+   Compiling pxfm v0.2.2
+   Compiling dyn-clone v1.0.20
+   Compiling lebe v0.5.3
+   Compiling xmlwriter v0.1.0
+   Compiling log v0.4.35
+   Compiling heck v0.4.1
+   Compiling fax v0.2.7
+   Compiling rustc-demangle v0.1.28
+   Compiling regex-syntax v0.8.12
+   Compiling unicode-vo v0.1.0
+   Compiling data-url v0.3.2
+   Compiling bit_field v0.10.4
+   Compiling pico-args v0.5.0
+   Compiling thiserror v2.0.21
+   Compiling unicode-script v0.5.9
+   Compiling base64 v0.23.1
+   Compiling option-ext v0.2.0
+   Compiling dirs-sys v0.5.0
+   Compiling usvg v0.49.0
+   Compiling exr v1.74.3
+   Compiling regex-automata v0.4.19
+   Compiling backtrace v0.3.77
+   Compiling tiff v0.11.3
+   Compiling moxcms v0.8.2
+   Compiling schemars v1.2.3
+   Compiling serde_urlencoded v0.7.1
+   Compiling objc2-core-audio v0.3.2
+   Compiling flume v0.12.0
+   Compiling core-graphics v0.24.0
+   Compiling objc2 v0.5.3
+   Compiling gpui v0.3.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling url v2.5.9
+   Compiling rand v0.9.5
+   Compiling http-body v1.1.0
+   Compiling derive_more-impl v2.1.1
+   Compiling event-listener-strategy v0.5.4
+   Compiling strum_macros v0.28.0
+   Compiling lyon_geom v1.0.20
+   Compiling tiny-skia v0.12.0
+   Compiling concurrent-queue v2.5.0
+   Compiling rgb v0.8.53
+   Compiling qoi v0.4.1
+   Compiling objc2-core-graphics v0.3.2
+   Compiling smol_str v0.3.7
+   Compiling gpui_derive_refineable v0.3.0
+   Compiling profiling-procmacros v1.0.18
+   Compiling pin-project-internal v1.2.0
+   Compiling thiserror-impl v2.0.21
+   Compiling async-task v4.8.0
+   Compiling svg_fmt v0.4.5
+   Compiling jiff-core v0.1.8
+   Compiling web-time v1.1.0
+   Compiling same-file v1.0.6
+   Compiling zed-font-kit v0.3.0
+   Compiling walkdir v2.5.1
+   Compiling gpui_scheduler v0.3.0
+   Compiling jiff v0.2.46
+   Compiling etagere v0.2.15
+   Compiling pin-project v1.2.0
+   Compiling profiling v1.0.18
+   Compiling gpui_refineable v0.3.0
+   Compiling resvg v0.49.0
+   Compiling gpui_shared_string v0.3.0
+   Compiling objc2-quartz-core v0.3.2
+   Compiling image v0.25.10
+   Compiling async-channel v2.5.0
+   Compiling strum v0.28.0
+   Compiling lyon_path v1.0.19
+   Compiling derive_more v2.1.1
+   Compiling icu_segmenter v2.4.0
+   Compiling gpui_http_client v0.3.0
+   Compiling pathfinder_geometry v0.5.1
+   Compiling gpui_platform_apple v0.3.0
+   Compiling objc2-foundation v0.2.2
+   Compiling core-text v21.0.0
+   Compiling gpui_sum_tree v0.3.0
+   Compiling objc2-audio-toolbox v0.3.2
+   Compiling regex v1.13.2
+   Compiling dirs v6.0.0
+   Compiling gpui_util v0.3.0
+   Compiling gpui-macros v0.3.0
+   Compiling objc2-core-video v0.3.2
+   Compiling itertools v0.14.0
+   Compiling taffy v0.16.1
+   Compiling spin v0.10.1
+   Compiling hashbrown v0.16.1
+   Compiling inventory v0.3.27
+   Compiling waker-fn v1.2.0
+   Compiling float-ord v0.3.2
+   Compiling ttf-parser v0.25.1
+   Compiling seahash v4.1.0
+   Compiling lazy_static v1.5.1
+   Compiling raw-window-handle v0.6.2
+   Compiling pollster v0.4.0
+   Compiling ffmpeg-next v9.1.0
+   Compiling accesskit_consumer v0.38.0
+   Compiling coreaudio-rs v0.14.2
+   Compiling objc2-app-kit v0.2.2
+   Compiling objc2-uniform-type-identifiers v0.3.2
+   Compiling objc2-security v0.3.2
+   Compiling objc2-core-text v0.3.2
+   Compiling linktime-proc-macro v0.2.3
+   Compiling link-section v0.19.5
+   Compiling ctor v1.0.15
+   Compiling cpal v0.18.2
+   Compiling objc2-app-kit v0.3.2
+   Compiling accesskit_macos v0.26.3
+   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-project)
+   Compiling objc2-user-notifications v0.3.2
+   Compiling semver v1.0.28
+   Compiling gpui_platform_macos v0.3.0
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-export)
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-media)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-editor)
+   Compiling gpui_platform v0.3.0
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 16m 15s
+--- end stderr ---
+
+## build-magic
+$ cargo build -p editroom-magic -j 2
+exit=0 (expected zero) stdout=0 bytes
+--- stderr ---
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.62s
+--- end stderr ---
+
+## apple-local-clippy
+$ cargo clippy -p editroom-magic --features apple-local --all-targets -j 2 -- -D warnings
+exit=0 (expected zero) stdout=0 bytes
+--- stderr ---
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.52s
+--- end stderr ---
+
+## apple-local-test
+$ cargo test -p editroom-magic --features apple-local -j 2
+exit=0 (expected zero) stdout=6663 bytes
+--- stderr ---
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.47s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-magic/c7120f58431620ea/out/editroom_magic-c7120f58431620ea)
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-magic/02b4517658faede9/out/editroom_magic-02b4517658faede9)
+     Running tests/cli.rs (/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/build/editroom-magic/642d1eec6f7852c1/out/cli-642d1eec6f7852c1)
+   Doc-tests editroom_magic
+--- end stderr ---
+--- stdout (first 48 lines) ---
+
+running 79 tests
+test brain::tests::grade_and_zoom_words_are_understood ... ok
+test brain::tests::cannot_do_is_reported_not_guessed ... ok
+test brain::tests::chinese_request_reads_every_field ... ok
+test brain::tests::a_chinese_range_prompt_reads_the_span_and_remove ... ok
+test brain::tests::english_request_reads_duration_frame_music_and_title ... ok
+test brain::tests::split_time_is_not_taken_for_duration ... ok
+test brain::tests::marker_remove_mute_loudness_and_freeze_parse ... ok
+test cli::tests::apply_needs_save_or_export ... ok
+test cli::tests::parse_args_reads_the_documented_flags ... ok
+test cli::tests::contradicting_or_incomplete_flags_are_usage_errors ... ok
+test brain::tests::named_assets_finds_mentions_and_file_names ... ok
+test cli::tests::providers_list_has_local_and_keeps_remote_off_by_default ... ok
+test draft::tests::an_added_marker_on_top_of_an_existing_one_is_a_clear_error ... ok
+test draft::tests::a_blade_without_a_piece_id_for_a_named_clip_is_an_error ... ok
+test draft::tests::a_failed_edit_leaves_the_project_untouched_and_prechecks_place ... ok
+test draft::tests::a_failing_step_leaves_the_document_untouched ... ok
+test draft::tests::draft_undo_redo_walks_whole_calls ... ok
+test draft::tests::a_plan_applies_atomically_and_undoes_in_one_step ... ok
+test draft::tests::fingerprint_ignores_ids_but_not_content ... ok
+test draft::tests::place_overwrites_and_blade_splits_with_pieces ... ok
+test draft::tests::trim_tail_then_remove_cuts_to_length ... ok
+test history::tests::the_default_path_honours_the_override ... ok
+test history::tests::adding_puts_the_prompt_first_once_and_caps_at_20 ... ok
+test draft::tests::grade_look_transition_title_zoom_and_frame_land_in_the_document ... ok
+test http::tests::a_real_http_error_status_is_returned_not_thrown ... ok
+test http::tests::chunked_responses_are_decoded ... ok
+test apply::tests::an_unreachable_step_is_reported_not_hidden ... ok
+test apply::tests::a_title_place_is_unsupported_with_a_clear_reason ... ok
+test apply::tests::supported_steps_apply_through_the_editor_and_report_undo_steps ... ok
+test apply::tests::place_and_blade_map_the_editors_new_clip_ids ... ok
+test http::tests::invalid_urls_and_headers_are_refused_before_connecting ... ok
+test http::tests::local_and_loopback_endpoints_are_recognised_and_metadata_is_not_local ... ok
+test ir::tests::a_non_finite_number_is_refused ... ok
+test history::tests::a_corrupt_history_file_is_reported ... ok
+test ir::tests::a_plan_waiting_for_a_later_step_is_invalid ... ok
+test ir::tests::ease_curves_hit_their_ends ... ok
+test http::tests::post_json_sends_headers_and_reads_the_body ... ok
+test ir::tests::plan_round_trips_and_validates ... ok
+test ir::tests::edits_round_trip_through_json ... ok
+test http::tests::https_urls_are_validated_and_routed_to_the_tls_client ... ok
+test ir::tests::seeded_random_is_repeatable ... ok
+test mentions::tests::a_chinese_span_does_not_panic_on_a_multibyte_look_back ... ok
+test mentions::tests::a_name_must_end_at_a_word_boundary ... ok
+test mentions::tests::pointers_sort_selection_and_read_range ... ok
+test mentions::tests::quoted_words_handles_every_quote_style ... ok
+test mentions::tests::media_and_keyword_mentions_are_found ... ok
+--- end stdout ---
+
+== 3. base project: import 3 videos + music, append, save
+## base-project
+$ /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/editroom-app --new --import /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/media/clip-a.mp4 --import /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/media/clip-b.mp4 --import /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/media/clip-c.mov --import /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/media/music.m4a --append --save /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/base.room --export /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/base-export.mp4
+exit=0 (expected zero) stdout=0 bytes
+--- stderr ---
+editroom-app: export   0%
+editroom-app: export   6%
+editroom-app: export  14%
+editroom-app: export  22%
+editroom-app: export  29%
+editroom-app: export  37%
+editroom-app: export  44%
+editroom-app: export  51%
+editroom-app: export  60%
+editroom-app: export  68%
+editroom-app: export  76%
+editroom-app: export  83%
+editroom-app: export  91%
+editroom-app: export  99%
+editroom-app: export 100%
+editroom-app: exported /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/base-export.mp4 (Reencode { video_encoder: "h264_videotoolbox" } strategy, 7.19s)
+--- end stderr ---
+
+base.room sha256: 6ab0e81cca6081a4a8094b411a7c01bd85755334fa6da3b9a6d3a5425230cdfd
+base.room: 1920x1080 fps=30.0 clips={'video': 3, 'audio': 4} assets=4
+base.room duration: 50.0
+== 4. full prompt: dry-run, then apply
+## full-dry-run
+$ /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化' --dry-run --json --history-file /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/history.json
+exit=0 (expected zero) stdout=6665 bytes
+--- stdout (first 48 lines) ---
+{
+  "changed": false,
+  "mode": "dry-run",
+  "preview": [
+    " 1. [Delete] Delete clip-a (4b3f9838), clip-a (7142e4f5), clip-b (6eaf1833), clip-b (f33094e2), clip-c (f63ea068), clip-c (be0c63c3), music (c6e26be3) (leave gap)",
+    " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
+    " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
+    " 4. [Dissolve] Add Dissolve (0.5s) into 5cb5d610  (after: 2, 3)  (at: 0.64s)",
+    " 5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)",
+    " 6. [Dissolve] Add Dissolve (0.5s) into 9408b6ff  (after: 5)  (at: 1.60s)",
+    " 7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)",
+    " 8. [Dissolve] Add Dissolve (0.5s) into 82dd30ea  (after: 7)  (at: 2.56s)",
+    " 9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)",
+    "10. [Dissolve] Add Dissolve (0.5s) into b922ec47  (after: 9)  (at: 3.52s)",
+    "11. [Fade out] Fade out b922ec47 over 0.6s  (after: 10)  (at: 3.98s)",
+    "12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s",
+    "13. [Trip] Type \"Trip\" into title cbda4a63  (after: 12)  (at: 0.50s)",
+    "14. [Fade in] Fade in cbda4a63 over 0.4s  (after: 13)  (at: 0.80s)",
+    "15. [Fade out] Fade out cbda4a63 over 0.5s  (after: 14)  (at: 1.02s)",
+    "16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
+    "17. [Fade in] Fade in 564ad568 over 0.3s  (after: 16)  (at: 0.50s)",
+    "18. [Fade out] Fade out 564ad568 over 0.8s  (after: 17)  (at: 0.72s)",
+    "19. [−2 dB] Set gain of 564ad568 to -2.0 dB  (after: 18)  (at: 0.94s)",
+    "20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)"
+  ],
+  "prompt": "剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化",
+  "provider": "local",
+  "steps": [
+    {
+      "after": [],
+      "at": 0.0,
+      "delay": 0.0,
+      "index": 0,
+      "label": "Delete",
+      "perform_time": 0.14,
+      "preview": "Delete clip-a (4b3f9838), clip-a (7142e4f5), clip-b (6eaf1833), clip-b (f33094e2), clip-c (f63ea068), clip-c (be0c63c3), music (c6e26be3) (leave gap)"
+    },
+    {
+      "after": [
+        0
+      ],
+      "at": 0.14,
+      "delay": 0.0,
+      "index": 1,
+      "label": "Place",
+      "perform_time": 0.5,
+      "preview": "Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s"
+    },
+--- end stdout ---
+
+base.room sha256 after dry-run: 6ab0e81cca6081a4a8094b411a7c01bd85755334fa6da3b9a6d3a5425230cdfd (unchanged: yes)
+dry-run: mode=dry-run provider=local steps=20 changed=False
+   1. [Delete] Delete clip-a (4b3f9838), clip-a (7142e4f5), clip-b (6eaf1833), clip-b (f33094e2), clip-c (f63ea068), clip-c (be0c63c3), music (c6e26be3) (leave gap)
+   2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)
+   3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)
+   4. [Dissolve] Add Dissolve (0.5s) into 5cb5d610  (after: 2, 3)  (at: 0.64s)
+   5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)
+   6. [Dissolve] Add Dissolve (0.5s) into 9408b6ff  (after: 5)  (at: 1.60s)
+   7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)
+   8. [Dissolve] Add Dissolve (0.5s) into 82dd30ea  (after: 7)  (at: 2.56s)
+   9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)
+  10. [Dissolve] Add Dissolve (0.5s) into b922ec47  (after: 9)  (at: 3.52s)
+  11. [Fade out] Fade out b922ec47 over 0.6s  (after: 10)  (at: 3.98s)
+  12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s
+  13. [Trip] Type "Trip" into title cbda4a63  (after: 12)  (at: 0.50s)
+  14. [Fade in] Fade in cbda4a63 over 0.4s  (after: 13)  (at: 0.80s)
+  15. [Fade out] Fade out cbda4a63 over 0.5s  (after: 14)  (at: 1.02s)
+  16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s
+  17. [Fade in] Fade in 564ad568 over 0.3s  (after: 16)  (at: 0.50s)
+  18. [Fade out] Fade out 564ad568 over 0.8s  (after: 17)  (at: 0.72s)
+  19. [−2 dB] Set gain of 564ad568 to -2.0 dB  (after: 18)  (at: 0.94s)
+  20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)
+## full-apply
+$ /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化' --apply --save /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.room --json --history-file /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/history.json
+exit=0 (expected zero) stdout=11029 bytes
+--- stdout (first 48 lines) ---
+{
+  "changed": true,
+  "export": null,
+  "mode": "apply",
+  "preview": [
+    " 1. [Delete] Delete clip-a (4b3f9838), clip-a (7142e4f5), clip-b (6eaf1833), clip-b (f33094e2), clip-c (f63ea068), clip-c (be0c63c3), music (c6e26be3) (leave gap)",
+    " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
+    " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
+    " 4. [Dissolve] Add Dissolve (0.5s) into ecc7f626  (after: 2, 3)  (at: 0.64s)",
+    " 5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)",
+    " 6. [Dissolve] Add Dissolve (0.5s) into 18250bb5  (after: 5)  (at: 1.60s)",
+    " 7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)",
+    " 8. [Dissolve] Add Dissolve (0.5s) into 1847a55f  (after: 7)  (at: 2.56s)",
+    " 9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)",
+    "10. [Dissolve] Add Dissolve (0.5s) into 39cea68e  (after: 9)  (at: 3.52s)",
+    "11. [Fade out] Fade out 39cea68e over 0.6s  (after: 10)  (at: 3.98s)",
+    "12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s",
+    "13. [Trip] Type \"Trip\" into title f35d876f  (after: 12)  (at: 0.50s)",
+    "14. [Fade in] Fade in f35d876f over 0.4s  (after: 13)  (at: 0.80s)",
+    "15. [Fade out] Fade out f35d876f over 0.5s  (after: 14)  (at: 1.02s)",
+    "16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
+    "17. [Fade in] Fade in e08e0095 over 0.3s  (after: 16)  (at: 0.50s)",
+    "18. [Fade out] Fade out e08e0095 over 0.8s  (after: 17)  (at: 0.72s)",
+    "19. [−2 dB] Set gain of e08e0095 to -2.0 dB  (after: 18)  (at: 0.94s)",
+    "20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)"
+  ],
+  "project": {
+    "audio_tracks": [
+      {
+        "gain_db": 0.0,
+        "muted": false,
+        "name": null
+      },
+      {
+        "gain_db": 0.0,
+        "muted": false,
+        "name": null
+      }
+    ],
+    "clips": [
+      {
+        "duration": 2.0,
+        "gain_db": 0.0,
+        "id": "fada91ed-6c2f-42a6-ac65-e47f311915f2",
+        "kind": "video",
+        "linked": true,
+        "name": "clip-a",
+        "speed": 1.0,
+--- end stdout ---
+
+apply: changed=True undo_steps=1 undo_label='Magic: 剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化' saved=/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.room
+project: 1080x1920 fps=30.0 duration=10.000 clips=12
+  title(s): [('Trip', 0.0, 2.0)]
+  transitions: [('clip-b', {'duration': 0.5, 'kind': 'dissolve'}), ('clip-c', {'duration': 0.5, 'kind': 'dissolve'}), ('clip-a', {'duration': 0.5, 'kind': 'dissolve'}), ('clip-b', {'duration': 0.5, 'kind': 'dissolve'})]
+  music bed(s): [('music', 0.0, 10.0, -2.0)]
+  shots: [('clip-a', 0.0, 2.0), ('clip-b', 2.0, 2.0), ('clip-c', 4.0, 2.0), ('clip-a', 6.0, 2.0), ('clip-b', 8.0, 2.0)]
+  last clip end: 10.000
+## full-export-attempt
+$ /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.room --export /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic-full.mp4 --overwrite --json
+exit=1 (expected any) stdout=0 bytes
+--- stderr ---
+editroom-magic: exporting /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic-full.mp4 …
+editroom-magic: export failed: unsupported for export: clip ecc7f626-a51f-4802-8915-d9067fa1c347: has a transition
+--- end stderr ---
+
+full-project export: see the exit code above; the P1 exporter refuses text clips/transitions (expected until editroom-render lands).
+== 5. exportable prompt: apply, save, export mp4, ffprobe
+## export-apply
+$ /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐' --apply --save /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/export.room --export /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.mp4 --overwrite --json --history-file /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/history.json
+exit=0 (expected zero) stdout=8767 bytes
+--- stderr ---
+editroom-magic: exporting /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.mp4 (11 clips) …
+editroom-magic: exported /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.mp4 (2.09s)
+--- end stderr ---
+--- stdout (first 48 lines) ---
+{
+  "changed": true,
+  "export": {
+    "elapsed_seconds": 2.093464542,
+    "output": {
+      "duration": 10.0,
+      "format": "mov,mp4,m4a,3gp,3g2,mj2",
+      "streams": [
+        {
+          "channels": null,
+          "codec": "h264",
+          "duration": 10.0,
+          "fps": 30.0,
+          "height": 1920,
+          "kind": "video",
+          "sample_rate": null,
+          "width": 1080
+        },
+        {
+          "channels": 2,
+          "codec": "aac",
+          "duration": 10.0,
+          "fps": null,
+          "height": null,
+          "kind": "audio",
+          "sample_rate": 48000,
+          "width": null
+        }
+      ]
+    },
+    "path": "/Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.mp4",
+    "strategy": "reencode:h264_videotoolbox"
+  },
+  "mode": "apply",
+  "preview": [
+    " 1. [Delete] Delete clip-a (4b3f9838), clip-a (7142e4f5), clip-b (6eaf1833), clip-b (f33094e2), clip-c (f63ea068), clip-c (be0c63c3), music (c6e26be3) (leave gap)",
+    " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
+    " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
+    " 4. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 1)  (at: 0.14s)",
+    " 5. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 1)  (at: 0.14s)",
+    " 6. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 1)  (at: 0.14s)",
+    " 7. [Fade out] Fade out de6e0de8 over 0.6s  (after: 6)  (at: 0.64s)",
+    " 8. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
+    " 9. [Fade in] Fade in 11f6d1a9 over 0.3s  (after: 8)  (at: 0.50s)",
+    "10. [Fade out] Fade out 11f6d1a9 over 0.8s  (after: 9)  (at: 0.72s)",
+    "11. [−2 dB] Set gain of 11f6d1a9 to -2.0 dB  (after: 10)  (at: 0.94s)",
+    "12. [Frame] Set frame to 1080×1920  (after: 2, 3, 4, 5, 7, 11)  (at: 1.18s)"
+  ],
+--- end stdout ---
+
+## ffprobe
+$ /opt/homebrew/bin/ffprobe -v error -show_entries format=format_name,duration,size,bit_rate:stream=codec_name,codec_type,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,duration -of default=noprint_wrappers=1 /Volumes/DataExt/tmp/cargo-targets/magic-parity-183a43c9/magic-evidence/magic.mp4
+exit=0 (expected zero) stdout=312 bytes
+--- stdout (first 48 lines) ---
+codec_name=h264
+codec_type=video
+width=1080
+height=1920
+r_frame_rate=30/1
+avg_frame_rate=30/1
+duration=10.000000
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+r_frame_rate=0/0
+avg_frame_rate=0/0
+duration=10.000000
+format_name=mov,mp4,m4a,3gp,3g2,mj2
+duration=10.000000
+size=652410
+bit_rate=521928
+--- end stdout ---
+
+== 6. prompt history
+history entries: 2
+  [local] 剪成 10 秒，竖屏，配乐
+  [local] 剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化
+history looks key-free: True
+MAGIC EVIDENCE OK
