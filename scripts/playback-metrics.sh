@@ -44,6 +44,10 @@ seconds="${PLAYBACK_SECONDS:-10}"
 out_dir="${PLAYBACK_OUT_DIR:-docs/evidence/p2/e2e}"
 log="$out_dir/playback.log"
 json="$out_dir/playback.json"
+# Snapshot the tree state before this run writes anything, so the evidence
+# files themselves are not counted as uncommitted changes.
+head_sha="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+uncommitted="$(git status --porcelain 2>/dev/null | awk '$2 != ".media"' | wc -l | tr -d ' ')"
 mkdir -p "$out_dir"
 : > "$log"
 
@@ -90,8 +94,8 @@ fi
 {
   echo "# P2 playback metrics — $(date '+%Y-%m-%d %H:%M:%S %z')"
   echo "cwd: $repo"
-  echo "git HEAD: $(git rev-parse HEAD)"
-  echo "uncommitted files: $(git status --porcelain 2>/dev/null | awk '$2 != ".media"' | wc -l | tr -d ' ')"
+  echo "git HEAD: $head_sha"
+  echo "uncommitted files: $uncommitted"
   echo "machine: $(sysctl -n hw.model 2>/dev/null || echo unknown) · $(sw_vers -productName 2>/dev/null || echo macOS) $(sw_vers -productVersion 2>/dev/null || echo '') · $(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown) · $(sysctl -n hw.ncpu 2>/dev/null || echo '?') logical CPUs · $(sysctl -n hw.memsize 2>/dev/null | awk '{printf "%.0f GB", $1/1073741824}' || echo '?') RAM"
   echo "toolchain: $(rustc --version) · $(cargo --version | cut -d' ' -f1-2)"
   echo "session lock state: $(lock_state)"
