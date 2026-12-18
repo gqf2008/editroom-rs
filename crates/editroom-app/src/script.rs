@@ -22,6 +22,7 @@
 //! prompt <text> [--apply]         Magic plan (+ Confirm Apply)
 //! magic-apply                     Confirm Apply the planned Magic steps
 //! seek <seconds>                  move the playhead
+//! search <query>                  type a Media search query (SearchIndex)
 //! export-set <field> <value>      export sheet option
 //!                                 (container/shape/height/quality/loudness/range/audio)
 //! export <path>                   composed export with the sheet options
@@ -59,6 +60,7 @@ pub enum ScriptStep {
     Prompt { text: String, apply: bool },
     MagicApply,
     Seek(f64),
+    Search(String),
     ExportSet { field: String, value: String },
     Export(PathBuf),
     Save(PathBuf),
@@ -231,6 +233,10 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 ScriptStep::Prompt { text, apply }
             }
             "magic-apply" => ScriptStep::MagicApply,
+            "search" => {
+                need(2)?;
+                ScriptStep::Search(rest_raw.trim().trim_matches('"').to_string())
+            }
             "seek" => {
                 need(2)?;
                 ScriptStep::Seek(parse_num(&tokens[1], "seconds", line_no)?)
@@ -656,6 +662,7 @@ pub mod runner {
             ScriptStep::Prompt { .. } => "prompt",
             ScriptStep::MagicApply => "magic-apply",
             ScriptStep::Seek(_) => "seek",
+            ScriptStep::Search(_) => "search",
             ScriptStep::ExportSet { .. } => "export-set",
             ScriptStep::Export(_) => "export",
             ScriptStep::Save(_) => "save",
@@ -719,6 +726,10 @@ pub mod runner {
                 ScriptStep::MagicApply => ws.script_magic_apply(),
                 ScriptStep::Seek(t) => {
                     ws.script_seek(*t);
+                    Ok(())
+                }
+                ScriptStep::Search(query) => {
+                    ws.script_search(query);
                     Ok(())
                 }
                 ScriptStep::ExportSet { field, value } => ws.script_export_set(field, value),

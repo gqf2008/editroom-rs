@@ -2884,6 +2884,11 @@ impl Workspace {
         self.backend.with(|backend| backend.seek(t));
     }
 
+    pub(crate) fn script_search(&mut self, query: &str) {
+        self.ui.search = query.to_string();
+        self.backend.with(|backend| backend.set_search(query));
+    }
+
     pub(crate) fn script_export_set(&mut self, field: &str, value: &str) -> Result<(), String> {
         let o = &mut self.ui.export_opts;
         match field {

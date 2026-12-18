@@ -170,45 +170,101 @@ pub(crate) struct LocalHttpEndpoint
  pub fn arm(&mut self, action: PendingAction)
  pub fn backend_choice(&self) -> BackendChoice
  pub fn cancel(&mut self)
+ pub fn cancel(&self)
  pub fn clip(&self, id: ClipId) -> Option<&ClipView>
+ pub fn container_key(&self) -> &'static str
  pub fn discard(&mut self) -> Option<PendingAction>
  pub fn is_audio(self) -> bool
+ pub fn is_cancelled(&self) -> bool
+ pub fn is_finished(&self) -> bool
  pub fn is_headless(&self) -> bool
  pub fn is_open(&self) -> bool
+ pub fn key(self) -> &'static str
+ pub fn label(self) -> &'static str
+ pub fn loudness_value(&self) -> Option<f64>
+ pub fn message(&self) -> String
+ pub fn new() -> Result<Self, String>
  pub fn new() -> Self
  pub fn new(backend: BackendHandle, ui: UiState, cx: &mut Context<Self>) -> Self
  pub fn new(backend: Box<dyn Backend>) -> Self
  pub fn new(editor: Editor) -> Self
  pub fn new(pps: f64, scroll_seconds: f64) -> Self
  pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self
+ pub fn output(&self) -> &Path
  pub fn pending(&self) -> Option<&PendingAction>
+ pub fn poll(&self) -> Vec<PreviewResult>
  pub fn pps(&self, lane_width: f32, duration: f64) -> f64
+ pub fn progress(&self) -> f64
+ pub fn quality_key(&self) -> &'static str
+ pub fn range(self) -> (f64, f64)
  pub fn request(&mut self, action: PendingAction, dirty: bool) -> FlowStep
+ pub fn result(&self) -> Option<&Result<ExportSummary, String>>
  pub fn save(&mut self) -> Option<PendingAction>
  pub fn set_library_width(&mut self, w: f32)
  pub fn set_timeline_height(&mut self, h: f32, window_height: f32)
+ pub fn shape_key(&self) -> &'static str
  pub fn shutdown(&mut self)
+ pub fn shutdown(&self, budget: Duration)
  pub fn shutdown(&self)
  pub fn snapshot(&self) -> WorkspaceView
+ pub fn submit(&self, request: PreviewRequest)
  pub fn take_after_save(&mut self) -> Option<PendingAction>
  pub fn take_for_recovery(&mut self) -> Option<PendingAction>
  pub fn time(&self, x: f32) -> f64
+ pub fn to_request(
  pub fn track_at(&self, y: f32) -> Option<usize>
  pub fn track_top(&self, track: usize) -> f32
  pub fn video_count(&self) -> usize
+ pub fn wait(&self) -> Result<&ExportSummary, &str>
  pub fn with<R>(&self, f: impl FnOnce(&mut dyn Backend) -> R) -> R
  pub fn x(&self, t: f64) -> f32
+ pub struct ScriptRun
+ pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
  pub(crate) fn handle_action(
+ pub(crate) fn handle_key_core(
+ pub(crate) fn inspector_slider_down(
+ pub(crate) fn inspector_wheel_down(
+ pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool)
+ pub(crate) fn lanes_move_core(&mut self, x: Pixels, y: Pixels, _shift: bool, platform: bool)
+ pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels)
  pub(crate) fn on_drop_paths(
+ pub(crate) fn on_inspector_scroll(
  pub(crate) fn on_key_down(
  pub(crate) fn on_lanes_down(
  pub(crate) fn on_lanes_move(
  pub(crate) fn on_lanes_up_out(
  pub(crate) fn on_lanes_up(
+ pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>)
+ pub(crate) fn on_root_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>)
  pub(crate) fn on_ruler_down(
  pub(crate) fn on_ruler_move(
  pub(crate) fn on_ruler_up(
+ pub(crate) fn on_timeline_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
+ pub(crate) fn open_path_core(&mut self, path: &Path)
+ pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool)
+ pub(crate) fn ruler_move_core(&mut self, x: Pixels, platform: bool)
+ pub(crate) fn run_command_core(&mut self, id: &'static str, window: Option<&mut Window>)
  pub(crate) fn run_command(
+ pub(crate) fn script_click_clip(&mut self, index: usize) -> Result<(), String>
+ pub(crate) fn script_click(&mut self, x: f32, y: f32) -> Result<(), String>
+ pub(crate) fn script_command(&mut self, id: &'static str)
+ pub(crate) fn script_drag_clip(&mut self, index: usize, delta: f64) -> Result<(), String>
+ pub(crate) fn script_drag_edge(
+ pub(crate) fn script_drag(&mut self, x1: f32, y1: f32, x2: f32, y2: f32) -> Result<(), String>
+ pub(crate) fn script_export_set(&mut self, field: &str, value: &str) -> Result<(), String>
+ pub(crate) fn script_export(&mut self, path: PathBuf) -> Result<(), String>
+ pub(crate) fn script_grade(&mut self, field: &str, value: f64) -> Result<(), String>
+ pub(crate) fn script_inspector(&mut self, action: InspectorAction)
+ pub(crate) fn script_key(&mut self, keystroke: &gpui::Keystroke)
+ pub(crate) fn script_look(&mut self, name: Option<String>) -> Result<(), String>
+ pub(crate) fn script_magic_apply(&mut self) -> Result<(), String>
+ pub(crate) fn script_magic_prompt(&mut self, prompt: &str, apply: bool) -> Result<(), String>
+ pub(crate) fn script_open(&mut self, path: &Path) -> Result<(), String>
+ pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String>
+ pub(crate) fn script_search(&mut self, query: &str)
+ pub(crate) fn script_seek(&mut self, t: f64)
+ pub(crate) fn script_select(&mut self, index: usize) -> Result<(), String>
+ pub(crate) fn submit_dialog_core(&mut self)
 pub const ALERT: u32
 pub const CURVE_BOX_WIDTH: f32
 pub const DARK: Palette
@@ -217,6 +273,7 @@ pub const DEMO_CLIPS: [DemoClip; 18]
 pub const DEMO_DURATION: f64
 pub const DEMO_TRACKS: [DemoTrack; 4]
 pub const FADE_ROW_HEIGHT: f32
+pub const GRADE_LOOKS: [&str; 8]
 pub const GRID_TILE_HEIGHT: f32
 pub const GRID_TILE_WIDTH: f32
 pub const HAIRLINE_SOLID: u32
@@ -232,6 +289,7 @@ pub const MONO_FALLBACKS: [&str; 5]
 pub const MONO: &str
 pub const MUSIC_CLIP: DemoClip
 pub const PLAY_BUTTON_SIZE: f32
+pub const PREVIEW_MAX_WIDTH: u32
 pub const RANGE_BAR_THICKNESS: f32
 pub const RULER_HEIGHT: f32
 pub const SANS: &str
@@ -259,16 +317,24 @@ pub enum BackendEvent
 pub enum ClipKind
 pub enum DialogKind
 pub enum ExportPhase
+pub enum FadeTarget
 pub enum FlowStep
+pub enum GradeField
 pub enum Hit
 pub enum Icon
+pub enum InspectorAction
 pub enum MiniKeyContent
+pub enum Panel
 pub enum PendingAction
+pub enum ScriptStep
+pub enum SliderAction
 pub enum TextFocus
 pub enum Tool
 pub enum TrackKind
+pub enum TrackSwitchView
 pub enum TrimSide
 pub enum UiAction
+pub enum WheelKind
 pub fn a1_gain_db(index: usize) -> f32
 pub fn action_listener(
 pub fn apply_actions(editor: &mut Editor, args: &Args) -> Result<(), String>
@@ -293,11 +359,13 @@ pub fn hit_clips(timeline: &TimelineView, rects: &[ClipRect], p: LanePoint) -> H
 pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> gpui::Div
 pub fn icon(name: Icon, size: f32, color: gpui::Hsla) -> impl IntoElement
 pub fn ink(alpha: f32) -> Hsla
-pub fn inspector_panel(state: &InspectorState, empty: bool) -> gpui::Div
+pub fn inspector_panel(
 pub fn is_audio(kind: ClipKind) -> bool
+pub fn json_path<'a>(value: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value>
 pub fn label_tracked(text: &str) -> String
 pub fn lanes_content(
 pub fn level_meter(left_on: usize, right_on: usize, total: usize) -> impl IntoElement
+pub fn level_slider_action(field: GradeField) -> SliderAction
 pub fn library_panel(
 pub fn mini_key(content: MiniKeyContent) -> gpui::Div
 pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks>
@@ -308,11 +376,16 @@ pub fn paint_line(
 pub fn paint_line(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pixels)
 pub fn paint_ruler(
 pub fn paint_text(
+pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div
 pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64
 pub fn parse_args_from<I>(args: I) -> Result<Args, String>
 pub fn parse_args() -> Result<Args, String>
+pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String>
 pub fn pill_prominent(text: &'static str) -> gpui::Div
 pub fn preview_panel(
+pub fn preview_spec(mut spec: RenderSpec) -> RenderSpec
+pub fn project_needs_compositing(project: &Project) -> bool
+pub fn render_single(project: &Project, t: f64) -> Result<editroom_render::Frame, String>
 pub fn repo_root() -> PathBuf
 pub fn ruler_step(pps: f64) -> (f64, usize)
 pub fn run_headless(args: &Args) -> i32
@@ -320,7 +393,9 @@ pub fn search_field(text: &str) -> gpui::Div
 pub fn secs(s: f64) -> Duration
 pub fn section_label(text: &'static str, color: Hsla) -> impl IntoElement
 pub fn short_time(t: f64) -> String
+pub fn slider_action_value(action: SliderAction, ratio: f64) -> InspectorAction
 pub fn slider(needle: f32) -> impl IntoElement
+pub fn start(
 pub fn text_action(text: &'static str) -> gpui::Div
 pub fn text_run_len(text: &str) -> usize
 pub fn timecode(t: f64, fps: f64) -> String
@@ -329,40 +404,64 @@ pub fn toggle_chip(text: &'static str, on: bool) -> gpui::Div
 pub fn tool_key(icon: Icon, on: bool) -> gpui::Div
 pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div
 pub fn tracked(text: &str, sep: char) -> String
-pub fn transport_bar(transport: &TransportState, cx: &mut Context<Workspace>) -> gpui::Div
+pub fn transport_bar(
 pub fn v_scroll_canvas(visible: f32, content: f32, scroll: f32) -> impl IntoElement
 pub fn value_box(text: &str, width: f32) -> impl IntoElement
+pub fn value_matches(actual: &serde_json::Value, expected: &str) -> bool
 pub mod demo;
 pub mod editor;
+pub mod export_composed;
 pub mod geometry;
 pub mod handle;
 pub mod lanes;
 pub mod playhead;
+pub mod preview_worker;
 pub mod real;
 pub mod ruler;
+pub mod runner
 pub mod track_header;
 pub struct Args
 pub struct BackendHandle(Arc<Mutex<Box<dyn Backend>>>);
 pub struct CaptureRun
 pub struct ClipView
 pub struct CommandAction
+pub struct ComposedExportJob
 pub struct DemoAsset
 pub struct DemoClip
 pub struct DemoTrack
 pub struct DialogState
 pub struct EditorBackend
+pub struct ExportRequest
+pub struct ExportSummary
+pub struct ExportUiOptions
 pub struct ExportView
+pub struct FadeEditView
+pub struct GradeView
+pub struct InspectorDetail
 pub struct InspectorState
 pub struct LanesContent
 pub struct LibraryItemView
+pub struct MagicView
 pub struct MarkerView
+pub struct MovePreview
 pub struct Palette
+pub struct PlayerStatsView
+pub struct PreviewRequest
+pub struct PreviewResult
+pub struct PreviewWorker
+pub struct RampDetail
 pub struct RealBackend
 pub struct RulerContent
 pub struct SaveAsFlow
+pub struct SearchHitView
+pub struct SearchView
 pub struct ShellGlobal
+pub struct SliderKey
+pub struct TextDetail
 pub struct TimelineView
 pub struct TrackView
+pub struct TransformDetail
+pub struct TransitionDetail
 pub struct TransportState
 pub struct TrimSpec
 pub struct UiState
@@ -387,6 +486,24 @@ pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn inspector_state_for(
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
 pub(crate) fn visible_bar_range(
+pub(super) fn cancel_export(backend: &EditorBackend)
+pub(super) fn command_enabled_map(
+pub(super) fn command_title(
+pub(super) fn composed_preview(
+pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend)
+pub(super) fn export_running(backend: &EditorBackend) -> bool
+pub(super) fn fill_clip_extras(
+pub(super) fn inspector_apply(
+pub(super) fn inspector_detail(
+pub(super) fn magic_apply(backend: &mut EditorBackend) -> Result<(), String>
+pub(super) fn magic_cancel(backend: &mut EditorBackend)
+pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<(), String>
+pub(super) fn player_stats(backend: &EditorBackend) -> Option<PlayerStatsView>
+pub(super) fn refresh_search(
+pub(super) fn relink(
+pub(super) fn script_is_idle(backend: &EditorBackend) -> bool
+pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> serde_json::Value
+pub(super) fn start_export_request(
 
 ## editroom-audio
 

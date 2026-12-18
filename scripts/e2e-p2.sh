@@ -79,6 +79,11 @@ cat > "$script" <<SCRIPT
 # initial project: clip1 (4s V1), clip2 (2s V1), tone (3s A1)
 save $work/base.room
 assert clip_count=3
+search clip1
+assert search.query=clip1
+assert search.degraded=true
+assert search.hit_count=1
+search ""
 shot 01_initial
 select 0
 command snapping
