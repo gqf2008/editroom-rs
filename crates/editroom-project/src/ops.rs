@@ -561,6 +561,16 @@ impl Project {
                 what: "move distance",
             });
         }
+        // The grabbed clip (the first id that names one) decides which kind
+        // of track move: as in the original's drag, the grabbed clip's kind
+        // moves its track group; linked partners on the other kind follow.
+        let Some(primary_kind) = ids
+            .iter()
+            .find_map(|id| self.clip(*id))
+            .map(Clip::track_kind)
+        else {
+            return Ok(0.0);
+        };
         let targets = self.unlocked(&self.linked(ids));
         let originals: Vec<Clip> = self
             .clips
@@ -572,7 +582,6 @@ impl Project {
             return Ok(0.0);
         }
         let target_set: HashSet<ClipId> = targets.iter().copied().collect();
-        let primary_kind = originals[0].track_kind();
         let min_start = originals
             .iter()
             .map(|c| c.start)

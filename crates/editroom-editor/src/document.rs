@@ -865,8 +865,31 @@ impl Editor {
         for clip in clips {
             self.ensure_editable(*clip)?;
         }
+        // The edge's clip and its linked partners trim together unless the
+        // caller already passed the group.
+        let mut group: Vec<ClipId> = Vec::new();
+        for clip in clips {
+            if !group.contains(clip) {
+                group.push(*clip);
+            }
+        }
+        let links: HashSet<ClipId> = group
+            .iter()
+            .filter_map(|id| self.project.clip(*id).and_then(|c| c.link_id))
+            .collect();
+        if !links.is_empty() {
+            for clip in &self.project.clips {
+                if clip.link_id.is_some_and(|l| links.contains(&l))
+                    && !group.contains(&clip.id)
+                    && !self.project.is_locked(clip.track_id)
+                {
+                    group.push(clip.id);
+                }
+            }
+        }
+        let group = group.as_slice();
         self.edit_project(LABEL_STICKY_TRIM, |project| {
-            project.sticky_trim_group(clips, edge == Edge::Head, delta)
+            project.sticky_trim_group(group, edge == Edge::Head, delta)
         })
     }
 

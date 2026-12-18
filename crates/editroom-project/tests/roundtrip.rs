@@ -451,3 +451,34 @@ fn loading_rejects_invalid_dimensions_rate_and_non_finite_numbers() {
         );
     }
 }
+
+#[test]
+fn caption_fixes_read_both_swift_pair_arrays_and_objects() {
+    // Swift's JSONEncoder writes a UUID-keyed dictionary as an unkeyed
+    // alternating key/value array; hand-written files use an object.
+    let base = r#"{"version":1,"project":{"clips":[],"captionFixes":PAYLOAD}}"#;
+    let pair = r#"["BBBBBBBB-B000-4000-8000-000000000001",[{"start":1.5,"text":"hi"}]]"#;
+    let object = r#"{"BBBBBBBB-B000-4000-8000-000000000001":[{"start":1.5,"text":"hi"}]}"#;
+    let from_pair = Project::from_json(&base.replace("PAYLOAD", pair)).expect("pair array reads");
+    let from_object =
+        Project::from_json(&base.replace("PAYLOAD", object)).expect("object map reads");
+    assert_eq!(from_pair.caption_fixes, from_object.caption_fixes);
+    let fixes = from_pair.caption_fixes.as_ref().expect("fixes");
+    let list = fixes.values().next().expect("one file");
+    assert_eq!(list[0].start, 1.5);
+    assert_eq!(list[0].text, "hi");
+    // Writing emits the alternating array form the original reads back.
+    let saved: serde_json::Value =
+        serde_json::from_str(&from_pair.to_json().expect("json")).expect("json");
+    let written = &saved["project"]["captionFixes"];
+    assert!(
+        written.is_array(),
+        "written as Swift's alternating array: {written}"
+    );
+    assert_eq!(
+        written[0], "BBBBBBBB-B000-4000-8000-000000000001",
+        "uppercase uuid key"
+    );
+    let reread = Project::from_json(&from_pair.to_json().expect("json")).expect("re-read");
+    assert_eq!(reread, from_pair, "round trip is lossless");
+}
