@@ -129,7 +129,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let clip_b = PathBuf::from(&media_dir).join("clip-b.mp4");
     if !clip_a.is_file() || !clip_b.is_file() {
         return Err(format!(
-            "missing test media: {} / {} (pass --media-dir)",
+            "missing test media: {} / {} (pass --media-dir, or generate them with scripts/gen-test-media.sh)",
             clip_a.display(),
             clip_b.display()
         )
@@ -247,6 +247,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ffmpeg: Some(ffmpeg.clone()),
         encoder: None,
         container: Container::Mp4,
+        overwrite: true,
+        protected_paths: Vec::new(),
     };
     let cancel = AtomicBool::new(false);
     let mut provider = MediaProvider::new(Some(ffmpeg.clone()));

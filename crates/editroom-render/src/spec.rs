@@ -10,7 +10,8 @@ use std::path::PathBuf;
 
 use crate::blend::BlendMode;
 use crate::color::GradeParams;
-use crate::frame::Rgba;
+use crate::error::{RenderError, Result};
+use crate::frame::{MAX_DIMENSION, Rgba, checked_bgra_len};
 use crate::reframe::FitMode;
 use crate::source::SpeedRamp;
 use crate::text::TextSpec;
@@ -226,16 +227,192 @@ impl RenderSpec {
         end
     }
 
-    /// Number of frames at `fps` for the whole composition (at least 1).
+    /// Number of frames at `fps` for the whole composition. An empty
+    /// timeline (duration <= 0) yields 0 frames; a positive duration yields
+    /// at least one frame.
     pub fn total_frames(&self) -> u64 {
-        let fps = if self.fps > 0.0 { self.fps } else { 30.0 };
-        ((self.duration() * fps).round() as u64).max(1)
+        let duration = self.duration();
+        if !(duration.is_finite() && duration > 0.0) {
+            return 0;
+        }
+        let fps = if self.fps > 0.0 && self.fps.is_finite() {
+            self.fps
+        } else {
+            return 0;
+        };
+        let frames = (duration * fps).round();
+        if !frames.is_finite() {
+            return 0;
+        }
+        if frames >= 1.0 { frames as u64 } else { 1 }
     }
 
     /// Looks up a layer by id.
     pub fn layer(&self, id: &str) -> Option<&RenderLayer> {
         self.layers.iter().find(|layer| layer.id == id)
     }
+}
+
+/// Validates a [`RenderSpec`] before rendering/exporting: finite times,
+/// `start <= end`, non-negative fades, finite transforms, and output
+/// dimensions within the 16384 px / 64 MP frame limits.
+pub fn validate_render_spec(spec: &RenderSpec) -> Result<()> {
+    if checked_bgra_len(spec.width, spec.height).is_none() {
+        return Err(RenderError::InvalidSpec(format!(
+            "output size {}x{} is outside 1..={MAX_DIMENSION} and the {} MP limit",
+            spec.width, spec.height, 64
+        )));
+    }
+    if !(spec.fps > 0.0 && spec.fps.is_finite()) {
+        return Err(RenderError::InvalidSpec(format!("fps is {}", spec.fps)));
+    }
+    if !(spec.duration.is_finite() && spec.duration >= 0.0) {
+        return Err(RenderError::InvalidSpec(format!(
+            "duration is {}",
+            spec.duration
+        )));
+    }
+    if !(spec.background.r.is_finite()
+        && spec.background.g.is_finite()
+        && spec.background.b.is_finite()
+        && spec.background.a.is_finite())
+    {
+        return Err(RenderError::InvalidSpec(
+            "background colour has a non-finite channel".into(),
+        ));
+    }
+    let finite = |name: &str, value: f64, layer: &RenderLayer| -> Result<()> {
+        if value.is_finite() {
+            Ok(())
+        } else {
+            Err(RenderError::InvalidSpec(format!(
+                "layer {} has non-finite {name}: {value}",
+                layer.id
+            )))
+        }
+    };
+    for layer in &spec.layers {
+        finite("start", layer.start, layer)?;
+        finite("duration", layer.duration, layer)?;
+        finite("source_start", layer.source_start, layer)?;
+        finite("speed", layer.speed, layer)?;
+        finite("fade_in", layer.fade_in, layer)?;
+        finite("fade_out", layer.fade_out, layer)?;
+        if layer.duration < 0.0 {
+            return Err(RenderError::InvalidSpec(format!(
+                "layer {} has negative duration {}",
+                layer.id, layer.duration
+            )));
+        }
+        let end = layer.start + layer.duration;
+        if !end.is_finite() || end < layer.start {
+            return Err(RenderError::InvalidSpec(format!(
+                "layer {} has invalid range {}..{}",
+                layer.id, layer.start, end
+            )));
+        }
+        if layer.fade_in < 0.0 || layer.fade_out < 0.0 {
+            return Err(RenderError::InvalidSpec(format!(
+                "layer {} has a negative fade",
+                layer.id
+            )));
+        }
+        if layer.speed < 0.0 {
+            return Err(RenderError::InvalidSpec(format!(
+                "layer {} has negative speed {}",
+                layer.id, layer.speed
+            )));
+        }
+        if let Some(ramp) = &layer.ramp {
+            for (name, value) in [
+                ("ramp.in_from", ramp.in_from),
+                ("ramp.in_to", ramp.in_to),
+                ("ramp.out_from", ramp.out_from),
+                ("ramp.out_to", ramp.out_to),
+                ("ramp.start_speed", ramp.start_speed),
+                ("ramp.end_speed", ramp.end_speed),
+            ] {
+                if !value.is_finite() {
+                    return Err(RenderError::InvalidSpec(format!(
+                        "layer {} has non-finite {name}",
+                        layer.id
+                    )));
+                }
+            }
+            if ramp.start_speed <= 0.0 || ramp.end_speed <= 0.0 {
+                return Err(RenderError::InvalidSpec(format!(
+                    "layer {} has a non-positive ramp speed",
+                    layer.id
+                )));
+            }
+        }
+        if layer.reversed {
+            match layer.source_length {
+                Some(length) if length.is_finite() && length > 0.0 => {}
+                Some(length) => {
+                    return Err(RenderError::InvalidSpec(format!(
+                        "layer {} is reversed with invalid source_length {length}",
+                        layer.id
+                    )));
+                }
+                None => {}
+            }
+        }
+        let tf = layer.transform;
+        for (name, value) in [
+            ("transform.x", tf.x),
+            ("transform.y", tf.y),
+            ("transform.scale", tf.scale),
+            ("transform.rotation", tf.rotation),
+            ("transform.opacity", tf.opacity),
+        ] {
+            if !value.is_finite() {
+                return Err(RenderError::InvalidSpec(format!(
+                    "layer {} has non-finite {name}",
+                    layer.id
+                )));
+            }
+        }
+        if let LayerSource::Text(text) = &layer.source {
+            if !(text.size.is_finite() && text.size > 0.0)
+                || !text.x.is_finite()
+                || !text.y.is_finite()
+                || !text.tracking.is_finite()
+            {
+                return Err(RenderError::InvalidSpec(format!(
+                    "layer {} has invalid text layout values",
+                    layer.id
+                )));
+            }
+            if let Some(outline) = &text.outline
+                && (!outline.width.is_finite() || outline.width < 0.0)
+            {
+                return Err(RenderError::InvalidSpec(format!(
+                    "layer {} has invalid text outline width",
+                    layer.id
+                )));
+            }
+        }
+    }
+    for tr in &spec.transitions {
+        if !tr.start.is_finite() || !tr.end.is_finite() || !tr.spec.duration.is_finite() {
+            return Err(RenderError::InvalidSpec(
+                "transition has a non-finite time or duration".into(),
+            ));
+        }
+        if tr.start > tr.end {
+            return Err(RenderError::InvalidSpec(format!(
+                "transition {} -> {} has start {} after end {}",
+                tr.from, tr.to, tr.start, tr.end
+            )));
+        }
+        if !tr.spec.wipe.softness.is_finite() || tr.spec.duration < 0.0 {
+            return Err(RenderError::InvalidSpec(
+                "transition has an invalid duration or wipe softness".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Options for a composed export.
@@ -248,6 +425,13 @@ pub struct ExportOptions {
     pub encoder: Option<String>,
     /// Container extension: `mp4` or `mov`.
     pub container: Container,
+    /// Replace an existing destination file. `false` (the default) refuses
+    /// to overwrite and leaves the existing file untouched.
+    pub overwrite: bool,
+    /// Extra paths that must never be written over (for example the project
+    /// file, or source media). Media-layer paths are always protected
+    /// automatically.
+    pub protected_paths: Vec<PathBuf>,
 }
 
 impl Default for ExportOptions {
@@ -256,6 +440,8 @@ impl Default for ExportOptions {
             ffmpeg: None,
             encoder: None,
             container: Container::Mp4,
+            overwrite: false,
+            protected_paths: Vec::new(),
         }
     }
 }

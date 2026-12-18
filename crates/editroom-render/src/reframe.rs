@@ -2,7 +2,7 @@
 //! letterbox) or filling and centre-cropping (`fill`), aspect presets
 //! (9:16, 1:1, 16:9, arbitrary `w:h`) and whole-frame reframing.
 
-use crate::frame::{Frame, Rgba};
+use crate::frame::{Frame, MAX_DIMENSION, Rgba, checked_bgra_len};
 
 /// How a source frame is placed in an output frame of a different shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -87,16 +87,27 @@ impl ReframeSpec {
     /// to even numbers (encoders prefer even sizes).
     pub fn size_for_aspect(src_w: u32, src_h: u32, aspect: &str) -> Option<(u32, u32)> {
         let (aw, ah) = parse_aspect(aspect)?;
-        let base = src_w.min(src_h).max(2) as f64;
+        let base = src_w.min(src_h).clamp(2, MAX_DIMENSION) as f64;
         let (w, h) = if aw >= ah {
             (base * aw / ah, base)
         } else {
             (base, base * ah / aw)
         };
-        Some((
-            even((w.round() as u32).max(2)),
-            even((h.round() as u32).max(2)),
-        ))
+        if !w.is_finite() || !h.is_finite() {
+            return None;
+        }
+        // Clamp to the frame bound before casting so huge ratios such as
+        // "1e10:1" saturate at MAX_DIMENSION instead of overflowing.
+        let clamp = |v: f64| -> u32 {
+            if v <= 2.0 {
+                2
+            } else if v >= f64::from(MAX_DIMENSION) {
+                MAX_DIMENSION
+            } else {
+                v.round() as u32
+            }
+        };
+        Some((even(clamp(w)), even(clamp(h))))
     }
 }
 
@@ -117,14 +128,30 @@ pub fn parse_aspect(aspect: &str) -> Option<(f64, f64)> {
 }
 
 fn even(n: u32) -> u32 {
-    if n.is_multiple_of(2) { n } else { n + 1 }
+    let n = n.clamp(2, MAX_DIMENSION);
+    if n.is_multiple_of(2) {
+        n
+    } else {
+        n.saturating_add(1).min(MAX_DIMENSION)
+    }
 }
 
 /// Reframes `src` into an output frame of `spec.width × spec.height`: either
 /// letterboxed on the background or filled and centre-cropped, with bilinear
 /// sampling.
 pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame {
-    let mut out = Frame::filled(spec.width.max(1), spec.height.max(1), spec.background);
+    let Some((width, height)) =
+        checked_bgra_len(spec.width, spec.height).map(|_| (spec.width, spec.height))
+    else {
+        // Invalid output size: return an empty frame rather than allocating
+        // an unbounded buffer or overflowing.
+        return Frame {
+            width: 0,
+            height: 0,
+            data: Vec::new(),
+        };
+    };
+    let mut out = Frame::filled(width, height, spec.background);
     if src.width == 0 || src.height == 0 {
         return out;
     }
@@ -196,6 +223,35 @@ mod tests {
             ReframeSpec::size_for_aspect(1920, 1080, "21:9"),
             Some((2520, 1080))
         );
+    }
+
+    #[test]
+    fn extreme_aspects_are_clamped_and_never_overflow() {
+        // "1e10:1" is finite in f64 but would overflow u32 / allocate huge
+        // frames if cast unchecked.
+        let (w, h) = ReframeSpec::size_for_aspect(1920, 1080, "1e10:1").expect("clamped size");
+        assert_eq!((w, h), (MAX_DIMENSION, 1080));
+        let (w2, h2) = ReframeSpec::size_for_aspect(1920, 1080, "1:1e10").expect("clamped size");
+        assert_eq!((w2, h2), (1080, MAX_DIMENSION));
+        assert!(ReframeSpec::size_for_aspect(1920, 1080, "inf:1").is_none());
+        assert!(ReframeSpec::size_for_aspect(1920, 1080, "0:1").is_none());
+        // All results are even and within bounds.
+        for aspect in ["1e30:1", "1:1e30", "100000:3"] {
+            let (w, h) = ReframeSpec::size_for_aspect(1920, 1080, aspect).expect("size");
+            assert!(
+                w <= MAX_DIMENSION
+                    && h <= MAX_DIMENSION
+                    && w.is_multiple_of(2)
+                    && h.is_multiple_of(2)
+            );
+        }
+        // Reframe with an oversized spec yields an empty frame, not a panic.
+        let src = Frame::filled(4, 4, Rgba::BLACK);
+        let out = reframe(
+            &src,
+            &ReframeSpec::new(u32::MAX, u32::MAX, FitMode::Letterbox),
+        );
+        assert_eq!((out.width, out.height), (0, 0));
     }
 
     #[test]

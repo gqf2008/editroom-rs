@@ -792,9 +792,13 @@ pub(crate) fn new_clip(
  pub fn to_bgra_u8(self) -> [u8; 4]
  pub fn total_frames(&self) -> u64
  pub fn transparent(width: u32, height: u32) -> Frame
+ pub fn try_filled(width: u32, height: u32, color: Rgba) -> Result<Frame, RenderError>
  pub(crate) fn get_or_rasterize(
 pub const MAX_1D_SIZE: usize
 pub const MAX_3D_SIZE: usize
+pub const MAX_CUBE_BYTES: u64
+pub const MAX_DIMENSION: u32
+pub const MAX_PIXELS: usize
 pub enum BlendMode
 pub enum Container
 pub enum FadeCurve
@@ -809,6 +813,7 @@ pub enum WipeDirection
 pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>>
 pub fn available_font_paths() -> Vec<PathBuf>
 pub fn builtin_look_names() -> &'static [&'static str]
+pub fn checked_bgra_len(width: u32, height: u32) -> Option<usize>
 pub fn compare_exported_frame(
 pub fn composite_pixel(base: Rgba, top: Rgba, opacity: f32, mode: BlendMode) -> Rgba
 pub fn container_extension(container: Container) -> &'static str
@@ -841,6 +846,7 @@ pub fn render_spec_from_project(project: &Project) -> Result<RenderSpec>
 pub fn scale_to_fit(src: &Frame, width: u32, height: u32, fit: FitMode) -> Frame
 pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)>
 pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Result<Frame>
+pub fn validate_render_spec(spec: &RenderSpec) -> Result<()>
 pub fn wipe_coverage(
 pub mod alpha;
 pub mod blend;
@@ -902,6 +908,7 @@ pub use spec::
 pub use text::
 pub use transition::
 pub(crate) fn composite_full(base: &mut Frame, top: &Frame, opacity: f32, mode: BlendMode)
+pub(crate) fn decode_frame_with_probe(
 pub(crate) fn layer_fit(layer: &RenderLayer, spec_fit: FitMode) -> FitMode
 pub(crate) struct CachedText
 pub(crate) struct TextCache

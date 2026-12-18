@@ -21,7 +21,7 @@ use crate::lut::CubeLut;
 use crate::project::layer_fit;
 use crate::reframe::fit_placement;
 use crate::source::SourceClock;
-use crate::spec::{LayerSource, RenderLayer, RenderSpec};
+use crate::spec::{LayerSource, RenderLayer, RenderSpec, validate_render_spec};
 use crate::text::TextCache;
 use crate::transition::{TransitionKind, WipeSpec, interval_progress, wipe_coverage};
 
@@ -57,22 +57,30 @@ pub struct Compositor {
     spec: RenderSpec,
     grades: HashMap<String, BakedGrade>,
     text_cache: TextCache,
+    notes: Vec<String>,
 }
 
 impl Compositor {
     /// Validates the spec and loads the `.cube` look files it names.
     pub fn new(spec: RenderSpec) -> Result<Compositor> {
-        if spec.width == 0 || spec.height == 0 {
-            return Err(RenderError::InvalidSpec(format!(
-                "output size is {}x{}",
-                spec.width, spec.height
-            )));
+        validate_render_spec(&spec)?;
+        let mut notes = Vec::new();
+        for layer in &spec.layers {
+            if layer.reversed && layer.source_length.is_none() {
+                notes.push(format!(
+                    "{}: reversed layer has no source_length; time is not mirrored (forward fallback)",
+                    layer.id
+                ));
+            }
         }
-        if !(spec.fps > 0.0 && spec.fps.is_finite()) {
-            return Err(RenderError::InvalidSpec(format!("fps is {}", spec.fps)));
-        }
+        // Only media layers are graded: the original excludes titles and
+        // solids from clip effects/grade (CompositionBuilder.swift:212),
+        // so a solid's or title's grade is ignored.
         let mut cubes = HashMap::new();
         for layer in &spec.layers {
+            if !matches!(layer.source, LayerSource::Media { .. }) {
+                continue;
+            }
             if let Some(look) = &layer.grade.look {
                 if is_builtin_look(look) || cubes.contains_key(look) {
                     continue;
@@ -86,6 +94,9 @@ impl Compositor {
         }
         let mut grades = HashMap::new();
         for layer in &spec.layers {
+            if !matches!(layer.source, LayerSource::Media { .. }) {
+                continue;
+            }
             if layer.grade.changes_pixels() {
                 let cube = layer
                     .grade
@@ -102,7 +113,14 @@ impl Compositor {
             spec,
             grades,
             text_cache: TextCache::default(),
+            notes,
         })
+    }
+
+    /// Non-fatal notes from construction (e.g. a reversed layer without a
+    /// known source length, which falls back to forward time).
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     pub fn spec(&self) -> &RenderSpec {
@@ -126,17 +144,22 @@ impl Compositor {
             if t < range_start || t >= range_end {
                 continue;
             }
-            let mut opacity = layer.transform.opacity.clamp(0.0, 1.0);
-            // The clip's own fades, held at their value in transition lead-in/tail-out.
+            // Fades use min, not a product (original RenderLayer.opacity /
+            // Clip.fadeGain), and are clamped like Clip.clampFades: fade_out
+            // only has the room left after fade_in.
+            let fade_in = layer.fade_in.min(layer.duration.max(0.0));
+            let fade_out = layer.fade_out.min((layer.duration - fade_in).max(0.0));
             let ft = t.clamp(layer.start, layer.end());
-            if layer.fade_in > 0.0 {
-                let progress = ((ft - layer.start) / layer.fade_in) as f32;
-                opacity *= layer.fade_in_curve.apply(progress);
+            let mut fade = 1.0f32;
+            if fade_in > 0.0 {
+                let progress = ((ft - layer.start) / fade_in) as f32;
+                fade = fade.min(layer.fade_in_curve.apply(progress));
             }
-            if layer.fade_out > 0.0 {
-                let progress = ((layer.end() - ft) / layer.fade_out) as f32;
-                opacity *= layer.fade_out_curve.apply(progress);
+            if fade_out > 0.0 {
+                let progress = ((layer.end() - ft) / fade_out) as f32;
+                fade = fade.min(layer.fade_out_curve.apply(progress));
             }
+            let mut opacity = layer.transform.opacity.clamp(0.0, 1.0) * fade.clamp(0.0, 1.0);
 
             let mut wipe: Option<(f32, WipeSpec)> = None;
             let mut hidden = false;
@@ -193,14 +216,9 @@ impl Compositor {
 
             match &layer.source {
                 LayerSource::Solid { color } => {
-                    let filled = match self.grades.get(&layer.id) {
-                        Some(baked) => {
-                            let graded = baked.sample([color.r, color.g, color.b]);
-                            Rgba::new(graded[0], graded[1], graded[2], color.a)
-                        }
-                        None => *color,
-                    };
-                    composite_solid(&mut out, filled, opacity, layer.blend, wipe.as_ref());
+                    // Solids are not graded; they are placed with the same
+                    // fit -> transform -> inverse mapping as media layers.
+                    composite_solid(&mut out, *color, layer, opacity, wipe.as_ref());
                 }
                 LayerSource::Text(text_spec) => {
                     let raster = self.text_cache.get_or_rasterize(text_spec, width, height)?;
@@ -263,23 +281,89 @@ fn layer_bounds(spec: &RenderSpec, layer: &RenderLayer) -> (f64, f64) {
 fn composite_solid(
     out: &mut Frame,
     color: Rgba,
+    layer: &RenderLayer,
     opacity: f32,
-    blend: BlendMode,
     wipe: Option<&(f32, WipeSpec)>,
 ) {
-    let (w, h) = (out.width, out.height);
-    for y in 0..h {
-        for x in 0..w {
+    let (cw, ch) = (out.width as f32, out.height as f32);
+    let tf = layer.transform;
+    if tf.scale.abs() < 1e-6 {
+        return;
+    }
+    let center_x = cw / 2.0;
+    let center_y = ch / 2.0;
+    let offset_x = tf.x * cw;
+    let offset_y = tf.y * ch;
+    let theta = tf.rotation.to_radians();
+    let (sin_t, cos_t) = theta.sin_cos();
+    // A solid fills the canvas rectangle [0, cw] x [0, ch] before the
+    // transform (the original crops a CIImage colour to the canvas frame,
+    // then applies the same transform as media). Forward-transform the
+    // corners for the bounding box, then inverse-map each pixel centre.
+    let to_canvas = |qx: f32, qy: f32| -> (f32, f32) {
+        let dx = qx - center_x;
+        let dy = qy - center_y;
+        let rx = dx * cos_t - dy * sin_t;
+        let ry = dx * sin_t + dy * cos_t;
+        (
+            center_x + rx * tf.scale + offset_x,
+            center_y + ry * tf.scale + offset_y,
+        )
+    };
+    let corners = [
+        to_canvas(0.0, 0.0),
+        to_canvas(cw, 0.0),
+        to_canvas(0.0, ch),
+        to_canvas(cw, ch),
+    ];
+    let min_x = corners
+        .iter()
+        .map(|c| c.0)
+        .fold(f32::INFINITY, f32::min)
+        .floor() as i64;
+    let max_x = corners
+        .iter()
+        .map(|c| c.0)
+        .fold(f32::NEG_INFINITY, f32::max)
+        .ceil() as i64;
+    let min_y = corners
+        .iter()
+        .map(|c| c.1)
+        .fold(f32::INFINITY, f32::min)
+        .floor() as i64;
+    let max_y = corners
+        .iter()
+        .map(|c| c.1)
+        .fold(f32::NEG_INFINITY, f32::max)
+        .ceil() as i64;
+    let x0 = min_x.clamp(0, out.width as i64) as u32;
+    let x1 = max_x.clamp(0, out.width as i64) as u32;
+    let y0 = min_y.clamp(0, out.height as i64) as u32;
+    let y1 = max_y.clamp(0, out.height as i64) as u32;
+    for y in y0..y1 {
+        for x in x0..x1 {
             let coverage = match wipe {
-                Some((p, wipe)) => wipe_coverage(x, y, w, h, *p, wipe),
+                Some((p, wipe)) => wipe_coverage(x, y, out.width, out.height, *p, wipe),
                 None => 1.0,
             };
+            if coverage <= 0.0 {
+                continue;
+            }
+            let px = x as f32 + 0.5 - center_x - offset_x;
+            let py = y as f32 + 0.5 - center_y - offset_y;
+            let rx = (px * cos_t + py * sin_t) / tf.scale;
+            let ry = (-px * sin_t + py * cos_t) / tf.scale;
+            let qx = center_x + rx;
+            let qy = center_y + ry;
+            if qx < 0.0 || qy < 0.0 || qx >= cw || qy >= ch {
+                continue;
+            }
             let a = opacity * coverage;
             if a <= 0.0 {
                 continue;
             }
             let base = out.get(x, y);
-            out.set(x, y, composite_pixel(base, color, a, blend));
+            out.set(x, y, composite_pixel(base, color, a, layer.blend));
         }
     }
 }
@@ -510,9 +594,10 @@ mod tests {
 
     #[test]
     fn text_layer_draws_over_the_canvas() {
-        if crate::text::available_font_paths().is_empty() {
-            return;
-        }
+        assert!(
+            !crate::text::available_font_paths().is_empty(),
+            "no system font found: this test requires a font on the gate machine"
+        );
         let mut spec = RenderSpec::new(320, 180, 30.0);
         let mut text = crate::text::TextSpec::new("Hi");
         text.color = Rgba::new(1.0, 1.0, 1.0, 1.0);
@@ -870,6 +955,243 @@ mod tests {
     }
 
     #[test]
+    fn solid_honours_transform_scale_offset_rotation_and_opacity() {
+        // 40x40 canvas; a red solid scaled 0.5 with x=0.25, y=-0.25 becomes a
+        // 20x20 square centred at (30, 10) → spans x 20..40, y 0..20.
+        let mut spec = RenderSpec::new(40, 40, 30.0);
+        let mut solid = RenderLayer::solid("s", Rgba::new(1.0, 0.0, 0.0, 1.0), 0.0, 1.0);
+        solid.transform = crate::spec::TransformSpec {
+            x: 0.25,
+            y: -0.25,
+            scale: 0.5,
+            rotation: 0.0,
+            opacity: 1.0,
+        };
+        spec.layers.push(solid.clone());
+        let mut comp = Compositor::new(spec).expect("comp");
+        let frame = comp.render_frame(0.5, &mut NoFrames).expect("frame");
+        assert!(
+            close(frame.get(30, 10).r, 1.0),
+            "centre of PiP: {:?}",
+            frame.get(30, 10)
+        );
+        assert!(
+            close(frame.get(22, 2).r, 1.0),
+            "inside near top-left: {:?}",
+            frame.get(22, 2)
+        );
+        assert!(
+            close(frame.get(10, 30).r, 0.0),
+            "outside bottom-left is black: {:?}",
+            frame.get(10, 30)
+        );
+        assert!(
+            close(frame.get(5, 5).r, 0.0),
+            "outside top-left is black: {:?}",
+            frame.get(5, 5)
+        );
+        // Rotation by 90°: the 20x20 square becomes a diamond (its corners
+        // rotated); a point on the original square's edge is now outside or
+        // inside accordingly. Use a 40x10 rectangle scaled 1 rotated 90°.
+        let mut spec = RenderSpec::new(40, 40, 30.0);
+        let mut bar = RenderLayer::solid("bar", Rgba::new(0.0, 0.0, 1.0, 1.0), 0.0, 1.0);
+        bar.transform.scale = 0.5;
+        bar.transform.rotation = 90.0;
+        spec.layers.push(bar);
+        let mut comp = Compositor::new(spec).expect("comp");
+        let frame = comp.render_frame(0.5, &mut NoFrames).expect("frame");
+        // 40x40 canvas scaled 0.5 → 20x20 square centred at (20,20), rotated
+        // 90° is still a 20x20 axis-aligned square → x 10..30, y 10..30.
+        assert!(close(frame.get(20, 20).r, 0.0) && close(frame.get(20, 20).b, 1.0));
+        assert!(close(frame.get(12, 12).b, 1.0), "inside rotated solid");
+        assert!(close(frame.get(2, 2).b, 0.0), "outside rotated solid");
+        // Non-square canvas: 40x20 rotated 90° becomes a 20x40 vertical bar
+        // centred at (20, 10), spanning x 10..30, y -10..30.
+        let mut spec = RenderSpec::new(40, 20, 30.0);
+        let mut bar = RenderLayer::solid("bar", Rgba::new(0.0, 0.0, 1.0, 1.0), 0.0, 1.0);
+        bar.transform.rotation = 90.0;
+        spec.layers.push(bar);
+        let mut comp = Compositor::new(spec).expect("comp");
+        let frame = comp.render_frame(0.5, &mut NoFrames).expect("frame");
+        assert!(
+            close(frame.get(20, 5).b, 1.0),
+            "inside vertical bar above centre: {:?}",
+            frame.get(20, 5)
+        );
+        assert!(close(frame.get(5, 10).b, 0.0), "outside vertical bar left");
+        assert!(
+            close(frame.get(35, 10).b, 0.0),
+            "outside vertical bar right"
+        );
+        // Opacity and transform composition follow the same inverse mapping.
+        let mut spec = RenderSpec::new(40, 40, 30.0);
+        let mut half = RenderLayer::solid("half", Rgba::new(1.0, 1.0, 1.0, 1.0), 0.0, 1.0);
+        half.transform.scale = 0.5;
+        half.transform.opacity = 0.5;
+        spec.layers.push(half);
+        let mut comp = Compositor::new(spec).expect("comp");
+        let frame = comp.render_frame(0.5, &mut NoFrames).expect("frame");
+        assert!(
+            close(frame.get(20, 20).r, 0.5),
+            "centre at 50%: {:?}",
+            frame.get(20, 20)
+        );
+        assert!(close(frame.get(2, 2).r, 0.0), "corner stays background");
+    }
+
+    #[test]
+    fn solid_layers_are_not_graded_while_media_layers_are() {
+        // A solid with a strong grade still renders its raw colour.
+        let mut spec = RenderSpec::new(4, 4, 30.0);
+        let mut solid = RenderLayer::solid("s", Rgba::new(0.5, 0.5, 0.5, 1.0), 0.0, 1.0);
+        solid.grade = GradeParams {
+            exposure: 1.0,
+            ..GradeParams::default()
+        };
+        spec.layers.push(solid);
+        let mut comp = Compositor::new(spec).expect("comp");
+        let frame = comp.render_frame(0.5, &mut NoFrames).expect("frame");
+        assert!(
+            close(frame.get(1, 1).r, 0.5),
+            "solid ungraded: {:?}",
+            frame.get(1, 1)
+        );
+        // A missing .cube look on a solid does not even get loaded (ignored).
+        let mut spec = RenderSpec::new(4, 4, 30.0);
+        let mut solid = RenderLayer::solid("s", Rgba::WHITE, 0.0, 1.0);
+        solid.grade.look = Some("/definitely/missing/solid.cube".into());
+        spec.layers.push(solid);
+        assert!(Compositor::new(spec).is_ok(), "solid look ignored");
+    }
+
+    #[test]
+    fn overlapping_fades_use_min_not_product_and_clamp_like_clamp_fades() {
+        // fade_in = fade_out = 1 on a 1 s clip: at t=0.5 both curves are 0.5;
+        // the original uses min → 0.5 (a product would be 0.25).
+        let mut spec = RenderSpec::new(4, 4, 30.0);
+        let mut layer = RenderLayer::solid("s", Rgba::WHITE, 0.0, 1.0);
+        layer.fade_in = 1.0;
+        layer.fade_out = 1.0;
+        layer.fade_in_curve = FadeCurve::Linear;
+        layer.fade_out_curve = FadeCurve::Linear;
+        spec.layers.push(layer);
+        let mut comp = Compositor::new(spec).expect("comp");
+        let mid = comp
+            .render_frame(0.5, &mut NoFrames)
+            .expect("frame")
+            .get(1, 1);
+        assert!(
+            close(mid.r, 0.5),
+            "min fade at overlap should be 0.5: {mid:?}"
+        );
+        // fade_in longer than the clip: clamped like Clip.clampFades, so
+        // fade_out gets no room and the clip reaches full at its end.
+        let mut spec = RenderSpec::new(4, 4, 30.0);
+        let mut layer = RenderLayer::solid("s", Rgba::WHITE, 0.0, 1.0);
+        layer.fade_in = 5.0;
+        layer.fade_out = 5.0;
+        spec.layers.push(layer);
+        let mut comp = Compositor::new(spec).expect("comp");
+        let end_near = comp
+            .render_frame(0.999, &mut NoFrames)
+            .expect("frame")
+            .get(1, 1);
+        assert!(
+            close(end_near.r, 0.999),
+            "fade_in clamped to duration: {end_near:?}"
+        );
+    }
+
+    #[test]
+    fn validation_rejects_bad_sizes_times_and_transitions() {
+        let base = || {
+            let mut spec = RenderSpec::new(8, 8, 30.0);
+            spec.duration = 1.0;
+            spec.layers
+                .push(RenderLayer::solid("s", Rgba::WHITE, 0.0, 1.0));
+            spec
+        };
+        // Oversized canvas (> 64 MP).
+        let mut spec = RenderSpec::new(10_000, 10_000, 30.0);
+        assert!(matches!(
+            Compositor::new(spec.clone()),
+            Err(RenderError::InvalidSpec(_))
+        ));
+        spec.width = 9;
+        assert!(Compositor::new(spec).is_ok(), "small valid spec accepted");
+        // Non-finite / inverted layer times.
+        for bad in [f64::NAN, f64::INFINITY, -1.0] {
+            let mut spec = base();
+            spec.layers[0].duration = bad;
+            assert!(
+                matches!(Compositor::new(spec), Err(RenderError::InvalidSpec(_))),
+                "duration {bad} must be rejected"
+            );
+        }
+        let mut spec = base();
+        spec.layers[0].start = f64::INFINITY;
+        assert!(matches!(
+            Compositor::new(spec),
+            Err(RenderError::InvalidSpec(_))
+        ));
+        let mut spec = base();
+        spec.layers[0].fade_in = f64::NAN;
+        assert!(matches!(
+            Compositor::new(spec),
+            Err(RenderError::InvalidSpec(_))
+        ));
+        let mut spec = base();
+        spec.layers[0].transform.scale = f32::NAN;
+        assert!(matches!(
+            Compositor::new(spec),
+            Err(RenderError::InvalidSpec(_))
+        ));
+        // Transition start after end.
+        let mut spec = base();
+        spec.layers
+            .push(RenderLayer::solid("t", Rgba::BLACK, 0.0, 1.0));
+        spec.transitions.push(crate::spec::TransitionInstance {
+            from: "s".into(),
+            to: "t".into(),
+            start: 2.0,
+            end: 1.0,
+            spec: TransitionSpec::default(),
+        });
+        assert!(matches!(
+            Compositor::new(spec),
+            Err(RenderError::InvalidSpec(_))
+        ));
+    }
+
+    #[test]
+    fn reversed_layer_without_source_length_records_a_note_and_falls_back_forward() {
+        let mut spec = RenderSpec::new(4, 4, 30.0);
+        let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
+        layer.reversed = true;
+        layer.source_length = None;
+        spec.layers.push(layer);
+        let comp = Compositor::new(spec).expect("comp");
+        assert!(
+            comp.notes()
+                .iter()
+                .any(|n| n.contains("reversed layer has no source_length")),
+            "note recorded: {:?}",
+            comp.notes()
+        );
+        let mut comp = comp;
+        let mut asked = Vec::new();
+        let mut provider = |_layer: &RenderLayer, t: f64| {
+            asked.push(t);
+            Some(Frame::filled(4, 4, Rgba::BLACK))
+        };
+        let _ = comp.render_frame(0.25, &mut provider).expect("frame");
+        assert!(
+            (asked[0] - 0.25).abs() < 1e-9,
+            "forward fallback at 0.25: {asked:?}"
+        );
+    }
+
+    #[test]
     fn invalid_specs_and_missing_luts_are_rejected() {
         let mut spec = RenderSpec::new(0, 4, 30.0);
         assert!(matches!(
@@ -883,7 +1205,7 @@ mod tests {
             Err(RenderError::InvalidSpec(_))
         ));
         spec.fps = 30.0;
-        let mut layer = RenderLayer::solid("s", Rgba::WHITE, 0.0, 1.0);
+        let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
         layer.grade.look = Some("/definitely/missing/file.cube".into());
         spec.layers.push(layer);
         assert!(matches!(

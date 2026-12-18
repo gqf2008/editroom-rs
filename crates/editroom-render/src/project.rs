@@ -18,7 +18,9 @@ use crate::error::{RenderError, Result};
 use crate::frame::Rgba;
 use crate::reframe::FitMode;
 use crate::source::SpeedRamp;
-use crate::spec::{LayerSource, RenderLayer, RenderSpec, TransformSpec, TransitionInstance};
+use crate::spec::{
+    LayerSource, RenderLayer, RenderSpec, TransformSpec, TransitionInstance, validate_render_spec,
+};
 use crate::text::{TextAlign, TextOutline, TextShadow, TextSpec};
 use crate::transition::{FadeCurve, TransitionKind, TransitionSpec, WipeDirection, WipeSpec};
 
@@ -88,6 +90,7 @@ pub fn render_spec_from_project(project: &Project) -> Result<RenderSpec> {
             });
         }
     }
+    validate_render_spec(&spec)?;
     Ok(spec)
 }
 
@@ -114,8 +117,20 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let ramp = parse_ramp(other.get("ramp"));
-    let grade = parse_grade(other.get("grade"));
-    let (transform, blend) = parse_transform_and_blend(other);
+    // Titles have no grade, transform or blend in the original
+    // (`TimelineCompositor.swift`: effects = video || image || solid, titles
+    // have no effects and their placement is the TextStyle x/y).
+    let is_title = clip.kind == ClipKind::Text;
+    let grade = if is_title {
+        GradeParams::default()
+    } else {
+        parse_grade(other.get("grade"))
+    };
+    let (transform, blend) = if is_title {
+        (TransformSpec::default(), BlendMode::Normal)
+    } else {
+        parse_transform_and_blend(other)
+    };
     let fade_in_curve = other
         .get("fadeInCurve")
         .and_then(Value::as_str)
@@ -147,8 +162,12 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
         transform,
         blend,
         fit: None,
-        fade_in: clip.fade_in,
-        fade_out: clip.fade_out,
+        // Clip.clampFades: fade_in <= duration, fade_out <= duration - fade_in.
+        fade_in: clip.fade_in.clamp(0.0, clip.duration.max(0.0)),
+        fade_out: clip.fade_out.clamp(
+            0.0,
+            (clip.duration - clip.fade_in.clamp(0.0, clip.duration.max(0.0))).max(0.0),
+        ),
         fade_in_curve,
         fade_out_curve,
     })
@@ -325,6 +344,9 @@ fn parse_transform_and_blend(
         if let Some(v) = tf.get("opacity").and_then(Value::as_f64) {
             transform.opacity = (v as f32).clamp(0.0, 1.0);
         }
+        // Keyframed ClipTransform fields (zoom / xMove / yMove) are not
+        // modelled by TransformSpec; they are reported as unverified in
+        // docs/evidence/p2/render/REPORT.md.
     }
     let mut blend = BlendMode::Normal;
     if let Some(b) = other.get("blend") {
@@ -659,8 +681,28 @@ mod tests {
                 "tracking":5
             }),
         );
+        // Blend/transform on a title are ignored (original: titles have no
+        // effects/transform; only the text placement applies).
+        title.other.insert(
+            "blend".into(),
+            serde_json::json!({"on":true,"mode":"screen","opacity":40}),
+        );
+        title.other.insert(
+            "transform".into(),
+            serde_json::json!({"scale":0.5,"x":0.2,"y":-0.2}),
+        );
         project.clips.push(title);
         let spec = render_spec_from_project(&project).expect("spec");
+        assert_eq!(
+            spec.layers[0].blend,
+            BlendMode::Normal,
+            "title ignores blend"
+        );
+        assert_eq!(
+            spec.layers[0].transform,
+            TransformSpec::default(),
+            "title ignores transform"
+        );
         match &spec.layers[0].source {
             LayerSource::Text(text) => {
                 assert_eq!(text.text, "Hello 你好");
@@ -805,5 +847,38 @@ mod tests {
         assert_eq!(spec.layers[0].grade.exposure, 0.25);
         assert_eq!(spec.layers[0].grade.look.as_deref(), Some("Golden hour"));
         assert_eq!(spec.layers[0].transform.scale, 0.5);
+    }
+    #[test]
+    fn adapter_rejects_oversized_project_and_clamps_fades_like_clamp_fades() {
+        let (mut project, _track) = base_project();
+        project.width = 100_000;
+        project.height = 100_000;
+        let err = render_spec_from_project(&project).expect_err("oversized project");
+        assert!(matches!(err, RenderError::InvalidSpec(_)), "{err}");
+
+        let (mut project, track) = base_project();
+        let mut text = clip_on(track, ClipKind::Text, 0.0, 1.0, None);
+        text.fade_in = 0.8;
+        text.fade_out = 0.8;
+        project.clips.push(text);
+        let spec = render_spec_from_project(&project).expect("spec");
+        let layer = &spec.layers[0];
+        assert!((layer.fade_in - 0.8).abs() < 1e-9);
+        // clampFades leaves only duration - fade_in for fade_out (0.2).
+        assert!(
+            (layer.fade_out - 0.2).abs() < 1e-9,
+            "fade_out {}",
+            layer.fade_out
+        );
+
+        // Non-finite clip times are rejected instead of reaching render.
+        let (mut project, track) = base_project();
+        let mut bad = clip_on(track, ClipKind::Solid, 0.0, 1.0, None);
+        bad.duration = f64::NAN;
+        project.clips.push(bad);
+        assert!(matches!(
+            render_spec_from_project(&project),
+            Err(RenderError::InvalidSpec(_))
+        ));
     }
 }

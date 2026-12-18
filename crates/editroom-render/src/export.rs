@@ -5,33 +5,43 @@
 //! Process discipline, as `editroom-export` does it:
 //! - the output is written to a fresh temporary file beside the destination
 //!   and renamed over the destination only after ffmpeg exits 0 (atomic on
-//!   the same filesystem); a failed or cancelled run removes the temporary
-//!   and leaves an existing destination untouched;
+//!   the same filesystem); a failed, cancelled or panicking run removes the
+//!   temporary and leaves an existing destination untouched;
+//! - an existing destination is refused unless [`ExportOptions::overwrite`]
+//!   is set, and the output may never equal an input media path, a
+//!   protected path (e.g. the project file), or the destination itself is
+//!   checked before anything is spawned;
 //! - cancellation is checked before every frame and the child is killed and
-//!   reaped on abort;
+//!   reaped on abort (a drop guard also kills and reaps on panic, including a
+//!   panic inside the progress callback);
 //! - ffmpeg's stderr is drained on its own thread so a chatty encoder cannot
 //!   wedge the pipe; the error message carries what ffmpeg said.
 //!
-//! Encoder selection mirrors `editroom-export`'s strategy without touching
-//! that crate's private helpers (see the delivery report's reuse section):
-//! `h264_videotoolbox` on macOS when the installed ffmpeg advertises it,
-//! then `libopenh264` (LGPL), and only as a last resort `libx264` (the same
-//! fallback order `crates/editroom-export/src/plan.rs:537–563` uses). The
-//! crate never links FFmpeg or any encoder itself; ffmpeg is a subprocess.
+//! Encoder selection: `editroom-export`'s private helper picks
+//! `h264_videotoolbox` then `libx264` (`plan.rs:537–563`); this crate mirrors
+//! that preference but inserts LGPL `libopenh264` before the GPL `libx264`
+//! fallback: `h264_videotoolbox` → `libopenh264` → `libx264`. The crate never
+//! links FFmpeg or any encoder itself; ffmpeg is a subprocess.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::compositor::{Compositor, FrameProvider};
 use crate::error::{RenderError, Result};
 use crate::frame::{Frame, mean_abs_diff};
-use crate::spec::{Container, ExportOptions, ExportProgress, ExportReport, RenderSpec};
+use crate::spec::{
+    Container, ExportOptions, ExportProgress, ExportReport, LayerSource, RenderSpec,
+    validate_render_spec,
+};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Timeout for the `ffmpeg -encoders` capability query.
+const ENCODER_QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The timeline time sampled for output frame `index`: `index / fps` plus
 /// the original compositor's 0.1 ms nudge (`TimelineCompositor.swift:249`,
@@ -40,22 +50,86 @@ pub fn frame_time(index: u64, fps: f64) -> f64 {
     index as f64 / fps + 1e-4
 }
 
-/// Lists the encoders the given ffmpeg has (first word of each `-encoders`
-/// line after the flag field).
-pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>> {
-    let output = Command::new(ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .output()
-        .map_err(|e| RenderError::Export(format!("running {}: {e}", ffmpeg.display())))?;
-    if !output.status.success() {
+/// Runs a command with piped stdout/stderr and a timeout; on timeout the
+/// child is killed and reaped and an [`RenderError::Export`] naming the
+/// program is returned. Used for short capability queries (`-encoders`) so a
+/// hung helper can never block an export forever.
+fn run_with_timeout(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| RenderError::Export(format!("running {}: {e}", program.display())))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_thread = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let stderr_thread = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if started.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_thread.join();
+                    let _ = stderr_thread.join();
+                    return Err(RenderError::Export(format!(
+                        "{} {} timed out after {:.1}s",
+                        program.display(),
+                        args.join(" "),
+                        timeout.as_secs_f64()
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_thread.join();
+                let _ = stderr_thread.join();
+                return Err(RenderError::Export(format!(
+                    "waiting for {}: {error}",
+                    program.display()
+                )));
+            }
+        }
+    };
+    let stdout = stdout_thread.join().unwrap_or_default();
+    let stderr = stderr_thread.join().unwrap_or_default();
+    Ok((status, stdout, stderr))
+}
+
+fn query_encoders(ffmpeg: &Path, timeout: Duration) -> Result<Vec<String>> {
+    let (status, stdout, stderr) =
+        run_with_timeout(ffmpeg, &["-hide_banner", "-encoders"], timeout)?;
+    if !status.success() {
         return Err(RenderError::Export(format!(
             "{} -encoders failed: {}",
             ffmpeg.display(),
-            String::from_utf8_lossy(&output.stderr).trim_end()
+            String::from_utf8_lossy(&stderr).trim_end()
         )));
     }
     let mut names = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    for line in String::from_utf8_lossy(&stdout).lines() {
         let mut fields = line.split_whitespace();
         if let (Some(flags), Some(name)) = (fields.next(), fields.next())
             && flags.len() == 6
@@ -65,6 +139,12 @@ pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(names)
+}
+
+/// Lists the encoders the given ffmpeg has (first word of each `-encoders`
+/// line after the flag field), bounded by a timeout.
+pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>> {
+    query_encoders(ffmpeg, ENCODER_QUERY_TIMEOUT)
 }
 
 /// The encoder arguments for one encoder name.
@@ -171,6 +251,40 @@ impl Drop for TempGuard {
     }
 }
 
+/// Child guard: kills and reaps the ffmpeg child if it is still running
+/// when dropped (error paths, early returns, or a panic in the progress
+/// callback).
+struct ChildGuard {
+    child: Option<Child>,
+}
+
+impl ChildGuard {
+    fn new(child: Child) -> ChildGuard {
+        ChildGuard { child: Some(child) }
+    }
+
+    fn child_mut(&mut self) -> &mut Child {
+        self.child.as_mut().expect("child present until disarmed")
+    }
+
+    fn kill_and_reap(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn disarm(&mut self) -> Child {
+        self.child.take().expect("child present until disarmed")
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        self.kill_and_reap();
+    }
+}
+
 fn temp_output_path(output: &Path, container: Container) -> PathBuf {
     let parent = output.parent().unwrap_or_else(|| Path::new("."));
     let name = output
@@ -187,19 +301,32 @@ fn temp_output_path(output: &Path, container: Container) -> PathBuf {
     ))
 }
 
-fn kill_and_reap(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+fn absolute(path: &Path) -> Option<PathBuf> {
+    std::path::absolute(path).ok()
 }
 
-/// Composes and exports `spec` to `output`. The container extension should
-/// match `options.container` (mp4/mov); ffmpeg infers it from the temp
-/// path's extension, so the temp name keeps the destination extension. See
-/// [`temp_output_path`].
+/// Whether two paths name the same file, comparing canonical paths when both
+/// exist and absolute paths otherwise.
+fn paths_same(a: &Path, b: &Path) -> bool {
+    if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        return ca == cb;
+    }
+    match (absolute(a), absolute(b)) {
+        (Some(aa), Some(bb)) => aa == bb,
+        _ => a == b,
+    }
+}
+
+/// Composes and exports `spec` to `output`.
 ///
 /// `on_progress` runs on the calling thread after each frame is written.
 /// When `cancel` becomes true the export stops, the child is killed and the
 /// temporary output removed, returning [`RenderError::Cancelled`].
+/// Preconditions checked before spawning ffmpeg:
+/// - the spec validates (finite times, output size within 16384 px / 64 MP);
+/// - the timeline is not empty (`total_frames > 0`);
+/// - `output` is not an input media file, a protected path, or an existing
+///   file when `options.overwrite` is false.
 pub fn export_composed(
     spec: &RenderSpec,
     provider: &mut dyn FrameProvider,
@@ -210,6 +337,13 @@ pub fn export_composed(
 ) -> Result<ExportReport> {
     if cancel.load(Ordering::SeqCst) {
         return Err(RenderError::Cancelled);
+    }
+    validate_render_spec(spec)?;
+    let total_frames = spec.total_frames();
+    if total_frames == 0 {
+        return Err(RenderError::InvalidSpec(
+            "timeline is empty (duration <= 0); nothing to export".into(),
+        ));
     }
     let ffmpeg = match &options.ffmpeg {
         Some(path) => path.clone(),
@@ -226,13 +360,42 @@ pub fn export_composed(
             ffmpeg.display()
         )));
     }
+    let output_abs = absolute(output).ok_or_else(|| {
+        RenderError::Export(format!("cannot resolve output path {}", output.display()))
+    })?;
+
+    // Refuse to write over any input media or protected file (project file).
+    for layer in &spec.layers {
+        if let LayerSource::Media { path } = &layer.source
+            && !path.is_empty()
+            && paths_same(&output_abs, Path::new(path))
+        {
+            return Err(RenderError::Export(format!(
+                "refusing to overwrite input media {} with the export output",
+                path
+            )));
+        }
+    }
+    for protected in &options.protected_paths {
+        if paths_same(&output_abs, protected) {
+            return Err(RenderError::Export(format!(
+                "refusing to overwrite protected file {} with the export output",
+                protected.display()
+            )));
+        }
+    }
+    if output_abs.exists() && !options.overwrite {
+        return Err(RenderError::Export(format!(
+            "output {} already exists (set overwrite to replace it)",
+            output_abs.display()
+        )));
+    }
+
     let mut compositor = Compositor::new(spec.clone())?;
     let (encoder, enc_args) = select_encoder(&ffmpeg, options.encoder.as_deref())?;
     let fps = spec.fps;
-    let total_frames = spec.total_frames();
     let duration = total_frames as f64 / fps;
 
-    let output_abs = std::path::absolute(output).map_err(RenderError::Io)?;
     let temp = temp_output_path(&output_abs, options.container);
     let mut temp_guard = TempGuard::new(temp.clone());
 
@@ -250,11 +413,12 @@ pub fn export_composed(
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     let started = Instant::now();
-    let mut child = command
+    let child = command
         .spawn()
         .map_err(|e| RenderError::Export(format!("spawning {}: {e}", ffmpeg.display())))?;
+    let mut child_guard = ChildGuard::new(child);
 
-    let stderr_pipe = child.stderr.take();
+    let stderr_pipe = child_guard.child_mut().stderr.take();
     let stderr_thread = std::thread::spawn(move || {
         let mut buffer = Vec::new();
         if let Some(mut pipe) = stderr_pipe {
@@ -262,10 +426,10 @@ pub fn export_composed(
         }
         buffer
     });
-    let mut stdin = match child.stdin.take() {
+    let mut stdin = match child_guard.child_mut().stdin.take() {
         Some(stdin) => stdin,
         None => {
-            kill_and_reap(&mut child);
+            drop(stderr_thread);
             return Err(RenderError::Export("ffmpeg stdin was not piped".into()));
         }
     };
@@ -274,7 +438,7 @@ pub fn export_composed(
     for index in 0..total_frames {
         if cancel.load(Ordering::SeqCst) {
             drop(stdin);
-            kill_and_reap(&mut child);
+            child_guard.kill_and_reap();
             let _ = stderr_thread.join();
             return Err(RenderError::Cancelled);
         }
@@ -283,14 +447,14 @@ pub fn export_composed(
             Ok(frame) => frame,
             Err(error) => {
                 drop(stdin);
-                kill_and_reap(&mut child);
+                child_guard.kill_and_reap();
                 let _ = stderr_thread.join();
                 return Err(error);
             }
         };
         if frame.width != spec.width || frame.height != spec.height {
             drop(stdin);
-            kill_and_reap(&mut child);
+            child_guard.kill_and_reap();
             let _ = stderr_thread.join();
             return Err(RenderError::Export(format!(
                 "compositor returned {}x{} for a {}x{} export",
@@ -299,7 +463,7 @@ pub fn export_composed(
         }
         if let Err(error) = stdin.write_all(&frame.data) {
             drop(stdin);
-            let _ = child.wait();
+            child_guard.kill_and_reap();
             let stderr = stderr_thread.join().unwrap_or_default();
             let message = String::from_utf8_lossy(&stderr).trim_end().to_string();
             return Err(RenderError::Export(format!(
@@ -314,6 +478,7 @@ pub fn export_composed(
         });
     }
     drop(stdin);
+    let mut child = child_guard.disarm();
     let status = child
         .wait()
         .map_err(|e| RenderError::Export(format!("waiting for ffmpeg: {e}")))?;
@@ -401,11 +566,32 @@ pub fn container_extension(container: Container) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compositor::NoFrames;
     use crate::frame::Rgba;
-    use crate::spec::{ExportOptions, RenderLayer, RenderSpec};
+    use crate::spec::RenderLayer;
 
-    fn have_ffmpeg() -> Option<PathBuf> {
+    fn require_ffmpeg() -> PathBuf {
         editroom_export::locate_ffmpeg()
+            .expect("ffmpeg not found: export tests require ffmpeg on the gate machine")
+    }
+
+    fn options_for(ffmpeg: &Path) -> ExportOptions {
+        ExportOptions {
+            ffmpeg: Some(ffmpeg.to_path_buf()),
+            encoder: None,
+            container: Container::Mp4,
+            overwrite: false,
+            protected_paths: Vec::new(),
+        }
+    }
+
+    fn tiny_spec() -> RenderSpec {
+        let mut spec = RenderSpec::new(64, 48, 10.0);
+        spec.duration = 0.5;
+        let mut layer = RenderLayer::solid("s", Rgba::new(1.0, 0.2, 0.1, 1.0), 0.0, 0.5);
+        layer.transform.opacity = 1.0;
+        spec.layers.push(layer);
+        spec
     }
 
     #[test]
@@ -416,10 +602,7 @@ mod tests {
 
     #[test]
     fn encoder_selection_prefers_videotoolbox_and_honours_explicit_choice() {
-        let Some(ffmpeg) = have_ffmpeg() else {
-            eprintln!("skipping encoder selection test: ffmpeg not found");
-            return;
-        };
+        let ffmpeg = require_ffmpeg();
         let available = available_encoders(&ffmpeg).expect("encoders");
         let (name, args) = select_encoder(&ffmpeg, None).expect("auto encoder");
         let expected = ["h264_videotoolbox", "libopenh264", "libx264"]
@@ -436,34 +619,44 @@ mod tests {
         assert!(select_encoder(&ffmpeg, Some("not_a_real_encoder")).is_err());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn encoder_query_times_out_and_reaps_the_child() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-render-enc-timeout-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let script = dir.join("slow-ffmpeg");
+        std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").expect("write script");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let started = Instant::now();
+        let err = query_encoders(&script, Duration::from_millis(200)).expect_err("must time out");
+        assert!(err.to_string().contains("timed out"), "{err}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "timeout was bounded"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn export_writes_a_playable_mp4_atomically_with_progress_and_cancellation() {
-        let Some(ffmpeg) = have_ffmpeg() else {
-            eprintln!("skipping export test: ffmpeg not found");
-            return;
-        };
+        let ffmpeg = require_ffmpeg();
         let dir =
             std::env::temp_dir().join(format!("editroom-render-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp dir");
         let out = dir.join("out.mp4");
         let _ = std::fs::remove_file(&out);
 
-        let mut spec = RenderSpec::new(64, 48, 10.0);
-        spec.duration = 0.5;
-        let mut layer = RenderLayer::solid("s", Rgba::new(1.0, 0.2, 0.1, 1.0), 0.0, 0.5);
-        layer.transform.opacity = 1.0;
-        spec.layers.push(layer);
-
-        let options = ExportOptions {
-            ffmpeg: Some(ffmpeg.clone()),
-            encoder: None,
-            container: Container::Mp4,
-        };
+        let spec = tiny_spec();
+        let options = options_for(&ffmpeg);
         let cancel = AtomicBool::new(false);
         let mut progress = Vec::new();
         let report = export_composed(
             &spec,
-            &mut crate::compositor::NoFrames,
+            &mut NoFrames,
             &out,
             &options,
             &mut |p| progress.push(p),
@@ -502,7 +695,7 @@ mod tests {
         let cancel = AtomicBool::new(true);
         let err = export_composed(
             &spec,
-            &mut crate::compositor::NoFrames,
+            &mut NoFrames,
             &cancelled_out,
             &options,
             &mut |_| {},
@@ -517,7 +710,7 @@ mod tests {
         let mut count = 0;
         let err = export_composed(
             &spec,
-            &mut crate::compositor::NoFrames,
+            &mut NoFrames,
             &cancelled_out,
             &options,
             &mut |_| {
@@ -546,16 +739,148 @@ mod tests {
     }
 
     #[test]
+    fn existing_output_is_refused_unless_overwrite_is_set() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-render-overwrite-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let out = dir.join("existing.mp4");
+        std::fs::write(&out, b"sentinel bytes").expect("seed target");
+        let spec = tiny_spec();
+        let cancel = AtomicBool::new(false);
+        let mut options = options_for(&ffmpeg);
+        let err = export_composed(&spec, &mut NoFrames, &out, &options, &mut |_| {}, &cancel)
+            .expect_err("must refuse existing target");
+        assert!(err.to_string().contains("already exists"), "{err}");
+        assert_eq!(std::fs::read(&out).expect("still there"), b"sentinel bytes");
+        // With overwrite the destination is replaced by a real mp4.
+        options.overwrite = true;
+        let report = export_composed(&spec, &mut NoFrames, &out, &options, &mut |_| {}, &cancel)
+            .expect("overwrite succeeds");
+        assert_eq!(report.frames, 5);
+        assert_ne!(std::fs::read(&out).expect("replaced"), b"sentinel bytes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn output_may_not_equal_input_media_or_protected_paths() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-render-protect-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let source = dir.join("clip.mp4");
+        std::fs::write(&source, b"source").expect("seed source");
+        let mut spec = RenderSpec::new(64, 48, 10.0);
+        spec.duration = 0.2;
+        spec.layers.push(RenderLayer::media(
+            "m",
+            source.to_string_lossy().into_owned(),
+            0.0,
+            0.2,
+        ));
+        let cancel = AtomicBool::new(false);
+        let mut options = options_for(&ffmpeg);
+        options.overwrite = true;
+        let err = export_composed(
+            &spec,
+            &mut NoFrames,
+            &source,
+            &options,
+            &mut |_| {},
+            &cancel,
+        )
+        .expect_err("output == input media must be refused");
+        assert!(err.to_string().contains("input media"), "{err}");
+        assert_eq!(std::fs::read(&source).expect("source intact"), b"source");
+
+        // A protected path (e.g. the project file) is refused too.
+        let project = dir.join("show.room");
+        std::fs::write(&project, b"project").expect("seed project");
+        options.protected_paths = vec![project.clone()];
+        let err = export_composed(
+            &tiny_spec(),
+            &mut NoFrames,
+            &project,
+            &options,
+            &mut |_| {},
+            &cancel,
+        )
+        .expect_err("protected path must be refused");
+        assert!(err.to_string().contains("protected file"), "{err}");
+        assert_eq!(std::fs::read(&project).expect("project intact"), b"project");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_timeline_is_refused_instead_of_exporting_one_frame() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-render-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let spec = RenderSpec::new(64, 48, 30.0);
+        assert_eq!(spec.total_frames(), 0, "empty timeline has zero frames");
+        let out = dir.join("empty.mp4");
+        let cancel = AtomicBool::new(false);
+        let err = export_composed(
+            &spec,
+            &mut NoFrames,
+            &out,
+            &options_for(&ffmpeg),
+            &mut |_| {},
+            &cancel,
+        )
+        .expect_err("empty timeline must be rejected");
+        assert!(matches!(err, RenderError::InvalidSpec(_)), "{err}");
+        assert!(!out.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn progress_panic_still_kills_and_reaps_and_cleans_temp_files() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-render-panic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let out = dir.join("panic.mp4");
+        let spec = tiny_spec();
+        let cancel = AtomicBool::new(false);
+        let options = options_for(&ffmpeg);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            export_composed(
+                &spec,
+                &mut NoFrames,
+                &out,
+                &options,
+                &mut |_| {
+                    panic!("progress callback exploded");
+                },
+                &cancel,
+            )
+        }));
+        assert!(result.is_err(), "panic should propagate");
+        assert!(!out.exists(), "no destination on panic");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files after panic: {leftovers:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn exported_frame_matches_direct_composition_within_threshold() {
-        let Some(ffmpeg) = have_ffmpeg() else {
-            eprintln!("skipping export pixel compare test: ffmpeg not found");
-            return;
-        };
+        let ffmpeg = require_ffmpeg();
         let dir =
             std::env::temp_dir().join(format!("editroom-render-compare-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp dir");
         let out = dir.join("compare.mp4");
-        // A static two-colour split so the lossy H.264 encode still stays close.
+        // A blue base with a centred half-size red solid: the solid's
+        // transform must actually place the red rectangle (scale 0.5), not
+        // wash the whole frame.
         let mut spec = RenderSpec::new(64, 48, 10.0);
         spec.duration = 0.3;
         spec.layers.push(RenderLayer::solid(
@@ -567,27 +892,34 @@ mod tests {
         let mut mid = RenderLayer::solid("mid", Rgba::new(0.8, 0.2, 0.2, 1.0), 0.0, 0.3);
         mid.transform.scale = 0.5;
         spec.layers.push(mid);
-        let options = ExportOptions {
-            ffmpeg: Some(ffmpeg.clone()),
-            encoder: None,
-            container: Container::Mp4,
-        };
-        let cancel = AtomicBool::new(false);
-        let report = export_composed(
-            &spec,
-            &mut crate::compositor::NoFrames,
-            &out,
-            &options,
-            &mut |_| {},
-            &cancel,
-        )
-        .expect("export");
-        assert_eq!(report.frames, 3);
-        // Direct composition at t=0.0001 (the first exported frame's time).
+        // Direct pixels first: centre is the red solid, corners are blue base.
         let mut comp = Compositor::new(spec.clone()).expect("comp");
         let direct = comp
-            .render_frame(frame_time(0, 10.0), &mut crate::compositor::NoFrames)
+            .render_frame(frame_time(0, 10.0), &mut NoFrames)
             .expect("direct frame");
+        let centre = direct.get(32, 24);
+        let corner = direct.get(2, 2);
+        assert!(
+            (centre.r - 0.8).abs() < 0.02
+                && (centre.g - 0.2).abs() < 0.02
+                && (centre.b - 0.2).abs() < 0.02,
+            "centre must be the scaled red solid: {centre:?}"
+        );
+        assert!(
+            (corner.r - 0.2).abs() < 0.02
+                && (corner.g - 0.4).abs() < 0.02
+                && (corner.b - 0.8).abs() < 0.02,
+            "corner must be the blue base outside the solid: {corner:?}"
+        );
+        // Boundary pixel just inside/outside the 32x24 rectangle at 16..48 x 12..36.
+        assert!(direct.get(18, 14).r > 0.7, "inside solid near corner");
+        assert!(direct.get(14, 10).b > 0.7, "outside solid near corner");
+
+        let options = options_for(&ffmpeg);
+        let cancel = AtomicBool::new(false);
+        let report = export_composed(&spec, &mut NoFrames, &out, &options, &mut |_| {}, &cancel)
+            .expect("export");
+        assert_eq!(report.frames, 3);
         let diff = compare_exported_frame(&ffmpeg, &out, 64, 48, 0.0, &direct).expect("compare");
         // H.264 at q 65 / crf 18 with 4:2:0 chroma: well under 10/255 mean.
         assert!(diff < 10.0, "mean abs diff exported vs direct: {diff:.3}");
@@ -596,17 +928,18 @@ mod tests {
 
     #[test]
     fn export_errors_cleanly_when_ffmpeg_is_missing() {
-        let spec = RenderSpec::new(4, 4, 10.0);
-        spec_layers_noop(&spec);
+        let spec = tiny_spec();
         let options = ExportOptions {
             ffmpeg: Some(PathBuf::from("/nonexistent/ffmpeg")),
             encoder: None,
             container: Container::Mp4,
+            overwrite: false,
+            protected_paths: Vec::new(),
         };
         let cancel = AtomicBool::new(false);
         let err = export_composed(
             &spec,
-            &mut crate::compositor::NoFrames,
+            &mut NoFrames,
             Path::new("/tmp/never.mp4"),
             &options,
             &mut |_| {},
@@ -615,6 +948,4 @@ mod tests {
         .expect_err("missing ffmpeg");
         assert!(matches!(err, RenderError::Export(_)));
     }
-
-    fn spec_layers_noop(_spec: &RenderSpec) {}
 }

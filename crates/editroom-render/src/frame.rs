@@ -4,6 +4,26 @@
 //! expects, so no conversion is needed at either end.
 
 use crate::blend::BlendMode;
+use crate::error::RenderError;
+
+/// Maximum pixels in any frame (64 MP, the same bound text rasterisation uses).
+pub const MAX_PIXELS: usize = 64_000_000;
+/// Maximum width or height of a frame in pixels.
+pub const MAX_DIMENSION: u32 = 16_384;
+
+/// Checked BGRA8 byte length for a `width × height` frame. `None` when the
+/// dimensions are zero, exceed [`MAX_DIMENSION`] or [`MAX_PIXELS`], or would
+/// overflow `usize`.
+pub fn checked_bgra_len(width: u32, height: u32) -> Option<usize> {
+    if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+        return None;
+    }
+    let pixels = (width as usize).checked_mul(height as usize)?;
+    if pixels > MAX_PIXELS {
+        return None;
+    }
+    pixels.checked_mul(4)
+}
 
 /// One colour, channels 0...1 (gamma-encoded, as the original's `RGBA`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,25 +87,42 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// A frame of one colour everywhere.
+    /// A frame of one colour everywhere. Panics if the dimensions exceed the
+    /// frame limits — callers taking untrusted sizes use [`Frame::try_filled`]
+    /// or validate first.
     pub fn filled(width: u32, height: u32, color: Rgba) -> Frame {
+        Frame::try_filled(width, height, color)
+            .unwrap_or_else(|error| panic!("Frame::filled: {error}"))
+    }
+
+    /// Checked constructor: rejects zero, oversized or overflowing dimensions
+    /// with [`RenderError::InvalidSpec`].
+    pub fn try_filled(width: u32, height: u32, color: Rgba) -> Result<Frame, RenderError> {
+        let len = checked_bgra_len(width, height).ok_or_else(|| {
+            RenderError::InvalidSpec(format!(
+                "frame size {width}x{height} exceeds the {} px / {} MP limit",
+                MAX_DIMENSION,
+                MAX_PIXELS / 1_000_000
+            ))
+        })?;
         let mut frame = Frame {
             width,
             height,
-            data: vec![0; width as usize * height as usize * 4],
+            data: vec![0; len],
         };
         frame.fill(color);
-        frame
+        Ok(frame)
     }
 
-    /// A transparent frame.
+    /// A transparent frame (see [`Frame::filled`] for the size limit).
     pub fn transparent(width: u32, height: u32) -> Frame {
         Frame::filled(width, height, Rgba::TRANSPARENT)
     }
 
-    /// Wraps an existing tightly-packed BGRA8 buffer.
+    /// Wraps an existing tightly-packed BGRA8 buffer. Returns `None` when the
+    /// dimensions exceed the frame limits, overflow, or do not match `data`.
     pub fn from_bgra(width: u32, height: u32, data: Vec<u8>) -> Option<Frame> {
-        let expected = width as usize * height as usize * 4;
+        let expected = checked_bgra_len(width, height)?;
         (data.len() == expected).then_some(Frame {
             width,
             height,
@@ -93,7 +130,7 @@ impl Frame {
         })
     }
 
-    /// Number of pixels.
+    /// Number of pixels (validated at construction, so cannot overflow).
     pub fn pixels(&self) -> usize {
         self.width as usize * self.height as usize
     }
@@ -280,6 +317,20 @@ mod tests {
         let mid = frame.sample_bilinear(1.0, 0.5);
         assert!((mid.r - 1.0).abs() < 1e-3);
         assert!((mid.a - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn frame_size_limits_reject_overflow_and_oversize() {
+        assert!(checked_bgra_len(0, 4).is_none());
+        assert!(checked_bgra_len(4, 4).is_some());
+        assert!(checked_bgra_len(u32::MAX, u32::MAX).is_none());
+        assert!(checked_bgra_len(MAX_DIMENSION + 1, 1).is_none());
+        assert!(checked_bgra_len(10_000, 10_000).is_none(), "100 MP > 64 MP");
+        assert!(Frame::from_bgra(u32::MAX, 2, vec![0; 8]).is_none());
+        assert!(Frame::try_filled(u32::MAX, u32::MAX, Rgba::WHITE).is_err());
+        assert!(Frame::try_filled(10_000, 10_000, Rgba::WHITE).is_err());
+        let ok = Frame::try_filled(4, 2, Rgba::WHITE).expect("small frame");
+        assert_eq!(ok.pixels(), 8);
     }
 
     #[test]

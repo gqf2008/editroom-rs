@@ -14,7 +14,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use crate::error::{RenderError, Result};
-use crate::frame::Frame;
+use crate::frame::{Frame, checked_bgra_len};
 
 /// What the file's video stream says about transparency.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +76,10 @@ pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool {
 /// alpha_mode side data with `ffprobe`.
 pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe> {
     let probe = ffprobe_path(ffmpeg);
+    // Absolute paths keep a file named "-foo.mov" from being parsed as an
+    // ffprobe/ffmpeg option.
+    let abs = std::path::absolute(path)
+        .map_err(|e| RenderError::Decode(format!("resolving {}: {e}", path.display())))?;
     let output = Command::new(&probe)
         .args([
             "-v",
@@ -86,7 +90,7 @@ pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe> {
             "-select_streams",
             "v:0",
         ])
-        .arg(path)
+        .arg(&abs)
         .output()
         .map_err(|e| RenderError::Decode(format!("running {}: {e}", probe.display())))?;
     if !output.status.success() {
@@ -208,13 +212,34 @@ pub fn hevc_alpha_capability(ffmpeg: &Path) -> HevcAlphaSupport {
 /// discards); `-frames:v 1` yields one frame.
 pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<DecodedAlphaFrame> {
     let probe = probe_alpha(path, ffmpeg)?;
+    decode_frame_with_probe(path, time, ffmpeg, &probe, None)
+}
+
+/// Same as [`decode_frame_with_alpha`] with a cached probe and optional
+/// cached HEVC capability result, so a multi-frame overlay layer runs
+/// `ffprobe`/`-decoders` once instead of once per frame.
+pub(crate) fn decode_frame_with_probe(
+    path: &Path,
+    time: f64,
+    ffmpeg: &Path,
+    probe: &AlphaProbe,
+    hevc_support: Option<&HevcAlphaSupport>,
+) -> Result<DecodedAlphaFrame> {
+    let abs = std::path::absolute(path)
+        .map_err(|e| RenderError::Decode(format!("resolving {}: {e}", path.display())))?;
     let (w, h) = (probe.width, probe.height);
     if w == 0 || h == 0 {
         return Err(RenderError::Decode(format!(
             "{} has zero-sized video stream",
-            path.display()
+            abs.display()
         )));
     }
+    let expected = checked_bgra_len(w, h).ok_or_else(|| {
+        RenderError::Decode(format!(
+            "{} is {w}x{h}, above the 16384 px / 64 MP frame limit",
+            abs.display()
+        ))
+    })?;
     let mut command = Command::new(ffmpeg);
     command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     if time > 0.0 && time.is_finite() {
@@ -222,7 +247,7 @@ pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<
     }
     command
         .arg("-i")
-        .arg(path)
+        .arg(&abs)
         .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
     let output = command
         .output()
@@ -230,18 +255,17 @@ pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<
     if !output.status.success() {
         return Err(RenderError::Decode(format!(
             "ffmpeg decode of {} failed: {}",
-            path.display(),
+            abs.display(),
             String::from_utf8_lossy(&output.stderr).trim_end()
         )));
     }
-    let expected = w as usize * h as usize * 4;
     if output.stdout.len() < expected {
         return Err(RenderError::Decode(format!(
             "ffmpeg returned {} bytes for {}x{} {} (expected {expected})",
             output.stdout.len(),
             w,
             h,
-            path.display()
+            abs.display()
         )));
     }
     let rgba = &output.stdout[..expected];
@@ -255,12 +279,19 @@ pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<
             note = Some("HEVC alpha decoded by FFmpeg and used".into());
         } else {
             alpha_used = false;
-            let reason = match hevc_alpha_capability(ffmpeg) {
-                HevcAlphaSupport::Supported => {
+            let reason = match hevc_support {
+                Some(HevcAlphaSupport::Supported) => {
                     "HEVC decoder advertises alpha, but this frame's alpha channel was fully opaque"
                         .to_string()
                 }
-                HevcAlphaSupport::Unsupported { reason } => reason,
+                Some(HevcAlphaSupport::Unsupported { reason }) => reason.clone(),
+                None => match hevc_alpha_capability(ffmpeg) {
+                    HevcAlphaSupport::Supported => {
+                        "HEVC decoder advertises alpha, but this frame's alpha channel was fully opaque"
+                            .to_string()
+                    }
+                    HevcAlphaSupport::Unsupported { reason } => reason,
+                },
             };
             note = Some(format!(
                 "HEVC alpha not supported by this ffmpeg decoder: {reason}; falling back to opaque"
@@ -305,8 +336,9 @@ mod tests {
     use crate::blend::BlendMode;
     use crate::frame::Rgba;
 
-    fn ffmpeg() -> Option<PathBuf> {
+    fn require_ffmpeg() -> PathBuf {
         editroom_export::locate_ffmpeg()
+            .expect("ffmpeg not found: alpha decoding tests require ffmpeg on the gate machine")
     }
 
     fn fixture_dir(name: &str) -> PathBuf {
@@ -339,10 +371,7 @@ mod tests {
 
     #[test]
     fn prores_4444_alpha_decodes_and_composites_with_real_transparency() {
-        let Some(ffmpeg) = ffmpeg() else {
-            eprintln!("skipping ProRes 4444 alpha test: ffmpeg not found");
-            return;
-        };
+        let ffmpeg = require_ffmpeg();
         let dir = fixture_dir("prores-decode");
         let file = dir.join("alpha_prores.mov");
         // 64x64 ProRes 4444 with 50% alpha (yuva444p10le).
@@ -368,10 +397,10 @@ mod tests {
             .arg(&file)
             .status()
             .expect("run ffmpeg prores encode");
-        if !status.success() {
-            eprintln!("skipping ProRes 4444 alpha test: ffmpeg lacks prores_ks");
-            return;
-        }
+        assert!(
+            status.success(),
+            "prores_ks encode failed (ffmpeg prerequisite for this test)"
+        );
         let probe = probe_alpha(&file, &ffmpeg).expect("probe prores");
         assert_eq!(probe.codec, "prores");
         assert!(
@@ -397,10 +426,7 @@ mod tests {
 
     #[test]
     fn hevc_alpha_uses_it_when_ffmpeg_decodes_alpha_otherwise_records_opaque_fallback() {
-        let Some(ffmpeg) = ffmpeg() else {
-            eprintln!("skipping HEVC alpha test: ffmpeg not found");
-            return;
-        };
+        let ffmpeg = require_ffmpeg();
         let dir = fixture_dir("hevc");
         let file = dir.join("alpha_hevc.mov");
         // Apple HEVC with alpha via VideoToolbox (macOS). If the encoder is
@@ -450,10 +476,10 @@ mod tests {
                 .arg(&file)
                 .status()
                 .expect("run ffmpeg opaque hevc encode");
-            if !status.success() {
-                eprintln!("skipping HEVC test: ffmpeg cannot encode HEVC here");
-                return;
-            }
+            assert!(
+                status.success(),
+                "no HEVC encoder (hevc_videotoolbox/libx265) available: ffmpeg prerequisite for this test"
+            );
         }
         let capability = hevc_alpha_capability(&ffmpeg);
         let decoded = decode_frame_with_alpha(&file, 0.0, &ffmpeg).expect("decode hevc");
@@ -493,9 +519,7 @@ mod tests {
 
     #[test]
     fn prores_4444_overlay_composites_through_media_provider_and_compositor() {
-        let Some(ffmpeg) = ffmpeg() else {
-            return;
-        };
+        let ffmpeg = require_ffmpeg();
         let dir = fixture_dir("prores-overlay");
         let file = dir.join("overlay_prores.mov");
         let status = Command::new(&ffmpeg)
@@ -520,9 +544,10 @@ mod tests {
             .arg(&file)
             .status()
             .expect("ffmpeg prores");
-        if !status.success() {
-            return;
-        }
+        assert!(
+            status.success(),
+            "prores_ks encode failed (ffmpeg prerequisite for this test)"
+        );
         use crate::compositor::Compositor;
         use crate::media::MediaProvider;
         use crate::spec::{RenderLayer, RenderSpec};
@@ -557,9 +582,7 @@ mod tests {
 
     #[test]
     fn opaque_prores_4444_wrong_input_errors_cleanly() {
-        let Some(ffmpeg) = ffmpeg() else {
-            return;
-        };
+        let ffmpeg = require_ffmpeg();
         let err = decode_frame_with_alpha(Path::new("/nonexistent/editroom.mov"), 0.0, &ffmpeg);
         assert!(matches!(err, Err(RenderError::Decode(_))));
     }

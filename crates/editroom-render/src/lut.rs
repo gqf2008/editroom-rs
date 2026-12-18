@@ -14,9 +14,13 @@
 //! Size bounds are part of the contract: a `.cube` file is untrusted input.
 //! A 3D table is capped at [`MAX_3D_SIZE`] = 128 (128³ × 3 × 4 bytes ≈ 25 MB)
 //! and a 1D table at [`MAX_1D_SIZE`] = 65536 (≈ 0.75 MB); both must be at
-//! least 2, because a one-point table cannot express a ramp.
+//! least 2, because a one-point table cannot express a ramp. The original
+//! accepts up to 256³ (≈ 200 MB of f32); 128 keeps the worst-case allocation
+//! bounded at ~25 MB while covering every practical creative LUT. The whole
+//! file is limited to [`MAX_CUBE_BYTES`] = 64 MiB before reading.
 
 use std::fmt;
+use std::io::Read;
 use std::path::Path;
 
 use crate::frame::Frame;
@@ -25,6 +29,9 @@ use crate::frame::Frame;
 pub const MAX_3D_SIZE: usize = 128;
 /// Largest 1D table accepted (memory bound: ~0.75 MB of f32).
 pub const MAX_1D_SIZE: usize = 65_536;
+/// Largest `.cube` file accepted, in bytes (64 MiB). Untrusted input is
+/// rejected before the whole file is read.
+pub const MAX_CUBE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Why a `.cube` file was rejected.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +54,10 @@ pub enum LutError {
         expected: usize,
         got: usize,
     },
+    TooLarge {
+        bytes: u64,
+        max: u64,
+    },
 }
 
 impl fmt::Display for LutError {
@@ -67,6 +78,9 @@ impl fmt::Display for LutError {
             }
             LutError::WrongEntryCount { expected, got } => {
                 write!(f, "expected {expected} entries, found {got}")
+            }
+            LutError::TooLarge { bytes, max } => {
+                write!(f, "LUT file is {bytes} bytes, above the {max}-byte limit")
             }
         }
     }
@@ -252,8 +266,26 @@ impl CubeLut {
     /// Reads and parses a `.cube` file (UTF-8 with Latin-1 tolerated in
     /// comments, as the original does).
     pub fn load(path: &Path) -> Result<CubeLut, LutError> {
-        let bytes =
-            std::fs::read(path).map_err(|e| LutError::Io(format!("{}: {e}", path.display())))?;
+        let file = std::fs::File::open(path)
+            .map_err(|e| LutError::Io(format!("{}: {e}", path.display())))?;
+        if let Ok(meta) = file.metadata()
+            && meta.len() > MAX_CUBE_BYTES
+        {
+            return Err(LutError::TooLarge {
+                bytes: meta.len(),
+                max: MAX_CUBE_BYTES,
+            });
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_CUBE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| LutError::Io(format!("{}: {e}", path.display())))?;
+        if bytes.len() as u64 > MAX_CUBE_BYTES {
+            return Err(LutError::TooLarge {
+                bytes: bytes.len() as u64,
+                max: MAX_CUBE_BYTES,
+            });
+        }
         let text = match String::from_utf8(bytes) {
             Ok(text) => text,
             Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
@@ -555,6 +587,27 @@ mod tests {
         let before = same.clone();
         lut.apply_frame(&mut same, 0.0);
         assert_eq!(same, before);
+    }
+
+    #[test]
+    fn load_rejects_files_above_the_64_mib_limit() {
+        let dir =
+            std::env::temp_dir().join(format!("editroom-render-lut-size-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let big = dir.join("big.cube");
+        // Sparse file: set_len does not allocate the blocks, metadata reports
+        // the size and load() rejects it before reading.
+        let file = std::fs::File::create(&big).expect("create sparse file");
+        file.set_len(MAX_CUBE_BYTES + 1).expect("set len");
+        drop(file);
+        assert_eq!(
+            CubeLut::load(&big),
+            Err(LutError::TooLarge {
+                bytes: MAX_CUBE_BYTES + 1,
+                max: MAX_CUBE_BYTES
+            })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

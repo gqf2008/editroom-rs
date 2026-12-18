@@ -263,6 +263,19 @@ fn bold_variants(spec: &TextSpec) -> Vec<PathBuf> {
 
 struct FontChain {
     fonts: Vec<FontArc>,
+    /// The primary font face itself already looks bold (e.g. Arial Bold or
+    /// STHeiti Medium), so no synthetic emboldening is added on top.
+    primary_is_bold: bool,
+}
+
+fn path_looks_bold(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let name = name.to_ascii_lowercase();
+    ["bold", "demi", "heavy", "black", "medium"]
+        .iter()
+        .any(|token| name.contains(token))
 }
 
 impl FontChain {
@@ -287,10 +300,14 @@ impl FontChain {
         paths.truncate(10);
 
         let mut fonts = Vec::new();
+        let mut primary_is_bold = false;
         for path in &paths {
             if let Ok(bytes) = std::fs::read(path)
                 && let Ok(font) = FontVec::try_from_vec_and_index(bytes, 0)
             {
+                if fonts.is_empty() {
+                    primary_is_bold = path_looks_bold(path);
+                }
                 fonts.push(FontArc::new(font));
             }
         }
@@ -300,7 +317,10 @@ impl FontChain {
                 paths.len()
             )));
         }
-        Ok(FontChain { fonts })
+        Ok(FontChain {
+            fonts,
+            primary_is_bold,
+        })
     }
 
     /// Picks the first font that has a glyph for `ch`; whitespace always uses
@@ -388,7 +408,11 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
         Some(s) => s.blur * k * 1.5 + s.distance * k,
         None => 0.0,
     };
-    let bold_radius = if spec.bold {
+    // Synthetic emboldening is only a fallback for when the resolved face is
+    // not already bold (e.g. Helvetica regular); a bold face such as Arial
+    // Bold must not be dilated again.
+    let synthetic_bold = spec.bold && !chain.primary_is_bold;
+    let bold_radius = if synthetic_bold {
         (px_size * 0.018).max(0.75)
     } else {
         0.0
@@ -439,16 +463,21 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
             });
         }
     }
-    if bold_radius >= 0.5 {
-        fill = dilate(&fill, mask_w, mask_h, bold_radius as i32);
+    if synthetic_bold {
+        // Fractional radii round up to at least one pixel so small text still
+        // gets visible synthetic weight.
+        fill = dilate(&fill, mask_w, mask_h, bold_radius.round().max(1.0) as i32);
     }
 
+    // A stroke of 2*outlineW centred on the glyph edge shows outlineW outside
+    // it (the original CoreText stroke is `200 * outlineW / pt`): the outer
+    // coverage extends by the full outline_px, not half of it.
     let outline_mask = if outline_px >= 0.5 {
         Some(dilate(
             &fill,
             mask_w,
             mask_h,
-            (outline_px / 2.0).round().max(1.0) as i32,
+            outline_px.round().max(1.0) as i32,
         ))
     } else if outline_px > 0.0 {
         Some(fill.clone())
@@ -746,8 +775,43 @@ pub fn opaque_pixel_count(frame: &Frame) -> usize {
 mod tests {
     use super::*;
 
-    fn have_font() -> bool {
-        !available_font_paths().is_empty()
+    fn require_font() {
+        assert!(
+            !available_font_paths().is_empty(),
+            "no system font found: this test requires a font file on the gate machine"
+        );
+    }
+
+    fn cjk_font_present() -> bool {
+        let candidates = [
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+            "/Library/Fonts/Arial Unicode.ttf",
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/System/Library/Fonts/Supplemental/Songti.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        ];
+        candidates.iter().any(|p| Path::new(p).is_file())
+    }
+
+    fn bbox(frame: &Frame, alpha_threshold: u8) -> (u32, u32, u32, u32) {
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                if frame.data[(y as usize * frame.width as usize + x as usize) * 4 + 3]
+                    > alpha_threshold
+                {
+                    x0 = x0.min(x);
+                    y0 = y0.min(y);
+                    x1 = x1.max(x + 1);
+                    y1 = y1.max(y + 1);
+                }
+            }
+        }
+        (x0, y0, x1, y1)
     }
 
     #[test]
@@ -761,10 +825,7 @@ mod tests {
 
     #[test]
     fn ascii_text_renders_non_empty_pixels_with_its_colour() {
-        if !have_font() {
-            eprintln!("skipping text pixels test: no system font on this machine");
-            return;
-        }
+        require_font();
         let mut spec = TextSpec::new("Editroom");
         spec.color = Rgba::new(1.0, 0.2, 0.1, 1.0);
         let frame = text_frame(&spec, 320, 180).expect("ascii text");
@@ -782,10 +843,11 @@ mod tests {
 
     #[test]
     fn chinese_and_non_ascii_render_with_fallback_glyphs() {
-        if !have_font() {
-            eprintln!("skipping CJK test: no system font on this machine");
-            return;
-        }
+        require_font();
+        assert!(
+            cjk_font_present(),
+            "no CJK-capable system font found: the CJK fallback test requires one on the gate machine"
+        );
         let spec = TextSpec::new("你好，世界！Été 123");
         // Even when the primary Helvetica lacks CJK glyphs, the fallback chain
         // must produce pixels without panicking.
@@ -802,10 +864,7 @@ mod tests {
 
     #[test]
     fn position_alignment_and_size_change_the_picture() {
-        if !have_font() {
-            eprintln!("skipping text layout test: no system font");
-            return;
-        }
+        require_font();
         let base = TextSpec::new("Hi");
         let centred = text_frame(&base, 200, 100).expect("text");
         let mut moved = base.clone();
@@ -854,10 +913,7 @@ mod tests {
 
     #[test]
     fn outline_adds_a_border_colour_around_the_fill() {
-        if !have_font() {
-            eprintln!("skipping outline test: no system font");
-            return;
-        }
+        require_font();
         let mut spec = TextSpec::new("O");
         spec.color = Rgba::new(1.0, 1.0, 1.0, 1.0);
         spec.outline = Some(TextOutline {
@@ -883,10 +939,7 @@ mod tests {
 
     #[test]
     fn shadow_darkens_pixels_offset_from_the_letters() {
-        if !have_font() {
-            eprintln!("skipping shadow test: no system font");
-            return;
-        }
+        require_font();
         let mut spec = TextSpec::new("S");
         spec.color = Rgba::new(1.0, 1.0, 1.0, 1.0);
         spec.shadow = Some(TextShadow {
@@ -907,10 +960,85 @@ mod tests {
     }
 
     #[test]
-    fn huge_text_is_rejected_instead_of_allocating_unbounded() {
-        if !have_font() {
-            return;
+    fn outline_width_expands_bbox_by_the_full_width_on_each_side() {
+        require_font();
+        // Canvas height 1080 → k = 1, so outline width 12 is 12 px outside
+        // the glyph edge. Use a non-bold face and no shadow to isolate it.
+        let mut plain = TextSpec::new("I");
+        plain.bold = false;
+        plain.size = 200.0;
+        plain.color = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let no_outline = text_frame(&plain, 600, 1080).expect("plain text");
+        let (x0, y0, x1, y1) = bbox(&no_outline, 8);
+        let mut outlined = plain.clone();
+        outlined.outline = Some(TextOutline {
+            color: Rgba::new(0.0, 0.0, 1.0, 1.0),
+            width: 12.0,
+        });
+        let with_outline = text_frame(&outlined, 600, 1080).expect("outlined text");
+        let (ox0, oy0, ox1, oy1) = bbox(&with_outline, 8);
+        let grow_left = x0 as i64 - ox0 as i64;
+        let grow_right = ox1 as i64 - x1 as i64;
+        let grow_top = y0 as i64 - oy0 as i64;
+        let grow_bottom = oy1 as i64 - y1 as i64;
+        // Radius = outline_px = 12 on every side (was 6 before the fix).
+        assert!(
+            (10..=14).contains(&grow_left)
+                && (10..=14).contains(&grow_right)
+                && (10..=14).contains(&grow_top)
+                && (10..=14).contains(&grow_bottom),
+            "outline should grow ~12 px per side, got left={grow_left} right={grow_right} top={grow_top} bottom={grow_bottom}"
+        );
+    }
+
+    #[test]
+    fn bold_face_is_not_synthetically_emboldened_again() {
+        require_font();
+        let bold_face = [
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+        .expect("no bold font file found on the gate machine");
+        let mut regular_spec = TextSpec::new("Bold");
+        regular_spec.bold = false;
+        regular_spec.font_path = Some(bold_face.clone());
+        let plain = text_frame(&regular_spec, 300, 160).expect("bold face, bold=false");
+        let mut bold_spec = regular_spec.clone();
+        bold_spec.bold = true;
+        let bold = text_frame(&bold_spec, 300, 160).expect("bold face, bold=true");
+        assert_eq!(
+            plain, bold,
+            "a bold face must not get synthetic dilation when bold=true"
+        );
+        // A regular face with bold=true still differs from bold=false.
+        let mut regular = TextSpec::new("Bold");
+        regular.bold = false;
+        regular.font_name = "Helvetica".into();
+        if let Some(first) = available_font_paths().into_iter().next() {
+            let mut a = regular.clone();
+            a.font_path = Some(first);
+            let mut b = a.clone();
+            b.bold = true;
+            let fa = text_frame(&a, 300, 160).expect("regular");
+            let fb = text_frame(&b, 300, 160).expect("synthetic bold");
+            assert_ne!(
+                opaque_pixel_count(&fa),
+                0,
+                "regular render must have pixels"
+            );
+            if !path_looks_bold(a.font_path.as_ref().unwrap()) {
+                assert_ne!(fa, fb, "regular face + bold=true adds synthetic weight");
+            }
         }
+    }
+
+    #[test]
+    fn huge_text_is_rejected_instead_of_allocating_unbounded() {
+        require_font();
         let mut spec = TextSpec::new("Big");
         spec.size = 1_000_000.0;
         let err = text_frame(&spec, 100, 100).expect_err("huge text must fail");
