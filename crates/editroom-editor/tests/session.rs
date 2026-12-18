@@ -814,3 +814,46 @@ fn clear_in_out_clears_both_as_one_undo_step() {
     assert_eq!(editor.project().in_point, Some(1.0));
     assert_eq!(editor.project().out_point, Some(4.0));
 }
+
+#[test]
+fn times_that_overflow_the_frame_grid_are_refused_and_saves_stay_readable() {
+    let mut editor = Editor::empty();
+    let huge = 1e308;
+    let alien = alien_id(&mut editor);
+    let revision = editor.revision();
+    let steps = editor.history().labels().count();
+
+    assert!(matches!(
+        editor.split_at(huge, &[]).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.split(alien, huge).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.trim(alien, Edge::Head, huge).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.add_marker(huge, "x").unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.move_clips(&[], huge).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    editor.set_in_point(Some(huge));
+    editor.set_out_point(Some(-huge));
+    assert_eq!(editor.project().in_point, None);
+    assert_eq!(editor.project().out_point, None);
+    assert_eq!(editor.revision(), revision);
+    assert_eq!(editor.history().labels().count(), steps);
+
+    let room = case_dir("huge-times").join("cut.room");
+    editor.save(&room).expect("saving stays valid");
+    let text = std::fs::read_to_string(&room).expect("read back");
+    assert!(!text.contains("null"), "no non-finite number became null");
+    let opened = Editor::open(&room).expect("the saved file opens again");
+    assert_eq!(opened.project().in_point, None);
+}

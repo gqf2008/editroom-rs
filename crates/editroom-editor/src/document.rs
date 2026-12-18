@@ -343,7 +343,7 @@ impl Editor {
     /// the new right-hand pieces; nothing to split is an empty list, not an
     /// error, and records no undo step.
     pub fn split_at(&mut self, t: f64, selection: &[ClipId]) -> Result<Vec<ClipId>, EditorError> {
-        let t = finite(t, "split time")?;
+        let t = self.finite_time(t, "split time")?;
         self.edit_project(LABEL_SPLIT_AT, |project| {
             project.split_at_playhead(t, selection)
         })
@@ -354,7 +354,7 @@ impl Editor {
     /// clip (or linked partner) on a locked track is refused like trims and
     /// gain changes.
     pub fn split(&mut self, clip: ClipId, at: f64) -> Result<Vec<ClipId>, EditorError> {
-        let at = finite(at, "split time")?;
+        let at = self.finite_time(at, "split time")?;
         self.ensure_editable_group(clip)?;
         self.edit_project(LABEL_SPLIT, |project| project.split(clip, at))
     }
@@ -378,7 +378,7 @@ impl Editor {
     /// groups; if any clip's limit is crossed the whole call fails and the
     /// document is unchanged.
     pub fn trim_group(&mut self, clips: &[ClipId], edge: Edge, to: f64) -> Result<(), EditorError> {
-        let to = finite(to, "trim time")?;
+        let to = self.finite_time(to, "trim time")?;
         if clips.is_empty() {
             return Ok(());
         }
@@ -417,7 +417,7 @@ impl Editor {
     /// (original `Project.resolveOverlaps(keeping:)`) — so this reports
     /// [`EditorError::Unimplemented`] until it does.
     pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError> {
-        let _ = (clips, finite(delta, "move distance")?);
+        let _ = (clips, self.finite_time(delta, "move distance")?);
         Err(EditorError::Unimplemented(
             "Editor::move_clips: the project crate has no move operation yet",
         ))
@@ -447,7 +447,7 @@ impl Editor {
     /// would open that marker's panel instead). An empty `name` becomes
     /// "Marker N", N counting the markers (original `addMarker`).
     pub fn add_marker(&mut self, t: f64, name: impl Into<String>) -> Result<Marker, EditorError> {
-        let t = finite(t, "marker time")?;
+        let t = self.finite_time(t, "marker time")?;
         self.edit_project(LABEL_ADD_MARKER, |project| {
             let name = name.into();
             let count = project.markers().len();
@@ -472,7 +472,7 @@ impl Editor {
     /// Sets the in point to the nearest frame — an out point at or before
     /// it is cleared — or clears it with `None` (original `setInPoint`).
     pub fn set_in_point(&mut self, t: Option<f64>) {
-        let Some(t) = t.filter(|t| t.is_finite()) else {
+        let Some(t) = t.filter(|t| self.valid_time(*t)) else {
             let _ = self.edit(LABEL_CLEAR_IN, |project| {
                 project.set_in_point(None);
                 Ok(())
@@ -503,7 +503,7 @@ impl Editor {
     /// Sets the out point to the nearest frame — an in point at or after it
     /// is cleared — or clears it with `None` (original `setOutPoint`).
     pub fn set_out_point(&mut self, t: Option<f64>) {
-        let Some(t) = t.filter(|t| t.is_finite()) else {
+        let Some(t) = t.filter(|t| self.valid_time(*t)) else {
             let _ = self.edit(LABEL_CLEAR_OUT, |project| {
                 project.set_out_point(None);
                 Ok(())
@@ -655,6 +655,30 @@ impl Editor {
     fn document_replaced(&mut self) {
         self.dirty = true;
         self.revision += 1;
+    }
+
+    /// Whether a time can sit on this project's frame grid without
+    /// overflowing to infinity when multiplied by fps.
+    fn valid_time(&self, value: f64) -> bool {
+        value.is_finite() && (value * self.project.fps).is_finite()
+    }
+
+    /// A time from outside that must be usable as a frame-grid time: it has
+    /// to be finite and stay finite when snapped (`value * fps`). A huge
+    /// finite number that overflowed to infinity would otherwise be saved as
+    /// `null` and make the project unreadable.
+    fn finite_time(&self, value: f64, what: &str) -> Result<f64, EditorError> {
+        if !value.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "{what} is not a number ({value})"
+            )));
+        }
+        if !(value * self.project.fps).is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "{what} is too large for the frame grid ({value})"
+            )));
+        }
+        Ok(value)
     }
 }
 

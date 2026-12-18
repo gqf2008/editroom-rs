@@ -106,7 +106,7 @@ fn title_of(path: &Path) -> String {
 /// half-written file: the text is written to a scratch file beside it,
 /// flushed, and renamed over it.
 pub(crate) fn write_project_atomic(project: &Project, path: &Path) -> Result<(), EditorError> {
-    let text = project.to_json();
+    let text = project.to_json()?;
     let folder = path.parent().unwrap_or(Path::new(""));
     let name = path.file_name().unwrap_or(OsStr::new("project.room"));
     let scratch: PathBuf = folder.join(format!(

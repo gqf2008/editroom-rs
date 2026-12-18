@@ -324,7 +324,7 @@ pub(crate) fn pixel_format_name(format: ffmpeg::format::Pixel) -> String
  pub fn split_at_playhead(
  pub fn split(&mut self, clip_id: ClipId, t: f64) -> Result<Vec<ClipId>, EditError>
  pub fn stamp_relative_paths(&mut self, project_dir: impl AsRef<Path>)
- pub fn to_json(&self) -> String
+ pub fn to_json(&self) -> Result<String, EditError>
  pub fn track_index(&self, track_id: crate::TrackId) -> Option<(TrackKind, usize)>
  pub fn track_kind(&self) -> TrackKind
  pub fn track_kind(self) -> TrackKind

@@ -119,20 +119,33 @@ impl Project {
 
     /// Parses a saved document (the whole `{"version":1,"project":…}` text).
     pub fn from_json(json: &str) -> Result<Project, EditError> {
-        let doc: SavedDocument = serde_json::from_str(json).map_err(EditError::Json)?;
+        let doc: SavedDocument = serde_json::from_str(json).map_err(|error| {
+            // serde_json refuses a number that overflows f64 before the
+            // document is built; report it as an invalid document number.
+            if error.to_string().contains("number out of range") {
+                EditError::BadDocument(format!("a number is out of range: {error}"))
+            } else {
+                EditError::Json(error)
+            }
+        })?;
         let mut project = doc.project;
         inject_clip_defaults(&mut project);
+        validate_project(&project)?;
         Ok(project)
     }
 
     /// The saved-document text for this project: pretty-printed with sorted
-    /// keys, as the original's `JSONEncoder` writes it.
-    pub fn to_json(&self) -> String {
-        let mut value =
-            serde_json::to_value(SavedDocumentRef { version: 1, project: self })
-                .expect("a project always serializes; a failure means NaN or a non-string map key got into the data");
+    /// keys, as the original's `JSONEncoder` writes it. A non-finite number
+    /// (NaN or infinity) is refused instead of being written as `null`,
+    /// which would make a file the original cannot open.
+    pub fn to_json(&self) -> Result<String, EditError> {
+        validate_project(self)?;
+        let mut value = serde_json::to_value(SavedDocumentRef {
+            version: 1,
+            project: self,
+        })?;
         sort_keys(&mut value);
-        serde_json::to_string_pretty(&value).expect("pretty-printing a value cannot fail")
+        Ok(serde_json::to_string_pretty(&value)?)
     }
 
     /// Reads a project file (`.room` / `.cutplay`).
@@ -148,7 +161,8 @@ impl Project {
         let path = std::path::absolute(path.as_ref())?;
         let mut saved = self.clone();
         saved.stamp_relative_paths(path.parent().unwrap_or(Path::new("")));
-        std::fs::write(&path, saved.to_json()).map_err(EditError::Io)?;
+        let text = saved.to_json()?;
+        std::fs::write(&path, text).map_err(EditError::Io)?;
         Ok(())
     }
 
@@ -285,6 +299,70 @@ impl Project {
             }
         }
     }
+}
+
+/// Checks the document's numbers: a frame rate that is a positive finite
+/// number, a non-empty frame size, and every stored time, level and speed
+/// finite. A document that fails these can't be loaded or saved safely
+/// (`EditError::BadDocument`).
+fn validate_project(project: &Project) -> Result<(), EditError> {
+    fn finite(what: impl FnOnce() -> String, value: f64) -> Result<(), EditError> {
+        if value.is_finite() {
+            Ok(())
+        } else {
+            Err(EditError::BadDocument(format!(
+                "{} must be finite, got {value}",
+                what()
+            )))
+        }
+    }
+    if !project.fps.is_finite() || project.fps <= 0.0 {
+        return Err(EditError::BadDocument(format!(
+            "fps must be a positive finite number, got {}",
+            project.fps
+        )));
+    }
+    if project.width == 0 || project.height == 0 {
+        return Err(EditError::BadDocument(format!(
+            "frame size must be positive, got {}x{}",
+            project.width, project.height
+        )));
+    }
+    if let Some(t) = project.in_point {
+        finite(|| "inPoint".to_owned(), t)?;
+    }
+    if let Some(t) = project.out_point {
+        finite(|| "outPoint".to_owned(), t)?;
+    }
+    for track in project.video_tracks.iter().chain(&project.audio_tracks) {
+        let id = track.id;
+        finite(|| format!("track {id} gainDB"), track.gain_db)?;
+        finite(|| format!("track {id} duckDB"), track.duck_db)?;
+    }
+    for clip in &project.clips {
+        let id = clip.id;
+        for (name, value) in [
+            ("start", clip.start),
+            ("duration", clip.duration),
+            ("sourceStart", clip.source_start),
+            ("speed", clip.speed),
+            ("gainDB", clip.gain_db),
+            ("fadeIn", clip.fade_in),
+            ("fadeOut", clip.fade_out),
+        ] {
+            finite(|| format!("clip {id} {name}"), value)?;
+        }
+    }
+    for asset in &project.assets {
+        let id = asset.id;
+        finite(|| format!("asset {id} duration"), asset.duration)?;
+        finite(|| format!("asset {id} fps"), asset.fps)?;
+    }
+    for marker in project.markers() {
+        let id = marker.id;
+        finite(|| format!("marker {id} time"), marker.time)?;
+    }
+    Ok(())
 }
 
 /// Clips the original wrote always carry `color` and `text`: its decoder
@@ -435,7 +513,7 @@ mod tests {
     fn envelope_carries_version_and_project() {
         let project = Project::new(640, 360, 24.0);
         let doc: SavedDocument =
-            serde_json::from_str(&project.to_json()).expect("own output re-reads");
+            serde_json::from_str(&project.to_json().expect("json")).expect("own output re-reads");
         assert_eq!(doc.version, 1);
         assert_eq!(doc.project.width, 640);
     }
