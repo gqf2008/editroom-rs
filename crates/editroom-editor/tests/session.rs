@@ -740,3 +740,77 @@ fn trim_refuses_to_overlap_a_neighbour_or_leave_less_than_a_frame() {
     assert!(*editor.project() == before);
     assert_eq!(editor.revision(), revision);
 }
+
+#[test]
+fn split_on_a_locked_track_is_refused() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let first = video_clips(&editor)[0].clone();
+    let (v1, a1) = (
+        editor.project().video_tracks[0].id,
+        editor.project().audio_tracks[0].id,
+    );
+    editor
+        .set_track_switch(v1, TrackSwitch::Locked, true)
+        .expect("lock video");
+    let before = editor.project().clone();
+    let revision = editor.revision();
+    let error = editor.split(first.id, 2.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrackLocked { .. })),
+        "{error}"
+    );
+    assert!(*editor.project() == before);
+    assert_eq!(editor.revision(), revision);
+
+    // A locked linked partner also refuses the split before anything is cut.
+    editor
+        .set_track_switch(v1, TrackSwitch::Locked, false)
+        .expect("unlock video");
+    editor
+        .set_track_switch(a1, TrackSwitch::Locked, true)
+        .expect("lock audio");
+    let locked = editor.project().clone();
+    let locked_revision = editor.revision();
+    let error = editor.split(first.id, 2.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrackLocked { .. })),
+        "{error}"
+    );
+    assert!(*editor.project() == locked);
+    assert_eq!(editor.revision(), locked_revision);
+}
+
+#[test]
+fn clear_in_out_clears_both_as_one_undo_step() {
+    let mut editor = Editor::empty();
+    editor.clear_in_out();
+    assert_eq!(labels(&editor), Vec::<String>::new(), "nothing to clear");
+
+    editor.set_in_point(Some(1.0));
+    editor.set_out_point(Some(4.0));
+    assert_eq!(editor.project().in_point, Some(1.0));
+    assert_eq!(editor.project().out_point, Some(4.0));
+    let revision = editor.revision();
+    let steps = editor.history().labels().count();
+
+    editor.clear_in_out();
+    assert_eq!(editor.project().in_point, None);
+    assert_eq!(editor.project().out_point, None);
+    assert_eq!(
+        editor.history().labels().count(),
+        steps + 1,
+        "one step clears both points"
+    );
+    assert_eq!(editor.history().labels().last(), Some("Clear In and Out"));
+    assert_eq!(editor.revision(), revision + 1);
+
+    editor.clear_in_out();
+    assert_eq!(editor.history().labels().count(), steps + 1, "no-op");
+    assert!(editor.undo());
+    assert_eq!(editor.project().in_point, Some(1.0));
+    assert_eq!(editor.project().out_point, Some(4.0));
+}

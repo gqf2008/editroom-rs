@@ -45,6 +45,7 @@ const LABEL_SET_IN: &str = "Set In";
 const LABEL_CLEAR_IN: &str = "Clear In";
 const LABEL_SET_OUT: &str = "Set Out";
 const LABEL_CLEAR_OUT: &str = "Clear Out";
+const LABEL_CLEAR_IN_OUT: &str = "Clear In and Out";
 const LABEL_GAIN: &str = "Set Gain";
 
 /// Which end of a clip a trim moves.
@@ -291,9 +292,12 @@ impl Editor {
     }
 
     /// Splits one clip and its linked partner at `t` (original
-    /// `EditorModel.split(clip:at:)`). Returns the new right-hand pieces.
+    /// `EditorModel.split(clip:at:)`). Returns the new right-hand pieces. A
+    /// clip (or linked partner) on a locked track is refused like trims and
+    /// gain changes.
     pub fn split(&mut self, clip: ClipId, at: f64) -> Result<Vec<ClipId>, EditorError> {
         let at = finite(at, "split time")?;
+        self.ensure_editable_group(clip)?;
         self.edit_project(LABEL_SPLIT, |project| project.split(clip, at))
     }
 
@@ -427,6 +431,17 @@ impl Editor {
         });
     }
 
+    /// Clears both the in and the out point as one undo step (original
+    /// `EditorModel.clearRange`, one `mutate`); nothing changes, and no step
+    /// is recorded, when neither is set.
+    pub fn clear_in_out(&mut self) {
+        let _ = self.edit(LABEL_CLEAR_IN_OUT, |project| {
+            project.set_in_point(None);
+            project.set_out_point(None);
+            Ok(())
+        });
+    }
+
     /// Sets the out point to the nearest frame — an in point at or after it
     /// is cleared — or clears it with `None` (original `setOutPoint`).
     pub fn set_out_point(&mut self, t: Option<f64>) {
@@ -511,6 +526,24 @@ impl Editor {
             return Err(EditorError::Edit(EditError::TrackLocked {
                 track_id: clip.track_id,
             }));
+        }
+        Ok(())
+    }
+
+    /// A clip and everything linked to it must be editable: a linked partner
+    /// on a locked track refuses the edit before anything is changed.
+    fn ensure_editable_group(&self, clip: ClipId) -> Result<(), EditorError> {
+        self.ensure_editable(clip)?;
+        let Some(link) = self.project.clip(clip).and_then(|c| c.link_id) else {
+            return Ok(());
+        };
+        for other in self
+            .project
+            .clips
+            .iter()
+            .filter(|other| other.link_id == Some(link))
+        {
+            self.ensure_editable(other.id)?;
         }
         Ok(())
     }

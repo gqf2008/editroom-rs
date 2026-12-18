@@ -12,6 +12,7 @@
  pub fn backend(&self) -> Option<VideoBackend>
  pub fn begin(clip: ClipId, edge: Edge, pointer_time: f64) -> TrimDrag
  pub fn cancel(&self)
+ pub fn clear_in_out(&mut self)
  pub fn clip_rect(&self, clip: &ClipRow) -> Option<Rect>
  pub fn clip_visuals(&self, clip: ClipId) -> ClipVisuals<'_>
  pub fn clip(&self) -> ClipId
