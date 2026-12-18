@@ -1,0 +1,21 @@
+=== Latin shaping kerning test fix — verification at HEAD 1098f29 ===
+host: macOS 27.2.1 arm64; Linux: colima container ubuntu 24.04.5 arm64 (DejaVu/Liberation/Noto fonts)
+
+--- host: cargo test -p editroom-render --lib -j 2 -- latin_shaping ---
+running 1 test
+test text::tests::latin_shaping_applies_kerning_and_fi_ligature ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.35s
+
+--- host: cargo test -p editroom-render --lib -j 2 ---
+test result: ok. 156 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s
+
+--- Linux container: cargo test -p editroom-render --lib -j 2 -- latin_shaping ---
+running 1 test
+test text::tests::latin_shaping_applies_kerning_and_fi_ligature ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.04s
+
+--- Linux container: cargo test -p editroom-render --lib -j 2 ---
+test result: ok. 156 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+note: the full 8-gate colima script was not re-run for this one-test fix; the affected crate's
+      lib tests pass on both host and the Linux container (156 passed, 0 failed each).
