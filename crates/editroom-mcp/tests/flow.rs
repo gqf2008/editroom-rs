@@ -87,8 +87,8 @@ fn full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export() {
         "the pair is linked both ways"
     );
     assert_eq!(payload["trimmed"], json!(true));
-    assert_eq!(payload["undo_steps"], json!(2), "append + tail trim");
-    assert_eq!(payload["undo_labels"], json!(["Add to Timeline", "Trim"]));
+    assert_eq!(payload["undo_steps"], json!(1), "one placement step");
+    assert_eq!(payload["undo_labels"], json!(["Add to Timeline"]));
     let video_id = video_clip["id"].as_str().unwrap().to_owned();
     let audio_id = audio_clip["id"].as_str().unwrap().to_owned();
     assert!(auto_save.is_file(), "auto-save ran after the edit");
@@ -416,23 +416,26 @@ fn full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export() {
         );
     }
 
-    // 10. Unsupported tools and validation errors.
+    // 10. P2 parity tools (grades, transitions, speed, text, effects,
+    //     transforms, tracks, sequence) and validation errors.
     let grade = call_tool(
         port,
         &mut session,
         "set_grade",
-        json!({"clip_ids": [video_id]}),
+        json!({"clip_ids": [right_video_id], "look": "Mono", "exposure": 0.5}),
     );
-    assert!(grade.is_error);
-    assert!(grade.text.contains("unsupported"), "{}", grade.text);
+    let grade_payload = grade.ok();
+    assert_eq!(grade_payload["changed"], json!(true));
     let get_grade = call_tool(
         port,
         &mut session,
         "get_grade",
-        json!({"clip_id": video_id}),
+        json!({"clip_id": right_video_id}),
     );
-    assert!(get_grade.is_error);
-    assert!(get_grade.text.contains("unsupported"), "{}", get_grade.text);
+    let grade_payload = get_grade.ok();
+    assert_eq!(grade_payload["grade"]["look"], json!("Mono"));
+    assert_eq!(grade_payload["grade"]["exposure"], json!(0.5));
+    call_tool(port, &mut session, "undo", json!({})).ok();
     // Moving clips works now that the editor core implements move_clips.
     let moved = call_tool(
         port,
@@ -449,40 +452,54 @@ fn full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export() {
     );
     assert!(!moved_many.is_error, "{}", moved_many.text);
     for (name, args) in [
-        ("duplicate", json!({"clip_id": video_id})),
-        ("detach_audio", json!({"clip_id": video_id})),
-        ("freeze_frame", json!({"clip_id": video_id})),
-        ("add_text", json!({"text": "hi"})),
-        ("set_speed", json!({"clip_id": video_id, "speed": 2.0})),
+        ("duplicate", json!({"clip_id": right_video_id})),
+        ("detach_audio", json!({"clip_id": right_video_id})),
+        ("freeze_frame", json!({"clip_id": right_video_id})),
+        ("add_text", json!({"text": "hi", "start": 0.0})),
+        (
+            "set_speed",
+            json!({"clip_id": right_video_id, "speed": 2.0}),
+        ),
         (
             "add_transition",
-            json!({"clip_id": video_id, "kind": "dissolve"}),
+            json!({"clip_id": right_video_id, "kind": "dissolve", "duration": 0.2}),
         ),
+        (
+            "set_transform",
+            json!({"clip_id": right_video_id, "scale": 0.8, "x": 0.1}),
+        ),
+        (
+            "set_effects",
+            json!({"clip_id": right_video_id, "effects": {"grain": {"on": true, "amount": 20.0}}}),
+        ),
+        ("reverse_clip", json!({"clip_id": right_video_id})),
+        ("add_track", json!({"kind": "video"})),
+        ("set_sequence", json!({"width": 640, "height": 360})),
     ] {
         let reply = call_tool(port, &mut session, name, args);
-        assert!(reply.is_error, "{name} should fail");
-        assert!(reply.text.contains("unsupported"), "{name}: {}", reply.text);
+        assert!(!reply.is_error, "{name} should succeed: {}", reply.text);
+        // Undo so the following checks see the earlier timeline.
+        call_tool(port, &mut session, "undo", json!({})).ok();
     }
-    let bad_start = call_tool(
+    // add_clip places at any start and with a non-zero source_start.
+    let placed = call_tool(
         port,
         &mut session,
         "add_clip",
-        json!({"asset_id": asset_id, "start": 5.0}),
+        json!({"asset_id": asset_id, "start": 5.0, "duration": 0.5}),
     );
-    assert!(bad_start.is_error);
-    assert!(bad_start.text.contains("unsupported"), "{}", bad_start.text);
-    let bad_source = call_tool(
+    assert!(!placed.is_error, "{}", placed.text);
+    assert_eq!(placed.ok()["added"][0]["start"], json!(5.0));
+    call_tool(port, &mut session, "undo", json!({})).ok();
+    let sourced = call_tool(
         port,
         &mut session,
         "add_clip",
-        json!({"asset_id": asset_id, "source_start": 0.5}),
+        json!({"asset_id": asset_id, "start": 5.0, "source_start": 0.5, "duration": 0.5}),
     );
-    assert!(bad_source.is_error);
-    assert!(
-        bad_source.text.contains("unsupported"),
-        "{}",
-        bad_source.text
-    );
+    assert!(!sourced.is_error, "{}", sourced.text);
+    assert_eq!(sourced.ok()["added"][0]["source_start"], json!(0.5));
+    call_tool(port, &mut session, "undo", json!({})).ok();
     let split_outside = call_tool(
         port,
         &mut session,

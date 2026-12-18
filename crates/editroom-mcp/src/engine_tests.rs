@@ -135,20 +135,31 @@ fn wav_flow_edit_markers_history_save_open() {
     assert!(auto.is_file(), "auto-save wrote the project");
     let clip_id = added["added"][0]["id"].as_str().unwrap().to_owned();
 
-    // add_clip validation: mismatched start/source_start are unsupported,
-    // a too-long duration is an error, wrong track kind is an error.
-    let message = err(
+    // add_clip now places anywhere and honours source_start; a too-long
+    // duration is an error, a wrong track kind is an error.
+    let placed = ok(
         &mut engine,
         "add_clip",
-        json!({"asset_id": asset_id, "track": "A1", "start": 5.0}),
+        json!({"asset_id": asset_id, "track": "A1", "start": 5.0, "duration": 0.25}),
     );
-    assert!(message.contains("unsupported"), "{message}");
-    let message = err(
+    assert_eq!(placed["added"][0]["start"], json!(5.0));
+    assert_eq!(placed["undo_steps"], json!(1));
+    ok(
+        &mut engine,
+        "delete_clip",
+        json!({"clip_id": placed["added"][0]["id"]}),
+    );
+    let sourced = ok(
         &mut engine,
         "add_clip",
-        json!({"asset_id": asset_id, "track": "A1", "source_start": 0.1}),
+        json!({"asset_id": asset_id, "track": "A1", "start": 5.0, "source_start": 0.1, "duration": 0.25}),
     );
-    assert!(message.contains("unsupported"), "{message}");
+    assert_eq!(sourced["added"][0]["source_start"], json!(0.1));
+    ok(
+        &mut engine,
+        "delete_clip",
+        json!({"clip_id": sourced["added"][0]["id"]}),
+    );
     let message = err(
         &mut engine,
         "add_clip",
@@ -161,7 +172,7 @@ fn wav_flow_edit_markers_history_save_open() {
         json!({"asset_id": asset_id, "track": "V1"}),
     );
     assert!(message.contains("audio only"), "{message}");
-    // An add_clip with a limiting duration: append + tail trim = 2 steps.
+    // A clipping duration is one placement step now (no separate tail trim).
     let limited = ok(
         &mut engine,
         "add_clip",
@@ -170,8 +181,8 @@ fn wav_flow_edit_markers_history_save_open() {
     assert_eq!(limited["added"][0]["start"], json!(0.5));
     assert_eq!(limited["added"][0]["duration"], json!(0.25));
     assert_eq!(limited["trimmed"], json!(true));
-    assert_eq!(limited["undo_steps"], json!(2));
-    assert_eq!(limited["undo_labels"], json!(["Add to Timeline", "Trim"]));
+    assert_eq!(limited["undo_steps"], json!(1));
+    assert_eq!(limited["undo_labels"], json!(["Add to Timeline"]));
     let second_id = limited["added"][0]["id"].as_str().unwrap().to_owned();
     // Remove the second clip again (one delete step).
     let deleted = ok(&mut engine, "delete_clip", json!({"clip_id": second_id}));
@@ -545,27 +556,39 @@ fn wav_flow_edit_markers_history_save_open() {
     );
     assert!(moved["changed"].is_boolean());
 
-    // unsupported tools (validated first)
-    let message = err(&mut engine, "duplicate", json!({"clip_id": clip_id}));
-    assert!(message.contains("unsupported"), "{message}");
-    let message = err(&mut engine, "duplicate_clip", json!({"clip_id": clip_id}));
-    assert!(message.contains("unsupported"), "{message}");
-    let message = err(&mut engine, "detach_audio", json!({"clip_id": clip_id}));
-    assert!(message.contains("unsupported"), "{message}");
+    // P2 parity tools validated and applied (each undone before the next).
+    let dup = ok(&mut engine, "duplicate", json!({"clip_id": clip_id}));
+    assert_eq!(dup["undo_steps"], json!(1));
+    assert_eq!(dup["copies"].as_array().map(Vec::len), Some(1));
+    ok(&mut engine, "undo", json!({}));
+    let dup = ok(&mut engine, "duplicate_clip", json!({"clip_id": clip_id}));
+    assert_eq!(dup["copies"].as_array().map(Vec::len), Some(1));
+    ok(&mut engine, "undo", json!({}));
+    let detached = ok(&mut engine, "detach_audio", json!({"clip_id": clip_id}));
+    assert!(detached["changed"].is_boolean());
+    let _ = call(&mut engine, "undo", json!({}));
     let message = err(&mut engine, "freeze_frame", json!({"clip_id": clip_id}));
-    assert!(message.contains("unsupported"), "{message}");
-    let message = err(&mut engine, "add_text", json!({"text": "hi"}));
-    assert!(message.contains("unsupported"), "{message}");
-    let message = err(&mut engine, "add_title", json!({"text": "hi"}));
-    assert!(message.contains("unsupported"), "{message}");
+    assert!(message.contains("video clips"), "{message}");
+    let text = ok(&mut engine, "add_text", json!({"text": "hi"}));
+    assert_eq!(text["clip"]["kind"], json!("text"));
+    assert_eq!(text["changed"], json!(true));
+    ok(&mut engine, "undo", json!({}));
+    let title = ok(
+        &mut engine,
+        "add_title",
+        json!({"text": "hi", "duration": 1.0}),
+    );
+    assert_eq!(title["clip"]["kind"], json!("text"));
+    ok(&mut engine, "undo", json!({}));
     let message = err(&mut engine, "add_text", json!({"text": "  "}));
     assert!(message.contains("needs some text"), "{message}");
-    let message = err(
+    let fast = ok(
         &mut engine,
         "set_speed",
         json!({"clip_id": clip_id, "speed": 2.0}),
     );
-    assert!(message.contains("unsupported"), "{message}");
+    assert_eq!(fast["changed"], json!(true));
+    ok(&mut engine, "undo", json!({}));
     let message = err(
         &mut engine,
         "set_speed",
@@ -574,22 +597,79 @@ fn wav_flow_edit_markers_history_save_open() {
     assert!(message.contains("between 0.05 and 100"), "{message}");
     let message = err(
         &mut engine,
-        "add_transition",
-        json!({"clip_id": clip_id, "kind": "dissolve"}),
-    );
-    assert!(message.contains("unsupported"), "{message}");
-    let message = err(
-        &mut engine,
         "set_transition",
         json!({"clip_id": clip_id, "kind": "nope"}),
     );
     assert!(message.contains("dissolve"), "{message}");
-    let message = err(&mut engine, "get_grade", json!({"clip_id": clip_id}));
-    assert!(message.contains("unsupported"), "{message}");
+    // A transition on a lone audio clip either succeeds or is refused by the
+    // editor for a document reason — never as `unsupported`.
+    if let Err(error) = call(
+        &mut engine,
+        "add_transition",
+        json!({"clip_id": clip_id, "kind": "dissolve"}),
+    ) {
+        assert!(!error.message.contains("unsupported"), "{}", error.message);
+    } else {
+        ok(&mut engine, "undo", json!({}));
+    }
+    let grade = ok(&mut engine, "get_grade", json!({"clip_id": clip_id}));
+    assert_eq!(grade["graded"], json!(false));
+    let message = err(
+        &mut engine,
+        "set_grade",
+        json!({"clip_ids": [clip_id], "exposure": 0.5}),
+    );
+    assert!(message.contains("only video and image"), "{message}");
     let message = err(&mut engine, "set_grade", json!({"clip_ids": [clip_id]}));
-    assert!(message.contains("unsupported"), "{message}");
+    assert!(message.contains("give at least one"), "{message}");
     let message = err(&mut engine, "set_grade", json!({}));
     assert!(message.contains("give clip_ids or clip_id"), "{message}");
+    let ramp = ok(
+        &mut engine,
+        "set_speed_ramp",
+        json!({"clip_id": clip_id, "ramp": {"inFrom": 0.25, "inTo": 0.5, "outFrom": 0.5, "outTo": 0.75, "startSpeed": 0.75, "endSpeed": 1.5}}),
+    );
+    assert_eq!(ramp["changed"], json!(true));
+    ok(&mut engine, "undo", json!({}));
+    let effects = ok(
+        &mut engine,
+        "set_effects",
+        json!({"clip_id": clip_id, "effects": {"eq": {"on": true, "cutRumble": false, "bass": 2.0, "mid": 0.0, "treble": 0.0}}}),
+    );
+    assert_eq!(effects["changed"], json!(true));
+    assert_eq!(effects["clips"][0]["kind"], json!("audio"));
+    ok(&mut engine, "undo", json!({}));
+    let transform = ok(
+        &mut engine,
+        "set_transform",
+        json!({"clip_id": clip_id, "scale": 0.8, "x": 0.1}),
+    );
+    assert_eq!(transform["changed"], json!(true));
+    ok(&mut engine, "undo", json!({}));
+    let reversed = ok(&mut engine, "reverse_clip", json!({"clip_id": clip_id}));
+    assert_eq!(reversed["changed"], json!(true));
+    ok(&mut engine, "undo", json!({}));
+    let track = ok(
+        &mut engine,
+        "add_track",
+        json!({"kind": "video", "label": "Extra"}),
+    );
+    assert_eq!(track["track"]["label"], json!("Extra"));
+    ok(&mut engine, "undo", json!({}));
+    ok(&mut engine, "undo", json!({}));
+    let sequence = ok(
+        &mut engine,
+        "set_sequence",
+        json!({"width": 640, "height": 360}),
+    );
+    assert_eq!(sequence["sequence"]["width"], json!(640));
+    ok(&mut engine, "undo", json!({}));
+    let message = err(
+        &mut engine,
+        "set_sequence",
+        json!({"width": 0, "height": 360}),
+    );
+    assert!(message.contains("whole number"), "{message}");
 
     // history exhaustion and unknown tools
     let message = err(&mut engine, "history", json!({"action": "sideways"}));
@@ -690,10 +770,10 @@ fn add_clip_by_path_imports_first_and_chains_its_undo_labels() {
     assert_eq!(added["imported_asset"]["name"], json!("tone"));
     assert_eq!(
         added["undo_labels"],
-        json!(["Import", "Add to Timeline", "Trim"]),
-        "import, append and the duration trim are reported as separate steps"
+        json!(["Import", "Add to Timeline"]),
+        "the import and the placed clip are separate steps; the duration is applied on placement"
     );
-    assert_eq!(added["undo_steps"], json!(3));
+    assert_eq!(added["undo_steps"], json!(2));
     // The path form also accepts a file that is already in the library.
     let another = ok(
         &mut engine,
@@ -1082,10 +1162,7 @@ fn add_clip_validates_before_importing_and_rolls_back_on_failure() {
         "add_clip",
         json!({"path": wav.display().to_string(), "track": "A1", "duration": 0.25}),
     );
-    assert_eq!(
-        added["undo_labels"],
-        json!(["Import", "Add to Timeline", "Trim"])
-    );
+    assert_eq!(added["undo_labels"], json!(["Import", "Add to Timeline"]));
     assert_eq!(ok(&mut engine, "list_media", json!({}))["count"], json!(1));
 }
 
