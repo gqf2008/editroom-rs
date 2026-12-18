@@ -1,0 +1,33 @@
+[package]
+name = "editroom-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "File-based, hot-reloaded settings for editroom-rs: every behaviour switch lives in the settings file, with typed keys, atomic writes and unknown keys preserved"
+
+[lib]
+name = "editroom_settings"
+path = "src/lib.rs"
+
+# Dependency review (AGENTS.md §8):
+# - serde_json 1.0.157: the exact version the workspace already pins in
+#   editroom-project / editroom-magic (MIT OR Apache-2.0, already in
+#   Cargo.lock). The settings file is JSON, so the mature parser is reused
+#   instead of a hand-written one. `serde` itself is not named: nothing in
+#   this crate derives, the document is a `serde_json::Map`.
+# - No `dirs` / `platform-dirs`: the three location rules (macOS, XDG,
+#   %APPDATA%) are a few lines each and every crate that only needs a switch
+#   links this one, so it stays dependency-light.
+# - No `tempfile`: the atomic write is a same-directory temporary file plus
+#   rename, as editroom-magic's history file and editroom-project's save
+#   already do it.
+# - No `log`: a problem with the file is reported once on stderr when it
+#   appears and stays available through `Settings::last_error`.
+[dependencies]
+serde_json = "=1.0.157"
+
+[dev-dependencies]
+# Integration tests parse the settings file themselves.
+serde_json = "=1.0.157"

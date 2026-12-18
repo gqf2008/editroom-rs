@@ -27,6 +27,10 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::cache::fnv1a64;
+use crate::config::{
+    AnalysisConfig, DEFAULT_TAGGER_TIMEOUT, SETTINGS_TAGGER_CMD, SETTINGS_TAGGER_ENABLED,
+    SETTINGS_TAGGER_URL, disabled_reason, tagger_on_path,
+};
 use crate::error::{AnalysisError, Result};
 use crate::provider::ProviderStatus;
 
@@ -452,8 +456,10 @@ pub enum TaggerBackend {
 
 /// A tagger backed by a locally installed command or HTTP endpoint
 /// (compatible with ONNX/CLIP wrapper scripts). Discovered from
-/// `EDITROOM_TAGGER_CMD` / `EDITROOM_TAGGER_URL` / `editroom-tagger` on PATH;
-/// no model is bundled and no remote service is contacted.
+/// `analysis.taggerCmd` / `analysis.taggerUrl` in the settings file (with
+/// `EDITROOM_TAGGER_CMD` / `EDITROOM_TAGGER_URL` as the environment fallback)
+/// or `editroom-tagger` on PATH; no model is bundled and no remote service is
+/// contacted.
 #[derive(Debug, Clone)]
 pub struct ExternalCmdTagger {
     backend: Option<TaggerBackend>,
@@ -525,54 +531,65 @@ impl ExternalCmdTagger {
         }
     }
 
-    /// Discovers a tagger from the environment: `EDITROOM_TAGGER_CMD` (a
-    /// program path) and optional `EDITROOM_TAGGER_ARGS` (whitespace-split
-    /// argument template), else `EDITROOM_TAGGER_URL` (a local HTTP
-    /// endpoint), else `editroom-tagger` on `PATH`. With none of those the
-    /// tagger reports itself unavailable with a reason, which is the signal
-    /// for degraded search.
+    /// The tagger described by an [`AnalysisConfig`] ([`AnalysisConfig::load`]:
+    /// settings file first, `EDITROOM_TAGGER_*` as the fallback), searching
+    /// `PATH` for `editroom-tagger` when neither names one.
     pub fn discover() -> Self {
-        Self::discover_in(&path_dirs())
+        Self::from_config(&AnalysisConfig::load())
+    }
+
+    /// The tagger described by `config`, searching only `dirs` for the
+    /// `editroom-tagger` executable (tests pass a private folder).
+    ///
+    /// Resolution order: the command (`analysis.taggerCmd`, with
+    /// `analysis.taggerArgs` as its argument template), else the local HTTP
+    /// endpoint (`analysis.taggerUrl`), else `editroom-tagger` on `dirs`.
+    /// With `tagger_enabled == false` (the settings-file switch) or none of
+    /// those, the tagger reports itself unavailable with a reason, which is
+    /// the signal for degraded search.
+    pub fn from_config_in(config: &AnalysisConfig, dirs: &[PathBuf]) -> Self {
+        if !config.tagger_enabled {
+            return Self::unavailable(format!(
+                "content tagging is {}; searching metadata, file names and transcripts only",
+                disabled_reason(SETTINGS_TAGGER_ENABLED)
+            ));
+        }
+        let args = config.tagger_args.clone().unwrap_or_else(|| {
+            DEFAULT_TAGGER_ARGS
+                .iter()
+                .map(|arg| (*arg).to_owned())
+                .collect()
+        });
+        if let Some(program) = &config.tagger_cmd {
+            if !program.is_file() {
+                return Self::unavailable(format!(
+                    "the tagger command ({SETTINGS_TAGGER_CMD}; environment fallback EDITROOM_TAGGER_CMD) points to {} which does not exist",
+                    program.display()
+                ));
+            }
+            return Self::command_with_args(program.clone(), args, DEFAULT_TAGGER_TIMEOUT);
+        }
+        if let Some(url) = &config.tagger_url {
+            return Self::http(url.clone());
+        }
+        if let Some(program) = tagger_on_path(dirs) {
+            return Self::command_with_args(program, args, DEFAULT_TAGGER_TIMEOUT);
+        }
+        Self::unavailable(format!(
+            "no local tagger configured: set {SETTINGS_TAGGER_CMD} or {SETTINGS_TAGGER_URL} in the settings file (environment fallback: EDITROOM_TAGGER_CMD or EDITROOM_TAGGER_URL), or install editroom-tagger on PATH; searching metadata, file names and transcripts only"
+        ))
+    }
+
+    /// The tagger described by `config`, searching `PATH` for
+    /// `editroom-tagger`.
+    pub fn from_config(config: &AnalysisConfig) -> Self {
+        Self::from_config_in(config, &path_dirs())
     }
 
     /// [`ExternalCmdTagger::discover`] searching only `dirs` for the
     /// `editroom-tagger` executable (tests pass a private folder).
     pub fn discover_in(dirs: &[PathBuf]) -> Self {
-        if let Some(cmd) = std::env::var_os("EDITROOM_TAGGER_CMD")
-            && !cmd.is_empty()
-        {
-            let program = PathBuf::from(cmd);
-            if !program.is_file() {
-                return Self::unavailable(format!(
-                    "EDITROOM_TAGGER_CMD points to {} which does not exist",
-                    program.display()
-                ));
-            }
-            let args = match std::env::var("EDITROOM_TAGGER_ARGS") {
-                Ok(text) if !text.trim().is_empty() => {
-                    text.split_whitespace().map(str::to_owned).collect()
-                }
-                _ => DEFAULT_TAGGER_ARGS
-                    .iter()
-                    .map(|arg| (*arg).to_owned())
-                    .collect(),
-            };
-            return Self::command_with_args(program, args, Duration::from_secs(120));
-        }
-        if let Ok(url) = std::env::var("EDITROOM_TAGGER_URL")
-            && !url.trim().is_empty()
-        {
-            return Self::http(url.trim());
-        }
-        for dir in dirs {
-            let candidate = dir.join(executable_name("editroom-tagger"));
-            if is_executable(&candidate) {
-                return Self::command(candidate);
-            }
-        }
-        Self::unavailable(
-            "no local tagger configured: set EDITROOM_TAGGER_CMD or EDITROOM_TAGGER_URL, or install editroom-tagger on PATH; searching metadata, file names and transcripts only",
-        )
+        Self::from_config_in(&AnalysisConfig::load(), dirs)
     }
 
     /// A tagger with an explicit backend, named after it.

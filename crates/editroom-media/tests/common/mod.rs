@@ -41,22 +41,46 @@ pub fn std_clips() -> Option<&'static StdClips> {
                 .canonicalize()
                 .ok()?;
             // The script is executable with a shebang; it finds ffmpeg
-            // itself via FFMPEG_BIN.
+            // itself via FFMPEG_BIN. It generates into a folder of this
+            // process's own, then every file is moved into place with one
+            // rename: a rename is atomic, so a file under its final name is
+            // always complete — another test binary generating the same
+            // clips at the same moment (several binaries start together under
+            // `cargo test`, and two cargo runs may share a target directory)
+            // never sees or overwrites a half-written fixture.
+            let staging = dir.join(format!(".gen-{}", unique_suffix()));
+            std::fs::create_dir_all(&staging).ok()?;
             let status = Command::new(&script)
-                .env("MEDIA_DIR", &dir)
+                .env("MEDIA_DIR", &staging)
                 .env("FFMPEG_BIN", &ffmpeg)
                 .status()
-                .ok()?;
-            if !status.success() {
-                eprintln!("skipping: gen-test-media.sh failed with {status}");
+                .ok();
+            let ok_status = status.is_some_and(|status| status.success());
+            if !ok_status {
+                eprintln!(
+                    "skipping: gen-test-media.sh failed with {:?}",
+                    status.map(|s| s.to_string())
+                );
+                let _ = std::fs::remove_dir_all(&staging);
                 return None;
             }
+            let names = [
+                "clip-a.mp4",
+                "clip-b.mp4",
+                "clip-c.mov",
+                "music.m4a",
+                "voice.wav",
+            ];
+            for name in names {
+                publish(&staging.join(name), &dir.join(name));
+            }
+            let _ = std::fs::remove_dir_all(&staging);
             let clips = StdClips {
-                clip_a: dir.join("clip-a.mp4"),
-                clip_b: dir.join("clip-b.mp4"),
-                clip_c: dir.join("clip-c.mov"),
-                music: dir.join("music.m4a"),
-                voice: dir.join("voice.wav"),
+                clip_a: dir.join(names[0]),
+                clip_b: dir.join(names[1]),
+                clip_c: dir.join(names[2]),
+                music: dir.join(names[3]),
+                voice: dir.join(names[4]),
             };
             for file in [
                 &clips.clip_a,
@@ -82,21 +106,77 @@ pub fn extra_clip(name: &str, build: impl Fn(&Path, &Path) -> bool) -> Option<Pa
     let ffmpeg = ffmpeg_bin()?;
     let dir = media_dir()?;
     let path = dir.join(name);
-    if !path.is_file() && !build(&ffmpeg, &path) {
+    if path.is_file() {
+        return Some(path);
+    }
+    // Build under a private name in the same folder (the extension is kept
+    // so ffmpeg still picks its muxer), then publish with one rename: the
+    // final name only ever holds a complete file.
+    let temp = dir.join(format!(
+        ".{}.{}.{}",
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("fixture"),
+        std::process::id(),
+        unique_suffix()
+    ));
+    let temp = temp.with_extension(path.extension().and_then(|e| e.to_str()).unwrap_or("bin"));
+    if !build(&ffmpeg, &temp) {
         eprintln!("skipping: fixture {} failed to build", path.display());
+        let _ = std::fs::remove_file(&temp);
+        return None;
+    }
+    publish(&temp, &path);
+    if !path.is_file() {
+        eprintln!("skipping: fixture {} was not published", path.display());
         return None;
     }
     Some(path)
 }
 
+/// A name no other call shares (process id, per-process counter, clock).
+pub fn unique_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|delta| delta.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "{}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+        nanos
+    )
+}
+
+/// Moves a finished fixture under its final name with one rename. On Unix a
+/// rename replaces an existing file atomically (readers keep the old inode);
+/// where it cannot replace (Windows) the complete file that is already
+/// there stays and the new copy is dropped.
+fn publish(from: &Path, to: &Path) {
+    if std::fs::rename(from, to).is_err() {
+        if !to.exists() {
+            eprintln!(
+                "skipping: cannot move fixture {} to {}",
+                from.display(),
+                to.display()
+            );
+        }
+        let _ = std::fs::remove_file(from);
+    }
+}
+
 /// A 2 s 320x240 clip remuxed with a 90-degree display matrix.
 pub fn rotated_clip() -> Option<PathBuf> {
     extra_clip("rotated.mp4", |ffmpeg, out| {
-        let base = out.with_file_name("rotated-base.mp4");
-        let clean = |base: &Path| {
-            let _ = std::fs::remove_file(base);
+        // The intermediate file is named after `out` (itself private to
+        // this call), so no two builders share it.
+        let base = {
+            let mut name = out.file_name().unwrap_or_default().to_os_string();
+            name.push(".base.mp4");
+            out.with_file_name(name)
         };
-        clean(&base);
         let first = Command::new(ffmpeg)
             .args([
                 "-y",
@@ -135,7 +215,7 @@ pub fn rotated_clip() -> Option<PathBuf> {
                 .arg(out)
                 .status()
                 .is_ok_and(|s| s.success());
-        clean(&base);
+        let _ = std::fs::remove_file(&base);
         ok
     })
 }

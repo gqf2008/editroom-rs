@@ -73,9 +73,9 @@ FLAGS:
   --json             print one JSON result object on stdout
   --playhead <sec>   the playhead the request points at (default 0)
   --select <id>      a selected clip id (repeatable)
-  --base-url <url>   override EDITROOM_MAGIC_BASE_URL (http:// or https://)
-  --model <name>     override EDITROOM_MAGIC_MODEL
-  --timeout <sec>    override EDITROOM_MAGIC_TIMEOUT
+  --base-url <url>   override the settings key magic.baseUrl (http:// or https://)
+  --model <name>     override the settings key magic.model
+  --timeout <sec>    override the settings key magic.timeoutSeconds
   --history-file <p> override the prompt history file
   --no-history       do not record the prompt in the history file
   --providers        list providers, their privacy notes and availability
@@ -84,12 +84,12 @@ FLAGS:
 PRIVACY:
   local is the default provider and never touches the network. Remote
   openai-compat / anthropic-compat endpoints are OFF by default: they need
-  EDITROOM_MAGIC_REMOTE=1 and OPENAI_API_KEY / ANTHROPIC_API_KEY in the
+  magic.remoteEnabled in the settings file (Settings panel) and OPENAI_API_KEY / ANTHROPIC_API_KEY in the
   environment (never stored, never printed), and go over https://. A local
-  endpoint set with EDITROOM_MAGIC_BASE_URL (loopback or private LAN) never
+  endpoint set with magic.baseUrl (loopback or private LAN) never
   receives those environment keys: only EDITROOM_MAGIC_LOCAL_KEY is attached
   to it, and sending a key over plain http:// to a non-loopback host needs
-  EDITROOM_MAGIC_ALLOW_INSECURE_HTTP=1.";
+  magic.allowInsecureHttp in the settings file.";
 
 /// Parsed command-line arguments.
 #[derive(Clone, Debug, Default)]
@@ -585,7 +585,10 @@ fn run_inner(args: &[String]) -> Result<()> {
     }
     // Only a completed apply run is recorded in the prompt history; a dry
     // run has no side effects at all.
-    if !parsed.no_history {
+    if !parsed.no_history
+        && editroom_settings::Settings::current()
+            .bool(editroom_settings::keys::magic::HISTORY_ENABLED)
+    {
         let path = parsed
             .history_file
             .clone()

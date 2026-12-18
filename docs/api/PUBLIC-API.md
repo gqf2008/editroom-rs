@@ -23,7 +23,10 @@
  pub fn entry_path(&self, namespace: &str, key: &str) -> PathBuf
  pub fn flavor(&self) -> Option<CliFlavor>
  pub fn frames(mut self, frames: usize) -> Self
+ pub fn from_config_in(config: &AnalysisConfig, dirs: &[PathBuf]) -> Self
+ pub fn from_config(config: &AnalysisConfig) -> Self
  pub fn from_env() -> Self
+ pub fn from_settings(settings: &editroom_settings::Settings) -> Self
  pub fn http(url: impl Into<String>) -> Self
  pub fn into_result(self) -> Result<T>
  pub fn invalidate(&self, namespace: &str, key: &str) -> Result<()>
@@ -35,6 +38,7 @@
  pub fn key(&self, tagger: &dyn Tagger, request: &TagRequest) -> Option<String>
  pub fn language(mut self, language: impl Into<String>) -> Self
  pub fn len(&self) -> usize
+ pub fn load() -> Self
  pub fn matching_with(&self, word: &str, typing: bool) -> Vec<Tag>
  pub fn matching(&self, word: &str) -> Vec<Tag>
  pub fn new(asset_path: &Path, provider: &str, version: &str) -> Result<Self>
@@ -61,6 +65,7 @@
  pub fn speech(&self, gap: f64) -> Vec<TimeRange>
  pub fn tag(&self, tagger: &dyn Tagger, request: &TagRequest) -> TagResult
  pub fn tagger_status(&self) -> &ProviderStatus
+ pub fn tagger(&self) -> ExternalCmdTagger
  pub fn text(&self) -> String
  pub fn times(mut self, times: Vec<f64>) -> Self
  pub fn top(&self, n: usize) -> Vec<String>
@@ -68,12 +73,31 @@
  pub fn unavailable(provider: impl Into<String>, reason: impl Into<String>) -> Self
  pub fn unavailable(reason: impl Into<String>) -> Self
  pub fn value(&self) -> Option<&T>
+ pub fn whisper_cli_config(&self) -> WhisperCliConfig
+ pub fn whisper_cli(&self) -> WhisperCli
  pub fn with_backend(backend: TaggerBackend) -> Self
  pub fn with_default_dir() -> Self
  pub fn word_timestamps(mut self, on: bool) -> Self
  pub fn words_in_range(&self, range: TimeRange) -> Vec<&Word>
  pub fn write<T: Serialize>(&self, namespace: &str, key: &str, value: &T) -> Result<()>
+ pub(crate) fn from_sources(source: impl FnMut(&str, &str) -> Option<String>) -> Self
+pub const CACHE_ENV_VARS: &[&str]
 pub const DEFAULT_TAGGER_ARGS: &[&str]
+pub const DEFAULT_TAGGER_TIMEOUT: Duration
+pub const DEFAULT_WHISPER_TIMEOUT: Duration
+pub const SETTINGS_CACHE_DIR: &str
+pub const SETTINGS_TAGGER_ARGS: &str
+pub const SETTINGS_TAGGER_CMD: &str
+pub const SETTINGS_TAGGER_ENABLED: &str
+pub const SETTINGS_TAGGER_URL: &str
+pub const SETTINGS_WHISPER_ARGS: &str
+pub const SETTINGS_WHISPER_BIN: &str
+pub const SETTINGS_WHISPER_ENABLED: &str
+pub const SETTINGS_WHISPER_FLAVOR: &str
+pub const SETTINGS_WHISPER_LANGUAGE: &str
+pub const SETTINGS_WHISPER_MODEL: &str
+pub const SETTINGS_WHISPER_TIMEOUT_SECS: &str
+pub const TAGGER_ENV_VARS: &[&str]
 pub const WHISPER_ENV_VARS: &[&str]
 pub enum AnalysisError
 pub enum CliFlavor
@@ -97,6 +121,7 @@ pub fn singular(word: &str) -> String
 pub fn tokens(text: &str) -> Vec<String>
 pub fn transcript_mentions(transcript: &Transcript, phrase: &str, typing: bool) -> bool
 pub mod cache;
+pub mod config;
 pub mod contact_sheet;
 pub mod error;
 pub mod provider;
@@ -105,6 +130,7 @@ pub mod store;
 pub mod tags;
 pub mod transcript;
 pub mod whisper_cli;
+pub struct AnalysisConfig
 pub struct AssetFingerprint
 pub struct AssetTags
 pub struct ContactSheet
@@ -138,7 +164,9 @@ pub type Result<T>
 pub type TagResult
 pub type TranscribeResult
 pub use cache::
+pub use config::AnalysisConfig;
 pub use contact_sheet::
+pub use crate::config::WHISPER_ENV_VARS;
 pub use error::
 pub use provider::
 pub use search::
@@ -147,6 +175,7 @@ pub use tags::
 pub use transcript::
 pub use whisper_cli::
 pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()>
+pub(crate) fn disabled_reason(switch: &str) -> String
 pub(crate) fn executable_name(name: &str) -> String
 pub(crate) fn expand_placeholders(template: &str, vars: &[(&str, &str)]) -> String
 pub(crate) fn fnv1a64(bytes: &[u8]) -> u64
@@ -160,6 +189,7 @@ pub(crate) fn round_time(value: f64) -> f64
 pub(crate) fn run_command_status(
 pub(crate) fn run_command(
 pub(crate) fn split_words(text: &str, start: f64, end: f64) -> Vec<Word>
+pub(crate) fn tagger_on_path(dirs: &[PathBuf]) -> Option<PathBuf>
 pub(crate) fn tail_of(text: &str, limit: usize) -> String
 pub(crate) fn unique_stamp() -> String
 pub(crate) struct CommandOutput
@@ -1057,6 +1087,7 @@ pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> 
  pub fn from_env() -> ProviderSettings
  pub fn from_project(
  pub fn from_project(project: &Project, playhead: f64, selected: Vec<ClipId>) -> MagicPointers
+ pub fn from_settings(settings: &editroom_settings::Settings) -> ProviderSettings
  pub fn has_subfolders(&self) -> bool
  pub fn in_out(x: f64) -> f64
  pub fn is_empty(&self) -> bool
@@ -1251,34 +1282,62 @@ pub struct McpServer
 pub struct McpServerConfig
 pub use cli::run_cli;
 pub use server::
+pub(crate) const ANALYZE_MAX_SECS: f64
+pub(crate) const AUDIO_TYPES: [&str; 8]
+pub(crate) const DEFAULT_PORT: u64
+pub(crate) const FRAME_MAX_SIDE: u32
+pub(crate) const KEY_ALLOW_DOWNLOAD: &str
+pub(crate) const KEY_PORT: &str
+pub(crate) const MAX_BYTES: u64
 pub(crate) const MAX_HEADER_BYTES: usize
 pub(crate) const PROTOCOL_VERSIONS: [&str; 3]
 pub(crate) const SERVER_NAME: &str
 pub(crate) const SERVER_TITLE: &str
 pub(crate) const SERVER_VERSION: &str
+pub(crate) const TIMEOUT: Duration
+pub(crate) const WRITABLE_KEYS: [(&str, &str); 2]
 pub(crate) enum CallOutcome
 pub(crate) enum ToolCallOutcome
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf, String>
 pub(crate) fn all_have_schema() -> bool
+pub(crate) fn allow_download(settings: &Settings) -> bool
+pub(crate) fn analyze_audio(path: &Path, duration: f64) -> Result<Value, ToolError>
+pub(crate) fn analyze_video(path: &Path, asset: &MediaAsset) -> Value
 pub(crate) fn busy_tool_result(name: &str, wait_seconds: u64) -> Value
+pub(crate) fn contact_sheet_jpeg(
 pub(crate) fn definitions() -> Vec<Value>
 pub(crate) fn dispatch(
 pub(crate) fn error(id: Value, code: i64, message: &str) -> Value
 pub(crate) fn expand_tilde(raw: &str) -> PathBuf
+pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError>
+pub(crate) fn frame_png(
 pub(crate) fn handle_connection(mut stream: TcpStream, core: &Arc<ServerCore>)
 pub(crate) fn host_allowed(raw: &str) -> bool
 pub(crate) fn instructions() -> &'static str
+pub(crate) fn load_note(path: &Path) -> Option<String>
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T>
 pub(crate) fn ok(id: Value, result: Value) -> Value
 pub(crate) fn origin_allowed(raw: &str) -> bool
+pub(crate) fn path() -> std::path::PathBuf
 pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool
+pub(crate) fn port(settings: &Settings) -> u64
+pub(crate) fn record_source(
 pub(crate) fn round3(value: f64) -> f64
 pub(crate) fn run(engine: &mut Engine) -> i32
+pub(crate) fn save_note(path: &Path, text: &str) -> Result<(), ToolError>
+pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value
+pub(crate) fn set(settings: &Settings, key: &str, value: Value) -> Result<Value, String>
+pub(crate) fn snapshot(settings: &Settings) -> Vec<Value>
 pub(crate) fn tool_failure(message: &str) -> Value
 pub(crate) fn tool_success(payload: &Value) -> Value
+pub(crate) fn transcript_provider() -> WhisperCli
+pub(crate) fn transcript(
 pub(crate) fn uuid_string(id: uuid::Uuid) -> String
 pub(crate) struct DispatchOutcome
 pub(crate) struct Engine
+pub(crate) struct Fetched
+pub(crate) struct NoteRecord;
+pub(crate) struct Request<'a>
 pub(crate) struct ServerCore
 pub(crate) struct SessionInfo
 pub(crate) struct SessionStore
@@ -2023,4 +2082,88 @@ pub(crate) fn decode_frame_with_probe(
 pub(crate) fn layer_fit(layer: &RenderLayer, spec_fit: FitMode) -> FitMode
 pub(crate) struct CachedText
 pub(crate) struct TextCache
+
+## editroom-settings
+
+ pub const ALLOW_DOWNLOAD: &str
+ pub const ALLOW_INSECURE_HTTP: &str
+ pub const AUDIO_SCRUBBING: &str
+ pub const BASE_URL: &str
+ pub const CACHE_DIR: &str
+ pub const FILMSTRIPS: &str
+ pub const HISTORY_ENABLED: &str
+ pub const MODEL: &str
+ pub const PORT: &str
+ pub const REMOTE_ENABLED: &str
+ pub const SKIMMING: &str
+ pub const SNAPPING: &str
+ pub const TAGGER_ARGS: &str
+ pub const TAGGER_CMD: &str
+ pub const TAGGER_ENABLED: &str
+ pub const TAGGER_URL: &str
+ pub const THEME: &str
+ pub const TIMEOUT_SECONDS: &str
+ pub const WHISPER_ARGS: &str
+ pub const WHISPER_BIN: &str
+ pub const WHISPER_ENABLED: &str
+ pub const WHISPER_FLAVOR: &str
+ pub const WHISPER_LANGUAGE: &str
+ pub const WHISPER_MODEL: &str
+ pub const WHISPER_TIMEOUT_SECS: &str
+ pub fn as_bool(&self) -> Option<bool>
+ pub fn as_f64(&self) -> Option<f64>
+ pub fn as_str(&self) -> Option<&str>
+ pub fn as_u64(&self) -> Option<u64>
+ pub fn bool(&self, key: &str) -> bool
+ pub fn current() -> &'static Settings
+ pub fn f64(&self, key: &str) -> f64
+ pub fn file_path(&self) -> &Path
+ pub fn get(&self, key: &str) -> Value
+ pub fn is_null(&self) -> bool
+ pub fn kind(&self) -> Option<Kind>
+ pub fn last_error(&self) -> Option<SettingsError>
+ pub fn load_from(path: impl Into<PathBuf>) -> Settings
+ pub fn load() -> Settings
+ pub fn name(self) -> &'static str
+ pub fn origin(&self, key: &str) -> Origin
+ pub fn path() -> PathBuf
+ pub fn reset(&self, key: &str) -> Result<()>
+ pub fn set(&self, key: &str, value: impl Into<Value>) -> Result<()>
+ pub fn snapshot(&self) -> Snapshot
+ pub fn stamp(&self) -> Stamp
+ pub fn status(&self) -> Status
+ pub fn string(&self, key: &str) -> String
+ pub fn to_json(&self) -> serde_json::Value
+ pub fn u64(&self, key: &str) -> u64
+ pub(crate) fn coerce(raw: &serde_json::Value, kind: Kind) -> Option<Value>
+ pub(crate) fn corrupt(path: &Path, reason: impl Into<String>) -> Self
+ pub(crate) fn from_json(raw: &serde_json::Value) -> Value
+ pub(crate) fn io(path: &Path, operation: &'static str, error: &io::Error) -> Self
+pub const APP_DIR: &str
+pub const FILE_NAME: &str
+pub const MAX_FILE_BYTES: u64
+pub const PATH_OVERRIDE_ENV: &str
+pub enum Kind
+pub enum Origin
+pub enum SettingsError
+pub enum Status
+pub enum Value
+pub fn all() -> &'static [Key]
+pub fn contains(name: &str) -> bool
+pub fn lookup(name: &str) -> Option<&'static Key>
+pub mod analysis
+pub mod app
+pub mod keys;
+pub mod magic
+pub mod mcp
+pub mod path;
+pub struct Key
+pub struct Settings
+pub struct Snapshot
+pub struct Stamp(u64);
+pub type Result<T>
+pub use crate::error::
+pub use crate::store::
+pub use crate::value::
+pub(crate) fn default_path() -> PathBuf
 

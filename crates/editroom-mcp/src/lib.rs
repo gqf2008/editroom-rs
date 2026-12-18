@@ -21,6 +21,7 @@ mod engine;
 mod http;
 mod protocol;
 mod server;
+mod settings;
 mod stdio;
 mod tools;
 mod util;
