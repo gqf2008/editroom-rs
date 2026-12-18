@@ -2,14 +2,16 @@
 # Verifies editroom-rs inside a Linux container on a Colima VM (macOS host).
 #
 #   COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-colima.sh
-#   CARGO_JOBS=4 LOG_FILE=docs/evidence/p2/wave3-platform/linux-colima.log scripts/linux-colima.sh
+#   CARGO_JOBS=4 LINK_JOBS=1 LOG_FILE=docs/evidence/p2/wave3-platform/linux-colima.log scripts/linux-colima.sh
 #   SKIP_SYNC=1 scripts/linux-colima.sh          # reuse the source already synced
 #   STOP_AFTER=1 scripts/linux-colima.sh         # `colima stop` when done (VM data kept)
+#   scripts/linux-colima.sh --selftest           # test the gate-verdict logic only
 #
 # Parameters (environment):
-#   COLIMA_HOME  colima profile dir on the external disk (default /Volumes/DataExt/tmp/colima)
+#   COLIMA_HOME  colima profile dir on the external disk (default /Volumes/DataExt/tmp/colima);
+#                rejected if it contains `..` or resolves outside /Volumes/DataExt/
 #   LINUX_DIR    host dir shared with the VM and the container (default
-#                /Volumes/DataExt/tmp/editroom-linux; must be under /Volumes/DataExt)
+#                /Volumes/DataExt/tmp/editroom-linux; same external-dir guard)
 #   CARGO_JOBS   cargo parallelism inside the container for check-only work (default 4)
 #   LINK_JOBS    parallelism for the link-heavy `cargo build`/`cargo test` gates (default 1):
 #                on the 6 GiB VM two concurrent GNU ld links of editroom-app /
@@ -19,36 +21,164 @@
 #   SKIP_SYNC=1  do not rsync the worktree to $LINUX_DIR/vm/src
 #   STOP_AFTER=1 run `colima stop` at the end (default: leave the VM running)
 #
+# VM creation (first run, outside this script, if the profile does not exist):
+#   COLIMA_HOME=/Volumes/DataExt/tmp/colima colima start --cpu 4 --memory 6 --disk 40
+# This script does the same `colima start --cpu 4 --memory 6 --disk 40` when
+# $COLIMA_HOME/_lima/colima is absent and plain `colima start` (reusing the
+# profile) when it exists. Minimum configuration the gates were validated on:
+# 4 vCPU, 6 GiB RAM, 20 GiB root disk + 40 GiB data disk.
+# Supply-chain notes: the FFmpeg 8.1.4 tarball is checked against the pinned
+# SHA-256 below; the `ubuntu:24.04` base image and the rustup installer are
+# NOT pinned by digest (residual risk recorded in REPORT.md).
+#
 # What it does (VM data, image and build products all stay on the external disk —
 # COLIMA_HOME, LINUX_DIR and the container's CARGO_TARGET_DIR=$LINUX_DIR/vm/target):
-#   1. start the colima VM if it is not running (existing profile is reused;
-#      cpu/memory/disk come from the profile: 4 CPU / 6 GiB);
+#   1. start the colima VM if it is not running;
 #   2. make sure the builder container `editroom-linux` exists (image
 #      `editroom-linux-base:1.100.0` = Ubuntu 24.04 + apt dev libs + Rust 1.100.0;
 #      built here if missing);
 #   3. make sure LGPL-only FFmpeg 8.1.4 is installed in the container at
-#      /opt/ffmpeg (shared libs, --disable-gpl --disable-nonfree --disable-version3);
-#      the product links only these. Ubuntu's apt `ffmpeg` CLI (GPL, libx264/x265)
-#      is used only to GENERATE test media (AGENTS.md §11), never linked;
-#      a second, TEST-ONLY CLI is built into /opt/ffmpeg-test and symlinked as
-#      /usr/local/bin/ffmpeg (+ffprobe), which locate_ffmpeg() finds before
-#      /usr/bin: it has libopenh264 (BSD — the export planner's non-Apple
-#      encoder), plus libx264/libx265 for fixture generation only (the planner
-#      refuses GPL encoders). /opt/ffmpeg (what the Rust binary links) stays
+#      /opt/ffmpeg (shared libs, --disable-gpl --disable-nonfree --disable-version3,
+#      tarball SHA-256 checked); the product links only these. Ubuntu's apt
+#      `ffmpeg` CLI (GPL, libx264/x265) is used only to GENERATE test media
+#      (AGENTS.md §11), never linked; a second, TEST-ONLY CLI is built into
+#      /opt/ffmpeg-test and symlinked as /usr/local/bin/ffmpeg (+ffprobe), which
+#      locate_ffmpeg() finds before /usr/bin: it has libopenh264 (BSD — the
+#      export planner's non-Apple encoder), plus libx264/libx265 for fixture
+#      generation only (the planner refuses GPL encoders). /opt/ffmpeg stays
 #      LGPL-only;
 #   4. rsync this worktree to $LINUX_DIR/vm/src (no .git / target / .media);
 #   5. run, inside the container, each gate with its own log and exit code:
 #      cargo fetch / fmt --check / build / test --no-fail-fast / clippy /
-#      gen-test-media.sh --demo / xvfb-run -a scripts/smoke.sh;
+#      clippy (editroom-app --features evidence) / gen-test-media.sh --demo /
+#      xvfb-run -a scripts/smoke.sh;
 #   6. print a summary (tool versions, FFmpeg configure line, per-gate exit code and
-#      seconds, failure excerpts, test result lines) and write it to LOG_FILE.
+#      seconds, failure excerpts, test result lines) and write it to LOG_FILE;
+#   7. independently verify the result: the expected gate list below must each
+#      appear in rc.txt exactly once with rc=0, no malformed/unexpected rows, and
+#      the summary must carry its `=== end ===` marker (an early exit or a
+#      dropped line is a failure, not a green run).
 #
-# Exit code: 0 only when every gate returned 0.
+# Exit code: 0 only when the remote script reached its end marker AND every
+# expected gate appears exactly once with exit code 0.
 
 set -uo pipefail
 
-repo="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo"
+expected_gates=(cargo-fetch fmt build test clippy clippy-evidence gen-media smoke)
+
+say() { printf '%s\n' "$*"; }
+
+# verify_gate_results <rc.txt> <summary.txt>
+# Prints the reasons to stderr; returns 0 only when the run is complete and green.
+verify_gate_results() {
+  local rc_file="$1" summary_file="$2" name count rc unexpected failed=0
+  if [ ! -s "$rc_file" ]; then
+    echo "verify: missing or empty result table: $rc_file" >&2
+    return 1
+  fi
+  if [ ! -s "$summary_file" ] || ! grep -qx '=== end ===' "$summary_file"; then
+    echo "verify: summary missing or without its '=== end ===' marker: $summary_file" >&2
+    failed=1
+  fi
+  for name in "${expected_gates[@]}"; do
+    count=$(awk -F'\t' -v n="$name" '$1 == n { c++ } END { print c + 0 }' "$rc_file")
+    if [ "$count" -ne 1 ]; then
+      echo "verify: gate $name must appear exactly once (found $count)" >&2
+      failed=1
+      continue
+    fi
+    rc=$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$rc_file")
+    if [ -z "$rc" ] || ! printf '%s' "$rc" | grep -Eq '^-?[0-9]+$'; then
+      echo "verify: gate $name has an empty or non-numeric exit code" >&2
+      failed=1
+    elif [ "$rc" -ne 0 ]; then
+      echo "verify: gate $name exit=$rc" >&2
+      failed=1
+    fi
+  done
+  unexpected=$(awk -F'\t' -v expected="${expected_gates[*]}" '
+    BEGIN {
+      n = split(expected, list, " ")
+      for (i = 1; i <= n; i++) known[list[i]] = 1
+    }
+    NF != 4 || !($1 in known) || $2 == "" || $4 == "" { print NR ": " $0 }
+  ' "$rc_file")
+  if [ -n "$unexpected" ]; then
+    echo "verify: malformed or unexpected rows in $rc_file:" >&2
+    printf '%s\n' "$unexpected" >&2
+    failed=1
+  fi
+  return "$failed"
+}
+
+# Fixture self-test for verify_gate_results (no VM needed).
+run_selftest() {
+  local dir failures=0 rc
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/linux-colima-selftest.XXXXXX") || exit 1
+  write_rc() { # write_rc <file> <skip-gate-or-empty> <dup-gate-or-empty> <bad-rc-gate-or-empty>
+    local file="$1" skip="$2" dup="$3" bad="$4" name code
+    : > "$file"
+    for name in "${expected_gates[@]}"; do
+      [ "$name" = "$skip" ] && continue
+      code=0
+      [ "$name" = "$bad" ] && code=1
+      printf '%s\t%s\t1\tcmd %s\n' "$name" "$code" "$name" >> "$file"
+      if [ "$name" = "$dup" ]; then
+        printf '%s\t0\t1\tcmd %s\n' "$name" "$name" >> "$file"
+      fi
+    done
+  }
+  printf '=== end ===\n' > "$dir/good-summary.txt"
+  printf 'summary cut short\n' > "$dir/no-end-summary.txt"
+  : > "$dir/empty-summary.txt"
+
+  write_rc "$dir/good-rc.txt" "" "" ""
+  check() { # check <expect: ok|fail> <label> <rc_file> <summary_file>
+    local expect="$1" label="$2" rc_file="$3" summary="$4"
+    verify_gate_results "$rc_file" "$summary" 2> "$dir/$label.err"
+    rc=$?
+    if { [ "$expect" = ok ] && [ "$rc" -eq 0 ]; } || { [ "$expect" = fail ] && [ "$rc" -ne 0 ]; }; then
+      say "selftest PASS $label (expect=$expect rc=$rc)"
+    else
+      say "selftest FAIL $label (expect=$expect rc=$rc)"
+      failures=$((failures + 1))
+    fi
+  }
+  check ok   good             "$dir/good-rc.txt" "$dir/good-summary.txt"
+  write_rc "$dir/missing-rc.txt" "clippy-evidence" "" ""
+  check fail missing-gate     "$dir/missing-rc.txt" "$dir/good-summary.txt"
+  write_rc "$dir/dup-rc.txt" "" "fmt" ""
+  check fail duplicate-gate   "$dir/dup-rc.txt" "$dir/good-summary.txt"
+  write_rc "$dir/bad-rc.txt" "" "" "clippy"
+  check fail non-zero-gate    "$dir/bad-rc.txt" "$dir/good-summary.txt"
+  write_rc "$dir/empty-rc.txt" "" "" ""
+  sed -i.bak $'s/^build\t0\t/build\t\t/' "$dir/empty-rc.txt"
+  check fail empty-rc         "$dir/empty-rc.txt" "$dir/good-summary.txt"
+  check fail summary-no-end   "$dir/good-rc.txt" "$dir/no-end-summary.txt"
+  check fail empty-summary    "$dir/good-rc.txt" "$dir/empty-summary.txt"
+  write_rc "$dir/extra-rc.txt" "" "" ""
+  printf 'stray\t0\t1\tcmd stray\n' >> "$dir/extra-rc.txt"
+  check fail unexpected-row   "$dir/extra-rc.txt" "$dir/good-summary.txt"
+  : > "$dir/empty-file.txt"
+  check fail empty-file       "$dir/empty-file.txt" "$dir/good-summary.txt"
+  check fail missing-file     "$dir/does-not-exist.txt" "$dir/good-summary.txt"
+
+  rm -rf "$dir"
+  if [ "$failures" -ne 0 ]; then
+    say "linux-colima selftest: $failures case(s) failed"
+    return 1
+  fi
+  say "linux-colima selftest: all cases passed"
+  return 0
+}
+
+if [ "${1:-}" = "--selftest" ]; then
+  run_selftest
+  exit $?
+fi
+
+repo="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
+cd "$repo" || exit 1
 LINUX_DIR="${LINUX_DIR:-/Volumes/DataExt/tmp/editroom-linux}"
 COLIMA_HOME="${COLIMA_HOME:-/Volumes/DataExt/tmp/colima}"
 jobs="${CARGO_JOBS:-4}"
@@ -57,26 +187,50 @@ log_file="${LOG_FILE-$repo/docs/evidence/p2/wave3-platform/linux-colima.log}"
 container="editroom-linux"
 base_image="editroom-linux-base:1.100.0"
 ffmpeg_version="8.1.4"
+# Pinned SHA-256 of https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+ffmpeg_sha256="8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac"
 
-case "$LINUX_DIR" in
-  /Volumes/DataExt/*) ;;
-  *) echo "linux-colima: LINUX_DIR must be under /Volumes/DataExt (got $LINUX_DIR)" >&2; exit 2 ;;
-esac
-case "$COLIMA_HOME" in
-  /Volumes/DataExt/*) ;;
-  *) echo "linux-colima: COLIMA_HOME must be under /Volumes/DataExt (got $COLIMA_HOME)" >&2; exit 2 ;;
-esac
+# External-dir guard: reject `..`, resolve symlinks with pwd -P, require the real
+# path (and the raw spelling) to be strictly inside /Volumes/DataExt/.
+require_external_dir() { # require_external_dir <name> <path> <must-exist: 0|1>
+  local label="$1" raw="$2" must_exist="$3" real
+  case "$raw" in
+    *..*) echo "linux-colima: $label must not contain '..' (got $raw)" >&2; return 2 ;;
+  esac
+  case "$raw" in
+    /Volumes/DataExt/*) ;;
+    *) echo "linux-colima: $label must be under /Volumes/DataExt/ (got $raw)" >&2; return 2 ;;
+  esac
+  if [ "$must_exist" = "1" ]; then
+    [ -d "$raw" ] || { echo "linux-colima: $label does not exist: $raw" >&2; return 2; }
+  else
+    mkdir -p "$raw" || return 2
+  fi
+  real="$(cd "$raw" && pwd -P)" || { echo "linux-colima: cannot resolve $label: $raw" >&2; return 2; }
+  case "$real" in
+    /Volumes/DataExt/?*) ;;
+    *) echo "linux-colima: $label resolves to $real, which is not strictly under /Volumes/DataExt/" >&2; return 2 ;;
+  esac
+  printf '%s' "$real"
+}
+
+LINUX_DIR="$(require_external_dir LINUX_DIR "$LINUX_DIR" 0)" || exit 2
+COLIMA_HOME="$(require_external_dir COLIMA_HOME "$COLIMA_HOME" 1)" || exit 2
 
 export COLIMA_HOME
 export DOCKER_HOST="unix://$COLIMA_HOME/default/docker.sock"
 mkdir -p "$LINUX_DIR/logs" "$LINUX_DIR/vm"
 
-say() { printf '%s\n' "$*"; }
-
-# 1. VM
+# 1. VM (create the profile with the validated minimum config when it is absent).
 if ! colima status > "$LINUX_DIR/logs/colima-status.log" 2>&1; then
-  say "linux-colima: starting colima (COLIMA_HOME=$COLIMA_HOME)"
-  colima start > "$LINUX_DIR/logs/colima-start.log" 2>&1
+  if [ -d "$COLIMA_HOME/_lima/colima" ]; then
+    say "linux-colima: starting existing colima profile (COLIMA_HOME=$COLIMA_HOME)"
+    colima start > "$LINUX_DIR/logs/colima-start.log" 2>&1
+  else
+    say "linux-colima: creating a new colima profile (4 CPU / 6 GiB / 40 GB data disk) in $COLIMA_HOME"
+    printf '%s\n' "# new profile: colima start --cpu 4 --memory 6 --disk 40" >> "$LINUX_DIR/logs/colima-start.log"
+    colima start --cpu 4 --memory 6 --disk 40 >> "$LINUX_DIR/logs/colima-start.log" 2>&1
+  fi
   status=$?
   if [ "$status" -ne 0 ]; then
     say "linux-colima: colima start failed (exit $status; see $LINUX_DIR/logs/colima-start.log)"
@@ -126,16 +280,17 @@ DOCKERFILE
   fi
 fi
 
-# 3. LGPL-only FFmpeg shared build inside the container.
+# 3. LGPL-only FFmpeg shared build inside the container (tarball sha256 pinned).
 if ! docker exec "$container" test -f /opt/ffmpeg/lib/pkgconfig/libavutil.pc; then
   say "linux-colima: building LGPL-only FFmpeg $ffmpeg_version in $container (several minutes)"
   docker exec "$container" bash -c "
     set -e
     cd /tmp
     curl -sSfLO https://ffmpeg.org/releases/ffmpeg-$ffmpeg_version.tar.xz
+    printf '%s  %s\\n' '$ffmpeg_sha256' 'ffmpeg-$ffmpeg_version.tar.xz' | sha256sum -c -
     mkdir -p /opt/ffmpeg/src
     mv ffmpeg-$ffmpeg_version.tar.xz /opt/ffmpeg/src/
-    sha256sum /opt/ffmpeg/src/ffmpeg-$ffmpeg_version.tar.xz > /opt/ffmpeg/src/SHA256SUMS
+    (cd /opt/ffmpeg/src && sha256sum ffmpeg-$ffmpeg_version.tar.xz > SHA256SUMS)
     tar xf /opt/ffmpeg/src/ffmpeg-$ffmpeg_version.tar.xz
     cd ffmpeg-$ffmpeg_version
     ./configure --prefix=/opt/ffmpeg \\
@@ -189,12 +344,12 @@ if ! docker exec "$container" sh -c 'e=$(/usr/local/bin/ffmpeg -hide_banner -enc
     cd /tmp
     tar xf /opt/ffmpeg/src/ffmpeg-$ffmpeg_version.tar.xz
     cd ffmpeg-$ffmpeg_version
-    ./configure --prefix=/opt/ffmpeg-test \
-      --disable-nonfree --disable-version3 \
-      --disable-static --enable-shared \
-      --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages \
-      --enable-ffmpeg --enable-ffprobe \
-      --enable-gpl --enable-libx264 --enable-libx265 --enable-libopenh264 --enable-libvpx --enable-libopus \
+    ./configure --prefix=/opt/ffmpeg-test \\
+      --disable-nonfree --disable-version3 \\
+      --disable-static --enable-shared \\
+      --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages \\
+      --enable-ffmpeg --enable-ffprobe \\
+      --enable-gpl --enable-libx264 --enable-libx265 --enable-libopenh264 --enable-libvpx --enable-libopus \\
       --extra-ldflags='-Wl,-rpath,/opt/ffmpeg-test/lib'
     make -j$jobs
     make install
@@ -267,6 +422,7 @@ run_gate fmt           cargo fmt --all -- --check
 run_gate build         cargo build --workspace -j "$link_jobs"
 run_gate test          cargo test --workspace --no-fail-fast -j "$link_jobs"
 run_gate clippy        cargo clippy --workspace --all-targets -j "$jobs" -- -D warnings
+run_gate clippy-evidence cargo clippy -p editroom-app --features evidence --all-targets -j "$jobs" -- -D warnings
 run_gate gen-media     scripts/gen-test-media.sh --demo
 if command -v xvfb-run > /dev/null 2>&1; then
   run_gate smoke xvfb-run -a scripts/smoke.sh
@@ -276,7 +432,7 @@ fi
 
 echo "=== editroom-rs Linux verification (colima container) ==="
 echo "time:      $(date -Is)"
-echo "host:      macOS host, colima VM $(uname -srm)"
+echo "host:      Linux container on a colima VM (kernel $(uname -srm)); macOS host outside"
 echo "os:        $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")"
 echo "cpus:      $(nproc)"
 echo "disk:      $(df -h "$linux_dir" | awk 'NR==2 {print $4 " free on " $6}')"
@@ -295,7 +451,7 @@ echo "gpl libs linked into /opt/ffmpeg: $(ls /opt/ffmpeg/lib/libavcodec.so.* /op
 echo
 echo "--- gates ---"
 while IFS=$'\t' read -r name rc secs cmd; do
-  printf '%-14s exit=%-3s %5ss  %s\n' "$name" "$rc" "$secs" "$cmd"
+  printf '%-16s exit=%-3s %5ss  %s\n' "$name" "$rc" "$secs" "$cmd"
 done < "$rc_file"
 echo
 echo "--- failure excerpts ---"
@@ -325,10 +481,13 @@ if [ -s "$LINUX_DIR/logs/summary.stderr" ]; then
   cat "$LINUX_DIR/logs/summary.stderr" >&2
 fi
 
-failed_names="$(grep -E '^[a-z0-9-]+ +exit=[1-9]' "$LINUX_DIR/logs/summary.txt" 2>/dev/null | awk '{print $1}')"
+# 7. Independent verdict: never trust an empty/partial rc.txt or summary.
+verify_gate_results "$LINUX_DIR/logs/rc.txt" "$LINUX_DIR/logs/summary.txt"
+verify_status=$?
 
 if [ -n "$log_file" ]; then
   mkdir -p "$(dirname "$log_file")"
+  # shellcheck disable=SC2016  # literal $HOME is the replacement text
   sed -E 's#/home/[A-Za-z0-9._-]+/#$HOME/#g' "$LINUX_DIR/logs/summary.txt" > "$log_file"
   say "linux-colima: summary written to $log_file"
 fi
@@ -342,9 +501,9 @@ if [ "$status" -ne 0 ]; then
   say "linux-colima: docker exec exited $status"
   exit "$status"
 fi
-if [ -n "$failed_names" ]; then
-  say "linux-colima: FAILED gates: $(echo $failed_names)"
+if [ "$verify_status" -ne 0 ]; then
+  say "linux-colima: FAILED (gate results missing/duplicated/non-zero; see verify: lines above)"
   exit 1
 fi
-say "linux-colima: all gates exit 0"
+say "linux-colima: all ${#expected_gates[@]} gates present exactly once and exit 0"
 exit 0
