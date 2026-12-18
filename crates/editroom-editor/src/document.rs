@@ -22,10 +22,13 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use editroom_project::{
-    AssetId, ClipId, ClipKind, ColorGrade, CopiedProperties, EditError, Equalizer, ExportSettings,
-    ExportShape, FadeCurve, GradeCopy, History, Marker, MediaAsset, MoveOptions, NormalizedCrop,
-    Project, RenderPlan, TrackId, TrackKind, Transition,
+    AssetId, BlendMode, ClipBlend, ClipId, ClipKind, ClipTransform, ColorGrade, CopiedProperties,
+    EditError, Equalizer, ExportSettings, ExportShape, FadeCurve, GradeCopy, History, Marker,
+    MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan, TextStyle, TrackId, TrackKind,
+    Transition,
 };
+
+use editroom_project::effects::{AxisMove, ZoomMode, ZoomMove};
 
 use crate::MarkerId;
 use crate::error::EditorError;
@@ -91,6 +94,15 @@ const LABEL_MATCH_SEQUENCE: &str = "Match Sequence";
 const LABEL_FPS: &str = "Set Frame Rate";
 const LABEL_HDR: &str = "Set Dynamic Range";
 const LABEL_CLEAR_MARKERS: &str = "Clear All Markers";
+const LABEL_SET_TEXT: &str = "Set Text Style";
+const LABEL_SET_TRANSFORM: &str = "Set Transform";
+const LABEL_RESET_TRANSFORM: &str = "Reset Transform";
+const LABEL_TOGGLE_ZOOM: &str = "Toggle Zoom";
+const LABEL_TOGGLE_AXIS_MOVE: &str = "Toggle Position Animation";
+const LABEL_SET_OPACITY: &str = "Set Opacity";
+const LABEL_SET_BLEND: &str = "Set Blend";
+const LABEL_REMOVE_BLEND: &str = "Remove Blend";
+const LABEL_CUT_TO_BEAT: &str = "Cut to Beat";
 
 /// Standard frame rates `Match Sequence to Clip` snaps to (original
 /// `EditorModel.frameRates`).
@@ -1295,6 +1307,473 @@ impl Editor {
         self.edit_project(LABEL_EQ, |project| project.set_clip_eq(clip, eq))
     }
 
+    // ---- Text style, transform, opacity, blend, cut to beat
+
+    /// Replaces what a title says and how it looks (the original inspector's
+    /// `textSection` edits, committed as one `mutate`). `clip` must be a text
+    /// clip on an unlocked track; every number of `style` must be finite and
+    /// in range ([`TEXT_SIZE_RANGE`], the position as a fraction of the
+    /// frame in [`TEXT_POSITION_RANGE`], letter spacing in
+    /// [`TEXT_TRACKING_RANGE`], colours 0…1, outline width 0…200, shadow
+    /// opacity 0…1 / blur and distance 0…400 / angle ±3600), otherwise the
+    /// call is `Unsupported` and nothing changes. One undo step; an
+    /// identical style records no step.
+    pub fn set_text_style(&mut self, clip: ClipId, style: TextStyle) -> Result<(), EditorError> {
+        validate_text_style(&style)?;
+        self.ensure_clip_kind(clip, ClipKind::Text)?;
+        self.edit(LABEL_SET_TEXT, |project| {
+            let index = project
+                .clips
+                .iter()
+                .position(|c| c.id == clip)
+                .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
+            project.clips[index].text = style;
+            Ok(())
+        })
+    }
+
+    /// Changes only what a title says (the original `TitleTextBox`), keeping
+    /// its look. One undo step; an identical string records no step.
+    pub fn set_text_string(
+        &mut self,
+        clip: ClipId,
+        string: impl Into<String>,
+    ) -> Result<(), EditorError> {
+        self.ensure_clip_kind(clip, ClipKind::Text)?;
+        let string = string.into();
+        self.edit(LABEL_SET_TEXT, |project| {
+            let index = project
+                .clips
+                .iter()
+                .position(|c| c.id == clip)
+                .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
+            project.clips[index].text.string = string;
+            Ok(())
+        })
+    }
+
+    /// Sets or clears a clip's scale, position and (as `other` keys)
+    /// rotation and their animations (original `ClipTransform`; the
+    /// inspector's `transformSection`). `clip` must be a video, image or
+    /// solid on an unlocked track; `None` — or an identity transform
+    /// without a rotation — clears it. Every number must be finite: scale in
+    /// [`ClipTransform::SCALE_RANGE`], offsets within
+    /// ±[`TRANSFORM_OFFSET_LIMIT`], rotation (degrees, `other["rotation"]`)
+    /// within ±[`TRANSFORM_ROTATION_LIMIT`] and the zoom / X / Y moves'
+    /// points finite; otherwise `Unsupported` and nothing changes. One undo
+    /// step (labelled Reset when cleared).
+    pub fn set_transform(
+        &mut self,
+        clip: ClipId,
+        transform: Option<ClipTransform>,
+    ) -> Result<(), EditorError> {
+        let transform = transform.filter(|tf| !(tf.is_identity() && !has_rotation(tf)));
+        if let Some(tf) = &transform {
+            validate_transform(tf)?;
+        }
+        self.ensure_transformable(clip)?;
+        let label = if transform.is_some() {
+            LABEL_SET_TRANSFORM
+        } else {
+            LABEL_RESET_TRANSFORM
+        };
+        self.edit(label, |project| {
+            let index = project
+                .clips
+                .iter()
+                .position(|c| c.id == clip)
+                .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
+            project.clips[index].transform = transform;
+            Ok(())
+        })
+    }
+
+    /// Sets a clip's scale the way the inspector's Scale slider does
+    /// (`transformSection`: the value is rounded to a tenth of a percent and
+    /// the offsets are kept inside the frame). One undo step.
+    pub fn set_transform_scale(&mut self, clip: ClipId, scale: f64) -> Result<(), EditorError> {
+        let scale = finite(scale, "scale")?;
+        if !(ClipTransform::SCALE_RANGE.0..=ClipTransform::SCALE_RANGE.1).contains(&scale) {
+            return Err(EditorError::Unsupported(format!(
+                "scale must be between {} and {} ({scale})",
+                ClipTransform::SCALE_RANGE.0,
+                ClipTransform::SCALE_RANGE.1
+            )));
+        }
+        let mut transform = self.existing_transform(clip)?;
+        transform.scale = (scale * 1000.0).round() / 1000.0;
+        transform.clamp_offsets();
+        self.set_transform(clip, Some(transform))
+    }
+
+    /// Sets a clip's position as a fraction of the frame (0.5, 0.5 is the
+    /// centre), like the inspector's X and Y rows (a clip that fills the
+    /// frame is kept inside it). One undo step.
+    pub fn set_transform_offset(
+        &mut self,
+        clip: ClipId,
+        x: f64,
+        y: f64,
+    ) -> Result<(), EditorError> {
+        let x = finite(x, "x")?;
+        let y = finite(y, "y")?;
+        let mut transform = self.existing_transform(clip)?;
+        transform.x = transform.clamped_axis(x);
+        transform.y = transform.clamped_axis(y);
+        self.set_transform(clip, Some(transform))
+    }
+
+    /// Sets a clip's rotation in degrees, clockwise (the `rotation` key the
+    /// renderer reads on a transform). One undo step.
+    pub fn set_transform_rotation(
+        &mut self,
+        clip: ClipId,
+        degrees: f64,
+    ) -> Result<(), EditorError> {
+        let degrees = finite(degrees, "rotation")?;
+        let mut transform = self.existing_transform(clip)?;
+        if degrees.abs() < 1e-9 {
+            transform.other.remove("rotation");
+        } else {
+            // The map's value type is the project's JSON value; `into` builds
+            // it from the number without this crate naming serde_json.
+            transform
+                .other
+                .insert("rotation".to_owned(), degrees.into());
+        }
+        self.set_transform(clip, Some(transform))
+    }
+
+    /// The zoom button on Scale (original `EditorModel.toggleZoom`): turns
+    /// the zoom animation on for every transformable clip in `clips` (a
+    /// clip at 100 % is zoomed to 200 %, each move fitted to its own
+    /// length), or off when they all have one — one undo step either way.
+    /// Nothing transformable records no step.
+    pub fn toggle_zoom(&mut self, clips: &[ClipId]) -> Result<(), EditorError> {
+        let targets = self.transform_targets(clips);
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let all_on = targets.iter().all(|clip| {
+            clip.transform
+                .as_ref()
+                .and_then(|t| t.zoom.as_ref())
+                .is_some()
+        });
+        let ids: Vec<ClipId> = targets.iter().map(|clip| clip.id).collect();
+        self.edit(LABEL_TOGGLE_ZOOM, |project| {
+            for id in ids {
+                let index = project
+                    .clips
+                    .iter()
+                    .position(|c| c.id == id)
+                    .ok_or(EditorError::Edit(EditError::ClipNotFound(id)))?;
+                let length = project.clips[index].duration;
+                let tf = project.clips[index].transform.get_or_insert_default();
+                if all_on {
+                    tf.zoom = None;
+                } else if tf.zoom.is_none() {
+                    if tf.scale <= 1.01 {
+                        tf.scale = 2.0;
+                    }
+                    tf.zoom = Some(ZoomMove::starter(ZoomMode::ZoomIn, length));
+                }
+                drop_identity(&mut project.clips[index].transform);
+            }
+            Ok(())
+        })
+    }
+
+    /// X's or Y's animation button (original `EditorModel.toggleAxisMove`):
+    /// turns the animated move on for every transformable clip in `clips`
+    /// (a centred clip is nudged a quarter of the way so the ramp shows;
+    /// each move is fitted to its own length), or off when they all have
+    /// one — one undo step. `axis` picks X or Y.
+    pub fn toggle_axis_move(
+        &mut self,
+        clips: &[ClipId],
+        axis: TransformAxis,
+    ) -> Result<(), EditorError> {
+        let targets = self.transform_targets(clips);
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let all_on = targets.iter().all(|clip| {
+            clip.transform
+                .as_ref()
+                .and_then(|t| match axis {
+                    TransformAxis::X => t.x_move.as_ref(),
+                    TransformAxis::Y => t.y_move.as_ref(),
+                })
+                .is_some()
+        });
+        let ids: Vec<ClipId> = targets.iter().map(|clip| clip.id).collect();
+        self.edit(LABEL_TOGGLE_AXIS_MOVE, |project| {
+            for id in ids {
+                let index = project
+                    .clips
+                    .iter()
+                    .position(|c| c.id == id)
+                    .ok_or(EditorError::Edit(EditError::ClipNotFound(id)))?;
+                let length = project.clips[index].duration;
+                let tf = project.clips[index].transform.get_or_insert_default();
+                let on = match axis {
+                    TransformAxis::X => tf.x_move.is_some(),
+                    TransformAxis::Y => tf.y_move.is_some(),
+                };
+                if all_on {
+                    match axis {
+                        TransformAxis::X => tf.x_move = None,
+                        TransformAxis::Y => tf.y_move = None,
+                    }
+                } else if !on {
+                    // A centred clip gets a modest starter offset so the
+                    // ramp shows; a positioned clip moves from 0 to where
+                    // it is.
+                    let reach = tf.axis_reach();
+                    let current = match axis {
+                        TransformAxis::X => tf.x,
+                        TransformAxis::Y => tf.y,
+                    };
+                    if current.abs() < 1e-4 && reach > 1e-4 {
+                        let nudge = 0.25_f64.min(reach * 0.5);
+                        let nudge = if tf.fills() { -nudge } else { nudge };
+                        match axis {
+                            TransformAxis::X => tf.x = nudge,
+                            TransformAxis::Y => tf.y = nudge,
+                        }
+                    }
+                    let starter = AxisMove::starter(ZoomMode::ZoomIn, 0.0, length);
+                    match axis {
+                        TransformAxis::X => tf.x_move = Some(starter),
+                        TransformAxis::Y => tf.y_move = Some(starter),
+                    }
+                }
+                drop_identity(&mut project.clips[index].transform);
+            }
+            Ok(())
+        })
+    }
+
+    /// Sets a clip's opacity in percent (the Blend section's Opacity row).
+    /// A clip without a blend gets one at Normal mode (a plain transparency
+    /// until a mode is chosen); `percent` must be finite and 0…100. One
+    /// undo step.
+    pub fn set_opacity(&mut self, clip: ClipId, percent: f64) -> Result<(), EditorError> {
+        let percent = finite(percent, "opacity")?;
+        if !(0.0..=100.0).contains(&percent) {
+            return Err(EditorError::Unsupported(format!(
+                "opacity must be between 0 and 100 ({percent})"
+            )));
+        }
+        let mut blend = self
+            .project
+            .clip(clip)
+            .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?
+            .blend
+            .clone()
+            .unwrap_or(ClipBlend {
+                on: true,
+                mode: BlendMode::Normal,
+                opacity: 100.0,
+                other: Default::default(),
+            });
+        blend.opacity = (percent * 10.0).round() / 10.0;
+        self.apply_blend(clip, Some(blend), LABEL_SET_OPACITY)
+    }
+
+    /// Sets or clears a clip's blend (original `ClipBlend`: on/off, mode
+    /// and opacity); `None` removes the blend (fully opaque, Normal). The
+    /// clip must be transformable and its opacity finite and 0…100
+    /// (otherwise `Unsupported`, nothing changes). One undo step.
+    pub fn set_blend(&mut self, clip: ClipId, blend: Option<ClipBlend>) -> Result<(), EditorError> {
+        if let Some(b) = &blend
+            && (!b.opacity.is_finite() || !(0.0..=100.0).contains(&b.opacity))
+        {
+            return Err(EditorError::Unsupported(format!(
+                "opacity must be between 0 and 100 ({})",
+                b.opacity
+            )));
+        }
+        let label = if blend.is_some() {
+            LABEL_SET_BLEND
+        } else {
+            LABEL_REMOVE_BLEND
+        };
+        self.apply_blend(clip, blend, label)
+    }
+
+    /// Writes a clip's blend as one undo step with `label` (the shared body
+    /// of [`Editor::set_blend`], [`Editor::set_blend_mode`] and
+    /// [`Editor::set_opacity`], after they validated their input).
+    fn apply_blend(
+        &mut self,
+        clip: ClipId,
+        blend: Option<ClipBlend>,
+        label: &str,
+    ) -> Result<(), EditorError> {
+        self.ensure_transformable(clip)?;
+        self.edit(label, |project| {
+            let index = project
+                .clips
+                .iter()
+                .position(|c| c.id == clip)
+                .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
+            project.clips[index].blend = blend;
+            Ok(())
+        })
+    }
+
+    /// Sets a clip's blend mode, keeping its opacity and on/off (a clip
+    /// without a blend gets one at 100 %). One undo step.
+    pub fn set_blend_mode(&mut self, clip: ClipId, mode: BlendMode) -> Result<(), EditorError> {
+        let Some(clip) = self.project.clip(clip) else {
+            return Err(EditorError::Edit(EditError::ClipNotFound(clip)));
+        };
+        let mut blend = clip.blend.clone().unwrap_or_default();
+        blend.mode = mode;
+        self.set_blend(clip.id, Some(blend))
+    }
+
+    /// Cuts every clip in `clips` (and what is linked to it) at each of the
+    /// `beats` (timeline seconds) strictly inside it — Cut to Beat. The
+    /// beats come from the audio crate's detector, which the shell runs on
+    /// a worker; a non-finite beat is refused before anything changes. Clips
+    /// on locked tracks and clips playing through a speed ramp are passed
+    /// over, as are beats within half a frame of an edge. One undo step for
+    /// the whole command; returns how many pieces were made (0 records no
+    /// step).
+    pub fn cut_to_beats(&mut self, clips: &[ClipId], beats: &[f64]) -> Result<usize, EditorError> {
+        for beat in beats {
+            let _ = self.finite_time(*beat, "beat time")?;
+        }
+        // The clips, what is linked to them, less anything on a locked track.
+        let group = crate::interaction::selectable_group(&self.timeline_snapshot(), clips);
+        if group.is_empty() {
+            return Ok(0);
+        }
+        let mut sorted = beats.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        self.edit(LABEL_CUT_TO_BEAT, |project| {
+            // The pieces still uncut at the right of each beat; the new
+            // right-hand pieces join them for the next beat.
+            let mut pieces: Vec<ClipId> = group.clone();
+            let mut created = 0usize;
+            for beat in sorted {
+                let mut split_links: Vec<ClipId> = Vec::new();
+                let mut fresh = Vec::new();
+                let under: Vec<ClipId> = pieces
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        project
+                            .clip(*id)
+                            .is_some_and(|clip| clip.start < beat && clip.end() > beat)
+                    })
+                    .collect();
+                for id in under {
+                    // A linked pair is cut once (Project::split takes the
+                    // partner along); a ramped clip in the group is left alone.
+                    let Some(clip) = project.clip(id) else {
+                        continue;
+                    };
+                    let link = clip.link_id;
+                    let in_group = |other: &editroom_project::Clip| {
+                        other.id == id || link.is_some() && other.link_id == link
+                    };
+                    // A linked pair is cut once (Project::split takes the
+                    // partner along), so a ramped or locked partner keeps
+                    // the whole group whole.
+                    let blocked = project.clips.iter().any(|other| {
+                        in_group(other) && (other.is_ramped() || project.is_locked(other.track_id))
+                    });
+                    if blocked || link.is_some_and(|l| split_links.contains(&l)) {
+                        continue;
+                    }
+                    if let Some(link) = link {
+                        split_links.push(link);
+                    }
+                    fresh.extend(project.split(id, beat)?);
+                }
+                created += fresh.len();
+                pieces.extend(fresh);
+            }
+            Ok(created)
+        })
+    }
+
+    /// Whether Cut to Beat has something to cut: a selected clip that plays
+    /// sound (an audio clip, or a video with its own sound) on an unlocked
+    /// track and not through a speed ramp. The original has no such
+    /// command; the Clip menu disables items without a target this way.
+    pub fn can_cut_to_beats(&self, selection: &[ClipId]) -> bool {
+        selection.iter().any(|id| {
+            self.project.clip(*id).is_some_and(|clip| {
+                clip_plays_sound(clip, &self.project.clips)
+                    && !self.project.is_locked(clip.track_id)
+            })
+        })
+    }
+
+    /// A clip that takes a text style must be a text clip on an unlocked track.
+    fn ensure_clip_kind(&self, clip: ClipId, kind: ClipKind) -> Result<(), EditorError> {
+        let found = self
+            .project
+            .clip(clip)
+            .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
+        if found.kind != kind {
+            return Err(EditorError::Unsupported(format!(
+                "{clip} is a {:?} clip; only text clips take a text style",
+                found.kind
+            )));
+        }
+        self.ensure_editable(clip)
+    }
+
+    /// A clip that takes a transform or blend must be transformable (video,
+    /// image or solid) and on an unlocked track.
+    fn ensure_transformable(&self, clip: ClipId) -> Result<(), EditorError> {
+        let found = self
+            .project
+            .clip(clip)
+            .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
+        if !found.is_transformable() {
+            return Err(EditorError::Unsupported(
+                if found.kind == ClipKind::Text {
+                    "titles are placed with their text style, not a transform"
+                } else {
+                    "sound has no picture to transform"
+                }
+                .to_owned(),
+            ));
+        }
+        self.ensure_editable(clip)
+    }
+
+    /// The clip's current transform, or the identity (the caller then
+    /// changes one field of it).
+    fn existing_transform(&self, clip: ClipId) -> Result<ClipTransform, EditorError> {
+        self.ensure_transformable(clip)?;
+        Ok(self
+            .project
+            .clip(clip)
+            .and_then(|c| c.transform.clone())
+            .unwrap_or_default())
+    }
+
+    /// The unlocked, transformable clips among `clips`.
+    fn transform_targets(&self, clips: &[ClipId]) -> Vec<&editroom_project::Clip> {
+        self.project
+            .clips
+            .iter()
+            .filter(|clip| {
+                clips.contains(&clip.id)
+                    && clip.is_transformable()
+                    && !self.project.is_locked(clip.track_id)
+            })
+            .collect()
+    }
+
     // ---- Levels, gaps, tracks, captions, sequence and export settings
 
     /// A clip's measured envelope and peak levels in dB from its cached
@@ -1889,6 +2368,299 @@ fn validate_crop(crop: NormalizedCrop) -> Result<(), EditorError> {
     Ok(())
 }
 
+/// Whether the clip or its linked partner plays sound (what Cut to Beat
+/// analyses): an audio clip, or a clip linked to one.
+fn clip_plays_sound(clip: &editroom_project::Clip, clips: &[editroom_project::Clip]) -> bool {
+    !clip.is_ramped()
+        && (clip.kind == ClipKind::Audio
+            || clip.link_id.is_some_and(|link| {
+                clips.iter().any(|other| {
+                    other.link_id == Some(link)
+                        && other.kind == ClipKind::Audio
+                        && !other.is_ramped()
+                })
+            }))
+}
+
+/// Whether a transform carries a rotation (the `rotation` key the renderer
+/// reads), which `ClipTransform::is_identity` does not look at.
+fn has_rotation(transform: &ClipTransform) -> bool {
+    transform
+        .other
+        .get("rotation")
+        .and_then(|value| value.as_f64())
+        .is_some_and(|degrees| degrees.abs() >= 1e-9)
+}
+
+/// An identity transform (no rotation either) is stored as `None`, as the
+/// original does after a toggle removes the last animated move.
+fn drop_identity(transform: &mut Option<ClipTransform>) {
+    if transform
+        .as_ref()
+        .is_some_and(|tf| tf.is_identity() && !has_rotation(tf))
+    {
+        *transform = None;
+    }
+}
+
+/// Which axis an animated position move travels (original
+/// `EditorModel.TransformAxis`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransformAxis {
+    /// The clip's horizontal offset (`xMove`).
+    X,
+    /// The clip's vertical offset (`yMove`).
+    Y,
+}
+
+/// Point sizes a title may have (the original inspector's Size row runs
+/// 12…600; a typed value outside is kept, so the editor accepts 1…4096).
+pub const TEXT_SIZE_RANGE: (f64, f64) = (1.0, 4096.0);
+/// A title's position as a fraction of the frame (0.5 is centred); a title
+/// may sit up to one frame outside it.
+pub const TEXT_POSITION_RANGE: (f64, f64) = (-1.0, 2.0);
+/// Letter spacing as a percentage of the type size (the inspector's
+/// Tracking row runs −50…100).
+pub const TEXT_TRACKING_RANGE: (f64, f64) = (-500.0, 500.0);
+/// How far a clip's centre may sit from the frame's centre, as a fraction of
+/// the frame: the reach of a clip at the largest scale
+/// (`ClipTransform::axis_reach` at scale 10 is 5.5 when the clip does not
+/// fill the frame; 5 covers every scale's fill reach with room).
+pub const TRANSFORM_OFFSET_LIMIT: f64 = 5.5;
+/// Rotation in degrees a transform may carry either way (ten full turns).
+pub const TRANSFORM_ROTATION_LIMIT: f64 = 3600.0;
+
+/// Validates a text style's numbers: finite and in range (a NaN would make
+/// the project unsaveable; the renderer would not know what to draw).
+fn validate_text_style(style: &TextStyle) -> Result<(), EditorError> {
+    let values = [
+        ("text size", style.size),
+        ("text x", style.x),
+        ("text y", style.y),
+        ("text color.r", style.color.r),
+        ("text color.g", style.color.g),
+        ("text color.b", style.color.b),
+        ("text color.a", style.color.a),
+    ];
+    for (name, value) in values {
+        if !value.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "{name} is not a number ({value})"
+            )));
+        }
+    }
+    if !(TEXT_SIZE_RANGE.0..=TEXT_SIZE_RANGE.1).contains(&style.size) {
+        return Err(EditorError::Unsupported(format!(
+            "text size must be between {} and {} ({})",
+            TEXT_SIZE_RANGE.0, TEXT_SIZE_RANGE.1, style.size
+        )));
+    }
+    for (name, value) in [("text x", style.x), ("text y", style.y)] {
+        if !(TEXT_POSITION_RANGE.0..=TEXT_POSITION_RANGE.1).contains(&value) {
+            return Err(EditorError::Unsupported(format!(
+                "{name} must be a fraction of the frame between {} and {} ({value})",
+                TEXT_POSITION_RANGE.0, TEXT_POSITION_RANGE.1
+            )));
+        }
+    }
+    for (name, value) in [
+        ("text color.r", style.color.r),
+        ("text color.g", style.color.g),
+        ("text color.b", style.color.b),
+        ("text color.a", style.color.a),
+    ] {
+        if !(0.0..=1.0).contains(&value) {
+            return Err(EditorError::Unsupported(format!(
+                "{name} must be between 0 and 1 ({value})"
+            )));
+        }
+    }
+    if let Some(tracking) = style.tracking
+        && !(TEXT_TRACKING_RANGE.0..=TEXT_TRACKING_RANGE.1).contains(&tracking)
+    {
+        return Err(EditorError::Unsupported(format!(
+            "letter spacing must be between {} and {} ({tracking})",
+            TEXT_TRACKING_RANGE.0, TEXT_TRACKING_RANGE.1
+        )));
+    }
+    if let Some(outline) = &style.outline {
+        let numbers = [
+            ("outline width", outline.width),
+            ("outline color.r", outline.color.r),
+            ("outline color.g", outline.color.g),
+            ("outline color.b", outline.color.b),
+            ("outline color.a", outline.color.a),
+        ];
+        for (name, value) in numbers {
+            if !value.is_finite() {
+                return Err(EditorError::Unsupported(format!(
+                    "{name} is not a number ({value})"
+                )));
+            }
+        }
+        if !(0.0..=200.0).contains(&outline.width) {
+            return Err(EditorError::Unsupported(format!(
+                "outline width must be between 0 and 200 ({})",
+                outline.width
+            )));
+        }
+        if let Some(bad) = [
+            outline.color.r,
+            outline.color.g,
+            outline.color.b,
+            outline.color.a,
+        ]
+        .into_iter()
+        .find(|v| !(0.0..=1.0).contains(v))
+        {
+            return Err(EditorError::Unsupported(format!(
+                "outline colour components must be between 0 and 1 ({bad})"
+            )));
+        }
+    }
+    if let Some(shadow) = &style.shadow {
+        let numbers = [
+            ("shadow opacity", shadow.opacity),
+            ("shadow blur", shadow.blur),
+            ("shadow distance", shadow.distance),
+            ("shadow color.r", shadow.color.r),
+            ("shadow color.g", shadow.color.g),
+            ("shadow color.b", shadow.color.b),
+            ("shadow color.a", shadow.color.a),
+        ];
+        for (name, value) in numbers {
+            if !value.is_finite() {
+                return Err(EditorError::Unsupported(format!(
+                    "{name} is not a number ({value})"
+                )));
+            }
+        }
+        if !(0.0..=1.0).contains(&shadow.opacity) {
+            return Err(EditorError::Unsupported(format!(
+                "shadow opacity must be between 0 and 1 ({})",
+                shadow.opacity
+            )));
+        }
+        for (name, value) in [
+            ("shadow blur", shadow.blur),
+            ("shadow distance", shadow.distance),
+        ] {
+            if !(0.0..=400.0).contains(&value) {
+                return Err(EditorError::Unsupported(format!(
+                    "{name} must be between 0 and 400 ({value})"
+                )));
+            }
+        }
+        if let Some(angle) = shadow.angle
+            && (!angle.is_finite() || angle.abs() > TRANSFORM_ROTATION_LIMIT)
+        {
+            return Err(EditorError::Unsupported(format!(
+                "shadow angle must be within ±{TRANSFORM_ROTATION_LIMIT} degrees ({angle})"
+            )));
+        }
+        if let Some(bad) = [
+            shadow.color.r,
+            shadow.color.g,
+            shadow.color.b,
+            shadow.color.a,
+        ]
+        .into_iter()
+        .find(|v| !(0.0..=1.0).contains(v))
+        {
+            return Err(EditorError::Unsupported(format!(
+                "shadow colour components must be between 0 and 1 ({bad})"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validates a transform: every number finite, scale in range, offsets
+/// within the limit, rotation within ±[`TRANSFORM_ROTATION_LIMIT`] and the
+/// animated moves' points finite.
+fn validate_transform(transform: &ClipTransform) -> Result<(), EditorError> {
+    let values = [
+        ("scale", transform.scale),
+        ("transform x", transform.x),
+        ("transform y", transform.y),
+    ];
+    for (name, value) in values {
+        if !value.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "{name} is not a number ({value})"
+            )));
+        }
+    }
+    if !(ClipTransform::SCALE_RANGE.0..=ClipTransform::SCALE_RANGE.1).contains(&transform.scale) {
+        return Err(EditorError::Unsupported(format!(
+            "scale must be between {} and {} ({})",
+            ClipTransform::SCALE_RANGE.0,
+            ClipTransform::SCALE_RANGE.1,
+            transform.scale
+        )));
+    }
+    for (name, value) in [("transform x", transform.x), ("transform y", transform.y)] {
+        if value.abs() > TRANSFORM_OFFSET_LIMIT {
+            return Err(EditorError::Unsupported(format!(
+                "{name} must be within ±{TRANSFORM_OFFSET_LIMIT} ({value})"
+            )));
+        }
+    }
+    if let Some(rotation) = transform
+        .other
+        .get("rotation")
+        .and_then(|value| value.as_f64())
+        && (!rotation.is_finite() || rotation.abs() > TRANSFORM_ROTATION_LIMIT)
+    {
+        return Err(EditorError::Unsupported(format!(
+            "rotation must be within ±{TRANSFORM_ROTATION_LIMIT} degrees ({rotation})"
+        )));
+    }
+    if let Some(opacity) = transform
+        .other
+        .get("opacity")
+        .and_then(|value| value.as_f64())
+        && (!opacity.is_finite() || !(0.0..=1.0).contains(&opacity))
+    {
+        return Err(EditorError::Unsupported(format!(
+            "transform opacity must be between 0 and 1 ({opacity})"
+        )));
+    }
+    if let Some(zoom) = &transform.zoom {
+        for (name, value) in [
+            ("zoom start scale", zoom.start_scale()),
+            ("zoom p1", zoom.p1),
+            ("zoom p2", zoom.p2),
+            ("zoom p3", zoom.p3),
+            ("zoom p4", zoom.p4),
+        ] {
+            if !value.is_finite() {
+                return Err(EditorError::Unsupported(format!(
+                    "{name} is not a number ({value})"
+                )));
+            }
+        }
+    }
+    for (name, movement) in [("X move", &transform.x_move), ("Y move", &transform.y_move)] {
+        if let Some(movement) = movement {
+            for (point, value) in [
+                ("from", movement.from),
+                ("p1", movement.p1),
+                ("p2", movement.p2),
+                ("p3", movement.p3),
+                ("p4", movement.p4),
+            ] {
+                if !value.is_finite() {
+                    return Err(EditorError::Unsupported(format!(
+                        "{name} {point} is not a number ({value})"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Validates export settings before they replace the editor's.
 fn validate_export_settings(settings: &ExportSettings) -> Result<(), EditorError> {
     if let Some(loudness) = settings.loudness
@@ -2202,5 +2974,482 @@ mod tests {
         assert!(editor.all_captioned(&all));
         assert_eq!(editor.toggle_captions(&all).expect("remove all music"), 1);
         assert!(editor.project().captions.is_none());
+    }
+}
+
+#[cfg(test)]
+mod style_tests {
+    use super::*;
+    use editroom_project::{
+        BlendMode, Clip, ClipKind, MediaAsset, MediaKind, TextOutline, TextShadow,
+    };
+
+    fn asset() -> MediaAsset {
+        MediaAsset {
+            id: AssetId::new_v4(),
+            path: "/media/clip.mp4".into(),
+            relative_path: None,
+            playable_path: None,
+            name: "clip".into(),
+            kind: MediaKind::Video,
+            duration: 20.0,
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        }
+    }
+
+    /// A video clip with its own linked sound on V1 / A1, 0…4 s.
+    fn linked_pair(editor: &mut Editor) -> (ClipId, ClipId) {
+        let asset = asset();
+        let asset_id = asset.id;
+        editor.project.assets.push(asset);
+        let link = ClipId::new_v4();
+        let video = Clip {
+            id: ClipId::new_v4(),
+            track_id: editor.project.video_tracks[0].id,
+            kind: ClipKind::Video,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 4.0,
+            link_id: Some(link),
+            ..Clip::default()
+        };
+        let audio = Clip {
+            id: ClipId::new_v4(),
+            track_id: editor.project.audio_tracks[0].id,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 4.0,
+            link_id: Some(link),
+            ..Clip::default()
+        };
+        let ids = (video.id, audio.id);
+        editor.project.clips.push(video);
+        editor.project.clips.push(audio);
+        ids
+    }
+
+    fn steps(editor: &Editor) -> usize {
+        editor.history().labels().count()
+    }
+
+    #[test]
+    fn text_style_replaces_the_style_in_one_step_and_refuses_bad_numbers() {
+        let mut editor = Editor::empty();
+        let clip = editor.add_text(0.0).expect("text");
+        let setup = steps(&editor);
+        let before = editor.project().clip(clip).expect("clip").text.clone();
+        let mut style = before.clone();
+        style.string = "Hello".into();
+        style.bold = false;
+        style.size = 72.0;
+        style.tracking = Some(5.0);
+        style.outline = Some(TextOutline::default());
+        editor.set_text_style(clip, style.clone()).expect("set");
+        assert_eq!(editor.project().clip(clip).unwrap().text, style);
+        assert_eq!(steps(&editor), setup + 1, "one undo step");
+        assert_eq!(editor.history().labels().last(), Some(LABEL_SET_TEXT));
+        assert!(editor.undo());
+        assert_eq!(editor.project().clip(clip).unwrap().text, before);
+        assert!(editor.redo());
+        assert_eq!(editor.project().clip(clip).unwrap().text, style);
+
+        // The same style again records no step.
+        let revision = editor.revision();
+        editor.set_text_style(clip, style.clone()).expect("same");
+        assert_eq!(editor.revision(), revision);
+        assert_eq!(steps(&editor), setup + 1);
+
+        // Each bad number is refused before anything changes.
+        for bad in [
+            TextStyle {
+                size: f64::NAN,
+                ..style.clone()
+            },
+            TextStyle {
+                size: 0.0,
+                ..style.clone()
+            },
+            TextStyle {
+                x: f64::INFINITY,
+                ..style.clone()
+            },
+            TextStyle {
+                color: editroom_project::Rgba {
+                    a: 1.5,
+                    ..editroom_project::Rgba::WHITE
+                },
+                ..style.clone()
+            },
+            TextStyle {
+                tracking: Some(-900.0),
+                ..style.clone()
+            },
+            TextStyle {
+                outline: Some(TextOutline {
+                    width: -1.0,
+                    ..TextOutline::default()
+                }),
+                ..style.clone()
+            },
+            TextStyle {
+                shadow: Some(TextShadow {
+                    blur: f64::NAN,
+                    ..TextShadow::default()
+                }),
+                ..style.clone()
+            },
+        ] {
+            let error = editor
+                .set_text_style(clip, bad.clone())
+                .expect_err("refused");
+            assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+            assert_eq!(editor.project().clip(clip).unwrap().text, style);
+        }
+        assert_eq!(steps(&editor), setup + 1, "refused edits record nothing");
+
+        // Only a text clip takes a text style; a locked track refuses too.
+        let solid = editor.add_solid(6.0).expect("solid");
+        let setup = steps(&editor);
+        assert!(editor.set_text_string(solid, "x").is_err());
+        assert_eq!(steps(&editor), setup, "a refused edit records nothing");
+        let track = editor.project().clip(clip).unwrap().track_id;
+        editor
+            .set_track_switch(track, TrackSwitch::Locked, true)
+            .expect("lock");
+        assert!(matches!(
+            editor.set_text_string(clip, "locked"),
+            Err(EditorError::Edit(EditError::TrackLocked { .. }))
+        ));
+        editor
+            .set_track_switch(track, TrackSwitch::Locked, false)
+            .expect("unlock");
+        editor.set_text_string(clip, "Hello again").expect("string");
+        assert_eq!(
+            editor.project().clip(clip).unwrap().text.string,
+            "Hello again"
+        );
+        assert_eq!(
+            steps(&editor),
+            setup + 3,
+            "lock, unlock and the string each one step"
+        );
+        editor.undo();
+        assert_eq!(editor.project().clip(clip).unwrap().text.string, "Hello");
+        // The look survived the string edit.
+        assert!(!editor.project().clip(clip).unwrap().text.bold);
+    }
+
+    #[test]
+    fn transform_opacity_and_blend_setters_edit_in_one_step_and_validate() {
+        let mut editor = Editor::empty();
+        let (video, audio) = linked_pair(&mut editor);
+        let text = editor.add_text(0.0).expect("text");
+        let setup = steps(&editor);
+
+        editor.set_transform_scale(video, 1.5).expect("scale");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!((tf.scale - 1.5).abs() < 1e-9);
+        editor
+            .set_transform_offset(video, 0.2, -0.1)
+            .expect("offset");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!((tf.x - 0.2).abs() < 1e-9 && (tf.y + 0.1).abs() < 1e-9);
+        // A clip filling the frame keeps its centre inside it.
+        editor
+            .set_transform_offset(video, 9.0, 9.0)
+            .expect("clamped");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!((tf.x - 0.25).abs() < 1e-9 && (tf.y - 0.25).abs() < 1e-9);
+        editor
+            .set_transform_rotation(video, 15.0)
+            .expect("rotation");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert_eq!(
+            tf.other.get("rotation").and_then(|v| v.as_f64()),
+            Some(15.0)
+        );
+        editor.set_opacity(video, 50.0).expect("opacity");
+        let blend = editor.project().clip(video).unwrap().blend.clone().unwrap();
+        assert_eq!(blend.mode, BlendMode::Normal);
+        assert!((blend.opacity - 50.0).abs() < 1e-9 && blend.on);
+        editor
+            .set_blend_mode(video, BlendMode::Screen)
+            .expect("mode");
+        let blend = editor.project().clip(video).unwrap().blend.clone().unwrap();
+        assert_eq!(blend.mode, BlendMode::Screen);
+        assert!((blend.opacity - 50.0).abs() < 1e-9, "the opacity is kept");
+        let labels: Vec<&str> = editor.history().labels().skip(setup).collect();
+        assert_eq!(
+            labels,
+            [
+                LABEL_SET_TRANSFORM,
+                LABEL_SET_TRANSFORM,
+                LABEL_SET_TRANSFORM,
+                LABEL_SET_TRANSFORM,
+                LABEL_SET_OPACITY,
+                LABEL_SET_BLEND,
+            ]
+        );
+        editor.set_blend(video, None).expect("remove");
+        assert!(editor.project().clip(video).unwrap().blend.is_none());
+        for _ in 0..7 {
+            assert!(editor.undo(), "each edit undoes on its own");
+        }
+        assert_eq!(steps(&editor), setup, "only the setup steps remain");
+        assert!(editor.project().clip(video).unwrap().transform.is_none());
+
+        // Bad numbers are refused without changing the document.
+        let revision = editor.revision();
+        for error in [
+            editor.set_transform_scale(video, 0.0).unwrap_err(),
+            editor.set_transform_scale(video, f64::NAN).unwrap_err(),
+            editor
+                .set_transform_rotation(video, f64::INFINITY)
+                .unwrap_err(),
+            editor.set_transform_rotation(video, 10_000.0).unwrap_err(),
+            editor.set_opacity(video, 101.0).unwrap_err(),
+            editor.set_transform_offset(video, 99.0, 0.0).unwrap_err(),
+        ] {
+            assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+        }
+        assert_eq!(editor.revision(), revision);
+        // A title takes no transform; sound takes neither.
+        assert!(editor.set_transform_scale(text, 2.0).is_err());
+        assert!(editor.set_opacity(audio, 50.0).is_err());
+        assert!(editor.set_text_string(video, "no").is_err());
+        // An identity transform is stored as none, labelled Reset.
+        editor.set_transform_scale(video, 1.25).expect("scale");
+        assert!(editor.project().clip(video).unwrap().transform.is_some());
+        editor.set_transform(video, None).expect("reset");
+        assert!(editor.project().clip(video).unwrap().transform.is_none());
+        assert_eq!(
+            editor.history().labels().last(),
+            Some(LABEL_RESET_TRANSFORM)
+        );
+        // A rotation alone keeps the transform.
+        editor
+            .set_transform_rotation(video, 90.0)
+            .expect("rotation");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!(tf.is_identity());
+        editor
+            .set_transform_rotation(video, 0.0)
+            .expect("rotation back");
+        assert!(editor.project().clip(video).unwrap().transform.is_none());
+    }
+
+    #[test]
+    fn zoom_and_axis_move_toggle_like_the_original() {
+        let mut editor = Editor::empty();
+        let (video, _) = linked_pair(&mut editor);
+        let setup = steps(&editor);
+        // On: a clip at 100 % zooms to 200 %, with the starter fitted to it.
+        editor.toggle_zoom(&[video]).expect("zoom on");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!((tf.scale - 2.0).abs() < 1e-9);
+        let zoom = tf.zoom.clone().expect("zoom move");
+        assert_eq!(zoom.mode, ZoomMode::ZoomIn);
+        assert_eq!(zoom.p4, 4.0);
+        // Off again: the move goes, the scale stays (as the original's).
+        editor.toggle_zoom(&[video]).expect("zoom off");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!(tf.zoom.is_none());
+        assert!((tf.scale - 2.0).abs() < 1e-9);
+        // X's animation: a centred clip filling the frame is nudged the
+        // other way (−0.25) so the ramp shows.
+        editor
+            .toggle_axis_move(&[video], TransformAxis::X)
+            .expect("x on");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!((tf.x + 0.25).abs() < 1e-9, "x {}", tf.x);
+        assert!(tf.x_move.is_some() && tf.y_move.is_none());
+        editor
+            .toggle_axis_move(&[video], TransformAxis::Y)
+            .expect("y on");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!((tf.y + 0.25).abs() < 1e-9, "y {}", tf.y);
+        // Off: both moves go and, with the offsets still set, the transform stays.
+        editor
+            .toggle_axis_move(&[video], TransformAxis::X)
+            .expect("x off");
+        editor
+            .toggle_axis_move(&[video], TransformAxis::Y)
+            .expect("y off");
+        let tf = editor
+            .project()
+            .clip(video)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!(tf.x_move.is_none() && tf.y_move.is_none());
+        assert_eq!(steps(&editor), setup + 6);
+        // An identity transform after a toggle is stored as none.
+        let solid = editor.add_solid(0.0).expect("solid");
+        editor
+            .toggle_axis_move(&[solid], TransformAxis::X)
+            .expect("on");
+        let tf = editor
+            .project()
+            .clip(solid)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!(
+            (tf.x - 0.25).abs() < 1e-9,
+            "a clip not filling the frame nudges right"
+        );
+        editor
+            .toggle_axis_move(&[solid], TransformAxis::X)
+            .expect("off");
+        // The nudge stays (the original keeps the offset); centring the clip
+        // again leaves an identity transform, stored as none.
+        let tf = editor
+            .project()
+            .clip(solid)
+            .unwrap()
+            .transform
+            .clone()
+            .unwrap();
+        assert!(tf.x_move.is_none() && (tf.x - 0.25).abs() < 1e-9);
+        editor
+            .set_transform_offset(solid, 0.0, 0.0)
+            .expect("centre");
+        assert!(editor.project().clip(solid).unwrap().transform.is_none());
+        // Nothing transformable (a title) records no step.
+        let text = editor.add_text(0.0).expect("text");
+        let count = steps(&editor);
+        editor.toggle_zoom(&[text]).expect("no-op");
+        assert_eq!(steps(&editor), count);
+    }
+
+    #[test]
+    fn cut_to_beats_splits_at_each_beat_inside_in_one_step() {
+        let mut editor = Editor::empty();
+        let (video, audio) = linked_pair(&mut editor);
+        assert!(editor.can_cut_to_beats(&[audio]));
+        assert!(
+            editor.can_cut_to_beats(&[video]),
+            "the video's own sound counts"
+        );
+        assert!(!editor.can_cut_to_beats(&[]));
+        let solid = editor.add_solid(6.0).expect("solid");
+        assert!(
+            !editor.can_cut_to_beats(&[solid]),
+            "a silent clip has no beat"
+        );
+        let revision = editor.revision();
+        let setup = steps(&editor);
+        // Beats outside the clip (and a duplicate) cut nothing and record nothing.
+        assert_eq!(editor.cut_to_beats(&[audio], &[5.0, -1.0, 4.0]).unwrap(), 0);
+        assert_eq!(editor.revision(), revision);
+        // A NaN beat is refused before anything changes.
+        assert!(editor.cut_to_beats(&[audio], &[f64::NAN]).is_err());
+        assert_eq!(editor.revision(), revision);
+
+        // Three beats inside: the audio clip (selected) and its linked video
+        // are both cut, once per beat.
+        let count = editor
+            .cut_to_beats(&[audio], &[1.5, 0.5, 1.0])
+            .expect("cut");
+        assert_eq!(count, 6, "two clips cut at three beats");
+        let clips: Vec<&Clip> = editor
+            .project()
+            .clips
+            .iter()
+            .filter(|c| c.kind == ClipKind::Audio)
+            .collect();
+        assert_eq!(clips.len(), 4);
+        let starts: Vec<f64> = {
+            let mut v = clips.iter().map(|c| c.start).collect::<Vec<_>>();
+            v.sort_by(f64::total_cmp);
+            v
+        };
+        assert_eq!(starts, [0.0, 0.5, 1.0, 1.5]);
+        let second = clips
+            .iter()
+            .find(|c| (c.start - 0.5).abs() < 1e-9)
+            .expect("piece at 0.5");
+        assert!((second.source_start - 0.5).abs() < 1e-9);
+        assert_eq!(
+            steps(&editor),
+            setup + 1,
+            "one undo step for the whole command"
+        );
+        assert_eq!(editor.history().labels().last(), Some(LABEL_CUT_TO_BEAT));
+        assert!(editor.undo());
+        assert_eq!(editor.project().clips.len(), 3, "video + audio + solid");
+        assert!(editor.redo());
+        assert_eq!(editor.project().clips.len(), 9);
+
+        // A locked track keeps its clips whole.
+        editor.undo();
+        let track = editor.project().clip(audio).unwrap().track_id;
+        editor
+            .set_track_switch(track, TrackSwitch::Locked, true)
+            .expect("lock");
+        assert!(!editor.can_cut_to_beats(&[audio]));
+        assert_eq!(editor.cut_to_beats(&[audio], &[1.0]).unwrap(), 0);
     }
 }

@@ -245,6 +245,12 @@ pub trait Backend: Send {
     /// Drops the stored Magic plan (Cancel).
     fn magic_cancel(&mut self) {}
     /// Relinks a missing library item to a new file path (`Editor::relink`).
+    /// Cut to Beat: detects the beats of the selected audio clip and cuts
+    /// the selection at them (one undo step). Returns a status line.
+    fn cut_to_beats(&mut self) -> Result<String, String> {
+        Err("Cut to Beat needs an open project".into())
+    }
+
     fn relink(&mut self, _library_id: LibraryItemId, _path: &Path) -> Result<(), String> {
         Err("relink needs an open project".into())
     }

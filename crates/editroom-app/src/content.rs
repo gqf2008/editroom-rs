@@ -561,6 +561,13 @@ impl Workspace {
                     self.ui.status = Some("The clip's library item is missing".into());
                 }
             }
+            ShellRequest::CutToBeat => {
+                let message = match self.backend.with(|backend| backend.cut_to_beats()) {
+                    Ok(message) => message,
+                    Err(error) => error,
+                };
+                self.ui.status = Some(message);
+            }
             ShellRequest::EditMarker(_) => {
                 self.ui.status = Some(
                     "A marker is already at the playhead (marker editing panel not implemented)"
