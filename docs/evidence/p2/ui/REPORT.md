@@ -219,26 +219,26 @@ Cargo.lock 中由 project/export/magic 固定，MIT OR Apache-2.0，无新下载
 
 ## 门禁
 
-干净树（`HEAD 870243f`，uncommitted files: 0）上运行
+干净树（`HEAD 905d644`，uncommitted files: 0，评审修复 `374c2bf` 之后）上运行
 `CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/ui/gates scripts/gates.sh`，全部退出码 0，`GATES GREEN`；
 日志与汇总在 `docs/evidence/p2/ui/gates/`（`summary.txt` + 各 gate `.log`）。
 
 | gate | 退出码 | 耗时（本次） | 命令 |
 | --- | ---: | ---: | --- |
-| build | 0 | 52s | `cargo build --workspace -j 2` |
-| test | 0 | 137s | `cargo test --workspace -j 2` |
-| clippy | 0 | 6s | `cargo clippy --workspace --all-targets -j 2 -- -D warnings` |
+| build | 0 | 7s | `cargo build --workspace -j 2` |
+| test | 0 | 31s | `cargo test --workspace -j 2` |
+| clippy | 0 | 4s | `cargo clippy --workspace --all-targets -j 2 -- -D warnings` |
 | fmt | 0 | 1s | `cargo fmt --all -- --check` |
-| build-evidence | 0 | 1s | `cargo build -p editroom-app --features evidence -j 2` |
-| clippy-evidence | 0 | 2s | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` |
+| build-evidence | 0 | 0s | `cargo build -p editroom-app --features evidence -j 2` |
+| clippy-evidence | 0 | 1s | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` |
 | api-snapshot | 0 | 0s | `scripts/api-snapshot.sh --check` |
-| dup-ledger | 0 | 1s | `python3 scripts/dup-ledger.py --check` |
+| dup-ledger | 0 | 0s | `python3 scripts/dup-ledger.py --check` |
 | dup-selftest | 0 | 0s | `python3 scripts/dup-ledger.py --selftest` |
-| smoke | 0 | 4s | `scripts/smoke.sh` |
+| smoke | 0 | 2s | `scripts/smoke.sh` |
 
 summary: `build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0`，`GATES GREEN`。
 
-另在干净树上单独运行并通过：`scripts/e2e-p2.sh`（exit 0，73 步，见上）、`CARGO_JOBS=2 scripts/ui-align.sh`（exit 0）、
+另在干净树上单独运行并通过：`scripts/e2e-p2.sh`（exit 0，89 步，见上）、`CARGO_JOBS=2 scripts/ui-align.sh`（exit 0）、
 `scripts/p1-evidence.sh`（exit 0）、`scripts/smoke.sh`（exit 0）。
 说明：克隆到本分支的 `97a45f7` 只带来 main 已有的 `crates/editroom-render/src/project.rs` clippy 清理
 （main 提交 `cb35505`），否则基于 `263d3ac` 的分支在 merge 后工作区上 workspace clippy 无法通过；本分支未新增对该 crate 的改动。
