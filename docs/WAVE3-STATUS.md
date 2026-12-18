@@ -23,7 +23,15 @@
 
 | MCP 读设置文件（`mcp.allowDownload`/`mcp.port`）+ `get_settings`/`set_setting` 工具 | `c3444f6` 合并（见 git log） | 用 `editroom-settings` 重写 WIP `settings.rs`；`--port` 缺省取 `mcp.port`；工具白名单写设置文件立刻生效；`download.rs`/`analysis.rs` 仍为未接线 WIP（22:12 后续 C） |
 
-## 各 worktree 现状（余下 3 路：A/B/E）（WIP 已提交，待 22:12 后原地续派）
+## 18:45–19:20 单会话续推进（A/B/E WIP 收尾）
+
+| 内容 | 提交 | 说明 |
+| --- | --- | --- |
+| B 渲染 ClipEffects（mask/chroma key/grain/hue-sat/levels/drop shadow）+ Arc 保持 Send | `10e6bc1`（分支 `9b0670d`） | 修完 effects 7 个测试（按原版 ClipEffects.swift 语义）；127 render 测试通过；shaping/reframe/Reverser/HEVC alpha/HDR 仍待续 |
+| A 编辑器 setter（text style/transform/opacity/blend）+ cutToBeat 命令 + app Cut to Beat 接线 | `f20d30e`（分支 `5da5152`） | 17 command 测试通过；app 解码选中音频剪辑用 `editroom_audio::detect_beats` 并调 `Editor::cut_to_beats`；Settings 面板/检查器 UI/多标签/真窗口截图待续 |
+| E 真上屏脚本实跑 + 阻塞记录（Screen Recording 权限未授予→1000×1000 占位图） | `cf45a7e` 合并 | Linux colima 未跑完、Windows 未实机；记录在 `docs/evidence/p2/wave3-platform/REPORT.md` |
+
+## 各 worktree 现状（全部已合并清理，0 个残留 worktree）（WIP 已提交，待 22:12 后原地续派）
 
 | 路 | worktree / 分支 | WIP commit | 中断时进度（来自成员最后输出/工作区） | 续派要点 |
 | --- | --- | --- | --- | --- |
