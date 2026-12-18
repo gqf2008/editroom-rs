@@ -80,7 +80,7 @@ gate dup-ledger      python3 scripts/dup-ledger.py --check
 gate dup-selftest    python3 scripts/dup-ledger.py --selftest
 # The smoke demo shell needs .media/demo; generate it on demand (idempotent)
 # when the shared test media has not been created yet.
-if [ ! -f "$repo/.media/demo/dillama-arrival.mp4" ] || [ ! -f "$repo/.media/music.m4a" ]; then
+if [ ! -f "$repo/.media/demo/dillama-arrival.mp4" ] || [ ! -f "$repo/.media/music.m4a" ] || [ ! -f "$repo/.media/voice.wav" ]; then
   gate demo-media    scripts/gen-demo-media.sh
 fi
 gate smoke           scripts/smoke.sh
