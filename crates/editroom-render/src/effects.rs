@@ -308,7 +308,8 @@ pub fn mask_coverage(
             let lx = dx * cos_t + dy * sin_t;
             let ly = -dx * sin_t + dy * cos_t;
             let distance = rounded_rect_distance(lx, ly, half_w, half_h, radius);
-            coverage[y as usize * canvas_width as usize + x as usize] = (0.5 - distance).clamp(0.0, 1.0);
+            coverage[y as usize * canvas_width as usize + x as usize] =
+                (0.5 - distance).clamp(0.0, 1.0);
         }
     }
     if mask.keep_outside {
@@ -335,8 +336,18 @@ pub fn mask_coverage(
         // Shrunk by the feather, then softened by it: the fade sits inside
         // the edge (the frame's own edge isn't one), so both filters extend
         // the frame's edge values outward.
-        coverage = erode(&coverage, canvas_width as usize, canvas_height as usize, soft.round().max(1.0) as usize);
-        coverage = gaussian_blur(&coverage, canvas_width as usize, canvas_height as usize, soft / 2.0);
+        coverage = erode(
+            &coverage,
+            canvas_width as usize,
+            canvas_height as usize,
+            soft.round().max(1.0) as usize,
+        );
+        coverage = gaussian_blur(
+            &coverage,
+            canvas_width as usize,
+            canvas_height as usize,
+            soft / 2.0,
+        );
     }
     coverage
 }
@@ -370,8 +381,7 @@ fn scramble(x: u64) -> u64 {
 /// A uniform value in 0…1 for one noise cell, channel and frame.
 #[inline]
 fn cell_value(cell_x: i64, cell_y: i64, channel: u64, seed: u64) -> f32 {
-    let mixed = (cell_x as u64)
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    let mixed = (cell_x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (cell_y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
         ^ channel.wrapping_mul(0x1656_67B1_9E37_79F9)
         ^ scramble(seed);
@@ -474,7 +484,10 @@ pub fn apply_grain(frame: &mut Frame, grain: &FilmGrain, t: f64, canvas_height: 
     let frame_index = (t * 60.0).floor().max(0.0) as u64;
     // Mixing two layers lowers the noise's spread; that's made up. Then it
     // is scaled so Amount 50 is about as strong as fine cinematic grain.
-    let even = 1.0 / ((1.0 - rough) * (1.0 - rough) + rough * rough).sqrt().max(0.5);
+    let even = 1.0
+        / ((1.0 - rough) * (1.0 - rough) + rough * rough)
+            .sqrt()
+            .max(0.5);
     let g = (even * amount * 0.26 * exact.min(1.0)) as f32;
     let fine = GrainLayer::new(cell, 0, frame_index);
     let coarse = (rough > 0.0).then(|| GrainLayer::new(cell * 1.8, 0x5151, frame_index));
@@ -575,7 +588,10 @@ pub fn apply_drop_shadow(image: &Frame, shadow: &TextShadow, k: f32) -> Frame {
             // The picture over its shadow, straight alpha.
             let under = 1.0 - image_a;
             let channel = |shade: f32, image: u8| -> u8 {
-                quantize((shade * shade_alpha * under + f32::from(image) * (1.0 / 255.0) * image_a) / out_a)
+                quantize(
+                    (shade * shade_alpha * under + f32::from(image) * (1.0 / 255.0) * image_a)
+                        / out_a,
+                )
             };
             let out_px = &mut out_pixels[index];
             out_px[0] = channel(shade_b, image_px[0]);
@@ -709,7 +725,10 @@ fn erode(mask: &[f32], width: usize, height: usize, radius: usize) -> Vec<f32> {
         for x in 0..width {
             let lo = x.saturating_sub(radius);
             let hi = (x + radius).min(width - 1);
-            tmp[row + x] = mask[row + lo..=row + hi].iter().copied().fold(f32::INFINITY, f32::min);
+            tmp[row + x] = mask[row + lo..=row + hi]
+                .iter()
+                .copied()
+                .fold(f32::INFINITY, f32::min);
         }
     }
     for y in 0..height {
@@ -732,7 +751,7 @@ fn quantize(value: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use editroom_project::{HueShift, HueRange};
+    use editroom_project::effects::{HueRange, HueShift};
 
     fn hue(range: HueRange, hue: f64, saturation: f64, lightness: f64) -> HueSaturation {
         let mut shifts = std::collections::BTreeMap::new();
@@ -786,9 +805,15 @@ mod tests {
     fn hue_saturation_master_shift_turns_red_through_every_primary() {
         let red = [1.0, 0.0, 0.0];
         let turned = hue_saturation(red, &hue(HueRange::Master, 120.0, 0.0, 0.0));
-        assert!(turned[2] > 0.99 && turned[0] < 0.01 && turned[1] < 0.01, "{turned:?}");
+        assert!(
+            turned[2] > 0.99 && turned[0] < 0.01 && turned[1] < 0.01,
+            "{turned:?}"
+        );
         let back = hue_saturation(turned, &hue(HueRange::Master, 120.0, 0.0, 0.0));
-        assert!(back[1] > 0.99 && back[0] < 0.01 && back[2] < 0.01, "{back:?}");
+        assert!(
+            back[1] > 0.99 && back[0] < 0.01 && back[2] < 0.01,
+            "{back:?}"
+        );
         // A neutral table leaves the colour alone.
         let same = hue_saturation(red, &HueSaturation::default());
         assert_eq!(same, red);
@@ -798,8 +823,8 @@ mod tests {
     fn hue_saturation_saturation_and_lightness_scale_from_the_ends() {
         let half = [0.6, 0.2, 0.2];
         let desaturated = hue_saturation(half, &hue(HueRange::Master, 0.0, -100.0, 0.0));
-        let spread = desaturated.iter().cloned().fold(f64::MAX, f64::min)
-            ..desaturated.iter().cloned().fold(f64::MIN, f64::max);
+        let spread = desaturated.iter().cloned().fold(f64::MIN, f64::max)
+            - desaturated.iter().cloned().fold(f64::MAX, f64::min);
         assert!(spread < 1e-9, "−100 saturation is grey: {desaturated:?}");
         // Lightness +100 on a mid tone doubles the distance to white (l = 0.4 → 0.7).
         let lifted = hue_saturation(half, &hue(HueRange::Master, 0.0, 0.0, 100.0));
@@ -836,7 +861,10 @@ mod tests {
         assert!(close(s1, s0 * 0.75, 1e-6), "half weight: {s0} -> {s1}");
         let both_done = hue_saturation(orange, &both);
         let (_, s2, _) = hsl(both_done);
-        assert!(close(s2, s0 * 0.5, 1e-6), "both halves add to −50: {s0} -> {s2}");
+        assert!(
+            close(s2, s0 * 0.5, 1e-6),
+            "both halves add to −50: {s0} -> {s2}"
+        );
     }
 
     #[test]
@@ -889,7 +917,10 @@ mod tests {
             on: false,
             ..hue(HueRange::Master, 90.0, 0.0, 0.0)
         };
-        assert!(bake_adjust(Some(&off), None).is_none(), "switched off is dropped");
+        assert!(
+            bake_adjust(Some(&off), None).is_none(),
+            "switched off is dropped"
+        );
     }
 
     #[test]
@@ -903,7 +934,10 @@ mod tests {
         assert_eq!(alpha, 1.0, "grey stays");
         // Just inside the ramp: partial alpha.
         let (_, alpha) = chroma_key([0.2, 0.43, 0.2], &key);
-        assert!(alpha > 0.0 && alpha < 1.0, "amount 0.23 is inside 0.212..0.252: {alpha}");
+        assert!(
+            alpha > 0.0 && alpha < 1.0,
+            "amount 0.23 is inside 0.212..0.252: {alpha}"
+        );
         // A kept colour near the screen loses part of its green tint.
         let (rgb, alpha) = chroma_key([0.5, 0.6, 0.5], &key);
         assert_eq!(alpha, 1.0);
@@ -933,7 +967,10 @@ mod tests {
         apply_chroma_key(&mut frame, &ChromaKey::default());
         assert_eq!(frame.get(0, 0).a, 0.0, "green is cut");
         let red = frame.get(1, 0);
-        assert!(close(f64::from(red.a), 0.5, 1.01 / 255.0), "input alpha kept: {red:?}");
+        assert!(
+            close(f64::from(red.a), 0.5, 1.01 / 255.0),
+            "input alpha kept: {red:?}"
+        );
         assert!(red.r > 0.98, "{red:?}");
         assert_eq!(frame.get(2, 0).a, 1.0);
     }
@@ -977,7 +1014,11 @@ mod tests {
             100,
             None,
         );
-        assert_eq!(rounded[26 * 100 + 26], 0.0, "the corner is cut by the radius");
+        assert_eq!(
+            rounded[26 * 100 + 26],
+            0.0,
+            "the corner is cut by the radius"
+        );
         assert_eq!(rounded[50 * 100 + 50], 1.0);
         assert!(rounded[50 * 100 + 26] > 0.5, "the middle of a side stays");
         // A wide mask turned 90° is a tall one.
@@ -1014,7 +1055,10 @@ mod tests {
         // Feather 54 on a 100-px-tall canvas is 5 px: soft = 54 * 100 / 1080.
         assert_eq!(feather[50 * 100 + 50], 1.0, "the middle is untouched");
         let edge = feather[26 * 100 + 50];
-        assert!(edge > 0.05 && edge < 0.95, "the old hard edge is now a fade: {edge}");
+        assert!(
+            edge > 0.05 && edge < 0.95,
+            "the old hard edge is now a fade: {edge}"
+        );
         assert!(feather[23 * 100 + 50] < edge, "fading outward");
         assert_eq!(feather[10 * 100 + 50], 0.0);
         // The frame's own edge is not an edge: the mask reaches it unchanged.
@@ -1036,7 +1080,10 @@ mod tests {
             Some(picture),
         );
         assert_eq!(bounded[10 * 100 + 50], 0.0, "no picture, no mask");
-        assert!(bounded[21 * 100 + 50] < bounded[24 * 100 + 50], "fades in from the picture's edge");
+        assert!(
+            bounded[21 * 100 + 50] < bounded[24 * 100 + 50],
+            "fades in from the picture's edge"
+        );
         assert!(bounded[50 * 100 + 1] > 0.99, "the frame's edge stays full");
     }
 
@@ -1093,8 +1140,14 @@ mod tests {
         apply_grain(&mut c, &grain, 1.0 + 1.0 / 60.0, 1080);
         assert_ne!(a, c, "the next frame gets a new pattern");
         let (mean, spread) = stats(&a);
-        assert!(close(mean, 128.0, 1.5), "brightness stays as it was on average: {mean}");
-        assert!(spread > 2.0 && spread < 40.0, "visible, not obliterated: {spread}");
+        assert!(
+            close(mean, 128.0, 1.5),
+            "brightness stays as it was on average: {mean}"
+        );
+        assert!(
+            spread > 2.0 && spread < 40.0,
+            "visible, not obliterated: {spread}"
+        );
         // RGB stay equal on average: luma grain dominates at Chroma 10.
         let mut red = 0.0f64;
         let mut blue = 0.0f64;
@@ -1119,7 +1172,10 @@ mod tests {
             apply_grain(&mut f, &grain_of(100.0, 30.0, 60.0, None), 0.0, 1080);
             stats(&f)
         };
-        assert!(heavy > light * 0.9, "roughness keeps the strength up: {light} vs {heavy}");
+        assert!(
+            heavy > light * 0.9,
+            "roughness keeps the strength up: {light} vs {heavy}"
+        );
         // Full in the midtones, about a third in deep shadows.
         let (_, shadows) = {
             let mut f = grey_frame(8);
@@ -1177,10 +1233,20 @@ mod tests {
         assert_eq!((inside.r, inside.a), (1.0, 1.0), "the picture is on top");
         // Straight down by 10: strongest just under the square's bottom edge.
         let below = out.get(40, 52);
-        assert!(below.a > 0.3 && below.a < 1.0, "soft shadow below: {below:?}");
-        assert_eq!((below.r, below.g, below.b), (0.0, 0.0, 0.0), "in the shadow colour");
+        assert!(
+            below.a > 0.3 && below.a < 1.0,
+            "soft shadow below: {below:?}"
+        );
+        assert_eq!(
+            (below.r, below.g, below.b),
+            (0.0, 0.0, 0.0),
+            "in the shadow colour"
+        );
         assert!(out.get(40, 52).a > out.get(40, 70).a, "fades with distance");
-        assert!(out.get(40, 52).a > out.get(40, 20).a, "and is offset downward");
+        assert!(
+            out.get(40, 52).a > out.get(40, 20).a,
+            "and is offset downward"
+        );
         assert_eq!(out.get(4, 4).a, 0.0, "far away nothing");
         // An angle sends it sideways instead.
         let sideways = apply_drop_shadow(
@@ -1214,7 +1280,11 @@ mod tests {
         let blurred = gaussian_blur(&pulse, 64, 64, 3.0);
         let mass: f32 = blurred.iter().sum();
         assert!(close(f64::from(mass), 1.0, 1e-3), "mass {mass}");
-        assert!(blurred[32 * 64 + 32] < 0.1, "peak {}", blurred[32 * 64 + 32]);
+        assert!(
+            blurred[32 * 64 + 32] < 0.1,
+            "peak {}",
+            blurred[32 * 64 + 32]
+        );
         assert!(blurred[32 * 64 + 32] > blurred[32 * 64 + 40]);
         assert_eq!(blurred[0], 0.0, "far field untouched");
         assert_eq!(blurred[32 * 64 + 40], blurred[40 * 64 + 32], "symmetric");
@@ -1239,12 +1309,22 @@ mod tests {
         );
         let a = |x: usize, y: usize| f32::from(out.data[(y * 64 + x) * 4 + 3]);
         assert!(a(32, 40) > a(32, 50), "fades outward");
-        assert!(close(f64::from(a(32, 40)), f64::from(a(40, 32)), 2.0 / 255.0), "symmetric");
-        assert!(a(4, 4) > 0.0, "a 60-px sigma reaches the corner: {}", a(4, 4));
+        assert!(
+            close(f64::from(a(32, 40)), f64::from(a(40, 32)), 2.0 / 255.0),
+            "symmetric"
+        );
+        assert!(
+            a(4, 4) > 0.0,
+            "a 60-px sigma reaches the corner: {}",
+            a(4, 4)
+        );
         let total: f32 = (0..64u32)
             .flat_map(|y| (0..64u32).map(move |x| (x, y)))
             .map(|(x, y)| a(x as usize, y as usize))
             .sum();
-        assert!(close(f64::from(total), 1.0, 0.05), "the shadow keeps its mass: {total}");
+        assert!(
+            close(f64::from(total), 1.0, 0.05),
+            "the shadow keeps its mass: {total}"
+        );
     }
 }
