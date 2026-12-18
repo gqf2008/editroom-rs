@@ -7,7 +7,7 @@ use gpui::{Context, SharedString, div, img, prelude::*, px, relative};
 use crate::content::{UiAction, Workspace, action_listener};
 use crate::icons::Icon;
 use crate::theme;
-use crate::view_model::TransportState;
+use crate::view_model::{PlayerStatsView, TransportState};
 use crate::widgets;
 
 fn rgb(hex: u32) -> gpui::Hsla {
@@ -18,6 +18,7 @@ fn rgb(hex: u32) -> gpui::Hsla {
 pub fn preview_panel(
     transport: &TransportState,
     empty: bool,
+    stats: Option<&PlayerStatsView>,
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
     div()
@@ -30,7 +31,7 @@ pub fn preview_panel(
         .pt(px(16.0))
         .px(px(16.0))
         .child(viewer_frame(transport, empty))
-        .child(transport_bar(transport, cx))
+        .child(transport_bar(transport, stats, cx))
 }
 
 /// The fitted picture (16:9 stub frame), centred; when the project is empty,
@@ -169,7 +170,11 @@ fn film_frame_glyph() -> impl IntoElement {
 
 /// The transport bar: timecode left, play keys centred, loop/meter/Fit/full
 /// screen right (TransportBar, PreviewView.swift:369–437; mock `.transport`).
-pub fn transport_bar(transport: &TransportState, cx: &mut Context<Workspace>) -> gpui::Div {
+pub fn transport_bar(
+    transport: &TransportState,
+    stats: Option<&PlayerStatsView>,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     let now = crate::timeline::geometry::timecode(transport.position, transport.fps);
     let total = crate::timeline::geometry::timecode(transport.duration, transport.fps);
     div()
@@ -251,6 +256,25 @@ pub fn transport_bar(transport: &TransportState, cx: &mut Context<Workspace>) ->
                         .on_click(action_listener(cx, UiAction::Command("loop"))),
                 )
                 .child(widgets::level_meter(0, 0, 8))
+                .when_some(stats, |right, s| {
+                    // Playback quality counters (`Playback::stats()`):
+                    // frames shown/late and audio underruns, plus late p50/p95.
+                    right.child(
+                        div()
+                            .text_size(px(9.5))
+                            .font_family(theme::MONO)
+                            .text_color(rgb(theme::DARK.text_faint))
+                            .child(SharedString::from(format!(
+                                "f {}/{} late | a{} | u{} | p50 {:.0} p95 {:.0} ms",
+                                s.frames_shown,
+                                s.frames_late,
+                                s.audio_underruns,
+                                s.unsupported_clips,
+                                s.lateness_p50_ms,
+                                s.lateness_p95_ms
+                            ))),
+                    )
+                })
                 .child(
                     fit_pill()
                         .id("transport-fit")

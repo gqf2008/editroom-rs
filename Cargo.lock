@@ -1463,12 +1463,18 @@ dependencies = [
 name = "editroom-app"
 version = "0.1.0"
 dependencies = [
+ "editroom-analysis",
+ "editroom-audio",
  "editroom-editor",
+ "editroom-export",
+ "editroom-magic",
  "editroom-media",
  "editroom-project",
+ "editroom-render",
  "gpui",
  "gpui_platform",
  "image",
+ "serde_json",
 ]
 
 [[package]]

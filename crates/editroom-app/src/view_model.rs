@@ -137,6 +137,21 @@ pub struct ClipView {
     pub waveform: Option<Arc<Waveform>>,
     /// The V2 title's overlay text drawn into the viewer while over this clip.
     pub title_text: Option<String>,
+    /// The incoming transition's kind ("dissolve", "dipToBlack", "wipe").
+    pub transition_kind: Option<&'static str>,
+    /// A freeze frame clip (`Clip.isFreeze`).
+    pub freeze: bool,
+    /// Plays backwards (`Clip.isReversed`).
+    pub reversed: bool,
+    /// A text clip's string (for the title style marker on the timeline).
+    pub text_string: Option<String>,
+    /// Fade curves ("linear", "easeIn", "easeOut", "smooth").
+    pub fade_in_curve: &'static str,
+    pub fade_out_curve: &'static str,
+    /// Linked to a selected clip (highlighted like the selection).
+    pub linked_selected: bool,
+    /// A speed ramp is set (`Clip.ramp`).
+    pub ramp: bool,
 }
 
 /// A coloured flag on the ruler with a faint line down through the tracks.
@@ -233,6 +248,191 @@ pub struct InspectorState {
     pub audio_fade_out: f32,
     /// GRADE's Exposure readout ("+0.00").
     pub grade_exposure: f32,
+    /// The selected clip's real model values for the interactive inspector;
+    /// `None` for the demo backend (which keeps the static readouts).
+    pub detail: Option<InspectorDetail>,
+}
+
+/// The selected clip's editable model values (one `Editor` undo step per
+/// change when the backend applies one).
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct InspectorDetail {
+    /// View clip id of the primary selected clip.
+    pub clip_id: ClipId,
+    pub clip_kind: ClipKind,
+    /// Index into `TimelineView::tracks`.
+    pub track_index: usize,
+    /// A locked track refuses edits.
+    pub locked: bool,
+    pub grade: GradeView,
+    /// Whether Paste Grade has something to paste onto this clip.
+    pub can_paste_grade: bool,
+    /// The clip's incoming transition, or one on the selected boundary.
+    pub transition: Option<TransitionDetail>,
+    /// A transition can be added at the selected cut.
+    pub can_add_dissolve: bool,
+    pub speed: f64,
+    pub ramp: Option<RampDetail>,
+    pub text: Option<TextDetail>,
+    pub transform: Option<TransformDetail>,
+    /// Audio (the selected clip, or its linked audio twin).
+    pub gain_db: f64,
+    /// The video clip's fades (the selected picture clip, or `None` for an
+    /// audio-only selection).
+    pub video_fade: Option<FadeEditView>,
+    /// The linked/selected audio clip's fades.
+    pub audio_fade: Option<FadeEditView>,
+    pub eq_on: bool,
+    pub eq_preset: Option<String>,
+    pub eq_bass: f64,
+    pub eq_mid: f64,
+    pub eq_treble: f64,
+    pub eq_cut_rumble: bool,
+    /// Measured (RMS envelope dB, peak dB) from the cached waveform.
+    pub audio_levels: Option<(f64, f64)>,
+    pub track_muted: bool,
+    pub track_solo: bool,
+    pub track_is_audio: bool,
+    /// A note shown under the sections (e.g. why a control is read-only).
+    pub note: Option<String>,
+}
+
+/// One clip's fade values and curves, and its view id.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct FadeEditView {
+    pub clip_id: ClipId,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub in_curve: String,
+    pub out_curve: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct GradeView {
+    pub exposure: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+    pub temperature: f64,
+    pub tint: f64,
+    pub shadows: (f64, f64),
+    pub midtones: (f64, f64),
+    pub highlights: (f64, f64),
+    pub shadows_level: f64,
+    pub midtones_level: f64,
+    pub highlights_level: f64,
+    pub look: Option<String>,
+    pub look_intensity: f64,
+    pub off: bool,
+    pub graded: bool,
+    /// The clip kind takes a colour grade (video/image).
+    pub can_grade: bool,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct TransitionDetail {
+    /// The clip the transition belongs to (the incoming clip id).
+    pub clip_id: ClipId,
+    /// "dissolve", "dipToBlack", "wipe".
+    pub kind: String,
+    pub duration: f64,
+    /// Wipe direction ("leftToRight" …), `None` for other kinds.
+    pub direction: Option<String>,
+    /// Wipe softness 0…0.95.
+    pub softness: Option<f64>,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct RampDetail {
+    pub in_from: f64,
+    pub in_to: f64,
+    pub out_from: f64,
+    pub out_to: f64,
+    pub start_speed: f64,
+    pub end_speed: f64,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct TextDetail {
+    pub string: String,
+    pub font_name: String,
+    pub bold: bool,
+    pub size: f64,
+    pub color: (f64, f64, f64, f64),
+    pub x: f64,
+    pub y: f64,
+    pub outline_on: bool,
+    pub shadow_on: bool,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct TransformDetail {
+    pub scale: f64,
+    pub x: f64,
+    pub y: f64,
+    pub opacity: f64,
+    pub blend: Option<String>,
+}
+
+/// Playback quality counters (`Playback::stats()`), shown in the status area.
+#[derive(Clone, Debug, Default)]
+pub struct PlayerStatsView {
+    pub frames_decoded: u64,
+    pub frames_shown: u64,
+    pub frames_late: u64,
+    pub audio_underruns: u64,
+    pub lateness_p50_ms: f64,
+    pub lateness_p95_ms: f64,
+    pub unsupported_clips: u64,
+}
+
+/// A search hit from `editroom_analysis::SearchIndex`.
+#[derive(Clone, Debug)]
+pub struct SearchHitView {
+    pub asset_id: Option<LibraryItemId>,
+    pub name: String,
+    pub score: f64,
+    /// "tags", "transcript", "filename", "metadata".
+    pub sources: Vec<&'static str>,
+    pub snippet: Option<String>,
+}
+
+/// The content search panel's state for the current query.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Default)]
+pub struct SearchView {
+    pub query: String,
+    pub hits: Vec<SearchHitView>,
+    pub degraded: bool,
+    pub reason: Option<String>,
+    pub searched_tags: bool,
+    pub searched_transcript: bool,
+    /// The whisper provider status line (available or why not).
+    pub transcript_status: String,
+    pub transcript_available: bool,
+}
+
+/// The Magic panel's preview/status.
+#[derive(Clone, Debug, Default)]
+pub struct MagicView {
+    pub prompt: String,
+    /// "Local rules (default)" plus remote provider availability.
+    pub provider: String,
+    pub providers: Vec<(String, bool, String)>,
+    /// One human-readable line per planned step.
+    pub lines: Vec<String>,
+    pub planned: bool,
+    pub can_apply: bool,
+    pub summary: Option<String>,
+    /// Steps applied / unsupported / undo steps from the last apply.
+    pub applied: Option<String>,
+    pub error: Option<String>,
+    pub history: Vec<String>,
 }
 
 /// The background export job's state, as the export panel draws it.
@@ -280,4 +480,13 @@ pub struct WorkspaceView {
     /// An error the backend wants on the status line (import, playback,
     /// export); `None` when there is nothing to report.
     pub status: Option<String>,
+    /// Enabled state of every command of the shared table, for dimming
+    /// buttons and gating shortcuts (empty for the demo backend: all on).
+    pub command_enabled: Vec<(&'static str, bool)>,
+    /// Playback quality counters, while a player is open.
+    pub player_stats: Option<PlayerStatsView>,
+    /// The content search panel's result for the current query.
+    pub search: SearchView,
+    /// The Magic panel.
+    pub magic: MagicView,
 }

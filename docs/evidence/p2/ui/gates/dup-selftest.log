@@ -1,0 +1,3 @@
+UNLISTED duplicate: crates/editroom-analysis/examples/planted_copy.rs ~ crates/editroom-analysis/examples/stress.rs (1.00); add a row to docs/DUPLICATES.tsv with a division-of-labour note
+no unlisted duplicates, 0 ledger row(s) valid (0 pair(s) above 0.8)
+selftest ok

@@ -38,6 +38,7 @@ pub fn timeline_panel(
     timeline: &TimelineView,
     state: &UiState,
     playhead: f64,
+    enabled: &[(&'static str, bool)],
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
     div()
@@ -47,14 +48,26 @@ pub fn timeline_panel(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .child(toolbar(state, cx))
+        .child(toolbar(state, enabled, cx))
         .child(widgets::hairline())
         .child(body(timeline, state, playhead, cx))
 }
 
+fn command_on(enabled: &[(&'static str, bool)], id: &str) -> bool {
+    enabled
+        .iter()
+        .find(|(name, _)| *name == id)
+        .map(|(_, on)| *on)
+        .unwrap_or(true)
+}
+
 /// The 44px toolbar: tools in their tray on the left, the mode chips, then
 /// Split / Delete / zoom-to-fit on the right (TimelineToolbar).
-fn toolbar(state: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
+fn toolbar(
+    state: &UiState,
+    enabled: &[(&'static str, bool)],
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     div()
         .h(px(theme::TOOLBAR_HEIGHT))
         .flex_none()
@@ -86,11 +99,13 @@ fn toolbar(state: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
         .child(
             text_action("Split")
                 .id("toolbar-split")
+                .when(!command_on(enabled, "split"), |d| d.opacity(0.4))
                 .on_click(action_listener(cx, UiAction::Command("split"))),
         )
         .child(
             text_action("Delete")
                 .id("toolbar-delete")
+                .when(!command_on(enabled, "delete"), |d| d.opacity(0.4))
                 .on_click(action_listener(cx, UiAction::Command("delete"))),
         )
         .child(div().flex_1())
@@ -212,6 +227,9 @@ fn ruler_row(
         .flex()
         .flex_1()
         .h(px(theme::RULER_HEIGHT))
+        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _window, cx| {
+            this.on_timeline_scroll(event, cx);
+        }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -260,6 +278,9 @@ fn lanes_row(
         .flex()
         .flex_1()
         .h_full()
+        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _window, cx| {
+            this.on_timeline_scroll(event, cx);
+        }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, event: &MouseDownEvent, window, cx| {

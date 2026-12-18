@@ -1,0 +1,223 @@
+//! Shell-side action types shared by the views, the backend trait and the
+//! E2E script driver: inspector edits, the export sheet's request and the
+//! slider/wheel keys used for dragging.
+
+#![allow(dead_code)]
+
+use std::path::PathBuf;
+
+use editroom_project::FadeCurve;
+
+/// A numeric grade field the inspector's sliders edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GradeField {
+    Exposure,
+    Contrast,
+    Saturation,
+    Temperature,
+    Tint,
+    ShadowsLevel,
+    MidtonesLevel,
+    HighlightsLevel,
+    LookIntensity,
+}
+
+impl GradeField {
+    pub fn label(self) -> &'static str {
+        match self {
+            GradeField::Exposure => "Exposure",
+            GradeField::Contrast => "Contrast",
+            GradeField::Saturation => "Saturation",
+            GradeField::Temperature => "Temperature",
+            GradeField::Tint => "Tint",
+            GradeField::ShadowsLevel => "Shadows",
+            GradeField::MidtonesLevel => "Midtones",
+            GradeField::HighlightsLevel => "Highlights",
+            GradeField::LookIntensity => "Look",
+        }
+    }
+
+    pub fn range(self) -> (f64, f64) {
+        match self {
+            GradeField::Exposure => (-2.0, 2.0),
+            GradeField::Contrast => (-50.0, 50.0),
+            GradeField::Saturation => (-100.0, 100.0),
+            GradeField::Temperature => (-50.0, 50.0),
+            GradeField::Tint => (-50.0, 50.0),
+            GradeField::ShadowsLevel | GradeField::MidtonesLevel | GradeField::HighlightsLevel => {
+                (-100.0, 100.0)
+            }
+            GradeField::LookIntensity => (0.0, 1.0),
+        }
+    }
+}
+
+/// One of the three colour wheels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WheelKind {
+    Shadows,
+    Midtones,
+    Highlights,
+}
+
+impl WheelKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            WheelKind::Shadows => "wheel-shadows",
+            WheelKind::Midtones => "wheel-midtones",
+            WheelKind::Highlights => "wheel-highlights",
+        }
+    }
+}
+
+/// Which fade row pair an edit targets (the selected video clip, or its
+/// linked audio twin).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FadeTarget {
+    Video,
+    Audio,
+}
+
+/// Transform switches (`Editor::set_track_switch`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackSwitchView {
+    Hidden,
+    Muted,
+    Solo,
+    Locked,
+}
+
+/// What a click or drag in the inspector asks the backend to change. Every
+/// variant that changes the document goes through one `Editor` API call
+/// (one undo step).
+#[derive(Clone, Debug, PartialEq)]
+pub enum InspectorAction {
+    Grade {
+        field: GradeField,
+        value: f64,
+    },
+    Wheel {
+        wheel: WheelKind,
+        /// Unit disc coordinates: x right, y down, clamped to the circle.
+        x: f64,
+        y: f64,
+    },
+    Look(Option<String>),
+    GradeOff(bool),
+    ResetGrade,
+    CopyGrade,
+    PasteGrade,
+    SetTransitionKind {
+        /// View clip id of the incoming clip (`TransitionDetail.clip_id`).
+        clip: u64,
+        kind: String,
+    },
+    SetTransitionDuration {
+        clip: u64,
+        duration: f64,
+    },
+    SetTransitionDirection {
+        clip: u64,
+        direction: String,
+    },
+    SetTransitionSoftness {
+        clip: u64,
+        softness: f64,
+    },
+    RemoveTransition {
+        clip: u64,
+    },
+    AddDissolve,
+    SetSpeed(f64),
+    SetRamp {
+        on: bool,
+        start_speed: Option<f64>,
+        end_speed: Option<f64>,
+    },
+    SetFade {
+        target: FadeTarget,
+        fade_in: Option<f64>,
+        fade_out: Option<f64>,
+        in_curve: Option<FadeCurve>,
+        out_curve: Option<FadeCurve>,
+    },
+    SetGain(f64),
+    SetEqPreset(Option<usize>),
+    ToggleEqOn,
+    TrackSwitch {
+        switch: TrackSwitchView,
+        on: bool,
+        /// True for the audio section's controls: the track is the audio
+        /// target's (the selected audio clip or the linked twin), not the
+        /// primary clip's track.
+        audio: bool,
+    },
+    /// A control whose model has no public `Editor` setter yet; the backend
+    /// reports the reason visibly instead of faking an edit.
+    Unsupported(&'static str),
+}
+
+/// The export sheet's request to the backend.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportRequest {
+    pub output: PathBuf,
+    pub overwrite: bool,
+    /// "mp4", "mov", "mkv" or "webm".
+    pub container: String,
+    /// "original", "vertical", "square", "custom".
+    pub shape: String,
+    /// Output height (short side for the tall shapes); `None` keeps the size.
+    pub height: Option<u32>,
+    /// Custom output size for `shape == "custom"`.
+    pub custom: Option<(u32, u32)>,
+    /// "high" or "web".
+    pub quality: String,
+    pub loudness: Option<f64>,
+    pub true_peak: Option<f64>,
+    pub range_only: bool,
+    pub include_audio: bool,
+}
+
+impl Default for ExportRequest {
+    fn default() -> Self {
+        ExportRequest {
+            output: PathBuf::new(),
+            overwrite: false,
+            container: "mp4".into(),
+            shape: "original".into(),
+            height: None,
+            custom: None,
+            quality: "high".into(),
+            loudness: None,
+            true_peak: None,
+            range_only: false,
+            include_audio: true,
+        }
+    }
+}
+
+/// A slider drag's identity: which slider is being dragged and its bounds,
+/// so pointer positions can be mapped to values across mouse-move events.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SliderKey {
+    /// Stable id ("grade-exposure", "fade-video-in", …).
+    pub id: &'static str,
+    /// What a value at the current position means.
+    pub action: SliderAction,
+}
+
+/// How a slider's 0…1 position maps to an `InspectorAction`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SliderAction {
+    Grade(GradeField),
+    /// Transition duration/softness carry the incoming clip's view id
+    /// (`TransitionDetail.clip_id`) so the edit targets that exact clip.
+    TransitionDuration(u64),
+    TransitionSoftness(u64),
+    Speed,
+    RampStartSpeed,
+    RampEndSpeed,
+    FadeIn(FadeTarget),
+    FadeOut(FadeTarget),
+    Gain,
+}

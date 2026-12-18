@@ -77,6 +77,12 @@ pub struct Args {
     pub export: Option<PathBuf>,
     /// `--overwrite`: allow the export to replace an existing target file.
     pub overwrite: bool,
+    /// `--script <file>`: E2E script mode (drives the real Workspace).
+    pub script: Option<PathBuf>,
+    /// `--capture-dir <dir>`: where script screenshots are written.
+    pub capture_dir: Option<PathBuf>,
+    /// `--stats`: print Playback::stats() counters to stderr on exit.
+    pub stats: bool,
 }
 
 /// Which backend the window runs.
@@ -237,6 +243,13 @@ where
                 parsed.export = Some(PathBuf::from(next_value(&mut argv, "--export")?));
             }
             "--overwrite" => parsed.overwrite = true,
+            "--script" => {
+                parsed.script = Some(PathBuf::from(next_value(&mut argv, "--script")?));
+            }
+            "--capture-dir" => {
+                parsed.capture_dir = Some(PathBuf::from(next_value(&mut argv, "--capture-dir")?));
+            }
+            "--stats" => parsed.stats = true,
             other => return Err(format!("unknown argument: {other:?}")),
         }
     }
@@ -245,6 +258,17 @@ where
     }
     if parsed.open.is_some() && parsed.new_project {
         return Err("--open and --new are mutually exclusive".to_string());
+    }
+    if parsed.script.is_some() && parsed.capture.is_some() {
+        return Err("--script and --capture cannot be combined".to_string());
+    }
+    if parsed.script.is_some() && parsed.export.is_some() {
+        return Err(
+            "--script runs the window and cannot be combined with headless --export".to_string(),
+        );
+    }
+    if parsed.capture_dir.is_some() && parsed.script.is_none() {
+        return Err("--capture-dir needs --script".to_string());
     }
     if parsed.demo && parsed.has_project_flags() {
         return Err(
@@ -432,6 +456,27 @@ impl CaptureRun {
             "editroom-app: captured {width}x{height} px, {colors} colours -> {}",
             path.display()
         );
+        if args.stats {
+            let stats = cx.update(|cx| {
+                cx.try_global::<crate::content::ShellGlobal>()
+                    .and_then(|shell| {
+                        shell
+                            .backend
+                            .with(|backend| backend.snapshot().player_stats)
+                    })
+            });
+            match stats {
+                Some(s) => eprintln!(
+                    "editroom-app: stats frames_shown={} frames_late={} audio_underruns={} lateness_p50={:.1}ms p95={:.1}ms",
+                    s.frames_shown,
+                    s.frames_late,
+                    s.audio_underruns,
+                    s.lateness_p50_ms,
+                    s.lateness_p95_ms
+                ),
+                None => eprintln!("editroom-app: stats: no player open"),
+            }
+        }
         // Stdout stays clean: the path is not echoed there (scripts pass it
         // in; stderr carries the diagnostics).
         exit_with(cx, 0);
