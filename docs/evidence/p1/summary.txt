@@ -1,0 +1,14 @@
+gates @ 2026-12-18 12:57:57 +0800 · HEAD f939502 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b
+build            exit=0    0s  cargo build --workspace -j 4
+test             exit=0   15s  cargo test --workspace -j 4
+clippy           exit=0    1s  cargo clippy --workspace --all-targets -j 4 -- -D warnings
+fmt              exit=0    0s  cargo fmt --all -- --check
+build-evidence   exit=0    0s  cargo build -p editroom-app --features evidence -j 4
+clippy-evidence  exit=0    1s  cargo clippy -p editroom-app --features evidence --all-targets -j 4 -- -D warnings
+api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
+dup-ledger       exit=0    0s  python3 scripts/dup-ledger.py --check
+dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
+smoke            exit=0    4s  scripts/smoke.sh
+summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
+GATES GREEN
