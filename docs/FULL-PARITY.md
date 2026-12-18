@@ -90,13 +90,15 @@
 ## 9. 交互 E2E 自动化与播放指标
 - [x] 脚本驱动窗口（`--script` 指令：key/command/click/drag-edge/... 走真实 Workspace 逻辑）：89 步 E2E（trim/move/⌘K split/undo/redo/调色+look/dissolve/text/Magic/marker/save/open/导出/range/sticky/搜索）exit 0，证据 `docs/evidence/p2/e2e/` 与 `docs/E2E.md`；Wave 3 A 新增 `scripts/e2e-wave3.sh` 206 步（Settings 写文件+外部热加载、文本/几何控件、滑杆/色轮、转场控件、`.cube` 3D/1D/无效+LUT 导出像素、导出取消、cut-to-beat、relink、多标签、scrub 开关）8 张离屏截图 `docs/evidence/p2/wave3-ui/`（HEAD f67e3c6、uncommitted 0、stdout 0 字节）
 - [x] 播放质量（`scripts/playback-metrics.sh`，player_bench 10s×4 组）：1080p software 240 shown/1 late/p50 0.66ms/p95 2.42ms/1 underrun(cpu 34.4%)；1080p videotoolbox 240/3/5.19/9.15/1(14.4%)；720p software 301/0/0.47/1.18/0；720p videotoolbox 301/2/0.74/1.19/0；`silent:true` 墙钟口径、含启动 lead-in（`docs/evidence/p2/e2e/playback.{log,json}`）
-- [~] 解锁后 `screencapture -x` / `capture-window.sh` 成功（`docs/evidence/p2/e2e/editroom-app-screencapture.png`，抓的是 `--demo` 对齐壳窗口）；真实 editor 窗口上屏截屏、可听设备时钟下的音画同步与真上屏 present 帧率未测（已注明）；2026-12-18 21:36 复测会话仍锁屏（`screencapture -x` 全黑 2940×1912，记录 `wave3-platform/onscreen-probe-locked.log`），阻塞项保留
+- [x] 真实 editor 窗口上屏截屏（2026-12-19 解锁会话，`team/onscreen4`）：`scripts/onscreen-capture.sh` 修两处（`window_info` 取 onscreen 且面积最大的 layer-0 窗口——GPUI 另有 4×1470×33 与 500×500 辅助窗口；04 magic 提示改 `0:05 Intro` 避开已有 `2:Intro` 标记）后 6 张 2940×1846 真窗口 PNG（`docs/evidence/p2/wave3-onscreen/shots/`，`screencapture -x -o -l <windowid>`，paused/playing/later/export/magic/graded，YAVG 49.7–66.8 非空白）；工程 `real-media.room` 由 app CLI 从 `.media` 真实素材建；修复前失败与三轮原文在 `logs/onscreen-capture-attempt1.log`、`shots/capture.log`；另有早期 `--demo` 壳窗口 `docs/evidence/p2/e2e/editroom-app-screencapture.png`
+- [x] 真上屏 present 帧率（解锁会话 `spikes/a-video-to-gpui/run_all.sh`，60 Hz 显示，12 s×10 live 运行，`docs/evidence/p2/wave3-onscreen/logs/spike-a/`）：realtime 1080p30/4K30 四档均 30.0 fps（360 帧/12 s、drop 2；进程 CPU 27.5–29.5% / 99.9–113.2%，cpu/f 9.2–37.7 ms）；max 1080p 60.0 fps、4K 58.4–58.5 fps（CPU 199–636%）；upload 1080p/4K 60.0 fps（CPU 24.8/45.9%）；无 exit 2 行
+- [~] 可听设备时钟下音画同步（解锁会话 `spikes/b-audio-sync/run_all.sh`，`docs/evidence/p2/wave3-onscreen/logs/spike-b/`）：`live` 3600 帧/60 s，display 60 Hz，默认输出设备 **ToDesk Virtual Audio**（`latency_ms 5.33 = buffer 256 + device 0 + safety 0`）：同步误差 mean +4.02 ms（含设计 lead 4.17 ms）、|e| p50 4.02 / p95 4.14 / p99 4.14 / max 9.39、drift −0.12 ms，回调 11833（jitter p95 0.02 ms）；**未测**：可听的内置扬声器路径（系统默认输出是虚拟设备且 `output muted:true`，未改系统设置）与绝对对齐物理校准（§9 U2 / issue 3）
 
 ## 10. 最终遗留矩阵（Wave 3 合并后仍存在，均已在各 REPORT/REVIEW-P3 记录）
 
 | 项 | 现状 | 说明/回退 |
 | --- | --- | --- |
-| 真窗口上屏截屏 / present 帧率 / 可听设备音画同步 | 未测（阻塞） | 21:36 复测仍锁屏（`screencapture` 全黑，`p2/wave3-platform/onscreen-probe-locked.*`）；界面证据为离屏 `render_to_image`；需解锁 + Screen Recording 权限后重跑 `scripts/onscreen-capture.sh` 与 spike 测量 |
+| 真窗口上屏截屏 / present 帧率 / 可听设备音画同步 | 截屏 + present 帧率已测；可听设备同步部分（虚拟输出设备 live） | `docs/evidence/p2/wave3-onscreen/`（2026-12-19 解锁会话）：6 张 2940×1846 真窗口 PNG（`onscreen-capture.sh` 修窗口选择与 magic 提示）；Spike A realtime 30.0 fps（1080p/4K，CPU 27.5–113.2%）、max 1080p 60.0 / 4K 58.4–58.5 fps、upload 60.0 fps（60 Hz 显示）；Spike B `live` 60 Hz：mean +4.02 ms（含 4.17 ms 设计 lead）、p95 4.14 / max 9.39 ms / drift −0.12，默认输出 ToDesk Virtual Audio（latency 5.33 ms）。**未测**：可听内置扬声器路径与绝对延迟物理校准（§9 U2 / issue 3）；界面离屏证据仍在 `p2/ui/`、`p2/e2e/` |
 | Audio Scrubbing 可听性 | 未耳听验证 | 输出流打开 + snippet 构建/播放已验证，40 ms 节流；无设备优雅静音并记一次 stderr |
 | `app.theme` 切换 | 值可读写/校验，调色板未实现 | `system/light/dark/grey/amber` 接受但单一配色 |
 | 导出面板裁剪中心（reframe centre） | app 固定 (0.5,0.5) | issue 7；`ExportSettings.reframe` 路径已支持 |

@@ -1,0 +1,22 @@
+=== build start 2026-12-19T00:52:25+0800
+git HEAD 96f7dfdd9d2a8bbc2065ea29c738c76b86d3bb92 uncommitted 1
+CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
+--- cargo build -p editroom-app --features evidence -j 2
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-media)
+   Compiling editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-audio)
+   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-project)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-export)
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-render)
+   Compiling editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-settings)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-editor)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-magic)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-analysis)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1m 16s
+rc_app=0
+--- cargo build --release -p editroom-spike-a-video -p editroom-spike-b-audio -j 2
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/a-video-to-gpui)
+   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/b-audio-sync)
+    Finished `release` profile [optimized + debuginfo] target(s) in 15.68s
+rc_spikes=0
+=== build end 2026-12-19T00:53:57+0800

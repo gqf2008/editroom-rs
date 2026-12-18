@@ -1,0 +1,4 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/magic-panel.txt: 2 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/captures
+editroom-app: script [00] ok: "prompt"
+editroom-app: script [01] ok: "wait"
+editroom-app: script OK (2 step(s))

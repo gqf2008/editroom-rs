@@ -1,0 +1,84 @@
+   Compiling objc2-core-foundation v0.3.2
+   Compiling objc2-foundation v0.3.2
+   Compiling objc2-core-graphics v0.3.2
+   Compiling objc2-core-text v0.3.2
+   Compiling objc2-security v0.3.2
+   Compiling objc2-metal v0.3.2
+   Compiling objc2-core-video v0.3.2
+   Compiling objc2-quartz-core v0.3.2
+   Compiling gpui v0.3.0
+   Compiling objc2-uniform-type-identifiers v0.3.2
+   Compiling objc2-app-kit v0.3.2
+   Compiling objc2-user-notifications v0.3.2
+   Compiling gpui_platform_apple v0.3.0
+   Compiling gpui_platform_macos v0.3.0
+   Compiling gpui_platform v0.3.0
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/spikes/a-video-to-gpui)
+    Finished `release` profile [optimized + debuginfo] target(s) in 40.11s
+RESULT_ROW h264-1080p30|decode|-|868.1|706|94.1|8.1|0.42|0.57|-|-|-
+RESULT_ROW h264-1080p30|offscreen|-|140.5|537|69.6|38.2|0.44|0.61|1.01|1.03|5.56
+RESULT_ROW h264-1080p30|offscreen|60Hz|30.0|37|5.5|12.4|0.60|0.90|1.99|0.82|-
+RESULT_ROW hevc-1080p30|decode|-|674.6|630|73.5|9.3|0.42|0.58|-|-|-
+RESULT_ROW hevc-1080p30|offscreen|-|138.1|631|68.4|45.7|0.45|0.62|1.03|1.06|5.72
+RESULT_ROW hevc-1080p30|offscreen|60Hz|30.0|39|5.4|13.1|0.54|0.92|1.77|0.83|-
+RESULT_ROW h264-4kp30|decode|-|215.3|614|97.8|28.5|1.72|2.33|-|-|-
+RESULT_ROW h264-4kp30|offscreen|-|41.8|552|90.2|131.9|1.89|3.38|5.61|5.64|14.75
+RESULT_ROW h264-4kp30|offscreen|60Hz|30.0|87|14.6|29.1|1.50|2.85|5.44|3.90|-
+RESULT_ROW hevc-4kp30|decode|-|199.5|721|91.9|36.1|1.81|2.40|-|-|-
+RESULT_ROW hevc-4kp30|offscreen|-|40.9|670|89.3|163.7|1.96|3.71|5.78|5.84|15.24
+RESULT_ROW hevc-4kp30|offscreen|60Hz|30.0|97|14.5|32.2|1.45|3.03|5.26|4.53|-
+RESULT_ROW h264-4kp60|decode|-|217.0|585|98.7|27.0|1.81|2.30|-|-|-
+RESULT_ROW h264-4kp60|offscreen|60Hz|60.0|166|28.8|27.6|1.48|3.13|5.55|5.58|-
+RESULT_ROW hevc-4kp60|decode|-|166.1|628|92.2|37.8|2.39|3.08|-|-|-
+RESULT_ROW hevc-4kp60|offscreen|60Hz|60.0|216|31.6|36.0|1.91|2.94|5.04|5.08|-
+RESULT_ROW synthetic-1080p|offscreen|-|193.3|72|0.0|3.7|0.00|0.00|0.87|1.24|2.80
+RESULT_ROW synthetic-4k|offscreen|-|81.1|85|0.0|10.5|0.00|0.00|3.38|4.72|6.76
+RESULT_ROW h264-1080p30|realtime|-|30.0|28|3.9|9.2|0.40|0.63|1.19|0.84|-
+RESULT_ROW h264-1080p30|max|-|60.0|199|30.3|33.2|0.43|0.75|1.29|1.34|-
+RESULT_ROW hevc-1080p30|realtime|-|30.0|29|3.7|9.8|0.39|0.63|1.17|0.87|-
+RESULT_ROW hevc-1080p30|max|-|60.0|247|31.4|41.1|0.53|0.77|1.36|1.41|-
+RESULT_ROW h264-4kp30|realtime|-|30.0|100|16.2|33.3|1.74|3.02|5.44|3.76|-
+RESULT_ROW h264-4kp30|max|-|58.4|545|92.8|93.3|3.91|4.89|8.60|8.67|-
+RESULT_ROW hevc-4kp30|realtime|-|30.0|113|16.7|37.7|1.81|3.05|5.52|4.32|-
+RESULT_ROW hevc-4kp30|max|-|58.5|636|90.4|108.8|3.69|4.80|8.12|8.18|-
+RESULT_ROW synthetic-1080p|upload|-|60.0|25|0.0|4.1|0.00|0.00|2.03|3.11|-
+RESULT_ROW synthetic-4k|upload|-|60.0|46|0.0|7.6|0.00|0.00|4.42|6.64|-
+
+full reports: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/logs/spike-a/spike-a-20261219-010924.log
+fps      decode: frames/s the media side alone sustains
+         offscreen: drawn and rendered back to back (the pipeline's ceiling)
+         NHZ: emulated playback on an N Hz refresh grid; fps counts different frames shown
+         exit N: the live mode could not run (2 = the window was never refreshed: locked session?)
+cpu%     whole process over the measured window, one core = 100% (playback cost for NHZ rows)
+         dec-thr%: the thread calling libavcodec, over its whole life
+cpu/f ms process CPU per frame shown;  sws pack paint frame render: p50 milliseconds
+
+clip                   mode       pace        fps    cpu% dec-thr%  cpu/f ms     sws    pack   paint   frame  render
+h264-1080p30           decode     -         868.1     706     94.1       8.1    0.42    0.57       -       -       -
+h264-1080p30           offscreen  -         140.5     537     69.6      38.2    0.44    0.61    1.01    1.03    5.56
+h264-1080p30           offscreen  60Hz       30.0      37      5.5      12.4    0.60    0.90    1.99    0.82       -
+hevc-1080p30           decode     -         674.6     630     73.5       9.3    0.42    0.58       -       -       -
+hevc-1080p30           offscreen  -         138.1     631     68.4      45.7    0.45    0.62    1.03    1.06    5.72
+hevc-1080p30           offscreen  60Hz       30.0      39      5.4      13.1    0.54    0.92    1.77    0.83       -
+h264-4kp30             decode     -         215.3     614     97.8      28.5    1.72    2.33       -       -       -
+h264-4kp30             offscreen  -          41.8     552     90.2     131.9    1.89    3.38    5.61    5.64   14.75
+h264-4kp30             offscreen  60Hz       30.0      87     14.6      29.1    1.50    2.85    5.44    3.90       -
+hevc-4kp30             decode     -         199.5     721     91.9      36.1    1.81    2.40       -       -       -
+hevc-4kp30             offscreen  -          40.9     670     89.3     163.7    1.96    3.71    5.78    5.84   15.24
+hevc-4kp30             offscreen  60Hz       30.0      97     14.5      32.2    1.45    3.03    5.26    4.53       -
+h264-4kp60             decode     -         217.0     585     98.7      27.0    1.81    2.30       -       -       -
+h264-4kp60             offscreen  60Hz       60.0     166     28.8      27.6    1.48    3.13    5.55    5.58       -
+hevc-4kp60             decode     -         166.1     628     92.2      37.8    2.39    3.08       -       -       -
+hevc-4kp60             offscreen  60Hz       60.0     216     31.6      36.0    1.91    2.94    5.04    5.08       -
+synthetic-1080p        offscreen  -         193.3      72      0.0       3.7    0.00    0.00    0.87    1.24    2.80
+synthetic-4k           offscreen  -          81.1      85      0.0      10.5    0.00    0.00    3.38    4.72    6.76
+h264-1080p30           realtime   -          30.0      28      3.9       9.2    0.40    0.63    1.19    0.84       -
+h264-1080p30           max        -          60.0     199     30.3      33.2    0.43    0.75    1.29    1.34       -
+hevc-1080p30           realtime   -          30.0      29      3.7       9.8    0.39    0.63    1.17    0.87       -
+hevc-1080p30           max        -          60.0     247     31.4      41.1    0.53    0.77    1.36    1.41       -
+h264-4kp30             realtime   -          30.0     100     16.2      33.3    1.74    3.02    5.44    3.76       -
+h264-4kp30             max        -          58.4     545     92.8      93.3    3.91    4.89    8.60    8.67       -
+hevc-4kp30             realtime   -          30.0     113     16.7      37.7    1.81    3.05    5.52    4.32       -
+hevc-4kp30             max        -          58.5     636     90.4     108.8    3.69    4.80    8.12    8.18       -
+synthetic-1080p        upload     -          60.0      25      0.0       4.1    0.00    0.00    2.03    3.11       -
+synthetic-4k           upload     -          60.0      46      0.0       7.6    0.00    0.00    4.42    6.64       -

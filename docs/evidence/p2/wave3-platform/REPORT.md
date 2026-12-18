@@ -178,6 +178,14 @@ implemented for this platform")`，只有 macOS 平台与 test 平台实现）�
   ```
   （同时需给运行进程授予「屏幕录制」权限——19:09 解锁时曾得到 1000×1000 占位图，见 `onscreen-capture-attempt.log`。）
 
+> **2026-12-19 更新（`team/onscreen4`）**：解锁会话已跑完，证据在 `docs/evidence/p2/wave3-onscreen/REPORT.md`。
+> 6 张真实 editor 窗口 PNG（2940×1846，`shots/`）；Spike A `realtime` 30.0 fps（1080p/4K）、`max` 1080p 60.0 / 4K 58.4–58.5 fps、
+> `upload` 60.0 fps；Spike B `live` 60 Hz：mean +4.02 ms（含 4.17 ms 设计 lead）、p95 4.14 / max 9.39 ms / drift −0.12 ms。
+> 两处更正/修复：① 19:09 的 1000×1000 / 21,435 B 不是权限占位图，而是 GPUI 的 500×500 pt 辅助窗口截图（1470×33 辅助窗口
+> 则是 15,164 B 2940×66）；`scripts/onscreen-capture.sh` 的 `window_info` 已改为取 onscreen 且面积最大的 layer-0 窗口，
+> 04 magic 提示改 `0:05 Intro` 避开已有的 `2:Intro` 标记。② 测量时系统默认输出设备是 ToDesk Virtual Audio（非内置扬声器），
+> `live` 在该虚拟设备的 cpal 输出时钟上测得；可听内置扬声器路径与绝对延迟物理校准（§9 U2 / issue 3）仍未做。
+
 ### 4. 磁盘与清理（2026-12-18 23:43 CST）
 
 - `COLIMA_HOME=/Volumes/DataExt/tmp/colima colima stop` 已执行（`The instance colima has shut down`）；VM 数据保留在

@@ -1,0 +1,4 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/build-project.txt: 2 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/captures
+editroom-app: script [00] ok: "save"
+editroom-app: script [01] ok: "assert-exists"
+editroom-app: script OK (2 step(s))
