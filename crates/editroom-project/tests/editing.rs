@@ -326,16 +326,30 @@ fn split_at_playhead_takes_the_selection_or_everything_under() {
         "the unselected track is untouched"
     );
 
+    // A selection that intersects nothing under the playhead falls back to
+    // every clip under it, like the original (`selected.isEmpty ? under :
+    // selected`).
+    let not_under = project
+        .clips
+        .iter()
+        .find(|c| c.kind == ClipKind::Video && c.start == 5.0)
+        .expect("right piece")
+        .id;
+    let created = project
+        .split_at_playhead(2.0, &[not_under])
+        .expect("fallback split");
+    assert_eq!(created.len(), 2, "both clips crossing 2.0 split");
+
     // No selection: every clip under the playhead splits (two are).
     let created = project
         .split_at_playhead(7.5, &[])
         .expect("split all under");
     assert_eq!(created.len(), 2);
-    assert_eq!(project.clips.len(), 5);
+    assert_eq!(project.clips.len(), 7);
     // Locked tracks are left alone.
     project.set_locked(v2, true).expect("lock");
     let created = project
-        .split_at_playhead(2.0, &[])
+        .split_at_playhead(3.0, &[])
         .expect("split around locked");
     assert_eq!(created.len(), 1, "only the unlocked track's clip splits");
     assert!(

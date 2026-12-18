@@ -197,9 +197,10 @@ impl Project {
         Ok(self.split_ids(&targets, t))
     }
 
-    /// Splits every unlocked clip crossing `t` — all of them when the
-    /// selection is empty, otherwise the selected ones and their links
-    /// (original `EditorModel.splitAtPlayhead`). Clips playing through a
+    /// Splits every unlocked clip crossing `t` — all of them when nothing
+    /// selected is under the playhead, otherwise the selected ones and their
+    /// links (original `EditorModel.splitAtPlayhead`: an empty intersection
+    /// falls back to every clip under the playhead). Clips playing through a
     /// speed ramp are left alone this phase.
     pub fn split_at_playhead(
         &mut self,
@@ -213,14 +214,12 @@ impl Project {
             .map(|clip| clip.id)
             .collect();
         let selected: HashSet<ClipId> = selection.iter().copied().collect();
-        let chosen: Vec<ClipId> = if selected.is_empty() {
-            under
-        } else {
-            under
-                .into_iter()
-                .filter(|id| selected.contains(id))
-                .collect()
-        };
+        let picked: Vec<ClipId> = under
+            .iter()
+            .filter(|id| selected.contains(id))
+            .copied()
+            .collect();
+        let chosen = if picked.is_empty() { under } else { picked };
         let targets: Vec<ClipId> = self
             .unlocked(&self.linked(&chosen))
             .into_iter()
