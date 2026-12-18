@@ -252,7 +252,7 @@ fn gen_audio(ffmpeg: &Path, dir: &Path, name: &str) -> PathBuf {
 
 /// Runs ffmpeg to completion; panics with its stderr on failure, removing
 /// the partial output first.
-fn run(ffmpeg: &Path, args: &[&str], output: &Path) {
+pub fn run(ffmpeg: &Path, args: &[&str], output: &Path) {
     let result = Command::new(ffmpeg)
         .args(args)
         .arg(output)
@@ -266,26 +266,4 @@ fn run(ffmpeg: &Path, args: &[&str], output: &Path) {
             String::from_utf8_lossy(&result.stderr)
         );
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_failed_fixture_command_removes_its_partial_output() {
-    let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
-    let dir = PathBuf::from(base).join("editroom-editor-tests/fixture-failure");
-    std::fs::create_dir_all(&dir).expect("scratch dir");
-    let output = dir.join("partial.mp4");
-    let _ = std::fs::remove_file(&output);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run(
-            Path::new("/bin/sh"),
-            &["-c", "printf partial > \"$1\"; exit 1", "sh"],
-            &output,
-        );
-    }));
-    assert!(result.is_err(), "the failed command panics");
-    assert!(
-        !output.exists(),
-        "no partial fixture is left under the final name"
-    );
 }
