@@ -38,6 +38,7 @@ apple-local = []
 [dependencies]
 editroom-project.workspace = true
 editroom-editor.workspace = true
+editroom-settings.workspace = true
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 uuid = { version = "=1.29.3", features = ["v4", "serde"] }
