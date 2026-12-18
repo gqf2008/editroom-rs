@@ -35,8 +35,10 @@ ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec
 
 anyhow = "1.0"
 
-# Dependencies of the spikes and of developer-only features; none of them is
-# used by the product crates yet.
+# Dependencies of the spikes and of developer-only features:
+# `libc` and `cpal` are used by `editroom-media` since P1 step 1 (EAGAIN
+# checks and the default-output-format query); `cpal` at the same pinned
+# version the audio spike validated.
 cpal = { version = "=0.18.2" }
 image = { version = "=0.25.10", default-features = false }
 libc = "0.2"

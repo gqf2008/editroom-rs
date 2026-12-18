@@ -1445,6 +1445,11 @@ dependencies = [
 [[package]]
 name = "editroom-media"
 version = "0.1.0"
+dependencies = [
+ "cpal",
+ "ffmpeg-next",
+ "libc",
+]
 
 [[package]]
 name = "editroom-project"
