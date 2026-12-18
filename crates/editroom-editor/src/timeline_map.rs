@@ -79,12 +79,24 @@ pub struct ClipRow {
     /// for a clip without media.
     pub name: String,
     /// Linked to a clip of the other kind (video with its own sound), so
-    /// edits hit both.
+    /// edits hit both. The same as `link.is_some()`.
     pub linked: bool,
     /// The link's id: every clip of one linked pair (or group) carries the
     /// same value; `None` when the clip is linked to nothing. `linked` is
-    /// `link.is_some()` — the selection and trim rules group by this value.
-    pub link: Option<editroom_project::ClipId>,
+    /// `link.is_some()` — the selection and trim rules group by this value,
+    /// the way `Project.linked` (`Project.swift:718`) does.
+    pub link: Option<ClipId>,
+    /// Whether the clip is a freeze frame (`Clip.isFreeze`, `Project.swift:215`):
+    /// it shows one frame, so it does not play through its source even though
+    /// its kind is video or audio. Read from the unmodelled flag in `other`.
+    pub frozen: bool,
+    /// How long the clip's source runs, in seconds, when the clip plays
+    /// through its footage (original `Project.sourceLimit`, `Project.swift:724`):
+    /// the library item's duration. `None` for a clip that plays no source
+    /// (an image, solid or title, or a freeze frame) and for one whose
+    /// library item is missing. `interaction::TrimDrag` limits a tail trim
+    /// by it.
+    pub source_limit: Option<f64>,
     pub fade_in: f64,
     pub fade_out: f64,
     /// The clip's gain in dB.
@@ -105,6 +117,13 @@ pub struct MarkerRow {
     pub time: f64,
     pub name: String,
     pub tint: MarkerTint,
+}
+
+/// Whether the clip is a freeze frame (`Clip.isFreeze`, `Project.swift:215`;
+/// the flag lives in the clip's unmodelled `other` fields in P1). The one
+/// definition both `snapshot` and the command table read.
+pub(crate) fn is_freeze(clip: &editroom_project::Clip) -> bool {
+    clip.other.get("freeze").and_then(|value| value.as_bool()) == Some(true)
 }
 
 /// Reads a project into drawing data. Cheap enough to redo on every change:
@@ -149,6 +168,16 @@ pub fn snapshot(project: &Project) -> TimelineSnapshot {
                 .unwrap_or_default(),
             linked: clip.link_id.is_some(),
             link: clip.link_id,
+            frozen: is_freeze(clip),
+            source_limit: {
+                if clip.kind.uses_source() && !is_freeze(clip) {
+                    clip.asset_id
+                        .and_then(|id| project.asset(id))
+                        .map(|asset| asset.duration)
+                } else {
+                    None
+                }
+            },
             fade_in: clip.fade_in,
             fade_out: clip.fade_out,
             gain_db: clip.gain_db,
@@ -330,6 +359,31 @@ mod tests {
     }
 
     #[test]
+    fn clips_carry_links_and_source_limits() {
+        let (project, video_clip, audio_clip) = project();
+        let snapshot = snapshot(&project);
+        let video = snapshot
+            .clips
+            .iter()
+            .find(|row| row.id == video_clip)
+            .expect("video");
+        let bare = snapshot
+            .clips
+            .iter()
+            .find(|row| row.id == audio_clip)
+            .expect("audio");
+        let partner = snapshot
+            .clips
+            .iter()
+            .find(|row| row.id != video_clip && row.link == video.link && row.link.is_some())
+            .expect("the sound of the same media shares the video's link group");
+        assert_ne!(partner.id, video_clip);
+        assert!(bare.link.is_none(), "an audio-only clip is not linked");
+        assert_eq!(video.source_limit, Some(4.0), "the asset is 4 s long");
+        assert_eq!(bare.source_limit, Some(4.0));
+    }
+
+    #[test]
     fn clips_carry_timing_names_and_links() {
         let (project, video_clip, audio_clip) = project();
         let snapshot = snapshot(&project);
@@ -361,6 +415,85 @@ mod tests {
         assert!(!bare.linked);
         assert_eq!(bare.link, None);
         assert_eq!(bare.end(), 4.0);
+    }
+
+    #[test]
+    fn source_limit_is_none_for_freeze_images_and_missing_assets() {
+        let json = r#"{
+            "version": 1,
+            "project": {
+                "width": 1280,
+                "height": 720,
+                "fps": 30,
+                "videoTracks": [
+                    {"id": "00000000-0000-4000-8000-000000000001", "kind": "video"}
+                ],
+                "audioTracks": [],
+                "assets": [
+                    {
+                        "id": "10000000-0000-4000-8000-000000000001",
+                        "path": "/m/a.mov",
+                        "name": "a",
+                        "kind": "video",
+                        "duration": 10
+                    }
+                ],
+                "clips": [
+                    {
+                        "id": "20000000-0000-4000-8000-000000000001",
+                        "trackID": "00000000-0000-4000-8000-000000000001",
+                        "kind": "video",
+                        "assetID": "10000000-0000-4000-8000-000000000001",
+                        "start": 0, "duration": 1
+                    },
+                    {
+                        "id": "20000000-0000-4000-8000-000000000002",
+                        "trackID": "00000000-0000-4000-8000-000000000001",
+                        "kind": "video",
+                        "assetID": "10000000-0000-4000-8000-000000000001",
+                        "start": 2, "duration": 1,
+                        "freeze": true
+                    },
+                    {
+                        "id": "20000000-0000-4000-8000-000000000003",
+                        "trackID": "00000000-0000-4000-8000-000000000001",
+                        "kind": "image",
+                        "assetID": "10000000-0000-4000-8000-000000000001",
+                        "start": 4, "duration": 1
+                    },
+                    {
+                        "id": "20000000-0000-4000-8000-000000000004",
+                        "trackID": "00000000-0000-4000-8000-000000000001",
+                        "kind": "video",
+                        "start": 6, "duration": 1
+                    }
+                ]
+            }
+        }"#;
+        let project = Project::from_json(json).expect("project");
+        let snapshot = snapshot(&project);
+        let row = |start: f64| {
+            snapshot
+                .clips
+                .iter()
+                .find(|row| row.start == start)
+                .expect("clip row")
+        };
+        let plain = row(0.0);
+        assert!(!plain.frozen);
+        assert_eq!(plain.source_limit, Some(10.0));
+        let frozen = row(2.0);
+        assert!(frozen.frozen);
+        assert_eq!(frozen.source_limit, None, "a freeze frame plays no source");
+        let image = row(4.0);
+        assert!(!image.frozen);
+        assert_eq!(image.source_limit, None, "an image plays no source");
+        let missing = row(6.0);
+        assert!(!missing.frozen);
+        assert_eq!(
+            missing.source_limit, None,
+            "a missing asset has no known source end"
+        );
     }
 
     #[test]
