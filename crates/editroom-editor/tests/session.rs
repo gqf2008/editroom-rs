@@ -857,3 +857,18 @@ fn times_that_overflow_the_frame_grid_are_refused_and_saves_stay_readable() {
     let opened = Editor::open(&room).expect("the saved file opens again");
     assert_eq!(opened.project().in_point, None);
 }
+
+#[test]
+fn importing_the_same_file_twice_in_one_call_adds_it_once() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let mut editor = Editor::empty();
+    let outcome = editor.import(&[fixtures.clip1.clone(), fixtures.clip1.clone()]);
+    assert_eq!(outcome.added.len(), 1, "one library item, not two ids");
+    assert!(outcome.failed.is_empty());
+    assert_eq!(editor.project().assets.len(), 1);
+    assert_eq!(editor.revision(), 1, "still one import step");
+    assert_eq!(labels(&editor), ["Import"]);
+}

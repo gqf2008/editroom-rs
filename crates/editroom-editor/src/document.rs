@@ -203,7 +203,11 @@ impl Editor {
         let mut outcome = ImportOutcome::default();
         for path in paths {
             match self.import_one(path) {
-                Ok(asset) => outcome.added.push(asset),
+                Ok(asset) => {
+                    if !outcome.added.contains(&asset) {
+                        outcome.added.push(asset);
+                    }
+                }
                 Err(error) => outcome.failed.push((path.clone(), error)),
             }
         }
