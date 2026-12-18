@@ -78,7 +78,7 @@
 
 ## 4. 其它脚本冒烟（退出码）
 
-在 HEAD `2b0463a`、干净树（除 git-ignored `.media` 软链）上运行，原始输出摘要见 `docs/evidence/p2/e2e/scripts-smoke.log`。
+在 HEAD `2b0463a`、干净树（uncommitted files 0；未跟踪的本地 `.media` 测试素材软链不计，与 `gates.sh` 口径一致）上运行，原始输出摘要见 `docs/evidence/p2/e2e/scripts-smoke.log`。
 
 | 脚本 | 命令 | 退出码 | 结论/备注 |
 | --- | --- | ---: | --- |

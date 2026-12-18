@@ -1,6 +1,6 @@
 # Other scripts smoke — 2026-12-18 17:05:25 +0800
 git HEAD: 2b0463a750856c93576bc1f41f46161bb9426798
-tree: clean apart from git-ignored .media symlink (uncommitted files: 0)
+tree: clean (uncommitted files: 0; untracked local .media test-media symlink excluded, same rule as gates.sh)
 
 ## 1) scripts/smoke.sh
 command: CARGO_JOBS=4 scripts/smoke.sh
