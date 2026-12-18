@@ -210,10 +210,24 @@ pub fn export(
             stderr,
         });
     }
-    // Success: move the complete file over the destination atomically. The
-    // rename replaces an existing destination in one step, so it can never
-    // be observed half-written.
-    if let Err(error) = std::fs::rename(&temp, &output_abs) {
+    // Success: move the complete file over the destination. On Unix
+    // `rename` replaces an existing destination atomically, so it can never
+    // be observed half-written. On Windows `std::fs::rename` refuses an
+    // existing destination (`AlreadyExists`): fall back to removing it and
+    // renaming — not atomic, and not verified on a Windows machine (see the
+    // audio report's unverified list); a proper Windows build should use
+    // ReplaceFileW.
+    #[cfg(windows)]
+    let renamed = match std::fs::rename(&temp, &output_abs) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            std::fs::remove_file(&output_abs).and_then(|()| std::fs::rename(&temp, &output_abs))
+        }
+        Err(error) => Err(error),
+    };
+    #[cfg(not(windows))]
+    let renamed = std::fs::rename(&temp, &output_abs);
+    if let Err(error) = renamed {
         return Err(ExportError::Io(error));
     }
     guard.temp = None;

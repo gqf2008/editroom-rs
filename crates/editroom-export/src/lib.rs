@@ -48,7 +48,8 @@
 //!   laid out in sequence (gaps become black inputs) at the project's size
 //!   and frame rate, audible audio mixed at 48 kHz stereo, H.264 + AAC in
 //!   mp4. On macOS the video encoder is `h264_videotoolbox`; a machine
-//!   whose ffmpeg lacks it falls back to `libx264`.
+//!   whose ffmpeg lacks it falls back to the BSD-licensed `libopenh264`
+//!   (`libx264` is GPL and is never auto-selected).
 //!
 //! A timeline holding anything this phase cannot export — speed changes,
 //! ramps, freezes, reversals, transitions, layered video, text/solid/image

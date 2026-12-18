@@ -240,6 +240,7 @@ fn main() -> ExitCode {
             "frames": a.frames,
             "gain_db": a.gain_db,
             "limit_db": a.limit_db,
+            "normalized": a.normalized,
             "before_lufs": a.before.as_ref().map(|l| l.lufs),
             "before_true_peak_dbtp": a.before.as_ref().map(|l| l.true_peak_db),
             "after_lufs": a.after.as_ref().map(|l| l.lufs),

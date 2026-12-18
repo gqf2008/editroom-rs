@@ -257,7 +257,7 @@ pub(crate) fn visible_bar_range(
  pub fn from_key(key: &str) -> Option<FadeCurve>
  pub fn high_pass(hz: f64, q: f64, rate: f64) -> Biquad
  pub fn is_bar_start(&self, beat: usize) -> bool
- pub fn key(self) -> &'static str
+ pub fn key(self) -> Option<&'static str>
  pub fn key(self) -> String
  pub fn label(self) -> &'static str
  pub fn latency(&self) -> usize

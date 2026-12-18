@@ -1,4 +1,4 @@
-[Parsed_ebur128_0 @ 0x7716c0e100] Summary:
+[Parsed_ebur128_0 @ 0x7a74c0e1c0] Summary:
 
   Integrated loudness:
     I:         -14.1 LUFS
@@ -12,5 +12,5 @@
 
   True peak:
     Peak:       -1.0 dBFS
-[out#0/null @ 0x7716c0c9c0] video:112KiB audio:1688KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
-frame=  270 fps=0.0 q=-0.0 Lsize=N/A time=00:00:09.00 bitrate=N/A speed=72.2x elapsed=0:00:00.12    
+[out#0/null @ 0x7a74c0c9c0] video:112KiB audio:1688KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=  270 fps=0.0 q=-0.0 Lsize=N/A time=00:00:09.00 bitrate=N/A speed=75.5x elapsed=0:00:00.11    

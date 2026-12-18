@@ -30,15 +30,26 @@ impl ScrubBuffer {
 
     /// The peak level over `[time, time + seconds)`, 0…1 (`AudioScrubber.peak`).
     pub fn peak(&self, time: f64, seconds: f64) -> f32 {
-        let frame = (time * f64::from(SCRUB_RATE)) as i64;
-        let from = frame * 2;
-        let to = (frame + (seconds * f64::from(SCRUB_RATE)) as i64) * 2;
-        if from < 0 || from >= self.samples.len() as i64 {
+        let total = self.frames();
+        if total == 0 || !time.is_finite() || !seconds.is_finite() || time < 0.0 || seconds <= 0.0 {
             return 0.0;
         }
-        let to = to.min(self.samples.len() as i64) as usize;
-        let from = from as usize;
-        self.samples[from..to]
+        let rate = f64::from(SCRUB_RATE);
+        let start = time * rate;
+        if start >= total as f64 {
+            return 0.0;
+        }
+        let from = (start.floor() as usize).min(total);
+        let end = (time + seconds) * rate;
+        let to = if end.is_finite() {
+            (end.ceil() as usize).min(total)
+        } else {
+            total
+        };
+        if to <= from {
+            return 0.0;
+        }
+        self.samples[from * 2..to * 2]
             .iter()
             .fold(0.0_f32, |m, v| m.max(v.abs()))
     }
@@ -47,7 +58,14 @@ impl ScrubBuffer {
     /// the 80 ms snippet eased in and out, silence after it — the same
     /// arithmetic as the original render callback, on f32 samples directly.
     pub fn burst(&self, time: f64, frames: usize) -> Vec<f32> {
-        let start = (time.max(0.0) * f64::from(SCRUB_RATE)) as i64;
+        // Negative, NaN or absurdly large positions clamp to the buffer
+        // (before it = start, past it = silence) and never panic.
+        let count_frames = self.frames() as f64;
+        let start = if time.is_finite() && time > 0.0 {
+            (time * f64::from(SCRUB_RATE)).min(count_frames) as i64
+        } else {
+            0
+        };
         let count = self.samples.len() as i64 / 2;
         let mut remaining = (SCRUB_SNIPPET_SECS * f64::from(SCRUB_RATE)) as i64;
         let mut fade = 0u32;
@@ -88,8 +106,14 @@ impl ScrubPlayer {
     /// Starts a fresh 80 ms burst at timeline time `time` (restarted on
     /// every scrub position change).
     pub fn play(&mut self, time: f64) {
-        self.read_frame = ((time.max(0.0) * f64::from(SCRUB_RATE)) as i64).max(0);
-        self.remaining = (SCRUB_SNIPPET_SECS * f64::from(SCRUB_RATE)) as i64;
+        // Bounded so huge or non-finite positions cannot overflow later.
+        let rate = f64::from(SCRUB_RATE);
+        self.read_frame = if time.is_finite() && time > 0.0 {
+            (time * rate).min(i64::MAX as f64 / 4.0) as i64
+        } else {
+            0
+        };
+        self.remaining = (SCRUB_SNIPPET_SECS * rate) as i64;
         self.fade_in = 0;
     }
 
@@ -205,5 +229,23 @@ mod tests {
         assert_eq!(buffer.peak(-1.0, 0.05), 0.0);
         assert_eq!(buffer.peak(2.0, 0.05), 0.0);
         assert_eq!(buffer.frames(), SCRUB_RATE as usize);
+        // Hostile inputs never panic.
+        for bad in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1.0e300,
+            -1.0e300,
+        ] {
+            let _ = buffer.peak(bad, 0.05);
+            let _ = buffer.peak(0.5, bad);
+            let burst = buffer.burst(bad, 16);
+            assert_eq!(burst.len(), 32);
+            let mut player = ScrubPlayer::default();
+            player.play(bad);
+            assert_eq!(player.process(&buffer.samples, 16).len(), 32);
+        }
+        assert_eq!(buffer.peak(0.5, 0.0), 0.0);
+        assert_eq!(buffer.peak(0.5, -1.0), 0.0);
     }
 }

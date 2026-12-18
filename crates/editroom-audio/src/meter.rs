@@ -112,8 +112,10 @@ impl MeterState {
         }
         self.release_db_per_frame = if quick { 4.0 } else { Self::PLAY_RELEASE };
         self.peak_fall_db_per_frame = if quick { 2.0 } else { Self::PLAY_PEAK_FALL };
+        // The original does not cap readings at 0 dBFS: a signal over full
+        // scale reads positive (and lights the clip at >= −0.1 dBFS).
         let reading = if reading_db.is_finite() {
-            reading_db.clamp(FLOOR_DB, 0.0)
+            reading_db.max(FLOOR_DB)
         } else {
             FLOOR_DB
         };
@@ -228,7 +230,11 @@ mod tests {
         let r = meter.advance(-1.0, 1.0 / 60.0, true);
         assert!(!r.clipped, "lit only while the signal is at full scale");
         let r = meter.advance(0.2, 2.0 / 60.0, true);
-        assert!(close(r.level_db, 0.0, 1e-9), "readings cap at 0 dBFS");
+        assert!(
+            close(r.level_db, 0.2, 1e-9),
+            "readings above 0 dBFS are kept"
+        );
+        assert_eq!(r.peak_db, 0.2);
         // Nothing playing: the meter empties at once.
         let r = meter.advance(0.0, 3.0 / 60.0, false);
         assert_eq!(r, MeterReading::default());

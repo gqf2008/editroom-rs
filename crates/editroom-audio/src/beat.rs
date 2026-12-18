@@ -513,7 +513,6 @@ mod tests {
         assert!(detect_beats(&short, RATE).is_none(), "under ~6 s");
         let silence = vec![0.0_f32; (RATE * 10.0) as usize];
         assert!(detect_beats(&silence, RATE).is_none());
-        assert!(detect_beats(&short, RATE * 1.0 - 1.0).is_some() || true);
         assert!(detect_beats(&silence, -1.0).is_none(), "bad sample rate");
     }
 

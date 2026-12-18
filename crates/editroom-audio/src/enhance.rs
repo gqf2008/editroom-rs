@@ -8,10 +8,12 @@
 //! - [`EnhanceStems::voice`]: the centre-band voice after spectral-
 //!   subtraction denoise (stationary-noise profile from the quietest frames)
 //!   and a 100 Hz–9 kHz voice band-pass;
-//! - [`EnhanceStems::polished`]: the voice put through the original's
-//!   studio-voice tone shape (presence lifts, high shelf), a light
-//!   compressor / downward expander for evened words and eased room tails,
-//!   and a −1 dBTP limiter;
+//! - [`EnhanceStems::polished`]: the voice put through an approximate fixed
+//!   5-section EQ chain shaped after the original's
+//!   `AudioEnhancer.equalizer` (500 Hz / 1.4 kHz / 3.2 kHz peaks and a 7 kHz
+//!   high shelf; no adaptive brightness taming), a light compressor /
+//!   downward expander for evened words and eased room tails, and a −1 dBTP
+//!   limiter;
 //! - [`EnhanceStems::rest`] (`background`): the original minus the isolated
 //!   voice, i.e. everything else.
 //!
@@ -42,7 +44,8 @@ const GAIN_FLOOR: f32 = 0.08;
 pub struct EnhanceStems {
     /// The denoised voice on its own (100 Hz–9 kHz band).
     pub voice: Vec<f32>,
-    /// The voice polished: studio-voice EQ, light dynamics, −1 dBTP limiter.
+    /// The voice polished: approximate fixed 5-section EQ chain, light
+    /// dynamics, −1 dBTP limiter.
     pub polished: Vec<f32>,
     /// Everything else: the original minus the isolated voice.
     pub rest: Vec<f32>,
@@ -290,15 +293,18 @@ fn isolate_voice(samples: &[f32]) -> Vec<f32> {
     voice
 }
 
-/// The polish: the original's studio-voice tone shape, a light compressor
+/// The polish: an approximate fixed 5-section EQ chain after the original's
+/// `AudioEnhancer.equalizer` shape, a light compressor
 /// with a downward expander for room tails, and a −1 dBTP limiter.
 fn polish(voice: &[f32]) -> Vec<f32> {
     let frames = voice.len() / 2;
     if frames == 0 {
         return Vec::new();
     }
-    // Tone: the original's AudioEnhancer.equalizer shape (100 Hz high-pass,
-    // lifts at 500 / 1.4k / 3.2k, high shelf at 7k).
+    // Tone: an approximate fixed 5-section chain after the original's
+    // AudioEnhancer.equalizer shape (100 Hz high-pass, lifts at 500 / 1.4k /
+    // 3.2k, high shelf at 7k); the original's adaptive brightness taming is
+    // not modelled.
     let chain = [
         Biquad::high_pass(100.0, 0.7, 48_000.0),
         Biquad::bell(500.0, 2.5, 1.0, 48_000.0),
@@ -360,7 +366,9 @@ fn polish(voice: &[f32]) -> Vec<f32> {
         let target_db = if level_db > threshold_db {
             (threshold_db - level_db) * (1.0 - 1.0 / ratio)
         } else if level_db < expand_db {
-            (expand_db - level_db).min(0.0) * -0.5
+            // Downward expansion (ratio 2): dB below the expansion
+            // threshold are reduced by half — quiet room tails ease down.
+            (level_db - expand_db) * 0.5
         } else {
             0.0
         };
@@ -614,6 +622,50 @@ mod tests {
         assert!(stems.rest.iter().all(|v| *v == 0.0));
         let mixed = mix_voice_isolation(&silence, 100.0);
         assert!(mixed.iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn quiet_passages_are_attenuated_by_the_expander() {
+        // 5 s: 1.5 s of loud voice (1 kHz at 0.4), then 3.5 s of quiet room
+        // tail 40 dB lower. The expander threshold is the overall RMS −24 dB;
+        // the settled tail sits below it and must come out quieter relative
+        // to the loud part than it went in (the downward-expansion gain is
+        // real, not a no-op). The tail is measured in the last second so the
+        // 120 ms release has fully settled after the loud stretch.
+        let seconds = 5.0;
+        let frames = (seconds * RATE) as usize;
+        let loud_until = (1.5 * RATE) as usize;
+        let mut voice = vec![0.0_f32; frames * 2];
+        let quiet_amp = 0.4 * 10.0_f64.powf(-40.0 / 20.0);
+        for frame in 0..frames {
+            let t = frame as f64 / RATE;
+            let amp = if frame < loud_until { 0.4 } else { quiet_amp };
+            let v = ((2.0 * PI * 1000.0 * t).sin() * amp) as f32;
+            voice[frame * 2] = v;
+            voice[frame * 2 + 1] = v;
+        }
+        let polished = polish(&voice);
+        let rms = |data: &[f32], from: usize, to: usize| -> f64 {
+            let slice = &data[from * 2..to * 2];
+            let sum: f64 = slice.iter().map(|v| f64::from(*v) * f64::from(*v)).sum();
+            (sum / slice.len() as f64).sqrt()
+        };
+        // Loud stretch 1.0–1.5 s; settled quiet tail 4.0–5.0 s.
+        let loud_in = rms(&voice, (1.0 * RATE) as usize, loud_until);
+        let loud_out = rms(&polished, (1.0 * RATE) as usize, loud_until);
+        let quiet_in = rms(&voice, (4.0 * RATE) as usize, frames);
+        let quiet_out = rms(&polished, (4.0 * RATE) as usize, frames);
+        let loud_gain = 20.0 * (loud_out / loud_in).log10();
+        let quiet_gain = 20.0 * (quiet_out / quiet_in).log10();
+        assert!(
+            loud_gain - quiet_gain > 2.5,
+            "quiet tail should be attenuated relative to the loud stretch: \
+             loud {loud_gain:.2} dB, quiet {quiet_gain:.2} dB"
+        );
+        assert!(
+            quiet_gain < loud_gain - 2.0,
+            "quiet tail gain {quiet_gain:.2} dB vs loud {loud_gain:.2} dB"
+        );
     }
 
     #[test]

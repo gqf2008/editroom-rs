@@ -43,26 +43,31 @@ impl FadeCurve {
         }
     }
 
-    /// The original's JSON key (`fadeInCurve` / `fadeOutCurve` values).
-    pub fn key(self) -> &'static str {
+    /// The original's project-JSON key (`fadeInCurve` / `fadeOutCurve`
+    /// values), if the curve exists in the original model. `EqualPower` is
+    /// an audio-API-only extra (the original uses it internally for
+    /// cross-fades, never in clip JSON) and returns `None`, so it can never
+    /// be written into a project the original has to read back.
+    pub fn key(self) -> Option<&'static str> {
         match self {
-            FadeCurve::Linear => "linear",
-            FadeCurve::EaseIn => "easeIn",
-            FadeCurve::EaseOut => "easeOut",
-            FadeCurve::Smooth => "smooth",
-            FadeCurve::EqualPower => "equalPower",
+            FadeCurve::Linear => Some("linear"),
+            FadeCurve::EaseIn => Some("easeIn"),
+            FadeCurve::EaseOut => Some("easeOut"),
+            FadeCurve::Smooth => Some("smooth"),
+            FadeCurve::EqualPower => None,
         }
     }
 
-    /// Reads a curve key; `None` for anything unknown (the caller falls back
-    /// to linear, which is the original's default when the key is absent).
+    /// Reads a project-JSON curve key; `None` for anything unknown —
+    /// including the audio-only `equalPower`, which is not a project value
+    /// (the caller falls back to linear, the original's default when the
+    /// key is absent).
     pub fn from_key(key: &str) -> Option<FadeCurve> {
         match key {
             "linear" => Some(FadeCurve::Linear),
             "easeIn" => Some(FadeCurve::EaseIn),
             "easeOut" => Some(FadeCurve::EaseOut),
             "smooth" => Some(FadeCurve::Smooth),
-            "equalPower" | "equal-power" => Some(FadeCurve::EqualPower),
             _ => None,
         }
     }
@@ -159,8 +164,14 @@ mod tests {
     #[test]
     fn keys_round_trip_and_unknown_is_none() {
         for curve in FadeCurve::ALL {
-            assert_eq!(FadeCurve::from_key(curve.key()), Some(curve));
+            match curve.key() {
+                Some(key) => assert_eq!(FadeCurve::from_key(key), Some(curve)),
+                None => assert_eq!(curve, FadeCurve::EqualPower),
+            }
         }
+        // EqualPower is audio-only: never a project JSON value.
+        assert_eq!(FadeCurve::EqualPower.key(), None);
+        assert_eq!(FadeCurve::from_key("equalPower"), None);
         assert_eq!(FadeCurve::from_key("bounce"), None);
         // The original's raw values are what the project JSON stores.
         assert_eq!(FadeCurve::from_key("easeIn"), Some(FadeCurve::EaseIn));

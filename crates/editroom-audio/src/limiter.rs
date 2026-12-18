@@ -268,13 +268,18 @@ pub fn limit_aligned(ceiling_db: f64, samples: &[f32]) -> Vec<f32> {
     let latency = limiter.latency();
     let flush = limiter.flush();
     let total_frames = samples.len() / 2;
-    let drop = latency.min(total_frames);
     let mut out = Vec::with_capacity(total_frames * 2);
-    out.extend_from_slice(&processed[drop * 2..]);
-    let need = total_frames * 2 - out.len();
-    if need > 0 {
-        let take = need.min(flush.len());
-        out.extend_from_slice(&flush[..take]);
+    if total_frames >= latency {
+        // The processed output holds the first N−latency input frames
+        // (frames latency..N); the flush supplies the last latency frames.
+        out.extend_from_slice(&processed[latency * 2..]);
+        out.extend_from_slice(&flush[..latency * 2]);
+    } else {
+        // A buffer shorter than the limiter's latency produces no output
+        // during process(); its frames sit at the end of the flush
+        // (flush[latency − N .. latency]).
+        let skip = latency - total_frames;
+        out.extend_from_slice(&flush[skip * 2..latency * 2]);
     }
     out
 }
@@ -372,6 +377,53 @@ mod tests {
             worst = worst.max((a - b).abs());
         }
         assert!(worst < 2e-4, "quiet signal altered by {worst}");
+    }
+
+    #[test]
+    fn short_buffers_below_the_latency_keep_their_samples_and_length() {
+        // N = 1, 100, 247, 248 frames: below the 248-frame latency the
+        // aligned output must come from the end of the flush, with the
+        // impulse at its original frame and exactly N frames out.
+        let latency = PeakLimiter::new(-1.0).latency();
+        assert_eq!(latency, 248);
+        for frames in [1usize, 100, 247, 248] {
+            let impulse_at = (frames / 3).min(frames - 1);
+            let mut stream = vec![0.0_f32; frames * 2];
+            stream[impulse_at * 2] = 0.5;
+            stream[impulse_at * 2 + 1] = 0.5;
+            let aligned = limit_aligned(-1.0, &stream);
+            assert_eq!(
+                aligned.len(),
+                frames * 2,
+                "{frames}-frame buffer: aligned length"
+            );
+            // The impulse stays at its own frame (small tolerance for the
+            // interpolator's neighbouring taps), and nothing is added.
+            let peak_frame = aligned
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .enumerate()
+                .max_by(|a, b| {
+                    a.1[0]
+                        .abs()
+                        .partial_cmp(&b.1[0].abs())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|(i, _)| i)
+                .expect("frames");
+            assert!(
+                peak_frame.abs_diff(impulse_at) <= 2,
+                "{frames}-frame buffer: impulse moved from {impulse_at} to {peak_frame}"
+            );
+            let peak = aligned.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+            assert!(
+                (peak - 0.5).abs() < 0.05,
+                "{frames}-frame buffer peak {peak}"
+            );
+        }
+        // Zero-length stays empty.
+        assert!(limit_aligned(-1.0, &[]).is_empty());
     }
 
     #[test]

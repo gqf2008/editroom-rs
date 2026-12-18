@@ -14,9 +14,9 @@
 //!   attack and 0.5 s release down to `duck_db`);
 //! - speed: `speed != 1` is resampled by linear interpolation, which
 //!   changes pitch with speed ("tape" mode). The original preserves pitch
-//!   for retimed clips (`.spectral` / `.timeDomain`); exports of retimed
-//!   clips therefore apply a pitch-preserving tempo step before the PCM
-//!   reaches this mixer (see `editroom-export`);
+//!   for retimed clips (`.spectral` / `.timeDomain`); exports using this
+//!   mixer are tape-style too (no pitch-preserving retime is applied), and
+//!   `editroom-export` states that in its plan notes;
 //! - an optional master gain and true-peak limiter (latency compensated).
 
 use crate::eq::{Equalizer, EqualizerFilter};
@@ -142,36 +142,76 @@ pub fn mix_frames(timeline: &MixTimeline, frames: usize) -> Vec<f32> {
         .iter()
         .map(|track| !track.muted && (!any_solo || track.solo))
         .collect();
-    // Every track's clips on their own: also the source of ducking
-    // activity for the tracks that another track ducks under.
-    let base: Vec<Vec<f32>> = timeline
+    // Only tracks that contribute sound — audible tracks, and audible
+    // tracks another audible track ducks under (their activity must be
+    // measured) — get a track buffer allocated.
+    let mut needed: Vec<bool> = audible.clone();
+    for (index, track) in timeline.tracks.iter().enumerate() {
+        if !audible[index] {
+            continue;
+        }
+        if let Some(target) = track.duck_under
+            && target < timeline.tracks.len()
+            && target != index
+            && audible[target]
+        {
+            needed[target] = true;
+        }
+    }
+    let mut base: Vec<Vec<f32>> = timeline
         .tracks
         .iter()
-        .map(|track| render_clips(&track.clips, frames))
+        .enumerate()
+        .map(|(index, track)| {
+            if needed[index] {
+                render_clips(&track.clips, frames)
+            } else {
+                Vec::new()
+            }
+        })
         .collect();
+    // Ducking activity comes from the duck target's own buffer, and only
+    // when that target is itself audible (original
+    // `CompositionBuilder.swift:276-279`: a muted or unsoloed reference
+    // track lets the music back up to full level).
     let mut activity: Vec<Option<Vec<(f64, f64)>>> = vec![None; timeline.tracks.len()];
+    for (index, track) in timeline.tracks.iter().enumerate() {
+        if !audible[index] {
+            continue;
+        }
+        if let Some(target) = track.duck_under
+            && target < timeline.tracks.len()
+            && target != index
+            && audible[target]
+            && activity[target].is_none()
+        {
+            activity[target] = Some(activity_spans(&base[target]));
+        }
+    }
 
     for (index, track) in timeline.tracks.iter().enumerate() {
         if !audible[index] {
             continue;
         }
-        let mut buffer = base[index].clone();
+        // Take the track buffer instead of cloning it: after this track is
+        // summed into the master it is dropped, so peak memory is the
+        // master plus the needed track buffers (one per audible track or
+        // duck target), not twice that.
+        let mut buffer = std::mem::take(&mut base[index]);
         if let Some(target) = track.duck_under
             && target < timeline.tracks.len()
             && target != index
+            && audible[target]
+            && let Some(spans) = activity[target].as_ref()
+            && !spans.is_empty()
         {
-            let spans = activity[target]
-                .get_or_insert_with(|| activity_spans(&base[target]))
-                .clone();
-            if !spans.is_empty() {
-                let low = db_to_linear(track.duck_db);
-                for frame in 0..frames {
-                    let t = frame as f64 / RATE;
-                    let g = duck_gain(t, &spans, low) as f32;
-                    if g != 1.0 {
-                        buffer[frame * CHANNELS] *= g;
-                        buffer[frame * CHANNELS + 1] *= g;
-                    }
+            let low = db_to_linear(track.duck_db);
+            for frame in 0..frames {
+                let t = frame as f64 / RATE;
+                let g = duck_gain(t, spans, low) as f32;
+                if g != 1.0 {
+                    buffer[frame * CHANNELS] *= g;
+                    buffer[frame * CHANNELS + 1] *= g;
                 }
             }
         }
@@ -534,6 +574,55 @@ mod tests {
         assert!(spans[0].0.abs() < 1e-6);
         assert!((spans[0].1 - 0.4).abs() < 0.06);
         assert_eq!(duck_gain(10.0, &spans, low), 1.0);
+    }
+
+    #[test]
+    fn a_muted_or_unsoloed_duck_target_lets_the_music_back_up() {
+        // A1 carries the 0.4 s burst, A2 the constant music ducked −12 dB.
+        let music = |a1_muted: bool, a1_solo: bool, a2_solo: bool| -> MixTimeline {
+            let mut voice = MixClip::new(0.0, 1.0, vec![0.0; 2 * RATE as usize]);
+            for frame in 0..(0.4 * RATE) as usize {
+                voice.pcm[frame * 2] = 0.5;
+                voice.pcm[frame * 2 + 1] = 0.5;
+            }
+            let a1 = MixTrack {
+                muted: a1_muted,
+                solo: a1_solo,
+                clips: vec![voice],
+                ..MixTrack::default()
+            };
+            let a2 = MixTrack {
+                solo: a2_solo,
+                duck_under: Some(0),
+                duck_db: -12.0,
+                clips: vec![MixClip::new(0.0, 1.5, vec![0.5; 3 * RATE as usize])],
+                ..MixTrack::default()
+            };
+            MixTimeline {
+                tracks: vec![a1, a2],
+                ..MixTimeline::default()
+            }
+        };
+        // A1 muted: the reference track is not audible, so no ducking —
+        // the music plays at full level throughout.
+        let mixed = mix(&music(true, false, false), 1.5);
+        let during = mixed[(0.2 * RATE) as usize * 2];
+        assert!(
+            close(during, 0.5, 1e-4),
+            "muted reference still ducked: {during}"
+        );
+        // A2 soloed silences A1 (unsoloed = not audible): again no ducking.
+        let mixed = mix(&music(false, false, true), 1.5);
+        let during = mixed[(0.2 * RATE) as usize * 2];
+        assert!(
+            close(during, 0.5, 1e-4),
+            "unsoloed reference still ducked: {during}"
+        );
+        // Sanity: with A1 audible the music is ducked as before.
+        let mixed = mix(&music(false, false, false), 1.5);
+        let during = mixed[(0.2 * RATE) as usize * 2];
+        let expected = 0.5 + 0.5 * 10.0_f32.powf(-12.0 / 20.0);
+        assert!(close(during, expected, 2e-3), "audible reference: {during}");
     }
 
     #[test]

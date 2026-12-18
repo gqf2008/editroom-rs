@@ -97,6 +97,10 @@ pub struct AudioRenderReport {
     pub gain_db: f64,
     /// Limiter ceiling when the limiter engaged, in dBTP.
     pub limit_db: Option<f64>,
+    /// Whether the loudness target was applied. `false` when no target was
+    /// requested, or when the mix was too short/quiet to measure and the
+    /// export continued unnormalised (matching the original Exporter).
+    pub normalized: bool,
 }
 
 /// Parses a clip's `eq` JSON object (the original `Equalizer` Codable keys:
@@ -157,7 +161,13 @@ pub fn render_audio(
     plan: &AudioRenderPlan,
     cancel: &AtomicBool,
 ) -> Result<(Vec<f32>, AudioRenderReport)> {
-    let rate = plan.sample_rate.max(1);
+    if plan.sample_rate != 48_000 || plan.channels != 2 {
+        return Err(ExportError::Unsupported(format!(
+            "the DSP audio mix renders only 48 kHz stereo; the plan asked for {} Hz / {} channel(s)",
+            plan.sample_rate, plan.channels
+        )));
+    }
+    let rate = plan.sample_rate;
     let mut mix_tracks: Vec<MixTrack> = Vec::with_capacity(plan.tracks.len());
     for track in &plan.tracks {
         let mut mix_track = MixTrack {
@@ -236,31 +246,51 @@ pub fn render_audio(
                 after: None,
                 gain_db: 0.0,
                 limit_db: None,
+                normalized: false,
             },
         ));
     }
     let ceiling = plan.true_peak_db;
     let (processed, report) = match plan.target_lufs {
-        Some(target) => {
-            let norm =
-                normalize_plan(&mixed, 2, target, ceiling, plan.force_limit).ok_or_else(|| {
-                    ExportError::Audio(format!(
-                        "the mix is too short or too quiet to measure for a {target} LUFS target"
-                    ))
-                })?;
-            let processed = apply_normalization(&mixed, 2, &norm);
-            let after = measure(&processed, 2, rate);
-            (
-                processed,
-                AudioRenderReport {
-                    frames,
-                    before: Some(norm.before),
-                    after,
-                    gain_db: norm.gain_db,
-                    limit_db: norm.limit_db,
-                },
-            )
-        }
+        Some(target) => match normalize_plan(&mixed, 2, target, ceiling, plan.force_limit) {
+            Some(norm) => {
+                let processed = apply_normalization(&mixed, 2, &norm);
+                let after = measure(&processed, 2, rate);
+                (
+                    processed,
+                    AudioRenderReport {
+                        frames,
+                        before: Some(norm.before),
+                        after,
+                        gain_db: norm.gain_db,
+                        limit_db: norm.limit_db,
+                        normalized: true,
+                    },
+                )
+            }
+            None => {
+                // Too short or too quiet to measure (e.g. near-silence):
+                // like the original Exporter, leave the gain at 0 and still
+                // export; an equalizer in the chain keeps the limiter on.
+                let (processed, limit_db) = if plan.force_limit {
+                    (limit_aligned(ceiling, &mixed), Some(ceiling))
+                } else {
+                    (mixed, None)
+                };
+                let before = measure(&processed, 2, rate);
+                (
+                    processed,
+                    AudioRenderReport {
+                        frames,
+                        before,
+                        after: None,
+                        gain_db: 0.0,
+                        limit_db,
+                        normalized: false,
+                    },
+                )
+            }
+        },
         None => {
             let (processed, limit_db) = if plan.force_limit {
                 (limit_aligned(ceiling, &mixed), Some(ceiling))
@@ -276,6 +306,7 @@ pub fn render_audio(
                     after: None,
                     gain_db: 0.0,
                     limit_db,
+                    normalized: false,
                 },
             )
         }
@@ -301,7 +332,18 @@ pub fn write_wav_f32(
     channels: u16,
 ) -> std::io::Result<()> {
     let channels = channels.max(1);
-    let data_bytes = samples.len() as u32 * 4;
+    // RIFF/data sizes are 32-bit: refuse mixes that would overflow the
+    // 4 GiB WAV limit instead of silently truncating the header.
+    let data_bytes_u64 = (samples.len() as u64).checked_mul(4).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "WAV size overflow")
+    })?;
+    if data_bytes_u64 > u64::from(u32::MAX) - 48 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "rendered audio exceeds the 4 GiB WAV size limit",
+        ));
+    }
+    let data_bytes = data_bytes_u64 as u32;
     let block_align = channels * 4;
     let byte_rate = sample_rate * u32::from(block_align);
     let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
@@ -365,6 +407,31 @@ mod tests {
         assert_eq!(parse_voice_isolation(&json!({})), Some(100.0));
         assert_eq!(parse_voice_isolation(&json!({"on": false})), None);
         assert_eq!(parse_voice_isolation(&json!(null)), None);
+    }
+
+    #[test]
+    fn render_audio_rejects_non_48k_stereo_plans() {
+        let plan = AudioRenderPlan {
+            sample_rate: 44_100,
+            channels: 2,
+            total: 1.0,
+            target_lufs: None,
+            true_peak_db: -1.5,
+            force_limit: false,
+            tracks: Vec::new(),
+        };
+        let cancel = AtomicBool::new(false);
+        match render_audio(&plan, &cancel) {
+            Err(ExportError::Unsupported(message)) => {
+                assert!(message.contains("48 kHz stereo"), "{message}")
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+        let plan = AudioRenderPlan {
+            channels: 1,
+            ..plan
+        };
+        assert!(render_audio(&plan, &cancel).is_err());
     }
 
     #[test]
