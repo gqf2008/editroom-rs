@@ -3,9 +3,10 @@
 
 use editroom_editor::interaction::*;
 use editroom_editor::timeline_map::{ClipRow, MarkerRow, TimelineSnapshot, TrackRow, snapshot};
-use editroom_editor::{Edge, MarkerId};
+use editroom_editor::{Edge, Editor, MarkerId};
 use editroom_project::{
-    AssetId, Clip, ClipId, ClipKind, Marker, MediaAsset, MediaKind, Project, TrackId, TrackKind,
+    AssetId, Clip, ClipId, ClipKind, Marker, MediaAsset, MediaKind, Project, Track, TrackId,
+    TrackKind,
 };
 
 fn asset(id: AssetId, kind: MediaKind, name: &str, duration: f64, has_audio: bool) -> MediaAsset {
@@ -797,6 +798,7 @@ fn hit_test_takes_the_first_clip_in_document_order() {
         name: String::new(),
         linked: false,
         link: None,
+        frozen: false,
         source_limit: None,
         fade_in: 0.0,
         fade_out: 0.0,
@@ -924,44 +926,42 @@ fn trim_drag_stops_at_neighbours_minimum_length_and_source_ends() {
         }
     );
 
-    // Tail shorter than a frame's minimum (max(MIN_CLIP, 1/fps) = 1/30 s): the head is at 1.0.
+    // Tail shorter than a frame's minimum (max(MIN_CLIP, 1/fps) = 1/30 s):
+    // the head is at 1.0 and the 1e-9 margin keeps the length inside what
+    // `Editor::trim` accepts.
     let mut drag = TrimDrag::begin(fixture.a, Edge::Tail, 4.0);
     let step = drag.update(&timeline, &geometry, 0.0, &targets, 0.0);
     assert!(step.limited);
-    assert!((step.to - (1.0 + 1.0 / 30.0)).abs() < 1e-9);
+    assert_eq!(step.snapped_to, None);
+    assert!(step.to > 1.0 + 1.0 / 30.0);
+    assert!((step.to - (1.0 + 1.0 / 30.0)).abs() < 1e-8);
 
     // Head cannot pull past the source's start: a starts at 1.0 with source
-    // start 1.0 at speed 1, so it can go back 1.0 s to 0.0.
+    // start 1.0 at speed 1, so it can go back 1.0 s, stopping just inside 0.0.
     let mut drag = TrimDrag::begin(fixture.a, Edge::Head, 1.0);
     let step = drag.update(&timeline, &geometry, -0.5, &targets, 0.0);
-    assert_eq!(
-        step,
-        TrimStep {
-            to: 0.0,
-            snapped_to: None,
-            limited: true
-        }
-    );
+    assert!(step.limited);
+    assert_eq!(step.snapped_to, None);
+    assert!(step.to > 0.0 && step.to < 1e-8);
 
-    // Head cannot shrink the clip below one frame: b's tail is 4.0 max -> 4 - 1/30.
+    // Head cannot shrink the clip below one frame: b's tail is 4.0 max ->
+    // 4 - 1/30, kept a margin short.
     let mut drag = TrimDrag::begin(fixture.a, Edge::Head, 1.0);
     let step = drag.update(&timeline, &geometry, 5.0, &targets, 0.0);
     assert!(step.limited);
-    assert!((step.to - (4.0 - 1.0 / 30.0)).abs() < 1e-9);
+    assert!(step.to < 4.0 - 1.0 / 30.0);
+    assert!((step.to - (4.0 - 1.0 / 30.0)).abs() < 1e-8);
 
     // Tail cannot run past the source's length. b: start 6.0, duration 2.0,
-    // source_start 0, source_limit 4.0: at most 4 s long, so its end stops at 10.0.
+    // source_start 0, source_limit 4.0: at most 4 s long, so its end stops
+    // just short of 10.0.
     let targets_b = snap_targets(&timeline, &[fixture.b]);
     let mut drag = TrimDrag::begin(fixture.b, Edge::Tail, 8.0);
     let step = drag.update(&timeline, &geometry, 12.0, &targets_b, 0.0);
-    assert_eq!(
-        step,
-        TrimStep {
-            to: 10.0,
-            snapped_to: None,
-            limited: true
-        }
-    );
+    assert!(step.limited);
+    assert_eq!(step.snapped_to, None);
+    assert!(step.to < 10.0);
+    assert!((step.to - 10.0).abs() < 1e-8);
 }
 
 #[test]
@@ -1447,5 +1447,424 @@ fn hit_target_knows_its_clip() {
             name: String::new(),
             tint: Default::default(),
         },
+    );
+}
+
+// ------------------------------------------------- regression: review P1/P2
+
+struct ScratchFile(std::path::PathBuf);
+
+impl Drop for ScratchFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn open_editor(name: &str, project: &Project) -> (Editor, ScratchFile) {
+    let dir = std::env::temp_dir().join(format!(
+        "editroom-editor-interaction-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let path = dir.join(format!("{name}.room"));
+    std::fs::write(&path, project.to_json()).expect("write project");
+    let editor = Editor::open(&path).expect("open project");
+    (editor, ScratchFile(path))
+}
+
+/// Regression (P1): a trim drag's own `TrimEdit` must be accepted by
+/// `Editor::trim`. Head limits can land an ulp past source start on a non-grid
+/// source start (30 fps: start 2.0, source 0.1 -> 1.9) and the minimum-length
+/// limit can land an ulp short of `MIN_CLIP` at 60 fps; both now keep a margin.
+#[test]
+fn trim_drag_edits_are_accepted_by_the_editor() {
+    for fps in [30.0_f64, 60.0] {
+        let mut project = Project::new(1920, 1080, fps);
+        let asset_id = AssetId::new_v4();
+        project
+            .assets
+            .push(asset(asset_id, MediaKind::Video, "long", 30.0, false));
+        let mut clips = Vec::new();
+        for &start in &[0.0_f64, 1.0, 2.0, 3.3] {
+            for &source_start in &[0.0_f64, 0.1, 0.3] {
+                for &duration in &[0.25_f64, 1.0, 2.0] {
+                    let track = Track::new(TrackKind::Video);
+                    let track_id = track.id;
+                    project.video_tracks.push(track);
+                    let id = ClipId::new_v4();
+                    project.clips.push(clip(
+                        id,
+                        track_id,
+                        ClipKind::Video,
+                        Some(asset_id),
+                        start,
+                        duration,
+                        source_start,
+                        None,
+                    ));
+                    clips.push((id, start, duration));
+                }
+            }
+        }
+        let (mut editor, _scratch) = open_editor(&format!("trim-matrix-{fps}"), &project);
+        let original = editor.project().clone();
+        for (id, start, duration) in clips {
+            let drags = [
+                (Edge::Head, start, start - 1000.0),
+                (Edge::Head, start, start + 1000.0),
+                (Edge::Tail, start + duration, start + duration + 1000.0),
+                (Edge::Tail, start + duration, start + duration - 1000.0),
+            ];
+            for (edge, from, to) in drags {
+                let snapshot = editor.timeline_snapshot();
+                let geometry = geometry(&snapshot);
+                let targets = snap_targets(&snapshot, &[id]);
+                let mut drag = TrimDrag::begin(id, edge, from);
+                let step = drag.update_with(&snapshot, &geometry, to, &targets, 0.0, false);
+                assert!(step.to.is_finite());
+                if let Some(edit) = drag.finish() {
+                    editor
+                        .trim(edit.clip, edit.edge, edit.to)
+                        .unwrap_or_else(|error| {
+                            panic!(
+                                "fps {fps} start {start} duration {duration} edge {edge:?} \
+                                 to {} rejected: {error}",
+                                edit.to
+                            )
+                        });
+                    assert!(editor.undo(), "the trim recorded one undo step");
+                    assert_eq!(editor.project(), &original);
+                }
+            }
+        }
+    }
+}
+
+/// The exact 30 fps case the review named: start 2.0, source_start 0.1, head
+/// dragged to the left lands at 1.9 and must be accepted.
+#[test]
+fn trim_head_to_a_non_grid_source_start_is_accepted() {
+    let mut project = Project::new(1920, 1080, 30.0);
+    let v1 = project.video_tracks[0].id;
+    let asset_id = AssetId::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, "clip", 10.0, false));
+    let id = ClipId::new_v4();
+    project.clips.push(clip(
+        id,
+        v1,
+        ClipKind::Video,
+        Some(asset_id),
+        2.0,
+        1.0,
+        0.1,
+        None,
+    ));
+    let snapshot = snapshot(&project);
+    let geometry = geometry(&snapshot);
+    let targets = snap_targets(&snapshot, &[id]);
+    let mut drag = TrimDrag::begin(id, Edge::Head, 2.0);
+    let step = drag.update_with(&snapshot, &geometry, 1.9, &targets, 0.0, false);
+    assert!(step.limited);
+    assert!(step.to >= 1.9 && step.to < 1.9 + 1e-8);
+    let edit = drag.finish().expect("the edge moved");
+    let mut project_after = project.clone();
+    project_after
+        .trim_head(id, edit.to)
+        .expect("project.trimHead accepts the drag's own edit");
+    let (mut editor, _scratch) = open_editor("trim-non-grid", &project);
+    editor
+        .trim(id, Edge::Head, edit.to)
+        .expect("Editor::trim accepts the drag's own edit");
+}
+
+/// Group edits share one delta; each clip's own limits are part of the
+/// intersection with their margins, so every edit is accepted.
+#[test]
+fn trim_group_edits_are_accepted_by_the_editor() {
+    let mut project = Project::new(1920, 1080, 60.0);
+    let asset_id = AssetId::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, "long", 10.0, false));
+    let mut ids = Vec::new();
+    for (start, source_start, duration) in [(2.0_f64, 0.1_f64, 1.0_f64), (5.0, 0.05, 0.5)] {
+        let track = Track::new(TrackKind::Video);
+        let track_id = track.id;
+        project.video_tracks.push(track);
+        let id = ClipId::new_v4();
+        project.clips.push(clip(
+            id,
+            track_id,
+            ClipKind::Video,
+            Some(asset_id),
+            start,
+            duration,
+            source_start,
+            None,
+        ));
+        ids.push((id, start, duration));
+    }
+    let (mut editor, _scratch) = open_editor("trim-group", &project);
+    let original = editor.project().clone();
+    for (edge, pointer) in [(Edge::Head, -100.0), (Edge::Tail, 100.0)] {
+        let snapshot = editor.timeline_snapshot();
+        let geometry = geometry(&snapshot);
+        let mut drag = TrimDrag::begin_group(
+            &[ids[0].0, ids[1].0],
+            ids[0].0,
+            edge,
+            if edge == Edge::Head { 2.0 } else { 3.0 },
+        );
+        drag.update_with(&snapshot, &geometry, pointer, &[], 0.0, false);
+        let edits = drag.finish_group(&snapshot);
+        assert!(!edits.is_empty());
+        for edit in edits {
+            editor
+                .trim(edit.clip, edit.edge, edit.to)
+                .expect("Editor::trim accepts a group edit");
+        }
+        for _ in 0..2 {
+            assert!(editor.undo());
+        }
+        assert_eq!(editor.project(), &original);
+    }
+}
+
+/// P1/P2: a clip that disappears mid-drag invalidates the pending edit.
+#[test]
+fn a_grabbed_clip_that_disappears_invalidates_the_pending_edit() {
+    let fixture = trim_fixture();
+    let mut timeline = snapshot(&fixture.project);
+    let geometry = geometry(&timeline);
+    let targets = snap_targets(&timeline, &[fixture.a]);
+    let mut drag = TrimDrag::begin(fixture.a, Edge::Tail, 4.0);
+    let step = drag.update(&timeline, &geometry, 5.0, &targets, 0.0);
+    assert!(!step.limited);
+    timeline.clips.retain(|clip| clip.id != fixture.a);
+    let step = drag.update(&timeline, &geometry, 6.0, &targets, 0.0);
+    assert!(step.limited);
+    assert_eq!(drag.finish(), None, "no unvalidated edit on mouse-up");
+
+    // finish_group refuses too when the grabbed clip is gone by mouse-up.
+    let timeline = snapshot(&fixture.project);
+    let mut drag = TrimDrag::begin_group(&[fixture.a, fixture.c], fixture.a, Edge::Tail, 4.0);
+    drag.update(&timeline, &geometry, 5.0, &targets, 0.0);
+    let mut without = timeline.clone();
+    without.clips.retain(|clip| clip.id != fixture.a);
+    assert!(drag.finish_group(&without).is_empty());
+}
+
+/// P2: `Rect::contains` is half-open at the max edges like `CGRect.contains`.
+#[test]
+fn rect_contains_is_half_open_at_the_max_edges() {
+    let rect = Rect {
+        x: 10.0,
+        y: 20.0,
+        width: 30.0,
+        height: 40.0,
+    };
+    assert!(rect.contains(10.0, 20.0), "the min edges are included");
+    assert!(rect.contains(39.999, 59.999));
+    assert!(!rect.contains(40.0, 30.0), "the max x edge is excluded");
+    assert!(!rect.contains(20.0, 60.0), "the max y edge is excluded");
+    assert!(!rect.contains(9.999, 30.0));
+    assert!(!rect.contains(20.0, 19.999));
+}
+
+/// P2: on a pixel-exact seam the clip that starts there owns the pixel, not
+/// the one that ends there, and the row's bottom edge is not on the row.
+#[test]
+fn hit_test_at_a_seam_belongs_to_the_clip_that_starts_there() {
+    let fixture = trim_fixture();
+    let mut project = fixture.project;
+    let v1 = project.video_tracks[0].id;
+    let asset_id = project.assets[0].id;
+    let d = ClipId::new_v4();
+    project.clips.push(clip(
+        d,
+        v1,
+        ClipKind::Video,
+        Some(asset_id),
+        4.0,
+        1.0,
+        0.0,
+        None,
+    ));
+    let timeline = snapshot(&project);
+    let geometry = geometry(&timeline);
+    // `a` is 1..4 (x 80..320) and `d` is 4..5 (x 320..400) on V1.
+    let mid_y = 150.0;
+    assert_eq!(
+        hit_test(&geometry, &timeline, (320.0, mid_y), 0.0),
+        HitTarget::ClipEdge {
+            clip: d,
+            edge: Edge::Head
+        },
+        "the seam pixel belongs to the clip that starts at 4.0"
+    );
+    assert_eq!(
+        hit_test(&geometry, &timeline, (319.999, mid_y), 0.0),
+        HitTarget::ClipEdge {
+            clip: fixture.a,
+            edge: Edge::Tail
+        }
+    );
+    // V1's row ends at view y 177 (115 + 62): the bottom edge is not in it.
+    assert_eq!(
+        hit_test(&geometry, &timeline, (200.0, 177.0), 0.0),
+        HitTarget::TrackEmpty { track: v1 }
+    );
+}
+
+/// P2: `playsSource` is a kind decision (not `source_limit.is_some()`): a
+/// video clip with a missing asset still may not drag its head before source
+/// start (the project rejects that), while it has no known source end; a
+/// frozen or image clip plays no source at all.
+#[test]
+fn trim_limits_follow_plays_source_not_source_limit() {
+    // Missing asset, video kind, source_start 0.5 at start 2.0.
+    let mut project = Project::new(1920, 1080, 30.0);
+    let v1 = project.video_tracks[0].id;
+    let missing = ClipId::new_v4();
+    project.clips.push(clip(
+        missing,
+        v1,
+        ClipKind::Video,
+        None,
+        2.0,
+        1.0,
+        0.5,
+        None,
+    ));
+    let timeline = snapshot(&project);
+    let row = timeline
+        .clips
+        .iter()
+        .find(|row| row.id == missing)
+        .expect("missing-asset clip");
+    assert!(!row.frozen);
+    assert_eq!(row.source_limit, None, "no asset, no known source end");
+    let geom = geometry(&timeline);
+    let targets = snap_targets(&timeline, &[missing]);
+
+    // Head cannot pass source start (0.5 s before 2.0).
+    let mut drag = TrimDrag::begin(missing, Edge::Head, 2.0);
+    let step = drag.update_with(&timeline, &geom, -100.0, &targets, 0.0, false);
+    assert!(step.limited);
+    assert!(step.to > 1.5 && step.to < 1.5 + 1e-8);
+    let mut after = project.clone();
+    after
+        .trim_head(missing, step.to)
+        .expect("project.trimHead accepts the head limit");
+    let source_at_to = 0.5 + (step.to - 2.0);
+    assert!(source_at_to >= 0.0);
+
+    // Tail has no source end (no asset): it can grow freely.
+    let mut drag = TrimDrag::begin(missing, Edge::Tail, 3.0);
+    let step = drag.update_with(&timeline, &geom, 10.0, &targets, 0.0, false);
+    assert!(!step.limited);
+    assert_eq!(step.to, 10.0);
+    let mut after = project.clone();
+    after
+        .trim_tail(missing, step.to)
+        .expect("project.trimTail has no limit without an asset");
+
+    // A frozen video clip plays no source: its head may go to zero even
+    // though its source_start is 0.5.
+    let mut frozen_timeline = timeline.clone();
+    let row = frozen_timeline
+        .clips
+        .iter_mut()
+        .find(|row| row.id == missing)
+        .expect("row");
+    row.frozen = true;
+    row.source_limit = None;
+    let frozen_targets = snap_targets(&frozen_timeline, &[missing]);
+    let mut drag = TrimDrag::begin(missing, Edge::Head, 2.0);
+    let step = drag.update_with(&frozen_timeline, &geom, -100.0, &frozen_targets, 0.0, false);
+    assert_eq!(step.to, 0.0, "a freeze frame has no source to hold it");
+
+    // An image clip plays no source either.
+    let mut image_project = Project::new(1920, 1080, 30.0);
+    let v1 = image_project.video_tracks[0].id;
+    let image = ClipId::new_v4();
+    image_project
+        .clips
+        .push(clip(image, v1, ClipKind::Image, None, 2.0, 1.0, 0.5, None));
+    let image_timeline = snapshot(&image_project);
+    assert_eq!(image_timeline.clips[0].source_limit, None);
+    let image_geometry = geometry(&image_timeline);
+    let image_targets = snap_targets(&image_timeline, &[image]);
+    let mut drag = TrimDrag::begin(image, Edge::Head, 2.0);
+    let step = drag.update_with(
+        &image_timeline,
+        &image_geometry,
+        -100.0,
+        &image_targets,
+        0.0,
+        false,
+    );
+    assert_eq!(step.to, 0.0, "an image has no source to hold it");
+    let mut after = image_project.clone();
+    after
+        .trim_head(image, step.to)
+        .expect("project.trimHead accepts an image clip's head at zero");
+}
+
+/// P2: with no usable frame rate (0, negative, NaN, inf) nothing snaps or
+/// divides by zero, and no value becomes infinite or NaN.
+#[test]
+fn no_usable_frame_rate_snaps_nothing_and_never_divides_by_zero() {
+    for fps in [0.0_f64, -30.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(half_frame(fps), 0.0);
+        assert_eq!(snap_frame(fps, 1.234), 1.234);
+        let fixture = trim_fixture();
+        let mut timeline = snapshot(&fixture.project);
+        timeline.fps = fps;
+        let geometry = geometry(&timeline);
+        let targets = snap_targets(&timeline, &[fixture.a]);
+
+        let mut drag = TrimDrag::begin(fixture.a, Edge::Tail, 4.0);
+        let step = drag.update_with(&timeline, &geometry, 5.0, &targets, 0.0, false);
+        assert!(step.to.is_finite(), "fps {fps}: finite trim step");
+        let mut drag = TrimDrag::begin(fixture.a, Edge::Head, 1.0);
+        let step = drag.update_with(&timeline, &geometry, -100.0, &targets, 0.0, false);
+        assert!(step.to.is_finite(), "fps {fps}: finite head limit");
+
+        let cut = cut_at(&timeline, &geometry, (2.5 * 80.0, 150.0), 0.0);
+        assert!(
+            cut.is_some_and(|(id, t)| id == fixture.a && t.is_finite()),
+            "fps {fps}: the blade still cuts at a finite time"
+        );
+        let scrub = scrub_time(&timeline, &geometry, 2.5 * 80.0, false);
+        assert!(scrub.is_finite() && scrub >= 0.0);
+    }
+}
+
+/// P2: CJK marker names take two cells per character when hit-tested.
+#[test]
+fn marker_hit_measures_wide_characters_as_two_cells() {
+    let sample = sample();
+    let mut timeline = snapshot(&sample.project);
+    timeline.markers[0].name = "节拍".to_owned();
+    let geometry = geometry(&timeline);
+    assert_eq!(marker_label_width("节拍"), 24.0);
+    assert_eq!(marker_label_width("beat"), 24.0);
+    // Marker at 2.5 s is x = 200; with two wide chars the hit box ends at
+    // 200 + 12 + 24 = 236 (the old chars * 6 estimate stopped at 224).
+    let ruler_y = 10.0;
+    assert_eq!(
+        hit_test(&geometry, &timeline, (232.0, ruler_y), 0.0),
+        HitTarget::Marker(sample.marker)
+    );
+    assert_eq!(
+        hit_test(&geometry, &timeline, (236.0, ruler_y), 0.0),
+        HitTarget::Marker(sample.marker)
+    );
+    assert_eq!(
+        hit_test(&geometry, &timeline, (236.5, ruler_y), 0.0),
+        HitTarget::Ruler
     );
 }

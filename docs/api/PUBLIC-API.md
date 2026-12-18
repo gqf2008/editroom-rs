@@ -145,10 +145,12 @@ pub fn fade_handle_x(
 pub fn find(id: CommandId) -> Option<&'static CommandSpec>
 pub fn gain_db(norm: f64) -> f64
 pub fn gain_norm(db: f64) -> f64
+pub fn half_frame(fps: f64) -> f64
 pub fn hit_test(
 pub fn is_image_path(path: &Path) -> bool
 pub fn is_media_path(path: &Path) -> bool
 pub fn is_project_file(path: &Path) -> bool
+pub fn marker_label_width(name: &str) -> f64
 pub fn marquee(
 pub fn media_timeline(project: &Project) -> Timeline
 pub fn probe_asset(path: &Path) -> Result<MediaAsset, EditorError>
@@ -213,9 +215,12 @@ pub(crate) enum VisualKind
 pub(crate) enum VisualOutput
 pub(crate) fn drain<T>(receiver: &Receiver<T>) -> Vec<T>
 pub(crate) fn fresh_id() -> AssetId
+pub(crate) fn is_freeze(clip: &editroom_project::Clip) -> bool
 pub(crate) fn join_all(threads: Vec<Tracked>, deadline: Instant) -> usize
 pub(crate) fn join_one(thread: Tracked, deadline: Instant) -> bool
+pub(crate) fn linked_in_order(
 pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked
+pub(crate) fn unlocked_in_order(
 pub(crate) fn write_project_atomic(project: &Project, path: &Path) -> Result<(), EditorError>
 pub(crate) struct ExitSignal
 pub(crate) struct FrameJob

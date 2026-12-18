@@ -103,9 +103,48 @@ pub const MARKER_HIT_LEAD: f64 = 12.0;
 
 /// Rough advance of one character of a marker's name in pixels: the original
 /// measures it in SF Mono 10 pt medium (`TimelineCanvas.swift:1811–1818`);
-/// 10 pt SF Mono advances about 6 px a character. The shell may measure
-/// better, but the hit box has to exist without a text layout.
+/// 10 pt SF Mono advances about 6 px a character. East Asian wide characters
+/// (CJK, kana, Hangul, fullwidth forms) take two cells — see
+/// [`marker_label_width`]. The shell may measure better, but the hit box has
+/// to exist without a text layout.
 pub const MARKER_LABEL_ADVANCE: f64 = 6.0;
+
+/// Whether `c` is an East Asian wide/fullwidth character that takes two
+/// cells in a monospaced font (the same main ranges as `EastAsianWidth`:
+/// Hangul Jamo, CJK radicals and ideographs, kana, Hangul syllables,
+/// fullwidth forms and the supplementary ideographic planes).
+fn is_wide_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x1100..=0x115F
+            | 0x2E80..=0x303E
+            | 0x3041..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xA000..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x20000..=0x3FFFD
+    )
+}
+
+/// The width of a marker's name in pixels: [`MARKER_LABEL_ADVANCE`] per
+/// narrow character and twice that per wide one, standing in for the
+/// original's `NSAttributedString.size().width` in SF Mono 10 pt.
+pub fn marker_label_width(name: &str) -> f64 {
+    name.chars()
+        .map(|c| {
+            if is_wide_char(c) {
+                MARKER_LABEL_ADVANCE * 2.0
+            } else {
+                MARKER_LABEL_ADVANCE
+            }
+        })
+        .sum()
+}
 
 /// A clip's trim-edge hit zone is `min(7, max(2, width / 4))` wide
 /// (`TimelineCanvas.swift:437`).
@@ -136,9 +175,12 @@ pub struct Rect {
 }
 
 impl Rect {
-    /// Whether the rectangle contains the point (edges included).
+    /// Whether the rectangle contains the point: the min edges are included
+    /// and the max edges are not, like `CGRect.contains` in the original
+    /// (`TimelineCanvas.swift:420`). A clip ending at a seam does not own the
+    /// pixel that starts the next one.
     pub fn contains(&self, x: f64, y: f64) -> bool {
-        x >= self.x && x <= self.x + self.width && y >= self.y && y <= self.y + self.height
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
     }
 
     /// Whether two rectangles overlap by a positive area — `CGRect.intersects`
@@ -359,10 +401,32 @@ impl TimelineGeometry {
     }
 }
 
+/// One frame in seconds; zero when the frame rate is not usable (not finite
+/// or not positive), so nothing divides by zero or produces an infinity.
+fn frame_period(fps: f64) -> f64 {
+    if fps.is_finite() && fps > 0.0 {
+        1.0 / fps
+    } else {
+        0.0
+    }
+}
+
+/// Half a frame in seconds (`0.5 / fps`) — the original's split window and
+/// marker tolerance; zero when the frame rate is not usable (not finite or
+/// not positive), so nothing divides by zero or produces an infinity.
+pub fn half_frame(fps: f64) -> f64 {
+    if fps.is_finite() && fps > 0.0 {
+        0.5 / fps
+    } else {
+        0.0
+    }
+}
+
 /// The time at the frame grid nearest to `t` (`Project.snapFrame`,
-/// `Project.swift:670`).
+/// `Project.swift:670`). With no usable frame rate (not finite or not
+/// positive) the time is left as it is — nothing snaps.
 pub fn snap_frame(fps: f64, t: f64) -> f64 {
-    if fps <= 0.0 || !fps.is_finite() {
+    if !fps.is_finite() || fps <= 0.0 {
         return t;
     }
     (t * fps).round() / fps
@@ -629,7 +693,7 @@ fn marker_hit(
     markers.sort_by(|a, b| a.time.total_cmp(&b.time));
     for marker in markers.into_iter().rev() {
         let mx = geometry.x(marker.time);
-        let label_width = marker.name.chars().count() as f64 * MARKER_LABEL_ADVANCE;
+        let label_width = marker_label_width(&marker.name);
         if px >= mx - MARKER_HIT_LEFT && px <= mx + MARKER_HIT_LEAD + label_width {
             return Some(marker.id);
         }
@@ -911,13 +975,15 @@ impl TrimDrag {
         snapping: bool,
     ) -> TrimStep {
         let Some(grabbed) = timeline.clips.iter().find(|clip| clip.id == self.clip) else {
-            let step = TrimStep {
+            // The grabbed clip is gone: forget any earlier move and step
+            // too, so `finish` cannot hand back an unvalidated `to`.
+            self.delta = None;
+            self.step = None;
+            return TrimStep {
                 to: pointer_time,
                 snapped_to: None,
                 limited: true,
             };
-            self.step = Some(step);
-            return step;
         };
         let edge_time = match self.edge {
             Edge::Head => grabbed.start,
@@ -1004,6 +1070,11 @@ impl TrimDrag {
         if delta == 0.0 {
             return Vec::new();
         }
+        if !timeline.clips.iter().any(|clip| clip.id == self.clip) {
+            // The grabbed clip disappeared after the last update: the
+            // shared delta no longer describes a valid edit.
+            return Vec::new();
+        }
         let mut edits = Vec::with_capacity(self.group.len());
         for id in &self.group {
             let Some(clip) = timeline.clips.iter().find(|clip| clip.id == *id) else {
@@ -1025,12 +1096,13 @@ impl TrimDrag {
 
 /// Whether the clip plays through its footage, so speed and source limits
 /// apply (original `Clip.playsSource`, `Project.swift:220`): video and audio
-/// clips do, pictures, solids, titles and freeze frames don't. `ClipRow`
-/// carries this as a source limit: a clip that doesn't play a source has
-/// none. A clip whose library item is missing has no limit either, though
-/// the original would still hold its source start at zero.
+/// clips do, pictures, solids, titles and freeze frames don't. Decided from
+/// the kind and the freeze flag, not from `source_limit`: a clip whose
+/// library item is missing still plays a source (its head may not go before
+/// source start, as `Project.trimHead` enforces), it just has no known
+/// source end to limit the tail by.
 fn plays_source(clip: &ClipRow) -> bool {
-    clip.source_limit.is_some()
+    clip.kind.uses_source() && !clip.frozen
 }
 
 /// Timeline seconds to play footage from `s0` to `s1` at the clip's speed
@@ -1044,18 +1116,83 @@ fn timeline_span(clip: &ClipRow, from: f64, to: f64) -> f64 {
     }
 }
 
+/// The safety margin, in timeline seconds, the trim limits keep inside the
+/// values `Project.trimHead`/`trimTail` accept: a drag's edge lands on
+/// `clip.start + delta` / `clip.end() + delta` in floating point, so a bound
+/// computed in another order can overshoot by an ulp (`source_time_at` just
+/// below zero, a length a ulp under the minimum) and `Editor::trim` would
+/// reject the drag's own edit.
+const TRIM_MARGIN: f64 = 1e-9;
+
+/// The shortest a clip may become (`Project.trimLimits`): a frame, never
+/// less than [`MIN_CLIP`]. With no usable frame rate only [`MIN_CLIP`] applies.
+fn min_duration(fps: f64) -> f64 {
+    MIN_CLIP.max(frame_period(fps))
+}
+
+/// The largest delta a head trim may move right (the clip's shortest
+/// length), kept [`TRIM_MARGIN`] inside the accepted length. A clip already
+/// at the minimum cannot shrink at all.
+fn shrink_hi(duration: f64, min_dur: f64) -> f64 {
+    let raw = duration - min_dur;
+    if raw > 0.0 {
+        (raw - TRIM_MARGIN).max(0.0)
+    } else {
+        raw
+    }
+}
+
+/// The smallest delta a tail trim may move left (the clip's shortest
+/// length), kept [`TRIM_MARGIN`] inside the accepted length. A clip already
+/// at the minimum cannot shrink at all.
+fn shrink_lo(duration: f64, min_dur: f64) -> f64 {
+    let raw = min_dur - duration;
+    if raw < 0.0 {
+        (raw + TRIM_MARGIN).min(0.0)
+    } else {
+        raw
+    }
+}
+
+/// The smallest delta a head trim may move left so the source never runs
+/// before its start (`Project.trimHead` rejects `source_time_at(to) < 0`),
+/// leaving [`TRIM_MARGIN`] seconds of source at the head. Never above zero,
+/// so an unmoved pointer stays an unmoved pointer.
+fn head_source_lo(clip: &ClipRow) -> f64 {
+    if clip.speed > 1e-9 {
+        (-clip.source_start + TRIM_MARGIN).min(0.0) / clip.speed
+    } else {
+        -timeline_span(clip, 0.0, clip.source_start)
+    }
+}
+
+/// The largest delta a tail trim may move right so the source never runs
+/// past its limit, staying [`TRIM_MARGIN`] inside it; a clip with no room
+/// left cannot grow. With no useful speed the linear span is zero, as
+/// [`timeline_span`] says.
+fn tail_source_hi(clip: &ClipRow, limit: f64) -> f64 {
+    let raw = timeline_span(clip, clip.source_start, limit) - clip.duration;
+    if clip.speed > 1e-9 && raw >= 0.0 {
+        let safe = (limit - clip.source_start - TRIM_MARGIN) / clip.speed - clip.duration;
+        safe.max(0.0)
+    } else {
+        raw
+    }
+}
+
 /// The delta range a clip's edge may move in, plain trimming: the clip's
 /// minimum length, its source's starts and ends, and its neighbours on the
 /// same track (original `Project.trimLimits(_:left:excluding:)`,
 /// `Project.swift:778–796`). `ids` are the clips moving together: a clip
-/// doesn't limit another clip that moves with it.
+/// doesn't limit another clip that moves with it. The source and minimum
+/// length bounds keep [`TRIM_MARGIN`] inside what `Editor::trim` accepts.
 fn trim_limits(
     timeline: &TimelineSnapshot,
     clip: &ClipRow,
     edge: Edge,
     ids: &HashSet<ClipId>,
 ) -> (f64, f64) {
-    let min_dur = MIN_CLIP.max(1.0 / timeline.fps);
+    let min_dur = min_duration(timeline.fps);
     let end = clip.end();
     let others = || {
         timeline
@@ -1074,9 +1211,9 @@ fn trim_limits(
                 .unwrap_or(0.0);
             let mut lo = prev_end - clip.start;
             if plays_source(clip) {
-                lo = lo.max(-timeline_span(clip, 0.0, clip.source_start));
+                lo = lo.max(head_source_lo(clip));
             }
-            let hi = clip.duration - min_dur;
+            let hi = shrink_hi(clip.duration, min_dur);
             (lo.min(hi), hi)
         }
         Edge::Tail => {
@@ -1086,9 +1223,9 @@ fn trim_limits(
                 .fold(f64::INFINITY, f64::min);
             let mut hi = next_start - end;
             if let Some(limit) = clip.source_limit {
-                hi = hi.min(timeline_span(clip, clip.source_start, limit) - clip.duration);
+                hi = hi.min(tail_source_hi(clip, limit));
             }
-            let lo = min_dur - clip.duration;
+            let lo = shrink_lo(clip.duration, min_dur);
             (lo, hi.max(lo))
         }
     }
@@ -1098,45 +1235,77 @@ fn trim_limits(
 /// length and source limit; neighbours are carried along instead of stopping
 /// it (original `TimelineCanvas.updateStickyTrim`, `TimelineCanvas.swift:1010–1020`).
 fn sticky_trim_limits(timeline: &TimelineSnapshot, clip: &ClipRow, edge: Edge) -> (f64, f64) {
-    let min_dur = MIN_CLIP.max(1.0 / timeline.fps);
+    let min_dur = min_duration(timeline.fps);
     match edge {
         Edge::Head => {
             let mut lo = f64::NEG_INFINITY;
             if plays_source(clip) {
-                lo = lo.max(-timeline_span(clip, 0.0, clip.source_start));
+                lo = lo.max(head_source_lo(clip));
             }
-            let hi = clip.duration - min_dur;
+            let hi = shrink_hi(clip.duration, min_dur);
             (lo, hi)
         }
         Edge::Tail => {
             let mut hi = f64::INFINITY;
             if let Some(limit) = clip.source_limit {
-                hi = hi.min(timeline_span(clip, clip.source_start, limit) - clip.duration);
+                hi = hi.min(tail_source_hi(clip, limit));
             }
-            let lo = min_dur - clip.duration;
+            let lo = shrink_lo(clip.duration, min_dur);
             (lo, hi)
         }
     }
+}
+
+/// Expands `ids` to include everything sharing their link group (original
+/// `Project.linked`, `Project.swift:718–722`). `order` yields every clip's
+/// `(id, link)` in display/document order; the result is in that order and
+/// without duplicates, whether or not the ids in `ids` are.
+pub(crate) fn linked_in_order(
+    order: impl Iterator<Item = (ClipId, Option<ClipId>)>,
+    ids: &[ClipId],
+) -> Vec<ClipId> {
+    let order: Vec<(ClipId, Option<ClipId>)> = order.collect();
+    let links: HashSet<ClipId> = order
+        .iter()
+        .filter(|(id, _)| ids.contains(id))
+        .filter_map(|(_, link)| *link)
+        .collect();
+    let mut out: Vec<ClipId> = Vec::with_capacity(order.len());
+    for (id, link) in order {
+        if (ids.contains(&id) || link.is_some_and(|link| links.contains(&link)))
+            && !out.contains(&id)
+        {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// Drops the ids on locked tracks (original `Project.unlocked`,
+/// `Project.swift:685–689`), keeping `order`'s (display/document) order and
+/// dropping duplicates. `is_locked` answers whether a track is locked.
+pub(crate) fn unlocked_in_order(
+    order: impl Iterator<Item = (ClipId, TrackId)>,
+    is_locked: impl Fn(TrackId) -> bool,
+    ids: &[ClipId],
+) -> Vec<ClipId> {
+    let mut out: Vec<ClipId> = Vec::new();
+    for (id, track) in order {
+        if ids.contains(&id) && !is_locked(track) && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
 }
 
 /// Expands clip ids to everything linked to them: the clips themselves and
 /// every clip sharing their link group (`Project.linked`, `Project.swift:718–722`),
 /// in snapshot order and without duplicates.
 fn linked(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<ClipId> {
-    let links: HashSet<ClipId> = timeline
-        .clips
-        .iter()
-        .filter(|clip| clips.contains(&clip.id))
-        .filter_map(|clip| clip.link)
-        .collect();
-    timeline
-        .clips
-        .iter()
-        .filter(|clip| {
-            clips.contains(&clip.id) || clip.link.is_some_and(|link| links.contains(&link))
-        })
-        .map(|clip| clip.id)
-        .collect()
+    linked_in_order(
+        timeline.clips.iter().map(|clip| (clip.id, clip.link)),
+        clips,
+    )
 }
 
 /// The clips a selection of `clips` really means: them, what's linked to
@@ -1144,16 +1313,12 @@ fn linked(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<ClipId> {
 /// `project.unlocked(project.linked(ids))`, `Project.swift:685–689,718–722`).
 /// Order is the snapshot's.
 pub fn selectable_group(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<ClipId> {
-    linked(timeline, clips)
-        .into_iter()
-        .filter(|id| {
-            timeline
-                .clips
-                .iter()
-                .find(|clip| clip.id == *id)
-                .is_some_and(|clip| !track_locked(timeline, clip.track))
-        })
-        .collect()
+    let linked = linked(timeline, clips);
+    unlocked_in_order(
+        timeline.clips.iter().map(|clip| (clip.id, clip.track)),
+        |track| track_locked(timeline, track),
+        &linked,
+    )
 }
 
 /// Applies a click on `clip` to `selection`: plain, the clip and its linked
@@ -1283,7 +1448,7 @@ pub fn cut_at_with(
     } else {
         t = snap_frame(timeline.fps, t);
     }
-    let min_dur = 0.5 / timeline.fps;
+    let min_dur = half_frame(timeline.fps);
     if t > clip.start + min_dur && t < clip.end() - min_dur {
         Some((clip.id, t))
     } else {

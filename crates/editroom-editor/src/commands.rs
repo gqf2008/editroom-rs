@@ -158,11 +158,12 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use editroom_project::{AssetId, ClipId, ClipKind, Project, TrackId};
+use editroom_project::{AssetId, ClipId, ClipKind, Marker, Project, TrackId};
 
 use crate::MarkerId;
 use crate::error::EditorError;
-use crate::interaction::edit_points;
+use crate::interaction::{edit_points, half_frame, linked_in_order, snap_frame, unlocked_in_order};
+use crate::timeline_map::is_freeze;
 
 /// A command's id: the original's `ShortcutAction.rawValue`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -575,12 +576,17 @@ fn run_go_to_start(
     Ok(CommandOutcome::playhead(0.0))
 }
 
-/// Go to End: `seek(to: model.project.duration)` (`ContentView.swift:224`).
+/// Go to End: `seek(to: model.project.duration)` (`ContentView.swift:224`),
+/// held at `max(0, snapFrame(t))` like every seek (`EditorModel.swift:1375`).
 fn run_go_to_end(
     editor: &mut crate::Editor,
     _context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
-    Ok(CommandOutcome::playhead(editor.project().duration()))
+    let project = editor.project();
+    Ok(CommandOutcome::playhead(seek_playhead(
+        project,
+        project.duration(),
+    )))
 }
 
 /// Loop Playback: `model.loop.toggle()` (`ContentView.swift:225`).
@@ -787,14 +793,28 @@ fn run_add_marker(
     context: &CommandContext,
 ) -> Result<CommandOutcome, EditorError> {
     let project = editor.project();
-    let t = project.snap_frame(context.playhead);
-    let half_frame = 0.5 / project.fps;
+    let t = snap_frame(project.fps, context.playhead);
+    let half_frame = half_frame(project.fps);
     if let Some(existing) = project
         .markers()
         .iter()
         .find(|marker| (marker.time - t).abs() < half_frame)
     {
         return Ok(CommandOutcome::shell(ShellRequest::EditMarker(existing.id)));
+    }
+    if !project.fps.is_finite() || project.fps <= 0.0 {
+        // `Project::add_marker` snaps again through `Project::snap_frame`,
+        // which has no guard for a zero frame rate: record the marker at the
+        // un-snapped playhead directly, still as one undo step.
+        let before = editor.project.clone();
+        let name = format!("Marker {}", before.markers().len() + 1);
+        editor
+            .project
+            .markers
+            .get_or_insert_with(Vec::new)
+            .push(Marker::new(t, name));
+        record_step(editor, before, LABEL_ADD_MARKER);
+        return Ok(CommandOutcome::none());
     }
     editor.add_marker(t, "")?;
     Ok(CommandOutcome::none())
@@ -884,6 +904,7 @@ fn run_zoom_to_fit(
 
 const LABEL_CLEAR_MARKERS: &str = "Clear All Markers";
 const LABEL_CLEAR_IN_OUT: &str = "Clear In and Out";
+const LABEL_ADD_MARKER: &str = "Add Marker";
 
 /// Records a change made directly on `editor.project` as one undo step,
 /// with the same bookkeeping as `Editor`'s own edits (`document.rs`,
@@ -902,49 +923,31 @@ fn record_step(editor: &mut crate::Editor, before: Project, label: &str) {
 
 /// The clips a selection really means: them, their linked partners, less
 /// anything on a locked track (original `Project.unlocked(Project.linked(ids))`,
-/// `Project.swift:685–689,718–722`).
+/// `Project.swift:685–689,718–722`), in document order.
 fn selection_group(editor: &crate::Editor, selection: &[ClipId]) -> Vec<ClipId> {
     let project = editor.project();
-    let linked = linked_clip_ids(project, selection);
-    linked
-        .into_iter()
-        .filter(|id| {
-            project
-                .clip(*id)
-                .is_some_and(|clip| !project.is_locked(clip.track_id))
-        })
-        .collect()
+    unlocked_clip_ids(project, &linked_clip_ids(project, selection))
 }
 
 /// Expands clip ids to include everything sharing their link group
-/// (`Project.linked`, `Project.swift:718–722`), in document order.
+/// (`Project.linked`, `Project.swift:718–722`), in document order and
+/// without duplicates — the same rule the timeline snapshot uses
+/// (`interaction::selectable_group`), over the project's clips.
 fn linked_clip_ids(project: &Project, ids: &[ClipId]) -> Vec<ClipId> {
-    let links: HashSet<ClipId> = project
-        .clips
-        .iter()
-        .filter(|clip| ids.contains(&clip.id))
-        .filter_map(|clip| clip.link_id)
-        .collect();
-    if links.is_empty() {
-        return ids.to_vec();
-    }
-    project
-        .clips
-        .iter()
-        .filter(|clip| ids.contains(&clip.id) || clip.link_id.is_some_and(|l| links.contains(&l)))
-        .map(|clip| clip.id)
-        .collect()
+    linked_in_order(
+        project.clips.iter().map(|clip| (clip.id, clip.link_id)),
+        ids,
+    )
 }
 
 /// The clips on unlocked tracks among `ids` (`Project.unlocked`,
-/// `Project.swift:685–689`), in document order.
+/// `Project.swift:685–689`), in document order and without duplicates.
 fn unlocked_clip_ids(project: &Project, ids: &[ClipId]) -> Vec<ClipId> {
-    project
-        .clips
-        .iter()
-        .filter(|clip| ids.contains(&clip.id) && !project.is_locked(clip.track_id))
-        .map(|clip| clip.id)
-        .collect()
+    unlocked_in_order(
+        project.clips.iter().map(|clip| (clip.id, clip.track_id)),
+        |track| project.is_locked(track),
+        ids,
+    )
 }
 
 /// The clip Freeze Frame would hold (`EditorModel.swift:2518–2521`): the
@@ -952,7 +955,7 @@ fn unlocked_clip_ids(project: &Project, ids: &[ClipId]) -> Vec<ClipId> {
 /// not already a freeze frame.
 fn freeze_target(editor: &crate::Editor, context: &CommandContext) -> Option<ClipId> {
     let project = editor.project();
-    let t = project.snap_frame(context.playhead);
+    let t = snap_frame(project.fps, context.playhead);
     project
         .clips
         .iter()
@@ -965,12 +968,6 @@ fn freeze_target(editor: &crate::Editor, context: &CommandContext) -> Option<Cli
                 && t < clip.end()
         })
         .map(|clip| clip.id)
-}
-
-/// Whether the clip is a freeze frame (`Clip.isFreeze`, `Project.swift:215`;
-/// the flag lives in the clip's unmodelled `other` fields in P1).
-fn is_freeze(clip: &editroom_project::Clip) -> bool {
-    clip.other.get("freeze").and_then(|value| value.as_bool()) == Some(true)
 }
 
 /// The library item Reveal in Media picks (`EditorModel.revealableAsset`,
@@ -990,12 +987,22 @@ fn revealable_asset(editor: &crate::Editor, context: &CommandContext) -> Option<
         .find(|id| project.asset(*id).is_some())
 }
 
-/// What Split at Playhead will split (`EditorModel.splitAtPlayhead`,
-/// `EditorModel.swift:2162–2169`): the clips under the playhead, the
-/// selected ones among them when any is selected, expanded to links and
-/// dropped on locked tracks.
+/// What Split at Playhead will actually split (`EditorModel.splitAtPlayhead`,
+/// `EditorModel.swift:2162–2169`, and `Project.split_at_playhead` /
+/// `Project.split_ids`): the clips under the playhead, the selected ones
+/// among them when any is selected, expanded to links and dropped on locked
+/// tracks, then only the clips the splitter accepts — not playing through a
+/// speed ramp and more than half a frame from `t` at both ends. `enabled_split`
+/// and `run_split` both read this one function, so the menu can never offer a
+/// split that runs and does nothing.
 fn split_targets(editor: &crate::Editor, context: &CommandContext) -> Vec<ClipId> {
     let project = editor.project();
+    if !project.fps.is_finite() || project.fps <= 0.0 {
+        // `Project.split_ids` works out its half-frame window as `0.5 / fps`
+        // (infinite or NaN without a frame rate) and splits nothing, so the
+        // command must not claim it can either.
+        return Vec::new();
+    }
     let t = context.playhead;
     let under: Vec<ClipId> = project
         .clips
@@ -1009,7 +1016,27 @@ fn split_targets(editor: &crate::Editor, context: &CommandContext) -> Vec<ClipId
         .filter(|id| context.selection.contains(id))
         .collect();
     let chosen = if selected.is_empty() { under } else { selected };
+    let half = half_frame(project.fps);
     unlocked_clip_ids(project, &linked_clip_ids(project, &chosen))
+        .into_iter()
+        .filter(|id| {
+            project.clip(*id).is_some_and(|clip| {
+                !clip_is_ramped(clip) && t > clip.start + half && t < clip.end() - half
+            })
+        })
+        .collect()
+}
+
+/// Whether the clip plays through a speed ramp (`Clip.isRamped`,
+/// `Project.swift`: the ramp lives in the clip's unmodelled `other` fields;
+/// `null` or absent means no ramp). Mirrors `editroom_project`'s rule over
+/// the project's public fields; `Project.split_at_playhead` leaves ramped
+/// clips unsplit this phase.
+fn clip_is_ramped(clip: &editroom_project::Clip) -> bool {
+    match clip.other.get("ramp") {
+        None => false,
+        Some(value) => !value.is_null(),
+    }
 }
 
 /// `rippleTrimRange(head:)` (`EditorModel.swift:2190–2208`): the stretch
@@ -1074,7 +1101,7 @@ fn ripple_trim_range(
             .fold(f64::INFINITY, f64::min);
         (t, b)
     };
-    if b - a < 0.5 / project.fps {
+    if b <= a || b - a < half_frame(project.fps) {
         return None;
     }
     let unlocked_tracks: Vec<TrackId> = tracks
@@ -1084,29 +1111,42 @@ fn ripple_trim_range(
     Some((a, b, unlocked_tracks))
 }
 
+/// `seek(to:)` (`EditorModel.swift:1366–1398`): the playhead is held at
+/// `max(0, snapFrame(t))` wherever a command moves it.
+fn seek_playhead(project: &Project, t: f64) -> f64 {
+    snap_frame(project.fps, t).max(0.0)
+}
+
 /// `step(frames:)` (`EditorModel.swift:1447–1449`) → `seek(to:)`
 /// (`EditorModel.swift:1375`): `max(0, snapFrame(playhead + frames / fps))`.
+/// With no usable frame rate the step is zero frames and nothing snaps.
 fn step_playhead(editor: &crate::Editor, context: &CommandContext, frames: i32) -> f64 {
     let project = editor.project();
-    let t = context.playhead + f64::from(frames) / project.fps;
-    project.snap_frame(t).max(0.0)
+    let t = if project.fps.is_finite() && project.fps > 0.0 {
+        context.playhead + f64::from(frames) / project.fps
+    } else {
+        context.playhead
+    };
+    seek_playhead(project, t)
 }
 
 /// `jumpToEdit(forward:)` (`EditorModel.swift:1451–1459`): the first edit
 /// point more than half a frame after the playhead (or the last one before
-/// it, going back); `None` when there is none, leaving the playhead alone.
+/// it, going back), moved to `seek(to:)` — snapped to the frame grid and
+/// clamped at zero; `None` when there is none, leaving the playhead alone.
 fn jump_playhead(editor: &crate::Editor, context: &CommandContext, forward: bool) -> Option<f64> {
     let project = editor.project();
     let points = edit_points(&editor.timeline_snapshot());
-    let eps = 0.5 / project.fps;
-    if forward {
+    let eps = half_frame(project.fps);
+    let found = if forward {
         points.into_iter().find(|t| *t > context.playhead + eps)
     } else {
         points
             .into_iter()
             .rev()
             .find(|t| *t < context.playhead - eps)
-    }
+    };
+    found.map(|t| seek_playhead(project, t))
 }
 
 macro_rules! command {
