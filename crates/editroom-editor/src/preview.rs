@@ -86,8 +86,9 @@ impl Editor {
     /// freeze/speed/ramp/reversed source clocks, exactly as the composed
     /// export renders it at the sequence size.
     ///
-    /// The compositor and its media provider are cached on the editor and
-    /// rebuilt only when the document's revision changes (any edit or undo).
+    /// The compositor (with its baked LUTs and text cache) is cached on the
+    /// editor and rebuilt only when the document's revision changes (any
+    /// edit or undo); a fresh media provider decodes each call's sources.
     /// Time outside the timeline renders the background (black).
     ///
     /// Errors: a non-finite `t`; a project the renderer refuses (zero size,

@@ -428,18 +428,6 @@ fn absolute(path: &Path) -> Option<PathBuf> {
     std::path::absolute(path).ok()
 }
 
-/// Whether two paths name the same file, comparing canonical paths when both
-/// exist and absolute paths otherwise.
-fn paths_same(a: &Path, b: &Path) -> bool {
-    if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        return ca == cb;
-    }
-    match (absolute(a), absolute(b)) {
-        (Some(aa), Some(bb)) => aa == bb,
-        _ => a == b,
-    }
-}
-
 /// Composes and exports `spec` to `output`.
 ///
 /// `on_progress` runs on the calling thread after each frame is written.
@@ -548,7 +536,7 @@ pub fn export_composed(
     for layer in &spec.layers {
         if let LayerSource::Media { path } = &layer.source
             && !path.is_empty()
-            && paths_same(&output_abs, Path::new(path))
+            && editroom_export::paths_same(&output_abs, Path::new(path))
         {
             return Err(RenderError::Export(format!(
                 "refusing to overwrite input media {} with the export output",
@@ -557,7 +545,7 @@ pub fn export_composed(
         }
     }
     for protected in &options.protected_paths {
-        if paths_same(&output_abs, protected) {
+        if editroom_export::paths_same(&output_abs, protected) {
             return Err(RenderError::Export(format!(
                 "refusing to overwrite protected file {} with the export output",
                 protected.display()
@@ -565,7 +553,7 @@ pub fn export_composed(
         }
     }
     if let Some(audio) = &audio_abs
-        && paths_same(&output_abs, audio)
+        && editroom_export::paths_same(&output_abs, audio)
     {
         return Err(RenderError::Export(
             "refusing to export the output over the audio input".into(),

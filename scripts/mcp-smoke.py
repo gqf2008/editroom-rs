@@ -517,6 +517,9 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                              {"moves": [{"clip_id": video_id, "start": 1.0}]})
         log.check("move_clips changes the project", moved_many.get("changed") is True)
         call_ok("undo move_clips", "undo", {})
+        right_clip = call_ok("get right video clip", "get_clip", {"clip_id": right_video_id})
+        ss = right_clip.get("source_start", 0.0)
+        dur = right_clip.get("duration", 0.2)
         for label, tool, args in [
             ("duplicate copies a clip", "duplicate", {"clip_id": right_video_id}),
             ("detach_audio runs", "detach_audio", {"clip_id": right_video_id}),
@@ -531,11 +534,12 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
             ("set_transform sets scale", "set_transform",
              {"clip_id": right_video_id, "scale": 0.8, "x": 0.1}),
             ("set_effects sets grain", "set_effects",
-             {"clip_id": right_video_id, "effects": {"grain": {"on": True, "amount": 20.0}}}),
+             {"clip_id": right_video_id, "grain": {"on": True, "amount": 20.0}}),
+            ("set_effects sets the equalizer", "set_effects",
+             {"clip_id": audio_id, "equalizer": {"preset": "background_music", "bass": 2.0}}),
             ("set_speed_ramp sets a ramp", "set_speed_ramp",
-             {"clip_id": right_video_id,
-              "ramp": {"inFrom": 0.25, "inTo": 0.5, "outFrom": 0.5, "outTo": 0.75,
-                       "startSpeed": 0.75, "endSpeed": 1.5}}),
+             {"clip_id": right_video_id, "speed": 0.75, "around": 1.0,
+              "from": ss + dur * 0.5, "to": ss + dur * 0.75, "ease": 0.04}),
             ("reverse_clip reverses", "reverse_clip", {"clip_id": right_video_id}),
             ("add_track adds a video track", "add_track", {"kind": "video"}),
             ("set_sequence resizes", "set_sequence", {"width": 640, "height": 360}),
@@ -543,6 +547,64 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
             result = call_ok(label, tool, args)
             log.check(f"{tool} reports a change", result.get("changed") is True)
             call_ok(f"undo {tool}", "undo", {})
+        # Unknown arguments and fields are rejected, never silently dropped.
+        call_err("set_transform rejects unknown arguments",
+                 "set_transform", {"clip_id": right_video_id, "bogus": 1},
+                 "unknown argument `bogus`")
+        call_err("set_effects rejects unknown effect fields",
+                 "set_effects", {"clip_id": right_video_id, "grain": {"sparkle": 1}},
+                 "unknown field `sparkle`")
+        call_err("set_grade rejects unknown look names",
+                 "set_grade", {"clip_ids": [right_video_id], "look": "NoSuchLook"},
+                 "No look called")
+        call_err("set_grade rejects a missing .cube file",
+                 "set_grade", {"clip_ids": [right_video_id], "look": "/nonexistent/x.cube"},
+                 "No file at")
+        # set_transform's original zoom/animation fields reach ClipTransform.
+        zoomed = call_ok("set_transform with zoom and pan", "set_transform",
+                         {"clip_id": right_video_id, "zoom": "in", "scale": 2.0,
+                          "zoom_seconds": 0.5, "focus_x": 0.25,
+                          "x_move": "in", "x_from": 0.2, "x_seconds": 0.5})
+        transform = (zoomed.get("clips") or [{}])[0].get("transform", {})
+        log.check("set_transform zoom/pan land on the typed transform",
+                  transform.get("zoom", {}).get("mode") == "in"
+                  and transform.get("xMove", {}).get("mode") == "in"
+                  and transform.get("scale") == 2.0, json.dumps(transform)[:200])
+        call_ok("undo zoom transform", "undo", {})
+        # Grain is stored on the clip and reported as not drawn by the renderer.
+        grain = call_ok("set_effects reports unsupported renderer effects",
+                        "set_effects",
+                        {"clip_id": right_video_id, "grain": {"on": True, "amount": 20.0}})
+        log.check("unsupported_effects lists grain",
+                  grain.get("unsupported_effects") == ["grain"], json.dumps(grain)[:160])
+        call_ok("undo grain", "undo", {})
+        # add_text without a track goes above V1 and never trims V1.
+        v1_before = call_ok("V1 clips before title", "list_clips", {"track": "V1"})
+        v1_sig = [(c.get("id"), c.get("start"), c.get("duration"))
+                  for c in v1_before.get("clips", [])]
+        title = call_ok("add_text adds a default title above V1", "add_text",
+                        {"text": "Above", "start": 0.0, "duration": 0.5})
+        log.check("default add_text picks a track above V1", title.get("track") != "V1",
+                  json.dumps(title)[:160])
+        v1_after = call_ok("V1 clips after title", "list_clips", {"track": "V1"})
+        log.check("default add_text does not trim V1",
+                  v1_sig == [(c.get("id"), c.get("start"), c.get("duration"))
+                             for c in v1_after.get("clips", [])])
+        title2 = call_ok("second default title takes another free track", "add_text",
+                         {"text": "Above too", "start": 0.0, "duration": 0.5})
+        log.check("second default title uses a different track",
+                  title2.get("track") not in ("V1", title.get("track")),
+                  json.dumps(title2)[:160])
+        call_ok("undo second title", "undo", {})
+        call_ok("undo first title", "undo", {})
+        call_err("add_text rejects a sub-frame duration", "add_text",
+                 {"text": "Tiny", "duration": 0.001}, "minimum clip length")
+        labelled = call_ok("add_track with a label is one undo step", "add_track",
+                           {"kind": "video", "label": "Extra"})
+        log.check("add_track label applies in the same undo step",
+                  labelled.get("undo_steps") == 1
+                  and labelled.get("track", {}).get("label") == "Extra")
+        call_ok("undo labelled track", "undo", {})
         placed = call_ok("add_clip at an arbitrary start", "add_clip",
                          {"asset_id": clip_asset, "start": 7.0, "duration": 0.5})
         log.check("add_clip places at start 7.0",

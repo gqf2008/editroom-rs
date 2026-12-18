@@ -92,8 +92,8 @@ pub use spec::{
     RenderLayer, RenderSpec, TransformSpec, TransitionInstance,
 };
 pub use text::{
-    TextAlign, TextOutline, TextShadow, TextSpec, available_font_paths, opaque_pixel_count,
-    text_frame,
+    TextAlign, TextHighlight, TextOutline, TextShadow, TextSpec, available_font_paths,
+    opaque_pixel_count, text_frame,
 };
 pub use transition::{
     FadeCurve, TransitionKind, TransitionSpec, WipeDirection, WipeSpec, mix_dip_to_black,

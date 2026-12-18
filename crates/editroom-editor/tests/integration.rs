@@ -615,6 +615,54 @@ fn composed_export_range_and_overwrite_guards() {
 }
 
 #[test]
+fn composed_export_aligns_audio_to_the_video_frame_count() {
+    let (mut editor, _) = two_clip_editor("composed-offgrid");
+    let dir = case_dir("composed-offgrid-out");
+    let output = dir.join("offgrid.mp4");
+    // 1.01 s at 30 fps is not on the frame grid: it must snap to 30 frames
+    // (1.0 s) and the audio mix must be exactly that long too.
+    let options = ComposedExportOptions {
+        range: Some((0.0, 1.01)),
+        ..ComposedExportOptions::default()
+    };
+    let job = editor
+        .start_composed_export(output.clone(), options)
+        .expect("start off-grid export");
+    let report = wait_job(&job).expect("off-grid export succeeds");
+    let audio = report.audio.as_ref().expect("audio rendered");
+    assert_eq!(
+        audio.frames, 48_000,
+        "one second of 48 kHz audio for 30 video frames"
+    );
+    let summary = report.output.as_ref().expect("ffprobe summary");
+    let video = summary
+        .streams
+        .iter()
+        .find(|s| s.kind == "video")
+        .expect("video");
+    let sound = summary
+        .streams
+        .iter()
+        .find(|s| s.kind == "audio")
+        .expect("audio");
+    assert!(
+        (summary.duration - 1.0).abs() < 0.05,
+        "container duration {}",
+        summary.duration
+    );
+    let video_duration = video.duration.unwrap_or(summary.duration);
+    let audio_duration = sound.duration.unwrap_or(summary.duration);
+    assert!(
+        (video_duration - 1.0).abs() < 0.05 && (audio_duration - 1.0).abs() < 0.05,
+        "video {video_duration} vs audio {audio_duration}"
+    );
+    assert!(
+        (video_duration - audio_duration).abs() < 0.02,
+        "video {video_duration} vs audio {audio_duration}"
+    );
+}
+
+#[test]
 fn composed_export_cancel_leaves_no_output_or_temp_files() {
     let (mut editor, dir) = e2e_editor("composed-cancel");
     let output = dir.join("cancelled.mp4");

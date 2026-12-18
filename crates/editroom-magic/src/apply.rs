@@ -17,10 +17,8 @@
 //! (`applied`), was a no-op (`unchanged`); `unsupported_steps` stays in the
 //! struct for API compatibility and is `0` for plans that validate.
 
-use std::collections::HashMap;
-
 use editroom_editor::Editor;
-use editroom_project::{ClipId, Project};
+use editroom_project::Project;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{apply_edit, apply_plan_draft, project_fingerprint};
@@ -78,8 +76,33 @@ impl ApplyReport {
 /// editor's export settings.
 pub fn apply_plan(editor: &mut Editor, plan: &MagicPlan) -> Result<ApplyReport> {
     plan.validate()?;
+    // Export loudness is editor state (not the project document): validate
+    // its range up front like the exporter does (-70…0 LUFS, ≤ 0 dBTP).
+    let mut loudness: Option<(f64, f64)> = None;
+    for step in &plan.steps {
+        if let MagicEdit::SetLoudness {
+            target_lufs,
+            true_peak_db,
+        } = &step.edit
+        {
+            if !target_lufs.is_finite() || !(-70.0..=0.0).contains(target_lufs) {
+                return Err(crate::MagicError::InvalidPlan(format!(
+                    "loudness target {target_lufs} LUFS is outside the measurable range (−70…0)"
+                )));
+            }
+            if !true_peak_db.is_finite() || *true_peak_db > 0.0 {
+                return Err(crate::MagicError::InvalidPlan(format!(
+                    "true-peak ceiling {true_peak_db} dBTP must be finite and at most 0 dBTP"
+                )));
+            }
+            loudness = Some((*target_lufs, *true_peak_db));
+        }
+    }
     let base = editor.project().clone();
     let target_project = apply_plan_draft(&base, plan)?;
+    target_project.to_json().map_err(|error| {
+        crate::MagicError::InvalidPlan(format!("the plan produces an invalid project: {error}"))
+    })?;
     let label = plan.undo_label(plan.prompt.as_deref().unwrap_or(""));
 
     // Per-step outcome: apply each edit in order to a scratch copy so the
@@ -111,11 +134,25 @@ pub fn apply_plan(editor: &mut Editor, plan: &MagicPlan) -> Result<ApplyReport> 
         });
     }
 
+    let previous_export = editor.export_settings().clone();
+    if let Some((target_lufs, true_peak_db)) = loudness {
+        editor
+            .set_loudness_target(Some(target_lufs))
+            .map_err(crate::MagicError::Editor)?;
+        editor
+            .set_true_peak(Some(true_peak_db))
+            .map_err(crate::MagicError::Editor)?;
+    }
     let mut undo_steps_total = 0usize;
     if target_project != base {
-        editor
-            .apply_project(target_project.clone(), label.clone())
-            .map_err(crate::MagicError::Editor)?;
+        if let Err(error) = editor.apply_project(target_project.clone(), label.clone()) {
+            if loudness.is_some()
+                && let Err(restore) = editor.set_export_settings(previous_export)
+            {
+                eprintln!("editroom-magic: could not restore export settings: {restore}");
+            }
+            return Err(crate::MagicError::Editor(error));
+        }
         undo_steps_total = 1;
         if let Some(index) = last_changed
             && let Some(outcome) = outcomes.get_mut(index)
@@ -123,25 +160,6 @@ pub fn apply_plan(editor: &mut Editor, plan: &MagicPlan) -> Result<ApplyReport> 
             outcome.undo_steps = 1;
         }
     }
-
-    // Export loudness is editor export state, not the project document.
-    let mut loudness_applied = false;
-    for step in &plan.steps {
-        if let MagicEdit::SetLoudness {
-            target_lufs,
-            true_peak_db,
-        } = &step.edit
-        {
-            editor
-                .set_loudness_target(Some(*target_lufs))
-                .map_err(crate::MagicError::Editor)?;
-            editor
-                .set_true_peak(Some(*true_peak_db))
-                .map_err(crate::MagicError::Editor)?;
-            loudness_applied = true;
-        }
-    }
-    let _ = loudness_applied;
 
     let applied_steps = outcomes
         .iter()
@@ -196,18 +214,6 @@ pub fn step_supported(edit: &MagicEdit) -> bool {
     }
 }
 
-/// Kept for callers that map draft ids to editor ids: with the whole-project
-/// apply the plan's ids are the document's ids, so the map is the identity
-/// for every clip already in `project`.
-#[allow(dead_code)]
-fn identity_map(project: &Project, clips: &[ClipId]) -> HashMap<ClipId, ClipId> {
-    clips
-        .iter()
-        .filter(|id| project.clip(**id).is_some())
-        .map(|id| (*id, *id))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,7 +221,7 @@ mod tests {
     use crate::ir::{MagicGradeKey, MagicTransition, MuteTarget, RelayoutItem, ZoomMode};
     use editroom_editor::{Editor, TimelineTarget, TrackSwitch};
     use editroom_project::{
-        Clip, ClipKind, MediaAsset, MediaKind, Project, Track, TrackId, TrackKind,
+        Clip, ClipId, ClipKind, MediaAsset, MediaKind, Project, Track, TrackId, TrackKind,
     };
     use std::collections::BTreeMap;
     use uuid::Uuid;
@@ -533,11 +539,53 @@ mod tests {
         assert_eq!(project.clip(clip_b).expect("b").freeze, Some(true));
         assert!(project.clip(clip_b).expect("b").transition_in.is_some());
         assert_eq!(project.clip(clip_a).expect("a").freeze, None);
+        assert_eq!(
+            project.clip(clip_a).expect("a").other.get("muted"),
+            Some(&serde_json::Value::Bool(true)),
+            "clip-level mute is stored where the export audio mixer reads it"
+        );
         assert_eq!(project.in_point, Some(0.5));
         assert_eq!(project.out_point, Some(2.0));
         assert_eq!(editor.export_settings().loudness, Some(-14.0));
         assert_eq!(editor.export_settings().true_peak_db, Some(-1.5));
         let _ = v1;
         let _ = TrackSwitch::Muted;
+    }
+    #[test]
+    fn loudness_targets_are_validated_before_anything_changes() {
+        let (mut editor, ..) = editor_with_clips();
+        let before = editor.project().clone();
+        let revision = editor.revision();
+        let bad = plan_from_edits(
+            editor.project(),
+            vec![
+                MagicEdit::SetFrame {
+                    width: 1080,
+                    height: 1920,
+                },
+                MagicEdit::SetLoudness {
+                    target_lufs: 5.0,
+                    true_peak_db: -1.5,
+                },
+            ],
+        )
+        .expect("plan");
+        let error = apply_plan(&mut editor, &bad).expect_err("out-of-range loudness refused");
+        assert!(error.to_string().contains("loudness target"), "{error}");
+        assert_eq!(editor.project(), &before, "nothing changed");
+        assert_eq!(editor.export_settings().loudness, None);
+        assert_eq!(editor.revision(), revision, "no undo step recorded");
+
+        let bad_peak = plan_from_edits(
+            editor.project(),
+            vec![MagicEdit::SetLoudness {
+                target_lufs: -14.0,
+                true_peak_db: 0.5,
+            }],
+        )
+        .expect("plan");
+        let error = apply_plan(&mut editor, &bad_peak).expect_err("positive peak refused");
+        assert!(error.to_string().contains("true-peak"), "{error}");
+        assert_eq!(editor.export_settings().true_peak_db, None);
     }
 }

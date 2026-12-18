@@ -619,33 +619,78 @@ fn wav_flow_edit_markers_history_save_open() {
         "set_grade",
         json!({"clip_ids": [clip_id], "exposure": 0.5}),
     );
-    assert!(message.contains("only video and image"), "{message}");
+    assert!(message.contains("is sound; it has no color"), "{message}");
     let message = err(&mut engine, "set_grade", json!({"clip_ids": [clip_id]}));
-    assert!(message.contains("give at least one"), "{message}");
+    assert!(message.contains("Nothing to change"), "{message}");
     let message = err(&mut engine, "set_grade", json!({}));
     assert!(message.contains("give clip_ids or clip_id"), "{message}");
+    // Unknown arguments are refused instead of silently ignored.
+    let message = err(
+        &mut engine,
+        "set_grade",
+        json!({"clip_id": clip_id, "exposure": 0.5, "bogus": 1}),
+    );
+    assert!(message.contains("unknown argument `bogus`"), "{message}");
+    let message = err(&mut engine, "get_project", json!({"unexpected": true}));
+    assert!(
+        message.contains("unknown argument `unexpected`"),
+        "{message}"
+    );
+    // set_speed_ramp takes the original's clip_id/speed/from/to/around/ease.
+    let info = ok(&mut engine, "get_clip", json!({"clip_id": clip_id}));
+    let source_start = info["source_start"].as_f64().unwrap_or(0.0);
+    let duration = info["duration"].as_f64().unwrap_or(0.1);
     let ramp = ok(
         &mut engine,
         "set_speed_ramp",
-        json!({"clip_id": clip_id, "ramp": {"inFrom": 0.25, "inTo": 0.5, "outFrom": 0.5, "outTo": 0.75, "startSpeed": 0.75, "endSpeed": 1.5}}),
+        json!({
+            "clip_id": clip_id,
+            "speed": 0.75,
+            "around": 1.0,
+            "from": source_start + duration * 0.5,
+            "to": source_start + duration * 0.75,
+            "ease": 0.04
+        }),
     );
     assert_eq!(ramp["changed"], json!(true));
+    ok(&mut engine, "undo", json!({}));
+    let message = err(
+        &mut engine,
+        "set_speed_ramp",
+        json!({"clip_id": clip_id, "speed": 0.75}),
+    );
+    assert!(message.contains("Give from and/or to"), "{message}");
+    let removed = ok(
+        &mut engine,
+        "set_speed_ramp",
+        json!({"clip_id": clip_id, "remove": true}),
+    );
+    assert!(removed.get("changed").is_some());
     ok(&mut engine, "undo", json!({}));
     let effects = ok(
         &mut engine,
         "set_effects",
-        json!({"clip_id": clip_id, "effects": {"eq": {"on": true, "cutRumble": false, "bass": 2.0, "mid": 0.0, "treble": 0.0}}}),
+        json!({"clip_id": clip_id, "equalizer": {"preset": "background_music", "bass": 2.0}}),
     );
     assert_eq!(effects["changed"], json!(true));
     assert_eq!(effects["clips"][0]["kind"], json!("audio"));
+    assert_eq!(effects["unsupported_effects"], json!([]));
     ok(&mut engine, "undo", json!({}));
-    let transform = ok(
+    let message = err(
+        &mut engine,
+        "set_effects",
+        json!({"clip_id": clip_id, "equalizer": {"bogus": 1}}),
+    );
+    assert!(message.contains("unknown field `bogus`"), "{message}");
+    let message = err(
         &mut engine,
         "set_transform",
-        json!({"clip_id": clip_id, "scale": 0.8, "x": 0.1}),
+        json!({"clip_id": clip_id, "scale": 0.8}),
     );
-    assert_eq!(transform["changed"], json!(true));
-    ok(&mut engine, "undo", json!({}));
+    assert!(
+        message.contains("Sound has no picture to move"),
+        "{message}"
+    );
     let reversed = ok(&mut engine, "reverse_clip", json!({"clip_id": clip_id}));
     assert_eq!(reversed["changed"], json!(true));
     ok(&mut engine, "undo", json!({}));
@@ -655,7 +700,11 @@ fn wav_flow_edit_markers_history_save_open() {
         json!({"kind": "video", "label": "Extra"}),
     );
     assert_eq!(track["track"]["label"], json!("Extra"));
-    ok(&mut engine, "undo", json!({}));
+    assert_eq!(
+        track["undo_steps"],
+        json!(1),
+        "label is set in the add step"
+    );
     ok(&mut engine, "undo", json!({}));
     let sequence = ok(
         &mut engine,
@@ -1262,4 +1311,108 @@ fn clips_sort_by_numeric_track_index_not_track_name_spelling() {
         vec![a1, v2, v10],
         "audio first, then V2 before V10 (numeric track index, not spelling)"
     );
+}
+
+#[test]
+fn default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds() {
+    let dir = scratch("add-text-default-track");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav);
+
+    let video: MediaAsset = serde_json::from_value(json!({
+        "id": "AAAAAAA0-0000-4000-8000-0000000000A1",
+        "path": wav.display().to_string(),
+        "name": "long",
+        "kind": "video",
+        "duration": 10.0,
+        "width": 320,
+        "height": 180,
+        "fps": 30,
+        "hasAudio": false,
+    }))
+    .expect("asset");
+    let mut project = Project::new(1920, 1080, 30.0);
+    project.assets.push(video.clone());
+    let v1 = project.video_tracks[0].id;
+    let a1 = project.audio_tracks[0].id;
+    let created = project.append_asset(video.id, v1, a1).expect("V1 clip");
+    let v1_clip = created[0];
+    let room = dir.join("v1.room");
+    project.save(&room).expect("save");
+    let mut engine = Engine::new(InitialProject::Open(room), None).expect("open");
+    let before = ok(
+        &mut engine,
+        "get_clip",
+        json!({"clip_id": uuid_string(v1_clip)}),
+    );
+    assert_eq!(before["start"], json!(0.0));
+    assert_eq!(before["duration"], json!(10.0));
+
+    // Default parameters (start 0, duration 3): goes above V1, V1 untouched.
+    let title = ok(&mut engine, "add_text", json!({"text": "Hi"}));
+    assert_ne!(title["track"], json!("V1"), "{title}");
+    let after = ok(
+        &mut engine,
+        "get_clip",
+        json!({"clip_id": uuid_string(v1_clip)}),
+    );
+    assert_eq!(after["start"], json!(0.0));
+    assert_eq!(after["duration"], json!(10.0), "V1 clip untouched");
+    ok(&mut engine, "undo", json!({}));
+
+    // Explicit track V1: the original's place trims what is already there.
+    let explicit = ok(
+        &mut engine,
+        "add_text",
+        json!({"text": "On V1", "track": "V1", "start": 0.0, "duration": 3.0}),
+    );
+    assert_eq!(explicit["track"], json!("V1"));
+    let trimmed = ok(
+        &mut engine,
+        "get_clip",
+        json!({"clip_id": uuid_string(v1_clip)}),
+    );
+    assert_ne!(
+        trimmed["duration"], before["duration"],
+        "explicit track trims V1"
+    );
+    assert_eq!(trimmed["duration"], json!(7.0));
+    ok(&mut engine, "undo", json!({}));
+
+    // An image clip takes any duration up to an hour, defaulting to 5 s.
+    let image: MediaAsset = serde_json::from_value(json!({
+        "id": "AAAAAAA0-0000-4000-8000-0000000000A2",
+        "path": dir.join("still.png").display().to_string(),
+        "name": "still",
+        "kind": "image",
+        "duration": 5.0,
+        "width": 320,
+        "height": 180,
+        "fps": 0,
+        "hasAudio": false,
+    }))
+    .expect("image asset");
+    let mut project = Project::new(1920, 1080, 30.0);
+    project.assets.push(image.clone());
+    let room = dir.join("image.room");
+    project.save(&room).expect("save image project");
+    let mut engine = Engine::new(InitialProject::Open(room), None).expect("open image project");
+    let placed = ok(
+        &mut engine,
+        "add_clip",
+        json!({"asset_id": image.id, "duration": 100.0}),
+    );
+    assert_eq!(placed["added"][0]["duration"], json!(100.0));
+    let default_photo = ok(
+        &mut engine,
+        "add_clip",
+        json!({"asset_id": image.id, "start": 100.0}),
+    );
+    assert_eq!(default_photo["added"][0]["duration"], json!(5.0));
+    let message = err(
+        &mut engine,
+        "add_clip",
+        json!({"asset_id": image.id, "start": 200.0, "duration": 4000.0}),
+    );
+    assert!(message.contains("longer than"), "{message}");
 }

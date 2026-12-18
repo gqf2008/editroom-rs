@@ -788,3 +788,86 @@ fn a_broken_ffmpeg_path_is_reported() {
         other => panic!("expected FfmpegNotFound, got {other:?}"),
     }
 }
+
+#[test]
+fn muted_clip_is_skipped_by_the_audio_plan_and_typed_eq_has_no_legacy_fallback() {
+    use editroom_export::{ExportOptions, audio_render_plan, write_wav_f32};
+    use editroom_project::Equalizer;
+
+    // A clip muted by Magic's clip-level SetMute (`other["muted"]`) is
+    // skipped without even looking for its file.
+    let asset = audio_asset(Path::new("/nonexistent/editroom-muted.wav"), 2.0);
+    let mut project = fresh_project(std::slice::from_ref(&asset));
+    let a1_track = a1(&project);
+    let created = project
+        .append_asset(asset.id, v1(&project), a1_track)
+        .expect("audio clip");
+    project
+        .clips
+        .iter_mut()
+        .find(|clip| clip.id == created[0])
+        .expect("clip")
+        .other
+        .insert("muted".to_string(), serde_json::Value::Bool(true));
+    let (plan, notes) = audio_render_plan(&project, &ExportOptions::default(), None)
+        .expect("muted plan needs no file");
+    assert!(plan.is_none(), "the only clip is muted");
+    assert!(
+        notes.iter().any(|note| note.contains("muted")),
+        "mute is noted: {notes:?}"
+    );
+
+    // Unmuting reaches the decoder's missing-file error.
+    project
+        .clips
+        .iter_mut()
+        .find(|clip| clip.id == created[0])
+        .expect("clip")
+        .other
+        .remove("muted");
+    let error = audio_render_plan(&project, &ExportOptions::default(), None)
+        .expect_err("a missing file is an error once audible");
+    assert!(error.to_string().contains("does not exist"), "{error}");
+
+    // A typed equalizer switched off is authoritative: the legacy `other.eq`
+    // object must not be picked up as a fallback.
+    let base = PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
+        .join("editroom-export-tests");
+    std::fs::create_dir_all(&base).expect("scratch");
+    let wav = base.join(format!("eq-fallback-{}.wav", next_id()));
+    write_wav_f32(&wav, &vec![0.0_f32; 4800 * 2], 48_000, 2).expect("wav");
+    let live = audio_asset(&wav, 0.1);
+    let mut project = fresh_project(std::slice::from_ref(&live));
+    let a1_track = a1(&project);
+    let clips = project
+        .append_asset(live.id, v1(&project), a1_track)
+        .expect("audio clip");
+    let clip = project
+        .clips
+        .iter_mut()
+        .find(|clip| clip.id == clips[0])
+        .expect("clip");
+    clip.eq = Some(Equalizer {
+        on: false,
+        cut_rumble: false,
+        bass: 6.0,
+        mid: 0.0,
+        treble: 0.0,
+        other: Default::default(),
+    });
+    clip.other.insert(
+        "eq".to_string(),
+        serde_json::json!({"on": true, "cutRumble": false, "bass": 5.0, "mid": 0.0, "treble": 0.0}),
+    );
+    let (plan, notes) = audio_render_plan(&project, &ExportOptions::default(), None).expect("plan");
+    let clip_plan = &plan.expect("audible clip").tracks[0].clips[0];
+    assert!(
+        clip_plan.eq.is_none(),
+        "legacy other.eq must not override a typed (off) equalizer"
+    );
+    assert!(
+        !notes.iter().any(|n| n.contains("equalizers applied")),
+        "{notes:?}"
+    );
+    let _ = std::fs::remove_file(&wav);
+}

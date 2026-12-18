@@ -881,6 +881,7 @@ pub fn export(
 pub fn exporter_capability() -> String
 pub fn ffprobe(file: &Path, ffmpeg: &Path) -> Result<MediaSummary>
 pub fn locate_ffmpeg() -> Option<PathBuf>
+pub fn paths_same(a: &Path, b: &Path) -> bool
 pub fn plan_with(project: &Project, ffmpeg: &Path, options: &ExportOptions) -> Result<ExportPlan>
 pub fn plan(project: &Project, ffmpeg: &Path) -> Result<ExportPlan>
 pub fn render_audio(
@@ -901,6 +902,7 @@ pub use audio::
 pub use error::
 pub use ffmpeg::
 pub use options::
+pub use paths::paths_same;
 pub use plan::
 pub use run::
 pub(crate) fn in_range(clip: &Clip, range: (f64, f64)) -> Option<(f64, f64)>
@@ -1792,6 +1794,7 @@ pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>>
 pub fn available_font_paths() -> Vec<PathBuf>
 pub fn builtin_look_names() -> &'static [&'static str]
 pub fn caption_active_word(block: &CaptionBlock, t: f64) -> Option<usize>
+pub fn caption_text_spec_for(
 pub fn caption_text_spec(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<TextSpec>
 pub fn caption_text(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<String>
 pub fn checked_bgra_len(width: u32, height: u32) -> Option<usize>
@@ -1869,6 +1872,7 @@ pub struct RenderSpec
 pub struct Rgba
 pub struct SourceClock
 pub struct SpeedRamp
+pub struct TextHighlight
 pub struct TextOutline
 pub struct TextShadow
 pub struct TextSpec

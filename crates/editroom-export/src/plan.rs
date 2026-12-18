@@ -18,6 +18,8 @@
 
 use std::path::Path;
 
+use serde_json::Value;
+
 use editroom_audio::fade::FadeCurve;
 use editroom_project::{Clip, ClipKind, Project};
 
@@ -940,6 +942,32 @@ fn build_audio_plan(
                 let Some((seg_start, seg_end)) = in_range(clip, range) else {
                     continue;
                 };
+                // Clip-level mute (Magic's SetMute on a clip writes
+                // `clip.other["muted"]`; a video clip's mute also silences
+                // its linked sound): skipped and never decoded.
+                let muted = clip
+                    .other
+                    .get("muted")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || clip.link_id.is_some_and(|link| {
+                        project.clips.iter().any(|other| {
+                            other.id != clip.id
+                                && other.link_id == Some(link)
+                                && other
+                                    .other
+                                    .get("muted")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false)
+                        })
+                    });
+                if muted {
+                    notes.push(format!(
+                        "clip {} is muted: skipped and not decoded",
+                        clip.id
+                    ));
+                    continue;
+                }
                 if clip.kind != ClipKind::Audio {
                     return Err(unsupported_clip(
                         clip.id,
@@ -973,21 +1001,22 @@ fn build_audio_plan(
                 if let Some(why) = unsupported_effects(clip) {
                     return Err(unsupported_clip(clip.id, why));
                 }
-                let eq = clip
-                    .eq
-                    .as_ref()
-                    .map(|e| {
-                        editroom_audio::Equalizer {
+                let eq = match &clip.eq {
+                    // A typed equalizer is authoritative (even when switched
+                    // off: no fallback to a stale legacy `other.eq`).
+                    Some(e) => {
+                        let converted = editroom_audio::Equalizer {
                             on: e.on,
                             cut_rumble: e.cut_rumble,
                             bass: e.bass,
                             mid: e.mid,
                             treble: e.treble,
                         }
-                        .clamped()
-                    })
-                    .filter(editroom_audio::Equalizer::active)
-                    .or_else(|| clip.other.get("eq").and_then(parse_equalizer));
+                        .clamped();
+                        converted.active().then_some(converted)
+                    }
+                    None => clip.other.get("eq").and_then(parse_equalizer),
+                };
                 if eq.is_some() {
                     any_eq = true;
                 }

@@ -13,9 +13,9 @@
 | 新增依赖 | 0 个新 crate：`editroom-editor` / `editroom-project`（workspace path）、`serde_json = "=1.0.157"`、`uuid = "=1.29.3"`（均已存在于 `Cargo.lock`，MIT OR Apache-2.0；零新增供应链） |
 | HTTP | `editroom-mcp --http <project.room\|new> [--port 47920] [--save <path>]`：绑 `127.0.0.1`，HTTP/1.1 + JSON-RPC 2.0，MCP Streamable HTTP 的 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`，以及 `resources/list`、`resources/templates/list`、`prompts/list`（空表，同原版） |
 | stdio | `editroom-mcp --stdio [--open <project.room\|new>] [--save <path>]`：MCP stdio 传输的换行分隔 JSON（每行一条 JSON-RPC），与 HTTP 共用同一套 handler；`open_project` 可在运行中切换工程 |
-| 工具 | `tools/list` 共 **56** 个定义（含 4 个原版名别名），其中 **43** 个可实际执行、**13** 个定义（**10** 个规范工具名 + 3 个别名）按任务要求显式返回 `unsupported` 并注明原因 |
+| 工具 | `tools/list` 共 **62** 个定义（见 §9 更新；原 56 + 6 新定义），原 13 个 unsupported 定义均已接通，**无整工具恒 unsupported**；未列入的原版工具 13 个见 §9.1；所有工具参数按 JSON Schema 校验未知键 |
 | 并发 | 单一 worker 线程独占 `Editor`，工具调用串行；排队超过 `busy_timeout`（默认 15 s，同原版 toolWait）的调用被取消且不执行，回复 `isError: true` 的 busy 文本（同原版语义：什么都没改） |
-| 证据日志 | `docs/evidence/p2/mcp/mcp.log`（137 项外部客户端断言，重跑逐字节一致）；门禁日志 `docs/evidence/p2/mcp/gates/` |
+| 证据日志 | `docs/evidence/p2/mcp/mcp.log`（集成后 **183+** 项外部客户端断言，重跑逐字节一致；见 §9.2/§9.3）；门禁日志 `docs/evidence/p2/mcp/gates/` |
 | 单元/集成测试 | 53 个测试（39 lib 单测 + flow 1 + http 9 + stdio 4） |
 
 ## 2. 传输与协议

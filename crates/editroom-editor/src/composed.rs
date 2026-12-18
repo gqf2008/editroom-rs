@@ -34,7 +34,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use editroom_export::{
-    Container, ExportError, ExportOptions, ExportReport, Reframe, Shape, Strategy,
+    Container, ExportError, ExportOptions, ExportReport, Reframe, Shape, Strategy, paths_same,
 };
 use editroom_project::{ExportFormat, ExportSettings, ExportShape, Project};
 use editroom_render::{MediaProvider, ReframeOutput, RenderError, render_spec_from_project};
@@ -195,27 +195,6 @@ fn temp_wav_path(output: &Path) -> PathBuf {
         std::process::id(),
         counter
     ))
-}
-
-/// Compares two paths for "same file": canonical (dev/ino-resolving) when
-/// both exist, otherwise canonical parent + file name, case-folded so macOS
-/// and Windows case variants cannot slip past the guard.
-fn paths_same(a: &Path, b: &Path) -> bool {
-    if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        return ca == cb;
-    }
-    let normalized = |p: &Path| -> Option<PathBuf> {
-        let abs = std::path::absolute(p).ok()?;
-        let parent = abs.parent()?;
-        let parent = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-        Some(parent.join(abs.file_name()?))
-    };
-    match (normalized(a), normalized(b)) {
-        (Some(a), Some(b)) => {
-            a == b || a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
-        }
-        _ => false,
-    }
 }
 
 fn render_container(container: Container) -> editroom_render::Container {
@@ -416,8 +395,11 @@ fn export_composed_project(
         audio_report = Some(report);
         if !samples.is_empty() {
             let path = temp_wav_path(&state.output);
+            // The guard exists before the write, so a failed or partial
+            // write still removes the temporary WAV.
+            let guard = WavGuard::new(path.clone());
             editroom_export::write_wav_f32(&path, &samples, 48_000, 2).map_err(EditorError::Io)?;
-            _wav_guard = Some(WavGuard::new(path.clone()));
+            _wav_guard = Some(guard);
             wav_path = Some(path);
         }
     }
