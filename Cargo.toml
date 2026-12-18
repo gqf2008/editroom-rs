@@ -4,6 +4,7 @@ members = [
     "crates/editroom-app",
     "crates/editroom-media",
     "crates/editroom-export",
+    "crates/editroom-project",
     "spikes/a-video-to-gpui",
     "spikes/b-audio-sync",
 ]
@@ -19,6 +20,8 @@ authors = ["editroom-rs contributors"]
 
 [workspace.dependencies]
 editroom-media = { path = "crates/editroom-media" }
+editroom-export = { path = "crates/editroom-export" }
+editroom-project = { path = "crates/editroom-project" }
 
 # GPUI is pre-1.0 and ships breaking changes in every release: pin the exact version
 # and commit Cargo.lock. GPUI declares no MSRV; it tracks the latest stable Rust.
@@ -33,8 +36,10 @@ ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec
 
 anyhow = "1.0"
 
-# Dependencies of the spikes and of developer-only features; none of them is
-# used by the product crates yet.
+# Dependencies of the spikes and of developer-only features:
+# `libc` and `cpal` are used by `editroom-media` since P1 step 1 (EAGAIN
+# checks and the default-output-format query); `cpal` at the same pinned
+# version the audio spike validated.
 cpal = { version = "=0.18.2" }
 image = { version = "=0.25.10", default-features = false }
 libc = "0.2"

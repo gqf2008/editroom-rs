@@ -1437,12 +1437,27 @@ dependencies = [
 name = "editroom-export"
 version = "0.1.0"
 dependencies = [
- "editroom-media",
+ "editroom-project",
+ "serde_json",
 ]
 
 [[package]]
 name = "editroom-media"
 version = "0.1.0"
+dependencies = [
+ "cpal",
+ "ffmpeg-next",
+ "libc",
+]
+
+[[package]]
+name = "editroom-project"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
 
 [[package]]
 name = "editroom-spike-a-video"

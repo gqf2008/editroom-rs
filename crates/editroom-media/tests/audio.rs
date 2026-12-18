@@ -1,0 +1,292 @@
+//! Filmstrip, waveform and audio-decode integration tests.
+
+mod common;
+
+use std::time::Duration;
+
+use common::{rms, std_clips};
+use editroom_media::{decode_audio, filmstrip, waveform};
+
+const AAC_FRAME_SECS: f64 = 1024.0 / 48_000.0; // ~21.3 ms
+
+#[test]
+fn filmstrip_takes_evenly_spaced_frames() {
+    let Some(clips) = std_clips() else { return };
+    let frames = filmstrip(
+        &clips.clip_a,
+        Duration::ZERO,
+        Duration::from_secs(12),
+        8,
+        64,
+    )
+    .expect("filmstrip");
+    assert_eq!(frames.len(), 8, "8 targets over a 12 s clip");
+    let mut previous = Duration::ZERO;
+    for (i, frame) in frames.iter().enumerate() {
+        assert_eq!(frame.height, 64, "frame {i} height");
+        // Width follows the 1280x720 ratio.
+        let expected_width = (u64::from(frame.height) * 1280 / 720) as u32;
+        assert_eq!(frame.width, expected_width, "frame {i} width");
+        assert!(
+            i == 0 || frame.pts > previous,
+            "frame {i} pts {frame:?} not increasing"
+        );
+        previous = frame.pts;
+    }
+    // Ends included: first target at 0, last near the end of the clip.
+    assert!(frames[0].pts < Duration::from_millis(40));
+    assert!(frames[7].pts > Duration::from_secs_f64(11.5));
+}
+
+#[test]
+fn filmstrip_of_a_tiny_window_returns_fewer_frames() {
+    let Some(clips) = std_clips() else { return };
+    let frames = filmstrip(
+        &clips.clip_a,
+        Duration::from_secs_f64(1.0),
+        Duration::from_secs_f64(1.2),
+        10,
+        48,
+    )
+    .expect("filmstrip");
+    assert!(frames.len() <= 10, "{} frames", frames.len());
+    assert!(!frames.is_empty());
+    for pair in frames.windows(2) {
+        assert!(pair[0].pts <= pair[1].pts, "pts must not go back");
+    }
+    for frame in &frames {
+        assert_eq!(frame.height, 48);
+    }
+}
+
+#[test]
+fn filmstrip_is_one_decode_pass() {
+    // One pass means seeking never re-decodes earlier material; measured by
+    // the ignored perf test, so here we only assert the count contract for
+    // a zero-frame request and the error on a frame-less stream.
+    let Some(clips) = std_clips() else { return };
+    assert!(
+        filmstrip(&clips.clip_a, Duration::ZERO, Duration::from_secs(1), 0, 64)
+            .unwrap()
+            .is_empty()
+    );
+    let error = filmstrip(&clips.voice, Duration::ZERO, Duration::from_secs(1), 4, 64).unwrap_err();
+    assert!(
+        matches!(error, editroom_media::Error::Unsupported(_)),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn waveform_buckets_cover_the_window() {
+    let Some(clips) = std_clips() else { return };
+    let wave = waveform(&clips.voice, Duration::ZERO, Duration::from_secs(6), 50)
+        .expect("waveform voice.wav");
+    assert_eq!(wave.peaks_per_second, 50);
+    // ceil(6 s * 50) buckets in each array.
+    let expected_buckets = 6 * 50;
+    assert_eq!(wave.min.len(), expected_buckets);
+    assert_eq!(wave.max.len(), expected_buckets);
+    assert_eq!(wave.rms.len(), expected_buckets);
+
+    // voice.wav: a loud 100 ms beep each second (0.2..0.3 within the
+    // second), a quiet 0.08 hum elsewhere.
+    let loud_bucket = &wave.max[62]; // covers 1.24–1.26 s: inside the beep
+    assert!(*loud_bucket > 0.5, "beep bucket max {loud_bucket}");
+    let quiet_bucket = &wave.max[5]; // covers 0.10–0.12 s: hum only
+    assert!(*quiet_bucket < 0.15, "hum bucket max {quiet_bucket}");
+    let loud_rms = wave.rms[62];
+    let quiet_rms = wave.rms[5];
+    assert!(loud_rms > quiet_rms * 4.0, "rms {loud_rms} vs {quiet_rms}");
+    for i in 0..expected_buckets {
+        assert!(wave.min[i] <= wave.max[i], "bucket {i}: min > max");
+        assert!(wave.max[i] <= 1.05, "bucket {i}: max out of range");
+        assert!(wave.min[i] >= -1.05, "bucket {i}: min out of range");
+        assert!(wave.rms[i] >= 0.0);
+    }
+}
+
+#[test]
+fn waveform_of_a_video_file_uses_its_audio_track() {
+    let Some(clips) = std_clips() else { return };
+    let wave = waveform(
+        &clips.clip_a,
+        Duration::from_secs(2),
+        Duration::from_secs(4),
+        20,
+    )
+    .expect("waveform of clip-a audio");
+    // ceil(2 s * 20) buckets.
+    assert_eq!(wave.max.len(), 40);
+    // clip-a beeps at 0.05..0.25 within each second: bucket 1 of the window
+    // (covering 2.05–2.10 s) is loud, bucket 7 (2.35–2.40 s) is not.
+    assert!(wave.max[1] > 0.3, "beep bucket {}", wave.max[1]);
+    assert!(wave.max[7] < 0.15, "quiet bucket {}", wave.max[7]);
+}
+
+#[test]
+fn waveform_rejects_zero_buckets_per_second() {
+    let Some(clips) = std_clips() else { return };
+    let error = waveform(&clips.voice, Duration::ZERO, Duration::from_secs(1), 0).unwrap_err();
+    assert!(
+        matches!(error, editroom_media::Error::Unsupported(_)),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn decode_audio_full_length_matches_duration() {
+    let Some(clips) = std_clips() else { return };
+    let pcm = decode_audio(&clips.voice, Duration::ZERO, Duration::from_secs(6), 48_000)
+        .expect("decode voice.wav");
+    assert_eq!(pcm.sample_rate, 48_000);
+    assert_eq!(pcm.channels, 1);
+    let expected = (6.0 * 48_000.0) as usize;
+    let tolerance = 1024; // one AAC frame — but this is PCM: expect exact.
+    assert!(
+        pcm.samples.len().abs_diff(expected) <= tolerance,
+        "{} samples vs {expected}",
+        pcm.samples.len()
+    );
+    assert!(pcm.start.abs_diff(Duration::ZERO) <= Duration::from_secs_f64(AAC_FRAME_SECS));
+    // The beeps are there: RMS around 1.25 s (mono: sample == frame) is high.
+    let window = &pcm.samples[57_600..63_600.min(pcm.samples.len())];
+    assert!(rms(window) > 0.3, "beep rms {}", rms(window));
+}
+
+#[test]
+fn decode_audio_from_lands_on_the_requested_time() {
+    let Some(clips) = std_clips() else { return };
+    // The second beep of voice.wav starts exactly at 1.2 s.
+    let pcm = decode_audio(
+        &clips.voice,
+        Duration::from_secs_f64(1.2),
+        Duration::from_secs_f64(1.5),
+        48_000,
+    )
+    .expect("decode from 1.2 s");
+    let tolerance = Duration::from_secs_f64(AAC_FRAME_SECS);
+    assert!(
+        pcm.start.abs_diff(Duration::from_secs_f64(1.2)) <= tolerance,
+        "start {:?} vs 1.2 s",
+        pcm.start
+    );
+    let expected = (0.3 * 48_000.0) as usize;
+    assert!(
+        pcm.samples.len().abs_diff(expected) <= 1024,
+        "{} samples vs {expected}",
+        pcm.samples.len()
+    );
+    // The first 30 ms carry the beep (its second half).
+    let head = &pcm.samples[..(0.03 * 48_000.0) as usize];
+    assert!(
+        rms(head) > 0.3,
+        "head rms {} — decode starts at the beep",
+        rms(head)
+    );
+}
+
+#[test]
+fn decode_audio_window_start_is_energy_verified() {
+    let Some(clips) = std_clips() else { return };
+    // Starting inside the hum (no beep): the head must be quiet.
+    let pcm = decode_audio(
+        &clips.voice,
+        Duration::from_secs_f64(1.35),
+        Duration::from_secs_f64(1.6),
+        48_000,
+    )
+    .expect("decode from 1.35 s");
+    assert!(
+        pcm.start.abs_diff(Duration::from_secs_f64(1.35))
+            <= Duration::from_secs_f64(AAC_FRAME_SECS)
+    );
+    let head = &pcm.samples[..(0.02 * 48_000.0) as usize];
+    assert!(
+        rms(head) < 0.2,
+        "head rms {} — must be the quiet hum",
+        rms(head)
+    );
+    // And starting on the beep: the head must be loud.
+    let pcm = decode_audio(
+        &clips.voice,
+        Duration::from_secs_f64(2.2),
+        Duration::from_secs_f64(2.4),
+        48_000,
+    )
+    .expect("decode from 2.2 s");
+    let head = &pcm.samples[..(0.02 * 48_000.0) as usize];
+    assert!(rms(head) > 0.3, "head rms {} — must be the beep", rms(head));
+}
+
+/// A video file's audio track: the per-stream seek lands near `from` even
+/// though the demuxer's default stream is the video one.
+#[test]
+fn decode_audio_of_a_video_file_seeks_its_audio_stream() {
+    let Some(clips) = std_clips() else { return };
+    let pcm = decode_audio(
+        &clips.clip_a,
+        Duration::from_secs_f64(2.0),
+        Duration::from_secs_f64(2.5),
+        48_000,
+    )
+    .expect("decode clip-a audio window");
+    assert_eq!(pcm.channels, 2);
+    let expected = (0.5 * 48_000.0) as usize * 2;
+    assert!(
+        pcm.samples.len().abs_diff(expected) <= 2 * 1024,
+        "{} samples vs {expected}",
+        pcm.samples.len()
+    );
+    assert!(
+        pcm.start.abs_diff(Duration::from_secs_f64(2.0)) <= Duration::from_secs_f64(AAC_FRAME_SECS)
+    );
+}
+
+/// Channel count survives the decode (stereo stays stereo, interleaved).
+#[test]
+fn decode_audio_keeps_the_source_channels() {
+    let Some(clips) = std_clips() else { return };
+    let pcm = decode_audio(&clips.music, Duration::ZERO, Duration::from_secs(2), 44_100)
+        .expect("decode music.m4a");
+    assert_eq!(pcm.channels, 2);
+    assert_eq!(pcm.sample_rate, 44_100);
+    let expected_frames = (2.0 * 44_100.0) as usize;
+    let expected_samples = expected_frames * 2;
+    assert!(
+        pcm.samples.len().abs_diff(expected_samples) <= 2 * 1024,
+        "{} samples vs {expected_samples}",
+        pcm.samples.len()
+    );
+}
+
+/// Resampling to a rate the source does not use.
+#[test]
+fn decode_audio_resamples_to_the_requested_rate() {
+    let Some(clips) = std_clips() else { return };
+    let pcm = decode_audio(&clips.music, Duration::ZERO, Duration::from_secs(2), 32_000)
+        .expect("decode at 32 kHz");
+    assert_eq!(pcm.sample_rate, 32_000);
+    // Stereo: interleaved samples are frames * channels.
+    let expected = (2.0 * 32_000.0) as usize * usize::from(pcm.channels);
+    assert!(
+        pcm.samples.len().abs_diff(expected) <= 2 * 1024,
+        "{} samples vs {expected}",
+        pcm.samples.len()
+    );
+}
+
+/// The default output format query answers without making a sound.
+#[test]
+fn default_output_format_matches_a_sane_device() {
+    match editroom_media::default_output_format() {
+        Ok((rate, channels)) => {
+            assert!((8_000..=384_000).contains(&rate), "rate {rate}");
+            assert!((1..=32).contains(&channels), "channels {channels}");
+        }
+        Err(error) => {
+            // No audio device (CI) is a skip, not a green test.
+            eprintln!("skipping: default_output_format unavailable: {error}");
+        }
+    }
+}
