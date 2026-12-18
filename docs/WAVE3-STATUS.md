@@ -53,3 +53,17 @@
 ## 配额中断影响
 
 - 6 路各损失约 25–30 分钟吞吐（17:57 → 22:12 无法起成员，约 4 小时 15 分 wall-clock 延迟）；单会话期间完成 3 项合并（夹具隔离×2、settings 基座），其余 5 路保留 WIP 待续，无改动丢失。
+
+## 21:35 配额恢复后最终收尾（2026-12-18 深夜）
+
+- 试探成员确认 429 消失后，五路从 main `3d2bf04` 新建 worktree 并行完成，全部经非作者独立评审 → P0/P1 修复或裁决 → 原评审者复核 delta → 合并 `--no-ff`：
+  - D 真实模型分析 `team/analysis3d` → `6de223e`（ACCEPT，P1×2 修复）
+  - B 渲染缺口 `team/render3b` → `3abc2fa`（ACCEPT，P1×4 修复）
+  - C MCP 与导出 `team/mcp3c` → `53f7037`（ACCEPT，P1×2 修复；Leader 裁决 `mcp.allowDownload` 移出 MCP 可写白名单）
+  - A 界面与编辑器 `team/ui3a` → `d009251`（ACCEPT，P1×2 修复；合并 main 后 E2E 206 步）
+  - E 平台与真上屏 `team/platform3e` → `72150a4`（ACCEPT WITH CHANGES 后 3 个小 P2 修完；Linux 合并后 998/1000→kerning 测试修后推算 999/1000，ext4 单测通过）
+- 另修：`8e4c5fb` 删 `docs/SETTINGS.md` 合并重复标题；`1098f29`（在 E 分支）修 Linux 字体下 shaping 测试度量口径。
+- 文档：`docs/REVIEW-P3.md`（全部评审与裁决留痕）、`docs/FULL-PARITY.md` 回填（§1–§12 + Wave 3 结果表）、`docs/issues/README.md` 增补 7–11。
+- D+B+C+A 合并后干净 main `8e4c5fb` 复跑 `scripts/gates.sh` 10 项全 0（GATES GREEN）。E 合并后最终门禁见 `docs/evidence/p2/wave3-final-gates/`。
+- 已知过程瑕疵：E 分支合并 main 的提交 `e7ea449` 缺 `Co-Authored-By` 署名行（按约定不改写历史，仅记录；后续合并均带署名）。
+- 未完成/阻塞（不写成已做）：真窗口上屏截屏、present 帧率、可听设备时钟音画同步（21:36 仍锁屏，`screencapture` 全黑）；Windows 实机验证；Linux `smoke.sh`（GPUI 0.3.0 未实现 `render_to_image`，Xvfb 截图已证窗口可渲染）；`package-linux.sh`/AppImage/Wayland/Xvfb E2E；长工程 1h 多轨音频导出实跑（外推 ~7.8 GiB 风险已记录）。详见 `docs/FULL-PARITY.md` §10 与 `docs/REVIEW-P3.md`。

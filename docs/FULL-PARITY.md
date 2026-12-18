@@ -23,7 +23,7 @@
 - [x] Exposure / Contrast / White Balance / Saturation / Temperature / Tint 参数模型 + 真实像素渲染（core + render `color.rs`；证据 p2/render、p2/integration）
 - [x] Shadows / Midtones / Highlights 色轮（core `WheelPoint` + render `GradeRecipe`；inspector 可拖）
 - [x] 内置 looks（8+1，`color.rs` 对照原版；像素测试）
-- [x] LUT 加载/套用 `.cube`（`lut.rs` 1D/3D、domain、上限 128³/64MiB、trilinear+strength；单测与 Editor 预览测试）
+- [x] LUT 加载/套用 `.cube`（`lut.rs` 1D/3D、domain、上限 128³/64MiB、trilinear+strength；单测与 Editor 预览测试；Wave 3 A 界面可选择 `.cube` 文件、显示 `1D|3D · size` 或错误、导出像素生效 `diff 73.378/255, 265225/409920 px`，证据 `p2/wave3-ui/`）
 - [x] 色调整组复制/粘贴（core `copy_grade/paste_grade` + 命令表 + inspector 按钮）
 - [x] 监视器实时预览（app 预览 worker 走 `editroom_render`；调色前后像素 diff 2.034，证据 p2/ui）
 - [x] 导出 mp4 生效（导出 vs 预览 mean abs diff 2.03–2.12/255；ffprobe/ebur128 证据 p2/integration、p2/ui）
@@ -32,21 +32,21 @@
 ## 2. 转场与变速 / 叠加与文字
 - [x] Speed ramp（core `ramp.rs`/`source_time_at`、render `source.rs`、导出/预览路径；带 ramp 的 clip trim/split 仍按 P1 拒绝）
 - [x] 转场：dissolve / wipe / dipToBlack（方向/softness/curve；`transition.rs`+渲染+inspector+导出）
-- [x] 叠加层：ProRes 4444 alpha 实测合成（`alpha.rs` + integration 导出）；HEVC alpha ⚠ 本机 FFmpeg 8.1 解不出 alpha → 回退记录；画中画 transform/blend 18 种
-- [x] 标题/文字片段（模型+渲染+中文回退+描边/阴影；inspector 文本样式控件目前只读，见遗留）
+- [x] 叠加层：ProRes 4444 alpha 实测合成（`alpha.rs` + integration 导出）；HEVC alpha ✅ Wave 3 B 实测可用路径（`hevc_videotoolbox -pix_fmt ayuv` 编出 `yuva420p` 真 alpha，中心 alpha 0.498、合成 0.498/0/0.502、导出保留；`hevc_alpha_capability = Unknown`；证据 `p2/wave3-render/`）；画中画 transform/blend 18 种
+- [x] 标题/文字片段（模型+渲染+中文回退+描边/阴影；Wave 3 A inspector 文本样式可编辑（字体/字号/颜色/位置/跟踪/描边/阴影，一步撤销）；Wave 3 B 文字 shaping：`swash`+`unicode-bidi` 连字/kerning/阿拉伯连接/RTL 混排，Indic/Thai 未验证；证据 `p2/wave3-ui/`、`p2/wave3-render/`）
 - [x] 定格帧（core `freeze_frame` + 命令 + render SourceClock + 导出）
-- [~] 倒放：模型/命令/时间镜像/向后 seek 渲染已做；未做 Reverser 内存缓冲与独立性能测量（标注未验证）
-- [~] ClipEffects：模型 + IR + MCP set_effects；渲染消费未实现（mask/greenScreen/grain/hueSat/levels/dropShadow 在 API 响应中列 unsupported_effects）
+- [x] 倒放：模型/命令/时间镜像/向后 seek 渲染；Wave 3 B `ReverseStore` 有界预取缓冲（默认 128 MiB，溢出只写外盘 spill，无外盘则回退逐帧 seek），基准 470.3 ms → 67.4+27.9 ms（≈4.9×），60/60 像素一致（`p2/wave3-render/reverse_bench.log`）；局限：预览禁用预取、全部 HEVC 与 alpha 层走旧逐帧路径
+- [x] ClipEffects：模型 + IR + MCP set_effects + Wave 3 B 渲染消费 mask/greenScreen/grain/hueSat/levels/dropShadow/blend（`effects.rs` 与 compositor 接线；MCP 不再列 unsupported_effects；127→156 render 测试；证据 `p2/wave3-render/`）
 
 ## 3. 音频
 - [x] 每轨音量/静音/独奏、电平表（editroom-audio `mixer/meter` + inspector 真实读数）
 - [x] 镜像波形 + fade 曲线（linear/easeIn/easeOut/smooth，`fade.rs` 与原版 fadeGain 对齐）
-- [~] 节拍检测 + cut-to-beat 纯函数/测试已做（`beat.rs`，合成 120/90 BPM）；UI 按拍剪辑入口未接（命令/菜单未接）
+- [x] 节拍检测 + cut-to-beat：`editroom_audio::detect_beats` + `Editor::cut_to_beats` + `cutToBeat` 命令/菜单 + app backend 解码选中音频剪辑按拍切分（E2E 用 120 BPM 点击轨验证）；证据 `p2/wave3-ui/e2e.log`
 - [x] EQ 预设（RBJ 双二阶 4 段、5 预设与原版一致、~3ms 滑变；inspector 预设与测试）
 - [x] 响度归一化（BS.1770/R128；−23 LUFS 参考测 −22.993；−14 目标实测 −14.0 LUFS）
 - [x] 导出响度目标 + reframe（vertical/square/custom；ffprobe 480×854/1080×1920 与 ebur128 证据）
 - [x] Voice Isolation ⚠ 跨平台降噪/人声增强**替代**（谱减+带通+压缩/扩展；明确标注非 Apple Voice Isolation）
-- [~] ducking（A1 下压、可听性判断）已做并有测试；AudioScrubber 引擎已做（`scrub.rs`），UI Audio Scrubbing 未接（明确未实现）
+- [x] ducking（A1 下压、可听性判断）已做并有测试；AudioScrubber 引擎 + Wave 3 A UI（`app.audioScrubbing` 设置开关热加载、拖动播放头走 `editroom_audio::scrub` + cpal 输出、无设备优雅降级、40 ms 节流、关闭时关流；**可听性未耳听验证**）
 
 ## 4. 编辑能力补全（原版 `EditorModel.swift`、`commands`）
 - [x] move_clips（core `ops.rs` + 命令 + UI 拖动/吸附/链接组/undo；测试）
@@ -55,16 +55,16 @@
 - [x] detach audio（core + 命令 + UI）
 - [x] freeze frame（core + 命令 + UI）
 - [x] duplicate（core + 命令 + UI）
-- [x] Add Text（core + 命令 + UI；文本样式编辑只读，见 §10）
-- [x] 58 条命令表全接通（49 ShortcutAction + 9 菜单项）；tabs 为单工程明确 no-op
+- [x] Add Text（core + 命令 + UI；Wave 3 A 文本样式与几何变换控件可编辑，走公开 setter + 单步撤销）
+- [x] 59 条命令表全接通（49 ShortcutAction + 9 菜单项 + `cutToBeat`）；Wave 3 A 多标签页（每标签独立 Editor session/undo/播放，切换不丢状态，离场暂停+停 scrub，保存续作绑定标签）
 - [x] relink + offline 即时刷新 + 媒体库 Relink 入口
 - [x] 所有编辑一步撤销语义 + 回归测试
 
 ## 5. 媒体与格式 / 性能
 - [x] 格式矩阵 7/7（MXF MPEG2/DNxHD、MKV、WebM、AVI、MOV）：probe/缩略图/导出；证据 p2/analysis/format-matrix.log（注：导出目标仅 H.264/AAC mp4/mkv/webm/mov）
 - [x] 400 片段压测（snapshot ~46µs、hit_test ~3.6µs、编辑 ~1.5ms、内存 +10.8MiB；p2/analysis/stress.log，受并行负载）
-- [x] 内容搜索框架 + 可选本地 tagger（CLI/loopback HTTP 契约、假 CLI 测试）+ 降级关键词/元数据/转写搜索 + UI degraded 标注；未用真实 ONNX/CLIP 模型运行
-- [x] 转写框架（whisper.cpp/ctranslate2/openai-whisper CLI 探测、JSON/SRT/VTT 解析、缓存失效、假 CLI 测试）；未装真实模型运行
+- [x] 内容搜索框架 + 可选本地 tagger + 降级关键词/元数据/转写搜索 + UI degraded 标注；Wave 3 D 真实 CLIP ONNX（Xenova/clip-vit-base-patch32 量化 150 MB，外盘不入库）经 `analysis.taggerCmd/taggerArgs` 实跑打标与搜索（`coast.jpg`→ocean 0.29、`slideshow.mp4`→mountain 0.63、搜索 `beach/mountain/sunset/red` 命中；38 固定 prompt、非校准、未评准确率；`taggerUrl` 未实跑；App 搜索面板 tagger 仍硬编码 unavailable）；证据 `p2/wave3-analysis/`
+- [x] 转写框架 + Wave 3 D 真实 whisper.cpp 1.9.6-dev 实跑（外盘 base.en/small）：英文 WER 0.0444/0.0222、中文 CER 0.0000（59 字母数字字符，标点差异未计入）；cold 0.84–1.94 s、RTF 0.0509–0.0917、warm ~0.1 ms、RSS 342–851 MiB；视频先抽 16 kHz 单声道 WAV；中文 ASCII 标点并入前词且跨标点可搜；6 个降级场景 exit 0；证据 `p2/wave3-analysis/`（仅 whisper.cpp flavor / 2 模型 / 单次运行波动 ±30–50%；ctranslate2/openai-whisper 仅单测）
 - [x] 转写搜索 + Captions 模型/CaptionLayout/渲染 API/命令；UI 字幕编辑有限
 
 ## 6. Magic AI（原版 `Magic/`）
@@ -76,9 +76,9 @@
 ## 7. MCP 服务器（原版 `MCP/`）
 - [x] 127.0.0.1 HTTP + stdio 桥、Host/Origin/超时/上限/会话校验（`editroom-mcp`）
 - [x] 77 工具定义（含原版 schema 修正 + 13 个补全工具；原版 45/45 全部接通；7 个 ◐ 受限项补完，限制项见 p2/mcp/REPORT §10）
-- [x] `download_media` 受设置键 `mcp.allowDownload` 门控（文件设置热加载，无 env 开关）；`analyze_media`/`get_transcript`/`search_media` 走 `editroom-analysis` + `analysis.*` 设置并降级
+- [x] `download_media` 受设置键 `mcp.allowDownload` 门控（文件设置热加载，无 env 开关；**MCP 客户端不可自行打开**，`set_setting` 只允许 `mcp.port`）；重定向逐跳校验（仅 https 或 loopback http，拒私有/链路本地/ULA/CGNAT 等，≤5 跳）；`Sources.txt` 拒符号链接；`analyze_media`/`get_transcript`/`search_media` 走 `editroom-analysis` + `analysis.*` 设置并降级
 - [x] `export` 走合成导出（`ComposedExportOptions`）并支持原版导出选项（shape/height/range_only/loudness/include_audio/reframe/wait + WAV 音频）
-- [x] `scripts/mcp-smoke.sh/.py` **323 checks PASS**（p2/mcp/mcp.log 脱敏）；lib/integration tests 64 个
+- [x] `scripts/mcp-smoke.sh/.py` **336 checks PASS**（p2/mcp/mcp.log 脱敏）；lib/integration tests 75 个（lib 61 + flow 1 + http 9 + stdio 4）
 - [x] 长工程导出内存实验（p2/wave3-mcp-export/REPORT.md）：1 h 视频多轨受控（+1.2 MiB）；音频混音随 PCM 线性增长（1 h 双轨外推 ~7.8 GiB，已知技术债）
 
 ## 8. 跨平台与打包
@@ -88,26 +88,31 @@
 - [x] macOS DMG 脚本实跑（6.6MB ad-hoc，包内 headless 导出冒烟通过）；Linux/Windows 脚本与配方（Linux 缺系统库未产出）
 
 ## 9. 交互 E2E 自动化与播放指标
-- [x] 脚本驱动窗口（`--script` 指令：key/command/click/drag-edge/... 走真实 Workspace 逻辑）：89 步 E2E（trim/move/⌘K split/undo/redo/调色+look/dissolve/text/Magic/marker/save/open/导出/range/sticky/搜索）exit 0，证据 `docs/evidence/p2/e2e/` 与 `docs/E2E.md`
+- [x] 脚本驱动窗口（`--script` 指令：key/command/click/drag-edge/... 走真实 Workspace 逻辑）：89 步 E2E（trim/move/⌘K split/undo/redo/调色+look/dissolve/text/Magic/marker/save/open/导出/range/sticky/搜索）exit 0，证据 `docs/evidence/p2/e2e/` 与 `docs/E2E.md`；Wave 3 A 新增 `scripts/e2e-wave3.sh` 206 步（Settings 写文件+外部热加载、文本/几何控件、滑杆/色轮、转场控件、`.cube` 3D/1D/无效+LUT 导出像素、导出取消、cut-to-beat、relink、多标签、scrub 开关）8 张离屏截图 `docs/evidence/p2/wave3-ui/`（HEAD f67e3c6、uncommitted 0、stdout 0 字节）
 - [x] 播放质量（`scripts/playback-metrics.sh`，player_bench 10s×4 组）：1080p software 240 shown/1 late/p50 0.66ms/p95 2.42ms/1 underrun(cpu 34.4%)；1080p videotoolbox 240/3/5.19/9.15/1(14.4%)；720p software 301/0/0.47/1.18/0；720p videotoolbox 301/2/0.74/1.19/0；`silent:true` 墙钟口径、含启动 lead-in（`docs/evidence/p2/e2e/playback.{log,json}`）
 - [~] 解锁后 `screencapture -x` / `capture-window.sh` 成功（`docs/evidence/p2/e2e/editroom-app-screencapture.png`，抓的是 `--demo` 对齐壳窗口）；真实 editor 窗口上屏截屏、可听设备时钟下的音画同步与真上屏 present 帧率未测（已注明）；2026-12-18 21:36 复测会话仍锁屏（`screencapture -x` 全黑 2940×1912，记录 `wave3-platform/onscreen-probe-locked.log`），阻塞项保留
 
-## 10. 最终遗留矩阵（完整复刻后仍存在，均已在各 REPORT/REVIEW-P2 记录）
+## 10. 最终遗留矩阵（Wave 3 合并后仍存在，均已在各 REPORT/REVIEW-P3 记录）
+
 | 项 | 现状 | 说明/回退 |
 | --- | --- | --- |
-| 文本样式 / 几何变换 inspector 控件 | 只读 | `editroom-editor` 缺 set_text_style/set_transform 公开 setter；模型/渲染/导出/MCP 已支持 |
-| ClipEffects 渲染（mask/greenScreen/grain/hueSat/levels/dropShadow） | 仅模型+IR+MCP | render 不消费；MCP 响应列 `unsupported_effects` |
-| HDR / Log 源色彩管理、倒放内存 Reverser、HEVC alpha | 未实现 / 回退 | SDR 处理；倒放向后 seek；HEVC alpha 本机 FFmpeg 解不出→不透明回退 |
-| Audio Scrubbing UI / 按拍剪辑 UI / 多标签页 | 未接 UI | 引擎/纯函数/命令表已有；单工程明确 no-op |
-| 真实 whisper/CLIP 模型 | 未运行 | 框架+假 CLI/loopback HTTP 契约+降级已验证；模型不入库 |
-| 跨平台 | Linux 容器已验证 build/fmt/clippy/clippy-evidence 与 Xvfb 渲染；测试 999/1000（推算，未重跑整轮：run14 998/1000，kerning 测试修复后 host 与 Linux 容器 `editroom-render --lib` 156/156；唯一余项为 virtiofs 大小写不敏感挂载属性，容器 ext4 单测通过）；smoke 受 GPUI `render_to_image` 限制；Windows 仅交叉检查（未实机验证） | 见 `docs/PLATFORM.md` §1.5/§2.4；DMG ad-hoc 未公证 |
-| 解锁真上屏/可听设备音画同步 | 部分 | `--demo` 壳窗口 screencapture 已拿；真实 editor 窗口与可听设备同步未测 |
+| 真窗口上屏截屏 / present 帧率 / 可听设备音画同步 | 未测（阻塞） | 21:36 复测仍锁屏（`screencapture` 全黑，`p2/wave3-platform/onscreen-probe-locked.*`）；界面证据为离屏 `render_to_image`；需解锁 + Screen Recording 权限后重跑 `scripts/onscreen-capture.sh` 与 spike 测量 |
+| Audio Scrubbing 可听性 | 未耳听验证 | 输出流打开 + snippet 构建/播放已验证，40 ms 节流；无设备优雅静音并记一次 stderr |
+| `app.theme` 切换 | 值可读写/校验，调色板未实现 | `system/light/dark/grey/amber` 接受但单一配色 |
+| 导出面板裁剪中心（reframe centre） | app 固定 (0.5,0.5) | issue 7；`ExportSettings.reframe` 路径已支持 |
+| HDR / Log 源色彩管理 | 部分 | HLG/PQ→Rec.709 拟合 tone-map + 显式 `other.sourceColor`；HDR 工程输出不支持；Apple Log 明确不支持（ffprobe 无 log side data，记录 note 直通）；Indic/Thai shaping 未验证 |
+| 倒放缓冲覆盖范围 | 部分 | 预览禁用预取（逐帧解码）；全部 HEVC 与 alpha 层走旧逐帧路径；spill 目录探测 macOS 取向；基准单夹具 |
+| 长工程多轨音频导出内存 | 风险（已知技术债） | 视频路径内存受控（1h 3 轨 +1.2 MiB）；音频混音 PCM 线性增长，1h 双轨外推 ~7.8 GiB 未实跑（`p2/wave3-mcp-export/REPORT.md`） |
+| MCP 导出/下载限制 | 部分 | 仅 H.264 编码器（HEVC 拒绝，不链接 GPL）；`quality` 不生效（`not_applied` 回显）；`format:"audio"` 同步且拒 `wait:false`；DNS 重绑定窗口；Windows `Sources.txt` 无 `O_NOFOLLOW`；真实外网 https 未实测 |
+| 真实模型覆盖 | 部分 | 仅 whisper.cpp flavor + base.en/small 两模型、单次运行 cold 波动 ±30–50%；CLIP 固定 38 标签、非校准、未评准确率、`taggerUrl` 未实跑；App 搜索面板 tagger 硬编码 unavailable；抽音频 4h 上限无墙钟超时 |
+| 跨平台 | Linux 容器已验证（部分）| build/fmt/clippy/clippy-evidence + Xvfb 渲染通过；测试 999/1000（推算；唯一余项 virtiofs 大小写不敏感，ext4 单测通过）；`smoke.sh` 受 GPUI `render_to_image` 限制；`package-linux.sh`/AppImage/Wayland/Xvfb E2E 未跑；**Windows 未实机验证**（仅交叉检查；`spikes/a-video-to-gpui` libc::rusage、`locate_ffmpeg` 无 `.exe` 等静态发现） |
+| 小项（issue 8） | 待办 | scrub cpal error 回调限频；`SetLut` 无 `.cube` 后缀与 inspector 识别不一致；`TextSize` 滑块 12..600 显示上限；`SETTINGS.md` MCP 描述细节可恢复 |
 
 ## 11. 已知不可移植 / 降级（明确标注）
 | 原版能力 | 状态 | 回退 |
 | --- | --- | --- |
-| Vision 场景标签/人脸/美学 | ⚠ | 本地可选模型/CLI；无模型仅关键词/元数据搜索并 UI 标注 |
-| Apple Speech 转写 | ⚠ | whisper.cpp 兼容 CLI；缺失时禁用并标注 |
+| Vision 场景标签/人脸/美学 | ⚠ | 本地可选 CLIP ONNX/CLI（Wave 3 D 实跑）；无模型仅关键词/元数据/转写搜索并标注；人脸/美学未移植 |
+| Apple Speech 转写 | ⚠ | whisper.cpp 兼容 CLI（Wave 3 D 真实运行 base.en/small）；缺失时禁用并标注；其它 flavor 仅单测 |
 | Voice Isolation | ⚠ | 跨平台降噪替代；标注为替代品 |
 | FoundationModels 本地 Magic | ⚠ | 规则规划器 + 可选本地 LLM 端点；Apple 模式仅 macOS feature-gate |
 | MetalFX 超分 | ⚠ | Lanczos/双三次 |
@@ -144,3 +149,18 @@
 | E 平台与真上屏 | colima 一次性 Linux（外盘）跑 build/test/Xvfb smoke；Windows 交叉检查与打包脚本；真实 editor 窗口上屏截屏、present 帧率、可听设备音画同步 | colima 首启需虚拟化权限与外盘 `COLIMA_HOME`；Lima `siptest` 不动；Windows 无真机；可听设备同步会短暂出声 | 镜像/数据全落外盘、用完清理；Windows 标「未在实机验证」 | Windows 真机验证需 Owner 提供机器（本路只做交叉检查） |
 
 并行与资源：A/B/C 各 `-j 2`；**全 workspace 构建/门禁**（会编 GPUI）用 `/Volumes/DataExt/tmp/wave3-heavy.lock`（mkdir 互斥）串行错开；colima VM 限 4 vCPU / 6 GB；门禁运行期间该路不改树、不起旁路编译。
+
+
+### Wave 3 收尾结果（2026-12-18，全部合并入 main）
+
+| 路 | 合并提交 | 完成内容 | 证据目录 | 独立评审 |
+| --- | --- | --- | --- | --- |
+| settings-base + 迁移 | `f00d2a0` `65b49f4` `d8b6a48` `88270ea` | `editroom-settings` 25 键（原子写/热加载/校验）；magic/analysis/MCP 行为开关全部文件式（无 env 开关）；`get_settings`/`set_setting` | `docs/SETTINGS.md`、`crates/editroom-settings` | 配额中断期间单会话复核并合并 |
+| D 真实模型分析 | `6de223e` | whisper.cpp base.en/small 真实转写（WER 0.0444/0.0222、zh CER 0.0000）；CLIP ONNX 真实打标/搜索；6 降级场景；CJK 标点/搜索修复 | `docs/evidence/p2/wave3-analysis/` | ACCEPT（P1×2 修复后） |
+| B 渲染缺口 | `3abc2fa` | ClipEffects 渲染；文字 shaping（swash/bidi）；cover 画布 reframe；Reverser 有界缓冲+外盘 spill；HEVC alpha 实测；HLG/PQ→Rec.709 | `docs/evidence/p2/wave3-render/` | ACCEPT（P1×4 修复后） |
+| C MCP 与导出 | `53f7037` | 13 新工具 + 7 受限项（77 定义，45/45 原版工具）；`download_media` settings 闸门+重定向 SSRF 防护；合成导出选项；长工程内存；smoke 336 checks | `docs/evidence/p2/mcp/`、`p2/wave3-mcp-export/` | ACCEPT（P1×2 修复后） |
+| A 界面与编辑器 | `d009251` | Settings 面板 25 键+热加载；检查器文本/几何可编辑；`.cube` LUT UI；Audio Scrubbing；多标签；Magic provider 行；E2E 206 步+8 截图 | `docs/evidence/p2/wave3-ui/` | ACCEPT（P1×2 修复后） |
+| E 平台与真上屏 | `72150a4` | colima Linux build/test/clippy/clippy-evidence/Xvfb 截图；Linux `kill --` 修复；Windows 交叉检查；锁屏探测如实记录 | `docs/evidence/p2/wave3-platform/` | ACCEPT（P1×1+3 P2 修复后） |
+| 最终门禁 | 见 `docs/evidence/p2/wave3-final-gates/` | 干净 main `scripts/gates.sh` 10 项全 0；GATES GREEN | `docs/evidence/p2/wave3-final-gates/summary.txt` | Leader 复跑 |
+
+未完成/阻塞项（不写成已做）：真窗口上屏截屏/present 帧率/可听设备音画同步（锁屏阻塞）；Windows 实机验证；Linux `smoke.sh`（GPUI 未实现 `render_to_image`）；`package-linux.sh`/AppImage；长工程 1h 多轨音频导出实跑；见 §10 与 `docs/REVIEW-P3.md`。

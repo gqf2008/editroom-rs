@@ -12,3 +12,7 @@
 | 5 | P1 开工前按顺序做四项前置：上屏补测（第 1 条）→ 延迟校准（第 3 条）→ 硬解 spike → 时间线画布 spike；片源换成 ≥ 60 s 不循环的 | `docs/ARCHITECTURE.md` §6；评审 D-7 | 四项各有入库的实测数字，之后才锁 P1 的数字验收 | 待办 |
 | 6 | P1 播放器：帧缓冲池化；流中途色域变化时重建 swscale | `docs/ARCHITECTURE.md` §4.3、§9 R6；评审 A-8、C-3 | 播放器运行期间稳定状态下没有每帧的缓冲分配；色域变化的片源颜色正确 | 待办（P1 设计项） |
 | 7 | app 导出面板缺少裁剪中心（reframe centre）输入与对应的预览叠加层；当前 app 合成导出固定用中心 (0.5, 0.5) | Wave 3 评审 P2-12；`editroom-app/backend/export_composed.rs` | 导出面板可设 `reframe` 中心并在预览里显示裁剪框；`ExportRequest` 带上中心并传给 `RenderSpec::reframe`；E2E 覆盖 | 待办 |
+| 8 | A 路收尾小项：scrub cpal error 回调限频（只记一次）；`SetLut` 无 `.cube` 后缀与 inspector 只识别 `*.cube` 不一致（统一之一）；`TextSize` 滑块 12..600 与编辑器范围 1..4096 的显示上限；`SETTINGS.md` MCP/download 描述细节可恢复 | `docs/REVIEW-P3.md`（A 小节） | 四项各有小修+测试/文档同步；门禁绿 | 待办 |
+| 9 | 长工程多轨音频导出 PCM 内存线性增长：1h 双轨外推 ~7.8 GiB（未实跑）；导出 WAV 仅在 MCP 同步路径 | `docs/evidence/p2/wave3-mcp-export/REPORT.md` | 流式/分块混音或明确内存上限与分块导出，1h 双轨实测峰值受控（如 <512 MiB） | 待办（已知技术债） |
+| 10 | 真实上屏测量：真实 editor 窗口 screencapture、真上屏 present 帧率、可听设备时钟下音画同步（21:36 仍锁屏；需 Screen Recording 权限） | Wave 3 E；`docs/evidence/p2/wave3-platform/REPORT.md` | 未锁屏且有权限时 `scripts/onscreen-capture.sh` 产出真实窗口图；spike realtime/max/upload 与 live/音画同步数字入库 | 待办（需解锁会话 + 权限） |
+| 11 | Linux 平台收尾：`scripts/smoke.sh` 在 Linux 失败（GPUI 0.3.0 未实现 `render_to_image`）；`package-linux.sh`/AppImage、Wayland、Xvfb 下 E2E、合并后完整 8 门禁 Linux 重跑未做；Windows 实机验证（`spikes/a-video-to-gpui` libc::rusage、`locate_ffmpeg` 无 `.exe`、`$HOME` 路径、非 Unix 进程组） | Wave 3 E；`docs/PLATFORM.md` §1.5/§2.4 | Xvfb 抓图路径替代/实现 Linux 截图；Linux 打包与 Wayland/E2E 验证；Windows 真机或交叉编译全 workspace | 待办 |
