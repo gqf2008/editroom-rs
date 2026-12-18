@@ -1,0 +1,13 @@
+# editroom-render 1080p compositor benchmark
+# date: 2026-12-18 14:57:39 +0800
+# machine: Apple M4, macOS 27.2.1, 10 cores, rustc 1.100.0 (0ef1bc386 2026-11-09)
+# load at start: 31.80 41.13 37.16
+# command: /usr/bin/time -l <release>/examples/render_bench 30
+# scope: render_frame only with in-memory provider cloning a cached 1920x1080 BGRA source frame per request; excludes file decoding, audio, H.264 encoding and display; 5 warm-up frames per case excluded; single-threaded; concurrent compile load on this machine is noted above (see load average).
+RESULT_JSON {"machine":"macos aarch64 | Apple M4","profile":"release","resolution":"1920x1080","scope":"render_frame only; in-memory provider clones cached source frames; excludes decode/encode/display","cases":[{"case":"single_1080p_graded","frames":30,"mean_ms":176.41,"median_ms":173.73,"p95_ms":285.78,"min_ms":101.06,"max_ms":327.76,"effective_fps":5.7},{"case":"three_layer_graded_pip_text","frames":30,"mean_ms":322.09,"median_ms":255.66,"p95_ms":1024.33,"min_ms":126.31,"max_ms":1101.59,"effective_fps":3.1}]}
+       19.92 real         7.11 user         0.65 sys
+           247988224  maximum resident set size
+
+# second run (same command, load at start: 28.97 39.14 36.63)
+RESULT_JSON {"machine":"macos aarch64 | Apple M4","profile":"release","resolution":"1920x1080","scope":"render_frame only; in-memory provider clones cached source frames; excludes decode/encode/display","cases":[{"case":"single_1080p_graded","frames":30,"mean_ms":218.10,"median_ms":198.70,"p95_ms":387.89,"min_ms":88.51,"max_ms":420.00,"effective_fps":4.6},{"case":"three_layer_graded_pip_text","frames":30,"mean_ms":130.52,"median_ms":128.45,"p95_ms":157.42,"min_ms":109.02,"max_ms":175.96,"effective_fps":7.7}]}
+       12.59 real         7.22 user         0.20 sys

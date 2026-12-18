@@ -8,6 +8,7 @@ members = [
     "crates/editroom-project",
     "crates/editroom-analysis",
     "crates/editroom-audio",
+    "crates/editroom-render",
     "spikes/a-video-to-gpui",
     "spikes/b-audio-sync",
 ]

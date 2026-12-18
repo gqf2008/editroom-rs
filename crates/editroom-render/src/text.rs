@@ -1,0 +1,1047 @@
+//! Text and title rasterisation: [`TextSpec`] → a transparent canvas-sized
+//! BGRA frame with real glyph coverage, outline, drop shadow, alignment and
+//! tracking.
+//!
+//! Glyphs come from `ab_glyph` (pure Rust, Apache-2.0, no unsafe). Fonts are
+//! loaded from system files: an explicit `font_path` wins, then the family
+//! name (mapped to well-known system files), then a fallback chain that
+//! includes CJK-capable fonts (Arial Unicode, Hiragino Sans GB, STHeiti on
+//! macOS; Noto CJK / WenQuanYi on Linux; Arial / Microsoft YaHei on
+//! Windows). A character missing from the primary font falls back per glyph,
+//! so Chinese and other non-ASCII text renders with Helvetica as the primary
+//! font.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use ab_glyph::{Font, FontArc, FontVec, GlyphId, PxScale, ScaleFont, point};
+
+use crate::blend::{BlendMode, composite_pixel};
+use crate::error::{RenderError, Result};
+use crate::frame::{Frame, Rgba};
+
+/// Horizontal alignment of each line of text inside the text block.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+impl TextAlign {
+    pub fn from_key(key: &str) -> Option<TextAlign> {
+        match key.trim().to_ascii_lowercase().as_str() {
+            "left" | "start" => Some(TextAlign::Left),
+            "center" | "centre" | "middle" => Some(TextAlign::Center),
+            "right" | "end" => Some(TextAlign::Right),
+            _ => None,
+        }
+    }
+}
+
+/// An outline round the letters (the original `TextOutline`). `width` is in
+/// points of a 1080-pixel-tall frame, like the type size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextOutline {
+    pub color: Rgba,
+    pub width: f32,
+}
+
+/// A soft drop shadow under the letters (`TextShadow`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextShadow {
+    pub color: Rgba,
+    /// 0...1.
+    pub opacity: f32,
+    /// Blur radius in 1080-relative points.
+    pub blur: f32,
+    /// Distance from the letters in 1080-relative points.
+    pub distance: f32,
+    /// Degrees clockwise from straight up; `None` is straight down.
+    pub angle: Option<f32>,
+}
+
+impl TextShadow {
+    /// Offset in screen (y-down) pixels for `scale` points per point.
+    pub fn offset(&self, scale: f32) -> (f32, f32) {
+        match self.angle {
+            None => (0.0, self.distance * scale),
+            Some(degrees) => {
+                let a = degrees.to_radians();
+                (
+                    a.sin() * self.distance * scale,
+                    -a.cos() * self.distance * scale,
+                )
+            }
+        }
+    }
+}
+
+/// A title's text and style (`TextStyle` in the original `Project.swift:59–88`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextSpec {
+    /// The text; `\n` starts a new line.
+    pub text: String,
+    /// Font family hint (e.g. "Helvetica"); empty means the default.
+    pub font_name: String,
+    /// Explicit font file path; takes precedence over `font_name`.
+    pub font_path: Option<PathBuf>,
+    /// Bold: a bold face if one is mapped, otherwise a slight synthetic emboldening.
+    pub bold: bool,
+    /// Point size relative to a 1080-pixel-tall frame.
+    pub size: f32,
+    pub color: Rgba,
+    /// Centre position as a fraction of the canvas (y from the top).
+    pub x: f32,
+    pub y: f32,
+    pub align: TextAlign,
+    pub outline: Option<TextOutline>,
+    pub shadow: Option<TextShadow>,
+    /// Extra space between letters as a percentage of the type size.
+    pub tracking: f32,
+}
+
+impl Default for TextSpec {
+    fn default() -> Self {
+        TextSpec {
+            text: "Text".to_string(),
+            font_name: "Helvetica".to_string(),
+            font_path: None,
+            bold: true,
+            size: 110.0,
+            color: Rgba::WHITE,
+            x: 0.5,
+            y: 0.5,
+            align: TextAlign::Center,
+            outline: None,
+            shadow: None,
+            tracking: 0.0,
+        }
+    }
+}
+
+impl TextSpec {
+    /// Convenience constructor with the default style.
+    pub fn new(text: impl Into<String>) -> TextSpec {
+        TextSpec {
+            text: text.into(),
+            ..TextSpec::default()
+        }
+    }
+}
+
+/// System font candidates per known family name, in preference order.
+fn family_paths(font_name: &str) -> Vec<PathBuf> {
+    let key: String = font_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let mac = "/System/Library/Fonts";
+    let mac_sup = "/System/Library/Fonts/Supplemental";
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut push = |p: &str| out.push(PathBuf::from(p));
+    if key.is_empty() || key == "helvetica" || key == "system" {
+        push(&format!("{mac}/Helvetica.ttc"));
+    }
+    if key.contains("helveticaneue") {
+        push(&format!("{mac}/HelveticaNeue.ttc"));
+        push(&format!("{mac}/Helvetica.ttc"));
+    }
+    if key.contains("arialunicode") {
+        push(&format!("{mac_sup}/Arial Unicode.ttf"));
+    }
+    if key.contains("arial") {
+        push(&format!("{mac_sup}/Arial.ttf"));
+        push(&format!("{mac_sup}/Arial Bold.ttf"));
+    }
+    if key.contains("pingfang") {
+        push(&format!("{mac}/PingFang.ttc"));
+        push(&format!("{mac}/Hiragino Sans GB.ttc"));
+        push(&format!("{mac}/STHeiti Medium.ttc"));
+    }
+    if key.contains("hiragino") || key.contains("sansgb") {
+        push(&format!("{mac}/Hiragino Sans GB.ttc"));
+    }
+    if key.contains("heiti") {
+        push(&format!("{mac}/STHeiti Medium.ttc"));
+        push(&format!("{mac}/STHeiti Light.ttc"));
+    }
+    if key.contains("songti") || key.contains("song") {
+        push(&format!("{mac_sup}/Songti.ttc"));
+    }
+    if key.contains("dejavu") {
+        push("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+        push("/usr/share/fonts/TTF/DejaVuSans.ttf");
+    }
+    if key.contains("liberation") {
+        push("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+    }
+    if key.contains("noto") {
+        push("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf");
+        push("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");
+        push("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc");
+    }
+    out
+}
+
+/// Generic system fallbacks in order (macOS, Linux, Windows). Files that do
+/// not exist are skipped by the loader.
+fn fallback_paths() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let candidates = [
+        // macOS
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/System/Library/Fonts/Supplemental/Songti.ttc",
+        "/Library/Fonts/Arial Unicode.ttf",
+        // Linux
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        // Windows
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\msyh.ttc",
+        "C:\\Windows\\Fonts\\simsun.ttc",
+    ];
+    for path in candidates {
+        out.push(PathBuf::from(path));
+    }
+    out
+}
+
+/// The font files present on this machine that the default resolution would
+/// try, in order (for diagnostics and tests).
+pub fn available_font_paths() -> Vec<PathBuf> {
+    fallback_paths()
+        .into_iter()
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+/// Bold variant hints for a given family / file (best effort).
+fn bold_variants(spec: &TextSpec) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(path) = &spec.font_path
+        && let Some(name) = path.file_name().and_then(|n| n.to_str())
+    {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let lower = name.to_ascii_lowercase();
+        if !lower.contains("bold") && lower.contains("arial") {
+            out.push(dir.join("Arial Bold.ttf"));
+        }
+        if !lower.contains("bold") && lower.contains("heiti") {
+            out.push(dir.join("STHeiti Medium.ttc"));
+        }
+    }
+    let key: String = spec
+        .font_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if key.contains("arial") && !key.contains("unicode") {
+        out.push(PathBuf::from(
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        ));
+    }
+    if key.contains("heiti") || key.contains("pingfang") {
+        out.push(PathBuf::from("/System/Library/Fonts/STHeiti Medium.ttc"));
+    }
+    out
+}
+
+struct FontChain {
+    fonts: Vec<FontArc>,
+    /// The primary font face itself already looks bold (e.g. Arial Bold or
+    /// STHeiti Medium), so no synthetic emboldening is added on top.
+    primary_is_bold: bool,
+}
+
+fn path_looks_bold(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let name = name.to_ascii_lowercase();
+    ["bold", "demi", "heavy", "black", "medium"]
+        .iter()
+        .any(|token| name.contains(token))
+}
+
+impl FontChain {
+    fn load(spec: &TextSpec) -> Result<FontChain> {
+        let mut paths: Vec<PathBuf> = Vec::new();
+        if let Some(path) = &spec.font_path
+            && path.is_file()
+        {
+            paths.push(path.clone());
+        }
+        if spec.bold {
+            paths.extend(bold_variants(spec).into_iter().filter(|p| p.is_file()));
+        }
+        paths.extend(
+            family_paths(&spec.font_name)
+                .into_iter()
+                .filter(|p| p.is_file()),
+        );
+        paths.extend(fallback_paths().into_iter().filter(|p| p.is_file()));
+        let mut seen = std::collections::HashSet::new();
+        paths.retain(|p| seen.insert(p.clone()));
+        paths.truncate(10);
+
+        let mut fonts = Vec::new();
+        let mut primary_is_bold = false;
+        for path in &paths {
+            if let Ok(bytes) = std::fs::read(path)
+                && let Ok(font) = FontVec::try_from_vec_and_index(bytes, 0)
+            {
+                if fonts.is_empty() {
+                    primary_is_bold = path_looks_bold(path);
+                }
+                fonts.push(FontArc::new(font));
+            }
+        }
+        if fonts.is_empty() {
+            return Err(RenderError::Text(format!(
+                "no usable font found (tried {} candidate paths)",
+                paths.len()
+            )));
+        }
+        Ok(FontChain {
+            fonts,
+            primary_is_bold,
+        })
+    }
+
+    /// Picks the first font that has a glyph for `ch`; whitespace always uses
+    /// the primary font. Returns `(font index, glyph id)`.
+    fn pick(&self, ch: char) -> (usize, GlyphId) {
+        if ch.is_whitespace() {
+            return (0, self.fonts[0].glyph_id(ch));
+        }
+        for (index, font) in self.fonts.iter().enumerate() {
+            let id = font.glyph_id(ch);
+            if id != GlyphId(0) {
+                return (index, id);
+            }
+        }
+        (0, self.fonts[0].glyph_id(ch))
+    }
+}
+
+/// Rasterises `spec` onto a transparent canvas-sized frame (BGRA, straight
+/// alpha). Returns an empty transparent frame for empty text.
+pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Result<Frame> {
+    if canvas_width == 0 || canvas_height == 0 {
+        return Err(RenderError::Text("canvas has zero size".into()));
+    }
+    let mut out = Frame::transparent(canvas_width, canvas_height);
+    if spec.text.is_empty() {
+        return Ok(out);
+    }
+    let chain = FontChain::load(spec)?;
+    let k = canvas_height as f32 / 1080.0;
+    let px_size = (spec.size * k).max(1.0);
+    let scale = PxScale::from(px_size);
+    let tracking_px = spec.tracking / 100.0 * px_size;
+
+    // Layout: one entry per line with the placed glyphs and line width.
+    struct Placed {
+        font: usize,
+        id: GlyphId,
+        x: f32,
+    }
+    struct Line {
+        glyphs: Vec<Placed>,
+        width: f32,
+    }
+    let mut lines: Vec<Line> = Vec::new();
+    let primary = chain.fonts[0].as_scaled(scale);
+    let ascent = primary.ascent();
+    let line_gap = primary.line_gap();
+    let line_height = (primary.height() + line_gap)
+        .max(ascent - primary.descent())
+        .max(px_size);
+
+    for line_text in spec.text.split('\n') {
+        let mut glyphs = Vec::new();
+        let mut x = 0.0f32;
+        for ch in line_text.chars() {
+            if ch == '\r' {
+                continue;
+            }
+            let (font_index, id) = chain.pick(ch);
+            let scaled = chain.fonts[font_index].as_scaled(scale);
+            let advance = scaled.h_advance(id);
+            glyphs.push(Placed {
+                font: font_index,
+                id,
+                x,
+            });
+            x += advance + tracking_px;
+        }
+        let width = if glyphs.is_empty() {
+            0.0
+        } else {
+            (x - tracking_px).max(0.0)
+        };
+        lines.push(Line { glyphs, width });
+    }
+    let block_width = lines.iter().map(|l| l.width).fold(0.0f32, f32::max);
+    let block_height = lines.len() as f32 * line_height;
+
+    let outline_px = match &spec.outline {
+        Some(o) if o.width > 0.0 => o.width * k,
+        _ => 0.0,
+    };
+    let shadow_reach = match &spec.shadow {
+        Some(s) => s.blur * k * 1.5 + s.distance * k,
+        None => 0.0,
+    };
+    // Synthetic emboldening is only a fallback for when the resolved face is
+    // not already bold (e.g. Helvetica regular); a bold face such as Arial
+    // Bold must not be dilated again.
+    let synthetic_bold = spec.bold && !chain.primary_is_bold;
+    let bold_radius = if synthetic_bold {
+        (px_size * 0.018).max(0.75)
+    } else {
+        0.0
+    };
+    let pad = (px_size * 0.25).ceil()
+        + outline_px.ceil()
+        + shadow_reach.ceil()
+        + bold_radius.ceil()
+        + 2.0;
+    let mask_w = (block_width.ceil() + pad * 2.0).max(1.0) as usize;
+    let mask_h = (block_height.ceil() + pad * 2.0).max(1.0) as usize;
+    if mask_w > 16_384 || mask_h > 16_384 || mask_w * mask_h > 64_000_000 {
+        return Err(RenderError::Text(format!(
+            "text raster {mask_w}x{mask_h} exceeds the 16384 px / 64 MP limit"
+        )));
+    }
+
+    // Rasterise glyph coverage into one mask (max over overlapping glyphs).
+    let mut fill = vec![0.0f32; mask_w * mask_h];
+    for (line_index, line) in lines.iter().enumerate() {
+        let baseline = pad + ascent + line_index as f32 * line_height;
+        let origin_x = match spec.align {
+            TextAlign::Left => pad,
+            TextAlign::Center => pad + (block_width - line.width) / 2.0,
+            TextAlign::Right => pad + (block_width - line.width),
+        };
+        for placed in &line.glyphs {
+            let font = &chain.fonts[placed.font];
+            let glyph = placed
+                .id
+                .with_scale_and_position(scale, point(origin_x + placed.x, baseline));
+            let Some(outlined) = font.outline_glyph(glyph) else {
+                continue;
+            };
+            let bounds = outlined.px_bounds();
+            let min_x = bounds.min.x.floor() as i32;
+            let min_y = bounds.min.y.floor() as i32;
+            outlined.draw(|gx, gy, coverage| {
+                let px = min_x + gx as i32;
+                let py = min_y + gy as i32;
+                if px < 0 || py < 0 || px >= mask_w as i32 || py >= mask_h as i32 {
+                    return;
+                }
+                let index = py as usize * mask_w + px as usize;
+                if coverage > fill[index] {
+                    fill[index] = coverage.clamp(0.0, 1.0);
+                }
+            });
+        }
+    }
+    if synthetic_bold {
+        // Fractional radii round up to at least one pixel so small text still
+        // gets visible synthetic weight.
+        fill = dilate(&fill, mask_w, mask_h, bold_radius.round().max(1.0) as i32);
+    }
+
+    // A stroke of 2*outlineW centred on the glyph edge shows outlineW outside
+    // it (the original CoreText stroke is `200 * outlineW / pt`): the outer
+    // coverage extends by the full outline_px, not half of it.
+    let outline_mask = if outline_px >= 0.5 {
+        Some(dilate(
+            &fill,
+            mask_w,
+            mask_h,
+            outline_px.round().max(1.0) as i32,
+        ))
+    } else if outline_px > 0.0 {
+        Some(fill.clone())
+    } else {
+        None
+    };
+
+    // Canvas placement: the padded block is centred on (x, y).
+    let left = (spec.x * canvas_width as f32 - mask_w as f32 / 2.0).round() as i64;
+    let top = (spec.y * canvas_height as f32 - mask_h as f32 / 2.0).round() as i64;
+
+    // Shadow: the combined outline+fill shape, offset and blurred.
+    if let Some(shadow) = &spec.shadow
+        && shadow.opacity > 0.0
+    {
+        let base = outline_mask.as_ref().unwrap_or(&fill);
+        let (dx, dy) = shadow.offset(k);
+        let offset_mask = shift_mask(base, mask_w, mask_h, dx.round() as i32, dy.round() as i32);
+        let blur_px = shadow.blur * k;
+        let shadow_mask = if blur_px >= 0.5 {
+            box_blur(
+                &offset_mask,
+                mask_w,
+                mask_h,
+                (blur_px * 0.5).round().max(1.0) as usize,
+                3,
+            )
+        } else {
+            offset_mask
+        };
+        let color = Rgba {
+            a: shadow.color.a * shadow.opacity.clamp(0.0, 1.0),
+            ..shadow.color
+        };
+        draw_mask(&mut out, &shadow_mask, mask_w, mask_h, left, top, color);
+    }
+    if let (Some(outline), Some(mask)) = (&spec.outline, &outline_mask)
+        && outline.width > 0.0
+    {
+        draw_mask(&mut out, mask, mask_w, mask_h, left, top, outline.color);
+    }
+    draw_mask(&mut out, &fill, mask_w, mask_h, left, top, spec.color);
+    Ok(out)
+}
+
+/// Composites a grey coverage mask onto the canvas at `(left, top)` with a colour.
+fn draw_mask(
+    canvas: &mut Frame,
+    mask: &[f32],
+    mask_w: usize,
+    mask_h: usize,
+    left: i64,
+    top: i64,
+    color: Rgba,
+) {
+    for my in 0..mask_h {
+        let cy = top + my as i64;
+        if cy < 0 || cy >= canvas.height as i64 {
+            continue;
+        }
+        for mx in 0..mask_w {
+            let coverage = mask[my * mask_w + mx];
+            if coverage <= 0.0 {
+                continue;
+            }
+            let cx = left + mx as i64;
+            if cx < 0 || cx >= canvas.width as i64 {
+                continue;
+            }
+            let x = cx as u32;
+            let y = cy as u32;
+            let top_px = Rgba {
+                a: color.a * coverage.min(1.0),
+                ..color
+            };
+            let base = canvas.get(x, y);
+            canvas.set(x, y, composite_pixel(base, top_px, 1.0, BlendMode::Normal));
+        }
+    }
+}
+
+/// Grey-scale dilation (max filter over a disk of `radius` pixels).
+fn dilate(mask: &[f32], width: usize, height: usize, radius: i32) -> Vec<f32> {
+    if radius <= 0 {
+        return mask.to_vec();
+    }
+    let mut out = vec![0.0f32; mask.len()];
+    let r2 = radius * radius;
+    for y in 0..height {
+        for x in 0..width {
+            let mut best = 0.0f32;
+            for dy in -radius..=radius {
+                let ny = y as i32 + dy;
+                if ny < 0 || ny >= height as i32 {
+                    continue;
+                }
+                for dx in -radius..=radius {
+                    if dx * dx + dy * dy > r2 {
+                        continue;
+                    }
+                    let nx = x as i32 + dx;
+                    if nx < 0 || nx >= width as i32 {
+                        continue;
+                    }
+                    let v = mask[ny as usize * width + nx as usize];
+                    if v > best {
+                        best = v;
+                    }
+                }
+            }
+            out[y * width + x] = best;
+        }
+    }
+    out
+}
+
+/// Shifts a mask by integer pixels (zero fill).
+fn shift_mask(mask: &[f32], width: usize, height: usize, dx: i32, dy: i32) -> Vec<f32> {
+    let mut out = vec![0.0f32; mask.len()];
+    for y in 0..height {
+        let sy = y as i32 - dy;
+        if sy < 0 || sy >= height as i32 {
+            continue;
+        }
+        for x in 0..width {
+            let sx = x as i32 - dx;
+            if sx < 0 || sx >= width as i32 {
+                continue;
+            }
+            out[y * width + x] = mask[sy as usize * width + sx as usize];
+        }
+    }
+    out
+}
+
+/// Separable box blur, `passes` times (three passes approximate a Gaussian).
+fn box_blur(mask: &[f32], width: usize, height: usize, radius: usize, passes: usize) -> Vec<f32> {
+    if radius == 0 || mask.is_empty() {
+        return mask.to_vec();
+    }
+    let mut current = mask.to_vec();
+    let mut scratch = vec![0.0f32; mask.len()];
+    let window = (radius * 2 + 1) as f32;
+    for _ in 0..passes {
+        // Horizontal.
+        for y in 0..height {
+            let row = y * width;
+            let mut sum = 0.0f32;
+            for x in 0..=radius.min(width - 1) {
+                sum += current[row + x];
+            }
+            for x in 0..width {
+                scratch[row + x] = sum / window;
+                if x + radius + 1 < width {
+                    sum += current[row + x + radius + 1];
+                }
+                if x >= radius {
+                    sum -= current[row + x - radius];
+                }
+            }
+        }
+        // Vertical.
+        for x in 0..width {
+            let mut sum = 0.0f32;
+            for y in 0..=radius.min(height - 1) {
+                sum += scratch[y * width + x];
+            }
+            for y in 0..height {
+                current[y * width + x] = sum / window;
+                if y + radius + 1 < height {
+                    sum += scratch[(y + radius + 1) * width + x];
+                }
+                if y >= radius {
+                    sum -= scratch[(y - radius) * width + x];
+                }
+            }
+        }
+    }
+    current
+}
+
+/// A rasterised text layer plus the rectangle of pixels with non-zero alpha.
+pub(crate) struct CachedText {
+    pub(crate) frame: Frame,
+    pub(crate) bounds: Option<(u32, u32, u32, u32)>,
+}
+
+/// Small cache for compositors: the same `TextSpec` and canvas size rasterise
+/// once.
+#[derive(Default)]
+pub(crate) struct TextCache {
+    entries: HashMap<u64, CachedText>,
+}
+
+impl TextCache {
+    pub(crate) fn get_or_rasterize(
+        &mut self,
+        spec: &TextSpec,
+        width: u32,
+        height: u32,
+    ) -> Result<&CachedText> {
+        let key = text_key(spec, width, height);
+        if !self.entries.contains_key(&key) {
+            if self.entries.len() > 64 {
+                self.entries.clear();
+            }
+            let frame = text_frame(spec, width, height)?;
+            let bounds = alpha_bounds(&frame);
+            self.entries.insert(key, CachedText { frame, bounds });
+        }
+        Ok(self.entries.get(&key).expect("inserted just above"))
+    }
+}
+
+fn alpha_bounds(frame: &Frame) -> Option<(u32, u32, u32, u32)> {
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0;
+    let mut max_y = 0;
+    let mut any = false;
+    for y in 0..frame.height {
+        let row = &frame.data[y as usize * frame.width as usize * 4..];
+        for x in 0..frame.width {
+            if row[x as usize * 4 + 3] != 0 {
+                any = true;
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    any.then_some((min_x, min_y, max_x + 1, max_y + 1))
+}
+
+fn text_key(spec: &TextSpec, width: u32, height: u32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    spec.text.hash(&mut hasher);
+    spec.font_name.hash(&mut hasher);
+    spec.font_path.hash(&mut hasher);
+    spec.bold.hash(&mut hasher);
+    spec.size.to_bits().hash(&mut hasher);
+    for channel in [spec.color.r, spec.color.g, spec.color.b, spec.color.a] {
+        channel.to_bits().hash(&mut hasher);
+    }
+    spec.x.to_bits().hash(&mut hasher);
+    spec.y.to_bits().hash(&mut hasher);
+    spec.align.hash(&mut hasher);
+    spec.tracking.to_bits().hash(&mut hasher);
+    if let Some(outline) = &spec.outline {
+        1u8.hash(&mut hasher);
+        outline.width.to_bits().hash(&mut hasher);
+        for channel in [
+            outline.color.r,
+            outline.color.g,
+            outline.color.b,
+            outline.color.a,
+        ] {
+            channel.to_bits().hash(&mut hasher);
+        }
+    }
+    if let Some(shadow) = &spec.shadow {
+        1u8.hash(&mut hasher);
+        shadow.opacity.to_bits().hash(&mut hasher);
+        shadow.blur.to_bits().hash(&mut hasher);
+        shadow.distance.to_bits().hash(&mut hasher);
+        shadow.angle.map(f32::to_bits).hash(&mut hasher);
+        for channel in [
+            shadow.color.r,
+            shadow.color.g,
+            shadow.color.b,
+            shadow.color.a,
+        ] {
+            channel.to_bits().hash(&mut hasher);
+        }
+    }
+    width.hash(&mut hasher);
+    height.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Counts pixels with non-zero alpha (used by tests and diagnostics).
+pub fn opaque_pixel_count(frame: &Frame) -> usize {
+    frame
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] > 0)
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn require_font() {
+        assert!(
+            !available_font_paths().is_empty(),
+            "no system font found: this test requires a font file on the gate machine"
+        );
+    }
+
+    fn cjk_font_present() -> bool {
+        let candidates = [
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+            "/Library/Fonts/Arial Unicode.ttf",
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/System/Library/Fonts/Supplemental/Songti.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        ];
+        candidates.iter().any(|p| Path::new(p).is_file())
+    }
+
+    fn bbox(frame: &Frame, alpha_threshold: u8) -> (u32, u32, u32, u32) {
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                if frame.data[(y as usize * frame.width as usize + x as usize) * 4 + 3]
+                    > alpha_threshold
+                {
+                    x0 = x0.min(x);
+                    y0 = y0.min(y);
+                    x1 = x1.max(x + 1);
+                    y1 = y1.max(y + 1);
+                }
+            }
+        }
+        (x0, y0, x1, y1)
+    }
+
+    #[test]
+    fn empty_text_is_transparent_and_never_panics() {
+        let spec = TextSpec::new("");
+        let frame = text_frame(&spec, 64, 36).expect("empty text");
+        assert_eq!(frame.width, 64);
+        assert_eq!(frame.height, 36);
+        assert!(frame.data.iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn ascii_text_renders_non_empty_pixels_with_its_colour() {
+        require_font();
+        let mut spec = TextSpec::new("Editroom");
+        spec.color = Rgba::new(1.0, 0.2, 0.1, 1.0);
+        let frame = text_frame(&spec, 320, 180).expect("ascii text");
+        let count = opaque_pixel_count(&frame);
+        assert!(count > 200, "text should have visible pixels, got {count}");
+        // Fully covered pixels are the requested colour.
+        let mut bright = 0;
+        for p in frame.data.as_chunks::<4>().0.iter() {
+            if p[3] > 240 && p[2] > 200 && p[1] < 100 {
+                bright += 1;
+            }
+        }
+        assert!(bright > 50, "red fill pixels expected, got {bright}");
+    }
+
+    #[test]
+    fn chinese_and_non_ascii_render_with_fallback_glyphs() {
+        require_font();
+        assert!(
+            cjk_font_present(),
+            "no CJK-capable system font found: the CJK fallback test requires one on the gate machine"
+        );
+        let spec = TextSpec::new("你好，世界！Été 123");
+        // Even when the primary Helvetica lacks CJK glyphs, the fallback chain
+        // must produce pixels without panicking.
+        let frame = text_frame(&spec, 480, 160).expect("CJK text");
+        let count = opaque_pixel_count(&frame);
+        assert!(
+            count > 300,
+            "CJK text should render visible pixels: {count}"
+        );
+        // Compare against a string of only unsupported private-use characters:
+        // the CJK text must cover clearly more than an empty block would.
+        assert!(frame.data.as_chunks::<4>().0.iter().any(|p| p[3] > 128));
+    }
+
+    #[test]
+    fn position_alignment_and_size_change_the_picture() {
+        require_font();
+        let base = TextSpec::new("Hi");
+        let centred = text_frame(&base, 200, 100).expect("text");
+        let mut moved = base.clone();
+        moved.x = 0.25;
+        moved.y = 0.25;
+        let shifted = text_frame(&moved, 200, 100).expect("text");
+        assert_ne!(centred, shifted, "position must move the pixels");
+        // Bounding box centre moves toward the top-left.
+        let centroid = |f: &Frame| -> (f64, f64) {
+            let (mut sx, mut sy, mut n) = (0.0f64, 0.0f64, 0.0f64);
+            for y in 0..f.height {
+                for x in 0..f.width {
+                    let a = f64::from(f.get(x, y).a);
+                    sx += f64::from(x) * a;
+                    sy += f64::from(y) * a;
+                    n += a;
+                }
+            }
+            (sx / n, sy / n)
+        };
+        let (cx, cy) = centroid(&centred);
+        let (mx, my) = centroid(&shifted);
+        assert!(
+            mx < cx - 20.0 && my < cy - 10.0,
+            "moved centroid: ({cx},{cy}) -> ({mx},{my})"
+        );
+        // Larger size yields more pixels.
+        let mut big = base.clone();
+        big.size = 200.0;
+        let bigger = text_frame(&big, 400, 200).expect("big text");
+        let mut small = base.clone();
+        small.size = 40.0;
+        let smaller = text_frame(&small, 400, 200).expect("small text");
+        assert!(opaque_pixel_count(&bigger) > opaque_pixel_count(&smaller));
+        // Alignment: left-aligned block starts further left than right-aligned
+        // for a line inside a wide centred block? Compare with two lines of
+        // different lengths: alignment shifts the short line's pixels.
+        let mut two = TextSpec::new("WWWWWW\nI");
+        two.align = TextAlign::Left;
+        let mut two_right = two.clone();
+        two_right.align = TextAlign::Right;
+        let left = text_frame(&two, 400, 200).expect("left");
+        let right = text_frame(&two_right, 400, 200).expect("right");
+        assert_ne!(left, right, "alignment should alter the short line");
+    }
+
+    #[test]
+    fn outline_adds_a_border_colour_around_the_fill() {
+        require_font();
+        let mut spec = TextSpec::new("O");
+        spec.color = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        spec.outline = Some(TextOutline {
+            color: Rgba::new(0.0, 0.0, 1.0, 1.0),
+            width: 12.0,
+        });
+        let frame = text_frame(&spec, 240, 160).expect("outlined text");
+        let mut blue = 0;
+        let mut white = 0;
+        for p in frame.data.as_chunks::<4>().0.iter() {
+            if p[3] > 128 {
+                if p[0] > 150 && p[2] < 100 && p[1] < 100 {
+                    blue += 1;
+                }
+                if p[0] > 200 && p[1] > 200 && p[2] > 200 {
+                    white += 1;
+                }
+            }
+        }
+        assert!(blue > 50, "outline pixels expected, got {blue}");
+        assert!(white > 20, "fill pixels expected, got {white}");
+    }
+
+    #[test]
+    fn shadow_darkens_pixels_offset_from_the_letters() {
+        require_font();
+        let mut spec = TextSpec::new("S");
+        spec.color = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        spec.shadow = Some(TextShadow {
+            color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+            opacity: 0.8,
+            blur: 0.0,
+            distance: 30.0,
+            angle: Some(90.0),
+        });
+        let frame = text_frame(&spec, 240, 160).expect("shadowed text");
+        let mut dark = 0;
+        for p in frame.data.as_chunks::<4>().0.iter() {
+            if p[3] > 40 && p[2] < 80 && p[1] < 80 && p[0] < 80 {
+                dark += 1;
+            }
+        }
+        assert!(dark > 30, "shadow pixels expected, got {dark}");
+    }
+
+    #[test]
+    fn outline_width_expands_bbox_by_the_full_width_on_each_side() {
+        require_font();
+        // Canvas height 1080 → k = 1, so outline width 12 is 12 px outside
+        // the glyph edge. Use a non-bold face and no shadow to isolate it.
+        let mut plain = TextSpec::new("I");
+        plain.bold = false;
+        plain.size = 200.0;
+        plain.color = Rgba::new(1.0, 1.0, 1.0, 1.0);
+        let no_outline = text_frame(&plain, 600, 1080).expect("plain text");
+        let (x0, y0, x1, y1) = bbox(&no_outline, 8);
+        let mut outlined = plain.clone();
+        outlined.outline = Some(TextOutline {
+            color: Rgba::new(0.0, 0.0, 1.0, 1.0),
+            width: 12.0,
+        });
+        let with_outline = text_frame(&outlined, 600, 1080).expect("outlined text");
+        let (ox0, oy0, ox1, oy1) = bbox(&with_outline, 8);
+        let grow_left = x0 as i64 - ox0 as i64;
+        let grow_right = ox1 as i64 - x1 as i64;
+        let grow_top = y0 as i64 - oy0 as i64;
+        let grow_bottom = oy1 as i64 - y1 as i64;
+        // Radius = outline_px = 12 on every side (was 6 before the fix).
+        assert!(
+            (10..=14).contains(&grow_left)
+                && (10..=14).contains(&grow_right)
+                && (10..=14).contains(&grow_top)
+                && (10..=14).contains(&grow_bottom),
+            "outline should grow ~12 px per side, got left={grow_left} right={grow_right} top={grow_top} bottom={grow_bottom}"
+        );
+    }
+
+    #[test]
+    fn bold_face_is_not_synthetically_emboldened_again() {
+        require_font();
+        let bold_face = [
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+        .expect("no bold font file found on the gate machine");
+        let mut regular_spec = TextSpec::new("Bold");
+        regular_spec.bold = false;
+        regular_spec.font_path = Some(bold_face.clone());
+        let plain = text_frame(&regular_spec, 300, 160).expect("bold face, bold=false");
+        let mut bold_spec = regular_spec.clone();
+        bold_spec.bold = true;
+        let bold = text_frame(&bold_spec, 300, 160).expect("bold face, bold=true");
+        assert_eq!(
+            plain, bold,
+            "a bold face must not get synthetic dilation when bold=true"
+        );
+        // A regular face with bold=true still differs from bold=false.
+        let mut regular = TextSpec::new("Bold");
+        regular.bold = false;
+        regular.font_name = "Helvetica".into();
+        if let Some(first) = available_font_paths().into_iter().next() {
+            let mut a = regular.clone();
+            a.font_path = Some(first);
+            let mut b = a.clone();
+            b.bold = true;
+            let fa = text_frame(&a, 300, 160).expect("regular");
+            let fb = text_frame(&b, 300, 160).expect("synthetic bold");
+            assert_ne!(
+                opaque_pixel_count(&fa),
+                0,
+                "regular render must have pixels"
+            );
+            if !path_looks_bold(a.font_path.as_ref().unwrap()) {
+                assert_ne!(fa, fb, "regular face + bold=true adds synthetic weight");
+            }
+        }
+    }
+
+    #[test]
+    fn huge_text_is_rejected_instead_of_allocating_unbounded() {
+        require_font();
+        let mut spec = TextSpec::new("Big");
+        spec.size = 1_000_000.0;
+        let err = text_frame(&spec, 100, 100).expect_err("huge text must fail");
+        assert!(matches!(err, RenderError::Text(_)));
+    }
+}

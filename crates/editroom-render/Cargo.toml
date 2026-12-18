@@ -1,0 +1,19 @@
+[package]
+name = "editroom-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "CPU compositor and composed export for editroom-rs: grading, LUTs, transitions, overlays, text, freeze/speed ramps and reframing"
+
+[dependencies]
+editroom-project.workspace = true
+editroom-export.workspace = true
+editroom-media.workspace = true
+# Pinned exact (AGENTS.md §8), same versions the project crate pins.
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+# Text rasterisation. Pure Rust, Apache-2.0, no unsafe; loaded from a pinned
+# exact version so glyph metrics and coverage cannot drift under us.
+ab_glyph = "=0.2.32"

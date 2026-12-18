@@ -1415,3 +1415,199 @@ pub(crate) fn default_speed() -> f64
 pub(crate) fn default_width() -> u32
 pub(crate) fn new_clip(
 
+## editroom-render
+
+ pub const ALL: [BlendMode; 18]
+ pub const ALL: [FadeCurve; 4]
+ pub const BLACK: Rgba
+ pub const DIMENSION: usize
+ pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Rgba
+ pub const TRANSPARENT: Rgba
+ pub const WHITE: Rgba
+ pub fn apply_frame(&self, frame: &mut Frame, cube_look: Option<&CubeLut>)
+ pub fn apply_frame(&self, frame: &mut Frame, strength: f32)
+ pub fn apply_frame(&self, frame: &mut Frame)
+ pub fn apply_rgb(&self, rgb: [f32; 3], cube_look: Option<&CubeLut>) -> [f32; 3]
+ pub fn apply(self, x: f32) -> f32
+ pub fn bake(params: &GradeParams, cube_look: Option<&CubeLut>) -> Option<BakedGrade>
+ pub fn blend_channel(self, base: f32, top: f32) -> f32
+ pub fn blend_rgb(self, base: [f32; 3], top: [f32; 3]) -> [f32; 3]
+ pub fn changes_pixels(&self) -> bool
+ pub fn composite_over(&mut self, src: &Frame, opacity: f32, mode: BlendMode)
+ pub fn dimension(&self) -> usize
+ pub fn domain_max(&self) -> [f32; 3]
+ pub fn domain_min(&self) -> [f32; 3]
+ pub fn drawn(
+ pub fn duration(&self) -> f64
+ pub fn end(&self) -> f64
+ pub fn extension(self) -> &'static str
+ pub fn extremes(&self, mid: f64) -> (f64, f64)
+ pub fn fill(&mut self, color: Rgba)
+ pub fn filled(width: u32, height: u32, color: Rgba) -> Frame
+ pub fn from_bgra(width: u32, height: u32, data: Vec<u8>) -> Option<Frame>
+ pub fn from_key(key: &str) -> Option<BlendMode>
+ pub fn from_key(key: &str) -> Option<FadeCurve>
+ pub fn from_key(key: &str) -> Option<FitMode>
+ pub fn from_key(key: &str) -> Option<TextAlign>
+ pub fn from_key(key: &str) -> Option<TransitionKind>
+ pub fn from_u8(r: u8, g: u8, b: u8, a: u8) -> Rgba
+ pub fn get(&self, x: u32, y: u32) -> Rgba
+ pub fn is_1d(&self) -> bool
+ pub fn is_3d(&self) -> bool
+ pub fn is_media(&self) -> bool
+ pub fn is_neutral(&self) -> bool
+ pub fn key(self) -> &'static str
+ pub fn layer(&self, id: &str) -> Option<&RenderLayer>
+ pub fn load(path: &Path) -> Result<CubeLut, LutError>
+ pub fn media(
+ pub fn mirrored(&self, length: f64) -> SpeedRamp
+ pub fn new(ffmpeg: Option<PathBuf>) -> MediaProvider
+ pub fn new(spec: RenderSpec) -> Result<Compositor>
+ pub fn new(text: impl Into<String>) -> TextSpec
+ pub fn new(width: u32, height: u32, fit: FitMode) -> ReframeSpec
+ pub fn new(width: u32, height: u32, fps: f64) -> RenderSpec
+ pub fn notes(&self) -> &[String]
+ pub fn offset(&self, scale: f32) -> (f32, f32)
+ pub fn offset(&self) -> [f32; 3]
+ pub fn parse(text: &str) -> Result<CubeLut, LutError>
+ pub fn pixels(&self) -> usize
+ pub fn render_frame(&mut self, t: f64, provider: &mut dyn FrameProvider) -> Result<Frame>
+ pub fn sample_bilinear(&self, x: f32, y: f32) -> Rgba
+ pub fn sample(&self, rgb: [f32; 3]) -> [f32; 3]
+ pub fn scaled(self, k: f32) -> Rgba
+ pub fn set(&mut self, x: u32, y: u32, color: Rgba)
+ pub fn shifted(&self, d: f64) -> SpeedRamp
+ pub fn size_for_aspect(src_w: u32, src_h: u32, aspect: &str) -> Option<(u32, u32)>
+ pub fn size(&self) -> usize
+ pub fn solid(id: impl Into<String>, color: Rgba, start: f64, duration: f64) -> RenderLayer
+ pub fn source_from(&self, s0: f64, dt: f64, mid: f64) -> f64
+ pub fn source_time(&self, t: f64) -> f64
+ pub fn span(&self, from: f64, to: f64, mid: f64) -> f64
+ pub fn spec(&self) -> &RenderSpec
+ pub fn speed_at(&self, s: f64, mid: f64) -> f64
+ pub fn text(id: impl Into<String>, spec: TextSpec, start: f64, duration: f64) -> RenderLayer
+ pub fn title(&self) -> Option<&str>
+ pub fn to_bgra_u8(self) -> [u8; 4]
+ pub fn total_frames(&self) -> u64
+ pub fn transparent(width: u32, height: u32) -> Frame
+ pub fn try_filled(width: u32, height: u32, color: Rgba) -> Result<Frame, RenderError>
+ pub(crate) fn get_or_rasterize(
+pub const MAX_1D_SIZE: usize
+pub const MAX_3D_SIZE: usize
+pub const MAX_CUBE_BYTES: u64
+pub const MAX_DIMENSION: u32
+pub const MAX_PIXELS: usize
+pub enum BlendMode
+pub enum Container
+pub enum FadeCurve
+pub enum FitMode
+pub enum HevcAlphaSupport
+pub enum LayerSource
+pub enum LutError
+pub enum RenderError
+pub enum TextAlign
+pub enum TransitionKind
+pub enum WipeDirection
+pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>>
+pub fn available_font_paths() -> Vec<PathBuf>
+pub fn builtin_look_names() -> &'static [&'static str]
+pub fn checked_bgra_len(width: u32, height: u32) -> Option<usize>
+pub fn compare_exported_frame(
+pub fn composite_pixel(base: Rgba, top: Rgba, opacity: f32, mode: BlendMode) -> Rgba
+pub fn container_extension(container: Container) -> &'static str
+pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<DecodedAlphaFrame>
+pub fn decode_single_frame(
+pub fn export_composed(
+pub fn fade_frame(frame: &Frame, amount: f32, color: Rgba) -> Frame
+pub fn fade_from_black(frame: &Frame, amount: f32) -> Frame
+pub fn fade_to_black(frame: &Frame, amount: f32) -> Frame
+pub fn fit_placement(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32, fit: FitMode) -> Placement
+pub fn frame_diff(a: &Frame, b: &Frame) -> f64
+pub fn frame_time(index: u64, fps: f64) -> f64
+pub fn hevc_alpha_capability(ffmpeg: &Path) -> HevcAlphaSupport
+pub fn interval_progress(start: f64, end: f64, t: f64) -> f32
+pub fn is_builtin_look(name: &str) -> bool
+pub fn level_offset(level: f32) -> f32
+pub fn mean_abs_diff(a: &Frame, b: &Frame) -> f64
+pub fn mix_dip_to_black(from: &Frame, to: &Frame, progress: f32, curve: FadeCurve) -> Frame
+pub fn mix_dissolve(from: &Frame, to: &Frame, progress: f32, curve: FadeCurve) -> Frame
+pub fn mix_transition(from: &Frame, to: &Frame, progress: f32, spec: &TransitionSpec) -> Frame
+pub fn mix_wipe(
+pub fn opaque_pixel_count(frame: &Frame) -> usize
+pub fn parse_aspect(aspect: &str) -> Option<(f64, f64)>
+pub fn parse_grade(value: Option<&Value>) -> GradeParams
+pub fn parse_text(value: Option<&Value>) -> TextSpec
+pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool
+pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe>
+pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame
+pub fn render_spec_from_project(project: &Project) -> Result<RenderSpec>
+pub fn scale_to_fit(src: &Frame, width: u32, height: u32, fit: FitMode) -> Frame
+pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)>
+pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Result<Frame>
+pub fn validate_render_spec(spec: &RenderSpec) -> Result<()>
+pub fn wipe_coverage(
+pub mod alpha;
+pub mod blend;
+pub mod color;
+pub mod compositor;
+pub mod error;
+pub mod export;
+pub mod frame;
+pub mod lut;
+pub mod media;
+pub mod project;
+pub mod reframe;
+pub mod source;
+pub mod spec;
+pub mod text;
+pub mod transition;
+pub struct AlphaProbe
+pub struct BakedGrade
+pub struct Compositor
+pub struct CubeLut
+pub struct DecodedAlphaFrame
+pub struct ExportOptions
+pub struct ExportProgress
+pub struct ExportReport
+pub struct Frame
+pub struct GradeParams
+pub struct MediaProvider
+pub struct NoFrames;
+pub struct Placement
+pub struct ReframeSpec
+pub struct RenderLayer
+pub struct RenderSpec
+pub struct Rgba
+pub struct SourceClock
+pub struct SpeedRamp
+pub struct TextOutline
+pub struct TextShadow
+pub struct TextSpec
+pub struct TransformSpec
+pub struct TransitionInstance
+pub struct TransitionSpec
+pub struct WheelPoint
+pub struct WipeSpec
+pub trait FrameProvider
+pub type Result<T>
+pub use alpha::
+pub use blend::
+pub use color::
+pub use compositor::
+pub use error::
+pub use export::
+pub use frame::
+pub use lut::
+pub use media::
+pub use project::render_spec_from_project;
+pub use reframe::
+pub use source::
+pub use spec::
+pub use text::
+pub use transition::
+pub(crate) fn composite_full(base: &mut Frame, top: &Frame, opacity: f32, mode: BlendMode)
+pub(crate) fn decode_frame_with_probe(
+pub(crate) fn layer_fit(layer: &RenderLayer, spec_fit: FitMode) -> FitMode
+pub(crate) struct CachedText
+pub(crate) struct TextCache
+
