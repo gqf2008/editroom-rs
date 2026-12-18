@@ -1,0 +1,74 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-corrupt-model",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 526612,
+      "duration_s": 16.454188,
+      "metadata_keywords": [
+        "pcm_s16le",
+        "wav"
+      ],
+      "name": "speech_en.wav",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+      "tags": {
+        "outcome": "skipped",
+        "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+      },
+      "transcript": {
+        "cold_ms": 110.810667,
+        "outcome": "failed",
+        "reason": "provider whisper-cli failed: exited with status 3: …rary_compile_all: compiled 'binbcast' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'rope' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'conv' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'upscale' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'argsort' library in 0.016 sec\nggml_metal_library_compile_all: compiled 'pool' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'misc' library in 0.008 sec\nggml_metal_library_compile_all: loaded 37 libraries from embedded data in 0.021 sec (max single = 0.020 sec)\nggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)\nggml_metal_device_init: GPU name:   MTL0 (Apple M4)\nggml_metal_device_init: GPU family: MTLGPUFamilyApple9  (1009)\nggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)\nggml_metal_device_init: simdgroup reduction   = true\nggml_metal_device_init: simdgroup matrix mul. = true\nggml_metal_device_init: has unified memory    = true\nggml_metal_device_init: has bfloat            = true\nggml_metal_device_init: has tensor            = false\nggml_metal_device_init: use residency sets    = true\nggml_metal_device_init: use shared buffers    = true\nggml_metal_device_init: recommendedMaxWorkingSetSize  = 12713.12 MB\nwhisper_init_with_params_no_state: devices    = 3\nwhisper_init_with_params_no_state: backends   = 3\nwhisper_model_load: loading model\nwhisper_model_load: invalid model data (bad magic)\nwhisper_init_with_params_no_state: failed to load model\nerror: failed to initialize whisper context\n",
+        "warm_ms": 98.653958,
+        "warm_outcome": "failed",
+        "warm_same_text": false
+      }
+    }
+  ],
+  "label": "degraded-corrupt-model",
+  "search": {
+    "degraded": true,
+    "queries": [
+      {
+        "degraded": true,
+        "query": "quick",
+        "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only",
+        "results": [],
+        "searched_metadata": true,
+        "searched_tags": false,
+        "searched_transcript": true
+      }
+    ],
+    "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only",
+    "tagger_status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+    }
+  },
+  "started": "2026-12-18T13:52:54Z",
+  "tagger": {
+    "backend": "None",
+    "status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+    }
+  },
+  "whisper": {
+    "flavor": "whisper-cpp",
+    "language": "en",
+    "model": "/Volumes/DataExt/tmp/analysis-bench/fixtures/corrupt-model.bin",
+    "program": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+    "status": {
+      "available": true,
+      "provider": "whisper-cli",
+      "version": "whisper-cli/v2/be61cfc94b839e31"
+    }
+  }
+}

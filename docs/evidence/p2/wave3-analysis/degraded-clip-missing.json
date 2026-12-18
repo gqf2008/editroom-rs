@@ -1,0 +1,88 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-clip-missing",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 170832,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "coast.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+      "tags": {
+        "cold_ms": 65.641459,
+        "outcome": "failed",
+        "reason": "provider cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) failed: exited with status 2: clip-tagger: CLIP model not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-clip/onnx/model_quantized.onnx (pass --model-dir)\n",
+        "warm_ms": 64.624375,
+        "warm_outcome": "failed",
+        "warm_same_tags": false
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "transcription is disabled in the settings file (analysis.whisperEnabled = false)"
+      }
+    }
+  ],
+  "label": "degraded-clip-missing",
+  "search": {
+    "degraded": false,
+    "queries": [
+      {
+        "degraded": false,
+        "query": "coast",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": true,
+            "metadata_match": false,
+            "name": "coast.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+            "score": 30.0,
+            "sources": [
+              "filename"
+            ],
+            "tag_matches": [],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      }
+    ],
+    "reason": null,
+    "tagger_status": {
+      "available": true,
+      "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
+      "version": "external-cmd-tagger/v1/d0179e2d2becf36c"
+    }
+  },
+  "started": "2026-12-18T13:52:55Z",
+  "tagger": {
+    "backend": "Some(Command { program: \"/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python\", args: [\"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py\", \"--model-dir\", \"/Volumes/DataExt/tmp/analysis-bench/fixtures/missing-clip\", \"--input\", \"{input}\", \"--duration\", \"{duration}\", \"--times\", \"{times}\", \"--frames\", \"{frames}\"], timeout: 120s })",
+    "status": {
+      "available": true,
+      "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
+      "version": "external-cmd-tagger/v1/d0179e2d2becf36c"
+    }
+  },
+  "whisper": {
+    "flavor": null,
+    "language": null,
+    "model": null,
+    "program": null,
+    "status": {
+      "available": false,
+      "provider": "whisper-cli",
+      "reason": "transcription is disabled in the settings file (analysis.whisperEnabled = false)"
+    }
+  }
+}

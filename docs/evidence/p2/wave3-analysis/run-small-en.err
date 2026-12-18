@@ -1,0 +1,2 @@
+real_models: transcript failed for slideshow.mp4: Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+real_models: transcript failed for coast.jpg: Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe")

@@ -174,13 +174,16 @@ pub use store::
 pub use tags::
 pub use transcript::
 pub use whisper_cli::
+pub(crate) fn contains_placeholder(token: &str) -> bool
 pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()>
 pub(crate) fn disabled_reason(switch: &str) -> String
 pub(crate) fn executable_name(name: &str) -> String
 pub(crate) fn expand_placeholders(template: &str, vars: &[(&str, &str)]) -> String
 pub(crate) fn fnv1a64(bytes: &[u8]) -> u64
 pub(crate) fn http_post_json(
+pub(crate) fn is_cjk_char(ch: char) -> bool
 pub(crate) fn is_executable(path: &Path) -> bool
+pub(crate) fn join_words<'a>(words: impl IntoIterator<Item
 pub(crate) fn normalize_transcript(transcript: &mut Transcript)
 pub(crate) fn parse_loopback_http_url(url: &str) -> Result<LocalHttpEndpoint>
 pub(crate) fn parse_timestamp(text: &str) -> Option<f64>
@@ -192,6 +195,7 @@ pub(crate) fn split_words(text: &str, start: f64, end: f64) -> Vec<Word>
 pub(crate) fn tagger_on_path(dirs: &[PathBuf]) -> Option<PathBuf>
 pub(crate) fn tail_of(text: &str, limit: usize) -> String
 pub(crate) fn unique_stamp() -> String
+pub(crate) fn word_units(text: &str) -> Vec<String>
 pub(crate) struct CommandOutput
 pub(crate) struct LocalHttpEndpoint
 

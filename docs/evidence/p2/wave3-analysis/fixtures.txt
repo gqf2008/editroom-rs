@@ -1,0 +1,11 @@
+# generated fixtures (external, never committed)
+speech_en.wav duration_s=16.454188 bytes=526612 sha256=86531c7912cee9d6164d051e5799f1e294ac9cc1972dcd14c02af132107cb4c7
+  reference: speech_en.ref.txt sha256=1c11ce97369377227c857f1d704eb683f992acb4d6bf32a83a29f76702670e0a
+speech_zh.wav duration_s=15.086563 bytes=482848 sha256=35937bb6de298c5b3091987be0ae6a88e6ff6156b606734ff5cf7724ed96fbbd
+  reference: speech_zh.ref.txt sha256=08f038f937c8549f1dfd353607f872d6cc32e81c56ec90b509ab5bdf2d05fd28
+slideshow.mp4 duration_s=6.000000 bytes=83636 sha256=9d60d7d970a1a9fbb37b3452c63d4842951e7078145c8d0d04c6444a0a42855b
+speech_video.mp4 duration_s=18.520000 bytes=318502 sha256=914af2e3a06598460a1736debcc947a9c690f86c8a6db47b798a8e1882e62d1a
+coast.jpg duration_s=0.040000 bytes=170832 sha256=e3125a1dd6e212366604ca4ac943248e3acab21f36fb14db283ca742af3894b1
+mountain.jpg duration_s=0.040000 bytes=81985 sha256=8b57d80f551e11e9e886fb96ee43e091eeea9a0d47be3a1cc848ff808514bb17
+night.jpg duration_s=0.040000 bytes=203665 sha256=7a16fffce1cc59224735c7d898d95564a9956f214df4ba9f40dfcf49c71ce849
+sunset.jpg duration_s=0.040000 bytes=64108 sha256=2f2d34692eaccb0f17554bfaeb32832ad3b9b16d1fb04e7a9354085fd76d7db1

@@ -1,0 +1,74 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-timeout",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 526612,
+      "duration_s": 16.454188,
+      "metadata_keywords": [
+        "pcm_s16le",
+        "wav"
+      ],
+      "name": "speech_en.wav",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+      "tags": {
+        "outcome": "skipped",
+        "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+      },
+      "transcript": {
+        "cold_ms": 18.239042,
+        "outcome": "failed",
+        "reason": "provider whisper-cli timed out after 0.0 s and was killed",
+        "warm_ms": 15.865333,
+        "warm_outcome": "failed",
+        "warm_same_text": false
+      }
+    }
+  ],
+  "label": "degraded-timeout",
+  "search": {
+    "degraded": true,
+    "queries": [
+      {
+        "degraded": true,
+        "query": "quick",
+        "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only",
+        "results": [],
+        "searched_metadata": true,
+        "searched_tags": false,
+        "searched_transcript": true
+      }
+    ],
+    "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only",
+    "tagger_status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+    }
+  },
+  "started": "2026-12-18T13:52:55Z",
+  "tagger": {
+    "backend": "None",
+    "status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only"
+    }
+  },
+  "whisper": {
+    "flavor": "whisper-cpp",
+    "language": "en",
+    "model": "/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin",
+    "program": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+    "status": {
+      "available": true,
+      "provider": "whisper-cli",
+      "version": "whisper-cli/v2/7db8e8d404f40f82"
+    }
+  }
+}

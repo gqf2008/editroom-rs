@@ -1,0 +1,186 @@
+## run-base.en-args.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
+REAL_ANALYSIS tagger available=true provider=cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) reason=None
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/base.en-args
+REAL_ANALYSIS transcript file=speech_en.wav dur=16.454s cold_ms=767.1 lang=en segments=3 words=44 rtf=0.0466 text="quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cashed so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS words file=speech_en.wav "quick" start=0.010s end=0.290s
+REAL_ANALYSIS words file=speech_en.wav "brown" start=0.400s end=0.780s
+REAL_ANALYSIS words file=speech_en.wav "fox" start=0.780s end=1.010s
+REAL_ANALYSIS accuracy file=speech_en.wav metric=wer 0.0444 (S=1 D=1 I=0 / 45)
+REAL_ANALYSIS cache-hit file=speech_en.wav transcript warm_ms=0.082
+REAL_ANALYSIS tags file=speech_en.wav cold_ms=230.1 warm_ms=0.093 count=0 top=[]
+REAL_ANALYSIS search index entries=1 degraded=false reason=None
+REAL_ANALYSIS search query="quick brown" degraded=false hits=1 speech_en.wav [50.0 transcript x1]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/base.en-args.json
+## run-base.en-en.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
+REAL_ANALYSIS tagger available=true provider=cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) reason=None
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/base.en
+REAL_ANALYSIS transcript file=speech_en.wav dur=16.454s cold_ms=904.8 lang=en segments=3 words=44 rtf=0.0550 text="quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cashed so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS words file=speech_en.wav "quick" start=0.010s end=0.290s
+REAL_ANALYSIS words file=speech_en.wav "brown" start=0.400s end=0.780s
+REAL_ANALYSIS words file=speech_en.wav "fox" start=0.780s end=1.010s
+REAL_ANALYSIS accuracy file=speech_en.wav metric=wer 0.0444 (S=1 D=1 I=0 / 45)
+REAL_ANALYSIS cache-hit file=speech_en.wav transcript warm_ms=0.101
+REAL_ANALYSIS tags file=speech_en.wav cold_ms=331.5 warm_ms=0.090 count=0 top=[]
+REAL_ANALYSIS transcript file=speech_video.mp4 dur=18.520s cold_ms=715.3 lang=en segments=3 words=45 rtf=0.0386 text="The quick brown fox jumps over the lazy dog, editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing, we measure speed and accuracy on real audio."
+REAL_ANALYSIS words file=speech_video.mp4 "The" start=0.020s end=0.220s
+REAL_ANALYSIS words file=speech_video.mp4 "quick" start=0.220s end=0.590s
+REAL_ANALYSIS words file=speech_video.mp4 "brown" start=0.590s end=0.920s
+REAL_ANALYSIS cache-hit file=speech_video.mp4 transcript warm_ms=0.077
+REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=2869.4 warm_ms=0.087 count=7 top=[ocean 0.25@1.54/4.63/7.72/10.80/13.89/16.98; mountain 0.10@1.54/4.63/7.72/10.80/13.89/16.98; lake 0.10@1.54/4.63/7.72/10.80/13.89/16.98; blue 0.08@1.54/4.63/7.72/10.80/13.89/16.98; beach 0.07@1.54/4.63/7.72/10.80/13.89/16.98; red 0.05@1.54/4.63/7.72/10.80/13.89; orange 0.04@1.54/4.63/7.72]
+REAL_ANALYSIS warm-transcript file=slideshow.mp4 outcome=failed warm_ms=4.805 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=2434.1 warm_ms=0.114 count=8 top=[mountain 0.63@2.50/3.50; ocean 0.26@0.50/1.50/4.50/5.50; sunset sunrise 0.18@4.50/5.50; lake 0.11@0.50/1.50; desert 0.09@2.50/3.50; bright 0.09@4.50/5.50; blue 0.07@0.50/1.50/4.50/5.50; beach 0.07@0.50/1.50]
+REAL_ANALYSIS warm-transcript file=coast.jpg outcome=failed warm_ms=0.440 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe")
+REAL_ANALYSIS tags file=coast.jpg cold_ms=1386.1 warm_ms=0.097 count=7 top=[ocean 0.29@0.00; mountain 0.08@0.00; beach 0.07@0.00; colorful 0.06@0.00; lake 0.05@0.00; blue 0.05@0.00; red 0.04@0.00]
+REAL_ANALYSIS search index entries=4 degraded=false reason=None
+REAL_ANALYSIS search query="beach" degraded=false hits=3 coast.jpg [100.7 tags:beach(0.07)] | slideshow.mp4 [100.7 tags:beach(0.07)] | speech_video.mp4 [100.7 tags:beach(0.07)]
+REAL_ANALYSIS search query="mountain" degraded=false hits=3 slideshow.mp4 [106.3 tags:mountain(0.63)] | speech_video.mp4 [101.0 tags:mountain(0.10)] | coast.jpg [100.8 tags:mountain(0.08)]
+REAL_ANALYSIS search query="sunset" degraded=false hits=1 slideshow.mp4 [101.8 tags:sunset sunrise(0.18)]
+REAL_ANALYSIS search query="red" degraded=false hits=2 speech_video.mp4 [100.5 tags:red(0.05)] | coast.jpg [100.4 tags:red(0.04)]
+REAL_ANALYSIS search query="quick brown" degraded=false hits=2 speech_en.wav [50.0 transcript x1] | speech_video.mp4 [50.0 transcript x1]
+REAL_ANALYSIS search query="local transcription" degraded=false hits=2 speech_en.wav [50.0 transcript x1] | speech_video.mp4 [50.0 transcript x1]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/base.en-en.json
+## run-degraded-clip-missing.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=false flavor=None program=None model=None reason=Some("transcription is disabled in the settings file (analysis.whisperEnabled = false)")
+REAL_ANALYSIS tagger available=true provider=cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) reason=None
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-clip-missing
+REAL_ANALYSIS search index entries=1 degraded=false reason=None
+REAL_ANALYSIS search query="coast" degraded=false hits=1 coast.jpg [30.0 filename]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-clip-missing.json
+## run-degraded-corrupt-model.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures/corrupt-model.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-corrupt-model
+REAL_ANALYSIS warm-transcript file=speech_en.wav outcome=failed warm_ms=98.654 reason=Some("provider whisper-cli failed: exited with status 3: …rary_compile_all: compiled 'binbcast' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.018 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.000 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.000 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.017 sec\nggml_metal_library_compile_all: compiled 'rope' library in 0.017 sec\nggml_metal_library_compile_all: compiled 'conv' library in 0.017 sec\nggml_metal_library_compile_all: compiled 'upscale' library in 0.000 sec\nggml_metal_library_compile_all: compiled 'argsort' library in 0.000 sec\nggml_metal_library_compile_all: compiled 'pool' library in 0.016 sec\nggml_metal_library_compile_all: compiled 'misc' library in 0.014 sec\nggml_metal_library_compile_all: loaded 37 libraries from embedded data in 0.021 sec (max single = 0.020 sec)\nggml_metal_rsets_init: creating a residency set collection (keep_alive = 180 s)\nggml_metal_device_init: GPU name:   MTL0 (Apple M4)\nggml_metal_device_init: GPU family: MTLGPUFamilyApple9  (1009)\nggml_metal_device_init: GPU family: MTLGPUFamilyMetal4  (5002)\nggml_metal_device_init: simdgroup reduction   = true\nggml_metal_device_init: simdgroup matrix mul. = true\nggml_metal_device_init: has unified memory    = true\nggml_metal_device_init: has bfloat            = true\nggml_metal_device_init: has tensor            = false\nggml_metal_device_init: use residency sets    = true\nggml_metal_device_init: use shared buffers    = true\nggml_metal_device_init: recommendedMaxWorkingSetSize  = 12713.12 MB\nwhisper_init_with_params_no_state: devices    = 3\nwhisper_init_with_params_no_state: backends   = 3\nwhisper_model_load: loading model\nwhisper_model_load: invalid model data (bad magic)\nwhisper_init_with_params_no_state: failed to load model\nerror: failed to initialize whisper context\n")
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="quick" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-corrupt-model.json
+## run-degraded-empty.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=false flavor=None program=None model=None reason=Some("no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp")
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("no local tagger configured: set analysis.taggerCmd or analysis.taggerUrl in the settings file (environment fallback: EDITROOM_TAGGER_CMD or EDITROOM_TAGGER_URL), or install editroom-tagger on PATH; searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-empty
+REAL_ANALYSIS search index entries=2 degraded=true reason=Some("no local tagger configured: set analysis.taggerCmd or analysis.taggerUrl in the settings file (environment fallback: EDITROOM_TAGGER_CMD or EDITROOM_TAGGER_URL), or install editroom-tagger on PATH; searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="coast" degraded=true hits=1 coast.jpg [30.0 filename]
+REAL_ANALYSIS search query="speech" degraded=true hits=1 speech_en.wav [30.0 filename]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-empty.json
+## run-degraded-missing.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=false flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin") reason=Some("whisper model file not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin")
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-missing
+REAL_ANALYSIS search index entries=2 degraded=true reason=Some("the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist")
+REAL_ANALYSIS search query="coast" degraded=true hits=1 coast.jpg [30.0 filename]
+REAL_ANALYSIS search query="speech" degraded=true hits=1 speech_en.wav [30.0 filename]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-missing.json
+## run-degraded-switches-off.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=false flavor=None program=None model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=Some("transcription is disabled in the settings file (analysis.whisperEnabled = false)")
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-switches-off
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="coast" degraded=true hits=1 coast.jpg [30.0 filename]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-switches-off.json
+## run-degraded-timeout.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-timeout
+REAL_ANALYSIS warm-transcript file=speech_en.wav outcome=failed warm_ms=15.865 reason=Some("provider whisper-cli timed out after 0.0 s and was killed")
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="quick" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-timeout.json
+## run-small-en.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-small.bin") reason=None
+REAL_ANALYSIS tagger available=true provider=cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) reason=None
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/small
+REAL_ANALYSIS transcript file=speech_en.wav dur=16.454s cold_ms=1762.9 lang=en segments=4 words=44 rtf=0.1071 text="quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS words file=speech_en.wav "quick" start=0.010s end=0.290s
+REAL_ANALYSIS words file=speech_en.wav "brown" start=0.400s end=0.780s
+REAL_ANALYSIS words file=speech_en.wav "fox" start=0.780s end=1.010s
+REAL_ANALYSIS accuracy file=speech_en.wav metric=wer 0.0222 (S=0 D=1 I=0 / 45)
+REAL_ANALYSIS cache-hit file=speech_en.wav transcript warm_ms=0.110
+REAL_ANALYSIS tags file=speech_en.wav cold_ms=273.8 warm_ms=0.094 count=0 top=[]
+REAL_ANALYSIS transcript file=speech_video.mp4 dur=18.520s cold_ms=1487.9 lang=en segments=5 words=45 rtf=0.0803 text="The quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine. And the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS words file=speech_video.mp4 "The" start=0.020s end=0.210s
+REAL_ANALYSIS words file=speech_video.mp4 "quick" start=0.210s end=0.570s
+REAL_ANALYSIS words file=speech_video.mp4 "brown" start=0.570s end=0.920s
+REAL_ANALYSIS cache-hit file=speech_video.mp4 transcript warm_ms=0.099
+REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=2752.7 warm_ms=0.115 count=7 top=[ocean 0.25@1.54/4.63/7.72/10.80/13.89/16.98; mountain 0.10@1.54/4.63/7.72/10.80/13.89/16.98; lake 0.10@1.54/4.63/7.72/10.80/13.89/16.98; blue 0.08@1.54/4.63/7.72/10.80/13.89/16.98; beach 0.07@1.54/4.63/7.72/10.80/13.89/16.98; red 0.05@1.54/4.63/7.72/10.80/13.89; orange 0.04@1.54/4.63/7.72]
+REAL_ANALYSIS warm-transcript file=slideshow.mp4 outcome=failed warm_ms=4.677 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=2481.8 warm_ms=0.112 count=8 top=[mountain 0.63@2.50/3.50; ocean 0.26@0.50/1.50/4.50/5.50; sunset sunrise 0.18@4.50/5.50; lake 0.11@0.50/1.50; desert 0.09@2.50/3.50; bright 0.09@4.50/5.50; blue 0.07@0.50/1.50/4.50/5.50; beach 0.07@0.50/1.50]
+REAL_ANALYSIS warm-transcript file=coast.jpg outcome=failed warm_ms=0.648 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe")
+REAL_ANALYSIS tags file=coast.jpg cold_ms=1364.6 warm_ms=0.091 count=7 top=[ocean 0.29@0.00; mountain 0.08@0.00; beach 0.07@0.00; colorful 0.06@0.00; lake 0.05@0.00; blue 0.05@0.00; red 0.04@0.00]
+REAL_ANALYSIS search index entries=4 degraded=false reason=None
+REAL_ANALYSIS search query="beach" degraded=false hits=3 coast.jpg [100.7 tags:beach(0.07)] | slideshow.mp4 [100.7 tags:beach(0.07)] | speech_video.mp4 [100.7 tags:beach(0.07)]
+REAL_ANALYSIS search query="mountain" degraded=false hits=3 slideshow.mp4 [106.3 tags:mountain(0.63)] | speech_video.mp4 [101.0 tags:mountain(0.10)] | coast.jpg [100.8 tags:mountain(0.08)]
+REAL_ANALYSIS search query="sunset" degraded=false hits=1 slideshow.mp4 [101.8 tags:sunset sunrise(0.18)]
+REAL_ANALYSIS search query="red" degraded=false hits=2 speech_video.mp4 [100.5 tags:red(0.05)] | coast.jpg [100.4 tags:red(0.04)]
+REAL_ANALYSIS search query="quick brown" degraded=false hits=2 speech_en.wav [50.0 transcript x1] | speech_video.mp4 [50.0 transcript x1]
+REAL_ANALYSIS search query="local transcription" degraded=false hits=2 speech_en.wav [50.0 transcript x1] | speech_video.mp4 [50.0 transcript x1]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/small-en.json
+## run-small-zh.log
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-small.bin") reason=None
+REAL_ANALYSIS tagger available=true provider=cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) reason=None
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/small-zh
+REAL_ANALYSIS transcript file=speech_zh.wav dur=15.087s cold_ms=1488.2 lang=zh segments=1 words=61 rtf=0.0986 text="今天天气很好 , 我们一起去公园散步吧。本地语音转写可以保护隐私 , 转写结果会被缓存起来。第二次搜索几乎不需要等待。这是第四段测试录音。"
+REAL_ANALYSIS words file=speech_zh.wav "今" start=0.060s end=0.275s
+REAL_ANALYSIS words file=speech_zh.wav "天" start=0.275s end=0.490s
+REAL_ANALYSIS words file=speech_zh.wav "天" start=0.610s end=0.890s
+REAL_ANALYSIS accuracy file=speech_zh.wav metric=cer 0.0000 (S=0 D=0 I=0 / 59)
+REAL_ANALYSIS cache-hit file=speech_zh.wav transcript warm_ms=0.124
+REAL_ANALYSIS tags file=speech_zh.wav cold_ms=271.7 warm_ms=0.097 count=0 top=[]
+REAL_ANALYSIS warm-transcript file=slideshow.mp4 outcome=failed warm_ms=5.715 reason=Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=2420.8 warm_ms=0.114 count=8 top=[mountain 0.63@2.50/3.50; ocean 0.26@0.50/1.50/4.50/5.50; sunset sunrise 0.18@4.50/5.50; lake 0.11@0.50/1.50; desert 0.09@2.50/3.50; bright 0.09@4.50/5.50; blue 0.07@0.50/1.50/4.50/5.50; beach 0.07@0.50/1.50]
+REAL_ANALYSIS search index entries=2 degraded=false reason=None
+REAL_ANALYSIS search query="beach" degraded=false hits=1 slideshow.mp4 [100.7 tags:beach(0.07)]
+REAL_ANALYSIS search query="公园" degraded=false hits=1 speech_zh.wav [50.0 transcript x1]
+REAL_ANALYSIS search query="语音转写" degraded=false hits=1 speech_zh.wav [50.0 transcript x1]
+REAL_ANALYSIS search query="测试录音" degraded=false hits=1 speech_zh.wav [50.0 transcript x1]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/small-zh.json
+## run-base.en-args.err (stderr)
+## run-base.en-en.err (stderr)
+real_models: transcript failed for slideshow.mp4: Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+real_models: transcript failed for coast.jpg: Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe")
+## run-degraded-clip-missing.err (stderr)
+real_models: tagging failed for coast.jpg: Some("provider cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python) failed: exited with status 2: clip-tagger: CLIP model not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-clip/onnx/model_quantized.onnx (pass --model-dir)\n")
+## run-degraded-corrupt-model.err (stderr)
+real_models: transcript failed for speech_en.wav: Some("provider whisper-cli failed: exited with status 3: …rary_compile_all: compiled 'binbcast' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'reduce' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'tri' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'ssm' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'wkv' library in 0.012 sec\nggml_metal_library_compile_all: compiled 'gated_delta_net' library in 0.008 sec\nggml_metal_library_compile_all: compiled 'solve_tri' library in 0.008 se
+## run-degraded-empty.err (stderr)
+## run-degraded-missing.err (stderr)
+## run-degraded-switches-off.err (stderr)
+## run-degraded-timeout.err (stderr)
+real_models: transcript failed for speech_en.wav: Some("provider whisper-cli timed out after 0.0 s and was killed")
+## run-small-en.err (stderr)
+real_models: transcript failed for slideshow.mp4: Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+real_models: transcript failed for coast.jpg: Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe")
+## run-small-zh.err (stderr)
+real_models: transcript failed for slideshow.mp4: Some("invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe")
+## direct-base.en.metrics.txt
+label base.en
+model /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav duration_s 16.454
+wall_s 0.610 user_s 0.38 sys_s 0.10 rtf_wall 0.0371
+max_rss_bytes 393789440 peak_footprint_bytes 384517176
+whisper_timings_s load 0.088 encode 0.087 decode 0.007 total 0.514
+## direct-small-zh.metrics.txt
+label small-zh
+model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_zh.wav duration_s 15.087
+wall_s 1.620 user_s 0.68 sys_s 0.28 rtf_wall 0.1074
+max_rss_bytes 889520128 peak_footprint_bytes 880362912
+whisper_timings_s load 0.247 encode 0.249 decode 0.009 total 1.468
+## direct-small.metrics.txt
+label small
+model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav duration_s 16.454
+wall_s 1.270 user_s 0.50 sys_s 0.24 rtf_wall 0.0772
+max_rss_bytes 893648896 peak_footprint_bytes 885245392
+whisper_timings_s load 0.219 encode 0.251 decode 0.007 total 1.153

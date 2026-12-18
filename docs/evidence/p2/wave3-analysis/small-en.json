@@ -1,0 +1,813 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/small",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 526612,
+      "duration_s": 16.454188,
+      "metadata_keywords": [
+        "pcm_s16le",
+        "wav"
+      ],
+      "name": "speech_en.wav",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+      "tags": {
+        "cold_ms": 273.834125,
+        "count": 0,
+        "outcome": "ready",
+        "reason": null,
+        "top": [],
+        "warm_ms": 0.093542,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "accuracy": {
+          "counts": "S=0 D=1 I=0",
+          "hypothesis": "quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio.",
+          "metric": "wer",
+          "reference": "The quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio.",
+          "reference_length": 45,
+          "value": 0.022222222222222223
+        },
+        "cold_ms": 1762.8633329999998,
+        "language": "en",
+        "outcome": "ready",
+        "probe_words": [],
+        "reason": null,
+        "rtf": 0.10713766811221556,
+        "sample_words": [
+          {
+            "confidence": 0.0726811,
+            "end": 0.29,
+            "start": 0.01,
+            "text": "quick"
+          },
+          {
+            "confidence": 0.899758,
+            "end": 0.78,
+            "start": 0.4,
+            "text": "brown"
+          },
+          {
+            "confidence": 0.916835,
+            "end": 1.01,
+            "start": 0.78,
+            "text": "fox"
+          }
+        ],
+        "segments": 4,
+        "text": "quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio.",
+        "warm_ms": 0.11029199999999999,
+        "warm_outcome": "ready",
+        "warm_same_text": true,
+        "words": 44
+      }
+    },
+    {
+      "bytes": 318502,
+      "duration_s": 18.52,
+      "metadata_keywords": [
+        "h264",
+        "aac",
+        "mov",
+        "mp4",
+        "m4a",
+        "3gp",
+        "3g2",
+        "mj2"
+      ],
+      "name": "speech_video.mp4",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+      "tags": {
+        "cold_ms": 2752.725375,
+        "count": 7,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.2463,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              1.54,
+              4.63,
+              7.72,
+              10.8,
+              13.89,
+              16.98
+            ]
+          },
+          {
+            "confidence": 0.1047,
+            "kind": "scene",
+            "name": "mountain",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              1.54,
+              4.63,
+              7.72,
+              10.8,
+              13.89,
+              16.98
+            ]
+          },
+          {
+            "confidence": 0.0987,
+            "kind": "scene",
+            "name": "lake",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              1.54,
+              4.63,
+              7.72,
+              10.8,
+              13.89,
+              16.98
+            ]
+          },
+          {
+            "confidence": 0.0755,
+            "kind": "other",
+            "name": "blue",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              1.54,
+              4.63,
+              7.72,
+              10.8,
+              13.89,
+              16.98
+            ]
+          },
+          {
+            "confidence": 0.0673,
+            "kind": "scene",
+            "name": "beach",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              1.54,
+              4.63,
+              7.72,
+              10.8,
+              13.89,
+              16.98
+            ]
+          },
+          {
+            "confidence": 0.049,
+            "kind": "other",
+            "name": "red",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              1.54,
+              4.63,
+              7.72,
+              10.8,
+              13.89
+            ]
+          },
+          {
+            "confidence": 0.0447,
+            "kind": "other",
+            "name": "orange",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              1.54,
+              4.63,
+              7.72
+            ]
+          }
+        ],
+        "warm_ms": 0.115333,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "accuracy": null,
+        "cold_ms": 1487.9395419999998,
+        "language": "en",
+        "outcome": "ready",
+        "probe_words": [],
+        "reason": null,
+        "rtf": 0.08034230788336932,
+        "sample_words": [
+          {
+            "confidence": 0.866766,
+            "end": 0.21,
+            "start": 0.02,
+            "text": "The"
+          },
+          {
+            "confidence": 0.95898,
+            "end": 0.57,
+            "start": 0.21,
+            "text": "quick"
+          },
+          {
+            "confidence": 0.842459,
+            "end": 0.92,
+            "start": 0.57,
+            "text": "brown"
+          }
+        ],
+        "segments": 5,
+        "text": "The quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine. And the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio.",
+        "warm_ms": 0.098708,
+        "warm_outcome": "ready",
+        "warm_same_text": true,
+        "words": 45
+      }
+    },
+    {
+      "bytes": 83636,
+      "duration_s": 6.0,
+      "metadata_keywords": [
+        "h264",
+        "mov",
+        "mp4",
+        "m4a",
+        "3gp",
+        "3g2",
+        "mj2"
+      ],
+      "name": "slideshow.mp4",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
+      "tags": {
+        "cold_ms": 2481.7866249999997,
+        "count": 8,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.6275,
+            "kind": "scene",
+            "name": "mountain",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              2.5,
+              3.5
+            ]
+          },
+          {
+            "confidence": 0.2601,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.5,
+              1.5,
+              4.5,
+              5.5
+            ]
+          },
+          {
+            "confidence": 0.1822,
+            "kind": "scene",
+            "name": "sunset sunrise",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              4.5,
+              5.5
+            ]
+          },
+          {
+            "confidence": 0.1097,
+            "kind": "scene",
+            "name": "lake",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.5,
+              1.5
+            ]
+          },
+          {
+            "confidence": 0.0923,
+            "kind": "scene",
+            "name": "desert",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              2.5,
+              3.5
+            ]
+          },
+          {
+            "confidence": 0.0914,
+            "kind": "other",
+            "name": "bright",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              4.5,
+              5.5
+            ]
+          },
+          {
+            "confidence": 0.0705,
+            "kind": "other",
+            "name": "blue",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.5,
+              1.5,
+              4.5,
+              5.5
+            ]
+          },
+          {
+            "confidence": 0.0685,
+            "kind": "scene",
+            "name": "beach",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.5,
+              1.5
+            ]
+          }
+        ],
+        "warm_ms": 0.11204099999999999,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "cold_ms": 4.591417000000001,
+        "outcome": "failed",
+        "reason": "invalid input: /Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4 has no audio stream to transcribe",
+        "warm_ms": 4.6772920000000004,
+        "warm_outcome": "failed",
+        "warm_same_text": false
+      }
+    },
+    {
+      "bytes": 170832,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "coast.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+      "tags": {
+        "cold_ms": 1364.557083,
+        "count": 7,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.2932,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          },
+          {
+            "confidence": 0.0768,
+            "kind": "scene",
+            "name": "mountain",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          },
+          {
+            "confidence": 0.0727,
+            "kind": "scene",
+            "name": "beach",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          },
+          {
+            "confidence": 0.0604,
+            "kind": "other",
+            "name": "colorful",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          },
+          {
+            "confidence": 0.0504,
+            "kind": "scene",
+            "name": "lake",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          },
+          {
+            "confidence": 0.0467,
+            "kind": "other",
+            "name": "blue",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          },
+          {
+            "confidence": 0.0443,
+            "kind": "other",
+            "name": "red",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          }
+        ],
+        "warm_ms": 0.090583,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "cold_ms": 0.715875,
+        "outcome": "failed",
+        "reason": "invalid input: /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg has no audio stream to transcribe",
+        "warm_ms": 0.647542,
+        "warm_outcome": "failed",
+        "warm_same_text": false
+      }
+    }
+  ],
+  "label": "small-en",
+  "search": {
+    "degraded": false,
+    "queries": [
+      {
+        "degraded": false,
+        "query": "beach",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "coast.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+            "score": 100.727,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.0727,
+                "name": "beach",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "slideshow.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
+            "score": 100.685,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.0685,
+                "name": "beach",
+                "times": [
+                  0.5,
+                  1.5
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_video.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+            "score": 100.673,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.0673,
+                "name": "beach",
+                "times": [
+                  1.54,
+                  4.63,
+                  7.72,
+                  10.8,
+                  13.89,
+                  16.98
+                ]
+              }
+            ],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "mountain",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "slideshow.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
+            "score": 106.275,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.6275,
+                "name": "mountain",
+                "times": [
+                  2.5,
+                  3.5
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_video.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+            "score": 101.047,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.1047,
+                "name": "mountain",
+                "times": [
+                  1.54,
+                  4.63,
+                  7.72,
+                  10.8,
+                  13.89,
+                  16.98
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "coast.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+            "score": 100.768,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.0768,
+                "name": "mountain",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "sunset",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "slideshow.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
+            "score": 101.822,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.1822,
+                "name": "sunset sunrise",
+                "times": [
+                  4.5,
+                  5.5
+                ]
+              }
+            ],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "red",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_video.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+            "score": 100.49,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.049,
+                "name": "red",
+                "times": [
+                  1.54,
+                  4.63,
+                  7.72,
+                  10.8,
+                  13.89
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "coast.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+            "score": 100.443,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.0443,
+                "name": "red",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "quick brown",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_en.wav",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+            "score": 50.0,
+            "sources": [
+              "transcript"
+            ],
+            "tag_matches": [],
+            "transcript_hits": [
+              {
+                "context": "quick brown fox jumps over the lazy",
+                "end": 0.78,
+                "start": 0.01
+              }
+            ]
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_video.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+            "score": 50.0,
+            "sources": [
+              "transcript"
+            ],
+            "tag_matches": [],
+            "transcript_hits": [
+              {
+                "context": "The quick brown fox jumps over the lazy",
+                "end": 0.92,
+                "start": 0.21
+              }
+            ]
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "local transcription",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_en.wav",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+            "score": 50.0,
+            "sources": [
+              "transcript"
+            ],
+            "tag_matches": [],
+            "transcript_hits": [
+              {
+                "context": "simple, fast, and predictable. Local transcription keeps every recording on this",
+                "end": 7.44,
+                "start": 6.25
+              }
+            ]
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_video.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+            "score": 50.0,
+            "sources": [
+              "transcript"
+            ],
+            "tag_matches": [],
+            "transcript_hits": [
+              {
+                "context": "simple, fast, and predictable. Local transcription keeps every recording on this",
+                "end": 7.58,
+                "start": 6.38
+              }
+            ]
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      }
+    ],
+    "reason": null,
+    "tagger_status": {
+      "available": true,
+      "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
+      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+    }
+  },
+  "started": "2026-12-18T13:52:39Z",
+  "tagger": {
+    "backend": "Some(Command { program: \"/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python\", args: [\"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py\", \"--model-dir\", \"/Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32\", \"--input\", \"{input}\", \"--duration\", \"{duration}\", \"--times\", \"{times}\", \"--frames\", \"{frames}\"], timeout: 120s })",
+    "status": {
+      "available": true,
+      "provider": "cmd-tagger(/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python)",
+      "version": "external-cmd-tagger/v1/019aad1b9d0142a8"
+    }
+  },
+  "whisper": {
+    "flavor": "whisper-cpp",
+    "language": "en",
+    "model": "/Volumes/DataExt/tmp/models/whisper/ggml-small.bin",
+    "program": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+    "status": {
+      "available": true,
+      "provider": "whisper-cli",
+      "version": "whisper-cli/v2/c8197514e7e9e749"
+    }
+  }
+}

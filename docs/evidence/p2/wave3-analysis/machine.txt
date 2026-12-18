@@ -1,0 +1,26 @@
+# Wave 3 route D — real-model benchmark environment
+date: 2026-12-18 21:52:59 +0800
+head: 6d6167e95e3d96b4649df59db6e3907130808f9c
+worktree changes: 1 file(s)
+host: Darwin 27.2.0 arm64 · Apple M4 · ncpu 10 · mem 17179869184 bytes
+os: macOS 27.2.1 (26B131)
+session screen locked: CGSSessionScreenIsLocked":true
+rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
+ffmpeg: ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers
+python: Python 3.14.7
+onnxruntime 1.32.0 tokenizers 1.0.0 numpy 2.4.6
+whisper-cli: 89fb23abde21695528f68d6f8140747386e14357fb357217af3ffcfcde5385eb  /Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli
+whisper.cpp version: 1.9.6-dev
+model base.en: a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002  /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin  (147964211 bytes)
+model small: 1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b  /Volumes/DataExt/tmp/models/whisper/ggml-small.bin  (487601967 bytes)
+clip model: 0898a3facfdb27f0a041e57649b4989cfd094e4a0040d6ae75ed69917dfc7328  /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32/onnx/model_quantized.onnx
+clip tokenizer: f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd  /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32/tokenizer.json
+image fixtures: macOS Desktop Pictures thumbnails (coast/mountain/sunset)
+external disk usage (du -sh):
+ 94M	/Volumes/DataExt/tmp/tools
+ 94M	/Volumes/DataExt/tmp/tools/whisper.cpp
+757M	/Volumes/DataExt/tmp/models
+606M	/Volumes/DataExt/tmp/models/whisper
+150M	/Volumes/DataExt/tmp/models/clip
+170M	/Volumes/DataExt/tmp/analysis-bench
+131M	/Volumes/DataExt/tmp/analysis-bench/clip-venv
