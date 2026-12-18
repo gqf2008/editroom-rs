@@ -239,8 +239,19 @@ if ! colima status > "$LINUX_DIR/logs/colima-status.log" 2>&1; then
 fi
 colima status > "$LINUX_DIR/logs/colima-status.log" 2>&1
 
-# 2. Builder container. Reuse an existing one (it carries the built FFmpeg).
-if ! docker inspect "$container" > /dev/null 2>&1; then
+# 2. Builder container. Reuse an existing one (it carries the built FFmpeg);
+#    a container left stopped by `colima stop` is started again.
+if docker inspect "$container" > /dev/null 2>&1; then
+  if [ "$(docker inspect -f '{{.State.Running}}' "$container" 2> /dev/null)" != "true" ]; then
+    say "linux-colima: starting existing container $container"
+    docker start "$container" > /dev/null
+    status=$?
+    if [ "$status" -ne 0 ]; then
+      say "linux-colima: cannot start container $container (docker exit $status)"
+      exit "$status"
+    fi
+  fi
+else
   if ! docker image inspect "$base_image" > /dev/null 2>&1; then
     say "linux-colima: building base image $base_image (Ubuntu 24.04 + dev libs + Rust 1.100.0)"
     docker build -t "$base_image" - > "$LINUX_DIR/logs/base-image-build.log" 2>&1 <<'DOCKERFILE'
