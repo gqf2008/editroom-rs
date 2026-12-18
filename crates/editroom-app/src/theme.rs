@@ -115,8 +115,28 @@ pub fn ink(alpha: f32) -> Hsla {
 /// `Font.system`.
 pub const SANS: &str = ".SystemUIFont";
 /// The UI monospace: the mock's timecodes (`--mono`). JetBrains Mono is what
-/// the HTML mock loads; Menlo is the system mono this machine has, same role.
+/// the HTML mock loads; Menlo is the system mono on macOS (the only platform
+/// exercised so far). Other platforms name their system monospace family;
+/// Linux/Windows are not yet verified on a machine.
+#[cfg(target_os = "macos")]
 pub const MONO: &str = "Menlo";
+#[cfg(target_os = "linux")]
+pub const MONO: &str = "monospace";
+#[cfg(target_os = "windows")]
+pub const MONO: &str = "Consolas";
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+pub const MONO: &str = "monospace";
+
+/// Fallback families tried in order when painting text through the text
+/// system (`paint_text`/`text_width`), so a missing primary mono still finds
+/// a monospace face.
+pub const MONO_FALLBACKS: [&str; 5] = [
+    "Menlo",
+    "Consolas",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "monospace",
+];
 
 /// Small spaced-out section labels (`Theme.label()`, 10pt semibold + 1.6px
 /// tracking, drawn here with hair spaces because GPUI has no letter-spacing).
@@ -164,13 +184,16 @@ pub const GRID_TILE_HEIGHT: f32 = 61.0;
 pub const FADE_ROW_HEIGHT: f32 = 30.0;
 pub const VALUE_BOX_WIDTH: f32 = 48.0;
 pub const CURVE_BOX_WIDTH: f32 = 40.0;
-/// Window (EditroomApp.swift:240 and .frame(minWidth:minHeight:)).
+/// Window (EditroomApp.swift:238–240: `.frame(minWidth: 1080, minHeight: 680)`,
+/// `.defaultSize(width: 1480, height: 940)`).
 pub const WINDOW_WIDTH: f32 = 1480.0;
 pub const WINDOW_HEIGHT: f32 = 940.0;
-pub const WINDOW_MIN_WIDTH: f32 = 1100.0;
+pub const WINDOW_MIN_WIDTH: f32 = 1080.0;
 pub const WINDOW_MIN_HEIGHT: f32 = 680.0;
-/// The title bar we draw ourselves (mock: `.win` row of 44px).
-pub const TITLEBAR_HEIGHT: f32 = 44.0;
+/// The title bar we draw ourselves: the reference window's unified toolbar
+/// row is 52 pt tall (measured on the original screenshot; the native
+/// traffic lights and window title sit in it, which we draw ourselves).
+pub const TITLEBAR_HEIGHT: f32 = 52.0;
 /// Timeline vertical layout (TimelineLayout.swift:5–8, in draw order).
 pub const RULER_HEIGHT: f32 = 26.0;
 pub const TRACK_ZONE_HEIGHT: f32 = 26.0;
@@ -187,8 +210,9 @@ pub const RANGE_BAR_THICKNESS: f32 = 15.0;
 /// Panels' bars: the media head and the timeline toolbar (LibraryView.swift:101,
 /// TimelinePanel.swift:63).
 pub const TOOLBAR_HEIGHT: f32 = 44.0;
-/// The transport bar under the viewer (mock: `.transport` 64px).
-pub const TRANSPORT_HEIGHT: f32 = 64.0;
+/// The transport bar under the viewer (PreviewView.swift `TransportBar`:
+/// `.frame(height: 76)`).
+pub const TRANSPORT_HEIGHT: f32 = 76.0;
 /// Icon button edge (IconButton.size, Theme.swift:274).
 #[allow(dead_code)]
 pub const ICON_BUTTON_SIZE: f32 = 28.0;

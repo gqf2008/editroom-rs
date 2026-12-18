@@ -269,9 +269,12 @@ fn draw_clip(
     }
 
     // The waveform: a filled silhouette around the clip's centre line, its
-    // amplitude scaled by the clip's gain.
+    // amplitude scaled by the clip's gain. Only the part inside the canvas
+    // is drawn (at high zoom a clip can be tens of thousands of points wide).
     if let Some(wave) = &c.waveform {
-        draw_waveform(wave, r, content.map, c.gain_db, window);
+        let vis_left = left.max(r.0);
+        let vis_right = (left + canvas_width).min(r.0 + r.2);
+        draw_waveform(wave, r, content.map, c.gain_db, vis_left, vis_right, window);
     }
 
     // The label: name, speed suffix, grade dot, gain — drawn twice (a dark
@@ -467,14 +470,30 @@ fn draw_fades(c: &ClipView, r: (f32, f32, f32, f32), map: XMap, window: &mut Win
     }
 }
 
+/// The x-range the waveform bars actually span: the clip's own x-range
+/// intersected with the canvas's visible x-range.
+pub(crate) fn visible_bar_range(
+    clip_start: f32,
+    clip_end: f32,
+    visible_left: f32,
+    visible_right: f32,
+) -> (f32, f32) {
+    let start = clip_start.max(visible_left).min(clip_end);
+    let end = clip_end.min(visible_right).max(start);
+    (start, end)
+}
+
 /// The waveform: a filled silhouette around the clip's centre line, drawn as
 /// adjacent 2pt bars so the shape reads solid like the real app's, its
 /// amplitude scaled by the clip's gain (`dbToLinear`).
+#[allow(clippy::too_many_arguments)]
 fn draw_waveform(
     wave: &crate::view_model::Waveform,
     r: (f32, f32, f32, f32),
     map: XMap,
     gain_db: f32,
+    visible_left: f32,
+    visible_right: f32,
     window: &mut Window,
 ) {
     let (x0, y0, w, h) = r;
@@ -485,8 +504,13 @@ fn draw_waveform(
     let window_max = wave.peaks.iter().cloned().fold(0.0_f32, f32::max).max(0.02);
     let gain = 10.0_f32.powf(gain_db / 20.0);
     let bar_color = rgb(0xB4B4B0).opacity(0.75);
-    let mut px_x = x0.ceil();
-    let end_x = x0 + w;
+    // Skip bars outside the canvas: a zoomed-in clip is far wider than the
+    // window and used to paint all ~22k of its bars every frame.
+    let (start_x, end_x) = visible_bar_range(x0, x0 + w, visible_left, visible_right);
+    if end_x <= start_x {
+        return;
+    }
+    let mut px_x = start_x.ceil();
     let mut prev: Option<f32> = None;
     while px_x < end_x {
         let t_in_clip = ((px_x - x0).max(0.0) as f64) / map.pps;
@@ -529,7 +553,7 @@ fn text_width(window: &mut Window, text: &str, size: f32, weight: gpui::FontWeig
         ..Default::default()
     };
     let run = gpui::TextRun {
-        len: text.chars().count(),
+        len: widgets::text_run_len(text),
         font,
         color: gpui::black(),
         background_color: None,
@@ -577,4 +601,35 @@ pub fn lanes_content(
 #[allow(dead_code)]
 fn _uses(track: &TrackKind) -> TrackKind {
     *track
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waveform_bars_are_clipped_to_the_visible_canvas() {
+        // A clip 5000 pt wide seen through a 150 pt window: only the bars in
+        // the window are drawn (~75 bars instead of 2500).
+        let (start, end) = visible_bar_range(0.0, 5000.0, 1000.0, 1150.0);
+        assert_eq!((start, end), (1000.0, 1150.0));
+        assert_eq!(((end - start) / 2.0).ceil() as usize, 75);
+        // A clip that starts inside the window keeps its own start.
+        let (start, end) = visible_bar_range(1200.0, 5000.0, 1000.0, 1150.0);
+        assert_eq!((start, end), (1200.0, 1200.0));
+        // Fully visible: the whole clip.
+        let (start, end) = visible_bar_range(100.0, 220.0, 0.0, 1000.0);
+        assert_eq!((start, end), (100.0, 220.0));
+        // Entirely off-screen to the right: empty range.
+        let (start, end) = visible_bar_range(2000.0, 2500.0, 0.0, 1000.0);
+        assert_eq!((start, end), (2000.0, 2000.0));
+    }
+
+    #[test]
+    fn text_width_run_counts_utf8_bytes() {
+        // text_width fills TextRun::len with bytes; the gain label has a
+        // 3-byte minus sign (7 chars, 9 bytes).
+        assert_eq!(widgets::text_run_len("\u{2212}16.0 dB"), 10);
+        assert_eq!("\u{2212}16.0 dB".chars().count(), 8);
+    }
 }

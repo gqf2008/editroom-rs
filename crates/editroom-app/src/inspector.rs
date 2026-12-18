@@ -15,20 +15,33 @@ fn rgb(hex: u32) -> gpui::Hsla {
     theme::c(hex)
 }
 
-/// The whole panel: 320 wide, hairline on its left.
+/// The whole panel: 320 wide, panel background. The 1pt hairline between
+/// the viewer and the inspector is drawn by the root layout (ContentView
+/// puts one `Hairline(vertical: true)` there), so the panel itself has no
+/// border (a border here would double the line).
 pub fn inspector_panel(state: &InspectorState, empty: bool) -> gpui::Div {
-    div()
+    let empty = empty || state.selection_empty;
+    let mut panel = div()
         .w(px(theme::INSPECTOR_WIDTH))
         .flex_shrink_0()
         .h_full()
         .bg(rgb(theme::DARK.panel))
-        .border_l_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
         .flex()
         .flex_col()
         .overflow_hidden()
-        .child(header(state, empty))
-        .child(
+        .child(header(state, empty));
+    if empty {
+        panel = panel.child(
+            div()
+                .flex_1()
+                .px(px(16.0))
+                .pt(px(8.0))
+                .text_size(px(11.5))
+                .text_color(rgb(theme::DARK.text_faint))
+                .child("Nothing selected"),
+        );
+    } else {
+        panel = panel.child(
             div()
                 .overflow_hidden()
                 .flex_1()
@@ -38,16 +51,35 @@ pub fn inspector_panel(state: &InspectorState, empty: bool) -> gpui::Div {
                 .flex_col()
                 .gap(px(12.0))
                 .child(section("VIDEO FADE", true))
-                .child(fade_row(Icon::FadeIn, "Fade In", state.fade_in, false))
-                .child(fade_row(Icon::FadeOut, "Fade Out", state.fade_out, false))
+                .child(fade_row(
+                    Icon::FadeIn,
+                    "Fade In",
+                    state.fade_in,
+                    false,
+                    true,
+                ))
+                .child(fade_row(
+                    Icon::FadeOut,
+                    "Fade Out",
+                    state.fade_out,
+                    false,
+                    false,
+                ))
                 .child(section("AUDIO FADE", true))
                 .child(fade_row(
                     Icon::FadeIn,
                     "Fade In",
-                    state.fade_in.max(0.2),
+                    state.audio_fade_in,
+                    true,
                     true,
                 ))
-                .child(fade_row(Icon::FadeOut, "Fade Out", state.fade_out, false))
+                .child(fade_row(
+                    Icon::FadeOut,
+                    "Fade Out",
+                    state.audio_fade_out,
+                    false,
+                    false,
+                ))
                 .child(section("GRADE", true))
                 .child(grade_wheels(state))
                 .child(widgets::grade_row(
@@ -60,7 +92,9 @@ pub fn inspector_panel(state: &InspectorState, empty: bool) -> gpui::Div {
                 .child(widgets::grade_row(Icon::Drop, "Saturate", "0", 0.5))
                 .child(widgets::grade_row(Icon::Thermometer, "Temp", "0", 0.5))
                 .child(widgets::grade_row(Icon::Brush, "Tint", "0", 0.5)),
-        )
+        );
+    }
+    panel
 }
 
 /// The header: film glyph and the clip's name (the screenshot shows the
@@ -139,8 +173,22 @@ fn fade_needle(seconds: f32) -> f32 {
     (seconds / 2.0).clamp(0.02, 1.0)
 }
 
-fn fade_row(icon: Icon, label: &'static str, seconds: f32, accent_curve: bool) -> impl IntoElement {
-    widgets::fade_row(icon, label, seconds, fade_needle(seconds), accent_curve)
+fn fade_row(
+    icon: Icon,
+    label: &'static str,
+    seconds: f32,
+    accent_curve: bool,
+    rising: bool,
+) -> impl IntoElement {
+    // The curve reads as accent only when the fade it edits is actually set.
+    widgets::fade_row(
+        icon,
+        label,
+        seconds,
+        fade_needle(seconds),
+        accent_curve && seconds > 0.0,
+        rising,
+    )
 }
 
 /// The three grade wheels with their labels (Shadows / Midtones /

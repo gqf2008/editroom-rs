@@ -13,15 +13,16 @@ fn rgb(hex: u32) -> gpui::Hsla {
     theme::c(hex)
 }
 
-/// The whole panel: 252 wide, panel background, hairline on its right.
-pub fn library_panel(items: &[LibraryItemView], search: &str) -> gpui::Div {
+/// The whole panel: `width` wide (the root passes `ui.library_width`, which
+/// starts at the original's 252 pt and drags between 190 and 440), panel
+/// background. The 1pt separator on its right is the root's splitter; the
+/// panel carries no border of its own (no double line).
+pub fn library_panel(items: &[LibraryItemView], search: &str, width: f32) -> gpui::Div {
     let mut panel = div()
         .flex_shrink_0()
-        .w(px(theme::LIBRARY_WIDTH))
+        .w(px(width))
         .h_full()
         .bg(rgb(theme::DARK.panel))
-        .border_r_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
         .flex()
         .flex_col()
         .overflow_hidden();

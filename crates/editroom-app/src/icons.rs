@@ -57,6 +57,8 @@ pub enum Icon {
     FadeIn,
     FadeOut,
     Curve,
+    /// The falling fade curve (fade-out dropdowns).
+    CurveDown,
     /// The Magic wand in the title bar.
     Wand,
 }
@@ -618,10 +620,19 @@ fn paint_icon(
             }
         }
         Icon::Curve => {
-            // The straight fade curve glyph in the dropdowns.
+            // The straight fade-in curve glyph (rising left to right).
             let mut b = stroke_builder(STROKE * s);
             b.move_to(p(2.0, 13.0));
             b.line_to(p(14.0, 3.0));
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::CurveDown => {
+            // The straight fade-out curve glyph (falling left to right).
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(2.0, 3.0));
+            b.line_to(p(14.0, 13.0));
             if let Ok(path) = b.build() {
                 window.paint_path(path, color);
             }

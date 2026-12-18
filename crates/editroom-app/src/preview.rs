@@ -23,7 +23,7 @@ pub fn preview_panel(transport: &TransportState, empty: bool) -> gpui::Div {
         .flex()
         .flex_col()
         .pt(px(16.0))
-        .px(px(22.0))
+        .px(px(16.0))
         .child(viewer_frame(transport, empty))
         .child(transport_bar(transport))
 }
@@ -200,12 +200,12 @@ pub fn transport_bar(transport: &TransportState) -> gpui::Div {
             div()
                 .flex()
                 .items_center()
-                .gap(px(2.0))
-                .child(widgets::icon_button(Icon::ToStart, 28.0, true))
-                .child(widgets::icon_button(Icon::StepBack, 28.0, true))
-                .child(play_button(transport.playing))
-                .child(widgets::icon_button(Icon::StepForward, 28.0, true))
-                .child(widgets::icon_button(Icon::ToEnd, 28.0, true)),
+                .gap(px(4.0))
+                .child(widgets::icon_button(Icon::ToStart, 32.0, true))
+                .child(widgets::icon_button(Icon::StepBack, 32.0, true))
+                .child(div().px(px(10.0)).child(play_button(transport.playing)))
+                .child(widgets::icon_button(Icon::StepForward, 32.0, true))
+                .child(widgets::icon_button(Icon::ToEnd, 32.0, true)),
         )
         .child(
             // Right: loop, meter, Fit, full screen.
@@ -216,7 +216,7 @@ pub fn transport_bar(transport: &TransportState) -> gpui::Div {
                 .justify_end()
                 .gap(px(10.0))
                 .child(widgets::icon_button(Icon::Repeat, 28.0, transport.loop_on))
-                .child(widgets::level_meter(6, 5, 8))
+                .child(widgets::level_meter(0, 0, 8))
                 .child(fit_pill())
                 .child(widgets::icon_button(Icon::Fullscreen, 28.0, true)),
         )
@@ -264,23 +264,24 @@ fn play_button(playing: bool) -> impl IntoElement {
         )
 }
 
-/// The Fit zoom pill with its chevron (mock `.pill`).
+/// The Fit zoom pill with its chevron (TransportBar's Menu label: height 24,
+/// radius 6, `Theme.field`, 11.5 medium, padding 8, chevron 7.5).
 fn fit_pill() -> impl IntoElement {
     div()
         .h(px(24.0))
-        .px(px(9.0))
-        .gap(px(5.0))
-        .rounded(px(12.0))
-        .bg(rgb(theme::DARK.raised))
+        .px(px(8.0))
+        .gap(px(4.0))
+        .rounded(px(6.0))
+        .bg(rgb(theme::DARK.field))
         .flex()
         .items_center()
-        .text_size(px(10.5))
+        .text_size(px(11.5))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(theme::DARK.text_dim))
         .child("Fit")
         .child(crate::icons::icon(
             Icon::ChevronDown,
-            8.0,
+            7.5,
             rgb(theme::DARK.text_dim),
         ))
 }

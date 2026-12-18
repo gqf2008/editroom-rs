@@ -4,8 +4,8 @@
 //! the mock's sizes.
 
 use gpui::{
-    App, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString, TextAlign, Window, div,
-    prelude::*, px, relative,
+    App, Font, FontFallbacks, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString,
+    TextAlign, Window, div, prelude::*, px, relative,
 };
 
 use crate::{icons::Icon, theme};
@@ -28,11 +28,12 @@ pub fn paint_text(
 ) {
     let font = Font {
         family: SharedString::from(if mono { theme::MONO } else { theme::SANS }),
+        fallbacks: mono_fallbacks(mono),
         weight,
         ..Default::default()
     };
     let run = gpui::TextRun {
-        len: text.chars().count(),
+        len: text_run_len(text),
         font: font.clone(),
         color,
         background_color: None,
@@ -50,6 +51,29 @@ pub fn paint_text(
         && let Some(line) = lines.first_mut()
     {
         let _ = line.paint(origin, px(size * 1.2), TextAlign::Left, None, window, _cx);
+    }
+}
+
+/// `TextRun::len` counts UTF-8 bytes, not characters: a run whose length is
+/// the character count truncates the tail of any non-ASCII string (`−3.0 dB`,
+/// `· 200%`).
+pub fn text_run_len(text: &str) -> usize {
+    text.len()
+}
+
+/// Fallback families for text shaped through `paint_text`/`text_width`
+/// (the styled Div API has no fallback setter, so mono Divs rely on
+/// `theme::MONO` naming a family the platform has).
+pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks> {
+    if mono {
+        Some(FontFallbacks::from_fonts(
+            theme::MONO_FALLBACKS
+                .iter()
+                .map(|name| (*name).to_string())
+                .collect(),
+        ))
+    } else {
+        None
     }
 }
 
@@ -71,15 +95,22 @@ pub fn paint_line(
 
 // ---- layout atoms ------------------------------------------------------------
 
-/// The 1pt separator (`Hairline`, solid #1F1F1F on dark so it reads the same
-/// over panels and over the viewer).
+/// The 1pt separator (`Hairline`: `Theme.stroke`, white ink at
+/// `strokeAlpha`; the solid `#1F1F1F` variant is only the title bar's bottom
+/// edge, drawn by `content::title_bar`).
 pub fn hairline() -> gpui::Div {
-    div().h(px(1.0)).w_full().bg(rgb(theme::HAIRLINE_SOLID))
+    div()
+        .h(px(1.0))
+        .w_full()
+        .bg(theme::ink(theme::DARK.stroke_alpha))
 }
 
-/// Vertical hairline.
+/// Vertical hairline (`Hairline(vertical: true)`).
 pub fn hairline_v() -> gpui::Div {
-    div().w(px(1.0)).h_full().bg(rgb(theme::HAIRLINE_SOLID))
+    div()
+        .w(px(1.0))
+        .h_full()
+        .bg(theme::ink(theme::DARK.stroke_alpha))
 }
 
 fn rgb(hex: u32) -> gpui::Hsla {
@@ -236,25 +267,34 @@ pub fn gain_pill(text: &str) -> impl IntoElement {
 
 // ---- inspector pieces ----------------------------------------------------------
 
-/// One colour wheel: a hue ring drawn as short arc segments, a dark disc and
-/// the white knob (mock `.wheel .ring`; the real one is a conic gradient,
-/// which GPUI 0.3.0 has no primitive for).
+/// Diameter of a colour wheel (`ColorWheel.size`, InspectorView.swift:2735).
+pub const WHEEL_SIZE: f32 = 78.0;
+/// Hue ring stroke width (`ColorWheel`: `strokeBorder(..., lineWidth: 3)`).
+pub const WHEEL_RING: f32 = 3.0;
+/// Knob diameter (`ColorWheel`: `.frame(width: 11, height: 11)`).
+pub const WHEEL_KNOB: f32 = 11.0;
+
+/// One colour wheel: a hue ring drawn as short arc segments, a dark disc, the
+/// faint axis cross and the white knob (InspectorView.swift `ColorWheel`,
+/// size 78, ring 3, knob 11; the hue ring is a conic gradient there, which
+/// GPUI 0.3.0 has no primitive for, so it is drawn in 48 segments).
 pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement {
     div()
-        .size(px(72.0))
+        .size(px(WHEEL_SIZE))
         .rounded_full()
         .child(
             canvas_of(move |bounds, window, _cx| {
                 let cx = f32::from(bounds.left()) + f32::from(bounds.size.width) / 2.0;
                 let cy = f32::from(bounds.top()) + f32::from(bounds.size.height) / 2.0;
-                let outer = 34.0;
-                let inner = 28.0;
+                let outer = WHEEL_SIZE / 2.0;
+                let inner = outer - WHEEL_RING;
                 // 48 segments around the ring, hue following the angle.
                 let steps = 48;
                 for i in 0..steps {
                     let a0 = (i as f32 / steps as f32) * std::f32::consts::TAU;
                     let a1 = ((i + 1) as f32 / steps as f32) * std::f32::consts::TAU;
-                    let hue = gpui::hsla(a0 / std::f32::consts::TAU, 0.75, 0.62, 1.0);
+                    // Resting ring opacity 0.6 (`ColorWheel`: hover ? 0.95 : 0.6).
+                    let hue = gpui::hsla(a0 / std::f32::consts::TAU, 0.75, 0.62, 0.6);
                     let mut b = PathBuilder::fill();
                     b.move_to(gpui::point(
                         px(cx + inner * a0.cos()),
@@ -277,7 +317,7 @@ pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement {
                         window.paint_path(path, hue);
                     }
                 }
-                // The dark disc.
+                // The dark disc (`Circle().fill(Theme.field)`).
                 let mut b = PathBuilder::fill();
                 b.move_to(gpui::point(px(cx + inner), px(cy)));
                 b.arc_to(
@@ -296,31 +336,55 @@ pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement {
                 );
                 b.close();
                 if let Ok(path) = b.build() {
-                    window.paint_path(path, gpui::black());
+                    window.paint_path(path, rgb(theme::DARK.field));
                 }
-                // The knob.
-                let kx = cx + (knob.0 - 0.5) * 2.0 * inner * 0.75;
-                let ky = cy + (knob.1 - 0.5) * 2.0 * inner * 0.75;
-                let mut b = PathBuilder::fill();
-                b.move_to(gpui::point(px(kx + 4.5), px(ky)));
-                b.arc_to(
-                    gpui::point(px(4.5), px(4.5)),
-                    px(0.0),
-                    false,
-                    false,
-                    gpui::point(px(kx - 4.5), px(ky)),
-                );
-                b.arc_to(
-                    gpui::point(px(4.5), px(4.5)),
-                    px(0.0),
-                    false,
-                    false,
-                    gpui::point(px(kx + 4.5), px(ky)),
-                );
-                b.close();
-                if let Ok(path) = b.build() {
-                    window.paint_path(path, gpui::white());
-                }
+                // The faint axis cross: 1pt of ink at 10%, spanning the inner
+                // disc (`s - 14`).
+                let arm = outer - 7.0;
+                let cross = theme::ink(0.1);
+                window.paint_quad(gpui::fill(
+                    gpui::Bounds {
+                        origin: gpui::point(px(cx - arm), px(cy - 0.5)),
+                        size: gpui::size(px(arm * 2.0), px(1.0)),
+                    },
+                    cross,
+                ));
+                window.paint_quad(gpui::fill(
+                    gpui::Bounds {
+                        origin: gpui::point(px(cx - 0.5), px(cy - arm)),
+                        size: gpui::size(px(1.0), px(arm * 2.0)),
+                    },
+                    cross,
+                ));
+                // The knob: white fill with a 1pt black half-opacity border,
+                // travelling over `s/2 - 8` = 31pt (`ColorWheel`).
+                let travel = outer - 8.0;
+                let kx = cx + (knob.0 - 0.5) * 2.0 * travel;
+                let ky = cy + (knob.1 - 0.5) * 2.0 * travel;
+                let mut disc = |radius: f32, color: Hsla| {
+                    let mut b = PathBuilder::fill();
+                    b.move_to(gpui::point(px(kx + radius), px(ky)));
+                    b.arc_to(
+                        gpui::point(px(radius), px(radius)),
+                        px(0.0),
+                        false,
+                        false,
+                        gpui::point(px(kx - radius), px(ky)),
+                    );
+                    b.arc_to(
+                        gpui::point(px(radius), px(radius)),
+                        px(0.0),
+                        false,
+                        false,
+                        gpui::point(px(kx + radius), px(ky)),
+                    );
+                    b.close();
+                    if let Ok(path) = b.build() {
+                        window.paint_path(path, color);
+                    }
+                };
+                disc(WHEEL_KNOB / 2.0 + 0.5, gpui::black().opacity(0.5));
+                disc(WHEEL_KNOB / 2.0, gpui::white());
             })
             .size_full(),
         )
@@ -355,10 +419,11 @@ fn column(on: usize, total: usize) -> impl IntoElement {
     col
 }
 
-/// The vertical hairline meter in audio track headers (mock `.hm`).
+/// The vertical hairline meter in audio track headers (TimelinePanel
+/// `TrackHeader`: `LevelMeter(...).frame(width: 6)`).
 pub fn header_meter(on: usize, total: usize) -> impl IntoElement {
     let mut col = div()
-        .w(px(5.0))
+        .w(px(6.0))
         .flex()
         .flex_col()
         .flex_col_reverse()
@@ -392,12 +457,15 @@ pub fn value_box(text: &str, width: f32) -> impl IntoElement {
 }
 
 /// The curve dropdown that ends a fade row: the curve glyph and a chevron.
-pub fn curve_box(accent: bool) -> impl IntoElement {
+/// `rising` picks the fade-in (rising) or fade-out (falling) curve glyph;
+/// the curve is accent-coloured only while the fade is actually set.
+pub fn curve_box(accent: bool, rising: bool) -> impl IntoElement {
     let glyph = if accent {
         rgb(theme::DARK.accent)
     } else {
         rgb(theme::DARK.text_dim)
     };
+    let icon = if rising { Icon::Curve } else { Icon::CurveDown };
     div()
         .w(px(theme::CURVE_BOX_WIDTH))
         .h(px(22.0))
@@ -409,7 +477,7 @@ pub fn curve_box(accent: bool) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(px(4.0))
-        .child(crate::icons::icon(Icon::Curve, 12.0, glyph))
+        .child(crate::icons::icon(icon, 12.0, glyph))
         .child(crate::icons::icon(
             Icon::ChevronDown,
             8.0,
@@ -462,6 +530,7 @@ pub fn fade_row(
     seconds: f32,
     needle: f32,
     accent_curve: bool,
+    rising: bool,
 ) -> impl IntoElement {
     div()
         .h(px(theme::FADE_ROW_HEIGHT))
@@ -478,7 +547,7 @@ pub fn fade_row(
         )
         .child(slider(needle))
         .child(value_box(&format!("{seconds:.2}s"), theme::VALUE_BOX_WIDTH))
-        .child(curve_box(accent_curve))
+        .child(curve_box(accent_curve, rising))
 }
 
 /// One grade row: the glyph, the label, the slider and the value box.
@@ -585,4 +654,29 @@ pub fn canvas_of(
     paint: impl 'static + FnOnce(gpui::Bounds<Pixels>, &mut Window, &mut App),
 ) -> gpui::Canvas<()> {
     gpui::canvas(|_b, _w, _c| (), move |b, (), w, cx| paint(b, w, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_run_len_counts_utf8_bytes_not_chars() {
+        // GPUI's TextRun::len is documented as a number of UTF-8 bytes.
+        assert_eq!(text_run_len("abc"), 3);
+        // U+2212 MINUS SIGN is 3 bytes; the string is 7 chars / 9 bytes.
+        assert_eq!(text_run_len("\u{2212}3.0 dB"), 9);
+        assert_eq!("\u{2212}3.0 dB".chars().count(), 7);
+        // U+00B7 MIDDLE DOT is 2 bytes; 6 chars / 7 bytes.
+        assert_eq!(text_run_len("\u{00B7} 200%"), 7);
+        assert_eq!("\u{00B7} 200%".chars().count(), 6);
+    }
+
+    #[test]
+    fn wheel_metrics_match_the_original_color_wheel() {
+        // InspectorView.swift ColorWheel: size 78, ring lineWidth 3, knob 11.
+        assert_eq!(WHEEL_SIZE, 78.0);
+        assert_eq!(WHEEL_RING, 3.0);
+        assert_eq!(WHEEL_KNOB, 11.0);
+    }
 }

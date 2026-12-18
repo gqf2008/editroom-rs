@@ -26,6 +26,29 @@ pub struct RulerContent {
     pub playhead: f64,
 }
 
+/// The ruler's tick plan for a map and a canvas width: `(first major k,
+/// major step in seconds, subdivisions)`. `None` when the mapping is
+/// degenerate — `pps <= 0` or non-finite, a non-positive width, or a
+/// non-finite time range. Without this guard a zero-width window makes
+/// `time(width)` NaN and `t > t1` never true, so the tick loop never ends.
+pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)> {
+    if !(map.pps.is_finite() && map.pps > 0.0) || !width.is_finite() || width <= 0.0 {
+        return None;
+    }
+    let (major, subdivisions) = ruler_step(map.pps);
+    // A major tick narrower than a pixel would loop over more ticks than the
+    // canvas has pixels; treat that as degenerate too.
+    if major * map.pps < 1.0 {
+        return None;
+    }
+    let t0 = map.time(0.0);
+    let t1 = map.time(width);
+    if !(t0.is_finite() && t1.is_finite() && t1 >= t0) {
+        return None;
+    }
+    Some(((t0 / major).floor(), major, subdivisions))
+}
+
 /// The ruler's painting, shared by `ruler_canvas` and the panel.
 pub fn paint_ruler(
     bounds: Bounds<gpui::Pixels>,
@@ -46,11 +69,10 @@ pub fn paint_ruler(
     let left = f32::from(bounds.left());
     let top = f32::from(bounds.top());
     let width = f32::from(bounds.size.width);
-    let (major, subdivisions) = ruler_step(content.map.pps);
-    let t0 = content.map.time(0.0);
+    let Some((mut k, major, subdivisions)) = tick_plan(&content.map, width) else {
+        return;
+    };
     let t1 = content.map.time(width);
-    let mut k = t0 / major;
-    k = k.floor();
     loop {
         let t = k * major;
         if t > t1 {
@@ -187,4 +209,39 @@ pub fn v_scroll_canvas(visible: f32, content: f32, scroll: f32) -> impl IntoElem
     })
     .h_full()
     .w(px(theme::RANGE_BAR_THICKNESS))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tick_plan_rejects_degenerate_maps_instead_of_looping() {
+        // pps = 0 made time(width) NaN and the loop never exited.
+        assert_eq!(tick_plan(&XMap::new(0.0, 0.0), 1200.0), None);
+        assert_eq!(tick_plan(&XMap::new(-10.0, 0.0), 1200.0), None);
+        assert_eq!(tick_plan(&XMap::new(f64::NAN, 0.0), 1200.0), None);
+        assert_eq!(tick_plan(&XMap::new(f64::INFINITY, 0.0), 1200.0), None);
+        // A zero-width canvas (or no canvas at all) has nothing to tick.
+        assert_eq!(tick_plan(&XMap::new(50.0, 0.0), 0.0), None);
+        assert_eq!(tick_plan(&XMap::new(50.0, 0.0), -5.0), None);
+        // Absurdly zoomed out: a major tick would be under a pixel wide.
+        assert_eq!(tick_plan(&XMap::new(1e-9, 0.0), 1200.0), None);
+    }
+
+    #[test]
+    fn tick_plan_gives_the_first_label_and_step() {
+        // 73 px/s: 1s would be 73px (< 86), so the step is 2s majors; the
+        // first major is floor(0 / 2) = 0.
+        let (k, major, sub) = tick_plan(&XMap::new(73.0, 0.0), 1000.0).unwrap();
+        assert_eq!(k, 0.0);
+        assert_eq!(major, 2.0);
+        assert_eq!(sub, 4);
+        // Scrolled to 7.4s the first major is floor(7.4 / 2) = 3.
+        let (k, _, _) = tick_plan(&XMap::new(73.0, 7.4), 1000.0).unwrap();
+        assert_eq!(k, 3.0);
+        // 130 px/s: 1s majors (130 >= 86).
+        let (_, major, _) = tick_plan(&XMap::new(130.0, 0.0), 1000.0).unwrap();
+        assert_eq!(major, 1.0);
+    }
 }

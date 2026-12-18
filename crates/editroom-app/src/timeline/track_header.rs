@@ -96,7 +96,7 @@ fn track_header(track: &TrackView) -> impl IntoElement {
         row = row
             .child(div().flex_1())
             .child(widgets::gain_pill(&gain))
-            .child(div().pl(px(3.0)).child(widgets::header_meter(5, 12)));
+            .child(div().pl(px(3.0)).child(widgets::header_meter(5, 13)));
     } else {
         row = row.child(div().flex_1());
     }

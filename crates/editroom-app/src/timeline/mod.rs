@@ -74,7 +74,7 @@ fn toolbar(state: &UiState) -> gpui::Div {
         .child(toggle_chip("Strip", true))
         .child(toggle_chip("Snap", true))
         .child(toggle_chip("Sticky", true))
-        .child(toggle_chip("Skin", false))
+        .child(toggle_chip("Skim", false))
         .child(toggle_chip("Audio", false))
         .child(
             div()
