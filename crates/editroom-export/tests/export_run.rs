@@ -331,3 +331,95 @@ fn progress_is_monotonic_and_reaches_the_end() {
         plan.total
     );
 }
+
+#[test]
+fn a_failed_run_reports_ffmpeg_and_cleans_its_output() {
+    let Some(ffmpeg) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let dir = common::case_dir("run-fail");
+    let src = common::gen_video(&ffmpeg, &dir, 4.0, false);
+    let mut project = build_project(&[video_asset(&src, 4.0, false)]);
+    project.set_out_point(Some(3.0));
+    let plan = plan(&project, &ffmpeg).expect("plan succeeds");
+
+    // Corrupt the source after planning: ffmpeg opens it and fails.
+    std::fs::write(&src, b"this is not video at all").expect("corrupts the fixture");
+    let out = dir.join("out.mp4");
+    let cancelled = AtomicBool::new(false);
+    let result = export(&plan, &ffmpeg, &out, &mut |_step| {}, &cancelled);
+    match result {
+        Err(ExportError::Ffmpeg { stderr, .. }) => {
+            assert!(
+                !stderr.trim().is_empty(),
+                "ffmpeg's stderr travels with the error"
+            );
+        }
+        other => panic!("expected an ffmpeg failure, got {other:?}"),
+    }
+    assert!(
+        !out.exists(),
+        "the partial output of a failed run is removed"
+    );
+}
+
+#[test]
+fn an_hevc_source_stream_copies_with_the_hvc1_tag() {
+    let Some(ffmpeg) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let dir = common::case_dir("run-hevc");
+    let src = dir.join("hevc.mp4");
+    let mut args: Vec<String> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x240:rate=30",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=48000",
+        "-c:v",
+        "libx265",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-t",
+        "2",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    args.push(src.to_str().expect("utf8 path").to_string());
+    common::run_ffmpeg(&ffmpeg, &args);
+
+    let project = build_project(&[video_asset(&src, 2.0, true)]);
+    let plan = plan(&project, &ffmpeg).expect("plan succeeds");
+    assert_eq!(plan.strategy, Strategy::StreamCopy);
+    assert!(
+        plan.command
+            .windows(2)
+            .any(|w| w[0] == "-tag:v" && w[1] == "hvc1"),
+        "command was: {:?}",
+        plan.command
+    );
+
+    let out = dir.join("out.mp4");
+    let cancelled = AtomicBool::new(false);
+    export(&plan, &ffmpeg, &out, &mut |_step| {}, &cancelled).expect("copy succeeds");
+    let summary = common::probe(&out, &ffmpeg);
+    let video = summary
+        .streams
+        .iter()
+        .find(|s| s.kind == "video")
+        .expect("video");
+    assert_eq!(video.codec, "hevc");
+    assert!(within_a_frame(summary.duration, 2.0));
+}
