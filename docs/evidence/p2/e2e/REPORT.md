@@ -91,23 +91,24 @@
 
 ## 5. 门禁（干净树）
 
-在干净树（HEAD `2b0463a`，uncommitted files **0**，本 worktree 自己的 target dir
+在干净树（HEAD `694183d`，uncommitted files **0**，本 worktree 自己的 target dir
 `/Volumes/DataExt/tmp/cargo-targets/e2e-parity-0c81403c`）上运行
 `CARGO_JOBS=4 LOG_DIR=docs/evidence/p2/e2e/gates scripts/gates.sh`，全部退出码 0，
 `GATES GREEN`；日志与汇总在 `docs/evidence/p2/e2e/gates/`。
+（同一份代码在证据提交 `2b0463a` 的干净树上也跑过一次全绿；下面是最终文档提交后的复跑数字，target 已热。）
 
 | gate | 退出码 | 耗时 | 命令 |
 | --- | ---: | ---: | --- |
-| build | 0 | 27s | `cargo build --workspace -j 4` |
-| test | 0 | 113s | `cargo test --workspace -j 4` |
-| clippy | 0 | 81s | `cargo clippy --workspace --all-targets -j 4 -- -D warnings` |
-| fmt | 0 | 0s | `cargo fmt --all -- --check` |
-| build-evidence | 0 | 1s | `cargo build -p editroom-app --features evidence -j 4` |
-| clippy-evidence | 0 | 1s | `cargo clippy -p editroom-app --features evidence --all-targets -j 4 -- -D warnings` |
-| api-snapshot | 0 | 1s | `scripts/api-snapshot.sh --check` |
-| dup-ledger | 0 | 0s | `python3 scripts/dup-ledger.py --check` |
+| build | 0 | 0s | `cargo build --workspace -j 4` |
+| test | 0 | 28s | `cargo test --workspace -j 4` |
+| clippy | 0 | 1s | `cargo clippy --workspace --all-targets -j 4 -- -D warnings` |
+| fmt | 0 | 1s | `cargo fmt --all -- --check` |
+| build-evidence | 0 | 0s | `cargo build -p editroom-app --features evidence -j 4` |
+| clippy-evidence | 0 | 0s | `cargo clippy -p editroom-app --features evidence --all-targets -j 4 -- -D warnings` |
+| api-snapshot | 0 | 0s | `scripts/api-snapshot.sh --check` |
+| dup-ledger | 0 | 1s | `python3 scripts/dup-ledger.py --check` |
 | dup-selftest | 0 | 0s | `python3 scripts/dup-ledger.py --selftest` |
-| smoke | 0 | 2s | `scripts/smoke.sh` |
+| smoke | 0 | 4s | `scripts/smoke.sh` |
 
 summary: `build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0`，`GATES GREEN`。
 
