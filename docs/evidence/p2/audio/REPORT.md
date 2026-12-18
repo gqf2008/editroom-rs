@@ -194,9 +194,29 @@ True peak:
 
 ## 4. 门禁
 
-见本报告末尾回填与 `docs/evidence/p2/audio/gates/`（`CARGO_JOBS=2
-LOG_DIR=docs/evidence/p2/audio/gates scripts/gates.sh` 的逐条退出码与
-`summary.txt`）。最终结果记录在交付消息中。
+`CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/audio/gates scripts/gates.sh` 在
+HEAD `4106798`（干净提交树，仅未跟踪的 `.media` 软链）上运行结果：
+
+| gate | exit | 耗时 | 命令 |
+| --- | ---: | ---: | --- |
+| build | 0 | 1s（首轮冷构建 1404s） | `cargo build --workspace -j 2` |
+| test | 0 | 31s（首轮 117s） | `cargo test --workspace -j 2` |
+| clippy | 0 | 2s（首轮 215s） | `cargo clippy --workspace --all-targets -j 2 -- -D warnings` |
+| fmt | 0 | 1s | `cargo fmt --all -- --check` |
+| build-evidence | 0 | 1s | `cargo build -p editroom-app --features evidence -j 2` |
+| clippy-evidence | 0 | 1s | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` |
+| api-snapshot | 0 | 0s | `scripts/api-snapshot.sh --check` |
+| dup-ledger | 0 | 0s | `python3 scripts/dup-ledger.py --check` |
+| dup-selftest | 0 | 0s | `python3 scripts/dup-ledger.py --selftest` |
+| smoke | 0 | 12s | `scripts/smoke.sh` |
+
+`summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0
+api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0` / `GATES GREEN`。
+逐条日志与 `summary.txt` 在 `docs/evidence/p2/audio/gates/`。
+
+首轮门禁在 `5c7ed07` 上 clippy 报 1 个 example 警告
+（`dsp_report.rs:42` `&frames - RATE`），已修复（`frames - RATE`）并在
+`4106798` 上全绿；未放宽任何门禁或断言。
 
 ## 5. 未验证项 / 已知差异 / 剩余风险
 
