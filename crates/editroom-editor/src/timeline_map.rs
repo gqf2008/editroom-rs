@@ -79,8 +79,20 @@ pub struct ClipRow {
     /// for a clip without media.
     pub name: String,
     /// Linked to a clip of the other kind (video with its own sound), so
-    /// edits hit both.
+    /// edits hit both. The same as `link.is_some()`.
     pub linked: bool,
+    /// The link group shared with the clip's partner (the clip's `linkID`,
+    /// `Project.swift` / `Clip.linkID`): two clips belong together when
+    /// their `link` values are equal and set; `None` when the clip stands
+    /// alone. Link groups are what `Project.linked` (`Project.swift:718`)
+    /// expands along.
+    pub link: Option<ClipId>,
+    /// How long the clip's source runs, in seconds, when the clip plays
+    /// through its footage (original `Project.sourceLimit`, `Project.swift:724`):
+    /// the library item's duration. `None` for a clip that plays no source
+    /// (an image, solid or title, or a freeze frame) and for one whose
+    /// library item is missing.
+    pub source_limit: Option<f64>,
     pub fade_in: f64,
     pub fade_out: f64,
     /// The clip's gain in dB.
@@ -144,6 +156,18 @@ pub fn snapshot(project: &Project) -> TimelineSnapshot {
                 .map(|asset| asset.name.clone())
                 .unwrap_or_default(),
             linked: clip.link_id.is_some(),
+            link: clip.link_id,
+            source_limit: {
+                let frozen =
+                    clip.other.get("freeze").and_then(|value| value.as_bool()) == Some(true);
+                if clip.kind.uses_source() && !frozen {
+                    clip.asset_id
+                        .and_then(|id| project.asset(id))
+                        .map(|asset| asset.duration)
+                } else {
+                    None
+                }
+            },
             fade_in: clip.fade_in,
             fade_out: clip.fade_out,
             gain_db: clip.gain_db,
@@ -322,6 +346,31 @@ mod tests {
         );
         assert_eq!(snapshot.fps, 25.0);
         assert_eq!((snapshot.width, snapshot.height), (1280, 720));
+    }
+
+    #[test]
+    fn clips_carry_links_and_source_limits() {
+        let (project, video_clip, audio_clip) = project();
+        let snapshot = snapshot(&project);
+        let video = snapshot
+            .clips
+            .iter()
+            .find(|row| row.id == video_clip)
+            .expect("video");
+        let bare = snapshot
+            .clips
+            .iter()
+            .find(|row| row.id == audio_clip)
+            .expect("audio");
+        let partner = snapshot
+            .clips
+            .iter()
+            .find(|row| row.id != video_clip && row.link == video.link && row.link.is_some())
+            .expect("the sound of the same media shares the video's link group");
+        assert_ne!(partner.id, video_clip);
+        assert!(bare.link.is_none(), "an audio-only clip is not linked");
+        assert_eq!(video.source_limit, Some(4.0), "the asset is 4 s long");
+        assert_eq!(bare.source_limit, Some(4.0));
     }
 
     #[test]
