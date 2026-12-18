@@ -42,6 +42,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cache;
+pub mod config;
 pub mod contact_sheet;
 pub mod error;
 pub mod provider;
@@ -52,6 +53,7 @@ pub mod transcript;
 pub mod whisper_cli;
 
 pub use cache::{AssetFingerprint, JsonCache, default_cache_dir};
+pub use config::AnalysisConfig;
 pub use contact_sheet::{ContactSheet, ContactSheetOptions, contact_sheet};
 pub use error::{AnalysisError, Result};
 pub use provider::{

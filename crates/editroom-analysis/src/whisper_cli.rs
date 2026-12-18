@@ -18,13 +18,19 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use crate::cache::{create_private_dir, fnv1a64, unique_stamp};
+use crate::cache::{create_private_dir, default_cache_dir, fnv1a64, unique_stamp};
+use crate::config::{
+    AnalysisConfig, SETTINGS_WHISPER_BIN, SETTINGS_WHISPER_ENABLED, SETTINGS_WHISPER_MODEL,
+    disabled_reason,
+};
 use crate::error::{AnalysisError, Result};
 use crate::provider::{Provider, ProviderStatus, TranscriptRequest};
 use crate::tags::{
     CommandOutput, executable_name, expand_placeholders, is_executable, path_dirs, run_command,
     run_command_status, tail_of,
 };
+
+pub use crate::config::WHISPER_ENV_VARS;
 use crate::transcript::{
     Segment, Transcript, Word, normalize_transcript, parse_timestamp, round_time, split_words,
 };
@@ -100,43 +106,12 @@ impl Default for WhisperCliConfig {
 }
 
 impl WhisperCliConfig {
-    /// Reads the configuration from the environment: `EDITROOM_WHISPER_BIN`,
-    /// `EDITROOM_WHISPER_MODEL`, `EDITROOM_WHISPER_FLAVOR`,
-    /// `EDITROOM_WHISPER_LANGUAGE`, `EDITROOM_WHISPER_TIMEOUT_SECS`,
-    /// `EDITROOM_WHISPER_ARGS` (whitespace-separated template).
+    /// The environment fallback alone (`EDITROOM_WHISPER_BIN`, ...,
+    /// `EDITROOM_WHISPER_ARGS`; see [`WHISPER_ENV_VARS`]). The same values
+    /// come from [`AnalysisConfig::load`], settings file first.
     pub fn from_env() -> Self {
-        let mut config = WhisperCliConfig::default();
-        if let Some(bin) = non_empty_env("EDITROOM_WHISPER_BIN") {
-            config.program = Some(PathBuf::from(bin));
-        }
-        if let Some(model) = non_empty_env("EDITROOM_WHISPER_MODEL") {
-            config.model = Some(PathBuf::from(model));
-        }
-        if let Some(flavor) = non_empty_env("EDITROOM_WHISPER_FLAVOR") {
-            config.flavor = CliFlavor::parse(&flavor);
-        }
-        if let Some(language) = non_empty_env("EDITROOM_WHISPER_LANGUAGE") {
-            config.language = Some(language);
-        }
-        if let Some(secs) = non_empty_env("EDITROOM_WHISPER_TIMEOUT_SECS")
-            && let Ok(value) = secs.parse::<f64>()
-            && value.is_finite()
-            && value > 0.0
-        {
-            config.timeout = Duration::from_secs_f64(value);
-        }
-        if let Some(args) = non_empty_env("EDITROOM_WHISPER_ARGS") {
-            config.args = Some(args.split_whitespace().map(str::to_owned).collect());
-        }
-        config
+        AnalysisConfig::from_env().whisper_cli_config()
     }
-}
-
-fn non_empty_env(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
 }
 
 #[derive(Debug, Clone)]
@@ -151,6 +126,9 @@ pub struct WhisperCli {
     config: WhisperCliConfig,
     resolved: Option<Resolved>,
     version: String,
+    /// Set when the settings-file switch (`analysis.whisperEnabled`) turned
+    /// transcription off: the provider reports itself unavailable with it.
+    disabled: Option<String>,
 }
 
 impl WhisperCli {
@@ -175,13 +153,36 @@ impl WhisperCli {
             config,
             resolved,
             version,
+            disabled: None,
         }
     }
 
-    /// The provider configured from `EDITROOM_WHISPER_*`, with the program
-    /// auto-detected from `PATH` when not set.
+    /// The provider for an [`AnalysisConfig`]: like [`WhisperCli::new`] on
+    /// its CLI values, except that a config with `whisper_enabled == false`
+    /// (the settings-file switch) resolves nothing and reports itself
+    /// unavailable with a reason.
+    pub fn from_config(config: &AnalysisConfig) -> Self {
+        let cli = config.whisper_cli_config();
+        if config.whisper_enabled {
+            return WhisperCli::new(cli);
+        }
+        WhisperCli {
+            version: compute_version(&cli, None),
+            config: cli,
+            resolved: None,
+            disabled: Some(format!(
+                "transcription is {}",
+                disabled_reason(SETTINGS_WHISPER_ENABLED)
+            )),
+        }
+    }
+
+    /// The provider configured by [`AnalysisConfig::load`]: settings file
+    /// first (`analysis.whisperBin`, `analysis.whisperModel`, ...), the
+    /// `EDITROOM_WHISPER_*` environment variables as the fallback, with the
+    /// program auto-detected from `PATH` when neither names one.
     pub fn discover() -> Self {
-        WhisperCli::new(WhisperCliConfig::from_env())
+        WhisperCli::from_config(&AnalysisConfig::load())
     }
 
     /// The configuration this provider was built with.
@@ -325,16 +326,23 @@ impl Provider for WhisperCli {
     }
 
     fn status(&self) -> ProviderStatus {
+        if let Some(reason) = &self.disabled {
+            return ProviderStatus::unavailable(self.name(), reason.clone());
+        }
         let Some(resolved) = &self.resolved else {
             return ProviderStatus::unavailable(
                 self.name(),
-                "no whisper-compatible CLI found on PATH (looked for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp or set EDITROOM_WHISPER_BIN",
+                format!(
+                    "no whisper-compatible CLI found (set {SETTINGS_WHISPER_BIN} in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+                ),
             );
         };
         let Some(model) = &self.config.model else {
             return ProviderStatus::unavailable(
                 self.name(),
-                "no whisper model configured (set EDITROOM_WHISPER_MODEL or WhisperCliConfig::model; models are not bundled)",
+                format!(
+                    "no whisper model configured (set {SETTINGS_WHISPER_MODEL} in the settings file or EDITROOM_WHISPER_MODEL; models are not bundled)"
+                ),
             );
         };
         if !model.is_file() {
@@ -374,10 +382,7 @@ impl Provider for WhisperCli {
                 request.asset_path.display()
             )));
         }
-        let base = std::env::var_os("EDITROOM_ANALYSIS_CACHE")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        let work_dir = base.join("work").join(unique_stamp());
+        let work_dir = default_cache_dir().join("work").join(unique_stamp());
         create_private_dir(&work_dir)
             .map_err(|error| AnalysisError::Io(format!("{}: {error}", work_dir.display())))?;
         let _guard = WorkDirGuard(work_dir.clone());
@@ -1014,17 +1019,6 @@ fn clean_cue_text(lines: &[String]) -> String {
 pub fn parse_transcript_json(text: &str) -> Result<Transcript> {
     parse_whisper_json(text)
 }
-
-/// Environment variable names read by [`WhisperCliConfig::from_env`], for
-/// documentation and tests.
-pub const WHISPER_ENV_VARS: &[&str] = &[
-    "EDITROOM_WHISPER_BIN",
-    "EDITROOM_WHISPER_MODEL",
-    "EDITROOM_WHISPER_FLAVOR",
-    "EDITROOM_WHISPER_LANGUAGE",
-    "EDITROOM_WHISPER_TIMEOUT_SECS",
-    "EDITROOM_WHISPER_ARGS",
-];
 
 #[cfg(test)]
 mod tests {
