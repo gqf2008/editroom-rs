@@ -490,7 +490,7 @@ done
   for file in "$OUT"/run-*.err; do
     [ -f "$file" ] || continue
     echo "## $(basename "$file") (stderr)"
-    sed -E 's/(.{600}).*/\1…/' "$file" || true
+    cut -c 1-600 "$file" || true
   done
   for file in "$OUT"/direct-*.metrics.txt; do
     [ -f "$file" ] || continue
