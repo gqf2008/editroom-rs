@@ -207,6 +207,22 @@ or a bare array. Each item may use `name`/`label`, `confidence`/`score`/
 (`scene`/`object`/`person`/`other`) and `source`. This is compatible with a
 small ONNX/CLIP wrapper script; the wrapper and its model are the user's.
 
+The repository ships one such wrapper, `scripts/analysis-clip-tagger.py`: a
+CLIP ViT-B/32 zero-shot tagger over a fixed label set (scenes, objects,
+people, dominant colours), configured through the settings file. The model
+weights (Xenova `clip-vit-base-patch32` ONNX) and the Python runtime
+(`onnxruntime`, `tokenizers`, `numpy`, `Pillow`) stay outside the repository:
+
+```json
+{
+  "analysis.taggerCmd": "/path/to/venv/bin/python",
+  "analysis.taggerArgs": "scripts/analysis-clip-tagger.py --model-dir /path/to/clip-vit-base-patch32 --input {input} --duration {duration} --times {times} --frames {frames}"
+}
+```
+
+For videos the wrapper samples frames with `ffmpeg` at the request's times and
+tags each frame; images are tagged directly; audio-only files get `{"tags":[]}`.
+
 `AssetTags` ports the original Vision vocabulary's matching rules: `shows` /
 `matching_with` with the alias table (`"door"` finds `"portal"`), singular
 and stem matching, and the typing-prefix rule (multi-word queries match when
