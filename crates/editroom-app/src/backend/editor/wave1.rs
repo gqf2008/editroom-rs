@@ -1,0 +1,1497 @@
+//! Wave-1 capability wiring for `EditorBackend`: the inspector's model
+//! mapping and edits, the composited preview worker, composed export,
+//! content search/transcripts, Magic preview/apply, relink, player stats,
+//! command enabled/title evaluation and the E2E script state snapshot.
+//!
+//! This is a child module of `backend::editor`, so it reads the backend's
+//! private fields directly; every document change still goes through one
+//! public `editroom_editor::Editor` call (one undo step).
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::RenderImage;
+
+use editroom_analysis::provider::ProviderStatus;
+use editroom_analysis::{
+    MatchSource, SearchEntry, SearchIndex, SearchOptions, TranscriptRequest, TranscriptStore,
+    WhisperCli, search::SearchResponse,
+};
+use editroom_editor::commands;
+use editroom_editor::{CommandContext, Editor, TimelineSnapshot};
+use editroom_magic::{LocalRules, MagicContext, ProviderSettings, describe_edit};
+use editroom_project::{
+    Clip, ClipId as ProjectClipId, ClipKind as ProjectClipKind, Equalizer, EqualizerPreset,
+    FadeCurve, MediaKind, TrackKind, Transition, TransitionKind, WheelPoint,
+};
+
+use super::EditorBackend;
+use crate::actions::{
+    ExportRequest, FadeTarget, GradeField, InspectorAction, TrackSwitchView, WheelKind,
+};
+use crate::backend::export_composed::start as start_composed_export;
+use crate::backend::preview_worker::{PreviewRequest, PreviewWorker, project_needs_compositing};
+use crate::view_model::{
+    ClipView, FadeEditView, GradeView, InspectorDetail, PlayerStatsView, RampDetail, SearchHitView,
+    SearchView, TextDetail, TrackView, TransformDetail, TransitionDetail, WorkspaceView,
+};
+
+fn view_clip_id(ids: &super::IdTable, id: ProjectClipId) -> u64 {
+    ids.view_by_clip.get(&id).copied().unwrap_or(0)
+}
+
+/// The selected clip in document order (the primary), or `None`.
+fn primary_clip<'a>(selection: &[ProjectClipId], editor: &'a Editor) -> Option<&'a Clip> {
+    for id in selection {
+        if let Some(clip) = editor.project().clip(*id) {
+            return Some(clip);
+        }
+    }
+    None
+}
+
+/// The linked partner of `clip` of the opposite kind (`kind`), if any.
+fn linked_partner<'a>(editor: &'a Editor, clip: &Clip, kind: ProjectClipKind) -> Option<&'a Clip> {
+    let link = clip.link_id?;
+    editor
+        .project()
+        .clips
+        .iter()
+        .find(|other| other.id != clip.id && other.link_id == Some(link) && other.kind == kind)
+}
+
+/// The audio clip the AUDIO FADE / GAIN / EQ rows edit for the selection.
+fn audio_target<'a>(editor: &'a Editor, clip: &'a Clip) -> Option<&'a Clip> {
+    if clip.kind == ProjectClipKind::Audio {
+        Some(clip)
+    } else {
+        linked_partner(editor, clip, ProjectClipKind::Audio)
+    }
+}
+
+/// The picture clip the VIDEO FADE / GRADE rows edit for the selection.
+fn video_target<'a>(editor: &'a Editor, clip: &'a Clip) -> Option<&'a Clip> {
+    if clip.kind == ProjectClipKind::Audio {
+        linked_partner(editor, clip, ProjectClipKind::Video)
+    } else if matches!(clip.kind, ProjectClipKind::Video | ProjectClipKind::Image) {
+        Some(clip)
+    } else {
+        None
+    }
+}
+
+fn curve_static(c: FadeCurve) -> &'static str {
+    match c {
+        FadeCurve::Linear => "linear",
+        FadeCurve::EaseIn => "easeIn",
+        FadeCurve::EaseOut => "easeOut",
+        FadeCurve::Smooth => "smooth",
+    }
+}
+
+fn curve_key(c: FadeCurve) -> String {
+    curve_static(c).to_string()
+}
+
+fn fade_edit_view(ids: &super::IdTable, clip: &Clip) -> FadeEditView {
+    FadeEditView {
+        clip_id: view_clip_id(ids, clip.id),
+        fade_in: clip.fade_in,
+        fade_out: clip.fade_out,
+        in_curve: curve_key(clip.in_curve()),
+        out_curve: curve_key(clip.out_curve()),
+    }
+}
+
+fn transition_kind_key(kind: TransitionKind) -> &'static str {
+    match kind {
+        TransitionKind::Dissolve => "dissolve",
+        TransitionKind::DipToBlack => "dipToBlack",
+        TransitionKind::Wipe => "wipe",
+    }
+}
+
+fn parse_transition_kind(key: &str) -> Option<TransitionKind> {
+    match key {
+        "dissolve" => Some(TransitionKind::Dissolve),
+        "dipToBlack" => Some(TransitionKind::DipToBlack),
+        "wipe" => Some(TransitionKind::Wipe),
+        _ => None,
+    }
+}
+
+fn wipe_direction(transition: &Transition) -> String {
+    transition
+        .other
+        .get("wipe")
+        .and_then(|w| w.get("direction"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("leftToRight")
+        .to_string()
+}
+
+fn wipe_softness(transition: &Transition) -> f64 {
+    transition
+        .other
+        .get("wipe")
+        .and_then(|w| w.get("softness"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0)
+}
+
+fn set_wipe_field(transition: &mut Transition, direction: Option<&str>, softness: Option<f64>) {
+    let mut wipe = transition
+        .other
+        .get("wipe")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({ "direction": "leftToRight", "softness": 0.0 }));
+    if let Some(dir) = direction {
+        wipe["direction"] = serde_json::Value::String(dir.to_string());
+    }
+    if let Some(soft) = softness {
+        wipe["softness"] = serde_json::json!(soft.clamp(0.0, 0.95));
+    }
+    transition.other.insert("wipe".into(), wipe);
+}
+
+/// Builds the interactive inspector's model values for the current selection.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn inspector_detail(
+    editor: &Editor,
+    ids: &super::IdTable,
+    selection: &[ProjectClipId],
+    playhead: f64,
+    timeline: &TimelineSnapshot,
+    clips: &[ClipView],
+    _tracks: &[TrackView],
+) -> Option<InspectorDetail> {
+    let _ = clips;
+    let clip = primary_clip(selection, editor)?;
+    let track_index = timeline
+        .tracks
+        .iter()
+        .position(|t| t.id == clip.track_id)
+        .unwrap_or(0);
+    let locked = timeline
+        .tracks
+        .get(track_index)
+        .map(|t| t.locked)
+        .unwrap_or(false);
+    let grade = clip.grade.clone().unwrap_or_default();
+    let can_grade = matches!(clip.kind, ProjectClipKind::Video | ProjectClipKind::Image);
+
+    let target = editor.project().dissolve_target(playhead, selection);
+    let transition = if let Some(tr) = &clip.transition_in {
+        Some(TransitionDetail {
+            clip_id: view_clip_id(ids, clip.id),
+            kind: transition_kind_key(tr.kind).to_string(),
+            duration: tr.duration,
+            direction: (tr.kind == TransitionKind::Wipe).then(|| wipe_direction(tr)),
+            softness: (tr.kind == TransitionKind::Wipe).then(|| wipe_softness(tr)),
+        })
+    } else {
+        target
+            .and_then(|id| editor.project().clip(id))
+            .map(|target| {
+                let def = Transition::default();
+                TransitionDetail {
+                    clip_id: view_clip_id(ids, target.id),
+                    kind: transition_kind_key(def.kind).to_string(),
+                    duration: def.duration,
+                    direction: (def.kind == TransitionKind::Wipe).then(|| wipe_direction(&def)),
+                    softness: (def.kind == TransitionKind::Wipe).then(|| wipe_softness(&def)),
+                }
+            })
+    };
+
+    let text = (clip.kind == ProjectClipKind::Text).then(|| TextDetail {
+        string: clip.text.string.clone(),
+        font_name: clip.text.font_name.clone(),
+        bold: clip.text.bold,
+        size: clip.text.size,
+        color: (
+            clip.text.color.r,
+            clip.text.color.g,
+            clip.text.color.b,
+            clip.text.color.a,
+        ),
+        x: clip.text.x,
+        y: clip.text.y,
+        outline_on: clip.text.shows_outline(),
+        shadow_on: clip.text.shows_shadow(),
+    });
+
+    let transform = if clip.kind != ProjectClipKind::Text {
+        let tf = clip.transform.clone();
+        let (scale, x, y) = tf
+            .as_ref()
+            .map(|t| (t.scale, t.x, t.y))
+            .unwrap_or((1.0, 0.0, 0.0));
+        let opacity = clip
+            .blend
+            .as_ref()
+            .filter(|b| b.on)
+            .map(|b| (b.opacity / 100.0).clamp(0.0, 1.0))
+            .or_else(|| {
+                tf.as_ref()
+                    .and_then(|t| t.other.get("opacity"))
+                    .and_then(|v| v.as_f64())
+            })
+            .unwrap_or(1.0);
+        let blend = clip
+            .blend
+            .as_ref()
+            .filter(|b| b.on)
+            .map(|b| b.mode.label().to_string());
+        Some(TransformDetail {
+            scale,
+            x,
+            y,
+            opacity,
+            blend,
+        })
+    } else {
+        None
+    };
+
+    let audio = audio_target(editor, clip);
+    let video = video_target(editor, clip);
+    let audio_eq = audio.and_then(|c| c.eq.clone());
+    let track_row = timeline.tracks.get(track_index);
+    let levels = audio.and_then(|c| editor.audio_levels(c.id));
+
+    let mut notes: Vec<String> = Vec::new();
+    if clip.kind == ProjectClipKind::Text {
+        notes.push(
+            "Text style (string/font/size/colour/outline/shadow) is shown read-only: \
+             editroom-editor has no public setter for TextStyle yet"
+                .to_string(),
+        );
+    }
+    if transform.is_some() {
+        notes.push(
+            "Transform (scale/x/y) and opacity/blend are shown read-only: editroom-editor \
+             has no public setter for ClipTransform/blend yet"
+                .to_string(),
+        );
+    }
+    let note = if notes.is_empty() {
+        None
+    } else {
+        Some(notes.join(" · "))
+    };
+
+    Some(InspectorDetail {
+        clip_id: view_clip_id(ids, clip.id),
+        clip_kind: match clip.kind {
+            ProjectClipKind::Audio => crate::view_model::ClipKind::Audio,
+            ProjectClipKind::Text => crate::view_model::ClipKind::Text,
+            _ => crate::view_model::ClipKind::Video,
+        },
+        track_index,
+        locked,
+        grade: GradeView {
+            exposure: grade.exposure,
+            contrast: grade.contrast,
+            saturation: grade.saturation,
+            temperature: grade.temperature,
+            tint: grade.tint,
+            shadows: (grade.shadows.x, grade.shadows.y),
+            midtones: (grade.midtones.x, grade.midtones.y),
+            highlights: (grade.highlights.x, grade.highlights.y),
+            shadows_level: grade.shadows_level,
+            midtones_level: grade.midtones_level,
+            highlights_level: grade.highlights_level,
+            look: grade.look.clone(),
+            look_intensity: grade.look_intensity,
+            off: grade.off,
+            graded: grade.is_graded(),
+            can_grade,
+        },
+        can_paste_grade: editor.can_paste_grade(&[clip.id]),
+        transition,
+        can_add_dissolve: target.is_some(),
+        speed: clip.speed,
+        ramp: clip.ramp.as_ref().map(|r| RampDetail {
+            in_from: r.in_from,
+            in_to: r.in_to,
+            out_from: r.out_from,
+            out_to: r.out_to,
+            start_speed: r.start_speed,
+            end_speed: r.end_speed,
+        }),
+        text,
+        transform,
+        gain_db: audio.map(|c| c.gain_db).unwrap_or(clip.gain_db),
+        video_fade: video.map(|c| fade_edit_view(ids, c)),
+        audio_fade: audio.map(|c| fade_edit_view(ids, c)),
+        eq_on: audio_eq.as_ref().is_some_and(|e| e.on),
+        eq_preset: audio_eq
+            .as_ref()
+            .and_then(|e| e.preset())
+            .map(|p| p.title().to_string()),
+        eq_bass: audio_eq.as_ref().map(|e| e.bass).unwrap_or(0.0),
+        eq_mid: audio_eq.as_ref().map(|e| e.mid).unwrap_or(0.0),
+        eq_treble: audio_eq.as_ref().map(|e| e.treble).unwrap_or(0.0),
+        eq_cut_rumble: audio_eq.as_ref().is_some_and(|e| e.cut_rumble),
+        audio_levels: levels,
+        track_muted: track_row.map(|t| t.muted).unwrap_or(false),
+        track_solo: track_row.map(|t| t.solo).unwrap_or(false),
+        track_is_audio: track_row
+            .map(|t| t.kind == TrackKind::Audio)
+            .unwrap_or(false),
+        note,
+    })
+}
+
+/// Copies the new timeline clip fields onto the mapped view clip.
+pub(super) fn fill_clip_extras(
+    editor: &Editor,
+    row_id: ProjectClipId,
+    selection: &[ProjectClipId],
+    view: &mut ClipView,
+) {
+    let Some(clip) = editor.project().clip(row_id) else {
+        return;
+    };
+    if let Some(tr) = &clip.transition_in {
+        view.transition_kind = Some(transition_kind_key(tr.kind));
+    }
+    view.freeze = clip.is_freeze();
+    view.reversed = clip.is_reversed();
+    view.ramp = clip.ramp.is_some();
+    if clip.kind == ProjectClipKind::Text {
+        view.text_string = Some(clip.text.string.clone());
+    }
+    view.fade_in_curve = curve_static(clip.in_curve());
+    view.fade_out_curve = curve_static(clip.out_curve());
+    view.graded = clip.grade.as_ref().is_some_and(|g| g.is_graded());
+    view.linked_selected = clip.link_id.is_some_and(|link| {
+        editor.project().clips.iter().any(|other| {
+            other.id != clip.id && other.link_id == Some(link) && selection.contains(&other.id)
+        })
+    });
+}
+
+/// Evaluates every command's enabled state (and keeps the static order).
+pub(super) fn command_enabled_map(
+    editor: &Editor,
+    context: &CommandContext,
+) -> Vec<(&'static str, bool)> {
+    commands::commands()
+        .iter()
+        .map(|spec| (spec.id.0, (spec.enabled)(editor, context)))
+        .collect()
+}
+
+/// The dynamic menu title for a command (the captions command toggles).
+pub(super) fn command_title(
+    editor: &Editor,
+    id: &'static str,
+    selection: &[ProjectClipId],
+) -> String {
+    if id == "captions" {
+        return if editor.all_captioned(selection) {
+            "Remove Captions".to_string()
+        } else {
+            "Add Captions".to_string()
+        };
+    }
+    commands::find(editroom_editor::CommandId(id))
+        .map(|spec| spec.title.to_string())
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// Polls/starts the composited preview for the current playhead.
+/// Returns `(frame, ready_for_playhead)` when the project is in composed
+/// mode; `None` for a plain project (the decoded-frame path is used).
+pub(super) fn composed_preview(
+    backend: &mut EditorBackend,
+) -> Option<(Option<Arc<RenderImage>>, bool)> {
+    let composed = backend
+        .editor
+        .as_ref()
+        .map(|editor| project_needs_compositing(editor.project()))
+        .unwrap_or(false);
+    backend.composed_mode = composed;
+    if !composed {
+        if let Some(mut worker) = backend.preview.take() {
+            worker.shutdown();
+        }
+        backend.preview_requested = None;
+        backend.preview_image = None;
+        backend.preview_failed = None;
+        return None;
+    }
+    if backend.preview.is_none() {
+        match PreviewWorker::new() {
+            Ok(worker) => backend.preview = Some(worker),
+            Err(error) => {
+                eprintln!("editroom-app: {error}");
+                backend.preview_error = Some(error);
+                return Some((None, true));
+            }
+        }
+    }
+    let (revision, playhead) = match backend.editor.as_ref() {
+        Some(editor) => (editor.revision(), backend.playhead.max(0.0)),
+        None => return Some((None, true)),
+    };
+    let want = (revision, playhead.to_bits());
+    let mut latest: Option<(
+        u64,
+        u64,
+        std::result::Result<editroom_render::Frame, String>,
+    )> = None;
+    if let Some(worker) = &backend.preview {
+        for result in worker.poll() {
+            let is_latest = backend
+                .preview_requested
+                .is_some_and(|(_, _, seq)| seq == result.seq);
+            if is_latest {
+                latest = Some((result.revision, result.t.to_bits(), result.frame));
+            }
+        }
+    }
+    if let Some((rev, t_bits, frame)) = latest {
+        match frame {
+            Ok(frame) => {
+                let bgra = editroom_media::BgraFrame {
+                    width: frame.width,
+                    height: frame.height,
+                    data: frame.data,
+                    pts: Duration::from_secs_f64(playhead),
+                };
+                match super::bgra_to_render(&bgra) {
+                    Some(image) => {
+                        backend.preview_image = Some((rev, t_bits, image));
+                        backend.preview_failed = None;
+                    }
+                    None => {
+                        backend.preview_failed =
+                            Some((rev, t_bits, "composed frame buffer shape mismatch".into()));
+                        backend.failures += 1;
+                        eprintln!(
+                            "editroom-app: decode failed (composed preview frame): shape mismatch"
+                        );
+                    }
+                }
+            }
+            Err(error) => {
+                let key = (rev, t_bits);
+                if backend.preview_failed.as_ref().map(|(r, tb, _)| (*r, *tb)) != Some(key) {
+                    backend.failures += 1;
+                    eprintln!("editroom-app: preview compose failed: {error}");
+                    backend.preview_failed = Some((rev, t_bits, error));
+                }
+            }
+        }
+    }
+    let have = backend
+        .preview_image
+        .as_ref()
+        .is_some_and(|(r, tb, _)| (*r, *tb) == want);
+    let failed = backend
+        .preview_failed
+        .as_ref()
+        .is_some_and(|(r, tb, _)| (*r, *tb) == want);
+    if !have && !failed && backend.preview_requested.map(|(r, tb, _)| (r, tb)) != Some(want) {
+        backend.preview_seq = backend.preview_seq.wrapping_add(1).max(1);
+        let seq = backend.preview_seq;
+        backend.preview_requested = Some((revision, playhead.to_bits(), seq));
+        let project = match backend.editor.as_ref() {
+            Some(editor) => editor.project().clone(),
+            None => return Some((None, true)),
+        };
+        if let Some(worker) = &backend.preview {
+            worker.submit(PreviewRequest {
+                seq,
+                revision,
+                project,
+                t: playhead,
+            });
+        }
+    }
+    let current = backend
+        .preview_image
+        .as_ref()
+        .filter(|(r, tb, _)| (*r, *tb) == want)
+        .map(|(_, _, image)| image.clone());
+    let ready = have || failed;
+    let playing = backend.playing;
+    let showed = current.or_else(|| {
+        if playing {
+            backend
+                .preview_image
+                .as_ref()
+                .filter(|(r, tb, _)| {
+                    *r == revision && (f64::from_bits(*tb) - playhead).abs() <= 0.5
+                })
+                .map(|(_, _, image)| image.clone())
+        } else {
+            None
+        }
+    });
+    Some((showed, ready))
+}
+
+/// The player's quality counters for the transport/status display.
+pub(super) fn player_stats(backend: &EditorBackend) -> Option<PlayerStatsView> {
+    let playback = backend.playback.as_ref()?;
+    let stats = playback.stats();
+    Some(PlayerStatsView {
+        frames_decoded: stats.frames_decoded,
+        frames_shown: stats.frames_shown,
+        frames_late: stats.frames_late,
+        audio_underruns: stats.audio_underruns,
+        lateness_p50_ms: stats.lateness_p50.as_secs_f64() * 1000.0,
+        lateness_p95_ms: stats.lateness_p95.as_secs_f64() * 1000.0,
+        unsupported_clips: stats.unsupported_clips,
+    })
+}
+
+// ---- inspector edits -------------------------------------------------------
+
+fn finish_edit(
+    result: Result<(), editroom_editor::EditorError>,
+    done: &str,
+) -> Result<String, String> {
+    match result {
+        Ok(()) => Ok(done.to_string()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn resolve_gradable(editor: &Editor, selection: &[ProjectClipId]) -> Option<ProjectClipId> {
+    editor
+        .project()
+        .clips
+        .iter()
+        .find(|clip| {
+            selection.contains(&clip.id)
+                && matches!(clip.kind, ProjectClipKind::Video | ProjectClipKind::Image)
+                && !editor.project().is_locked(clip.track_id)
+        })
+        .map(|clip| clip.id)
+}
+
+fn resolve_transition_target(
+    selection: &[ProjectClipId],
+    playhead: f64,
+    editor: &Editor,
+) -> Option<ProjectClipId> {
+    let clip = primary_clip(selection, editor)?;
+    if clip.transition_in.is_some() {
+        return Some(clip.id);
+    }
+    if let Some(target) = editor.project().dissolve_target(playhead, selection) {
+        return Some(target);
+    }
+    Some(clip.id)
+}
+
+/// Applies one inspector action through the Editor's public API.
+pub(super) fn inspector_apply(
+    backend: &mut EditorBackend,
+    action: &InspectorAction,
+) -> Result<String, String> {
+    let EditorBackend {
+        editor,
+        selection,
+        playhead,
+        ..
+    } = backend;
+    let playhead = *playhead;
+    let editor = editor
+        .as_mut()
+        .ok_or_else(|| "no project is open".to_string())?;
+    match action {
+        InspectorAction::Grade { field, value } => {
+            let clip_id = resolve_gradable(editor, selection)
+                .ok_or_else(|| "select a video or image clip to grade".to_string())?;
+            let current = editor
+                .project()
+                .clip(clip_id)
+                .and_then(|c| c.grade.clone())
+                .unwrap_or_default();
+            let (lo, hi) = field.range();
+            let value = value.clamp(lo, hi);
+            let mut grade = current;
+            match field {
+                GradeField::Exposure => grade.exposure = value,
+                GradeField::Contrast => grade.contrast = value,
+                GradeField::Saturation => grade.saturation = value,
+                GradeField::Temperature => grade.temperature = value,
+                GradeField::Tint => grade.tint = value,
+                GradeField::ShadowsLevel => grade.shadows_level = value,
+                GradeField::MidtonesLevel => grade.midtones_level = value,
+                GradeField::HighlightsLevel => grade.highlights_level = value,
+                GradeField::LookIntensity => grade.look_intensity = value,
+            }
+            finish_edit(
+                editor.set_grade(clip_id, Some(grade)),
+                &format!("{} {value:.2}", field.label()),
+            )
+        }
+        InspectorAction::Wheel { wheel, x, y } => {
+            let clip_id = resolve_gradable(editor, selection)
+                .ok_or_else(|| "select a video or image clip to grade".to_string())?;
+            let mut grade = editor
+                .project()
+                .clip(clip_id)
+                .and_then(|c| c.grade.clone())
+                .unwrap_or_default();
+            let (x, y) = clamp_disc(*x, *y);
+            let point = WheelPoint { x, y };
+            match wheel {
+                WheelKind::Shadows => grade.shadows = point,
+                WheelKind::Midtones => grade.midtones = point,
+                WheelKind::Highlights => grade.highlights = point,
+            }
+            finish_edit(editor.set_grade(clip_id, Some(grade)), "Grade wheel")
+        }
+        InspectorAction::Look(look) => {
+            let clip_id = resolve_gradable(editor, selection)
+                .ok_or_else(|| "select a video or image clip to pick a look".to_string())?;
+            let mut grade = editor
+                .project()
+                .clip(clip_id)
+                .and_then(|c| c.grade.clone())
+                .unwrap_or_default();
+            grade.look = look.clone().filter(|l| !l.trim().is_empty());
+            let done = match &grade.look {
+                Some(name) => format!("Look: {name}"),
+                None => "Look: None".to_string(),
+            };
+            finish_edit(editor.set_grade(clip_id, Some(grade)), &done)
+        }
+        InspectorAction::GradeOff(off) => {
+            let clip_id = resolve_gradable(editor, selection)
+                .ok_or_else(|| "select a video or image clip".to_string())?;
+            let mut grade = editor
+                .project()
+                .clip(clip_id)
+                .and_then(|c| c.grade.clone())
+                .unwrap_or_default();
+            grade.off = *off;
+            finish_edit(
+                editor.set_grade(clip_id, Some(grade)),
+                if *off { "Grade off" } else { "Grade on" },
+            )
+        }
+        InspectorAction::ResetGrade => {
+            let clip_id = resolve_gradable(editor, selection)
+                .ok_or_else(|| "select a video or image clip".to_string())?;
+            finish_edit(editor.clear_grade(clip_id), "Grade reset")
+        }
+        InspectorAction::CopyGrade => {
+            if editor.copy_grade(selection) {
+                Ok("Grade copied".into())
+            } else {
+                Err("select one video or image clip to copy its grade".into())
+            }
+        }
+        InspectorAction::PasteGrade => {
+            if !editor.can_paste_grade(selection) {
+                return Err(
+                    "nothing to paste (Copy Grade first, or select a gradable clip)".into(),
+                );
+            }
+            let count = editor.paste_grade(selection).map_err(|e| e.to_string())?;
+            Ok(if count == 0 {
+                "Nothing pasted".into()
+            } else {
+                format!("Grade pasted onto {count} clip(s)")
+            })
+        }
+        InspectorAction::SetTransitionKind(kind) => {
+            let target = resolve_transition_target(selection, playhead, editor)
+                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+            let kind = parse_transition_kind(kind)
+                .ok_or_else(|| format!("unknown transition kind {kind:?}"))?;
+            let mut transition = editor
+                .project()
+                .clip(target)
+                .and_then(|c| c.transition_in.clone())
+                .unwrap_or_default();
+            transition.kind = kind;
+            finish_edit(
+                editor.set_transition(target, Some(transition)),
+                &format!("Transition: {}", kind.label()),
+            )
+        }
+        InspectorAction::SetTransitionDuration(duration) => {
+            let target = resolve_transition_target(selection, playhead, editor)
+                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+            let mut transition = editor
+                .project()
+                .clip(target)
+                .and_then(|c| c.transition_in.clone())
+                .unwrap_or_default();
+            transition.duration = duration.clamp(0.05, 10.0);
+            finish_edit(
+                editor.set_transition(target, Some(transition)),
+                &format!("Transition {:.2}s", duration.clamp(0.05, 10.0)),
+            )
+        }
+        InspectorAction::SetTransitionDirection(direction) => {
+            let target = resolve_transition_target(selection, playhead, editor)
+                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+            let mut transition = editor
+                .project()
+                .clip(target)
+                .and_then(|c| c.transition_in.clone())
+                .unwrap_or_else(|| Transition {
+                    kind: TransitionKind::Wipe,
+                    ..Transition::default()
+                });
+            set_wipe_field(&mut transition, Some(direction), None);
+            finish_edit(
+                editor.set_transition(target, Some(transition)),
+                &format!("Wipe direction: {direction}"),
+            )
+        }
+        InspectorAction::SetTransitionSoftness(softness) => {
+            let target = resolve_transition_target(selection, playhead, editor)
+                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+            let mut transition = editor
+                .project()
+                .clip(target)
+                .and_then(|c| c.transition_in.clone())
+                .unwrap_or_else(|| Transition {
+                    kind: TransitionKind::Wipe,
+                    ..Transition::default()
+                });
+            set_wipe_field(&mut transition, None, Some(*softness));
+            finish_edit(
+                editor.set_transition(target, Some(transition)),
+                &format!("Wipe softness {:.0}%", softness.clamp(0.0, 0.95) * 100.0),
+            )
+        }
+        InspectorAction::RemoveTransition => {
+            let target = resolve_transition_target(selection, playhead, editor)
+                .ok_or_else(|| "select a clip with a transition".to_string())?;
+            finish_edit(editor.remove_transition(target), "Transition removed")
+        }
+        InspectorAction::AddDissolve => {
+            let target = editor
+                .add_dissolve(playhead, selection)
+                .map_err(|e| e.to_string())?;
+            Ok(match target {
+                Some(id) => format!(
+                    "Dissolve added at {:.2}s",
+                    editor.project().clip(id).map(|c| c.start).unwrap_or(0.0)
+                ),
+                None => "No cut under the playhead to dissolve".into(),
+            })
+        }
+        InspectorAction::SetSpeed(speed) => {
+            let speed = speed.clamp(0.1, 10.0);
+            let clips: Vec<_> = if selection.is_empty() {
+                primary_clip(selection, editor)
+                    .map(|c| c.id)
+                    .into_iter()
+                    .collect()
+            } else {
+                selection.clone()
+            };
+            if clips.is_empty() {
+                return Err("select a clip to change its speed".into());
+            }
+            finish_edit(
+                editor.set_speed(&clips, speed, false),
+                &format!("Speed {:.2}×", speed),
+            )
+        }
+        InspectorAction::SetRamp {
+            on,
+            start_speed,
+            end_speed,
+        } => {
+            let clip = primary_clip(selection, editor)
+                .ok_or_else(|| "select a clip to set a speed ramp".to_string())?;
+            let clip_id = clip.id;
+            let speed = clip.speed;
+            if !on {
+                return Err(
+                    "Removing a speed ramp has no Editor API yet; set the start/end speeds to 1.0× instead"
+                        .into(),
+                );
+            }
+            let len = (clip.duration * clip.speed.max(0.01)).max(0.2);
+            let current = clip.ramp.as_ref();
+            let points = current
+                .map(|r| (r.in_from, r.in_to, r.out_from, r.out_to))
+                .unwrap_or((0.0, len * 0.2, len * 0.8, len));
+            let start = start_speed
+                .or(current.map(|r| r.start_speed))
+                .unwrap_or(1.0)
+                .clamp(0.1, 10.0);
+            let end = end_speed
+                .or(current.map(|r| r.end_speed))
+                .unwrap_or(1.0)
+                .clamp(0.1, 10.0);
+            finish_edit(
+                editor.set_ramp(&[clip_id], speed, points, start, end, false),
+                &format!("Speed ramp {start:.2}× → {end:.2}×"),
+            )
+        }
+        InspectorAction::SetFade {
+            target,
+            fade_in,
+            fade_out,
+            in_curve,
+            out_curve,
+        } => {
+            let clip = primary_clip(selection, editor)
+                .ok_or_else(|| "select a clip to set its fades".to_string())?;
+            let id = match target {
+                FadeTarget::Video => video_target(editor, clip),
+                FadeTarget::Audio => audio_target(editor, clip),
+            }
+            .ok_or_else(|| "this clip has no linked audio clip".to_string())?
+            .id;
+            let current = editor
+                .project()
+                .clip(id)
+                .cloned()
+                .ok_or_else(|| "clip missing".to_string())?;
+            let fin = fade_in.unwrap_or(current.fade_in);
+            let fout = fade_out.unwrap_or(current.fade_out);
+            finish_edit(
+                editor.set_fade(id, fin, fout, *in_curve, *out_curve),
+                &format!("Fades {fin:.2}s / {fout:.2}s"),
+            )
+        }
+        InspectorAction::SetGain(db) => {
+            let clip = primary_clip(selection, editor)
+                .ok_or_else(|| "select an audio clip to set its gain".to_string())?;
+            let id = audio_target(editor, clip)
+                .ok_or_else(|| "this clip has no audio".to_string())?
+                .id;
+            let db = db.clamp(-60.0, 24.0);
+            finish_edit(editor.set_clip_gain(id, db), &format!("Gain {db:.1} dB"))
+        }
+        InspectorAction::SetEqPreset(preset) => {
+            let clip = primary_clip(selection, editor)
+                .ok_or_else(|| "select an audio clip to set its equalizer".to_string())?;
+            let id = audio_target(editor, clip)
+                .ok_or_else(|| "this clip has no audio".to_string())?
+                .id;
+            let eq = preset.map(|index| {
+                let p = EqualizerPreset::ALL[index.min(EqualizerPreset::ALL.len() - 1)];
+                p.equalizer()
+            });
+            let done = match preset {
+                Some(i) => format!(
+                    "EQ: {}",
+                    EqualizerPreset::ALL[(*i).min(EqualizerPreset::ALL.len() - 1)].title()
+                ),
+                None => "EQ off".into(),
+            };
+            finish_edit(editor.set_eq(id, eq), &done)
+        }
+        InspectorAction::ToggleEqOn => {
+            let clip = primary_clip(selection, editor)
+                .ok_or_else(|| "select an audio clip to set its equalizer".to_string())?;
+            let id = audio_target(editor, clip)
+                .ok_or_else(|| "this clip has no audio".to_string())?
+                .id;
+            let current = editor
+                .project()
+                .clip(id)
+                .and_then(|c| c.eq.clone())
+                .unwrap_or_default();
+            let next = Equalizer {
+                on: !current.on,
+                ..current
+            };
+            let label = if next.on { "EQ on" } else { "EQ off" };
+            finish_edit(editor.set_eq(id, Some(next)), label)
+        }
+        InspectorAction::TrackSwitch { switch, on } => {
+            let clip = primary_clip(selection, editor)
+                .ok_or_else(|| "select a clip to change its track".to_string())?;
+            let track = clip.track_id;
+            let sw = match switch {
+                TrackSwitchView::Hidden => editroom_editor::TrackSwitch::Hidden,
+                TrackSwitchView::Muted => editroom_editor::TrackSwitch::Muted,
+                TrackSwitchView::Solo => editroom_editor::TrackSwitch::Solo,
+                TrackSwitchView::Locked => editroom_editor::TrackSwitch::Locked,
+            };
+            finish_edit(
+                editor.set_track_switch(track, sw, *on),
+                &format!("{switch:?} {}", if *on { "on" } else { "off" }),
+            )
+        }
+        InspectorAction::Unsupported(reason) => Err((*reason).to_string()),
+    }
+}
+
+fn clamp_disc(x: f64, y: f64) -> (f64, f64) {
+    let x = if x.is_finite() { x } else { 0.0 };
+    let y = if y.is_finite() { y } else { 0.0 };
+    let len = (x * x + y * y).sqrt();
+    if len > 1.0 {
+        (x / len, y / len)
+    } else {
+        (x, y)
+    }
+}
+
+// ---- content search & transcripts -----------------------------------------
+
+/// Rebuilds the search view for `backend.search_query` when the query or the
+/// project changed.
+pub(super) fn refresh_search(
+    backend: &mut EditorBackend,
+    items: &[(ProjectClipId, String, String, MediaKind, f64)],
+    revision: u64,
+) {
+    let query = backend.search_query.clone();
+    if backend.search_revision == Some(revision) && backend.search.query == query {
+        return;
+    }
+    backend.search_revision = Some(revision);
+    let provider = WhisperCli::discover();
+    let status = editroom_analysis::Provider::status(&provider);
+    let transcript_available = status.available;
+    let transcript_status = if status.available {
+        "whisper CLI available; cached transcripts are searched".to_string()
+    } else {
+        status
+            .reason
+            .clone()
+            .unwrap_or_else(|| "whisper CLI unavailable".to_string())
+    };
+    let tagger = ProviderStatus::unavailable(
+        "local-tagger",
+        "no local tag model configured (models are not bundled); searching names, metadata and cached transcripts (degraded)",
+    );
+    let store = TranscriptStore::with_default_dir();
+    let mut view_ids: HashMap<String, u64> = HashMap::new();
+    let mut entries = Vec::new();
+    for (asset_id, name, url, kind, duration) in items {
+        let path = std::path::PathBuf::from(url);
+        let request = TranscriptRequest::new(&path);
+        let transcript = store.cached(&provider, &request);
+        view_ids.insert(asset_id.to_string(), backend.ids.asset_view_id(*asset_id));
+        entries.push(SearchEntry {
+            asset_id: asset_id.to_string(),
+            path,
+            name: name.clone(),
+            duration: *duration,
+            tags: None,
+            transcript,
+            metadata_keywords: vec![format!("{kind:?}").to_lowercase()],
+        });
+    }
+    let index = SearchIndex::new(entries, tagger);
+    let response: SearchResponse = index.query(
+        &query,
+        &SearchOptions {
+            typing: true,
+            range: None,
+            limit: Some(50),
+        },
+    );
+    let hits: Vec<SearchHitView> = response
+        .results
+        .into_iter()
+        .map(|hit| {
+            let snippet = hit
+                .transcript_hits
+                .first()
+                .map(|h| h.context.clone())
+                .or_else(|| hit.tag_matches.first().map(|t| t.name.clone()));
+            let sources = hit
+                .sources
+                .into_iter()
+                .map(|source| match source {
+                    MatchSource::Tags => "tags",
+                    MatchSource::Transcript => "transcript",
+                    MatchSource::Filename => "filename",
+                    MatchSource::Metadata => "metadata",
+                })
+                .collect();
+            SearchHitView {
+                asset_id: view_ids.get(&hit.asset_id).copied(),
+                name: hit
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                score: hit.score,
+                sources,
+                snippet,
+            }
+        })
+        .collect();
+    // Prefer the library display name over the file name on hits.
+    let names: HashMap<u64, String> = items
+        .iter()
+        .map(|(id, name, _, _, _)| {
+            (
+                backend.ids.view_by_asset.get(id).copied().unwrap_or(0),
+                name.clone(),
+            )
+        })
+        .collect();
+    let hits = hits
+        .into_iter()
+        .map(|mut hit| {
+            if let Some(id) = hit.asset_id
+                && let Some(name) = names.get(&id)
+            {
+                hit.name = name.clone();
+            }
+            hit
+        })
+        .collect();
+    backend.search = SearchView {
+        query,
+        hits,
+        degraded: response.degraded,
+        reason: response.reason,
+        searched_tags: response.searched_tags,
+        searched_transcript: response.searched_transcript,
+        transcript_status,
+        transcript_available,
+    };
+}
+
+// ---- Magic -----------------------------------------------------------------
+
+/// Plans a prompt with the local rule planner and stores the plan for
+/// preview/apply.
+pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<(), String> {
+    backend.magic.prompt = prompt.to_string();
+    backend.magic.error = None;
+    backend.magic.applied = None;
+    let Some(editor) = backend.editor.as_ref() else {
+        let msg = "Magic needs an open project".to_string();
+        backend.magic.error = Some(msg.clone());
+        return Err(msg);
+    };
+    backend.magic.provider = "Local rules (default)".to_string();
+    backend.magic.providers = provider_statuses();
+    let context = MagicContext::from_project(
+        editor.project().clone(),
+        prompt,
+        backend.playhead,
+        backend.selection.clone(),
+    );
+    let rules = LocalRules;
+    match rules.plan(prompt, &context) {
+        Ok(plan) => {
+            let project = editor.project();
+            backend.magic.lines = plan
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(i, step)| {
+                    format!(
+                        "{:>2}. [{}] {}",
+                        i + 1,
+                        step.label,
+                        describe_edit(&step.edit, Some(project))
+                    )
+                })
+                .collect();
+            backend.magic.planned = true;
+            backend.magic.can_apply = !plan.steps.is_empty();
+            backend.magic.summary = Some(if plan.steps.is_empty() {
+                "The local planner found nothing to do for that request".to_string()
+            } else {
+                format!("{} planned step(s)", plan.steps.len())
+            });
+            backend.magic_plan = Some(plan);
+            if !prompt.trim().is_empty() {
+                backend.magic.history.push(prompt.trim().to_string());
+                if backend.magic.history.len() > 20 {
+                    backend.magic.history.remove(0);
+                }
+            }
+            Ok(())
+        }
+        Err(error) => {
+            let msg = error.to_string();
+            backend.magic.planned = false;
+            backend.magic.can_apply = false;
+            backend.magic.lines.clear();
+            backend.magic.summary = None;
+            backend.magic.error = Some(msg.clone());
+            backend.magic_plan = None;
+            Err(msg)
+        }
+    }
+}
+
+pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend) {
+    if backend.magic.providers.is_empty() {
+        backend.magic.providers = provider_statuses();
+        backend.magic.provider = "Local rules (default)".to_string();
+    }
+}
+
+fn provider_statuses() -> Vec<(String, bool, String)> {
+    let settings = ProviderSettings::from_env();
+    settings
+        .available()
+        .into_iter()
+        .map(|info| {
+            let status = if info.available {
+                info.note
+            } else {
+                info.unavailable_reason.unwrap_or(info.note)
+            };
+            (info.name, info.available, status)
+        })
+        .collect()
+}
+
+/// Applies the stored plan to the open Editor through
+/// `editroom_magic::apply_plan`, reporting applied/unsupported steps and the
+/// undo steps actually taken.
+pub(super) fn magic_apply(backend: &mut EditorBackend) -> Result<(), String> {
+    let Some(plan) = backend.magic_plan.take() else {
+        let msg = "No Magic plan is waiting: plan a prompt first".to_string();
+        backend.magic.error = Some(msg.clone());
+        return Err(msg);
+    };
+    let Some(editor) = backend.editor.as_mut() else {
+        let msg = "Magic needs an open project".to_string();
+        backend.magic.error = Some(msg.clone());
+        return Err(msg);
+    };
+    match editroom_magic::apply_plan(editor, &plan) {
+        Ok(report) => {
+            let mut line = format!(
+                "Applied {} step(s) · {} unsupported · {} undo step(s)",
+                report.applied_steps, report.unsupported_steps, report.undo_steps
+            );
+            let unsupported = report.unsupported();
+            if let Some((index, reason)) = unsupported.first() {
+                line.push_str(&format!(" · step {} unsupported: {reason}", index + 1));
+            }
+            if !report.matches_target {
+                line.push_str(" · document differs from the draft target");
+            }
+            backend.magic.applied = Some(line.clone());
+            backend.magic.summary = Some(line.clone());
+            backend.magic.can_apply = false;
+            backend.magic.planned = false;
+            backend.magic.lines.clear();
+            backend.status = Some(format!("Magic: {line}"));
+            Ok(())
+        }
+        Err(error) => {
+            let msg = error.to_string();
+            backend.magic.error = Some(msg.clone());
+            backend.status = Some(format!("Magic failed: {msg}"));
+            Err(msg)
+        }
+    }
+}
+
+pub(super) fn magic_cancel(backend: &mut EditorBackend) {
+    backend.magic_plan = None;
+    backend.magic.planned = false;
+    backend.magic.can_apply = false;
+    backend.magic.lines.clear();
+    backend.magic.summary = None;
+    backend.magic.error = None;
+}
+
+// ---- relink, export, script state -------------------------------------------
+
+pub(super) fn relink(
+    backend: &mut EditorBackend,
+    library_id: u64,
+    path: &Path,
+) -> Result<String, String> {
+    let asset = backend
+        .ids
+        .asset_by_view
+        .get(&library_id)
+        .copied()
+        .ok_or_else(|| "unknown library item".to_string())?;
+    let editor = backend
+        .editor
+        .as_mut()
+        .ok_or_else(|| "no project is open".to_string())?;
+    editor
+        .relink(asset, path)
+        .map_err(|error| error.to_string())?;
+    backend.offline_revision = None;
+    Ok(format!("Relinked to {}", path.display()))
+}
+
+pub(super) fn start_export_request(
+    backend: &mut EditorBackend,
+    request: ExportRequest,
+) -> Result<(), String> {
+    if let Some(job) = &backend.composed_export
+        && !job.is_finished()
+    {
+        return Err(format!(
+            "an export to {} is already running",
+            job.output().display()
+        ));
+    }
+    let editor = backend
+        .editor
+        .as_ref()
+        .ok_or_else(|| "no project is open".to_string())?;
+    let project = editor.project().clone();
+    let project_path = editor.project_path().map(Path::to_path_buf);
+    let job = start_composed_export(project, project_path, request)?;
+    backend.composed_export = Some(job);
+    backend.status = None;
+    Ok(())
+}
+
+pub(super) fn export_running(backend: &EditorBackend) -> bool {
+    backend
+        .composed_export
+        .as_ref()
+        .is_some_and(|job| !job.is_finished())
+        || backend
+            .export
+            .as_ref()
+            .is_some_and(|job| !job.is_finished())
+}
+
+pub(super) fn cancel_export(backend: &EditorBackend) {
+    if let Some(job) = &backend.composed_export {
+        job.cancel();
+    }
+    if let Some(job) = &backend.export {
+        job.cancel();
+    }
+}
+
+/// Whether background work has settled for the E2E script.
+pub(super) fn script_is_idle(backend: &EditorBackend) -> bool {
+    if backend.io.is_some() {
+        return false;
+    }
+    if export_running(backend) {
+        return false;
+    }
+    if let Some(editor) = &backend.editor
+        && editor.pending_jobs() > 0
+    {
+        return false;
+    }
+    if backend.composed_mode {
+        let Some(editor) = &backend.editor else {
+            return true;
+        };
+        let want = (editor.revision(), backend.playhead.max(0.0).to_bits());
+        let have = backend
+            .preview_image
+            .as_ref()
+            .is_some_and(|(r, tb, _)| (*r, *tb) == want);
+        let failed = backend
+            .preview_failed
+            .as_ref()
+            .is_some_and(|(r, tb, _)| (*r, *tb) == want);
+        if !have && !failed {
+            return false;
+        }
+    }
+    true
+}
+
+fn json_clip(clip: &ClipView) -> serde_json::Value {
+    serde_json::json!({
+        "id": clip.id,
+        "name": clip.name,
+        "kind": match clip.kind {
+            crate::view_model::ClipKind::Video => "video",
+            crate::view_model::ClipKind::Audio => "audio",
+            crate::view_model::ClipKind::Text => "text",
+        },
+        "start": clip.start,
+        "duration": clip.duration,
+        "speed_percent": clip.speed_percent,
+        "offline": clip.offline,
+        "graded": clip.graded,
+        "selected": clip.selected,
+        "transition": clip.transition_kind,
+        "freeze": clip.freeze,
+        "reversed": clip.reversed,
+        "text": clip.text_string,
+        "gain_db": clip.gain_db,
+        "fade_in": clip.fade_in,
+        "fade_out": clip.fade_out,
+        "ramp": clip.ramp,
+        "linked": clip.linked.is_some(),
+    })
+}
+
+/// The JSON snapshot the E2E script's `assert` lines read.
+pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> serde_json::Value {
+    let clips: Vec<serde_json::Value> = view.timeline.clips.iter().map(json_clip).collect();
+    let tracks: Vec<serde_json::Value> = view
+        .timeline
+        .tracks
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "label": t.label,
+                "kind": if t.kind == crate::view_model::TrackKind::Audio { "audio" } else { "video" },
+                "muted": t.muted,
+                "solo": t.solo,
+                "hidden": t.hidden,
+                "locked": t.locked,
+                "gain_db": t.gain_db,
+            })
+        })
+        .collect();
+    let markers: Vec<serde_json::Value> = view
+        .timeline
+        .markers
+        .iter()
+        .map(|m| serde_json::json!({"time": m.time, "name": m.name}))
+        .collect();
+    let detail = view.inspector.detail.as_ref();
+    let grade = detail.map(|d| {
+        serde_json::json!({
+            "exposure": d.grade.exposure,
+            "contrast": d.grade.contrast,
+            "saturation": d.grade.saturation,
+            "temperature": d.grade.temperature,
+            "tint": d.grade.tint,
+            "look": d.grade.look,
+            "look_intensity": d.grade.look_intensity,
+            "off": d.grade.off,
+            "graded": d.grade.graded,
+            "shadows": [d.grade.shadows.0, d.grade.shadows.1],
+        })
+    });
+    let transition = detail.and_then(|d| d.transition.as_ref()).map(|t| {
+        serde_json::json!({
+            "kind": t.kind,
+            "duration": t.duration,
+            "direction": t.direction,
+            "softness": t.softness,
+        })
+    });
+    let text = detail.and_then(|d| d.text.as_ref()).map(|t| {
+        serde_json::json!({
+            "string": t.string,
+            "font_name": t.font_name,
+            "bold": t.bold,
+            "size": t.size,
+            "x": t.x,
+            "y": t.y,
+            "outline_on": t.outline_on,
+            "shadow_on": t.shadow_on,
+        })
+    });
+    let eq = detail.map(|d| {
+        serde_json::json!({
+            "on": d.eq_on,
+            "preset": d.eq_preset,
+            "bass": d.eq_bass,
+            "mid": d.eq_mid,
+            "treble": d.eq_treble,
+            "cut_rumble": d.eq_cut_rumble,
+        })
+    });
+    let export = view.export.as_ref().map(|e| {
+        let (state, message) = match &e.phase {
+            crate::view_model::ExportPhase::Running => ("running", String::new()),
+            crate::view_model::ExportPhase::Done(msg) => ("done", msg.clone()),
+            crate::view_model::ExportPhase::Failed(err) => ("failed", err.clone()),
+        };
+        serde_json::json!({
+            "output": e.output,
+            "progress": e.progress,
+            "state": state,
+            "message": message,
+        })
+    });
+    let in_out = backend
+        .editor
+        .as_ref()
+        .map(|editor| {
+            serde_json::json!({
+                "in_point": editor.project().in_point,
+                "out_point": editor.project().out_point,
+                "revision": editor.revision(),
+                "dirty": editor.is_dirty(),
+                "title": editor.title(),
+                "width": editor.project().width,
+                "height": editor.project().height,
+                "fps": editor.project().fps,
+                "can_undo": editor.history().can_undo(),
+                "can_redo": editor.history().can_redo(),
+            })
+        })
+        .unwrap_or(serde_json::Value::Null);
+    let mut root = serde_json::json!({
+        "project_name": view.project_name,
+        "saved": view.saved,
+        "dirty": !view.saved,
+        "empty": view.empty,
+        "editable": view.editable,
+        "duration": view.timeline.duration,
+        "playhead": view.transport.position,
+        "selection_count": view.timeline.clips.iter().filter(|c| c.selected).count(),
+        "clip_count": view.timeline.clips.len(),
+        "marker_count": view.timeline.markers.len(),
+        "clips": clips,
+        "tracks": tracks,
+        "markers": markers,
+        "grade": grade,
+        "transition": transition,
+        "text": text,
+        "eq": eq,
+        "gain_db": detail.map(|d| d.gain_db),
+        "speed": detail.map(|d| d.speed),
+        "status": view.status,
+        "export": export,
+        "model": in_out,
+        "player_stats": view.player_stats.as_ref().map(|s| serde_json::json!({
+            "frames_decoded": s.frames_decoded,
+            "frames_shown": s.frames_shown,
+            "frames_late": s.frames_late,
+            "audio_underruns": s.audio_underruns,
+        })),
+        "search": {
+            "query": view.search.query,
+            "hit_count": view.search.hits.len(),
+            "degraded": view.search.degraded,
+            "reason": view.search.reason,
+            "transcript_status": view.search.transcript_status,
+        },
+        "magic": {
+            "planned": view.magic.planned,
+            "can_apply": view.magic.can_apply,
+            "steps": view.magic.lines.len(),
+            "summary": view.magic.summary,
+            "applied": view.magic.applied,
+            "error": view.magic.error,
+        },
+    });
+    if let Some(obj) = root.as_object_mut() {
+        obj.insert(
+            "search_view".into(),
+            serde_json::json!({
+                "query": view.search.query,
+                "hits": view.search.hits.iter().map(|h| serde_json::json!({
+                    "name": h.name,
+                    "sources": h.sources,
+                    "snippet": h.snippet,
+                    "score": h.score,
+                })).collect::<Vec<_>>(),
+            }),
+        );
+    }
+    root
+}

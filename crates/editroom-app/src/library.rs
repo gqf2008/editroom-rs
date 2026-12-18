@@ -55,6 +55,40 @@ pub fn library_panel(
                 .on_click(action_listener(cx, UiAction::Focus(TextFocus::Search))),
         ),
     );
+    // A selected offline item offers the Relink entry right above the grid.
+    if let Some(offline) = items.iter().find(|item| item.offline && item.selected) {
+        let id = offline.id;
+        panel = panel.child(
+            div()
+                .px(px(12.0))
+                .pb(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(10.5))
+                        .text_color(rgb(crate::theme::ALERT))
+                        .truncate()
+                        .child(SharedString::from(format!("Offline: {}", offline.name))),
+                )
+                .child(
+                    div()
+                        .id("library-relink")
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(crate::theme::DARK.button))
+                        .flex()
+                        .items_center()
+                        .text_size(px(10.5))
+                        .text_color(rgb(crate::theme::DARK.text))
+                        .child("Relink…")
+                        .on_click(action_listener(cx, UiAction::RelinkStart(id))),
+                ),
+        );
+    }
 
     let mut grid = div()
         .flex_1()

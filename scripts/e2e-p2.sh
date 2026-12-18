@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+# Wave-2 interactive E2E: drives a real offscreen editroom-app window through
+# `--script` (keys, timeline drags/trim, inspector grade/look, transition,
+# text, Magic preview+apply, save, open, composed export), asserting against
+# the session's JSON snapshot and capturing screenshots at key steps.
+#
+#   scripts/e2e-p2.sh
+#   CARGO_JOBS=2 scripts/e2e-p2.sh
+#
+# Writes docs/evidence/p2/ui/e2e.log and docs/evidence/p2/ui/shots/*.png
+# (full-resolution offscreen PNGs). Needs macOS/Metal + ffmpeg/ffprobe + the
+# GPUI build prerequisites (AGENTS.md §11). Test media is generated into the
+# worktree's target dir (never committed).
+
+set -uo pipefail
+
+. "$(cd "$(dirname "$0")" && pwd)/lib/target-dir.sh"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+jobs="${CARGO_JOBS:-2}"
+out="docs/evidence/p2/ui"
+shots="$out/shots"
+mkdir -p "$shots"
+# Remove stale captures so the checked-in set is exactly this run's shots.
+rm -f "$shots"/*.png
+
+target_dir="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
+work="$target_dir/e2e-p2"
+rm -rf "$work"
+mkdir -p "$work"
+
+find_ff() {
+  for candidate in /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg; do
+    if [ -x "$candidate" ]; then echo "$candidate"; return 0; fi
+  done
+  command -v ffmpeg 2>/dev/null || true
+}
+ffmpeg_bin="$(find_ff)"
+if [ -z "$ffmpeg_bin" ]; then
+  echo "e2e-p2: ffmpeg not found" >&2
+  exit 1
+fi
+ffprobe_bin="$(dirname "$ffmpeg_bin")/ffprobe"
+if [ ! -x "$ffprobe_bin" ]; then
+  ffprobe_bin="$(command -v ffprobe || true)"
+fi
+if [ -z "$ffprobe_bin" ] || [ ! -x "$ffprobe_bin" ]; then
+  echo "e2e-p2: ffprobe not found" >&2
+  exit 1
+fi
+
+# 1. Build the evidence binary.
+cargo build -p editroom-app --features evidence -j "$jobs"
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "e2e-p2 FAIL: build exit $status"
+  exit "$status"
+fi
+app="$target_dir/debug/editroom-app"
+if [ ! -x "$app" ]; then
+  echo "e2e-p2 FAIL: app binary missing at $app" >&2
+  exit 1
+fi
+
+# 2. Small test fixtures (test data only; never committed).
+"$ffmpeg_bin" -y -hide_banner -loglevel error -f lavfi \
+  -i "testsrc2=size=320x180:rate=30" -t 4 -c:v libx264 -pix_fmt yuv420p -g 30 \
+  "$work/clip1.mp4" || { echo "e2e-p2: fixture clip1 failed"; exit 1; }
+"$ffmpeg_bin" -y -hide_banner -loglevel error -f lavfi \
+  -i "smptebars=size=320x180:rate=30" -t 2 -c:v libx264 -pix_fmt yuv420p -g 30 \
+  "$work/clip2.mp4" || { echo "e2e-p2: fixture clip2 failed"; exit 1; }
+"$ffmpeg_bin" -y -hide_banner -loglevel error -f lavfi \
+  -i "sine=frequency=440:sample_rate=48000" -t 3 -ac 2 -c:a pcm_s16le \
+  "$work/tone.wav" || { echo "e2e-p2: fixture tone failed"; exit 1; }
+
+# 3. The script (paths substituted into the work dir).
+script="$work/e2e.txt"
+cat > "$script" <<SCRIPT
+# initial project: clip1 (4s V1), clip2 (2s V1), tone (3s A1)
+save $work/base.room
+assert clip_count=3
+shot 01_initial
+select 0
+command snapping
+drag-edge 0 tail 2.5
+assert clips.0.duration=2.5
+assert clips.0.start=0
+shot 02_after_trim
+drag-clip 1 0.5
+assert clips.1.start=4.5
+click-clip 1
+seek 5
+key cmd-k
+assert clip_count=4
+key cmd-z
+assert clip_count=3
+key shift-cmd-z
+assert clip_count=4
+select 0
+seek 1
+shot 03_before_grade
+grade exposure 0.8
+assert grade.exposure=0.8
+look "Golden hour"
+assert grade.look=Golden hour
+compare-shot 03_before_grade 0.2
+shot 04_after_grade
+select 1
+seek 5
+command addDissolve
+assert clips.3.transition=dissolve
+seek 0
+command addText
+assert clip_count=5
+assert clips.4.kind=text
+assert clips.4.start=0
+assert clips.4.duration=5
+drag-edge 4 tail 7.5
+assert clips.4.duration=7.5
+seek 1.5
+shot 05_transition_text
+prompt add a marker at 0:02 Intro
+assert magic.planned=true
+assert magic.steps=1
+shot 06_magic_preview
+magic-apply
+assert marker_count=1
+assert markers.0.time=2
+assert magic.planned=false
+save $work/final.room
+assert-exists $work/final.room
+command export
+shot 07_export_sheet
+key escape
+export-set shape vertical
+export-set loudness -14
+export-set container mp4
+export $work/out_vertical.mp4
+assert export.state=done
+assert-exists $work/out_vertical.mp4
+open $work/final.room
+assert clip_count=5
+select 0
+assert grade.exposure=0.8
+assert clips.3.transition=dissolve
+assert marker_count=1
+shot 08_final
+SCRIPT
+
+# 4. Run the app with the script.
+log="$out/e2e.log"
+: > "$log"
+{
+  echo "# P2 UI E2E — $(date '+%Y-%m-%d %H:%M:%S %z')"
+  echo "cwd: $repo"
+  echo "git HEAD: $(git rev-parse HEAD)"
+  echo "app: $app"
+  echo "script: $script"
+  echo "shots: $shots"
+  echo "lock state: $(ioreg -n Root -d1 -a 2>/dev/null | plutil -extract IOConsoleUsers json -o - - 2>/dev/null | python3 -c 'import json,sys; users=json.load(sys.stdin); print("locked" if any(u.get("CGSSessionScreenIsLocked") for u in users) else "unlocked")' 2>/dev/null || echo unknown)"
+  echo
+  echo "## script"
+  cat "$script"
+  echo
+} >> "$log"
+
+set +e
+"$app" --size 1480x940 --stats \
+  --import "$work/clip1.mp4" --import "$work/clip2.mp4" --import "$work/tone.wav" --append \
+  --script "$script" --capture-dir "$shots" \
+  > "$work/stdout.txt" 2> "$work/stderr.txt"
+app_rc=$?
+set -e
+{
+  echo "## run"
+  echo "exit=$app_rc"
+  echo "--- stderr ---"
+  cat "$work/stderr.txt"
+  echo "--- end stderr ---"
+  echo "stdout bytes: $(wc -c < "$work/stdout.txt" | tr -d ' ')"
+  if [ -s "$work/stdout.txt" ]; then
+    echo "--- stdout (must be empty) ---"
+    cat "$work/stdout.txt"
+    echo "--- end stdout ---"
+  fi
+  echo
+} >> "$log"
+
+fail=0
+if [ "$app_rc" -ne 0 ]; then
+  echo "e2e-p2 FAIL: app exit $app_rc"
+  fail=1
+fi
+if [ -s "$work/stdout.txt" ]; then
+  echo "e2e-p2 FAIL: stdout was not clean"
+  fail=1
+fi
+
+# 5. Verify the composed export (shape/loudness/container path really ran).
+out_video="$work/out_vertical.mp4"
+ffprobe_txt="$work/ffprobe.txt"
+{
+  echo "## exported file"
+  ls -l "$out_video" 2>&1
+  "$ffprobe_bin" -v error -show_entries format=duration,size,format_name \
+    -show_entries stream=index,codec_type,codec_name,width,height,sample_rate,channels \
+    -of default=nw=1 "$out_video" 2>&1
+} > "$ffprobe_txt"
+cat "$ffprobe_txt" >> "$log"
+
+if [ ! -f "$out_video" ]; then
+  echo "e2e-p2 FAIL: $out_video missing"
+  fail=1
+else
+  dims="$("$ffprobe_bin" -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$out_video" 2>/dev/null)"
+  # The project sequence is 1920x1080 (Editor::empty), so vertical 9:16 is
+  # 1080x1920.
+  if [ "$dims" != "1080,1920" ]; then
+    echo "e2e-p2 FAIL: expected vertical 1080x1920, got $dims"
+    fail=1
+  fi
+  has_audio="$("$ffprobe_bin" -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$out_video" 2>/dev/null)"
+  if [ -z "$has_audio" ]; then
+    echo "e2e-p2 FAIL: exported file has no audio stream (loudness mix missing)"
+    fail=1
+  fi
+  # EBU R128 integrated loudness of the exported audio (the sheet asked for
+  # -14 LUFS; the DSP stage normalises before the AAC mux).
+  loud="$("$ffmpeg_bin" -hide_banner -nostats -i "$out_video" -filter_complex ebur128 -f null - 2>&1 | awk '/Integrated loudness:/{flag=1} flag && /I:/{print $2; exit}')"
+  echo "measured integrated loudness: ${loud:-<none>} LUFS (target -14)" >> "$log"
+  if [ -z "$loud" ]; then
+    echo "e2e-p2 FAIL: could not measure exported audio loudness"
+    fail=1
+  else
+    ok_loud="$(python3 -c "print(1 if -18.0 <= float('$loud') <= -10.0 else 0)")"
+    if [ "$ok_loud" != "1" ]; then
+      echo "e2e-p2 FAIL: loudness $loud LUFS is not near the -14 LUFS target"
+      fail=1
+    fi
+  fi
+fi
+
+# 6. Screenshot inventory (at most 8 full-resolution PNGs).
+shot_count="$(find "$shots" -name '*.png' | wc -l | tr -d ' ')"
+{
+  echo
+  echo "## screenshots"
+  ls -l "$shots"/*.png 2>&1
+  echo "shot_count=$shot_count"
+} >> "$log"
+if [ "$shot_count" -eq 0 ] || [ "$shot_count" -gt 8 ]; then
+  echo "e2e-p2 FAIL: expected 1..=8 screenshots, got $shot_count"
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "e2e-p2 FAIL (see $log)"
+  exit 1
+fi
+echo "e2e-p2 OK: $(grep -c 'script \[' "$work/stderr.txt" || true) script steps, export $(ls -l "$out_video" | awk '{print $5}') bytes, $shot_count screenshots"
+exit 0

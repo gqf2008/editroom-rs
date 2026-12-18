@@ -1,0 +1,344 @@
+//! The background composited preview worker.
+//!
+//! When the open project has something the plain video decoder cannot show
+//! (a colour grade, a LUT, a transition, text/solid layers, a freeze frame,
+//! reversed or ramped speed, fades, transforms/blends or stacked video
+//! tracks), `EditorBackend` asks this worker to render the frame at a
+//! playhead through `editroom_render`'s CPU compositor at a preview size (at
+//! most 640 px wide) and shows its frame in the viewer.
+//!
+//! The worker keeps only the newest request (`submit` overwrites the pending
+//! one and notifies the condition variable), so a slow compose is dropped in
+//! favour of the playhead the person is actually looking at. Results carry
+//! their request's sequence number, so an older frame arriving late is
+//! discarded by the caller. The thread ends on `shutdown`/`Drop` (channel
+//! slot `stop` + join; a frame in flight finishes first, which is bounded by
+//! the preview size).
+
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+
+use editroom_project::{Clip, ClipKind, Project};
+use editroom_render::{Compositor, Frame, MediaProvider, RenderSpec, render_spec_from_project};
+
+/// Widest preview frame (the viewer is at most ~1200 pt wide; 640 px keeps a
+/// graded frame well under a frame time while still looking sharp).
+pub const PREVIEW_MAX_WIDTH: u32 = 640;
+
+/// One compose request.
+pub struct PreviewRequest {
+    pub seq: u64,
+    pub revision: u64,
+    pub project: Project,
+    pub t: f64,
+}
+
+/// One compose result, tagged with its request.
+pub struct PreviewResult {
+    pub seq: u64,
+    pub revision: u64,
+    pub t: f64,
+    pub frame: Result<Frame, String>,
+}
+
+struct Slot {
+    request: Option<PreviewRequest>,
+    stop: bool,
+}
+
+/// The worker thread and its latest-only request slot.
+pub struct PreviewWorker {
+    slot: Arc<(Mutex<Slot>, Condvar)>,
+    rx: Receiver<PreviewResult>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl PreviewWorker {
+    /// Starts the compose thread.
+    pub fn new() -> Result<Self, String> {
+        let slot = Arc::new((
+            Mutex::new(Slot {
+                request: None,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
+        let (tx, rx) = mpsc::channel::<PreviewResult>();
+        let worker_slot = slot.clone();
+        let handle = std::thread::Builder::new()
+            .name("editroom-preview-compose".into())
+            .spawn(move || {
+                loop {
+                    let request = {
+                        let (lock, cv) = &*worker_slot;
+                        let mut guard = match lock.lock() {
+                            Ok(g) => g,
+                            Err(poisoned) => poisoned.into_inner(),
+                        };
+                        while guard.request.is_none() && !guard.stop {
+                            guard = match cv.wait(guard) {
+                                Ok(g) => g,
+                                Err(poisoned) => poisoned.into_inner(),
+                            };
+                        }
+                        if guard.stop {
+                            return;
+                        }
+                        guard.request.take()
+                    };
+                    let Some(request) = request else { continue };
+                    let frame = compose(&request.project, request.t);
+                    let result = PreviewResult {
+                        seq: request.seq,
+                        revision: request.revision,
+                        t: request.t,
+                        frame,
+                    };
+                    if tx.send(result).is_err() {
+                        return;
+                    }
+                }
+            })
+            .map_err(|error| format!("cannot start the preview compositor: {error}"))?;
+        Ok(PreviewWorker {
+            slot,
+            rx,
+            handle: Some(handle),
+        })
+    }
+
+    /// Replaces the pending request (if any) with `request`.
+    pub fn submit(&self, request: PreviewRequest) {
+        let (lock, cv) = &*self.slot;
+        let mut guard = match lock.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.request = Some(request);
+        cv.notify_one();
+    }
+
+    /// Drains finished frames (never blocks).
+    pub fn poll(&self) -> Vec<PreviewResult> {
+        let mut out = Vec::new();
+        loop {
+            match self.rx.try_recv() {
+                Ok(result) => out.push(result),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => break,
+            }
+        }
+        out
+    }
+
+    /// Stops the thread and joins it (a compose in flight finishes first).
+    pub fn shutdown(&mut self) {
+        {
+            let (lock, cv) = &*self.slot;
+            let mut guard = match lock.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.stop = true;
+            guard.request = None;
+            cv.notify_all();
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for PreviewWorker {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Composes the frame at `t`, scaled to the preview size.
+fn compose(project: &Project, t: f64) -> Result<Frame, String> {
+    let spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
+    let spec = preview_spec(spec);
+    let mut compositor = Compositor::new(spec).map_err(|error| error.to_string())?;
+    let mut provider = MediaProvider::new(None);
+    compositor
+        .render_frame(t, &mut provider)
+        .map_err(|error| error.to_string())
+}
+
+/// Scales a project-sized spec down to the preview width (even dimensions,
+/// same aspect). Layer coordinates are normalised or relative to the frame;
+/// text sizes are in 1080-tall units and scale with the frame.
+pub fn preview_spec(mut spec: RenderSpec) -> RenderSpec {
+    if spec.width > PREVIEW_MAX_WIDTH {
+        let scale = f64::from(PREVIEW_MAX_WIDTH) / f64::from(spec.width);
+        let even = |v: f64| -> u32 { (((v / 2.0).round()) * 2.0).max(2.0) as u32 };
+        spec.width = even(f64::from(spec.width) * scale);
+        spec.height = even(f64::from(spec.height) * scale);
+    }
+    spec
+}
+
+/// Scratch buffer for the export when no media is needed.
+#[allow(dead_code)]
+fn empty_frame() -> Frame {
+    Frame::filled(2, 2, editroom_render::Rgba::BLACK)
+}
+
+/// Whether the project has anything the plain decoded-frame viewer path
+/// cannot show (and therefore needs the compositor): a non-neutral grade or
+/// LUT, a transition, a title or solid, a freeze frame, reversed or ramped
+/// or non-1× speed, fades, a transform/blend, or stacked video tracks.
+pub fn project_needs_compositing(project: &Project) -> bool {
+    if project.video_tracks.len() > 1 {
+        // A clip on a higher video track composites over the tracks below it.
+        let higher = project.video_tracks.iter().skip(1).map(|t| t.id);
+        for track in higher {
+            if project
+                .clips
+                .iter()
+                .any(|clip| clip.track_id == track && clip.kind != ClipKind::Audio)
+            {
+                return true;
+            }
+        }
+    }
+    let mut visual: Vec<&Clip> = Vec::new();
+    for clip in &project.clips {
+        if clip.kind == ClipKind::Audio {
+            continue;
+        }
+        visual.push(clip);
+        if clip.kind == ClipKind::Text || clip.kind == ClipKind::Solid {
+            return true;
+        }
+        if clip.grade.as_ref().is_some_and(|g| g.is_graded()) {
+            return true;
+        }
+        if clip.transition_in.is_some() {
+            return true;
+        }
+        if clip.is_freeze() || clip.is_reversed() {
+            return true;
+        }
+        if clip.ramp.is_some() || (clip.speed - 1.0).abs() > 1e-6 {
+            return true;
+        }
+        if clip.fade_in > 0.0 || clip.fade_out > 0.0 {
+            return true;
+        }
+        if clip
+            .transform
+            .as_ref()
+            .is_some_and(|t| (t.scale - 1.0).abs() > 1e-6 || t.x.abs() > 1e-6 || t.y.abs() > 1e-6)
+        {
+            return true;
+        }
+        if clip.blend.as_ref().is_some_and(|b| b.on) {
+            return true;
+        }
+        if !clip.other.is_empty() {
+            // Unknown pass-through fields may carry effects (grade/text/
+            // transform/transitionIn in older documents); composite to be
+            // safe.
+            return true;
+        }
+    }
+    // Overlapping visual clips on the same track (a dissolve/overlay layout
+    // created outside the normal edit verbs).
+    for i in 0..visual.len() {
+        for j in (i + 1)..visual.len() {
+            let (a, b) = (visual[i], visual[j]);
+            if (a.start - b.end()).abs() < 1e-9 || (b.start - a.end()).abs() < 1e-9 {
+                continue;
+            }
+            if a.start < b.end() && b.start < a.end() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_spec_scales_wide_frames_to_the_cap_and_keeps_aspect() {
+        let spec = RenderSpec::new(1920, 1080, 30.0);
+        let scaled = preview_spec(spec);
+        assert_eq!(scaled.width, 640);
+        assert_eq!(scaled.height, 360);
+        // Small frames stay as they are.
+        let small = preview_spec(RenderSpec::new(320, 240, 30.0));
+        assert_eq!((small.width, small.height), (320, 240));
+    }
+
+    #[test]
+    fn a_plain_project_keeps_the_decoded_frame_path() {
+        let mut project = Project::new(1920, 1080, 30.0);
+        assert!(!project_needs_compositing(&project));
+        // A graded clip needs the compositor.
+        let track = project.video_tracks[0].id;
+        let clip = Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: track,
+            kind: ClipKind::Video,
+            start: 0.0,
+            duration: 1.0,
+            ..Clip::default()
+        };
+        project.clips.push(clip);
+        assert!(!project_needs_compositing(&project));
+        project.clips[0].grade = Some(editroom_project::ColorGrade {
+            exposure: 0.5,
+            ..Default::default()
+        });
+        assert!(project_needs_compositing(&project));
+    }
+
+    #[test]
+    fn transitions_text_freeze_reverse_and_fades_need_the_compositor() {
+        let base = || {
+            let mut project = Project::new(1920, 1080, 30.0);
+            let track = project.video_tracks[0].id;
+            project.clips.push(Clip {
+                id: editroom_project::Marker::new(0.0, "").id,
+                track_id: track,
+                kind: ClipKind::Video,
+                start: 0.0,
+                duration: 2.0,
+                ..Clip::default()
+            });
+            project
+        };
+        let mut p = base();
+        p.clips[0].transition_in = Some(editroom_project::Transition::default());
+        assert!(project_needs_compositing(&p));
+        let mut p = base();
+        p.clips[0].kind = ClipKind::Text;
+        assert!(project_needs_compositing(&p));
+        let mut p = base();
+        p.clips[0].freeze = Some(true);
+        assert!(project_needs_compositing(&p));
+        let mut p = base();
+        p.clips[0].reversed = Some(true);
+        assert!(project_needs_compositing(&p));
+        let mut p = base();
+        p.clips[0].fade_in = 0.5;
+        assert!(project_needs_compositing(&p));
+        let mut p = base();
+        p.clips[0].speed = 2.0;
+        assert!(project_needs_compositing(&p));
+        // A switched-off grade does not change the picture.
+        let mut p = base();
+        p.clips[0].grade = Some(editroom_project::ColorGrade {
+            exposure: 1.0,
+            off: true,
+            ..Default::default()
+        });
+        assert!(!project_needs_compositing(&p));
+    }
+}

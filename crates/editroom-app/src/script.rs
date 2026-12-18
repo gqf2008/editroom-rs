@@ -1,0 +1,833 @@
+//! The E2E script driver (`editroom-app --script <file> --capture-dir <dir>`).
+//!
+//! A line-oriented script drives the real `Workspace` (the same core logic
+//! the window's key/mouse handlers use) in an offscreen window, takes
+//! screenshots through `Window::render_to_image` and asserts against a JSON
+//! snapshot of the session. Logs go to stderr; stdout stays clean.
+//!
+//! Script lines (one per line, `#` comments):
+//! ```text
+//! key cmd-k                       run the real key handler
+//! command addDissolve             run one shared-table command by id
+//! click <x> <y>                   window coords: timeline hit test
+//! drag <x1> <y1> <x2> <y2>        window coords: lanes drag
+//! click-clip <index>              click a clip's centre (hit test + select)
+//! drag-edge <index> head|tail <to>   edge trim drag through TrimDrag
+//! drag-clip <index> <delta>       move drag + ghost + commit
+//! select <index>                  select a clip by document index
+//! grade <field> <value>           inspector grade slider action
+//! look <name|none>                inspector look picker
+//! transition-kind <kind>          transition kind (dissolve/dipToBlack/wipe)
+//! transition-duration <seconds>   transition duration action
+//! prompt <text> [--apply]         Magic plan (+ Confirm Apply)
+//! magic-apply                     Confirm Apply the planned Magic steps
+//! seek <seconds>                  move the playhead
+//! export-set <field> <value>      export sheet option
+//!                                 (container/shape/height/quality/loudness/range/audio)
+//! export <path>                   composed export with the sheet options
+//! save <path>                     Editor::save (worker thread)
+//! open <path>                     open a .room project
+//! wait <ms>                       sleep (frames still drawn)
+//! shot <name>                     capture <capture-dir>/<name>.png
+//! compare-shot <name> <min>       current frame vs <name>.png mean abs diff
+//! assert <dotted.path=value>      assert the session JSON snapshot
+//! assert-exists <path>            assert a file exists
+//! ```
+//!
+//! The parser and the assertion helpers are plain functions tested without
+//! a window; the runner is behind the `evidence` feature (like `--capture`).
+
+#![allow(dead_code)]
+
+use std::path::PathBuf;
+
+/// One parsed script line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScriptStep {
+    Key(String),
+    Command(String),
+    Click(f32, f32),
+    Drag(f32, f32, f32, f32),
+    ClickClip(usize),
+    DragEdge { index: usize, head: bool, to: f64 },
+    DragClip { index: usize, delta: f64 },
+    Select(usize),
+    Grade { field: String, value: f64 },
+    Look(Option<String>),
+    TransitionKind(String),
+    TransitionDuration(f64),
+    Prompt { text: String, apply: bool },
+    MagicApply,
+    Seek(f64),
+    ExportSet { field: String, value: String },
+    Export(PathBuf),
+    Save(PathBuf),
+    Open(PathBuf),
+    Wait(u64),
+    Shot(String),
+    CompareShot { name: String, min: f64 },
+    Assert { path: String, expected: String },
+    AssertExists(PathBuf),
+}
+
+/// Splits a line into shell-like tokens (quotes group; backslash escapes).
+fn split_tokens(line: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    let mut has_token = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                in_quotes = !in_quotes;
+                has_token = true;
+            }
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                    has_token = true;
+                }
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if has_token {
+                    tokens.push(std::mem::take(&mut current));
+                    has_token = false;
+                }
+            }
+            c => {
+                current.push(c);
+                has_token = true;
+            }
+        }
+    }
+    if in_quotes {
+        return Err("unterminated quote".to_string());
+    }
+    if has_token {
+        tokens.push(current);
+    }
+    Ok(tokens)
+}
+
+fn parse_num<T: std::str::FromStr>(raw: &str, what: &str, line: usize) -> Result<T, String> {
+    raw.parse()
+        .map_err(|_| format!("line {line}: {what} is not a number: {raw:?}"))
+}
+
+/// Parses a script file's text into steps; every error names the line.
+pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
+    let mut steps = Vec::new();
+    for (index, raw_line) in text.lines().enumerate() {
+        let line_no = index + 1;
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let tokens = split_tokens(line).map_err(|e| format!("line {line_no}: {e}"))?;
+        if tokens.is_empty() {
+            continue;
+        }
+        let verb = tokens[0].as_str();
+        let rest_raw = line[verb.len()..].trim();
+        let need = |n: usize| -> Result<(), String> {
+            if tokens.len() < n {
+                Err(format!("line {line_no}: {verb} needs more arguments"))
+            } else {
+                Ok(())
+            }
+        };
+        let step = match verb {
+            "key" => {
+                need(2)?;
+                ScriptStep::Key(tokens[1..].join("-"))
+            }
+            "command" => {
+                need(2)?;
+                ScriptStep::Command(tokens[1].clone())
+            }
+            "click" => {
+                need(3)?;
+                ScriptStep::Click(
+                    parse_num(&tokens[1], "x", line_no)?,
+                    parse_num(&tokens[2], "y", line_no)?,
+                )
+            }
+            "drag" => {
+                need(5)?;
+                ScriptStep::Drag(
+                    parse_num(&tokens[1], "x1", line_no)?,
+                    parse_num(&tokens[2], "y1", line_no)?,
+                    parse_num(&tokens[3], "x2", line_no)?,
+                    parse_num(&tokens[4], "y2", line_no)?,
+                )
+            }
+            "click-clip" => {
+                need(2)?;
+                ScriptStep::ClickClip(parse_num(&tokens[1], "index", line_no)?)
+            }
+            "drag-edge" => {
+                need(4)?;
+                let head = match tokens[2].as_str() {
+                    "head" => true,
+                    "tail" => false,
+                    other => {
+                        return Err(format!(
+                            "line {line_no}: edge must be head/tail, got {other:?}"
+                        ));
+                    }
+                };
+                ScriptStep::DragEdge {
+                    index: parse_num(&tokens[1], "index", line_no)?,
+                    head,
+                    to: parse_num(&tokens[3], "to", line_no)?,
+                }
+            }
+            "drag-clip" => {
+                need(3)?;
+                ScriptStep::DragClip {
+                    index: parse_num(&tokens[1], "index", line_no)?,
+                    delta: parse_num(&tokens[2], "delta", line_no)?,
+                }
+            }
+            "select" => {
+                need(2)?;
+                ScriptStep::Select(parse_num(&tokens[1], "index", line_no)?)
+            }
+            "grade" => {
+                need(3)?;
+                ScriptStep::Grade {
+                    field: tokens[1].clone(),
+                    value: parse_num(&tokens[2], "value", line_no)?,
+                }
+            }
+            "look" => {
+                need(2)?;
+                let name = rest_raw.trim().trim_matches('"').to_string();
+                if name.eq_ignore_ascii_case("none") || name.is_empty() {
+                    ScriptStep::Look(None)
+                } else {
+                    ScriptStep::Look(Some(name))
+                }
+            }
+            "transition-kind" => {
+                need(2)?;
+                ScriptStep::TransitionKind(tokens[1].clone())
+            }
+            "transition-duration" => {
+                need(2)?;
+                ScriptStep::TransitionDuration(parse_num(&tokens[1], "seconds", line_no)?)
+            }
+            "prompt" => {
+                need(2)?;
+                let (body, apply) = match rest_raw.strip_suffix("--apply") {
+                    Some(prefix) => (prefix.trim(), true),
+                    None => (rest_raw, false),
+                };
+                let text = body.trim().trim_matches('"').to_string();
+                if text.is_empty() {
+                    return Err(format!("line {line_no}: prompt needs text"));
+                }
+                ScriptStep::Prompt { text, apply }
+            }
+            "magic-apply" => ScriptStep::MagicApply,
+            "seek" => {
+                need(2)?;
+                ScriptStep::Seek(parse_num(&tokens[1], "seconds", line_no)?)
+            }
+            "export-set" => {
+                need(3)?;
+                ScriptStep::ExportSet {
+                    field: tokens[1].clone(),
+                    value: tokens[2].clone(),
+                }
+            }
+            "export" => {
+                need(2)?;
+                ScriptStep::Export(PathBuf::from(rest_raw.trim_matches('"')))
+            }
+            "save" => {
+                need(2)?;
+                ScriptStep::Save(PathBuf::from(rest_raw.trim_matches('"')))
+            }
+            "open" => {
+                need(2)?;
+                ScriptStep::Open(PathBuf::from(rest_raw.trim_matches('"')))
+            }
+            "wait" => {
+                need(2)?;
+                ScriptStep::Wait(parse_num(&tokens[1], "ms", line_no)?)
+            }
+            "shot" => {
+                need(2)?;
+                ScriptStep::Shot(tokens[1].clone())
+            }
+            "compare-shot" => {
+                need(3)?;
+                ScriptStep::CompareShot {
+                    name: tokens[1].clone(),
+                    min: parse_num(&tokens[2], "min", line_no)?,
+                }
+            }
+            "assert" => {
+                need(2)?;
+                let (path, expected) = rest_raw
+                    .split_once('=')
+                    .ok_or_else(|| format!("line {line_no}: assert expects <path=value>"))?;
+                ScriptStep::Assert {
+                    path: path.trim().to_string(),
+                    expected: expected.trim().trim_matches('"').to_string(),
+                }
+            }
+            "assert-exists" => {
+                need(2)?;
+                ScriptStep::AssertExists(PathBuf::from(rest_raw.trim_matches('"')))
+            }
+            other => return Err(format!("line {line_no}: unknown script verb {other:?}")),
+        };
+        steps.push(step);
+    }
+    Ok(steps)
+}
+
+/// Looks up a dotted path (`clips.0.start`, `grade.exposure`) in a JSON value.
+pub fn json_path<'a>(value: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value> {
+    let mut current = value;
+    for part in path.split('.') {
+        if let Some(index) = part.parse::<usize>().ok()
+            && let Some(item) = current.as_array().and_then(|arr| arr.get(index))
+        {
+            current = item;
+            continue;
+        }
+        current = current.as_object()?.get(part)?;
+    }
+    Some(current)
+}
+
+/// Whether the JSON value matches an expected string (numbers within 0.02,
+/// the sub-frame pointer tolerance of a pixel-rounded timeline drag at 30
+/// fps; booleans/null/strings as written, JSON arrays/objects parsed).
+pub fn value_matches(actual: &serde_json::Value, expected: &str) -> bool {
+    let expected = expected.trim();
+    if let Ok(number) = expected.parse::<f64>()
+        && let Some(a) = actual.as_f64()
+    {
+        return (a - number).abs() <= 0.02;
+    }
+    match expected {
+        "true" => return actual == &serde_json::Value::Bool(true),
+        "false" => return actual == &serde_json::Value::Bool(false),
+        "null" => return actual.is_null(),
+        _ => {}
+    }
+    if let Some(s) = actual.as_str() {
+        return s == expected;
+    }
+    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(expected) {
+        return *actual == parsed;
+    }
+    false
+}
+
+// ---- runner (evidence feature) ----------------------------------------------
+
+#[cfg(feature = "evidence")]
+pub mod runner {
+    use super::*;
+    use crate::content::ShellGlobal;
+    use gpui::AppContext as _;
+    use std::path::Path;
+    use std::time::Duration;
+
+    pub struct ScriptRun {
+        pub opened: gpui::Task<gpui::Result<gpui::WindowHandle<crate::content::Workspace>>>,
+        pub script_path: PathBuf,
+        pub capture_dir: Option<PathBuf>,
+        pub print_stats: bool,
+    }
+
+    fn exit_with(cx: &mut gpui::AsyncApp, code: i32) -> ! {
+        cx.update(|cx| {
+            if let Some(shell) = cx.try_global::<ShellGlobal>() {
+                shell.backend.shutdown();
+            }
+        });
+        std::process::exit(code);
+    }
+
+    fn is_idle(cx: &mut gpui::AsyncApp) -> bool {
+        cx.update(|cx| {
+            cx.try_global::<ShellGlobal>()
+                .map(|shell| {
+                    shell.backend.with(|backend| {
+                        let _ = backend.snapshot();
+                        backend.script_is_idle()
+                    })
+                })
+                .unwrap_or(true)
+        })
+    }
+
+    async fn wait_idle(cx: &mut gpui::AsyncApp, timeout: Duration) -> Result<(), String> {
+        let started = std::time::Instant::now();
+        loop {
+            if is_idle(cx) {
+                return Ok(());
+            }
+            if started.elapsed() > timeout {
+                return Err(format!(
+                    "timed out after {:.0}s waiting for background work",
+                    timeout.as_secs_f64()
+                ));
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+        }
+    }
+
+    fn draw_frame(cx: &mut gpui::AsyncApp, handle: gpui::AnyWindowHandle) -> Result<(), String> {
+        cx.update_window(handle, |_root, window, cx| {
+            let _ = window.draw(cx);
+        })
+        .map_err(|error| format!("window closed: {error}"))
+    }
+
+    fn capture_frame(
+        cx: &mut gpui::AsyncApp,
+        handle: gpui::AnyWindowHandle,
+    ) -> Result<image::RgbaImage, String> {
+        cx.update_window(handle, |_root, window, cx| {
+            let _ = window.draw(cx);
+            window
+                .render_to_image()
+                .map_err(|error| format!("render failed: {error:#}"))
+        })
+        .map_err(|error| format!("window closed: {error}"))?
+    }
+
+    fn distinct_colors(image: &image::RgbaImage) -> usize {
+        let mut colors = std::collections::HashSet::new();
+        for pixel in image.pixels().step_by(7) {
+            colors.insert(pixel.0);
+        }
+        colors.len()
+    }
+
+    fn mean_abs_diff(a: &image::RgbaImage, b: &image::RgbaImage) -> f64 {
+        if a.width() != b.width() || a.height() != b.height() {
+            return 255.0;
+        }
+        let mut sum = 0u64;
+        let mut count = 0u64;
+        for (pa, pb) in a.pixels().zip(b.pixels()).step_by(4) {
+            for c in 0..3 {
+                sum += u64::from(pa.0[c].abs_diff(pb.0[c]));
+            }
+            count += 3;
+        }
+        if count == 0 {
+            0.0
+        } else {
+            sum as f64 / count as f64
+        }
+    }
+
+    impl ScriptRun {
+        pub async fn start(self, cx: &mut gpui::AsyncApp) {
+            let handle: gpui::AnyWindowHandle = match self.opened.await {
+                Ok(handle) => handle.into(),
+                Err(error) => {
+                    eprintln!("editroom-app: cannot open the window: {error}");
+                    exit_with(cx, 1);
+                }
+            };
+            let _ = cx.update_window(handle, |_root, window, _cx| {
+                #[cfg(target_os = "macos")]
+                window.set_native_titlebar_visibility(false);
+            });
+
+            let text = match std::fs::read_to_string(&self.script_path) {
+                Ok(text) => text,
+                Err(error) => {
+                    eprintln!(
+                        "editroom-app: cannot read script {}: {error}",
+                        self.script_path.display()
+                    );
+                    exit_with(cx, 1);
+                }
+            };
+            let steps = match parse_script(&text) {
+                Ok(steps) => steps,
+                Err(error) => {
+                    eprintln!(
+                        "editroom-app: script {}: {error}",
+                        self.script_path.display()
+                    );
+                    exit_with(cx, 2);
+                }
+            };
+            let capture_dir = self.capture_dir.clone().unwrap_or_else(|| {
+                self.script_path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join("captures")
+            });
+            if let Err(error) = std::fs::create_dir_all(&capture_dir) {
+                eprintln!(
+                    "editroom-app: cannot create capture dir {}: {error}",
+                    capture_dir.display()
+                );
+                exit_with(cx, 1);
+            }
+            eprintln!(
+                "editroom-app: script {}: {} step(s), captures -> {}",
+                self.script_path.display(),
+                steps.len(),
+                capture_dir.display()
+            );
+            // Let the initial media decode settle before the first step.
+            if let Err(error) = wait_idle(cx, Duration::from_secs(30)).await {
+                eprintln!("editroom-app: script: initial settle: {error}");
+            }
+
+            let mut failed = false;
+            for (index, step) in steps.iter().enumerate() {
+                let label = format!("{index:02}");
+                let outcome: Result<(), String> = match step {
+                    ScriptStep::Wait(ms) => {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(*ms))
+                            .await;
+                        Ok(())
+                    }
+                    ScriptStep::Assert { path, expected } => {
+                        wait_idle(cx, Duration::from_secs(20))
+                            .await
+                            .map_err(|e| e.to_string())
+                            .and_then(|_| {
+                                let state = cx.update(|cx| {
+                                    cx.try_global::<ShellGlobal>()
+                                        .map(|shell| {
+                                            shell.backend.with(|backend| backend.script_state())
+                                        })
+                                        .unwrap_or(serde_json::Value::Null)
+                                });
+                                match json_path(&state, path) {
+                                    Some(actual) if value_matches(actual, expected) => Ok(()),
+                                    Some(actual) => Err(format!(
+                                        "assert {path}={expected}: actual {actual}"
+                                    )),
+                                    None => Err(format!(
+                                        "assert {path}={expected}: path missing in state: {}",
+                                        serde_json::to_string(&state).unwrap_or_default()
+                                    )),
+                                }
+                            })
+                    }
+                    ScriptStep::AssertExists(path) => {
+                        wait_idle(cx, Duration::from_secs(30))
+                            .await
+                            .map_err(|e| e.to_string())
+                            .and_then(|_| {
+                                if path.exists() {
+                                    Ok(())
+                                } else {
+                                    Err(format!("assert-exists {}: missing", path.display()))
+                                }
+                            })
+                    }
+                    ScriptStep::Shot(name) => {
+                        wait_idle(cx, Duration::from_secs(20))
+                            .await
+                            .map_err(|e| e.to_string())
+                            .and_then(|_| draw_frame(cx, handle))
+                            .and_then(|_| capture_frame(cx, handle))
+                            .and_then(|image| {
+                                let path = capture_dir.join(format!("{name}.png"));
+                                let colors = distinct_colors(&image);
+                                image
+                                    .save(&path)
+                                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                                eprintln!(
+                                    "editroom-app: script shot {name}: {}x{} px, {} colours -> {}",
+                                    image.width(),
+                                    image.height(),
+                                    colors,
+                                    path.display()
+                                );
+                                if colors < 12 {
+                                    Err(format!("shot {name} is blank ({colors} colours)"))
+                                } else {
+                                    Ok(())
+                                }
+                            })
+                    }
+                    ScriptStep::CompareShot { name, min } => {
+                        wait_idle(cx, Duration::from_secs(20))
+                            .await
+                            .map_err(|e| e.to_string())
+                            .and_then(|_| draw_frame(cx, handle))
+                            .and_then(|_| capture_frame(cx, handle))
+                            .and_then(|image| {
+                                let path = capture_dir.join(format!("{name}.png"));
+                                let previous = image::open(&path)
+                                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+                                    .to_rgba8();
+                                let diff = mean_abs_diff(&previous, &image);
+                                eprintln!(
+                                    "editroom-app: script compare-shot {name}: mean abs diff {diff:.3} (min {min})"
+                                );
+                                if diff >= *min {
+                                    Ok(())
+                                } else {
+                                    Err(format!(
+                                        "compare-shot {name}: diff {diff:.3} < min {min}"
+                                    ))
+                                }
+                            })
+                    }
+                    other => {
+                        let result = run_step(cx, handle, other);
+                        match result {
+                            Ok(()) => wait_idle(cx, Duration::from_secs(180)).await,
+                            Err(error) => Err(error),
+                        }
+                    }
+                };
+                match outcome {
+                    Ok(()) => {
+                        eprintln!("editroom-app: script [{label}] ok: {:?}", step_verb(step));
+                    }
+                    Err(error) => {
+                        eprintln!("editroom-app: script [{label}] FAIL: {error}");
+                        failed = true;
+                        break;
+                    }
+                }
+                let _ = draw_frame(cx, handle);
+            }
+
+            if self.print_stats {
+                cx.update(|cx| {
+                    if let Some(shell) = cx.try_global::<ShellGlobal>() {
+                        shell.backend.with(|backend| {
+                            let view = backend.snapshot();
+                            if let Some(stats) = view.player_stats {
+                                eprintln!(
+                                    "editroom-app: stats frames_shown={} frames_late={} audio_underruns={} lateness_p50={:.1}ms p95={:.1}ms",
+                                    stats.frames_shown,
+                                    stats.frames_late,
+                                    stats.audio_underruns,
+                                    stats.lateness_p50_ms,
+                                    stats.lateness_p95_ms
+                                );
+                            } else {
+                                eprintln!("editroom-app: stats: no player open");
+                            }
+                        });
+                    }
+                });
+            }
+            if failed {
+                eprintln!("editroom-app: script FAILED");
+                exit_with(cx, 1);
+            }
+            eprintln!("editroom-app: script OK ({} step(s))", steps.len());
+            exit_with(cx, 0);
+        }
+    }
+
+    fn step_verb(step: &ScriptStep) -> &'static str {
+        match step {
+            ScriptStep::Key(_) => "key",
+            ScriptStep::Command(_) => "command",
+            ScriptStep::Click(..) => "click",
+            ScriptStep::Drag(..) => "drag",
+            ScriptStep::ClickClip(_) => "click-clip",
+            ScriptStep::DragEdge { .. } => "drag-edge",
+            ScriptStep::DragClip { .. } => "drag-clip",
+            ScriptStep::Select(_) => "select",
+            ScriptStep::Grade { .. } => "grade",
+            ScriptStep::Look(_) => "look",
+            ScriptStep::TransitionKind(_) => "transition-kind",
+            ScriptStep::TransitionDuration(_) => "transition-duration",
+            ScriptStep::Prompt { .. } => "prompt",
+            ScriptStep::MagicApply => "magic-apply",
+            ScriptStep::Seek(_) => "seek",
+            ScriptStep::ExportSet { .. } => "export-set",
+            ScriptStep::Export(_) => "export",
+            ScriptStep::Save(_) => "save",
+            ScriptStep::Open(_) => "open",
+            ScriptStep::Wait(_) => "wait",
+            ScriptStep::Shot(_) => "shot",
+            ScriptStep::CompareShot { .. } => "compare-shot",
+            ScriptStep::Assert { .. } => "assert",
+            ScriptStep::AssertExists(_) => "assert-exists",
+        }
+    }
+
+    /// Runs one workspace step in the window's entity context.
+    fn run_step(
+        cx: &mut gpui::AsyncApp,
+        handle: gpui::AnyWindowHandle,
+        step: &ScriptStep,
+    ) -> Result<(), String> {
+        cx.update_window(handle, |root_view, _window, cx| {
+            let Ok(entity) = root_view.downcast::<crate::content::Workspace>() else {
+                return Err("the window root is not the Workspace view".to_string());
+            };
+            entity.update(cx, |ws, _cx| match step {
+                ScriptStep::Key(keystroke) => {
+                    let static_key: &'static str = Box::leak(keystroke.clone().into_boxed_str());
+                    let parsed = gpui::Keystroke::parse(static_key)
+                        .map_err(|error| format!("bad keystroke {keystroke:?}: {error}"))?;
+                    ws.script_key(&parsed);
+                    Ok(())
+                }
+                ScriptStep::Command(id) => {
+                    let found = editroom_editor::commands::commands()
+                        .iter()
+                        .find(|spec| spec.id.0 == id.as_str())
+                        .map(|spec| spec.id.0)
+                        .ok_or_else(|| format!("unknown command id {id:?}"))?;
+                    ws.script_command(found);
+                    Ok(())
+                }
+                ScriptStep::Click(x, y) => ws.script_click(*x, *y),
+                ScriptStep::Drag(x1, y1, x2, y2) => ws.script_drag(*x1, *y1, *x2, *y2),
+                ScriptStep::ClickClip(index) => ws.script_click_clip(*index),
+                ScriptStep::DragEdge { index, head, to } => ws.script_drag_edge(*index, *head, *to),
+                ScriptStep::DragClip { index, delta } => ws.script_drag_clip(*index, *delta),
+                ScriptStep::Select(index) => ws.script_select(*index),
+                ScriptStep::Grade { field, value } => ws.script_grade(field, *value),
+                ScriptStep::Look(name) => ws.script_look(name.clone()),
+                ScriptStep::TransitionKind(kind) => {
+                    ws.script_inspector(crate::actions::InspectorAction::SetTransitionKind(
+                        kind.clone(),
+                    ));
+                    Ok(())
+                }
+                ScriptStep::TransitionDuration(duration) => {
+                    ws.script_inspector(crate::actions::InspectorAction::SetTransitionDuration(
+                        *duration,
+                    ));
+                    Ok(())
+                }
+                ScriptStep::Prompt { text, apply } => ws.script_magic_prompt(text, *apply),
+                ScriptStep::MagicApply => ws.script_magic_apply(),
+                ScriptStep::Seek(t) => {
+                    ws.script_seek(*t);
+                    Ok(())
+                }
+                ScriptStep::ExportSet { field, value } => ws.script_export_set(field, value),
+                ScriptStep::Export(path) => ws.script_export(path.clone()),
+                ScriptStep::Save(path) => ws.script_save(path),
+                ScriptStep::Open(path) => ws.script_open(path),
+                _ => Ok(()),
+            })
+        })
+        .map_err(|error| format!("window closed: {error}"))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_the_script_verbs_and_rejects_bad_lines() {
+        let script = r#"
+# a comment
+key cmd-k
+command addDissolve
+click 100 200
+drag 10 20 30 40
+click-clip 1
+drag-edge 0 tail 2.5
+drag-clip 0 1.5
+select 0
+grade exposure 0.75
+look "Golden hour"
+transition-kind wipe
+transition-duration 1.2
+prompt trim to 3 seconds --apply
+export /tmp/out.mp4
+save /tmp/a.room
+open /tmp/a.room
+wait 100
+shot main
+compare-shot main 0.5
+assert clips.0.start=0
+assert grade.exposure=0.75
+assert-exists /tmp/out.mp4
+"#;
+        let steps = parse_script(script).expect("parses");
+        assert_eq!(steps.len(), 22);
+        assert_eq!(steps[0], ScriptStep::Key("cmd-k".into()));
+        assert_eq!(steps[1], ScriptStep::Command("addDissolve".into()));
+        assert_eq!(
+            steps[5],
+            ScriptStep::DragEdge {
+                index: 0,
+                head: false,
+                to: 2.5
+            }
+        );
+        assert_eq!(steps[9], ScriptStep::Look(Some("Golden hour".into())));
+        assert_eq!(
+            steps[12],
+            ScriptStep::Prompt {
+                text: "trim to 3 seconds".into(),
+                apply: true
+            }
+        );
+        assert_eq!(
+            steps[19],
+            ScriptStep::Assert {
+                path: "clips.0.start".into(),
+                expected: "0".into()
+            }
+        );
+        assert!(
+            parse_script("nope 1")
+                .unwrap_err()
+                .contains("unknown script verb")
+        );
+        assert!(parse_script("click 1").unwrap_err().contains("needs more"));
+        assert!(
+            parse_script("assert noequals")
+                .unwrap_err()
+                .contains("assert expects")
+        );
+    }
+
+    #[test]
+    fn json_path_and_value_matches_work_for_assertions() {
+        let state = serde_json::json!({
+            "clips": [{"start": 0.0, "duration": 2.0}, {"start": 2.0, "kind": "text"}],
+            "grade": {"exposure": 0.5, "look": "Mono"},
+            "dirty": true,
+            "export": {"state": "done"},
+        });
+        assert_eq!(
+            json_path(&state, "clips.1.kind"),
+            Some(&serde_json::json!("text"))
+        );
+        assert_eq!(
+            json_path(&state, "grade.exposure"),
+            Some(&serde_json::json!(0.5))
+        );
+        assert!(json_path(&state, "clips.9.kind").is_none());
+        assert!(value_matches(&serde_json::json!(0.5), "0.5"));
+        assert!(value_matches(&serde_json::json!(0.5), "0.5000001"));
+        assert!(value_matches(&serde_json::json!(2.503), "2.5"));
+        assert!(!value_matches(&serde_json::json!(2.53), "2.5"));
+        assert!(!value_matches(&serde_json::json!(0.5), "0.6"));
+        assert!(value_matches(&serde_json::json!(true), "true"));
+        assert!(value_matches(&serde_json::json!("done"), "done"));
+        assert!(!value_matches(&serde_json::json!("done"), "running"));
+        assert!(value_matches(&serde_json::json!(null), "null"));
+    }
+}

@@ -40,6 +40,10 @@ pub struct LanesContent {
     pub show_filmstrips: bool,
     /// A trim drag's previewed edge time (drawn as a snap-coloured line).
     pub trim_preview: Option<f64>,
+    /// The move drag's ghost: clips (view ids) at `start + delta`.
+    pub move_preview: Option<crate::state::MovePreview>,
+    /// The ripple trim preview span (accent band).
+    pub ripple_preview: Option<(f64, f64)>,
 }
 
 /// Draw everything; called from a canvas element (see `lanes_canvas`).
@@ -129,10 +133,62 @@ pub fn paint_lanes(
         }
     }
 
+    // The ripple trim preview: the stretch Q/W would remove.
+    if let Some((a, b)) = content.ripple_preview {
+        let x0 = left + content.map.x(a);
+        let x1 = left + content.map.x(b);
+        if x1 > x0 {
+            window.paint_quad(gpui::fill(
+                quad_bounds(x0, top, x1 - x0, height),
+                rgb(theme::SNAP).opacity(0.18),
+            ));
+            for x in [x0, x1] {
+                window.paint_quad(gpui::fill(
+                    quad_bounds(x - 1.0, top, 2.0, height),
+                    rgb(theme::SNAP).opacity(0.9),
+                ));
+            }
+        }
+    }
+
     // Clips, in draw order (later tracks' clips over earlier ones is fine —
     // they don't overlap vertically).
     for clip in &content.timeline.clips {
         draw_clip(clip, bounds, content, window, cx);
+    }
+
+    // The move drag's ghost: each moved clip's outline at its new spot, plus
+    // the snap guide line when the move snapped to a neighbour edge/marker.
+    if let Some(preview) = &content.move_preview {
+        for clip in &content.timeline.clips {
+            if !preview.clips.contains(&clip.id) {
+                continue;
+            }
+            let y = top + content.layout.track_top(clip.track) - content.scroll_y + 3.0;
+            let h = content.layout.row_height - 6.0;
+            let x = left + content.map.x(clip.start + preview.delta);
+            let w = (clip.duration * content.map.pps) as f32;
+            if w <= 0.0 || x > left + width || x + w < left {
+                continue;
+            }
+            window.paint_quad(gpui::quad(
+                quad_bounds(x, y, w, h),
+                corners(5.0),
+                rgb(theme::DARK.accent).opacity(0.25),
+                gpui::Edges::all(px(1.5)),
+                rgb(theme::DARK.accent),
+                gpui::BorderStyle::default(),
+            ));
+        }
+        if let Some(snap) = preview.snap_to {
+            let sx = left + content.map.x(snap).round();
+            if (left - 2.0..=left + width + 2.0).contains(&sx) {
+                window.paint_quad(gpui::fill(
+                    quad_bounds(sx - 1.0, top, 2.0, height),
+                    rgb(theme::SNAP).opacity(0.9),
+                ));
+            }
+        }
     }
 
     // Crossfades: the hatched block over the cut (drawn after both clips,
@@ -150,10 +206,15 @@ pub fn paint_lanes(
             continue;
         }
         let radius = 4.0_f32.min(w / 2.0);
+        let kind = clip.transition_kind.unwrap_or("dissolve");
         window.paint_quad(gpui::quad(
             quad_bounds(x0, y, w, h),
             corners(radius),
-            gpui::black().opacity(0.35),
+            gpui::black().opacity(match kind {
+                "dipToBlack" => 0.62,
+                "wipe" => 0.25,
+                _ => 0.35,
+            }),
             gpui::Edges::default(),
             gpui::transparent_black(),
             gpui::BorderStyle::default(),
@@ -194,6 +255,24 @@ pub fn paint_lanes(
             gpui::white().opacity(0.55),
             gpui::BorderStyle::default(),
         ));
+        // Kind badge: Dissolve / Dip / Wipe (short, clipped inside the block).
+        let badge = match kind {
+            "dipToBlack" => "DIP",
+            "wipe" => "WIPE",
+            _ => "DISS",
+        };
+        if w >= 30.0 {
+            widgets::paint_text(
+                window,
+                cx,
+                badge,
+                gpui::point(px(x0 + 4.0), px(y + h - 13.0)),
+                8.5,
+                false,
+                gpui::FontWeight::SEMIBOLD,
+                gpui::white().opacity(0.85),
+            );
+        }
     }
 
     // The playhead's stem, over everything.
@@ -297,9 +376,25 @@ fn draw_clip(
     // The label: name, speed suffix, grade dot, gain — drawn twice (a dark
     // copy under the white one stands in for the original's text shadow).
     if r.2 > 26.0 && r.3 > 20.0 {
-        let mut label = c.name.clone();
+        let mut label = if c.kind == ClipKind::Text {
+            match &c.text_string {
+                Some(text) => format!("Aa {text}"),
+                None => c.name.clone(),
+            }
+        } else {
+            c.name.clone()
+        };
         if let Some(speed) = c.speed_percent {
             label.push_str(&format!(" · {speed}%"));
+        }
+        if c.freeze {
+            label.push_str(" · FREEZE");
+        }
+        if c.reversed {
+            label.push_str(" · REV");
+        }
+        if c.ramp {
+            label.push_str(" · RAMP");
         }
         let label_w = text_width(window, &label, 10.5, gpui::FontWeight::SEMIBOLD);
         let label_origin = gpui::point(px(r.0 + 8.0), px(r.1 + 2.5));
@@ -350,10 +445,16 @@ fn draw_clip(
     // Borders: white 1.5 for the picked clip, clipStroke otherwise.
     let border = if c.selected {
         rgb(theme::DARK.text)
+    } else if c.linked_selected {
+        rgb(theme::DARK.accent)
     } else {
         rgb(theme::DARK.clip_stroke)
     };
-    let border_w = if c.selected { 1.5 } else { 1.0 };
+    let border_w = if c.selected || c.linked_selected {
+        1.5
+    } else {
+        1.0
+    };
     window.paint_quad(gpui::quad(
         quad_bounds(r.0, r.1, r.2, r.3),
         corners(radius),
@@ -437,32 +538,50 @@ fn format_gain_db(db: f32) -> String {
     }
 }
 
-/// Fade handles: the diagonal line from the clip corner to the round white
-/// dot at the fade's end (the screenshot's fade curves).
+/// Fade handles: the curve from the clip corner to the round white dot at the
+/// fade's end, shaped by the clip's fade curve (linear / exponential /
+/// logarithmic / S-curve).
 fn draw_fades(c: &ClipView, r: (f32, f32, f32, f32), map: XMap, window: &mut Window) {
     let (x0, y0, w, h) = r;
-    for (fade, is_in) in [(c.fade_in, true), (c.fade_out, false)] {
+    for (fade, is_in, curve) in [
+        (c.fade_in, true, c.fade_in_curve),
+        (c.fade_out, false, c.fade_out_curve),
+    ] {
         if fade <= 0.01 {
             continue;
         }
         let fw = (fade as f64 * map.pps) as f32;
         let handle_y = y0 + 6.0;
-        let (hx, line) = if is_in {
-            let hx = (x0 + fw).min(x0 + w - 6.0);
-            (hx, (x0, y0 + h - 2.0)..=(hx, handle_y))
+        let (hx, dir) = if is_in {
+            ((x0 + fw).min(x0 + w - 6.0), 1.0_f32)
         } else {
-            let hx = (x0 + w - fw).max(x0 + 6.0);
-            (hx, (x0 + w, y0 + h - 2.0)..=(hx, handle_y))
+            ((x0 + w - fw).max(x0 + 6.0), -1.0_f32)
         };
-        let ((lx0, ly0), (lx1, ly1)) = (line.start(), line.end());
-        let (lx0, ly0, lx1, ly1) = (*lx0, *ly0, *lx1, *ly1);
-        widgets::paint_line(
-            window,
-            gpui::point(px(lx0), px(ly0)),
-            gpui::point(px(lx1), px(ly1)),
-            1.0,
-            gpui::white().opacity(0.75),
-        );
+        // Sample the curve: t goes 0..1 along the fade (inward), gain = curve(t).
+        let steps = 8;
+        let mut prev: Option<(f32, f32)> = None;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let gain = curve_gain(curve, t);
+            let x = if is_in {
+                x0 + t * (hx - x0)
+            } else {
+                (x0 + w) + t * (hx - (x0 + w))
+            };
+            let base_y = y0 + h - 2.0;
+            let y = base_y - gain * (base_y - handle_y);
+            if let Some((px0, py0)) = prev {
+                widgets::paint_line(
+                    window,
+                    gpui::point(px(px0), px(py0)),
+                    gpui::point(px(x), px(y)),
+                    1.0,
+                    gpui::white().opacity(0.75),
+                );
+            }
+            prev = Some((x, y));
+        }
+        let _ = dir;
         // The round handle at the line's top end.
         let mut b = gpui::PathBuilder::fill();
         b.move_to(gpui::point(px(hx + 3.5), px(handle_y)));
@@ -484,6 +603,18 @@ fn draw_fades(c: &ClipView, r: (f32, f32, f32, f32), map: XMap, window: &mut Win
         if let Ok(path) = b.build() {
             window.paint_path(path, gpui::white());
         }
+    }
+}
+
+/// A fade curve's gain at progress `t` (0 silent, 1 full) — the same shapes
+/// as `editroom_project::FadeCurve::apply`.
+fn curve_gain(key: &str, t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    match key {
+        "easeIn" => t * t * t,
+        "easeOut" => 1.0 - (1.0 - t).powi(3),
+        "smooth" => t * t * (3.0 - 2.0 * t),
+        _ => t,
     }
 }
 
@@ -613,6 +744,8 @@ pub fn lanes_content(
         empty: timeline.clips.is_empty(),
         show_filmstrips: state.filmstrips,
         trim_preview: state.trim_preview,
+        move_preview: state.move_preview.clone(),
+        ripple_preview: state.ripple_preview,
     }
 }
 

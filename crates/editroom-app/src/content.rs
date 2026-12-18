@@ -13,19 +13,21 @@ use std::time::Duration;
 
 use gpui::{
     App, Bounds, ClickEvent, Context, ExternalPaths, FocusHandle, Global, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Window, div, prelude::*, px,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Window, div,
+    prelude::*, px,
 };
 
 use editroom_editor::CommandContext;
-use editroom_editor::commands::ShellRequest;
+use editroom_editor::commands::{ShellRequest, TabStep};
 use editroom_editor::interaction::{
     HitTarget, RULER_HEIGHT as INTERACTION_RULER_HEIGHT, TimelineGeometry, TrimDrag, TrimKind,
     cut_at_with, hit_test, marquee, scrub_time, selectable_group, snap_targets,
 };
 
+use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
 use crate::backend::BackendHandle;
 use crate::confirm::{PendingAction, SaveAsFlow};
-use crate::state::{DialogKind, DialogState, TextFocus, Tool, UiState};
+use crate::state::{DialogKind, DialogState, MovePreview, Panel, TextFocus, Tool, UiState};
 use crate::theme;
 use crate::view_model::{ExportPhase, WorkspaceView};
 use crate::{cli, inspector, library, preview, timeline, widgets};
@@ -67,6 +69,17 @@ pub enum UiAction {
     ExportOverwriteCancel,
     ExportCancel,
     ExportClose,
+    Inspector(InspectorAction),
+    TogglePanel(Panel),
+    MagicPlan,
+    MagicApply,
+    MagicCancel,
+    MagicProvider(usize),
+    SearchSelect(u64),
+    RelinkStart(u64),
+    ExportStep(u8, i32),
+    ExportToggle(u8),
+    ExportCustom(u8, i32),
 }
 
 /// A click handler that runs `action` on the workspace.
@@ -98,6 +111,20 @@ enum DragState {
         extend: bool,
     },
     Scrub,
+    Move {
+        clips: Vec<editroom_editor::ClipId>,
+        origin_time: f64,
+        moved: bool,
+    },
+    Slider {
+        id: &'static str,
+        action: SliderAction,
+        bounds: Bounds<Pixels>,
+    },
+    Wheel {
+        kind: WheelKind,
+        bounds: Bounds<Pixels>,
+    },
 }
 
 /// The root view's state. It pulls from the backend each render and lays out
@@ -166,6 +193,7 @@ impl Workspace {
             UiAction::Command(id) => self.run_command(id, window, cx),
             UiAction::SelectAsset(id) => {
                 self.ui.selected_library = Some(id);
+                self.backend.with(|backend| backend.select_library(id));
                 cx.notify();
             }
             UiAction::AddAsset(id) => {
@@ -232,6 +260,141 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            UiAction::Inspector(action) => {
+                self.apply_inspector_action(action);
+                cx.notify();
+            }
+            UiAction::TogglePanel(panel) => {
+                self.ui.panel = if self.ui.panel == panel {
+                    Panel::None
+                } else {
+                    panel
+                };
+                if self.ui.panel == Panel::Magic {
+                    self.ui.text_focus = TextFocus::MagicPrompt;
+                } else if self.ui.text_focus == TextFocus::MagicPrompt {
+                    self.ui.text_focus = TextFocus::None;
+                }
+                cx.notify();
+            }
+            UiAction::MagicPlan => {
+                let prompt = self.ui.magic_prompt.clone();
+                match self.backend.with(|backend| backend.magic_plan(&prompt)) {
+                    Ok(()) => self.ui.status = Some("Magic plan ready — review the steps".into()),
+                    Err(error) => {
+                        eprintln!("editroom-app: magic plan failed: {error}");
+                        self.ui.status = Some(format!("Magic: {error}"));
+                    }
+                }
+                cx.notify();
+            }
+            UiAction::MagicApply => {
+                match self.backend.with(|backend| backend.magic_apply()) {
+                    Ok(()) => {}
+                    Err(error) => {
+                        eprintln!("editroom-app: magic apply failed: {error}");
+                        self.ui.status = Some(format!("Magic: {error}"));
+                    }
+                }
+                cx.notify();
+            }
+            UiAction::MagicCancel => {
+                self.backend.with(|backend| backend.magic_cancel());
+                self.ui.status = Some("Magic plan cancelled".into());
+                cx.notify();
+            }
+            UiAction::MagicProvider(index) => {
+                self.ui.magic_provider = index;
+                cx.notify();
+            }
+            UiAction::SearchSelect(id) => {
+                self.ui.selected_library = Some(id);
+                cx.notify();
+            }
+            UiAction::RelinkStart(id) => {
+                self.ui.relink_library = Some(id);
+                self.ui.dialog = Some(DialogState {
+                    kind: DialogKind::Relink,
+                    text: String::new(),
+                });
+                self.ui.text_focus = TextFocus::DialogPath;
+                cx.notify();
+            }
+            UiAction::ExportStep(field, delta) => {
+                self.cycle_export_option(field, delta);
+                cx.notify();
+            }
+            UiAction::ExportToggle(field) => {
+                match field {
+                    0 => self.ui.export_opts.range_only = !self.ui.export_opts.range_only,
+                    1 => self.ui.export_opts.include_audio = !self.ui.export_opts.include_audio,
+                    _ => {
+                        self.ui.export_opts.true_peak = match self.ui.export_opts.true_peak {
+                            None => Some(-1.0),
+                            Some(v) if v < -1.8 => Some(-2.0),
+                            Some(v) if v < -1.2 => Some(-1.5),
+                            Some(_) => None,
+                        };
+                    }
+                }
+                cx.notify();
+            }
+            UiAction::ExportCustom(which, delta) => {
+                let opts = &mut self.ui.export_opts;
+                if which == 0 {
+                    opts.custom_width =
+                        (opts.custom_width as i32 + delta * 120).clamp(240, 7680) as u32;
+                } else {
+                    opts.custom_height =
+                        (opts.custom_height as i32 + delta * 120).clamp(240, 7680) as u32;
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn cycle_export_option(&mut self, field: u8, delta: i32) {
+        let opts = &mut self.ui.export_opts;
+        let cycle = |value: usize, len: usize, delta: i32| -> usize {
+            ((value as i32 + delta).rem_euclid(len as i32)) as usize
+        };
+        match field {
+            0 => opts.container = cycle(opts.container, 4, delta),
+            1 => opts.shape = cycle(opts.shape, 4, delta),
+            2 => {
+                const HEIGHTS: [Option<u32>; 6] = [
+                    None,
+                    Some(2160),
+                    Some(1440),
+                    Some(1080),
+                    Some(720),
+                    Some(480),
+                ];
+                let idx = HEIGHTS.iter().position(|h| *h == opts.height).unwrap_or(0);
+                opts.height = HEIGHTS[cycle(idx, HEIGHTS.len(), delta)];
+            }
+            3 => opts.quality = cycle(opts.quality, 2, delta),
+            4 => opts.loudness = cycle(opts.loudness, 4, delta),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction) {
+        match self
+            .backend
+            .with(|backend| backend.inspector_apply(&action))
+        {
+            Ok(message) => {
+                self.ui.status = Some(message);
+                self.ui.slider_draft = None;
+                self.ui.wheel_draft = None;
+            }
+            Err(error) => {
+                eprintln!("editroom-app: inspector: {error}");
+                self.ui.status = Some(error);
+                self.ui.slider_draft = None;
+                self.ui.wheel_draft = None;
+            }
         }
     }
 
@@ -241,12 +404,38 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.run_command_core(id, Some(window));
+        cx.notify();
+    }
+
+    /// Runs one command of the shared table: enabled gate, run, outcome
+    /// (playhead / shell request / tab), with errors on the status line.
+    pub(crate) fn run_command_core(&mut self, id: &'static str, window: Option<&mut Window>) {
         let snapshot = self.backend.snapshot();
         let context = CommandContext {
             playhead: snapshot.transport.position,
             selection: self.backend.with(|backend| backend.selection()),
             pointer: self.ui.pointer,
         };
+        if !self
+            .backend
+            .with(|backend| backend.command_enabled(id, &context))
+        {
+            let title = self
+                .backend
+                .with(|backend| backend.command_title(id, &context));
+            self.ui.status = Some(format!("{title} is not available right now"));
+            return;
+        }
+        // Ripple trim preview: highlight the stretch Q/W is about to remove.
+        if matches!(id, "rippleTrimStart" | "rippleTrimEnd") {
+            let head = id == "rippleTrimStart";
+            self.ui.ripple_preview = self
+                .backend
+                .with(|backend| backend.ripple_range(context.playhead, head));
+        } else {
+            self.ui.ripple_preview = None;
+        }
         let result = self
             .backend
             .with(|backend| backend.run_command(id, &context));
@@ -256,27 +445,46 @@ impl Workspace {
                     self.backend.with(|backend| backend.seek(at));
                 }
                 if let Some(request) = outcome.shell {
-                    self.handle_shell(request, &snapshot, window, cx);
+                    self.handle_shell_core(request, &snapshot, window);
+                }
+                if let Some(step) = outcome.tab {
+                    let which = match step {
+                        TabStep::Previous => "Show Previous Tab",
+                        TabStep::Next => "Show Next Tab",
+                    };
+                    self.ui.status = Some(format!(
+                        "{which}: single project tab in this build (one project per window)"
+                    ));
+                }
+                if outcome.shell.is_none() && outcome.tab.is_none() && outcome.playhead.is_none() {
+                    // A pure edit: clear stale error toasts.
+                    if self.ui.status.is_some()
+                        && self
+                            .ui
+                            .status
+                            .as_deref()
+                            .is_some_and(|m| !m.starts_with("Ripple") && !m.starts_with("Sticky"))
+                    {
+                        self.ui.status = None;
+                    }
                 }
             }
             Err(error) => {
                 eprintln!("editroom-app: command {id} failed: {error}");
-                self.set_status(error, cx);
+                self.ui.status = Some(error);
             }
         }
-        cx.notify();
     }
 
-    fn handle_shell(
+    fn handle_shell_core(
         &mut self,
         request: ShellRequest,
         snapshot: &WorkspaceView,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        window: Option<&mut Window>,
     ) {
         match request {
             ShellRequest::NewProject => {
-                self.request_action(PendingAction::NewProject, cx);
+                self.request_action_core(PendingAction::NewProject);
             }
             ShellRequest::OpenProject => {
                 self.ui.dialog = Some(DialogState {
@@ -284,7 +492,6 @@ impl Workspace {
                     text: String::new(),
                 });
                 self.ui.text_focus = TextFocus::DialogPath;
-                cx.notify();
             }
             ShellRequest::SaveAs => {
                 // A fresh, ordinary Save As starts without a pending action.
@@ -299,7 +506,6 @@ impl Workspace {
                     text,
                 });
                 self.ui.text_focus = TextFocus::DialogPath;
-                cx.notify();
             }
             ShellRequest::ImportMedia => {
                 self.ui.dialog = Some(DialogState {
@@ -307,90 +513,115 @@ impl Workspace {
                     text: String::new(),
                 });
                 self.ui.text_focus = TextFocus::DialogPath;
-                cx.notify();
             }
-            ShellRequest::ShowExport => self.open_export_panel(cx),
+            ShellRequest::ShowExport => self.open_export_panel(),
             ShellRequest::CloseTab => {
-                self.request_action(PendingAction::CloseTab, cx);
+                self.request_action_core(PendingAction::CloseTab);
             }
             ShellRequest::TogglePlay => {
                 self.backend.with(|backend| backend.toggle_play());
-                cx.notify();
             }
             ShellRequest::ToggleLoop => {
                 self.backend.with(|backend| backend.toggle_loop());
-                cx.notify();
             }
-            ShellRequest::ToggleFullScreenViewer => {
-                window.toggle_fullscreen();
-                cx.notify();
-            }
+            ShellRequest::ToggleFullScreenViewer => match window {
+                Some(window) => window.toggle_fullscreen(),
+                None => self.ui.status = Some("Full Screen Viewer needs the window".into()),
+            },
             ShellRequest::SelectTool => {
                 self.ui.tool = Tool::Select;
-                cx.notify();
             }
             ShellRequest::CutTool => {
                 self.ui.tool = Tool::Cut;
-                cx.notify();
             }
             ShellRequest::ToggleSnapping => {
                 self.ui.snapping = !self.ui.snapping;
-                cx.notify();
             }
             ShellRequest::ToggleStickyEdges => {
-                // Sticky edges are not implemented yet: keep the chip off and
-                // say so instead of silently reporting a trim that never moved
-                // the neighbours.
-                self.ui.sticky = false;
-                self.set_status(
-                    "Sticky Edges are not implemented in this build; trims use the ordinary edge trim",
-                    cx,
-                );
+                self.ui.sticky = !self.ui.sticky;
+                self.ui.status = Some(if self.ui.sticky {
+                    "Sticky Edges on: dragging a clip edge with R (see the toolbar) moves neighbours".into()
+                } else {
+                    "Sticky Edges off".into()
+                });
             }
             ShellRequest::ToggleSkimming => {
                 self.ui.skimming = !self.ui.skimming;
-                cx.notify();
             }
             ShellRequest::ToggleAudioScrubbing => {
                 self.ui.audio_scrubbing = false;
-                self.set_status("Audio Scrubbing is not implemented in this build", cx);
+                self.ui.status = Some("Audio Scrubbing is not implemented in this build".into());
             }
             ShellRequest::ToggleFilmstrips => {
                 self.ui.filmstrips = !self.ui.filmstrips;
-                cx.notify();
             }
             ShellRequest::ZoomIn | ShellRequest::ZoomOut | ShellRequest::ZoomToFit => {
-                let duration = snapshot.timeline.duration.max(0.1);
-                let visible = self.ui.zoom_seconds.unwrap_or(duration).max(0.1);
-                match request {
-                    ShellRequest::ZoomIn => {
-                        self.ui.zoom_seconds = Some((visible / 1.4).max(0.25));
-                    }
-                    ShellRequest::ZoomOut => {
-                        self.ui.zoom_seconds = Some((visible * 1.4).min(duration * 4.0).max(0.25));
-                    }
-                    _ => self.ui.zoom_seconds = None,
-                }
-                cx.notify();
+                self.zoom_request(request, snapshot.transport.position);
             }
             ShellRequest::RevealInMedia(asset) => {
                 if self.backend.with(|backend| backend.reveal_asset(asset)) {
-                    self.set_status("Revealed in Media", cx);
+                    self.ui.status = Some("Revealed in Media".into());
                 } else {
-                    self.set_status("The clip's library item is missing", cx);
+                    self.ui.status = Some("The clip's library item is missing".into());
                 }
             }
             ShellRequest::EditMarker(_) => {
-                self.set_status(
-                    "A marker is already at the playhead (marker editing panel not implemented)",
-                    cx,
+                self.ui.status = Some(
+                    "A marker is already at the playhead (marker editing panel not implemented)"
+                        .into(),
                 );
             }
         }
     }
 
-    fn open_export_panel(&mut self, cx: &mut Context<Self>) {
+    /// Zoom around the playhead: the time under the playhead stays at the
+    /// same screen position while the view zooms in/out (and the scroll
+    /// clamps so the timeline never scrolls past its start).
+    fn zoom_request(&mut self, request: ShellRequest, playhead: f64) {
+        let lane_width = self
+            .ui
+            .lane_bounds
+            .lock()
+            .ok()
+            .and_then(|b| b.map(|b| f32::from(b.size.width)))
+            .unwrap_or(960.0)
+            .max(1.0);
+        let snapshot_duration = self
+            .backend
+            .with(|backend| backend.timeline())
+            .map(|t| t.duration)
+            .unwrap_or(1.0)
+            .max(0.1);
+        let before_visible = self.ui.zoom_seconds.unwrap_or(snapshot_duration).max(0.1);
+        let pps_before = self.ui.pps(lane_width, snapshot_duration);
+        let screen_x = (playhead - self.ui.scroll_x_seconds) * pps_before;
+        let after_visible = match request {
+            ShellRequest::ZoomIn => (before_visible / 1.4).max(0.25),
+            ShellRequest::ZoomOut => (before_visible * 1.4)
+                .min(snapshot_duration * 4.0)
+                .max(0.25),
+            _ => {
+                self.ui.zoom_seconds = None;
+                self.ui.scroll_x_seconds = 0.0;
+                return;
+            }
+        };
+        self.ui.zoom_seconds = Some(after_visible);
+        let pps_after = self.ui.pps(lane_width, snapshot_duration);
+        if pps_after > 0.0 {
+            let max_scroll = (snapshot_duration - after_visible).max(0.0);
+            self.ui.scroll_x_seconds = (playhead - screen_x / pps_after).clamp(0.0, max_scroll);
+        }
+    }
+
+    fn open_export_panel(&mut self) {
         self.ui.export_open = true;
+        // The export sheet takes the foreground; close a side panel so it
+        // cannot cover the sheet.
+        self.ui.panel = Panel::None;
+        if self.ui.text_focus == TextFocus::MagicPrompt {
+            self.ui.text_focus = TextFocus::None;
+        }
         if self.ui.export_path.trim().is_empty() {
             let path = self
                 .backend
@@ -399,13 +630,17 @@ impl Workspace {
             self.ui.export_path = path.display().to_string();
         }
         self.ui.text_focus = TextFocus::ExportPath;
-        cx.notify();
     }
 
     fn start_export_from_panel(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.start_export_from_panel_core();
+        cx.notify();
+    }
+
+    fn start_export_from_panel_core(&mut self) {
         let raw = self.ui.export_path.trim().trim_matches('"').to_string();
         if raw.is_empty() {
-            self.set_status("Give an output path first", cx);
+            self.ui.status = Some("Give an output path first".into());
             return;
         }
         let path = PathBuf::from(&raw);
@@ -413,30 +648,39 @@ impl Workspace {
         if path.exists() {
             // Existing target: ask before replacing it.
             self.ui.export_overwrite = Some(path);
-            cx.notify();
             return;
         }
-        self.begin_export(path, false, cx);
+        self.begin_export_core(path, false);
     }
 
     fn begin_export(&mut self, path: PathBuf, overwrite: bool, cx: &mut Context<Self>) {
+        self.begin_export_core(path, overwrite);
+        cx.notify();
+    }
+
+    fn begin_export_core(&mut self, path: PathBuf, overwrite: bool) {
+        let request = self.ui.export_opts.to_request(path, overwrite);
         let result = self
             .backend
-            .with(|backend| backend.start_export_with(path, overwrite));
+            .with(|backend| backend.start_export_request(request));
         match result {
             Ok(()) => {
                 self.ui.text_focus = TextFocus::None;
                 self.ui.status = None;
-                cx.notify();
             }
             Err(error) => {
                 eprintln!("editroom-app: export failed to start: {error}");
-                self.set_status(format!("Export failed to start: {error}"), cx);
+                self.ui.status = Some(format!("Export failed to start: {error}"));
             }
         }
     }
 
     fn submit_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_dialog_core();
+        cx.notify();
+    }
+
+    pub(crate) fn submit_dialog_core(&mut self) {
         let Some(dialog) = self.ui.dialog.take() else {
             return;
         };
@@ -445,15 +689,15 @@ impl Workspace {
         match dialog.kind {
             DialogKind::Open => {
                 if raw.is_empty() {
-                    self.set_status("Open cancelled: no path given", cx);
+                    self.ui.status = Some("Open cancelled: no path given".into());
                     return;
                 }
-                self.request_action(PendingAction::OpenProject(PathBuf::from(&raw)), cx);
+                self.request_action_core(PendingAction::OpenProject(PathBuf::from(&raw)));
             }
             DialogKind::SaveAs => {
                 if raw.is_empty() {
                     self.save_as_after.cancel();
-                    self.set_status("Save cancelled: no path given", cx);
+                    self.ui.status = Some("Save cancelled: no path given".into());
                     return;
                 }
                 match self
@@ -461,13 +705,11 @@ impl Workspace {
                     .with(|backend| backend.save_to(Some(Path::new(&raw))))
                 {
                     Ok(path) => {
-                        // The write happens on the backend's worker thread;
-                        // the Saved event runs any pending action.
-                        self.set_status(format!("Saving {}…", path.display()), cx);
+                        self.ui.status = Some(format!("Saving {}…", path.display()));
                     }
                     Err(error) => {
                         eprintln!("editroom-app: save failed: {error}");
-                        self.set_status(format!("Save failed: {error}"), cx);
+                        self.ui.status = Some(format!("Save failed: {error}"));
                         if let Some(action) = self.save_as_after.take_for_recovery() {
                             let _ = self.ui.unsaved.request(action, true);
                         }
@@ -482,14 +724,36 @@ impl Workspace {
                     .map(PathBuf::from)
                     .collect();
                 if paths.is_empty() {
-                    self.set_status("Import cancelled: no path given", cx);
+                    self.ui.status = Some("Import cancelled: no path given".into());
                     return;
                 }
                 match self.backend.with(|backend| backend.import(&paths)) {
-                    Ok(()) => self.set_status("Importing…", cx),
+                    Ok(()) => self.ui.status = Some("Importing…".into()),
                     Err(error) => {
                         eprintln!("editroom-app: import failed: {error}");
-                        self.set_status(format!("Import failed: {error}"), cx);
+                        self.ui.status = Some(format!("Import failed: {error}"));
+                    }
+                }
+            }
+            DialogKind::Relink => {
+                let Some(library_id) = self.ui.relink_library.take() else {
+                    self.ui.status = Some("Relink cancelled: no library item".into());
+                    return;
+                };
+                if raw.is_empty() {
+                    self.ui.status = Some("Relink cancelled: no path given".into());
+                    return;
+                }
+                match self
+                    .backend
+                    .with(|backend| backend.relink(library_id, Path::new(&raw)))
+                {
+                    Ok(()) => {
+                        self.ui.status = Some(format!("Relinked to {raw}"));
+                    }
+                    Err(error) => {
+                        eprintln!("editroom-app: relink failed: {error}");
+                        self.ui.status = Some(format!("Relink failed: {error}"));
                     }
                 }
             }
@@ -501,54 +765,62 @@ impl Workspace {
     /// A New / Open / Close request: runs when the project is clean, else
     /// raises the Save / Discard / Cancel panel and keeps the action pending.
     fn request_action(&mut self, action: PendingAction, cx: &mut Context<Self>) {
+        self.request_action_core(action);
+        cx.notify();
+    }
+
+    fn request_action_core(&mut self, action: PendingAction) {
         let dirty = self.backend.with(|backend| backend.is_dirty());
         match self.ui.unsaved.request(action, dirty) {
-            crate::confirm::FlowStep::Proceed(action) => self.perform_pending(action, cx),
+            crate::confirm::FlowStep::Proceed(action) => self.perform_pending_core(action),
             crate::confirm::FlowStep::Confirm => {
                 self.ui.dialog = None;
                 self.ui.text_focus = TextFocus::None;
-                cx.notify();
             }
         }
     }
 
     fn perform_pending(&mut self, action: PendingAction, cx: &mut Context<Self>) {
+        self.perform_pending_core(action);
+        cx.notify();
+    }
+
+    fn perform_pending_core(&mut self, action: PendingAction) {
         match action {
             PendingAction::NewProject => match self.backend.with(|backend| backend.new_project()) {
                 Ok(()) => {
                     self.drag = DragState::None;
                     self.ui.tool = Tool::Select;
+                    self.ui.selected_marker = None;
                     self.backend.with(|backend| backend.seek(0.0));
-                    self.set_status("New project", cx);
+                    self.ui.status = Some("New project".into());
                 }
                 Err(error) => {
                     eprintln!("editroom-app: new project failed: {error}");
-                    self.set_status(format!("New project failed: {error}"), cx);
+                    self.ui.status = Some(format!("New project failed: {error}"));
                 }
             },
-            PendingAction::OpenProject(path) => self.open_path(&path, cx),
+            PendingAction::OpenProject(path) => self.open_path_core(&path),
             PendingAction::CloseTab => {
-                self.set_status(
-                    "Single-window editor: closing a tab is not implemented (use ⌘W close / ⌘Q quit)",
-                    cx,
+                self.ui.status = Some(
+                    "Single-window editor: closing a tab is not implemented (use ⌘W close / ⌘Q quit)"
+                        .into(),
                 );
             }
         }
     }
 
-    fn open_path(&mut self, path: &Path, cx: &mut Context<Self>) {
+    pub(crate) fn open_path_core(&mut self, path: &Path) {
         match self.backend.with(|backend| backend.open(path)) {
             Ok(()) => {
                 self.drag = DragState::None;
                 self.ui.tool = Tool::Select;
                 self.ui.selected_marker = None;
-                self.set_status(format!("Opening {}…", path.display()), cx);
-                // The project is read on a worker thread; the Opened event
-                // resets the playhead after the new editor is installed.
+                self.ui.status = Some(format!("Opening {}…", path.display()));
             }
             Err(error) => {
                 eprintln!("editroom-app: open failed: {error}");
-                self.set_status(format!("Open failed: {error}"), cx);
+                self.ui.status = Some(format!("Open failed: {error}"));
             }
         }
     }
@@ -556,6 +828,11 @@ impl Workspace {
     /// The unsaved panel's Save: save to the project's file and then run the
     /// pending action; a project with no file yet asks for a path first.
     fn confirm_save(&mut self, cx: &mut Context<Self>) {
+        self.confirm_save_core();
+        cx.notify();
+    }
+
+    fn confirm_save_core(&mut self) {
         if self.ui.unsaved.pending().is_none() {
             return;
         }
@@ -571,20 +848,17 @@ impl Workspace {
                 text: String::new(),
             });
             self.ui.text_focus = TextFocus::DialogPath;
-            cx.notify();
             return;
         }
         let action = self.ui.unsaved.save().expect("pending action");
         match self.backend.with(|backend| backend.save_to(None)) {
             Ok(path) => {
-                // The Save runs on a worker thread; its Saved event runs the
-                // pending action once the file is durably in place.
                 self.save_as_after.arm(action);
-                self.set_status(format!("Saving {}…", path.display()), cx);
+                self.ui.status = Some(format!("Saving {}…", path.display()));
             }
             Err(error) => {
                 eprintln!("editroom-app: save failed: {error}");
-                self.set_status(format!("Save failed: {error}"), cx);
+                self.ui.status = Some(format!("Save failed: {error}"));
                 let _ = self.ui.unsaved.request(action, true);
             }
         }
@@ -592,7 +866,7 @@ impl Workspace {
 
     /// Drains the background file-operation events (opened/saved/imported)
     /// that the backend collected while refresh() polled its worker.
-    fn drain_backend_events(&mut self, cx: &mut Context<Self>) {
+    fn drain_backend_events(&mut self, _cx: &mut Context<Self>) {
         let _ = self.backend.snapshot();
         let events = self.backend.with(|backend| backend.take_events());
         for event in events {
@@ -605,7 +879,7 @@ impl Workspace {
                 }
                 crate::backend::BackendEvent::Saved(_) => {
                     if let Some(action) = self.save_as_after.take_after_save() {
-                        self.perform_pending(action, cx);
+                        self.perform_pending_core(action);
                     }
                 }
                 crate::backend::BackendEvent::SaveFailed(_) => {
@@ -627,14 +901,23 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let keystroke = &event.keystroke;
+        self.handle_key_core(&event.keystroke, Some(window));
+        cx.notify();
+    }
+
+    /// The real key handler (the window's `on_key_down` and the E2E script
+    /// both go through here).
+    pub(crate) fn handle_key_core(
+        &mut self,
+        keystroke: &gpui::Keystroke,
+        window: Option<&mut Window>,
+    ) {
         if self.ui.unsaved.is_open() {
             match keystroke.key.as_str() {
                 "escape" => {
                     self.ui.unsaved.cancel();
-                    cx.notify();
                 }
-                "enter" => self.confirm_save(cx),
+                "enter" => self.confirm_save_core(),
                 _ => {}
             }
             return;
@@ -648,7 +931,7 @@ impl Workspace {
             typing_target,
             keystroke.modifiers.platform || keystroke.modifiers.control,
         ) {
-            let _ = self.edit_text(typing_target, keystroke, window, cx);
+            let _ = self.edit_text_core(typing_target, keystroke, window);
             return;
         }
         // A click-selected marker is deleted with plain ⌫ / ⌦ (the clip
@@ -663,58 +946,66 @@ impl Workspace {
         {
             if let Some(marker) = self.ui.selected_marker.take() {
                 match self.backend.with(|backend| backend.delete_marker(marker)) {
-                    Ok(()) => self.set_status("Marker deleted", cx),
-                    Err(error) => self.set_status(format!("Delete marker failed: {error}"), cx),
+                    Ok(()) => self.ui.status = Some("Marker deleted".into()),
+                    Err(error) => self.ui.status = Some(format!("Delete marker failed: {error}")),
                 }
             }
-            cx.notify();
             return;
         }
         if let Some(id) = command_for_keystroke(keystroke) {
-            self.run_command(id, window, cx);
+            self.run_command_core(id, window);
         }
     }
 
     /// Handles one keystroke in the focused text field. Returns false when
     /// the key is not text input (so it may still run as a shortcut).
-    fn edit_text(
+    fn edit_text_core(
         &mut self,
         target: TextFocus,
         keystroke: &gpui::Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        window: Option<&mut Window>,
     ) -> bool {
         let key = keystroke.key.as_str();
         match key {
             "escape" => {
                 if self.ui.dialog.is_some() {
-                    // Escaping the Save As prompt cancels the continuation
-                    // armed by the unsaved panel's Save.
                     self.save_as_after.cancel();
                     self.ui.dialog = None;
                 } else if self.ui.export_open && target == TextFocus::ExportPath {
                     self.ui.export_open = false;
                 }
                 self.ui.text_focus = TextFocus::None;
-                cx.notify();
                 true
             }
             "enter" => {
                 match target {
-                    TextFocus::DialogPath => self.submit_dialog(window, cx),
-                    TextFocus::ExportPath => self.start_export_from_panel(window, cx),
+                    TextFocus::DialogPath => self.submit_dialog_core(),
+                    TextFocus::ExportPath => self.start_export_from_panel_core(),
+                    TextFocus::LutPath => {
+                        self.ui.text_focus = TextFocus::None;
+                        let path = self.ui.lut_path.trim().to_string();
+                        if !path.is_empty() {
+                            self.apply_inspector_action(InspectorAction::Look(Some(path)));
+                        }
+                    }
+                    TextFocus::MagicPrompt => {
+                        let prompt = self.ui.magic_prompt.clone();
+                        match self.backend.with(|backend| backend.magic_plan(&prompt)) {
+                            Ok(()) => self.ui.status = Some("Magic plan ready".into()),
+                            Err(error) => self.ui.status = Some(format!("Magic: {error}")),
+                        }
+                    }
                     _ => {
                         self.ui.text_focus = TextFocus::None;
-                        cx.notify();
                     }
                 }
+                let _ = window;
                 true
             }
             "backspace" | "delete" => {
                 if let Some(field) = self.text_field_mut(target) {
                     field.pop();
                 }
-                cx.notify();
                 true
             }
             "space" => {
@@ -722,7 +1013,6 @@ impl Workspace {
                     if let Some(field) = self.text_field_mut(target) {
                         field.push(' ');
                     }
-                    cx.notify();
                     return true;
                 }
                 false
@@ -737,7 +1027,6 @@ impl Workspace {
                     if let Some(field) = self.text_field_mut(target) {
                         field.push_str(text);
                     }
-                    cx.notify();
                     return true;
                 }
                 false
@@ -750,7 +1039,114 @@ impl Workspace {
             TextFocus::Search => Some(&mut self.ui.search),
             TextFocus::DialogPath => self.ui.dialog.as_mut().map(|dialog| &mut dialog.text),
             TextFocus::ExportPath => Some(&mut self.ui.export_path),
+            TextFocus::LutPath => Some(&mut self.ui.lut_path),
+            TextFocus::MagicPrompt => Some(&mut self.ui.magic_prompt),
             TextFocus::None => None,
+        }
+    }
+
+    // ---- inspector drags -------------------------------------------------
+
+    pub(crate) fn inspector_slider_down(
+        &mut self,
+        id: &'static str,
+        action: SliderAction,
+        x: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let bounds = self
+            .ui
+            .slider_bounds
+            .lock()
+            .ok()
+            .and_then(|map| map.get(id).copied());
+        let Some(bounds) = bounds else {
+            return;
+        };
+        let ratio = slider_ratio_at(bounds, x);
+        self.drag = DragState::Slider { id, action, bounds };
+        self.ui.slider_draft = Some((id.to_string(), ratio));
+        cx.notify();
+    }
+
+    pub(crate) fn inspector_wheel_down(
+        &mut self,
+        kind: WheelKind,
+        x: f32,
+        y: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let bounds = self
+            .ui
+            .wheel_bounds
+            .lock()
+            .ok()
+            .and_then(|map| map.get(kind.key()).copied());
+        let Some(bounds) = bounds else {
+            return;
+        };
+        let (wx, wy) = wheel_point_at(bounds, x, y);
+        self.drag = DragState::Wheel { kind, bounds };
+        self.ui.wheel_draft = Some((kind.key().to_string(), wx, wy));
+        cx.notify();
+    }
+
+    pub(crate) fn on_inspector_scroll(
+        &mut self,
+        event: &gpui::ScrollEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let delta = match event.delta {
+            gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
+            gpui::ScrollDelta::Lines(p) => p.y * 24.0,
+        };
+        self.ui.inspector_scroll = (self.ui.inspector_scroll - delta).clamp(0.0, 900.0);
+        cx.notify();
+    }
+
+    pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let px_x = f32::from(event.position.x);
+        let px_y = f32::from(event.position.y);
+        match &self.drag {
+            DragState::Slider { id, bounds, .. } => {
+                let ratio = slider_ratio_at(*bounds, px_x);
+                self.ui.slider_draft = Some((id.to_string(), ratio));
+                cx.notify();
+            }
+            DragState::Wheel { kind, bounds } => {
+                let (wx, wy) = wheel_point_at(*bounds, px_x, px_y);
+                self.ui.wheel_draft = Some((kind.key().to_string(), wx, wy));
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn on_root_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        let px_x = f32::from(event.position.x);
+        let px_y = f32::from(event.position.y);
+        match std::mem::replace(&mut self.drag, DragState::None) {
+            DragState::Slider { id, action, bounds } => {
+                let ratio = slider_ratio_at(bounds, px_x);
+                self.ui.slider_draft = None;
+                let _ = id;
+                let action = inspector::slider_action_value(action, ratio);
+                self.apply_inspector_action(action);
+                cx.notify();
+            }
+            DragState::Wheel { kind, bounds } => {
+                let (wx, wy) = wheel_point_at(bounds, px_x, px_y);
+                self.ui.wheel_draft = None;
+                self.apply_inspector_action(InspectorAction::Wheel {
+                    wheel: kind,
+                    x: wx,
+                    y: wy,
+                });
+                cx.notify();
+            }
+            other => {
+                self.drag = other;
+            }
         }
     }
 
@@ -759,9 +1155,9 @@ impl Workspace {
     fn lanes_local(&self, x: Pixels, y: Pixels) -> Option<(f64, f64, f32)> {
         let bounds = (*self.ui.lane_bounds.lock().ok()?)?;
         let lx = f32::from(x - bounds.origin.x) as f64;
-        let ly = f32::from(y - bounds.origin.y) as f64;
+        let ly = f32::from(y - bounds.origin.y) as f64 + INTERACTION_RULER_HEIGHT;
         let width = f32::from(bounds.size.width);
-        Some((lx, ly + INTERACTION_RULER_HEIGHT, width))
+        Some((lx, ly, width))
     }
 
     fn ruler_local(&self, x: Pixels) -> Option<(f64, f32)> {
@@ -797,16 +1193,25 @@ impl Workspace {
         if event.button != MouseButton::Left {
             return;
         }
+        self.lanes_down_core(
+            event.position.x,
+            event.position.y,
+            event.modifiers.shift,
+            event.modifiers.platform,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool) {
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
-        let Some((lx, ly, width)) = self.lanes_local(event.position.x, event.position.y) else {
+        self.ui.ripple_preview = None;
+        let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
         };
         let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
-            self.set_status(
-                "Open or create a project to edit its timeline (⌘N new, ⌘O open)",
-                cx,
-            );
+            self.ui.status =
+                Some("Open or create a project to edit its timeline (⌘N new, ⌘O open)".into());
             return;
         };
         let geometry = self.geometry_for(&snapshot, width);
@@ -815,28 +1220,39 @@ impl Workspace {
         let pointer_time = geometry.time(lx);
 
         if self.ui.tool == Tool::Cut {
-            let snapping = self.ui.snapping && !event.modifiers.platform;
+            let snapping = self.ui.snapping && !platform;
             if let Some((clip, at)) = cut_at_with(&snapshot, &geometry, point, playhead, snapping)
                 && let Err(error) = self.backend.with(|backend| backend.split_clip(clip, at))
             {
                 eprintln!("editroom-app: split failed: {error}");
-                self.set_status(format!("Split failed: {error}"), cx);
+                self.ui.status = Some(format!("Split failed: {error}"));
             }
-            cx.notify();
             return;
         }
 
         let hit = hit_test(&geometry, &snapshot, point, playhead);
         match hit {
-            HitTarget::Clip { clip }
-            | HitTarget::FadeHandle { clip, .. }
+            HitTarget::Clip { clip } => {
+                self.backend
+                    .with(|backend| backend.apply_click(clip, shift));
+                let selection = self.backend.with(|backend| backend.selection());
+                if !shift && selection.contains(&clip) {
+                    let group = selectable_group(&snapshot, &selection);
+                    self.drag = DragState::Move {
+                        clips: group,
+                        origin_time: pointer_time,
+                        moved: false,
+                    };
+                }
+            }
+            HitTarget::FadeHandle { clip, .. }
             | HitTarget::GainLine { clip }
             | HitTarget::ClipLinkDot { clip } => {
                 self.backend
-                    .with(|backend| backend.apply_click(clip, event.modifiers.shift));
+                    .with(|backend| backend.apply_click(clip, shift));
             }
             HitTarget::ClipEdge { clip, edge } => {
-                let extend = event.modifiers.shift;
+                let extend = shift;
                 let selected = self.backend.with(|backend| backend.selection());
                 if !selected.contains(&clip) {
                     self.backend
@@ -864,7 +1280,7 @@ impl Workspace {
                 };
             }
             HitTarget::TrackEmpty { .. } => {
-                let base = if event.modifiers.shift {
+                let base = if shift {
                     self.backend.with(|backend| backend.selection())
                 } else {
                     self.backend.with(|backend| backend.clear_selection());
@@ -873,22 +1289,19 @@ impl Workspace {
                 self.drag = DragState::Marquee {
                     start: (lx, ly),
                     base,
-                    extend: event.modifiers.shift,
+                    extend: shift,
                 };
             }
             HitTarget::Marker(id) => {
                 if let Some(marker) = snapshot.markers.iter().find(|marker| marker.id == id) {
                     self.backend.with(|backend| backend.seek(marker.time));
                     self.ui.selected_marker = Some(id);
-                    self.set_status(
-                        format!("Marker \"{}\" selected: ⌫ deletes it", marker.name),
-                        cx,
-                    );
+                    self.ui.status =
+                        Some(format!("Marker \"{}\" selected: ⌫ deletes it", marker.name));
                 }
             }
             _ => {}
         }
-        cx.notify();
     }
 
     pub(crate) fn on_lanes_move(
@@ -897,7 +1310,17 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((lx, ly, width)) = self.lanes_local(event.position.x, event.position.y) else {
+        self.lanes_move_core(
+            event.position.x,
+            event.position.y,
+            event.modifiers.shift,
+            event.modifiers.platform,
+        );
+        cx.notify();
+    }
+
+    pub(crate) fn lanes_move_core(&mut self, x: Pixels, y: Pixels, _shift: bool, platform: bool) {
+        let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
         };
         let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
@@ -906,7 +1329,7 @@ impl Workspace {
         let geometry = self.geometry_for(&snapshot, width);
         let pointer_time = geometry.time(lx);
         self.ui.pointer = Some((pointer_time, ly));
-        let snapping = self.ui.snapping && !event.modifiers.platform;
+        let snapping = self.ui.snapping && !platform;
         match &mut self.drag {
             DragState::Trim { drag, preview } => {
                 let playhead = self.backend.snapshot().transport.position;
@@ -922,11 +1345,28 @@ impl Workspace {
                 *preview = step.to;
                 self.ui.trim_preview = Some(step.to);
             }
-            DragState::Marquee { .. } => {}
-            DragState::Scrub => {}
+            DragState::Marquee { .. } | DragState::Scrub => {}
+            DragState::Move {
+                clips,
+                origin_time,
+                moved,
+            } => {
+                let raw = pointer_time - *origin_time;
+                let pps = geometry.pixels_per_second;
+                let (delta, snap_to, view_ids) = self
+                    .backend
+                    .with(|backend| backend.plan_move(clips, raw, pps, snapping));
+                if (delta - raw).abs() > 1e-9 || raw.abs() > 0.001 {
+                    *moved = true;
+                }
+                self.ui.move_preview = Some(MovePreview {
+                    clips: view_ids,
+                    delta,
+                    snap_to,
+                });
+            }
+            DragState::Slider { .. } | DragState::Wheel { .. } => {}
             DragState::None => {
-                // Skimming (on by default in the original): hovering the
-                // lanes previews the frame under the pointer while paused.
                 if self.ui.skimming && !self.backend.with(|backend| backend.is_playing()) {
                     let t = pointer_time.clamp(0.0, snapshot.duration.max(0.0));
                     if (t - self.playhead_for()).abs() > 1e-3 {
@@ -935,7 +1375,6 @@ impl Workspace {
                 }
             }
         }
-        cx.notify();
     }
 
     pub(crate) fn on_lanes_up(
@@ -944,18 +1383,52 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.lanes_up_core(event.position.x, event.position.y);
+        cx.notify();
+    }
+
+    pub(crate) fn on_lanes_up_out(
+        &mut self,
+        event: &MouseUpEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.lanes_up_core(event.position.x, event.position.y);
+        cx.notify();
+    }
+
+    pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels) {
         let drag = std::mem::replace(&mut self.drag, DragState::None);
         self.ui.trim_preview = None;
         match drag {
-            DragState::Trim { drag, .. } => self.finish_trim(drag, cx),
+            DragState::Trim { drag, .. } => self.finish_trim_core(drag),
+            DragState::Move { clips, moved, .. } => {
+                let preview = self.ui.move_preview.take();
+                if let Some(preview) = preview
+                    && preview.delta.abs() > 1e-9
+                {
+                    match self
+                        .backend
+                        .with(|backend| backend.move_clips(&clips, preview.delta))
+                    {
+                        Ok(()) => {
+                            self.ui.status = Some(format!("Moved clip(s) {:+.2}s", preview.delta));
+                        }
+                        Err(error) => {
+                            eprintln!("editroom-app: move failed: {error}");
+                            self.ui.status = Some(format!("Move failed: {error}"));
+                        }
+                    }
+                } else if moved {
+                    self.ui.status = Some("Move cancelled (no change)".into());
+                }
+            }
             DragState::Marquee {
                 start,
                 base,
                 extend,
             } => {
-                let Some((lx, ly, width)) = self.lanes_local(event.position.x, event.position.y)
-                else {
-                    cx.notify();
+                let Some((lx, ly, width)) = self.lanes_local(x, y) else {
                     return;
                 };
                 let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
@@ -967,29 +1440,44 @@ impl Workspace {
             }
             _ => {}
         }
-        cx.notify();
     }
 
-    pub(crate) fn on_lanes_up_out(
-        &mut self,
-        _event: &MouseUpEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let drag = std::mem::replace(&mut self.drag, DragState::None);
-        self.ui.trim_preview = None;
-        if let DragState::Trim { drag, .. } = drag {
-            self.finish_trim(drag, cx);
-        }
-        cx.notify();
-    }
-
-    fn finish_trim(&mut self, drag: TrimDrag, cx: &mut Context<Self>) {
+    fn finish_trim_core(&mut self, drag: TrimDrag) {
         if drag.kind() == TrimKind::Sticky {
-            self.set_status(
-                "Sticky trim reports where the edge would land; applying it is not implemented",
-                cx,
-            );
+            let grabbed = drag.clip();
+            let group = drag.group().to_vec();
+            if let Some(edit) = drag.finish() {
+                let mut order = Vec::with_capacity(group.len().max(1));
+                order.push(edit.clip);
+                for id in group {
+                    if id != grabbed && id != edit.clip {
+                        order.push(id);
+                    }
+                }
+                let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
+                    return;
+                };
+                let Some(row) = snapshot.clips.iter().find(|r| r.id == edit.clip) else {
+                    return;
+                };
+                let edge_time = match edit.edge {
+                    editroom_editor::Edge::Head => row.start,
+                    editroom_editor::Edge::Tail => row.end(),
+                };
+                let delta = edit.to - edge_time;
+                match self
+                    .backend
+                    .with(|backend| backend.sticky_trim(&order, edit.edge, delta))
+                {
+                    Ok(applied) => {
+                        self.ui.status = Some(format!("Sticky trim {applied:+.2}s"));
+                    }
+                    Err(error) => {
+                        eprintln!("editroom-app: sticky trim failed: {error}");
+                        self.ui.status = Some(format!("Sticky trim failed: {error}"));
+                    }
+                }
+            }
             return;
         }
         let grabbed = drag.clip();
@@ -1007,7 +1495,9 @@ impl Workspace {
                 .with(|backend| backend.trim_group(&order, edit.edge, edit.to))
             {
                 eprintln!("editroom-app: trim failed: {error}");
-                self.set_status(format!("Trim failed: {error}"), cx);
+                self.ui.status = Some(format!("Trim failed: {error}"));
+            } else {
+                self.ui.status = Some(format!("Trimmed to {:.2}s", edit.to));
             }
         }
     }
@@ -1021,9 +1511,14 @@ impl Workspace {
         if event.button != MouseButton::Left {
             return;
         }
+        self.ruler_down_core(event.position.x, event.position.y, event.modifiers.platform);
+        cx.notify();
+    }
+
+    pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool) {
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
-        let Some((lx, width)) = self.ruler_local(event.position.x) else {
+        let Some((lx, width)) = self.ruler_local(x) else {
             return;
         };
         let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
@@ -1031,15 +1526,14 @@ impl Workspace {
         };
         let geometry = self.geometry_for(&snapshot, width);
         let playhead = self.playhead_for();
+        let _ = y;
         match hit_test(&geometry, &snapshot, (lx, 0.0), playhead) {
             HitTarget::Marker(id) => {
                 if let Some(marker) = snapshot.markers.iter().find(|marker| marker.id == id) {
                     self.backend.with(|backend| backend.seek(marker.time));
                     self.ui.selected_marker = Some(id);
-                    self.set_status(
-                        format!("Marker \"{}\" selected: ⌫ deletes it", marker.name),
-                        cx,
-                    );
+                    self.ui.status =
+                        Some(format!("Marker \"{}\" selected: ⌫ deletes it", marker.name));
                 }
             }
             HitTarget::RangeEdge { is_in } => {
@@ -1053,14 +1547,13 @@ impl Workspace {
                 }
             }
             HitTarget::Ruler | HitTarget::Playhead => {
-                let snapping = self.ui.snapping && !event.modifiers.platform;
+                let snapping = self.ui.snapping && !platform;
                 let t = scrub_time(&snapshot, &geometry, lx, snapping);
                 self.backend.with(|backend| backend.seek(t));
                 self.drag = DragState::Scrub;
             }
             _ => {}
         }
-        cx.notify();
     }
 
     pub(crate) fn on_ruler_move(
@@ -1072,17 +1565,21 @@ impl Workspace {
         if !matches!(self.drag, DragState::Scrub) {
             return;
         }
-        let Some((lx, width)) = self.ruler_local(event.position.x) else {
+        self.ruler_move_core(event.position.x, event.modifiers.platform);
+        cx.notify();
+    }
+
+    pub(crate) fn ruler_move_core(&mut self, x: Pixels, platform: bool) {
+        let Some((lx, width)) = self.ruler_local(x) else {
             return;
         };
         let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
             return;
         };
         let geometry = self.geometry_for(&snapshot, width);
-        let snapping = self.ui.snapping && !event.modifiers.platform;
+        let snapping = self.ui.snapping && !platform;
         let t = scrub_time(&snapshot, &geometry, lx, snapping);
         self.backend.with(|backend| backend.seek(t));
-        cx.notify();
     }
 
     pub(crate) fn on_ruler_up(
@@ -1095,6 +1592,52 @@ impl Workspace {
             self.drag = DragState::None;
             cx.notify();
         }
+    }
+
+    /// Horizontal scroll from a wheel/trackpad gesture over the timeline:
+    /// scrolls the visible time window; ⌘-scroll zooms around the playhead.
+    pub(crate) fn on_timeline_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>) {
+        let (dx, dy) = match event.delta {
+            gpui::ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+            gpui::ScrollDelta::Lines(p) => (p.x * 12.0, p.y * 12.0),
+        };
+        let delta = if dx.abs() > dy.abs() { dx } else { dy };
+        if delta == 0.0 {
+            return;
+        }
+        let lane_width = self
+            .ui
+            .lane_bounds
+            .lock()
+            .ok()
+            .and_then(|b| b.map(|b| f32::from(b.size.width)))
+            .unwrap_or(960.0)
+            .max(1.0);
+        let duration = self
+            .backend
+            .with(|backend| backend.timeline())
+            .map(|t| t.duration)
+            .unwrap_or(1.0)
+            .max(0.1);
+        if event.modifiers.platform {
+            let playhead = self.playhead_for();
+            let request = if delta > 0.0 {
+                ShellRequest::ZoomIn
+            } else {
+                ShellRequest::ZoomOut
+            };
+            // Reuse the anchored zoom, stepping once per burst.
+            if delta.abs() > 2.0 {
+                self.zoom_request(request, playhead);
+            }
+        } else {
+            let visible = self.ui.zoom_seconds.unwrap_or(duration).max(0.1);
+            let pps = self.ui.pps(lane_width, duration);
+            let seconds = f64::from(delta) / pps;
+            let max_scroll = (duration - visible).max(0.0);
+            self.ui.scroll_x_seconds = (self.ui.scroll_x_seconds + seconds).clamp(0.0, max_scroll);
+        }
+        cx.notify();
     }
 
     pub(crate) fn on_drop_paths(
@@ -1177,6 +1720,10 @@ impl Render for Workspace {
             window.focus(&self.focus_handle, cx);
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        if snapshot.search.query != self.ui.search {
+            let query = self.ui.search.clone();
+            self.backend.with(|backend| backend.set_search(&query));
+        }
         self.ui.project_name = snapshot.project_name.clone();
         // A backend error must not be hidden behind an old UI toast ("Opened
         // …"): whenever the backend reports a new status, it wins.
@@ -1186,11 +1733,35 @@ impl Render for Workspace {
                 self.ui.status = Some(error.clone());
             }
         }
+        // Keep the playhead in view while playing (horizontal scroll).
+        if snapshot.transport.playing {
+            let duration = snapshot.timeline.duration;
+            let visible = self.ui.zoom_seconds.unwrap_or(duration).max(0.1);
+            let max_scroll = (duration - visible).max(0.0);
+            let pos = snapshot.transport.position;
+            if pos > self.ui.scroll_x_seconds + visible * 0.9 {
+                self.ui.scroll_x_seconds = (pos - visible * 0.1).clamp(0.0, max_scroll);
+            } else if pos < self.ui.scroll_x_seconds {
+                self.ui.scroll_x_seconds = pos.clamp(0.0, max_scroll);
+            }
+        }
         let status = self.ui.status.clone().or_else(|| snapshot.status.clone());
         let search = self.ui.search.clone();
         let searching = self.ui.text_focus == TextFocus::Search;
         let items: Vec<_> = if search.trim().is_empty() {
             snapshot.library.clone()
+        } else if snapshot.search.query == search {
+            // The SearchIndex results (tags/name/metadata/cached transcripts)
+            // drive the library grid while a query is typed.
+            snapshot
+                .search
+                .hits
+                .iter()
+                .filter_map(|hit| {
+                    hit.asset_id
+                        .and_then(|id| snapshot.library.iter().find(|item| item.id == id).cloned())
+                })
+                .collect()
         } else {
             let needle = search.to_lowercase();
             snapshot
@@ -1221,6 +1792,15 @@ impl Render for Workspace {
                     this.on_drop_paths(paths, window, cx);
                 },
             ))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+                this.on_root_mouse_move(event, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, _window, cx| {
+                    this.on_root_mouse_up(event, cx);
+                }),
+            )
             .size_full()
             .relative()
             .bg(rgb(theme::DARK.bg))
@@ -1230,12 +1810,13 @@ impl Render for Workspace {
             .flex_col()
             .overflow_hidden()
             .child(title_bar(&snapshot, cx))
-            .child(upper_row(&snapshot, &items, searching, &mut self.ui, cx))
+            .child(upper_row(&snapshot, &items, searching, &self.ui, cx))
             .child(horizontal_splitter(&mut self.ui))
             .child(timeline::timeline_panel(
                 &snapshot.timeline,
                 &self.ui,
                 snapshot.transport.position,
+                &snapshot.command_enabled,
                 cx,
             ));
         if let Some(text) = status {
@@ -1264,6 +1845,9 @@ impl Render for Workspace {
         }
         if export_open {
             root = root.child(export_overlay(&snapshot, &self.ui, cx));
+        }
+        if self.ui.panel != Panel::None {
+            root = root.child(crate::panels::panel_overlay(&snapshot, &self.ui, cx));
         }
         if let Some(dialog) = dialog {
             root = root.child(dialog_overlay(&dialog, &self.ui, cx));
@@ -1322,9 +1906,24 @@ fn title_bar(snapshot: &WorkspaceView, cx: &mut Context<Workspace>) -> impl Into
                 .child(traffic_light(0x28C840)),
         )
         .child(div().flex_1())
+        .when(snapshot.editable, |bar| {
+            bar.child(
+                pill_button("Search", "title-panel-search", cx)
+                    .on_click(action_listener(cx, UiAction::TogglePanel(Panel::Search))),
+            )
+            .child(
+                pill_button("MCP", "title-panel-mcp", cx)
+                    .on_click(action_listener(cx, UiAction::TogglePanel(Panel::Mcp))),
+            )
+            .child(
+                pill_button("Settings", "title-panel-settings", cx)
+                    .on_click(action_listener(cx, UiAction::TogglePanel(Panel::Settings))),
+            )
+        })
         .child(
             // The Magic pill: wand + label in a grey capsule.
             div()
+                .id("title-magic")
                 .h(px(28.0))
                 .px(px(12.0))
                 .mr(px(8.0))
@@ -1333,6 +1932,9 @@ fn title_bar(snapshot: &WorkspaceView, cx: &mut Context<Workspace>) -> impl Into
                 .flex()
                 .items_center()
                 .gap(px(5.0))
+                .when(snapshot.editable, |pill| {
+                    pill.on_click(action_listener(cx, UiAction::TogglePanel(Panel::Magic)))
+                })
                 .child(crate::icons::icon(
                     crate::icons::Icon::Wand,
                     12.0,
@@ -1372,6 +1974,27 @@ fn title_bar(snapshot: &WorkspaceView, cx: &mut Context<Workspace>) -> impl Into
         )
 }
 
+/// A small title-bar text pill for the Search / MCP / Settings panels.
+fn pill_button(
+    label: &'static str,
+    id: &'static str,
+    _cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .h(px(28.0))
+        .px(px(10.0))
+        .mr(px(6.0))
+        .rounded_full()
+        .bg(rgb(theme::DARK.button))
+        .flex()
+        .items_center()
+        .text_size(px(11.0))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(theme::DARK.text_dim))
+        .child(label)
+}
+
 /// One 12px window-button dot, in the macOS colors.
 fn traffic_light(color: u32) -> impl IntoElement {
     div().size(px(12.0)).rounded_full().bg(rgb(color))
@@ -1385,7 +2008,7 @@ fn upper_row(
     snapshot: &WorkspaceView,
     items: &[crate::view_model::LibraryItemView],
     searching: bool,
-    ui: &mut UiState,
+    ui: &UiState,
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
     div()
@@ -1403,12 +2026,15 @@ fn upper_row(
         .child(preview::preview_panel(
             &snapshot.transport,
             snapshot.empty,
+            snapshot.player_stats.as_ref(),
             cx,
         ))
         .child(widgets::hairline_v())
         .child(inspector::inspector_panel(
             &snapshot.inspector,
             snapshot.empty,
+            ui,
+            cx,
         ))
 }
 
@@ -1457,14 +2083,14 @@ fn field_box(text: &str, focused: bool) -> gpui::Div {
 }
 
 fn card_button(
-    label: &'static str,
+    label: &str,
     id: &'static str,
     action: UiAction,
     prominent: bool,
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
     let button = if prominent {
-        widgets::pill_prominent(label)
+        widgets::pill_prominent(Box::leak(label.to_string().into_boxed_str()))
     } else {
         div()
             .h(px(28.0))
@@ -1475,7 +2101,7 @@ fn card_button(
             .text_color(rgb(theme::DARK.text))
             .flex()
             .items_center()
-            .child(label)
+            .child(SharedString::from(label.to_string()))
     };
     button.id(id).on_click(action_listener(cx, action))
 }
@@ -1496,6 +2122,10 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
         DialogKind::Import => (
             "Import Media",
             "Media path(s), separated by ';' (Enter to import, Esc to cancel)",
+        ),
+        DialogKind::Relink => (
+            "Relink Missing Media",
+            "Path to the media file to relink (Enter to relink, Esc to cancel)",
         ),
     };
     let focused = ui.text_focus == TextFocus::DialogPath;
@@ -1688,16 +2318,45 @@ fn confirm_overlay(
         )
 }
 
-/// The export sheet: output path, Start / Cancel, progress bar, and the
-/// result of the last export.
+/// The export sheet: output path, the Wave-1 options (container, quality,
+/// shape/size, loudness target, true peak, in/out range, audio), Start /
+/// Cancel, progress bar, and the result of the last export.
 fn export_overlay(
     snapshot: &WorkspaceView,
     ui: &UiState,
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
     let focused = ui.text_focus == TextFocus::ExportPath;
+    let o = &ui.export_opts;
+    let container_label = ["MP4", "MOV", "MKV", "WebM"][o.container.min(3)];
+    let shape_label = match o.shape {
+        1 => "Vertical 9:16".to_string(),
+        2 => "Square 1:1".to_string(),
+        3 => format!("Custom {}×{}", o.custom_width, o.custom_height),
+        _ => "Original".to_string(),
+    };
+    let height_label = match o.height {
+        None => "Source".to_string(),
+        Some(h) => format!("{h}p"),
+    };
+    let quality_label = if o.quality == 0 {
+        "High"
+    } else {
+        "Web (smaller)"
+    };
+    let loudness_label = match o.loudness {
+        1 => "−14 LUFS",
+        2 => "−16 LUFS",
+        3 => "−23 LUFS",
+        _ => "As mixed",
+    };
+    let peak_label = match o.true_peak {
+        None => "Format default".to_string(),
+        Some(v) => format!("{v:.1} dBTP"),
+    };
+    let has_range = snapshot.transport.duration > 0.0;
     let mut card = div()
-        .w(px(540.0))
+        .w(px(560.0))
         .p(px(18.0))
         .rounded(px(12.0))
         .bg(rgb(theme::DARK.panel))
@@ -1705,7 +2364,7 @@ fn export_overlay(
         .border_color(theme::ink(theme::DARK.stroke_alpha))
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(
             div()
                 .text_size(px(13.5))
@@ -1716,7 +2375,101 @@ fn export_overlay(
             field_box(&ui.export_path, focused)
                 .id("export-field")
                 .on_click(action_listener(cx, UiAction::Focus(TextFocus::ExportPath))),
+        )
+        .child(option_row("Format", container_label, 0, cx))
+        .child(option_row("Resolution", &shape_label, 1, cx))
+        .child(option_row("Height", &height_label, 2, cx))
+        .child(option_row("Quality", quality_label, 3, cx))
+        .child(option_row("Loudness", loudness_label, 4, cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .w(px(86.0))
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::DARK.text_dim))
+                        .child("True peak"),
+                )
+                .child(card_button(
+                    &peak_label,
+                    "export-peak",
+                    UiAction::ExportToggle(2),
+                    false,
+                    cx,
+                ))
+                .child(card_button(
+                    if o.range_only {
+                        "Range: In→Out"
+                    } else {
+                        "Range: Whole"
+                    },
+                    "export-range",
+                    UiAction::ExportToggle(0),
+                    o.range_only,
+                    cx,
+                ))
+                .child(card_button(
+                    if o.include_audio {
+                        "Audio: On"
+                    } else {
+                        "Audio: Off"
+                    },
+                    "export-audio",
+                    UiAction::ExportToggle(1),
+                    o.include_audio,
+                    cx,
+                )),
+        )
+        .child(
+            div()
+                .text_size(px(10.0))
+                .text_color(rgb(theme::DARK.text_faint))
+                .child(
+                    "Composed export: grade/LUT, transitions, text, overlays, freeze/speed, \
+                     loudness normalisation + true-peak limiter, reframe. Web quality re-encodes \
+                     at the lower bitrate; WebM uses VP9/Opus.",
+                ),
         );
+    if o.shape == 3 {
+        card = card.child(
+            div()
+                .flex()
+                .gap(px(6.0))
+                .items_center()
+                .child(card_button(
+                    "W−",
+                    "export-cw-",
+                    UiAction::ExportCustom(0, -1),
+                    false,
+                    cx,
+                ))
+                .child(card_button(
+                    "W+",
+                    "export-cw+",
+                    UiAction::ExportCustom(0, 1),
+                    false,
+                    cx,
+                ))
+                .child(card_button(
+                    "H−",
+                    "export-ch-",
+                    UiAction::ExportCustom(1, -1),
+                    false,
+                    cx,
+                ))
+                .child(card_button(
+                    "H+",
+                    "export-ch+",
+                    UiAction::ExportCustom(1, 1),
+                    false,
+                    cx,
+                )),
+        );
+    }
+    let _ = has_range;
     match &snapshot.export {
         Some(export) => {
             let progress = export.progress.clamp(0.0, 1.0) as f32;
@@ -1815,11 +2568,428 @@ fn export_overlay(
         .child(card)
 }
 
+fn option_row(
+    label: &'static str,
+    value: &str,
+    field: u8,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .w(px(86.0))
+                .text_size(px(11.0))
+                .text_color(rgb(theme::DARK.text_dim))
+                .child(label),
+        )
+        .child(card_button(
+            "‹",
+            match field {
+                0 => "export-f0-prev",
+                1 => "export-f1-prev",
+                2 => "export-f2-prev",
+                3 => "export-f3-prev",
+                _ => "export-f4-prev",
+            },
+            UiAction::ExportStep(field, -1),
+            false,
+            cx,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .h(px(26.0))
+                .rounded(px(6.0))
+                .bg(rgb(theme::DARK.field))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.0))
+                .text_color(rgb(theme::DARK.text))
+                .child(SharedString::from(value.to_string())),
+        )
+        .child(card_button(
+            "›",
+            match field {
+                0 => "export-f0-next",
+                1 => "export-f1-next",
+                2 => "export-f2-next",
+                3 => "export-f3-next",
+                _ => "export-f4-next",
+            },
+            UiAction::ExportStep(field, 1),
+            false,
+            cx,
+        ))
+}
+
 // The splitter drag and the panel-size setters land with the interactions;
 // the setters are already here (`set_library_width`, `set_timeline_height`)
 // so the drag handlers only call them.
 #[allow(dead_code)]
 fn _uses(_: Bounds<Pixels>) {}
+
+/// The 0…1 ratio of a pointer x inside a slider's painted bounds.
+fn slider_ratio_at(bounds: Bounds<Pixels>, x: f32) -> f64 {
+    let left = f32::from(bounds.origin.x);
+    let width = f32::from(bounds.size.width).max(1.0);
+    (f64::from(x - left) / f64::from(width)).clamp(0.0, 1.0)
+}
+
+/// The unit-disc colour-wheel coordinates for a pointer over a wheel.
+fn wheel_point_at(bounds: Bounds<Pixels>, x: f32, y: f32) -> (f64, f64) {
+    let cx = f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.0;
+    let cy = f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0;
+    let travel = (f32::from(bounds.size.width) / 2.0 - 8.0).max(4.0);
+    let mut wx = f64::from((x - cx) / travel);
+    let mut wy = f64::from((y - cy) / travel);
+    let len = (wx * wx + wy * wy).sqrt();
+    if len > 1.0 {
+        wx /= len;
+        wy /= len;
+    }
+    (wx, wy)
+}
+
+// ---- E2E script driver methods (no GPUI context; the script runner calls
+// these through the window's entity update, so the same core logic as the
+// window's handlers runs) ----------------------------------------------------
+
+#[allow(dead_code)]
+fn point_in(bounds: Bounds<Pixels>, x: Pixels, y: Pixels) -> bool {
+    x >= bounds.origin.x
+        && x < bounds.origin.x + bounds.size.width
+        && y >= bounds.origin.y
+        && y < bounds.origin.y + bounds.size.height
+}
+
+#[allow(dead_code)]
+impl Workspace {
+    /// Runs one keystroke through the real key handler.
+    pub(crate) fn script_key(&mut self, keystroke: &gpui::Keystroke) {
+        self.handle_key_core(keystroke, None);
+    }
+
+    /// Runs one command of the shared table by id.
+    pub(crate) fn script_command(&mut self, id: &'static str) {
+        self.run_command_core(id, None);
+    }
+
+    pub(crate) fn script_click(&mut self, x: f32, y: f32) -> Result<(), String> {
+        let px_x = px(x);
+        let px_y = px(y);
+        let lane_bounds = *self
+            .ui
+            .lane_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let ruler_bounds = *self
+            .ui
+            .ruler_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if lane_bounds.is_some_and(|b| point_in(b, px_x, px_y)) {
+            self.lanes_down_core(px_x, px_y, false, false);
+            self.lanes_up_core(px_x, px_y);
+            Ok(())
+        } else if ruler_bounds.is_some_and(|b| point_in(b, px_x, px_y)) {
+            self.ruler_down_core(px_x, px_y, false);
+            self.drag = DragState::None;
+            Ok(())
+        } else {
+            Err(format!("click ({x:.0},{y:.0}) is outside the timeline"))
+        }
+    }
+
+    pub(crate) fn script_drag(&mut self, x1: f32, y1: f32, x2: f32, y2: f32) -> Result<(), String> {
+        let lane_bounds = *self
+            .ui
+            .lane_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if !lane_bounds.is_some_and(|b| point_in(b, px(x1), px(y1))) {
+            return Err(format!("drag start ({x1:.0},{y1:.0}) is outside the lanes"));
+        }
+        self.lanes_down_core(px(x1), px(y1), false, false);
+        let steps = 8;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            self.lanes_move_core(px(x1 + (x2 - x1) * t), px(y1 + (y2 - y1) * t), false, false);
+        }
+        self.lanes_up_core(px(x2), px(y2));
+        Ok(())
+    }
+
+    fn script_clip_center(&self, index: usize) -> Result<(f32, f32, f64), String> {
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no open project".to_string())?;
+        let row = snapshot
+            .clips
+            .get(index)
+            .ok_or_else(|| format!("clip index {index} out of range ({})", snapshot.clips.len()))?;
+        let lane_bounds = (*self
+            .ui
+            .lane_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()))
+        .ok_or_else(|| "the timeline has not been laid out yet".to_string())?;
+        let width = f32::from(lane_bounds.size.width);
+        let geometry = self.geometry_for(&snapshot, width);
+        let rect = geometry
+            .clip_rect(row)
+            .ok_or_else(|| format!("clip {index} is not on a visible track"))?;
+        let cx = rect.x + rect.width / 2.0;
+        let cy = rect.y + rect.height / 2.0 - INTERACTION_RULER_HEIGHT;
+        Ok((
+            f32::from(lane_bounds.origin.x) + cx as f32,
+            f32::from(lane_bounds.origin.y) + cy as f32,
+            geometry.pixels_per_second,
+        ))
+    }
+
+    pub(crate) fn script_click_clip(&mut self, index: usize) -> Result<(), String> {
+        let (x, y, _) = self.script_clip_center(index)?;
+        self.lanes_down_core(px(x), px(y), false, false);
+        self.lanes_up_core(px(x), px(y));
+        Ok(())
+    }
+
+    /// Selects the clip at `index` (document order) without a click.
+    pub(crate) fn script_select(&mut self, index: usize) -> Result<(), String> {
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no open project".to_string())?;
+        let row = snapshot
+            .clips
+            .get(index)
+            .ok_or_else(|| format!("clip index {index} out of range ({})", snapshot.clips.len()))?;
+        self.backend
+            .with(|backend| backend.set_selection(vec![row.id]));
+        Ok(())
+    }
+
+    /// Drags a clip's head/tail edge to timeline time `to` through the real
+    /// hit-test and TrimDrag logic.
+    pub(crate) fn script_drag_edge(
+        &mut self,
+        index: usize,
+        head: bool,
+        to: f64,
+    ) -> Result<(), String> {
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no open project".to_string())?;
+        let row = snapshot
+            .clips
+            .get(index)
+            .ok_or_else(|| format!("clip index {index} out of range"))?;
+        let lane_bounds = (*self
+            .ui
+            .lane_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()))
+        .ok_or_else(|| "the timeline has not been laid out yet".to_string())?;
+        let width = f32::from(lane_bounds.size.width);
+        let geometry = self.geometry_for(&snapshot, width);
+        let rect = geometry
+            .clip_rect(row)
+            .ok_or_else(|| "clip is not on a visible track".to_string())?;
+        let pps = geometry.pixels_per_second;
+        let edge_t = if head { row.start } else { row.end() };
+        let offset_px = 3.0_f32;
+        let offset_t = f64::from(offset_px) / pps;
+        // Grab just inside the clip at the edge.
+        let start_t = if head {
+            edge_t + offset_t
+        } else {
+            edge_t - offset_t
+        };
+        let end_t = if head { to + offset_t } else { to - offset_t };
+        // Use the time→x map directly so the pointer time is exact.
+        let time_x = |t: f64| -> f32 { f32::from(lane_bounds.origin.x) + g_x(&geometry, t) as f32 };
+        let y = f32::from(lane_bounds.origin.y) + (rect.y + rect.height / 2.0) as f32
+            - INTERACTION_RULER_HEIGHT as f32;
+        let x1 = time_x(start_t);
+        let x2 = time_x(end_t);
+        self.lanes_down_core(px(x1), px(y), false, false);
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            self.lanes_move_core(px(x1 + (x2 - x1) * t), px(y), false, false);
+        }
+        self.lanes_up_core(px(x2), px(y));
+        let _ = edge_t;
+        Ok(())
+    }
+
+    /// Drags a clip body by `delta` seconds (the move drag + ghost commit).
+    pub(crate) fn script_drag_clip(&mut self, index: usize, delta: f64) -> Result<(), String> {
+        let (x, y, pps) = self.script_clip_center(index)?;
+        let dx = (delta * pps) as f32;
+        let lane_bounds = (*self
+            .ui
+            .lane_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()))
+        .ok_or_else(|| "the timeline has not been laid out yet".to_string())?;
+        let _ = lane_bounds;
+        self.lanes_down_core(px(x), px(y), false, false);
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            self.lanes_move_core(px(x + dx * t), px(y), false, false);
+        }
+        self.lanes_up_core(px(x + dx), px(y));
+        Ok(())
+    }
+
+    pub(crate) fn script_grade(&mut self, field: &str, value: f64) -> Result<(), String> {
+        let field = match field {
+            "exposure" => GradeField::Exposure,
+            "contrast" => GradeField::Contrast,
+            "saturation" => GradeField::Saturation,
+            "temperature" | "temp" => GradeField::Temperature,
+            "tint" => GradeField::Tint,
+            "shadows_level" | "shadows" => GradeField::ShadowsLevel,
+            "midtones_level" | "midtones" => GradeField::MidtonesLevel,
+            "highlights_level" | "highlights" => GradeField::HighlightsLevel,
+            "look_intensity" => GradeField::LookIntensity,
+            other => return Err(format!("unknown grade field {other:?}")),
+        };
+        if self.backend.with(|backend| backend.selection()).is_empty() {
+            self.script_select(0)?;
+        }
+        self.apply_inspector_action(InspectorAction::Grade { field, value });
+        Ok(())
+    }
+
+    pub(crate) fn script_look(&mut self, name: Option<String>) -> Result<(), String> {
+        if self.backend.with(|backend| backend.selection()).is_empty() {
+            self.script_select(0)?;
+        }
+        self.apply_inspector_action(InspectorAction::Look(name));
+        Ok(())
+    }
+
+    pub(crate) fn script_magic_apply(&mut self) -> Result<(), String> {
+        self.backend.with(|backend| backend.magic_apply())
+    }
+
+    pub(crate) fn script_seek(&mut self, t: f64) {
+        self.backend.with(|backend| backend.seek(t));
+    }
+
+    pub(crate) fn script_export_set(&mut self, field: &str, value: &str) -> Result<(), String> {
+        let o = &mut self.ui.export_opts;
+        match field {
+            "container" => {
+                o.container = match value {
+                    "mp4" => 0,
+                    "mov" => 1,
+                    "mkv" => 2,
+                    "webm" => 3,
+                    other => return Err(format!("unknown container {other:?}")),
+                }
+            }
+            "shape" => {
+                o.shape = match value {
+                    "original" => 0,
+                    "vertical" => 1,
+                    "square" => 2,
+                    "custom" => 3,
+                    other => return Err(format!("unknown shape {other:?}")),
+                }
+            }
+            "height" => {
+                o.height = if value == "auto" {
+                    None
+                } else {
+                    Some(value.parse().map_err(|_| format!("bad height {value:?}"))?)
+                };
+            }
+            "quality" => {
+                o.quality = match value {
+                    "high" => 0,
+                    "web" => 1,
+                    other => return Err(format!("unknown quality {other:?}")),
+                }
+            }
+            "loudness" => {
+                o.loudness = match value {
+                    "asmixed" => 0,
+                    "-14" => 1,
+                    "-16" => 2,
+                    "-23" => 3,
+                    other => return Err(format!("unknown loudness {other:?}")),
+                }
+            }
+            "range" => {
+                o.range_only = match value {
+                    "whole" => false,
+                    "inout" => true,
+                    other => return Err(format!("unknown range {other:?}")),
+                }
+            }
+            "audio" => {
+                o.include_audio = match value {
+                    "on" => true,
+                    "off" => false,
+                    other => return Err(format!("unknown audio {other:?}")),
+                }
+            }
+            other => return Err(format!("unknown export option {other:?}")),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn script_magic_prompt(&mut self, prompt: &str, apply: bool) -> Result<(), String> {
+        self.ui.magic_prompt = prompt.to_string();
+        self.ui.panel = Panel::Magic;
+        self.backend.with(|backend| backend.magic_plan(prompt))?;
+        if apply {
+            self.backend.with(|backend| backend.magic_apply())?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn script_export(&mut self, path: PathBuf) -> Result<(), String> {
+        let overwrite = path.exists();
+        self.ui.export_path = path.display().to_string();
+        self.begin_export_core(path, overwrite);
+        Ok(())
+    }
+
+    pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String> {
+        self.backend
+            .with(|backend| backend.save_to(Some(path)))
+            .map(|_| ())
+    }
+
+    pub(crate) fn script_open(&mut self, path: &Path) -> Result<(), String> {
+        self.open_path_core(path);
+        Ok(())
+    }
+
+    /// Applies an inspector action directly (the script's transition verbs).
+    pub(crate) fn script_inspector(&mut self, action: InspectorAction) {
+        self.apply_inspector_action(action);
+    }
+}
+
+/// The x coordinate of time `t` in geometry space (scroll included).
+#[allow(dead_code)]
+fn g_x(geometry: &TimelineGeometry, t: f64) -> f64 {
+    geometry.x(t)
+}
+
+/// Unused import guards for the script-only helpers.
+#[allow(dead_code)]
+fn _script_uses(_: FadeTarget, _: WheelKind, _: SliderAction) {}
 
 #[cfg(test)]
 mod tests {

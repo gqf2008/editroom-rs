@@ -28,6 +28,17 @@ evidence = ["gpui_platform/test-support"]
 editroom-editor.workspace = true
 editroom-project.workspace = true
 editroom-media.workspace = true
+# Wave-1 capability crates the UI wires up (P2): composed preview/export,
+# export options, DSP levels/EQ presets, content search/transcripts, Magic.
+editroom-render = { path = "../editroom-render" }
+editroom-export = { path = "../editroom-export" }
+editroom-audio = { path = "../editroom-audio" }
+editroom-analysis = { path = "../editroom-analysis" }
+editroom-magic = { path = "../editroom-magic" }
+# The E2E script assertions inspect a JSON snapshot (already in Cargo.lock at
+# this exact version through editroom-project/-export/-magic; MIT OR
+# Apache-2.0; no new download).
+serde_json = "=1.0.157"
 gpui.workspace = true
 gpui_platform.workspace = true
 # The stub backend generates its pictures (thumbnails, filmstrip tiles, the

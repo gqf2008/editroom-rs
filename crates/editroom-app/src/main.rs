@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod actions;
 mod backend;
 // Argument parsing stays in every build; the offscreen render itself is
 // evidence-only (`Window::render_to_image` is behind GPUI's test support).
@@ -22,7 +23,9 @@ mod content;
 mod icons;
 mod inspector;
 mod library;
+mod panels;
 mod preview;
+mod script;
 mod state;
 mod theme;
 mod timeline;
@@ -35,6 +38,7 @@ use gpui::{
 };
 use gpui_platform::application;
 
+use editroom_editor::CommandContext;
 use editroom_editor::commands::{MenuLocation, commands};
 
 use crate::content::CommandAction;
@@ -45,7 +49,27 @@ actions!(editroom, [Quit]);
 /// View (the View menu also carries the Timeline toggles, as the original
 /// shows them twice). Each item dispatches a `CommandAction` to the focused
 /// workspace, which runs it through the same table as the keys.
-fn build_menus() -> Vec<Menu> {
+type CommandStates = Vec<(&'static str, String, bool)>;
+
+fn command_states(handle: &backend::BackendHandle) -> CommandStates {
+    handle.with(|backend| {
+        let context: CommandContext = backend.command_context();
+        commands()
+            .iter()
+            .map(|spec| {
+                (
+                    spec.id.0,
+                    backend.command_title(spec.id.0, &context),
+                    backend.command_enabled(spec.id.0, &context),
+                )
+            })
+            .collect()
+    })
+}
+
+/// The menu bar from the shared command table, with the current dynamic
+/// titles (Add/Remove Captions) and `CommandSpec::enabled` → `disabled`.
+fn build_menus(states: &CommandStates) -> Vec<Menu> {
     let mut menus = vec![Menu {
         name: "editroom-rs".into(),
         items: vec![MenuItem::action("Quit editroom-rs", Quit)],
@@ -59,18 +83,24 @@ fn build_menus() -> Vec<Menu> {
         (MenuLocation::View, "View"),
     ];
     for (location, name) in sections {
-        let mut items: Vec<MenuItem> = commands()
+        let items: Vec<MenuItem> = commands()
             .iter()
             .filter(|spec| {
                 spec.menu == location
                     || (location == MenuLocation::View && spec.menu == MenuLocation::Timeline)
             })
-            .map(|spec| MenuItem::action(spec.title, CommandAction { id: spec.id.0 }))
+            .map(|spec| {
+                let (title, enabled) = states
+                    .iter()
+                    .find(|(id, _, _)| *id == spec.id.0)
+                    .map(|(_, title, enabled)| (title.clone(), *enabled))
+                    .unwrap_or_else(|| (spec.title.to_string(), true));
+                MenuItem::action(title, CommandAction { id: spec.id.0 }).disabled(!enabled)
+            })
             .collect();
         if items.is_empty() {
             continue;
         }
-        let _ = &mut items;
         menus.push(Menu {
             name: name.into(),
             items,
@@ -103,9 +133,9 @@ fn main() {
     // Refuse a capture this build cannot make before constructing a backend
     // or starting playback (a product build has no offscreen renderer).
     #[cfg(not(feature = "evidence"))]
-    if args.capture.is_some() {
+    if args.capture.is_some() || args.script.is_some() {
         eprintln!(
-            "editroom-app: --capture needs a build with `--features evidence` \
+            "editroom-app: --capture/--script need a build with `--features evidence` \
              (cargo build -p editroom-app --features evidence)"
         );
         std::process::exit(1);
@@ -125,11 +155,24 @@ fn main() {
     };
 
     application().run(move |cx: &mut App| {
-        cx.on_action(|_: &Quit, cx| {
+        let print_stats_on_quit = args.stats;
+        cx.on_action(move |_: &Quit, cx| {
+            if print_stats_on_quit && let Some(shell) = cx.try_global::<content::ShellGlobal>() {
+                shell.backend.with(|backend| {
+                    let view = backend.snapshot();
+                    if let Some(s) = view.player_stats {
+                        eprintln!(
+                            "editroom-app: stats frames_shown={} frames_late={} audio_underruns={} lateness_p50={:.1}ms p95={:.1}ms",
+                            s.frames_shown, s.frames_late, s.audio_underruns, s.lateness_p50_ms, s.lateness_p95_ms
+                        );
+                    } else {
+                        eprintln!("editroom-app: stats: no player open");
+                    }
+                });
+            }
             shutdown_backend(cx);
             cx.quit();
         });
-        cx.set_menus(build_menus());
 
         let (width, height) = args
             .size
@@ -164,6 +207,29 @@ fn main() {
             backend: handle.clone(),
             _observers: std::cell::RefCell::new(vec![quit_observer, close_observer]),
         });
+        cx.set_menus(build_menus(&command_states(&handle)));
+        // Keep the menu bar's dynamic titles (Add/Remove Captions) and
+        // CommandSpec::enabled disabled flags in sync with the session.
+        {
+            let menu_handle = handle.clone();
+            cx.spawn(async move |cx| {
+                let mut last: Option<CommandStates> = None;
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(150))
+                        .await;
+                    let states = command_states(&menu_handle);
+                    if last.as_ref() != Some(&states) {
+                        let menus = build_menus(&states);
+                        last = Some(states);
+                        cx.update(|cx| {
+                            cx.set_menus(menus);
+                        });
+                    }
+                }
+            })
+            .detach();
+        }
         cx.activate(true);
 
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
@@ -184,6 +250,17 @@ fn main() {
             move |_, cx| cx.new(|cx| content::Workspace::new(handle, ui, cx)),
         );
 
+        #[cfg(feature = "evidence")]
+        if let Some(script_path) = args.script.clone() {
+            let run = script::runner::ScriptRun {
+                opened,
+                script_path,
+                capture_dir: args.capture_dir.clone(),
+                print_stats: args.stats,
+            };
+            cx.spawn(async move |cx| run.start(cx).await).detach();
+            return;
+        }
         #[cfg(feature = "evidence")]
         if args.capture.is_some() {
             // Same flow as P0: spawn the capture from the app context; it

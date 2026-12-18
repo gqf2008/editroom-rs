@@ -20,13 +20,16 @@ use editroom_editor::commands::CommandOutcome;
 use editroom_editor::{AssetId, BgraFrame, ClipId, CommandContext, Edge, TimelineSnapshot};
 use gpui::RenderImage;
 
+use crate::actions::{ExportRequest, InspectorAction};
 use crate::view_model::{
     ClipKind, ClipView, InspectorState, LibraryItemId, Seconds, WorkspaceView,
 };
 
 pub mod demo;
 pub mod editor;
+pub mod export_composed;
 pub mod handle;
+pub mod preview_worker;
 pub mod real;
 
 pub use editor::EditorBackend;
@@ -180,6 +183,90 @@ pub trait Backend: Send {
         Err("export needs an open project".into())
     }
     fn cancel_export(&mut self) {}
+    /// Slides clips and their linked partners in time (one undo step; snaps
+    /// to the frame grid and clamps at zero inside the editor).
+    fn move_clips(&mut self, _clips: &[ClipId], _delta: f64) -> Result<(), String> {
+        Err("the demo shell cannot move clips; run without --demo to use the editor".into())
+    }
+    /// Plans a move drag for the timeline ghost: returns the snapped delta,
+    /// the snap guide time (if any) and the moved clips' view ids.
+    fn plan_move(
+        &self,
+        _clips: &[ClipId],
+        raw_delta: f64,
+        _pps: f64,
+        _snapping: bool,
+    ) -> (f64, Option<f64>, Vec<u64>) {
+        (raw_delta, None, Vec::new())
+    }
+    /// The stretch a ripple trim (Q/W) would remove at the playhead.
+    fn ripple_range(&self, _playhead: f64, _head: bool) -> Option<(f64, f64)> {
+        None
+    }
+    /// Sticky trim: moves the edge by `delta` while neighbours ride along.
+    fn sticky_trim(&mut self, _clips: &[ClipId], _edge: Edge, _delta: f64) -> Result<f64, String> {
+        Err("the demo shell cannot trim clips; run without --demo to use the editor".into())
+    }
+
+    // -- Wave-1 capability wiring -------------------------------------------
+    /// The context menu/keyboard commands are evaluated with (the backend's
+    /// current playhead and selection).
+    fn command_context(&self) -> CommandContext {
+        CommandContext::default()
+    }
+    /// Whether a command of the shared table is enabled right now
+    /// (`CommandSpec::enabled`). The demo backend has no document: every
+    /// command is reported enabled and run_command rejects them.
+    fn command_enabled(&self, _id: &'static str, _context: &CommandContext) -> bool {
+        true
+    }
+    /// The command's menu title right now (dynamic titles: Add/Remove
+    /// Captions).
+    fn command_title(&self, id: &'static str, _context: &CommandContext) -> String {
+        editroom_editor::commands::find(editroom_editor::CommandId(id))
+            .map(|spec| spec.title.to_string())
+            .unwrap_or_else(|| id.to_string())
+    }
+    /// Applies one inspector edit (one Editor undo step where the editor has
+    /// an API). Returns a short status message, or why it was refused.
+    fn inspector_apply(&mut self, _action: &InspectorAction) -> Result<String, String> {
+        Err("inspector edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Filters the media library through `editroom_analysis::SearchIndex`.
+    fn set_search(&mut self, _query: &str) {}
+    /// Plans a Magic prompt locally and stores the plan for preview/apply.
+    fn magic_plan(&mut self, _prompt: &str) -> Result<(), String> {
+        Err("Magic needs an open project".into())
+    }
+    /// Applies the stored Magic plan through the open Editor.
+    fn magic_apply(&mut self) -> Result<(), String> {
+        Err("Magic needs an open project".into())
+    }
+    /// Drops the stored Magic plan (Cancel).
+    fn magic_cancel(&mut self) {}
+    /// Relinks a missing library item to a new file path (`Editor::relink`).
+    fn relink(&mut self, _library_id: LibraryItemId, _path: &Path) -> Result<(), String> {
+        Err("relink needs an open project".into())
+    }
+    /// Marks a library item as the selected one (view id).
+    fn select_library(&mut self, _library_id: LibraryItemId) {}
+    /// Starts a composed export with the sheet's options.
+    fn start_export_request(&mut self, request: ExportRequest) -> Result<(), String> {
+        self.start_export_with(request.output, request.overwrite)
+    }
+    /// Whether an export is still running.
+    fn export_running(&self) -> bool {
+        false
+    }
+    /// A JSON snapshot of the session for the E2E script's `assert` lines.
+    fn script_state(&mut self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+    /// Whether background work (file IO, export, decodes) has settled, for
+    /// the E2E script's implicit waits.
+    fn script_is_idle(&self) -> bool {
+        true
+    }
 }
 
 /// One frame of BGRA pixels into a GPUI `RenderImage`: the buffer is handed
@@ -238,5 +325,6 @@ pub(crate) fn inspector_state_for(
         audio_fade_in: audio_clip.map(|clip| clip.fade_in).unwrap_or(0.0),
         audio_fade_out: audio_clip.map(|clip| clip.fade_out).unwrap_or(0.0),
         grade_exposure: 0.0,
+        detail: None,
     }
 }

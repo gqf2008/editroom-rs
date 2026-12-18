@@ -3,12 +3,107 @@
 //! `Backend`, and this survives it (zoom, splitters, search box, text focus,
 //! dialogs, the export sheet).
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use gpui::{Bounds, Pixels};
 
 use crate::confirm::UnsavedFlow;
 use crate::theme;
+
+/// Which side panel / overlay is open above the workspace.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Panel {
+    None,
+    Search,
+    Magic,
+    Settings,
+    Mcp,
+}
+
+/// The export sheet's option state (the original ExportSheet's fields).
+#[derive(Clone, Debug)]
+pub struct ExportUiOptions {
+    /// 0 mp4, 1 mov, 2 mkv, 3 webm.
+    pub container: usize,
+    /// 0 original, 1 vertical 9:16, 2 square 1:1, 3 custom.
+    pub shape: usize,
+    /// Output height choice (None = source/auto).
+    pub height: Option<u32>,
+    pub custom_width: u32,
+    pub custom_height: u32,
+    /// 0 high, 1 web.
+    pub quality: usize,
+    /// 0 as mixed, 1 −14, 2 −16, 3 −23 LUFS.
+    pub loudness: usize,
+    pub true_peak: Option<f64>,
+    pub range_only: bool,
+    pub include_audio: bool,
+}
+
+impl Default for ExportUiOptions {
+    fn default() -> Self {
+        ExportUiOptions {
+            container: 0,
+            shape: 0,
+            height: None,
+            custom_width: 1080,
+            custom_height: 1920,
+            quality: 0,
+            loudness: 0,
+            true_peak: None,
+            range_only: false,
+            include_audio: true,
+        }
+    }
+}
+
+impl ExportUiOptions {
+    pub fn container_key(&self) -> &'static str {
+        ["mp4", "mov", "mkv", "webm"][self.container.min(3)]
+    }
+
+    pub fn shape_key(&self) -> &'static str {
+        ["original", "vertical", "square", "custom"][self.shape.min(3)]
+    }
+
+    pub fn quality_key(&self) -> &'static str {
+        ["high", "web"][self.quality.min(1)]
+    }
+
+    pub fn loudness_value(&self) -> Option<f64> {
+        [None, Some(-14.0), Some(-16.0), Some(-23.0)][self.loudness.min(3)]
+    }
+
+    pub fn to_request(
+        &self,
+        output: std::path::PathBuf,
+        overwrite: bool,
+    ) -> crate::actions::ExportRequest {
+        crate::actions::ExportRequest {
+            output,
+            overwrite,
+            container: self.container_key().to_string(),
+            shape: self.shape_key().to_string(),
+            height: self.height,
+            custom: (self.shape == 3).then_some((self.custom_width, self.custom_height)),
+            quality: self.quality_key().to_string(),
+            loudness: self.loudness_value(),
+            true_peak: self.true_peak,
+            range_only: self.range_only,
+            include_audio: self.include_audio,
+        }
+    }
+}
+
+/// A move drag's preview: the clips being moved and the delta so far.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MovePreview {
+    pub clips: Vec<u64>,
+    pub delta: f64,
+    /// Snap guide time (a stationary edge/marker the move snapped to).
+    pub snap_to: Option<f64>,
+}
 
 /// The timeline tool (Shortcuts: V or A select, C cut).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,6 +119,8 @@ pub enum TextFocus {
     Search,
     DialogPath,
     ExportPath,
+    LutPath,
+    MagicPrompt,
 }
 
 /// Which path prompt is open (GPUI has no native file dialog and the shell
@@ -34,6 +131,7 @@ pub enum DialogKind {
     Open,
     SaveAs,
     Import,
+    Relink,
 }
 
 #[derive(Clone, Debug)]
@@ -96,6 +194,33 @@ pub struct UiState {
     pub selected_library: Option<u64>,
     /// A marker clicked on the ruler/lanes; ⌫ deletes it.
     pub selected_marker: Option<editroom_editor::MarkerId>,
+    /// The open side panel (Search / Magic / Settings / MCP).
+    pub panel: Panel,
+    /// The export sheet's options.
+    pub export_opts: ExportUiOptions,
+    /// The LUT path field in the inspector's GRADE section.
+    pub lut_path: String,
+    /// The Magic prompt input.
+    pub magic_prompt: String,
+    /// The library item a Relink dialog is for.
+    pub relink_library: Option<u64>,
+    /// Slider and colour-wheel bounds recorded by the last paint, keyed by
+    /// stable ids, so clicks/drags map pointer positions to values.
+    pub slider_bounds: Arc<Mutex<HashMap<&'static str, Bounds<Pixels>>>>,
+    pub wheel_bounds: Arc<Mutex<HashMap<&'static str, Bounds<Pixels>>>>,
+    /// The active slider drag's draft value (display only until release).
+    pub slider_draft: Option<(String, f64)>,
+    /// The active colour-wheel drag's draft knob (unit disc).
+    pub wheel_draft: Option<(String, f64, f64)>,
+    /// The move drag's ghost preview.
+    pub move_preview: Option<MovePreview>,
+    /// The ripple trim preview span (drawn highlighted in the lanes).
+    pub ripple_preview: Option<(f64, f64)>,
+    /// The magic panel's selected provider (0 local, others unavailable or
+    /// configured remote providers).
+    pub magic_provider: usize,
+    /// Vertical scroll of the inspector's sections, in points.
+    pub inspector_scroll: f32,
 }
 
 impl UiState {
@@ -129,6 +254,19 @@ impl UiState {
             ruler_bounds: Arc::new(Mutex::new(None)),
             selected_library: None,
             selected_marker: None,
+            panel: Panel::None,
+            export_opts: ExportUiOptions::default(),
+            lut_path: String::new(),
+            magic_prompt: String::new(),
+            relink_library: None,
+            slider_bounds: Arc::new(Mutex::new(HashMap::new())),
+            wheel_bounds: Arc::new(Mutex::new(HashMap::new())),
+            slider_draft: None,
+            wheel_draft: None,
+            move_preview: None,
+            ripple_preview: None,
+            magic_provider: 0,
+            inspector_scroll: 0.0,
         }
     }
 
@@ -180,6 +318,42 @@ mod tests {
         assert!(!ui.sticky);
         assert!(!ui.audio_scrubbing);
         assert_eq!(ui.tool, Tool::Select);
+    }
+
+    #[test]
+    fn export_options_map_to_the_request() {
+        let mut o = ExportUiOptions::default();
+        let req = o.to_request(std::path::PathBuf::from("out.mp4"), false);
+        assert_eq!(req.container, "mp4");
+        assert_eq!(req.shape, "original");
+        assert_eq!(req.quality, "high");
+        assert_eq!(req.loudness, None);
+        assert_eq!(req.true_peak, None);
+        assert!(!req.overwrite);
+        assert!(req.include_audio);
+        o.container = 3;
+        o.shape = 3;
+        o.custom_width = 720;
+        o.custom_height = 1280;
+        o.quality = 1;
+        o.loudness = 1;
+        o.true_peak = Some(-1.5);
+        o.range_only = true;
+        let req = o.to_request(std::path::PathBuf::from("out.webm"), true);
+        assert_eq!(req.container, "webm");
+        assert_eq!(req.shape, "custom");
+        assert_eq!(req.custom, Some((720, 1280)));
+        assert_eq!(req.quality, "web");
+        assert_eq!(req.loudness, Some(-14.0));
+        assert_eq!(req.true_peak, Some(-1.5));
+        assert!(req.range_only);
+        assert!(req.overwrite);
+        assert_eq!(o.loudness_value(), Some(-14.0));
+        // Out-of-range indices clamp instead of panicking.
+        o.container = 99;
+        o.loudness = 99;
+        assert_eq!(o.container_key(), "webm");
+        assert_eq!(o.loudness_value(), Some(-23.0));
     }
 
     #[test]

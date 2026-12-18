@@ -273,6 +273,10 @@ fn build_view(
         inspector,
         export: None,
         status: None,
+        command_enabled: Vec::new(),
+        player_stats: None,
+        search: crate::view_model::SearchView::default(),
+        magic: crate::view_model::MagicView::default(),
     }
 }
 
@@ -362,6 +366,14 @@ fn clip_view(
         offline: entry.offline,
         graded: entry.graded,
         transition_in: entry.transition_in,
+        transition_kind: entry.transition_in.map(|_| "dissolve"),
+        freeze: false,
+        reversed: false,
+        text_string: entry.text.map(Into::into),
+        fade_in_curve: "linear",
+        fade_out_curve: "linear",
+        linked_selected: false,
+        ramp: false,
     }
 }
 
@@ -652,6 +664,14 @@ mod tests {
             offline: false,
             graded: false,
             transition_in: None,
+            transition_kind: None,
+            freeze: false,
+            reversed: false,
+            text_string: None,
+            fade_in_curve: "linear",
+            fade_out_curve: "linear",
+            linked_selected: false,
+            ramp: false,
         }
     }
 
