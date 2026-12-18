@@ -1,15 +1,21 @@
 //! Desktop shell for editroom-rs.
 //!
-//! P1 Stage A: the editor window as the original Editroom looks — media
-//! library, viewer with transport, inspector, and the timeline with filmstrip
-//! clips, mirrored waveforms and the orange playhead — driven by stub data
-//! behind `backend::Backend` until `editroom-project` / `editroom-media` land.
+//! Two runs share this binary:
+//!
+//! - the window (`editroom-app`, `--capture …`, `--open …`, `--new`, …):
+//!   the demo shell by default (`backend::real`, the aligned reference
+//!   look), or the real editor (`backend::editor` over
+//!   `editroom_editor::Editor` + `Playback`) when a project is named or
+//!   created;
+//! - headless `--export <out.mp4>`: the scripted CLI chain over `Editor`
+//!   with no window and no event loop (`cli::run_headless`).
 
 mod backend;
 // Argument parsing stays in every build; the offscreen render itself is
 // evidence-only (`Window::render_to_image` is behind GPUI's test support).
 #[cfg_attr(not(feature = "evidence"), allow(dead_code))]
 mod capture;
+mod cli;
 mod content;
 mod icons;
 mod inspector;
@@ -27,51 +33,129 @@ use gpui::{
 };
 use gpui_platform::application;
 
+use editroom_editor::commands::{MenuLocation, commands};
+
+use crate::content::CommandAction;
+
 actions!(editroom, [Quit]);
 
+/// The menu bar from the shared command table: File, Edit, Clip, Marker and
+/// View (the View menu also carries the Timeline toggles, as the original
+/// shows them twice). Each item dispatches a `CommandAction` to the focused
+/// workspace, which runs it through the same table as the keys.
+fn build_menus() -> Vec<Menu> {
+    let mut menus = vec![Menu {
+        name: "editroom-rs".into(),
+        items: vec![MenuItem::action("Quit editroom-rs", Quit)],
+        disabled: false,
+    }];
+    let sections = [
+        (MenuLocation::File, "File"),
+        (MenuLocation::Edit, "Edit"),
+        (MenuLocation::Clip, "Clip"),
+        (MenuLocation::Marker, "Marker"),
+        (MenuLocation::View, "View"),
+    ];
+    for (location, name) in sections {
+        let mut items: Vec<MenuItem> = commands()
+            .iter()
+            .filter(|spec| {
+                spec.menu == location
+                    || (location == MenuLocation::View && spec.menu == MenuLocation::Timeline)
+            })
+            .map(|spec| MenuItem::action(spec.title, CommandAction { id: spec.id.0 }))
+            .collect();
+        if items.is_empty() {
+            continue;
+        }
+        let _ = &mut items;
+        menus.push(Menu {
+            name: name.into(),
+            items,
+            disabled: false,
+        });
+    }
+    menus
+}
+
+fn shutdown_backend(cx: &mut App) {
+    if let Some(shell) = cx.try_global::<content::ShellGlobal>() {
+        shell.backend.shutdown();
+    }
+}
+
 fn main() {
-    let capture = match capture::parse_args() {
-        Ok(capture) => capture,
+    let args = match capture::parse_args() {
+        Ok(args) => args,
         Err(error) => {
             eprintln!("editroom-app: {error}");
             std::process::exit(2);
         }
     };
 
-    application().run(move |cx: &mut App| {
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.set_menus(vec![Menu {
-            name: "editroom-rs".into(),
-            items: vec![MenuItem::action("Quit editroom-rs", Quit)],
-            disabled: false,
-        }]);
-        cx.activate(true);
+    // `--export` runs without a window or an event loop.
+    if args.is_headless() {
+        std::process::exit(cli::run_headless(&args));
+    }
 
-        let (width, height) = capture
+    let project = if args.is_real_project() {
+        match cli::build_editor(&args) {
+            Ok(editor) => Some(editor),
+            Err(error) => {
+                eprintln!("editroom-app: {error}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
+
+    application().run(move |cx: &mut App| {
+        cx.on_action(|_: &Quit, cx| {
+            shutdown_backend(cx);
+            cx.quit();
+        });
+        cx.set_menus(build_menus());
+
+        let (width, height) = args
             .size
             .unwrap_or((theme::WINDOW_WIDTH, theme::WINDOW_HEIGHT));
         let mut ui = state::UiState::new();
-        ui.initial_time = capture.at;
-        if let Some(seconds) = capture.zoom {
+        ui.initial_time = args.at;
+        if let Some(seconds) = args.zoom {
             ui.initial_zoom = Some(seconds.max(0.5));
+            ui.zoom_seconds = Some(seconds.max(0.5));
         }
-        let mut backend: Box<dyn backend::Backend> = Box::new(backend::RealBackend::new());
+        let mut backend: Box<dyn backend::Backend> = match project {
+            Some(editor) => Box::new(backend::EditorBackend::new(editor)),
+            None => Box::new(backend::RealBackend::new()),
+        };
         if let Some(t) = ui.initial_time {
             backend.seek(t);
         }
-        if let Some(seconds) = ui.initial_zoom {
-            ui.zoom_seconds = Some(seconds);
+        if args.play {
+            backend.start_playback();
         }
-
-        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        // Keep the quit observers alive: dropping a Subscription unregisters
+        // the observer, so they are stored in the shell global for the life
+        // of the app.
         let handle = backend::BackendHandle::new(backend);
+        let backend_for_quit = handle.clone();
+        let quit_observer = cx.on_app_quit(move |_| {
+            backend_for_quit.shutdown();
+            async {}
+        });
+        let backend_for_close = handle.clone();
+        let close_observer = cx.on_window_closed(move |_, _| {
+            backend_for_close.shutdown();
+        });
         cx.set_global(content::ShellGlobal {
             backend: handle.clone(),
+            _observers: std::cell::RefCell::new(vec![quit_observer, close_observer]),
         });
-        let workspace = content::Workspace {
-            backend: handle,
-            ui,
-        };
+        cx.activate(true);
+
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -86,22 +170,19 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| workspace),
+            move |_, cx| cx.new(|cx| content::Workspace::new(handle, ui, cx)),
         );
 
         #[cfg(feature = "evidence")]
-        if capture.path.is_some() {
+        if args.capture.is_some() {
             // Same flow as P0: spawn the capture from the app context; it
             // drives frames by timer, saves the PNG and exits the process.
-            let run = capture::CaptureRun {
-                opened,
-                args: capture,
-            };
+            let run = capture::CaptureRun { opened, args };
             cx.spawn(async move |cx| run.start(cx).await).detach();
             return;
         }
         #[cfg(not(feature = "evidence"))]
-        if capture.path.is_some() {
+        if args.capture.is_some() {
             // `render_to_image` is behind GPUI's test-support feature, so a
             // product build cannot capture; say so instead of silently
             // opening a normal window.

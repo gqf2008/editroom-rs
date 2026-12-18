@@ -233,14 +233,35 @@ pub struct InspectorState {
     pub grade_exposure: f32,
 }
 
+/// The background export job's state, as the export panel draws it.
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct ExportView {
+    /// The file being written.
+    pub output: String,
+    /// 0.0 … 1.0.
+    pub progress: f64,
+    pub phase: ExportPhase,
+}
+
+#[derive(Clone, PartialEq)]
+#[allow(dead_code)]
+pub enum ExportPhase {
+    Running,
+    Done(String),
+    Failed(String),
+}
+
 /// Everything the UI draws in one pull.
 #[derive(Clone)]
 #[allow(dead_code)]
 pub struct WorkspaceView {
-    /// The project's name and save state; the title bar shows the app name
-    /// for now, a project-backed backend fills these when it lands.
+    /// The project's name and save state; the title bar shows them for an
+    /// editor-backed project (the demo shell keeps the app name).
     pub project_name: String,
     pub saved: bool,
+    /// True when the snapshot is an editable `Editor` session.
+    pub editable: bool,
     pub empty: bool,
     /// True once the background decodes have landed and the viewer frame
     /// for the current playhead is in place (capture waits for it).
@@ -252,4 +273,9 @@ pub struct WorkspaceView {
     pub timeline: TimelineView,
     pub transport: TransportState,
     pub inspector: InspectorState,
+    /// The export job in flight or just finished, when there is one.
+    pub export: Option<ExportView>,
+    /// An error the backend wants on the status line (import, playback,
+    /// export); `None` when there is nothing to report.
+    pub status: Option<String>,
 }

@@ -249,6 +249,7 @@ fn build_view(
     WorkspaceView {
         project_name: "nyc-trip-1".into(),
         saved: true,
+        editable: false,
         empty: false,
         ready,
         decode_failures,
@@ -269,6 +270,8 @@ fn build_view(
             loop_on: false,
         },
         inspector,
+        export: None,
+        status: None,
     }
 }
 

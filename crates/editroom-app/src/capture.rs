@@ -1,8 +1,22 @@
-//! `--capture <png> [--size WxH] [--at <sec>] [--zoom <sec>]`:
-//! open the window, drive frames by timer (no display link on a locked
-//! session), render offscreen, write one PNG and judge it non-blank by
-//! counting colours. Exit 0 non-blank, 3 blank, 4 decodes timed out, 5 a
-//! decode failed, 2 bad arguments, 1 no window / no frame.
+//! Command-line arguments and the offscreen `--capture` run.
+//!
+//! The CLI serves three runs (all of them parse the same [`Args`]):
+//!
+//! - the demo shell (`--demo`, or no edit/project arguments at all): the
+//!   aligned demo cut behind `backend::real`;
+//! - the real editor (`--open`, `--new`, `--import`, …): `editroom_editor::Editor`
+//!   behind `backend::editor`, optionally scripted with `--append`,
+//!   `--select`, `--split`, `--marker`, `--trim`, `--save` and `--export`;
+//! - the offscreen evidence run `--capture <png> [--size WxH] [--at <sec>]
+//!   [--zoom <sec>] [--play]`: open the window, drive frames by timer (no
+//!   display link on a locked session), render offscreen, write one PNG and
+//!   judge it non-blank by counting colours. Exit 0 non-blank, 3 blank,
+//!   4 decodes timed out, 5 a decode failed, 2 bad arguments, 1 no window /
+//!   no frame.
+//!
+//! `--export <out.mp4>` runs headless (no window, no event loop) and exits 0
+//! on success, non-zero on failure; progress goes to stderr. It cannot be
+//! combined with `--capture`.
 //!
 //! Only the `evidence` feature build can capture: `Window::render_to_image`
 //! lives behind GPUI's test-support feature. A non-evidence build given
@@ -11,48 +25,118 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// The arguments `--capture` carries, parsed from the CLI.
-#[derive(Debug, Default, PartialEq)]
-pub struct CaptureArgs {
-    pub path: Option<PathBuf>,
+/// Which edge of a clip `--trim` moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrimSide {
+    Head,
+    Tail,
+}
+
+/// One `--trim <clip>:<head|tail>:<to>` argument.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimSpec {
+    /// 0-based index into the timeline's clips (in snapshot order).
+    pub clip: usize,
+    pub edge: TrimSide,
+    /// The new edge time on the timeline, in seconds.
+    pub to: f64,
+}
+
+/// The parsed command line.
+#[derive(Debug, Default, PartialEq, Clone)]
+pub struct Args {
+    pub capture: Option<PathBuf>,
     pub size: Option<(f32, f32)>,
     pub at: Option<f64>,
     pub zoom: Option<f64>,
+    /// `--play`: capture while `Playback` is running.
+    pub play: bool,
+    /// `--demo`: force the demo shell (default with no project/edit flags).
+    pub demo: bool,
+    /// `--open <path>`: `Editor::open` a `.room` / `.cutplay` file.
+    pub open: Option<PathBuf>,
+    /// `--new`: start from `Editor::empty()`.
+    pub new_project: bool,
+    /// `--import <media>` (repeatable): `Editor::import`.
+    pub imports: Vec<PathBuf>,
+    /// `--append`: append the imported items to the timeline (V1 / A1).
+    pub append: bool,
+    /// `--split <sec>`: split at the playhead.
+    pub split: Option<f64>,
+    /// `--marker <sec>:<name>` (repeatable).
+    pub markers: Vec<(f64, String)>,
+    /// `--select <clip index>`.
+    pub select: Option<usize>,
+    /// `--trim <clip>:<head|tail>:<to>`.
+    pub trim: Option<TrimSpec>,
+    /// `--save <path>`: `Editor::save`.
+    pub save: Option<PathBuf>,
+    /// `--export <out.mp4>`: headless export.
+    pub export: Option<PathBuf>,
+}
+
+impl Args {
+    /// Whether the real editor (rather than the demo shell) is wanted.
+    pub fn is_real_project(&self) -> bool {
+        !self.demo
+            && (self.open.is_some()
+                || self.new_project
+                || !self.imports.is_empty()
+                || self.append
+                || self.split.is_some()
+                || !self.markers.is_empty()
+                || self.select.is_some()
+                || self.trim.is_some()
+                || self.save.is_some())
+    }
+
+    /// Whether this invocation runs without a window (`--export`).
+    pub fn is_headless(&self) -> bool {
+        self.export.is_some() && self.capture.is_none()
+    }
 }
 
 /// Parse the process arguments.
-pub fn parse_args() -> Result<CaptureArgs, String> {
+pub fn parse_args() -> Result<Args, String> {
     parse_args_from(std::env::args_os().skip(1))
 }
 
-/// Parse an argument list: anything after `--capture <path>` belongs to the
-/// capture run. Invalid or missing values for the known flags are errors
-/// (they used to be ignored silently, which froze a default size).
-pub fn parse_args_from<I>(args: I) -> Result<CaptureArgs, String>
+fn next_value(argv: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<OsString, String> {
+    argv.next().ok_or_else(|| format!("{flag} needs a value"))
+}
+
+fn parse_time(raw: OsString, flag: &str) -> Result<f64, String> {
+    let spec = raw.to_string_lossy().into_owned();
+    let value: f64 = spec
+        .parse()
+        .map_err(|_| format!("{flag} is not a number: {spec:?}"))?;
+    if !(value.is_finite() && value >= 0.0) {
+        return Err(format!(
+            "{flag} needs a finite, non-negative time: {spec:?}"
+        ));
+    }
+    Ok(value)
+}
+
+/// Parse an argument list. Every argument is a flag; unknown flags and
+/// missing or invalid values are errors (they used to be ignored silently,
+/// which froze a default size).
+pub fn parse_args_from<I>(args: I) -> Result<Args, String>
 where
     I: IntoIterator<Item = OsString>,
 {
-    let mut parsed = CaptureArgs::default();
-    let mut argv = args.into_iter();
-    let mut after_capture = false;
+    let mut parsed = Args::default();
+    let mut argv = args.into_iter().peekable();
     while let Some(raw) = argv.next() {
         let arg = raw.to_string_lossy().into_owned();
-        if !after_capture {
-            if arg == "--capture" {
-                after_capture = true;
-                match argv.next() {
-                    Some(path) => parsed.path = Some(PathBuf::from(path)),
-                    None => return Err("--capture needs a path".to_string()),
-                }
-            }
-            continue;
-        }
         match arg.as_str() {
+            "--capture" => {
+                parsed.capture = Some(PathBuf::from(next_value(&mut argv, "--capture")?));
+            }
             "--size" => {
-                let value = argv
-                    .next()
-                    .ok_or_else(|| "--size needs a value like 1714x1021".to_string())?;
-                let spec = value.to_string_lossy().into_owned();
+                let spec = next_value(&mut argv, "--size")?
+                    .to_string_lossy()
+                    .into_owned();
                 let (w, h) = spec
                     .split_once('x')
                     .ok_or_else(|| format!("--size expects WxH, got {spec:?}"))?;
@@ -67,24 +151,11 @@ where
                 }
                 parsed.size = Some((w, h));
             }
-            "--at" => {
-                let value = argv
-                    .next()
-                    .ok_or_else(|| "--at needs a time in seconds".to_string())?;
-                let spec = value.to_string_lossy().into_owned();
-                let at: f64 = spec
-                    .parse()
-                    .map_err(|_| format!("--at is not a number: {spec:?}"))?;
-                if !(at.is_finite() && at >= 0.0) {
-                    return Err(format!("--at needs a finite, non-negative time: {spec:?}"));
-                }
-                parsed.at = Some(at);
-            }
+            "--at" => parsed.at = Some(parse_time(next_value(&mut argv, "--at")?, "--at")?),
             "--zoom" => {
-                let value = argv
-                    .next()
-                    .ok_or_else(|| "--zoom needs a number of seconds".to_string())?;
-                let spec = value.to_string_lossy().into_owned();
+                let spec = next_value(&mut argv, "--zoom")?
+                    .to_string_lossy()
+                    .into_owned();
                 let zoom: f64 = spec
                     .parse()
                     .map_err(|_| format!("--zoom is not a number: {spec:?}"))?;
@@ -93,23 +164,105 @@ where
                 }
                 parsed.zoom = Some(zoom);
             }
-            _ => {}
+            "--play" => parsed.play = true,
+            "--demo" => parsed.demo = true,
+            "--new" => parsed.new_project = true,
+            "--append" => parsed.append = true,
+            "--open" => parsed.open = Some(PathBuf::from(next_value(&mut argv, "--open")?)),
+            "--import" => parsed
+                .imports
+                .push(PathBuf::from(next_value(&mut argv, "--import")?)),
+            "--split" => {
+                parsed.split = Some(parse_time(next_value(&mut argv, "--split")?, "--split")?);
+            }
+            "--marker" => {
+                let spec = next_value(&mut argv, "--marker")?
+                    .to_string_lossy()
+                    .into_owned();
+                let (time, name) = spec
+                    .split_once(':')
+                    .ok_or_else(|| format!("--marker expects <sec>:<name>, got {spec:?}"))?;
+                let time: f64 = time
+                    .parse()
+                    .map_err(|_| format!("--marker time is not a number: {spec:?}"))?;
+                if !(time.is_finite() && time >= 0.0) {
+                    return Err(format!(
+                        "--marker needs a finite, non-negative time: {spec:?}"
+                    ));
+                }
+                parsed.markers.push((time, name.to_string()));
+            }
+            "--select" => {
+                let spec = next_value(&mut argv, "--select")?
+                    .to_string_lossy()
+                    .into_owned();
+                let index: usize = spec
+                    .parse()
+                    .map_err(|_| format!("--select expects a clip index, got {spec:?}"))?;
+                parsed.select = Some(index);
+            }
+            "--trim" => {
+                let spec = next_value(&mut argv, "--trim")?
+                    .to_string_lossy()
+                    .into_owned();
+                parsed.trim = Some(parse_trim(&spec)?);
+            }
+            "--save" => parsed.save = Some(PathBuf::from(next_value(&mut argv, "--save")?)),
+            "--export" => {
+                parsed.export = Some(PathBuf::from(next_value(&mut argv, "--export")?));
+            }
+            other => return Err(format!("unknown argument: {other:?}")),
         }
     }
+    if parsed.export.is_some() && parsed.capture.is_some() {
+        return Err("--export runs headless and cannot be combined with --capture".to_string());
+    }
+    if parsed.open.is_some() && parsed.new_project {
+        return Err("--open and --new are mutually exclusive".to_string());
+    }
     Ok(parsed)
+}
+
+fn parse_trim(spec: &str) -> Result<TrimSpec, String> {
+    let mut parts = spec.splitn(3, ':');
+    let clip_s = parts.next().unwrap_or_default();
+    let side = parts.next().unwrap_or_default();
+    let to_s = parts.next().unwrap_or_default();
+    if side.is_empty() || to_s.is_empty() {
+        return Err(format!(
+            "--trim expects <clip>:<head|tail>:<to>, got {spec:?}"
+        ));
+    }
+    let clip: usize = clip_s
+        .parse()
+        .map_err(|_| format!("--trim clip is not an index: {spec:?}"))?;
+    let edge = match side {
+        "head" => TrimSide::Head,
+        "tail" => TrimSide::Tail,
+        other => return Err(format!("--trim edge must be head or tail, got {other:?}")),
+    };
+    let to: f64 = to_s
+        .parse()
+        .map_err(|_| format!("--trim time is not a number: {spec:?}"))?;
+    if !(to.is_finite() && to >= 0.0) {
+        return Err(format!(
+            "--trim needs a finite, non-negative time: {spec:?}"
+        ));
+    }
+    Ok(TrimSpec { clip, edge, to })
 }
 
 /// The capture handed to the async task: the window task and the parsed CLI.
 #[cfg(feature = "evidence")]
 pub struct CaptureRun {
     pub opened: gpui::Task<gpui::Result<gpui::WindowHandle<crate::content::Workspace>>>,
-    pub args: CaptureArgs,
+    pub args: Args,
 }
 
-/// Stops the backend's decode thread before the process exits. `process::exit`
+/// Stops the backend's workers before the process exits. `process::exit`
 /// is kept because the capture must hand a meaningful exit code (0/1/3/4/5)
-/// back to the scripts, which `cx.quit()` cannot do; the worker is shut down
-/// first so it never outlives the process abruptly.
+/// back to the scripts, which `cx.quit()` cannot do; the backend is shut
+/// down first so no worker outlives the process abruptly.
 #[cfg(feature = "evidence")]
 fn exit_with(cx: &mut gpui::AsyncApp, code: i32) -> ! {
     cx.update(|cx| {
@@ -147,7 +300,7 @@ impl CaptureRun {
 
         // The display link does not run for an occluded window (locked
         // session), so frames are drawn by hand. The first decodes take a
-        // few seconds (filmstrips and waveforms over the demo files), so the
+        // few seconds (filmstrips and waveforms over the files), so the
         // loop polls until the backend reports ready and then a few frames
         // more, for at most ~90s.
         let mut last = None;
@@ -227,7 +380,7 @@ impl CaptureRun {
             eprintln!("editroom-app: no frame could be rendered");
             exit_with(cx, 1);
         };
-        let Some(path) = args.path else {
+        let Some(path) = args.capture else {
             eprintln!("editroom-app: --capture needs a path");
             exit_with(cx, 1);
         };
@@ -286,25 +439,91 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(
-            parsed.path.as_deref(),
+            parsed.capture.as_deref(),
             Some(std::path::Path::new("out.png"))
         );
         assert_eq!(parsed.size, Some((1714.0, 1021.0)));
         assert_eq!(parsed.at, Some(15.3));
         assert_eq!(parsed.zoom, Some(4.0));
+        assert!(!parsed.is_real_project());
     }
 
     #[test]
-    fn parse_args_without_capture_ignores_everything() {
-        let parsed = parse_args_from(args(&["--size", "bad", "--at", "x"])).unwrap();
-        assert_eq!(parsed, CaptureArgs::default());
+    fn parse_args_without_capture_parses_project_flags() {
+        let parsed = parse_args_from(args(&[
+            "--open",
+            "cut.room",
+            "--import",
+            "a.mp4",
+            "--import",
+            "b.m4a",
+            "--append",
+            "--select",
+            "1",
+            "--split",
+            "2.5",
+            "--marker",
+            "3:Intro",
+            "--trim",
+            "0:tail:1.5",
+            "--save",
+            "out.room",
+            "--export",
+            "out.mp4",
+        ]))
+        .unwrap();
+        assert_eq!(
+            parsed.open.as_deref(),
+            Some(std::path::Path::new("cut.room"))
+        );
+        assert_eq!(parsed.imports.len(), 2);
+        assert!(parsed.append);
+        assert_eq!(parsed.select, Some(1));
+        assert_eq!(parsed.split, Some(2.5));
+        assert_eq!(parsed.markers, vec![(3.0, "Intro".to_string())]);
+        assert_eq!(
+            parsed.trim,
+            Some(TrimSpec {
+                clip: 0,
+                edge: TrimSide::Tail,
+                to: 1.5
+            })
+        );
+        assert_eq!(
+            parsed.save.as_deref(),
+            Some(std::path::Path::new("out.room"))
+        );
+        assert_eq!(
+            parsed.export.as_deref(),
+            Some(std::path::Path::new("out.mp4"))
+        );
+        assert!(parsed.is_real_project());
+        assert!(parsed.is_headless());
+    }
+
+    #[test]
+    fn parse_args_accepts_demo_capture_and_play() {
+        let parsed = parse_args_from(args(&[
+            "--demo",
+            "--capture",
+            "a.png",
+            "--at",
+            "15",
+            "--play",
+        ]))
+        .unwrap();
+        assert!(parsed.demo);
+        assert!(parsed.play);
+        assert_eq!(
+            parsed.capture.as_deref(),
+            Some(std::path::Path::new("a.png"))
+        );
+        assert!(!parsed.is_real_project());
     }
 
     #[test]
     fn parse_args_rejects_missing_and_invalid_values() {
-        // --capture without a path.
         assert!(parse_args_from(args(&["--capture"])).is_err());
-        // --size that does not parse used to be dropped silently.
         assert!(parse_args_from(args(&["--capture", "a.png", "--size", "wide"])).is_err());
         assert!(parse_args_from(args(&["--capture", "a.png", "--size", "0x10"])).is_err());
         assert!(parse_args_from(args(&["--capture", "a.png", "--size"])).is_err());
@@ -312,5 +531,15 @@ mod tests {
         assert!(parse_args_from(args(&["--capture", "a.png", "--at", "-1"])).is_err());
         assert!(parse_args_from(args(&["--capture", "a.png", "--zoom", "0"])).is_err());
         assert!(parse_args_from(args(&["--capture", "a.png", "--zoom"])).is_err());
+        assert!(parse_args_from(args(&["--no-such-flag"])).is_err());
+        assert!(parse_args_from(args(&["--open"])).is_err());
+        assert!(parse_args_from(args(&["--open", "a.room", "--new"])).is_err());
+        assert!(parse_args_from(args(&["--marker", "12"])).is_err());
+        assert!(parse_args_from(args(&["--marker", "x:y"])).is_err());
+        assert!(parse_args_from(args(&["--trim", "0:middle:1"])).is_err());
+        assert!(parse_args_from(args(&["--trim", "0:head"])).is_err());
+        assert!(parse_args_from(args(&["--select", "x"])).is_err());
+        // --export is headless and cannot be paired with --capture.
+        assert!(parse_args_from(args(&["--export", "a.mp4", "--capture", "b.png"])).is_err());
     }
 }

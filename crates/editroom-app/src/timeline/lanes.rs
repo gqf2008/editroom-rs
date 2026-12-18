@@ -35,6 +35,8 @@ pub struct LanesContent {
     pub scroll_y: f32,
     pub playhead: f64,
     pub empty: bool,
+    /// A trim drag's previewed edge time (drawn as a snap-coloured line).
+    pub trim_preview: Option<f64>,
 }
 
 /// Draw everything; called from a canvas element (see `lanes_canvas`).
@@ -111,6 +113,17 @@ pub fn paint_lanes(
             quad_bounds(mx, top, 1.0, height),
             rgb(m.color).opacity(0.45),
         ));
+    }
+
+    // The trim drag's preview edge: a vertical snap-coloured line.
+    if let Some(t) = content.trim_preview {
+        let x = left + content.map.x(t).round();
+        if (left - 2.0..=left + width + 2.0).contains(&x) {
+            window.paint_quad(gpui::fill(
+                quad_bounds(x - 1.0, top, 2.0, height),
+                rgb(theme::SNAP),
+            ));
+        }
     }
 
     // Clips, in draw order (later tracks' clips over earlier ones is fine —
@@ -594,6 +607,7 @@ pub fn lanes_content(
         scroll_y: state.scroll_y,
         playhead,
         empty: timeline.clips.is_empty(),
+        trim_preview: state.trim_preview,
     }
 }
 
