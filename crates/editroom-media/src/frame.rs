@@ -60,7 +60,8 @@ impl BgraFrame {
                 if buffer.len() < needed {
                     buffer.resize(needed, 0);
                 }
-                buffer[..needed].fill(0);
+                // Every byte of [0, needed) is overwritten by the row copies
+                // below — no need to zero 33 MB of 4K buffer per frame.
                 if stride == row {
                     buffer[..needed].copy_from_slice(&src[..needed]);
                 } else {
@@ -70,7 +71,6 @@ impl BgraFrame {
                     }
                 }
                 buffer.truncate(needed);
-                buffer.shrink_to_fit();
                 BgraFrame {
                     width: w as u32,
                     height: h as u32,

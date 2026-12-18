@@ -25,8 +25,8 @@ const LATENESS_SAMPLES: usize = 4096;
 /// One decoded frame block in the audio mix loop (20 ms at 48 kHz).
 const AUDIO_BLOCK_FRAMES: usize = 960;
 /// Decode-ahead queue bounds: frames and bytes (a 4K BGRA frame is 33 MB).
-const VIDEO_QUEUE_MAX: usize = 8;
-const VIDEO_QUEUE_BYTES: usize = 256 * 1024 * 1024;
+const VIDEO_QUEUE_MAX: usize = 18;
+const VIDEO_QUEUE_BYTES: usize = 640 * 1024 * 1024;
 /// How far ahead of the clock the video decode horizon reaches.
 const VIDEO_DECODE_AHEAD_DEFAULT: Duration = Duration::from_millis(250);
 /// Prepare the next clip's decoder this long before the boundary.
@@ -865,8 +865,12 @@ pub(crate) fn video_loop(shared: Arc<EngineShared>) {
             .front()
             .map(|entry| entry.pts_us)
             .unwrap_or(now_us);
+        // The wait must be shorter than a frame slot: this same thread
+        // publishes, so a long wait would throttle the display rate to the
+        // wake rate. 5 ms keeps well under a 16.7 ms slot at negligible
+        // CPU cost.
         let wait = Duration::from_micros(next_due.saturating_sub(now_us))
-            .min(Duration::from_millis(20))
+            .min(Duration::from_millis(5))
             .max(Duration::from_millis(1));
         if shared.shutdown.load(Ordering::SeqCst) {
             break;

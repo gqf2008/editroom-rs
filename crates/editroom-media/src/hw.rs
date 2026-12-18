@@ -160,6 +160,13 @@ pub(crate) fn hw_frame_to_software(hw_frame: &Video) -> Result<Video, crate::err
                 "av_hwframe_transfer_data failed ({status})"
             )));
         }
+        // The transfer moves pixels but not timestamps: carry pts over so
+        // seeking and scheduling keep working on the readback frames.
+        // SAFETY: both frames are live AVFrames; scalar field copies only.
+        let hw = *hw_frame.as_ptr();
+        (*sw).pts = hw.pts;
+        (*sw).best_effort_timestamp = hw.best_effort_timestamp;
+        (*sw).duration = hw.duration;
         Ok(Video::wrap(sw))
     }
 }

@@ -162,18 +162,13 @@ impl VideoDecoder {
             .decoder()
             .video()
             .map_err(|error| Error::Decode(format!("opening decoder: {error}")))?;
+        // `sw_pix_fmt != NONE` means the hwaccel engaged during open.
+        // NONE is not final: several decoders only call `get_format` with
+        // the first frame; the convert path settles it there.
         let hw_engaged = hw_device
             .as_ref()
-            .map(|_| crate::hw::hwaccel_engaged(&decoder));
-        if hw_engaged == Some(false) {
-            // `get_format` already ran at open and declined hardware for
-            // this input: report the fallback now, not at the first frame.
-            fallback_reason = Some(
-                "VideoToolbox was requested but the decoder offers no hardware \
-                 pixel format for this input; decoding in software"
-                    .to_owned(),
-            );
-        }
+            .map(|_| crate::hw::hwaccel_engaged(&decoder))
+            .filter(|engaged| *engaged);
         // Hardware readback frames often lose the per-frame colour tags;
         // keep the stream-level description as the fallback.
         let stream_space = decoder.color_space();
@@ -507,7 +502,16 @@ impl VideoDecoder {
             self.scaler_key = key;
         }
 
-        self.scratch = ffmpeg::frame::Video::empty();
+        // Reuse the scratch frame across frames of the same output
+        // description: re-allocating a 4K BGRA buffer per frame costs more
+        // than the conversion itself. `run` re-allocates only when the
+        // stored output no longer matches the scaler.
+        if self.scratch.format() != out_pixel_of(&self.scaler_key)
+            || self.scratch.width() != out_width
+            || self.scratch.height() != out_height
+        {
+            self.scratch = ffmpeg::frame::Video::empty();
+        }
         self.scaler
             .as_mut()
             .expect("scaler was just ensured")
@@ -537,6 +541,13 @@ impl VideoDecoder {
         };
         Ok(packed)
     }
+}
+
+/// The pixel format the current scaler writes (BGRA in practice); used to
+/// decide whether the scratch frame can be reused.
+fn out_pixel_of(key: &ScalerKey) -> Pixel {
+    let _ = key;
+    Pixel::BGRA
 }
 
 /// Tells swscale which YUV matrix and range the frames use. swscale defaults
