@@ -480,11 +480,20 @@ pub struct EditorBackend {
     preview_image: Option<(u64, u64, std::sync::Arc<RenderImage>)>,
     preview_failed: Option<(u64, u64, String)>,
     preview_error: Option<String>,
-    /// Whether the current project needs the compositor for the viewer.
+    /// Whether the current project needs the compositor for the viewer,
+    /// cached for the revision it was computed at (the check is O(n²)).
     composed_mode: bool,
+    composed_revision: Option<u64>,
     search: crate::view_model::SearchView,
     search_query: String,
-    search_revision: Option<u64>,
+    /// The library signature the cached search index was built from:
+    /// (asset id, name, url, kind, duration bits).
+    search_library_key: Vec<(AssetId, String, String, String, u64)>,
+    /// asset id string -> (view id, display name) for hit mapping.
+    search_meta: Vec<(String, u64, String)>,
+    search_index: Option<editroom_analysis::SearchIndex>,
+    /// Cached whisper provider status: (transcript_status, available).
+    search_transcript: Option<(String, bool)>,
     magic: crate::view_model::MagicView,
     magic_plan: Option<editroom_magic::MagicPlan>,
     composed_export: Option<crate::backend::export_composed::ComposedExportJob>,
@@ -523,9 +532,13 @@ impl EditorBackend {
             preview_failed: None,
             preview_error: None,
             composed_mode: false,
+            composed_revision: None,
             search: crate::view_model::SearchView::default(),
             search_query: String::new(),
-            search_revision: None,
+            search_library_key: Vec::new(),
+            search_meta: Vec::new(),
+            search_index: None,
+            search_transcript: None,
             magic: crate::view_model::MagicView::default(),
             magic_plan: None,
             composed_export: None,
@@ -543,8 +556,12 @@ impl EditorBackend {
         self.preview_failed = None;
         self.preview_error = None;
         self.composed_mode = false;
+        self.composed_revision = None;
         self.search = crate::view_model::SearchView::default();
-        self.search_revision = None;
+        self.search_library_key.clear();
+        self.search_meta.clear();
+        self.search_index = None;
+        self.search_transcript = None;
         self.magic = crate::view_model::MagicView::default();
         self.magic_plan = None;
         if let Some(job) = self.composed_export.take() {
@@ -1568,10 +1585,7 @@ impl Backend for EditorBackend {
     }
 
     fn set_search(&mut self, query: &str) {
-        if self.search_query != query {
-            self.search_query = query.to_string();
-            self.search_revision = None;
-        }
+        self.search_query = query.to_string();
     }
 
     fn magic_plan(&mut self, prompt: &str) -> Result<(), String> {
@@ -2152,6 +2166,278 @@ mod tests {
         assert!(!view.library[0].offline, "the offline flag is refreshed");
         assert!(view.timeline.clips.iter().all(|clip| !clip.offline));
         backend.shutdown();
+    }
+
+    struct Fixture {
+        backend: EditorBackend,
+        a: EditorClipId,
+        b: EditorClipId,
+        c: EditorClipId,
+        audio_clip: EditorClipId,
+        video_track: TrackId,
+        audio_track: TrackId,
+    }
+
+    /// Three video clips on V1 (A 0..2, B 2..4 touching, C 4.5..6) and a
+    /// linked audio twin for A on A1, in a scratch `.room` file.
+    fn fixture(name: &str) -> Fixture {
+        use editroom_project::{Clip, ClipKind as PC, MediaAsset, MediaKind, Project, TrackKind};
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-app-tests").join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let room = dir.join("fixture.room");
+        let mut project = Project::new(1920, 1080, 30.0);
+        let video_track = project
+            .video_tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Video)
+            .expect("video track")
+            .id;
+        let audio_track = project
+            .audio_tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        let mut asset = |n: &str, kind: MediaKind, duration: f64| {
+            let asset = MediaAsset {
+                id: editroom_project::Marker::new(0.0, "").id,
+                path: dir
+                    .join(format!(
+                        "{n}.{}",
+                        if kind == MediaKind::Audio {
+                            "wav"
+                        } else {
+                            "mp4"
+                        }
+                    ))
+                    .display()
+                    .to_string(),
+                relative_path: None,
+                playable_path: None,
+                name: n.into(),
+                kind,
+                duration,
+                width: if kind == MediaKind::Audio { 0 } else { 640 },
+                height: if kind == MediaKind::Audio { 0 } else { 360 },
+                fps: if kind == MediaKind::Audio { 0.0 } else { 30.0 },
+                has_audio: kind == MediaKind::Audio,
+                bookmark: None,
+                other: Default::default(),
+            };
+            project.assets.push(asset.clone());
+            asset.id
+        };
+        let va = asset("a", MediaKind::Video, 10.0);
+        let vb = asset("b", MediaKind::Video, 10.0);
+        let vc = asset("c", MediaKind::Video, 10.0);
+        let au = asset("a-sound", MediaKind::Audio, 10.0);
+        let link = editroom_project::Marker::new(0.0, "").id;
+        let a = editroom_project::Marker::new(0.0, "").id;
+        let b = editroom_project::Marker::new(0.0, "").id;
+        let c = editroom_project::Marker::new(0.0, "").id;
+        let audio_clip = editroom_project::Marker::new(0.0, "").id;
+        let make = |id, track_id, kind, asset_id, start: f64, duration: f64| Clip {
+            id,
+            track_id,
+            kind,
+            asset_id: Some(asset_id),
+            start,
+            duration,
+            link_id: None,
+            ..Clip::default()
+        };
+        project.clips.push(Clip {
+            link_id: Some(link),
+            ..make(a, video_track, PC::Video, va, 0.0, 2.0)
+        });
+        project
+            .clips
+            .push(make(b, video_track, PC::Video, vb, 2.0, 2.0));
+        project
+            .clips
+            .push(make(c, video_track, PC::Video, vc, 4.5, 1.5));
+        project.clips.push(Clip {
+            link_id: Some(link),
+            ..make(audio_clip, audio_track, PC::Audio, au, 0.0, 2.0)
+        });
+        project.save(&room).expect("save fixture room");
+        let editor = Editor::open(&room).expect("open fixture room");
+        let mut backend = EditorBackend::new(editor);
+        let _ = backend.snapshot();
+        Fixture {
+            backend,
+            a,
+            b,
+            c,
+            audio_clip,
+            video_track,
+            audio_track,
+        }
+    }
+
+    #[test]
+    fn sticky_trim_moves_the_following_clip_and_undoes_in_one_step() {
+        let mut f = fixture("sticky-trim");
+        // The drag's previewed tail edge is 1.75 s (from 2.0): the sticky
+        // delta is -0.25 s. The following touching clip B rides along.
+        let delta = 1.75 - 2.0;
+        let applied = f
+            .backend
+            .sticky_trim(&[f.a], Edge::Tail, delta)
+            .expect("sticky trim applies");
+        assert!((applied - (-0.25)).abs() < 1e-9);
+        let project = f.backend.editor.as_ref().unwrap().project();
+        let a = project.clip(f.a).unwrap();
+        assert!((a.duration - 1.75).abs() < 1e-9, "grabbed clip trimmed");
+        let b = project.clip(f.b).unwrap();
+        assert!(
+            (b.start - 1.75).abs() < 1e-9,
+            "the following touching clip is carried: start={}",
+            b.start
+        );
+        assert!((b.duration - 2.0).abs() < 1e-9, "carried clip keeps length");
+        let c = project.clip(f.c).unwrap();
+        assert!((c.start - 4.5).abs() < 1e-9, "non-touching clip stays put");
+        let audio = project.clip(f.audio_clip).unwrap();
+        assert!((audio.duration - 1.75).abs() < 1e-9, "linked audio follows");
+        // One undo step restores both clips.
+        assert!(f.backend.editor.as_mut().unwrap().undo(), "one undo step");
+        let project = f.backend.editor.as_ref().unwrap().project();
+        assert!((project.clip(f.a).unwrap().duration - 2.0).abs() < 1e-9);
+        assert!((project.clip(f.b).unwrap().start - 2.0).abs() < 1e-9);
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn move_plan_snaps_clamps_and_commits_with_undo() {
+        let mut f = fixture("move-plan");
+        // No snapping: raw delta passes through, view ids identify the moved
+        // clip, and the commit moves it by exactly that delta.
+        let (delta, snap, view_ids) = f.backend.plan_move(&[f.c], 0.5, 100.0, false);
+        assert!((delta - 0.5).abs() < 1e-9);
+        assert!(snap.is_none());
+        assert!(!view_ids.is_empty());
+        f.backend.move_clips(&[f.c], delta).expect("move");
+        let project = f.backend.editor.as_ref().unwrap().project();
+        assert!((project.clip(f.c).unwrap().start - 5.0).abs() < 1e-9);
+        // Clamping at zero: moving A left past the timeline start is refused
+        // as a negative delta space (A is at 0).
+        let (clamped, _, _) = f.backend.plan_move(&[f.a], -5.0, 100.0, false);
+        assert_eq!(clamped, 0.0);
+        // Snapping: C now starts at 5.0 (end 6.5); moving it -2.48 puts its
+        // end at 4.02, 0.02 s from B's end at 4.0 (within 8 px at 100 px/s
+        // = 0.08 s), so it snaps to B's end (delta -2.5).
+        let (snapped, snap_to, _) = f.backend.plan_move(&[f.c], -2.48, 100.0, true);
+        assert!((snapped - (-2.5)).abs() < 1e-9, "delta {snapped}");
+        assert!((snap_to.unwrap() - 4.0).abs() < 1e-6);
+        // Undo the move commit (one step).
+        assert!(f.backend.editor.as_mut().unwrap().undo());
+        let project = f.backend.editor.as_ref().unwrap().project();
+        assert!((project.clip(f.c).unwrap().start - 4.5).abs() < 1e-9);
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn inspector_actions_edit_the_model_in_one_step_and_target_the_right_clip_and_track() {
+        use crate::actions::{GradeField, InspectorAction, TrackSwitchView};
+        let mut f = fixture("inspector-apply");
+        let view_a = f.backend.ids.view_by_clip[&f.a];
+        let view_b = f.backend.ids.view_by_clip[&f.b];
+
+        // Grade: exposure on the selected video clip, one undo step.
+        f.backend.set_selection(vec![f.a]);
+        let _ = f.backend.snapshot();
+        f.backend
+            .inspector_apply(&InspectorAction::Grade {
+                field: GradeField::Exposure,
+                value: 0.75,
+            })
+            .expect("grade");
+        let project = f.backend.editor.as_ref().unwrap().project();
+        assert!((project.clip(f.a).unwrap().grade.as_ref().unwrap().exposure - 0.75).abs() < 1e-9);
+        assert!(f.backend.editor.as_mut().unwrap().undo(), "grade undo");
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .clip(f.a)
+                .unwrap()
+                .grade
+                .is_none()
+        );
+
+        // Transition actions target the clip named by the action
+        // (`TransitionDetail.clip_id`), not whatever re-resolution would
+        // pick from the selection/playhead (here: selection is C, playhead 0).
+        f.backend.set_selection(vec![f.c]);
+        f.backend.playhead = 0.0;
+        f.backend
+            .inspector_apply(&InspectorAction::SetTransitionDuration {
+                clip: view_b,
+                duration: 1.25,
+            })
+            .expect("transition duration");
+        f.backend
+            .inspector_apply(&InspectorAction::SetTransitionKind {
+                clip: view_b,
+                kind: "wipe".into(),
+            })
+            .expect("transition kind");
+        let project = f.backend.editor.as_ref().unwrap().project();
+        let tr = project
+            .clip(f.b)
+            .unwrap()
+            .transition_in
+            .clone()
+            .expect("transition");
+        assert!((tr.duration - 1.25).abs() < 1e-9);
+        assert_eq!(tr.kind, editroom_project::TransitionKind::Wipe);
+        assert!(project.clip(f.c).unwrap().transition_in.is_none());
+
+        // AUDIO MUTE acts on the audio target's track (the linked twin on
+        // A1), not on the picture clip's video track.
+        f.backend.set_selection(vec![f.a]);
+        let _ = f.backend.snapshot();
+        f.backend
+            .inspector_apply(&InspectorAction::TrackSwitch {
+                switch: TrackSwitchView::Muted,
+                on: true,
+                audio: true,
+            })
+            .expect("audio mute");
+        let project = f.backend.editor.as_ref().unwrap().project();
+        assert!(
+            project
+                .audio_tracks
+                .iter()
+                .find(|t| t.id == f.audio_track)
+                .unwrap()
+                .muted
+        );
+        assert!(
+            !project
+                .video_tracks
+                .iter()
+                .find(|t| t.id == f.video_track)
+                .unwrap()
+                .muted,
+            "the video track is not muted by the AUDIO section"
+        );
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("detail");
+        assert!(detail.track_muted, "detail shows the audio track's mute");
+        assert!(
+            detail.track_is_audio,
+            "audio controls point at the audio track"
+        );
+        let _ = view_a;
+        f.backend.shutdown();
     }
 
     #[test]

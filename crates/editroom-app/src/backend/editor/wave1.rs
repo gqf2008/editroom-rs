@@ -259,7 +259,13 @@ pub(super) fn inspector_detail(
     let audio = audio_target(editor, clip);
     let video = video_target(editor, clip);
     let audio_eq = audio.and_then(|c| c.eq.clone());
-    let track_row = timeline.tracks.get(track_index);
+    // The MUTE / SOLO / LOCK controls live in the AUDIO section: they act on
+    // the audio target's track (the selected audio clip or the linked twin),
+    // not on the primary picture clip's (video) track.
+    let control_track_index = audio
+        .and_then(|c| timeline.tracks.iter().position(|t| t.id == c.track_id))
+        .unwrap_or(track_index);
+    let track_row = timeline.tracks.get(control_track_index);
     let levels = audio.and_then(|c| editor.audio_levels(c.id));
 
     let mut notes: Vec<String> = Vec::new();
@@ -410,11 +416,23 @@ pub(super) fn command_title(
 pub(super) fn composed_preview(
     backend: &mut EditorBackend,
 ) -> Option<(Option<Arc<RenderImage>>, bool)> {
-    let composed = backend
-        .editor
-        .as_ref()
-        .map(|editor| project_needs_compositing(editor.project()))
-        .unwrap_or(false);
+    // `project_needs_compositing` scans the clips pairwise; compute it once
+    // per editor revision rather than on every 30 Hz refresh.
+    let revision_hint = backend.editor.as_ref().map(|editor| editor.revision());
+    let composed = match (revision_hint, backend.composed_revision) {
+        (Some(rev), Some(cached_rev)) if rev == cached_rev => backend.composed_mode,
+        (Some(rev), _) => {
+            let fresh = backend
+                .editor
+                .as_ref()
+                .map(|editor| project_needs_compositing(editor.project()))
+                .unwrap_or(false);
+            backend.composed_mode = fresh;
+            backend.composed_revision = Some(rev);
+            fresh
+        }
+        (None, _) => false,
+    };
     backend.composed_mode = composed;
     if !composed {
         if let Some(mut worker) = backend.preview.take() {
@@ -577,21 +595,6 @@ fn resolve_gradable(editor: &Editor, selection: &[ProjectClipId]) -> Option<Proj
         .map(|clip| clip.id)
 }
 
-fn resolve_transition_target(
-    selection: &[ProjectClipId],
-    playhead: f64,
-    editor: &Editor,
-) -> Option<ProjectClipId> {
-    let clip = primary_clip(selection, editor)?;
-    if clip.transition_in.is_some() {
-        return Some(clip.id);
-    }
-    if let Some(target) = editor.project().dissolve_target(playhead, selection) {
-        return Some(target);
-    }
-    Some(clip.id)
-}
-
 /// Applies one inspector action through the Editor's public API.
 pub(super) fn inspector_apply(
     backend: &mut EditorBackend,
@@ -601,12 +604,19 @@ pub(super) fn inspector_apply(
         editor,
         selection,
         playhead,
+        ids,
         ..
     } = backend;
     let playhead = *playhead;
     let editor = editor
         .as_mut()
         .ok_or_else(|| "no project is open".to_string())?;
+    let transition_target = |clip: u64| -> Result<ProjectClipId, String> {
+        ids.clip_by_view
+            .get(&clip)
+            .copied()
+            .ok_or_else(|| "the transition clip is no longer in the document".to_string())
+    };
     match action {
         InspectorAction::Grade { field, value } => {
             let clip_id = resolve_gradable(editor, selection)
@@ -706,9 +716,8 @@ pub(super) fn inspector_apply(
                 format!("Grade pasted onto {count} clip(s)")
             })
         }
-        InspectorAction::SetTransitionKind(kind) => {
-            let target = resolve_transition_target(selection, playhead, editor)
-                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+        InspectorAction::SetTransitionKind { clip, kind } => {
+            let target = transition_target(*clip)?;
             let kind = parse_transition_kind(kind)
                 .ok_or_else(|| format!("unknown transition kind {kind:?}"))?;
             let mut transition = editor
@@ -722,9 +731,8 @@ pub(super) fn inspector_apply(
                 &format!("Transition: {}", kind.label()),
             )
         }
-        InspectorAction::SetTransitionDuration(duration) => {
-            let target = resolve_transition_target(selection, playhead, editor)
-                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+        InspectorAction::SetTransitionDuration { clip, duration } => {
+            let target = transition_target(*clip)?;
             let mut transition = editor
                 .project()
                 .clip(target)
@@ -736,9 +744,8 @@ pub(super) fn inspector_apply(
                 &format!("Transition {:.2}s", duration.clamp(0.05, 10.0)),
             )
         }
-        InspectorAction::SetTransitionDirection(direction) => {
-            let target = resolve_transition_target(selection, playhead, editor)
-                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+        InspectorAction::SetTransitionDirection { clip, direction } => {
+            let target = transition_target(*clip)?;
             let mut transition = editor
                 .project()
                 .clip(target)
@@ -753,9 +760,8 @@ pub(super) fn inspector_apply(
                 &format!("Wipe direction: {direction}"),
             )
         }
-        InspectorAction::SetTransitionSoftness(softness) => {
-            let target = resolve_transition_target(selection, playhead, editor)
-                .ok_or_else(|| "select a clip to set a transition".to_string())?;
+        InspectorAction::SetTransitionSoftness { clip, softness } => {
+            let target = transition_target(*clip)?;
             let mut transition = editor
                 .project()
                 .clip(target)
@@ -770,9 +776,8 @@ pub(super) fn inspector_apply(
                 &format!("Wipe softness {:.0}%", softness.clamp(0.0, 0.95) * 100.0),
             )
         }
-        InspectorAction::RemoveTransition => {
-            let target = resolve_transition_target(selection, playhead, editor)
-                .ok_or_else(|| "select a clip with a transition".to_string())?;
+        InspectorAction::RemoveTransition { clip } => {
+            let target = transition_target(*clip)?;
             finish_edit(editor.remove_transition(target), "Transition removed")
         }
         InspectorAction::AddDissolve => {
@@ -911,10 +916,16 @@ pub(super) fn inspector_apply(
             let label = if next.on { "EQ on" } else { "EQ off" };
             finish_edit(editor.set_eq(id, Some(next)), label)
         }
-        InspectorAction::TrackSwitch { switch, on } => {
+        InspectorAction::TrackSwitch { switch, on, audio } => {
             let clip = primary_clip(selection, editor)
                 .ok_or_else(|| "select a clip to change its track".to_string())?;
-            let track = clip.track_id;
+            let track = if *audio {
+                audio_target(editor, clip)
+                    .ok_or_else(|| "this clip has no audio track".to_string())?
+                    .track_id
+            } else {
+                clip.track_id
+            };
             let sw = match switch {
                 TrackSwitchView::Hidden => editroom_editor::TrackSwitch::Hidden,
                 TrackSwitchView::Muted => editroom_editor::TrackSwitch::Muted,
@@ -943,60 +954,98 @@ fn clamp_disc(x: f64, y: f64) -> (f64, f64) {
 
 // ---- content search & transcripts -----------------------------------------
 
-/// Rebuilds the search view for `backend.search_query` when the query or the
-/// project changed.
+/// Rebuilds the search view for `backend.search_query`. The SearchIndex and
+/// its cached transcripts are built only when the library's asset signature
+/// changes (not on every edit revision); queries always reuse that index.
 pub(super) fn refresh_search(
     backend: &mut EditorBackend,
     items: &[(ProjectClipId, String, String, MediaKind, f64)],
-    revision: u64,
+    _revision: u64,
 ) {
     let query = backend.search_query.clone();
-    if backend.search_revision == Some(revision) && backend.search.query == query {
+    let key: Vec<(ProjectClipId, String, String, String, u64)> = items
+        .iter()
+        .map(|(id, name, url, kind, duration)| {
+            (
+                *id,
+                name.clone(),
+                url.clone(),
+                format!("{kind:?}"),
+                duration.to_bits(),
+            )
+        })
+        .collect();
+    let library_changed = backend.search_library_key != key || backend.search_index.is_none();
+    if library_changed {
+        let provider = WhisperCli::discover();
+        let status = editroom_analysis::Provider::status(&provider);
+        let transcript_status = if status.available {
+            "whisper CLI available; cached transcripts are searched".to_string()
+        } else {
+            status
+                .reason
+                .clone()
+                .unwrap_or_else(|| "whisper CLI unavailable".to_string())
+        };
+        backend.search_transcript = Some((transcript_status, status.available));
+        let tagger = ProviderStatus::unavailable(
+            "local-tagger",
+            "no local tag model configured (models are not bundled); searching names, metadata and cached transcripts (degraded)",
+        );
+        let store = TranscriptStore::with_default_dir();
+        let mut meta: Vec<(String, u64, String)> = Vec::with_capacity(items.len());
+        let mut entries = Vec::with_capacity(items.len());
+        for (asset_id, name, url, kind, duration) in items {
+            let path = std::path::PathBuf::from(url);
+            let request = TranscriptRequest::new(&path);
+            let transcript = store.cached(&provider, &request);
+            let view_id = backend.ids.asset_view_id(*asset_id);
+            let id_string = asset_id.to_string();
+            meta.push((id_string.clone(), view_id, name.clone()));
+            entries.push(SearchEntry {
+                asset_id: id_string,
+                path,
+                name: name.clone(),
+                duration: *duration,
+                tags: None,
+                transcript,
+                metadata_keywords: vec![format!("{kind:?}").to_lowercase()],
+            });
+        }
+        backend.search_index = Some(SearchIndex::new(entries, tagger));
+        backend.search_meta = meta;
+        backend.search_library_key = key;
+    } else if backend.search.query == query {
         return;
     }
-    backend.search_revision = Some(revision);
-    let provider = WhisperCli::discover();
-    let status = editroom_analysis::Provider::status(&provider);
-    let transcript_available = status.available;
-    let transcript_status = if status.available {
-        "whisper CLI available; cached transcripts are searched".to_string()
-    } else {
-        status
-            .reason
-            .clone()
-            .unwrap_or_else(|| "whisper CLI unavailable".to_string())
-    };
-    let tagger = ProviderStatus::unavailable(
-        "local-tagger",
-        "no local tag model configured (models are not bundled); searching names, metadata and cached transcripts (degraded)",
-    );
-    let store = TranscriptStore::with_default_dir();
-    let mut view_ids: HashMap<String, u64> = HashMap::new();
-    let mut entries = Vec::new();
-    for (asset_id, name, url, kind, duration) in items {
-        let path = std::path::PathBuf::from(url);
-        let request = TranscriptRequest::new(&path);
-        let transcript = store.cached(&provider, &request);
-        view_ids.insert(asset_id.to_string(), backend.ids.asset_view_id(*asset_id));
-        entries.push(SearchEntry {
-            asset_id: asset_id.to_string(),
-            path,
-            name: name.clone(),
-            duration: *duration,
-            tags: None,
-            transcript,
-            metadata_keywords: vec![format!("{kind:?}").to_lowercase()],
-        });
-    }
-    let index = SearchIndex::new(entries, tagger);
-    let response: SearchResponse = index.query(
-        &query,
-        &SearchOptions {
-            typing: true,
-            range: None,
-            limit: Some(50),
+    let (transcript_status, transcript_available) = backend
+        .search_transcript
+        .clone()
+        .unwrap_or_else(|| ("whisper CLI status unknown".to_string(), false));
+    let response: SearchResponse = match &backend.search_index {
+        Some(index) => index.query(
+            &query,
+            &SearchOptions {
+                typing: true,
+                range: None,
+                limit: Some(50),
+            },
+        ),
+        None => SearchResponse {
+            query: query.clone(),
+            results: Vec::new(),
+            degraded: true,
+            reason: Some("no search index".to_string()),
+            searched_tags: false,
+            searched_transcript: false,
+            searched_metadata: false,
         },
-    );
+    };
+    let meta: HashMap<&str, &(String, u64, String)> = backend
+        .search_meta
+        .iter()
+        .map(|entry| (entry.0.as_str(), entry))
+        .collect();
     let hits: Vec<SearchHitView> = response
         .results
         .into_iter()
@@ -1016,38 +1065,25 @@ pub(super) fn refresh_search(
                     MatchSource::Metadata => "metadata",
                 })
                 .collect();
+            let (asset_view_id, display_name) = meta
+                .get(hit.asset_id.as_str())
+                .map(|(_, view_id, name)| (Some(*view_id), name.clone()))
+                .unwrap_or_else(|| {
+                    (
+                        None,
+                        hit.path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                    )
+                });
             SearchHitView {
-                asset_id: view_ids.get(&hit.asset_id).copied(),
-                name: hit
-                    .path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                asset_id: asset_view_id,
+                name: display_name,
                 score: hit.score,
                 sources,
                 snippet,
             }
-        })
-        .collect();
-    // Prefer the library display name over the file name on hits.
-    let names: HashMap<u64, String> = items
-        .iter()
-        .map(|(id, name, _, _, _)| {
-            (
-                backend.ids.view_by_asset.get(id).copied().unwrap_or(0),
-                name.clone(),
-            )
-        })
-        .collect();
-    let hits = hits
-        .into_iter()
-        .map(|mut hit| {
-            if let Some(id) = hit.asset_id
-                && let Some(name) = names.get(&id)
-            {
-                hit.name = name.clone();
-            }
-            hit
         })
         .collect();
     backend.search = SearchView {

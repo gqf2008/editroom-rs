@@ -101,6 +101,16 @@ key cmd-z
 assert clip_count=3
 key shift-cmd-z
 assert clip_count=4
+# sticky trim: dragging clip 1's tail 0.2 s left (5.0 -> 4.8) carries the
+# touching following clip (clip 3, v2b) to 4.8; undo restores both.
+command sticky
+drag-edge 1 tail 4.8
+assert clips.1.duration=0.3
+assert clips.3.start=4.8
+key cmd-z
+assert clips.1.duration=0.5
+assert clips.3.start=5
+command sticky
 select 0
 seek 1
 shot 03_before_grade
@@ -150,6 +160,15 @@ assert grade.exposure=0.8
 assert clips.3.transition=dissolve
 assert marker_count=1
 shot 08_final
+# in/out range export (1..3 s): the range path must re-encode (not copy).
+seek 1
+command setIn
+seek 3
+command setOut
+export-set range inout
+export $work/out_range.mp4
+assert export.state=done
+assert-exists $work/out_range.mp4
 SCRIPT
 
 # 4. Run the app with the script.
@@ -242,6 +261,40 @@ else
       echo "e2e-p2 FAIL: loudness $loud LUFS is not near the -14 LUFS target"
       fail=1
     fi
+  fi
+fi
+
+# 5b. Verify the in/out range export: 1..3 s → ~2 s, same vertical shape and
+# audio stream (range mux re-encodes instead of stream-copying).
+range_video="$work/out_range.mp4"
+{
+  echo
+  echo "## range export (in=1s out=3s)"
+  ls -l "$range_video" 2>&1
+  "$ffprobe_bin" -v error -show_entries format=duration,size \
+    -show_entries stream=index,codec_type,codec_name,width,height \
+    -of default=nw=1 "$range_video" 2>&1
+} >> "$log"
+if [ ! -f "$range_video" ]; then
+  echo "e2e-p2 FAIL: $range_video missing"
+  fail=1
+else
+  range_dur="$("$ffprobe_bin" -v error -show_entries format=duration -of csv=p=0 "$range_video" 2>/dev/null)"
+  range_dims="$("$ffprobe_bin" -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$range_video" 2>/dev/null)"
+  range_audio="$("$ffprobe_bin" -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$range_video" 2>/dev/null)"
+  echo "range export: duration=$range_dur dims=$range_dims audio=$range_audio" >> "$log"
+  ok_range="$(python3 -c "import sys; d=float('${range_dur:-0}'); print(1 if 1.7 <= d <= 2.3 else 0)" 2>/dev/null || echo 0)"
+  if [ "$ok_range" != "1" ]; then
+    echo "e2e-p2 FAIL: range export duration $range_dur is not ~2.0s (in=1 out=3)"
+    fail=1
+  fi
+  if [ "$range_dims" != "1080,1920" ]; then
+    echo "e2e-p2 FAIL: range export dims expected 1080,1920 got $range_dims"
+    fail=1
+  fi
+  if [ -z "$range_audio" ]; then
+    echo "e2e-p2 FAIL: range export has no audio stream"
+    fail=1
   fi
 fi
 

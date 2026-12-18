@@ -93,10 +93,14 @@ pub fn slider_action_value(action: SliderAction, ratio: f64) -> InspectorAction 
                 value: lo + ratio * (hi - lo),
             }
         }
-        SliderAction::TransitionDuration => {
-            InspectorAction::SetTransitionDuration(0.1 + ratio * 2.9)
-        }
-        SliderAction::TransitionSoftness => InspectorAction::SetTransitionSoftness(ratio * 0.95),
+        SliderAction::TransitionDuration(clip) => InspectorAction::SetTransitionDuration {
+            clip,
+            duration: 0.1 + ratio * 2.9,
+        },
+        SliderAction::TransitionSoftness(clip) => InspectorAction::SetTransitionSoftness {
+            clip,
+            softness: ratio * 0.95,
+        },
         SliderAction::Speed => InspectorAction::SetSpeed(0.25 * 16.0_f64.powf(ratio)),
         SliderAction::RampStartSpeed => InspectorAction::SetRamp {
             on: true,
@@ -144,12 +148,12 @@ fn slider_ratio(action: SliderAction, detail: &InspectorDetail) -> f64 {
             };
             ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
         }
-        SliderAction::TransitionDuration => detail
+        SliderAction::TransitionDuration(_) => detail
             .transition
             .as_ref()
             .map(|t| ((t.duration - 0.1) / 2.9).clamp(0.0, 1.0))
             .unwrap_or(0.14),
-        SliderAction::TransitionSoftness => detail
+        SliderAction::TransitionSoftness(_) => detail
             .transition
             .as_ref()
             .map(|t| (t.softness.unwrap_or(0.0) / 0.95).clamp(0.0, 1.0))
@@ -197,8 +201,8 @@ fn slider_value_text(action: SliderAction, ratio: f64, detail: &InspectorDetail)
                 _ => format!("{value:+.0}"),
             }
         }
-        SliderAction::TransitionDuration => format!("{:.2}s", 0.1 + ratio * 2.9),
-        SliderAction::TransitionSoftness => format!("{:.0}%", ratio * 95.0),
+        SliderAction::TransitionDuration(_) => format!("{:.2}s", 0.1 + ratio * 2.9),
+        SliderAction::TransitionSoftness(_) => format!("{:.0}%", ratio * 95.0),
         SliderAction::Speed => format!("{:.2}×", 0.25 * 16.0_f64.powf(ratio)),
         SliderAction::RampStartSpeed => format!("{:.2}×", 0.25 * 16.0_f64.powf(ratio)),
         SliderAction::RampEndSpeed => format!("{:.2}×", 0.25 * 16.0_f64.powf(ratio)),
@@ -557,7 +561,7 @@ fn interactive_body(
                 Icon::Curve,
                 "Duration",
                 "transition-duration",
-                SliderAction::TransitionDuration,
+                SliderAction::TransitionDuration(tr.clip_id),
                 d,
                 ui,
                 cx,
@@ -567,9 +571,11 @@ fn interactive_body(
                 .child(cycle_row(
                     "Direction",
                     wipe_dir_label(tr.direction.as_deref().unwrap_or("leftToRight")),
-                    UiAction::Inspector(InspectorAction::SetTransitionDirection(
-                        next_wipe_dir(tr.direction.as_deref().unwrap_or("leftToRight")).to_string(),
-                    )),
+                    UiAction::Inspector(InspectorAction::SetTransitionDirection {
+                        clip: tr.clip_id,
+                        direction: next_wipe_dir(tr.direction.as_deref().unwrap_or("leftToRight"))
+                            .to_string(),
+                    }),
                     None,
                     cx,
                 ))
@@ -577,7 +583,7 @@ fn interactive_body(
                     Icon::Curve,
                     "Softness",
                     "transition-softness",
-                    SliderAction::TransitionSoftness,
+                    SliderAction::TransitionSoftness(tr.clip_id),
                     d,
                     ui,
                     cx,
@@ -586,7 +592,7 @@ fn interactive_body(
         body = body.child(div().flex().gap(px(6.0)).child(
             small_button("Remove", "transition-remove", false, cx).on_click(action_listener(
                 cx,
-                UiAction::Inspector(InspectorAction::RemoveTransition),
+                UiAction::Inspector(InspectorAction::RemoveTransition { clip: tr.clip_id }),
             )),
         ));
     } else if d.can_add_dissolve {
@@ -750,6 +756,7 @@ fn interactive_body(
                         UiAction::Inspector(InspectorAction::TrackSwitch {
                             switch: crate::actions::TrackSwitchView::Muted,
                             on: !d.track_muted,
+                            audio: true,
                         }),
                     )),
                 )
@@ -765,6 +772,7 @@ fn interactive_body(
                         UiAction::Inspector(InspectorAction::TrackSwitch {
                             switch: crate::actions::TrackSwitchView::Solo,
                             on: !d.track_solo,
+                            audio: true,
                         }),
                     )),
                 )
@@ -780,6 +788,7 @@ fn interactive_body(
                         UiAction::Inspector(InspectorAction::TrackSwitch {
                             switch: crate::actions::TrackSwitchView::Locked,
                             on: !d.locked,
+                            audio: true,
                         }),
                     )),
                 ),
@@ -1112,7 +1121,10 @@ fn transition_rows(tr: &TransitionDetail, cx: &mut Context<Workspace>) -> gpui::
         .child(
             small_button(kind_label, "transition-kind", false, cx).on_click(action_listener(
                 cx,
-                UiAction::Inspector(InspectorAction::SetTransitionKind(next_kind.to_string())),
+                UiAction::Inspector(InspectorAction::SetTransitionKind {
+                    clip: tr.clip_id,
+                    kind: next_kind.to_string(),
+                }),
             )),
         )
 }
@@ -1416,8 +1428,8 @@ mod tests {
             SliderAction::Grade(GradeField::Tint),
             SliderAction::Grade(GradeField::ShadowsLevel),
             SliderAction::Grade(GradeField::LookIntensity),
-            SliderAction::TransitionDuration,
-            SliderAction::TransitionSoftness,
+            SliderAction::TransitionDuration(0),
+            SliderAction::TransitionSoftness(0),
             SliderAction::Speed,
             SliderAction::RampStartSpeed,
             SliderAction::RampEndSpeed,

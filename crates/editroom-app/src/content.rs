@@ -74,7 +74,6 @@ pub enum UiAction {
     MagicPlan,
     MagicApply,
     MagicCancel,
-    MagicProvider(usize),
     SearchSelect(u64),
     RelinkStart(u64),
     ExportStep(u8, i32),
@@ -303,12 +302,9 @@ impl Workspace {
                 self.ui.status = Some("Magic plan cancelled".into());
                 cx.notify();
             }
-            UiAction::MagicProvider(index) => {
-                self.ui.magic_provider = index;
-                cx.notify();
-            }
             UiAction::SearchSelect(id) => {
                 self.ui.selected_library = Some(id);
+                self.backend.with(|backend| backend.select_library(id));
                 cx.notify();
             }
             UiAction::RelinkStart(id) => {
@@ -650,15 +646,15 @@ impl Workspace {
             self.ui.export_overwrite = Some(path);
             return;
         }
-        self.begin_export_core(path, false);
+        let _ = self.begin_export_core(path, false);
     }
 
     fn begin_export(&mut self, path: PathBuf, overwrite: bool, cx: &mut Context<Self>) {
-        self.begin_export_core(path, overwrite);
+        let _ = self.begin_export_core(path, overwrite);
         cx.notify();
     }
 
-    fn begin_export_core(&mut self, path: PathBuf, overwrite: bool) {
+    fn begin_export_core(&mut self, path: PathBuf, overwrite: bool) -> Result<(), String> {
         let request = self.ui.export_opts.to_request(path, overwrite);
         let result = self
             .backend
@@ -667,10 +663,12 @@ impl Workspace {
             Ok(()) => {
                 self.ui.text_focus = TextFocus::None;
                 self.ui.status = None;
+                Ok(())
             }
             Err(error) => {
                 eprintln!("editroom-app: export failed to start: {error}");
                 self.ui.status = Some(format!("Export failed to start: {error}"));
+                Err(error)
             }
         }
     }
@@ -1401,7 +1399,7 @@ impl Workspace {
         let drag = std::mem::replace(&mut self.drag, DragState::None);
         self.ui.trim_preview = None;
         match drag {
-            DragState::Trim { drag, .. } => self.finish_trim_core(drag),
+            DragState::Trim { drag, preview } => self.finish_trim_core(drag, preview),
             DragState::Move { clips, moved, .. } => {
                 let preview = self.ui.move_preview.take();
                 if let Some(preview) = preview
@@ -1442,57 +1440,60 @@ impl Workspace {
         }
     }
 
-    fn finish_trim_core(&mut self, drag: TrimDrag) {
+    fn finish_trim_core(&mut self, drag: TrimDrag, preview: f64) {
+        let grabbed = drag.clip();
+        let edge = drag.edge();
+        let group = drag.group().to_vec();
+        let mut order = Vec::with_capacity(group.len().max(1));
+        order.push(grabbed);
+        for id in &group {
+            if *id != grabbed {
+                order.push(*id);
+            }
+        }
         if drag.kind() == TrimKind::Sticky {
-            let grabbed = drag.clip();
-            let group = drag.group().to_vec();
-            if let Some(edit) = drag.finish() {
-                let mut order = Vec::with_capacity(group.len().max(1));
-                order.push(edit.clip);
-                for id in group {
-                    if id != grabbed && id != edit.clip {
-                        order.push(id);
-                    }
+            // Sticky trims are applied through `Editor::sticky_trim` with the
+            // previewed edge's delta: `TrimDrag::finish` returns `None` for
+            // non-normal kinds, so using it here was a silent dead path.
+            let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
+                return;
+            };
+            let Some(row) = snapshot.clips.iter().find(|r| r.id == grabbed) else {
+                return;
+            };
+            let edge_time = match edge {
+                editroom_editor::Edge::Head => row.start,
+                editroom_editor::Edge::Tail => row.end(),
+            };
+            let delta = sticky_delta(preview, edge_time);
+            if delta.abs() <= 1e-9 {
+                return;
+            }
+            match self
+                .backend
+                .with(|backend| backend.sticky_trim(&order, edge, delta))
+            {
+                Ok(applied) => {
+                    self.ui.status = Some(format!("Sticky trim {applied:+.2}s"));
                 }
-                let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
-                    return;
-                };
-                let Some(row) = snapshot.clips.iter().find(|r| r.id == edit.clip) else {
-                    return;
-                };
-                let edge_time = match edit.edge {
-                    editroom_editor::Edge::Head => row.start,
-                    editroom_editor::Edge::Tail => row.end(),
-                };
-                let delta = edit.to - edge_time;
-                match self
-                    .backend
-                    .with(|backend| backend.sticky_trim(&order, edit.edge, delta))
-                {
-                    Ok(applied) => {
-                        self.ui.status = Some(format!("Sticky trim {applied:+.2}s"));
-                    }
-                    Err(error) => {
-                        eprintln!("editroom-app: sticky trim failed: {error}");
-                        self.ui.status = Some(format!("Sticky trim failed: {error}"));
-                    }
+                Err(error) => {
+                    eprintln!("editroom-app: sticky trim failed: {error}");
+                    self.ui.status = Some(format!("Sticky trim failed: {error}"));
                 }
             }
             return;
         }
-        let grabbed = drag.clip();
-        let group = drag.group().to_vec();
         if let Some(edit) = drag.finish() {
-            let mut order = Vec::with_capacity(group.len().max(1));
-            order.push(edit.clip);
+            let mut trim_order = Vec::with_capacity(group.len().max(1));
+            trim_order.push(edit.clip);
             for id in group {
                 if id != grabbed && id != edit.clip {
-                    order.push(id);
+                    trim_order.push(id);
                 }
             }
             if let Err(error) = self
                 .backend
-                .with(|backend| backend.trim_group(&order, edit.edge, edit.to))
+                .with(|backend| backend.trim_group(&trim_order, edit.edge, edit.to))
             {
                 eprintln!("editroom-app: trim failed: {error}");
                 self.ui.status = Some(format!("Trim failed: {error}"));
@@ -2090,7 +2091,7 @@ fn card_button(
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
     let button = if prominent {
-        widgets::pill_prominent(Box::leak(label.to_string().into_boxed_str()))
+        widgets::pill_prominent(label.to_string())
     } else {
         div()
             .h(px(28.0))
@@ -2378,7 +2379,11 @@ fn export_overlay(
         )
         .child(option_row("Format", container_label, 0, cx))
         .child(option_row("Resolution", &shape_label, 1, cx))
-        .child(option_row("Height", &height_label, 2, cx))
+        // Custom shape sizes itself with the W/H steppers below, so the
+        // Height option is only shown for the other shapes.
+        .when(o.shape != 3, |card| {
+            card.child(option_row("Height", &height_label, 2, cx))
+        })
         .child(option_row("Quality", quality_label, 3, cx))
         .child(option_row("Loudness", loudness_label, 4, cx))
         .child(
@@ -2631,6 +2636,12 @@ fn option_row(
 // so the drag handlers only call them.
 #[allow(dead_code)]
 fn _uses(_: Bounds<Pixels>) {}
+
+/// The distance a sticky trim applies: the previewed edge minus the edge's
+/// position before the drag.
+fn sticky_delta(preview: f64, edge_time: f64) -> f64 {
+    preview - edge_time
+}
 
 /// The 0…1 ratio of a pointer x inside a slider's painted bounds.
 fn slider_ratio_at(bounds: Bounds<Pixels>, x: f32) -> f64 {
@@ -2962,11 +2973,9 @@ impl Workspace {
         Ok(())
     }
 
-    pub(crate) fn script_export(&mut self, path: PathBuf) -> Result<(), String> {
-        let overwrite = path.exists();
+    pub(crate) fn script_export(&mut self, path: PathBuf, overwrite: bool) -> Result<(), String> {
         self.ui.export_path = path.display().to_string();
-        self.begin_export_core(path, overwrite);
-        Ok(())
+        self.begin_export_core(path, overwrite)
     }
 
     pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String> {
@@ -2984,6 +2993,32 @@ impl Workspace {
     pub(crate) fn script_inspector(&mut self, action: InspectorAction) {
         self.apply_inspector_action(action);
     }
+
+    /// The transition clip the inspector currently targets (its detail's
+    /// `TransitionDetail.clip_id`).
+    fn script_transition_clip(&mut self) -> Result<u64, String> {
+        self.backend
+            .snapshot()
+            .inspector
+            .detail
+            .and_then(|d| d.transition.map(|t| t.clip_id))
+            .ok_or_else(|| "no transition target (select a clip at a cut first)".to_string())
+    }
+
+    pub(crate) fn script_transition_kind(&mut self, kind: &str) -> Result<(), String> {
+        let clip = self.script_transition_clip()?;
+        self.apply_inspector_action(InspectorAction::SetTransitionKind {
+            clip,
+            kind: kind.to_string(),
+        });
+        Ok(())
+    }
+
+    pub(crate) fn script_transition_duration(&mut self, duration: f64) -> Result<(), String> {
+        let clip = self.script_transition_clip()?;
+        self.apply_inspector_action(InspectorAction::SetTransitionDuration { clip, duration });
+        Ok(())
+    }
 }
 
 /// The x coordinate of time `t` in geometry space (scroll included).
@@ -2999,6 +3034,16 @@ fn _script_uses(_: FadeTarget, _: WheelKind, _: SliderAction) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sticky_trim_delta_follows_the_previewed_edge() {
+        // Dragging a tail edge from 5.0 s left to 4.8 s: the sticky delta is
+        // what `Editor::sticky_trim` receives (the neighbour is carried by
+        // the same delta); a zero move applies nothing.
+        assert!((sticky_delta(4.8, 5.0) - (-0.2)).abs() < 1e-9);
+        assert!((sticky_delta(5.4, 5.0) - 0.4).abs() < 1e-9);
+        assert_eq!(sticky_delta(5.0, 5.0), 0.0);
+    }
 
     #[test]
     fn text_focus_consumes_keys_that_would_otherwise_run_commands() {

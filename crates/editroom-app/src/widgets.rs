@@ -147,7 +147,7 @@ pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> gpui::Div {
 }
 
 /// The white pill in the title bar ("Export", mock `.export`).
-pub fn pill_prominent(text: &'static str) -> gpui::Div {
+pub fn pill_prominent(text: impl Into<SharedString>) -> gpui::Div {
     div()
         .h(px(28.0))
         .px(px(16.0))
@@ -158,7 +158,7 @@ pub fn pill_prominent(text: &'static str) -> gpui::Div {
         .font_weight(FontWeight::SEMIBOLD)
         .flex()
         .items_center()
-        .child(text)
+        .child(text.into())
 }
 
 /// Plain text command ("Split", "Delete", TimelinePanel.swift:172–195).

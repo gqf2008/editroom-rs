@@ -438,14 +438,18 @@ fn output_size(project: &Project, request: &ExportRequest) -> (u32, u32) {
             (even(short), even(short))
         }
         "custom" => {
-            let (w, h) = request.custom.unwrap_or((pw, ph));
-            let h = request.height.unwrap_or(h);
-            let w = if request.height.is_some() {
-                (f64::from(h) * f64::from(w) / f64::from(h.max(1))).round() as u32
+            let (cw, ch) = request.custom.unwrap_or((pw, ph));
+            if let Some(h) = request.height {
+                // A custom aspect scaled to the chosen height: keep w:h.
+                let w = if ch == 0 {
+                    cw
+                } else {
+                    (f64::from(h) * f64::from(cw) / f64::from(ch)).round() as u32
+                };
+                (even(f64::from(w.max(1))), even(f64::from(h.max(1))))
             } else {
-                w
-            };
-            (even(f64::from(w.max(1))), even(f64::from(h.max(1))))
+                (even(f64::from(cw.max(1))), even(f64::from(ch.max(1))))
+            }
         }
         _ => {
             if let Some(h) = request.height {
@@ -543,13 +547,19 @@ fn audio_plan(
             clips,
         });
     }
+    // An explicit true-peak ceiling engages the limiter even with "As mixed"
+    // (no loudness target); an active EQ / voice isolation can lift peaks so
+    // those always engage it too.
+    let any_eq = project.clips.iter().any(|c| {
+        c.eq.as_ref().is_some_and(|e| e.on) || c.voice_isolation.as_ref().is_some_and(|v| v.on)
+    });
     Ok(AudioRenderPlan {
         sample_rate: 48_000,
         channels: 2,
         total: range_end - range_start,
         target_lufs: request.loudness,
         true_peak_db: request.true_peak.unwrap_or(-1.5),
-        force_limit: false,
+        force_limit: request.true_peak.is_some() || any_eq,
         tracks,
     })
 }
@@ -569,6 +579,75 @@ fn mux(
     fps: f64,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
+    let available = editroom_render::available_encoders(ffmpeg).unwrap_or_default();
+    let args = build_mux_args(
+        video,
+        audio,
+        output,
+        container,
+        range_len,
+        range_start,
+        web_quality,
+        out_w,
+        out_h,
+        fps,
+        &available,
+    )?;
+    run_ffmpeg(ffmpeg, &args, cancel)
+}
+
+/// Picks the H.264 encoder for a re-encode: LGPL OpenH264 first, then
+/// VideoToolbox, then the user's ffmpeg's libx264 fallback.
+fn choose_h264_encoder(available: &[String]) -> Option<&'static str> {
+    ["libopenh264", "h264_videotoolbox", "libx264"]
+        .into_iter()
+        .find(|name| available.iter().any(|e| e == name))
+}
+
+fn h264_encoder_args(encoder: &str, bitrate: u64) -> Vec<String> {
+    if encoder == "libx264" {
+        vec![
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            "medium".into(),
+            "-b:v".into(),
+            format!("{bitrate}"),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]
+    } else {
+        vec![
+            "-c:v".into(),
+            encoder.into(),
+            "-b:v".into(),
+            format!("{bitrate}"),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]
+    }
+}
+
+/// Builds the final mux/encode argument list. Pure over `available` encoders
+/// so the range/quality container choices are unit-testable.
+///
+/// An in/out range (`range_start > 0` or a shortened length) with an H.264
+/// container re-encodes the video instead of stream-copying: copying would
+/// only cut at the previous keyframe and drop the requested range edge.
+#[allow(clippy::too_many_arguments)]
+fn build_mux_args(
+    video: &Path,
+    audio: Option<&Path>,
+    output: &Path,
+    container: &str,
+    range_len: f64,
+    range_start: f64,
+    web_quality: bool,
+    out_w: u32,
+    out_h: u32,
+    fps: f64,
+    available: &[String],
+) -> Result<Vec<String>, String> {
     let mut args: Vec<String> = vec![
         "-y".into(),
         "-hide_banner".into(),
@@ -588,10 +667,21 @@ fn mux(
     }
     let bpp = if web_quality { 0.085 } else { 0.2 };
     let bitrate = (f64::from(out_w) * f64::from(out_h) * fps.min(60.0) * bpp) as u64;
+    let range_trim = range_start > 0.0;
+    let reencode = web_quality || range_trim;
+    let h264 = || -> Result<Option<&'static str>, String> {
+        if !reencode {
+            return Ok(None);
+        }
+        choose_h264_encoder(available)
+            .map(Some)
+            .ok_or_else(|| {
+                "no H.264 encoder (libopenh264/h264_videotoolbox/libx264) is available in ffmpeg for the re-encode".to_string()
+            })
+    };
     match container {
         "webm" => {
-            let encoders = editroom_render::available_encoders(ffmpeg).unwrap_or_default();
-            let vp9 = encoders.iter().any(|e| e == "libvpx-vp9");
+            let vp9 = available.iter().any(|e| e == "libvpx-vp9");
             if vp9 {
                 args.extend([
                     "-c:v".into(),
@@ -627,22 +717,20 @@ fn mux(
             ]);
         }
         "mkv" => {
-            args.extend([
-                "-c:v".into(),
-                "copy".into(),
-                "-t".into(),
-                format!("{range_len:.6}"),
-            ]);
+            match h264()? {
+                Some(enc) => args.extend(h264_encoder_args(enc, bitrate)),
+                None => args.extend(["-c:v".into(), "copy".into()]),
+            }
+            args.extend(["-t".into(), format!("{range_len:.6}")]);
             if audio.is_some() {
                 args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
             }
             args.extend(["-f".into(), "matroska".into()]);
         }
         "mov" => {
-            if web_quality {
-                reencode_video(&mut args, ffmpeg, bitrate);
-            } else {
-                args.extend(["-c:v".into(), "copy".into()]);
+            match h264()? {
+                Some(enc) => args.extend(h264_encoder_args(enc, bitrate)),
+                None => args.extend(["-c:v".into(), "copy".into()]),
             }
             if audio.is_some() {
                 args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
@@ -657,10 +745,9 @@ fn mux(
             ]);
         }
         _ => {
-            if web_quality {
-                reencode_video(&mut args, ffmpeg, bitrate);
-            } else {
-                args.extend(["-c:v".into(), "copy".into()]);
+            match h264()? {
+                Some(enc) => args.extend(h264_encoder_args(enc, bitrate)),
+                None => args.extend(["-c:v".into(), "copy".into()]),
             }
             if audio.is_some() {
                 args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
@@ -676,44 +763,7 @@ fn mux(
         }
     }
     args.push(output.display().to_string());
-    run_ffmpeg(ffmpeg, &args, cancel)
-}
-
-fn reencode_video(args: &mut Vec<String>, ffmpeg: &Path, bitrate: u64) {
-    let encoders = editroom_render::available_encoders(ffmpeg).unwrap_or_default();
-    let has = |name: &str| encoders.iter().any(|e| e == name);
-    if has("libopenh264") {
-        args.extend([
-            "-c:v".into(),
-            "libopenh264".into(),
-            "-b:v".into(),
-            format!("{bitrate}"),
-            "-pix_fmt".into(),
-            "yuv420p".into(),
-        ]);
-    } else if has("h264_videotoolbox") {
-        args.extend([
-            "-c:v".into(),
-            "h264_videotoolbox".into(),
-            "-b:v".into(),
-            format!("{bitrate}"),
-            "-pix_fmt".into(),
-            "yuv420p".into(),
-        ]);
-    } else if has("libx264") {
-        args.extend([
-            "-c:v".into(),
-            "libx264".into(),
-            "-preset".into(),
-            "medium".into(),
-            "-b:v".into(),
-            format!("{bitrate}"),
-            "-pix_fmt".into(),
-            "yuv420p".into(),
-        ]);
-    } else {
-        args.extend(["-c:v".into(), "copy".into()]);
-    }
+    Ok(args)
 }
 
 fn run_ffmpeg(ffmpeg: &Path, args: &[String], cancel: &AtomicBool) -> Result<(), String> {
@@ -795,6 +845,188 @@ mod tests {
         req.height = None;
         req.custom = Some((640, 480));
         assert_eq!(output_size(&project, &req), (640, 480));
+        // Custom aspect scaled to a chosen height keeps 4:3 → 960x720.
+        req.height = Some(720);
+        assert_eq!(output_size(&project, &req), (960, 720));
+        req.custom = Some((1080, 1920));
+        req.height = Some(1080);
+        assert_eq!(output_size(&project, &req), (608, 1080));
+    }
+
+    fn audio_fixture(eq: bool) -> (Project, editroom_project::AssetId, editroom_project::ClipId) {
+        use editroom_project::{Clip, Equalizer, MediaAsset, MediaKind};
+        let mut project = Project::new(1920, 1080, 30.0);
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(MediaAsset {
+            id: asset_id,
+            path: "/media/tone.wav".into(),
+            relative_path: None,
+            playable_path: None,
+            name: "tone".into(),
+            kind: MediaKind::Audio,
+            duration: 4.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let track = project.audio_tracks[0].id;
+        let clip_id = editroom_project::Marker::new(0.0, "").id;
+        project.clips.push(Clip {
+            id: clip_id,
+            track_id: track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 1.0,
+            duration: 3.0,
+            source_start: 0.5,
+            eq: eq.then(|| Equalizer::new(3.0, 0.0, 0.0, false)),
+            ..Clip::default()
+        });
+        (project, asset_id, clip_id)
+    }
+
+    #[test]
+    fn audio_plan_applies_range_clips_and_true_peak_limits() {
+        let (project, asset, _clip) = audio_fixture(true);
+        let mut req = ExportRequest {
+            loudness: Some(-14.0),
+            ..Default::default()
+        };
+        let plan = audio_plan(&project, 1.5, 3.0, &req).expect("plan");
+        assert!((plan.total - 1.5).abs() < 1e-9);
+        assert_eq!(plan.target_lufs, Some(-14.0));
+        // The range cuts the head: source_start advances by the cut, the clip
+        // starts at output 0 and retains its original clip_start for fades.
+        let clips = &plan.tracks[0].clips;
+        assert_eq!(clips.len(), 1);
+        assert!((clips[0].timeline_start - 0.0).abs() < 1e-9);
+        assert!((clips[0].duration - 1.5).abs() < 1e-9);
+        assert!((clips[0].source_start - 1.0).abs() < 1e-9);
+        assert!((clips[0].clip_start - (-0.5)).abs() < 1e-9);
+        assert_eq!(clips[0].path, "/media/tone.wav");
+        // An active EQ forces the limiter even without an explicit ceiling.
+        assert!(plan.force_limit);
+        // Explicit true peak forces it with "As mixed" (no loudness target).
+        let (project, _, _) = audio_fixture(false);
+        req.loudness = None;
+        let plan = audio_plan(&project, 0.0, 4.0, &req).expect("plan");
+        assert!(!plan.force_limit);
+        assert_eq!(plan.true_peak_db, -1.5);
+        req.true_peak = Some(-1.0);
+        let plan = audio_plan(&project, 0.0, 4.0, &req).expect("plan");
+        assert!(plan.force_limit);
+        assert_eq!(plan.true_peak_db, -1.0);
+        let _ = (asset, _clip);
+    }
+
+    #[test]
+    fn an_existing_target_is_refused_without_overwrite() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-app-tests"));
+        let dir = base.join("editroom-app-tests").join("export-overwrite");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let output = dir.join("existing.mp4");
+        std::fs::write(&output, b"old").expect("seed");
+        let project = Project::new(1920, 1080, 30.0);
+        let req = ExportRequest {
+            output: output.clone(),
+            ..Default::default()
+        };
+        let err = match start(project, None, req) {
+            Ok(_) => panic!("must refuse an existing target without overwrite"),
+            Err(error) => error,
+        };
+        assert!(err.contains("already exists"), "{err}");
+        // The existing file is untouched.
+        assert_eq!(std::fs::read(&output).expect("read"), b"old");
+    }
+
+    #[test]
+    fn mux_args_reencode_for_a_range_and_copy_for_a_plain_high_export() {
+        let available = vec!["libopenh264".to_string(), "h264_videotoolbox".to_string()];
+        let video = Path::new("/tmp/v.mp4");
+        let audio = Path::new("/tmp/a.wav");
+        let out = Path::new("/tmp/out.mp4");
+        let plain = build_mux_args(
+            video,
+            Some(audio),
+            out,
+            "mp4",
+            7.5,
+            0.0,
+            false,
+            1920,
+            1080,
+            30.0,
+            &available,
+        )
+        .expect("plain args");
+        assert!(plain.windows(2).any(|w| w[0] == "-c:v" && w[1] == "copy"));
+        assert!(
+            !plain
+                .windows(2)
+                .any(|w| w[0] == "-c:v" && w[1] == "libopenh264")
+        );
+
+        let ranged = build_mux_args(
+            video,
+            Some(audio),
+            out,
+            "mp4",
+            2.0,
+            1.0,
+            false,
+            1920,
+            1080,
+            30.0,
+            &available,
+        )
+        .expect("range args");
+        // A range re-encodes instead of stream-copying (exact range edges).
+        assert!(
+            ranged
+                .windows(2)
+                .any(|w| w[0] == "-ss" && w[1] == "1.000000")
+        );
+        assert!(
+            ranged
+                .windows(2)
+                .any(|w| w[0] == "-c:v" && w[1] == "libopenh264")
+        );
+        assert!(!ranged.windows(2).any(|w| w[0] == "-c:v" && w[1] == "copy"));
+
+        // Web quality re-encodes too; mkv range also avoids copy.
+        let web = build_mux_args(
+            video, None, out, "mkv", 7.5, 0.0, true, 1920, 1080, 30.0, &available,
+        )
+        .expect("web args");
+        assert!(
+            web.windows(2)
+                .any(|w| w[0] == "-c:v" && w[1] == "libopenh264")
+        );
+        // No H.264 encoder available with a range is a visible error, not a
+        // silent approximate copy.
+        assert!(
+            build_mux_args(
+                video,
+                None,
+                out,
+                "mp4",
+                2.0,
+                1.0,
+                false,
+                1920,
+                1080,
+                30.0,
+                &[]
+            )
+            .is_err()
+        );
     }
 
     #[test]

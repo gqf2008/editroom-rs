@@ -276,25 +276,29 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
                 )),
         )
         .child(label("PROVIDERS"));
+    let _ = ui;
     for (index, (name, available, status)) in m.providers.iter().enumerate() {
-        let active = index == ui.magic_provider || (ui.magic_provider == 0 && name == "local");
+        // Provider rows are status only: the local rule planner is the only
+        // planner the app calls (remote providers stay off unless configured;
+        // selecting a row here would not change planning, so there is no
+        // click handler and unavailable rows are dimmed).
         panel = panel.child(
             div()
                 .id(SharedString::from(format!("magic-provider-{index}")))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
+                .when(!*available, |row| row.opacity(0.5))
                 .child(text_line(
                     &format!(
                         "{} {} {} — {}",
-                        if active { "●" } else { "○" },
+                        if *available { "●" } else { "○" },
                         name,
                         if *available { "ready" } else { "off" },
                         status.as_str()
                     ),
-                    !active,
-                ))
-                .on_click(action_listener(cx, UiAction::MagicProvider(index))),
+                    !*available,
+                )),
         );
     }
     panel = panel.child(text_line(

@@ -216,9 +216,6 @@ pub struct UiState {
     pub move_preview: Option<MovePreview>,
     /// The ripple trim preview span (drawn highlighted in the lanes).
     pub ripple_preview: Option<(f64, f64)>,
-    /// The magic panel's selected provider (0 local, others unavailable or
-    /// configured remote providers).
-    pub magic_provider: usize,
     /// Vertical scroll of the inspector's sections, in points.
     pub inspector_scroll: f32,
 }
@@ -265,7 +262,6 @@ impl UiState {
             wheel_draft: None,
             move_preview: None,
             ripple_preview: None,
-            magic_provider: 0,
             inspector_scroll: 0.0,
         }
     }

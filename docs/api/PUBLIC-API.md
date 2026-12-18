@@ -252,7 +252,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn script_drag_edge(
  pub(crate) fn script_drag(&mut self, x1: f32, y1: f32, x2: f32, y2: f32) -> Result<(), String>
  pub(crate) fn script_export_set(&mut self, field: &str, value: &str) -> Result<(), String>
- pub(crate) fn script_export(&mut self, path: PathBuf) -> Result<(), String>
+ pub(crate) fn script_export(&mut self, path: PathBuf, overwrite: bool) -> Result<(), String>
  pub(crate) fn script_grade(&mut self, field: &str, value: f64) -> Result<(), String>
  pub(crate) fn script_inspector(&mut self, action: InspectorAction)
  pub(crate) fn script_key(&mut self, keystroke: &gpui::Keystroke)
@@ -264,6 +264,8 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn script_search(&mut self, query: &str)
  pub(crate) fn script_seek(&mut self, t: f64)
  pub(crate) fn script_select(&mut self, index: usize) -> Result<(), String>
+ pub(crate) fn script_transition_duration(&mut self, duration: f64) -> Result<(), String>
+ pub(crate) fn script_transition_kind(&mut self, kind: &str) -> Result<(), String>
  pub(crate) fn submit_dialog_core(&mut self)
 pub const ALERT: u32
 pub const CURVE_BOX_WIDTH: f32
@@ -381,7 +383,7 @@ pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64
 pub fn parse_args_from<I>(args: I) -> Result<Args, String>
 pub fn parse_args() -> Result<Args, String>
 pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String>
-pub fn pill_prominent(text: &'static str) -> gpui::Div
+pub fn pill_prominent(text: impl Into<SharedString>) -> gpui::Div
 pub fn preview_panel(
 pub fn preview_spec(mut spec: RenderSpec) -> RenderSpec
 pub fn project_needs_compositing(project: &Project) -> bool

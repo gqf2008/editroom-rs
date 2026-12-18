@@ -259,6 +259,9 @@ where
     if parsed.open.is_some() && parsed.new_project {
         return Err("--open and --new are mutually exclusive".to_string());
     }
+    if parsed.script.is_some() && parsed.capture.is_some() {
+        return Err("--script and --capture cannot be combined".to_string());
+    }
     if parsed.script.is_some() && parsed.export.is_some() {
         return Err(
             "--script runs the window and cannot be combined with headless --export".to_string(),

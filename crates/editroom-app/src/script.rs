@@ -25,7 +25,8 @@
 //! search <query>                  type a Media search query (SearchIndex)
 //! export-set <field> <value>      export sheet option
 //!                                 (container/shape/height/quality/loudness/range/audio)
-//! export <path>                   composed export with the sheet options
+//! export <path> [--overwrite]     composed export with the sheet options
+//!                                 (existing targets are refused unless --overwrite)
 //! save <path>                     Editor::save (worker thread)
 //! open <path>                     open a .room project
 //! wait <ms>                       sleep (frames still drawn)
@@ -62,7 +63,7 @@ pub enum ScriptStep {
     Seek(f64),
     Search(String),
     ExportSet { field: String, value: String },
-    Export(PathBuf),
+    Export { path: PathBuf, overwrite: bool },
     Save(PathBuf),
     Open(PathBuf),
     Wait(u64),
@@ -110,6 +111,22 @@ fn split_tokens(line: &str) -> Result<Vec<String>, String> {
         tokens.push(current);
     }
     Ok(tokens)
+}
+
+/// Shot names must be one safe file-name segment (letters, digits, `_`, `-`):
+/// no path separators, no `..`, no extension tricks.
+fn safe_shot_name(name: &str, line: usize) -> Result<String, String> {
+    if name.is_empty()
+        || name.len() > 64
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(format!(
+            "line {line}: shot name must be one safe file-name segment (A-Za-z0-9_-), got {name:?}"
+        ));
+    }
+    Ok(name.to_string())
 }
 
 fn parse_num<T: std::str::FromStr>(raw: &str, what: &str, line: usize) -> Result<T, String> {
@@ -250,7 +267,17 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
             }
             "export" => {
                 need(2)?;
-                ScriptStep::Export(PathBuf::from(rest_raw.trim_matches('"')))
+                let (path_text, overwrite) = match rest_raw.strip_suffix("--overwrite") {
+                    Some(prefix) => (prefix.trim(), true),
+                    None => (rest_raw.trim(), false),
+                };
+                if path_text.is_empty() {
+                    return Err(format!("line {line_no}: export needs a path"));
+                }
+                ScriptStep::Export {
+                    path: PathBuf::from(path_text.trim_matches('"')),
+                    overwrite,
+                }
             }
             "save" => {
                 need(2)?;
@@ -266,12 +293,14 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
             }
             "shot" => {
                 need(2)?;
-                ScriptStep::Shot(tokens[1].clone())
+                let name = safe_shot_name(&tokens[1], line_no)?;
+                ScriptStep::Shot(name)
             }
             "compare-shot" => {
                 need(3)?;
+                let name = safe_shot_name(&tokens[1], line_no)?;
                 ScriptStep::CompareShot {
-                    name: tokens[1].clone(),
+                    name,
                     min: parse_num(&tokens[2], "min", line_no)?,
                 }
             }
@@ -664,7 +693,7 @@ pub mod runner {
             ScriptStep::Seek(_) => "seek",
             ScriptStep::Search(_) => "search",
             ScriptStep::ExportSet { .. } => "export-set",
-            ScriptStep::Export(_) => "export",
+            ScriptStep::Export { .. } => "export",
             ScriptStep::Save(_) => "save",
             ScriptStep::Open(_) => "open",
             ScriptStep::Wait(_) => "wait",
@@ -710,17 +739,9 @@ pub mod runner {
                 ScriptStep::Select(index) => ws.script_select(*index),
                 ScriptStep::Grade { field, value } => ws.script_grade(field, *value),
                 ScriptStep::Look(name) => ws.script_look(name.clone()),
-                ScriptStep::TransitionKind(kind) => {
-                    ws.script_inspector(crate::actions::InspectorAction::SetTransitionKind(
-                        kind.clone(),
-                    ));
-                    Ok(())
-                }
+                ScriptStep::TransitionKind(kind) => ws.script_transition_kind(kind),
                 ScriptStep::TransitionDuration(duration) => {
-                    ws.script_inspector(crate::actions::InspectorAction::SetTransitionDuration(
-                        *duration,
-                    ));
-                    Ok(())
+                    ws.script_transition_duration(*duration)
                 }
                 ScriptStep::Prompt { text, apply } => ws.script_magic_prompt(text, *apply),
                 ScriptStep::MagicApply => ws.script_magic_apply(),
@@ -733,7 +754,9 @@ pub mod runner {
                     Ok(())
                 }
                 ScriptStep::ExportSet { field, value } => ws.script_export_set(field, value),
-                ScriptStep::Export(path) => ws.script_export(path.clone()),
+                ScriptStep::Export { path, overwrite } => {
+                    ws.script_export(path.clone(), *overwrite)
+                }
                 ScriptStep::Save(path) => ws.script_save(path),
                 ScriptStep::Open(path) => ws.script_open(path),
                 _ => Ok(()),
@@ -765,6 +788,7 @@ transition-kind wipe
 transition-duration 1.2
 prompt trim to 3 seconds --apply
 export /tmp/out.mp4
+export /tmp/again.mp4 --overwrite
 save /tmp/a.room
 open /tmp/a.room
 wait 100
@@ -775,7 +799,7 @@ assert grade.exposure=0.75
 assert-exists /tmp/out.mp4
 "#;
         let steps = parse_script(script).expect("parses");
-        assert_eq!(steps.len(), 22);
+        assert_eq!(steps.len(), 23);
         assert_eq!(steps[0], ScriptStep::Key("cmd-k".into()));
         assert_eq!(steps[1], ScriptStep::Command("addDissolve".into()));
         assert_eq!(
@@ -795,12 +819,35 @@ assert-exists /tmp/out.mp4
             }
         );
         assert_eq!(
-            steps[19],
+            steps[13],
+            ScriptStep::Export {
+                path: "/tmp/out.mp4".into(),
+                overwrite: false
+            }
+        );
+        assert_eq!(
+            steps[14],
+            ScriptStep::Export {
+                path: "/tmp/again.mp4".into(),
+                overwrite: true
+            }
+        );
+        assert_eq!(
+            steps[20],
             ScriptStep::Assert {
                 path: "clips.0.start".into(),
                 expected: "0".into()
             }
         );
+        // Shot names cannot escape the capture directory.
+        for bad in ["shot ../evil", "shot a/b", "shot /etc/passwd", "shot .."] {
+            assert!(
+                parse_script(bad).unwrap_err().contains("safe file-name"),
+                "{bad}"
+            );
+        }
+        assert!(parse_script("compare-shot ../x 1").is_err());
+        assert!(parse_script("shot 01_ok").is_ok());
         assert!(
             parse_script("nope 1")
                 .unwrap_err()

@@ -107,11 +107,26 @@ pub enum InspectorAction {
     ResetGrade,
     CopyGrade,
     PasteGrade,
-    SetTransitionKind(String),
-    SetTransitionDuration(f64),
-    SetTransitionDirection(String),
-    SetTransitionSoftness(f64),
-    RemoveTransition,
+    SetTransitionKind {
+        /// View clip id of the incoming clip (`TransitionDetail.clip_id`).
+        clip: u64,
+        kind: String,
+    },
+    SetTransitionDuration {
+        clip: u64,
+        duration: f64,
+    },
+    SetTransitionDirection {
+        clip: u64,
+        direction: String,
+    },
+    SetTransitionSoftness {
+        clip: u64,
+        softness: f64,
+    },
+    RemoveTransition {
+        clip: u64,
+    },
     AddDissolve,
     SetSpeed(f64),
     SetRamp {
@@ -132,6 +147,10 @@ pub enum InspectorAction {
     TrackSwitch {
         switch: TrackSwitchView,
         on: bool,
+        /// True for the audio section's controls: the track is the audio
+        /// target's (the selected audio clip or the linked twin), not the
+        /// primary clip's track.
+        audio: bool,
     },
     /// A control whose model has no public `Editor` setter yet; the backend
     /// reports the reason visibly instead of faking an edit.
@@ -191,8 +210,10 @@ pub struct SliderKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SliderAction {
     Grade(GradeField),
-    TransitionDuration,
-    TransitionSoftness,
+    /// Transition duration/softness carry the incoming clip's view id
+    /// (`TransitionDetail.clip_id`) so the edit targets that exact clip.
+    TransitionDuration(u64),
+    TransitionSoftness(u64),
     Speed,
     RampStartSpeed,
     RampEndSpeed,
