@@ -33,9 +33,12 @@ Branch `team/render3b` (worktree `.worktrees/render3b`, based on main
   CJK+Latin rows), `evidence.log` text_shaping lines.
 - Limits: no line breaking/wrapping (existing layout has none); font
   fallback is per character (not per cluster with swash's `CharCluster`
-  status); TTC face index remains 0; complex scripts beyond joining/marks
-  have no dedicated tests (Indic reordering is enabled by swash but not
-  verified here).
+  status); TTC face index remains 0. What the tests verify is exactly:
+  "fi" ligature, "AV" kerning, Arabic joining forms, Hebrew/mixed bidi and
+  tracking. Swash also implements mark attachment and complex-script
+  (Indic, …) reordering for fonts with those tables, but this crate has no
+  fixture or test for them and does not claim them as verified (the module
+  doc says the same).
 
 ## 2. Cover-canvas reframe (commit ab77d19)
 
@@ -58,7 +61,16 @@ Branch `team/render3b` (worktree `.worktrees/render3b`, based on main
   `spec.reframe = {width: out_w, height: out_h, centre 0.5, 0.5}` instead of
   swapping the canvas to the output size and setting `FitMode::Fill`.
   `editroom-editor`'s composed export already passes `ReframeOutput` and now
-  goes through the same path.
+  goes through the same path. The app `ExportRequest` has no crop-centre
+  field, so there is no app preview crop overlay driving this yet; that is
+  recorded as issue 7 in `docs/issues/README.md` (the comment in
+  `export_composed.rs` says so rather than claiming overlay agreement).
+- Threshold/rounding consistency (review P2-7): `editroom-export`'s
+  `Reframe::crops` now uses the same 0.001 aspect tolerance as
+  `cover_canvas`, and `reframe::tests::cover_canvas_agrees_with_the_export_crate`
+  asserts `canvas_and_offset` and `cover_canvas` return identical
+  `(canvas, offset)` tuples for the app/editor shapes (both still document
+  the mirror between the two crates).
 - Evidence (`evidence.log`, `reframe_vertical.*`, `ffprobe.txt`):
   1920×1080 → 1080×1920 gives cover canvas 3413×1920 offset (1167,0);
   320×180 → 180×320 cover canvas 320×568 offset x=70; exported mp4 is
@@ -73,39 +85,72 @@ Branch `team/render3b` (worktree `.worktrees/render3b`, based on main
 ## 3. Reversed-clip prefetch buffer (commit 3839f94)
 
 - New `crates/editroom-render/src/reverse.rs`: `ReverseBufferConfig`
-  (`max_memory_bytes`, default 128 MiB; optional `spill_dir`),
-  `find_external_spill_dir` (device ≠ `/` check on Unix; scans
-  `/Volumes/*/tmp`), `ReverseStore` (decodes the reversed layer's source
-  window once, forwards and sequentially through `editroom_media::VideoDecoder`,
-  sorted by pts; memory until budget, then spills frames to a temp file in
-  the external directory and reads them back with seek+read; temp file
-  removed on drop) and `MediaProvider::with_reverse_config`.
+  (`max_memory_bytes`, default 128 MiB; optional `spill_dir`;
+  `disabled()` = zero budget turns the buffer off), `find_external_spill_dir`
+  (device ≠ `/` check on Unix; scans `/Volumes/*/tmp`), `ReverseStore`
+  (decodes the reversed layer's source window once, forwards and
+  sequentially through `editroom_media::VideoDecoder`, sorted by pts;
+  memory until budget, then spills frames to a temp file in the external
+  directory and reads them back with seek+read; temp file removed on drop)
+  and `MediaProvider::with_reverse_config`.
+- Review fixes (commit 4cf9bf8):
+  - P1-1: preview paths (`editroom-editor/src/preview.rs`, app
+    `preview_worker.rs`) use `ReverseBufferConfig::disabled()`, so a
+    per-frame preview never builds a store or writes a spill file; a
+    `MediaProvider` built with a normal config builds its store once across
+    repeated `frame_at` calls (test
+    `media::tests::reversed_provider_builds_the_buffer_once_and_disabled_config_never_builds`).
+  - P1-2: `ReverseStore::frame_at` returns `None` when `t` is outside the
+    buffered pts range by more than one frame period (estimated from the
+    decoded frame spacing), instead of clamping; the provider's fallback
+    decoder then returns the exact out-of-window frame. Test
+    `media::tests::reversed_outside_the_window_uses_the_fallback_decoder_for_the_exact_frame`
+    (4 s clip, 1.5 s tail outside the window, byte-identical to a direct
+    `VideoDecoder::frame_at`).
+  - P2-1: `SpillGuard` RAII removes a half-written spill file if `build`
+    fails part-way; `spill_guard_removes_a_half_written_file_when_dropped_early`.
+  - P2-2: `build` validates the spill directory (nearest existing ancestor)
+    is on an external volume and refuses an internal-disk directory before
+    creating anything (`build_refuses_a_spill_dir_on_the_internal_disk`).
+  - P2-3: a zero-length window stops after the first frame instead of
+    decoding to EOF (`zero_length_window_decodes_one_frame_not_the_whole_file`).
+  - P2-14: the spill mechanics test injects a scratch directory through a
+    thread-local test-only override (no silent `return`; the internal-disk
+    refusal has its own test).
 - Overflow policy: over budget with a spill dir → spill to that external dir
-  only (never `std::env::temp_dir`); spill failure / missing dir → stderr
-  log plus `MediaProvider` note "reverse buffer unavailable (…); falling
-  back to per-frame backward seek", then the old `VideoDecoder::frame_at`
-  path. Out-of-window times (transition lead-in) use a lazily opened
-  fallback decoder. Successful spill records a "reverse buffer spilled N of
-  M frames (bytes) to <dir>" note; decoder errors are recorded.
+  only (never `std::env::temp_dir`); spill failure / missing dir / internal
+  dir → stderr log plus `MediaProvider` note "reverse buffer unavailable
+  (…); falling back to per-frame backward seek", then the old
+  `VideoDecoder::frame_at` path. Out-of-window times (transition lead-in)
+  use a lazily opened fallback decoder. Successful spill records a "reverse
+  buffer spilled N of M frames (bytes) to <dir>" note; decoder errors are
+  recorded.
 - Wired in `editroom-editor/src/composed.rs` and
-  `editroom-app/src/backend/{export_composed,preview_worker}.rs` with
-  `ReverseBufferConfig::with_external_spill_dir(DEFAULT_REVERSE_MEMORY_BYTES)`.
+  `editroom-app/src/backend/export_composed.rs` with
+  `ReverseBufferConfig::with_external_spill_dir(DEFAULT_REVERSE_MEMORY_BYTES)`;
+  both preview paths (editor preview, app preview worker) use `disabled()`.
 - Tests: forward-decode/backward-lookup monotonicity and pixel identity
-  across the buffer, over-budget failure text without spill dir, spill
-  path inside the configured directory, spill file removed on drop, media
-  provider reversed path + fallback note.
+  across the buffer; out-of-window `None`; over-budget failure text without
+  spill dir; spill path inside the injected directory; spill file removed
+  on drop; internal-disk refusal; zero-length window; media provider
+  reversed path + fallback note.
 - Benchmark (`reverse_bench.log`, 60-frame 720p fixture, decode+lookup
-  only): direct backward seek 761.4 ms; memory prefetch 106.0 ms build +
-  47.9 ms lookups; 16 MiB budget with external spill 411.1 ms build +
-  25.6 ms lookups, 56 frames / 206 MB spilled, 60/60 lookups byte-identical
-  to the baseline. An earlier run gave 888.6 / 82.3+34.6 / 288.2+29.3 ms
-  (shared machine).
+  only; current log): direct backward seek 470.3 ms; memory prefetch
+  67.4 ms build + 27.9 ms lookups (≈4.9× end-to-end, ≈17× per-frame lookup);
+  16 MiB budget with external spill 235.5 ms build + 18.5 ms lookups
+  (≈1.9× end-to-end), 56 frames / 206 MB spilled, 60/60 lookups
+  byte-identical to the baseline. Earlier runs on the shared machine gave
+  889 / 761 ms baseline and 82–106 ms builds (README lists the range).
 - Limits: frames are all held/spilled for the clip's window (no LRU
   reuse across layers; one buffer per layer id); memory keeps the first
   frames that fit and spills the rest (frames near the high source end —
-  played first when reversed — are typically on disk); alpha-carrying
-  (ffmpeg pipe) layers still go through the old path; benchmark is one
-  fixture size, single run.
+  played first when reversed — are typically on disk). All HEVC streams
+  (the probe treats any HEVC as possibly alpha-carrying, since the alpha
+  plane is only visible after decode) and every alpha-carrying layer keep
+  the old per-frame pipe/decoder path rather than the buffer (review P2-4:
+  cannot verify alpha through `VideoDecoder`, so they are not buffered).
+  Benchmark is one fixture size, single run; preview paths disable the
+  reversed-clip prefetch buffer (direct per-frame decoding).
 
 ## 4. HEVC alpha usable path (commit 3e0e3a4)
 
@@ -149,9 +194,23 @@ Branch `team/render3b` (worktree `.worktrees/render3b`, based on main
   transform / grade (the pre-existing `PixelOps.colour` hook), including
   the effects path (the colour pass now runs once, in step 1).
 - Wired: `render_spec_from_project` reads an optional `other.sourceColor`
-  key (unknown spelling → `InvalidSpec`); `editroom-editor` composed
-  export/preview and `editroom-app` export/preview call
+  key into `RenderLayer::source_color: Option<SourceColor>`; an unknown
+  spelling is tolerated as unspecified (`None`) rather than failing the
+  render (review P2-5). `probe_source_colors` fills only `None` layers, so
+  an explicit value is never overwritten by probing (review P1-3; test
+  `source_color::tests::probe_source_colors_fills_only_unspecified_layers`
+  keeps explicit HLG / Apple Log over an SDR probe). `editroom-editor`
+  composed export/preview and `editroom-app` export/preview call
   `probe_source_colors` with the located ffmpeg.
+- Performance (review P1-4): `SourceColor::bake` caches the 33³ cube
+  process-wide per enum value (`OnceLock<Mutex<HashMap<..>>>`; test
+  `bake_is_cached_per_source_color`); the app preview worker caches its
+  probe results, compositor and notes per document revision (rebuilds once
+  on a revision change, not per frame; test
+  `compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one`)
+  and prints notes to stderr only when the note set changes; the editor
+  preview probes only when its revision cache is rebuilt and keeps the
+  probe notes across frames (review P2-6: `PreviewCache::probe_notes`).
 - Evidence (`evidence.log`, `ffprobe.txt`, `hdr_source_colors.png`):
   ffmpeg-tagged HLG/PQ/SDR mp4 detected as hlg/pq/standard; grey 0.5 maps
   to Rec.709 0.341 (HLG), 0.404 (PQ), 0.502 (Standard); the original
@@ -159,7 +218,11 @@ Branch `team/render3b` (worktree `.worktrees/render3b`, based on main
   Patch strip rows for Standard/HLG/PQ/Apple Log are in
   `hdr_source_colors.png`. The HDR path's calibration constants are the
   original's macOS-fitted numbers; the tone map is a "基础 tone-map", not
-  a colour-accurate ACES/3D-LUT pipeline.
+  a colour-accurate ACES/3D-LUT pipeline. The `+0.0143` lift is gated by
+  `min(1, y / 0.02)` so it fades out toward black and black stays black
+  (review P2-15; commented in `source_color.rs`). The evidence example
+  reads the FFmpeg version from `ffmpeg -version` rather than hardcoding it
+  (review P2-9).
 - **Apple Log is not supported (explicit)**: `make-test-clip applelog`
   produces a clip that ffprobe 8.1 reports as `color_transfer=bt709`,
   `color_primaries=bt2020`, no side data (the QuickTime

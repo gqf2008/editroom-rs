@@ -291,9 +291,12 @@ fn run_export(
     // Output size from the shape options.
     let (out_w, out_h) = output_size(&project, &request);
     let mut spec = render_spec_from_project(&project).map_err(|e| e.to_string())?;
-    // Reframing is the compositor's cover-canvas crop (same geometry as the
-    // export sheet's preview overlay): keep the project-sized spec and ask
-    // for the output window, rather than swapping the canvas and filling.
+    // Reframing is the compositor's cover-canvas crop (the original
+    // CompositionBuilder geometry): keep the project-sized spec and ask for
+    // the output window, rather than swapping the canvas and filling. The app
+    // ExportRequest carries no crop-centre field, so the centre is (0.5, 0.5);
+    // a crop-centre control / preview overlay in the app export sheet is
+    // tracked in docs/issues/README.md.
     spec.reframe = Some(editroom_render::ReframeOutput {
         width: out_w,
         height: out_h,

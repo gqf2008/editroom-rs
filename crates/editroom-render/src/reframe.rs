@@ -497,6 +497,59 @@ mod tests {
     }
 
     #[test]
+    fn cover_canvas_agrees_with_the_export_crate() {
+        // The export crate mirrors this maths for its plan messages; on the
+        // shapes the app/editor use the two must agree exactly (threshold
+        // 0.001, rounding, clamping).
+        use editroom_export::{Reframe, Shape};
+        let cases: &[(u32, u32, Shape, f64, f64)] = &[
+            (1920, 1080, Shape::Vertical, 0.5, 0.5),
+            (1920, 1080, Shape::Vertical, 0.0, 0.5),
+            (1920, 1080, Shape::Vertical, 1.0, 0.5),
+            (1920, 1080, Shape::Square, 0.5, 0.5),
+            (1920, 1080, Shape::Portrait, 0.25, 0.75),
+            (1080, 1920, Shape::Square, 0.5, 0.5),
+            (
+                1080,
+                1920,
+                Shape::Custom {
+                    width: 16,
+                    height: 9,
+                },
+                0.5,
+                0.5,
+            ),
+            (
+                1920,
+                1080,
+                Shape::Custom {
+                    width: 1000,
+                    height: 777,
+                },
+                0.3,
+                0.6,
+            ),
+            (1920, 1080, Shape::Original, 0.5, 0.5),
+            (1920, 1080, Shape::Vertical, 9.0, -9.0),
+        ];
+        for &(w, h, shape, cx, cy) in cases {
+            let rf = Reframe {
+                shape,
+                height: None,
+                center_x: cx,
+                center_y: cy,
+            };
+            let (rw, rh) = rf.render_size(w, h);
+            let from_export = rf.canvas_and_offset(w, h);
+            let from_render = cover_canvas(w, h, rw, rh, cx, cy);
+            assert_eq!(
+                from_render, from_export,
+                "cover_canvas vs export canvas_and_offset for {w}x{h} -> {rw}x{rh} centre ({cx},{cy})"
+            );
+        }
+    }
+
+    #[test]
     fn reframe_centered_window_matches_cover_canvas_geometry() {
         // A 16:9 frame with a blue box in the left quarter; cropping to square
         // keeps the middle 16x16 of a 64x16? Use a 64x36 frame into 36x36:

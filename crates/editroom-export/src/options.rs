@@ -111,18 +111,23 @@ impl Reframe {
     }
 
     /// Whether the output crops the sequence's picture (`ExportSettings.crops`):
-    /// the output aspect differs from the sequence's by more than 1 %.
+    /// the output aspect differs from the sequence's by more than 0.001 —
+    /// the same tolerance as the original `CompositionBuilder.build` reframe
+    /// branch and `editroom_render::reframe::cover_canvas` (a cross-check
+    /// test in `editroom-render` asserts the two agree).
     pub fn crops(&self, project_width: u32, project_height: u32) -> bool {
         let (w, h) = self.render_size(project_width, project_height);
         let out_aspect = f64::from(w) / f64::from(h.max(1));
         let project_aspect = f64::from(project_width.max(1)) / f64::from(project_height.max(1));
-        (out_aspect - project_aspect).abs() > 0.01
+        (out_aspect - project_aspect).abs() > 0.001
     }
 
     /// The canvas to scale the sequence onto and the top-down crop offset,
     /// the same maths as `CompositionBuilder.build`'s `reframe` branch:
     /// scale the sequence to cover the output, then take the output-sized
     /// window centred (clamped) around `(center_x, center_y)`.
+    /// Keep in sync with `editroom_render::reframe::cover_canvas` (cross-check
+    /// test `reframe::tests::cover_canvas_agrees_with_the_export_crate`).
     /// Returns `(canvas_width, canvas_height, offset_x, offset_y)`.
     pub fn canvas_and_offset(
         &self,

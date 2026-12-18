@@ -23,17 +23,22 @@ Covered by new tests: text shaping (`text::tests::latin_shaping_applies_kerning_
 `hebrew_and_mixed_bidi_reorder_clusters_visually`,
 `shaped_text_width_reflects_ligature_and_tracking`), cover-canvas reframe
 (`reframe::tests::cover_canvas_matches_the_original_reframe_maths`,
+`cover_canvas_agrees_with_the_export_crate`,
 `reframe_centered_window_matches_cover_canvas_geometry`, `frame::tests::crop_takes_an_integer_window_and_handles_edges`,
 `compositor::tests::reframe_composes_on_the_cover_canvas_and_crops_the_output_window`,
 `reframe_canvas_and_output_size_are_validated`,
 `export::tests::reframed_export_composes_on_the_cover_canvas_and_crops_like_the_preview`),
-reverse buffer (`reverse::tests::*`, `media::tests::reversed_layer_uses_the_prefetch_buffer_and_records_overflow_fallback`),
+reverse buffer (`reverse::tests::*`, `media::tests::*`: build once across
+repeated requests, disabled preview config builds no store / writes no spill,
+out-of-window fallback decodes the exact frame, internal spill dir refused,
+zero-length window stops after one frame, spill guard cleanup),
 HEVC alpha (`alpha::tests::hevc_alpha_with_alpha_plane_decodes_and_composites_with_real_transparency`,
 `hevc_alpha_without_an_alpha_plane_records_the_opaque_fallback`,
 `hevc_alpha_overlay_composites_and_exports_with_the_alpha_kept`),
-HDR/Log source colour (`source_color::tests::*`,
-`compositor::tests::hdr_source_colour_converts_before_grade_and_apple_log_records_a_note`,
-`project::tests::adapter_parses_source_color_and_rejects_unknown_spellings`).
+HDR/Log source colour (`source_color::tests::*`: metadata detection, tone
+map, baked cube, process-wide bake cache, probe fills only unspecified
+layers, probe reads generated clips; `compositor::tests::hdr_source_colour_converts_before_grade_and_apple_log_records_a_note`,
+`project::tests::adapter_parses_source_color_and_tolerates_unknown_spellings`).
 
 ## 2. Evidence example (text / reframe / alpha / HDR)
 
@@ -74,19 +79,20 @@ lookup only (no compositing, encoding, audio or display); each case walks
 the 60 source times in reversed order. Raw output in `reverse_bench.log`:
 
 ```json
-{"case":"direct_backward_seek","frames":60,"total_ms":761.4,"mean_ms":12.69}
-{"case":"prefetch_memory","frames":60,"buffered_frames":60,"build_ms":106.0,"lookup_total_ms":47.9,"lookup_mean_ms":0.798,"memory_bytes":221184000,"spilled_frames":0,"spilled_bytes":0,"pixel_matches_baseline":60}
-{"case":"prefetch_spill","frames":60,"buffered_frames":60,"build_ms":411.1,"lookup_total_ms":25.6,"lookup_mean_ms":0.427,"memory_bytes":14745600,"spilled_frames":56,"spilled_bytes":206438400,"pixel_matches_baseline":60,"spill_dir":"/Volumes/DataExt/tmp/w3-render-reverse-spill"}
+{"case":"direct_backward_seek","frames":60,"total_ms":470.3,"mean_ms":7.84}
+{"case":"prefetch_memory","frames":60,"buffered_frames":60,"build_ms":67.4,"lookup_total_ms":27.9,"lookup_mean_ms":0.465,"memory_bytes":221184000,"spilled_frames":0,"spilled_bytes":0,"pixel_matches_baseline":60}
+{"case":"prefetch_spill","frames":60,"buffered_frames":60,"build_ms":235.5,"lookup_total_ms":18.5,"lookup_mean_ms":0.308,"memory_bytes":14745600,"spilled_frames":56,"spilled_bytes":206438400,"pixel_matches_baseline":60,"spill_dir":"/Volumes/DataExt/tmp/w3-render-reverse-spill"}
 ```
 
-Reading: direct per-frame backward seek takes 761 ms for 60 frames; the
-memory prefetch buffer decodes once (106 ms) and looks up 60 frames in
-48 ms (≈8× end-to-end); with a 16 MiB (14 MiB usable) budget and external
-spill, build is 411 ms + 26 ms lookups (≈1.7×), 56 of 60 frames spill
-(206 MB) — the spilled frames are read back and all 60 match the baseline
-byte-for-byte. The spill file is removed on drop (directory is empty
-after the run).
+Reading (all ratios are end-to-end: build + all 60 lookups vs the direct
+run's 470.3 ms; per-frame lookup ratios are shown separately):
+direct per-frame backward seek 470.3 ms (7.84 ms/frame); memory prefetch
+67.4 + 27.9 = 95.3 ms ≈ 4.9× faster end-to-end (lookup 0.465 ms/frame ≈ 17×
+faster per frame); with a 16 MiB (14 MiB usable) budget and external spill,
+235.5 + 18.5 = 254.0 ms ≈ 1.9× faster end-to-end, 56 of 60 frames spill
+(206 MB), and all 60 lookups match the baseline byte-for-byte. The spill
+file is removed on drop (directory is empty after the run).
 
-An earlier run on the same fixture gave 888.6 / 82.3+34.6 / 288.2+29.3 ms
-(the machine is shared with other Wave 3 worktrees; use the numbers from
-the logged run above, not across runs).
+Earlier runs on the same fixture on this shared machine gave 761–889 ms
+baseline and 82–106 ms memory build + 35–48 ms lookups (spill 288–411 ms
+build + 26–29 ms lookups); the numbers above are from the logged run.

@@ -5,10 +5,14 @@
 //! Layout is shaped, not per-character placed: `unicode-bidi` resolves the
 //! Unicode Bidirectional Algorithm for mixed-direction lines (visual run
 //! order) and `swash` shapes each same-font, same-script run with the font's
-//! OpenType GSUB/GPOS tables (ligatures such as "fi", kerning, Arabic joining
-//! forms, mark attachment, Indic reordering). Runs in an RTL direction have
-//! their shaped clusters reversed for visual placement (intra-cluster glyph
-//! order stays logical, as marks need).
+//! OpenType GSUB/GPOS tables. What is covered by tests here: the "fi"
+//! ligature, "AV" kerning, Arabic joining (contextual forms) and Hebrew /
+//! mixed-direction visual order. Swash also implements mark attachment and
+//! complex-script (Indic, …) reordering for fonts that have those tables,
+//! but this crate has no test fixture for them (they are not claimed as
+//! verified). Runs in an RTL direction have their shaped clusters reversed
+//! for visual placement (intra-cluster glyph order stays logical, as marks
+//! need).
 //!
 //! Glyph outlines are rasterised with `ab_glyph` (pure Rust, Apache-2.0, no
 //! unsafe); the glyph ids and advances come from the shaper. Fonts are loaded
