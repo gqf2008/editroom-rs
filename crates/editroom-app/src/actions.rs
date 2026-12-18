@@ -103,6 +103,11 @@ pub enum InspectorAction {
         y: f64,
     },
     Look(Option<String>),
+    /// Load a `.cube` LUT file (validated through `editroom_render::CubeLut`)
+    /// onto the selected clip's grade, or clear it (`None`).
+    SetLut {
+        path: Option<String>,
+    },
     GradeOff(bool),
     ResetGrade,
     CopyGrade,
@@ -152,6 +157,37 @@ pub enum InspectorAction {
         /// primary clip's track.
         audio: bool,
     },
+    /// Text style edits (a text clip; one `Editor::set_text_*` undo step).
+    SetTextString(String),
+    SetTextFont(String),
+    SetTextBold(bool),
+    SetTextSize(f64),
+    SetTextColor {
+        r: f64,
+        g: f64,
+        b: f64,
+        a: f64,
+    },
+    /// A `#RRGGBB` / `#RRGGBBAA` colour typed in the inspector.
+    SetTextColorHex(String),
+    SetTextPosition {
+        x: Option<f64>,
+        y: Option<f64>,
+    },
+    SetTextTracking(Option<f64>),
+    SetTextOutline(bool),
+    SetTextShadow(bool),
+    /// Geometry / blend edits (`Editor::set_transform*`, `set_opacity`,
+    /// `set_blend_mode`; one undo step each).
+    SetTransformScale(f64),
+    SetTransformOffset {
+        x: Option<f64>,
+        y: Option<f64>,
+    },
+    SetTransformRotation(f64),
+    SetTransformReset,
+    SetOpacity(f64),
+    SetBlendMode(String),
     /// A control whose model has no public `Editor` setter yet; the backend
     /// reports the reason visibly instead of faking an edit.
     Unsupported(&'static str),
@@ -220,4 +256,13 @@ pub enum SliderAction {
     FadeIn(FadeTarget),
     FadeOut(FadeTarget),
     Gain,
+    TextSize,
+    TextX,
+    TextY,
+    TextTracking,
+    TransformScale,
+    TransformX,
+    TransformY,
+    TransformRotation,
+    Opacity,
 }

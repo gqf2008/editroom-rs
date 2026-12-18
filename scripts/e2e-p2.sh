@@ -176,7 +176,11 @@ assert export.state=done
 assert-exists $work/out_range.mp4
 SCRIPT
 
-# 4. Run the app with the script.
+# 4. Run the app with the script and an isolated settings file (never the
+# user's real settings; the settings file is a behaviour-switch location, not
+# a behaviour switch).
+settings_path="$work/settings.json"
+rm -f "$settings_path"
 log="$out/e2e.log"
 : > "$log"
 {
@@ -187,6 +191,7 @@ log="$out/e2e.log"
   echo "E2E_OUT_DIR: $out"
   echo "app: $app"
   echo "script: $script"
+  echo "settings file (isolated): $settings_path"
   echo "shots: $shots"
   echo "lock state: $(ioreg -n Root -d1 -a 2>/dev/null | plutil -extract IOConsoleUsers json -o - - 2>/dev/null | python3 -c 'import json,sys; users=json.load(sys.stdin); print("locked" if any(u.get("CGSSessionScreenIsLocked") for u in users) else "unlocked")' 2>/dev/null || echo unknown)"
   echo
@@ -196,7 +201,7 @@ log="$out/e2e.log"
 } >> "$log"
 
 set +e
-"$app" --size 1480x940 --stats \
+EDITROOM_SETTINGS_PATH="$settings_path" "$app" --size 1480x940 --stats \
   --import "$work/clip1.mp4" --import "$work/clip2.mp4" --import "$work/tone.wav" --append \
   --script "$script" --capture-dir "$shots" \
   > "$work/stdout.txt" 2> "$work/stderr.txt"

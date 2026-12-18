@@ -276,6 +276,9 @@ pub struct InspectorDetail {
     pub ramp: Option<RampDetail>,
     pub text: Option<TextDetail>,
     pub transform: Option<TransformDetail>,
+    /// A `.cube` LUT loaded on the selected clip's grade, with its parsed
+    /// summary (1D/3D, size) or why it could not be read.
+    pub lut: Option<LutView>,
     /// Audio (the selected clip, or its linked audio twin).
     pub gain_db: f64,
     /// The video clip's fades (the selected picture clip, or `None` for an
@@ -365,8 +368,20 @@ pub struct TextDetail {
     pub color: (f64, f64, f64, f64),
     pub x: f64,
     pub y: f64,
+    /// Letter spacing as a percentage of the type size (`None` = 0/auto).
+    pub tracking: Option<f64>,
     pub outline_on: bool,
     pub shadow_on: bool,
+}
+
+/// A loaded `.cube` LUT as the inspector shows it.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct LutView {
+    pub path: String,
+    pub ok: bool,
+    /// "Name · 3D · size 33" or the parse/read error.
+    pub summary: String,
 }
 
 #[allow(dead_code)]
@@ -375,8 +390,14 @@ pub struct TransformDetail {
     pub scale: f64,
     pub x: f64,
     pub y: f64,
+    /// Rotation in degrees clockwise (0 when none is set).
+    pub rotation: f64,
     pub opacity: f64,
+    /// The blend mode label when a blend is on (`Some` for the legacy
+    /// readout); `blend_mode` is always the current (or Normal) mode.
     pub blend: Option<String>,
+    pub blend_mode: String,
+    pub blend_on: bool,
 }
 
 /// Playback quality counters (`Playback::stats()`), shown in the status area.
@@ -418,12 +439,28 @@ pub struct SearchView {
 }
 
 /// The Magic panel's preview/status.
+/// One provider row of the Magic panel (from `ProviderSettings::available`).
+#[derive(Clone, Debug, Default)]
+pub struct ProviderRowView {
+    pub name: String,
+    /// A remote endpoint (not loopback/private LAN).
+    pub remote: bool,
+    pub requires_key: bool,
+    pub available: bool,
+    /// The status/why-unavailable line.
+    pub status: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct MagicView {
     pub prompt: String,
     /// "Local rules (default)" plus remote provider availability.
     pub provider: String,
-    pub providers: Vec<(String, bool, String)>,
+    pub providers: Vec<ProviderRowView>,
+    /// The last connectivity/configuration check: (provider, ok, message).
+    pub provider_check: Option<(String, bool, String)>,
+    /// The provider whose Check is running in the background, if any.
+    pub provider_checking: Option<String>,
     /// One human-readable line per planned step.
     pub lines: Vec<String>,
     pub planned: bool,

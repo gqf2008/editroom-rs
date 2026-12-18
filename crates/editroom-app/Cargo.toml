@@ -35,6 +35,12 @@ editroom-export = { path = "../editroom-export" }
 editroom-audio = { path = "../editroom-audio" }
 editroom-analysis = { path = "../editroom-analysis" }
 editroom-magic = { path = "../editroom-magic" }
+# File-based, hot-reloaded behaviour switches (docs/SETTINGS.md): the Settings
+# panel reads and writes the settings file through this crate.
+editroom-settings.workspace = true
+# Audio scrubbing output: cpal is the same pinned audio output crate the media
+# player uses (workspace pin, already in Cargo.lock; MIT OR Apache-2.0).
+cpal.workspace = true
 # The E2E script assertions inspect a JSON snapshot (already in Cargo.lock at
 # this exact version through editroom-project/-export/-magic; MIT OR
 # Apache-2.0; no new download).
