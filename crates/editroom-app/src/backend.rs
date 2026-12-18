@@ -1,0 +1,51 @@
+//! The UI's only data source. Stage A has one stub implementation
+//! (`backend::stub`); when `editroom-project` and `editroom-media` land, a
+//! `backend::real` implements this trait over them and the views don't change.
+//!
+//! Reads are cheap and pull-based: the root view calls `snapshot()` once per
+//! render and draws what comes back. Edits go through the small mutators,
+//! which real implementations will turn into project commands (with undo).
+
+use std::path::PathBuf;
+
+use crate::view_model::{ClipId, Seconds, WorkspaceView};
+
+pub mod handle;
+pub mod images;
+pub mod stub;
+
+pub use handle::BackendHandle;
+pub use stub::StubBackend;
+
+/// Which edge of a clip a trim touches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TrimEdge {
+    Start,
+    End,
+}
+
+/// The interface between the editor's data and the visible shell.
+pub trait Backend: Send {
+    /// Everything the window draws this frame.
+    fn snapshot(&mut self) -> WorkspaceView;
+
+    // -- transport -----------------------------------------------------------
+    fn seek(&mut self, _to: Seconds) {}
+    fn set_playhead(&mut self, to: Seconds) {
+        self.seek(to);
+    }
+    fn toggle_play(&mut self) {}
+    fn toggle_loop(&mut self) {}
+
+    // -- media ---------------------------------------------------------------
+    fn import(&mut self, _paths: &[PathBuf]) {}
+
+    // -- editing (Stage B wires these to keys and gestures) -------------------
+    fn split_at(&mut self, _at: Seconds) {}
+    fn trim(&mut self, _id: ClipId, _edge: TrimEdge, _to: Seconds) {}
+    fn delete(&mut self, _ids: &[ClipId]) {}
+    fn ripple_delete(&mut self, _ids: &[ClipId]) {}
+    fn undo(&mut self) {}
+    fn redo(&mut self) {}
+    fn add_marker(&mut self, _at: Seconds) {}
+}

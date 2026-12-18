@@ -1,0 +1,28 @@
+//! Shared handle the views read the backend through.
+
+use std::sync::{Arc, Mutex};
+
+use crate::backend::Backend;
+use crate::view_model::WorkspaceView;
+
+/// Shared handle the views read through. Stage A draws whatever `snapshot()`
+/// returns each frame; editing calls land on the same lock.
+#[derive(Clone)]
+pub struct BackendHandle(Arc<Mutex<Box<dyn Backend>>>);
+
+impl BackendHandle {
+    pub fn new(backend: Box<dyn Backend>) -> Self {
+        Self(Arc::new(Mutex::new(backend)))
+    }
+
+    /// Pull everything the window draws this frame.
+    pub fn snapshot(&self) -> WorkspaceView {
+        self.0.lock().expect("backend lock").snapshot()
+    }
+
+    /// Run one edit against the backend.
+    pub fn with<R>(&self, f: impl FnOnce(&mut dyn Backend) -> R) -> R {
+        let mut guard = self.0.lock().expect("backend lock");
+        f(&mut **guard)
+    }
+}
