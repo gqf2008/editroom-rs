@@ -24,7 +24,7 @@ use editroom_project::Project;
 use crate::error::EditorError;
 
 /// The player for the open project.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Playback {
     player: Option<Player>,
     options: PlayerOptions,
