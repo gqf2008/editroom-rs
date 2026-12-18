@@ -9,7 +9,7 @@
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
 | **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
-| **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本已写，因构建失败未产出 | 环境阻塞，见 §1 |
+| **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
 | **Windows**（`x86_64-pc-windows-msvc`） | ⚠ 仅配置检查（`cargo metadata`、`editroom-project` 的 `cargo check` ✅；完整 check 见 §2） | ❌ 未验证 | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 草稿，未运行 | 见 §2 |
 
 证据文件：
@@ -22,8 +22,7 @@
 
 ### 1.1 主机与范围
 
-- 主机：`ssh tap-gpu-01`（`~/.ssh/config` 已配；HostName `172.19.68.217`，用户 `wosai`；
-  远端 hostname `tap-ai-002`），Ubuntu 22.04.4 LTS，内核 `5.15.0-113-generic`，80 核，`/` 约 47–52 GB 可用。
+- 主机：`ssh tap-gpu-01`（`~/.ssh/config` 已配；HostName `172.19.68.217`；远端 hostname `tap-ai-002`），Ubuntu 22.04.4 LTS，内核 `5.15.0-113-generic`，80 核，`/` 约 47–52 GB 可用。
 - 主机上已有别的服务在跑；本任务**不 sudo、不动现有服务/端口/进程**，只在 `$HOME/editroom-linux/` 下工作：
   - `$HOME/editroom-linux/src` — 由本 worktree rsync 过去（不含 `.git` / `target` / `.media`）；
   - `$HOME/editroom-linux/target` — `CARGO_TARGET_DIR`；
@@ -193,8 +192,12 @@ REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 没有 appimaget
 `Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在 PATH 或 `APPIMAGETOOL` 指定则
 `ARCH=<arch> appimagetool <AppDir> <AppImage>`；没有则打印获取与运行命令（不自动下载）。
 
-**状态**：脚本已写好并过 `bash -n`；**没有在 Linux 上实际跑过**——172 主机缺 §1.4 的系统开发库，
-`cargo build --release` 会先失败（与 §1 同样的原因）。等 172 装好依赖后按上面命令运行即可；
+**状态**：脚本过了 `bash -n`，并在 172 上**实际尝试运行过一次**
+（`CARGO_JOBS=4 CARGO_TARGET_DIR=$HOME/editroom-linux/target bash scripts/package-linux.sh`）：
+退出码 **101**，停在 `cargo build --release` 阶段（本次先报 `alsa-sys` 构建脚本找不到 `alsa.pc`，
+此前 debug 构建先报 `ffmpeg-sys-next` 找不到 `libavutil`）——即 §1.4 的系统开发库缺失，
+**没有生成 AppDir / tar.gz / AppImage**。AppDir 组装、`ldd` 共享库收集、tar.gz 与 `appimagetool` 分支
+都还没有真正执行过。等 172 装好依赖后按上面命令运行即可；
 若主机没有 appimagetool，按脚本打印的说明从 AppImageKit releases 取对应架构的 `appimagetool`
 （或用 `--appimage-extract` 方式运行）再执行。AppImage 运行期还需要 FUSE（或 `--appimage-extract-and-run`），
 未验证。发布前同样要把 FFmpeg 换成 LGPL 构建，并确认 `usr/lib` 里只带 LGPL 库。
