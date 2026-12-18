@@ -174,9 +174,12 @@ pub struct RenderLayer {
     /// File length in source seconds; needed to mirror time when `reversed`.
     pub source_length: Option<f64>,
     /// How the media file's picture is encoded (Rec.709 vs HLG / PQ HDR).
-    /// HLG and PQ are converted to SDR Rec.709 before the grade; ignored for
-    /// solids and text.
-    pub source_color: SourceColor,
+    /// `None` means "not specified and not probed yet" (treated as Standard
+    /// by the compositor); `probe_source_colors` fills only `None` layers, so
+    /// an explicit value (for example from `other.sourceColor`) wins over
+    /// probing. HLG and PQ are converted to SDR Rec.709 before the grade;
+    /// ignored for solids and text.
+    pub source_color: Option<SourceColor>,
     /// Colour grade applied to the source before compositing (ignored for text).
     /// A `grade.look` naming a `.cube` file is loaded by the compositor.
     pub grade: GradeParams,
@@ -224,7 +227,7 @@ impl RenderLayer {
             freeze: false,
             reversed: false,
             source_length: None,
-            source_color: SourceColor::Standard,
+            source_color: None,
             grade: GradeParams::default(),
             transform: TransformSpec::default(),
             animation: None,

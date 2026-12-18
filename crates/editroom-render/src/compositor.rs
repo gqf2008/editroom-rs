@@ -241,7 +241,7 @@ impl Compositor {
             if !matches!(layer.source, LayerSource::Media { .. }) {
                 continue;
             }
-            let source = layer.source_color;
+            let source = layer.source_color.unwrap_or(SourceColor::Standard);
             if source == SourceColor::Standard {
                 continue;
             }
@@ -1766,7 +1766,7 @@ mod tests {
         let mut render = |color: crate::source_color::SourceColor| {
             let mut spec = RenderSpec::new(4, 4, 30.0);
             let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
-            layer.source_color = color;
+            layer.source_color = Some(color);
             spec.layers.push(layer);
             let mut comp = Compositor::new(spec).expect("comp");
             let frame = comp.render_frame(0.1, &mut provider).expect("frame");

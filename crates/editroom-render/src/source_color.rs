@@ -169,6 +169,9 @@ impl SourceColor {
                 // macOS's own frames of iPhone HLG.
                 let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
                 if y > 1e-6 {
+                    // The lift is gated by min(1, y / 0.02): it fades out
+                    // toward black so black stays black (original
+                    // SourceColor.convert comment).
                     let target = HDR_GAIN * y.powf(HDR_POWER) + HDR_LIFT * (y / 0.02).min(1.0);
                     let scale = target / y;
                     for v in &mut c {
@@ -222,11 +225,28 @@ impl SourceColor {
     }
 
     /// Bakes the source conversion into a 33³ RGB cube the compositor looks
-    /// up per pixel (`None` for standard and unsupported Log kinds).
+    /// up per pixel (`None` for standard and unsupported Log kinds). The
+    /// table is computed once per [`SourceColor`] and cached process-wide
+    /// (the preview hot path constructs a compositor per frame, which must
+    /// not re-bake 35,937 grid points each time); the same cube is cloned
+    /// out of the cache.
     pub fn bake(self) -> Option<BakedGrade> {
         if self.is_standard() || !self.is_supported() {
             return None;
         }
+        if let Ok(cache) = baked_cache().lock()
+            && let Some(baked) = cache.get(&self)
+        {
+            return Some(baked.clone());
+        }
+        let baked = self.bake_uncached()?;
+        if let Ok(mut cache) = baked_cache().lock() {
+            cache.insert(self, baked.clone());
+        }
+        Some(baked)
+    }
+
+    fn bake_uncached(self) -> Option<BakedGrade> {
         let n = CUBE_DIMENSION;
         let d = (n - 1) as f64;
         let mut values = vec![0.0f32; n * n * n * 3];
@@ -243,6 +263,15 @@ impl SourceColor {
         }
         BakedGrade::from_cube(n, values)
     }
+}
+
+/// Process-wide cache of baked source-colour cubes, keyed by [`SourceColor`]
+/// (at most one entry per HDR variant).
+fn baked_cache() -> &'static std::sync::Mutex<std::collections::HashMap<SourceColor, BakedGrade>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<SourceColor, BakedGrade>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 /// Rec.2020 → Rec.709 linear primaries (both D65, computed from the CIE
@@ -355,7 +384,9 @@ pub fn probe_source_colors(spec: &mut RenderSpec, ffmpeg: &Path) -> Vec<String> 
         let LayerSource::Media { path } = &layer.source else {
             continue;
         };
-        if path.is_empty() {
+        if path.is_empty() || layer.source_color.is_some() {
+            // Explicit source colour (e.g. `other.sourceColor`) wins over
+            // probing.
             continue;
         }
         let result = cache
@@ -366,7 +397,7 @@ pub fn probe_source_colors(spec: &mut RenderSpec, ffmpeg: &Path) -> Vec<String> 
             .clone();
         match result {
             Ok(color) => {
-                layer.source_color = color;
+                layer.source_color = Some(color);
                 if let Some(reason) = color.unsupported_reason() {
                     let note = format!("{}: {reason}", layer.id);
                     if !notes.contains(&note) {
@@ -511,6 +542,106 @@ mod tests {
         assert!(SourceColor::Standard.bake().is_none());
         assert!(SourceColor::AppleLog.bake().is_none());
         assert!(SourceColor::AppleLog2.bake().is_none());
+    }
+
+    #[test]
+    fn probe_source_colors_fills_only_unspecified_layers() {
+        let Some(ffmpeg) = editroom_export::locate_ffmpeg() else {
+            panic!("ffmpeg required for the source colour probe test");
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-source-color-explicit-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let sdr = dir.join("sdr.mp4");
+        let status = Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=gray:s=32x32:d=0.2:r=5",
+                "-c:v",
+                "libx265",
+                "-pix_fmt",
+                "yuv420p10le",
+                "-x265-params",
+                "colorprim=bt709:transfer=bt709:colormatrix=bt709",
+                "-color_primaries",
+                "bt709",
+                "-color_trc",
+                "bt709",
+            ])
+            .arg(&sdr)
+            .status()
+            .expect("encode sdr clip");
+        assert!(status.success(), "sdr clip encode failed");
+        let path = sdr.to_string_lossy().into_owned();
+        let mut spec = RenderSpec::new(320, 180, 30.0);
+        let with = |id: &str, color: Option<SourceColor>| {
+            let mut layer = crate::spec::RenderLayer::media(id, path.clone(), 0.0, 1.0);
+            layer.source_color = color;
+            layer
+        };
+        spec.layers = vec![
+            with("explicit-hlg", Some(SourceColor::Hlg)),
+            with("explicit-log", Some(SourceColor::AppleLog)),
+            with("unset", None),
+        ];
+        let notes = probe_source_colors(&mut spec, &ffmpeg);
+        assert!(
+            spec.layers[0].source_color == Some(SourceColor::Hlg),
+            "explicit HLG survives an SDR probe: {:?}",
+            spec.layers[0].source_color
+        );
+        assert!(
+            spec.layers[1].source_color == Some(SourceColor::AppleLog),
+            "explicit Apple Log survives an SDR probe: {:?}",
+            spec.layers[1].source_color
+        );
+        assert!(
+            spec.layers[2].source_color == Some(SourceColor::Standard),
+            "unset layer gets the probed SDR colour: {:?}",
+            spec.layers[2].source_color
+        );
+        let _ = notes;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bake_is_cached_per_source_color() {
+        let first = SourceColor::Hlg.bake().expect("HLG bakes");
+        assert!(
+            baked_cache()
+                .lock()
+                .map(|cache| cache.contains_key(&SourceColor::Hlg))
+                .unwrap_or(false),
+            "bake inserts into the process-wide cache"
+        );
+        let second = SourceColor::Hlg.bake().expect("cached bake");
+        assert_eq!(first.dimension(), second.dimension());
+        for rgb in [
+            [0.0, 0.0, 0.0],
+            [0.5, 0.5, 0.5],
+            [1.0, 1.0, 1.0],
+            [0.6, 0.2, 0.1],
+        ] {
+            assert_eq!(first.sample(rgb), second.sample(rgb));
+        }
+        let pq = SourceColor::Pq.bake().expect("PQ bakes");
+        assert!(
+            baked_cache()
+                .lock()
+                .map(|cache| cache.contains_key(&SourceColor::Pq))
+                .unwrap_or(false)
+        );
+        assert_ne!(first.sample([0.5, 0.5, 0.5]), pq.sample([0.5, 0.5, 0.5]));
+        assert!(SourceColor::Standard.bake().is_none());
+        assert!(SourceColor::AppleLog.bake().is_none());
     }
 
     #[test]

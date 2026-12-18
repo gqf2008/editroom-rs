@@ -1921,6 +1921,7 @@ pub(crate) fn new_clip(
  pub fn convert_rgb(self, r: f64, g: f64, b: f64) -> (f64, f64, f64)
  pub fn crop(&self, x: u32, y: u32, width: u32, height: u32) -> Frame
  pub fn dimension(&self) -> usize
+ pub fn disabled() -> ReverseBufferConfig
  pub fn domain_max(&self) -> [f32; 3]
  pub fn domain_min(&self) -> [f32; 3]
  pub fn drawn(
@@ -1945,6 +1946,7 @@ pub(crate) fn new_clip(
  pub fn get(&self, x: u32, y: u32) -> Rgba
  pub fn is_1d(&self) -> bool
  pub fn is_3d(&self) -> bool
+ pub fn is_disabled(&self) -> bool
  pub fn is_empty(&self) -> bool
  pub fn is_hdr(self) -> bool
  pub fn is_log(self) -> bool

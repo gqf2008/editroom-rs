@@ -69,6 +69,12 @@ impl PreviewWorker {
         let handle = std::thread::Builder::new()
             .name("editroom-preview-compose".into())
             .spawn(move || {
+                // Per-revision cached render state: the probed source colours,
+                // the compositor (baked LUT/HDR tables, text cache) and the
+                // notes already printed. A revision change rebuilds it once;
+                // frames of the same revision reuse it.
+                let mut cached: Option<CachedRender> = None;
+                let mut last_notes: Vec<String> = Vec::new();
                 loop {
                     let request = {
                         let (lock, cv) = &*worker_slot;
@@ -88,7 +94,13 @@ impl PreviewWorker {
                         guard.request.take()
                     };
                     let Some(request) = request else { continue };
-                    let frame = compose(&request.project, request.t);
+                    let frame = compose(
+                        &mut cached,
+                        &mut last_notes,
+                        &request.project,
+                        request.revision,
+                        request.t,
+                    );
                     let result = PreviewResult {
                         seq: request.seq,
                         revision: request.revision,
@@ -156,23 +168,73 @@ impl Drop for PreviewWorker {
     }
 }
 
-/// Composes the frame at `t`, scaled to the preview size.
-fn compose(project: &Project, t: f64) -> Result<Frame, String> {
-    let mut spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
-    if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
-        for note in editroom_render::probe_source_colors(&mut spec, &ffmpeg) {
-            eprintln!("editroom-app: preview source colour: {note}");
+/// The cached per-revision render state of the preview worker.
+struct CachedRender {
+    revision: u64,
+    compositor: Compositor,
+    /// Revision-level notes (source-colour probe, compositor construction).
+    static_notes: Vec<String>,
+}
+
+#[cfg(test)]
+static CACHED_RENDER_BUILDS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Builds (or reuses, when `revision` is unchanged) the preview compositor
+/// for `project`: probes each media file's source colour once per revision
+/// (ffprobe spawns are not per frame), then bakes the source-colour cube once
+/// process-wide (`SourceColor::bake` cache). Notes are printed to stderr only
+/// when the note set changes.
+fn compose(
+    cached: &mut Option<CachedRender>,
+    last_notes: &mut Vec<String>,
+    project: &Project,
+    revision: u64,
+    t: f64,
+) -> Result<Frame, String> {
+    if cached.as_ref().map(|entry| entry.revision) != Some(revision) {
+        #[cfg(test)]
+        CACHED_RENDER_BUILDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
+        let mut notes = Vec::new();
+        if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
+            notes.extend(editroom_render::probe_source_colors(&mut spec, &ffmpeg));
         }
+        let spec = preview_spec(spec);
+        let compositor = Compositor::new(spec).map_err(|error| error.to_string())?;
+        for note in compositor.notes() {
+            if !notes.contains(note) {
+                notes.push(note.clone());
+            }
+        }
+        *cached = Some(CachedRender {
+            revision,
+            compositor,
+            static_notes: notes,
+        });
     }
-    let spec = preview_spec(spec);
-    let mut compositor = Compositor::new(spec).map_err(|error| error.to_string())?;
+    let entry = cached.as_mut().expect("cached render just built");
     // Preview frames are requested one at a time: disable the reversed-clip
     // prefetch buffer (no per-frame full-clip decode or spill).
     let mut provider =
         MediaProvider::with_reverse_config(None, editroom_render::ReverseBufferConfig::disabled());
-    compositor
+    let frame = entry
+        .compositor
         .render_frame(t, &mut provider)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    let mut notes = entry.static_notes.clone();
+    for note in provider.notes() {
+        if !notes.contains(note) {
+            notes.push(note.clone());
+        }
+    }
+    if notes != *last_notes {
+        for note in &notes {
+            eprintln!("editroom-app: preview note: {note}");
+        }
+        *last_notes = notes;
+    }
+    Ok(frame)
 }
 
 /// Scales a project-sized spec down to the preview width (even dimensions,
@@ -348,5 +410,28 @@ mod tests {
             ..Default::default()
         });
         assert!(!project_needs_compositing(&p));
+    }
+
+    #[test]
+    fn compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one() {
+        use std::sync::atomic::Ordering;
+        let project = Project::new(320, 180, 30.0);
+        let mut cached = None;
+        let mut notes = Vec::new();
+        let before = CACHED_RENDER_BUILDS.load(Ordering::SeqCst);
+        let a = compose(&mut cached, &mut notes, &project, 7, 0.0).expect("frame a");
+        let b = compose(&mut cached, &mut notes, &project, 7, 0.1).expect("frame b");
+        assert_eq!((a.width, a.height), (b.width, b.height));
+        assert_eq!(
+            CACHED_RENDER_BUILDS.load(Ordering::SeqCst) - before,
+            1,
+            "one compositor/probe build for two frames of the same revision"
+        );
+        let _ = compose(&mut cached, &mut notes, &project, 8, 0.0).expect("frame c");
+        assert_eq!(
+            CACHED_RENDER_BUILDS.load(Ordering::SeqCst) - before,
+            2,
+            "a new revision rebuilds once"
+        );
     }
 }

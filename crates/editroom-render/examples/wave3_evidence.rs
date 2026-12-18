@@ -84,6 +84,18 @@ fn main() {
     let scratch = PathBuf::from("/Volumes/DataExt/tmp/w3-render-evidence-scratch");
     std::fs::create_dir_all(&scratch).expect("create scratch");
     let ffmpeg = ffmpeg();
+    let ffmpeg_version = Command::new(&ffmpeg)
+        .arg("-version")
+        .output()
+        .ok()
+        .and_then(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(2))
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "unknown".to_string());
 
     // ---- 1. Text shaping ------------------------------------------------
     let mut shapes: Vec<(&str, &str, Frame)> = Vec::new();
@@ -320,7 +332,7 @@ fn main() {
         }
     }
     println!(
-        "{{\"check\":\"alpha_encoders\",\"hevc_videotoolbox_alpha_plane\":{hevc_ok},\"prores_ks_4444\":{prores_ok},\"ffmpeg\":\"8.1\",\"fallback\":\"ProRes 4444 when hevc_videotoolbox cannot carry an alpha plane\"}}"
+        "{{\"check\":\"alpha_encoders\",\"hevc_videotoolbox_alpha_plane\":{hevc_ok},\"prores_ks_4444\":{prores_ok},\"ffmpeg\":{ffmpeg_version:?},\"fallback\":\"ProRes 4444 when hevc_videotoolbox cannot carry an alpha plane\"}}"
     );
 
     // ---- 4. HDR / Log source colour ------------------------------------
@@ -386,7 +398,7 @@ fn main() {
     ] {
         let mut spec = RenderSpec::new(600, 100, 30.0);
         let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
-        layer.source_color = color;
+        layer.source_color = Some(color);
         spec.layers.push(layer);
         let source = Frame::filled(600, 100, Rgba::new(0.5, 0.5, 0.5, 1.0));
         let mut provider = |_layer: &RenderLayer, _t: f64| Some(source.clone());

@@ -198,18 +198,13 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
     } else {
         None
     };
-    let source_color = match other.get("sourceColor") {
-        None => SourceColor::Standard,
-        Some(value) => value
-            .as_str()
-            .and_then(SourceColor::from_key)
-            .ok_or_else(|| {
-                RenderError::InvalidSpec(format!(
-                    "clip {} has an unknown sourceColor {}",
-                    clip.id, value
-                ))
-            })?,
-    };
+    // An explicit source colour from the document's pass-through JSON;
+    // an unknown spelling is ignored (treated as unspecified, so the
+    // source-colour probe may fill it) rather than failing the whole render.
+    let source_color = other
+        .get("sourceColor")
+        .and_then(Value::as_str)
+        .and_then(SourceColor::from_key);
     let effects = clip_effects(clip);
     Ok(RenderLayer {
         id: clip.id.to_string(),
@@ -921,7 +916,7 @@ mod tests {
     }
 
     #[test]
-    fn adapter_parses_source_color_and_rejects_unknown_spellings() {
+    fn adapter_parses_source_color_and_tolerates_unknown_spellings() {
         let mut project = Project::new(320, 180, 30.0);
         let video_track = project.video_tracks[0].id;
         let mut clip = clip_on(video_track, ClipKind::Video, 0.0, 1.0, None);
@@ -931,15 +926,15 @@ mod tests {
         let spec = render_spec_from_project(&project).expect("spec");
         assert_eq!(
             spec.layers[0].source_color,
-            crate::source_color::SourceColor::Hlg
+            Some(crate::source_color::SourceColor::Hlg)
         );
+        // An unknown spelling is tolerated as unspecified (None) so the
+        // probe can still fill it.
         project.clips[0]
             .other
             .insert("sourceColor".into(), serde_json::json!("not-a-colour"));
-        assert!(matches!(
-            render_spec_from_project(&project),
-            Err(RenderError::InvalidSpec(_))
-        ));
+        let spec = render_spec_from_project(&project).expect("unknown spelling tolerated");
+        assert_eq!(spec.layers[0].source_color, None);
     }
 
     #[test]
