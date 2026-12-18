@@ -10,5 +10,64 @@ pub fn exporter_capability() -> String
 
 ## editroom-media
 
+ pub fn as_f64(&self) -> f64
+ pub fn backend(&self) -> VideoBackend
+ pub fn duration(&self) -> Duration
+ pub fn fallback_reason(&self) -> Option<&str>
+ pub fn fps(&self) -> Option<f64>
+ pub fn frame_at(&mut self, to: Duration) -> Result<BgraFrame>
+ pub fn frame_revision(&self) -> u64
+ pub fn frame(&self) -> Option<Arc<BgraFrame>>
+ pub fn info(&self) -> &MediaInfo
+ pub fn is_playing(&self) -> bool
+ pub fn next_frame(&mut self) -> Result<Option<BgraFrame>>
+ pub fn open(_timeline: &Timeline, _options: PlayerOptions) -> Result<Player>
+ pub fn open(path: &std::path::Path, backend: VideoBackend) -> Result<VideoDecoder>
+ pub fn pause(&self)
+ pub fn play(&self) -> Result<()>
+ pub fn position(&self) -> Duration
+ pub fn scaled(&self, max_width: u32) -> BgraFrame
+ pub fn seek(&mut self, to: Duration) -> Result<()>
+ pub fn seek(&self, _to: Duration)
+ pub fn set_timeline(&self, _timeline: &Timeline) -> Result<()>
+ pub fn stats(&self) -> PlayerStats
+ pub fn stop(&self)
+ pub(crate) fn from_ffmpeg(rate: ffmpeg::Rational) -> Self
+ pub(crate) fn from_strided_bgra(
+pub enum ClipMedia
+pub enum Error
+pub enum VideoBackend
+pub fn decode_audio(path: &Path, from: Duration, to: Duration, sample_rate: u32) -> Result<Pcm>
+pub fn default_output_format() -> Result<(u32, u16)>
 pub fn engine_capability() -> &'static str
+pub fn filmstrip(
+pub fn probe(path: &Path) -> Result<MediaInfo>
+pub fn thumbnail(path: &std::path::Path, at: Duration, max_width: u32) -> Result<BgraFrame>
+pub fn waveform(
+pub struct AudioInfo
+pub struct BgraFrame
+pub struct MediaInfo
+pub struct Pcm
+pub struct Player
+pub struct PlayerOptions
+pub struct PlayerStats
+pub struct Rational
+pub struct Timeline
+pub struct TimelineClip
+pub struct VideoDecoder
+pub struct VideoInfo
+pub struct Waveform
+pub type Result<T>
+pub use audio::
+pub use error::
+pub use frame::BgraFrame;
+pub use player::
+pub use probe::
+pub use timeline::
+pub use video::
+pub(crate) fn color_range_name(range: ffmpeg::color::Range) -> String
+pub(crate) fn color_space_name(space: ffmpeg::color::Space) -> String
+pub(crate) fn decoder_name(id: ffmpeg::codec::Id) -> String
+pub(crate) fn is_retryable(error: &ffmpeg_next::Error) -> bool
+pub(crate) fn pixel_format_name(format: ffmpeg::format::Pixel) -> String
 
