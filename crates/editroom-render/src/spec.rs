@@ -559,7 +559,9 @@ fn validate_effects(layer: &RenderLayer, effects: &ClipEffects) -> Result<()> {
     if let Some(levels) = &effects.levels {
         if !levels.black.is_finite()
             || !levels.white.is_finite()
-            || levels.midtones.is_some_and(|midtones| !midtones.is_finite())
+            || levels
+                .midtones
+                .is_some_and(|midtones| !midtones.is_finite())
         {
             return bad("levels value");
         }

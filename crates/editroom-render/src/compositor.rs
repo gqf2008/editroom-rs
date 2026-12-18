@@ -25,7 +25,10 @@ use std::rc::Rc;
 
 use crate::blend::{BlendMode, composite_pixel};
 use crate::color::{BakedGrade, is_builtin_look};
-use crate::effects::{PictureRect, apply_chroma_key, apply_drop_shadow, apply_grain, apply_mask, bake_adjust, mask_coverage};
+use crate::effects::{
+    PictureRect, apply_chroma_key, apply_drop_shadow, apply_grain, apply_mask, bake_adjust,
+    mask_coverage,
+};
 use crate::error::{RenderError, Result};
 use crate::frame::{Frame, Rgba};
 use crate::lut::CubeLut;
@@ -213,7 +216,6 @@ impl Compositor {
         })
     }
 
-
     /// Non-fatal notes from construction (e.g. a reversed layer without a
     /// known source length, which falls back to forward time).
     pub fn notes(&self) -> &[String] {
@@ -334,7 +336,14 @@ impl Compositor {
                         );
                         let placed = finish_placed(placed, layer, t, height, &PixelOps::default());
                         let bounds = placed.alpha_bounds();
-                        composite_image(&mut out, &placed, bounds, opacity, layer.blend, wipe.as_ref());
+                        composite_image(
+                            &mut out,
+                            &placed,
+                            bounds,
+                            opacity,
+                            layer.blend,
+                            wipe.as_ref(),
+                        );
                     } else {
                         composite_solid(
                             &mut out,
@@ -413,7 +422,14 @@ impl Compositor {
                     //    picture (before the transform, so the mask goes
                     //    with it); the footage's own edges are mask edges.
                     let shown = picture_rect(&source, width, height, fit);
-                    cut_effects(&mut self.masks, &mut image, layer, width, height, Some(shown));
+                    cut_effects(
+                        &mut self.masks,
+                        &mut image,
+                        layer,
+                        width,
+                        height,
+                        Some(shown),
+                    );
                     // 3. The transform.
                     let mut placed = Frame::transparent(width, height);
                     composite_media(
@@ -430,7 +446,14 @@ impl Compositor {
                     //    ends up; its shadow last, under what's showing of it.
                     let placed = finish_placed(placed, layer, t, height, &ops);
                     let bounds = placed.alpha_bounds();
-                    composite_image(&mut out, &placed, bounds, opacity, layer.blend, wipe.as_ref());
+                    composite_image(
+                        &mut out,
+                        &placed,
+                        bounds,
+                        opacity,
+                        layer.blend,
+                        wipe.as_ref(),
+                    );
                 }
             }
         }
@@ -615,8 +638,19 @@ fn composite_image(
 /// The integral rectangle of the canvas a fitted `source` covers (the
 /// original's `image.extent ∩ frame`), for the mask's "only where there's
 /// picture" rule.
-fn picture_rect(source: &Frame, canvas_width: u32, canvas_height: u32, fit: FitMode) -> PictureRect {
-    let placement = fit_placement(source.width, source.height, canvas_width, canvas_height, fit);
+fn picture_rect(
+    source: &Frame,
+    canvas_width: u32,
+    canvas_height: u32,
+    fit: FitMode,
+) -> PictureRect {
+    let placement = fit_placement(
+        source.width,
+        source.height,
+        canvas_width,
+        canvas_height,
+        fit,
+    );
     let x0 = placement.left.floor().max(0.0) as i64;
     let y0 = placement.top.floor().max(0.0) as i64;
     let x1 = (placement.left + placement.width)
@@ -634,7 +668,11 @@ fn picture_rect(source: &Frame, canvas_width: u32, canvas_height: u32, fit: FitM
 }
 
 /// A hash of everything a mask bitmap depends on.
-fn mask_key(mask: &editroom_project::ClipMask, canvas: (u32, u32), picture: Option<PictureRect>) -> u64 {
+fn mask_key(
+    mask: &editroom_project::ClipMask,
+    canvas: (u32, u32),
+    picture: Option<PictureRect>,
+) -> u64 {
     let mut hasher = DefaultHasher::new();
     (
         mask.x.to_bits(),
@@ -653,7 +691,13 @@ fn mask_key(mask: &editroom_project::ClipMask, canvas: (u32, u32), picture: Opti
 }
 
 /// The mask bitmap for `layer`, computed once per (mask, canvas, picture).
-fn mask_bitmap(masks: &mut MaskCache, layer: &RenderLayer, width: u32, height: u32, picture: Option<PictureRect>) -> Rc<Vec<f32>> {
+fn mask_bitmap(
+    masks: &mut MaskCache,
+    layer: &RenderLayer,
+    width: u32,
+    height: u32,
+    picture: Option<PictureRect>,
+) -> Rc<Vec<f32>> {
     let Some(mask) = layer.effects.active_mask() else {
         return Rc::new(vec![1.0; width as usize * height as usize]);
     };

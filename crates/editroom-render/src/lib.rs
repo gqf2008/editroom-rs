@@ -76,8 +76,8 @@ pub use captions::{
 };
 pub use color::{GradeParams, WheelPoint, builtin_look_names, is_builtin_look, level_offset};
 pub use compositor::{Compositor, FrameProvider, NoFrames};
-pub use error::{RenderError, Result};
 pub use effects::supported_effects;
+pub use error::{RenderError, Result};
 pub use export::{
     available_audio_encoders, available_encoders, compare_exported_frame, export_composed,
     frame_time, select_audio_encoder, select_encoder, select_encoder_for,
