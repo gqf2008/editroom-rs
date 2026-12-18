@@ -41,8 +41,14 @@ pub enum EditError {
         limit: f64,
     },
     /// The clip plays through a speed ramp, which this operation can't
-    /// preserve yet (ramp source-time math is not in P1).
+    /// preserve yet (kept for operations that truly cannot handle ramps).
     SpeedRampUnsupported { clip_id: ClipId },
+    /// Moving a clip by this many tracks would leave the track list.
+    TrackOutOfRange { track_id: TrackId, offset: i32 },
+    /// A value is outside the range the operation accepts.
+    InvalidValue { what: &'static str },
+    /// No unlocked track of this kind is available for a new clip.
+    NoUnlockedTrack { kind: TrackKind },
     /// A marker already sits within half a frame of this time.
     MarkerAlreadyAt { time: f64 },
     /// The file exists but isn't shaped like an Editroom project document.
@@ -90,8 +96,16 @@ impl fmt::Display for EditError {
             ),
             EditError::SpeedRampUnsupported { clip_id } => write!(
                 f,
-                "clip {clip_id} plays through a speed ramp, which trimming and splitting cannot preserve yet"
+                "clip {clip_id} plays through a speed ramp, which this operation cannot preserve"
             ),
+            EditError::TrackOutOfRange { track_id, offset } => write!(
+                f,
+                "moving track {track_id} by {offset} track(s) would leave the track list"
+            ),
+            EditError::InvalidValue { what } => write!(f, "{what} is not a valid value"),
+            EditError::NoUnlockedTrack { kind } => {
+                write!(f, "there is no unlocked {kind} track to place the clip on")
+            }
             EditError::MarkerAlreadyAt { time } => {
                 write!(f, "a marker already sits within half a frame of {time:.6}s")
             }

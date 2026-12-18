@@ -18,8 +18,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::EditError;
+use crate::captions::{CaptionFix, CaptionTrack};
 use crate::model::{
     Clip, Marker, MediaAsset, Track, TrackKind, default_fps, default_height, default_width,
 };
@@ -99,8 +101,19 @@ pub struct Project {
     pub in_point: Option<f64>,
     #[serde(rename = "outPoint", default, skip_serializing_if = "Option::is_none")]
     pub out_point: Option<f64>,
-    /// Fields this crate doesn't model yet (`magicHistory`, `captions`,
-    /// `captionFixes`, `folders`, `hiddenMedia`, …), kept verbatim.
+    /// The caption track, when there is one (see `captions.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<CaptionTrack>,
+    /// Words fixed or left out on captions, by file.
+    #[serde(
+        rename = "captionFixes",
+        default,
+        with = "crate::serde_uuid::map",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub caption_fixes: Option<BTreeMap<Uuid, Vec<CaptionFix>>>,
+    /// Fields this crate doesn't model yet (`magicHistory`, `folders`,
+    /// `hiddenMedia`, …), kept verbatim.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
 }
@@ -130,6 +143,8 @@ impl Project {
             markers: None,
             in_point: None,
             out_point: None,
+            captions: None,
+            caption_fixes: None,
             other: BTreeMap::new(),
         }
     }
@@ -145,8 +160,7 @@ impl Project {
                 EditError::Json(error)
             }
         })?;
-        let mut project = doc.project;
-        inject_clip_defaults(&mut project);
+        let project = doc.project;
         validate_project(&project)?;
         Ok(project)
     }
@@ -472,6 +486,52 @@ fn validate_project(project: &Project) -> Result<(), EditError> {
             0.0,
             MAX_TIME,
         )?;
+        let finite_msg = |what: &str, value: f64| -> Result<(), EditError> {
+            if value.is_finite() {
+                Ok(())
+            } else {
+                Err(EditError::BadDocument(format!(
+                    "clip {id} {what} must be finite, got {value}"
+                )))
+            }
+        };
+        let range_msg = |what: &str, value: f64, lo: f64, hi: f64| -> Result<(), EditError> {
+            if value.is_finite() && (lo..=hi).contains(&value) {
+                Ok(())
+            } else {
+                Err(EditError::BadDocument(format!(
+                    "clip {id} {what} must be between {lo} and {hi}, got {value}"
+                )))
+            }
+        };
+        validate_clip_details(clip, &finite_msg, &range_msg)?;
+    }
+    if let Some(captions) = &project.captions {
+        let style = &captions.style;
+        for (name, value) in [
+            ("size", style.size),
+            ("y", style.y),
+            ("textColor.r", style.text_color.r),
+            ("textColor.g", style.text_color.g),
+            ("textColor.b", style.text_color.b),
+            ("textColor.a", style.text_color.a),
+            ("highlightColor.r", style.highlight_color.r),
+            ("highlightColor.g", style.highlight_color.g),
+            ("highlightColor.b", style.highlight_color.b),
+            ("highlightColor.a", style.highlight_color.a),
+            ("outlineColor.r", style.outline_color.r),
+            ("outlineColor.g", style.outline_color.g),
+            ("outlineColor.b", style.outline_color.b),
+            ("outlineColor.a", style.outline_color.a),
+        ] {
+            finite(|| format!("caption style {name}"), value)?;
+        }
+        if let Some(tracking) = style.tracking {
+            finite(|| "caption style tracking".to_owned(), tracking)?;
+        }
+        if let Some(x) = style.x {
+            finite(|| "caption style x".to_owned(), x)?;
+        }
     }
     for asset in &project.assets {
         let id = asset.id;
@@ -493,20 +553,172 @@ fn validate_project(project: &Project) -> Result<(), EditError> {
     Ok(())
 }
 
-/// Clips the original wrote always carry `color` and `text`: its decoder
-/// requires both keys on every clip. A file without them can't have come
-/// from the original, but it is read anyway — and the defaults filled in,
-/// so what this crate saves stays readable there
-/// (original `Clip` defaults, `Project.swift:167`).
-fn inject_clip_defaults(project: &mut Project) {
-    for clip in &mut project.clips {
-        clip.other
-            .entry("color".to_string())
-            .or_insert_with(crate::edit::default_color);
-        clip.other
-            .entry("text".to_string())
-            .or_insert_with(crate::edit::default_text);
+/// Validates the modelled extension fields on one clip (grade, transform,
+/// transition, ramp, text and effects): their numbers must be finite and
+/// inside the ranges the original's controls produce, so a corrupt document
+/// cannot store NaN or absurd values.
+fn validate_clip_details(
+    clip: &Clip,
+    finite: &impl Fn(&str, f64) -> Result<(), EditError>,
+    range: &impl Fn(&str, f64, f64, f64) -> Result<(), EditError>,
+) -> Result<(), EditError> {
+    for (name, value) in [
+        ("color.r", clip.color.r),
+        ("color.g", clip.color.g),
+        ("color.b", clip.color.b),
+        ("color.a", clip.color.a),
+        ("text.size", clip.text.size),
+        ("text.x", clip.text.x),
+        ("text.y", clip.text.y),
+        ("text.color.r", clip.text.color.r),
+        ("text.color.g", clip.text.color.g),
+        ("text.color.b", clip.text.color.b),
+        ("text.color.a", clip.text.color.a),
+    ] {
+        finite(name, value)?;
     }
+    if let Some(o) = &clip.text.outline {
+        finite("text.outline.width", o.width)?;
+    }
+    if let Some(s) = &clip.text.shadow {
+        for (name, value) in [
+            ("opacity", s.opacity),
+            ("blur", s.blur),
+            ("distance", s.distance),
+        ] {
+            finite(&format!("text.shadow.{name}"), value)?;
+        }
+        if let Some(angle) = s.angle {
+            finite("text.shadow.angle", angle)?;
+        }
+    }
+    if let Some(t) = clip.text.tracking {
+        finite("text.tracking", t)?;
+    }
+    if let Some(g) = &clip.grade {
+        for (name, value) in [
+            ("lookIntensity", g.look_intensity),
+            ("exposure", g.exposure),
+            ("contrast", g.contrast),
+            ("saturation", g.saturation),
+            ("temperature", g.temperature),
+            ("tint", g.tint),
+            ("shadows.x", g.shadows.x),
+            ("shadows.y", g.shadows.y),
+            ("midtones.x", g.midtones.x),
+            ("midtones.y", g.midtones.y),
+            ("highlights.x", g.highlights.x),
+            ("highlights.y", g.highlights.y),
+            ("shadowsLevel", g.shadows_level),
+            ("midtonesLevel", g.midtones_level),
+            ("highlightsLevel", g.highlights_level),
+        ] {
+            finite(&format!("grade.{name}"), value)?;
+        }
+    }
+    if let Some(transform) = &clip.transform {
+        range("transform.scale", transform.scale, 0.0001, MAX_SPEED)?;
+        for (name, value) in [("x", transform.x), ("y", transform.y)] {
+            finite(&format!("transform.{name}"), value)?;
+        }
+        if let Some(z) = &transform.zoom {
+            if let Some(from) = z.from {
+                finite("transform.zoom.from", from)?;
+            }
+            for (name, value) in [("p1", z.p1), ("p2", z.p2), ("p3", z.p3), ("p4", z.p4)] {
+                finite(&format!("transform.zoom.{name}"), value)?;
+            }
+        }
+        for (label, m) in [("xMove", &transform.x_move), ("yMove", &transform.y_move)] {
+            if let Some(m) = m {
+                for (name, value) in [
+                    ("from", m.from),
+                    ("p1", m.p1),
+                    ("p2", m.p2),
+                    ("p3", m.p3),
+                    ("p4", m.p4),
+                ] {
+                    finite(&format!("transform.{label}.{name}"), value)?;
+                }
+            }
+        }
+    }
+    if let Some(t) = &clip.transition_in {
+        range("transitionIn.duration", t.duration, 0.0, MAX_TIME)?;
+    }
+    if let Some(r) = &clip.ramp {
+        range("ramp.startSpeed", r.start_speed, 1.0e-4, MAX_SPEED)?;
+        range("ramp.endSpeed", r.end_speed, 1.0e-4, MAX_SPEED)?;
+        for (name, value) in [
+            ("inFrom", r.in_from),
+            ("inTo", r.in_to),
+            ("outFrom", r.out_from),
+            ("outTo", r.out_to),
+        ] {
+            finite(&format!("ramp.{name}"), value)?;
+        }
+    }
+    if let Some(rs) = &clip.reversed_from {
+        finite("reversedFrom.sourceStart", rs.source_start)?;
+    }
+    if let Some(b) = &clip.blend {
+        range("blend.opacity", b.opacity, 0.0, 100.0)?;
+    }
+    if let Some(m) = &clip.mask {
+        for (name, value) in [
+            ("x", m.x),
+            ("y", m.y),
+            ("width", m.width),
+            ("height", m.height),
+            ("rotation", m.rotation),
+            ("feather", m.feather),
+            ("corners", m.corners),
+        ] {
+            finite(&format!("mask.{name}"), value)?;
+        }
+        if let Some(shadow) = m.shadow {
+            finite("mask.shadow", shadow)?;
+        }
+    }
+    if let Some(k) = &clip.green_screen {
+        finite("greenScreen.threshold", k.threshold)?;
+        finite("greenScreen.feather", k.feather)?;
+    }
+    if let Some(hs) = &clip.hue_saturation {
+        for shift in hs.shifts.values() {
+            for value in [shift.hue, shift.saturation, shift.lightness] {
+                finite("hueSaturation shift", value)?;
+            }
+        }
+    }
+    if let Some(lv) = &clip.levels {
+        finite("levels.black", lv.black)?;
+        finite("levels.white", lv.white)?;
+        if let Some(mid) = lv.midtones {
+            finite("levels.midtones", mid)?;
+        }
+    }
+    if let Some(g) = &clip.grain {
+        for (name, value) in [
+            ("amount", g.amount),
+            ("size", g.size),
+            ("roughness", g.roughness),
+        ] {
+            finite(&format!("grain.{name}"), value)?;
+        }
+        if let Some(c) = g.chroma {
+            finite("grain.chroma", c)?;
+        }
+    }
+    if let Some(v) = &clip.voice_isolation {
+        finite("voiceIsolation.amount", v.amount)?;
+    }
+    if let Some(eq) = &clip.eq {
+        for (name, value) in [("bass", eq.bass), ("mid", eq.mid), ("treble", eq.treble)] {
+            finite(&format!("eq.{name}"), value)?;
+        }
+    }
+    Ok(())
 }
 
 /// Sorts every object's keys, mirroring the original's `.sortedKeys`.

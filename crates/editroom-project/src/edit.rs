@@ -32,11 +32,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::error::EditError;
 use crate::model::{Clip, ClipKind, MIN_CLIP, Marker, MediaAsset, MediaKind, TrackKind};
+use crate::text::{Rgba, TextStyle};
 use crate::{AssetId, ClipId, Project, TrackId};
 
 /// Half a frame, the original's split window and marker tolerance.
@@ -90,7 +90,7 @@ impl Project {
     }
 
     /// Errors unless the track exists, is of `kind`, and is unlocked.
-    fn ensure_track(&self, track_id: TrackId, kind: TrackKind) -> Result<(), EditError> {
+    pub(crate) fn ensure_track(&self, track_id: TrackId, kind: TrackKind) -> Result<(), EditError> {
         match self.track(track_id) {
             None => Err(EditError::TrackNotFound(track_id)),
             Some(track) if track.kind != kind => Err(EditError::WrongTrackKind {
@@ -102,7 +102,7 @@ impl Project {
         }
     }
 
-    fn index_of(&self, clip_id: ClipId) -> Option<usize> {
+    pub(crate) fn index_of(&self, clip_id: ClipId) -> Option<usize> {
         self.clips.iter().position(|clip| clip.id == clip_id)
     }
 
@@ -233,7 +233,7 @@ impl Project {
 
     /// The shared splitter (original `Project.split(ids:at:)`,
     /// `Project.swift:914–937`).
-    fn split_ids(&mut self, ids: &[ClipId], t: f64) -> Vec<ClipId> {
+    pub(crate) fn split_ids(&mut self, ids: &[ClipId], t: f64) -> Vec<ClipId> {
         let min_dur = half_frame(self.fps);
         let mut created = Vec::new();
         // All right-hand pieces of clips sharing a link share one new link
@@ -269,11 +269,11 @@ impl Project {
     /// How close to a limit a trim may land and still count as inside it; a
     /// few ulps of slack keeps frame-grid arithmetic from rejecting a trim
     /// the UI computed at the boundary.
-    const TRIM_EPS: f64 = 1e-9;
+    pub(crate) const TRIM_EPS: f64 = 1e-9;
 
     /// The minimum clip length at this project's frame rate
     /// (original `max(Project.minClip, 1 / fps)`).
-    fn min_clip_duration(&self) -> f64 {
+    pub(crate) fn min_clip_duration(&self) -> f64 {
         MIN_CLIP.max(1.0 / self.fps)
     }
 
@@ -284,7 +284,7 @@ impl Project {
     /// and clips sharing this clip's link group don't block it. A head trim
     /// also never goes before time zero (the original's default `prevEnd`),
     /// which also keeps image and freeze clips from starting negative.
-    fn check_trim(
+    pub(crate) fn check_trim(
         &self,
         clip: &Clip,
         head: bool,
@@ -572,7 +572,7 @@ impl Project {
         Ok(())
     }
 
-    fn update_track(
+    pub(crate) fn update_track(
         &mut self,
         track_id: TrackId,
         change: impl FnOnce(&mut crate::model::Track),
@@ -594,7 +594,7 @@ impl Project {
 
 /// Builds a fresh clip with the original's default `color` and `text`
 /// (`Clip.swift:167`): the original's decoder requires both keys on every
-/// clip, so clips this crate creates carry them from the start.
+/// clip, and the typed fields write them on every save.
 pub(crate) fn new_clip(
     track_id: TrackId,
     kind: ClipKind,
@@ -603,9 +603,6 @@ pub(crate) fn new_clip(
     duration: f64,
     link_id: Option<Uuid>,
 ) -> Clip {
-    let mut other = BTreeMap::new();
-    other.insert("color".to_string(), default_color());
-    other.insert("text".to_string(), default_text());
     Clip {
         id: Uuid::new_v4(),
         track_id,
@@ -619,24 +616,9 @@ pub(crate) fn new_clip(
         fade_in: 0.0,
         fade_out: 0.0,
         link_id,
-        other,
+        color: Rgba::clip_default(),
+        text: TextStyle::default(),
+        other: BTreeMap::new(),
+        ..Clip::default()
     }
-}
-
-/// `RGBA(r: 0.16, g: 0.16, b: 0.2, a: 1)` — the default clip colour.
-pub(crate) fn default_color() -> serde_json::Value {
-    json!({ "r": 0.16, "g": 0.16, "b": 0.2, "a": 1.0 })
-}
-
-/// `TextStyle()` — the default title style.
-pub(crate) fn default_text() -> serde_json::Value {
-    json!({
-        "string": "Text",
-        "fontName": "Helvetica",
-        "bold": true,
-        "size": 110.0,
-        "color": { "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 },
-        "x": 0.5,
-        "y": 0.5,
-    })
 }
