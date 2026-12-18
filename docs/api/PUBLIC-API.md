@@ -1881,6 +1881,12 @@ pub(crate) fn new_clip(
  pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Rgba
  pub const TRANSPARENT: Rgba
  pub const WHITE: Rgba
+ pub fn active_adjust(
+ pub fn active_drop_shadow(&self) -> Option<&editroom_project::TextShadow>
+ pub fn active_grain(&self) -> Option<&editroom_project::FilmGrain>
+ pub fn active_green_screen(&self) -> Option<&editroom_project::ChromaKey>
+ pub fn active_mask(&self) -> Option<&editroom_project::ClipMask>
+ pub fn alpha_bounds(&self) -> Option<(u32, u32, u32, u32)>
  pub fn apply_frame(&self, frame: &mut Frame, cube_look: Option<&CubeLut>)
  pub fn apply_frame(&self, frame: &mut Frame, strength: f32)
  pub fn apply_frame(&self, frame: &mut Frame)
@@ -1902,6 +1908,7 @@ pub(crate) fn new_clip(
  pub fn fill(&mut self, color: Rgba)
  pub fn filled(width: u32, height: u32, color: Rgba) -> Frame
  pub fn from_bgra(width: u32, height: u32, data: Vec<u8>) -> Option<Frame>
+ pub fn from_cube(dimension: usize, values: Vec<f32>) -> Option<BakedGrade>
  pub fn from_key(key: &str) -> Option<BlendMode>
  pub fn from_key(key: &str) -> Option<FadeCurve>
  pub fn from_key(key: &str) -> Option<FitMode>
@@ -1911,6 +1918,7 @@ pub(crate) fn new_clip(
  pub fn get(&self, x: u32, y: u32) -> Rgba
  pub fn is_1d(&self) -> bool
  pub fn is_3d(&self) -> bool
+ pub fn is_empty(&self) -> bool
  pub fn is_media(&self) -> bool
  pub fn is_neutral(&self) -> bool
  pub fn is_webm(self) -> bool
@@ -1919,6 +1927,7 @@ pub(crate) fn new_clip(
  pub fn load(path: &Path) -> Result<CubeLut, LutError>
  pub fn media(
  pub fn mirrored(&self, length: f64) -> SpeedRamp
+ pub fn needs_layer_image(&self) -> bool
  pub fn new(ffmpeg: Option<PathBuf>) -> MediaProvider
  pub fn new(spec: RenderSpec) -> Result<Compositor>
  pub fn new(text: impl Into<String>) -> TextSpec
@@ -1956,6 +1965,7 @@ pub const MAX_3D_SIZE: usize
 pub const MAX_CUBE_BYTES: u64
 pub const MAX_DIMENSION: u32
 pub const MAX_PIXELS: usize
+pub const SUPPORTED_EFFECTS: &[&str]
 pub enum BlendMode
 pub enum Container
 pub enum FadeCurve
@@ -1967,15 +1977,21 @@ pub enum RenderError
 pub enum TextAlign
 pub enum TransitionKind
 pub enum WipeDirection
+pub fn apply_chroma_key(frame: &mut Frame, key: &ChromaKey)
+pub fn apply_drop_shadow(image: &Frame, shadow: &TextShadow, k: f32) -> Frame
+pub fn apply_grain(frame: &mut Frame, grain: &FilmGrain, t: f64, canvas_height: u32)
+pub fn apply_mask(frame: &mut Frame, coverage: &[f32])
 pub fn available_audio_encoders(ffmpeg: &Path) -> Result<Vec<String>>
 pub fn available_encoders(ffmpeg: &Path) -> Result<Vec<String>>
 pub fn available_font_paths() -> Vec<PathBuf>
+pub fn bake_adjust(
 pub fn builtin_look_names() -> &'static [&'static str]
 pub fn caption_active_word(block: &CaptionBlock, t: f64) -> Option<usize>
 pub fn caption_text_spec_for(
 pub fn caption_text_spec(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<TextSpec>
 pub fn caption_text(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<String>
 pub fn checked_bgra_len(width: u32, height: u32) -> Option<usize>
+pub fn chroma_key(rgb: [f64; 3], key: &ChromaKey) -> ([f64; 3], f64)
 pub fn compare_exported_frame(
 pub fn composite_captions(
 pub fn composite_pixel(base: Rgba, top: Rgba, opacity: f32, mode: BlendMode) -> Rgba
@@ -1989,10 +2005,14 @@ pub fn fade_to_black(frame: &Frame, amount: f32) -> Frame
 pub fn fit_placement(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32, fit: FitMode) -> Placement
 pub fn frame_diff(a: &Frame, b: &Frame) -> f64
 pub fn frame_time(index: u64, fps: f64) -> f64
+pub fn gaussian_blur(mask: &[f32], width: usize, height: usize, sigma: f32) -> Vec<f32>
 pub fn hevc_alpha_capability(ffmpeg: &Path) -> HevcAlphaSupport
+pub fn hue_saturation(rgb: [f64; 3], hs: &HueSaturation) -> [f64; 3]
 pub fn interval_progress(start: f64, end: f64, t: f64) -> f32
 pub fn is_builtin_look(name: &str) -> bool
 pub fn level_offset(level: f32) -> f32
+pub fn levels(rgb: [f64; 3], lv: &LevelsAdjust) -> [f64; 3]
+pub fn mask_coverage(
 pub fn mean_abs_diff(a: &Frame, b: &Frame) -> f64
 pub fn mix_dip_to_black(from: &Frame, to: &Frame, progress: f32, curve: FadeCurve) -> Frame
 pub fn mix_dissolve(from: &Frame, to: &Frame, progress: f32, curve: FadeCurve) -> Frame
@@ -2011,6 +2031,7 @@ pub fn scale_to_fit(src: &Frame, width: u32, height: u32, fit: FitMode) -> Frame
 pub fn select_audio_encoder(
 pub fn select_encoder_for(
 pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)>
+pub fn supported_effects() -> &'static [&'static str]
 pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Result<Frame>
 pub fn validate_render_spec(spec: &RenderSpec) -> Result<()>
 pub fn wipe_coverage(
@@ -2019,6 +2040,7 @@ pub mod blend;
 pub mod captions;
 pub mod color;
 pub mod compositor;
+pub mod effects;
 pub mod error;
 pub mod export;
 pub mod frame;
@@ -2032,6 +2054,7 @@ pub mod text;
 pub mod transition;
 pub struct AlphaProbe
 pub struct BakedGrade
+pub struct ClipEffects
 pub struct Compositor
 pub struct CubeLut
 pub struct DecodedAlphaFrame
@@ -2042,6 +2065,7 @@ pub struct Frame
 pub struct GradeParams
 pub struct MediaProvider
 pub struct NoFrames;
+pub struct PictureRect
 pub struct Placement
 pub struct ReframeOutput
 pub struct ReframeSpec
@@ -2066,6 +2090,7 @@ pub use blend::
 pub use captions::
 pub use color::
 pub use compositor::
+pub use effects::supported_effects;
 pub use error::
 pub use export::
 pub use frame::
@@ -2081,6 +2106,7 @@ pub(crate) fn composite_full(base: &mut Frame, top: &Frame, opacity: f32, mode: 
 pub(crate) fn decode_frame_with_probe(
 pub(crate) fn layer_fit(layer: &RenderLayer, spec_fit: FitMode) -> FitMode
 pub(crate) struct CachedText
+pub(crate) struct PixelOps<'a>
 pub(crate) struct TextCache
 
 ## editroom-settings

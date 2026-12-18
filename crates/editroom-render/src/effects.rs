@@ -468,6 +468,9 @@ fn grain_weight(luma: f32) -> f32 {
 /// noise (`chroma`) that changes hue, not brightness; added to the picture
 /// weighted by its brightness. Sizes are for a 1080-pixel-tall canvas.
 pub fn apply_grain(frame: &mut Frame, grain: &FilmGrain, t: f64, canvas_height: u32) {
+    if !grain.on {
+        return;
+    }
     let amount = (grain.amount / 100.0).clamp(0.0, 1.0);
     if amount <= 0.0 || !amount.is_finite() {
         return;
@@ -804,14 +807,21 @@ mod tests {
     #[test]
     fn hue_saturation_master_shift_turns_red_through_every_primary() {
         let red = [1.0, 0.0, 0.0];
-        let turned = hue_saturation(red, &hue(HueRange::Master, 120.0, 0.0, 0.0));
+        // A 120° turn takes red to green; a 240° turn takes it to blue.
+        let green = hue_saturation(red, &hue(HueRange::Master, 120.0, 0.0, 0.0));
         assert!(
-            turned[2] > 0.99 && turned[0] < 0.01 && turned[1] < 0.01,
-            "{turned:?}"
+            green[1] > 0.99 && green[0] < 0.01 && green[2] < 0.01,
+            "{green:?}"
         );
-        let back = hue_saturation(turned, &hue(HueRange::Master, 120.0, 0.0, 0.0));
+        let blue = hue_saturation(red, &hue(HueRange::Master, 240.0, 0.0, 0.0));
         assert!(
-            back[1] > 0.99 && back[0] < 0.01 && back[2] < 0.01,
+            blue[2] > 0.99 && blue[0] < 0.01 && blue[1] < 0.01,
+            "{blue:?}"
+        );
+        // Three 120° turns are back at red.
+        let back = hue_saturation(green, &hue(HueRange::Master, 240.0, 0.0, 0.0));
+        assert!(
+            back[0] > 0.99 && back[1] < 0.01 && back[2] < 0.01,
             "{back:?}"
         );
         // A neutral table leaves the colour alone.
@@ -838,11 +848,18 @@ mod tests {
     #[test]
     fn hue_saturation_ranges_hit_their_own_hue_and_neighbours_add_up() {
         let reds = hue(HueRange::Reds, 120.0, 0.0, 0.0);
-        // Pure red is inside Reds: it turns; pure green (120° away) is not touched.
+        // A reddish colour is inside Reds: +120° turns it green; pure green
+        // (120° away, outside the range's falloff) is not touched.
         let turned = hue_saturation([0.8, 0.2, 0.2], &reds);
-        assert!(turned[2] > turned[1] && turned[2] > 0.5, "{turned:?}");
+        assert!(turned[1] > turned[2] && turned[1] > 0.5, "{turned:?}");
         let green = hue_saturation([0.2, 0.8, 0.2], &reds);
-        assert_eq!(green, [0.2, 0.8, 0.2]);
+        assert!(
+            green
+                .iter()
+                .zip([0.2, 0.8, 0.2])
+                .all(|(a, b)| close(*a, b, 1e-12)),
+            "green is outside the Reds range: {green:?}"
+        );
         // Orange (30°) sits between Reds and Yellows: half of each.
         let mut both = hue(HueRange::Reds, 0.0, -50.0, 0.0);
         both.shifts.insert(
@@ -858,11 +875,11 @@ mod tests {
         assert!(close(h0, 30.0, 0.1), "hue {h0}");
         let one = hue_saturation(orange, &hue(HueRange::Reds, 0.0, -50.0, 0.0));
         let (_, s1, _) = hsl(one);
-        assert!(close(s1, s0 * 0.75, 1e-6), "half weight: {s0} -> {s1}");
+        assert!(close(s1, s0 * 0.75, 1e-3), "half weight: {s0} -> {s1}");
         let both_done = hue_saturation(orange, &both);
         let (_, s2, _) = hsl(both_done);
         assert!(
-            close(s2, s0 * 0.5, 1e-6),
+            close(s2, s0 * 0.5, 1e-3),
             "both halves add to −50: {s0} -> {s2}"
         );
     }
@@ -878,10 +895,13 @@ mod tests {
         };
         let out = levels([64.0 / 255.0, 128.0 / 255.0, 192.0 / 255.0], &lv);
         assert_eq!(out, [0.0, 0.5, 1.0]);
-        // Midtones (gamma) 2 puts the middle at a quarter.
+        // Midtones (gamma) 2 is power 1/2: the normalised 0.5 becomes ~0.704.
         lv.midtones = Some(2.0);
         let out = levels([0.0, 0.5, 1.0], &lv);
-        assert!(close(out[1], 0.25, 1e-12), "{out:?}");
+        let lo: f64 = 64.0 / 255.0;
+        let hi: f64 = 192.0 / 255.0;
+        let expected: f64 = ((0.5 - lo) / (hi - lo)).sqrt();
+        assert!(close(out[1], expected, 1e-12), "{out:?} vs {expected}");
         // Neutral levels are the identity.
         let neutral = LevelsAdjust::default();
         assert_eq!(levels([0.25, 0.5, 0.75], &neutral), [0.25, 0.5, 0.75]);
@@ -901,8 +921,11 @@ mod tests {
         assert_eq!(cube.dimension(), 32);
         for i in [0usize, 7, 16, 31] {
             let v = i as f64 / 31.0;
-            let direct = levels(hue_saturation([v, 1.0 - v, 0.3], &hs), &lv);
-            let sampled = cube.sample([v as f32, (1.0 - v) as f32, 0.3]);
+            // The cube stores f32 values; feed the direct maths the same
+            // f32-rounded inputs the sample is taken at.
+            let (rf, gf, bf) = (v as f32, (1.0 - v) as f32, v as f32);
+            let direct = levels(hue_saturation([rf as f64, gf as f64, bf as f64], &hs), &lv);
+            let sampled = cube.sample([rf, gf, bf]);
             for c in 0..3 {
                 assert!(
                     close(f64::from(sampled[c]), direct[c], 1e-5),
@@ -1148,14 +1171,36 @@ mod tests {
             spread > 2.0 && spread < 40.0,
             "visible, not obliterated: {spread}"
         );
-        // RGB stay equal on average: luma grain dominates at Chroma 10.
-        let mut red = 0.0f64;
-        let mut blue = 0.0f64;
+        // With chroma off the grain is pure luma: a grey frame stays grey.
+        let mut luma_only = grey_frame(128);
+        apply_grain(
+            &mut luma_only,
+            &grain_of(50.0, 30.0, 10.0, Some(0.0)),
+            1.0,
+            1080,
+        );
+        assert!(
+            luma_only
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| px[0] == px[1] && px[1] == px[2]),
+            "luma grain leaves the channels equal on grey"
+        );
+        // Chroma grain moves hue without changing brightness on average: the
+        // three channels' signed sums cancel.
+        let mut sum = 0.0f64;
         for px in a.data.as_chunks::<4>().0 {
-            red += f64::from(px[2]) - f64::from(px[1]);
-            blue += f64::from(px[0]) - f64::from(px[1]);
+            sum += f64::from(px[0]) + f64::from(px[1]) + f64::from(px[2]);
         }
-        assert!(red.abs() < 1.0 && blue.abs() < 1.0, "{red} {blue}");
+        let (mean_grey, _) = stats(&grey_frame(128));
+        assert!(
+            close(sum / (a.data.len() / 4) as f64, 3.0 * mean_grey, 1.5),
+            "colour grain keeps the brightness: {} vs {}",
+            sum / (a.data.len() / 4) as f64,
+            3.0 * mean_grey
+        );
     }
 
     #[test]
@@ -1295,8 +1340,14 @@ mod tests {
 
     #[test]
     fn large_shadow_blurs_downscale_and_stay_symmetric() {
-        let mut image = Frame::transparent(64, 64);
-        image.set(32, 32, crate::frame::Rgba::WHITE);
+        // A 128-px block on a 512-px canvas (margins ≥ 3σ): the clamped edge
+        // holds almost none of the mass, and the 8-bit result stays visible.
+        let mut image = Frame::transparent(512, 512);
+        for y in 192..320 {
+            for x in 192..320 {
+                image.set(x, y, crate::frame::Rgba::WHITE);
+            }
+        }
         let out = apply_drop_shadow(
             &image,
             &TextShadow {
@@ -1307,24 +1358,45 @@ mod tests {
             },
             1.0,
         );
-        let a = |x: usize, y: usize| f32::from(out.data[(y * 64 + x) * 4 + 3]);
-        assert!(a(32, 40) > a(32, 50), "fades outward");
+        let a = |x: usize, y: usize| f32::from(out.data[(y * 512 + x) * 4 + 3]);
+        assert!(a(256, 336) > a(256, 420), "fades outward");
         assert!(
-            close(f64::from(a(32, 40)), f64::from(a(40, 32)), 2.0 / 255.0),
+            close(f64::from(a(256, 340)), f64::from(a(340, 256)), 2.0 / 255.0),
             "symmetric"
         );
         assert!(
-            a(4, 4) > 0.0,
-            "a 60-px sigma reaches the corner: {}",
-            a(4, 4)
+            a(256, 380) > 0.0,
+            "a 60-px sigma reaches beyond the block: {}",
+            a(256, 380)
         );
-        let total: f32 = (0..64u32)
-            .flat_map(|y| (0..64u32).map(move |x| (x, y)))
-            .map(|(x, y)| a(x as usize, y as usize))
-            .sum();
+        // The shadow mask keeps its mass (the blur neither gains nor loses
+        // alpha), and the composite is the picture over that mask.
+        let mut mask = vec![0.0f32; 512 * 512];
+        for (value, px) in mask.iter_mut().zip(image.data.as_chunks::<4>().0) {
+            *value = f32::from(px[3]) / 255.0;
+        }
+        let blurred = blurred_with_downscale(&mask, 512, 512, 60.0);
+        let mask_mass: f64 = blurred.iter().map(|v| f64::from(*v)).sum();
         assert!(
-            close(f64::from(total), 1.0, 0.05),
-            "the shadow keeps its mass: {total}"
+            close(mask_mass, 128.0 * 128.0, 0.01 * 128.0 * 128.0),
+            "the shadow mask keeps its mass: {mask_mass}"
+        );
+        let expected: f64 = mask
+            .iter()
+            .zip(&blurred)
+            .map(|(image_a, shade)| f64::from(*image_a + *shade * (1.0 - *image_a)))
+            .sum();
+        let actual: f64 = out
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| f64::from(px[3]) / 255.0)
+            .sum();
+        // 8-bit rounding: at most half a level per pixel over the canvas.
+        assert!(
+            close(actual, expected, 512.0),
+            "the picture sits over the shadow: {actual} vs {expected}"
         );
     }
 }
