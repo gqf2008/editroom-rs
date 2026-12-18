@@ -31,8 +31,10 @@ cargo run -p editroom-app
 | crate / 目录 | 内容 |
 | --- | --- |
 | `crates/editroom-app` | GPUI 桌面壳。Phase 0 只有一个占位窗口 |
-| `crates/editroom-media` | 媒体引擎。Phase 0 占位 |
-| `crates/editroom-export` | 导出。Phase 0 占位 |
+| `crates/editroom-editor` | 界面无关的编辑器内核：文档会话、撤销栈、媒体缓存、工程存取、导出任务 |
+| `crates/editroom-project` | 工程文档模型与剪辑操作，JSON 与原版 `.room`/`.cutplay` 互读 |
+| `crates/editroom-media` | 媒体引擎（探测、解码、播放、波形） |
+| `crates/editroom-export` | 导出（规划与 ffmpeg 执行） |
 | `spikes/a-video-to-gpui` | Spike A：FFmpeg 软件解码 → GPUI 窗口逐帧渲染的 FPS、CPU%、耗时分布 |
 | `spikes/b-audio-sync` | Spike B：cpal 播放 + GPUI 播放头，60 秒音画同步误差 |
 | `scripts/` | 门禁、冒烟、窗口取证、公开 API 快照、重复实现台账 |

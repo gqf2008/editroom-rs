@@ -23,11 +23,11 @@ fn thread_count() -> usize {
 #[test]
 fn dropping_the_editor_ends_its_threads() {
     if !cfg!(target_os = "macos") {
-        eprintln!("skip: thread listing is macOS's `ps -M`");
+        eprintln!("SKIPPED: thread listing is macOS's `ps -M`");
         return;
     }
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let before = thread_count();

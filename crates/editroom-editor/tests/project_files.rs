@@ -36,7 +36,7 @@ fn names_in(dir: &Path) -> Vec<String> {
 #[test]
 fn save_writes_relative_paths_and_open_round_trips() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("roundtrip");
@@ -101,7 +101,7 @@ fn save_writes_relative_paths_and_open_round_trips() {
 #[test]
 fn a_project_folder_moved_as_a_whole_finds_its_media_again() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("moved");
@@ -140,7 +140,7 @@ fn a_project_folder_moved_as_a_whole_finds_its_media_again() {
 #[test]
 fn open_leaves_a_path_alone_when_the_file_is_still_where_it_was_saved() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("still-here");
@@ -219,7 +219,7 @@ fn relative_to(from: &Path, to: &Path) -> PathBuf {
 #[test]
 fn relative_paths_for_save_and_open_are_resolved_from_the_current_folder() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("relative-save");
@@ -274,7 +274,7 @@ fn relative_paths_for_save_and_open_are_resolved_from_the_current_folder() {
 #[test]
 fn a_failed_save_does_not_stamp_the_in_memory_project() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("failed-stamp");
@@ -308,7 +308,7 @@ fn a_failed_save_does_not_stamp_the_in_memory_project() {
 #[test]
 fn missing_assets_finds_lost_media_and_relink_restores_it_as_one_step() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("relink");
@@ -360,7 +360,7 @@ fn missing_assets_finds_lost_media_and_relink_restores_it_as_one_step() {
 #[test]
 fn relink_refuses_a_wrong_kind_or_unreadable_file_without_changing_anything() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("relink-bad");

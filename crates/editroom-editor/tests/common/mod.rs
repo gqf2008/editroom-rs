@@ -36,7 +36,12 @@ pub fn fixtures() -> Option<&'static Fixtures> {
     static FIXTURES: OnceLock<Option<Arc<Fixtures>>> = OnceLock::new();
     FIXTURES
         .get_or_init(|| {
-            let ffmpeg = editroom_export::locate_ffmpeg()?;
+            let Some(ffmpeg) = editroom_export::locate_ffmpeg() else {
+                eprintln!(
+                    "SKIPPED: no ffmpeg found on this machine — every test that needs the media fixtures is skipped"
+                );
+                return None;
+            };
             let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
             let dir = PathBuf::from(base).join("editroom-editor-tests");
             let media = dir.join("media");
@@ -147,6 +152,24 @@ pub fn wait_for_jobs(editor: &mut Editor, timeout: Duration) -> usize {
     }
 }
 
+/// A scratch file beside the fixture it will become; generation writes here
+/// and renames into place, so an interrupted ffmpeg never leaves a partial
+/// file under the final name.
+fn scratch_media(dir: &Path, name: &str, extension: &str) -> PathBuf {
+    dir.join(format!(".{name}.{}.tmp.{extension}", unique_stamp()))
+}
+
+fn publish(scratch: &Path, path: &Path) {
+    if let Err(error) = std::fs::rename(scratch, path) {
+        let _ = std::fs::remove_file(scratch);
+        panic!(
+            "cannot move fixture {} into place at {}: {error}",
+            scratch.display(),
+            path.display()
+        );
+    }
+}
+
 fn gen_video(
     ffmpeg: &Path,
     dir: &Path,
@@ -160,6 +183,7 @@ fn gen_video(
     if path.is_file() {
         return path;
     }
+    let scratch = scratch_media(dir, name, "mp4");
     let size = format!("testsrc2=size={width}x{height}:rate=30");
     let sound = format!("sine=frequency={tone}:sample_rate=48000");
     let args = [
@@ -193,7 +217,8 @@ fn gen_video(
         "-t",
         &seconds.to_string(),
     ];
-    run(ffmpeg, &args, &path);
+    run(ffmpeg, &args, &scratch);
+    publish(&scratch, &path);
     path
 }
 
@@ -202,6 +227,7 @@ fn gen_audio(ffmpeg: &Path, dir: &Path, name: &str) -> PathBuf {
     if path.is_file() {
         return path;
     }
+    let scratch = scratch_media(dir, name, "wav");
     let args = [
         "-y",
         "-hide_banner",
@@ -219,21 +245,47 @@ fn gen_audio(ffmpeg: &Path, dir: &Path, name: &str) -> PathBuf {
         "-t",
         "3",
     ];
-    run(ffmpeg, &args, &path);
+    run(ffmpeg, &args, &scratch);
+    publish(&scratch, &path);
     path
 }
 
-/// Runs ffmpeg to completion; panics with its stderr on failure.
+/// Runs ffmpeg to completion; panics with its stderr on failure, removing
+/// the partial output first.
 fn run(ffmpeg: &Path, args: &[&str], output: &Path) {
     let result = Command::new(ffmpeg)
         .args(args)
         .arg(output)
         .output()
         .expect("ffmpeg spawns");
+    if !result.status.success() {
+        let _ = std::fs::remove_file(output);
+        panic!(
+            "fixture generation failed for {}: {}",
+            output.display(),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_fixture_command_removes_its_partial_output() {
+    let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+    let dir = PathBuf::from(base).join("editroom-editor-tests/fixture-failure");
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let output = dir.join("partial.mp4");
+    let _ = std::fs::remove_file(&output);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(
+            Path::new("/bin/sh"),
+            &["-c", "printf partial > \"$1\"; exit 1", "sh"],
+            &output,
+        );
+    }));
+    assert!(result.is_err(), "the failed command panics");
     assert!(
-        result.status.success(),
-        "fixture generation failed for {}: {}",
-        output.display(),
-        String::from_utf8_lossy(&result.stderr)
+        !output.exists(),
+        "no partial fixture is left under the final name"
     );
 }

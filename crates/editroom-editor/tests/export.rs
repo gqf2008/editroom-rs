@@ -24,7 +24,7 @@ fn clips() -> Vec<std::path::PathBuf> {
 #[test]
 fn export_reports_monotonic_progress_and_a_probed_result() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     // Two clips: 8 s on V1/A1 at 320×180.
@@ -109,7 +109,7 @@ fn export_reports_monotonic_progress_and_a_probed_result() {
 #[test]
 fn a_second_export_while_one_runs_is_busy() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     // Repeated twice: 28 s, long enough that the first is certainly running.
@@ -136,7 +136,7 @@ fn a_second_export_while_one_runs_is_busy() {
 #[test]
 fn cancelling_stops_the_export_and_removes_the_partial_file() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = small_editor(&clips(), 2);
@@ -157,7 +157,7 @@ fn cancelling_stops_the_export_and_removes_the_partial_file() {
 #[test]
 fn dropping_the_editor_cancels_the_export_it_started() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let out = case_dir("export-drop").join("out.mp4");
@@ -178,7 +178,7 @@ fn dropping_the_editor_cancels_the_export_it_started() {
 #[test]
 fn an_empty_timeline_fails_in_the_result_not_when_starting() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = Editor::empty();

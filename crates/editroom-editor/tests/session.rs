@@ -35,7 +35,7 @@ fn alien_id(editor: &mut Editor) -> editroom_project::ClipId {
 #[test]
 fn import_separates_readable_files_from_unreadable_ones() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let mut editor = Editor::empty();
@@ -98,7 +98,7 @@ fn import_separates_readable_files_from_unreadable_ones() {
 #[test]
 fn importing_a_file_already_in_the_library_adds_nothing() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let mut editor = Editor::empty();
@@ -118,7 +118,7 @@ fn importing_a_file_already_in_the_library_adds_nothing() {
 #[test]
 fn append_puts_video_on_v1_and_its_sound_on_a1() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let editor = editor_with_sequence();
@@ -186,7 +186,7 @@ fn append_puts_video_on_v1_and_its_sound_on_a1() {
 #[test]
 fn append_targets_tracks_by_index_and_refuses_what_is_not_there() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let mut editor = Editor::empty();
@@ -236,7 +236,7 @@ fn append_targets_tracks_by_index_and_refuses_what_is_not_there() {
 #[test]
 fn every_edit_is_one_labelled_undo_step_and_sets_the_dirty_flag() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -344,7 +344,7 @@ fn every_edit_is_one_labelled_undo_step_and_sets_the_dirty_flag() {
 #[test]
 fn undo_and_redo_walk_the_steps_back_and_forth() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut bare = Editor::empty();
@@ -396,7 +396,7 @@ fn undo_and_redo_walk_the_steps_back_and_forth() {
 #[test]
 fn edits_that_change_nothing_record_no_step() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -447,7 +447,7 @@ fn edits_that_change_nothing_record_no_step() {
 #[test]
 fn refused_edits_leave_the_document_untouched() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -514,7 +514,7 @@ fn refused_edits_leave_the_document_untouched() {
 #[test]
 fn markers_points_and_switches_follow_the_original() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -597,7 +597,7 @@ fn markers_points_and_switches_follow_the_original() {
 #[test]
 fn trim_group_trims_linked_clips_together_as_one_undo_step() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -642,7 +642,7 @@ fn trim_group_trims_linked_clips_together_as_one_undo_step() {
 #[test]
 fn trim_group_is_all_or_nothing_on_limits_and_locks() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -691,7 +691,7 @@ fn trim_group_is_all_or_nothing_on_limits_and_locks() {
 #[test]
 fn trim_refuses_to_overlap_a_neighbour_or_leave_less_than_a_frame() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -744,7 +744,7 @@ fn trim_refuses_to_overlap_a_neighbour_or_leave_less_than_a_frame() {
 #[test]
 fn split_on_a_locked_track_is_refused() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -861,7 +861,7 @@ fn times_that_overflow_the_frame_grid_are_refused_and_saves_stay_readable() {
 #[test]
 fn importing_the_same_file_twice_in_one_call_adds_it_once() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let mut editor = Editor::empty();

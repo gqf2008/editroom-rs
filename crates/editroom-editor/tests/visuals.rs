@@ -38,7 +38,7 @@ fn first_video_clip(editor: &Editor) -> editroom_project::ClipId {
 #[test]
 fn poll_jobs_collects_posters_strips_and_waveforms() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -121,7 +121,7 @@ fn poll_jobs_collects_posters_strips_and_waveforms() {
 #[test]
 fn repeated_requests_are_coalesced_to_the_newest() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -174,7 +174,7 @@ fn repeated_requests_are_coalesced_to_the_newest() {
 #[test]
 fn a_trim_makes_the_stale_strip_go_and_the_clip_may_ask_again() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -216,7 +216,7 @@ fn a_trim_makes_the_stale_strip_go_and_the_clip_may_ask_again() {
 #[test]
 fn a_failed_job_is_reported_once_and_not_retried_for_the_same_request() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     // A copy, so the shared fixture stays for the other tests.
@@ -252,7 +252,7 @@ fn a_failed_job_is_reported_once_and_not_retried_for_the_same_request() {
 #[test]
 fn the_still_frame_follows_the_latest_request() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -307,7 +307,7 @@ fn the_still_frame_follows_the_latest_request() {
 #[test]
 fn dropping_the_editor_takes_no_longer_than_the_shutdown_budget() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -327,7 +327,7 @@ fn dropping_the_editor_takes_no_longer_than_the_shutdown_budget() {
 #[test]
 fn a_thumbnail_asked_for_smaller_first_is_replaced_by_a_wider_request() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -360,7 +360,7 @@ fn a_thumbnail_asked_for_smaller_first_is_replaced_by_a_wider_request() {
 #[test]
 fn requesting_other_waveform_peaks_replaces_the_cached_waveform() {
     if fixtures().is_none() {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
     let mut editor = editor_with_sequence();
@@ -400,7 +400,7 @@ fn requesting_other_waveform_peaks_replaces_the_cached_waveform() {
 #[test]
 fn a_later_success_of_the_same_kind_clears_the_last_job_error() {
     let Some(fixtures) = fixtures() else {
-        eprintln!("skip: no ffmpeg on this machine");
+        eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     };
     let dir = case_dir("clear-error");
