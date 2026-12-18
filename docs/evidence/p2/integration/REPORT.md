@@ -172,10 +172,11 @@ ffmpeg 成功后才原子 rename；失败/取消/回调 panic 由 `editroom-rend
 
 环境：macOS arm64（Darwin 27.2.0），Rust 1.100.0；所有 cargo `-j 2`；使用本 worktree 自己的外盘 target 目录
 （`/Volumes/DataExt/tmp/cargo-targets/integration-parity-c30a629d`，未覆盖主仓库/其他 worktree）。
-门禁：在干净树（HEAD `2f248e5`，`uncommitted files: 0`，2026-12-18 16:05:57 +0800）上运行
-`CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/integration/gates scripts/gates.sh`，结果 **GATES GREEN**，11 项全 0（日志见 `gates/`）：
-`build=0 (252s) test=0 (136s) clippy=0 (112s) fmt=0 (1s) build-evidence=0 (134s) clippy-evidence=0 (11s) api-snapshot=0 (0s)
-dup-ledger=0 (0s) dup-selftest=0 (0s) demo-media=0 (6s) smoke=0 (3s)`；`gates/summary.txt` 记录该 HEAD 与未提交文件数 0
+门禁：在干净树（HEAD `a3376b8`，`uncommitted files: 0`，2026-12-18 16:40:59 +0800）上运行
+`CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/integration/gates scripts/gates.sh`，结果 **GATES GREEN**，10 项全 0（日志见 `gates/`；
+`.media/demo` 已在本次会话生成，故未再触发 `demo-media`）：
+`build=0 (17s) test=0 (66s) clippy=0 (5s) fmt=0 (1s) build-evidence=0 (7s) clippy-evidence=0 (1s) api-snapshot=0 (0s)
+dup-ledger=0 (0s) dup-selftest=0 (0s) smoke=0 (3s)`；`gates/summary.txt` 记录该 HEAD 与未提交文件数 0
 （门禁日志与本节回填随后的文档提交不改源码）。另单跑：
 `cargo test -p editroom-editor --test integration`（10 tests）、`cargo test -p editroom-render`（110 lib + 2 parity + 1 doc）、
 `cargo test -p editroom-magic`（80 lib + 7 cli）、`cargo test -p editroom-mcp`（54：40 lib + flow 1 + http 9 + stdio 4）、

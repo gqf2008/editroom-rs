@@ -1,16 +1,2 @@
-   Compiling once_cell v1.21.4
-   Compiling read-fonts v0.41.0
-   Compiling tempfile v3.27.0
-   Compiling rusty-fork v0.3.1
-   Compiling cbindgen v0.28.0
-   Compiling harfrust v0.12.0
-   Compiling skrifa v0.44.0
-   Compiling usvg v0.49.0
-   Compiling resvg v0.49.0
-   Compiling gpui_platform_apple v0.3.0
-   Compiling proptest v1.12.0
-   Compiling gpui v0.3.0
-   Compiling gpui_platform_macos v0.3.0
-   Compiling gpui_platform v0.3.0
    Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/integration-parity/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 2m 14s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 7.43s
