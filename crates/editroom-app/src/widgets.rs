@@ -130,7 +130,7 @@ pub fn section_label(text: &'static str, color: Hsla) -> impl IntoElement {
 
 /// Square icon button: 28×28, radius 7, glyph at 0.46 of the box
 /// (IconButton, Theme.swift:271–300). Static this stage (no hover states).
-pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> impl IntoElement {
+pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> gpui::Div {
     let glyph = size * 0.46;
     let color = if enabled {
         rgb(theme::DARK.text_dim)
@@ -147,7 +147,7 @@ pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> impl IntoElement {
 }
 
 /// The white pill in the title bar ("Export", mock `.export`).
-pub fn pill_prominent(text: &'static str) -> impl IntoElement {
+pub fn pill_prominent(text: &'static str) -> gpui::Div {
     div()
         .h(px(28.0))
         .px(px(16.0))
@@ -162,7 +162,7 @@ pub fn pill_prominent(text: &'static str) -> impl IntoElement {
 }
 
 /// Plain text command ("Split", "Delete", TimelinePanel.swift:172–195).
-pub fn text_action(text: &'static str) -> impl IntoElement {
+pub fn text_action(text: &'static str) -> gpui::Div {
     div()
         .h(px(24.0))
         .px(px(9.0))
@@ -177,7 +177,7 @@ pub fn text_action(text: &'static str) -> impl IntoElement {
 
 /// Labelled on/off chip ("Strip", "Snap", "Sticky", "Skin", "Audio"): on is
 /// bright type, off faint — no dots in the real app (ToggleChip).
-pub fn toggle_chip(text: &'static str, on: bool) -> impl IntoElement {
+pub fn toggle_chip(text: &'static str, on: bool) -> gpui::Div {
     div()
         .h(px(24.0))
         .px(px(10.0))
@@ -197,7 +197,7 @@ pub fn toggle_chip(text: &'static str, on: bool) -> impl IntoElement {
 }
 
 /// One key of the tool selector: 30×24 in the rounded tray (ToolKey).
-pub fn tool_key(icon: Icon, on: bool) -> impl IntoElement {
+pub fn tool_key(icon: Icon, on: bool) -> gpui::Div {
     let color = if on {
         rgb(theme::DARK.text)
     } else {
@@ -219,7 +219,7 @@ pub fn tool_key(icon: Icon, on: bool) -> impl IntoElement {
 }
 
 /// The little square keys in track headers (MiniKey): 20×20, field fill.
-pub fn mini_key(content: MiniKeyContent) -> impl IntoElement {
+pub fn mini_key(content: MiniKeyContent) -> gpui::Div {
     let (label, icon, on) = match content {
         MiniKeyContent::Letter(l, on) => (Some(l), None, on),
         MiniKeyContent::Icon(i, on) => (None, Some(i), on),
@@ -251,7 +251,7 @@ pub enum MiniKeyContent {
 }
 
 /// The gain pill in audio track headers ("−3.0", GainPill).
-pub fn gain_pill(text: &str) -> impl IntoElement {
+pub fn gain_pill(text: &str) -> gpui::Div {
     div()
         .h(px(22.0))
         .px(px(7.0))
@@ -575,7 +575,8 @@ pub fn grid_tile(
     thumb: Option<std::sync::Arc<gpui::RenderImage>>,
     name: &str,
     duration: f64,
-) -> impl IntoElement {
+    dimensions: Option<&str>,
+) -> gpui::Div {
     let mut tile = div()
         .w(px(theme::GRID_TILE_WIDTH))
         .h(px(theme::GRID_TILE_HEIGHT))
@@ -624,10 +625,19 @@ pub fn grid_tile(
                 .truncate()
                 .child(SharedString::from(name.to_string())),
         )
+        .when_some(dimensions, |tile, dims| {
+            tile.child(
+                div()
+                    .text_size(px(9.5))
+                    .font_family(theme::MONO)
+                    .text_color(rgb(theme::DARK.text_faint))
+                    .child(SharedString::from(dims.to_string())),
+            )
+        })
 }
 
 /// The search field at the top of the library (mock `.search`).
-pub fn search_field(text: &str) -> impl IntoElement {
+pub fn search_field(text: &str) -> gpui::Div {
     div()
         .h(px(30.0))
         .rounded(px(8.0))

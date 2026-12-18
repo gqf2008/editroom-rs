@@ -2,8 +2,9 @@
 //! the transport bar under it, and the first-launch drop prompt when the
 //! project is empty (PreviewView.swift + the mock's `.viewer`).
 
-use gpui::{SharedString, div, img, prelude::*, px, relative};
+use gpui::{Context, SharedString, div, img, prelude::*, px, relative};
 
+use crate::content::{UiAction, Workspace, action_listener};
 use crate::icons::Icon;
 use crate::theme;
 use crate::view_model::TransportState;
@@ -14,7 +15,11 @@ fn rgb(hex: u32) -> gpui::Hsla {
 }
 
 /// The whole viewer column (between the media panel and the inspector).
-pub fn preview_panel(transport: &TransportState, empty: bool) -> gpui::Div {
+pub fn preview_panel(
+    transport: &TransportState,
+    empty: bool,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     div()
         .flex_1()
         .min_w_0()
@@ -25,7 +30,7 @@ pub fn preview_panel(transport: &TransportState, empty: bool) -> gpui::Div {
         .pt(px(16.0))
         .px(px(16.0))
         .child(viewer_frame(transport, empty))
-        .child(transport_bar(transport))
+        .child(transport_bar(transport, cx))
 }
 
 /// The fitted picture (16:9 stub frame), centred; when the project is empty,
@@ -164,7 +169,7 @@ fn film_frame_glyph() -> impl IntoElement {
 
 /// The transport bar: timecode left, play keys centred, loop/meter/Fit/full
 /// screen right (TransportBar, PreviewView.swift:369–437; mock `.transport`).
-pub fn transport_bar(transport: &TransportState) -> gpui::Div {
+pub fn transport_bar(transport: &TransportState, cx: &mut Context<Workspace>) -> gpui::Div {
     let now = crate::timeline::geometry::timecode(transport.position, transport.fps);
     let total = crate::timeline::geometry::timecode(transport.duration, transport.fps);
     div()
@@ -201,11 +206,36 @@ pub fn transport_bar(transport: &TransportState) -> gpui::Div {
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .child(widgets::icon_button(Icon::ToStart, 32.0, true))
-                .child(widgets::icon_button(Icon::StepBack, 32.0, true))
-                .child(div().px(px(10.0)).child(play_button(transport.playing)))
-                .child(widgets::icon_button(Icon::StepForward, 32.0, true))
-                .child(widgets::icon_button(Icon::ToEnd, 32.0, true)),
+                .child(
+                    // The original's transport row: Previous Edit, Back One
+                    // Frame, Play/Pause, Forward One Frame, Next Edit
+                    // (PreviewView.swift:422–429).
+                    widgets::icon_button(Icon::ToStart, 32.0, true)
+                        .id("transport-prev-edit")
+                        .on_click(action_listener(cx, UiAction::Command("previousEdit"))),
+                )
+                .child(
+                    widgets::icon_button(Icon::StepBack, 32.0, true)
+                        .id("transport-back")
+                        .on_click(action_listener(cx, UiAction::Command("stepBack"))),
+                )
+                .child(
+                    div()
+                        .px(px(10.0))
+                        .id("transport-play")
+                        .on_click(action_listener(cx, UiAction::Command("playPause")))
+                        .child(play_button(transport.playing)),
+                )
+                .child(
+                    widgets::icon_button(Icon::StepForward, 32.0, true)
+                        .id("transport-forward")
+                        .on_click(action_listener(cx, UiAction::Command("stepForward"))),
+                )
+                .child(
+                    widgets::icon_button(Icon::ToEnd, 32.0, true)
+                        .id("transport-next-edit")
+                        .on_click(action_listener(cx, UiAction::Command("nextEdit"))),
+                ),
         )
         .child(
             // Right: loop, meter, Fit, full screen.
@@ -215,10 +245,22 @@ pub fn transport_bar(transport: &TransportState) -> gpui::Div {
                 .items_center()
                 .justify_end()
                 .gap(px(10.0))
-                .child(widgets::icon_button(Icon::Repeat, 28.0, transport.loop_on))
+                .child(
+                    widgets::icon_button(Icon::Repeat, 28.0, transport.loop_on)
+                        .id("transport-loop")
+                        .on_click(action_listener(cx, UiAction::Command("loop"))),
+                )
                 .child(widgets::level_meter(0, 0, 8))
-                .child(fit_pill())
-                .child(widgets::icon_button(Icon::Fullscreen, 28.0, true)),
+                .child(
+                    fit_pill()
+                        .id("transport-fit")
+                        .on_click(action_listener(cx, UiAction::Command("zoomToFit"))),
+                )
+                .child(
+                    widgets::icon_button(Icon::Fullscreen, 28.0, true)
+                        .id("transport-fullscreen")
+                        .on_click(action_listener(cx, UiAction::Command("fullScreenViewer"))),
+                ),
         )
 }
 
@@ -266,7 +308,7 @@ fn play_button(playing: bool) -> impl IntoElement {
 
 /// The Fit zoom pill with its chevron (TransportBar's Menu label: height 24,
 /// radius 6, `Theme.field`, 11.5 medium, padding 8, chevron 7.5).
-fn fit_pill() -> impl IntoElement {
+fn fit_pill() -> gpui::Div {
     div()
         .h(px(24.0))
         .px(px(8.0))

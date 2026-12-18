@@ -2,6 +2,26 @@
 
 > 重大决策留痕：背景、选项、结论、理由。按时间倒序。Owner 的硬约束优先于这里的任何一条。
 
+## D-016 · 2026-12-18 · P1 评审修复：默认真实编辑器、原子导出、静音播放用系统时钟
+
+- **背景**：四位独立评审对 `team/app-wiring` 提出 P1 问题：默认落在只读 demo 外壳；导出直接 `-y` 覆盖目标；GUI 线程同步
+  做 import/open/save；播放器打开失败泄漏线程且每次重播重试；视觉缓存用裸指针身份且不清理；New/Open 丢未保存修改；
+  缩放后绘制与命中几何用不同 pps / 行布局差 1 pt 等。
+- **选项/结论**：
+  - 默认启动：默认走 `EditorBackend(Editor::empty())`，demo 外壳只在显式 `--demo` 时使用（`smoke.sh` / `ui-align.sh`
+    显式传 `--demo`）；`--demo` 与工程/导出参数冲突直接报错。
+  - 导出：写同目录隐藏临时文件，成功后 rename；已有目标须 UI 确认或 CLI `--overwrite`；永远拒绝工程文件与源素材。
+  - GUI 文件操作：import 的 probe、open 读盘、save 写盘+fsync 放到后台线程，经 channel 回 UI 线程应用；
+    `reset_with` 旧 `Editor` 的销毁也移到后台线程。
+  - 播放器：先建并启动输出流再 spawn worker（失败不泄漏线程）；`PlayerInner::shutdown_and_join` 有 1s deadline；
+    后台导入失败缓存，不在每次点播放时重试；暂停/定位只在 `StillFrame::t == playhead` 时采用编辑器静帧。
+  - `PlayerOptions::silent`：音频管线仍真实运行（设备打开、欠载计数），但传输时钟改用系统时钟——无声测试/基准不应被
+    蓝牙输出设备的 200+ ms 管线延迟拉慢（本机默认输出为 Beoplay EX 时 `playing_two_seconds_tracks_the_wall_clock`
+    因此失败）；有声播放仍以音频时钟为主。
+  - 工程文件：加载限 ≤64 MiB、拒绝非普通文件，校验 speed/duration/数量范围；保存拒绝目录目标。
+- **理由**：每一项都对应一个可复现的失败场景或评审指出的失败路径；修复后均有单测或 CLI/证据链回归覆盖。
+- **未验证**：Linux/Windows；交互/键盘/拖拽没有端到端自动回放（由纯逻辑单测覆盖）。
+
 ## D-015 · 2026-12-18 · Phase 0 独立评审的处置
 
 - **背景**：四位独立评审（性能 / IO、架构与跨平台、安全 / 内存安全 / 许可证、可行性与基准稳健性）评审了提交 `f2a19c2`，

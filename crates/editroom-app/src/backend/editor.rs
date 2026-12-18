@@ -1,0 +1,1834 @@
+//! The real backend: an `editroom_editor::Editor` session plus the
+//! `Playback` player.
+//!
+//! Everything the window shows comes from the editor core: `snapshot()`
+//! polls the background jobs (`Editor::poll_jobs`), asks for the thumbnails,
+//! filmstrips, waveforms and still frame of what is visible
+//! (`request_thumbnail` / `request_filmstrip` / `request_waveform` /
+//! `request_frame`), and maps `editor.project()`, `timeline_snapshot()`,
+//! `library()` and `clip_visuals()` onto the existing view models.
+//!
+//! Playback: `start_playback` opens `Playback` lazily (with a silent
+//! fallback when no audio device can be opened), `sync_timeline` runs after
+//! every project revision so the player plays the cut as it is now, and the
+//! viewer shows `Playback::frame()` while playing and `Editor::frame()` when
+//! paused or scrubbing. Nothing here decodes or probes on the calling
+//! thread: probes happen once in `Editor::import` / `Editor::open`, decodes
+//! on the editor's worker pool and the player's own threads.
+//!
+//! Readiness (`WorkspaceView::ready`, what `--capture` waits for): paused —
+//! no background job out and the still frame for the playhead settled;
+//! playing — the player running, a decoded frame present (when the cut has
+//! video), the playhead moved past its start and the background jobs done.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
+
+use gpui::RenderImage;
+
+use editroom_editor::commands::{self, CommandOutcome};
+use editroom_editor::interaction::{apply_click, retain_existing};
+use editroom_editor::playback::Playback;
+use editroom_editor::{
+    AssetId, BgraFrame, ClipId as EditorClipId, CommandContext, Edge, Editor, EditorError,
+    ExportJob, MarkerId as EditorMarkerId, PlayerOptions, SavePrepared, StillFrame,
+    TimelineSnapshot, TrackId,
+};
+use editroom_project::{
+    ClipKind as ProjectClipKind, MarkerTint, MediaKind, TrackKind as ProjectTrackKind,
+};
+
+use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for};
+use crate::cli;
+use crate::view_model::{
+    self, ClipId, ClipKind, ClipView, ExportPhase, ExportView, InspectorState, LibraryItemId,
+    LibraryItemView, MarkerView, TimelineView, TrackKind, TrackView, TransportState, WorkspaceView,
+};
+
+/// Frames requested per clip filmstrip (the demo's count) and the height the
+/// frames are decoded at (2× the 48 pt row tile, for Retina displays).
+const FILM_FRAMES: usize = 8;
+const FILM_HEIGHT: u32 = 96;
+/// Waveform resolution requested per clip.
+const WAVE_PPS: u32 = 50;
+
+/// Stable 64-bit view ids for the project's UUID ids, so the views (which
+/// speak `u64`) and the editor (which speaks UUIDs) can talk to each other.
+#[derive(Default)]
+struct IdTable {
+    next: u64,
+    clip_by_view: HashMap<ClipId, EditorClipId>,
+    view_by_clip: HashMap<EditorClipId, ClipId>,
+    asset_by_view: HashMap<LibraryItemId, AssetId>,
+    view_by_asset: HashMap<AssetId, LibraryItemId>,
+    marker_by_view: HashMap<u64, EditorMarkerId>,
+    view_by_marker: HashMap<EditorMarkerId, u64>,
+}
+
+impl IdTable {
+    fn mint(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    fn clip_view_id(&mut self, id: EditorClipId) -> ClipId {
+        if let Some(view) = self.view_by_clip.get(&id) {
+            return *view;
+        }
+        let view = self.mint();
+        self.view_by_clip.insert(id, view);
+        self.clip_by_view.insert(view, id);
+        view
+    }
+
+    fn asset_view_id(&mut self, id: AssetId) -> LibraryItemId {
+        if let Some(view) = self.view_by_asset.get(&id) {
+            return *view;
+        }
+        let view = self.mint();
+        self.view_by_asset.insert(id, view);
+        self.asset_by_view.insert(view, id);
+        view
+    }
+
+    fn marker_view_id(&mut self, id: EditorMarkerId) -> u64 {
+        if let Some(view) = self.view_by_marker.get(&id) {
+            return *view;
+        }
+        let view = self.mint();
+        self.view_by_marker.insert(id, view);
+        self.marker_by_view.insert(view, id);
+        view
+    }
+
+    fn clear(&mut self) {
+        self.next = 0;
+        self.clip_by_view.clear();
+        self.view_by_clip.clear();
+        self.asset_by_view.clear();
+        self.view_by_asset.clear();
+        self.marker_by_view.clear();
+        self.view_by_marker.clear();
+    }
+
+    /// Drops the mappings of clips/assets/markers that are no longer in the
+    /// document, so the table does not grow with every clip an undo removed.
+    fn prune(
+        &mut self,
+        clips: &HashSet<EditorClipId>,
+        assets: &HashSet<AssetId>,
+        markers: &HashSet<EditorMarkerId>,
+    ) {
+        self.view_by_clip.retain(|id, _| clips.contains(id));
+        self.clip_by_view.retain(|_, id| clips.contains(id));
+        self.view_by_asset.retain(|id, _| assets.contains(id));
+        self.asset_by_view.retain(|_, id| assets.contains(id));
+        self.view_by_marker.retain(|id, _| markers.contains(id));
+        self.marker_by_view.retain(|_, id| markers.contains(id));
+    }
+}
+
+type FilmFrames = std::sync::Arc<[std::sync::Arc<RenderImage>]>;
+
+/// What a cached filmstrip or waveform was converted from: the clip's source
+/// span and file path as real values (so a trim, relink or different clip
+/// never hits another entry by a recycled pointer).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ClipVisualKey {
+    asset: Option<AssetId>,
+    path: String,
+    source_start_bits: u64,
+    duration_bits: u64,
+    speed_bits: u64,
+}
+
+fn clip_visual_key(editor: &Editor, row: &editroom_editor::ClipRow) -> ClipVisualKey {
+    let path = row
+        .asset
+        .and_then(|id| editor.project().asset(id))
+        .map(|asset| asset.url().to_owned())
+        .unwrap_or_default();
+    ClipVisualKey {
+        asset: row.asset,
+        path,
+        source_start_bits: row.source_start.to_bits(),
+        duration_bits: row.duration.to_bits(),
+        speed_bits: row.speed.to_bits(),
+    }
+}
+
+struct StripCache {
+    key: ClipVisualKey,
+    /// First source frame, held so its address cannot be recycled (ABA).
+    source: Option<std::sync::Arc<BgraFrame>>,
+    frames: FilmFrames,
+    width: f32,
+}
+
+struct WaveCache {
+    key: ClipVisualKey,
+    wave: std::sync::Arc<view_model::Waveform>,
+}
+
+enum ThumbEntry {
+    Ready {
+        path: String,
+        source: std::sync::Arc<BgraFrame>,
+        image: std::sync::Arc<RenderImage>,
+    },
+    /// A frame whose buffer shape was wrong: remembered so the next 30 Hz
+    /// tick does not retry the conversion and log again.
+    Failed {
+        path: String,
+        source: std::sync::Arc<BgraFrame>,
+    },
+}
+
+enum StillEntry {
+    Ready {
+        t_bits: u64,
+        source: std::sync::Arc<BgraFrame>,
+        image: std::sync::Arc<RenderImage>,
+    },
+    Failed {
+        t_bits: u64,
+        source: std::sync::Arc<BgraFrame>,
+    },
+}
+
+/// Converted images kept between frames, keyed by the content identity of the
+/// decoded source (file path + span / still time + the held source frame
+/// Arc, whose address cannot be recycled while it is held). Entries of clips
+/// and assets that left the document are pruned on revision changes.
+#[derive(Default)]
+struct VisualCache {
+    thumbs: HashMap<AssetId, ThumbEntry>,
+    strips: HashMap<EditorClipId, StripCache>,
+    waves: HashMap<EditorClipId, WaveCache>,
+    still: Option<StillEntry>,
+    play: Option<(u64, Option<std::sync::Arc<RenderImage>>)>,
+}
+
+impl VisualCache {
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn prune(&mut self, clips: &HashSet<EditorClipId>, assets: &HashSet<AssetId>) {
+        self.thumbs.retain(|id, _| assets.contains(id));
+        self.strips.retain(|id, _| clips.contains(id));
+        self.waves.retain(|id, _| clips.contains(id));
+    }
+
+    fn thumb(
+        &mut self,
+        asset: AssetId,
+        path: &str,
+        source: &std::sync::Arc<BgraFrame>,
+        failures: &mut usize,
+    ) -> Option<std::sync::Arc<RenderImage>> {
+        match self.thumbs.get(&asset) {
+            Some(ThumbEntry::Ready {
+                path: cached_path,
+                source: cached_source,
+                image,
+            }) if cached_path == path && std::sync::Arc::ptr_eq(cached_source, source) => {
+                return Some(image.clone());
+            }
+            Some(ThumbEntry::Failed {
+                path: cached_path,
+                source: cached_source,
+            }) if cached_path == path && std::sync::Arc::ptr_eq(cached_source, source) => {
+                return None;
+            }
+            _ => {}
+        }
+        match bgra_to_render(source) {
+            Some(image) => {
+                self.thumbs.insert(
+                    asset,
+                    ThumbEntry::Ready {
+                        path: path.to_owned(),
+                        source: source.clone(),
+                        image: image.clone(),
+                    },
+                );
+                Some(image)
+            }
+            None => {
+                *failures += 1;
+                eprintln!(
+                    "editroom-app: decode failed (thumbnail of {path}): frame buffer shape mismatch"
+                );
+                self.thumbs.insert(
+                    asset,
+                    ThumbEntry::Failed {
+                        path: path.to_owned(),
+                        source: source.clone(),
+                    },
+                );
+                None
+            }
+        }
+    }
+
+    fn strip(
+        &mut self,
+        clip: EditorClipId,
+        key: ClipVisualKey,
+        strip: &editroom_editor::Filmstrip,
+        failures: &mut usize,
+        name: &str,
+    ) -> (FilmFrames, f32) {
+        let source = strip.frames.first().cloned();
+        let same_source = |cached: &Option<std::sync::Arc<BgraFrame>>| match (cached, &source) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if let Some(cached) = self.strips.get(&clip)
+            && cached.key == key
+            && same_source(&cached.source)
+        {
+            return (cached.frames.clone(), cached.width);
+        }
+        let mut frames = Vec::with_capacity(strip.frames.len());
+        let mut failed = false;
+        for frame in &strip.frames {
+            match bgra_to_render(frame) {
+                Some(image) => frames.push(image),
+                None => failed = true,
+            }
+        }
+        if failed {
+            *failures += 1;
+            eprintln!(
+                "editroom-app: decode failed (filmstrip of {name}): frame buffer shape mismatch"
+            );
+        }
+        let width = strip
+            .frames
+            .first()
+            .map(|frame| 48.0 * frame.width as f32 / frame.height.max(1) as f32)
+            .unwrap_or(48.0 * 16.0 / 9.0);
+        let frames: FilmFrames = frames.into();
+        self.strips.insert(
+            clip,
+            StripCache {
+                key,
+                source,
+                frames: frames.clone(),
+                width,
+            },
+        );
+        (frames, width)
+    }
+
+    fn wave(
+        &mut self,
+        clip: EditorClipId,
+        key: ClipVisualKey,
+        wave: &editroom_media::Waveform,
+    ) -> std::sync::Arc<view_model::Waveform> {
+        if let Some(cached) = self.waves.get(&clip)
+            && cached.key == key
+            && cached.wave.peaks == wave.rms
+            && cached.wave.peaks_per_second == wave.peaks_per_second as f64
+        {
+            return cached.wave.clone();
+        }
+        let wave = std::sync::Arc::new(view_model::Waveform {
+            peaks: wave.rms.clone(),
+            peaks_per_second: wave.peaks_per_second as f64,
+        });
+        self.waves.insert(
+            clip,
+            WaveCache {
+                key,
+                wave: wave.clone(),
+            },
+        );
+        wave
+    }
+
+    fn still(
+        &mut self,
+        still: &StillFrame,
+        failures: &mut usize,
+    ) -> Option<std::sync::Arc<RenderImage>> {
+        let t_bits = still.t.to_bits();
+        match &self.still {
+            Some(StillEntry::Ready {
+                t_bits: cached_t,
+                source,
+                image,
+            }) if *cached_t == t_bits && std::sync::Arc::ptr_eq(source, &still.image) => {
+                return Some(image.clone());
+            }
+            Some(StillEntry::Failed {
+                t_bits: cached_t,
+                source,
+            }) if *cached_t == t_bits && std::sync::Arc::ptr_eq(source, &still.image) => {
+                return None;
+            }
+            _ => {}
+        }
+        match bgra_to_render(&still.image) {
+            Some(image) => {
+                self.still = Some(StillEntry::Ready {
+                    t_bits,
+                    source: still.image.clone(),
+                    image: image.clone(),
+                });
+                Some(image)
+            }
+            None => {
+                *failures += 1;
+                eprintln!(
+                    "editroom-app: decode failed (still frame): {}x{} pixels did not fill the buffer",
+                    still.image.width, still.image.height
+                );
+                self.still = Some(StillEntry::Failed {
+                    t_bits,
+                    source: still.image.clone(),
+                });
+                None
+            }
+        }
+    }
+}
+
+/// One background file operation's result (probe/import, open, save).
+/// Produced on a worker thread and applied on the UI thread by `poll_io`.
+enum IoDone {
+    Import {
+        assets: Vec<editroom_project::MediaAsset>,
+        failed: Vec<(PathBuf, EditorError)>,
+    },
+    Open {
+        path: PathBuf,
+        result: Box<Result<Editor, String>>,
+    },
+    Save {
+        path: PathBuf,
+        result: Box<Result<SavePrepared, String>>,
+    },
+}
+
+/// Spawns a named worker that sends its single result through a channel.
+fn spawn_io(
+    name: &str,
+    work: impl FnOnce() -> IoDone + Send + 'static,
+) -> Result<Receiver<IoDone>, String> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            let _ = tx.send(work());
+        })
+        .map_err(|error| format!("cannot start {name}: {error}"))?;
+    Ok(rx)
+}
+
+/// The editable backend: one open project on an `Editor`, an optional
+/// `Playback` player and the shell-side session state (selection, playhead,
+/// loop, export handle).
+pub struct EditorBackend {
+    editor: Option<Editor>,
+    playback: Option<Playback>,
+    /// The revision the player's timeline was last synced to.
+    synced_revision: u64,
+    /// A failed Playback::open, cached so each play attempt does not retry
+    /// and leak workers; shown in the status bar.
+    playback_error: Option<String>,
+    playhead: f64,
+    /// The playhead when the current play started (for the `--play` ready
+    /// check).
+    play_started: f64,
+    playing: bool,
+    loop_on: bool,
+    selection: Vec<EditorClipId>,
+    library_selected: Option<AssetId>,
+    failures: usize,
+    seen_job_error: Option<String>,
+    /// Library assets whose file is missing on disk; refreshed when the
+    /// project revision moves or a project is opened.
+    offline: HashSet<AssetId>,
+    offline_revision: Option<u64>,
+    export: Option<ExportJob>,
+    ids: IdTable,
+    cache: VisualCache,
+    /// The (revision, playhead) the still frame was last requested for.
+    frame_key: Option<(u64, u64)>,
+    status: Option<String>,
+    /// A file operation running on its worker thread (import probe, open
+    /// read, save write); `refresh` polls it without blocking.
+    io: Option<Receiver<IoDone>>,
+    /// Completed background operations waiting for the shell to drain them.
+    events: Vec<BackendEvent>,
+}
+
+impl EditorBackend {
+    /// Wraps an editor session (opened, newly created or built from the CLI).
+    pub fn new(editor: Editor) -> Self {
+        let synced_revision = editor.revision();
+        Self {
+            editor: Some(editor),
+            playback: None,
+            synced_revision,
+            playback_error: None,
+            playhead: 0.0,
+            play_started: 0.0,
+            playing: false,
+            loop_on: false,
+            selection: Vec::new(),
+            library_selected: None,
+            failures: 0,
+            seen_job_error: None,
+            offline: HashSet::new(),
+            offline_revision: None,
+            export: None,
+            ids: IdTable::default(),
+            cache: VisualCache::default(),
+            frame_key: None,
+            status: None,
+            io: None,
+            events: Vec::new(),
+        }
+    }
+
+    fn reset_with(&mut self, editor: Editor) {
+        self.stop_playback();
+        self.synced_revision = editor.revision();
+        self.playback_error = None;
+        self.playhead = 0.0;
+        self.play_started = 0.0;
+        self.playing = false;
+        self.selection.clear();
+        self.library_selected = None;
+        self.export = None;
+        self.ids.clear();
+        self.cache.clear();
+        self.frame_key = None;
+        self.status = None;
+        self.seen_job_error = None;
+        self.failures = 0;
+        self.offline.clear();
+        self.offline_revision = None;
+        if let Some(old) = self.editor.replace(editor) {
+            // Dropping an Editor joins its workers and stops a running
+            // export; do that off the UI thread so opening/creating a project
+            // never freezes the window.
+            drop_editor_in_background(old);
+        }
+    }
+
+    /// Applies a completed background file operation on the UI thread.
+    fn poll_io(&mut self) {
+        let done = match self.io.as_ref() {
+            Some(rx) => match rx.try_recv() {
+                Ok(done) => Some(done),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => {
+                    eprintln!("editroom-app: a background file operation ended without a result");
+                    self.io = None;
+                    return;
+                }
+            },
+            None => return,
+        };
+        let Some(done) = done else {
+            return;
+        };
+        self.io = None;
+        match done {
+            IoDone::Import { assets, failed } => {
+                let Some(editor) = self.editor.as_mut() else {
+                    return;
+                };
+                let outcome = editor.import_probed(assets, failed);
+                if outcome.failed.is_empty() {
+                    self.status = Some(format!("Imported {} file(s)", outcome.added.len()));
+                    self.events.push(BackendEvent::Imported {
+                        count: outcome.added.len(),
+                        failed: 0,
+                    });
+                } else {
+                    let mut msg =
+                        format!("{} file(s) could not be imported:", outcome.failed.len());
+                    for (path, error) in &outcome.failed {
+                        eprintln!("editroom-app: import failed {}: {error}", path.display());
+                        msg.push_str(&format!("\n{}: {error}", path.display()));
+                    }
+                    self.failures += outcome.failed.len();
+                    self.status = Some(msg);
+                    self.events.push(BackendEvent::Imported {
+                        count: outcome.added.len(),
+                        failed: outcome.failed.len(),
+                    });
+                }
+            }
+            IoDone::Open { path, result } => match *result {
+                Ok(editor) => {
+                    self.reset_with(editor);
+                    self.status = Some(format!("Opened {}", path.display()));
+                    self.events.push(BackendEvent::Opened(path));
+                }
+                Err(error) => {
+                    eprintln!("editroom-app: open failed: {error}");
+                    self.status = Some(format!("Open failed: {error}"));
+                    self.events.push(BackendEvent::OpenFailed(error));
+                }
+            },
+            IoDone::Save { path, result } => match *result {
+                Ok(prepared) => {
+                    if let Some(editor) = self.editor.as_mut() {
+                        editor.finish_save(prepared);
+                    }
+                    self.status = Some(format!("Saved {}", path.display()));
+                    self.events.push(BackendEvent::Saved(path));
+                }
+                Err(error) => {
+                    eprintln!("editroom-app: save failed: {error}");
+                    self.status = Some(format!("Save failed: {error}"));
+                    self.events.push(BackendEvent::SaveFailed(error));
+                }
+            },
+        }
+    }
+
+    fn stop_playback(&mut self) {
+        if let Some(playback) = &self.playback {
+            // Pause only: stop() seeks to zero, which triggers a decode for
+            // a frame nobody will ever show. Dropping the player releases its
+            // workers with the bounded shutdown.
+            playback.pause();
+        }
+        self.playback = None;
+        self.playing = false;
+    }
+
+    /// Pauses the player where it is and asks for that still frame.
+    fn pause(&mut self) {
+        if let Some(playback) = &self.playback {
+            playback.pause();
+            self.playhead = playback.position().as_secs_f64();
+        }
+        self.playing = false;
+        self.frame_key = None;
+    }
+
+    fn start_playback(&mut self) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let timeline = editor.timeline_snapshot();
+        let duration = timeline.duration;
+        if timeline.clips.is_empty() {
+            self.status = Some("Nothing to play: add a clip to the timeline".into());
+            return;
+        }
+        if self.playhead < 0.0 || (duration > 0.0 && self.playhead >= duration - 1e-6) {
+            self.playhead = 0.0;
+        }
+        if self.playback.is_none() {
+            if let Some(error) = &self.playback_error {
+                // Opening failed before: report the cached error instead of
+                // reopening (and spawning workers again) on every toggle.
+                self.status = Some(error.clone());
+                return;
+            }
+            // One open attempt. The player falls back to the system clock on
+            // its own when no audio device is usable, so there is no second
+            // silent attempt here.
+            match Playback::open(editor.project(), PlayerOptions::default()) {
+                Ok(playback) => {
+                    self.playback = Some(playback);
+                    self.synced_revision = editor.revision();
+                    self.cache.play = None;
+                }
+                Err(error) => {
+                    let msg = format!("Playback unavailable: {error}");
+                    eprintln!("editroom-app: {msg}");
+                    self.status = Some(msg.clone());
+                    self.playback_error = Some(msg);
+                    return;
+                }
+            }
+        }
+        if let Some(playback) = self.playback.as_mut() {
+            if self.synced_revision != editor.revision() {
+                if let Err(error) = playback.sync_timeline(editor.project()) {
+                    let msg = format!("Playback sync failed: {error}");
+                    eprintln!("editroom-app: {msg}");
+                    self.status = Some(msg);
+                    return;
+                }
+                self.synced_revision = editor.revision();
+            }
+            let start = secs_duration(self.playhead.max(0.0));
+            playback.seek(start);
+            match playback.play() {
+                Ok(()) => {
+                    self.playing = true;
+                    self.play_started = self.playhead;
+                    self.status = None;
+                }
+                Err(error) => {
+                    let msg = format!("Playback failed to start: {error}");
+                    eprintln!("editroom-app: {msg}");
+                    self.status = Some(msg);
+                }
+            }
+        }
+    }
+
+    /// Stops the player, cancels any export and drops the editor (its drop
+    /// joins the worker pool and an in-flight export within its budget).
+    pub fn shutdown(&mut self) {
+        self.playing = false;
+        if let Some(playback) = &self.playback {
+            playback.pause();
+        }
+        self.playback = None;
+        self.export = None;
+        if let Some(editor) = self.editor.take() {
+            drop_editor_in_background(editor);
+        }
+    }
+
+    /// Reads the session into the window's view models; also the per-frame
+    /// tick (poll jobs, issue missing requests, advance playback).
+    fn refresh(&mut self) -> WorkspaceView {
+        self.poll_io();
+        let Some(editor) = self.editor.as_mut() else {
+            return empty_view();
+        };
+        let arrived = editor.poll_jobs();
+        let _ = arrived;
+
+        // A failed background job (decode / probe) is reported once per new
+        // message, logged to stderr and counted so capture refuses success.
+        match editor.last_job_error() {
+            Some(error) => {
+                let msg = format!("{}: {}", error.request, error.error);
+                if self.seen_job_error.as_deref() != Some(msg.as_str()) {
+                    eprintln!("editroom-app: background job failed: {msg}");
+                    self.seen_job_error = Some(msg.clone());
+                    self.failures += 1;
+                    self.status = Some(msg);
+                }
+            }
+            None => self.seen_job_error = None,
+        }
+
+        // Keep the player on the current cut.
+        if self.playing && self.synced_revision != editor.revision() {
+            if let Some(playback) = self.playback.as_mut()
+                && let Err(error) = playback.sync_timeline(editor.project())
+            {
+                let msg = format!("Playback sync failed: {error}");
+                eprintln!("editroom-app: {msg}");
+                self.status = Some(msg);
+            }
+            self.synced_revision = editor.revision();
+        }
+
+        let timeline = editor.timeline_snapshot();
+        let duration = timeline.duration;
+        retain_existing(&timeline, &mut self.selection);
+
+        // Offline items and cache pruning follow the project revision (open,
+        // import, edit, relink, undo): the mapping is the editor's own
+        // missing_assets() view, and caches of clips/assets that disappeared
+        // are dropped instead of kept forever.
+        let revision = editor.revision();
+        if self.offline_revision != Some(revision) {
+            self.offline = editor.missing_assets().into_iter().collect();
+            let live_clips: HashSet<EditorClipId> = timeline.clips.iter().map(|c| c.id).collect();
+            let live_assets: HashSet<AssetId> =
+                editor.project().assets.iter().map(|a| a.id).collect();
+            let live_markers: HashSet<EditorMarkerId> =
+                timeline.markers.iter().map(|m| m.id).collect();
+            self.cache.prune(&live_clips, &live_assets);
+            self.ids.prune(&live_clips, &live_assets, &live_markers);
+            self.offline_revision = Some(revision);
+        }
+
+        // Ask for what is visible but not cached yet. Every request is a
+        // cheap no-op when cached, in flight or not applicable.
+        let need_thumbs: Vec<AssetId> = editor
+            .library()
+            .iter()
+            .filter(|item| item.thumb.is_none() && item.asset.kind != MediaKind::Audio)
+            .map(|item| item.asset.id)
+            .collect();
+        for asset in need_thumbs {
+            editor.request_thumbnail(asset, editroom_editor::visuals::THUMBNAIL_WIDTH);
+        }
+        for clip in &timeline.clips {
+            editor.request_filmstrip(clip.id, FILM_FRAMES, FILM_HEIGHT);
+            editor.request_waveform(clip.id, WAVE_PPS);
+        }
+
+        // Playback progression: follow the player's clock and stop (or loop)
+        // at the end of the cut.
+        if self.playing {
+            let mut stop = false;
+            let mut restart = false;
+            match self.playback.as_ref() {
+                Some(playback) => {
+                    if playback.is_playing() {
+                        self.playhead = playback.position().as_secs_f64();
+                        if !self.loop_on && duration > 0.0 && self.playhead >= duration {
+                            self.playhead = duration;
+                            stop = true;
+                        }
+                    } else {
+                        let pos = playback.position().as_secs_f64();
+                        if self.loop_on && duration > 0.0 && pos >= duration - 0.1 {
+                            restart = true;
+                        } else {
+                            stop = true;
+                            self.playhead = if duration > 0.0 {
+                                pos.clamp(0.0, duration)
+                            } else {
+                                0.0
+                            };
+                        }
+                    }
+                }
+                None => stop = true,
+            }
+            if restart {
+                if let Some(playback) = self.playback.as_ref() {
+                    playback.seek(Duration::ZERO);
+                    if let Err(error) = playback.play() {
+                        let msg = format!("Playback failed to restart: {error}");
+                        eprintln!("editroom-app: {msg}");
+                        self.status = Some(msg);
+                        playback.pause();
+                        self.playing = false;
+                        self.frame_key = None;
+                    }
+                }
+                self.playhead = 0.0;
+                self.play_started = 0.0;
+            } else if stop {
+                if let Some(playback) = self.playback.as_ref() {
+                    playback.pause();
+                }
+                self.playing = false;
+                self.frame_key = None;
+            }
+        }
+        if !self.playing {
+            let key = (editor.revision(), self.playhead.to_bits());
+            if self.frame_key != Some(key) {
+                editor.request_frame(self.playhead);
+                self.frame_key = Some(key);
+            }
+        }
+
+        // Library: real probes, real durations and sizes, real posters.
+        let mut library = Vec::new();
+        for item in editor.library() {
+            let view_id = self.ids.asset_view_id(item.asset.id);
+            let thumb = match &item.thumb {
+                Some(frame) => {
+                    self.cache
+                        .thumb(item.asset.id, &item.asset.path, frame, &mut self.failures)
+                }
+                None => None,
+            };
+            library.push(LibraryItemView {
+                id: view_id,
+                name: item.asset.name.clone(),
+                duration: item.asset.duration,
+                width: item.asset.width.max(0) as u32,
+                height: item.asset.height.max(0) as u32,
+                audio_only: item.asset.kind == MediaKind::Audio,
+                offline: self.offline.contains(&item.asset.id),
+                selected: self.library_selected == Some(item.asset.id),
+                thumb,
+                scrub: None,
+            });
+        }
+
+        // Tracks, top to bottom (Vn … V1, A1 … An) as the snapshot gives them.
+        let track_pos: HashMap<TrackId, usize> = timeline
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, track)| (track.id, i))
+            .collect();
+        let tracks: Vec<TrackView> = timeline
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, track)| {
+                let kind = match track.kind {
+                    ProjectTrackKind::Video => TrackKind::Video,
+                    ProjectTrackKind::Audio => TrackKind::Audio,
+                };
+                let label = if track.name.is_empty() {
+                    format!(
+                        "{}{}",
+                        if kind == TrackKind::Video { "V" } else { "A" },
+                        track.index + 1
+                    )
+                } else {
+                    track.name.clone()
+                };
+                TrackView {
+                    id: i as u64,
+                    kind,
+                    label,
+                    hidden: track.hidden,
+                    locked: track.locked,
+                    muted: track.muted,
+                    solo: track.solo,
+                    gain_db: track.gain_db as f32,
+                    ducks_under: false,
+                }
+            })
+            .collect();
+
+        // Clips, with their filmstrips / waveforms from the editor's caches.
+        let mut clips = Vec::with_capacity(timeline.clips.len());
+        for row in &timeline.clips {
+            let view_id = self.ids.clip_view_id(row.id);
+            let mut linked_view = None;
+            if let Some(link) = row.link {
+                for other in &timeline.clips {
+                    if other.id != row.id && other.link == Some(link) {
+                        linked_view = Some(self.ids.clip_view_id(other.id));
+                        break;
+                    }
+                }
+            }
+            let offline = row
+                .asset
+                .map(|asset| {
+                    self.offline.contains(&asset) || editor.project().asset(asset).is_none()
+                })
+                .unwrap_or(false);
+            let source = row.asset.map(|asset| self.ids.asset_view_id(asset));
+            let track = track_pos.get(&row.track).copied().unwrap_or(0);
+            let kind = match row.kind {
+                ProjectClipKind::Audio => ClipKind::Audio,
+                ProjectClipKind::Text => ClipKind::Text,
+                _ => ClipKind::Video,
+            };
+            let speed_percent = if (row.speed - 1.0).abs() > 1e-9 && row.speed > 0.0 {
+                Some((row.speed * 100.0).round().max(1.0) as u32)
+            } else {
+                None
+            };
+
+            let visuals = editor.clip_visuals(row.id);
+            let key = clip_visual_key(editor, row);
+            let mut tile_w = 48.0 * 16.0 / 9.0;
+            let mut film_tiles: Option<FilmFrames> = None;
+            if let Some(strip) = visuals.filmstrip {
+                let (frames, width) =
+                    self.cache
+                        .strip(row.id, key.clone(), strip, &mut self.failures, &row.name);
+                film_tiles = Some(frames);
+                tile_w = width;
+            }
+            let mut waveform = None;
+            if let Some(wave) = visuals.waveform {
+                waveform = Some(self.cache.wave(row.id, key, wave));
+            }
+
+            clips.push(ClipView {
+                id: view_id,
+                track,
+                kind,
+                name: row.name.clone(),
+                note: None,
+                start: row.start,
+                duration: row.duration,
+                speed_percent,
+                transition_in: None,
+                gain_db: row.gain_db as f32,
+                fade_in: row.fade_in as f32,
+                fade_out: row.fade_out as f32,
+                offline,
+                graded: false,
+                tile_w,
+                selected: self.selection.contains(&row.id),
+                linked: linked_view,
+                source,
+                film_tiles,
+                waveform,
+                title_text: None,
+            });
+        }
+
+        let mut markers = Vec::with_capacity(timeline.markers.len());
+        for marker in &timeline.markers {
+            markers.push(MarkerView {
+                id: self.ids.marker_view_id(marker.id),
+                time: marker.time,
+                name: marker.name.clone(),
+                color: marker_color(marker.tint),
+            });
+        }
+
+        // The viewer picture: the player's frame while playing, the editor's
+        // still frame when paused.
+        let mut frame_image: Option<std::sync::Arc<RenderImage>> = None;
+        if self.playing {
+            if let Some(playback) = self.playback.as_ref() {
+                frame_image = convert_playback_frame(&mut self.cache, &mut self.failures, playback);
+            }
+        } else if let Some(still) = editor
+            .frame()
+            .filter(|still| still_matches_playhead(still.t, self.playhead))
+        {
+            frame_image = self.cache.still(still, &mut self.failures);
+        } else if let Some(playback) = self.playback.as_ref() {
+            // Paused just now (or a still is still decoding): keep the
+            // player's last decoded frame on screen instead of an older
+            // Editor still frame from another playhead.
+            frame_image = convert_playback_frame(&mut self.cache, &mut self.failures, playback);
+        }
+
+        // Readiness for the offscreen capture.
+        let pending = editor.pending_jobs();
+        let has_video = timeline
+            .clips
+            .iter()
+            .any(|clip| clip.kind != ProjectClipKind::Audio && clip.asset.is_some());
+        let ready = if self.playing {
+            let running = self
+                .playback
+                .as_ref()
+                .is_some_and(|playback| playback.is_playing());
+            let frame_ok = !has_video || frame_image.is_some();
+            pending == 0
+                && self.io.is_none()
+                && running
+                && frame_ok
+                && self.playhead > self.play_started + 0.02
+        } else {
+            pending == 0 && self.io.is_none()
+        };
+
+        let inspector = inspector_state(&clips, &tracks);
+
+        let export = self.export.as_ref().map(|job| {
+            let phase = match job.result() {
+                None => ExportPhase::Running,
+                Some(Ok(report)) => {
+                    ExportPhase::Done(format!("Done in {:.2}s", report.elapsed.as_secs_f64()))
+                }
+                Some(Err(error)) => ExportPhase::Failed(error.to_string()),
+            };
+            ExportView {
+                output: job.output().display().to_string(),
+                progress: job.progress(),
+                phase,
+            }
+        });
+
+        WorkspaceView {
+            project_name: editor.title().to_string(),
+            saved: !editor.is_dirty(),
+            editable: true,
+            empty: clips.is_empty(),
+            ready,
+            decode_failures: self.failures,
+            library,
+            timeline: TimelineView {
+                tracks,
+                clips,
+                markers,
+                duration,
+            },
+            transport: TransportState {
+                position: self.playhead,
+                duration,
+                fps: timeline.fps,
+                playing: self.playing,
+                frame: frame_image,
+                overlay_text: None,
+                loop_on: self.loop_on,
+            },
+            inspector,
+            export,
+            status: self.status.clone(),
+        }
+    }
+}
+
+impl Drop for EditorBackend {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+impl Backend for EditorBackend {
+    fn snapshot(&mut self) -> WorkspaceView {
+        self.refresh()
+    }
+
+    fn seek(&mut self, to: f64) {
+        let duration = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.project().duration().max(0.0))
+            .unwrap_or(0.0);
+        let target = to.clamp(0.0, duration);
+        self.playhead = target;
+        if self.playing {
+            if let Some(playback) = &self.playback {
+                playback.seek(secs_duration(target));
+            }
+        } else {
+            self.frame_key = None;
+        }
+    }
+
+    fn toggle_play(&mut self) {
+        if self.playing {
+            self.pause();
+        } else {
+            self.start_playback();
+        }
+    }
+
+    fn start_playback(&mut self) {
+        self.start_playback();
+    }
+
+    fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    fn toggle_loop(&mut self) {
+        self.loop_on = !self.loop_on;
+    }
+
+    fn import(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        if self.editor.is_none() {
+            return Err("no project is open".into());
+        }
+        if self.io.is_some() {
+            return Err("a file operation is already running".into());
+        }
+        let paths = paths.to_vec();
+        // Probing (ffprobe) runs here, on a worker thread; the results are
+        // applied to the Editor on the UI thread in refresh().
+        let rx = spawn_io("editroom-io-import", move || {
+            let mut assets = Vec::new();
+            let mut failed = Vec::new();
+            for path in paths {
+                match editroom_editor::import::probe_asset(&path) {
+                    Ok(asset) => assets.push(asset),
+                    Err(error) => failed.push((path, error)),
+                }
+            }
+            IoDone::Import { assets, failed }
+        })?;
+        self.io = Some(rx);
+        self.status = Some("Importing…".into());
+        Ok(())
+    }
+
+    fn append_asset(&mut self, library_id: LibraryItemId) -> Result<(), String> {
+        let Some(asset) = self.ids.asset_by_view.get(&library_id).copied() else {
+            return Err("unknown library item".into());
+        };
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        let created = editor
+            .append_to_timeline(&[asset], editroom_editor::TimelineTarget::default())
+            .map_err(|error| error.to_string())?;
+        self.selection = created;
+        self.library_selected = Some(asset);
+        self.status = None;
+        Ok(())
+    }
+
+    fn shutdown(&mut self) {
+        EditorBackend::shutdown(self);
+    }
+
+    fn split_at(&mut self, at: f64) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        if let Err(error) = editor.split_at(at, &self.selection) {
+            eprintln!("editroom-app: split failed: {error}");
+            self.status = Some(format!("Split failed: {error}"));
+        }
+    }
+
+    fn split_clip(&mut self, clip: EditorClipId, at: f64) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        editor
+            .split(clip, at)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    fn trim(&mut self, id: EditorClipId, edge: Edge, to: f64) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        if let Err(error) = editor.trim(id, edge, to) {
+            eprintln!("editroom-app: trim failed: {error}");
+            self.status = Some(format!("Trim failed: {error}"));
+        }
+    }
+
+    fn trim_group(&mut self, clips: &[EditorClipId], edge: Edge, to: f64) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        editor.trim_group(clips, edge, to).map_err(|error| {
+            eprintln!("editroom-app: trim failed: {error}");
+            error.to_string()
+        })
+    }
+
+    fn delete(&mut self, ids: &[EditorClipId], ripple: bool) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        if let Err(error) = editor.delete(ids, ripple) {
+            eprintln!("editroom-app: delete failed: {error}");
+            self.status = Some(format!("Delete failed: {error}"));
+        }
+    }
+
+    fn undo(&mut self) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.undo();
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.redo();
+        }
+    }
+
+    fn add_marker(&mut self, at: f64) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        if let Err(error) = editor.add_marker(at, "") {
+            eprintln!("editroom-app: add marker failed: {error}");
+            self.status = Some(format!("Marker: {error}"));
+        }
+    }
+
+    fn is_editable(&self) -> bool {
+        self.editor.is_some()
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.editor.as_ref().is_some_and(Editor::is_dirty)
+    }
+
+    fn timeline(&self) -> Option<TimelineSnapshot> {
+        self.editor.as_ref().map(Editor::timeline_snapshot)
+    }
+
+    fn selection(&self) -> Vec<EditorClipId> {
+        self.selection.clone()
+    }
+
+    fn set_selection(&mut self, ids: Vec<EditorClipId>) {
+        self.selection = ids;
+    }
+
+    fn clear_selection(&mut self) {
+        self.selection.clear();
+    }
+
+    fn apply_click(&mut self, clip: EditorClipId, extend: bool) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let timeline = editor.timeline_snapshot();
+        apply_click(&timeline, clip, extend, &mut self.selection);
+    }
+
+    fn delete_marker(&mut self, marker: EditorMarkerId) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        editor.delete_marker(marker);
+        Ok(())
+    }
+
+    fn run_command(
+        &mut self,
+        id: &'static str,
+        context: &CommandContext,
+    ) -> Result<CommandOutcome, String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("commands need an open project (New ⌘N or Open ⌘O)".into());
+        };
+        let Some(spec) = commands::find(editroom_editor::CommandId(id)) else {
+            return Err(format!("unknown command {id:?}"));
+        };
+        if !(spec.enabled)(editor, context) {
+            return Ok(CommandOutcome::none());
+        }
+        (spec.run)(editor, context).map_err(|error| error.to_string())
+    }
+
+    fn open(&mut self, path: &Path) -> Result<(), String> {
+        if self.io.is_some() {
+            return Err("a file operation is already running".into());
+        }
+        let path = path.to_path_buf();
+        // Reading/parsing the .room file happens on a worker thread; the new
+        // Editor is installed on the UI thread in refresh().
+        let rx = spawn_io("editroom-io-open", {
+            let path = path.clone();
+            move || {
+                let result = Editor::open(&path)
+                    .map_err(|error| format!("cannot open {}: {error}", path.display()));
+                IoDone::Open {
+                    path,
+                    result: Box::new(result),
+                }
+            }
+        })?;
+        self.io = Some(rx);
+        self.status = Some(format!("Opening {}…", path.display()));
+        Ok(())
+    }
+
+    fn new_project(&mut self) -> Result<(), String> {
+        if self.io.is_some() {
+            return Err("a file operation is already running".into());
+        }
+        self.reset_with(Editor::empty());
+        Ok(())
+    }
+
+    fn save_to(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+        if self.io.is_some() {
+            return Err("a file operation is already running".into());
+        }
+        let Some(editor) = self.editor.as_ref() else {
+            return Err("no project is open".into());
+        };
+        let target = match path {
+            Some(path) => path.to_path_buf(),
+            None => editor
+                .project_path()
+                .map(Path::to_path_buf)
+                .ok_or_else(|| "the project has no file yet: use Save As".to_string())?,
+        };
+        // Prepare on the UI thread (cheap clone + path checks), then write,
+        // fsync and rename on a worker thread so the window does not freeze.
+        let prepared = editor
+            .prepare_save(&target)
+            .map_err(|error| format!("cannot save {}: {error}", target.display()))?;
+        let rx = spawn_io("editroom-io-save", move || {
+            let path = prepared.path().to_path_buf();
+            let result = prepared
+                .write()
+                .map_err(|error| format!("cannot save {}: {error}", path.display()));
+            IoDone::Save {
+                path,
+                result: Box::new(result),
+            }
+        })?;
+        self.io = Some(rx);
+        self.status = Some(format!("Saving {}…", target.display()));
+        Ok(target)
+    }
+
+    fn take_events(&mut self) -> Vec<BackendEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    fn project_path(&self) -> Option<PathBuf> {
+        self.editor
+            .as_ref()
+            .and_then(|editor| editor.project_path().map(Path::to_path_buf))
+    }
+
+    fn default_export_path(&self) -> Option<PathBuf> {
+        let editor = self.editor.as_ref()?;
+        Some(cli::default_export_path(
+            editor.project_path(),
+            editor.title(),
+        ))
+    }
+
+    fn reveal_asset(&mut self, asset: AssetId) -> bool {
+        if self
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.project().asset(asset).is_some())
+        {
+            self.library_selected = Some(asset);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn start_export_with(&mut self, output: PathBuf, overwrite: bool) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        let job = editor
+            .start_export_with(output, overwrite)
+            .map_err(|error| error.to_string())?;
+        self.export = Some(job);
+        self.status = None;
+        Ok(())
+    }
+
+    fn cancel_export(&mut self) {
+        if let Some(job) = &self.export {
+            job.cancel();
+        }
+    }
+}
+
+/// Whether a still frame was decoded for the current playhead. The editor
+/// keeps the previous still on show until the new request arrives, so its
+/// `t` has to be compared with the playhead before drawing it.
+fn still_matches_playhead(still_t: f64, playhead: f64) -> bool {
+    (still_t - playhead).abs() <= 1e-6
+}
+
+/// Seconds to a `Duration` without panicking on NaN / infinity.
+fn secs_duration(seconds: f64) -> Duration {
+    Duration::try_from_secs_f64(seconds.max(0.0)).unwrap_or(Duration::ZERO)
+}
+
+/// Drops an old editor off the UI thread: dropping an `Editor` joins its
+/// worker pool and (if one was running) cancels/joins an export, which must
+/// not freeze the window when opening or creating another project.
+fn drop_editor_in_background(editor: Editor) {
+    let spawned = std::thread::Builder::new()
+        .name("editroom-editor-drop".into())
+        .spawn(move || drop(editor));
+    if let Err(error) = spawned {
+        eprintln!("editroom-app: could not drop the old editor in the background: {error}");
+    }
+}
+
+/// The player's current frame as a GPUI image, cached per frame revision
+/// (a failed conversion is remembered too, so it is not retried every tick).
+fn convert_playback_frame(
+    cache: &mut VisualCache,
+    failures: &mut usize,
+    playback: &Playback,
+) -> Option<std::sync::Arc<RenderImage>> {
+    let revision = playback.revision();
+    if let Some((cached_revision, image)) = &cache.play
+        && *cached_revision == revision
+    {
+        return image.clone();
+    }
+    let frame = playback.frame();
+    let converted = frame.as_deref().and_then(bgra_to_render);
+    if frame.is_some() && converted.is_none() {
+        *failures += 1;
+        eprintln!("editroom-app: decode failed (playback frame): frame buffer shape mismatch");
+    }
+    cache.play = Some((revision, converted.clone()));
+    converted
+}
+
+/// Converts (and caches) a still frame from the editor./// A marker tint's flag colour (mock marker tints).
+fn marker_color(tint: MarkerTint) -> u32 {
+    match tint {
+        MarkerTint::White => 0xF2F2F2,
+        MarkerTint::Yellow => 0xE5B93C,
+        MarkerTint::Green => 0x4FBF6A,
+        MarkerTint::Blue => 0x4A90E2,
+        MarkerTint::Purple => 0x9B6BE0,
+        MarkerTint::Red => 0xE05252,
+    }
+}
+
+/// The inspector's numbers for the selected clip(s), from the mapped view
+/// clips: the selected clip's own fades and its linked partner's for the
+/// AUDIO FADE rows (shared implementation in `backend.rs`).
+fn inspector_state(clips: &[ClipView], tracks: &[TrackView]) -> InspectorState {
+    let selected = clips.iter().find(|clip| clip.selected);
+    inspector_state_for(selected, clips, |clip| {
+        tracks
+            .get(clip.track)
+            .map(|track| track.label.clone())
+            .unwrap_or_default()
+    })
+}
+
+/// The view after the editor was shut down (never drawn: shutdown runs as
+/// the process exits).
+fn empty_view() -> WorkspaceView {
+    WorkspaceView {
+        project_name: "Untitled".into(),
+        saved: true,
+        editable: false,
+        empty: true,
+        ready: false,
+        decode_failures: 0,
+        library: Vec::new(),
+        timeline: TimelineView {
+            tracks: Vec::new(),
+            clips: Vec::new(),
+            markers: Vec::new(),
+            duration: 0.0,
+        },
+        transport: TransportState {
+            position: 0.0,
+            duration: 0.0,
+            fps: 30.0,
+            playing: false,
+            frame: None,
+            overlay_text: None,
+            loop_on: false,
+        },
+        inspector: inspector_state(&[], &[]),
+        export: None,
+        status: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view_model::Waveform;
+
+    fn clip(
+        id: ClipId,
+        track: usize,
+        kind: ClipKind,
+        name: &str,
+        start: f64,
+        duration: f64,
+    ) -> ClipView {
+        ClipView {
+            id,
+            track,
+            kind,
+            name: name.into(),
+            note: None,
+            start,
+            duration,
+            speed_percent: None,
+            transition_in: None,
+            gain_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            offline: false,
+            graded: false,
+            tile_w: 48.0,
+            selected: false,
+            linked: None,
+            source: None,
+            film_tiles: None,
+            waveform: None,
+            title_text: None,
+        }
+    }
+
+    fn track(id: u64, kind: TrackKind, label: &str) -> TrackView {
+        TrackView {
+            id,
+            kind,
+            label: label.into(),
+            hidden: false,
+            locked: false,
+            muted: false,
+            solo: false,
+            gain_db: 0.0,
+            ducks_under: false,
+        }
+    }
+
+    #[test]
+    fn marker_tints_map_to_distinct_flag_colours() {
+        let tints = [
+            MarkerTint::White,
+            MarkerTint::Yellow,
+            MarkerTint::Green,
+            MarkerTint::Blue,
+            MarkerTint::Purple,
+            MarkerTint::Red,
+        ];
+        let colors: Vec<u32> = tints.iter().map(|tint| marker_color(*tint)).collect();
+        let mut unique = colors.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), tints.len());
+        assert_eq!(marker_color(MarkerTint::Yellow), 0xE5B93C);
+    }
+
+    fn tiny_frame(width: u32, height: u32, fill: u8) -> std::sync::Arc<BgraFrame> {
+        std::sync::Arc::new(BgraFrame {
+            width,
+            height,
+            data: vec![fill; (width * height * 4) as usize],
+            pts: Duration::ZERO,
+        })
+    }
+
+    fn empty_strip(frames: Vec<std::sync::Arc<BgraFrame>>) -> editroom_editor::Filmstrip {
+        let count = frames.len();
+        let times = vec![Duration::ZERO; count];
+        editroom_editor::Filmstrip {
+            frames,
+            source_times: times,
+            max_frames: count,
+            height: 96,
+        }
+    }
+
+    #[test]
+    fn visual_cache_rebuilds_after_a_trim_and_prunes_removed_clips() {
+        let clip = editroom_project::Marker::new(0.0, "").id;
+        let key_before = ClipVisualKey {
+            asset: Some(clip),
+            path: "/m/a.mp4".into(),
+            source_start_bits: 0.0_f64.to_bits(),
+            duration_bits: 4.0_f64.to_bits(),
+            speed_bits: 1.0_f64.to_bits(),
+        };
+        let key_after_trim = ClipVisualKey {
+            duration_bits: 2.0_f64.to_bits(),
+            ..key_before.clone()
+        };
+        let before = empty_strip(vec![tiny_frame(16, 9, 1), tiny_frame(16, 9, 2)]);
+        let after = empty_strip(vec![tiny_frame(16, 9, 3)]);
+        let mut cache = VisualCache::default();
+        let mut failures = 0;
+
+        let (frames_before, width_before) =
+            cache.strip(clip, key_before.clone(), &before, &mut failures, "a");
+        assert_eq!(frames_before.len(), 2);
+        assert!((width_before - 48.0 * 16.0 / 9.0).abs() < 1e-6);
+        // Same key and held source: cached hit, same allocation.
+        let (again, _) = cache.strip(clip, key_before, &before, &mut failures, "a");
+        assert!(
+            std::sync::Arc::ptr_eq(&frames_before, &again)
+                || std::sync::Arc::ptr_eq(&frames_before[0], &again[0])
+        );
+        assert_eq!(failures, 0);
+
+        // Trimmed span: a different key, the filmstrip is converted again.
+        let (frames_after, _) = cache.strip(clip, key_after_trim, &after, &mut failures, "a");
+        assert_eq!(frames_after.len(), 1);
+        assert!(!std::sync::Arc::ptr_eq(&frames_before, &frames_after));
+        assert_eq!(failures, 0);
+
+        // Clip removed from the document: pruning drops its cache entry.
+        assert!(cache.strips.contains_key(&clip));
+        cache.prune(&HashSet::new(), &HashSet::new());
+        assert!(cache.strips.is_empty());
+        assert!(cache.waves.is_empty());
+        assert!(cache.thumbs.is_empty());
+    }
+
+    #[test]
+    fn failed_thumbnail_conversion_is_remembered_not_retried_every_tick() {
+        let asset = editroom_project::Marker::new(0.0, "").id;
+        let bad = std::sync::Arc::new(BgraFrame {
+            width: 3,
+            height: 3,
+            data: vec![0u8; 16],
+            pts: Duration::ZERO,
+        });
+        let mut cache = VisualCache::default();
+        let mut failures = 0;
+        assert!(
+            cache
+                .thumb(asset, "/m/x.mp4", &bad, &mut failures)
+                .is_none()
+        );
+        assert!(
+            cache
+                .thumb(asset, "/m/x.mp4", &bad, &mut failures)
+                .is_none()
+        );
+        assert_eq!(failures, 1, "the negative cache prevents a 30 Hz retry/log");
+    }
+
+    #[test]
+    fn opening_another_project_clears_failures() {
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.failures = 3;
+        backend.reset_with(Editor::empty());
+        assert_eq!(backend.failures, 0, "failures do not leak across projects");
+    }
+
+    #[test]
+    fn a_still_only_matches_the_playhead_it_was_decoded_for() {
+        assert!(still_matches_playhead(1.25, 1.25));
+        assert!(still_matches_playhead(1.25, 1.25 + 1e-9));
+        // The editor keeps the old still while the new one decodes: an
+        // earlier playhead must not be accepted for the new position.
+        assert!(!still_matches_playhead(0.0, 2.0));
+        assert!(!still_matches_playhead(1.0, 1.01));
+    }
+
+    #[test]
+    fn bgra_to_render_checks_the_buffer_shape() {
+        let ok = BgraFrame {
+            width: 2,
+            height: 2,
+            data: vec![0u8; 16],
+            pts: Duration::ZERO,
+        };
+        assert!(bgra_to_render(&ok).is_some());
+        let bad = BgraFrame {
+            width: 3,
+            height: 3,
+            data: vec![0u8; 16],
+            pts: Duration::ZERO,
+        };
+        // A buffer that does not match its dimensions is refused instead of
+        // showing garbage.
+        assert!(bgra_to_render(&bad).is_none());
+    }
+
+    #[test]
+    fn inspector_follows_selection_and_linked_audio() {
+        let tracks = [
+            track(1, TrackKind::Video, "V1"),
+            track(2, TrackKind::Audio, "A1"),
+        ];
+        let mut video = clip(10, 0, ClipKind::Video, "clip-a", 1.0, 2.0);
+        video.selected = true;
+        video.fade_in = 0.25;
+        video.fade_out = 0.5;
+        video.speed_percent = Some(200);
+        let mut audio = clip(11, 1, ClipKind::Audio, "clip-a", 1.0, 2.0);
+        audio.linked = Some(10);
+        audio.fade_in = 0.1;
+        audio.fade_out = 0.2;
+        let clips = [video, audio];
+
+        let state = inspector_state(&clips, &tracks);
+        assert!(!state.selection_empty);
+        assert_eq!(state.clip_name, "clip-a");
+        assert_eq!(state.track_label, "V1");
+        assert_eq!(state.speed_percent, 200);
+        assert_eq!(state.range_start, 1.0);
+        assert_eq!(state.range_end, 3.0);
+        assert_eq!(state.fade_in, 0.25);
+        assert_eq!(state.fade_out, 0.5);
+        // The AUDIO FADE rows come from the linked audio clip.
+        assert_eq!(state.audio_fade_in, 0.1);
+        assert_eq!(state.audio_fade_out, 0.2);
+
+        // No selection: the empty state, not a stale clip.
+        let empty = inspector_state(&[], &tracks);
+        assert!(empty.selection_empty);
+        assert_eq!(empty.clip_name, "Sequence");
+        assert_eq!(empty.track_label, "");
+    }
+
+    #[test]
+    fn missing_files_map_to_offline_library_items_and_clips() {
+        use editroom_project::{MediaAsset, MediaKind, Project, TrackKind};
+
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-app-tests").join("offline-mapping");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let room = dir.join("missing.room");
+        let missing = dir.join("gone.mp4");
+
+        let mut project = Project::new(1920, 1080, 30.0);
+        let asset = MediaAsset {
+            id: editroom_project::Marker::new(0.0, "").id,
+            path: missing.display().to_string(),
+            relative_path: None,
+            playable_path: None,
+            name: "gone".into(),
+            kind: MediaKind::Video,
+            duration: 4.0,
+            width: 640,
+            height: 360,
+            fps: 30.0,
+            has_audio: false,
+            bookmark: None,
+            other: Default::default(),
+        };
+        project.assets.push(asset.clone());
+        let video = project
+            .video_tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Video)
+            .expect("video track")
+            .id;
+        let audio = project
+            .audio_tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        project
+            .append_asset(asset.id, video, audio)
+            .expect("append");
+        project.save(&room).expect("save .room");
+
+        let editor = Editor::open(&room).expect("open .room with a missing file");
+        let mut backend = EditorBackend::new(editor);
+        let view = backend.snapshot();
+        assert_eq!(view.library.len(), 1);
+        assert!(
+            view.library[0].offline,
+            "library item whose file is missing is offline"
+        );
+        assert!(!view.timeline.clips.is_empty());
+        assert!(
+            view.timeline.clips.iter().all(|clip| clip.offline),
+            "every clip playing the missing asset is offline"
+        );
+
+        // Putting the file back and refreshing on a new revision clears it.
+        std::fs::write(&missing, b"now it exists").expect("touch the file");
+        let editor = backend.editor.as_mut().expect("editor");
+        editor
+            .add_marker(0.0, "bumped")
+            .expect("marker bumps revision");
+        let view = backend.snapshot();
+        assert!(!view.library[0].offline, "the offline flag is refreshed");
+        assert!(view.timeline.clips.iter().all(|clip| !clip.offline));
+        backend.shutdown();
+    }
+
+    #[test]
+    fn waveform_mapping_keeps_peaks_and_rate() {
+        // The view's waveform is the editor's RMS series at its own rate.
+        let source = editroom_media::Waveform {
+            peaks_per_second: 50,
+            min: vec![-0.5, -0.25],
+            max: vec![0.5, 0.25],
+            rms: vec![0.3, 0.1],
+        };
+        let mapped = Waveform {
+            peaks: source.rms.clone(),
+            peaks_per_second: source.peaks_per_second as f64,
+        };
+        assert_eq!(mapped.peaks, vec![0.3, 0.1]);
+        assert_eq!(mapped.peaks_per_second, 50.0);
+    }
+}

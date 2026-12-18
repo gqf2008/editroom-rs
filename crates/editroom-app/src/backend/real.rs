@@ -186,6 +186,7 @@ fn build_view(
             width: 0,
             height: 0,
             audio_only: asset.audio_only,
+            offline: false,
             selected: false,
             thumb: data.thumbs.get(i).cloned().flatten(),
             scrub: None,
@@ -249,6 +250,7 @@ fn build_view(
     WorkspaceView {
         project_name: "nyc-trip-1".into(),
         saved: true,
+        editable: false,
         empty: false,
         ready,
         decode_failures,
@@ -269,58 +271,21 @@ fn build_view(
             loop_on: false,
         },
         inspector,
+        export: None,
+        status: None,
     }
 }
 
 /// The inspector's state from the selected clip(s): its own real fade values,
 /// the linked audio clip's fades for the AUDIO FADE rows, and the empty
-/// selection state when nothing is selected.
+/// selection state when nothing is selected (shared implementation).
 fn inspector_state(selected: Option<&ClipView>, clips: &[ClipView]) -> InspectorState {
-    let (video_clip, audio_clip) = match selected {
-        None => (None, None),
-        Some(c) if c.kind == ClipKind::Audio => {
-            let video = c.linked.and_then(|id| clips.iter().find(|o| o.id == id));
-            (video, Some(c))
-        }
-        Some(c) => {
-            let audio = clips.iter().find(|o| o.linked == Some(c.id));
-            (Some(c), audio)
-        }
-    };
-    let track_label = selected
-        .map(|c| {
-            DEMO_TRACKS
-                .get(c.track)
-                .map(|t| t.label.to_string())
-                .unwrap_or_default()
-        })
-        .unwrap_or_default();
-    InspectorState {
-        clip_name: selected
-            .map(|c| c.name.clone())
-            .unwrap_or_else(|| "Sequence".into()),
-        header_kind: selected.map(|c| c.kind).unwrap_or(ClipKind::Video),
-        track_label,
-        range_start: selected.map(|c| c.start).unwrap_or(0.0),
-        range_end: selected.map(|c| c.start + c.duration).unwrap_or(0.0),
-        speed_percent: 100,
-        gain_db: selected.map(|c| c.gain_db).unwrap_or(0.0),
-        speed_needle: 0.5,
-        gain_needle: 0.5,
-        scale: 100,
-        x: 0,
-        y: 0,
-        wheel_shadows: (0.5, 0.5),
-        wheel_mid: (0.5, 0.5),
-        wheel_highlights: (0.5, 0.5),
-        has_transition_dot: false,
-        selection_empty: selected.is_none(),
-        fade_in: video_clip.map(|c| c.fade_in).unwrap_or(0.0),
-        fade_out: video_clip.map(|c| c.fade_out).unwrap_or(0.0),
-        audio_fade_in: audio_clip.map(|c| c.fade_in).unwrap_or(0.0),
-        audio_fade_out: audio_clip.map(|c| c.fade_out).unwrap_or(0.0),
-        grade_exposure: 0.0,
-    }
+    super::inspector_state_for(selected, clips, |clip| {
+        DEMO_TRACKS
+            .get(clip.track)
+            .map(|track| track.label.to_string())
+            .unwrap_or_default()
+    })
 }
 
 /// Which clip (and source time) the viewer shows at `playhead`, and the
@@ -638,8 +603,8 @@ fn audio_wave(w: editroom_media::Waveform) -> Arc<Waveform> {
 /// match its dimensions is a decode defect: it is logged (path + shape) and
 /// counted instead of silently showing a 1×1 placeholder.
 fn into_render_image(handle: &DecodedHandle, path: &Path, frame: BgraFrame) -> Arc<RenderImage> {
-    match image::RgbaImage::from_raw(frame.width, frame.height, frame.data) {
-        Some(img) => Arc::new(RenderImage::new(vec![image::Frame::new(img)])),
+    match super::bgra_to_render(&frame) {
+        Some(img) => img,
         None => {
             handle.failures.fetch_add(1, Ordering::Relaxed);
             eprintln!(

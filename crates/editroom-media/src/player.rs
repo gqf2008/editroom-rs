@@ -45,10 +45,13 @@ pub struct PlayerStats {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerOptions {
     pub backend: VideoBackend,
-    /// `true` keeps the audio pipeline and the audio clock fully running
-    /// (device open, stream started, underruns counted) but hands the
-    /// device all-zero samples. Use it for tests, benchmarks and any
-    /// unattended session.
+    /// `true` keeps the audio pipeline running (device open, stream started,
+    /// underruns counted) but hands the device all-zero samples, and drives
+    /// the transport from the system clock instead of the (possibly
+    /// high-latency Bluetooth) output device's clock. Use it for tests,
+    /// benchmarks and any unattended session: nothing is audible, so the
+    /// playhead should track wall time rather than lag behind a device's
+    /// pipeline latency.
     pub silent: bool,
     /// How far ahead of the clock the video decode horizon reaches.
     pub lead: Duration,
@@ -114,6 +117,41 @@ fn prepare_audio_output() -> Option<AudioOutput> {
     })
 }
 
+/// Builds, starts and returns the audio output stream around the shared
+/// player state (if the machine has an audio output).
+fn start_output_stream(
+    shared: &Arc<EngineShared>,
+    audio: Option<&AudioOutput>,
+    silent: bool,
+) -> Result<Option<cpal::Stream>> {
+    let Some(output) = audio else {
+        return Ok(None);
+    };
+    let callback = CallbackState {
+        ring: Arc::clone(&output.ring),
+        clock: Arc::clone(&output.clock),
+        running: Arc::clone(&shared.running),
+        ended: Arc::clone(&shared.audio_ended),
+        underruns: Arc::clone(&shared.audio_underruns),
+        channels: usize::from(output.channels),
+        silent,
+    };
+    let fill = move |data: &mut [f32], _info: &cpal::OutputCallbackInfo| {
+        callback.fill(data);
+    };
+    let error = |error| eprintln!("editroom-media: audio stream error: {error}");
+    let stream = output
+        .device
+        .build_output_stream(output.config, fill, error, None)
+        .map_err(|error| {
+            crate::error::Error::Audio(format!("building the output stream: {error}"))
+        })?;
+    stream.play().map_err(|error| {
+        crate::error::Error::Audio(format!("starting the output stream: {error}"))
+    })?;
+    Ok(Some(stream))
+}
+
 /// What the cpal output callback touches: its own clones, nothing that
 /// requires a lock. `silent` hands the device zeros while everything else
 /// (clock anchoring, ring reads, underrun counting) runs normally.
@@ -177,18 +215,38 @@ impl Player {
     /// Builds a player for `timeline`. The timeline may reference files
     /// that do not exist; those clips render as gaps until `set_timeline`
     /// fixes them. The audio output opens the machine's default device
-    /// (even when `silent` — it carries the master clock); without a
-    /// usable device the player falls back to the system clock.
+    /// (even when `silent`, so the pipeline and underrun counters are real);
+    /// the device's clock is the master clock unless `silent` is set or no
+    /// device is usable, where the system (wall) clock drives the transport.
     pub fn open(timeline: &Timeline, options: PlayerOptions) -> Result<Player> {
+        Self::open_with(timeline, options, start_output_stream)
+    }
+
+    /// The body of [`Player::open`], with the output-stream construction
+    /// injected so tests can exercise a failure before any worker is
+    /// spawned. The stream is built and started *before* the two workers are
+    /// spawned: a failure here drops the shared state and returns, leaving no
+    /// worker threads behind (previously the workers were spawned first and
+    /// leaked on a failed open).
+    fn open_with(
+        timeline: &Timeline,
+        options: PlayerOptions,
+        make_stream: impl FnOnce(
+            &Arc<EngineShared>,
+            Option<&AudioOutput>,
+            bool,
+        ) -> Result<Option<cpal::Stream>>,
+    ) -> Result<Player> {
         let duration = timeline.duration();
         let audio = prepare_audio_output();
-        let media_clock = audio.as_ref().map_or_else(
-            || {
+        let media_clock = match (audio.as_ref(), options.silent) {
+            (Some(output), false) => MediaClock::Audio(Arc::clone(&output.clock)),
+            (Some(_), true) => MediaClock::System(Instant::now()),
+            (None, _) => {
                 eprintln!("editroom-media: no usable audio output; using the system clock");
                 MediaClock::System(Instant::now())
-            },
-            |output| MediaClock::Audio(Arc::clone(&output.clock)),
-        );
+            }
+        };
         let transport = TransportClock::new(media_clock);
         let ring = audio.as_ref().map(|output| Arc::clone(&output.ring));
         let (rate, channels, device_buffer) =
@@ -230,38 +288,10 @@ impl Player {
             threads_alive: AtomicU64::new(0),
         });
 
+        // Build and start the stream first: if this fails, no worker thread
+        // has been spawned yet and the error path leaves nothing behind.
+        let stream = make_stream(&shared, audio.as_ref(), options.silent)?;
         let handles = spawn(Arc::clone(&shared));
-
-        // Build the callback around its own clones, then start the stream.
-        let stream = match audio {
-            Some(output) => {
-                let callback = CallbackState {
-                    ring: Arc::clone(&output.ring),
-                    clock: Arc::clone(&output.clock),
-                    running: Arc::clone(&shared.running),
-                    ended: Arc::clone(&shared.audio_ended),
-                    underruns: Arc::clone(&shared.audio_underruns),
-                    channels: usize::from(output.channels),
-                    silent: options.silent,
-                };
-                let fill = move |data: &mut [f32], _info: &cpal::OutputCallbackInfo| {
-                    callback.fill(data);
-                };
-                let error = |error| eprintln!("editroom-media: audio stream error: {error}");
-                let stream = output
-                    .device
-                    .build_output_stream(output.config, fill, error, None)
-                    .map_err(|error| {
-                        crate::error::Error::Audio(format!("building the output stream: {error}"))
-                    })?;
-                stream.play().map_err(|error| {
-                    crate::error::Error::Audio(format!("starting the output stream: {error}"))
-                })?;
-                Some(stream)
-            }
-            None => None,
-        };
-
         Ok(Player {
             inner: Arc::new(PlayerInner {
                 shared,
@@ -416,16 +446,36 @@ impl Player {
     }
 }
 
+/// How long `PlayerInner::shutdown_and_join` waits for its workers before
+/// letting a stuck one go (same budget as the editor's worker pool).
+const SHUTDOWN_BUDGET: Duration = Duration::from_millis(1000);
+
 impl PlayerInner {
     fn shutdown_and_join(&self) {
         let shared = &self.shared;
         shared.shutdown.store(true, Ordering::SeqCst);
         shared.video_wake_cvar.notify_all();
+        // Wait for the workers to signal exit (they decrement threads_alive
+        // as their last step), bounded so a worker stuck in a long decode
+        // cannot hang shutdown.
+        let deadline = Instant::now() + SHUTDOWN_BUDGET;
+        while shared.threads_alive.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         if let Ok(mut handles) = self.handles.lock()
             && let Some(handles) = handles.take()
         {
-            for handle in handles {
-                let _ = handle.join();
+            if shared.threads_alive.load(Ordering::SeqCst) == 0 {
+                for handle in handles {
+                    let _ = handle.join();
+                }
+            } else {
+                eprintln!(
+                    "editroom-media: {} playback worker(s) still busy at shutdown; they exit on their own",
+                    shared.threads_alive.load(Ordering::SeqCst)
+                );
+                // Dropping the JoinHandles detaches them; the process does
+                // not block on a decode that outlived the deadline.
             }
         }
     }
@@ -514,6 +564,44 @@ mod tests {
         assert!(data.iter().all(|sample| *sample == 0.0));
         assert_eq!(state.underruns.load(Ordering::SeqCst), 0);
         assert_eq!(state.clock.heard_seconds(Instant::now()), 0.0);
+    }
+
+    /// A failing output-stream build returns an error before any worker
+    /// thread is spawned: the old open() spawned both workers first and leaked
+    /// them on this path (every retry leaked two more).
+    #[test]
+    fn a_failed_open_spawns_no_worker_threads() {
+        let timeline = Timeline::default();
+        let seen: Arc<Mutex<Option<Arc<EngineShared>>>> = Arc::new(Mutex::new(None));
+        let seen_in = Arc::clone(&seen);
+        let result = Player::open_with(
+            &timeline,
+            PlayerOptions {
+                silent: true,
+                ..Default::default()
+            },
+            move |shared, _audio, _silent| {
+                *seen_in.lock().expect("seen lock") = Some(Arc::clone(shared));
+                Err(crate::error::Error::Audio(
+                    "simulated stream failure".into(),
+                ))
+            },
+        );
+        assert!(result.is_err(), "the failure is reported");
+        let shared = seen
+            .lock()
+            .expect("seen lock")
+            .clone()
+            .expect("the hook saw the shared state");
+        assert_eq!(
+            shared.threads_alive.load(Ordering::SeqCst),
+            0,
+            "no worker was spawned before the stream was built"
+        );
+        assert!(
+            !shared.shutdown.load(Ordering::SeqCst),
+            "the shared state was simply dropped, not left to a worker"
+        );
     }
 
     /// Dropping the last handle joins the worker threads within a second

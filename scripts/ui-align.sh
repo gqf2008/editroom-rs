@@ -49,7 +49,7 @@ cargo build -p editroom-app --features evidence -j "$jobs"
 png="$work/app.png"
 rm -f "$png"
 status=0
-"$target_dir/debug/editroom-app" --capture "$png" --size 1714x1021 || status=$?
+"$target_dir/debug/editroom-app" --demo --capture "$png" --size 1714x1021 || status=$?
 if [ "$status" -ne 0 ]; then
   echo "UI-ALIGN FAIL: capture exit $status" >&2
   exit "$status"

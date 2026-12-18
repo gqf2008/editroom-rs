@@ -1,5 +1,10 @@
 //! The timeline panel: the toolbar, ruler, track headers, lanes and the
 //! zoom/scroll bars (TimelinePanel.swift's structure, mock `.tl`).
+//!
+//! The toolbar's tools and toggles run the editor commands from the shared
+//! command table; the ruler and lanes capture the mouse for scrubbing,
+//! marquee selection, clicking the cut tool and trim drags (handled by
+//! `content::Workspace` against `editroom_editor::interaction`).
 
 pub mod geometry;
 pub mod lanes;
@@ -7,8 +12,11 @@ pub mod playhead;
 pub mod ruler;
 pub mod track_header;
 
-use gpui::{div, prelude::*, px};
+use gpui::{
+    Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, div, prelude::*, px,
+};
 
+use crate::content::{UiAction, Workspace, action_listener};
 use crate::icons::Icon;
 use crate::state::UiState;
 use crate::theme;
@@ -26,7 +34,12 @@ pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64 {
 }
 
 /// The whole panel, `state.timeline_height` tall.
-pub fn timeline_panel(timeline: &TimelineView, state: &UiState, playhead: f64) -> gpui::Div {
+pub fn timeline_panel(
+    timeline: &TimelineView,
+    state: &UiState,
+    playhead: f64,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     div()
         .flex_none()
         .h(px(state.timeline_height))
@@ -34,14 +47,14 @@ pub fn timeline_panel(timeline: &TimelineView, state: &UiState, playhead: f64) -
         .flex()
         .flex_col()
         .overflow_hidden()
-        .child(toolbar(state))
+        .child(toolbar(state, cx))
         .child(widgets::hairline())
-        .child(body(timeline, state, playhead))
+        .child(body(timeline, state, playhead, cx))
 }
 
 /// The 44px toolbar: tools in their tray on the left, the mode chips, then
 /// Split / Delete / zoom-to-fit on the right (TimelineToolbar).
-fn toolbar(state: &UiState) -> gpui::Div {
+fn toolbar(state: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
     div()
         .h(px(theme::TOOLBAR_HEIGHT))
         .flex_none()
@@ -59,34 +72,71 @@ fn toolbar(state: &UiState) -> gpui::Div {
                 .p(px(3.0))
                 .rounded(px(9.0))
                 .bg(rgb(theme::DARK.bg))
-                .child(tool_key(
-                    Icon::Cursor,
-                    state.tool == crate::state::Tool::Select,
-                ))
-                .child(tool_key(
-                    Icon::Scissors,
-                    state.tool == crate::state::Tool::Cut,
-                )),
+                .child(
+                    tool_key(Icon::Cursor, state.tool == crate::state::Tool::Select)
+                        .id("tool-select")
+                        .on_click(action_listener(cx, UiAction::Command("selectTool"))),
+                )
+                .child(
+                    tool_key(Icon::Scissors, state.tool == crate::state::Tool::Cut)
+                        .id("tool-cut")
+                        .on_click(action_listener(cx, UiAction::Command("cutTool"))),
+                ),
         )
-        .child(text_action("Split"))
-        .child(text_action("Delete"))
-        .child(div().flex_1())
-        .child(toggle_chip("Strip", true))
-        .child(toggle_chip("Snap", true))
-        .child(toggle_chip("Sticky", true))
-        .child(toggle_chip("Skim", false))
-        .child(toggle_chip("Audio", false))
         .child(
-            div()
-                .pl(px(8.0))
-                .child(widgets::icon_button(Icon::Fit, 28.0, true)),
+            text_action("Split")
+                .id("toolbar-split")
+                .on_click(action_listener(cx, UiAction::Command("split"))),
+        )
+        .child(
+            text_action("Delete")
+                .id("toolbar-delete")
+                .on_click(action_listener(cx, UiAction::Command("delete"))),
+        )
+        .child(div().flex_1())
+        .child(
+            toggle_chip("Strip", state.filmstrips)
+                .id("toggle-strip")
+                .on_click(action_listener(cx, UiAction::Command("thumbnails"))),
+        )
+        .child(
+            toggle_chip("Snap", state.snapping)
+                .id("toggle-snap")
+                .on_click(action_listener(cx, UiAction::Command("snapping"))),
+        )
+        .child(
+            toggle_chip("Sticky", state.sticky)
+                .id("toggle-sticky")
+                .on_click(action_listener(cx, UiAction::Command("sticky"))),
+        )
+        .child(
+            toggle_chip("Skim", state.skimming)
+                .id("toggle-skim")
+                .on_click(action_listener(cx, UiAction::Command("skimming"))),
+        )
+        .child(
+            toggle_chip("Audio", state.audio_scrubbing)
+                .id("toggle-audio")
+                .on_click(action_listener(cx, UiAction::Command("audioScrubbing"))),
+        )
+        .child(
+            div().pl(px(8.0)).child(
+                widgets::icon_button(Icon::Fit, 28.0, true)
+                    .id("toolbar-fit")
+                    .on_click(action_listener(cx, UiAction::Command("zoomToFit"))),
+            ),
         )
 }
 
 /// Below the toolbar: the ruler row, then headers + lanes + right bar, then
 /// the bottom bar. The ruler and the lanes are equally wide (both flanked by
 /// the 176 header column and the 15 bar), so their time↔x maps agree.
-fn body(timeline: &TimelineView, state: &UiState, playhead: f64) -> gpui::Div {
+fn body(
+    timeline: &TimelineView,
+    state: &UiState,
+    playhead: f64,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     let lanes_visible = state.timeline_height
         - theme::TOOLBAR_HEIGHT
         - 1.0
@@ -108,7 +158,7 @@ fn body(timeline: &TimelineView, state: &UiState, playhead: f64) -> gpui::Div {
                         .flex_none()
                         .bg(rgb(theme::DARK.panel)),
                 )
-                .child(ruler_row(timeline, state, playhead))
+                .child(ruler_row(timeline, state, playhead, cx))
                 .child(
                     div()
                         .w(px(theme::RANGE_BAR_THICKNESS))
@@ -123,19 +173,29 @@ fn body(timeline: &TimelineView, state: &UiState, playhead: f64) -> gpui::Div {
                 .min_h_0()
                 .flex()
                 .child(track_header::track_header_column(&timeline.tracks))
-                .child(lanes_row(timeline, state, playhead))
+                .child(lanes_row(timeline, state, playhead, cx))
                 .child(vertical_bar(lanes_visible.max(1.0))),
         )
         .child(horizontal_bar(timeline, state))
 }
 
 /// The ruler canvas: time map from its own measured width, so ticks and the
-/// playhead agree with the lanes below.
-fn ruler_row(timeline: &TimelineView, state: &UiState, playhead: f64) -> impl IntoElement {
+/// playhead agree with the lanes below. The wrapping div takes the mouse
+/// (scrubbing, marker clicks) and the canvas records its bounds.
+fn ruler_row(
+    timeline: &TimelineView,
+    state: &UiState,
+    playhead: f64,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
     let markers = timeline.markers.clone();
     let duration = timeline.duration;
     let state = state.clone();
-    widgets::canvas_of(move |bounds, window, cx| {
+    let bounds_slot = state.ruler_bounds.clone();
+    let canvas = widgets::canvas_of(move |bounds, window, cx| {
+        if let Ok(mut slot) = bounds_slot.lock() {
+            *slot = Some(bounds);
+        }
         let map = crate::timeline::geometry::XMap::new(
             panel_pps(f32::from(bounds.size.width), &state, duration),
             state.scroll_x_seconds,
@@ -146,22 +206,82 @@ fn ruler_row(timeline: &TimelineView, state: &UiState, playhead: f64) -> impl In
             playhead,
         };
         ruler::paint_ruler(bounds, &content, window, cx);
-    })
-    .flex_1()
-    .h(px(theme::RULER_HEIGHT))
+    });
+    div()
+        .id("ruler-area")
+        .flex()
+        .flex_1()
+        .h(px(theme::RULER_HEIGHT))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                this.on_ruler_down(event, window, cx)
+            }),
+        )
+        .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+            this.on_ruler_move(event, window, cx)
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                this.on_ruler_up(event, window, cx)
+            }),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                this.on_ruler_up(event, window, cx)
+            }),
+        )
+        .child(canvas.flex_1().h_full())
 }
 
-/// The lanes area (flex-1) and its canvas.
-fn lanes_row(timeline: &TimelineView, state: &UiState, playhead: f64) -> impl IntoElement {
+/// The lanes area (flex-1) and its canvas. The wrapper div takes the mouse:
+/// clip clicks, cut-tool clicks, edge trim drags, marquee selection.
+fn lanes_row(
+    timeline: &TimelineView,
+    state: &UiState,
+    playhead: f64,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
     let timeline = timeline.clone();
     let state = state.clone();
-    widgets::canvas_of(move |bounds, window, cx| {
+    let bounds_slot = state.lane_bounds.clone();
+    let canvas = widgets::canvas_of(move |bounds, window, cx| {
+        if let Ok(mut slot) = bounds_slot.lock() {
+            *slot = Some(bounds);
+        }
         let content =
             lanes::lanes_content(&timeline, &state, f32::from(bounds.size.width), playhead);
         lanes::paint_lanes(bounds, &content, window, cx);
-    })
-    .flex_1()
-    .h_full()
+    });
+    div()
+        .id("lanes-area")
+        .flex()
+        .flex_1()
+        .h_full()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                this.on_lanes_down(event, window, cx)
+            }),
+        )
+        .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+            this.on_lanes_move(event, window, cx)
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                this.on_lanes_up(event, window, cx)
+            }),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                this.on_lanes_up_out(event, window, cx)
+            }),
+        )
+        .child(canvas.flex_1().h_full())
 }
 
 /// The right column: corner, the row-zoom bar, and the bottom slot.

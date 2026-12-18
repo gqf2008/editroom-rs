@@ -1,10 +1,17 @@
 //! The Media panel (the real screenshot): a MEDIA header with the title /
 //! solid / import keys, the search field, and a two-column grid of tiles —
 //! a 16:9 thumbnail with the duration badge inside, the name below.
+//!
+//! Tiles act on the real library: a single click picks the item, a
+//! double-click appends it to the timeline (V1 / A1); the header's import
+//! key opens the import prompt. The search box takes keyboard focus on a
+//! click.
 
-use gpui::{SharedString, div, prelude::*, px};
+use gpui::{Context, SharedString, div, prelude::*, px};
 
+use crate::content::{UiAction, Workspace, action_listener};
 use crate::icons::Icon;
+use crate::state::TextFocus;
 use crate::theme;
 use crate::view_model::LibraryItemView;
 use crate::widgets;
@@ -17,7 +24,13 @@ fn rgb(hex: u32) -> gpui::Hsla {
 /// starts at the original's 252 pt and drags between 190 and 440), panel
 /// background. The 1pt separator on its right is the root's splitter; the
 /// panel carries no border of its own (no double line).
-pub fn library_panel(items: &[LibraryItemView], search: &str, width: f32) -> gpui::Div {
+pub fn library_panel(
+    items: &[LibraryItemView],
+    search: &str,
+    width: f32,
+    searching: bool,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     let mut panel = div()
         .flex_shrink_0()
         .w(px(width))
@@ -27,10 +40,21 @@ pub fn library_panel(items: &[LibraryItemView], search: &str, width: f32) -> gpu
         .flex_col()
         .overflow_hidden();
 
-    panel = panel.child(library_header());
-    panel = panel.child(div().px(px(12.0)).pb(px(10.0)).child(widgets::search_field(
-        if search.is_empty() { "Search" } else { search },
-    )));
+    panel = panel.child(library_header(cx));
+    let search_text = if searching {
+        format!("{search}|")
+    } else if search.is_empty() {
+        "Search".to_string()
+    } else {
+        search.to_string()
+    };
+    panel = panel.child(
+        div().px(px(12.0)).pb(px(10.0)).child(
+            widgets::search_field(&search_text)
+                .id("library-search")
+                .on_click(action_listener(cx, UiAction::Focus(TextFocus::Search))),
+        ),
+    );
 
     let mut grid = div()
         .flex_1()
@@ -42,11 +66,33 @@ pub fn library_panel(items: &[LibraryItemView], search: &str, width: f32) -> gpu
         .content_start()
         .overflow_hidden();
     for item in items {
-        grid = grid.child(widgets::grid_tile(
-            item.thumb.clone(),
-            &item.name,
-            item.duration,
-        ));
+        let id = item.id;
+        let click = cx.listener(
+            move |this: &mut Workspace, event: &gpui::ClickEvent, window, cx| {
+                if event.click_count() >= 2 {
+                    this.handle_action(UiAction::AddAsset(id), window, cx);
+                } else {
+                    this.handle_action(UiAction::SelectAsset(id), window, cx);
+                }
+            },
+        );
+        let dimensions = if item.offline {
+            Some("Offline".to_string())
+        } else if !item.audio_only && item.width > 0 && item.height > 0 {
+            Some(format!("{}×{}", item.width, item.height))
+        } else {
+            None
+        };
+        grid = grid.child(
+            widgets::grid_tile(
+                item.thumb.clone(),
+                &item.name,
+                item.duration,
+                dimensions.as_deref(),
+            )
+            .id(("tile", item.id as usize))
+            .on_click(click),
+        );
     }
     if items.is_empty() {
         grid = grid.child(
@@ -62,8 +108,8 @@ pub fn library_panel(items: &[LibraryItemView], search: &str, width: f32) -> gpu
 }
 
 /// The 44px head: MEDIA + the title / solid / import keys
-/// (LibraryView.swift:80–102).
-fn library_header() -> gpui::Div {
+/// (LibraryView.swift:80–102). The import key opens the import prompt.
+fn library_header(cx: &mut Context<Workspace>) -> gpui::Div {
     div()
         .flex()
         .items_center()
@@ -76,7 +122,11 @@ fn library_header() -> gpui::Div {
         .child(div().flex_1())
         .child(widgets::icon_button(Icon::Text, 24.0, true))
         .child(widgets::icon_button(Icon::Solid, 24.0, true))
-        .child(widgets::icon_button(Icon::Import, 24.0, true))
+        .child(
+            widgets::icon_button(Icon::Import, 24.0, true)
+                .id("library-import")
+                .on_click(action_listener(cx, UiAction::Command("importMedia"))),
+        )
 }
 
 fn section_label() -> impl IntoElement {

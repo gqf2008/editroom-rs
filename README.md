@@ -3,7 +3,10 @@
 用 **Rust + GPUI** 复刻开源 macOS 视频编辑器 [Editroom](https://github.com/robbietilton/Editroom)（MIT），
 做成跨平台桌面应用：先 macOS，再 Linux / Windows。
 
-**当前阶段：Phase 0**——仓库脚手架、协作章程、参照映射、架构文档、两个性能 spike、独立评审。还没有任何产品功能。
+**当前阶段：P1**——`editroom-project` / `editroom-media` / `editroom-export` / `editroom-editor` 内核，
+以及接上真实编辑会话的 GPUI 桌面壳（`editroom-app`）。默认（无参数）启动真实编辑器（空工程 `Editor::empty()`）；
+`--open` / `--new` / `--import` 同样走 `editroom_editor::Editor` + `Playback`。对齐原版的只读 demo 外壳仅由显式 `--demo`
+启用（`scripts/smoke.sh`、`scripts/ui-align.sh` 调用时带 `--demo`）；`--demo` 与工程/导出参数同时出现会报错。
 
 ## 从哪里开始
 
@@ -21,17 +24,43 @@
 前置条件与已知坑（Rust 1.100.0、Metal 工具链、FFmpeg、`font-kit`、外盘 target 目录）都写在 `AGENTS.md` §11。
 
 ```bash
-scripts/gen-demo-media.sh   # 生成桌面壳 demo 用的 .media/demo 素材（测试数据，不入库）
+scripts/gen-demo-media.sh   # 生成 demo 外壳用的 .media/demo 素材（测试数据，不入库）
+scripts/gen-test-media.sh   # 生成 CLI/证据用的 .media/clip-a/b/c、music.m4a、voice.wav
 scripts/gates.sh            # build → test → clippy → fmt，逐条打印退出码
-scripts/smoke.sh            # editroom-app 开窗并渲染出一帧非空白画面
-cargo run -p editroom-app
+scripts/smoke.sh            # editroom-app --demo 开窗并渲染出一帧非空白画面（需 .media/demo）
+cargo run -p editroom-app   # 真实编辑器（空工程）
+cargo run -p editroom-app -- --demo   # 对齐原版的只读 demo 外壳
 ```
+
+带真实工程运行（GPUI 窗口，完整交互/快捷键/菜单/拖拽/导出面板；先按上面生成 `.media` 测试素材）：
+
+```bash
+cargo run -p editroom-app -- --new --import .media/clip-a.mp4 --import .media/music.m4a --append
+cargo run -p editroom-app -- --open cut.room
+```
+
+脚本化与无窗口导出（同一套 `Args`：`--import` 可重复；`--select` 在 `--split` 之前按当前片段索引生效，
+`--trim` 的索引在 split 之后并连同链接组（音画）一起裁；`--marker <sec>:<name>` 可重复；`--save` 写 `.room`；
+目标文件已存在时必须加 `--overwrite`，导出写同目录临时文件后原子 rename，绝不覆盖工程文件或源素材）：
+
+```bash
+editroom-app --new --import .media/clip-a.mp4 --import .media/clip-b.mp4 --append \
+  --select 0 --split 2.0 --marker 1.0:Intro --trim 0:tail:1.5 \
+  --save cut.room --export out.mp4      # --export 无窗口运行，进度写 stderr，成功 exit 0
+editroom-app --open cut.room --export out.mp4 --overwrite   # 替换已有导出
+editroom-app --open cut.room --at 1.0 --capture shot.png       # 需要 --features evidence
+editroom-app --open cut.room --play --capture playing.png      # 播放中截图（Playback 真实解码帧）
+scripts/p1-evidence.sh               # 一条命令重跑 P1 证据（媒体→时间线→导出→ffprobe→截图）
+```
+
+P1 验收证据与说明见 [`docs/evidence/p1/`](docs/evidence/p1/README.md)：`a_media_library.png`、
+`b_timeline.png`、`c_playback.png`、`d_ffprobe.txt`、`chain.log`、`summary.txt`。
 
 ## 工作区
 
 | crate / 目录 | 内容 |
 | --- | --- |
-| `crates/editroom-app` | GPUI 桌面壳。Phase 0 只有一个占位窗口 |
+| `crates/editroom-app` | GPUI 桌面壳：`backend/editor.rs`（`Editor` + `Playback` 快照映射、后台 import/open/save）、`content.rs`（命令表、键位、时间线鼠标、对话框、未保存确认、导出/覆盖确认）、`cli.rs`（脚本化链与 headless 导出）、`capture.rs`（`Args` 与离屏截图）、`backend/real.rs`（`--demo` 的 demo 外壳） |
 | `crates/editroom-editor` | 界面无关的编辑器内核：文档会话、撤销栈、媒体缓存、工程存取、导出任务 |
 | `crates/editroom-project` | 工程文档模型与剪辑操作，JSON 与原版 `.room`/`.cutplay` 互读 |
 | `crates/editroom-media` | 媒体引擎（探测、解码、播放、波形） |

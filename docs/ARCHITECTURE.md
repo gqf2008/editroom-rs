@@ -77,13 +77,40 @@
 Windows / Linux 的零拷贝（D3D11 解码纹理与 GPUI 的 D3D11 设备共享、VAAPI 的 dmabuf 导入 wgpu）需要 GPUI 暴露设备或图集接口，目前没有公开 API；
 P1 先用路径 A，P2 评估「子窗口交换链」与「给 GPUI 提补丁」两个办法（§9 R3）。
 
-### 3.3 UI 结构（P1 的落地方式，尚未实现）
+### 3.3 UI 结构（P1 已实现）
 
-- 一个根视图 `Workspace`：左侧媒体库（`LibraryView`）、中间监视器（P1 是路径 A 的一张图像；换成路径 B 后是它的洞加 GPUI 叠加）、右侧检查器、底部时间线。
-- 时间线画布是一个自绘元素（`canvas` + `paint_quad` / `paint_path`），对应原版 2 510 行的 `TimelineCanvas.swift`；
-  片段很多时用视口裁剪（只画可见行与可见时间窗）。P1 验收里有「500 片段下拖动播放头 ≥ 50 fps」这一条。
-- 编辑状态放在 `Entity<Project>` 与一个命令栈里；视图只读模型、通过 `Action` 发命令（对应原版 `EditorModel` 的 `mutate / commitLive / undo`）。
-- 键盘：GPUI `KeyBinding` + `Action`，可编辑快捷键存进工程设置（对应 `App/Shortcuts.swift`）。
+- 一个根视图 `Workspace`（`crates/editroom-app/src/content.rs`）：左侧媒体库、中间监视器 + transport、右侧检查器、底部时间线；
+  标题栏显示工程名与 dirty 点（demo 外壳仍显示 "Editroom"）。视图只读 `backend::Backend::snapshot()` 的视图模型（`view_model.rs`），
+  不在 UI 线程解码或 probe。
+- 两个后端实现同一 `Backend` trait（`crates/editroom-app/src/backend.rs`）：
+  - `backend::editor::EditorBackend`（`backend/editor.rs`）：**默认后端**（无参数启动为 `Editor::empty()`，或 `--open/--new/--import`
+    的工程）。持有 `editroom_editor::Editor` + `Playback`。`snapshot()` 每帧 `poll_io()`（后台 import 探测 / 读 `.room` /
+    写盘+fsync 的结果经 channel 回 UI 线程应用）与 `Editor::poll_jobs()`，对可见内容发
+    `request_thumbnail / request_filmstrip / request_waveform / request_frame`，把
+    `project()` / `timeline_snapshot()` / `library()` / `clip_visuals()` 映射成 `WorkspaceView`；播放时显示 `Playback::frame()`，
+    暂停/定位用 `Editor::frame()`（仅当 `StillFrame::t` 等于当前 playhead，否则继续显示播放器最后解码帧直到新静帧到达）；
+    缺失文件的素材由 `Editor::missing_assets()` 标为 offline（库条目与时间线片段）；工程 revision 变化后清理已消失片段/素材的
+    视图缓存与 IdTable 并 `Playback::sync_timeline`。`File › New/Open/Close` 在 `is_dirty()` 时先弹 Save / Discard / Cancel 确认。
+    导出走 `Editor::start_export_with` 的 `ExportJob`（目标存在需覆盖确认或 CLI `--overwrite`；拒绝工程文件/源素材；同目录临时
+    文件成功后 rename），导出面板与 CLI `--export` 共用。
+  - `backend::real::RealBackend`：只读 demo 外壳（`.media/demo` 经 `editroom-media` 解码），**仅显式 `--demo` 使用**
+    （默认启动不再走它）；`scripts/smoke.sh` 与 `scripts/ui-align.sh` 调用时带 `--demo`，保证对齐画面不变。
+- 时间线画布是自绘元素（`canvas` + `paint_quad` / `paint_path`，`timeline/lanes.rs`），鼠标交互经
+  `editroom_editor::interaction`：`hit_test`、`apply_click`、`marquee`、`scrub_time`、`cut_at_with`、`TrimDrag`
+  （`content.rs` 的 lanes/ruler 监听器；trim 拖动有竖线预览、松手一步 `Editor::trim_group`）。选中的片段在快照里高亮。
+- 命令与快捷键以 `editroom_editor::commands::commands()` 为唯一事实源：菜单（File/Edit/Clip/Marker/View，`main.rs`）与
+  `Workspace::on_key_down` 都按命令 id 走同一张表；运行前用 `CommandContext { playhead, selection, pointer }` 判 `enabled`，
+  `run` 返回的 `CommandOutcome.playhead` 与 `ShellRequest` 由 shell 处理。文本输入聚焦时不触发纯字母快捷键（`typesText` 规则）；
+  `cmd-` 在非 macOS 映射为 `ctrl-`。菜单项目前不带快捷键显示（键位经 `on_key_down` 匹配命令表；未绑定 GPUI KeyBinding）。
+- 文件选择：GPUI 0.3 无内置对话框，且本次不新增外部依赖（未引入 `rfd`），因此用应用内路径输入面板 + 拖拽（`ExternalPaths` on_drop，
+  `.room/.cutplay` 打开工程，媒体导入库）+ CLI 参数三种途径。导出面板显示路径输入、Start/Cancel、进度条与完成/失败结果。
+- 启动/CLI（`capture.rs` 的 `Args`、`cli.rs`）：`--open/--new/--import/--append/--select/--split/--marker/--trim/--save` 在
+  headless 与开窗前都经 `cli::apply_actions` 作用于同一个 `Editor`；`--export` 无窗口运行（`cli::run_headless`）；
+  `--capture` 保留离屏语义，`--play` 在 `Playback` 运行且有真实解码帧后才就绪。退出/窗口关闭时先停 `Playback` 再关 `Editor`
+  （其 Drop 取消导出并收尾工作线程）。
+- **未验证**：键位/菜单/鼠标交互/拖拽/面板点击在锁定屏幕的离屏截图之外没有做端到端驱动测试（自动化只覆盖 CLI、后端映射与
+  截图就绪路径）；全屏切换（`Window::toggle_fullscreen`）与拖拽在真实窗口中的行为未手工验证；sticky trim、片段拖动
+  （`Editor::move_clips` 仍是 Unimplemented）未接。
 
 ## 4. 媒体引擎（`editroom-media`，Phase 0 之后实现）
 

@@ -19,8 +19,14 @@ default = []
 evidence = ["gpui_platform/test-support"]
 
 [dependencies]
-# The shell draws only its own view models; `editroom-media` decodes behind
-# `backend::real` (thumbnails, filmstrips, waveforms, the viewer frame).
+# The shell draws only its own view models: `editroom-editor` is the real
+# editor session (document, commands, interaction, background caches,
+# playback, project IO, export) behind `backend::editor`; `editroom-media`
+# decodes behind the demo backend `backend::real` (and its types come with
+# the editor crate). `editroom-project` supplies the model types the mapping
+# reads (`ClipKind`, `MarkerTint`, `MediaKind`, `TrackKind`).
+editroom-editor.workspace = true
+editroom-project.workspace = true
 editroom-media.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true

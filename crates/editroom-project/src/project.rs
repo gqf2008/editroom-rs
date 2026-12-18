@@ -24,6 +24,23 @@ use crate::model::{
     Clip, Marker, MediaAsset, Track, TrackKind, default_fps, default_height, default_width,
 };
 
+/// Largest project file accepted (JUSTIFICATION: a dense `.room` document is
+/// well under a megabyte; 64 MiB leaves room for future fields while bound-
+/// ing what a hand-edited or hostile file can allocate).
+pub const MAX_PROJECT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Hard bounds for the document's counts and numbers, checked on load and
+/// save so a corrupt file cannot drive the editor into unbounded loops,
+/// absurd zoom/format values or overflowing times.
+const MAX_TRACKS: usize = 1024;
+const MAX_CLIPS: usize = 100_000;
+const MAX_ASSETS: usize = 100_000;
+const MAX_MARKERS: usize = 100_000;
+const MAX_DIMENSION: u32 = 32_768;
+const MAX_FPS: f64 = 1000.0;
+const MAX_TIME: f64 = 1.0e9;
+const MAX_SPEED: f64 = 1000.0;
+
 /// The save file's envelope (original `SavedDocument`, `EditorModel.swift:46`).
 #[derive(Serialize)]
 struct SavedDocumentRef<'a> {
@@ -149,8 +166,39 @@ impl Project {
     }
 
     /// Reads a project file (`.room` / `.cutplay`).
+    ///
+    /// Only a regular file up to [`MAX_PROJECT_BYTES`] is read (projects are
+    /// JSON documents; a directory, device or multi-gigabyte file is refused
+    /// before any allocation), then the document is validated.
     pub fn load(path: impl AsRef<Path>) -> Result<Project, EditError> {
-        let json = std::fs::read_to_string(path.as_ref()).map_err(EditError::Io)?;
+        let path = path.as_ref();
+        let metadata = std::fs::metadata(path).map_err(EditError::Io)?;
+        if !metadata.is_file() {
+            return Err(EditError::BadDocument(format!(
+                "{} is not a regular file",
+                path.display()
+            )));
+        }
+        if metadata.len() > MAX_PROJECT_BYTES {
+            return Err(EditError::BadDocument(format!(
+                "{} is {} bytes; project files are limited to {MAX_PROJECT_BYTES} bytes",
+                path.display(),
+                metadata.len()
+            )));
+        }
+        let mut json = String::new();
+        let file = std::fs::File::open(path).map_err(EditError::Io)?;
+        std::io::Read::read_to_string(
+            &mut std::io::Read::take(file, MAX_PROJECT_BYTES + 1),
+            &mut json,
+        )
+        .map_err(EditError::Io)?;
+        if json.len() as u64 > MAX_PROJECT_BYTES {
+            return Err(EditError::BadDocument(format!(
+                "{} is larger than the {MAX_PROJECT_BYTES}-byte project limit",
+                path.display()
+            )));
+        }
         Project::from_json(&json)
     }
 
@@ -159,6 +207,14 @@ impl Project {
     /// (original `EditorModel.write(to:)`).
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), EditError> {
         let path = std::path::absolute(path.as_ref())?;
+        if let Ok(metadata) = std::fs::metadata(&path)
+            && !metadata.is_file()
+        {
+            return Err(EditError::BadDocument(format!(
+                "cannot save to {}: the target is not a regular file",
+                path.display()
+            )));
+        }
         let mut saved = self.clone();
         saved.stamp_relative_paths(path.parent().unwrap_or(Path::new("")));
         let text = saved.to_json()?;
@@ -316,23 +372,58 @@ fn validate_project(project: &Project) -> Result<(), EditError> {
             )))
         }
     }
-    if !project.fps.is_finite() || project.fps <= 0.0 {
+    fn range(what: impl FnOnce() -> String, value: f64, lo: f64, hi: f64) -> Result<(), EditError> {
+        if value.is_finite() && (lo..=hi).contains(&value) {
+            Ok(())
+        } else {
+            Err(EditError::BadDocument(format!(
+                "{} must be between {lo} and {hi}, got {value}",
+                what()
+            )))
+        }
+    }
+    if !project.fps.is_finite() || project.fps <= 0.0 || project.fps > MAX_FPS {
         return Err(EditError::BadDocument(format!(
-            "fps must be a positive finite number, got {}",
+            "fps must be a positive finite number up to {MAX_FPS}, got {}",
             project.fps
         )));
     }
-    if project.width == 0 || project.height == 0 {
+    if project.width == 0
+        || project.height == 0
+        || project.width > MAX_DIMENSION
+        || project.height > MAX_DIMENSION
+    {
         return Err(EditError::BadDocument(format!(
-            "frame size must be positive, got {}x{}",
+            "frame size must be between 1 and {MAX_DIMENSION}, got {}x{}",
             project.width, project.height
         )));
     }
+    if project.video_tracks.len() + project.audio_tracks.len() > MAX_TRACKS {
+        return Err(EditError::BadDocument(format!(
+            "too many tracks: {} (limit {MAX_TRACKS})",
+            project.video_tracks.len() + project.audio_tracks.len()
+        )));
+    }
+    if project.clips.len() > MAX_CLIPS || project.assets.len() > MAX_ASSETS {
+        return Err(EditError::BadDocument(format!(
+            "too many clips/assets: {} clips, {} assets (limits {MAX_CLIPS}/{MAX_ASSETS})",
+            project.clips.len(),
+            project.assets.len()
+        )));
+    }
+    if project.markers().len() > MAX_MARKERS {
+        return Err(EditError::BadDocument(format!(
+            "too many markers: {} (limit {MAX_MARKERS})",
+            project.markers().len()
+        )));
+    }
     if let Some(t) = project.in_point {
-        finite(|| "inPoint".to_owned(), t)?;
+        finite(|| "inPoint".to_owned(), t)
+            .and_then(|()| range(|| "inPoint".to_owned(), t, 0.0, MAX_TIME))?;
     }
     if let Some(t) = project.out_point {
-        finite(|| "outPoint".to_owned(), t)?;
+        finite(|| "outPoint".to_owned(), t)
+            .and_then(|()| range(|| "outPoint".to_owned(), t, 0.0, MAX_TIME))?;
     }
     for track in project.video_tracks.iter().chain(&project.audio_tracks) {
         let id = track.id;
@@ -352,15 +443,52 @@ fn validate_project(project: &Project) -> Result<(), EditError> {
         ] {
             finite(|| format!("clip {id} {name}"), value)?;
         }
+        // Starts may be slightly negative in imported documents (the
+        // original clamps edits at zero but keeps the document); only their
+        // magnitude is bounded.
+        range(
+            || format!("clip {id} start"),
+            clip.start,
+            -MAX_TIME,
+            MAX_TIME,
+        )?;
+        range(
+            || format!("clip {id} duration"),
+            clip.duration,
+            0.0,
+            MAX_TIME,
+        )?;
+        range(
+            || format!("clip {id} sourceStart"),
+            clip.source_start,
+            -MAX_TIME,
+            MAX_TIME,
+        )?;
+        range(|| format!("clip {id} speed"), clip.speed, 1.0e-4, MAX_SPEED)?;
+        range(|| format!("clip {id} fadeIn"), clip.fade_in, 0.0, MAX_TIME)?;
+        range(
+            || format!("clip {id} fadeOut"),
+            clip.fade_out,
+            0.0,
+            MAX_TIME,
+        )?;
     }
     for asset in &project.assets {
         let id = asset.id;
         finite(|| format!("asset {id} duration"), asset.duration)?;
         finite(|| format!("asset {id} fps"), asset.fps)?;
+        range(
+            || format!("asset {id} duration"),
+            asset.duration,
+            0.0,
+            MAX_TIME,
+        )?;
+        range(|| format!("asset {id} fps"), asset.fps, 0.0, MAX_FPS)?;
     }
     for marker in project.markers() {
         let id = marker.id;
         finite(|| format!("marker {id} time"), marker.time)?;
+        range(|| format!("marker {id} time"), marker.time, 0.0, MAX_TIME)?;
     }
     Ok(())
 }
@@ -516,5 +644,69 @@ mod tests {
             serde_json::from_str(&project.to_json().expect("json")).expect("own output re-reads");
         assert_eq!(doc.version, 1);
         assert_eq!(doc.project.width, 640);
+    }
+
+    #[test]
+    fn load_rejects_directories_and_oversized_files() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-project-tests").join("load-limits");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let error = Project::load(&dir).expect_err("a directory is not a project file");
+        assert!(matches!(error, EditError::BadDocument(_)), "{error:?}");
+
+        let big = dir.join("big.room");
+        let file = std::fs::File::create(&big).expect("create");
+        file.set_len(MAX_PROJECT_BYTES + 1).expect("sparse length");
+        let error = Project::load(&big).expect_err("oversized file is refused");
+        assert!(matches!(error, EditError::BadDocument(_)), "{error:?}");
+    }
+
+    #[test]
+    fn document_number_ranges_are_validated() {
+        let mut project = Project::new(640, 360, 30.0);
+        project.fps = 0.0;
+        assert!(project.to_json().is_err(), "zero fps");
+        project.fps = 30.0;
+        project.width = 0;
+        assert!(project.to_json().is_err(), "zero width");
+        project.width = 640;
+        project.fps = 1.0e6;
+        assert!(project.to_json().is_err(), "absurd fps");
+        project.fps = 30.0;
+
+        // A clip with a negative duration or zero/negative speed is refused.
+        let asset: MediaAsset = serde_json::from_value(serde_json::json!({
+            "id": "BBBBBBB0-0000-4000-8000-000000000001",
+            "path": "/media/x.mp4",
+            "name": "x",
+            "kind": "video",
+            "duration": 4.0,
+            "width": 640,
+            "height": 360,
+            "fps": 30,
+            "hasAudio": true,
+        }))
+        .expect("asset");
+        let video = project.video_tracks[0].id;
+        let audio = project.audio_tracks[0].id;
+        project.assets.push(asset.clone());
+        project
+            .append_asset(asset.id, video, audio)
+            .expect("append");
+        project.clips[0].duration = -1.0;
+        assert!(project.to_json().is_err(), "negative clip duration");
+        project.clips[0].duration = 4.0;
+        project.clips[0].speed = 0.0;
+        assert!(project.to_json().is_err(), "zero clip speed");
+        project.clips[0].speed = 1.0e9;
+        assert!(project.to_json().is_err(), "absurd clip speed");
+        project.clips[0].speed = 1.0;
+        project.assets[0].duration = -2.0;
+        assert!(project.to_json().is_err(), "negative asset duration");
+        project.assets[0].duration = 4.0;
+        assert!(project.to_json().is_ok(), "valid document still saves");
     }
 }

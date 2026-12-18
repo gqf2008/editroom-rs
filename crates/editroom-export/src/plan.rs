@@ -80,7 +80,10 @@ const EPS: f64 = 1e-6;
 
 /// The argument prefix every export command starts with (the original's
 /// `FFmpeg.run` plus progress reporting): `MediaStore.swift:875–878`.
-const GLOBAL_ARGS: [&str; 8] = [
+/// There is no `-y`: `run::export` writes to a fresh temporary file beside
+/// the destination and renames it into place on success, so ffmpeg never
+/// has to overwrite an existing file.
+const GLOBAL_ARGS: [&str; 7] = [
     "-hide_banner",
     "-loglevel",
     "error",
@@ -88,7 +91,6 @@ const GLOBAL_ARGS: [&str; 8] = [
     "-progress",
     "pipe:1",
     "-nostats",
-    "-y",
 ];
 
 /// Seconds formatted for an ffmpeg argument: six decimals, trailing zeros

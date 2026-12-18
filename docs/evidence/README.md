@@ -1,5 +1,8 @@
 # evidence — Phase 0 验收证据
 
+> P1（`team/app-wiring`）评审修复后的证据在 [`p1/`](p1/README.md)：a/b/c 截图、d ffprobe 原始输出、
+> `chain.log` 与门禁 `summary.txt`；本页及以下内容是 Phase 0 的证据，保留不动。
+
 每一项验收对应这个目录里的文件。所有命令都在同一台机器上执行（Apple M4，10 核，16 GB，macOS 27.2.1，Rust 1.100.0，
 FFmpeg 8.1；明细见 `environment.txt`）。会话在整个任务期间一直是**锁屏**状态，影响见下面两节。
 
@@ -37,7 +40,7 @@ FFmpeg 8.1；明细见 `environment.txt`）。会话在整个任务期间一直�
 - `screencapture -x <文件>` 得到一张全黑图（2940×1912）；
 - 窗口本身是开着的：`CGWindowListCopyWindowInfo` 能列出 `owner=editroom-app name=editroom-rs` 的窗口，有正常的位置和大小。
 
-所以证据图改用应用自己的渲染器：`editroom-app --capture <png>`（`evidence` 特性）打开同一个窗口，
+所以证据图改用应用自己的渲染器：`editroom-app --demo --capture <png>`（`evidence` 特性；`--demo` 是随后改为显式启用的 demo 外壳）打开同一个窗口，
 用 GPUI / Metal 离屏渲染 5 帧，把最后一帧写成 PNG，并由程序自己数颜色（少于 12 种判为空白，退出码 3）。
 这张图（2240×1522 像素，766 种颜色）证明的是「GPUI 窗口能开、Metal 渲染内容正确、文字正常」；**它不是屏幕截图**。
 

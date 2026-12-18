@@ -6,6 +6,9 @@
 # "could not create image from window". `scripts/smoke.sh` is the fallback
 # that works either way.
 #
+# The window is the aligned demo shell (`--demo`; the default is the real
+# editor).
+#
 #   scripts/capture-window.sh docs/evidence/editroom-app-screencapture.png
 
 set -uo pipefail
@@ -24,7 +27,7 @@ if [ "$status" -ne 0 ]; then
 fi
 bin="$CARGO_TARGET_DIR/debug/editroom-app"
 
-"$bin" &
+"$bin" --demo &
 app=$!
 trap 'kill "$app" 2>/dev/null' EXIT
 
