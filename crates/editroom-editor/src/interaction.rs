@@ -795,8 +795,6 @@ pub struct TrimDrag {
     /// Every clip whose same edge moves with the grabbed one, in snapshot
     /// order (the grabbed clip is always in it).
     group: Vec<ClipId>,
-    /// The grabbed edge's time before the drag, captured on the first update.
-    original: Option<f64>,
     /// The last computed move in seconds, shared by the group.
     delta: Option<f64>,
     /// The last step.
@@ -813,7 +811,6 @@ impl TrimDrag {
             kind: TrimKind::Normal,
             pointer_time,
             group: vec![clip],
-            original: None,
             delta: None,
             step: None,
         }
@@ -843,7 +840,6 @@ impl TrimDrag {
             kind: TrimKind::Normal,
             pointer_time,
             group: clips,
-            original: None,
             delta: None,
             step: None,
         }
@@ -927,7 +923,6 @@ impl TrimDrag {
             Edge::Head => grabbed.start,
             Edge::Tail => grabbed.end(),
         };
-        self.original.get_or_insert(edge_time);
         let mut d = pointer_time - self.pointer_time;
         let mut snapped_to = None;
         // Snapping: the targets (with the playhead) within 8 px, else the
