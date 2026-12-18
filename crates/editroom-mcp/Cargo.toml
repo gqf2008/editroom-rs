@@ -13,6 +13,7 @@ description = "Cross-platform MCP server (Streamable HTTP on 127.0.0.1 plus a st
 # stack is the same rustls/webpki-roots set editroom-magic already uses).
 [dependencies]
 editroom-editor.workspace = true
+editroom-settings.workspace = true
 editroom-project.workspace = true
 # analyse_media / get_transcript / search_media / look_at_media reuse the
 # analysis crate's providers, stores, search index and contact sheets.

@@ -520,6 +520,8 @@ impl Engine {
             "set_playhead" => self.tool_set_playhead(args),
             "playback" => self.tool_playback(args),
             "list_commands" => self.tool_list_commands(),
+            "get_settings" => self.tool_get_settings(),
+            "set_setting" => self.tool_set_setting(args),
             "find_clip" => self.tool_find_clip(args),
             "find_empty_space" => self.tool_find_empty_space(args),
             "clip_at_time" => self.tool_clip_at_time(args),
@@ -735,6 +737,31 @@ impl Engine {
             })
             .collect();
         Ok(json!({"count": list.len(), "commands": list}))
+    }
+
+    fn tool_get_settings(&self) -> Result<Value, ToolError> {
+        let settings = editroom_settings::Settings::current();
+        Ok(json!({
+            "path": crate::settings::path().display().to_string(),
+            "settings": crate::settings::snapshot(settings),
+            "note": "Behaviour switches live in the settings file (docs/SETTINGS.md); every read is hot-reloaded.",
+        }))
+    }
+
+    fn tool_set_setting(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let key = args.string_req("key")?;
+        let value = args
+            .get("value")
+            .cloned()
+            .ok_or_else(|| ToolError::new("missing required argument `value`"))?;
+        let settings = editroom_settings::Settings::current();
+        let stored = crate::settings::set(settings, &key, value).map_err(ToolError::new)?;
+        Ok(json!({
+            "key": key,
+            "value": stored,
+            "path": crate::settings::path().display().to_string(),
+            "changed": true,
+        }))
     }
 
     fn tool_find_clip(&self, args: &Args<'_>) -> Result<Value, ToolError> {

@@ -67,6 +67,7 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 - `editroom-magic`：已迁移（分支 `team/settings-magic`）——`remote_enabled`/`allow_insecure_http`/`base_url`/`model`/`timeoutSeconds`/`historyEnabled` 全部改读本设置文件（热加载）；`EDITROOM_MAGIC_REMOTE`、`EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` 的 env 读取已移除；凭据（`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`EDITROOM_MAGIC_LOCAL_KEY`）仍只读 env；纯路径/参数类旧 env（`EDITROOM_MAGIC_BASE_URL`/`MODEL`/`TIMEOUT` 等）仅在设置键为默认值时作配置回退。
 - `editroom-analysis`：已迁移（分支 `team/analysis-real3`）——`AnalysisConfig::load()` 改读设置文件（`analysis.whisperEnabled`/`taggerEnabled` 开关只认设置文件，无 env 开关；路径/命令值设置优先、缺省才回退旧 `EDITROOM_*` 变量）；新增 5 个 `analysis.*` 键并更新键表。
-- 仍待：`editroom-mcp` 读 `mcp.*`（`allowDownload`/`port`）、`editroom-app` Settings 面板（由 Wave 3 路 A/C 在 22:12 后接入）。
+- `editroom-mcp`：已迁移——`mcp.allowDownload`/`mcp.port` 读本设置文件（热加载）；`--port` 缺省取 `mcp.port`；新增 MCP 工具 `get_settings` / `set_setting`（白名单写设置文件，立刻生效）。`download_media` 工具本身仍待接入（设置开关已就绪）。
+- 仍待：`editroom-app` Settings 面板与工具栏开关写入设置文件（由 Wave 3 路 A 在 22:12 后接入）。
 - Settings 面板 UI（`editroom-app`）：由 Wave 3 路 A 接入。
 - `editroom-mcp`（`mcp.allowDownload`/`mcp.port`）与 `editroom-analysis`（`analysis.*`）配置读取：由路 C / D 接入。
