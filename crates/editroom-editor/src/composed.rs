@@ -430,7 +430,12 @@ fn export_composed_project(
             progress_state.progress.store(per_mille, Ordering::SeqCst);
         }
     };
-    let mut provider = MediaProvider::new(Some(ffmpeg.to_path_buf()));
+    let mut provider = MediaProvider::with_reverse_config(
+        Some(ffmpeg.to_path_buf()),
+        editroom_render::ReverseBufferConfig::with_external_spill_dir(
+            editroom_render::DEFAULT_REVERSE_MEMORY_BYTES,
+        ),
+    );
     let report = editroom_render::export_composed(
         &spec,
         &mut provider,

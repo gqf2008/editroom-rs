@@ -337,7 +337,12 @@ fn run_export(
         overwrite: true,
         protected_paths: protected,
     };
-    let mut provider = MediaProvider::new(Some(ffmpeg.clone()));
+    let mut provider = MediaProvider::with_reverse_config(
+        Some(ffmpeg.clone()),
+        editroom_render::ReverseBufferConfig::with_external_spill_dir(
+            editroom_render::DEFAULT_REVERSE_MEMORY_BYTES,
+        ),
+    );
     let mut on_progress = |p: editroom_render::ExportProgress| {
         if p.total_frames > 0 {
             let milli = ((p.frame as f64 / p.total_frames as f64) * 700.0) as u32;

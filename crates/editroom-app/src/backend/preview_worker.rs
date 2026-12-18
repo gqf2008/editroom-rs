@@ -161,7 +161,12 @@ fn compose(project: &Project, t: f64) -> Result<Frame, String> {
     let spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
     let spec = preview_spec(spec);
     let mut compositor = Compositor::new(spec).map_err(|error| error.to_string())?;
-    let mut provider = MediaProvider::new(None);
+    let mut provider = MediaProvider::with_reverse_config(
+        None,
+        editroom_render::ReverseBufferConfig::with_external_spill_dir(
+            editroom_render::DEFAULT_REVERSE_MEMORY_BYTES,
+        ),
+    );
     compositor
         .render_frame(t, &mut provider)
         .map_err(|error| error.to_string())
