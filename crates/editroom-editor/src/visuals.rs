@@ -112,6 +112,26 @@ pub struct JobError {
     pub error: EditorError,
 }
 
+/// The kind of background request an error came from; a later success of
+/// the same kind clears the error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ErrorKind {
+    Thumbnail,
+    Filmstrip,
+    Waveform,
+    Frame,
+}
+
+impl ErrorKind {
+    fn of_key(key: JobKey) -> ErrorKind {
+        match key {
+            JobKey::Thumbnail(_) => ErrorKind::Thumbnail,
+            JobKey::Filmstrip(_) => ErrorKind::Filmstrip,
+            JobKey::Waveform(_) => ErrorKind::Waveform,
+        }
+    }
+}
+
 /// The piece of a source file a clip plays: what a filmstrip or waveform is
 /// made from, and what makes a cached one stale.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -193,6 +213,7 @@ pub(crate) struct Visuals {
     frame_request: Option<f64>,
     frame_in_flight: bool,
     last_error: Option<JobError>,
+    last_error_kind: Option<ErrorKind>,
     /// The revision the caches were last pruned at.
     pruned_revision: u64,
 }
@@ -214,6 +235,7 @@ impl Visuals {
             frame_request: None,
             frame_in_flight: false,
             last_error: None,
+            last_error_kind: None,
             pruned_revision: 0,
         }
     }
@@ -368,7 +390,7 @@ impl Editor {
             params: params_hash(peaks_per_second),
             subject: Subject::Clip(span.clone()),
         };
-        if self.waveform_is_current(clip, &span)
+        if self.waveform_is_current(clip, peaks_per_second, &span)
             || self.was_tried(key, &request)
             || self.is_pending(key, &request)
         {
@@ -556,11 +578,13 @@ impl Editor {
             })
     }
 
-    fn waveform_is_current(&self, clip: ClipId, span: &Span) -> bool {
+    fn waveform_is_current(&self, clip: ClipId, peaks_per_second: u32, span: &Span) -> bool {
         self.visuals
             .waveforms
             .get(&clip)
-            .is_some_and(|(made_for, _)| made_for == span)
+            .is_some_and(|(made_for, wave)| {
+                made_for == span && wave.peaks_per_second == peaks_per_second
+            })
     }
 
     /// Queues a job as the latest request for its key.
@@ -588,14 +612,12 @@ impl Editor {
                             return false; // of a clip or file that changed meanwhile
                         }
                         self.visuals.failed.remove(&key);
+                        self.clear_job_error(ErrorKind::of_key(key));
                         true
                     }
                     Err(error) => {
                         self.visuals.failed.insert(key, request);
-                        self.visuals.last_error = Some(JobError {
-                            request: described,
-                            error,
-                        });
+                        self.record_job_error(ErrorKind::of_key(key), described, error);
                         true
                     }
                 }
@@ -617,17 +639,33 @@ impl Editor {
                             clip: Some(clip),
                             image,
                         });
+                        self.clear_job_error(ErrorKind::Frame);
                         true
                     }
                     Err(error) => {
-                        self.visuals.last_error = Some(JobError {
-                            request: format!("still frame of clip {clip} at {t:.3}s"),
+                        self.record_job_error(
+                            ErrorKind::Frame,
+                            format!("still frame of clip {clip} at {t:.3}s"),
                             error,
-                        });
+                        );
                         true
                     }
                 }
             }
+        }
+    }
+
+    fn record_job_error(&mut self, kind: ErrorKind, request: String, error: EditorError) {
+        self.visuals.last_error = Some(JobError { request, error });
+        self.visuals.last_error_kind = Some(kind);
+    }
+
+    /// A later success of the same kind of request makes the stale error go
+    /// (a failure of another kind stays on show until its kind succeeds).
+    fn clear_job_error(&mut self, kind: ErrorKind) {
+        if self.visuals.last_error_kind == Some(kind) {
+            self.visuals.last_error = None;
+            self.visuals.last_error_kind = None;
         }
     }
 

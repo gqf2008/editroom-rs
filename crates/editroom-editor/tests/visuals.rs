@@ -356,3 +356,78 @@ fn a_thumbnail_asked_for_smaller_first_is_replaced_by_a_wider_request() {
         320
     );
 }
+
+#[test]
+fn requesting_other_waveform_peaks_replaces_the_cached_waveform() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let clip = first_video_clip(&editor);
+    editor.request_waveform(clip, 50);
+    wait_for_jobs(&mut editor, WAIT);
+    assert_eq!(
+        editor
+            .clip_visuals(clip)
+            .waveform
+            .expect("wave")
+            .peaks_per_second,
+        50
+    );
+
+    editor.request_waveform(clip, 25);
+    assert_eq!(
+        editor.pending_jobs(),
+        1,
+        "a different peaks_per_second is a different waveform"
+    );
+    wait_for_jobs(&mut editor, WAIT);
+    let wave = editor.clip_visuals(clip).waveform.expect("wave");
+    assert_eq!(wave.peaks_per_second, 25);
+    let expected = (editor.project().clip(clip).expect("clip").duration * 25.0) as usize;
+    assert!(
+        (expected..=expected + 2).contains(&wave.max.len()),
+        "{} buckets for {expected} expected",
+        wave.max.len()
+    );
+
+    // Asking for the cached resolution again schedules nothing.
+    editor.request_waveform(clip, 25);
+    assert_eq!(editor.pending_jobs(), 0);
+}
+
+#[test]
+fn a_later_success_of_the_same_kind_clears_the_last_job_error() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("clear-error");
+    let gone = dir.join("gone.mp4");
+    let keep = dir.join("keep.mp4");
+    std::fs::copy(&fixtures.clip1, &gone).expect("copy");
+    std::fs::copy(&fixtures.clip2, &keep).expect("copy");
+    let mut editor = Editor::empty();
+    let added = editor.import(std::slice::from_ref(&gone)).added;
+    assert_eq!(added.len(), 1);
+    std::fs::remove_file(&gone).expect("file goes away before the poster");
+    wait_for_jobs(&mut editor, WAIT);
+    assert!(
+        editor.last_job_error().is_some(),
+        "the missing poster is reported"
+    );
+
+    let second = editor.import(std::slice::from_ref(&keep)).added;
+    assert_eq!(second.len(), 1);
+    wait_for_jobs(&mut editor, WAIT);
+    assert!(editor.library()[1].asset.id == second[0]);
+    assert!(
+        editor.library()[1].thumb.is_some(),
+        "the second poster arrived"
+    );
+    assert!(
+        editor.last_job_error().is_none(),
+        "a later success of the same kind clears the stale error"
+    );
+}
