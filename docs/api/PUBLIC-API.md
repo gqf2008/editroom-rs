@@ -6,10 +6,14 @@
 
 ## editroom-editor
 
+ pub const fn none() -> CommandOutcome
+ pub const fn playhead(at: f64) -> CommandOutcome
+ pub const fn shell(request: ShellRequest) -> CommandOutcome
  pub fn active_export(&self) -> Option<&ExportJob>
  pub fn add_marker(&mut self, t: f64, name: impl Into<String>) -> Result<Marker, EditorError>
  pub fn append_to_timeline(
  pub fn backend(&self) -> Option<VideoBackend>
+ pub fn begin_group(
  pub fn begin(clip: ClipId, edge: Edge, pointer_time: f64) -> TrimDrag
  pub fn cancel(&self)
  pub fn clip_rect(&self, clip: &ClipRow) -> Option<Rect>
@@ -22,16 +26,20 @@
  pub fn edge(&self) -> Edge
  pub fn empty() -> Editor
  pub fn end(&self) -> f64
+ pub fn finish_group(self, timeline: &TimelineSnapshot) -> Vec<TrimEdit>
  pub fn finish(self) -> Option<TrimEdit>
  pub fn for_timeline(
  pub fn frame(&self) -> Option<&StillFrame>
  pub fn frame(&self) -> Option<Arc<BgraFrame>>
+ pub fn group(&self) -> &[ClipId]
  pub fn history(&self) -> &History
  pub fn import(&mut self, paths: &[PathBuf]) -> ImportOutcome
+ pub fn intersects(&self, other: &Rect) -> bool
  pub fn is_cancelled(&self) -> bool
  pub fn is_dirty(&self) -> bool
  pub fn is_finished(&self) -> bool
  pub fn is_playing(&self) -> bool
+ pub fn kind(&self) -> TrimKind
  pub fn last_job_error(&self) -> Option<&JobError>
  pub fn library(&self) -> Vec<LibraryItem<'_>>
  pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError>
@@ -62,6 +70,7 @@
  pub fn set_in_point(&mut self, t: Option<f64>)
  pub fn set_out_point(&mut self, t: Option<f64>)
  pub fn set_track_switch(
+ pub fn snap_within(&self, t: f64, targets: &[f64], pixels: f64) -> Option<(f64, f64)>
  pub fn snap(&self, t: f64, targets: &[f64]) -> Option<(f64, f64)>
  pub fn split_at(&mut self, t: f64, selection: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn split(&mut self, clip: ClipId, at: f64) -> Result<Vec<ClipId>, EditorError>
@@ -74,8 +83,10 @@
  pub fn title(&self) -> &str
  pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn undo(&mut self) -> bool
+ pub fn update_with(
  pub fn update(
  pub fn wait(&self) -> Result<&ExportReport, &EditorError>
+ pub fn with_kind(mut self, kind: TrimKind) -> TrimDrag
  pub fn x(&self, t: f64) -> f64
  pub(crate) fn forget_where(&mut self, keep: impl Fn(&JobKey) -> bool)
  pub(crate) fn from_frames(frames: Vec<BgraFrame>, max_frames: usize, height: u32) -> Filmstrip
@@ -87,17 +98,31 @@
  pub(crate) fn submit_visual(&mut self, job: VisualJob)
  pub(crate) fn wait_until(&self, deadline: Instant) -> bool
  pub(crate) fn with_project(project: Project) -> Editor
+pub const CLIP_EDGE_MAX_HIT: f64
+pub const CLIP_EDGE_MIN_HIT: f64
 pub const DEFAULT_PIXELS_PER_SECOND: f64
 pub const DEFAULT_ROW_HEIGHT: f64
+pub const FADE_HANDLE_HIT: f64
+pub const FADE_HANDLE_INSET: f64
+pub const FADE_HANDLE_MIN_WIDTH: f64
+pub const FADE_HANDLE_OVERLAP: f64
+pub const FADE_HANDLE_TOP: f64
+pub const FINE_SNAP_PIXELS: f64
+pub const GAIN_LINE_HIT: f64
 pub const IMAGE_EXTENSIONS: &[&str]
 pub const IMPORT_LABEL: &str
+pub const MARKER_HIT_LEAD: f64
+pub const MARKER_HIT_LEFT: f64
+pub const MARKER_LABEL_ADVANCE: f64
 pub const MAX_PIXELS_PER_SECOND: f64
 pub const MAX_ROW_HEIGHT: f64
 pub const MEDIA_EXTENSIONS: &[&str]
 pub const MIN_PIXELS_PER_SECOND: f64
 pub const MIN_ROW_HEIGHT: f64
 pub const NEW_TRACK_ZONE_HEIGHT: f64
+pub const PLAYHEAD_HIT_HALF_WIDTH: f64
 pub const PROJECT_EXTENSIONS: [&str; 2]
+pub const RANGE_EDGE_HIT_HALF_WIDTH: f64
 pub const ROW_GAP: f64
 pub const RULER_HEIGHT: f64
 pub const SNAP_PIXELS: f64
@@ -107,11 +132,19 @@ pub enum Edge
 pub enum EditorError
 pub enum HitTarget
 pub enum MenuLocation
+pub enum ShellRequest
 pub enum TrackSwitch
+pub enum TrimKind
 pub fn all_shortcuts() -> impl Iterator<Item
 pub fn apply_click(
 pub fn commands() -> &'static [CommandSpec]
+pub fn cut_at_with(
+pub fn cut_at(
+pub fn edit_points(timeline: &TimelineSnapshot) -> Vec<f64>
+pub fn fade_handle_x(
 pub fn find(id: CommandId) -> Option<&'static CommandSpec>
+pub fn gain_db(norm: f64) -> f64
+pub fn gain_norm(db: f64) -> f64
 pub fn hit_test(
 pub fn is_image_path(path: &Path) -> bool
 pub fn is_media_path(path: &Path) -> bool
@@ -120,7 +153,10 @@ pub fn marquee(
 pub fn media_timeline(project: &Project) -> Timeline
 pub fn probe_asset(path: &Path) -> Result<MediaAsset, EditorError>
 pub fn retain_existing(timeline: &TimelineSnapshot, selection: &mut Vec<ClipId>)
+pub fn scrub_time(
 pub fn selectable_group(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<ClipId>
+pub fn snap_frame(fps: f64, t: f64) -> f64
+pub fn snap_targets(timeline: &TimelineSnapshot, excluding: &[ClipId]) -> Vec<f64>
 pub fn snapshot(project: &Project) -> TimelineSnapshot
 pub mod commands;
 pub mod document;
@@ -136,6 +172,7 @@ pub struct ClipRow
 pub struct ClipVisuals<'a>
 pub struct CommandContext
 pub struct CommandId(pub &'static str);
+pub struct CommandOutcome
 pub struct CommandSpec
 pub struct Editor
 pub struct ExportJob

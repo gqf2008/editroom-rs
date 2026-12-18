@@ -395,8 +395,7 @@ fn enabled_reveal_in_media(editor: &crate::Editor, context: &CommandContext) -> 
 /// `canDeleteSelected` (`EditorModel.swift:2993`) for the timeline: there is
 /// a selected clip. Disabled in the Clip menu for Delete and Ripple Delete
 /// otherwise (`EditroomApp.swift:304–307`).
-fn enabled_delete(editor: &crate::Editor, context: &CommandContext) -> bool {
-    let _ = editor;
+fn enabled_delete(_editor: &crate::Editor, context: &CommandContext) -> bool {
     !context.selection.is_empty()
 }
 
