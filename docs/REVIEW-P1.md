@@ -110,3 +110,26 @@ P2：
 - e5f287e merge team/editor-interaction：`scripts/gates.sh` GATES GREEN（全 0）。
 - f0d821b merge team/ui-shell：`scripts/gates.sh` GATES GREEN（全 0）。
 - 三份评审结论均为 ACCEPT WITH CHANGES，修复后由 Leader 复核并跑门禁后合并。
+
+## 5. app-wiring 角色评审（四份并行，2026-12-18）
+
+| 评审 | 角色 | 结论 | P0 | P1 |
+| --- | --- | --- | ---: | ---: |
+| R4 | 功能 / 交互一致性 | ACCEPT WITH CHANGES | 0 | 6 |
+| R5 | 并发 / 音画同步 | ACCEPT WITH CHANGES | 0 | 4 |
+| R6 | 内存安全 / 资源释放 / 许可证 | ACCEPT WITH CHANGES | 0 | 3 |
+| R7 | 证据 / 基准稳健性 | ACCEPT WITH CHANGES | 0 | 3 |
+
+R4（功能）：F1 Sticky 默认开（应 off）致拖边缘修剪无效；F2 无参数默认仍在 demo 后端致窗口内 New/Open/Import/Export 报错、拖拽导入假成功；F3 缩放后绘制与命中 pps 限幅不一致；F4 New/Open 丢未保存修改无确认；F5 offline（缺失素材）映射错；F6 交互纯逻辑无测试 + 绘/命中 1–2px 垂直偏差；P2 若干（死控件、transport 两端按钮应为 prev/next edit、文本焦点键位、enabled 菜单、滚动/缩放、标尺 drag 泄漏、offline relink 等）。
+R5（并发/音画）：C1 Player::open 失败泄漏 2 线程且每次点播放重试再泄漏；C2 UI 线程同步 probe/open/save IO；C3 stop/shutdown 多余解码与无上限 join；C4 暂停/结束先显示旧静帧；P2 ticker 30Hz 无条件下唤醒、快照副作用重入、缓存指针 ABA、sync_timeline 依赖渲染、reset_with 不清 failures、--play 判据退化等。
+R6（内存安全/资源）：S1 VisualCache 指针身份 ABA + IdTable/缓存不回收（still 忽略 t）；S2 导出 `-y` 直接截断目标、失败不清理、可覆盖源素材/工程；S3=C1；P2 锁中毒 expect、非 evidence capture 跳 shutdown、ffprobe 无超时不可取消、工程加载无大小上限/非普通文件、import/open/save UI 线程、失败分支刷屏、evidence 含本机绝对路径、`-` 开头路径被当 flag、save 目录目标。
+R7（证据/基准）：E1 证据目录应为 docs/evidence/p1/ 且有 README+summary（gates.sh header/summary 未落文件、无法证明绑定 HEAD）；E2 CLI `--trim` 只裁单 clip 致链接音画 0.5s 错位；E3「一条命令 素材→时间线→导出」闭环不存在、README 路径跑不通、chain.log 未记 argv/cwd/HEAD/完整 ffprobe；P2 ffprobe 摘要缺 sample_rate/channels、DIFF 不实陈述、smoke 依赖 .media/demo 未写明、证据目录无 README、大提交拆分为宜。
+
+### 处置（已修复并合并，merge 90da8ba；修复提交 b1abb4d、aa7546c、72d96a7、bde0798）
+
+- F1–F6：全部修复。sticky/audio scrubbing 默认 off 且标注未实现、skimming on；默认启动改为 `EditorBackend(Editor::empty())`，`--demo` 仅显式；`UiState::pps` 单一限幅源；New/Open/Close dirty 时 Save/Discard/Cancel 面板；offline 按 `Editor::missing_assets()`；`YLayout` 复用 `interaction::TimelineGeometry` 常量并有一致性测试；补纯逻辑/后端单测。
+- C1–C4：全部修复。`Player::open` 先建流再 spawn（失败零泄漏，注入失败测试）；后端缓存 Playback 错误不再重试；GUI import probe/open/save 移到后台线程；stop/shutdown 只 pause 不再 seek 0，`PlayerInner` 1s 有界 join；暂停仅当静帧时刻等于 playhead 才切换；`PlayerOptions::silent` 用系统时钟（D-016）。
+- S1–S4：全部修复。视觉缓存内容身份键 + 持有源 Arc + revision 清理；导出写同目录临时文件成功后 rename，失败清理，已存在需确认/`--overwrite`，拒绝工程/素材目标；锁中毒恢复、`#![forbid(unsafe_code)]`、非 evidence capture 早退、`try_from_secs_f64`、工程加载 ≤64MiB/拒目录/范围校验。
+- E1–E3：全部修复。`docs/evidence/p1/`（a/b/c 全分辨率 PNG、`d_ffprobe.txt`、`chain.log`、`README.md`、`summary.txt`）；`gates.sh` header+summary 落文件；CLI `--trim` 走 `trim_group` 并断言链接组一致；`scripts/p1-evidence.sh` 一条命令闭环，README 可跑。
+- 复核（Verification 评审，结论 ACCEPT WITH CHANGES → 修复后通过）：18 条 P1 真实修复；新发现 N1（取消未保存确认的 Save As 后 `save_as_after` 残留，之后普通 Save As 会触发已取消的 New/Open 致数据丢失）→ bde0798 用 `SaveAsFlow` 状态机修复并加红→绿测试 `confirm::tests::cancelling_save_as_disarms_the_pending_action`；顺带修 README 颜色数、`capture-window.sh --demo`、`ExportReport::command` 文档。
+- 遗留（已写入 ARCHITECTURE §3.3 / p1 README / decisions）：sticky trim、audio scrubbing、`Editor::move_clips`（片段拖动）未实现且 UI 明确提示；offline 仅在 revision 变化时刷新、应用内 relink 入口未接；交互/键盘/拖拽无 GPUI 端到端自动回放；Linux/Windows 未实机验证；解锁会话原生标题栏隐藏与真实上屏未验证；截图是离屏渲染不是 screencapture。
