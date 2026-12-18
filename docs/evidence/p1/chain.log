@@ -1,0 +1,105 @@
+# P1 evidence chain (team/app-wiring) — 2026-12-18 12:57:03 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring
+git rev-parse HEAD: 72d96a71d8a5d94e31f0a35e7d3fa703aacd0e80
+app: /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/debug/editroom-app
+ffprobe: /opt/homebrew/bin/ffprobe
+lock state: unlocked
+git status --porcelain (excluding .media):
+ D docs/evidence/app-wiring/api-snapshot.log
+ D docs/evidence/app-wiring/build-evidence.log
+ D docs/evidence/app-wiring/build.log
+ D docs/evidence/app-wiring/chain.log
+ D docs/evidence/app-wiring/clippy-evidence.log
+ D docs/evidence/app-wiring/clippy.log
+ D docs/evidence/app-wiring/dup-ledger.log
+ D docs/evidence/app-wiring/dup-selftest.log
+ D docs/evidence/app-wiring/fmt.log
+ D docs/evidence/app-wiring/play-capture.jpg
+ D docs/evidence/app-wiring/project-capture.jpg
+ D docs/evidence/app-wiring/smoke.log
+ D docs/evidence/app-wiring/test.log
+?? docs/evidence/p1/
+
+## chain-export
+$ /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/debug/editroom-app --new --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/clip-a.mp4 --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/clip-b.mp4 --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/clip-c.mov --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/music.m4a --append --select 0 --split 2.0 --marker 1.0:Intro --marker 3.5:Beat --trim 0:tail:1.5 --save /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/p1-evidence/p1.room --export /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/p1-evidence/p1.mp4
+exit=0 stdout=0 bytes
+--- stderr ---
+editroom-app: export   0%
+editroom-app: export   5%
+editroom-app: export  13%
+editroom-app: export  21%
+editroom-app: export  29%
+editroom-app: export  37%
+editroom-app: export  45%
+editroom-app: export  53%
+editroom-app: export  61%
+editroom-app: export  70%
+editroom-app: export  78%
+editroom-app: export  86%
+editroom-app: export  94%
+editroom-app: export  99%
+editroom-app: export 100%
+editroom-app: exported /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/p1-evidence/p1.mp4 (Reencode { video_encoder: "h264_videotoolbox" } strategy, 6.45s)
+--- end stderr ---
+
+## p1.room summary
+assets: [('clip-a', 12.0, 'video'), ('clip-b', 10.0, 'video'), ('clip-c', 8.0, 'video'), ('music', 20.0, 'audio')]
+clips (kind, start, duration, linkID):
+  ('audio', 0.0, 1.5, '02DB9EA8-EA2A-494D-8049-48A5F09462FF')
+  ('video', 0.0, 1.5, '02DB9EA8-EA2A-494D-8049-48A5F09462FF')
+  ('audio', 2.0, 10.0, 'B907019A-ABA8-4956-9159-5E89450560A1')
+  ('video', 2.0, 10.0, 'B907019A-ABA8-4956-9159-5E89450560A1')
+  ('audio', 12.0, 10.0, '34100530-1132-482D-924B-2A0154B38737')
+  ('video', 12.0, 10.0, '34100530-1132-482D-924B-2A0154B38737')
+  ('audio', 22.0, 8.0, 'AD57468A-0D5F-4116-89E7-4D6A6447F607')
+  ('video', 22.0, 8.0, 'AD57468A-0D5F-4116-89E7-4D6A6447F607')
+  ('audio', 30.0, 20.0, None)
+markers: [(1.0, 'Intro'), (3.5, 'Beat')]
+
+## d-ffprobe
+$ /opt/homebrew/bin/ffprobe -v error -show_entries format=format_name\,duration\,size\,bit_rate:stream=index\,codec_name\,codec_type\,width\,height\,r_frame_rate\,avg_frame_rate\,sample_rate\,channels\,duration -of default=noprint_wrappers=1 /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/p1-evidence/p1.mp4
+exit=0 stdout=329 bytes
+--- stdout ---
+index=0
+codec_name=h264
+codec_type=video
+width=1920
+height=1080
+r_frame_rate=30/1
+avg_frame_rate=30/1
+duration=50.000000
+index=1
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+r_frame_rate=0/0
+avg_frame_rate=0/0
+duration=50.000000
+format_name=mov,mp4,m4a,3gp,3g2,mj2
+duration=50.000000
+size=3454439
+bit_rate=552710
+--- end stdout ---
+
+## a-library
+$ /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/debug/editroom-app --new --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/clip-a.mp4 --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/clip-b.mp4 --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/clip-c.mov --import /Volumes/DataExt/GitHub/editroom-rs/.worktrees/app-wiring/.media/music.m4a --at 0.5 --capture docs/evidence/p1/a_media_library.png
+exit=0 stdout=0 bytes
+--- stderr ---
+editroom-app: captured 2940x1846 px, 4050 colours -> docs/evidence/p1/a_media_library.png
+--- end stderr ---
+
+## b-timeline
+$ /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/debug/editroom-app --open /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/p1-evidence/p1.room --at 1.0 --capture docs/evidence/p1/b_timeline.png
+exit=0 stdout=0 bytes
+--- stderr ---
+editroom-app: captured 2940x1846 px, 16172 colours -> docs/evidence/p1/b_timeline.png
+--- end stderr ---
+
+## c-playback
+$ /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/debug/editroom-app --open /Volumes/DataExt/tmp/cargo-targets/app-wiring-431d954b/p1-evidence/p1.room --play --capture docs/evidence/p1/c_playback.png
+exit=0 stdout=0 bytes
+--- stderr ---
+editroom-app: captured 2940x1846 px, 16407 colours -> docs/evidence/p1/c_playback.png
+--- end stderr ---
+
