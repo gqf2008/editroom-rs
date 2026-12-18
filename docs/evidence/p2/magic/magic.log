@@ -1,0 +1,304 @@
+# P2 Magic evidence (team/magic-parity) — 2026-12-18 13:58:35 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/magic-parity
+git rev-parse HEAD: aff15e9a8aa4de289a1206d57af8cff40c3f8f7e
+lock state: unlocked
+rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo: cargo 1.100.0
+ffmpeg: ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers
+ffprobe: /opt/homebrew/bin/ffprobe
+target dir: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
+work dir: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence
+
+== 1. test media
+## media
+$ env MEDIA_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/media scripts/gen-test-media.sh
+exit=0 (expected zero) stdout=166 bytes
+--- stdout (first 48 lines) ---
+gen   clip-a.mp4
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+done: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/media
+--- end stdout ---
+
+== 2. build editroom-app and editroom-magic
+## build-app
+$ cargo build -p editroom-app -j 2
+exit=0 (expected zero) stdout=0 bytes
+--- stderr ---
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Finished `dev` profile [optimized + debuginfo] target(s) in 24.49s
+--- end stderr ---
+
+## build-magic
+$ cargo build -p editroom-magic -j 2
+exit=0 (expected zero) stdout=0 bytes
+--- stderr ---
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.41s
+--- end stderr ---
+
+== 3. base project: import 3 videos + music, append, save
+## base-project
+$ /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app --new --import /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/media/clip-a.mp4 --import /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/media/clip-b.mp4 --import /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/media/clip-c.mov --import /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/media/music.m4a --append --save /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/base.room --export /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/base-export.mp4
+exit=0 (expected zero) stdout=0 bytes
+--- stderr ---
+editroom-app: export   0%
+editroom-app: export   0%
+editroom-app: export   7%
+editroom-app: export  14%
+editroom-app: export  22%
+editroom-app: export  30%
+editroom-app: export  38%
+editroom-app: export  46%
+editroom-app: export  54%
+editroom-app: export  62%
+editroom-app: export  70%
+editroom-app: export  78%
+editroom-app: export  86%
+editroom-app: export  94%
+editroom-app: export  99%
+editroom-app: export 100%
+editroom-app: exported /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/base-export.mp4 (Reencode { video_encoder: "h264_videotoolbox" } strategy, 7.00s)
+--- end stderr ---
+
+base.room sha256: 60c3cd6ef1785915053553442e7c47f60c495c1355f6a90ad5b973ee912392bd
+base.room: 1920x1080 fps=30.0 clips={'video': 3, 'audio': 4} assets=4
+base.room duration: 50.0
+== 4. full prompt: dry-run, then apply
+## full-dry-run
+$ /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化' --dry-run --json --history-file /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/history.json
+exit=0 (expected zero) stdout=6665 bytes
+--- stdout (first 48 lines) ---
+{
+  "changed": false,
+  "mode": "dry-run",
+  "preview": [
+    " 1. [Delete] Delete clip-a (ca018649), clip-a (d3ca703c), clip-b (be11cc4e), clip-b (6ae6fe3c), clip-c (2165efab), clip-c (e5862358), music (08f0e388) (leave gap)",
+    " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
+    " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
+    " 4. [Dissolve] Add Dissolve (0.5s) into 592ede43  (after: 2, 3)  (at: 0.64s)",
+    " 5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)",
+    " 6. [Dissolve] Add Dissolve (0.5s) into eb7a8d2d  (after: 5)  (at: 1.60s)",
+    " 7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)",
+    " 8. [Dissolve] Add Dissolve (0.5s) into e6975f4a  (after: 7)  (at: 2.56s)",
+    " 9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)",
+    "10. [Dissolve] Add Dissolve (0.5s) into 2ffb87d2  (after: 9)  (at: 3.52s)",
+    "11. [Fade out] Fade out 2ffb87d2 over 0.6s  (after: 10)  (at: 3.98s)",
+    "12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s",
+    "13. [Trip] Type \"Trip\" into title 4d6a6227  (after: 12)  (at: 0.50s)",
+    "14. [Fade in] Fade in 4d6a6227 over 0.4s  (after: 13)  (at: 0.80s)",
+    "15. [Fade out] Fade out 4d6a6227 over 0.5s  (after: 14)  (at: 1.02s)",
+    "16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
+    "17. [Fade in] Fade in 752b86c2 over 0.3s  (after: 16)  (at: 0.50s)",
+    "18. [Fade out] Fade out 752b86c2 over 0.8s  (after: 17)  (at: 0.72s)",
+    "19. [−2 dB] Set gain of 752b86c2 to -2.0 dB  (after: 18)  (at: 0.94s)",
+    "20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)"
+  ],
+  "prompt": "剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化",
+  "provider": "local",
+  "steps": [
+    {
+      "after": [],
+      "at": 0.0,
+      "delay": 0.0,
+      "index": 0,
+      "label": "Delete",
+      "perform_time": 0.14,
+      "preview": "Delete clip-a (ca018649), clip-a (d3ca703c), clip-b (be11cc4e), clip-b (6ae6fe3c), clip-c (2165efab), clip-c (e5862358), music (08f0e388) (leave gap)"
+    },
+    {
+      "after": [
+        0
+      ],
+      "at": 0.14,
+      "delay": 0.0,
+      "index": 1,
+      "label": "Place",
+      "perform_time": 0.5,
+      "preview": "Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s"
+    },
+--- end stdout ---
+
+base.room sha256 after dry-run: 60c3cd6ef1785915053553442e7c47f60c495c1355f6a90ad5b973ee912392bd (unchanged: yes)
+dry-run: mode=dry-run provider=local steps=20 changed=False
+   1. [Delete] Delete clip-a (ca018649), clip-a (d3ca703c), clip-b (be11cc4e), clip-b (6ae6fe3c), clip-c (2165efab), clip-c (e5862358), music (08f0e388) (leave gap)
+   2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)
+   3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)
+   4. [Dissolve] Add Dissolve (0.5s) into 592ede43  (after: 2, 3)  (at: 0.64s)
+   5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)
+   6. [Dissolve] Add Dissolve (0.5s) into eb7a8d2d  (after: 5)  (at: 1.60s)
+   7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)
+   8. [Dissolve] Add Dissolve (0.5s) into e6975f4a  (after: 7)  (at: 2.56s)
+   9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)
+  10. [Dissolve] Add Dissolve (0.5s) into 2ffb87d2  (after: 9)  (at: 3.52s)
+  11. [Fade out] Fade out 2ffb87d2 over 0.6s  (after: 10)  (at: 3.98s)
+  12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s
+  13. [Trip] Type "Trip" into title 4d6a6227  (after: 12)  (at: 0.50s)
+  14. [Fade in] Fade in 4d6a6227 over 0.4s  (after: 13)  (at: 0.80s)
+  15. [Fade out] Fade out 4d6a6227 over 0.5s  (after: 14)  (at: 1.02s)
+  16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s
+  17. [Fade in] Fade in 752b86c2 over 0.3s  (after: 16)  (at: 0.50s)
+  18. [Fade out] Fade out 752b86c2 over 0.8s  (after: 17)  (at: 0.72s)
+  19. [−2 dB] Set gain of 752b86c2 to -2.0 dB  (after: 18)  (at: 0.94s)
+  20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)
+## full-apply
+$ /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化' --apply --save /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.room --json --history-file /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/history.json
+exit=0 (expected zero) stdout=11028 bytes
+--- stdout (first 48 lines) ---
+{
+  "changed": true,
+  "export": null,
+  "mode": "apply",
+  "preview": [
+    " 1. [Delete] Delete clip-a (ca018649), clip-a (d3ca703c), clip-b (be11cc4e), clip-b (6ae6fe3c), clip-c (2165efab), clip-c (e5862358), music (08f0e388) (leave gap)",
+    " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
+    " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
+    " 4. [Dissolve] Add Dissolve (0.5s) into 1ca147a8  (after: 2, 3)  (at: 0.64s)",
+    " 5. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 4)  (at: 1.10s)",
+    " 6. [Dissolve] Add Dissolve (0.5s) into 1264058f  (after: 5)  (at: 1.60s)",
+    " 7. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 6)  (at: 2.06s)",
+    " 8. [Dissolve] Add Dissolve (0.5s) into 074ba0fc  (after: 7)  (at: 2.56s)",
+    " 9. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 8)  (at: 3.02s)",
+    "10. [Dissolve] Add Dissolve (0.5s) into 1a4ddfc0  (after: 9)  (at: 3.52s)",
+    "11. [Fade out] Fade out 1a4ddfc0 over 0.6s  (after: 10)  (at: 3.98s)",
+    "12. [Title] Place 1 clip(s): text title on V2 from 0s for 2s",
+    "13. [Trip] Type \"Trip\" into title 0973bef4  (after: 12)  (at: 0.50s)",
+    "14. [Fade in] Fade in 0973bef4 over 0.4s  (after: 13)  (at: 0.80s)",
+    "15. [Fade out] Fade out 0973bef4 over 0.5s  (after: 14)  (at: 1.02s)",
+    "16. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
+    "17. [Fade in] Fade in 5ec0421b over 0.3s  (after: 16)  (at: 0.50s)",
+    "18. [Fade out] Fade out 5ec0421b over 0.8s  (after: 17)  (at: 0.72s)",
+    "19. [−2 dB] Set gain of 5ec0421b to -2.0 dB  (after: 18)  (at: 0.94s)",
+    "20. [Frame] Set frame to 1080×1920  (after: 11, 15, 19)  (at: 4.20s)"
+  ],
+  "project": {
+    "audio_tracks": [
+      {
+        "gain_db": 0.0,
+        "muted": false,
+        "name": null
+      },
+      {
+        "gain_db": 0.0,
+        "muted": false,
+        "name": null
+      }
+    ],
+    "clips": [
+      {
+        "duration": 2.0,
+        "gain_db": 0.0,
+        "id": "80905152-e473-4f46-8560-db5f455841b1",
+        "kind": "video",
+        "linked": true,
+        "name": "clip-a",
+        "speed": 1.0,
+--- end stdout ---
+
+apply: changed=True undo_steps=1 undo_label='Magic: 剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化' saved=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.room
+project: 1080x1920 fps=30.0 duration=10.000 clips=12
+  title(s): [('Trip', 0.0, 2.0)]
+  transitions: [('clip-b', {'duration': 0.5, 'kind': 'dissolve'}), ('clip-c', {'duration': 0.5, 'kind': 'dissolve'}), ('clip-a', {'duration': 0.5, 'kind': 'dissolve'}), ('clip-b', {'duration': 0.5, 'kind': 'dissolve'})]
+  music bed(s): [('music', 0.0, 10.0, -2.0)]
+  shots: [('clip-a', 0.0, 2.0), ('clip-b', 2.0, 2.0), ('clip-c', 4.0, 2.0), ('clip-a', 6.0, 2.0), ('clip-b', 8.0, 2.0)]
+  last clip end: 10.000
+## full-export-attempt
+$ /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.room --export /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic-full.mp4 --overwrite --json
+exit=1 (expected any) stdout=0 bytes
+--- stderr ---
+editroom-magic: exporting /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic-full.mp4 …
+editroom-magic: export failed: unsupported for export: clip 1ca147a8-ef7f-4d70-9fbe-6cb9951a706d: has a transition
+--- end stderr ---
+
+full-project export: see the exit code above; the P1 exporter refuses text clips/transitions (expected until editroom-render lands).
+== 5. exportable prompt: apply, save, export mp4, ffprobe
+## export-apply
+$ /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-magic --open /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/base.room --prompt '剪成 10 秒，竖屏，配乐' --apply --save /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/export.room --export /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.mp4 --overwrite --json --history-file /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/history.json
+exit=0 (expected zero) stdout=8772 bytes
+--- stderr ---
+editroom-magic: exporting /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.mp4 (11 clips) …
+editroom-magic: exported /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.mp4 (1.79s)
+--- end stderr ---
+--- stdout (first 48 lines) ---
+{
+  "changed": true,
+  "export": {
+    "elapsed_seconds": 1.7871298329999998,
+    "output": {
+      "duration": 10.0,
+      "format": "mov,mp4,m4a,3gp,3g2,mj2",
+      "streams": [
+        {
+          "channels": null,
+          "codec": "h264",
+          "duration": 10.0,
+          "fps": 30.0,
+          "height": 1920,
+          "kind": "video",
+          "sample_rate": null,
+          "width": 1080
+        },
+        {
+          "channels": 2,
+          "codec": "aac",
+          "duration": 10.0,
+          "fps": null,
+          "height": null,
+          "kind": "audio",
+          "sample_rate": 48000,
+          "width": null
+        }
+      ]
+    },
+    "path": "/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.mp4",
+    "strategy": "reencode:h264_videotoolbox"
+  },
+  "mode": "apply",
+  "preview": [
+    " 1. [Delete] Delete clip-a (ca018649), clip-a (d3ca703c), clip-b (be11cc4e), clip-b (6ae6fe3c), clip-c (2165efab), clip-c (e5862358), music (08f0e388) (leave gap)",
+    " 2. [Place] Place 2 clip(s): video clip-a on V1 from 0s for 2s; audio clip-a on A1 from 0s for 2s  (after: 1)  (at: 0.14s)",
+    " 3. [Place] Place 2 clip(s): video clip-b on V1 from 2s for 2s; audio clip-b on A1 from 2s for 2s  (after: 1)  (at: 0.14s)",
+    " 4. [Place] Place 2 clip(s): video clip-c on V1 from 4s for 2s; audio clip-c on A1 from 4s for 2s  (after: 1)  (at: 0.14s)",
+    " 5. [Place] Place 2 clip(s): video clip-a on V1 from 6s for 2s; audio clip-a on A1 from 6s for 2s  (after: 1)  (at: 0.14s)",
+    " 6. [Place] Place 2 clip(s): video clip-b on V1 from 8s for 2s; audio clip-b on A1 from 8s for 2s  (after: 1)  (at: 0.14s)",
+    " 7. [Fade out] Fade out 5d37ff5d over 0.6s  (after: 6)  (at: 0.64s)",
+    " 8. [Music] Place 1 clip(s): audio music on A2 from 0s for 10s",
+    " 9. [Fade in] Fade in 136da73e over 0.3s  (after: 8)  (at: 0.50s)",
+    "10. [Fade out] Fade out 136da73e over 0.8s  (after: 9)  (at: 0.72s)",
+    "11. [−2 dB] Set gain of 136da73e to -2.0 dB  (after: 10)  (at: 0.94s)",
+    "12. [Frame] Set frame to 1080×1920  (after: 2, 3, 4, 5, 7, 11)  (at: 1.18s)"
+  ],
+--- end stdout ---
+
+## ffprobe
+$ /opt/homebrew/bin/ffprobe -v error -show_entries format=format_name,duration,size,bit_rate:stream=codec_name,codec_type,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,duration -of default=noprint_wrappers=1 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/magic-evidence/magic.mp4
+exit=0 (expected zero) stdout=312 bytes
+--- stdout (first 48 lines) ---
+codec_name=h264
+codec_type=video
+width=1080
+height=1920
+r_frame_rate=30/1
+avg_frame_rate=30/1
+duration=10.000000
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+r_frame_rate=0/0
+avg_frame_rate=0/0
+duration=10.000000
+format_name=mov,mp4,m4a,3gp,3g2,mj2
+duration=10.000000
+size=682055
+bit_rate=545644
+--- end stdout ---
+
+== 6. prompt history
+history entries: 2
+  [local] 剪成 10 秒，竖屏，配乐
+  [local] 剪成 10 秒，竖屏，配乐，开头加标题『Trip』，加一个叠化
+history looks key-free: True
+MAGIC EVIDENCE OK
