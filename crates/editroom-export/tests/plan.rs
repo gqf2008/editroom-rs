@@ -216,7 +216,7 @@ fn three_sequential_clips_concat_and_mix() {
         panic!("expected a re-encode, got {:?}", plan.strategy);
     };
     assert!(
-        video_encoder == "h264_videotoolbox" || video_encoder == "libx264",
+        video_encoder == "h264_videotoolbox" || video_encoder == "libopenh264",
         "unexpected encoder {video_encoder}"
     );
     // 3 video inputs + 3 linked-audio inputs.
@@ -727,24 +727,45 @@ fn trimmed_project(ffmpeg: &Path) -> (Project, PathBuf) {
 }
 
 #[test]
-fn without_videotoolbox_the_plan_falls_back_to_libx264() {
+fn without_videotoolbox_the_plan_falls_back_to_libopenh264() {
     let Some(real) = common::ffmpeg_or_skip() else {
         eprintln!("skipping: no ffmpeg on this machine");
         return;
     };
     let (project, dir) = trimmed_project(&real);
     let fake_dir = dir.join("bin");
-    let fake = fake_ffmpeg(&fake_dir, &["libx264", "aac"]);
+    let fake = fake_ffmpeg(&fake_dir, &["libopenh264", "aac"]);
     let plan = plan(&project, &fake).expect("plan succeeds");
     assert_eq!(
         plan.strategy,
         Strategy::Reencode {
-            video_encoder: "libx264".into()
+            video_encoder: "libopenh264".into()
         }
     );
-    assert!(has_pair(&plan.command, "-c:v", "libx264"));
-    assert!(has_pair(&plan.command, "-preset", "medium"));
-    assert!(has_pair(&plan.command, "-crf", "18"));
+    assert!(has_pair(&plan.command, "-c:v", "libopenh264"));
+    assert!(has_pair(&plan.command, "-b:v", "12442k"));
+    assert!(has_pair(&plan.command, "-pix_fmt", "yuv420p"));
+    assert!(
+        !plan.command.iter().any(|a| a == "libx264"),
+        "GPL libx264 must never be auto-selected: {:?}",
+        plan.command
+    );
+}
+
+#[test]
+fn gpl_libx264_alone_is_not_an_acceptable_h264_fallback() {
+    let Some(real) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let (project, dir) = trimmed_project(&real);
+    let fake = fake_ffmpeg(&dir.join("bin-only-x264"), &["libx264", "aac"]);
+    match plan(&project, &fake) {
+        Err(ExportError::Unsupported(msg)) => {
+            assert!(msg.contains("no H.264 encoder"), "message was: {msg}");
+        }
+        other => panic!("expected Unsupported without a BSD encoder, got {other:?}"),
+    }
 }
 
 #[test]

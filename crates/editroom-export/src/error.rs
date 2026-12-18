@@ -29,6 +29,9 @@ pub enum ExportError {
     /// `ffprobe` could not be run, or its output could not be understood.
     /// The message says which file and what went wrong.
     Probe(String),
+    /// Rendering the export's audio mix failed (decoding a clip, an
+    /// unmeasurable loudness target, writing the interim WAV, …).
+    Audio(String),
 }
 
 impl fmt::Display for ExportError {
@@ -60,6 +63,7 @@ impl fmt::Display for ExportError {
             ExportError::Cancelled => write!(f, "export cancelled"),
             ExportError::Io(err) => write!(f, "io error: {err}"),
             ExportError::Probe(msg) => write!(f, "ffprobe: {msg}"),
+            ExportError::Audio(msg) => write!(f, "audio: {msg}"),
         }
     }
 }

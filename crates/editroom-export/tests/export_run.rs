@@ -236,7 +236,7 @@ fn reencode_makes_the_timeline_length_with_sound() {
         .expect("audio");
     assert_eq!(
         out_video.codec, "h264",
-        "encoder was h264_videotoolbox or libx264, both h264"
+        "encoder was h264_videotoolbox or libopenh264, both h264"
     );
     assert_eq!(out_audio.codec, "aac");
     assert!(!progress.is_empty(), "progress fired");

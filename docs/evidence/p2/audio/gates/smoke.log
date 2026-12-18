@@ -1,0 +1,6 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.86s
+[swscaler @ 0x78a46ec000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x78a09b8000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: command playPause failed: commands need an open project (New ⌘N or Open ⌘O)
+editroom-app: captured 2940x1846 px, 202545 colours -> /Volumes/DataExt/tmp/cargo-targets/audio-parity-1e6c779f/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame

@@ -9,6 +9,11 @@ description = "Export pipeline for editroom-rs (FFmpeg process based)"
 
 [dependencies]
 editroom-project.workspace = true
+# Pure-Rust DSP (mixer, EQ, R128 loudness, true-peak limiter, fades).
+editroom-audio.workspace = true
+# Audio decoding/resampling for the export mix reuses the media engine's
+# decoder (LGPL FFmpeg, dynamically linked; no decoder is reimplemented).
+editroom-media.workspace = true
 # Pinned exact, same version the project crate pins (AGENTS.md §8). Used to
 # parse ffprobe's JSON output; MIT OR Apache-2.0.
 serde_json = "=1.0.157"

@@ -1,0 +1,9 @@
+note: loudness target -14 LUFS: two-pass EBU R128 measure → gain + true-peak limiter (ceiling -1.5 dBTP)
+note: per-clip equalizers applied by the DSP mixer
+note: duck-under (duckUnder/duckDB) applied by the DSP mixer
+note: audio: 2 clip(s) across 2 audible track(s) decoded via editroom-media and mixed at 48 kHz stereo in Rust DSP
+note: reframe: Vertical 9:16 → 480x854, crop centre (0.5, 0.5) from 1519x854 canvas at offset (520, 0)
+note: re-encode: video h264_videotoolbox, audio aac 192k, 480x854 @ 30 fps, container mp4
+export: 3%
+export: 67%
+export: 99%

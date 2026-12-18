@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::audio::{AUDIO_INPUT_PLACEHOLDER, AudioRenderReport};
 use crate::error::{ExportError, Result};
 use crate::ffmpeg::{self, MediaSummary};
 use crate::plan::{ExportPlan, Strategy};
@@ -56,6 +57,10 @@ pub struct ExportReport {
     /// The output read back with ffprobe; None when the probe itself failed
     /// (the export itself still succeeded).
     pub output: Option<MediaSummary>,
+    /// Loudness measurements and gain/limiter applied when the plan
+    /// rendered its audio through the DSP mixer (`plan_with`); `None` for
+    /// plain `plan` exports.
+    pub audio: Option<AudioRenderReport>,
 }
 
 /// Runs the plan's ffmpeg command, writing to a temporary file in the
@@ -85,7 +90,36 @@ pub fn export(
     let output_abs = std::path::absolute(output).map_err(ExportError::Io)?;
     let temp = temp_output_path(&output_abs);
 
-    let mut command: Vec<String> = plan.command.clone();
+    // Plans from `plan_with` carry a DSP audio render: decode and mix the
+    // clips, normalise loudness, write the interim WAV beside the output
+    // and point the placeholder input at it. `side_guard` removes the WAV
+    // however this function exits.
+    let mut side_guard = SideGuard::default();
+    let mut audio_report: Option<AudioRenderReport> = None;
+    let mut command: Vec<String> = if let Some(audio) = &plan.audio {
+        let wav = side_temp_path(&output_abs);
+        side_guard.paths.push(wav.clone());
+        let (samples, report) = crate::audio::render_audio(audio, cancel)?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ExportError::Cancelled);
+        }
+        crate::audio::write_wav_f32(&wav, &samples, audio.sample_rate, audio.channels)
+            .map_err(ExportError::Io)?;
+        audio_report = Some(report);
+        let wav_text = wav.to_string_lossy().into_owned();
+        plan.command
+            .iter()
+            .map(|arg| {
+                if arg == AUDIO_INPUT_PLACEHOLDER {
+                    wav_text.clone()
+                } else {
+                    arg.clone()
+                }
+            })
+            .collect()
+    } else {
+        plan.command.clone()
+    };
     command.push(temp.to_string_lossy().into_owned());
 
     let started = Instant::now();
@@ -176,10 +210,24 @@ pub fn export(
             stderr,
         });
     }
-    // Success: move the complete file over the destination atomically. The
-    // rename replaces an existing destination in one step, so it can never
-    // be observed half-written.
-    if let Err(error) = std::fs::rename(&temp, &output_abs) {
+    // Success: move the complete file over the destination. On Unix
+    // `rename` replaces an existing destination atomically, so it can never
+    // be observed half-written. On Windows `std::fs::rename` refuses an
+    // existing destination (`AlreadyExists`): fall back to removing it and
+    // renaming — not atomic, and not verified on a Windows machine (see the
+    // audio report's unverified list); a proper Windows build should use
+    // ReplaceFileW.
+    #[cfg(windows)]
+    let renamed = match std::fs::rename(&temp, &output_abs) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            std::fs::remove_file(&output_abs).and_then(|()| std::fs::rename(&temp, &output_abs))
+        }
+        Err(error) => Err(error),
+    };
+    #[cfg(not(windows))]
+    let renamed = std::fs::rename(&temp, &output_abs);
+    if let Err(error) = renamed {
         return Err(ExportError::Io(error));
     }
     guard.temp = None;
@@ -191,6 +239,7 @@ pub fn export(
         command,
         elapsed,
         output: probed,
+        audio: audio_report,
     })
 }
 
@@ -285,6 +334,42 @@ impl Drop for Guard {
         }
         if let Some(temp) = self.temp.take() {
             let _ = std::fs::remove_file(temp);
+        }
+    }
+}
+
+/// Removes the interim files a run created (the rendered audio WAV) however
+/// the export ends.
+#[derive(Default)]
+struct SideGuard {
+    paths: Vec<PathBuf>,
+}
+
+impl Drop for SideGuard {
+    fn drop(&mut self) {
+        for path in self.paths.drain(..) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// A fresh hidden WAV path next to `output` for the rendered audio mix.
+fn side_temp_path(output: &Path) -> PathBuf {
+    use std::sync::atomic::AtomicU64;
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    loop {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".editroom-side-{}-{}-audio.wav",
+            std::process::id(),
+            n
+        ));
+        if !candidate.exists() {
+            return candidate;
         }
     }
 }

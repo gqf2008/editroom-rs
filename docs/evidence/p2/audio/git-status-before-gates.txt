@@ -1,0 +1,5 @@
+# git status --porcelain immediately before the final gates run
+# (HEAD 9dc6169); output between the markers:
+---8<---
+---8<---
+# (empty above = clean tree: no modified or untracked files)
