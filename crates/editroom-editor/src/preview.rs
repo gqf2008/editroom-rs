@@ -15,7 +15,9 @@
 //! One call on a changed revision also pays `Compositor::new` (LUT bake)
 //! once.
 
-use editroom_render::{Compositor, Frame, MediaProvider, render_spec_from_project};
+use editroom_render::{
+    Compositor, Frame, MediaProvider, ReverseBufferConfig, render_spec_from_project,
+};
 
 use crate::Editor;
 use crate::error::EditorError;
@@ -77,6 +79,10 @@ impl PreviewFrame {
 pub(crate) struct PreviewCache {
     revision: u64,
     compositor: Compositor,
+    /// Source-colour probe notes from the revision's build: kept every frame
+    /// instead of being overwritten by the per-frame provider/compositor
+    /// notes.
+    probe_notes: Vec<String>,
     notes: Vec<String>,
 }
 
@@ -107,22 +113,32 @@ impl Editor {
             .as_ref()
             .is_none_or(|cache| cache.revision != revision);
         if stale {
-            let spec = render_spec_from_project(&self.project)?;
+            let mut spec = render_spec_from_project(&self.project)?;
+            let mut notes = Vec::new();
+            if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
+                notes.extend(editroom_render::probe_source_colors(&mut spec, &ffmpeg));
+            }
             let compositor = Compositor::new(spec)?;
             self.preview = Some(PreviewCache {
                 revision,
                 compositor,
-                notes: Vec::new(),
+                probe_notes: notes.clone(),
+                notes,
             });
         }
         let cache = self
             .preview
             .as_mut()
             .expect("the preview cache was just built");
-        let mut provider = MediaProvider::new(None);
+        // Preview is a per-frame path: disable the reversed-clip prefetch
+        // buffer so a reversed clip is not decoded forwards in full (and
+        // spilled) again on every rendered frame; direct per-frame decoding
+        // keeps this path allocation- and spill-free.
+        let mut provider =
+            MediaProvider::with_reverse_config(None, ReverseBufferConfig::disabled());
         let frame = cache.compositor.render_frame(t, &mut provider)?;
-        let mut notes: Vec<String> = cache.compositor.notes().to_vec();
-        for note in provider.notes() {
+        let mut notes: Vec<String> = cache.probe_notes.clone();
+        for note in cache.compositor.notes().iter().chain(provider.notes()) {
             if !notes.contains(note) {
                 notes.push(note.clone());
             }

@@ -180,11 +180,63 @@ pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame {
     out
 }
 
-/// Reframes `src` to a `width × height` output by scaling it to cover the
-/// output and taking an output-sized window around `(center_x, center_y)` in
-/// the scaled canvas (0…1; clamped to the canvas). This is the original
-/// `ExportSettings.reframe` / `CompositionBuilder` crop maths and matches
-/// `editroom_export::Reframe::canvas_and_offset`. Bilinear sampling with edge
+/// The cover canvas and crop window of the original `CompositionBuilder.build`
+/// reframe branch: lay the sequence out on a canvas that keeps the source
+/// aspect ratio and *covers* the output size, then take an output-sized
+/// window around `(center_x, center_y)` (0...1 across/down, clamped). When the
+/// aspects match (within 0.001) the canvas is the output size and the offset
+/// is zero. Returns `(canvas_width, canvas_height, offset_x, offset_y)` in
+/// top-down pixels; `center_*` and the canvas size are clamped to valid
+/// ranges.
+pub fn cover_canvas(
+    src_w: u32,
+    src_h: u32,
+    out_w: u32,
+    out_h: u32,
+    center_x: f64,
+    center_y: f64,
+) -> (u32, u32, u32, u32) {
+    let sw = src_w.max(1) as f64;
+    let sh = src_h.max(1) as f64;
+    let ow = out_w.max(1) as f64;
+    let oh = out_h.max(1) as f64;
+    let pa = sw / sh;
+    let oa = ow / oh;
+    if (pa - oa).abs() <= 0.001 {
+        return (out_w, out_h, 0, 0);
+    }
+    let (cw, ch) = if pa > oa {
+        ((oh * pa).round(), oh)
+    } else {
+        (ow, (ow / pa).round())
+    };
+    let cx = if center_x.is_finite() {
+        center_x.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let cy = if center_y.is_finite() {
+        center_y.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let max_x = (cw - ow).max(0.0);
+    let max_y = (ch - oh).max(0.0);
+    let ox = (cx * cw - ow / 2.0).clamp(0.0, max_x);
+    let oy = (cy * ch - oh / 2.0).clamp(0.0, max_y);
+    (
+        cw.max(ow).max(1.0) as u32,
+        ch.max(oh).max(1.0) as u32,
+        ox.round().clamp(0.0, max_x) as u32,
+        oy.round().clamp(0.0, max_y) as u32,
+    )
+}
+
+/// Reframes `src` to a `width × height` output with the cover-canvas crop
+/// semantics of the original `CompositionBuilder.build` reframe branch (see
+/// [`cover_canvas`]): the frame is laid out on the aspect-preserving canvas
+/// that covers the output, and the output-sized window around
+/// `(center_x, center_y)` is taken from it. Bilinear sampling with edge
 /// clamping; an invalid output size yields an empty frame.
 pub fn reframe_centered(
     src: &Frame,
@@ -207,33 +259,17 @@ pub fn reframe_centered(
     if src.width == 0 || src.height == 0 {
         return out;
     }
-    let sw = src.width as f32;
-    let sh = src.height as f32;
-    let scale = (width as f32 / sw).max(height as f32 / sh);
-    let scaled_w = sw * scale;
-    let scaled_h = sh * scale;
-    let cx = if center_x.is_finite() {
-        center_x.clamp(0.0, 1.0)
-    } else {
-        0.5
-    };
-    let cy = if center_y.is_finite() {
-        center_y.clamp(0.0, 1.0)
-    } else {
-        0.5
-    };
-    let ox =
-        (cx as f32 * scaled_w - width as f32 / 2.0).clamp(0.0, (scaled_w - width as f32).max(0.0));
-    let oy = (cy as f32 * scaled_h - height as f32 / 2.0)
-        .clamp(0.0, (scaled_h - height as f32).max(0.0));
+    let (cw, ch, ox, oy) = cover_canvas(src.width, src.height, width, height, center_x, center_y);
+    let sx_per_canvas = src.width as f64 / cw as f64;
+    let sy_per_canvas = src.height as f64 / ch as f64;
     for y in 0..height {
         for x in 0..width {
-            let sx = (ox + x as f32 + 0.5) / scale;
-            let sy = (oy + y as f32 + 0.5) / scale;
-            if sx < 0.0 || sy < 0.0 || sx >= src.width as f32 || sy >= src.height as f32 {
+            let sx = ((ox + x) as f64 + 0.5) * sx_per_canvas;
+            let sy = ((oy + y) as f64 + 0.5) * sy_per_canvas;
+            if sx < 0.0 || sy < 0.0 || sx >= src.width as f64 || sy >= src.height as f64 {
                 continue;
             }
-            let sample = src.sample_bilinear(sx, sy);
+            let sample = src.sample_bilinear(sx as f32, sy as f32);
             if sample.a <= 0.0 {
                 continue;
             }
@@ -430,6 +466,108 @@ mod tests {
         let f = fit_placement(1920, 1080, 1080, 1920, FitMode::Fill);
         assert!((f.height - 1920.0).abs() < 1e-3);
         assert!(f.left < 0.0, "fill overflows horizontally");
+    }
+
+    #[test]
+    fn cover_canvas_matches_the_original_reframe_maths() {
+        // 16:9 source into 9:16 output: canvas is (round(1920*16/9), 1920) = (3413, 1920).
+        let (cw, ch, ox, oy) = cover_canvas(1920, 1080, 1080, 1920, 0.5, 0.5);
+        assert_eq!((cw, ch), (3413, 1920));
+        assert_eq!((ox, oy), (1167, 0));
+        // Left/right anchors clamp.
+        assert_eq!(cover_canvas(1920, 1080, 1080, 1920, 0.0, 0.5).2, 0);
+        assert_eq!(
+            cover_canvas(1920, 1080, 1080, 1920, 1.0, 0.5).2,
+            3413 - 1080
+        );
+        // 9:16 source into square: canvas (1080, 1920), centred vertically.
+        let (cw, ch, ox, oy) = cover_canvas(1080, 1920, 1080, 1080, 0.5, 0.5);
+        assert_eq!((cw, ch, ox, oy), (1080, 1920, 0, 420));
+        // Same aspect: canvas is the output size, no offset.
+        assert_eq!(
+            cover_canvas(1920, 1080, 1280, 720, 0.2, 0.8),
+            (1280, 720, 0, 0)
+        );
+        // Out-of-range centers clamp.
+        assert_eq!(
+            cover_canvas(1920, 1080, 1080, 1920, 9.0, -9.0).2,
+            3413 - 1080
+        );
+        assert_eq!(cover_canvas(1920, 1080, 1080, 1920, 9.0, -9.0).3, 0);
+    }
+
+    #[test]
+    fn cover_canvas_agrees_with_the_export_crate() {
+        // The export crate mirrors this maths for its plan messages; on the
+        // shapes the app/editor use the two must agree exactly (threshold
+        // 0.001, rounding, clamping).
+        use editroom_export::{Reframe, Shape};
+        let cases: &[(u32, u32, Shape, f64, f64)] = &[
+            (1920, 1080, Shape::Vertical, 0.5, 0.5),
+            (1920, 1080, Shape::Vertical, 0.0, 0.5),
+            (1920, 1080, Shape::Vertical, 1.0, 0.5),
+            (1920, 1080, Shape::Square, 0.5, 0.5),
+            (1920, 1080, Shape::Portrait, 0.25, 0.75),
+            (1080, 1920, Shape::Square, 0.5, 0.5),
+            (
+                1080,
+                1920,
+                Shape::Custom {
+                    width: 16,
+                    height: 9,
+                },
+                0.5,
+                0.5,
+            ),
+            (
+                1920,
+                1080,
+                Shape::Custom {
+                    width: 1000,
+                    height: 777,
+                },
+                0.3,
+                0.6,
+            ),
+            (1920, 1080, Shape::Original, 0.5, 0.5),
+            (1920, 1080, Shape::Vertical, 9.0, -9.0),
+        ];
+        for &(w, h, shape, cx, cy) in cases {
+            let rf = Reframe {
+                shape,
+                height: None,
+                center_x: cx,
+                center_y: cy,
+            };
+            let (rw, rh) = rf.render_size(w, h);
+            let from_export = rf.canvas_and_offset(w, h);
+            let from_render = cover_canvas(w, h, rw, rh, cx, cy);
+            assert_eq!(
+                from_render, from_export,
+                "cover_canvas vs export canvas_and_offset for {w}x{h} -> {rw}x{rh} centre ({cx},{cy})"
+            );
+        }
+    }
+
+    #[test]
+    fn reframe_centered_window_matches_cover_canvas_geometry() {
+        // A 16:9 frame with a blue box in the left quarter; cropping to square
+        // keeps the middle 16x16 of a 64x16? Use a 64x36 frame into 36x36:
+        // canvas = (round(36*64/36)=64, 36): same width, so centre crop x=14..50.
+        let mut src = Frame::filled(64, 36, Rgba::new(1.0, 0.0, 0.0, 1.0));
+        for y in 0..36 {
+            for x in 0..16 {
+                src.set(x, y, Rgba::new(0.0, 0.0, 1.0, 1.0));
+            }
+        }
+        // Centre window x 14..50: includes blue columns 14,15 at its left edge.
+        let out = reframe_centered(&src, 36, 36, 0.5, 0.5);
+        assert_eq!((out.width, out.height), (36, 36));
+        assert!(out.get(0, 10).b > 0.8, "left edge sees the blue box");
+        assert!(out.get(3, 10).r > 0.8, "inside the window is red");
+        // Anchor left: window x 0..36 is entirely blue/red from the start: x<16 blue.
+        let left = reframe_centered(&src, 36, 36, 0.0, 0.5);
+        assert!(left.get(5, 10).b > 0.8 && left.get(20, 10).r > 0.8);
     }
 
     #[test]

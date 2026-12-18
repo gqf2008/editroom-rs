@@ -1918,11 +1918,16 @@ pub(crate) fn new_clip(
  pub fn apply_rgb(&self, rgb: [f32; 3], cube_look: Option<&CubeLut>) -> [f32; 3]
  pub fn apply(self, x: f32) -> f32
  pub fn bake(params: &GradeParams, cube_look: Option<&CubeLut>) -> Option<BakedGrade>
+ pub fn bake(self) -> Option<BakedGrade>
  pub fn blend_channel(self, base: f32, top: f32) -> f32
  pub fn blend_rgb(self, base: [f32; 3], top: [f32; 3]) -> [f32; 3]
+ pub fn build(
  pub fn changes_pixels(&self) -> bool
  pub fn composite_over(&mut self, src: &Frame, opacity: f32, mode: BlendMode)
+ pub fn convert_rgb(self, r: f64, g: f64, b: f64) -> (f64, f64, f64)
+ pub fn crop(&self, x: u32, y: u32, width: u32, height: u32) -> Frame
  pub fn dimension(&self) -> usize
+ pub fn disabled() -> ReverseBufferConfig
  pub fn domain_max(&self) -> [f32; 3]
  pub fn domain_min(&self) -> [f32; 3]
  pub fn drawn(
@@ -1932,29 +1937,39 @@ pub(crate) fn new_clip(
  pub fn extremes(&self, mid: f64) -> (f64, f64)
  pub fn fill(&mut self, color: Rgba)
  pub fn filled(width: u32, height: u32, color: Rgba) -> Frame
+ pub fn frame_at(&mut self, t: f64) -> Option<Frame>
+ pub fn frame_count(&self) -> usize
  pub fn from_bgra(width: u32, height: u32, data: Vec<u8>) -> Option<Frame>
  pub fn from_cube(dimension: usize, values: Vec<f32>) -> Option<BakedGrade>
  pub fn from_key(key: &str) -> Option<BlendMode>
  pub fn from_key(key: &str) -> Option<FadeCurve>
  pub fn from_key(key: &str) -> Option<FitMode>
+ pub fn from_key(key: &str) -> Option<SourceColor>
  pub fn from_key(key: &str) -> Option<TextAlign>
  pub fn from_key(key: &str) -> Option<TransitionKind>
+ pub fn from_metadata(
  pub fn from_u8(r: u8, g: u8, b: u8, a: u8) -> Rgba
  pub fn get(&self, x: u32, y: u32) -> Rgba
  pub fn is_1d(&self) -> bool
  pub fn is_3d(&self) -> bool
+ pub fn is_disabled(&self) -> bool
  pub fn is_empty(&self) -> bool
+ pub fn is_hdr(self) -> bool
+ pub fn is_log(self) -> bool
  pub fn is_media(&self) -> bool
  pub fn is_neutral(&self) -> bool
+ pub fn is_standard(self) -> bool
+ pub fn is_supported(self) -> bool
  pub fn is_webm(self) -> bool
  pub fn key(self) -> &'static str
  pub fn layer(&self, id: &str) -> Option<&RenderLayer>
  pub fn load(path: &Path) -> Result<CubeLut, LutError>
  pub fn media(
+ pub fn memory_bytes(&self) -> usize
  pub fn mirrored(&self, length: f64) -> SpeedRamp
  pub fn needs_layer_image(&self) -> bool
  pub fn new(ffmpeg: Option<PathBuf>) -> MediaProvider
- pub fn new(spec: RenderSpec) -> Result<Compositor>
+ pub fn new(mut spec: RenderSpec) -> Result<Compositor>
  pub fn new(text: impl Into<String>) -> TextSpec
  pub fn new(width: u32, height: u32, fit: FitMode) -> ReframeSpec
  pub fn new(width: u32, height: u32, fps: f64) -> RenderSpec
@@ -1964,9 +1979,11 @@ pub(crate) fn new_clip(
  pub fn parse(text: &str) -> Result<CubeLut, LutError>
  pub fn pixels(&self) -> usize
  pub fn render_frame(&mut self, t: f64, provider: &mut dyn FrameProvider) -> Result<Frame>
+ pub fn reverse_config(&self) -> &ReverseBufferConfig
  pub fn sample_bilinear(&self, x: f32, y: f32) -> Rgba
  pub fn sample(&self, rgb: [f32; 3]) -> [f32; 3]
  pub fn scaled(self, k: f32) -> Rgba
+ pub fn set_reverse_config(&mut self, reverse_config: ReverseBufferConfig)
  pub fn set(&mut self, x: u32, y: u32, color: Rgba)
  pub fn shifted(&self, d: f64) -> SpeedRamp
  pub fn size_for_aspect(src_w: u32, src_h: u32, aspect: &str) -> Option<(u32, u32)>
@@ -1977,19 +1994,28 @@ pub(crate) fn new_clip(
  pub fn span(&self, from: f64, to: f64, mid: f64) -> f64
  pub fn spec(&self) -> &RenderSpec
  pub fn speed_at(&self, s: f64, mid: f64) -> f64
+ pub fn spill_path(&self) -> Option<&Path>
+ pub fn spilled_bytes(&self) -> u64
+ pub fn spilled_frames(&self) -> usize
  pub fn text(id: impl Into<String>, spec: TextSpec, start: f64, duration: f64) -> RenderLayer
  pub fn title(&self) -> Option<&str>
  pub fn to_bgra_u8(self) -> [u8; 4]
  pub fn total_frames(&self) -> u64
  pub fn transparent(width: u32, height: u32) -> Frame
  pub fn try_filled(width: u32, height: u32, color: Rgba) -> Result<Frame, RenderError>
+ pub fn unsupported_reason(self) -> Option<&'static str>
+ pub fn window(&self) -> (f64, f64)
+ pub fn with_external_spill_dir(max_memory_bytes: usize) -> ReverseBufferConfig
+ pub fn with_reverse_config(
  pub(crate) fn get_or_rasterize(
 pub const CAPTION_OUTLINE_WIDTH: f32
+pub const DEFAULT_REVERSE_MEMORY_BYTES: usize
 pub const MAX_1D_SIZE: usize
 pub const MAX_3D_SIZE: usize
 pub const MAX_CUBE_BYTES: u64
 pub const MAX_DIMENSION: u32
 pub const MAX_PIXELS: usize
+pub const MAX_REVERSE_FRAMES: usize
 pub const SUPPORTED_EFFECTS: &[&str]
 pub enum BlendMode
 pub enum Container
@@ -1999,6 +2025,7 @@ pub enum HevcAlphaSupport
 pub enum LayerSource
 pub enum LutError
 pub enum RenderError
+pub enum SourceColor
 pub enum TextAlign
 pub enum TransitionKind
 pub enum WipeDirection
@@ -2021,12 +2048,14 @@ pub fn compare_exported_frame(
 pub fn composite_captions(
 pub fn composite_pixel(base: Rgba, top: Rgba, opacity: f32, mode: BlendMode) -> Rgba
 pub fn container_extension(container: Container) -> &'static str
+pub fn cover_canvas(
 pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<DecodedAlphaFrame>
 pub fn decode_single_frame(
 pub fn export_composed(
 pub fn fade_frame(frame: &Frame, amount: f32, color: Rgba) -> Frame
 pub fn fade_from_black(frame: &Frame, amount: f32) -> Frame
 pub fn fade_to_black(frame: &Frame, amount: f32) -> Frame
+pub fn find_external_spill_dir(preferred: Option<&Path>) -> Option<PathBuf>
 pub fn fit_placement(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32, fit: FitMode) -> Placement
 pub fn frame_diff(a: &Frame, b: &Frame) -> f64
 pub fn frame_time(index: u64, fps: f64) -> f64
@@ -2049,6 +2078,8 @@ pub fn parse_grade(value: Option<&Value>) -> GradeParams
 pub fn parse_text(value: Option<&Value>) -> TextSpec
 pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool
 pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe>
+pub fn probe_source_color(path: &Path, ffmpeg: &Path) -> Result<SourceColor>
+pub fn probe_source_colors(spec: &mut RenderSpec, ffmpeg: &Path) -> Vec<String>
 pub fn reframe_centered(
 pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame
 pub fn render_spec_from_project(project: &Project) -> Result<RenderSpec>
@@ -2073,6 +2104,8 @@ pub mod lut;
 pub mod media;
 pub mod project;
 pub mod reframe;
+pub mod reverse;
+pub mod source_color;
 pub mod source;
 pub mod spec;
 pub mod text;
@@ -2096,6 +2129,8 @@ pub struct ReframeOutput
 pub struct ReframeSpec
 pub struct RenderLayer
 pub struct RenderSpec
+pub struct ReverseBufferConfig
+pub struct ReverseStore
 pub struct Rgba
 pub struct SourceClock
 pub struct SpeedRamp
@@ -2123,6 +2158,8 @@ pub use lut::
 pub use media::
 pub use project::render_spec_from_project;
 pub use reframe::
+pub use reverse::
+pub use source_color::
 pub use source::
 pub use spec::
 pub use text::

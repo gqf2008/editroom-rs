@@ -1,0 +1,100 @@
+== /Volumes/DataExt/tmp/w3-render-evidence-scratch/alpha/hevc_alpha_ayuv.mov
+codec_name=hevc
+codec_tag_string=hvc1
+width=64
+height=64
+pix_fmt=yuv420p
+color_range=tv
+color_space=unknown
+color_transfer=unknown
+color_primaries=unknown
+== /Volumes/DataExt/tmp/w3-render-evidence-scratch/alpha/hevc_alpha_yuv420p.mov
+codec_name=hevc
+codec_tag_string=hvc1
+width=64
+height=64
+pix_fmt=yuv420p
+color_range=tv
+color_space=unknown
+color_transfer=unknown
+color_primaries=unknown
+== /Volumes/DataExt/tmp/w3-render-evidence-scratch/alpha/prores_4444_alpha.mov
+codec_name=prores
+codec_tag_string=ap4h
+width=64
+height=64
+pix_fmt=yuva444p12le
+color_range=tv
+color_space=unknown
+color_transfer=unknown
+color_primaries=unknown
+== /Volumes/DataExt/tmp/w3-render-hdr/applelog.mov
+codec_name=hevc
+codec_tag_string=hvc1
+width=320
+height=180
+pix_fmt=yuv420p10le
+color_range=tv
+color_space=bt2020nc
+color_transfer=bt709
+color_primaries=bt2020
+== /Volumes/DataExt/tmp/w3-render-hdr/hlg.mov
+codec_name=hevc
+codec_tag_string=hvc1
+width=320
+height=180
+pix_fmt=yuv420p10le
+color_range=tv
+color_space=bt2020nc
+color_transfer=arib-std-b67
+color_primaries=bt2020
+== /Volumes/DataExt/tmp/w3-render-hdr/pq.mov
+codec_name=hevc
+codec_tag_string=hvc1
+width=320
+height=180
+pix_fmt=yuv420p10le
+color_range=tv
+color_space=bt2020nc
+color_transfer=smpte2084
+color_primaries=bt2020
+== /Volumes/DataExt/tmp/w3-render-evidence-scratch/hdr/hlg.mp4
+codec_name=hevc
+codec_tag_string=hev1
+width=64
+height=64
+pix_fmt=yuv420p10le
+color_range=tv
+color_space=bt2020nc
+color_transfer=arib-std-b67
+color_primaries=bt2020
+== /Volumes/DataExt/tmp/w3-render-evidence-scratch/hdr/pq.mp4
+codec_name=hevc
+codec_tag_string=hev1
+width=64
+height=64
+pix_fmt=yuv420p10le
+color_range=tv
+color_space=bt2020nc
+color_transfer=smpte2084
+color_primaries=bt2020
+== /Volumes/DataExt/tmp/w3-render-evidence-scratch/hdr/sdr.mp4
+codec_name=hevc
+codec_tag_string=hev1
+width=64
+height=64
+pix_fmt=yuv420p10le
+color_range=tv
+color_space=bt2020nc
+color_transfer=bt709
+color_primaries=bt709
+== docs/evidence/p2/wave3-render/reframe_vertical.mp4
+codec_name=h264
+codec_tag_string=avc1
+width=180
+height=320
+pix_fmt=yuv420p
+color_range=unknown
+color_space=unknown
+color_transfer=unknown
+color_primaries=unknown

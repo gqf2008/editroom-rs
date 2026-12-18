@@ -33,8 +33,9 @@ use crate::error::{RenderError, Result};
 use crate::frame::{Frame, Rgba};
 use crate::lut::CubeLut;
 use crate::project::layer_fit;
-use crate::reframe::{FitMode, fit_placement};
+use crate::reframe::{FitMode, cover_canvas, fit_placement};
 use crate::source::SourceClock;
+use crate::source_color::SourceColor;
 use crate::spec::{LayerSource, RenderLayer, RenderSpec, TransformSpec, validate_render_spec};
 use crate::text::TextCache;
 use crate::transition::{TransitionKind, WipeSpec, interval_progress, wipe_coverage};
@@ -142,15 +143,42 @@ pub struct Compositor {
     grades: HashMap<String, BakedGrade>,
     /// Hue/Saturation + Levels baked into a 32³ cube per media layer.
     adjusts: HashMap<String, BakedGrade>,
+    /// HDR source colour conversion (HLG/PQ → Rec.709) baked per media
+    /// layer.
+    colour: HashMap<String, BakedGrade>,
     masks: MaskCache,
     text_cache: TextCache,
     notes: Vec<String>,
+    /// When the spec requested a reframe: the output window
+    /// `(width, height, offset_x, offset_y)` cropped from the cover canvas
+    /// the compositor lays layers out on (`spec.width * spec.height` then).
+    output_window: Option<(u32, u32, u32, u32)>,
 }
 
 impl Compositor {
     /// Validates the spec and loads the `.cube` look files it names.
-    pub fn new(spec: RenderSpec) -> Result<Compositor> {
+    ///
+    /// With [`RenderSpec::reframe`] set, the spec's layers are laid out on
+    /// the aspect-preserving cover canvas (the original
+    /// `CompositionBuilder.build` reframe branch) and each rendered frame is
+    /// cropped to the requested output window, so the export never resamples
+    /// an already-composed project-resolution frame.
+    pub fn new(mut spec: RenderSpec) -> Result<Compositor> {
         validate_render_spec(&spec)?;
+        let mut output_window = None;
+        if let Some(rf) = spec.reframe.take() {
+            let (cw, ch, ox, oy) = cover_canvas(
+                spec.width,
+                spec.height,
+                rf.width,
+                rf.height,
+                rf.center_x,
+                rf.center_y,
+            );
+            spec.width = cw;
+            spec.height = ch;
+            output_window = Some((rf.width, rf.height, ox, oy));
+        }
         let mut notes = Vec::new();
         for layer in &spec.layers {
             if layer.reversed && layer.source_length.is_none() {
@@ -206,13 +234,35 @@ impl Compositor {
                 adjusts.insert(layer.id.clone(), adjust);
             }
         }
+        // HDR source conversions (HLG/PQ → SDR Rec.709). An unsupported
+        // source colour (Apple Log) is recorded and left unconverted.
+        let mut colour = HashMap::new();
+        for layer in &spec.layers {
+            if !matches!(layer.source, LayerSource::Media { .. }) {
+                continue;
+            }
+            let source = layer.source_color.unwrap_or(SourceColor::Standard);
+            if source == SourceColor::Standard {
+                continue;
+            }
+            if let Some(baked) = source.bake() {
+                colour.insert(layer.id.clone(), baked);
+            } else {
+                let reason = source
+                    .unsupported_reason()
+                    .unwrap_or("source colour conversion is not available");
+                notes.push(format!("{}: {reason}", layer.id));
+            }
+        }
         Ok(Compositor {
             spec,
             grades,
             adjusts,
+            colour,
             masks: MaskCache::new(),
             text_cache: TextCache::default(),
             notes,
+            output_window,
         })
     }
 
@@ -385,7 +435,7 @@ impl Compositor {
                     }
                     let fit = layer_fit(layer, self.spec.fit);
                     let ops = PixelOps {
-                        colour: None,
+                        colour: self.colour.get(&layer.id),
                         grade: self.grades.get(&layer.id),
                         adjust: self.adjusts.get(&layer.id),
                     };
@@ -444,7 +494,18 @@ impl Compositor {
                     );
                     // 4. Grain, then grade and adjust, in the place the clip
                     //    ends up; its shadow last, under what's showing of it.
-                    let placed = finish_placed(placed, layer, t, height, &ops);
+                    //    The source colour conversion already ran in step 1.
+                    let placed = finish_placed(
+                        placed,
+                        layer,
+                        t,
+                        height,
+                        &PixelOps {
+                            colour: None,
+                            grade: ops.grade,
+                            adjust: ops.adjust,
+                        },
+                    );
                     let bounds = placed.alpha_bounds();
                     composite_image(
                         &mut out,
@@ -456,6 +517,9 @@ impl Compositor {
                     );
                 }
             }
+        }
+        if let Some((w, h, ox, oy)) = self.output_window {
+            return Ok(out.crop(ox, oy, w, h));
         }
         Ok(out)
     }
@@ -1598,5 +1662,140 @@ mod tests {
             LayerSource::Solid { color: Rgba::WHITE },
             LayerSource::Solid { .. }
         ));
+    }
+
+    #[test]
+    fn reframe_composes_on_the_cover_canvas_and_crops_the_output_window() {
+        // 64x36 project (16:9) into a 36x36 square: the cover canvas is
+        // 64x36 and the centred window is x 14..50. A solid on the project
+        // canvas lands at canvas scale 1:1 (not scaled down after compose).
+        let source = Frame::filled(64, 36, Rgba::new(1.0, 0.0, 0.0, 1.0));
+        let mut spec = RenderSpec::new(64, 36, 30.0);
+        spec.layers
+            .push(RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0));
+        // A blue solid covering the left 16 columns of the 64-wide canvas.
+        let mut left = RenderLayer::solid("left", Rgba::new(0.0, 0.0, 1.0, 1.0), 0.0, 1.0);
+        left.transform = TransformSpec {
+            x: -0.375,
+            y: 0.0,
+            scale: 0.25,
+            rotation: 0.0,
+            opacity: 1.0,
+        };
+        spec.layers.push(left);
+        spec.reframe = Some(crate::spec::ReframeOutput {
+            width: 36,
+            height: 36,
+            center_x: 0.5,
+            center_y: 0.5,
+        });
+        let mut comp = Compositor::new(spec).expect("compositor");
+        assert_eq!(
+            (comp.spec().width, comp.spec().height),
+            (64, 36),
+            "cover canvas"
+        );
+        let mut provider = |_layer: &RenderLayer, _t: f64| Some(source.clone());
+        let frame = comp.render_frame(0.5, &mut provider).expect("frame");
+        assert_eq!((frame.width, frame.height), (36, 36), "cropped output size");
+        // Window x 14..50: canvas columns 14,15 (blue box 0..16) show blue
+        // at output x 0..2; further right is the red source.
+        assert!(
+            close(frame.get(0, 18).b, 1.0),
+            "left edge blue: {:?}",
+            frame.get(0, 18)
+        );
+        assert!(
+            close(frame.get(4, 18).r, 1.0),
+            "rest is red: {:?}",
+            frame.get(4, 18)
+        );
+        // A solid alone also works with no provider.
+        let mut spec2 = RenderSpec::new(64, 36, 30.0);
+        spec2.layers.push(RenderLayer::solid(
+            "s",
+            Rgba::new(0.0, 1.0, 0.0, 1.0),
+            0.0,
+            1.0,
+        ));
+        spec2.reframe = Some(crate::spec::ReframeOutput {
+            width: 36,
+            height: 36,
+            center_x: 0.5,
+            center_y: 0.5,
+        });
+        let mut comp2 = Compositor::new(spec2).expect("compositor");
+        let f2 = comp2.render_frame(0.5, &mut NoFrames).expect("frame");
+        assert_eq!((f2.width, f2.height), (36, 36));
+        assert!(close(f2.get(18, 18).g, 1.0));
+    }
+
+    #[test]
+    fn reframe_canvas_and_output_size_are_validated() {
+        let mut spec = RenderSpec::new(64, 36, 30.0);
+        spec.duration = 1.0;
+        spec.layers
+            .push(RenderLayer::solid("s", Rgba::WHITE, 0.0, 1.0));
+        spec.reframe = Some(crate::spec::ReframeOutput {
+            width: 36,
+            height: 36,
+            center_x: f64::NAN,
+            center_y: 0.5,
+        });
+        assert!(matches!(
+            Compositor::new(spec.clone()),
+            Err(RenderError::InvalidSpec(_))
+        ));
+        spec.reframe = Some(crate::spec::ReframeOutput {
+            width: 0,
+            height: 36,
+            center_x: 0.5,
+            center_y: 0.5,
+        });
+        assert!(matches!(
+            Compositor::new(spec),
+            Err(RenderError::InvalidSpec(_))
+        ));
+    }
+
+    #[test]
+    fn hdr_source_colour_converts_before_grade_and_apple_log_records_a_note() {
+        // Same mid-grey frame: HLG is tone-mapped, standard is untouched.
+        let grey = Frame::filled(4, 4, Rgba::new(0.5, 0.5, 0.5, 1.0));
+        let mut provider = |_layer: &RenderLayer, _t: f64| Some(grey.clone());
+        let mut render = |color: crate::source_color::SourceColor| {
+            let mut spec = RenderSpec::new(4, 4, 30.0);
+            let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
+            layer.source_color = Some(color);
+            spec.layers.push(layer);
+            let mut comp = Compositor::new(spec).expect("comp");
+            let frame = comp.render_frame(0.1, &mut provider).expect("frame");
+            (frame.get(1, 1), comp.notes().to_vec())
+        };
+        let (standard, _) = render(crate::source_color::SourceColor::Standard);
+        assert!(close(standard.r, 0.5), "standard unchanged: {standard:?}");
+        let (hlg, _) = render(crate::source_color::SourceColor::Hlg);
+        let expected = crate::source_color::SourceColor::Hlg.convert_rgb(0.5, 0.5, 0.5);
+        assert!(
+            (f64::from(hlg.r) - expected.0).abs() < 0.02
+                && (f64::from(hlg.g) - expected.1).abs() < 0.02,
+            "HLG grey converted: {hlg:?} vs {expected:?}"
+        );
+        assert!((hlg.r - standard.r).abs() > 0.05, "HLG differs from raw");
+        let (pq, _) = render(crate::source_color::SourceColor::Pq);
+        let expected_pq = crate::source_color::SourceColor::Pq.convert_rgb(0.5, 0.5, 0.5);
+        assert!(
+            (f64::from(pq.r) - expected_pq.0).abs() < 0.02,
+            "PQ grey converted: {pq:?} vs {expected_pq:?}"
+        );
+        // Apple Log: unchanged pixels and a note explaining the pass-through.
+        let (log, notes) = render(crate::source_color::SourceColor::AppleLog);
+        assert!(close(log.r, 0.5), "Apple Log passes through: {log:?}");
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("Apple Log") && n.contains("not supported")),
+            "note recorded: {notes:?}"
+        );
     }
 }

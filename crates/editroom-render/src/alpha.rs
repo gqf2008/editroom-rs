@@ -44,10 +44,17 @@ pub struct DecodedAlphaFrame {
     pub note: Option<String>,
 }
 
-/// Whether this FFmpeg build appears able to decode HEVC-with-alpha.
+/// What this FFmpeg build's decoder list says about HEVC-with-alpha. The
+/// `-decoders` list has no alpha column: FFmpeg 8.1's native `hevc` decoder
+/// outputs `yuva420p` for an HEVC-with-alpha stream (encoded with an alpha
+/// plane, e.g. `hevc_videotoolbox -pix_fmt ayuv`), but its name contains no
+/// "alpha". So `Unknown` is the honest answer for a plain `hevc` decoder;
+/// [`decode_frame_with_probe`] inspects the decoded alpha samples and is
+/// authoritative.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HevcAlphaSupport {
     Supported,
+    Unknown { reason: String },
     Unsupported { reason: String },
 }
 
@@ -187,19 +194,19 @@ pub fn hevc_alpha_capability(ffmpeg: &Path) -> HevcAlphaSupport {
             reason: "this ffmpeg has no HEVC decoder".into(),
         };
     }
-    // FFmpeg's native `hevc` decoder does not expose Apple's alpha layer
-    // (verified by decoding a VideoToolbox HEVC-with-alpha clip in the test
-    // suite: alpha was 255 everywhere). A decoder explicitly naming alpha
-    // support is the only affirmative signal this build can offer.
-    let affirmative = names
+    // A decoder explicitly naming alpha is an affirmative signal; a plain
+    // `hevc` decoder is not a negative one (FFmpeg 8.1 decodes HEVC with an
+    // alpha plane to yuva420p, see the module docs). Only the decoded alpha
+    // samples can decide.
+    if names
         .iter()
-        .any(|n| n.to_ascii_lowercase().contains("alpha"));
-    if affirmative {
+        .any(|n| n.to_ascii_lowercase().contains("alpha"))
+    {
         HevcAlphaSupport::Supported
     } else {
-        HevcAlphaSupport::Unsupported {
+        HevcAlphaSupport::Unknown {
             reason: format!(
-                "this ffmpeg's HEVC decoder(s) [{}] expose no alpha-channel output; Apple HEVC-with-alpha decodes opaque (fallback: composited as opaque)",
+                "this ffmpeg's HEVC decoder list [{}] does not report alpha output; the decoded frames' alpha channel decides",
                 names.join(", ")
             ),
         }
@@ -284,13 +291,15 @@ pub(crate) fn decode_frame_with_probe(
                     "HEVC decoder advertises alpha, but this frame's alpha channel was fully opaque"
                         .to_string()
                 }
-                Some(HevcAlphaSupport::Unsupported { reason }) => reason.clone(),
+                Some(HevcAlphaSupport::Unknown { reason })
+                | Some(HevcAlphaSupport::Unsupported { reason }) => reason.clone(),
                 None => match hevc_alpha_capability(ffmpeg) {
                     HevcAlphaSupport::Supported => {
                         "HEVC decoder advertises alpha, but this frame's alpha channel was fully opaque"
                             .to_string()
                     }
-                    HevcAlphaSupport::Unsupported { reason } => reason,
+                    HevcAlphaSupport::Unknown { reason }
+                    | HevcAlphaSupport::Unsupported { reason } => reason,
                 },
             };
             note = Some(format!(
@@ -424,15 +433,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn hevc_alpha_uses_it_when_ffmpeg_decodes_alpha_otherwise_records_opaque_fallback() {
-        let ffmpeg = require_ffmpeg();
-        let dir = fixture_dir("hevc");
-        let file = dir.join("alpha_hevc.mov");
-        // Apple HEVC with alpha via VideoToolbox (macOS). If the encoder is
-        // not available, make an opaque HEVC clip and exercise the same
-        // fallback path.
-        let alpha_status = Command::new(&ffmpeg)
+    /// Encodes a 64x64 50%-red alpha clip with `hevc_videotoolbox`.
+    /// With `-pix_fmt ayuv` (alpha plane kept) FFmpeg 8.1's native HEVC
+    /// decoder outputs yuva420p and decodes the real alpha; `-pix_fmt
+    /// yuv420p` drops the alpha at encode time and yields an opaque stream.
+    fn encode_hevc_fixture(ffmpeg: &Path, file: &Path, pix_fmt: &str) -> bool {
+        Command::new(ffmpeg)
             .args([
                 "-hide_banner",
                 "-loglevel",
@@ -441,21 +447,72 @@ mod tests {
                 "-f",
                 "lavfi",
                 "-i",
-                "color=c=red@0.5:s=64x64:d=0.4:r=10,format=rgba",
+                "color=c=red@0.5:s=64x64:d=0.5:r=10,format=rgba",
                 "-c:v",
                 "hevc_videotoolbox",
                 "-alpha_quality",
                 "0.75",
                 "-pix_fmt",
-                "yuv420p",
+                pix_fmt,
                 "-tag:v",
                 "hvc1",
             ])
-            .arg(&file)
+            .arg(file)
             .status()
-            .expect("run ffmpeg hevc encode");
-        let has_alpha_fixture = alpha_status.success();
-        if !has_alpha_fixture {
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    #[test]
+    fn hevc_alpha_with_alpha_plane_decodes_and_composites_with_real_transparency() {
+        let ffmpeg = require_ffmpeg();
+        let dir = fixture_dir("hevc-alpha-usable");
+        let file = dir.join("alpha_hevc_ayuv.mov");
+        let encoded = encode_hevc_fixture(&ffmpeg, &file, "ayuv");
+        if !encoded {
+            eprintln!(
+                "hevc_videotoolbox cannot encode an alpha plane on this ffmpeg; ProRes 4444 is the fallback path (prores_4444_alpha_decodes_and_composites_with_real_transparency)"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let probe = probe_alpha(&file, &ffmpeg).expect("probe hevc alpha");
+        assert_eq!(probe.codec, "hevc");
+        let decoded = decode_frame_with_alpha(&file, 0.0, &ffmpeg).expect("decode hevc alpha");
+        assert!(
+            decoded.alpha_used,
+            "FFmpeg's HEVC decoder outputs the alpha plane as yuva420p: {decoded:?}"
+        );
+        let centre = decoded.frame.get(32, 32);
+        assert!((centre.a - 0.5).abs() < 0.1, "HEVC alpha ~50%: {centre:?}");
+        assert!(centre.r > 0.9 && centre.b < 0.1, "red overlay: {centre:?}");
+        assert!(
+            decoded
+                .note
+                .as_deref()
+                .is_some_and(|n| n.contains("HEVC alpha decoded")),
+            "note says alpha was used: {:?}",
+            decoded.note
+        );
+        // Composite over opaque blue: 50% red over blue -> purple.
+        let mut base = Frame::filled(64, 64, Rgba::new(0.0, 0.0, 1.0, 1.0));
+        base.composite_over(&decoded.frame, 1.0, BlendMode::Normal);
+        let out = base.get(32, 32);
+        assert!(
+            (out.r - 0.5).abs() < 0.15 && (out.b - 0.5).abs() < 0.15,
+            "50% red HEVC overlay over blue blends to purple: {out:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hevc_alpha_without_an_alpha_plane_records_the_opaque_fallback() {
+        let ffmpeg = require_ffmpeg();
+        let dir = fixture_dir("hevc-opaque");
+        let file = dir.join("opaque_hevc.mov");
+        let encoded = encode_hevc_fixture(&ffmpeg, &file, "yuv420p");
+        if !encoded {
+            // No VideoToolbox encoder: fall back to any HEVC encoder if present.
             let status = Command::new(&ffmpeg)
                 .args([
                     "-hide_banner",
@@ -478,42 +535,87 @@ mod tests {
                 .expect("run ffmpeg opaque hevc encode");
             assert!(
                 status.success(),
-                "no HEVC encoder (hevc_videotoolbox/libx265) available: ffmpeg prerequisite for this test"
+                "no HEVC encoder available: ffmpeg prerequisite for this test"
             );
         }
         let capability = hevc_alpha_capability(&ffmpeg);
+        assert!(
+            !matches!(capability, HevcAlphaSupport::Supported),
+            "a plain hevc decoder is Unknown, not Supported: {capability:?}"
+        );
         let decoded = decode_frame_with_alpha(&file, 0.0, &ffmpeg).expect("decode hevc");
         let centre = decoded.frame.get(32, 32);
-        if decoded.alpha_used {
-            // A future FFmpeg build decoded the alpha channel: it must be
-            // visibly translucent, and compositing uses it.
-            assert!(
-                centre.a < 0.9,
-                "alpha_used requires real transparency: {centre:?}"
-            );
-            let mut base = Frame::filled(64, 64, Rgba::new(0.0, 0.0, 1.0, 1.0));
-            base.composite_over(&decoded.frame, 1.0, BlendMode::Normal);
-            let out = base.get(32, 32);
-            assert!(out.b > 0.1, "alpha composite shows base through: {out:?}");
-        } else {
-            // Fallback documented: the frame is opaque and the note records
-            // why, matching the capability check.
-            assert_eq!(centre.a, 1.0, "fallback frame is opaque");
-            let note = decoded.note.clone().expect("fallback note recorded");
-            assert!(
-                note.contains("HEVC alpha not supported") || note.contains("opaque"),
-                "note explains fallback: {note}"
-            );
-            assert!(
-                matches!(capability, HevcAlphaSupport::Unsupported { .. }),
-                "capability matches fallback: {capability:?}"
-            );
-            if has_alpha_fixture {
-                eprintln!(
-                    "HEVC alpha fixture decoded opaque on this ffmpeg; fallback note: {note}"
-                );
-            }
+        assert!(!decoded.alpha_used, "no alpha plane: opaque fallback");
+        assert_eq!(centre.a, 1.0, "fallback frame is opaque");
+        let note = decoded.note.clone().expect("fallback note recorded");
+        assert!(
+            note.contains("HEVC alpha not supported") && note.contains("opaque"),
+            "note explains fallback: {note}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hevc_alpha_overlay_composites_and_exports_with_the_alpha_kept() {
+        let ffmpeg = require_ffmpeg();
+        let dir = fixture_dir("hevc-export");
+        let file = dir.join("alpha_hevc_ayuv.mov");
+        if !encode_hevc_fixture(&ffmpeg, &file, "ayuv") {
+            eprintln!("hevc_videotoolbox alpha unavailable; skipping HEVC-alpha export test");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
         }
+        use crate::compositor::Compositor;
+        use crate::media::MediaProvider;
+        use crate::spec::{ExportOptions, RenderLayer, RenderSpec};
+        let mut spec = RenderSpec::new(64, 64, 10.0);
+        spec.duration = 0.3;
+        spec.layers.push(RenderLayer::solid(
+            "base",
+            Rgba::new(0.0, 0.0, 1.0, 1.0),
+            0.0,
+            0.3,
+        ));
+        spec.layers.push(RenderLayer::media(
+            "overlay",
+            file.to_string_lossy().into_owned(),
+            0.0,
+            0.3,
+        ));
+        let mut comp = Compositor::new(spec.clone()).expect("comp");
+        let mut provider = MediaProvider::new(Some(ffmpeg.clone()));
+        let frame = comp.render_frame(0.0, &mut provider).expect("frame");
+        let p = frame.get(32, 32);
+        assert!(
+            (p.r - 0.5).abs() < 0.15 && (p.b - 0.5).abs() < 0.15,
+            "50% red HEVC overlay over blue blends: {p:?}"
+        );
+        assert!(
+            !provider.notes().iter().any(|n| n.contains("opaque")),
+            "no opaque fallback note: {:?}",
+            provider.notes()
+        );
+        // Export the composed frame and read it back: the blend (not opaque
+        // red) is in the file.
+        let out = dir.join("hevc_alpha_export.mp4");
+        let options = ExportOptions {
+            ffmpeg: Some(ffmpeg.clone()),
+            ..ExportOptions::default()
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let report = crate::export::export_composed(
+            &spec,
+            &mut provider,
+            &out,
+            &options,
+            &mut |_| {},
+            &cancel,
+        )
+        .expect("export");
+        assert_eq!(report.frames, 3);
+        let diff = crate::export::compare_exported_frame(&ffmpeg, &out, 64, 64, 0.0, &frame)
+            .expect("compare");
+        assert!(diff < 12.0, "exported alpha composite diff: {diff:.3}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

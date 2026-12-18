@@ -8,6 +8,13 @@
 //! a subprocess (one per frame, noted as a limitation in REPORT.md).
 //! Fallbacks (for example HEVC alpha on an FFmpeg decoder without alpha
 //! output) are recorded in [`MediaProvider::notes`], never silently ignored.
+//!
+//! Reversed clips of ordinary (non-alpha) video use the bounded prefetch
+//! buffer in [`crate::reverse`] unless its config is disabled (zero memory
+//! budget): the store is built once per layer, not per frame. All HEVC
+//! streams (which may carry Apple's alpha plane that `VideoDecoder` does not
+//! expose) and all alpha-format layers stay on the per-frame pipe/decoder
+//! path.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,10 +28,18 @@ use crate::alpha::{
 use crate::compositor::FrameProvider;
 use crate::error::RenderError;
 use crate::frame::Frame;
+use crate::reverse::{ReverseBufferConfig, ReverseStore};
+use crate::source::SourceClock;
 use crate::spec::{LayerSource, RenderLayer};
 
 enum Slot {
     Video(Box<VideoDecoder>),
+    /// A reversed layer's prefetched frames (decoded once, forwards); a
+    /// lookup outside the buffered window falls back to a direct decoder.
+    Reversed {
+        store: ReverseStore,
+        fallback: Option<Box<VideoDecoder>>,
+    },
     /// FFmpeg pipe decode with the stream probe cached once per layer;
     /// `hevc_support` is the one-time `ffmpeg -decoders` check.
     Pipe {
@@ -44,6 +59,11 @@ pub struct MediaProvider {
     ffmpeg: Option<PathBuf>,
     slots: HashMap<String, Slot>,
     notes: Vec<String>,
+    reverse_config: ReverseBufferConfig,
+    /// How many times a reversed-clip prefetch store was built (attempted)
+    /// by this provider. Zero when the reverse config is disabled; one per
+    /// reversed layer otherwise (diagnostics/tests).
+    reverse_builds: u64,
 }
 
 impl MediaProvider {
@@ -54,7 +74,34 @@ impl MediaProvider {
             ffmpeg,
             slots: HashMap::new(),
             notes: Vec::new(),
+            reverse_config: ReverseBufferConfig::default(),
+            reverse_builds: 0,
         }
+    }
+
+    /// Same as [`MediaProvider::new`] with a reversed-clip buffer config
+    /// (memory budget and optional external spill directory).
+    pub fn with_reverse_config(
+        ffmpeg: Option<PathBuf>,
+        reverse_config: ReverseBufferConfig,
+    ) -> MediaProvider {
+        MediaProvider {
+            ffmpeg,
+            slots: HashMap::new(),
+            notes: Vec::new(),
+            reverse_config,
+            reverse_builds: 0,
+        }
+    }
+
+    /// Sets the reversed-clip buffer config (memory budget / spill dir).
+    pub fn set_reverse_config(&mut self, reverse_config: ReverseBufferConfig) {
+        self.reverse_config = reverse_config;
+    }
+
+    /// The active reversed-clip buffer config.
+    pub fn reverse_config(&self) -> &ReverseBufferConfig {
+        &self.reverse_config
     }
 
     /// Fallback / capability notes recorded while decoding (e.g. HEVC alpha
@@ -94,7 +141,7 @@ impl MediaProvider {
         }
     }
 
-    fn ensure_slot(&mut self, key: &str, path: &str) {
+    fn ensure_slot(&mut self, layer: &RenderLayer, key: &str, path: &str) {
         if self.slots.contains_key(key) {
             return;
         }
@@ -127,6 +174,51 @@ impl MediaProvider {
                 }
             }
         }
+        // Reversed clips: decode the needed source window once, forwards,
+        // into the bounded buffer instead of seeking backwards per frame.
+        // A disabled config (zero budget) skips the store entirely — the
+        // per-frame preview paths must not decode the whole clip or spill.
+        if layer.reversed
+            && let Some(length) = layer.source_length
+            && !self.reverse_config.is_disabled()
+        {
+            let window = reverse_window(layer, length);
+            self.reverse_builds += 1;
+            match ReverseStore::build(Path::new(path), window, &self.reverse_config) {
+                Ok(store) => {
+                    if store.spilled_frames() > 0 {
+                        let note = format!(
+                            "{key}: reverse buffer spilled {} of {} frames ({} bytes) to {}",
+                            store.spilled_frames(),
+                            store.frame_count(),
+                            store.spilled_bytes(),
+                            store
+                                .spill_path()
+                                .and_then(|p| p.parent())
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_else(|| "?".into())
+                        );
+                        eprintln!("editroom-render: {note}");
+                        self.record_note(note);
+                    }
+                    self.slots.insert(
+                        key.to_string(),
+                        Slot::Reversed {
+                            store,
+                            fallback: None,
+                        },
+                    );
+                    return;
+                }
+                Err(error) => {
+                    let note = format!(
+                        "{key}: reverse buffer unavailable ({error}); falling back to per-frame backward seek"
+                    );
+                    eprintln!("editroom-render: {note}");
+                    self.record_note(note);
+                }
+            }
+        }
         match VideoDecoder::open(Path::new(path), VideoBackend::Software) {
             Ok(decoder) => {
                 self.slots
@@ -154,6 +246,29 @@ impl MediaProvider {
     }
 }
 
+/// The source-time window a reversed layer needs from its file: the
+/// mirrored forward range of the clip plus a 1 s pad for transition
+/// lead-in/out, clamped to the file length.
+fn reverse_window(layer: &RenderLayer, length: f64) -> (f64, f64) {
+    let clock = SourceClock {
+        start: layer.start,
+        source_start: layer.source_start,
+        speed: layer.speed,
+        ramp: layer.ramp,
+        freeze: layer.freeze,
+        reversed: false,
+        source_length: None,
+    };
+    let f0 = clock.source_time(layer.start);
+    let f1 = clock.source_time(layer.end());
+    let (a, b) = if f0 <= f1 { (f0, f1) } else { (f1, f0) };
+    let pad = 1.0;
+    (
+        (length - b - pad).max(0.0),
+        (length - a + pad).min(length.max(0.0)),
+    )
+}
+
 impl FrameProvider for MediaProvider {
     fn frame_at(&mut self, layer: &RenderLayer, source_time: f64) -> Option<Frame> {
         let LayerSource::Media { path } = &layer.source else {
@@ -168,7 +283,7 @@ impl FrameProvider for MediaProvider {
         }
         let key = layer.id.clone();
         let path = path.clone();
-        self.ensure_slot(&key, &path);
+        self.ensure_slot(layer, &key, &path);
         let mut slot = self.slots.remove(&key)?;
         let result = match &mut slot {
             Slot::Video(decoder) => {
@@ -181,6 +296,41 @@ impl FrameProvider for MediaProvider {
                             "{key}: decode at {source_time:.3}s failed: {error}"
                         ));
                         None
+                    }
+                }
+            }
+            Slot::Reversed { store, fallback } => {
+                if let Some(frame) = store.frame_at(source_time) {
+                    Some(frame)
+                } else {
+                    // Outside the prefetched window (e.g. a transition's
+                    // lead-in/out): decode that frame directly.
+                    if fallback.is_none() {
+                        match VideoDecoder::open(Path::new(&path), VideoBackend::Software) {
+                            Ok(decoder) => *fallback = Some(Box::new(decoder)),
+                            Err(error) => {
+                                self.record_note(format!(
+                                    "{key}: reverse fallback decoder failed: {error}"
+                                ));
+                                self.slots.insert(key, slot);
+                                return None;
+                            }
+                        }
+                    }
+                    let time =
+                        Duration::try_from_secs_f64(source_time.max(0.0)).unwrap_or(Duration::ZERO);
+                    match fallback
+                        .as_mut()
+                        .expect("fallback decoder opened above")
+                        .frame_at(time)
+                    {
+                        Ok(bgra) => Frame::from_bgra(bgra.width, bgra.height, bgra.data),
+                        Err(error) => {
+                            self.record_note(format!(
+                                "{key}: reverse fallback decode at {source_time:.3}s failed: {error}"
+                            ));
+                            None
+                        }
                     }
                 }
             }
@@ -280,6 +430,81 @@ mod tests {
     }
 
     #[test]
+    fn reversed_layer_uses_the_prefetch_buffer_and_records_overflow_fallback() {
+        use std::process::Command;
+        let Some(ffmpeg) = editroom_export::locate_ffmpeg() else {
+            panic!("ffmpeg required for the reversed media test");
+        };
+        let dir =
+            std::env::temp_dir().join(format!("editroom-reverse-provider-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("step.mp4");
+        let status = Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=64x64:r=10:d=2.0,geq=lum='min(235,N*12)':cb=128:cr=128",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&clip)
+            .status()
+            .expect("encode fixture");
+        assert!(status.success(), "fixture encode failed");
+        let mut layer = RenderLayer::media("rev", clip.to_string_lossy().into_owned(), 0.0, 1.0);
+        layer.reversed = true;
+        layer.source_length = Some(2.0);
+
+        // Buffered path: mirrored source times (2.0 - forward) give frames in
+        // reverse order, the later timeline time showing the brighter source.
+        let mut provider = MediaProvider::with_reverse_config(
+            Some(ffmpeg.clone()),
+            ReverseBufferConfig {
+                max_memory_bytes: 64 * 1024 * 1024,
+                spill_dir: None,
+            },
+        );
+        let first = provider.frame_at(&layer, 1.9).expect("late mirrored frame");
+        let later = provider
+            .frame_at(&layer, 0.1)
+            .expect("early mirrored frame");
+        assert!(
+            first.get(10, 10).r > later.get(10, 10).r + 0.3,
+            "reversed time 1.9 -> source 0.1 (dark), reversed 0.1 -> source 1.9 (bright): {:?} vs {:?}",
+            first.get(10, 10),
+            later.get(10, 10)
+        );
+
+        // Over-budget without a spill dir: note recorded, direct backward
+        // seek still returns the same picture.
+        let mut small = MediaProvider::with_reverse_config(
+            Some(ffmpeg),
+            ReverseBufferConfig {
+                max_memory_bytes: 64 * 64 * 4,
+                spill_dir: None,
+            },
+        );
+        let frame = small.frame_at(&layer, 1.9).expect("fallback frame");
+        assert!(frame.get(10, 10).r > 0.3);
+        assert!(
+            small
+                .notes()
+                .iter()
+                .any(|n| n.contains("reverse buffer unavailable")),
+            "overflow note recorded: {:?}",
+            small.notes()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn notes_are_deduplicated_and_capped() {
         let mut provider = MediaProvider::new(None);
         for _ in 0..5 {
@@ -301,5 +526,129 @@ mod tests {
                 .any(|n| n.starts_with("notes truncated")),
             "truncation marker present"
         );
+    }
+
+    fn make_step_clip(ffmpeg: &Path, path: &Path, seconds: f64, step: u32) {
+        use std::process::Command;
+        let filter = format!(
+            "color=c=black:s=64x64:r=10:d={seconds},geq=lum='min(235,N*{step})':cb=128:cr=128"
+        );
+        let status = Command::new(ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                &filter,
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(path)
+            .status()
+            .expect("run ffmpeg");
+        assert!(status.success(), "fixture encode failed");
+    }
+
+    #[test]
+    fn reversed_provider_builds_the_buffer_once_and_disabled_config_never_builds() {
+        let ffmpeg = editroom_export::locate_ffmpeg().expect("ffmpeg required");
+        let dir =
+            std::env::temp_dir().join(format!("editroom-reverse-once-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("step.mp4");
+        make_step_clip(&ffmpeg, &clip, 2.0, 12);
+        let mut layer = RenderLayer::media("rev", clip.to_string_lossy().into_owned(), 0.0, 1.0);
+        layer.reversed = true;
+        layer.source_length = Some(2.0);
+
+        // Repeated frame requests reuse the one store built on the first
+        // call: no per-frame forward decode.
+        let mut provider = MediaProvider::with_reverse_config(
+            Some(ffmpeg.clone()),
+            ReverseBufferConfig {
+                max_memory_bytes: 64 * 1024 * 1024,
+                spill_dir: None,
+            },
+        );
+        let _ = provider.frame_at(&layer, 1.9).expect("first frame");
+        let _ = provider.frame_at(&layer, 0.1).expect("second frame");
+        let _ = provider.frame_at(&layer, 1.5).expect("third frame");
+        assert_eq!(provider.reverse_builds, 1, "store built once across calls");
+
+        // Disabled config (zero budget): preview-style providers never build
+        // a store and never create a spill file.
+        let spill_dir = dir.join("spill");
+        std::fs::create_dir_all(&spill_dir).expect("spill dir");
+        let mut preview = MediaProvider::with_reverse_config(
+            Some(ffmpeg),
+            ReverseBufferConfig {
+                max_memory_bytes: 0,
+                spill_dir: Some(spill_dir.clone()),
+            },
+        );
+        let first = preview.frame_at(&layer, 1.9).expect("direct frame 1");
+        let second = preview.frame_at(&layer, 1.9).expect("direct frame 2");
+        assert_eq!(first.data, second.data);
+        assert_eq!(preview.reverse_builds, 0, "disabled config builds no store");
+        assert!(
+            std::fs::read_dir(&spill_dir)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(true),
+            "no spill file written by the disabled config"
+        );
+        assert!(
+            !preview.notes().iter().any(|n| n.contains("reverse buffer")),
+            "disabled config records no reverse-buffer note: {:?}",
+            preview.notes()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reversed_outside_the_window_uses_the_fallback_decoder_for_the_exact_frame() {
+        let ffmpeg = editroom_export::locate_ffmpeg().expect("ffmpeg required");
+        let dir =
+            std::env::temp_dir().join(format!("editroom-reverse-fallback-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("ramp.mp4");
+        make_step_clip(&ffmpeg, &clip, 4.0, 5);
+        // 4 s clip, 1 s reversed layer from source 0..1 -> mirrored window
+        // [4-1-1, 4+1] clamped = [2.0, 4.0]. A 1.5 s transition tail asks
+        // for mirrored source time 4 - 2.5 = 1.5, outside the window.
+        let mut layer = RenderLayer::media("rev", clip.to_string_lossy().into_owned(), 0.0, 1.0);
+        layer.reversed = true;
+        layer.source_length = Some(4.0);
+        let mut provider = MediaProvider::with_reverse_config(
+            Some(ffmpeg.clone()),
+            ReverseBufferConfig {
+                max_memory_bytes: 64 * 1024 * 1024,
+                spill_dir: None,
+            },
+        );
+        // Inside the window: served by the buffer.
+        let buffered = provider.frame_at(&layer, 3.0).expect("buffered frame");
+        // Outside the window (more than the 1 s pad): must not clamp to the
+        // window's first frame; the fallback decodes source time 1.5.
+        let fallback = provider.frame_at(&layer, 1.5).expect("fallback frame");
+        let mut direct = VideoDecoder::open(&clip, VideoBackend::Software).expect("direct open");
+        let expected = direct
+            .frame_at(Duration::from_secs_f64(1.5))
+            .expect("direct decode");
+        assert_eq!(
+            fallback.data, expected.data,
+            "out-of-window lookup decodes the exact frame via fallback"
+        );
+        assert!(
+            fallback.get(10, 10).r < buffered.get(10, 10).r - 0.1,
+            "fallback frame (1.5 s) is darker than the buffered 3.0 s frame: {:?} vs {:?}",
+            fallback.get(10, 10),
+            buffered.get(10, 10)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
