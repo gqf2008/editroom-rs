@@ -4,8 +4,9 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use common::{case_dir, fixtures};
+use common::{case_dir, fixtures, wait_for_jobs};
 use editroom_editor::{Editor, EditorError, is_project_file};
 use editroom_project::Project;
 
@@ -302,4 +303,83 @@ fn a_failed_save_does_not_stamp_the_in_memory_project() {
     assert_eq!(editor.project_path(), None);
     assert_eq!(editor.title(), "Untitled");
     std::fs::set_permissions(&dir, mode).expect("writable again");
+}
+
+#[test]
+fn missing_assets_finds_lost_media_and_relink_restores_it_as_one_step() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("relink");
+    let media = dir.join("media");
+    let clip = copy_into(&fixtures.clip1, &media, "clip1.mp4");
+    let mut editor = Editor::empty();
+    let added = editor.import(std::slice::from_ref(&clip)).added;
+    let asset_id = added[0];
+    editor
+        .append_to_timeline(&added, Default::default())
+        .expect("clips");
+    assert!(editor.missing_assets().is_empty());
+    wait_for_jobs(&mut editor, Duration::from_secs(120));
+    assert!(editor.library()[0].thumb.is_some(), "a poster was cached");
+
+    std::fs::remove_file(&clip).expect("the media goes away");
+    assert_eq!(editor.missing_assets(), vec![asset_id]);
+    let before = editor.project().clone();
+    let revision = editor.revision();
+    let steps = editor.history().labels().count();
+
+    let moved_dir = dir.join("moved");
+    std::fs::create_dir_all(&moved_dir).expect("moved dir");
+    let moved = copy_into(&fixtures.clip3, &moved_dir, "clip1-elsewhere.mp4");
+    editor.relink(asset_id, &moved).expect("relink");
+    assert!(editor.missing_assets().is_empty());
+    let asset = editor.project().asset(asset_id).expect("asset");
+    assert_eq!(
+        Path::new(&asset.path),
+        std::path::absolute(&moved).expect("absolute").as_path()
+    );
+    assert_eq!(asset.name, "clip1", "the library item keeps its name");
+    assert!((asset.duration - 6.0).abs() < 0.1, "duration re-probed");
+    assert!(asset.relative_path.is_none(), "stamped again on save");
+    assert_eq!(editor.history().labels().count(), steps + 1);
+    assert_eq!(editor.history().labels().last(), Some("Relink"));
+    assert_eq!(editor.revision(), revision + 1);
+    assert!(
+        editor.library()[0].thumb.is_none(),
+        "the poster of the old path was invalidated"
+    );
+
+    assert!(editor.undo(), "relink is one undo step");
+    assert!(*editor.project() == before);
+    assert_eq!(editor.missing_assets(), vec![asset_id]);
+    assert_eq!(editor.history().labels().count(), steps);
+}
+
+#[test]
+fn relink_refuses_a_wrong_kind_or_unreadable_file_without_changing_anything() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("relink-bad");
+    let clip = copy_into(&fixtures.clip1, &dir.join("media"), "clip1.mp4");
+    let voice = copy_into(&fixtures.voice, &dir.join("media"), "voice.wav");
+    let mut editor = Editor::empty();
+    let added = editor.import(std::slice::from_ref(&clip)).added;
+    let asset_id = added[0];
+    let before = editor.project().clone();
+    let revision = editor.revision();
+    let steps = editor.history().labels().count();
+
+    let error = editor.relink(asset_id, &voice).unwrap_err();
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
+    let error = editor
+        .relink(asset_id, Path::new("/nonexistent/editroom-rs/nope.mp4"))
+        .unwrap_err();
+    assert!(matches!(error, EditorError::Media(_)), "{error}");
+    assert!(*editor.project() == before);
+    assert_eq!(editor.revision(), revision);
+    assert_eq!(editor.history().labels().count(), steps);
 }

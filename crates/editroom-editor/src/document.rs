@@ -47,6 +47,7 @@ const LABEL_SET_OUT: &str = "Set Out";
 const LABEL_CLEAR_OUT: &str = "Clear Out";
 const LABEL_CLEAR_IN_OUT: &str = "Clear In and Out";
 const LABEL_GAIN: &str = "Set Gain";
+const LABEL_RELINK: &str = "Relink";
 
 /// Which end of a clip a trim moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +231,63 @@ impl Editor {
         let id = asset.id;
         self.project.assets.push(asset);
         Ok(id)
+    }
+
+    /// Library items whose file is gone (original `EditorModel.missingAssets`):
+    /// the clip the asset plays stays on the timeline but has nothing to
+    /// decode until [`Editor::relink`] points it at a file again.
+    pub fn missing_assets(&self) -> Vec<AssetId> {
+        self.project
+            .assets
+            .iter()
+            .filter(|asset| !Path::new(asset.url()).exists())
+            .map(|asset| asset.id)
+            .collect()
+    }
+
+    /// Points a library item at a new file, keeping its id and its name and
+    /// refreshing the probed metadata (original `EditorModel.relink(_:to:)`).
+    /// The new file must hold the same kind of media as the old one; probing
+    /// failure or a kind mismatch changes nothing. One undo step labelled
+    /// `Relink`; cached posters, filmstrips and waveforms made from the old
+    /// path are dropped.
+    pub fn relink(&mut self, asset: AssetId, path: &Path) -> Result<(), EditorError> {
+        let old_kind = self
+            .project
+            .asset(asset)
+            .ok_or(EditorError::Edit(EditError::AssetNotFound(asset)))?
+            .kind;
+        let absolute = std::path::absolute(path)?;
+        let fresh = probe_asset(&absolute)?;
+        if fresh.kind != old_kind {
+            return Err(EditorError::Unsupported(format!(
+                "cannot relink a {old_kind:?} asset to {} ({:?})",
+                absolute.display(),
+                fresh.kind
+            )));
+        }
+        let path_text = absolute.to_string_lossy().into_owned();
+        self.edit(LABEL_RELINK, |project| {
+            let index = project
+                .assets
+                .iter()
+                .position(|item| item.id == asset)
+                .ok_or(EditorError::Edit(EditError::AssetNotFound(asset)))?;
+            let item = &mut project.assets[index];
+            item.path = path_text;
+            item.relative_path = None;
+            item.playable_path = None;
+            item.kind = fresh.kind;
+            item.duration = fresh.duration;
+            item.width = fresh.width;
+            item.height = fresh.height;
+            item.fps = fresh.fps;
+            item.has_audio = fresh.has_audio;
+            item.bookmark = None;
+            Ok(())
+        })?;
+        self.visuals.invalidate_asset(asset);
+        Ok(())
     }
 
     // ---- Timeline

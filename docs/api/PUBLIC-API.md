@@ -35,6 +35,7 @@
  pub fn is_playing(&self) -> bool
  pub fn last_job_error(&self) -> Option<&JobError>
  pub fn library(&self) -> Vec<LibraryItem<'_>>
+ pub fn missing_assets(&self) -> Vec<AssetId>
  pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError>
  pub fn new(video_track: usize, audio_track: usize) -> TimelineTarget
  pub fn open(path: &Path) -> Result<Editor, EditorError>
@@ -50,6 +51,7 @@
  pub fn project_path(&self) -> Option<&Path>
  pub fn project(&self) -> &Project
  pub fn redo(&mut self) -> bool
+ pub fn relink(&mut self, asset: AssetId, path: &Path) -> Result<(), EditorError>
  pub fn request_filmstrip(&mut self, clip: ClipId, max_frames: usize, height: u32)
  pub fn request_frame(&mut self, t: f64)
  pub fn request_thumbnail(&mut self, asset: AssetId, max_width: u32)
@@ -81,6 +83,7 @@
  pub fn x(&self, t: f64) -> f64
  pub(crate) fn forget_where(&mut self, keep: impl Fn(&JobKey) -> bool)
  pub(crate) fn from_frames(frames: Vec<BgraFrame>, max_frames: usize, height: u32) -> Filmstrip
+ pub(crate) fn invalidate_asset(&mut self, asset: AssetId)
  pub(crate) fn new() -> Visuals
  pub(crate) fn shutdown(&mut self, deadline: Instant)
  pub(crate) fn shutdown(&self, deadline: Instant)

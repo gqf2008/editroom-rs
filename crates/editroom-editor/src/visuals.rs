@@ -244,6 +244,23 @@ impl Visuals {
     pub(crate) fn shutdown(&mut self, deadline: Instant) {
         self.pool.shutdown(deadline);
     }
+
+    /// Drops everything cached or requested for `asset` after it was
+    /// relinked: results keyed by the old path can no longer be shown.
+    pub(crate) fn invalidate_asset(&mut self, asset: AssetId) {
+        self.thumbs.remove(&asset);
+        self.filmstrips.retain(|_, (span, _)| span.asset != asset);
+        self.waveforms.retain(|_, (span, _)| span.asset != asset);
+        let uses_asset = |key: &JobKey, request: &Request| match key {
+            JobKey::Thumbnail(id) => *id == asset,
+            JobKey::Filmstrip(_) | JobKey::Waveform(_) => {
+                matches!(&request.subject, Subject::Clip(span) if span.asset == asset)
+            }
+        };
+        self.pending
+            .retain(|key, (_, request)| !uses_asset(key, request));
+        self.failed.retain(|key, request| !uses_asset(key, request));
+    }
 }
 
 fn secs(seconds: f64) -> Duration {
