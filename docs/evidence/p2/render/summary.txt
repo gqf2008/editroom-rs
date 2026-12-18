@@ -1,0 +1,13 @@
+encoder: h264_videotoolbox
+export_ms: 9554.2
+bytes: 107116
+frames: 72
+duration_s: 2.400
+width: 640
+height: 360
+fps: 30
+media_notes: (none)
+mean_abs_diff: 1.8202
+threshold: 12.0
+pass: yes
+reframe_9x16_from_1920x1080: Some(Some((1080, 1920)))

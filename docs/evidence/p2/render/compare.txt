@@ -1,0 +1,13 @@
+direct compositor frame vs exported mp4 frame
+output: docs/evidence/p2/render/composed_export.mp4
+frames: 72 at 30 fps (640x360)
+frame index: 33 (PTS 1.1000s, direct t=1.1001s)
+mean_abs_diff_per_channel_0_255: 1.8202
+threshold: 12.0
+pass: yes
+
+pixel samples (direct -> exported), BGRA 0..255:
+  (160,100): direct [181, 121, 229, 255] -> exported [183, 120, 231, 255]
+  (320,180): direct [79, 188, 214, 255] -> exported [79, 187, 215, 255]
+  (480,90): direct [51, 137, 244, 255] -> exported [50, 138, 247, 255]
+  (300,320): direct [240, 89, 163, 255] -> exported [241, 86, 166, 255]

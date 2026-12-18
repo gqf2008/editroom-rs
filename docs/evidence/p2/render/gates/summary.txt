@@ -1,0 +1,14 @@
+editroom-render gate summary
+date: 2026-12-18 14:08:52 +0800
+base HEAD: d55b3ff
+code commit: 0648d87 (tree gated; evidence files added in the following commit)
+machine: Apple M4, macOS 27.2.1, rustc 1.100.0, ffmpeg 8.1
+cargo jobs: 2
+
+fmt            cargo fmt --all -- --check                                  exit=0
+clippy         cargo clippy --workspace --all-targets -j 2 -- -D warnings  exit=0
+test           cargo test --workspace -j 2                                 exit=0
+smoke          CARGO_JOBS=2 scripts/smoke.sh                               exit=0
+api-snapshot   scripts/api-snapshot.sh --check                             exit=0
+dup-ledger     python3 scripts/dup-ledger.py --check                       exit=0
+dup-selftest   python3 scripts/dup-ledger.py --selftest                    exit=0
