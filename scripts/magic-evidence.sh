@@ -96,8 +96,15 @@ run_step() { # run_step <name> <command...> <expect: zero|any>
   local stderr="$work/$name.stderr"
   {
     echo "## $name"
+    # Plain quoting rather than `printf %q`: bash 3.2's %q splits multibyte
+    # characters into raw and escaped bytes, which makes the log invalid UTF-8.
     printf '$'
-    printf ' %q' "${cmd[@]}"
+    for a in "${cmd[@]}"; do
+      case "$a" in
+        *" "*) printf " '%s'" "$a" ;;
+        *) printf ' %s' "$a" ;;
+      esac
+    done
     printf '\n'
   } >> "$log"
   "${cmd[@]}" > "$stdout" 2> "$stderr"
@@ -347,8 +354,10 @@ lines.append("- **未在 Linux/Windows 上运行**：只在 macOS 验证。")
 lines.append("")
 Path(report_path).write_text("\n".join(lines) + "\n")
 PY
-cp "$log" "$log.copy" 2>/dev/null || true
-rm -f "$log.copy"
+if [ ! -s "$report" ]; then
+  show "REPORT.md was not written"
+  FAILED=1
+fi
 
 if [ "$FAILED" -ne 0 ]; then
   show "MAGIC EVIDENCE FAILED"

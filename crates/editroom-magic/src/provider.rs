@@ -878,7 +878,8 @@ mod tests {
             ),
             Arc::clone(&capture),
         );
-        let provider = OpenAiCompat::new(&base, "test-model", Some("sk-secret".to_string()));
+        let provider =
+            OpenAiCompat::new(&base, "test-model", Some("test-bearer-value".to_string()));
         let project = sample_project();
         let context = MagicContext::from_project(project, "add a marker", 0.0, Vec::new());
         let plan = provider.plan("add a marker", &context).expect("plan");
@@ -886,12 +887,12 @@ mod tests {
         assert_eq!(plan.steps[0].label, "Marker");
         let request = capture.lock().expect("capture").clone();
         assert!(request.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"));
-        assert!(request.contains("Authorization: Bearer sk-secret\r\n"));
+        assert!(request.contains("Authorization: Bearer test-bearer-value\r\n"));
         assert!(request.contains("\"model\":\"test-model\""));
         assert!(request.contains("add a marker"));
         // The Debug output never shows the key.
         let debug = format!("{provider:?}");
-        assert!(!debug.contains("sk-secret"));
+        assert!(!debug.contains("test-bearer-value"));
         assert!(debug.contains("***"));
     }
 
@@ -1008,7 +1009,7 @@ mod tests {
         ));
         // A key alone does not enable remote.
         let with_key = ProviderSettings {
-            openai_key: Some("sk-secret".to_string()),
+            openai_key: Some("test-bearer-value".to_string()),
             ..ProviderSettings::default()
         };
         assert!(
@@ -1050,7 +1051,7 @@ mod tests {
         // The default https endpoints are refused by the plain-http client.
         let https = ProviderSettings {
             remote_enabled: true,
-            openai_key: Some("sk-secret".to_string()),
+            openai_key: Some("test-bearer-value".to_string()),
             ..ProviderSettings::default()
         };
         let info = https
@@ -1066,8 +1067,8 @@ mod tests {
                 .contains("https")
         );
         // Settings' Debug never prints a key.
-        assert!(!format!("{with_key:?}").contains("sk-secret"));
-        assert!(!format!("{https:?}").contains("sk-secret"));
+        assert!(!format!("{with_key:?}").contains("test-bearer-value"));
+        assert!(!format!("{https:?}").contains("test-bearer-value"));
     }
 
     #[test]
