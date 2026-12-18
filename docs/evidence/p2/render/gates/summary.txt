@@ -1,14 +1,14 @@
-editroom-render gate summary
-date: 2026-12-18 14:08:52 +0800
-base HEAD: d55b3ff
-code commit: 0648d87 (tree gated; evidence files added in the following commit)
-machine: Apple M4, macOS 27.2.1, rustc 1.100.0, ffmpeg 8.1
-cargo jobs: 2
-
-fmt            cargo fmt --all -- --check                                  exit=0
-clippy         cargo clippy --workspace --all-targets -j 2 -- -D warnings  exit=0
-test           cargo test --workspace -j 2                                 exit=0
-smoke          CARGO_JOBS=2 scripts/smoke.sh                               exit=0
-api-snapshot   scripts/api-snapshot.sh --check                             exit=0
-dup-ledger     python3 scripts/dup-ledger.py --check                       exit=0
-dup-selftest   python3 scripts/dup-ledger.py --selftest                    exit=0
+gates @ 2026-12-18 14:28:23 +0800 · HEAD 4eb3662 · uncommitted files: 18 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/video-render-76d8fefd
+build            exit=0  1109s  cargo build --workspace -j 2
+test             exit=0  126s  cargo test --workspace -j 2
+clippy           exit=0    4s  cargo clippy --workspace --all-targets -j 2 -- -D warnings
+fmt              exit=0    1s  cargo fmt --all -- --check
+build-evidence   exit=0  447s  cargo build -p editroom-app --features evidence -j 2
+clippy-evidence  exit=0   34s  cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings
+api-snapshot     exit=0    1s  scripts/api-snapshot.sh --check
+dup-ledger       exit=0    0s  python3 scripts/dup-ledger.py --check
+dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
+smoke            exit=0   16s  scripts/smoke.sh
+summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
+GATES GREEN

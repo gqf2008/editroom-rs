@@ -1,0 +1,7 @@
+    Checking ttf-parser v0.25.1
+    Checking gpui v0.3.0
+    Checking gpui_platform_apple v0.3.0
+    Checking gpui_platform_macos v0.3.0
+    Checking gpui_platform v0.3.0
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/video-render/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 33.65s

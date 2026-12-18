@@ -1,0 +1,7 @@
+   Compiling ttf-parser v0.25.1
+   Compiling gpui v0.3.0
+   Compiling gpui_platform_apple v0.3.0
+   Compiling gpui_platform_macos v0.3.0
+   Compiling gpui_platform v0.3.0
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/video-render/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 7m 27s
