@@ -1,0 +1,125 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/degraded-missing",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 170832,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "coast.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+      "tags": {
+        "outcome": "skipped",
+        "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist"
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "whisper model file not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin"
+      }
+    },
+    {
+      "bytes": 526612,
+      "duration_s": 16.454188,
+      "metadata_keywords": [
+        "pcm_s16le",
+        "wav"
+      ],
+      "name": "speech_en.wav",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+      "tags": {
+        "outcome": "skipped",
+        "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist"
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "whisper model file not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin"
+      }
+    }
+  ],
+  "label": "degraded-missing",
+  "search": {
+    "degraded": true,
+    "queries": [
+      {
+        "degraded": true,
+        "query": "coast",
+        "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist",
+        "results": [
+          {
+            "degraded": true,
+            "filename_match": true,
+            "metadata_match": false,
+            "name": "coast.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+            "score": 30.0,
+            "sources": [
+              "filename"
+            ],
+            "tag_matches": [],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": false,
+        "searched_transcript": true
+      },
+      {
+        "degraded": true,
+        "query": "speech",
+        "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist",
+        "results": [
+          {
+            "degraded": true,
+            "filename_match": true,
+            "metadata_match": false,
+            "name": "speech_en.wav",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+            "score": 30.0,
+            "sources": [
+              "filename"
+            ],
+            "tag_matches": [],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": false,
+        "searched_transcript": true
+      }
+    ],
+    "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist",
+    "tagger_status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist"
+    }
+  },
+  "started": "2026-12-18T14:05:11Z",
+  "tagger": {
+    "backend": "None",
+    "status": {
+      "available": false,
+      "provider": "external-cmd-tagger",
+      "reason": "the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist"
+    }
+  },
+  "whisper": {
+    "flavor": "whisper-cpp",
+    "language": "en",
+    "model": "/Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin",
+    "program": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+    "status": {
+      "available": false,
+      "provider": "whisper-cli",
+      "reason": "whisper model file not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin"
+    }
+  }
+}

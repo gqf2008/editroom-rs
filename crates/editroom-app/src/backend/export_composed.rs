@@ -34,7 +34,7 @@ use editroom_export::{
 };
 use editroom_project::{ClipKind, FadeCurve, MediaKind, Project, TrackKind};
 use editroom_render::{
-    Container as RenderContainer, ExportOptions as RenderExportOptions, FitMode, MediaProvider,
+    Container as RenderContainer, ExportOptions as RenderExportOptions, MediaProvider,
     export_composed, render_spec_from_project,
 };
 
@@ -291,15 +291,20 @@ fn run_export(
     // Output size from the shape options.
     let (out_w, out_h) = output_size(&project, &request);
     let mut spec = render_spec_from_project(&project).map_err(|e| e.to_string())?;
-    let aspect_changed = {
-        let pa = f64::from(project.width.max(1)) / f64::from(project.height.max(1));
-        let oa = f64::from(out_w) / f64::from(out_h);
-        (oa - pa).abs() > 0.01
-    };
-    spec.width = out_w;
-    spec.height = out_h;
-    if aspect_changed {
-        spec.fit = FitMode::Fill;
+    // Reframing is the compositor's cover-canvas crop (the original
+    // CompositionBuilder geometry): keep the project-sized spec and ask for
+    // the output window, rather than swapping the canvas and filling. The app
+    // ExportRequest carries no crop-centre field, so the centre is (0.5, 0.5);
+    // a crop-centre control / preview overlay in the app export sheet is
+    // tracked in docs/issues/README.md.
+    spec.reframe = Some(editroom_render::ReframeOutput {
+        width: out_w,
+        height: out_h,
+        center_x: 0.5,
+        center_y: 0.5,
+    });
+    for note in editroom_render::probe_source_colors(&mut spec, &ffmpeg) {
+        eprintln!("editroom-app: export source colour: {note}");
     }
 
     let output = state.output.clone();
@@ -338,7 +343,12 @@ fn run_export(
         overwrite: true,
         protected_paths: protected,
     };
-    let mut provider = MediaProvider::new(Some(ffmpeg.clone()));
+    let mut provider = MediaProvider::with_reverse_config(
+        Some(ffmpeg.clone()),
+        editroom_render::ReverseBufferConfig::with_external_spill_dir(
+            editroom_render::DEFAULT_REVERSE_MEMORY_BYTES,
+        ),
+    );
     let mut on_progress = |p: editroom_render::ExportProgress| {
         if p.total_frames > 0 {
             let milli = ((p.frame as f64 / p.total_frames as f64) * 700.0) as u32;

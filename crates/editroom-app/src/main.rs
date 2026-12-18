@@ -10,6 +10,10 @@
 //!   with no window and no event loop (`cli::run_headless`).
 
 #![forbid(unsafe_code)]
+// The E2E state snapshot builds one nested serde_json::json! literal per
+// session (settings, inspector, magic, library, tabs); the default macro
+// recursion limit is too shallow for the expanded JSON tree.
+#![recursion_limit = "256"]
 
 mod actions;
 mod backend;
@@ -26,6 +30,7 @@ mod library;
 mod panels;
 mod preview;
 mod script;
+mod settings_ui;
 mod state;
 mod theme;
 mod timeline;

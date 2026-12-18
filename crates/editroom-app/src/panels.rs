@@ -24,7 +24,7 @@ pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Worksp
     let body: gpui::AnyElement = match ui.panel {
         Panel::Search => search_panel(view, ui, cx).into_any_element(),
         Panel::Magic => magic_panel(view, ui, cx).into_any_element(),
-        Panel::Settings => settings_panel(cx).into_any_element(),
+        Panel::Settings => settings_panel(ui, cx).into_any_element(),
         Panel::Mcp => mcp_panel(cx).into_any_element(),
         Panel::None => div().into_any_element(),
     };
@@ -72,7 +72,7 @@ pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Worksp
                                 .on_click(action_listener(cx, UiAction::TogglePanel(ui.panel))),
                         ),
                 )
-                .child(body),
+                .child(div().flex_1().min_h_0().flex().flex_col().child(body)),
         )
 }
 
@@ -277,32 +277,119 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
         )
         .child(label("PROVIDERS"));
     let _ = ui;
-    for (index, (name, available, status)) in m.providers.iter().enumerate() {
-        // Provider rows are status only: the local rule planner is the only
-        // planner the app calls (remote providers stay off unless configured;
-        // selecting a row here would not change planning, so there is no
-        // click handler and unavailable rows are dimmed).
+    {
+        use editroom_settings::{Settings, keys};
+        let snap = Settings::current().snapshot();
+        let base = snap.string(keys::magic::BASE_URL);
+        let model = snap.string(keys::magic::MODEL);
+        panel = panel.child(text_line(
+            &format!(
+                "Settings (hot reload): remoteEnabled={} · allowInsecureHttp={}",
+                snap.bool(keys::magic::REMOTE_ENABLED),
+                snap.bool(keys::magic::ALLOW_INSECURE_HTTP),
+            ),
+            true,
+        ));
+        panel = panel.child(text_line(
+            &format!(
+                "baseUrl={} · model={} — edit them in the Settings panel",
+                if base.is_empty() {
+                    "(official defaults)"
+                } else {
+                    base.as_str()
+                },
+                if model.is_empty() {
+                    "(provider default)"
+                } else {
+                    model.as_str()
+                },
+            ),
+            true,
+        ));
+    }
+    for (index, provider) in m.providers.iter().enumerate() {
+        let mut header = format!(
+            "{} {} [{}] {}",
+            if provider.available { "●" } else { "○" },
+            provider.name,
+            if provider.remote {
+                "remote"
+            } else {
+                "local rules"
+            },
+            if provider.available { "ready" } else { "off" },
+        );
+        if provider.requires_key {
+            header.push_str(" · key: env only");
+        }
+        let row = div()
+            .id(SharedString::from(format!("magic-provider-{index}")))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .when(!provider.available, |row| row.opacity(0.7))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(rgb(if provider.available {
+                                theme::DARK.text
+                            } else {
+                                theme::DARK.text_dim
+                            }))
+                            .truncate()
+                            .child(SharedString::from(header)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(9.0))
+                            .text_color(rgb(theme::DARK.text_faint))
+                            .child(SharedString::from(provider.status.clone())),
+                    ),
+            )
+            .child(
+                div().flex_none().child(
+                    div()
+                        .id(SharedString::from(format!("magic-check-{index}")))
+                        .h(px(22.0))
+                        .px(px(10.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::DARK.button))
+                        .text_size(px(10.0))
+                        .text_color(rgb(theme::DARK.text))
+                        .flex()
+                        .items_center()
+                        .child("Check")
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::MagicCheckProvider(provider.name.clone()),
+                        )),
+                ),
+            );
+        panel = panel.child(row);
+    }
+    if let Some(name) = &m.provider_checking {
+        panel = panel.child(text_line(&format!("Checking {name}…"), true));
+    }
+    if let Some((name, ok, message)) = &m.provider_check {
         panel = panel.child(
             div()
-                .id(SharedString::from(format!("magic-provider-{index}")))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .when(!*available, |row| row.opacity(0.5))
-                .child(text_line(
-                    &format!(
-                        "{} {} {} — {}",
-                        if *available { "●" } else { "○" },
-                        name,
-                        if *available { "ready" } else { "off" },
-                        status.as_str()
-                    ),
-                    !*available,
-                )),
+                .text_size(px(10.5))
+                .text_color(rgb(if *ok { theme::DARK.text } else { theme::ALERT }))
+                .child(SharedString::from(format!(
+                    "Check {name}: {} — {message}",
+                    if *ok { "ok" } else { "error" }
+                ))),
         );
     }
     panel = panel.child(text_line(
-        "Privacy: the local rule planner is deterministic and offline; remote OpenAI-compatible / Anthropic providers are OFF unless configured with your own endpoint/key in the environment (no key is stored here, and the app never calls a paid service on its own).",
+        "Privacy: the local rule planner is deterministic and offline; remote OpenAI-compatible / Anthropic providers stay OFF unless magic.remoteEnabled is on in the settings file and a key is set in the environment (OPENAI_API_KEY / ANTHROPIC_API_KEY; never stored here or printed). Check validates configuration and, for a local endpoint only, probes its TCP port — it never calls a paid service.",
         true,
     ));
     if m.planned && !m.lines.is_empty() {
@@ -333,36 +420,237 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
     panel
 }
 
-fn settings_panel(cx: &mut Context<Workspace>) -> gpui::Div {
-    let mut panel = div()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(label("KEYBOARD SHORTCUTS (shared command table)"));
-    for spec in editroom_editor::commands::commands() {
-        if spec.shortcuts.is_empty() {
-            continue;
+fn settings_metric_canvas(
+    metrics: std::sync::Arc<std::sync::Mutex<(f32, f32)>>,
+    which: usize,
+) -> impl IntoElement {
+    crate::widgets::canvas_of(move |bounds, _window, _cx| {
+        if let Ok(mut guard) = metrics.lock() {
+            let height = f32::from(bounds.size.height);
+            if which == 0 {
+                guard.0 = height;
+            } else {
+                guard.1 = height;
+            }
         }
-        panel = panel.child(text_line(
-            &format!("{} — {}", spec.title, spec.shortcuts.join(", ")),
+    })
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
+    use editroom_settings::{Settings, keys};
+    let snapshot = Settings::current().snapshot();
+    // The card is a fixed height at most: the file header stays visible and
+    // the key list (plus credentials/privacy) scrolls inside the remaining
+    // space, clamped to the real content height.
+    let mut panel = div().flex().flex_col().gap(px(6.0)).flex_1().min_h_0();
+    panel = panel
+        .child(label("SETTINGS FILE (hot reload)"))
+        .child(text_line(&format!("File: {}", snapshot.path.display()), true))
+        .child(text_line(
+            &format!(
+                "Status: {} · stamp {} · origin: file = settings.json, default = built-in default · {} key(s)",
+                crate::settings_ui::status_label(snapshot.status),
+                snapshot.stamp.value(),
+                keys::all().len()
+            ),
+            true,
+        ));
+    if let Some(error) = &snapshot.error {
+        panel = panel.child(
+            div()
+                .text_size(px(10.5))
+                .text_color(rgb(theme::ALERT))
+                .child(SharedString::from(format!("Settings error: {error}"))),
+        );
+    }
+    // Every key of the table, grouped by area: bool keys are switches,
+    // string/number keys are text fields committed with Enter (or Save).
+    let mut list = div().flex().flex_col().gap(px(4.0)).relative();
+    let mut area = "";
+    for key in keys::all() {
+        let key_area = crate::settings_ui::area_label(key.name);
+        if key_area != area {
+            area = key_area;
+            list = list.child(
+                div()
+                    .pt(px(4.0))
+                    .text_size(px(9.5))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::DARK.text_faint))
+                    .child(SharedString::from(area)),
+            );
+        }
+        let value = snapshot.get(key.name);
+        let origin = crate::settings_ui::origin_label(snapshot.origin(key.name));
+        let editing = ui
+            .settings_edit
+            .as_ref()
+            .filter(|edit| edit.key == key.name && ui.text_focus == TextFocus::SettingsEdit);
+        let control: gpui::AnyElement = if key.kind == editroom_settings::Kind::Bool {
+            let on = value.as_bool().unwrap_or(false);
+            div()
+                .id(SharedString::from(format!("setting-toggle-{}", key.name)))
+                .h(px(22.0))
+                .px(px(10.0))
+                .rounded(px(6.0))
+                .bg(rgb(if on {
+                    theme::DARK.accent
+                } else {
+                    theme::DARK.button
+                }))
+                .text_size(px(10.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::DARK.text))
+                .flex()
+                .items_center()
+                .child(SharedString::from(if on { "ON" } else { "OFF" }))
+                .on_click(action_listener(cx, UiAction::SettingToggle(key.name)))
+                .into_any_element()
+        } else {
+            let shown = match editing {
+                Some(edit) => format!("{}|", edit.text),
+                None => {
+                    let text = crate::settings_ui::value_text(&value);
+                    if text.is_empty() {
+                        "(empty — click to edit)".to_string()
+                    } else {
+                        text
+                    }
+                }
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("setting-field-{}", key.name)))
+                        .h(px(22.0))
+                        .w(px(220.0))
+                        .px(px(7.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::DARK.field))
+                        .border_1()
+                        .border_color(if editing.is_some() {
+                            rgb(theme::DARK.accent)
+                        } else {
+                            theme::ink(theme::DARK.stroke_alpha)
+                        })
+                        .flex()
+                        .items_center()
+                        .text_size(px(10.5))
+                        .text_color(rgb(theme::DARK.text))
+                        .truncate()
+                        .child(SharedString::from(shown))
+                        .on_click(action_listener(cx, UiAction::SettingFocus(key.name))),
+                )
+                .when(editing.is_some(), |row| {
+                    row.child(
+                        div()
+                            .id(SharedString::from(format!("setting-save-{}", key.name)))
+                            .h(px(22.0))
+                            .px(px(8.0))
+                            .rounded(px(6.0))
+                            .bg(rgb(theme::DARK.button))
+                            .text_size(px(10.0))
+                            .text_color(rgb(theme::DARK.text))
+                            .flex()
+                            .items_center()
+                            .child("Save")
+                            .on_click(action_listener(cx, UiAction::SettingCommit)),
+                    )
+                })
+                .into_any_element()
+        };
+        list = list.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .w(px(170.0))
+                                .text_size(px(10.5))
+                                .text_color(rgb(theme::DARK.text))
+                                .truncate()
+                                .child(SharedString::from(key.name)),
+                        )
+                        .child(control)
+                        .child(
+                            div()
+                                .text_size(px(9.5))
+                                .text_color(rgb(theme::DARK.text_faint))
+                                .child(SharedString::from(format!("[{origin}]"))),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("setting-reset-{}", key.name)))
+                                .h(px(20.0))
+                                .px(px(6.0))
+                                .rounded(px(5.0))
+                                .bg(rgb(theme::DARK.button))
+                                .text_size(px(9.0))
+                                .text_color(rgb(theme::DARK.text_dim))
+                                .flex()
+                                .items_center()
+                                .child("Reset")
+                                .on_click(action_listener(cx, UiAction::SettingReset(key.name))),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(9.0))
+                        .text_color(rgb(theme::DARK.text_faint))
+                        .truncate()
+                        .child(SharedString::from(key.doc)),
+                ),
+        );
+    }
+    list = list.child(label(
+        "CREDENTIALS (environment variables — only checked for presence; never shown or stored)",
+    ));
+    for (name, set) in crate::settings_ui::credential_status() {
+        list = list.child(text_line(
+            &format!(
+                "{name}: {}",
+                if set {
+                    "provided via environment variable (value hidden)"
+                } else {
+                    "not set in the environment"
+                }
+            ),
             true,
         ));
     }
-    panel = panel
-        .child(label("APPEARANCE"))
-        .child(text_line("Theme: Editroom Dark (the only theme shipped in this build).", true))
+    list = list
         .child(label("PRIVACY"))
         .child(text_line(
-            "Media stays on this machine: decoding, grading, export and search are local. Transcription/ tagging only run a CLI you install yourself (nothing is bundled); Magic defaults to the offline rule planner and remote providers stay off unless configured by you. No telemetry and no network calls.",
+            "Every switch above is read from the settings file on each use (hot reload): editing the file outside the app takes effect without a restart. Credentials (API keys) stay in environment variables and are never written here or printed. No telemetry.",
             true,
         ))
-        .child(label("TERMINAL / PATHS"))
-        .child(text_line(
-            "Project files are plain .room JSON; exports are written atomically (temp file renamed on success). Logs go to stderr; stdout stays clean.",
-            true,
-        ))
-        .child(button("Close", "settings-close", UiAction::TogglePanel(Panel::Settings), cx));
-    panel
+        .child(settings_metric_canvas(ui.settings_metrics.clone(), 1));
+    let scroller = div()
+        .id("settings-scroll")
+        .flex_1()
+        .min_h_0()
+        .relative()
+        .overflow_hidden()
+        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _w, cx| {
+            this.on_settings_scroll(event, cx);
+        }))
+        .child(settings_metric_canvas(ui.settings_metrics.clone(), 0))
+        .child(list.mt(px(-ui.settings_scroll)));
+    panel.child(scroller)
 }
 
 fn mcp_panel(cx: &mut Context<Workspace>) -> gpui::Div {

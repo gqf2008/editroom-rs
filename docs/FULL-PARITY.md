@@ -75,8 +75,11 @@
 
 ## 7. MCP 服务器（原版 `MCP/`）
 - [x] 127.0.0.1 HTTP + stdio 桥、Host/Origin/超时/上限/会话校验（`editroom-mcp`）
-- [x] 62 工具定义（含原版 schema 修正：set_transform/set_effects/set_speed_ramp/set_grade/add_title 默认轨等）；原版 45 工具中 13 个未列入（清单见 p2/mcp/REPORT §9.1）
-- [x] `scripts/mcp-smoke.sh/.py` 210 checks PASS（p2/mcp/mcp.log 脱敏）
+- [x] 77 工具定义（含原版 schema 修正 + 13 个补全工具；原版 45/45 全部接通；7 个 ◐ 受限项补完，限制项见 p2/mcp/REPORT §10）
+- [x] `download_media` 受设置键 `mcp.allowDownload` 门控（文件设置热加载，无 env 开关）；`analyze_media`/`get_transcript`/`search_media` 走 `editroom-analysis` + `analysis.*` 设置并降级
+- [x] `export` 走合成导出（`ComposedExportOptions`）并支持原版导出选项（shape/height/range_only/loudness/include_audio/reframe/wait + WAV 音频）
+- [x] `scripts/mcp-smoke.sh/.py` **323 checks PASS**（p2/mcp/mcp.log 脱敏）；lib/integration tests 64 个
+- [x] 长工程导出内存实验（p2/wave3-mcp-export/REPORT.md）：1 h 视频多轨受控（+1.2 MiB）；音频混音随 PCM 线性增长（1 h 双轨外推 ~7.8 GiB，已知技术债）
 
 ## 8. 跨平台与打包
 - [~] Linux 172：真机已连、Rust 1.100.0 安装、project 58 测试通过；workspace 构建被缺 FFmpeg/ALSA 系统开发库阻塞（apt 清单在 docs/PLATFORM.md，未 sudo）；Xvfb 开窗未到达

@@ -25,6 +25,8 @@
 //! - [`transition`]: dissolve/wipe/dip-to-black and fade curves;
 //! - [`reframe`]: fit/letterbox/fill-crop and aspect output sizes;
 //! - [`source`]: [`SpeedRamp`] and [`SourceClock`] time mapping;
+//! - [`source_color`]: HDR (HLG/PQ) → SDR Rec.709 source conversion and
+//!   source colour detection;
 //! - [`text`]: `ab_glyph` text rasterisation with outline/shadow/CJK fallback;
 //! - [`spec`]: the input structures ([`RenderSpec`], [`RenderLayer`], …);
 //! - [`project`]: adapter from `editroom_project::Project`;
@@ -61,7 +63,9 @@ pub mod lut;
 pub mod media;
 pub mod project;
 pub mod reframe;
+pub mod reverse;
 pub mod source;
+pub mod source_color;
 pub mod spec;
 pub mod text;
 pub mod transition;
@@ -87,10 +91,15 @@ pub use lut::{CubeLut, LutError, MAX_1D_SIZE, MAX_3D_SIZE};
 pub use media::{MediaProvider, decode_single_frame};
 pub use project::render_spec_from_project;
 pub use reframe::{
-    FitMode, Placement, ReframeSpec, fit_placement, parse_aspect, reframe, reframe_centered,
-    scale_to_fit,
+    FitMode, Placement, ReframeSpec, cover_canvas, fit_placement, parse_aspect, reframe,
+    reframe_centered, scale_to_fit,
+};
+pub use reverse::{
+    DEFAULT_REVERSE_MEMORY_BYTES, MAX_REVERSE_FRAMES, ReverseBufferConfig, ReverseStore,
+    find_external_spill_dir,
 };
 pub use source::{SourceClock, SpeedRamp};
+pub use source_color::{SourceColor, probe_source_color, probe_source_colors};
 pub use spec::{
     ClipEffects, Container, ExportOptions, ExportProgress, ExportReport, LayerSource,
     ReframeOutput, RenderLayer, RenderSpec, TransformSpec, TransitionInstance,

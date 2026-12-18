@@ -121,6 +121,20 @@ pub enum TextFocus {
     ExportPath,
     LutPath,
     MagicPrompt,
+    /// A string or number key of the Settings panel being edited.
+    SettingsEdit,
+    /// The selected title clip's text string / font / colour hex fields.
+    TextString,
+    TextFont,
+    TextColor,
+}
+
+/// One Settings-panel text edit in progress (the key and what has been typed
+/// so far; committed with Enter through `editroom_settings::Settings::set`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SettingsEdit {
+    pub key: &'static str,
+    pub text: String,
 }
 
 /// Which path prompt is open (GPUI has no native file dialog and the shell
@@ -200,6 +214,14 @@ pub struct UiState {
     pub export_opts: ExportUiOptions,
     /// The LUT path field in the inspector's GRADE section.
     pub lut_path: String,
+    /// Why the last LUT load was refused (shown under the field).
+    pub lut_error: Option<String>,
+    /// The Settings panel's in-progress text edit (string/number keys).
+    pub settings_edit: Option<SettingsEdit>,
+    /// The inspector's in-progress title text / font / colour-hex edits.
+    pub text_string: String,
+    pub text_font: String,
+    pub text_color: String,
     /// The Magic prompt input.
     pub magic_prompt: String,
     /// The library item a Relink dialog is for.
@@ -218,6 +240,11 @@ pub struct UiState {
     pub ripple_preview: Option<(f64, f64)>,
     /// Vertical scroll of the inspector's sections, in points.
     pub inspector_scroll: f32,
+    /// Vertical scroll of the Settings panel's key list, in points.
+    pub settings_scroll: f32,
+    /// The Settings list's (viewport height, content height) recorded by the
+    /// last paint, so scrolling clamps to the real list height.
+    pub settings_metrics: Arc<Mutex<(f32, f32)>>,
 }
 
 impl UiState {
@@ -254,6 +281,11 @@ impl UiState {
             panel: Panel::None,
             export_opts: ExportUiOptions::default(),
             lut_path: String::new(),
+            lut_error: None,
+            settings_edit: None,
+            text_string: String::new(),
+            text_font: String::new(),
+            text_color: String::new(),
             magic_prompt: String::new(),
             relink_library: None,
             slider_bounds: Arc::new(Mutex::new(HashMap::new())),
@@ -263,6 +295,8 @@ impl UiState {
             move_preview: None,
             ripple_preview: None,
             inspector_scroll: 0.0,
+            settings_scroll: 0.0,
+            settings_metrics: Arc::new(Mutex::new((0.0, 0.0))),
         }
     }
 

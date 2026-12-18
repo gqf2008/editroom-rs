@@ -26,8 +26,10 @@ use editroom_editor::interaction::{
 
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
 use crate::backend::BackendHandle;
-use crate::confirm::{PendingAction, SaveAsFlow};
-use crate::state::{DialogKind, DialogState, MovePreview, Panel, TextFocus, Tool, UiState};
+use crate::confirm::{PendingAction, SaveAsFlow, TabBinding, resume_after_save};
+use crate::state::{
+    DialogKind, DialogState, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
+};
 use crate::theme;
 use crate::view_model::{ExportPhase, WorkspaceView};
 use crate::{cli, inspector, library, preview, timeline, widgets};
@@ -74,11 +76,24 @@ pub enum UiAction {
     MagicPlan,
     MagicApply,
     MagicCancel,
+    /// Validate one provider row (configuration; local endpoints also probe
+    /// their TCP port).
+    MagicCheckProvider(String),
     SearchSelect(u64),
     RelinkStart(u64),
     ExportStep(u8, i32),
     ExportToggle(u8),
     ExportCustom(u8, i32),
+    /// Toggle a bool key of the settings file from the Settings panel.
+    SettingToggle(&'static str),
+    /// Start editing a string/number key of the settings file.
+    SettingFocus(&'static str),
+    /// Commit the Settings panel's active text edit (Enter).
+    SettingCommit,
+    /// Reset one settings key to its default (removes it from the file).
+    SettingReset(&'static str),
+    /// Activate a project tab by index.
+    SwitchTab(usize),
 }
 
 /// A click handler that runs `action` on the workspace.
@@ -126,6 +141,17 @@ enum DragState {
     },
 }
 
+/// One project tab that is not currently active: its own editor session
+/// (document, undo stack, caches, playback) and its own view state.
+struct TabSlot {
+    /// Stable identity of this tab slot (never reused while the app runs).
+    id: u64,
+    backend: Option<BackendHandle>,
+    ui: Option<UiState>,
+    title: String,
+    dirty: bool,
+}
+
 /// The root view's state. It pulls from the backend each render and lays out
 /// the whole window.
 pub struct Workspace {
@@ -140,6 +166,24 @@ pub struct Workspace {
     /// for a project that has no file yet) succeeded; disarmed when that
     /// prompt is cancelled so a later ordinary Save As cannot run it.
     save_as_after: SaveAsFlow,
+    /// The settings stamp the toolbar toggles were last synced to (hot
+    /// reload: an external edit of the settings file moves it and the next
+    /// render picks the new app.* values up).
+    settings_stamp: Option<editroom_settings::Stamp>,
+    /// Project tabs. The active tab's session lives in `backend` / `ui`;
+    /// its slot sits at `tabs[active_tab]` with `None` backend/ui, and the
+    /// other slots carry their own `EditorBackend` (own `Editor` session,
+    /// undo stack, caches and playback) and `UiState`.
+    tabs: Vec<TabSlot>,
+    active_tab: usize,
+    /// Next tab slot id.
+    next_tab_id: u64,
+    /// Bumped whenever the active tab session changes (switch / close /
+    /// open): a continuation armed before the change can never fire after.
+    tab_generation: u64,
+    /// The clip whose inspector detail was shown last frame (clears a stale
+    /// LUT error when the selection changes).
+    shown_lut_clip: Option<u64>,
 }
 
 impl Workspace {
@@ -165,13 +209,96 @@ impl Workspace {
             }
         })
         .detach();
-        Self {
+        let mut workspace = Self {
             backend,
             ui,
             focus_handle,
             drag: DragState::None,
             seen_backend_status: None,
             save_as_after: SaveAsFlow::default(),
+            settings_stamp: None,
+            tabs: vec![TabSlot {
+                id: 1,
+                backend: None,
+                ui: None,
+                title: String::new(),
+                dirty: false,
+            }],
+            active_tab: 0,
+            next_tab_id: 2,
+            tab_generation: 1,
+            shown_lut_clip: None,
+        };
+        workspace.sync_settings_from_file();
+        workspace
+    }
+
+    /// Pulls the `app.*` switches from the settings file into the toolbar
+    /// state. Cheap when nothing changed (the stamp is compared); an
+    /// external edit of the file moves the stamp, so the next render shows
+    /// the new value without a restart.
+    pub(crate) fn sync_settings_from_file(&mut self) {
+        let snap = editroom_settings::Settings::current().snapshot();
+        if self.settings_stamp == Some(snap.stamp) {
+            return;
+        }
+        self.settings_stamp = Some(snap.stamp);
+        use editroom_settings::keys;
+        self.ui.snapping = snap.bool(keys::app::SNAPPING);
+        self.ui.skimming = snap.bool(keys::app::SKIMMING);
+        self.ui.filmstrips = snap.bool(keys::app::FILMSTRIPS);
+        self.ui.audio_scrubbing = snap.bool(keys::app::AUDIO_SCRUBBING);
+    }
+
+    /// Writes one bool switch of the settings file (the toolbar chips and
+    /// the Settings panel both come here) and reports the outcome on the
+    /// status line; a write error (e.g. a corrupt file) is shown, never
+    /// swallowed.
+    pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str) {
+        let _ = self.toggle_setting_bool_checked(key, label);
+    }
+
+    fn toggle_setting_bool_checked(
+        &mut self,
+        key: &'static str,
+        label: &str,
+    ) -> Result<bool, String> {
+        let result = crate::settings_ui::toggle_bool(editroom_settings::Settings::current(), key);
+        match &result {
+            Ok(on) => {
+                self.ui.status = Some(format!("{label} {}", if *on { "on" } else { "off" }));
+            }
+            Err(error) => {
+                eprintln!("editroom-app: setting {key}: {error}");
+                self.ui.status = Some(format!("Setting {key}: {error}"));
+            }
+        }
+        self.sync_settings_from_file();
+        result
+    }
+
+    /// Commits the Settings panel's active text edit to the settings file.
+    fn commit_settings_edit(&mut self) {
+        let Some(edit) = self.ui.settings_edit.clone() else {
+            self.ui.text_focus = TextFocus::None;
+            return;
+        };
+        match crate::settings_ui::commit_text(
+            editroom_settings::Settings::current(),
+            edit.key,
+            &edit.text,
+        ) {
+            Ok(()) => {
+                self.ui.status = Some(format!("Setting {} saved", edit.key));
+                self.ui.settings_edit = None;
+                self.ui.text_focus = TextFocus::None;
+                self.sync_settings_from_file();
+            }
+            Err(error) => {
+                eprintln!("editroom-app: setting {}: {error}", edit.key);
+                self.ui.status = Some(format!("Setting {}: {error}", edit.key));
+                // Keep the edit open so the value can be corrected.
+            }
         }
     }
 
@@ -210,6 +337,39 @@ impl Workspace {
                 cx.notify();
             }
             UiAction::Focus(focus) => {
+                // Seed the inspector's edit buffers from the selected clip so
+                // the first keystroke continues from what is shown.
+                if matches!(
+                    focus,
+                    TextFocus::TextString | TextFocus::TextFont | TextFocus::TextColor
+                ) && let Some(text) = self
+                    .backend
+                    .snapshot()
+                    .inspector
+                    .detail
+                    .and_then(|detail| detail.text)
+                {
+                    match focus {
+                        TextFocus::TextString => self.ui.text_string = text.string,
+                        TextFocus::TextFont => self.ui.text_font = text.font_name,
+                        TextFocus::TextColor => {
+                            self.ui.text_color = crate::inspector::color_to_hex(text.color)
+                        }
+                        _ => {}
+                    }
+                }
+                if focus == TextFocus::LutPath
+                    && self.ui.lut_path.is_empty()
+                    && let Some(look) = self
+                        .backend
+                        .snapshot()
+                        .inspector
+                        .detail
+                        .and_then(|detail| detail.grade.look)
+                        .filter(|look| look.to_ascii_lowercase().ends_with(".cube"))
+                {
+                    self.ui.lut_path = look;
+                }
                 self.ui.text_focus = focus;
                 cx.notify();
             }
@@ -302,6 +462,19 @@ impl Workspace {
                 self.ui.status = Some("Magic plan cancelled".into());
                 cx.notify();
             }
+            UiAction::MagicCheckProvider(name) => {
+                match self
+                    .backend
+                    .with(|backend| backend.magic_check_provider(&name))
+                {
+                    Ok(message) => self.ui.status = Some(message),
+                    Err(error) => {
+                        eprintln!("editroom-app: magic provider {name}: {error}");
+                        self.ui.status = Some(format!("Magic {name}: {error}"));
+                    }
+                }
+                cx.notify();
+            }
             UiAction::SearchSelect(id) => {
                 self.ui.selected_library = Some(id);
                 self.backend.with(|backend| backend.select_library(id));
@@ -346,7 +519,212 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            UiAction::SettingToggle(key) => {
+                if let Some(spec) = editroom_settings::keys::lookup(key)
+                    && spec.kind == editroom_settings::Kind::Bool
+                {
+                    self.toggle_setting_bool(spec.name, spec.name);
+                }
+                cx.notify();
+            }
+            UiAction::SettingFocus(key) => {
+                if let Some(spec) = editroom_settings::keys::lookup(key)
+                    && spec.kind != editroom_settings::Kind::Bool
+                {
+                    let current = editroom_settings::Settings::current().get(spec.name);
+                    self.ui.settings_edit = Some(SettingsEdit {
+                        key: spec.name,
+                        text: crate::settings_ui::value_text(&current),
+                    });
+                    self.ui.text_focus = TextFocus::SettingsEdit;
+                }
+                cx.notify();
+            }
+            UiAction::SettingCommit => {
+                self.commit_settings_edit();
+                cx.notify();
+            }
+            UiAction::SwitchTab(index) => {
+                self.switch_tab(index);
+                cx.notify();
+            }
+            UiAction::SettingReset(key) => {
+                if let Some(spec) = editroom_settings::keys::lookup(key) {
+                    match editroom_settings::Settings::current().reset(spec.name) {
+                        Ok(()) => {
+                            self.ui.status =
+                                Some(format!("Setting {} reset to default", spec.name));
+                        }
+                        Err(error) => {
+                            eprintln!("editroom-app: setting {}: {error}", spec.name);
+                            self.ui.status = Some(format!("Setting {}: {error}", spec.name));
+                        }
+                    }
+                    self.sync_settings_from_file();
+                }
+                cx.notify();
+            }
         }
+    }
+
+    /// Records the active tab's title/dirty for the tab strip (the active
+    /// session itself stays in `backend`/`ui`).
+    fn snapshot_current_tab_meta(&mut self) {
+        let snapshot = self.backend.snapshot();
+        if let Some(slot) = self.tabs.get_mut(self.active_tab) {
+            slot.title = snapshot.project_name.clone();
+            slot.dirty = !snapshot.saved;
+        }
+    }
+
+    /// The binding a pending continuation armed right now would carry.
+    fn current_binding(&self) -> TabBinding {
+        TabBinding {
+            tab_id: self.tabs.get(self.active_tab).map(|s| s.id).unwrap_or(0),
+            generation: self.tab_generation,
+        }
+    }
+
+    /// Switches to the tab at `index`: the current session (its `Editor`
+    /// with undo history, caches and playback, plus its view state) is put
+    /// into its slot and the target's is taken out — nothing is recreated
+    /// and nothing is lost. The tab being left is paused (no background
+    /// audio / second player) and its scrub snippet stopped; pending
+    /// save-as continuations and unsaved prompts are cancelled.
+    pub(crate) fn switch_tab(&mut self, index: usize) {
+        if index == self.active_tab || index >= self.tabs.len() {
+            return;
+        }
+        // Leaving: pause playback, silence scrubbing, drop any armed
+        // continuation/prompt so a stale save event cannot fire for another
+        // tab.
+        suspend_backend(&self.backend);
+        self.save_as_after.cancel();
+        self.ui.unsaved.cancel();
+        let snapshot = self.backend.snapshot();
+        if let Some(slot) = self.tabs.get_mut(self.active_tab) {
+            slot.title = snapshot.project_name.clone();
+            slot.dirty = !snapshot.saved;
+            slot.backend = Some(self.backend.clone());
+            slot.ui = Some(std::mem::take(&mut self.ui));
+        }
+        let slot = &mut self.tabs[index];
+        self.backend = slot
+            .backend
+            .take()
+            .expect("an inactive tab always has a backend");
+        self.ui = slot.ui.take().unwrap_or_default();
+        self.active_tab = index;
+        self.tab_generation = self.tab_generation.wrapping_add(1).max(1);
+        // Defensive: an inactive tab should already be paused, but never
+        // resume a session with a second player sounding.
+        suspend_backend(&self.backend);
+        // Transient interaction state never crosses tabs.
+        self.drag = DragState::None;
+        self.seen_backend_status = None;
+        self.shown_lut_clip = None;
+        self.ui.dialog = None;
+        self.ui.export_open = false;
+        self.ui.panel = Panel::None;
+        self.ui.text_focus = TextFocus::None;
+        self.ui.settings_edit = None;
+        self.ui.slider_draft = None;
+        self.ui.wheel_draft = None;
+        self.ui.move_preview = None;
+        self.ui.trim_preview = None;
+        self.ui.ripple_preview = None;
+        self.ui.unsaved.cancel();
+        self.settings_stamp = None;
+    }
+
+    /// Opens a new empty project in a tab of its own (File › New).
+    pub(crate) fn open_new_tab(&mut self) {
+        self.snapshot_current_tab_meta();
+        let backend = BackendHandle::new(Box::new(crate::backend::EditorBackend::new(
+            editroom_editor::Editor::empty(),
+        )));
+        let id = self.next_tab_id;
+        self.next_tab_id = self.next_tab_id.wrapping_add(1).max(1);
+        self.tabs.push(TabSlot {
+            id,
+            backend: Some(backend),
+            ui: Some(UiState::new()),
+            title: "Untitled".to_string(),
+            dirty: false,
+        });
+        let index = self.tabs.len() - 1;
+        self.switch_tab(index);
+    }
+
+    /// Opens `path` in a new tab (when the active tab already holds a
+    /// project; an empty tab is filled in place) and makes it active.
+    fn open_project_in_new_tab(&mut self, path: &Path) {
+        self.snapshot_current_tab_meta();
+        let backend = BackendHandle::new(Box::new(crate::backend::EditorBackend::new(
+            editroom_editor::Editor::empty(),
+        )));
+        let title = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Untitled")
+            .to_string();
+        let id = self.next_tab_id;
+        self.next_tab_id = self.next_tab_id.wrapping_add(1).max(1);
+        self.tabs.push(TabSlot {
+            id,
+            backend: Some(backend),
+            ui: Some(UiState::new()),
+            title,
+            dirty: false,
+        });
+        let index = self.tabs.len() - 1;
+        self.switch_tab(index);
+        self.open_path_core(path);
+    }
+
+    /// Closes the active tab (the last tab stays: close the window to quit).
+    fn close_active_tab(&mut self) {
+        if self.tabs.len() <= 1 {
+            self.ui.status = Some(
+                "This is the last tab — close the window or quit to leave (⌘N opens a new tab)"
+                    .into(),
+            );
+            return;
+        }
+        let removed = self.active_tab;
+        // The tab being closed: pause and silence it before it is dropped;
+        // cancel any continuation armed on it.
+        suspend_backend(&self.backend);
+        self.save_as_after.cancel();
+        self.ui.unsaved.cancel();
+        let closing_id = self.tabs.get(removed).map(|s| s.id);
+        self.tabs.remove(removed);
+        let next = if removed >= self.tabs.len() {
+            self.tabs.len() - 1
+        } else {
+            removed
+        };
+        let slot = &mut self.tabs[next];
+        self.backend = slot
+            .backend
+            .take()
+            .expect("an inactive tab always has a backend");
+        self.ui = slot.ui.take().unwrap_or_default();
+        self.active_tab = next;
+        self.tab_generation = self.tab_generation.wrapping_add(1).max(1);
+        // Defensive: never come back to a tab with a leftover player/scrub.
+        suspend_backend(&self.backend);
+        self.drag = DragState::None;
+        self.seen_backend_status = None;
+        self.shown_lut_clip = None;
+        self.ui.dialog = None;
+        self.ui.text_focus = TextFocus::None;
+        self.settings_stamp = None;
+        let _ = closing_id;
+        self.ui.status = Some(format!(
+            "Closed tab {removed}; {} tab(s) open",
+            self.tabs.len()
+        ));
     }
 
     fn cycle_export_option(&mut self, field: u8, delta: i32) {
@@ -376,10 +754,30 @@ impl Workspace {
     }
 
     pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction) {
-        match self
+        let touches_lut = matches!(&action, InspectorAction::SetLut { .. })
+            || matches!(&action, InspectorAction::Look(Some(look))
+                if look.to_ascii_lowercase().ends_with(".cube"));
+        let result = self
             .backend
-            .with(|backend| backend.inspector_apply(&action))
-        {
+            .with(|backend| backend.inspector_apply(&action));
+        if touches_lut {
+            self.ui.lut_error = result.as_ref().err().cloned();
+            if result.is_ok() {
+                match &action {
+                    InspectorAction::SetLut { path: Some(path) } => {
+                        self.ui.lut_path = path.trim().to_string();
+                    }
+                    InspectorAction::SetLut { path: None } => self.ui.lut_path.clear(),
+                    InspectorAction::Look(Some(look))
+                        if look.to_ascii_lowercase().ends_with(".cube") =>
+                    {
+                        self.ui.lut_path = look.trim().to_string();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        match result {
             Ok(message) => {
                 self.ui.status = Some(message);
                 self.ui.slider_draft = None;
@@ -444,13 +842,25 @@ impl Workspace {
                     self.handle_shell_core(request, &snapshot, window);
                 }
                 if let Some(step) = outcome.tab {
-                    let which = match step {
-                        TabStep::Previous => "Show Previous Tab",
-                        TabStep::Next => "Show Next Tab",
-                    };
-                    self.ui.status = Some(format!(
-                        "{which}: single project tab in this build (one project per window)"
-                    ));
+                    let len = self.tabs.len();
+                    if len <= 1 {
+                        let which = match step {
+                            TabStep::Previous => "Show Previous Tab",
+                            TabStep::Next => "Show Next Tab",
+                        };
+                        self.ui.status = Some(format!("{which}: only one tab is open"));
+                    } else {
+                        let next = match step {
+                            TabStep::Previous => (self.active_tab + len - 1) % len,
+                            TabStep::Next => (self.active_tab + 1) % len,
+                        };
+                        self.switch_tab(next);
+                        self.ui.status = Some(format!(
+                            "Tab {} of {}",
+                            self.active_tab + 1,
+                            self.tabs.len()
+                        ));
+                    }
                 }
                 if outcome.shell.is_none() && outcome.tab.is_none() && outcome.playhead.is_none() {
                     // A pure edit: clear stale error toasts.
@@ -531,7 +941,7 @@ impl Workspace {
                 self.ui.tool = Tool::Cut;
             }
             ShellRequest::ToggleSnapping => {
-                self.ui.snapping = !self.ui.snapping;
+                self.toggle_setting_bool(editroom_settings::keys::app::SNAPPING, "Snapping");
             }
             ShellRequest::ToggleStickyEdges => {
                 self.ui.sticky = !self.ui.sticky;
@@ -542,14 +952,16 @@ impl Workspace {
                 });
             }
             ShellRequest::ToggleSkimming => {
-                self.ui.skimming = !self.ui.skimming;
+                self.toggle_setting_bool(editroom_settings::keys::app::SKIMMING, "Skimming");
             }
             ShellRequest::ToggleAudioScrubbing => {
-                self.ui.audio_scrubbing = false;
-                self.ui.status = Some("Audio Scrubbing is not implemented in this build".into());
+                self.toggle_setting_bool(
+                    editroom_settings::keys::app::AUDIO_SCRUBBING,
+                    "Audio Scrubbing",
+                );
             }
             ShellRequest::ToggleFilmstrips => {
-                self.ui.filmstrips = !self.ui.filmstrips;
+                self.toggle_setting_bool(editroom_settings::keys::app::FILMSTRIPS, "Filmstrips");
             }
             ShellRequest::ZoomIn | ShellRequest::ZoomOut | ShellRequest::ZoomToFit => {
                 self.zoom_request(request, snapshot.transport.position);
@@ -715,7 +1127,8 @@ impl Workspace {
                     Err(error) => {
                         eprintln!("editroom-app: save failed: {error}");
                         self.ui.status = Some(format!("Save failed: {error}"));
-                        if let Some(action) = self.save_as_after.take_for_recovery() {
+                        let binding = self.current_binding();
+                        if let Some(action) = self.save_as_after.take_for_recovery(binding) {
                             let _ = self.ui.unsaved.request(action, true);
                         }
                     }
@@ -792,26 +1205,25 @@ impl Workspace {
 
     fn perform_pending_core(&mut self, action: PendingAction) {
         match action {
-            PendingAction::NewProject => match self.backend.with(|backend| backend.new_project()) {
-                Ok(()) => {
-                    self.drag = DragState::None;
-                    self.ui.tool = Tool::Select;
-                    self.ui.selected_marker = None;
-                    self.backend.with(|backend| backend.seek(0.0));
-                    self.ui.status = Some("New project".into());
-                }
-                Err(error) => {
-                    eprintln!("editroom-app: new project failed: {error}");
-                    self.ui.status = Some(format!("New project failed: {error}"));
-                }
-            },
-            PendingAction::OpenProject(path) => self.open_path_core(&path),
-            PendingAction::CloseTab => {
-                self.ui.status = Some(
-                    "Single-window editor: closing a tab is not implemented (use ⌘W close / ⌘Q quit)"
-                        .into(),
-                );
+            PendingAction::NewProject => {
+                self.open_new_tab();
+                self.ui.tool = Tool::Select;
+                self.ui.selected_marker = None;
+                self.ui.status = Some(format!(
+                    "New project in tab {} ({} tab(s) open)",
+                    self.active_tab + 1,
+                    self.tabs.len()
+                ));
             }
+            PendingAction::OpenProject(path) => {
+                let empty = self.backend.snapshot().empty;
+                if empty {
+                    self.open_path_core(&path);
+                } else {
+                    self.open_project_in_new_tab(&path);
+                }
+            }
+            PendingAction::CloseTab => self.close_active_tab(),
         }
     }
 
@@ -847,7 +1259,8 @@ impl Workspace {
             .is_some();
         if !has_path {
             let action = self.ui.unsaved.save().expect("pending action");
-            self.save_as_after.arm(action);
+            let binding = self.current_binding();
+            self.save_as_after.arm(action, binding);
             self.ui.dialog = Some(DialogState {
                 kind: DialogKind::SaveAs,
                 text: String::new(),
@@ -858,7 +1271,8 @@ impl Workspace {
         let action = self.ui.unsaved.save().expect("pending action");
         match self.backend.with(|backend| backend.save_to(None)) {
             Ok(path) => {
-                self.save_as_after.arm(action);
+                let binding = self.current_binding();
+                self.save_as_after.arm(action, binding);
                 self.ui.status = Some(format!("Saving {}…", path.display()));
             }
             Err(error) => {
@@ -883,12 +1297,31 @@ impl Workspace {
                     self.backend.with(|backend| backend.seek(0.0));
                 }
                 crate::backend::BackendEvent::Saved(_) => {
-                    if let Some(action) = self.save_as_after.take_after_save() {
-                        self.perform_pending_core(action);
+                    // Only the tab/generation that armed the continuation may
+                    // resume it, and the dirty state is re-checked: an edit
+                    // made while the save was in flight brings the Save /
+                    // Discard / Cancel panel back instead of being lost.
+                    let binding = self.current_binding();
+                    let dirty = self.backend.with(|backend| backend.is_dirty());
+                    match resume_after_save(
+                        &mut self.save_as_after,
+                        binding,
+                        dirty,
+                        &mut self.ui.unsaved,
+                    ) {
+                        Some(crate::confirm::FlowStep::Proceed(action)) => {
+                            self.perform_pending_core(action);
+                        }
+                        Some(crate::confirm::FlowStep::Confirm) => {
+                            self.ui.dialog = None;
+                            self.ui.text_focus = TextFocus::None;
+                        }
+                        None => {}
                     }
                 }
                 crate::backend::BackendEvent::SaveFailed(_) => {
-                    if let Some(action) = self.save_as_after.take_for_recovery() {
+                    let binding = self.current_binding();
+                    if let Some(action) = self.save_as_after.take_for_recovery(binding) {
                         let _ = self.ui.unsaved.request(action, true);
                     }
                 }
@@ -979,18 +1412,22 @@ impl Workspace {
                 } else if self.ui.export_open && target == TextFocus::ExportPath {
                     self.ui.export_open = false;
                 }
+                self.ui.settings_edit = None;
                 self.ui.text_focus = TextFocus::None;
                 true
             }
             "enter" => {
                 match target {
+                    TextFocus::SettingsEdit => self.commit_settings_edit(),
                     TextFocus::DialogPath => self.submit_dialog_core(),
                     TextFocus::ExportPath => self.start_export_from_panel_core(),
                     TextFocus::LutPath => {
                         self.ui.text_focus = TextFocus::None;
                         let path = self.ui.lut_path.trim().to_string();
                         if !path.is_empty() {
-                            self.apply_inspector_action(InspectorAction::Look(Some(path)));
+                            self.apply_inspector_action(InspectorAction::SetLut {
+                                path: Some(path),
+                            });
                         }
                     }
                     TextFocus::MagicPrompt => {
@@ -999,6 +1436,21 @@ impl Workspace {
                             Ok(()) => self.ui.status = Some("Magic plan ready".into()),
                             Err(error) => self.ui.status = Some(format!("Magic: {error}")),
                         }
+                    }
+                    TextFocus::TextString => {
+                        self.ui.text_focus = TextFocus::None;
+                        let value = self.ui.text_string.clone();
+                        self.apply_inspector_action(InspectorAction::SetTextString(value));
+                    }
+                    TextFocus::TextFont => {
+                        self.ui.text_focus = TextFocus::None;
+                        let value = self.ui.text_font.trim().to_string();
+                        self.apply_inspector_action(InspectorAction::SetTextFont(value));
+                    }
+                    TextFocus::TextColor => {
+                        self.ui.text_focus = TextFocus::None;
+                        let value = self.ui.text_color.trim().to_string();
+                        self.apply_inspector_action(InspectorAction::SetTextColorHex(value));
                     }
                     _ => {
                         self.ui.text_focus = TextFocus::None;
@@ -1046,6 +1498,10 @@ impl Workspace {
             TextFocus::ExportPath => Some(&mut self.ui.export_path),
             TextFocus::LutPath => Some(&mut self.ui.lut_path),
             TextFocus::MagicPrompt => Some(&mut self.ui.magic_prompt),
+            TextFocus::SettingsEdit => self.ui.settings_edit.as_mut().map(|edit| &mut edit.text),
+            TextFocus::TextString => Some(&mut self.ui.text_string),
+            TextFocus::TextFont => Some(&mut self.ui.text_font),
+            TextFocus::TextColor => Some(&mut self.ui.text_color),
             TextFocus::None => None,
         }
     }
@@ -1106,6 +1562,22 @@ impl Workspace {
             gpui::ScrollDelta::Lines(p) => p.y * 24.0,
         };
         self.ui.inspector_scroll = (self.ui.inspector_scroll - delta).clamp(0.0, 900.0);
+        cx.notify();
+    }
+
+    pub(crate) fn on_settings_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>) {
+        let delta = match event.delta {
+            gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
+            gpui::ScrollDelta::Lines(p) => p.y * 24.0,
+        };
+        let (viewport, content) = self
+            .ui
+            .settings_metrics
+            .lock()
+            .map(|metrics| *metrics)
+            .unwrap_or((0.0, 0.0));
+        let max = (content - viewport).max(0.0);
+        self.ui.settings_scroll = (self.ui.settings_scroll - delta).clamp(0.0, max);
         cx.notify();
     }
 
@@ -1405,6 +1877,7 @@ impl Workspace {
     pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels) {
         let drag = std::mem::replace(&mut self.drag, DragState::None);
         self.ui.trim_preview = None;
+        self.backend.with(|backend| backend.stop_scrub());
         match drag {
             DragState::Trim { drag, preview } => self.finish_trim_core(drag, preview),
             DragState::Move { clips, moved, .. } => {
@@ -1557,10 +2030,19 @@ impl Workspace {
             HitTarget::Ruler | HitTarget::Playhead => {
                 let snapping = self.ui.snapping && !platform;
                 let t = scrub_time(&snapshot, &geometry, lx, snapping);
-                self.backend.with(|backend| backend.seek(t));
+                self.seek_with_scrub(t);
                 self.drag = DragState::Scrub;
             }
             _ => {}
+        }
+    }
+
+    /// Moves the playhead and, when `app.audioScrubbing` is on, plays the
+    /// 80 ms scrub snippet at the new position (the original scrub sound).
+    fn seek_with_scrub(&mut self, t: f64) {
+        self.backend.with(|backend| backend.seek(t));
+        if self.ui.audio_scrubbing {
+            self.backend.with(|backend| backend.scrub_audio(t));
         }
     }
 
@@ -1587,7 +2069,7 @@ impl Workspace {
         let geometry = self.geometry_for(&snapshot, width);
         let snapping = self.ui.snapping && !platform;
         let t = scrub_time(&snapshot, &geometry, lx, snapping);
-        self.backend.with(|backend| backend.seek(t));
+        self.seek_with_scrub(t);
     }
 
     pub(crate) fn on_ruler_up(
@@ -1598,6 +2080,7 @@ impl Workspace {
     ) {
         if matches!(self.drag, DragState::Scrub) {
             self.drag = DragState::None;
+            self.backend.with(|backend| backend.stop_scrub());
             cx.notify();
         }
     }
@@ -1727,7 +2210,28 @@ impl Render for Workspace {
         if !self.focus_handle.is_focused(window) {
             window.focus(&self.focus_handle, cx);
         }
+        self.sync_settings_from_file();
+        // Keep the app-global backend handle (menus, quit shutdown, the E2E
+        // driver's state/idle reads) pointing at the active tab.
+        if cx.try_global::<ShellGlobal>().is_some() {
+            let active = self.backend.clone();
+            cx.update_global::<ShellGlobal, _>(|shell, _| shell.backend = active);
+        }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        let selected_clip = snapshot.inspector.detail.as_ref().map(|d| d.clip_id);
+        if selected_clip != self.shown_lut_clip {
+            self.shown_lut_clip = selected_clip;
+            self.ui.lut_error = None;
+        }
+        if let Some(slot) = self.tabs.get_mut(self.active_tab) {
+            slot.title = snapshot.project_name.clone();
+            slot.dirty = !snapshot.saved;
+        }
+        let tab_chips: Vec<(String, bool)> = self
+            .tabs
+            .iter()
+            .map(|slot| (slot.title.clone(), slot.dirty))
+            .collect();
         if snapshot.search.query != self.ui.search {
             let query = self.ui.search.clone();
             self.backend.with(|backend| backend.set_search(&query));
@@ -1817,7 +2321,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(title_bar(&snapshot, cx))
+            .child(title_bar(&snapshot, &tab_chips, self.active_tab, cx))
             .child(upper_row(&snapshot, &items, searching, &self.ui, cx))
             .child(horizontal_splitter(&mut self.ui))
             .child(timeline::timeline_panel(
@@ -1880,7 +2384,12 @@ impl Render for Workspace {
 ///
 /// An editor-backed project shows the project's title there (with a dot
 /// while it has unsaved changes); the demo shell keeps the app name.
-fn title_bar(snapshot: &WorkspaceView, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn title_bar(
+    snapshot: &WorkspaceView,
+    tabs: &[(String, bool)],
+    active_tab: usize,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     let title = if snapshot.editable {
         if snapshot.saved {
             snapshot.project_name.clone()
@@ -1973,12 +2482,48 @@ fn title_bar(snapshot: &WorkspaceView, cx: &mut Context<Workspace>) -> impl Into
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .text_color(rgb(theme::DARK.text_dim))
-                        .child(title),
-                ),
+                .gap(px(4.0))
+                .when(tabs.len() > 1, |center| {
+                    let mut row = center;
+                    for (index, (name, dirty)) in tabs.iter().enumerate() {
+                        let active = index == active_tab;
+                        row = row.child(
+                            div()
+                                .id(SharedString::from(format!("tab-chip-{index}")))
+                                .h(px(24.0))
+                                .px(px(10.0))
+                                .rounded(px(6.0))
+                                .bg(rgb(if active {
+                                    theme::DARK.field
+                                } else {
+                                    theme::HAIRLINE_SOLID
+                                }))
+                                .flex()
+                                .items_center()
+                                .text_size(px(11.0))
+                                .text_color(rgb(if active {
+                                    theme::DARK.text
+                                } else {
+                                    theme::DARK.text_dim
+                                }))
+                                .child(SharedString::from(if *dirty {
+                                    format!("{name} •")
+                                } else {
+                                    name.clone()
+                                }))
+                                .on_click(action_listener(cx, UiAction::SwitchTab(index))),
+                        );
+                    }
+                    row
+                })
+                .when(tabs.len() <= 1, |center| {
+                    center.child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(rgb(theme::DARK.text_dim))
+                            .child(title),
+                    )
+                }),
         )
 }
 
@@ -2886,6 +3431,45 @@ impl Workspace {
         Ok(())
     }
 
+    pub(crate) fn script_inspector_scroll(&mut self, px: f64) {
+        self.ui.inspector_scroll = (px as f32).clamp(0.0, 900.0);
+    }
+
+    pub(crate) fn script_panel(&mut self, name: &str) -> Result<(), String> {
+        self.ui.panel = match name {
+            "none" => Panel::None,
+            "search" => Panel::Search,
+            "magic" => Panel::Magic,
+            "settings" => Panel::Settings,
+            "mcp" => Panel::Mcp,
+            other => return Err(format!("unknown panel {other:?}")),
+        };
+        self.ui.settings_scroll = 0.0;
+        Ok(())
+    }
+
+    pub(crate) fn script_wheel(&mut self, kind: &str, x: f64, y: f64) -> Result<(), String> {
+        if self.backend.with(|backend| backend.selection()).is_empty() {
+            self.script_select(0)?;
+        }
+        let wheel = match kind {
+            "shadows" => WheelKind::Shadows,
+            "midtones" => WheelKind::Midtones,
+            "highlights" => WheelKind::Highlights,
+            other => return Err(format!("unknown wheel {other:?}")),
+        };
+        self.apply_inspector_action(InspectorAction::Wheel { wheel, x, y });
+        Ok(())
+    }
+
+    pub(crate) fn script_lut(&mut self, path: Option<String>) -> Result<(), String> {
+        if self.backend.with(|backend| backend.selection()).is_empty() {
+            self.script_select(0)?;
+        }
+        self.apply_inspector_action(InspectorAction::SetLut { path });
+        Ok(())
+    }
+
     pub(crate) fn script_look(&mut self, name: Option<String>) -> Result<(), String> {
         if self.backend.with(|backend| backend.selection()).is_empty() {
             self.script_select(0)?;
@@ -2898,8 +3482,154 @@ impl Workspace {
         self.backend.with(|backend| backend.magic_apply())
     }
 
+    /// Runs one provider check; the outcome lives in `magic.provider_check`
+    /// (and the status line), so the script continues even when the check
+    /// reports a connectivity/configuration error.
+    /// Applies one text-style field through the same `InspectorAction` the
+    /// inspector controls send (`string`, `font`, `bold`, `size`, `color`,
+    /// `x`, `y`, `tracking`, `outline`, `shadow`).
+    pub(crate) fn script_text_set(&mut self, field: &str, value: &str) -> Result<(), String> {
+        if self.backend.with(|backend| backend.selection()).is_empty() {
+            self.script_select(0)?;
+        }
+        let action = match field {
+            "string" => InspectorAction::SetTextString(value.to_string()),
+            "font" => InspectorAction::SetTextFont(value.to_string()),
+            "bold" => InspectorAction::SetTextBold(
+                crate::settings_ui::parse_bool(value).map_err(|_| format!("bad bool {value:?}"))?,
+            ),
+            "size" => InspectorAction::SetTextSize(
+                value
+                    .parse::<f64>()
+                    .map_err(|_| format!("bad size {value:?}"))?,
+            ),
+            "color" => InspectorAction::SetTextColorHex(value.to_string()),
+            "x" => InspectorAction::SetTextPosition {
+                x: Some(value.parse().map_err(|_| format!("bad x {value:?}"))?),
+                y: None,
+            },
+            "y" => InspectorAction::SetTextPosition {
+                x: None,
+                y: Some(value.parse().map_err(|_| format!("bad y {value:?}"))?),
+            },
+            "tracking" => {
+                let number: f64 = value
+                    .parse()
+                    .map_err(|_| format!("bad tracking {value:?}"))?;
+                InspectorAction::SetTextTracking((number.abs() >= 1e-9).then_some(number))
+            }
+            "outline" => InspectorAction::SetTextOutline(
+                crate::settings_ui::parse_bool(value).map_err(|_| format!("bad bool {value:?}"))?,
+            ),
+            "shadow" => InspectorAction::SetTextShadow(
+                crate::settings_ui::parse_bool(value).map_err(|_| format!("bad bool {value:?}"))?,
+            ),
+            other => return Err(format!("unknown text field {other:?}")),
+        };
+        self.apply_inspector_action(action);
+        Ok(())
+    }
+
+    /// Applies one geometry/blend field (`scale`, `x`, `y`, `rotation`,
+    /// `opacity`, `blend`, `reset`).
+    pub(crate) fn script_transform_set(&mut self, field: &str, value: &str) -> Result<(), String> {
+        if self.backend.with(|backend| backend.selection()).is_empty() {
+            self.script_select(0)?;
+        }
+        let parse = |what: &str| -> Result<f64, String> {
+            value
+                .parse::<f64>()
+                .map_err(|_| format!("bad {what} {value:?}"))
+        };
+        let action = match field {
+            "scale" => InspectorAction::SetTransformScale(parse("scale")?),
+            "x" => InspectorAction::SetTransformOffset {
+                x: Some(parse("x")?),
+                y: None,
+            },
+            "y" => InspectorAction::SetTransformOffset {
+                x: None,
+                y: Some(parse("y")?),
+            },
+            "rotation" => InspectorAction::SetTransformRotation(parse("rotation")?),
+            "opacity" => InspectorAction::SetOpacity(parse("opacity")?),
+            "blend" => InspectorAction::SetBlendMode(value.to_string()),
+            "reset" => InspectorAction::SetTransformReset,
+            other => return Err(format!("unknown transform field {other:?}")),
+        };
+        self.apply_inspector_action(action);
+        Ok(())
+    }
+
+    pub(crate) fn script_transition_direction(&mut self, direction: &str) -> Result<(), String> {
+        let clip = self.script_transition_clip()?;
+        self.apply_inspector_action(InspectorAction::SetTransitionDirection {
+            clip,
+            direction: direction.to_string(),
+        });
+        Ok(())
+    }
+
+    pub(crate) fn script_transition_softness(&mut self, softness: f64) -> Result<(), String> {
+        let clip = self.script_transition_clip()?;
+        self.apply_inspector_action(InspectorAction::SetTransitionSoftness { clip, softness });
+        Ok(())
+    }
+
+    /// Starts a composed export and cancels it at once (the real Export
+    /// Cancel path); the step's idle wait then lets the job settle.
+    pub(crate) fn script_export_cancel(&mut self, path: PathBuf) -> Result<(), String> {
+        self.ui.export_path = path.display().to_string();
+        self.begin_export_core(path, true)?;
+        self.backend.with(|backend| backend.cancel_export());
+        self.ui.status = Some("Cancelling export…".into());
+        Ok(())
+    }
+
+    /// Relinks the library item at `index` (snapshot order) to `path`.
+    pub(crate) fn script_relink(&mut self, index: usize, path: &Path) -> Result<(), String> {
+        let snapshot = self.backend.snapshot();
+        let item = snapshot.library.get(index).ok_or_else(|| {
+            format!(
+                "library index {index} out of range ({} item(s))",
+                snapshot.library.len()
+            )
+        })?;
+        let id = item.id;
+        match self.backend.with(|backend| backend.relink(id, path)) {
+            Ok(()) => {
+                self.ui.status = Some(format!("Relinked to {}", path.display()));
+                Ok(())
+            }
+            Err(error) => {
+                eprintln!("editroom-app: relink failed: {error}");
+                self.ui.status = Some(format!("Relink failed: {error}"));
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) fn script_magic_check(&mut self, name: &str) -> Result<(), String> {
+        match self
+            .backend
+            .with(|backend| backend.magic_check_provider(name))
+        {
+            Ok(message) => self.ui.status = Some(message),
+            Err(error) => {
+                eprintln!("editroom-app: magic provider {name}: {error}");
+                self.ui.status = Some(format!("Magic {name}: {error}"));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn script_seek(&mut self, t: f64) {
         self.backend.with(|backend| backend.seek(t));
+    }
+
+    /// A playhead drag with audio scrubbing (the real path minus the mouse).
+    pub(crate) fn script_scrub(&mut self, t: f64) {
+        self.seek_with_scrub(t);
     }
 
     pub(crate) fn script_search(&mut self, query: &str) {
@@ -2996,6 +3726,21 @@ impl Workspace {
         Ok(())
     }
 
+    pub(crate) fn script_tab_new(&mut self) {
+        self.open_new_tab();
+    }
+
+    pub(crate) fn script_tab_switch(&mut self, index: usize) -> Result<(), String> {
+        if index >= self.tabs.len() {
+            return Err(format!(
+                "tab index {index} out of range ({} tab(s))",
+                self.tabs.len()
+            ));
+        }
+        self.switch_tab(index);
+        Ok(())
+    }
+
     /// Applies an inspector action directly (the script's transition verbs).
     pub(crate) fn script_inspector(&mut self, action: InspectorAction) {
         self.apply_inspector_action(action);
@@ -3026,6 +3771,172 @@ impl Workspace {
         self.apply_inspector_action(InspectorAction::SetTransitionDuration { clip, duration });
         Ok(())
     }
+
+    // ---- settings (E2E) --------------------------------------------------
+
+    /// Runs the settings write path the panel uses plus the status line.
+    fn setting_result(&mut self, key: &str, result: Result<(), String>) -> Result<(), String> {
+        match &result {
+            Ok(()) => self.ui.status = Some(format!("Setting {key} saved")),
+            Err(error) => {
+                eprintln!("editroom-app: setting {key}: {error}");
+                self.ui.status = Some(format!("Setting {key}: {error}"));
+            }
+        }
+        self.sync_settings_from_file();
+        result
+    }
+
+    pub(crate) fn script_setting_toggle(&mut self, key: &str) -> Result<(), String> {
+        let name = static_setting_key(key)?;
+        let spec = editroom_settings::keys::lookup(name).expect("looked up");
+        if spec.kind != editroom_settings::Kind::Bool {
+            return Err(format!("{key} is not a switch"));
+        }
+        self.toggle_setting_bool_checked(name, name).map(|_| ())
+    }
+
+    pub(crate) fn script_setting_set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let name = static_setting_key(key)?;
+        let result =
+            crate::settings_ui::commit_text(editroom_settings::Settings::current(), name, value);
+        self.setting_result(name, result)
+    }
+
+    pub(crate) fn script_setting_reset(&mut self, key: &str) -> Result<(), String> {
+        let name = static_setting_key(key)?;
+        let result = editroom_settings::Settings::current()
+            .reset(name)
+            .map_err(|error| error.to_string());
+        match &result {
+            Ok(()) => self.ui.status = Some(format!("Setting {name} reset to default")),
+            Err(error) => {
+                eprintln!("editroom-app: setting {name}: {error}");
+                self.ui.status = Some(format!("Setting {name}: {error}"));
+            }
+        }
+        self.sync_settings_from_file();
+        result
+    }
+
+    /// Simulates an *external* edit of the settings file: writes the JSON
+    /// directly (never through `Settings::set`), so the next read has to
+    /// notice the file changed and hot-reload it.
+    pub(crate) fn script_setting_external(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let name = static_setting_key(key)?;
+        let parsed = crate::settings_ui::parse_value(name, value)?;
+        let path = editroom_settings::Settings::current()
+            .file_path()
+            .to_path_buf();
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let mut doc = match std::fs::read_to_string(&path) {
+            Ok(text) if !text.trim().is_empty() => match serde_json::from_str(&text) {
+                Ok(serde_json::Value::Object(map)) => map,
+                _ => return Err(format!("{} is not a JSON object", path.display())),
+            },
+            _ => serde_json::Map::new(),
+        };
+        doc.insert(name.to_string(), parsed.to_json());
+        let text = serde_json::to_string_pretty(&serde_json::Value::Object(doc))
+            .map_err(|error| error.to_string())?;
+        std::fs::write(&path, format!("{text}\n")).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    /// The UI-side E2E snapshot (merged under `ui` by the script `assert`
+    /// step): the toolbar switches, the open panel and the settings file as
+    /// the panel shows it (values, origins, status, stamp, last error).
+    pub(crate) fn script_ui_state(&self) -> serde_json::Value {
+        use editroom_settings::{Settings, keys};
+        let snapshot = Settings::current().snapshot();
+        let mut values = serde_json::Map::new();
+        let mut origin = serde_json::Map::new();
+        fn put(
+            map: &mut serde_json::Map<String, serde_json::Value>,
+            area: &str,
+            field: &str,
+            value: serde_json::Value,
+        ) {
+            let object = map
+                .entry(area.to_string())
+                .or_insert_with(|| serde_json::Value::Object(Default::default()));
+            if let Some(object) = object.as_object_mut() {
+                object.insert(field.to_string(), value);
+            }
+        }
+        for key in keys::all() {
+            let (area, field) = key.name.split_once('.').unwrap_or(("other", key.name));
+            put(&mut values, area, field, snapshot.get(key.name).to_json());
+            put(
+                &mut origin,
+                area,
+                field,
+                serde_json::Value::String(
+                    crate::settings_ui::origin_label(snapshot.origin(key.name)).to_string(),
+                ),
+            );
+        }
+        serde_json::json!({
+            "snapping": self.ui.snapping,
+            "skimming": self.ui.skimming,
+            "filmstrips": self.ui.filmstrips,
+            "audio_scrubbing": self.ui.audio_scrubbing,
+            "sticky": self.ui.sticky,
+            "panel": match self.ui.panel {
+                Panel::None => "none",
+                Panel::Search => "search",
+                Panel::Magic => "magic",
+                Panel::Settings => "settings",
+                Panel::Mcp => "mcp",
+            },
+            "settings": {
+                "path": snapshot.path.display().to_string(),
+                "status": crate::settings_ui::status_label(snapshot.status),
+                "status_raw": match snapshot.status {
+                    editroom_settings::Status::Missing => "missing",
+                    editroom_settings::Status::Loaded => "loaded",
+                    editroom_settings::Status::Corrupt => "corrupt",
+                    editroom_settings::Status::Unreadable => "unreadable",
+                },
+                "stamp": snapshot.stamp.value(),
+                "error": snapshot.error.as_ref().map(|e| e.to_string()),
+                "values": values,
+                "origin": origin,
+            },
+            "settings_edit": self.ui.settings_edit.as_ref().map(|edit| serde_json::json!({
+                "key": edit.key,
+                "text": edit.text,
+            })),
+            "status": self.ui.status,
+            "lut_path": self.ui.lut_path,
+            "lut_error": self.ui.lut_error,
+            "lut_error_present": self.ui.lut_error.is_some(),
+            "tab_count": self.tabs.len(),
+            "active_tab": self.active_tab,
+            "tabs": self.tabs.iter().map(|slot| slot.title.clone()).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// Pauses a tab's backend and silences any scrub snippet: called when the
+/// tab is left or restored so no background tab keeps playing audio or
+/// holds a second playing transport.
+fn suspend_backend(backend: &BackendHandle) {
+    backend.with(|backend| backend.pause());
+    backend.with(|backend| backend.stop_scrub());
+}
+
+/// Resolves a settings key name to the `&'static str` of the key table.
+fn static_setting_key(name: &str) -> Result<&'static str, String> {
+    editroom_settings::keys::all()
+        .iter()
+        .find(|key| key.name == name)
+        .map(|key| key.name)
+        .ok_or_else(|| format!("{name:?} is not a settings key"))
 }
 
 /// The x coordinate of time `t` in geometry space (scroll included).
@@ -3050,6 +3961,48 @@ mod tests {
         assert!((sticky_delta(4.8, 5.0) - (-0.2)).abs() < 1e-9);
         assert!((sticky_delta(5.4, 5.0) - 0.4).abs() < 1e-9);
         assert_eq!(sticky_delta(5.0, 5.0), 0.0);
+    }
+
+    #[test]
+    fn suspending_a_backend_pauses_playback_and_stops_scrubbing() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            playing: bool,
+            paused: Arc<AtomicUsize>,
+            scrubs_stopped: Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn is_playing(&self) -> bool {
+                self.playing
+            }
+            fn toggle_play(&mut self) {
+                if self.playing {
+                    self.paused.fetch_add(1, Ordering::SeqCst);
+                    self.playing = false;
+                }
+            }
+            fn stop_scrub(&mut self) {
+                self.scrubs_stopped.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let paused = Arc::new(AtomicUsize::new(0));
+        let stopped = Arc::new(AtomicUsize::new(0));
+        let handle = BackendHandle::new(Box::new(Probe {
+            playing: true,
+            paused: Arc::clone(&paused),
+            scrubs_stopped: Arc::clone(&stopped),
+        }));
+        suspend_backend(&handle);
+        assert_eq!(paused.load(Ordering::SeqCst), 1, "playing tab is paused");
+        assert_eq!(stopped.load(Ordering::SeqCst), 1, "scrub is stopped");
+        // A paused tab stays paused (no toggle on), scrub still stops.
+        suspend_backend(&handle);
+        assert_eq!(paused.load(Ordering::SeqCst), 1);
+        assert_eq!(stopped.load(Ordering::SeqCst), 2);
     }
 
     #[test]

@@ -64,37 +64,78 @@ impl UnsavedFlow {
     }
 }
 
+/// Identifies the project tab that armed a pending continuation: its slot id
+/// and the workspace's session generation (bumped when the active session is
+/// swapped). A continuation armed on one tab can never run on another or
+/// after a tab switch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TabBinding {
+    pub tab_id: u64,
+    pub generation: u64,
+}
+
 /// The pending action after a Save As prompt opened by the unsaved-changes
-/// panel. Armed only when that panel's Save has to ask for a path, and
-/// disarmed on any cancellation, so a later ordinary Save As can never run a
+/// panel, bound to the tab/generation that armed it. Disarmed on any
+/// cancellation or tab switch, so a later ordinary Save As can never run a
 /// stale action.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct SaveAsFlow {
-    after: Option<PendingAction>,
+    after: Option<(TabBinding, PendingAction)>,
 }
 
 impl SaveAsFlow {
     /// The unsaved panel's Save needs a path first: remember the action to
-    /// run once that Save As completes.
-    pub fn arm(&mut self, action: PendingAction) {
-        self.after = Some(action);
+    /// run once that Save As completes, bound to the originating tab.
+    pub fn arm(&mut self, action: PendingAction, binding: TabBinding) {
+        self.after = Some((binding, action));
     }
 
-    /// The Save As prompt was cancelled (Cancel button, Escape or an empty
-    /// path): forget the pending action.
+    /// Cancels any armed continuation (Cancel button, Escape, empty path,
+    /// or switching/opening/closing a tab).
     pub fn cancel(&mut self) {
         self.after = None;
     }
 
-    /// A save finished: hand back the pending action (once).
-    pub fn take_after_save(&mut self) -> Option<PendingAction> {
-        self.after.take()
+    /// Whether a continuation is armed for exactly `binding`.
+    pub fn is_armed_for(&self, binding: TabBinding) -> bool {
+        self.after
+            .as_ref()
+            .is_some_and(|(armed, _)| *armed == binding)
     }
 
-    /// A save failed: hand the action back so the prompt can be restored.
-    pub fn take_for_recovery(&mut self) -> Option<PendingAction> {
-        self.after.take()
+    /// A save finished on `binding`: hand back the pending action (once)
+    /// only if the save belongs to the tab/generation that armed it.
+    pub fn take_after_save(&mut self, binding: TabBinding) -> Option<PendingAction> {
+        if self.is_armed_for(binding) {
+            self.after.take().map(|(_, action)| action)
+        } else {
+            None
+        }
     }
+
+    /// A save failed on `binding`: hand the action back so the prompt can be
+    /// restored (still only for the originating tab/generation).
+    pub fn take_for_recovery(&mut self, binding: TabBinding) -> Option<PendingAction> {
+        if self.is_armed_for(binding) {
+            self.after.take().map(|(_, action)| action)
+        } else {
+            None
+        }
+    }
+}
+
+/// What to do after a save completed with a possible armed continuation:
+/// only the originating tab/generation may resume it, and the dirty state is
+/// re-checked — edits made while the save was in flight must prompt the
+/// Save / Discard / Cancel panel again instead of being silently lost.
+pub fn resume_after_save(
+    flow: &mut SaveAsFlow,
+    binding: TabBinding,
+    dirty: bool,
+    unsaved: &mut UnsavedFlow,
+) -> Option<FlowStep> {
+    let action = flow.take_after_save(binding)?;
+    Some(unsaved.request(action, dirty))
 }
 
 #[cfg(test)]
@@ -157,19 +198,90 @@ mod tests {
         // Save was chosen for a project with no path: the Save As prompt is
         // armed with the New Project action, then cancelled (Cancel button,
         // Escape or empty path).
+        let origin = TabBinding {
+            tab_id: 1,
+            generation: 4,
+        };
+        let other_tab = TabBinding {
+            tab_id: 2,
+            generation: 4,
+        };
+        let later_generation = TabBinding {
+            tab_id: 1,
+            generation: 5,
+        };
         let mut save_as = SaveAsFlow::default();
-        save_as.arm(PendingAction::NewProject);
+        save_as.arm(PendingAction::NewProject, origin);
         save_as.cancel();
         // A later ordinary Save As completes: the cancelled action must not
         // run.
-        assert_eq!(save_as.take_after_save(), None);
+        assert_eq!(save_as.take_after_save(origin), None);
 
-        // The normal path still hands the action back exactly once.
-        save_as.arm(PendingAction::OpenProject("/tmp/b.room".into()));
+        // The normal path still hands the action back exactly once, and only
+        // to the tab/generation that armed it.
+        save_as.arm(PendingAction::OpenProject("/tmp/b.room".into()), origin);
+        assert_eq!(save_as.take_after_save(other_tab), None);
+        assert_eq!(save_as.take_after_save(later_generation), None);
+        assert!(
+            save_as.is_armed_for(origin),
+            "a foreign save never consumes it"
+        );
         assert_eq!(
-            save_as.take_after_save(),
+            save_as.take_after_save(origin),
             Some(PendingAction::OpenProject("/tmp/b.room".into()))
         );
-        assert_eq!(save_as.take_after_save(), None);
+        assert_eq!(save_as.take_after_save(origin), None);
+    }
+
+    #[test]
+    fn editing_during_a_save_makes_close_ask_again_instead_of_losing_edits() {
+        // The user picked Save on the Close prompt, the Save As path was
+        // asked for, the save completed — and in between they edited again.
+        let origin = TabBinding {
+            tab_id: 7,
+            generation: 2,
+        };
+        let mut unsaved = UnsavedFlow::default();
+        assert_eq!(
+            unsaved.request(PendingAction::CloseTab, true),
+            FlowStep::Confirm
+        );
+        let action = unsaved.save().expect("Save chosen");
+        assert_eq!(action, PendingAction::CloseTab);
+
+        let mut save_as = SaveAsFlow::default();
+        save_as.arm(action, origin);
+        // Save finished, but the document is dirty again: the Close must not
+        // proceed — the panel comes back with the same pending action.
+        let step = resume_after_save(&mut save_as, origin, true, &mut unsaved);
+        assert_eq!(step, Some(FlowStep::Confirm));
+        assert_eq!(unsaved.pending(), Some(&PendingAction::CloseTab));
+        assert!(!save_as.is_armed_for(origin), "consumed once");
+        // A save from another tab or after a switch does nothing at all.
+        let mut unsaved2 = UnsavedFlow::default();
+        let mut other = SaveAsFlow::default();
+        other.arm(PendingAction::NewProject, origin);
+        assert_eq!(
+            resume_after_save(
+                &mut other,
+                TabBinding {
+                    tab_id: 8,
+                    generation: 2
+                },
+                false,
+                &mut unsaved2
+            ),
+            None
+        );
+        assert!(unsaved2.pending().is_none());
+        assert!(other.is_armed_for(origin));
+        // Clean after the save: the continuation proceeds.
+        let mut clean_unsaved = UnsavedFlow::default();
+        let mut clean = SaveAsFlow::default();
+        clean.arm(PendingAction::CloseTab, origin);
+        assert_eq!(
+            resume_after_save(&mut clean, origin, false, &mut clean_unsaved),
+            Some(FlowStep::Proceed(PendingAction::CloseTab))
+        );
     }
 }

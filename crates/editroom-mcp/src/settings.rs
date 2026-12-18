@@ -3,11 +3,14 @@
 //! (Owner rule, 2026-12-18: a behaviour switch lives in the settings file,
 //! is controlled by the Settings panel and is visible in the interface).
 //!
-//! Keys this server reads (and lets `set_setting` write):
+//! Keys this server reads:
 //! - `mcp.allowDownload` (bool, default `false`): `download_media` is refused
-//!   with a hint until the person turns this on.
+//!   with a hint until the person turns this on. **Not writable through
+//!   `set_setting`** (review P1-2): an MCP client must not be able to open
+//!   its own download gate; only the settings file / Settings panel changes
+//!   it (the server hot-reloads it).
 //! - `mcp.port` (integer, default 47920): the `--http` port when `--port`
-//!   is not given on the command line.
+//!   is not given on the command line; writable through `set_setting`.
 //!
 //! `EDITROOM_SETTINGS_PATH` only overrides *where* the file is (tests point
 //! it at a temporary file); it never carries a switch itself.
@@ -22,9 +25,10 @@ pub(crate) const KEY_ALLOW_DOWNLOAD: &str = keys::mcp::ALLOW_DOWNLOAD;
 pub(crate) const KEY_PORT: &str = keys::mcp::PORT;
 /// The port used when the settings file says nothing.
 pub(crate) const DEFAULT_PORT: u64 = 47920;
-/// The keys `set_setting` may write.
-pub(crate) const WRITABLE_KEYS: [(&str, &str); 2] =
-    [(KEY_ALLOW_DOWNLOAD, "boolean"), (KEY_PORT, "integer")];
+/// The keys `set_setting` may write. `mcp.allowDownload` is deliberately
+/// absent: the download gate is changed only in the settings file / Settings
+/// panel, never by an MCP client.
+pub(crate) const WRITABLE_KEYS: [(&str, &str); 1] = [(KEY_PORT, "integer")];
 
 /// The settings file this process uses (the platform location, or the
 /// test-only `EDITROOM_SETTINGS_PATH` override).
@@ -52,12 +56,13 @@ pub(crate) fn port(settings: &Settings) -> u64 {
 }
 
 /// Every key this server cares about, with its effective value (defaults
-/// filled in), for `get_settings`.
+/// filled in), for `get_settings`. `mcp.allowDownload` is read-only (changed
+/// in the settings file / Settings panel); only `mcp.port` is writable.
 pub(crate) fn snapshot(settings: &Settings) -> Vec<Value> {
     let snap = settings.snapshot();
-    WRITABLE_KEYS
+    [KEY_ALLOW_DOWNLOAD, KEY_PORT]
         .iter()
-        .map(|(key, _)| {
+        .map(|key| {
             let effective = match *key {
                 KEY_ALLOW_DOWNLOAD => json!(allow_download(settings)),
                 KEY_PORT => json!(port(settings)),
@@ -67,6 +72,7 @@ pub(crate) fn snapshot(settings: &Settings) -> Vec<Value> {
                 "key": key,
                 "value": effective,
                 "set_in_file": snap.origin(key) == editroom_settings::Origin::File,
+                "writable": WRITABLE_KEYS.iter().any(|(name, _)| name == key),
             })
         })
         .collect()
@@ -119,20 +125,40 @@ mod tests {
     }
 
     #[test]
-    fn defaults_apply_without_a_file_and_set_writes_the_settings_file() {
+    fn defaults_apply_without_a_file_and_port_is_writable_but_download_is_not() {
         let (path, settings) = temp_settings("defaults");
         assert!(!allow_download(&settings));
         assert_eq!(port(&settings), DEFAULT_PORT);
-        set(&settings, KEY_ALLOW_DOWNLOAD, json!(true)).expect("set");
+        let error = set(&settings, KEY_ALLOW_DOWNLOAD, json!(true))
+            .expect_err("mcp.allowDownload must not be writable through set_setting");
+        assert!(error.contains("not a setting"), "{error}");
+        assert!(error.contains(KEY_PORT), "{error}");
+        assert!(!path.exists(), "a refused set writes nothing");
         set(&settings, KEY_PORT, json!(48000)).expect("set");
-        assert!(allow_download(&settings), "the switch is read back at once");
         assert_eq!(port(&settings), 48000);
         let text = std::fs::read_to_string(&path).expect("file");
-        assert!(text.contains("\"mcp.allowDownload\": true"), "{text}");
+        assert!(!text.contains(KEY_ALLOW_DOWNLOAD), "{text}");
         assert!(text.contains("\"mcp.port\": 48000"), "{text}");
         let snap = snapshot(&settings);
-        assert_eq!(snap[0]["set_in_file"], true);
-        assert_eq!(snap[1]["value"], 48000);
+        assert_eq!(snap[0]["key"], json!(KEY_ALLOW_DOWNLOAD));
+        assert_eq!(snap[0]["value"], json!(false));
+        assert_eq!(snap[0]["set_in_file"], false);
+        assert_eq!(snap[1]["value"], json!(48000));
+        assert_eq!(snap[1]["set_in_file"], true);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_download_gate_is_hot_reloaded_from_the_settings_file() {
+        let (path, settings) = temp_settings("hot");
+        assert!(!allow_download(&settings));
+        std::fs::write(&path, r#"{"mcp.allowDownload": true}"#).expect("write file");
+        assert!(
+            allow_download(&settings),
+            "an external change of the settings file is read on the next call"
+        );
+        std::fs::write(&path, r#"{"mcp.allowDownload": false}"#).expect("write file");
+        assert!(!allow_download(&settings));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -141,8 +167,11 @@ mod tests {
         let (path, settings) = temp_settings("refuse");
         let error = set(&settings, "mcp.bogus", json!(1)).expect_err("unknown key");
         assert!(error.contains("not a setting"), "{error}");
-        let error = set(&settings, KEY_ALLOW_DOWNLOAD, json!("yes")).expect_err("type");
-        assert!(error.contains("boolean"), "{error}");
+        let error = set(&settings, KEY_ALLOW_DOWNLOAD, json!(true))
+            .expect_err("download gate not writable");
+        assert!(error.contains("not a setting"), "{error}");
+        let error = set(&settings, KEY_PORT, json!("48000")).expect_err("type");
+        assert!(error.contains("integer"), "{error}");
         let error = set(&settings, KEY_PORT, json!(0)).expect_err("range");
         assert!(error.contains("integer"), "{error}");
         assert!(!path.exists(), "a refused set writes nothing");

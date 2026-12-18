@@ -1,0 +1,4 @@
+quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable.
+Local transcription keeps every recording on this machine,
+and the transcript is cached so a second search costs almost nothing.
+We measure speed and accuracy on real audio.

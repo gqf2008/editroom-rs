@@ -168,9 +168,18 @@ pub fn waveform(
     buckets.finish()
 }
 
-/// The sample rate and channel count of the machine's default output
-/// device. Queries configuration only; nothing is played.
-pub fn default_output_format() -> Result<(u32, u16)> {
+/// Facts about the machine's default audio output device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputDeviceInfo {
+    /// The device's human-readable name.
+    pub name: String,
+    pub sample_rate: u32,
+    pub channels: u16,
+}
+
+/// The machine's default output device: name, sample rate and channel
+/// count. Queries configuration only; nothing is opened or played.
+pub fn default_output_device() -> Result<OutputDeviceInfo> {
     use cpal::traits::{DeviceTrait, HostTrait};
     let host = cpal::default_host();
     let device = host
@@ -179,7 +188,22 @@ pub fn default_output_format() -> Result<(u32, u16)> {
     let config = device
         .default_output_config()
         .map_err(|error| Error::Audio(format!("default output config: {error}")))?;
-    Ok((config.sample_rate(), config.channels()))
+    let name = device
+        .description()
+        .map(|description| description.name().to_owned())
+        .unwrap_or_else(|_| "default output".to_owned());
+    Ok(OutputDeviceInfo {
+        name,
+        sample_rate: config.sample_rate(),
+        channels: config.channels(),
+    })
+}
+
+/// The sample rate and channel count of the machine's default output
+/// device. Queries configuration only; nothing is played.
+pub fn default_output_format() -> Result<(u32, u16)> {
+    let device = default_output_device()?;
+    Ok((device.sample_rate, device.channels))
 }
 
 /// Per-bucket loudness accumulators. Bucket `k` covers source time

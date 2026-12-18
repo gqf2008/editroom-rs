@@ -1,5 +1,5 @@
 # editroom-mcp smoke evidence
-# HEAD 7bfc757 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
+# HEAD 39981d4 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
 # reproduce: scripts/mcp-smoke.sh
 # client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
 # server: editroom-mcp --http new --port 0 --save <work>/autosave.room
@@ -125,6 +125,100 @@
 #   editroom-mcp: tools/call no_such_tool -> JSON-RPC error -32602: Unknown tool: no_such_tool
 #   editroom-mcp: tools/call open_project -> ok
 #   editroom-mcp: tools/call get_project -> ok
+#   editroom-mcp: tools/call list_looks -> ok
+#   editroom-mcp: tools/call analyze_media -> ok
+#   editroom-mcp: tools/call analyze_media -> error: moment_length must be a positive number
+#   editroom-mcp: tools/call analyze_media -> error: No media with id <uuid>; list_media lists them.
+#   editroom-mcp: tools/call get_transcript -> ok
+#   editroom-mcp: tools/call get_transcript -> error: invalid asset id: `not-a-uuid` is not a UUID
+#   editroom-mcp: tools/call look_at_media -> ok
+#   editroom-mcp: tools/call look_at_media -> error: music is sound only; analyze_media finds its beats.
+#   editroom-mcp: tools/call look_at_media -> error: frames must be a whole number from 1 to 12
+#   editroom-mcp: tools/call note_media -> ok
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call note_media -> error: Give notes: what's in it, with times.
+#   editroom-mcp: tools/call get_frame -> ok
+#   editroom-mcp: tools/call get_frame -> error: time must be 0 or more
+#   editroom-mcp: tools/call set_captions -> ok
+#   editroom-mcp: tools/call set_captions -> ok
+#   editroom-mcp: tools/call set_captions -> error: No caption at 0.50s.
+#   editroom-mcp: tools/call set_captions -> ok
+#   editroom-mcp: tools/call set_captions -> error: invalid clip id: `not-a-uuid` is not a UUID
+#   editroom-mcp: tools/call remove_range -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call remove_range -> error: end has to be after start (and start 0 or more).
+#   editroom-mcp: tools/call set_marker -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_marker -> error: No marker <uuid>; get_project lists them.
+#   editroom-mcp: tools/call set_track -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_track -> error: Give label, hidden, muted, solo, locked or gain_db.
+#   editroom-mcp: tools/call move_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call move_clip -> error: A1 is a audio track; the clip is video
+#   editroom-mcp: tools/call set_audio -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_audio -> error: fade curve is linear, easeIn (exponential), easeOut (logarithmic) or smooth.
+#   editroom-mcp: tools/call playback -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call set_title_style -> ok
+#   editroom-mcp: tools/call set_title_style -> error: clip-a isn't a title.
+#   editroom-mcp: tools/call set_title_style -> error: Colors are hex, like #FF4A1C.
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_solid -> ok
+#   editroom-mcp: tools/call set_solid_color -> ok
+#   editroom-mcp: tools/call set_solid_color -> error: That clip isn't a solid.
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call search_media -> ok
+#   editroom-mcp: tools/call search_media -> error: Give query (or shows / said).
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export -> error: format audio exports run synchronously; wait: false is not available for audio (use wait: true or omit wait).
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call set_in_out -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call export -> error: hevc export is not available: the composed export uses the allowed H.264 encoders (h264_videotoolbox / libopenh264); no GPL/x265 encoder is linked.
+#   editroom-mcp: tools/call export -> error: shape is original, vertical, square or portrait.
+#   editroom-mcp: tools/call export -> error: loudness is a LUFS target, -40…-5 (like -14).
+#   editroom-mcp: tools/call export -> error: format is video or audio.
+#   editroom-mcp: tools/call export -> error: There's no in/out range; set_in_out sets one.
+#   editroom-mcp: tools/call export -> error: include_audio: false leaves nothing to write for format audio.
+#   editroom-mcp: tools/call export -> error: export path must end in .wav (an audio wav)
+#   editroom-mcp: tools/call set_in_out -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call download_media -> error: download_media is off: turn on mcp.allowDownload in the settings file (the Settings panel) first. Nothing is fetched from the network while it is off.
+#   editroom-mcp: tools/call get_settings -> ok
+#   editroom-mcp: tools/call set_setting -> error: mcp.allowDownload is not a setting this server changes; allowed: mcp.port
+#   editroom-mcp: tools/call set_setting -> ok
+#   editroom-mcp: tools/call get_settings -> ok
+#   editroom-mcp: tools/call download_media -> error: Use an https link to the audio file (plain http is only accepted from this machine's own loopback address).
+#   editroom-mcp: tools/call download_media -> error: The redirect was refused: Use an https link to the audio file (plain http is only accepted from this machine's own loopback address).
+#   editroom-mcp: tools/call download_media -> error: The redirect was refused: That link points at a local, private or link-local address; refusing to download from it.
+#   editroom-mcp: tools/call download_media -> error: That link is a web page, not an audio file. Find the direct link to the file (it usually ends in .mp3 or .wav).
+#   editroom-mcp: tools/call download_media -> error: That file is over 200 MB, too big for a music track.
+#   editroom-mcp: tools/call download_media -> error: That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.
+#   editroom-mcp: tools/call download_media -> error: That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.
+#   editroom-mcp: tools/call download_media -> error: <work>/Downloaded Music/Sources.txt is not a plain file; refusing to write the download so
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call download_media -> ok
+#   editroom-mcp: tools/call download_media -> ok
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call get_settings -> ok
+#   editroom-mcp: tools/call download_media -> error: download_media is off: turn on mcp.allowDownload in the settings file (the Settings panel) first. Nothing is fetched from the network while it is off.
+#   editroom-mcp: tools/call set_setting -> error: mcp.bogus is not a setting this server changes; allowed: mcp.port
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call auto_edit -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call list_clips -> ok
 # stdio stderr (scrubbed):
 #   editroom-mcp: stdio bridge ready (project: new)
 # checks:
@@ -327,6 +421,133 @@ PASS open_project smoke.room
 PASS open_project reloads 4 clips and 1 marker
 PASS get_project after reopen
 PASS reopened project has 4 clips
+PASS list_looks returns the built-in looks
+PASS analyze_media on the music track
+PASS analyze_media reports duration and beat fields
+PASS analyze_media rejects a negative moment_length
+PASS analyze_media rejects an unknown asset
+PASS get_transcript degrades without a whisper CLI
+PASS get_transcript reports unavailable with a note
+PASS get_transcript rejects a bad asset id
+PASS look_at_media returns an image block and a text note
+PASS look_at_media refuses a sound-only item
+PASS look_at_media rejects too many frames
+PASS note_media saves notes
+PASS note_media reports saved
+PASS list_media after note_media
+PASS list_media hands the note back
+PASS note_media rejects empty notes
+PASS get_frame returns a PNG image block and a note
+PASS get_frame rejects a negative time
+PASS set_captions captions a sound clip and sets the style
+PASS set_captions stores the style and clip flags
+PASS set_captions explains missing transcripts
+PASS set_captions without clip_ids restyles the existing track
+PASS set_captions without clip_ids keeps the existing caption targets
+PASS set_captions edit needs a known caption time
+PASS set_captions remove takes captions off
+PASS set_captions remove leaves no caption track
+PASS set_captions rejects unknown clip ids
+PASS remove_range cuts 0.4..0.6 on V1
+PASS remove_range reports the removed span
+PASS undo remove_range
+PASS list_clips after undo remove_range
+PASS undo remove_range restores 4 clips
+PASS remove_range rejects end before start
+PASS set_marker renames and recolours an existing marker
+PASS set_marker updates the existing marker
+PASS undo set_marker change
+PASS set_marker rejects an unknown marker id
+PASS set_track sets label and gain_db
+PASS set_track stores label and gain in one step
+PASS undo set_track
+PASS set_track with no attribute is rejected
+PASS move_clip moves a video clip to V2
+PASS move_clip lands the clip on V2
+PASS undo cross-track move
+PASS move_clip refuses a track of the other kind
+PASS set_audio sets gain, fades and curves
+PASS set_audio stores gain, fades and curves
+PASS undo set_audio
+PASS set_audio rejects an unknown fade curve
+PASS playback seek reports audio output info
+PASS playback returns audio_output state
+PASS add_text for set_title_style
+PASS set_title_style styles a title
+PASS set_title_style updates the text and style
+PASS set_title_style refuses a non-title clip
+PASS set_title_style rejects a non-hex colour
+PASS undo set_title_style
+PASS undo add_text style source
+PASS add_solid adds a colour card
+PASS add_solid creates a solid clip with its colour
+PASS set_solid_color changes a solid
+PASS set_solid_color stores the new colour
+PASS set_solid_color refuses a non-solid clip
+PASS undo set_solid_color
+PASS undo add_solid
+PASS search_media shows falls back to names
+PASS search_media shows finds clip-a and reports degradation
+PASS search_media needs a query
+PASS export format audio writes a WAV with loudness
+PASS WAV export finishes with a pcm_f32le audio stream
+PASS WAV export flags video-only settings and synchronous mode
+PASS format audio refuses wait: false
+PASS WAV export reports a measured loudness near -16 LUFS
+PASS export name saves beside the project
+PASS named audio export cleans separators and stays in the project folder
+PASS set_in_out for range export
+PASS export shape vertical height 180 range_only
+PASS vertical range export is 180x320 h264 with no audio and ~0.4s
+PASS clear_in_out after range export
+PASS export rejects hevc honestly
+PASS export rejects an unknown shape
+PASS export rejects an out-of-range loudness
+PASS export rejects an unknown format
+PASS export range_only needs an in/out range
+PASS export format audio needs include_audio
+PASS export audio path must end in .wav
+PASS set_in_out for background export
+PASS export wait false returns started
+PASS wait: false returns started
+PASS background export finishes and export_status reports done
+PASS clear_in_out after background export
+PASS download_media is refused while mcp.allowDownload is off
+PASS get_settings before enabling download
+PASS get_settings reports mcp.allowDownload off and read-only
+PASS set_setting refuses mcp.allowDownload (MCP cannot open its own gate)
+PASS set_setting still writes mcp.port
+PASS set_setting accepts mcp.port
+PASS get_settings after the settings file enables download
+PASS get_settings hot-reloads allowDownload true from the settings file
+PASS download_media refuses plain http to a remote host
+PASS download_media refuses a redirect to remote plain http
+PASS download_media refuses a redirect to a private https address
+PASS download_media refuses a web page
+PASS download_media refuses an oversized body
+PASS download_media refuses audio shorter than one second
+PASS download_media refuses a file that is not playable audio
+PASS download_media refuses a symlinked Sources.txt and rolls back
+PASS list_media after the rolled-back download
+PASS rolled-back download is not in the library
+PASS download_media fetches loopback audio with the gate on
+PASS download_media saves audio and adds it to the library
+PASS Sources.txt records the source page and licence
+PASS download_media fetches loopback IPv6 audio
+PASS IPv6 [::1] loopback URL is accepted and downloaded
+PASS list_media after download_media
+PASS list_media includes the downloaded track
+PASS get_settings after disabling download in the file
+PASS get_settings hot-reloads allowDownload false from the settings file
+PASS download_media is refused again after turning the switch off
+PASS set_setting refuses an unknown key
+# download test files live under <work>/Downloaded Music and are removed with the work folder
+PASS list_clips before auto_edit
+PASS auto_edit builds a cut from the library
+PASS auto_edit makes a non-empty cut in one undo step
+PASS undo auto_edit
+PASS list_clips after undoing auto_edit
+PASS undo auto_edit restores the timeline
 PASS http server stdout stays empty (protocol/log separation)
 PASS stdio initialize returns serverInfo editroom
 PASS stdio tools/list returns the same tool set (>=45)
@@ -340,4 +561,4 @@ PASS stdio export finishes and writes stdio-out.mp4
 PASS stdio project has 4 clips and 1 marker
 PASS stdio bridge exits 0 on EOF
 PASS stdio stderr carries the startup log, stdout stayed protocol-only
-MCP SMOKE OK: 210 checks passed
+MCP SMOKE OK: 336 checks passed

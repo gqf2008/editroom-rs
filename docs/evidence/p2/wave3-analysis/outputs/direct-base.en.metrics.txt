@@ -1,0 +1,6 @@
+label base.en
+model /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav duration_s 16.454
+wall_s 0.790 user_s 0.33 sys_s 0.17 rtf_wall 0.0480
+max_rss_bytes 358678528 peak_footprint_bytes 388580408
+whisper_timings_s load 0.237 encode 0.095 decode 0.008 total 0.685

@@ -1,0 +1,12 @@
+1
+00:00:00,000 --> 00:00:06,240
+ quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable.
+
+2
+00:00:06,240 --> 00:00:11,040
+ Local transcription keeps every recording on this machine, and the transcript is cashed
+
+3
+00:00:11,040 --> 00:00:16,450
+ so a second search costs almost nothing. We measure speed and accuracy on real audio.
+

@@ -1,0 +1,8 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=false flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin") reason=Some("whisper model file not found: /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-model.bin")
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/degraded-missing
+REAL_ANALYSIS search index entries=2 degraded=true reason=Some("the tagger command (analysis.taggerCmd; environment fallback EDITROOM_TAGGER_CMD) points to /Volumes/DataExt/tmp/analysis-bench/fixtures/missing-tagger which does not exist")
+REAL_ANALYSIS search query="coast" degraded=true hits=1 coast.jpg [30.0 filename]
+REAL_ANALYSIS search query="speech" degraded=true hits=1 speech_en.wav [30.0 filename]
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/degraded-missing.json

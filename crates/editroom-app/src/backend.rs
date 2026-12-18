@@ -65,6 +65,13 @@ pub trait Backend: Send {
         self.seek(to);
     }
     fn toggle_play(&mut self) {}
+    /// Pauses playback when the transport is playing (used when a tab is
+    /// left/restored so no background tab keeps playing audio).
+    fn pause(&mut self) {
+        if self.is_playing() {
+            self.toggle_play();
+        }
+    }
     /// Starts playback (the `--play` capture flag).
     fn start_playback(&mut self) {
         self.toggle_play();
@@ -75,6 +82,11 @@ pub trait Backend: Send {
         false
     }
     fn toggle_loop(&mut self) {}
+    /// Plays a short scrub snippet at `at` (audio scrubbing while the
+    /// playhead is dragged; the switch is read from the settings file).
+    fn scrub_audio(&mut self, _at: Seconds) {}
+    /// Silences a scrub snippet in flight (playhead released).
+    fn stop_scrub(&mut self) {}
 
     // -- media ---------------------------------------------------------------
     /// Imports files into the media library; failures are logged to stderr
@@ -244,6 +256,12 @@ pub trait Backend: Send {
     }
     /// Drops the stored Magic plan (Cancel).
     fn magic_cancel(&mut self) {}
+    /// Checks one provider's configuration (and a local endpoint's TCP
+    /// reachability): returns the status line or the error, and records it
+    /// in the Magic view. Never contacts a remote endpoint automatically.
+    fn magic_check_provider(&mut self, _name: &str) -> Result<String, String> {
+        Err("Magic needs an open project".into())
+    }
     /// Relinks a missing library item to a new file path (`Editor::relink`).
     /// Cut to Beat: detects the beats of the selected audio clip and cuts
     /// the selection at them (one undo step). Returns a status line.

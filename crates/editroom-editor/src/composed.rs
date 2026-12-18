@@ -333,7 +333,13 @@ fn export_composed_project(
             "the project is HDR (hdr = true); the composed export writes SDR Rec.709 only".into(),
         ));
     }
-    let spec = render_spec_from_project(project)?;
+    let mut spec = render_spec_from_project(project)?;
+    // Detect HLG / PQ / Log source colour from each media file's tags so the
+    // compositor converts HDR to SDR Rec.709 before grading.
+    let colour_notes = editroom_render::probe_source_colors(&mut spec, ffmpeg);
+    for note in &colour_notes {
+        eprintln!("editroom-editor: source colour: {note}");
+    }
     let fps = spec.fps;
     let (range_start, frames) = match options.range {
         Some((start, end)) => {
@@ -430,7 +436,12 @@ fn export_composed_project(
             progress_state.progress.store(per_mille, Ordering::SeqCst);
         }
     };
-    let mut provider = MediaProvider::new(Some(ffmpeg.to_path_buf()));
+    let mut provider = MediaProvider::with_reverse_config(
+        Some(ffmpeg.to_path_buf()),
+        editroom_render::ReverseBufferConfig::with_external_spill_dir(
+            editroom_render::DEFAULT_REVERSE_MEMORY_BYTES,
+        ),
+    );
     let report = editroom_render::export_composed(
         &spec,
         &mut provider,

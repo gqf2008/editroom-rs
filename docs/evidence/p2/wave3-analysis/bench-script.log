@@ -1,0 +1,73 @@
+build exit=0
+settings written to /Volumes/DataExt/tmp/analysis-bench/settings
+analysis-real-bench: real_models base.en-en (settings-base.en.json)
+REAL_MODELS base.en-en               exit=0
+analysis-real-bench: real_models small-en (settings-small.json)
+REAL_MODELS small-en                 exit=0
+analysis-real-bench: real_models base.en-args (settings-base.en-args.json)
+REAL_MODELS base.en-args             exit=0
+analysis-real-bench: real_models small-zh (settings-small-zh.json)
+REAL_MODELS small-zh                 exit=0
+analysis-real-bench: real_models degraded-empty (settings-degraded-empty.json)
+REAL_MODELS degraded-empty           exit=0
+analysis-real-bench: real_models degraded-switches-off (settings-degraded-switches-off.json)
+REAL_MODELS degraded-switches-off    exit=0
+analysis-real-bench: real_models degraded-missing (settings-degraded-missing.json)
+REAL_MODELS degraded-missing         exit=0
+analysis-real-bench: real_models degraded-corrupt-model (settings-degraded-corrupt-model.json)
+REAL_MODELS degraded-corrupt-model   exit=0
+analysis-real-bench: real_models degraded-timeout (settings-degraded-timeout.json)
+REAL_MODELS degraded-timeout         exit=0
+analysis-real-bench: real_models degraded-clip-missing (settings-degraded-clip-missing.json)
+REAL_MODELS degraded-clip-missing    exit=0
+DIRECT base.en          exit=0
+label base.en
+model /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav duration_s 16.454
+wall_s 0.790 user_s 0.33 sys_s 0.17 rtf_wall 0.0480
+max_rss_bytes 358678528 peak_footprint_bytes 388580408
+whisper_timings_s load 0.237 encode 0.095 decode 0.008 total 0.685
+DIRECT small            exit=0
+label small
+model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav duration_s 16.454
+wall_s 1.680 user_s 0.46 sys_s 0.33 rtf_wall 0.1021
+max_rss_bytes 849592320 peak_footprint_bytes 885573048
+whisper_timings_s load 0.639 encode 0.250 decode 0.007 total 1.567
+DIRECT small-zh         exit=0
+label small-zh
+model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
+audio /Volumes/DataExt/tmp/analysis-bench/media/speech_zh.wav duration_s 15.087
+wall_s 1.590 user_s 0.66 sys_s 0.29 rtf_wall 0.1054
+max_rss_bytes 892043264 peak_footprint_bytes 883934648
+whisper_timings_s load 0.341 encode 0.260 decode 0.007 total 1.450
+== coast.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/coast.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "ocean", "confidence": 0.2932, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "mountain", "confidence": 0.0768, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "beach", "confidence": 0.0727, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "colorful", "confidence": 0.0604, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}, {"name": "lake", "confidence": 0.0504, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "blue", "confidence": 0.0467, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}, {"name": "red", "confidence": 0.0443, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}]}
+real 1.73
+user 2.84
+sys 0.22
+exit=0
+== mountain.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/mountain.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "mountain", "confidence": 0.7857, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}]}
+real 1.22
+user 2.91
+sys 0.15
+exit=0
+== night.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/night.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "blue", "confidence": 0.635, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}, {"name": "ocean", "confidence": 0.1013, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}]}
+real 1.21
+user 2.89
+sys 0.14
+exit=0
+== sunset.jpg
+command: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input /Volumes/DataExt/tmp/analysis-bench/media/sunset.jpg --duration 0 --times "" --frames 1
+{"tags": [{"name": "ocean", "confidence": 0.3252, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "mountain", "confidence": 0.1889, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "sunset sunrise", "confidence": 0.1029, "times": [], "kind": "scene", "source": "clip-vit-base-patch32-q8"}, {"name": "dark", "confidence": 0.0459, "times": [], "kind": "other", "source": "clip-vit-base-patch32-q8"}]}
+real 1.00
+user 2.59
+sys 0.12
+exit=0
+evidence written to /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis3d/docs/evidence/p2/wave3-analysis
+analysis-real-bench exit=0

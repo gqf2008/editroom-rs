@@ -71,7 +71,12 @@ your own and stays outside the repository.
    Or build `WhisperCli::new(WhisperCliConfig { program, model, flavor, args, language, timeout, word_timestamps })`
    in code. `EDITROOM_WHISPER_FLAVOR` (`whisper-cpp`, `ctranslate2`,
    `openai-whisper`) overrides flavour detection and `EDITROOM_WHISPER_ARGS`
-   replaces the argument template (whitespace-separated).
+   holds extra arguments (whitespace-separated, appended after the preset); a
+   list containing a whisper placeholder (`{input}`, `{model}`, `{language}`,
+   `{output_dir}`, `{output_base}`) is a full argument template that replaces
+   the preset. In the settings file the same
+   values live under `analysis.whisper*` (see `docs/SETTINGS.md`); the
+   settings file wins over the environment fallback.
 
 ### Detection and presets
 
@@ -102,6 +107,21 @@ from the file name; a `whisper` binary that does not mention whisper.cpp or
 CTranslate2 is treated as the Python openai-whisper CLI.
 `WhisperCli::new`/`discover` run that `--help` probe synchronously (3 s
 timeout per candidate), so construct the provider off the UI thread.
+
+### Input formats
+
+whisper.cpp's CLI decodes only `wav`, `flac`, `mp3` and `ogg` itself
+(miniaudio). For any other input (an `.mp4`/`.mov` video, an `.m4a`
+recording, ...) the provider first decodes the audio through `editroom-media`
+(FFmpeg) into a 16 kHz mono 16-bit WAV inside the private per-call work
+directory and hands that WAV to the CLI, so timestamps still line up with the
+source audio. Extraction is capped at 4 hours (longer sources are rejected
+with an `invalid input` error and a stderr line); stale `work/` directories
+older than 24 hours are removed when a transcription starts. A file with no
+audio stream fails with a clear `invalid input: <path> has no audio stream to
+transcribe` error; a file FFmpeg cannot probe is passed to the CLI unchanged.
+The ctranslate2 and openai-whisper flavours decode video themselves and
+receive the original path.
 
 ### Output parsing and fallbacks
 
@@ -170,11 +190,16 @@ to an optional `TimeRange` (end-exclusive).
 
 - `EDITROOM_TAGGER_CMD=/path/to/wrapper` — a program that prints JSON tags on
   stdout. Default arguments: `--input {input} --duration {duration} --times
-  {times} --frames {frames}`; override the template with
-  `EDITROOM_TAGGER_ARGS="--input {input} --out-json"` or
-  `ExternalCmdTagger::command_with_args`. `{times}` is a comma-separated list
-  of sample times (explicit `TagRequest::times`, or the original's evenly
-  spread grid from `duration` and `frames`).
+  {times} --frames {frames}`. `analysis.taggerArgs` / `EDITROOM_TAGGER_ARGS`
+  holds extra arguments (appended after the default template); a list
+  containing a tagger placeholder (`{input}`, `{duration}`, `{times}`,
+  `{frames}`) is a full template that replaces the default — e.g.
+  `"--input {input} --out-json"`; `ExternalCmdTagger::command_with_args`
+  builds the same backend. `{times}` is a comma-separated list of sample
+  times (explicit `TagRequest::times`, or the original's evenly spread grid
+  from `duration` and `frames`). Placeholder lists are per provider: a
+  whisper placeholder such as `{model}` in the tagger arguments does not turn
+  them into a template.
 - `EDITROOM_TAGGER_URL=http://127.0.0.1:18080/tag` — a local HTTP endpoint:
   POST JSON `{"path", "duration", "times", "frames"}`, response is the same
   JSON tag document (`Content-Length` or chunked). Only plain `http://` to a
@@ -193,6 +218,25 @@ or a bare array. Each item may use `name`/`label`, `confidence`/`score`/
 (`scene`/`object`/`person`/`other`) and `source`. This is compatible with a
 small ONNX/CLIP wrapper script; the wrapper and its model are the user's.
 
+The repository ships one such wrapper, `scripts/analysis-clip-tagger.py`: a
+CLIP ViT-B/32 zero-shot tagger over a fixed label set (scenes, objects,
+people, dominant colours), configured through the settings file. The model
+weights (Xenova `clip-vit-base-patch32` ONNX) and the Python runtime
+(`onnxruntime`, `tokenizers`, `numpy`, `Pillow`) stay outside the repository:
+
+```json
+{
+  "analysis.taggerCmd": "/path/to/venv/bin/python",
+  "analysis.taggerArgs": "scripts/analysis-clip-tagger.py --model-dir /path/to/clip-vit-base-patch32 --input {input} --duration {duration} --times {times} --frames {frames}"
+}
+```
+
+For videos the wrapper samples frames with `ffmpeg` at the request's times and
+tags each frame; images are tagged directly; audio-only files (ffprobe
+confirms there is no video stream) get `{"tags":[]}` and exit 0. An ffprobe
+failure or a video from which no frame can be extracted exits non-zero with
+the reason on stderr, so the provider reports it as a failed tag call.
+
 `AssetTags` ports the original Vision vocabulary's matching rules: `shows` /
 `matching_with` with the alias table (`"door"` finds `"portal"`), singular
 and stem matching, and the typing-prefix rule (multi-word queries match when
@@ -202,7 +246,11 @@ is the same matching as a pure search-result function.
 
 Tags are cached by `TagStore` under `<cache>/tags/<key>.json` with the same
 fingerprint + provider-version scheme plus request options (duration, frames,
-times).
+times). The tagger version hashes the program, the argument template, the
+program's size/mtime, and the identity (size/mtime, recursively up to two
+levels for directories) of any non-placeholder argument that is an existing
+file or directory — so pointing `analysis.taggerArgs` at a wrapper script
+and a model directory invalidates cached tags when either changes.
 
 ### Degraded search
 

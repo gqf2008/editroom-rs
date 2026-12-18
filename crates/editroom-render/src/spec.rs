@@ -14,6 +14,7 @@ use crate::error::{RenderError, Result};
 use crate::frame::{MAX_DIMENSION, Rgba, checked_bgra_len};
 use crate::reframe::FitMode;
 use crate::source::SpeedRamp;
+use crate::source_color::SourceColor;
 use crate::text::TextSpec;
 use crate::transition::TransitionSpec;
 
@@ -172,6 +173,13 @@ pub struct RenderLayer {
     pub reversed: bool,
     /// File length in source seconds; needed to mirror time when `reversed`.
     pub source_length: Option<f64>,
+    /// How the media file's picture is encoded (Rec.709 vs HLG / PQ HDR).
+    /// `None` means "not specified and not probed yet" (treated as Standard
+    /// by the compositor); `probe_source_colors` fills only `None` layers, so
+    /// an explicit value (for example from `other.sourceColor`) wins over
+    /// probing. HLG and PQ are converted to SDR Rec.709 before the grade;
+    /// ignored for solids and text.
+    pub source_color: Option<SourceColor>,
     /// Colour grade applied to the source before compositing (ignored for text).
     /// A `grade.look` naming a `.cube` file is loaded by the compositor.
     pub grade: GradeParams,
@@ -219,6 +227,7 @@ impl RenderLayer {
             freeze: false,
             reversed: false,
             source_length: None,
+            source_color: None,
             grade: GradeParams::default(),
             transform: TransformSpec::default(),
             animation: None,
@@ -282,6 +291,12 @@ pub struct RenderSpec {
     pub transitions: Vec<TransitionInstance>,
     /// Total timeline duration; 0 means "use the furthest layer/transition end".
     pub duration: f64,
+    /// Output shape/crop for a reframed export or preview: the compositor
+    /// lays every layer out on the aspect-preserving cover canvas (see
+    /// [`crate::reframe::cover_canvas`]) and crops the output-sized window
+    /// around the crop centre, the original `CompositionBuilder.build`
+    /// reframe semantics. `None` composes directly at `width × height`.
+    pub reframe: Option<ReframeOutput>,
 }
 
 impl RenderSpec {
@@ -296,6 +311,7 @@ impl RenderSpec {
             layers: Vec::new(),
             transitions: Vec::new(),
             duration: 0.0,
+            reframe: None,
         }
     }
 
@@ -350,6 +366,33 @@ pub fn validate_render_spec(spec: &RenderSpec) -> Result<()> {
             "output size {}x{} is outside 1..={MAX_DIMENSION} and the {} MP limit",
             spec.width, spec.height, 64
         )));
+    }
+    if let Some(rf) = &spec.reframe {
+        if !rf.center_x.is_finite() || !rf.center_y.is_finite() {
+            return Err(RenderError::InvalidSpec(format!(
+                "reframe centre ({}, {}) is not finite",
+                rf.center_x, rf.center_y
+            )));
+        }
+        if checked_bgra_len(rf.width, rf.height).is_none() {
+            return Err(RenderError::InvalidSpec(format!(
+                "reframe output size {}x{} exceeds the frame limits",
+                rf.width, rf.height
+            )));
+        }
+        let (cw, ch, _, _) = crate::reframe::cover_canvas(
+            spec.width,
+            spec.height,
+            rf.width,
+            rf.height,
+            rf.center_x,
+            rf.center_y,
+        );
+        if checked_bgra_len(cw, ch).is_none() {
+            return Err(RenderError::InvalidSpec(format!(
+                "reframe cover canvas {cw}x{ch} exceeds the frame limits"
+            )));
+        }
     }
     if !(spec.fps > 0.0 && spec.fps.is_finite()) {
         return Err(RenderError::InvalidSpec(format!("fps is {}", spec.fps)));
