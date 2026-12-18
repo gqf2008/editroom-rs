@@ -6,11 +6,12 @@
 #
 #   scripts/e2e-p2.sh
 #   CARGO_JOBS=2 scripts/e2e-p2.sh
+#   E2E_OUT_DIR=docs/evidence/p2/e2e scripts/e2e-p2.sh   another evidence dir
 #
-# Writes docs/evidence/p2/ui/e2e.log and docs/evidence/p2/ui/shots/*.png
-# (full-resolution offscreen PNGs). Needs macOS/Metal + ffmpeg/ffprobe + the
-# GPUI build prerequisites (AGENTS.md §11). Test media is generated into the
-# worktree's target dir (never committed).
+# Writes <E2E_OUT_DIR>/e2e.log and <E2E_OUT_DIR>/shots/*.png (default
+# docs/evidence/p2/ui; full-resolution offscreen PNGs). Needs macOS/Metal +
+# ffmpeg/ffprobe + the GPUI build prerequisites (AGENTS.md §11). Test media is
+# generated into the worktree's target dir (never committed).
 
 set -uo pipefail
 
@@ -18,7 +19,7 @@ set -uo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
 jobs="${CARGO_JOBS:-2}"
-out="docs/evidence/p2/ui"
+out="${E2E_OUT_DIR:-docs/evidence/p2/ui}"
 shots="$out/shots"
 mkdir -p "$shots"
 # Remove stale captures so the checked-in set is exactly this run's shots.
@@ -178,6 +179,8 @@ log="$out/e2e.log"
   echo "# P2 UI E2E — $(date '+%Y-%m-%d %H:%M:%S %z')"
   echo "cwd: $repo"
   echo "git HEAD: $(git rev-parse HEAD)"
+  echo "uncommitted files: $(git status --porcelain 2>/dev/null | awk '$2 != ".media"' | wc -l | tr -d ' ')"
+  echo "E2E_OUT_DIR: $out"
   echo "app: $app"
   echo "script: $script"
   echo "shots: $shots"
