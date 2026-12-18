@@ -158,7 +158,12 @@ impl Drop for PreviewWorker {
 
 /// Composes the frame at `t`, scaled to the preview size.
 fn compose(project: &Project, t: f64) -> Result<Frame, String> {
-    let spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
+    let mut spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
+    if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
+        for note in editroom_render::probe_source_colors(&mut spec, &ffmpeg) {
+            eprintln!("editroom-app: preview source colour: {note}");
+        }
+    }
     let spec = preview_spec(spec);
     let mut compositor = Compositor::new(spec).map_err(|error| error.to_string())?;
     let mut provider = MediaProvider::with_reverse_config(

@@ -1,0 +1,4 @@
+# command: /Volumes/DataExt/tmp/cargo-targets/render3b-7946f112/release/examples/reverse_bench --frames 60 --spill-dir /Volumes/DataExt/tmp/w3-render-reverse-spill --work-dir /Volumes/DataExt/tmp/w3-render-reverse-bench
+{"case":"direct_backward_seek","frames":60,"total_ms":761.4,"mean_ms":12.69}
+{"case":"prefetch_memory","frames":60,"buffered_frames":60,"build_ms":106.0,"lookup_total_ms":47.9,"lookup_mean_ms":0.798,"memory_bytes":221184000,"spilled_frames":0,"spilled_bytes":0,"pixel_matches_baseline":60}
+{"case":"prefetch_spill","frames":60,"buffered_frames":60,"build_ms":411.1,"lookup_total_ms":25.6,"lookup_mean_ms":0.427,"memory_bytes":14745600,"spilled_frames":56,"spilled_bytes":206438400,"pixel_matches_baseline":60,"spill_dir":"/Volumes/DataExt/tmp/w3-render-reverse-spill"}

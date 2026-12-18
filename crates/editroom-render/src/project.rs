@@ -18,6 +18,7 @@ use crate::error::{RenderError, Result};
 use crate::frame::Rgba;
 use crate::reframe::FitMode;
 use crate::source::SpeedRamp;
+use crate::source_color::SourceColor;
 use crate::spec::{
     ClipEffects, LayerSource, RenderLayer, RenderSpec, TransformSpec, TransitionInstance,
     validate_render_spec,
@@ -197,6 +198,18 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
     } else {
         None
     };
+    let source_color = match other.get("sourceColor") {
+        None => SourceColor::Standard,
+        Some(value) => value
+            .as_str()
+            .and_then(SourceColor::from_key)
+            .ok_or_else(|| {
+                RenderError::InvalidSpec(format!(
+                    "clip {} has an unknown sourceColor {}",
+                    clip.id, value
+                ))
+            })?,
+    };
     let effects = clip_effects(clip);
     Ok(RenderLayer {
         id: clip.id.to_string(),
@@ -210,6 +223,7 @@ fn layer_from_clip(project: &Project, clip: &Clip, track: u32) -> Result<RenderL
         freeze,
         reversed,
         source_length,
+        source_color,
         grade,
         transform,
         animation,
@@ -904,6 +918,28 @@ mod tests {
         assert_eq!(layer.source_length, Some(10.0));
         assert_eq!(layer.fade_in, 0.25);
         assert_eq!(layer.fade_out, 0.5);
+    }
+
+    #[test]
+    fn adapter_parses_source_color_and_rejects_unknown_spellings() {
+        let mut project = Project::new(320, 180, 30.0);
+        let video_track = project.video_tracks[0].id;
+        let mut clip = clip_on(video_track, ClipKind::Video, 0.0, 1.0, None);
+        clip.other
+            .insert("sourceColor".into(), serde_json::json!("hlg"));
+        project.clips = vec![clip];
+        let spec = render_spec_from_project(&project).expect("spec");
+        assert_eq!(
+            spec.layers[0].source_color,
+            crate::source_color::SourceColor::Hlg
+        );
+        project.clips[0]
+            .other
+            .insert("sourceColor".into(), serde_json::json!("not-a-colour"));
+        assert!(matches!(
+            render_spec_from_project(&project),
+            Err(RenderError::InvalidSpec(_))
+        ));
     }
 
     #[test]

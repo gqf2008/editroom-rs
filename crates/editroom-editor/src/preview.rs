@@ -107,12 +107,16 @@ impl Editor {
             .as_ref()
             .is_none_or(|cache| cache.revision != revision);
         if stale {
-            let spec = render_spec_from_project(&self.project)?;
+            let mut spec = render_spec_from_project(&self.project)?;
+            let mut notes = Vec::new();
+            if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
+                notes.extend(editroom_render::probe_source_colors(&mut spec, &ffmpeg));
+            }
             let compositor = Compositor::new(spec)?;
             self.preview = Some(PreviewCache {
                 revision,
                 compositor,
-                notes: Vec::new(),
+                notes,
             });
         }
         let cache = self

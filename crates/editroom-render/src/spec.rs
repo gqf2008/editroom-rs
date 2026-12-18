@@ -14,6 +14,7 @@ use crate::error::{RenderError, Result};
 use crate::frame::{MAX_DIMENSION, Rgba, checked_bgra_len};
 use crate::reframe::FitMode;
 use crate::source::SpeedRamp;
+use crate::source_color::SourceColor;
 use crate::text::TextSpec;
 use crate::transition::TransitionSpec;
 
@@ -172,6 +173,10 @@ pub struct RenderLayer {
     pub reversed: bool,
     /// File length in source seconds; needed to mirror time when `reversed`.
     pub source_length: Option<f64>,
+    /// How the media file's picture is encoded (Rec.709 vs HLG / PQ HDR).
+    /// HLG and PQ are converted to SDR Rec.709 before the grade; ignored for
+    /// solids and text.
+    pub source_color: SourceColor,
     /// Colour grade applied to the source before compositing (ignored for text).
     /// A `grade.look` naming a `.cube` file is loaded by the compositor.
     pub grade: GradeParams,
@@ -219,6 +224,7 @@ impl RenderLayer {
             freeze: false,
             reversed: false,
             source_length: None,
+            source_color: SourceColor::Standard,
             grade: GradeParams::default(),
             transform: TransformSpec::default(),
             animation: None,

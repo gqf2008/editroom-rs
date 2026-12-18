@@ -35,6 +35,7 @@ use crate::lut::CubeLut;
 use crate::project::layer_fit;
 use crate::reframe::{FitMode, cover_canvas, fit_placement};
 use crate::source::SourceClock;
+use crate::source_color::SourceColor;
 use crate::spec::{LayerSource, RenderLayer, RenderSpec, TransformSpec, validate_render_spec};
 use crate::text::TextCache;
 use crate::transition::{TransitionKind, WipeSpec, interval_progress, wipe_coverage};
@@ -142,6 +143,9 @@ pub struct Compositor {
     grades: HashMap<String, BakedGrade>,
     /// Hue/Saturation + Levels baked into a 32³ cube per media layer.
     adjusts: HashMap<String, BakedGrade>,
+    /// HDR source colour conversion (HLG/PQ → Rec.709) baked per media
+    /// layer.
+    colour: HashMap<String, BakedGrade>,
     masks: MaskCache,
     text_cache: TextCache,
     notes: Vec<String>,
@@ -230,10 +234,31 @@ impl Compositor {
                 adjusts.insert(layer.id.clone(), adjust);
             }
         }
+        // HDR source conversions (HLG/PQ → SDR Rec.709). An unsupported
+        // source colour (Apple Log) is recorded and left unconverted.
+        let mut colour = HashMap::new();
+        for layer in &spec.layers {
+            if !matches!(layer.source, LayerSource::Media { .. }) {
+                continue;
+            }
+            let source = layer.source_color;
+            if source == SourceColor::Standard {
+                continue;
+            }
+            if let Some(baked) = source.bake() {
+                colour.insert(layer.id.clone(), baked);
+            } else {
+                let reason = source
+                    .unsupported_reason()
+                    .unwrap_or("source colour conversion is not available");
+                notes.push(format!("{}: {reason}", layer.id));
+            }
+        }
         Ok(Compositor {
             spec,
             grades,
             adjusts,
+            colour,
             masks: MaskCache::new(),
             text_cache: TextCache::default(),
             notes,
@@ -410,7 +435,7 @@ impl Compositor {
                     }
                     let fit = layer_fit(layer, self.spec.fit);
                     let ops = PixelOps {
-                        colour: None,
+                        colour: self.colour.get(&layer.id),
                         grade: self.grades.get(&layer.id),
                         adjust: self.adjusts.get(&layer.id),
                     };
@@ -469,7 +494,18 @@ impl Compositor {
                     );
                     // 4. Grain, then grade and adjust, in the place the clip
                     //    ends up; its shadow last, under what's showing of it.
-                    let placed = finish_placed(placed, layer, t, height, &ops);
+                    //    The source colour conversion already ran in step 1.
+                    let placed = finish_placed(
+                        placed,
+                        layer,
+                        t,
+                        height,
+                        &PixelOps {
+                            colour: None,
+                            grade: ops.grade,
+                            adjust: ops.adjust,
+                        },
+                    );
                     let bounds = placed.alpha_bounds();
                     composite_image(
                         &mut out,
@@ -1720,5 +1756,46 @@ mod tests {
             Compositor::new(spec),
             Err(RenderError::InvalidSpec(_))
         ));
+    }
+
+    #[test]
+    fn hdr_source_colour_converts_before_grade_and_apple_log_records_a_note() {
+        // Same mid-grey frame: HLG is tone-mapped, standard is untouched.
+        let grey = Frame::filled(4, 4, Rgba::new(0.5, 0.5, 0.5, 1.0));
+        let mut provider = |_layer: &RenderLayer, _t: f64| Some(grey.clone());
+        let mut render = |color: crate::source_color::SourceColor| {
+            let mut spec = RenderSpec::new(4, 4, 30.0);
+            let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
+            layer.source_color = color;
+            spec.layers.push(layer);
+            let mut comp = Compositor::new(spec).expect("comp");
+            let frame = comp.render_frame(0.1, &mut provider).expect("frame");
+            (frame.get(1, 1), comp.notes().to_vec())
+        };
+        let (standard, _) = render(crate::source_color::SourceColor::Standard);
+        assert!(close(standard.r, 0.5), "standard unchanged: {standard:?}");
+        let (hlg, _) = render(crate::source_color::SourceColor::Hlg);
+        let expected = crate::source_color::SourceColor::Hlg.convert_rgb(0.5, 0.5, 0.5);
+        assert!(
+            (f64::from(hlg.r) - expected.0).abs() < 0.02
+                && (f64::from(hlg.g) - expected.1).abs() < 0.02,
+            "HLG grey converted: {hlg:?} vs {expected:?}"
+        );
+        assert!((hlg.r - standard.r).abs() > 0.05, "HLG differs from raw");
+        let (pq, _) = render(crate::source_color::SourceColor::Pq);
+        let expected_pq = crate::source_color::SourceColor::Pq.convert_rgb(0.5, 0.5, 0.5);
+        assert!(
+            (f64::from(pq.r) - expected_pq.0).abs() < 0.02,
+            "PQ grey converted: {pq:?} vs {expected_pq:?}"
+        );
+        // Apple Log: unchanged pixels and a note explaining the pass-through.
+        let (log, notes) = render(crate::source_color::SourceColor::AppleLog);
+        assert!(close(log.r, 0.5), "Apple Log passes through: {log:?}");
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("Apple Log") && n.contains("not supported")),
+            "note recorded: {notes:?}"
+        );
     }
 }

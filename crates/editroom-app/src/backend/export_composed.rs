@@ -300,6 +300,9 @@ fn run_export(
         center_x: 0.5,
         center_y: 0.5,
     });
+    for note in editroom_render::probe_source_colors(&mut spec, &ffmpeg) {
+        eprintln!("editroom-app: export source colour: {note}");
+    }
 
     let output = state.output.clone();
     if let Some(parent) = output.parent()
