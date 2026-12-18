@@ -23,6 +23,7 @@ status=$?
 {
   echo "# Format-matrix evidence (editroom-analysis)"
   echo "date: $(date '+%Y-%m-%d %H:%M:%S %z')"
+  echo "head: $(git rev-parse HEAD)"
   echo "host: $(uname -srm) · $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m) · $(rustc --version)"
   echo "ffmpeg: $(command -v ffmpeg) · $(ffmpeg -version 2>/dev/null | head -1)"
   echo "command: cargo test -p editroom-analysis --test format_matrix -j $jobs -- --nocapture"

@@ -31,10 +31,11 @@ bin="$target_dir/release/examples/stress"
 {
   echo "# Long-project stress evidence (editroom-analysis example stress)"
   echo "date: $(date '+%Y-%m-%d %H:%M:%S %z')"
+  echo "head: $(git rev-parse HEAD)"
   echo "host: $(uname -srm) · $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m) · $(rustc --version)"
   echo "profile: release (cargo build --release -p editroom-analysis --example stress -j $jobs)"
   echo "binary: $bin"
-  echo "concurrency: other workspace sessions were compiling/running in parallel (7-way); the system was not idle, so absolute numbers are pessimistic (see REPORT section 5)"
+  echo "concurrency: measurement ran on a shared machine where other cargo sessions may have been compiling/running; see REPORT section 5 for the load caveat"
   echo "memory metric: /usr/bin/time -l 'maximum resident set size' (bytes) and 'peak memory footprint' (bytes) of the whole process"
 } > "$log"
 

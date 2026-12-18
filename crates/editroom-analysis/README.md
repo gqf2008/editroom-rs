@@ -94,12 +94,21 @@ The flavour decides the argument template:
 
 A custom template may use `{input}`, `{model}`, `{language}`, `{output_dir}`,
 `{output_base}`. A `{language}` token (and its preceding `-l`/`--language`
-flag) is dropped when no language is set.
+flag) is dropped when no language is set. Placeholders are expanded in one
+pass, so a path containing literal `{model}` or `{input}` text is never
+substituted a second time. For an explicit `WhisperCliConfig::program` the
+flavour is taken from `--help` (whisper.cpp / CTranslate2 mentions) and then
+from the file name; a `whisper` binary that does not mention whisper.cpp or
+CTranslate2 is treated as the Python openai-whisper CLI.
+`WhisperCli::new`/`discover` run that `--help` probe synchronously (3 s
+timeout per candidate), so construct the provider off the UI thread.
 
 ### Output parsing and fallbacks
 
-Output is read from `{output_base}.json`, `{stem}.json` in the work directory,
-JSON on stdout, then `{stem}.srt` and `{stem}.vtt`. `parse_whisper_json`
+Output is read from the files first (`{output_base}.json`, `{stem}.json` in
+the work directory), then JSON on stdout (only when it starts with `{` or
+`[`), then `{stem}.srt` and `{stem}.vtt` — a file output always wins over
+stdout. `parse_whisper_json`
 accepts whisper.cpp `transcription` documents (with or without tokens),
 ctranslate2 / openai-whisper `segments` documents (with optional `words`), and
 a bare `words` array. A segment or cue without word timing is split into words
@@ -118,7 +127,11 @@ template or language is a cache miss, so stale results are never served.
 Entries are written atomically (temp file + rename); a corrupt entry is
 logged on stderr and treated as a miss. The cache directory defaults to
 `$EDITROOM_ANALYSIS_CACHE`, else `$XDG_CACHE_HOME/editroom-analysis`, else
-`~/.cache/editroom-analysis`, else the OS temp directory.
+`~/.cache/editroom-analysis`, else the OS temp directory. The cache has no
+automatic size cap or eviction — entries accumulate per asset/provider
+version; delete the cache directory (or point `EDITROOM_ANALYSIS_CACHE` at a
+scratch directory) to reclaim space. Per-call whisper work directories are
+created with mode `0700` on Unix and removed after the call.
 
 ### Failure and degradation behaviour
 
@@ -128,12 +141,17 @@ logged on stderr and treated as a miss. The cache directory defaults to
 | CLI found, no model configured | `available: false`, reason names `EDITROOM_WHISPER_MODEL` | `Outcome::Unavailable { provider, reason }` |
 | Model path does not exist | `available: false`, reason includes the path | `Outcome::Unavailable { provider, reason }` |
 | CLI exits non-zero | `available: true` | `Outcome::Failed { provider, error }` (last 2 KB of stderr) |
-| CLI exceeds timeout | `available: true` | `Outcome::Failed` (the CLI kills the child; `AnalysisError::Timeout` from `provider.transcribe`) |
+| CLI exceeds timeout | `available: true` | `Outcome::Failed` (the child runs in its own process group and is killed with `kill -KILL -<pid>`, so shell wrappers cannot leave grandchildren behind; `AnalysisError::Timeout` from `provider.transcribe`) |
 | CLI writes no usable output | `available: true` | `Outcome::Failed` naming the files looked for |
 | Cache hit | — | `Outcome::Ready` without starting the CLI |
 
 A UI annotates from `ProviderStatus` (`available`, `reason`, `version`) and
 `Outcome::{value, is_unavailable, is_failed, reason}`.
+
+Subprocess output is bounded: stdout and stderr each keep at most 4 MiB (the
+tail). If a child exits while a grandchild still holds the pipes open, the
+reader threads are waited for at most 1 s and then dropped (never joined), so
+neither a timeout nor a lingering descendant can hang the caller.
 
 ### Search over transcripts
 
@@ -159,7 +177,14 @@ to an optional `TimeRange` (end-exclusive).
   spread grid from `duration` and `frames`).
 - `EDITROOM_TAGGER_URL=http://127.0.0.1:18080/tag` — a local HTTP endpoint:
   POST JSON `{"path", "duration", "times", "frames"}`, response is the same
-  JSON tag document (`Content-Length` or chunked). Plain `http://` only.
+  JSON tag document (`Content-Length` or chunked). Only plain `http://` to a
+  loopback host is accepted: `localhost`, `127.0.0.0/8` or `[::1]`; any other
+  host, scheme, userinfo or control/whitespace character in the URL makes the
+  tagger `available: false` with a reason and `tag()` returns `Unavailable`.
+  The `Host` header is rebuilt from the parsed IP and port (never copied from
+  the URL), the response body is capped at 4 MiB and each chunk at 4 MiB, and
+  chunked bodies are decoded as bytes before UTF-8 conversion (so a multi-byte
+  character split across chunks stays intact).
 - `editroom-tagger` on `PATH` (equivalent to the command form).
 
 Accepted tag JSON: `{"tags":[...]}`, `{"labels":[...]}`, `{"results":[...]}`
@@ -192,6 +217,8 @@ When the tagger is unavailable the response is
 `SearchResponse { degraded: true, reason: Some("<tagger reason>"),
 searched_tags: false, searched_transcript: true, searched_metadata: true, .. }`
 and every `SearchHit` carries `degraded: true`; tag matches are not used.
+`TagRequest::sample_times()` drops non-finite entries from explicit times
+(NaN/∞) and requires a finite positive duration for the default grid.
 Scores: tag 100 + 10×confidence, transcript 50 (+5 per extra hit, up to 4),
 file name 30, metadata 20; results are ranked and optionally limited.
 
@@ -200,24 +227,30 @@ file name 30, metadata 20; results are ranked and optionally limited.
 `contact_sheet(path, &ContactSheetOptions)` renders a JPEG grid following
 `MCP/ContactSheet.swift`: up to 12 frames, up to 4 columns (3 for 5–6 frames),
 4 px gaps, dark background, each frame's time label (`0.5s`) in the corner.
-Frames come from `editroom_media::thumbnail` (FFmpeg decode through the shared
-media crate) and are composed with the `image` crate; times default to
-`(i + 0.5) * duration / n` and explicit times are clamped to
-`[0, duration - 0.05]`. A still image (PNG/JPEG) becomes a one-cell sheet with
-no time label. The result carries `jpeg`, `times`, `width`, `height`,
-`columns`, `rows`.
+The default grid is decoded in one pass with `editroom_media::filmstrip`
+(FFmpeg through the shared media crate; reported times are the covering
+frames' presentation timestamps); explicit `times` use one `VideoDecoder`
+with sequential seeks. Frames are composed with the `image` crate. Explicit
+times are clamped to `[0, duration - 0.05]` and non-finite values are
+dropped. Options are clamped (`cell_width` 16..=1024, `gap` 0..=64,
+`frames`/`max_frames` 1..=12, `columns` 1..=4) so the canvas cannot overflow.
+A still image (PNG/JPEG) becomes a one-cell sheet with no time label, scaled
+to fit the original's 768 px box. The result carries `jpeg`, `times`,
+`width`, `height`, `columns`, `rows`.
 
 ## Verification harnesses
 
-- `scripts/analysis-format-matrix.sh` runs `tests/format_matrix.rs`: creates
+- `scripts/analysis-format-matrix.sh` (logs the tested commit's
+  `git rev-parse HEAD`) runs `tests/format_matrix.rs`: creates
   MXF (MPEG-2 video and DNxHD), MKV (H.264 and HEVC), WebM (VP9/Opus), AVI
   (MPEG-4/MP3) and MOV (H.264) fixtures with the machine's ffmpeg, then
   runs `editroom_media::probe`, a decoded thumbnail and an
   `editroom_export` export through the existing crates, printing one
   `FORMAT_MATRIX ...` line per case into
   `docs/evidence/p2/analysis/format-matrix.log`.
-- `scripts/analysis-stress.sh` builds `examples/stress.rs` in release and
-  runs it under `/usr/bin/time -l` with 0 clips (baseline) and 400 clips,
+- `scripts/analysis-stress.sh` (logs `git rev-parse HEAD`) builds
+  `examples/stress.rs` in release and runs it under `/usr/bin/time -l` with
+  0 clips (baseline) and 400 clips,
   writing timings and peak memory into
   `docs/evidence/p2/analysis/stress.log`.
 

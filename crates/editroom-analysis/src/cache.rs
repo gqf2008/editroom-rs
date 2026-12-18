@@ -195,6 +195,19 @@ impl JsonCache {
     }
 }
 
+/// Creates a directory for per-call scratch files (whisper work dir) with
+/// mode `0700` on Unix so other local users cannot read the media fragments
+/// or outputs written there.
+pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// A monotonic unique tag for scratch folders (`<pid>-<nanos>-<n>`).
 pub(crate) fn unique_stamp() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -235,6 +248,19 @@ mod tests {
         assert!(read.is_none());
         cache.invalidate("unit", "abc").expect("invalidate");
         assert!(!entry.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_work_dir_is_0700() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("editroom-analysis-priv-test-{}", unique_stamp()));
+        let work = dir.join("work").join("leaf");
+        create_private_dir(&work).expect("private dir");
+        let mode = fs::metadata(&work).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -267,7 +267,13 @@ fn build_project(info: &editroom_media::MediaInfo, path: &Path, name: &str) -> P
 #[test]
 fn format_matrix_probe_decode_export() {
     let Some(ffmpeg) = editroom_export::locate_ffmpeg() else {
-        eprintln!("SKIPPED: no ffmpeg found on this machine");
+        for case in CASES {
+            eprintln!("FORMAT_MATRIX {} SKIP reason=no_ffmpeg", case.name);
+        }
+        eprintln!(
+            "FORMAT_MATRIX SUMMARY passed=0 skipped={} failed=0 reason=no_ffmpeg",
+            CASES.len()
+        );
         return;
     };
     let dir = scratch("format-matrix");

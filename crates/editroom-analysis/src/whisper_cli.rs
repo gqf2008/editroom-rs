@@ -18,12 +18,12 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use crate::cache::{fnv1a64, unique_stamp};
+use crate::cache::{create_private_dir, fnv1a64, unique_stamp};
 use crate::error::{AnalysisError, Result};
 use crate::provider::{Provider, ProviderStatus, TranscriptRequest};
 use crate::tags::{
-    CommandOutput, executable_name, is_executable, path_dirs, run_command, run_command_status,
-    tail_of,
+    CommandOutput, executable_name, expand_placeholders, is_executable, path_dirs, run_command,
+    run_command_status, tail_of,
 };
 use crate::transcript::{
     Segment, Transcript, Word, normalize_transcript, parse_timestamp, round_time, split_words,
@@ -156,13 +156,16 @@ pub struct WhisperCli {
 impl WhisperCli {
     /// Builds a provider, resolving the program (explicit or on `PATH`) and
     /// its flavour once.
+    ///
+    /// This runs `<program> --help` synchronously with a 3 s timeout per
+    /// candidate when the flavour is not configured — call it off the UI
+    /// thread (e.g. from a worker or once at startup) so a slow or wedged
+    /// binary cannot block a frame.
     pub fn new(config: WhisperCliConfig) -> Self {
         let resolved = match &config.program {
             Some(program) => Some(Resolved {
                 program: program.clone(),
-                flavor: config
-                    .flavor
-                    .unwrap_or_else(|| detect_flavor(program, "whisper-cli")),
+                flavor: config.flavor.unwrap_or_else(|| detect_flavor(program)),
             }),
             None => detect_program_in(&path_dirs())
                 .map(|(program, flavor)| Resolved { program, flavor }),
@@ -235,13 +238,18 @@ impl WhisperCli {
                 }
                 continue;
             }
-            let expanded = token
-                .replace("{input}", &request.asset_path.to_string_lossy())
-                .replace("{model}", &model)
-                .replace("{language}", language.as_deref().unwrap_or(""))
-                .replace("{output_dir}", &work_dir.to_string_lossy())
-                .replace("{output_base}", &output_base.to_string_lossy());
-            out.push(expanded);
+            let input = request.asset_path.to_string_lossy().into_owned();
+            let work = work_dir.to_string_lossy().into_owned();
+            let output = output_base.to_string_lossy().into_owned();
+            let language_value = language.as_deref().unwrap_or("");
+            let vars = [
+                ("input", input.as_str()),
+                ("model", model.as_str()),
+                ("language", language_value),
+                ("output_dir", work.as_str()),
+                ("output_base", output.as_str()),
+            ];
+            out.push(expand_placeholders(&token, &vars));
         }
         out
     }
@@ -370,7 +378,7 @@ impl Provider for WhisperCli {
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let work_dir = base.join("work").join(unique_stamp());
-        std::fs::create_dir_all(&work_dir)
+        create_private_dir(&work_dir)
             .map_err(|error| AnalysisError::Io(format!("{}: {error}", work_dir.display())))?;
         let _guard = WorkDirGuard(work_dir.clone());
         let stem = request
@@ -414,13 +422,6 @@ fn parse_outputs(work_dir: &Path, stem: &str, output: &CommandOutput) -> Result<
         work_dir.join(format!("{stem}.srt")),
         work_dir.join(format!("{stem}.vtt")),
     ];
-    let stdout = output.stdout.trim();
-    if stdout.starts_with('{') || stdout.starts_with('[') {
-        match parse_whisper_json(stdout) {
-            Ok(transcript) => return Ok(transcript),
-            Err(error) => json_errors.push(format!("stdout: {error}")),
-        }
-    }
     for path in &candidates {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
@@ -428,6 +429,13 @@ fn parse_outputs(work_dir: &Path, stem: &str, output: &CommandOutput) -> Result<
         match parse_whisper_json(&text) {
             Ok(transcript) => return Ok(transcript),
             Err(error) => json_errors.push(format!("{}: {error}", path.display())),
+        }
+    }
+    let stdout = output.stdout.trim();
+    if stdout.starts_with('{') || stdout.starts_with('[') {
+        match parse_whisper_json(stdout) {
+            Ok(transcript) => return Ok(transcript),
+            Err(error) => json_errors.push(format!("stdout: {error}")),
         }
     }
     for path in &subtitle_candidates {
@@ -541,14 +549,15 @@ pub fn detect_program_in(dirs: &[PathBuf]) -> Option<(PathBuf, CliFlavor)> {
     None
 }
 
-/// The flavour of an explicit program path: the configured override, else
-/// what `--help` says, else the file name.
-fn detect_flavor(program: &Path, name_hint: &str) -> CliFlavor {
+/// The flavour of an explicit program path: what `--help` says, else the
+/// file name. A `whisper` binary whose help does not mention whisper.cpp or
+/// CTranslate2 is the Python `openai-whisper` CLI, not whisper.cpp.
+fn detect_flavor(program: &Path) -> CliFlavor {
     let help = probe_help(program).to_lowercase();
     if help.contains("ctranslate2") || help.contains("faster-whisper") {
         return CliFlavor::CTranslate2;
     }
-    if help.contains("whisper.cpp") {
+    if help.contains("whisper.cpp") || help.contains("whisper-cpp") {
         return CliFlavor::WhisperCpp;
     }
     let file_name = program
@@ -557,10 +566,11 @@ fn detect_flavor(program: &Path, name_hint: &str) -> CliFlavor {
         .unwrap_or_default();
     if file_name.contains("ctranslate2") {
         CliFlavor::CTranslate2
-    } else if file_name.starts_with("whisper-cli")
-        || file_name.starts_with("main")
+    } else if file_name.contains("whisper-cli")
+        || file_name == "main"
+        || file_name.starts_with("main-")
         || file_name.contains("whisper.cpp")
-        || name_hint == "whisper-cli"
+        || file_name.contains("whisper-cpp")
     {
         CliFlavor::WhisperCpp
     } else {
@@ -1144,6 +1154,48 @@ mod tests {
         assert!(!args.iter().any(|arg| arg == "--language"));
         assert!(args.contains(&"--word_timestamps".to_owned()));
         assert!(!args.contains(&"{language}".to_owned()));
+    }
+
+    #[test]
+    fn placeholder_expansion_is_single_pass_for_paths_with_braces() {
+        let cli = WhisperCli::new(WhisperCliConfig {
+            program: None,
+            model: Some(PathBuf::from("/models/m.bin")),
+            flavor: Some(CliFlavor::WhisperCpp),
+            args: None,
+            language: None,
+            timeout: Duration::from_secs(5),
+            word_timestamps: false,
+        });
+        let request = TranscriptRequest::new("/media/{model}/clip.mp4");
+        let args = cli.build_args(&request, Path::new("/work"), Path::new("/work/clip"));
+        let input_at = args.iter().position(|arg| arg == "-f").expect("-f");
+        assert_eq!(args[input_at + 1], "/media/{model}/clip.mp4");
+        let model_at = args.iter().position(|arg| arg == "-m").expect("-m");
+        assert_eq!(args[model_at + 1], "/models/m.bin");
+    }
+
+    #[test]
+    fn file_output_takes_priority_over_stdout_json() {
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-whisper-priority-{}",
+            crate::cache::unique_stamp()
+        ));
+        std::fs::create_dir_all(&dir).expect("work dir");
+        let file_json = r#"{"segments":[{"start":0.0,"end":1.0,"text":"from file"}]}"#;
+        std::fs::write(dir.join("clip.json"), file_json).expect("write json");
+        let output = CommandOutput {
+            stdout: r#"{"segments":[{"start":0.0,"end":1.0,"text":"from stdout"}]}"#.to_owned(),
+            stderr: String::new(),
+            code: None,
+        };
+        let transcript = parse_outputs(&dir, "clip", &output).expect("parse");
+        assert!(
+            transcript.text().contains("from file"),
+            "{}",
+            transcript.text()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

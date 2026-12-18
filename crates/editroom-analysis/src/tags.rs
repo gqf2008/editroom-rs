@@ -18,9 +18,10 @@
 //! back to metadata, file names and transcript text (see `search`).
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -395,8 +396,14 @@ impl TagRequest {
     /// original's grid when a duration is known (`(i + 0.5) * duration / n`,
     /// clamped to 1..=20 samples), or empty when neither is available.
     pub fn sample_times(&self) -> Vec<f64> {
-        if !self.times.is_empty() {
-            return self.times.clone();
+        let explicit: Vec<f64> = self
+            .times
+            .iter()
+            .copied()
+            .filter(|time| time.is_finite())
+            .collect();
+        if !explicit.is_empty() {
+            return explicit;
         }
         let Some(duration) = self
             .duration
@@ -437,8 +444,9 @@ pub enum TaggerBackend {
         args: Vec<String>,
         timeout: Duration,
     },
-    /// POST a JSON request to a local HTTP endpoint (`http://host:port/path`)
-    /// and read JSON tags from the response.
+    /// POST a JSON request to a local loopback HTTP endpoint
+    /// (`http://127.0.0.1:port/path`, `http://localhost:port/path` or
+    /// `http://[::1]:port/path`) and read JSON tags from the response.
     Http { url: String, timeout: Duration },
 }
 
@@ -604,6 +612,9 @@ impl ExternalCmdTagger {
             Some(TaggerBackend::Http { url, .. }) => {
                 hasher_input.push_str("http\n");
                 hasher_input.push_str(url);
+                if let Err(error) = parse_loopback_http_url(url) {
+                    missing = Some(error.to_string());
+                }
             }
             None => hasher_input.push_str("none"),
         }
@@ -635,13 +646,17 @@ impl ExternalCmdTagger {
             .filter(|value| value.is_finite())
             .map(|value| format!("{value:.3}"))
             .unwrap_or_else(|| "0".to_owned());
+        let input = request.asset_path.to_string_lossy().into_owned();
+        let times_text = times.join(",");
+        let frames_text = request.frames.to_string();
+        let vars = [
+            ("input", input.as_str()),
+            ("duration", duration.as_str()),
+            ("times", times_text.as_str()),
+            ("frames", frames_text.as_str()),
+        ];
         args.iter()
-            .map(|arg| {
-                arg.replace("{input}", &request.asset_path.to_string_lossy())
-                    .replace("{duration}", &duration)
-                    .replace("{times}", &times.join(","))
-                    .replace("{frames}", &request.frames.to_string())
-            })
+            .map(|arg| expand_placeholders(arg, &vars))
             .collect()
     }
 }
@@ -855,57 +870,65 @@ pub(crate) fn run_command(
 
 /// [`run_command`], but returning the exit status instead of treating a
 /// non-zero exit as an error (used to probe `--help` of a candidate binary).
+///
+/// The child runs in its own process group on Unix; a timeout kills the whole
+/// group (`kill -KILL -<pid>`), so a shell wrapper that did not `exec` its
+/// real program cannot leave grandchildren running. The stdout/stderr reader
+/// threads only hold the pipes until EOF: after the child exits we wait at
+/// most [`READER_GRACE`] for their data and drop (never join) handles that
+/// are still blocked on an inherited pipe. Each stream keeps at most
+/// [`MAX_CAPTURED_OUTPUT_BYTES`] bytes — the tail of the output.
 pub(crate) fn run_command_status(
     program: &Path,
     args: &[String],
     timeout: Duration,
     provider: &str,
 ) -> Result<(CommandOutput, bool)> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
         .spawn()
         .map_err(|error| AnalysisError::Io(format!("spawn {}: {error}", program.display())))?;
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let (stdout_tx, stdout_rx) = mpsc::channel();
+    let (stderr_tx, stderr_rx) = mpsc::channel();
     let stdout_reader = std::thread::spawn(move || {
-        let mut buffer = Vec::new();
-        if let Some(pipe) = stdout_pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut buffer);
-        }
-        buffer
+        let data = read_bounded(stdout_pipe, MAX_CAPTURED_OUTPUT_BYTES);
+        let _ = stdout_tx.send(data);
     });
     let stderr_reader = std::thread::spawn(move || {
-        let mut buffer = Vec::new();
-        if let Some(pipe) = stderr_pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut buffer);
-        }
-        buffer
+        let data = read_bounded(stderr_pipe, MAX_CAPTURED_OUTPUT_BYTES);
+        let _ = stderr_tx.send(data);
     });
     let started = Instant::now();
+    let mut timed_out = false;
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => break Some(status),
             Ok(None) => {
                 if started.elapsed() >= timeout {
+                    timed_out = true;
+                    kill_process_group(child.id());
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_reader.join();
-                    let _ = stderr_reader.join();
-                    return Err(AnalysisError::Timeout {
-                        provider: provider.to_owned(),
-                        after_secs: timeout.as_secs_f64(),
-                    });
+                    break None;
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(error) => {
+                kill_process_group(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_reader.join();
-                let _ = stderr_reader.join();
                 return Err(AnalysisError::Io(format!(
                     "wait {}: {error}",
                     program.display()
@@ -913,8 +936,42 @@ pub(crate) fn run_command_status(
             }
         }
     };
-    let stdout = stdout_reader.join().unwrap_or_default();
-    let stderr = stderr_reader.join().unwrap_or_default();
+    if timed_out {
+        // Do not join the reader threads: a grandchild outside our group (or
+        // a pipe still held open) must not block the timeout path.
+        drop(stdout_reader);
+        drop(stderr_reader);
+        return Err(AnalysisError::Timeout {
+            provider: provider.to_owned(),
+            after_secs: timeout.as_secs_f64(),
+        });
+    }
+    let stdout = match stdout_rx.recv_timeout(READER_GRACE) {
+        Ok(data) => {
+            let _ = stdout_reader.join();
+            data
+        }
+        Err(_) => {
+            drop(stdout_reader);
+            Vec::new()
+        }
+    };
+    let stderr = match stderr_rx.recv_timeout(READER_GRACE) {
+        Ok(data) => {
+            let _ = stderr_reader.join();
+            data
+        }
+        Err(_) => {
+            drop(stderr_reader);
+            Vec::new()
+        }
+    };
+    let Some(status) = status else {
+        return Err(AnalysisError::Timeout {
+            provider: provider.to_owned(),
+            after_secs: timeout.as_secs_f64(),
+        });
+    };
     let stdout = String::from_utf8_lossy(&stdout).into_owned();
     let stderr = String::from_utf8_lossy(&stderr).into_owned();
     let code = (!status.success()).then(|| {
@@ -933,6 +990,73 @@ pub(crate) fn run_command_status(
     ))
 }
 
+/// Most output kept from each child stream (the tail is preserved).
+const MAX_CAPTURED_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+/// How long to wait for the reader threads after the child exits.
+const READER_GRACE: Duration = Duration::from_millis(1_000);
+/// Largest HTTP response accepted from a local tagger endpoint.
+const MAX_HTTP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+/// Largest single chunk accepted in a chunked HTTP response.
+const MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
+/// Kills the whole process group a child was spawned into.
+#[cfg(unix)]
+fn kill_process_group(pid: u32) {
+    let _ = Command::new("kill")
+        .arg("-KILL")
+        .arg(format!("-{pid}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(not(unix))]
+fn kill_process_group(pid: u32) {
+    let _ = pid;
+}
+
+/// Reads a pipe until EOF, keeping at most the last `cap` bytes.
+fn read_bounded<R: Read>(pipe: Option<R>, cap: usize) -> Vec<u8> {
+    let Some(mut pipe) = pipe else {
+        return Vec::new();
+    };
+    let mut buffer = Vec::new();
+    let mut chunk = [0_u8; 8192];
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => push_bounded(&mut buffer, &chunk[..read], cap),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    buffer
+}
+
+/// Appends `chunk` keeping only the trailing `cap` bytes.
+fn push_bounded(buffer: &mut Vec<u8>, chunk: &[u8], cap: usize) {
+    if cap == 0 {
+        buffer.clear();
+        return;
+    }
+    if chunk.len() >= cap {
+        buffer.clear();
+        buffer.extend_from_slice(&chunk[chunk.len() - cap..]);
+        return;
+    }
+    let total = buffer.len().saturating_add(chunk.len());
+    if total > cap {
+        let overflow = (total - cap).min(buffer.len());
+        buffer.drain(..overflow);
+    }
+    buffer.extend_from_slice(chunk);
+    if buffer.len() > cap {
+        let overflow = buffer.len() - cap;
+        buffer.drain(..overflow);
+    }
+}
+
 /// The last `limit` bytes of `text` (on a character boundary where possible).
 pub(crate) fn tail_of(text: &str, limit: usize) -> String {
     if text.len() <= limit {
@@ -945,44 +1069,152 @@ pub(crate) fn tail_of(text: &str, limit: usize) -> String {
     format!("…{}", &text[start..])
 }
 
-/// POSTs `body` as JSON to a local `http://` URL and returns the body of a
-/// 2xx response. Only plain HTTP is supported (the endpoint is local); a
-/// non-2xx status becomes a provider error carrying the body.
+/// Expands `{name}` placeholders in `template` in a single pass. Values are
+/// inserted verbatim and never rescanned, so an input path containing
+/// `{model}` cannot trigger a second substitution.
+pub(crate) fn expand_placeholders(template: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find('}') {
+            let name = &after_open[..close];
+            if let Some((_, value)) = vars.iter().find(|(key, _)| *key == name) {
+                out.push_str(value);
+                rest = &after_open[close + 1..];
+                continue;
+            }
+        }
+        out.push('{');
+        rest = after_open;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A parsed loopback HTTP endpoint. `host_header` is rebuilt from the parsed
+/// IP and port — never copied from the input URL — so no control characters
+/// can reach the request headers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LocalHttpEndpoint {
+    pub addr: SocketAddr,
+    pub path: String,
+    pub host_header: String,
+}
+
+/// Parses a tagger URL, accepting only plain `http://` to a loopback host
+/// (`localhost`, `127.0.0.0/8` or `[::1]`). Any other host, scheme, userinfo
+/// or control/whitespace character is rejected with a reason.
+pub(crate) fn parse_loopback_http_url(url: &str) -> Result<LocalHttpEndpoint> {
+    if url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        return Err(AnalysisError::InvalidInput(
+            "tagger URL contains control or whitespace characters".to_owned(),
+        ));
+    }
+    let rest = url.strip_prefix("http://").ok_or_else(|| {
+        AnalysisError::InvalidInput(
+            "only http:// loopback endpoints are supported (https and other schemes are rejected)"
+                .to_owned(),
+        )
+    })?;
+    if rest.is_empty() {
+        return Err(AnalysisError::InvalidInput("empty tagger URL".to_owned()));
+    }
+    let (authority, path) = match rest.find('/') {
+        Some(index) => (&rest[..index], &rest[index..]),
+        None => (rest, "/"),
+    };
+    if authority.is_empty() {
+        return Err(AnalysisError::InvalidInput(
+            "tagger URL has no host".to_owned(),
+        ));
+    }
+    if authority.contains('@') {
+        return Err(AnalysisError::InvalidInput(
+            "userinfo is not allowed in a tagger URL".to_owned(),
+        ));
+    }
+    let (host, port_text) = if let Some(inner) = authority.strip_prefix('[') {
+        let (host, after) = inner.split_once(']').ok_or_else(|| {
+            AnalysisError::InvalidInput("unterminated IPv6 host in tagger URL".to_owned())
+        })?;
+        let port_text = if let Some(port) = after.strip_prefix(':') {
+            Some(port)
+        } else if after.is_empty() {
+            None
+        } else {
+            return Err(AnalysisError::InvalidInput(
+                "bad authority after IPv6 host in tagger URL".to_owned(),
+            ));
+        };
+        (host.to_owned(), port_text)
+    } else if authority.matches(':').count() > 1 {
+        return Err(AnalysisError::InvalidInput(
+            "IPv6 hosts must be bracketed in a tagger URL".to_owned(),
+        ));
+    } else if let Some((host, port)) = authority.split_once(':') {
+        (host.to_owned(), Some(port))
+    } else {
+        (authority.to_owned(), None)
+    };
+    let port = match port_text {
+        Some(text) => text
+            .parse::<u16>()
+            .map_err(|_| AnalysisError::InvalidInput("bad port in tagger URL".to_owned()))?,
+        None => 80,
+    };
+    if port == 0 {
+        return Err(AnalysisError::InvalidInput(
+            "port 0 is not a valid tagger endpoint".to_owned(),
+        ));
+    }
+    let host_lower = host.to_ascii_lowercase();
+    let ip: IpAddr = if host_lower == "localhost" {
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    } else {
+        host_lower.parse::<IpAddr>().map_err(|_| {
+            AnalysisError::InvalidInput(format!(
+                "tagger endpoint host {host:?} is not a loopback address (use localhost, 127.0.0.0/8 or [::1])"
+            ))
+        })?
+    };
+    if !ip.is_loopback() {
+        return Err(AnalysisError::InvalidInput(format!(
+            "tagger endpoint host {host:?} is not loopback; only 127.0.0.0/8, ::1 or localhost are allowed"
+        )));
+    }
+    let host_header = match ip {
+        IpAddr::V4(v4) => format!("{v4}:{port}"),
+        IpAddr::V6(v6) => format!("[{v6}]:{port}"),
+    };
+    Ok(LocalHttpEndpoint {
+        addr: SocketAddr::new(ip, port),
+        path: path.to_owned(),
+        host_header,
+    })
+}
+
+/// POSTs `body` as JSON to a local loopback `http://` endpoint and returns
+/// the body of a 2xx response. Only plain HTTP to a loopback address is
+/// accepted; the response body is read with a 4 MiB cap, chunked transfer
+/// decoding works on bytes (so multi-byte UTF-8 split across chunks stays
+/// intact) and a non-2xx status becomes a provider error carrying the body.
 pub(crate) fn http_post_json(
     url: &str,
     body: &str,
     timeout: Duration,
     provider: &str,
 ) -> Result<String> {
-    let rest = url.strip_prefix("http://").ok_or_else(|| {
-        AnalysisError::InvalidInput(format!(
-            "only http:// local endpoints are supported, got {url}"
-        ))
-    })?;
-    let (authority, path) = match rest.find('/') {
-        Some(index) => (&rest[..index], &rest[index..]),
-        None => (rest, "/"),
-    };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) => (
-            host,
-            port.parse::<u16>().map_err(|_| {
-                AnalysisError::InvalidInput(format!("bad port in tagger URL: {url}"))
-            })?,
-        ),
-        None => (authority, 80),
-    };
-    let address = (host, port)
-        .to_socket_addrs()
-        .map_err(|error| AnalysisError::Io(format!("resolve {host}:{port}: {error}")))?
-        .next()
-        .ok_or_else(|| AnalysisError::Io(format!("no address for {host}:{port}")))?;
-    let mut stream = TcpStream::connect_timeout(&address, timeout)
-        .map_err(|error| AnalysisError::Io(format!("connect {host}:{port}: {error}")))?;
+    let endpoint = parse_loopback_http_url(url)?;
+    let mut stream = TcpStream::connect_timeout(&endpoint.addr, timeout)
+        .map_err(|error| AnalysisError::Io(format!("connect {}: {error}", endpoint.addr)))?;
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
     let request = format!(
-        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        endpoint.path,
+        endpoint.host_header,
         body.len()
     );
     stream
@@ -990,16 +1222,31 @@ pub(crate) fn http_post_json(
         .map_err(|error| AnalysisError::Io(format!("write {url}: {error}")))?;
     let _ = stream.flush();
     let mut response = Vec::new();
-    stream
-        .read_to_end(&mut response)
-        .map_err(|error| AnalysisError::Io(format!("read {url}: {error}")))?;
-    let text = String::from_utf8_lossy(&response).into_owned();
-    let (head, body) = text
-        .split_once("\r\n\r\n")
+    let mut chunk = [0_u8; 8192];
+    loop {
+        let read = stream
+            .read(&mut chunk)
+            .map_err(|error| AnalysisError::Io(format!("read {url}: {error}")))?;
+        if read == 0 {
+            break;
+        }
+        if response.len().saturating_add(read) > MAX_HTTP_RESPONSE_BYTES {
+            return Err(AnalysisError::Provider {
+                provider: provider.to_owned(),
+                message: format!("HTTP response exceeds the {MAX_HTTP_RESPONSE_BYTES} byte limit"),
+            });
+        }
+        response.extend_from_slice(&chunk[..read]);
+    }
+    let header_end = response
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
         .ok_or_else(|| AnalysisError::Provider {
             provider: provider.to_owned(),
             message: "HTTP response has no header terminator".to_owned(),
         })?;
+    let head = String::from_utf8_lossy(&response[..header_end]).into_owned();
+    let raw_body = &response[header_end + 4..];
     let mut lines = head.lines();
     let status_line = lines.next().unwrap_or_default();
     let status = status_line
@@ -1011,11 +1258,15 @@ pub(crate) fn http_post_json(
         let lower = line.to_lowercase();
         lower.starts_with("transfer-encoding:") && lower.contains("chunked")
     });
-    let payload = if chunked {
-        decode_chunked(body)
+    let payload_bytes = if chunked {
+        decode_chunked(raw_body, provider)?
     } else {
-        body.to_owned()
+        raw_body.to_vec()
     };
+    let payload = String::from_utf8(payload_bytes).map_err(|error| AnalysisError::Provider {
+        provider: provider.to_owned(),
+        message: format!("HTTP response body is not UTF-8: {error}"),
+    })?;
     if !(200..300).contains(&status) {
         return Err(AnalysisError::Provider {
             provider: provider.to_owned(),
@@ -1025,23 +1276,63 @@ pub(crate) fn http_post_json(
     Ok(payload)
 }
 
-fn decode_chunked(body: &str) -> String {
-    let mut out = String::new();
+/// Decodes an HTTP/1.1 chunked body from bytes, enforcing per-chunk and total
+/// limits. Works on bytes so a UTF-8 sequence split across two chunks is
+/// still decoded correctly once the caller converts the assembled body.
+fn decode_chunked(body: &[u8], provider: &str) -> Result<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::new();
     let mut rest = body;
-    while let Some((size_line, after)) = rest.split_once("\r\n") {
-        let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or("0"), 16)
-            .unwrap_or(0);
+    loop {
+        let line_end = rest
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .ok_or_else(|| AnalysisError::Provider {
+                provider: provider.to_owned(),
+                message: "chunked response has no chunk-size line".to_owned(),
+            })?;
+        let line = std::str::from_utf8(&rest[..line_end]).map_err(|_| AnalysisError::Provider {
+            provider: provider.to_owned(),
+            message: "chunk-size line is not ASCII".to_owned(),
+        })?;
+        let size_text = line.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_text, 16).map_err(|_| AnalysisError::Provider {
+            provider: provider.to_owned(),
+            message: format!("bad chunk size: {size_text:?}"),
+        })?;
+        rest = &rest[line_end + 2..];
         if size == 0 {
             break;
         }
-        if after.len() < size {
-            out.push_str(after);
-            break;
+        if size > MAX_CHUNK_BYTES {
+            return Err(AnalysisError::Provider {
+                provider: provider.to_owned(),
+                message: format!("chunk size {size} exceeds the {MAX_CHUNK_BYTES} byte limit"),
+            });
         }
-        out.push_str(&after[..size]);
-        rest = after[size..].strip_prefix("\r\n").unwrap_or(&after[size..]);
+        if out.len().saturating_add(size) > MAX_HTTP_RESPONSE_BYTES {
+            return Err(AnalysisError::Provider {
+                provider: provider.to_owned(),
+                message: format!(
+                    "chunked response exceeds the {MAX_HTTP_RESPONSE_BYTES} byte limit"
+                ),
+            });
+        }
+        if rest.len() < size {
+            return Err(AnalysisError::Provider {
+                provider: provider.to_owned(),
+                message: "chunked response is truncated".to_owned(),
+            });
+        }
+        out.extend_from_slice(&rest[..size]);
+        rest = &rest[size..];
+        rest = rest
+            .strip_prefix(b"\r\n")
+            .ok_or_else(|| AnalysisError::Provider {
+                provider: provider.to_owned(),
+                message: "chunk is not followed by CRLF".to_owned(),
+            })?;
     }
-    out
+    Ok(out)
 }
 
 /// The absolute path of `program`'s executable file on `PATH`.
@@ -1200,6 +1491,69 @@ mod tests {
         let explicit = TagRequest::new("/x.mp4").times(vec![1.0, 2.0]);
         assert_eq!(explicit.sample_times(), vec![1.0, 2.0]);
         assert!(TagRequest::new("/x.mp4").sample_times().is_empty());
+    }
+
+    #[test]
+    fn loopback_url_parser_rejects_remote_and_injection() {
+        assert!(parse_loopback_http_url("http://127.0.0.1:8080/tag").is_ok());
+        assert!(parse_loopback_http_url("http://127.0.0.2/tag").is_ok());
+        let local = parse_loopback_http_url("http://localhost:9000/tag?x=1").expect("localhost");
+        assert_eq!(local.host_header, "127.0.0.1:9000");
+        assert_eq!(local.path, "/tag?x=1");
+        let v6 = parse_loopback_http_url("http://[::1]:7000/t").expect("ipv6 loopback");
+        assert_eq!(v6.host_header, "[::1]:7000");
+        assert!(parse_loopback_http_url("https://127.0.0.1/tag").is_err());
+        assert!(parse_loopback_http_url("http://example.com/tag").is_err());
+        assert!(parse_loopback_http_url("http://192.168.1.10:80/tag").is_err());
+        assert!(parse_loopback_http_url("http://[2001:db8::1]/tag").is_err());
+        assert!(parse_loopback_http_url("http://user@127.0.0.1/tag").is_err());
+        assert!(parse_loopback_http_url("http://127.0.0.1:8080/tag\r\nX-Evil: 1").is_err());
+        let tagger = ExternalCmdTagger::http("http://example.com/tag");
+        assert!(!tagger.available());
+        assert!(tagger.status().reason.unwrap().contains("loopback"));
+        assert!(matches!(
+            tagger.tag(&TagRequest::new("/x.mp4")),
+            Err(AnalysisError::Unavailable(_))
+        ));
+    }
+
+    #[test]
+    fn placeholders_expand_in_one_pass() {
+        let vars = [
+            ("input", "/media/{model}/clip.mp4"),
+            ("model", "/models/m.bin"),
+        ];
+        assert_eq!(
+            expand_placeholders("-f {input} -m {model}", &vars),
+            "-f /media/{model}/clip.mp4 -m /models/m.bin"
+        );
+        assert_eq!(expand_placeholders("plain", &vars), "plain");
+        assert_eq!(
+            expand_placeholders("{unknown} {input}", &vars),
+            "{unknown} /media/{model}/clip.mp4"
+        );
+    }
+
+    #[test]
+    fn captured_output_keeps_the_tail_and_respects_the_cap() {
+        let mut buffer = Vec::new();
+        push_bounded(&mut buffer, b"abc", 4);
+        assert_eq!(buffer, b"abc");
+        push_bounded(&mut buffer, b"def", 4);
+        assert_eq!(buffer, b"cdef");
+        push_bounded(&mut buffer, b"123456", 4);
+        assert_eq!(buffer, b"3456");
+        let mut cleared = Vec::new();
+        push_bounded(&mut cleared, b"x", 0);
+        assert!(cleared.is_empty());
+    }
+
+    #[test]
+    fn sample_times_filters_non_finite_entries() {
+        let request = TagRequest::new("/x.mp4").times(vec![0.5, f64::NAN, f64::INFINITY, 1.5]);
+        assert_eq!(request.sample_times(), vec![0.5, 1.5]);
+        let only_nan = TagRequest::new("/x.mp4").times(vec![f64::NAN]);
+        assert!(only_nan.sample_times().is_empty());
     }
 
     #[test]

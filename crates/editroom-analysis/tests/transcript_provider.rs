@@ -290,7 +290,7 @@ fn nonzero_exit_captures_stderr_and_fails_without_panicking() {
 fn timeout_kills_the_provider() {
     let dir = scratch("transcript-timeout");
     let script = dir.join("slow-cli");
-    shell_script(&script, "exec sleep 10");
+    shell_script(&script, "sleep 10\ntrue");
     let model = dir.join("model.bin");
     std::fs::write(&model, b"model").expect("model");
     let media = dir.join("clip.mp4");
@@ -355,6 +355,128 @@ fn missing_program_or_model_degrades_to_unavailable() {
         outcome.into_result(),
         Err(AnalysisError::Unavailable(_))
     ));
+}
+
+#[test]
+fn exit_zero_without_usable_output_fails_cleanly() {
+    let dir = scratch("transcript-bad-output");
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let media = dir.join("clip.mp4");
+    std::fs::write(&media, b"media").expect("media");
+
+    let write_out = r#"out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-of" ]; then out="$a"; fi
+  prev="$a"
+done
+"#;
+
+    // Normal exit, no output files at all.
+    let empty = dir.join("empty-cli");
+    shell_script(&empty, "exit 0");
+    let error = whisper_cli(&empty, &model)
+        .transcribe(&TranscriptRequest::new(&media))
+        .expect_err("no output must fail");
+    match &error {
+        AnalysisError::Provider { message, .. } => {
+            assert!(
+                message.contains("produced no transcript output"),
+                "{message}"
+            );
+        }
+        other => panic!("expected Provider error, got {other:?}"),
+    }
+
+    // Normal exit, malformed JSON.
+    let bad_json = dir.join("bad-json-cli");
+    shell_script(
+        &bad_json,
+        &format!("{write_out}printf '%s' '{{not json' > \"$out.json\"\nexit 0"),
+    );
+    let error = whisper_cli(&bad_json, &model)
+        .transcribe(&TranscriptRequest::new(&media))
+        .expect_err("bad JSON must fail");
+    match &error {
+        AnalysisError::Provider { message, .. } => {
+            assert!(message.contains("parse errors"), "{message}");
+            assert!(message.contains("malformed"), "{message}");
+        }
+        other => panic!("expected Provider error, got {other:?}"),
+    }
+
+    // Normal exit, subtitle file with no cues.
+    let bad_srt = dir.join("bad-srt-cli");
+    shell_script(
+        &bad_srt,
+        &format!("{write_out}printf '%s' 'not a subtitle block' > \"$out.srt\"\nexit 0"),
+    );
+    let error = whisper_cli(&bad_srt, &model)
+        .transcribe(&TranscriptRequest::new(&media))
+        .expect_err("bad SRT must fail");
+    match &error {
+        AnalysisError::Provider { message, .. } => {
+            assert!(message.contains("SRT has no cues"), "{message}");
+        }
+        other => panic!("expected Provider error, got {other:?}"),
+    }
+}
+
+#[test]
+fn explicit_program_path_detects_flavour_from_help_and_name() {
+    let dir = scratch("transcript-explicit-flavour");
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+
+    // A Python openai-whisper binary named `whisper` whose help does not
+    // mention whisper.cpp or CTranslate2 must not be treated as whisper.cpp.
+    let openai = dir.join("whisper");
+    shell_script(
+        &openai,
+        "if [ \"$1\" = \"--help\" ]; then echo 'usage: whisper [options] audio'; exit 0; fi\nexit 1",
+    );
+    let cli = WhisperCli::new(WhisperCliConfig {
+        program: Some(openai),
+        model: Some(model.clone()),
+        flavor: None,
+        args: None,
+        language: None,
+        timeout: Duration::from_secs(5),
+        word_timestamps: true,
+    });
+    assert_eq!(cli.flavor(), Some(CliFlavor::OpenAIWhisper));
+
+    // Any file name whose --help mentions whisper.cpp is WhisperCpp.
+    let cpp = dir.join("my-transcriber");
+    shell_script(
+        &cpp,
+        "if [ \"$1\" = \"--help\" ]; then echo 'whisper.cpp command line tool'; exit 0; fi\nexit 1",
+    );
+    let cli = WhisperCli::new(WhisperCliConfig {
+        program: Some(cpp),
+        model: Some(model.clone()),
+        flavor: None,
+        args: None,
+        language: None,
+        timeout: Duration::from_secs(5),
+        word_timestamps: true,
+    });
+    assert_eq!(cli.flavor(), Some(CliFlavor::WhisperCpp));
+
+    // A whisper-cli file name with no usable help falls back to the name.
+    let named = dir.join("whisper-cli");
+    shell_script(&named, "exit 1");
+    let cli = WhisperCli::new(WhisperCliConfig {
+        program: Some(named),
+        model: Some(model),
+        flavor: None,
+        args: None,
+        language: None,
+        timeout: Duration::from_secs(5),
+        word_timestamps: true,
+    });
+    assert_eq!(cli.flavor(), Some(CliFlavor::WhisperCpp));
 }
 
 #[test]

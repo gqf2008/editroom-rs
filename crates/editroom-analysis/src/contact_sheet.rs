@@ -2,9 +2,10 @@
 //! for an agent or a person to look at (`MCP/ContactSheet.swift`).
 //!
 //! The original samples `AVAssetImageGenerator` and draws the grid with
-//! AppKit; here frames come from `editroom_media::thumbnail` (FFmpeg decode
-//! through the shared media crate) and the grid is composed with the `image`
-//! crate and encoded as JPEG. Layout follows the original: up to 12 frames,
+//! AppKit; here the default grid is decoded in one pass with
+//! `editroom_media::filmstrip` (FFmpeg through the shared media crate; explicit
+//! `times` use one `VideoDecoder` with seeks) and the grid is composed with the
+//! `image` crate and encoded as JPEG. Layout follows the original: up to 12 frames,
 //! up to 4 columns (3 for 5–6 frames), 4 px gaps, a dark background, and each
 //! frame's time in the file in its top-left corner ("0.5s").
 
@@ -16,7 +17,24 @@ use image::{ExtendedColorType, RgbImage, codecs::jpeg::JpegEncoder};
 
 use crate::error::{AnalysisError, Result};
 
+/// Largest frames count on one sheet (like the original).
+const MAX_FRAMES: usize = 12;
+/// Cell size bounds: long side of one video thumbnail in pixels.
+const MIN_CELL_WIDTH: u32 = 16;
+const MAX_CELL_WIDTH: u32 = 1024;
+/// Gap between cells in pixels.
+const MAX_GAP: u32 = 64;
+/// Most columns on one sheet.
+const MAX_COLUMNS: u32 = 4;
+/// Still images are scaled to fit this box (the original's 768 px photos).
+const IMAGE_MAX_SIZE: u32 = 768;
+
 /// Options for [`contact_sheet`].
+///
+/// Out-of-range values are clamped: `cell_width` to 16..=1024, `gap` to
+/// 0..=64, `max_frames`/`frames` to 1..=12 and `columns` to 1..=4, so the
+/// canvas dimensions cannot overflow. Still images ignore `cell_width` and
+/// fit inside the original's 768 px box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContactSheetOptions {
     /// How many evenly spread frames when `times` is not given (1..=12).
@@ -114,48 +132,81 @@ fn video_sheet(
             path.display()
         )));
     }
-    let max_frames = options.max_frames.clamp(1, 12);
+    let max_frames = options.max_frames.clamp(1, MAX_FRAMES);
+    let cell_limit = options.cell_width.clamp(MIN_CELL_WIDTH, MAX_CELL_WIDTH);
+    let gap = options.gap.min(MAX_GAP);
     let last_time = (duration - 0.05).max(0.0);
-    let times: Vec<f64> = match &options.times {
+    let explicit: Vec<f64> = match &options.times {
         Some(given) if !given.is_empty() => given
             .iter()
-            .map(|time| {
-                if time.is_finite() {
-                    time.clamp(0.0, last_time)
-                } else {
-                    0.0
-                }
-            })
+            .copied()
+            .filter(|time| time.is_finite())
+            .map(|time| time.clamp(0.0, last_time))
             .take(max_frames)
             .collect(),
-        _ => {
-            let count = options.frames.clamp(1, max_frames);
-            (0..count)
-                .map(|index| (index as f64 + 0.5) * duration / count as f64)
-                .collect()
-        }
+        _ => Vec::new(),
     };
-    if times.is_empty() {
+    let (times, frames): (Vec<f64>, Vec<editroom_media::BgraFrame>) = if !explicit.is_empty() {
+        // Explicit times: one decoder, seeking sequentially (no re-open per frame).
+        let mut decoder =
+            editroom_media::VideoDecoder::open(path, editroom_media::VideoBackend::Software)?;
+        let mut frames = Vec::with_capacity(explicit.len());
+        for time in &explicit {
+            let frame = decoder.frame_at(Duration::from_secs_f64(*time))?;
+            frames.push(fit_within(frame, cell_limit));
+        }
+        (explicit, frames)
+    } else {
+        // Default grid: one decode pass through editroom_media::filmstrip.
+        let count = options.frames.clamp(1, max_frames);
+        let video = probe.video.as_ref().ok_or_else(|| {
+            AnalysisError::Media(format!("{} has no video stream", path.display()))
+        })?;
+        let scale = f64::min(
+            f64::from(cell_limit) / f64::from(video.width.max(1)),
+            f64::from(cell_limit) / f64::from(video.height.max(1)),
+        );
+        let target_height =
+            ((f64::from(video.height.max(1)) * scale).round() as u32).clamp(1, cell_limit);
+        let frames =
+            editroom_media::filmstrip(path, Duration::ZERO, probe.duration, count, target_height)?;
+        let times: Vec<f64> = frames
+            .iter()
+            .take(count)
+            .map(|frame| frame.pts.as_secs_f64())
+            .collect();
+        let frames = frames
+            .into_iter()
+            .take(count)
+            .map(|frame| fit_within(frame, cell_limit))
+            .collect();
+        (times, frames)
+    };
+    if frames.is_empty() || times.is_empty() {
         return Err(AnalysisError::Media("no frame times to sample".to_owned()));
-    }
-    let cell_limit = options.cell_width.max(16);
-    let mut frames = Vec::with_capacity(times.len());
-    for time in &times {
-        let frame = editroom_media::thumbnail(path, Duration::from_secs_f64(*time), cell_limit)?;
-        let frame = fit_within(frame, cell_limit);
-        frames.push(frame);
     }
     let first = &frames[0];
     let (cell_w, cell_h) = (first.width, first.height);
     let columns = options
         .columns
-        .map(|columns| columns.clamp(1, frames.len() as u32))
-        .unwrap_or_else(|| columns_for(frames.len()));
-    let columns = columns.max(1);
+        .map(|columns| columns.clamp(1, MAX_COLUMNS.min(frames.len() as u32)))
+        .unwrap_or_else(|| columns_for(frames.len()))
+        .max(1);
     let rows = (frames.len() as u32).div_ceil(columns);
-    let gap = options.gap;
-    let sheet_w = columns * cell_w + columns.saturating_sub(1) * gap;
-    let sheet_h = rows * cell_h + rows.saturating_sub(1) * gap;
+    let sheet_w = u32::try_from(
+        u64::from(columns) * u64::from(cell_w)
+            + u64::from(columns.saturating_sub(1)) * u64::from(gap),
+    )
+    .map_err(|_| AnalysisError::Media("contact sheet width overflows u32".to_owned()))?;
+    let sheet_h = u32::try_from(
+        u64::from(rows) * u64::from(cell_h) + u64::from(rows.saturating_sub(1)) * u64::from(gap),
+    )
+    .map_err(|_| AnalysisError::Media("contact sheet height overflows u32".to_owned()))?;
+    if sheet_w == 0 || sheet_h == 0 {
+        return Err(AnalysisError::Media(
+            "contact sheet has an empty size".to_owned(),
+        ));
+    }
     let mut canvas = RgbImage::from_pixel(sheet_w, sheet_h, image::Rgb([26, 26, 26]));
     for (index, frame) in frames.iter().enumerate() {
         let column = index as u32 % columns;
@@ -372,7 +423,7 @@ fn encode_jpeg(image: &RgbImage, quality: u8) -> Result<Vec<u8>> {
 fn still_image_sheet(path: &Path, options: &ContactSheetOptions) -> Result<ContactSheet> {
     let decoded = image::open(path)
         .map_err(|error| AnalysisError::Media(format!("{}: {error}", path.display())))?;
-    let limit = options.cell_width.max(16);
+    let limit = IMAGE_MAX_SIZE;
     let rgb = decoded.to_rgb8();
     let rgb = if rgb.width() > limit || rgb.height() > limit {
         let scale = f64::from(limit) / f64::from(rgb.width().max(rgb.height()));
