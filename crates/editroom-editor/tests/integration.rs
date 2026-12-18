@@ -447,19 +447,17 @@ fn measure_loudness(path: &Path) -> (f64, f64) {
     let mut peak = None;
     for line in stderr.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("I:") {
-            if let Some(value) = rest.trim().split_whitespace().next() {
-                if let Ok(v) = value.parse::<f64>() {
-                    integrated = Some(v);
-                }
-            }
+        if let Some(rest) = trimmed.strip_prefix("I:")
+            && let Some(value) = rest.split_whitespace().next()
+            && let Ok(v) = value.parse::<f64>()
+        {
+            integrated = Some(v);
         }
-        if let Some(rest) = trimmed.strip_prefix("Peak:") {
-            if let Some(value) = rest.trim().split_whitespace().next() {
-                if let Ok(v) = value.parse::<f64>() {
-                    peak = Some(v);
-                }
-            }
+        if let Some(rest) = trimmed.strip_prefix("Peak:")
+            && let Some(value) = rest.split_whitespace().next()
+            && let Ok(v) = value.parse::<f64>()
+        {
+            peak = Some(v);
         }
     }
     (
@@ -472,15 +470,17 @@ fn measure_loudness(path: &Path) -> (f64, f64) {
 fn composed_export_e2e_vertical_loudness_and_preview_parity() {
     let (mut editor, dir) = e2e_editor("composed-e2e");
     let output = dir.join("composed.mp4");
-    let mut options = ComposedExportOptions::default();
-    options.reframe = Reframe {
-        shape: Shape::Vertical,
-        height: None,
-        center_x: 0.5,
-        center_y: 0.5,
+    let options = ComposedExportOptions {
+        reframe: Reframe {
+            shape: Shape::Vertical,
+            height: None,
+            center_x: 0.5,
+            center_y: 0.5,
+        },
+        loudness_lufs: Some(-14.0),
+        true_peak_db: Some(-1.5),
+        ..ComposedExportOptions::default()
     };
-    options.loudness_lufs = Some(-14.0);
-    options.true_peak_db = Some(-1.5);
     let job = editor
         .start_composed_export(output.clone(), options)
         .expect("start composed export");
@@ -552,10 +552,10 @@ fn composed_export_e2e_vertical_loudness_and_preview_parity() {
 fn composed_export_range_and_overwrite_guards() {
     let (mut editor, dir) = e2e_editor("composed-range");
     let output = dir.join("range.mp4");
-    let mut options = ComposedExportOptions::default();
-    options.range = Some((1.0, 3.0));
-    options.reframe = Reframe::default();
-    options.include_audio = true;
+    let options = ComposedExportOptions {
+        range: Some((1.0, 3.0)),
+        ..ComposedExportOptions::default()
+    };
     let job = editor
         .start_composed_export(output.clone(), options.clone())
         .expect("start range export");
@@ -636,11 +636,13 @@ fn composed_export_cancel_leaves_no_output_or_temp_files() {
 
 #[test]
 fn composed_export_options_from_export_settings() {
-    let mut settings = ExportSettings::default();
-    settings.shape = ExportShape::Vertical;
-    settings.loudness = Some(-14.0);
-    settings.true_peak_db = Some(-1.0);
-    settings.range_only = true;
+    let mut settings = ExportSettings {
+        shape: ExportShape::Vertical,
+        loudness: Some(-14.0),
+        true_peak_db: Some(-1.0),
+        range_only: true,
+        ..ExportSettings::default()
+    };
     let mut project = Project::new(1920, 1080, 30.0);
     project.in_point = Some(1.0);
     project.out_point = Some(3.0);

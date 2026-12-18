@@ -5,8 +5,9 @@
 //! The compositor is expensive to build (it validates the spec, loads and
 //! bakes `.cube` LUTs into 33³ tables and keeps rasterised text), so the
 //! editor holds one [`PreviewCache`] keyed by [`Editor::revision`] and
-//! rebuilds it only when the document changed. The media provider is kept
-//! with it so successive frames reuse open decoders.
+//! rebuilds it only when the document changed. The media provider is created
+//! per call (its FFmpeg decoder set is not `Send`, and `Editor` stays `Send`
+//! for the MCP worker); the compositor's LUT bake and text cache persist.
 //!
 //! Cost per frame is the CPU compositor's: a 1080p graded layer takes on the
 //! order of 100–200 ms on one core (see `docs/evidence/p2/render/REPORT.md`),
@@ -71,11 +72,12 @@ impl PreviewFrame {
     }
 }
 
-/// The cached compositor and decoder set for one document revision.
+/// The cached compositor for one document revision, plus the non-fatal
+/// notes recorded on the last rendered frame.
 pub(crate) struct PreviewCache {
     revision: u64,
     compositor: Compositor,
-    provider: MediaProvider,
+    notes: Vec<String>,
 }
 
 impl Editor {
@@ -109,14 +111,22 @@ impl Editor {
             self.preview = Some(PreviewCache {
                 revision,
                 compositor,
-                provider: MediaProvider::new(None),
+                notes: Vec::new(),
             });
         }
         let cache = self
             .preview
             .as_mut()
             .expect("the preview cache was just built");
-        let frame = cache.compositor.render_frame(t, &mut cache.provider)?;
+        let mut provider = MediaProvider::new(None);
+        let frame = cache.compositor.render_frame(t, &mut provider)?;
+        let mut notes: Vec<String> = cache.compositor.notes().to_vec();
+        for note in provider.notes() {
+            if !notes.contains(note) {
+                notes.push(note.clone());
+            }
+        }
+        cache.notes = notes;
         Ok(PreviewFrame::from_render(frame))
     }
 
@@ -128,12 +138,6 @@ impl Editor {
         let Some(cache) = &self.preview else {
             return Vec::new();
         };
-        let mut notes: Vec<String> = cache.compositor.notes().to_vec();
-        for note in cache.provider.notes() {
-            if !notes.contains(note) {
-                notes.push(note.clone());
-            }
-        }
-        notes
+        cache.notes.clone()
     }
 }
