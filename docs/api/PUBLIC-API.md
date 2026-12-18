@@ -1057,6 +1057,7 @@ pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> 
  pub fn from_env() -> ProviderSettings
  pub fn from_project(
  pub fn from_project(project: &Project, playhead: f64, selected: Vec<ClipId>) -> MagicPointers
+ pub fn from_settings(settings: &editroom_settings::Settings) -> ProviderSettings
  pub fn has_subfolders(&self) -> bool
  pub fn in_out(x: f64) -> f64
  pub fn is_empty(&self) -> bool
