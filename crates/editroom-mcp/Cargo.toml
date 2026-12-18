@@ -32,11 +32,18 @@ uuid = { version = "=1.29.3", features = ["v4"] }
 # download_media: pure-Rust HTTP client with rustls (the version and TLS
 # feature set editroom-magic already pins; MIT OR Apache-2.0).
 ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+# URL parsing for manual redirect checks and IPv6 [::1] handling (already in
+# Cargo.lock as ureq's own dependency; MIT OR Apache-2.0).
+url = "=2.5.9"
 # base64 of image content for look_at_media / get_frame (MIT OR Apache-2.0).
 base64 = "=0.22.1"
 # PNG encoding and scaling for get_frame (MIT OR Apache-2.0; the version the
 # analysis crate's contact sheets already compile).
 image = { workspace = true, features = ["jpeg", "png"] }
+
+# O_NOFOLLOW on Unix when appending to Sources.txt (already in Cargo.lock).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 [[bin]]
 name = "editroom-mcp"

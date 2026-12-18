@@ -7,16 +7,29 @@
 //! Guards (original + additions for a headless server):
 //! - `https://` only; plain `http://` is accepted for loopback hosts alone
 //!   (a local relay, or the test's fake server) so nothing travels in clear.
+//! - Redirects are followed manually (at most five), and **every** hop is
+//!   re-validated with the same rule: an `https` link whose host is a
+//!   literal loopback / private / link-local / unique-local address (or a DNS
+//!   name that resolves to one) is refused, so a 302 cannot downgrade to
+//!   plain HTTP or reach this machine / the local network (SSRF guard).
+//!   DNS rebinding between this check and ureq's own connect is not covered;
+//!   the resolved addresses are checked as they resolve here.
 //! - 2xx only; a web page (`text/*`, `*html*`, `*json*`) is refused.
 //! - Non-empty and at most 200 MiB, streamed to a private `.part` file and
 //!   counted on the way in (an over-long body is cut off, not buffered).
-//! - One overall timeout (120 s like the original's request timeout), at
-//!   most five redirects.
+//! - One overall timeout (120 s like the original's request timeout).
 //! - Every failure removes the partial file; nothing is kept half-written.
+//! - `Sources.txt` is refused when it is a symlink/non-file (checked with
+//!   `symlink_metadata` and `O_NOFOLLOW` on Unix), and every written field is
+//!   sanitised so a URL/page/licence cannot inject new lines or control
+//!   characters.
 
-use std::io::Read;
+use std::io::{Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use url::{Host, Url};
 
 use crate::protocol::ToolError;
 
@@ -29,6 +42,10 @@ pub(crate) const MAX_BYTES: u64 = 200 * 1024 * 1024;
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(120);
 /// Longest URL accepted.
 const MAX_URL_CHARS: usize = 4096;
+/// Longest field written into Sources.txt.
+const MAX_FIELD_CHARS: usize = 2000;
+/// Most redirect hops followed.
+const MAX_REDIRECTS: usize = 5;
 /// Read/write block while streaming the body.
 const CHUNK: usize = 64 * 1024;
 
@@ -52,34 +69,47 @@ pub(crate) struct Fetched {
 /// Validates the URL and fetches it into `folder`. Returns the saved file;
 /// the caller still verifies it is playable audio.
 pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
-    let url = request.url.trim();
-    let (scheme, host) = split_scheme_and_host(url)?;
-    let loopback = is_loopback(&host);
-    match scheme.as_str() {
-        "https" => {}
-        "http" if loopback => {}
-        _ => {
-            return Err(ToolError::new(
-                "Use an https link to the audio file (plain http is only accepted from this machine's own loopback address).",
-            ));
-        }
-    }
+    let mut current = validate_url(request.url)?;
     let agent = ureq::AgentBuilder::new()
         .timeout(TIMEOUT)
-        .redirects(5)
+        .redirects(0)
         .build();
-    let response = match agent.get(url).set("User-Agent", "Editroom").call() {
-        Ok(response) => response,
-        Err(ureq::Error::Status(status, _)) => {
-            return Err(ToolError::new(format!(
-                "The site answered {status}; that link didn't give a file."
-            )));
-        }
-        Err(ureq::Error::Transport(error)) => {
-            return Err(ToolError::new(format!(
-                "Couldn't download it: {}",
-                scrub_url(&error.to_string(), url)
-            )));
+    let mut redirects = 0usize;
+    let response = loop {
+        match agent
+            .get(current.as_str())
+            .set("User-Agent", "Editroom")
+            .call()
+        {
+            Ok(response) => {
+                let status = response.status();
+                if (300..400).contains(&status) {
+                    current = redirect_target(&current, &response, status, redirects)?;
+                    redirects += 1;
+                    continue;
+                }
+                if !(200..300).contains(&status) {
+                    return Err(ToolError::new(format!(
+                        "The site answered {status}; that link didn't give a file."
+                    )));
+                }
+                break response;
+            }
+            Err(ureq::Error::Status(status, response)) if (300..400).contains(&status) => {
+                current = redirect_target(&current, &response, status, redirects)?;
+                redirects += 1;
+            }
+            Err(ureq::Error::Status(status, _)) => {
+                return Err(ToolError::new(format!(
+                    "The site answered {status}; that link didn't give a file."
+                )));
+            }
+            Err(ureq::Error::Transport(error)) => {
+                return Err(ToolError::new(format!(
+                    "Couldn't download it: {}",
+                    scrub_url(&error.to_string(), current.as_str())
+                )));
+            }
         }
     };
     let status = response.status();
@@ -110,19 +140,22 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
     let suggested = response
         .header("Content-Disposition")
         .and_then(disposition_filename);
-    let final_url = response.get_url().to_owned();
-    let extension = extension_for(url, suggested.as_deref(), content_type.as_deref());
+    let final_url = current.to_string();
+    let extension = extension_for(
+        current.as_str(),
+        suggested.as_deref(),
+        content_type.as_deref(),
+    );
     let base = clean_name(
         request
             .name
             .or(suggested
                 .as_deref()
-                .map(|s| s as &str)
                 .map(Path::new)
-                .and_then(Path::file_stem)
+                .and_then(|p| p.file_stem())
                 .and_then(|s| s.to_str()))
             .unwrap_or_else(|| {
-                Path::new(url_path(url))
+                Path::new(url_path(current.as_str()))
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or("Music")
@@ -135,6 +168,11 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
         ))
     })?;
     let destination = free_name(request.folder, &base, &extension);
+    if destination.parent() != Some(request.folder) {
+        return Err(ToolError::new(
+            "the download name did not stay inside the Downloaded Music folder",
+        ));
+    }
     let temp = destination.with_extension(format!(
         "part-{}-{}",
         std::process::id(),
@@ -167,6 +205,172 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
     })
 }
 
+/// Reads the `Location` of a 3xx response, resolves it against `current`,
+/// and applies the same URL policy before the next request is made.
+fn redirect_target(
+    current: &Url,
+    response: &ureq::Response,
+    status: u16,
+    redirects: usize,
+) -> Result<Url, ToolError> {
+    if redirects >= MAX_REDIRECTS {
+        return Err(ToolError::new(
+            "Too many redirects: the link kept redirecting (more than five hops).",
+        ));
+    }
+    let Some(location) = response.header("Location") else {
+        return Err(ToolError::new(format!(
+            "The site answered {status} without a redirect location."
+        )));
+    };
+    let location = location.trim();
+    if location.is_empty()
+        || location
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(ToolError::new("The redirect target is not a valid link."));
+    }
+    let next = current
+        .join(location)
+        .map_err(|_| ToolError::new("The redirect target is not a valid link."))?;
+    validate_parsed_url(&next)
+        .map_err(|error| ToolError::new(format!("The redirect was refused: {}", error.message)))?;
+    Ok(next)
+}
+
+/// Parses `raw` and applies the scheme/host policy (see the module docs).
+fn validate_url(raw: &str) -> Result<Url, ToolError> {
+    let text = raw.trim();
+    if text.is_empty() || text.len() > MAX_URL_CHARS || text.chars().any(char::is_whitespace) {
+        return Err(ToolError::new(
+            "url is needed: the https link to the audio file.",
+        ));
+    }
+    if text
+        .chars()
+        .any(|c| c.is_control() || c == '\\' || c == '"' || c == '\'')
+    {
+        return Err(ToolError::new(format!(
+            "url has characters a link cannot have: {}",
+            scrub_url(text, text)
+        )));
+    }
+    let parsed =
+        Url::parse(text).map_err(|_| ToolError::new("Use an https link to the audio file."))?;
+    validate_parsed_url(&parsed)?;
+    Ok(parsed)
+}
+
+fn loopback_error() -> ToolError {
+    ToolError::new(
+        "Use an https link to the audio file (plain http is only accepted from this machine's own loopback address).",
+    )
+}
+
+fn blocked_remote_error() -> ToolError {
+    ToolError::new(
+        "That link points at a local, private or link-local address; refusing to download from it.",
+    )
+}
+
+fn validate_parsed_url(url: &Url) -> Result<(), ToolError> {
+    let Some(host) = url.host() else {
+        return Err(ToolError::new("Use an https link to the audio file."));
+    };
+    match url.scheme() {
+        "https" => {
+            match host {
+                Host::Ipv4(ip) => {
+                    if is_blocked_remote(IpAddr::V4(ip)) {
+                        return Err(blocked_remote_error());
+                    }
+                }
+                Host::Ipv6(ip) => {
+                    if is_blocked_remote(IpAddr::V6(ip)) {
+                        return Err(blocked_remote_error());
+                    }
+                }
+                Host::Domain(domain) => {
+                    let name = domain.trim_end_matches('.').to_ascii_lowercase();
+                    if name.is_empty() || name == "localhost" || name.ends_with(".localhost") {
+                        return Err(blocked_remote_error());
+                    }
+                    let port = url.port_or_known_default().unwrap_or(443);
+                    let addrs: Vec<SocketAddr> = (name.as_str(), port)
+                        .to_socket_addrs()
+                        .map_err(|_| ToolError::new(format!("Couldn't resolve the host {name}.")))?
+                        .collect();
+                    if addrs.is_empty() {
+                        return Err(ToolError::new(format!("Couldn't resolve the host {name}.")));
+                    }
+                    if addrs.iter().any(|addr| is_blocked_remote(addr.ip())) {
+                        return Err(blocked_remote_error());
+                    }
+                }
+            }
+            Ok(())
+        }
+        "http" => {
+            let loopback = match host {
+                Host::Ipv4(ip) => ip.is_loopback(),
+                Host::Ipv6(ip) => ip.is_loopback(),
+                Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
+            };
+            if loopback {
+                Ok(())
+            } else {
+                Err(loopback_error())
+            }
+        }
+        _ => Err(ToolError::new("Use an https link to the audio file.")),
+    }
+}
+
+/// Addresses a remote download must never reach (this machine, the LAN,
+/// carrier-grade/unique-local ranges, multicast, unspecified and broadcast).
+fn is_blocked_remote(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            v.is_loopback()
+                || v.is_private()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || is_ipv4_documentation(v)
+        }
+        IpAddr::V6(v) => {
+            if v.is_loopback() || v.is_unspecified() || v.is_multicast() {
+                return true;
+            }
+            let segments = v.segments();
+            // Unique local fc00::/7 and link-local fe80::/10.
+            if (segments[0] & 0xfe00) == 0xfc00 || (segments[0] & 0xffc0) == 0xfe80 {
+                return true;
+            }
+            // IPv4-mapped ::ffff:a.b.c.d.
+            if segments[0..5] == [0, 0, 0, 0, 0] && segments[5] == 0xffff {
+                let mapped = Ipv4Addr::new(
+                    (segments[6] >> 8) as u8,
+                    segments[6] as u8,
+                    (segments[7] >> 8) as u8,
+                    segments[7] as u8,
+                );
+                return is_blocked_remote(IpAddr::V4(mapped));
+            }
+            false
+        }
+    }
+}
+
+fn is_ipv4_documentation(v: Ipv4Addr) -> bool {
+    let octets = v.octets();
+    (octets[0] == 192 && octets[1] == 0 && octets[2] == 2)
+        || (octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
+        || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113)
+}
+
 /// Copies the body into `path` in chunks, refusing more than `MAX_BYTES`.
 fn stream_to_file(reader: impl Read, path: &Path) -> Result<u64, ToolError> {
     let mut reader = reader;
@@ -187,16 +391,27 @@ fn stream_to_file(reader: impl Read, path: &Path) -> Result<u64, ToolError> {
                 "That file is over 200 MB, too big for a music track.",
             ));
         }
-        std::io::Write::write_all(&mut file, &buffer[..read])
+        file.write_all(&buffer[..read])
             .map_err(|error| ToolError::new(format!("{}: {error}", path.display())))?;
     }
-    std::io::Write::flush(&mut file)
+    file.flush()
         .map_err(|error| ToolError::new(format!("{}: {error}", path.display())))?;
     Ok(total)
 }
 
+/// One line of Sources.txt: controls/newlines become spaces, trimmed, capped.
+fn sanitize_field(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let trimmed = cleaned.trim();
+    trimmed.chars().take(MAX_FIELD_CHARS).collect()
+}
+
 /// Appends where a downloaded file came from to `Sources.txt` beside it
 /// (original `MediaDownload.fetch`): file name, date, link, page, licence.
+/// Refuses a symlinked/non-regular Sources.txt and sanitises every field.
 pub(crate) fn record_source(
     folder: &Path,
     file: &Path,
@@ -205,29 +420,54 @@ pub(crate) fn record_source(
     licence: Option<&str>,
 ) -> Result<(), ToolError> {
     let note = folder.join("Sources.txt");
-    let name = file
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let entry = format!(
-        "{name}\n  Downloaded: {}\n  File: {url}\n  Found on: {}\n  Licence: {}\n\n\n",
-        iso8601_now(),
-        source_page.unwrap_or("not given"),
-        licence.unwrap_or("not given")
-    );
-    let existing = match std::fs::read(&note) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+    match std::fs::symlink_metadata(&note) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(ToolError::new(format!(
+                    "{} is not a plain file; refusing to write the download source beside the music",
+                    note.display()
+                )));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
             return Err(ToolError::new(format!(
-                "cannot read {}: {error}",
+                "cannot inspect {}: {error}",
                 note.display()
             )));
         }
-    };
-    let mut bytes = existing;
-    bytes.extend_from_slice(entry.as_bytes());
-    std::fs::write(&note, bytes)
+    }
+    let name = sanitize_field(
+        &file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
+    let entry = format!(
+        "{name}\n  Downloaded: {}\n  File: {}\n  Found on: {}\n  Licence: {}\n\n\n",
+        iso8601_now(),
+        sanitize_field(url),
+        sanitize_field(source_page.unwrap_or("not given")),
+        sanitize_field(licence.unwrap_or("not given"))
+    );
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut handle = options.open(&note).map_err(|error| {
+        ToolError::new(format!(
+            "cannot open {} for the download source: {error}",
+            note.display()
+        ))
+    })?;
+    handle
+        .write_all(entry.as_bytes())
+        .map_err(|error| ToolError::new(format!("cannot write {}: {error}", note.display())))?;
+    handle
+        .flush()
         .map_err(|error| ToolError::new(format!("cannot write {}: {error}", note.display())))
 }
 
@@ -260,59 +500,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if month <= 2 { year + 1 } else { year }, month, day)
-}
-
-/// Splits `scheme://host...` into the lowercased scheme and host (without
-/// userinfo or port); refuses anything that is not a plain http(s) URL.
-fn split_scheme_and_host(url: &str) -> Result<(String, String), ToolError> {
-    if url.is_empty() || url.len() > MAX_URL_CHARS || url.chars().any(char::is_whitespace) {
-        return Err(ToolError::new(
-            "url is needed: the https link to the audio file.",
-        ));
-    }
-    if url
-        .chars()
-        .any(|c| c.is_control() || c == '\\' || c == '"' || c == '\'' || !c.is_ascii())
-    {
-        return Err(ToolError::new(format!(
-            "url has characters a link cannot have: {url}"
-        )));
-    }
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return Err(ToolError::new("Use an https link to the audio file."));
-    };
-    let scheme = scheme.to_ascii_lowercase();
-    if scheme != "https" && scheme != "http" {
-        return Err(ToolError::new("Use an https link to the audio file."));
-    }
-    let authority = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let host = match authority.rsplit_once('@') {
-        Some((_, host)) => host,
-        None => authority.as_str(),
-    };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    let host = if host.starts_with('[') {
-        host.to_owned()
-    } else {
-        host.split(':').next().unwrap_or("").to_owned()
-    };
-    if host.is_empty() {
-        return Err(ToolError::new("Use an https link to the audio file."));
-    }
-    Ok((scheme, host))
-}
-
-fn is_loopback(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host == "::1"
-        || host == "[::1]"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
 }
 
 fn url_path(url: &str) -> &str {
@@ -432,7 +619,7 @@ fn clean_name(raw: &str) -> String {
 fn free_name(folder: &Path, base: &str, extension: &str) -> PathBuf {
     let mut candidate = folder.join(base).with_extension(extension);
     let mut n = 2;
-    while candidate.exists() {
+    while candidate.exists() || std::fs::symlink_metadata(&candidate).is_ok() {
         candidate = folder.join(format!("{base} {n}")).with_extension(extension);
         n += 1;
     }
@@ -451,22 +638,184 @@ fn scrub_url(message: &str, url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::thread;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-mcp-dl-{name}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        dir
+    }
+
+    fn spawn_server(handler: impl Fn(&str) -> String + Send + 'static) -> (u16, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let port = listener.local_addr().expect("local addr").port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else {
+                    break;
+                };
+                counter.fetch_add(1, Ordering::SeqCst);
+                let mut buffer = [0_u8; 8192];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let response = handler(&path);
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        (port, hits)
+    }
 
     #[test]
-    fn url_guard_accepts_https_and_loopback_http_only() {
-        assert_eq!(
-            split_scheme_and_host("https://example.com/a.mp3").unwrap(),
-            ("https".into(), "example.com".into())
+    fn url_guard_accepts_public_https_and_loopback_http() {
+        let parsed = validate_url("https://93.184.216.34/a.mp3").expect("public https");
+        assert_eq!(parsed.scheme(), "https");
+        assert_eq!(parsed.host_str(), Some("93.184.216.34"));
+        let parsed = validate_url("http://127.0.0.1:8080/x.wav").expect("loopback v4");
+        assert_eq!(parsed.scheme(), "http");
+        let parsed = validate_url("http://localhost:8080/x.wav").expect("localhost");
+        assert_eq!(parsed.host_str(), Some("localhost"));
+        let parsed = validate_url("http://[::1]:8080/x.wav").expect("loopback v6");
+        assert_eq!(parsed.host_str(), Some("[::1]"));
+        assert!(validate_url("ftp://93.184.216.34/a").is_err());
+        assert!(validate_url("example.com/a.mp3").is_err());
+        assert!(validate_url("https://93.184.216.34/ex ample.mp3").is_err());
+        assert!(validate_url("http://93.184.216.34/x.wav").is_err());
+        assert!(validate_url("http://[::1]:8080/x.wav").is_ok());
+        assert!(validate_url("http://[fe80::1]/x.wav").is_err());
+    }
+
+    #[test]
+    fn https_to_local_private_and_link_local_addresses_is_refused() {
+        for url in [
+            "https://127.0.0.1/a.mp3",
+            "https://10.0.0.1/a.mp3",
+            "https://172.16.5.4/a.mp3",
+            "https://192.168.1.1/a.mp3",
+            "https://169.254.1.1/a.mp3",
+            "https://0.0.0.0/a.mp3",
+            "https://[::1]/a.mp3",
+            "https://[fe80::1]/a.mp3",
+            "https://[fd00::1]/a.mp3",
+            "https://[::ffff:192.168.1.1]/a.mp3",
+            "https://localhost/a.mp3",
+        ] {
+            let error = validate_url(url).expect_err(url);
+            assert!(
+                error.message.contains("local, private or link-local")
+                    || error.message.contains("https link"),
+                "{url}: {}",
+                error.message
+            );
+        }
+    }
+
+    #[test]
+    fn a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting() {
+        let (port, hits) = spawn_server(|_| {
+            "HTTP/1.1 302 Found\r\nLocation: http://192.0.2.1/a.wav\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_owned()
+        });
+        let dir = scratch("redirect-http");
+        let error = fetch(&Request {
+            url: &format!("http://127.0.0.1:{port}/redir.wav"),
+            name: None,
+            folder: &dir,
+        })
+        .expect_err("redirect to remote plain http must fail");
+        assert!(
+            error.message.contains("redirect was refused") && error.message.contains("loopback"),
+            "{}",
+            error.message
         );
         assert_eq!(
-            split_scheme_and_host("http://127.0.0.1:8080/x.wav").unwrap(),
-            ("http".into(), "127.0.0.1".into())
+            hits.load(Ordering::SeqCst),
+            1,
+            "only the loopback hop is requested"
         );
-        assert!(split_scheme_and_host("ftp://example.com/a").is_err());
-        assert!(split_scheme_and_host("example.com/a.mp3").is_err());
-        assert!(split_scheme_and_host("https://ex ample.com/a").is_err());
-        assert!(is_loopback("localhost") && is_loopback("127.0.0.1") && is_loopback("::1"));
-        assert!(!is_loopback("example.com"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_redirect_to_a_private_https_address_is_refused() {
+        let (port, hits) = spawn_server(|_| {
+            "HTTP/1.1 302 Found\r\nLocation: https://192.168.1.1/a.wav\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_owned()
+        });
+        let dir = scratch("redirect-private");
+        let error = fetch(&Request {
+            url: &format!("http://127.0.0.1:{port}/redir.wav"),
+            name: None,
+            folder: &dir,
+        })
+        .expect_err("redirect to private https must fail");
+        assert!(
+            error.message.contains("local, private or link-local"),
+            "{}",
+            error.message
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn redirect_loops_stop_after_five_hops() {
+        let (port, hits) = spawn_server(|_| {
+            "HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_owned()
+        });
+        let dir = scratch("redirect-loop");
+        let error = fetch(&Request {
+            url: &format!("http://127.0.0.1:{port}/loop"),
+            name: None,
+            folder: &dir,
+        })
+        .expect_err("redirect loop must fail");
+        assert!(
+            error.message.contains("Too many redirects"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            6,
+            "initial request + five redirects"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_declared_body_over_the_size_cap_is_refused() {
+        let (port, _) = spawn_server(|_| {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                MAX_BYTES + 1
+            )
+        });
+        let dir = scratch("size-cap");
+        let error = fetch(&Request {
+            url: &format!("http://127.0.0.1:{port}/big.wav"),
+            name: None,
+            folder: &dir,
+        })
+        .expect_err("oversized body must fail");
+        assert!(error.message.contains("over 200 MB"), "{}", error.message);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -499,9 +848,8 @@ mod tests {
     fn names_are_cleaned_and_made_unique() {
         assert_eq!(clean_name("  a/b:c?d  "), "a b c d");
         assert_eq!(clean_name("///"), "Music");
-        let dir = std::env::temp_dir().join(format!("editroom-mcp-dl-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("dir");
+        assert_eq!(clean_name("a\nb\tc"), "a b c");
+        let dir = scratch("names");
         let first = free_name(&dir, "Song", "mp3");
         std::fs::write(&first, b"x").expect("write");
         let second = free_name(&dir, "Song", "mp3");
@@ -509,6 +857,47 @@ mod tests {
             second.to_string_lossy().ends_with("Song 2.mp3"),
             "{second:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sources_txt_sanitizes_control_characters() {
+        let dir = scratch("sources-sanitize");
+        let folder = dir.join("Downloaded Music");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = folder.join("song.wav");
+        std::fs::write(&file, b"x").expect("file");
+        record_source(
+            &folder,
+            &file,
+            "https://example.com/a.mp3?x=1\nLicence: evil",
+            Some("page\r\nFound on: bad"),
+            Some("CC0\x07"),
+        )
+        .expect("record");
+        let text = std::fs::read_to_string(folder.join("Sources.txt")).expect("read");
+        assert!(text.contains("Licence: CC0"), "{text}");
+        assert!(!text.contains("\nFound on: bad"), "{text}");
+        assert!(!text.contains("\nLicence: evil"), "{text}");
+        assert_eq!(sanitize_field("a\r\nb\tc"), "a  b c");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sources_txt_refuses_a_symlink() {
+        let dir = scratch("sources-symlink");
+        let folder = dir.join("Downloaded Music");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let outside = dir.join("outside.txt");
+        std::fs::write(&outside, b"untouched").expect("outside");
+        std::os::unix::fs::symlink(&outside, folder.join("Sources.txt")).expect("symlink");
+        let file = folder.join("song.wav");
+        std::fs::write(&file, b"x").expect("file");
+        let error = record_source(&folder, &file, "https://example.com/a.mp3", None, None)
+            .expect_err("symlinked Sources.txt must be refused");
+        assert!(error.message.contains("plain file"), "{}", error.message);
+        assert_eq!(std::fs::read(&outside).expect("read"), b"untouched");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

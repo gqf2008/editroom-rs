@@ -139,10 +139,10 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "search_media",
             "Search media",
-            "Finds library items by what they show (content tags from a local tagger, when configured) and/or what's said in them (cached transcripts from a local whisper-compatible CLI). Degrades to names, paths and cached transcripts, flagged with the reason.",
+            "Finds library items by what they show (cached scene tags from a local tagger when configured, plus names, paths and cached transcripts) and/or what's said in them (cached transcripts from a local whisper-compatible CLI). Degrades with the reason when the tagger or transcript provider is unavailable.",
             json!({
-                "query": text("Text to match in an item's name, path or content (an alias for shows)."),
-                "shows": text("Words for what's in the shot; every word has to match."),
+                "query": text("Text to match in an item's name, path, cached transcript or content tags (an alias for shows)."),
+                "shows": text("Words to match; all must match the name, path, cached transcript or a scene tag."),
                 "said": text("Words someone says, in order (works on cached transcripts; get_transcript makes one)."),
             }),
             &[],
@@ -194,7 +194,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "get_settings",
             "Get settings",
-            "The MCP server's behaviour switches from the settings file (mcp.allowDownload, mcp.port) with their effective values and whether each is set in the file.",
+            "The MCP server's settings from the settings file: mcp.allowDownload (read-only here — changed only in the settings file / Settings panel) and mcp.port (writable through set_setting), with their effective values and whether each is set in the file.",
             json!({}),
             &[],
             true,
@@ -202,10 +202,10 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "set_setting",
             "Set setting",
-            "Writes one of the MCP server's switches (mcp.allowDownload boolean, mcp.port 1..65535) into the settings file; takes effect at once (hot-reloaded, same file the Settings panel shows).",
+            "Writes one of the settings this server may change (mcp.port, 1..65535) into the settings file; takes effect at once (hot-reloaded, same file the Settings panel shows). mcp.allowDownload is deliberately not writable from MCP clients: the person changes the download gate in the settings file / Settings panel.",
             json!({
-                "key": text("The settings key: mcp.allowDownload or mcp.port."),
-                "value": json!({"type": ["boolean", "integer"], "description": "The new value."}),
+                "key": text("The settings key: mcp.port (mcp.allowDownload is refused)."),
+                "value": json!({"type": ["boolean", "integer"], "description": "The new value (an integer for mcp.port)."}),
             }),
             &["key", "value"],
             false,
@@ -214,7 +214,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "download_media",
             "Download media",
-            "Downloads one music or sound file you found online and adds it to the library, ready for add_clip. Give the direct link to the audio file (an .mp3, .m4a or .wav), not a web page. Only for music that's free to use; say where you found it and what its licence allows, which is noted beside the file. Off unless mcp.allowDownload is turned on in the settings file.",
+            "Downloads one music or sound file you found online and adds it to the library, ready for add_clip. Give the direct link to the audio file (an .mp3, .m4a or .wav), not a web page. Only for music that's free to use; say where you found it and what its licence allows, which is noted beside the file. Off unless the person turns on mcp.allowDownload in the settings file / Settings panel (not writable through MCP). Redirects are re-checked hop by hop: https to local/private/link-local addresses and plain http outside loopback are refused.",
             json!({
                 "url": text("https link to the audio file itself (plain http is accepted only for loopback hosts)."),
                 "name": text("What to call it, like the track and artist."),
@@ -280,7 +280,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "set_captions",
             "Set captions",
-            "Captions from what's said: a caption track above the video shows the words of each captioned clip in short phrases, timed to the speech, and follows every trim and move of those clips. Give clip_ids to caption those clips' speech (a video's sound is its linked audio clip); with none, every clip of people talking is captioned. Also sets the look every caption shares and with edit fixes captions. remove: true takes captions off clip_ids, or removes the caption track with none. Returns the captions (transcript-dependent fields degrade with a note when no local whisper CLI is available).",
+            "Captions from what's said: a caption track above the video shows the words of each captioned clip in short phrases, timed to the speech, and follows every trim and move of those clips. Give clip_ids to caption those clips' speech (a video's sound is its linked audio clip); with none, when the caption track is first created every clip of people talking is captioned (once captions exist, calling without clip_ids only restyles/edits the existing track). Also sets the look every caption shares and with edit fixes captions. remove: true takes captions off clip_ids, or removes the caption track with none. Returns the captions (transcript-dependent fields degrade with a note when no local whisper CLI is available).",
             json!({
                 "clip_ids": strings("Clips whose speech to caption (or un-caption with remove)."),
                 "remove": flag("Take captions off instead."),
@@ -482,7 +482,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "move_clip",
             "Move clip",
-            "Moves a clip (and anything linked to it) to a new start time on its track; overlapping clips are resolved. One undo step.",
+            "Moves a clip (and anything linked to it) to a new start time, optionally to another track of the same kind (V↔V, A↔A); linked partners follow the track change when free. Overlapping clips are resolved. One undo step.",
             json!({
                 "clip_id": text("A clip's id."),
                 "start": num("New start time in seconds."),
@@ -494,7 +494,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "move_clips",
             "Move clips",
-            "Moves several clips by one shared offset in one call (Editor::move_clips); the targets must share the same delta.",
+            "Moves several clips by one shared offset in one call, optionally across tracks (one shared same-kind track change); the targets must share the same delta and track.",
             json!({
                 "moves": {
                     "type": "array",
@@ -999,23 +999,23 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "export",
             "Export",
-            "Exports the cut (composed render: grade, transitions, overlays, titles, reframe) to an mp4, or a wav of the sound, and waits for it to finish (default timeout 240 s). Options follow the original export sheet: name, format, shape, height, codec, quality, include_audio, loudness, range_only, reframe_x/reframe_y, wait; plus path (exact output path), overwrite and timeout_seconds for scripts. Refuses an existing file unless overwrite is true, and refuses the project file, library media or --save file.",
+            "Exports the cut (composed render: grade, transitions, overlays, titles, reframe) to an mp4, or a wav of the sound, and waits for it to finish (default timeout 240 s for video). Options follow the original export sheet: name, format, shape, height, codec, quality, include_audio, loudness, range_only, reframe_x/reframe_y, wait; plus path (exact output path), overwrite and timeout_seconds for scripts. quality is accepted but not applied by the composed encoder yet (reported in settings.not_applied); format audio ignores video-only fields and runs synchronously (wait: false is refused, timeout_seconds not applied). Refuses an existing file unless overwrite is true, and refuses the project file, library media or --save file.",
             json!({
                 "path": text("Exact output file path (must end in .mp4, or .wav for format audio; overrides name/folder)."),
-                "name": text("File name, without extension (default: the project's)."),
+                "name": text("File name, without extension (default: the project's); '/', '\\', ':' and control characters become '-', and the final path must stay in the export folder."),
                 "format": one_of("An MP4, or a WAV of the sound (default video).", &["video", "audio"]),
-                "shape": one_of("original is the sequence's own shape; vertical 9:16, square 1:1 and portrait 4:5 crop it.", &["original", "vertical", "square", "portrait"]),
-                "height": int("Output height in pixels (for vertical, square and portrait: the short side), 144...4320."),
-                "codec": one_of("Video codec (h264; hevc is not available in the composed H.264 export).", &["h264", "hevc"]),
-                "quality": one_of("Encoding quality.", &["high", "web"]),
-                "include_audio": flag("Default true."),
+                "shape": one_of("Video only (ignored for format audio): original is the sequence's own shape; vertical 9:16, square 1:1 and portrait 4:5 crop it.", &["original", "vertical", "square", "portrait"]),
+                "height": int("Video only (ignored for format audio): output height in pixels (for vertical, square and portrait: the short side), 144...4320."),
+                "codec": one_of("Video only (ignored for format audio): h264; hevc is not available in the composed H.264 export.", &["h264", "hevc"]),
+                "quality": one_of("Accepted for the original schema but not applied by the composed encoder yet (shown in settings.not_applied); video only.", &["high", "web"]),
+                "include_audio": flag("Video only: include the mixed audio stream (default true); must be true for format audio."),
                 "loudness": num("Target loudness in LUFS, -40...-5 (like -14). Leave out to keep the levels."),
                 "range_only": flag("Just the in/out range (see set_in_out)."),
-                "reframe_x": num("For a crop: which part to keep, 0 (left) to 1 (right). Default 0.5."),
-                "reframe_y": num("For a crop: 0 (top) to 1 (bottom). Default 0.5."),
-                "wait": flag("Wait until it's done (default true here; false returns once started and export_status reports progress)."),
+                "reframe_x": num("Video crop only (ignored for format audio): which part to keep, 0 (left) to 1 (right). Default 0.5."),
+                "reframe_y": num("Video crop only (ignored for format audio): 0 (top) to 1 (bottom). Default 0.5."),
+                "wait": flag("Video: wait until done (default true); false returns once started and export_status reports progress. Not available for format audio (synchronous)."),
                 "overwrite": flag("Replace an existing file (default false)."),
-                "timeout_seconds": num("How long to wait before cancelling (1...600, default 240)."),
+                "timeout_seconds": num("Video: how long to wait before cancelling (1...600, default 240). Format audio runs synchronously and does not apply it."),
             }),
             &[],
             false,

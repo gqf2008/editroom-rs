@@ -353,7 +353,9 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
         if response.degraded
             && let Some(reason) = &response.reason
         {
-            notes.push(format!("semantic scene tags unavailable ({reason}); shows matched names and cached transcripts only"));
+            notes.push(format!(
+                "semantic scene tags unavailable ({reason}); shows matched names, paths and cached transcripts only"
+            ));
         }
         let mut unseen = 0usize;
         for (position, asset) in project.assets.iter().enumerate() {
@@ -361,16 +363,22 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
             if entry.tags.is_none() && asset.kind != MediaKind::Audio {
                 unseen += 1;
             }
-            let name_hit = {
-                let lower = asset.name.to_lowercase();
-                show_words.iter().all(|word| lower.contains(word))
-            };
+            let name_lower = asset.name.to_lowercase();
+            let name_hit = show_words.iter().all(|word| name_lower.contains(word));
+            let path_lower = asset.path.to_lowercase();
+            let url_lower = asset.url().to_lowercase();
+            let path_hit = show_words
+                .iter()
+                .all(|word| path_lower.contains(word) || url_lower.contains(word));
+            let transcript_hit = cached_transcripts[position]
+                .as_ref()
+                .is_some_and(|transcript| transcript_mentions_all(transcript, &show_words));
             let tag_hits = entry
                 .tags
                 .as_ref()
                 .map(|tags| tags.matching_with(&shows_lower, true))
                 .unwrap_or_default();
-            if !name_hit && tag_hits.is_empty() {
+            if !name_hit && !path_hit && !transcript_hit && tag_hits.is_empty() {
                 continue;
             }
             let mut hit = json!({"asset_id": uuid_string(asset.id), "name": asset.name});
@@ -386,8 +394,12 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
             if !matched.is_empty() {
                 hit["shows"] = Value::Array(matched);
                 hit["matched_in"] = json!("scene tags");
-            } else {
+            } else if name_hit {
                 hit["matched_in"] = json!("name");
+            } else if path_hit {
+                hit["matched_in"] = json!("path");
+            } else {
+                hit["matched_in"] = json!("transcript");
             }
             order.push((uuid_string(asset.id), hit));
         }
@@ -462,6 +474,12 @@ pub(crate) fn search(project: &Project, shows: &str, said: &str) -> Value {
         out["note"] = json!(notes.join("; ") + ".");
     }
     out
+}
+
+/// Whether a cached transcript contains every query word (as a prefix-aware
+/// token, the same "typing" rule the rest of search uses).
+fn transcript_mentions_all(transcript: &editroom_analysis::Transcript, words: &[&str]) -> bool {
+    !words.is_empty() && words.iter().all(|word| transcript.says(word, true))
 }
 
 // ---- Notes ----------------------------------------------------------------
@@ -584,6 +602,34 @@ mod tests {
         let mono = resample_mono(&two_frames, 2, 48_000.0, 24_000.0);
         assert_eq!(mono.len(), 1);
         assert!((mono[0] - 0.5).abs() < 1e-6, "{mono:?}");
+    }
+
+    #[test]
+    fn cached_transcript_show_words_match_every_word() {
+        let word = |start: f64, text: &str| editroom_analysis::transcript::Word {
+            start,
+            end: start + 0.4,
+            text: text.to_owned(),
+            confidence: None,
+        };
+        let transcript = editroom_analysis::Transcript {
+            language: "en".to_owned(),
+            provider: "test".to_owned(),
+            provider_version: "1".to_owned(),
+            words: vec![
+                word(0.0, "a"),
+                word(0.5, "dog"),
+                word(1.0, "on"),
+                word(1.5, "the"),
+                word(2.0, "beach"),
+            ],
+            segments: Vec::new(),
+        };
+        assert!(transcript_mentions_all(&transcript, &["dog", "beach"]));
+        assert!(transcript_mentions_all(&transcript, &["bea"]));
+        assert!(!transcript_mentions_all(&transcript, &["cat"]));
+        assert!(!transcript_mentions_all(&transcript, &["dog", "cat"]));
+        assert!(!transcript_mentions_all(&transcript, &[]));
     }
 
     #[test]

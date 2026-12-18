@@ -956,6 +956,9 @@ fn shutdown_saves_a_dirty_project_to_the_auto_save_path() {
 
 #[test]
 fn helper_parsers_and_json_shapes() {
+    assert_eq!(sanitize_export_name(" a/b\\c:d\n "), "a-b-c-d");
+    assert_eq!(sanitize_export_name(".. "), "Untitled");
+    assert_eq!(sanitize_export_name(""), "Untitled");
     let project = editroom_project::Project::new(1920, 1080, 30.0);
     assert_eq!(
         parse_track_ref(&project, "v1").expect("v1"),
@@ -1702,6 +1705,13 @@ fn wave3_tools_validation_notes_captions_titles_solids_and_auto_edit() {
         caps["note"].as_str().is_some(),
         "missing transcript note: {caps}"
     );
+    let restyled = ok(&mut engine, "set_captions", json!({"size": 70}));
+    assert_eq!(restyled["captions"]["size"], json!(70.0));
+    assert_eq!(
+        restyled["captions"]["clip_ids"],
+        json!([audio_clip.to_uppercase()]),
+        "without clip_ids an existing caption track is only restyled, not re-targeted"
+    );
     let image_clip = ok(
         &mut engine,
         "add_clip",
@@ -1891,4 +1901,88 @@ fn wave3_tools_validation_notes_captions_titles_solids_and_auto_edit() {
     );
     assert!(edited["plan"]["shots"].as_u64().unwrap_or(0) >= 1);
     ok(&mut engine, "undo", json!({}));
+}
+
+#[test]
+fn search_media_shows_matches_paths_and_reports_degradation() {
+    let dir = scratch("beachpath");
+    let wav = dir.join("tone.wav");
+    write_wav(&wav);
+    let mut engine = new_engine(None);
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [wav.display().to_string()]}),
+    );
+    assert_eq!(imported["imported"].as_array().map(Vec::len), Some(1));
+    // The asset name is "tone"; the query matches its folder path only.
+    let found = ok(&mut engine, "search_media", json!({"shows": "beachpath"}));
+    assert_eq!(found["count"], json!(1), "{found}");
+    assert_eq!(found["found"][0]["matched_in"], json!("path"), "{found}");
+    assert!(
+        found["note"]
+            .as_str()
+            .unwrap_or("")
+            .contains("semantic scene tags unavailable"),
+        "{found}"
+    );
+    assert!(
+        found["note"].as_str().unwrap_or("").contains("paths"),
+        "{found}"
+    );
+    let message = err(&mut engine, "search_media", json!({}));
+    assert!(message.contains("Give query"), "{message}");
+}
+
+#[test]
+fn audio_export_rejects_wait_false_and_echoes_only_effective_settings() {
+    let dir = scratch("audio-export");
+    let wav = dir.join("tone.wav");
+    write_wav_seconds(&wav, 1.2);
+    let mut engine = new_engine(None);
+    let imported = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [wav.display().to_string()]}),
+    );
+    let asset_id = imported["imported"][0]["id"].as_str().unwrap().to_owned();
+    ok(
+        &mut engine,
+        "add_clip",
+        json!({"asset_id": asset_id, "track": "A1", "duration": 1.0}),
+    );
+    let out = dir.join("out.wav");
+    let message = err(
+        &mut engine,
+        "export",
+        json!({"path": out.display().to_string(), "format": "audio", "wait": false}),
+    );
+    assert!(
+        message.contains("wait: false is not available for audio"),
+        "{message}"
+    );
+    let exported = ok(
+        &mut engine,
+        "export",
+        json!({"path": out.display().to_string(), "format": "audio",
+               "shape": "vertical", "height": 180, "quality": "web",
+               "loudness": -16.0, "timeout_seconds": 10, "wait": true}),
+    );
+    assert_eq!(exported["status"], json!("done"));
+    assert_eq!(exported["format"], json!("audio"));
+    assert_eq!(exported["synchronous"], json!(true));
+    assert_eq!(exported["timeout_applied"], json!(false));
+    assert_eq!(exported["settings"]["format"], json!("audio"));
+    assert_eq!(exported["settings"]["loudness"], json!(-16.0));
+    assert_eq!(
+        exported["settings"]["not_applied"],
+        json!(["shape", "height", "quality"])
+    );
+    assert!(out.is_file() && fs::metadata(&out).unwrap().len() > 0);
+    let message = err(
+        &mut engine,
+        "export",
+        json!({"path": out.display().to_string(), "format": "audio"}),
+    );
+    assert!(message.contains("already exists"), "{message}");
 }

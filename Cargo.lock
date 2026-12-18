@@ -1532,8 +1532,10 @@ dependencies = [
  "editroom-project",
  "editroom-settings",
  "image",
+ "libc",
  "serde_json",
  "ureq",
+ "url",
  "uuid",
 ]
 

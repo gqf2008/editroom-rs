@@ -708,13 +708,6 @@ impl Engine {
                 "That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.",
             ));
         }
-        crate::download::record_source(
-            &folder,
-            &fetched.path,
-            &fetched.final_url,
-            source_page.as_deref(),
-            licence.as_deref(),
-        )?;
         let before = self.editor.revision();
         let outcome = self.editor.import(std::slice::from_ref(&fetched.path));
         let mut labels = Vec::new();
@@ -731,6 +724,21 @@ impl Engine {
                 "Downloaded it, but couldn't add it to the library: {detail}"
             )));
         };
+        if let Err(error) = crate::download::record_source(
+            &folder,
+            &fetched.path,
+            &fetched.final_url,
+            source_page.as_deref(),
+            licence.as_deref(),
+        ) {
+            // Write the source note only after the import succeeded; on
+            // failure roll both back so nothing is left half-added.
+            if changed {
+                let _ = self.editor.undo();
+            }
+            let _ = fs::remove_file(&fetched.path);
+            return Err(error);
+        }
         let asset =
             self.project().asset(asset_id).cloned().ok_or_else(|| {
                 ToolError::new("Downloaded it, but couldn't add it to the library.")
@@ -3282,7 +3290,8 @@ impl Engine {
                 "hevc export is not available: the composed export uses the allowed H.264 encoders (h264_videotoolbox / libopenh264); no GPL/x265 encoder is linked.",
             ));
         }
-        let quality = match args.string_opt("quality")?.as_deref() {
+        let quality_raw = args.string_opt("quality")?;
+        let quality = match quality_raw.as_deref() {
             None | Some("high") => ExportQuality::High,
             Some("web") => ExportQuality::Web,
             Some(_) => return Err(ToolError::new("quality is high or web.")),
@@ -3352,17 +3361,7 @@ impl Engine {
                     .clone()
                     .unwrap_or_else(|| self.editor.title().to_owned())
             });
-            let base: String = raw_name
-                .trim()
-                .replace(['/', ':'], "-")
-                .chars()
-                .filter(|c| !c.is_control())
-                .collect();
-            let base = if base.trim().is_empty() || base == "." || base == ".." {
-                "Untitled".to_owned()
-            } else {
-                base
-            };
+            let base = sanitize_export_name(&raw_name);
             let mut candidate = folder.join(format!("{base}.{expected_ext}"));
             let mut n = 2;
             while candidate.exists()
@@ -3374,23 +3373,87 @@ impl Engine {
                 candidate = folder.join(format!("{base} {n}.{expected_ext}"));
                 n += 1;
             }
+            if candidate.parent() != Some(folder.as_path()) {
+                return Err(ToolError::new(format!(
+                    "the export name {base:?} did not stay inside {}",
+                    folder.display()
+                )));
+            }
             candidate
         };
         self.check_export_target(&target)?;
-        let settings_echo = json!({
-            "format": if format == ExportFormat::Wav { "audio" } else { "video" },
-            "shape": match shape { ExportShape::Original => "original", ExportShape::Vertical => "vertical", ExportShape::Square => "square", ExportShape::Portrait => "portrait" },
-            "height": height,
-            "codec": "h264",
-            "quality": match quality { ExportQuality::High => "high", ExportQuality::Web => "web" },
-            "include_audio": include_audio,
-            "loudness": loudness,
-            "range_only": range_only,
-            "reframe_x": round3(reframe_x),
-            "reframe_y": round3(reframe_y),
-        });
+        let settings_echo = if format == ExportFormat::Wav {
+            let mut ignored: Vec<&str> = Vec::new();
+            for key in [
+                "shape",
+                "height",
+                "codec",
+                "quality",
+                "reframe_x",
+                "reframe_y",
+            ] {
+                if args.get(key).is_some_and(|value| !value.is_null()) {
+                    ignored.push(key);
+                }
+            }
+            let mut echo = Map::new();
+            echo.insert("format".into(), json!("audio"));
+            if let Some(value) = loudness {
+                echo.insert("loudness".into(), json!(value));
+            }
+            echo.insert("range_only".into(), json!(range_only));
+            echo.insert("include_audio".into(), json!(true));
+            echo.insert("not_applied".into(), json!(ignored));
+            Value::Object(echo)
+        } else {
+            let mut echo = Map::new();
+            echo.insert("format".into(), json!("video"));
+            echo.insert(
+                "shape".into(),
+                json!(match shape {
+                    ExportShape::Original => "original",
+                    ExportShape::Vertical => "vertical",
+                    ExportShape::Square => "square",
+                    ExportShape::Portrait => "portrait",
+                }),
+            );
+            if let Some(value) = height {
+                echo.insert("height".into(), json!(value));
+            }
+            echo.insert("codec".into(), json!("h264"));
+            if quality_raw.is_some() {
+                echo.insert(
+                    "quality".into(),
+                    json!(match quality {
+                        ExportQuality::High => "high",
+                        ExportQuality::Web => "web",
+                    }),
+                );
+            }
+            echo.insert("include_audio".into(), json!(include_audio));
+            if let Some(value) = loudness {
+                echo.insert("loudness".into(), json!(value));
+            }
+            echo.insert("range_only".into(), json!(range_only));
+            echo.insert("reframe_x".into(), json!(round3(reframe_x)));
+            echo.insert("reframe_y".into(), json!(round3(reframe_y)));
+            echo.insert(
+                "not_applied".into(),
+                json!(if quality_raw.is_some() {
+                    vec!["quality"]
+                } else {
+                    Vec::<&str>::new()
+                }),
+            );
+            Value::Object(echo)
+        };
 
         if format == ExportFormat::Wav {
+            if !wait {
+                return Err(ToolError::new(
+                    "format audio exports run synchronously; wait: false is not available for audio (use wait: true or omit wait).",
+                ));
+            }
             return self.export_wav(
                 &target,
                 &project,
@@ -3702,6 +3765,8 @@ impl Engine {
             "status": "done",
             "format": "audio",
             "strategy": "audio_mix",
+            "synchronous": true,
+            "timeout_applied": false,
             "elapsed_seconds": round3(elapsed.as_secs_f64()),
             "file_size_bytes": file_size,
             "duration": round3(duration),
@@ -5378,6 +5443,29 @@ impl Args<'_> {
 }
 
 // ---- Value helpers ---------------------------------------------------------
+
+/// The base file name for a named export: path separators (`/`, `\`, `:`)
+/// and control characters become `-`, trimmed; blank or dot-only names
+/// become `Untitled`.
+fn sanitize_export_name(raw: &str) -> String {
+    let replaced: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = replaced.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "Untitled".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
 
 fn parse_hex_color(raw: &str) -> Result<Rgba, ToolError> {
     let text = raw.trim();
