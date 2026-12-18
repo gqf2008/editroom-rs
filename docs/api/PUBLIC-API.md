@@ -224,6 +224,157 @@ pub(crate) fn inspector_state_for(
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
 pub(crate) fn visible_bar_range(
 
+## editroom-audio
+
+ pub const ALL: [EqPreset; 5]
+ pub const ALL: [FadeCurve; 5]
+ pub const BAND_COUNT: usize
+ pub const DB_MAX: f64
+ pub const DB_MIN: f64
+ pub const FLAT_EPS: f64
+ pub const FLAT: Biquad
+ pub const IDLE_PEAK_FALL: f64
+ pub const IDLE_RELEASE: f64
+ pub const PEAK_HOLD_SECS: f64
+ pub const PLAY_PEAK_FALL: f64
+ pub const PLAY_RELEASE: f64
+ pub const RUMBLE_HZ: f64
+ pub const RUMBLE_Q: f64
+ pub fn active(&self) -> bool
+ pub fn advance_with(
+ pub fn advance(&mut self, reading_db: f64, now: f64, playing: bool) -> MeterReading
+ pub fn apply(self, x: f64) -> f64
+ pub fn bands(&self) -> [EqBand; Self::BAND_COUNT]
+ pub fn bell(hz: f64, db: f64, q: f64, rate: f64) -> Biquad
+ pub fn burst(&self, time: f64, frames: usize) -> Vec<f32>
+ pub fn ceiling_linear(&self) -> f32
+ pub fn channels(&self) -> usize
+ pub fn clamped(self) -> Equalizer
+ pub fn differs(&self, other: &MeterReading) -> bool
+ pub fn equalizer(self) -> Equalizer
+ pub fn flush(&mut self) -> Vec<f32>
+ pub fn frames(&self) -> usize
+ pub fn from_key(key: &str) -> Option<FadeCurve>
+ pub fn high_pass(hz: f64, q: f64, rate: f64) -> Biquad
+ pub fn is_bar_start(&self, beat: usize) -> bool
+ pub fn key(self) -> &'static str
+ pub fn key(self) -> String
+ pub fn label(self) -> &'static str
+ pub fn latency(&self) -> usize
+ pub fn low_pass(hz: f64, q: f64, rate: f64) -> Biquad
+ pub fn magnitude_db(&self, hz: f64) -> f64
+ pub fn mix(&self, voice: f64, polish: f64, background: f64) -> Vec<f32>
+ pub fn new() -> MeterState
+ pub fn new() -> TruePeakDetector
+ pub fn new(bass: f64, mid: f64, treble: f64, cut_rumble: bool) -> Equalizer
+ pub fn new(ceiling_db: f64) -> PeakLimiter
+ pub fn new(channels: usize, rate: f64) -> EqualizerFilter
+ pub fn new(samples: Vec<f32>) -> ScrubBuffer
+ pub fn new(start: f64, duration: f64, pcm: Vec<f32>) -> MixClip
+ pub fn passes(&self) -> bool
+ pub fn peak(&self, time: f64, seconds: f64) -> f32
+ pub fn period(&self) -> f64
+ pub fn play(&mut self, time: f64)
+ pub fn preset(&self) -> Option<EqPreset>
+ pub fn process_spans(
+ pub fn process(&mut self, buffer: &[f32], frames: usize) -> Vec<f32>
+ pub fn process(&mut self, samples: &mut [f32], frames: usize)
+ pub fn process(&mut self, samples: &mut [f32])
+ pub fn push(&mut self, l: f32, r: f32) -> f32
+ pub fn rate(&self) -> f64
+ pub fn reset(&mut self)
+ pub fn response(&self, hz: f64, rate: f64) -> (f64, f64)
+ pub fn set(&mut self, eq: Option<Equalizer>)
+ pub fn shelf(high: bool, hz: f64, db: f64, q: f64, rate: f64) -> Biquad
+ pub fn step(&self, x: f64, z1: &mut f64, z2: &mut f64) -> f64
+ pub fn stop(&mut self)
+ pub fn title(self) -> &'static str
+ pub fn voice_isolation_mix(&self, amount: f64) -> Vec<f32>
+pub const CEILING_LOSSY_DBTP: f64
+pub const CEILING_WAV_DBTP: f64
+pub const CHANNELS: u16
+pub const CLIP_DB: f64
+pub const DEFAULT_TARGET_LUFS: f64
+pub const DUCK_ACTIVITY_STEP_SECS: f64
+pub const DUCK_ACTIVITY_THRESHOLD: f32
+pub const DUCK_ATTACK_SECS: f64
+pub const DUCK_MERGE_GAP_SECS: f64
+pub const DUCK_RELEASE_SECS: f64
+pub const FLOOR_DB: f64
+pub const LIMITER_AHEAD: usize
+pub const LOUDNESS_RATE: u32
+pub const SAMPLE_RATE: u32
+pub const SCRUB_FADE_IN_FRAMES: u32
+pub const SCRUB_FADE_OUT_FRAMES: u32
+pub const SCRUB_RATE: u32
+pub const SCRUB_SNIPPET_SECS: f64
+pub const TRUE_PEAK_HALF: usize
+pub enum EqPreset
+pub enum FadeCurve
+pub fn activity_spans(buffer: &[f32]) -> Vec<(f64, f64)>
+pub fn apply_normalization(samples: &[f32], channels: u16, plan: &NormalizePlan) -> Vec<f32>
+pub fn band_profile(voice: &[f32]) -> [f64; 7]
+pub fn beat_grid(bpm: f64, offset: f64, duration: f64) -> Vec<f64>
+pub fn beats_in_range(beats: &[f64], start: f64, end: f64) -> Vec<f64>
+pub fn cut_clip_at_beats(
+pub fn db_to_linear(db: f64) -> f64
+pub fn detect_beats(x: &[f32], rate: f64) -> Option<MusicAnalysis>
+pub fn duck_gain(t: f64, spans: &[(f64, f64)], low: f64) -> f64
+pub fn enhance_stems(samples: &[f32]) -> EnhanceStems
+pub fn fade_gain(
+pub fn limit_aligned(ceiling_db: f64, samples: &[f32]) -> Vec<f32>
+pub fn linear_to_db(linear: f64) -> f64
+pub fn measure_levels(samples: &[f32]) -> (f64, f64)
+pub fn measure(samples: &[f32], channels: u16, rate: u32) -> Option<LoudnessResult>
+pub fn mix_frames(timeline: &MixTimeline, frames: usize) -> Vec<f32>
+pub fn mix_voice_isolation(samples: &[f32], amount: f64) -> Vec<f32>
+pub fn mix(timeline: &MixTimeline, total_seconds: f64) -> Vec<f32>
+pub fn nearest_beat(beats: &[f64], time: f64) -> Option<f64>
+pub fn normalize_plan(
+pub fn rms_db(samples: &[f32]) -> f64
+pub fn sample_peak_db(samples: &[f32]) -> f64
+pub fn snap_to_beat(beats: &[f64], time: f64, tolerance: f64) -> f64
+pub fn split_span_at_beats(start: f64, end: f64, beats: &[f64]) -> Vec<(f64, f64)>
+pub fn true_peak_db_interleaved(samples: &[f32], channels: usize) -> f64
+pub fn true_peak_db(samples: &[f32], channels: usize) -> f64
+pub mod beat;
+pub mod enhance;
+pub mod eq;
+pub mod fade;
+pub mod limiter;
+pub mod loudness;
+pub mod meter;
+pub mod mixer;
+pub mod scrub;
+pub struct BeatCut
+pub struct Biquad
+pub struct EnhanceStems
+pub struct EqBand
+pub struct Equalizer
+pub struct EqualizerFilter
+pub struct LoudnessResult
+pub struct MeterReading
+pub struct MeterState
+pub struct MixClip
+pub struct MixTimeline
+pub struct MixTrack
+pub struct MusicAnalysis
+pub struct NormalizePlan
+pub struct PeakLimiter
+pub struct ScrubBuffer
+pub struct ScrubPlayer
+pub struct TruePeakDetector
+pub type Loudness
+pub use beat::
+pub use crate::CHANNELS as MIX_CHANNELS;
+pub use crate::SAMPLE_RATE as MIX_RATE;
+pub use eq::
+pub use fade::FadeCurve;
+pub use limiter::
+pub use loudness::
+pub use meter::
+pub use mixer::
+
 ## editroom-editor
 
  pub const fn none() -> CommandOutcome
@@ -465,25 +616,52 @@ pub(crate) struct Visuals
 
 ## editroom-export
 
+ pub fn canvas_and_offset(
+ pub fn ceiling_db(&self) -> f64
+ pub fn crops(&self, project_width: u32, project_height: u32) -> bool
+ pub fn extension(self) -> &'static str
+ pub fn from_path(path: &Path) -> Option<Container>
+ pub fn label(&self) -> String
+ pub fn render_size(&self, project_width: u32, project_height: u32) -> (u32, u32)
+ pub fn tallness(&self) -> Option<f64>
+pub const AUDIO_INPUT_PLACEHOLDER: &str
+pub const DEFAULT_TRUE_PEAK_DBTP: f64
+pub enum Container
 pub enum ExportError
+pub enum Shape
 pub enum Strategy
 pub fn encoders(ffmpeg: &Path) -> Result<BTreeMap<String, ()>>
 pub fn export(
 pub fn exporter_capability() -> String
 pub fn ffprobe(file: &Path, ffmpeg: &Path) -> Result<MediaSummary>
 pub fn locate_ffmpeg() -> Option<PathBuf>
+pub fn plan_with(project: &Project, ffmpeg: &Path, options: &ExportOptions) -> Result<ExportPlan>
 pub fn plan(project: &Project, ffmpeg: &Path) -> Result<ExportPlan>
+pub fn render_audio(
+pub fn write_wav_f32(
+pub struct AudioClipPlan
+pub struct AudioRenderPlan
+pub struct AudioRenderReport
+pub struct AudioTrackPlan
+pub struct ExportOptions
 pub struct ExportPlan
 pub struct ExportProgress
 pub struct ExportReport
 pub struct MediaSummary
+pub struct Reframe
 pub struct StreamSummary
 pub type Result<T>
+pub use audio::
 pub use error::
 pub use ffmpeg::
+pub use options::
 pub use plan::
 pub use run::
+pub(crate) fn in_range(clip: &Clip, range: (f64, f64)) -> Option<(f64, f64)>
 pub(crate) fn is_executable(path: &Path) -> bool
+pub(crate) fn parse_equalizer(value: &Value) -> Option<Equalizer>
+pub(crate) fn parse_fade_curve(value: Option<&Value>) -> FadeCurve
+pub(crate) fn parse_voice_isolation(value: &Value) -> Option<f64>
 pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> ExportError
 
 ## editroom-media
@@ -557,6 +735,7 @@ pub(crate) fn unsupported_clip(clip_id: editroom_project::ClipId, why: &str) -> 
 pub enum ClipMedia
 pub enum Error
 pub enum VideoBackend
+pub fn decode_audio_stereo(
 pub fn decode_audio(path: &Path, from: Duration, to: Duration, sample_rate: u32) -> Result<Pcm>
 pub fn default_output_format() -> Result<(u32, u16)>
 pub fn engine_capability() -> &'static str

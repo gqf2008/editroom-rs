@@ -1,0 +1,10 @@
+{
+  "lufs_1khz_minus23_dbfs": {"integrated_lufs": -22.9933, "sample_peak_db": -23.0000, "true_peak_dbtp": -23.0000, "momentary_blocks": 27, "short_term_blocks": 1},
+  "eq_measured_db": {"bell_plus6_at_1khz": 6.000, "phone_call_preset_at_1khz": 3.954, "low_cut_at_30hz": -17.114},
+  "limiter": {"ceiling_dbtp": -1.0, "input_true_peak_dbtp": 3.5281, "output_true_peak_dbtp": -1.0000, "output_sample_peak_dbfs": -2.8915, "frames_in": 48000, "frames_out": 48000},
+  "normalize_quiet_to_minus14": {"gain_db": 15.9933, "limit_db": null, "after_lufs": -14.0000, "after_true_peak_dbtp": -14.0067},
+  "beat_detection_120bpm": {"bpm": 119.357, "beats": 23, "first_beat_secs": 0.5638, "mean_spacing_secs": 0.50269, "bar_phase": 1},
+  "fade_curves_at_0_5": {"linear": 0.5000, "easeIn": 0.1250, "easeOut": 0.8750, "smooth": 0.5000, "equalPower": 0.7071},
+  "mixer_duck": {"duck_db": -12.0, "spans": 1, "span_end_secs": 0.400, "a2_during_duck": 0.1256, "a2_expected_low": 0.1256, "a2_after_release": 0.5000, "duck_gain_at_0_65": 0.6256},
+  "fade_gain_mid_fade": 0.5000
+}
