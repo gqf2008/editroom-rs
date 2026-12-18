@@ -4,6 +4,189 @@
 ## editroom-app
 
 
+## editroom-editor
+
+ pub fn active_export(&self) -> Option<&ExportJob>
+ pub fn add_marker(&mut self, t: f64, name: impl Into<String>) -> Result<Marker, EditorError>
+ pub fn append_to_timeline(
+ pub fn backend(&self) -> Option<VideoBackend>
+ pub fn begin(clip: ClipId, edge: Edge, pointer_time: f64) -> TrimDrag
+ pub fn cancel(&self)
+ pub fn clip_rect(&self, clip: &ClipRow) -> Option<Rect>
+ pub fn clip_visuals(&self, clip: ClipId) -> ClipVisuals<'_>
+ pub fn clip(&self) -> ClipId
+ pub fn clip(&self) -> Option<ClipId>
+ pub fn contains(&self, x: f64, y: f64) -> bool
+ pub fn delete_marker(&mut self, id: MarkerId)
+ pub fn delete(&mut self, clips: &[ClipId], ripple: bool) -> Result<(), EditorError>
+ pub fn edge(&self) -> Edge
+ pub fn empty() -> Editor
+ pub fn end(&self) -> f64
+ pub fn finish(self) -> Option<TrimEdit>
+ pub fn for_timeline(
+ pub fn frame(&self) -> Option<&StillFrame>
+ pub fn frame(&self) -> Option<Arc<BgraFrame>>
+ pub fn history(&self) -> &History
+ pub fn import(&mut self, paths: &[PathBuf]) -> ImportOutcome
+ pub fn is_cancelled(&self) -> bool
+ pub fn is_dirty(&self) -> bool
+ pub fn is_finished(&self) -> bool
+ pub fn is_playing(&self) -> bool
+ pub fn last_job_error(&self) -> Option<&JobError>
+ pub fn library(&self) -> Vec<LibraryItem<'_>>
+ pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError>
+ pub fn new(video_track: usize, audio_track: usize) -> TimelineTarget
+ pub fn open(path: &Path) -> Result<Editor, EditorError>
+ pub fn open(project: &Project, options: PlayerOptions) -> Playback
+ pub fn options(&self) -> PlayerOptions
+ pub fn output(&self) -> &Path
+ pub fn pause(&self)
+ pub fn pending_jobs(&self) -> usize
+ pub fn play(&self) -> Result<(), EditorError>
+ pub fn poll_jobs(&mut self) -> usize
+ pub fn position(&self) -> Duration
+ pub fn progress(&self) -> f64
+ pub fn project_path(&self) -> Option<&Path>
+ pub fn project(&self) -> &Project
+ pub fn redo(&mut self) -> bool
+ pub fn request_filmstrip(&mut self, clip: ClipId, max_frames: usize, height: u32)
+ pub fn request_frame(&mut self, t: f64)
+ pub fn request_thumbnail(&mut self, asset: AssetId, max_width: u32)
+ pub fn request_waveform(&mut self, clip: ClipId, peaks_per_second: u32)
+ pub fn result(&self) -> Option<&Result<ExportReport, EditorError>>
+ pub fn revision(&self) -> u64
+ pub fn row_at(&self, y: f64) -> Option<&RowGeometry>
+ pub fn save(&mut self, path: &Path) -> Result<(), EditorError>
+ pub fn seek(&self, to: Duration)
+ pub fn set_clip_gain(&mut self, clip: ClipId, db: f64) -> Result<(), EditorError>
+ pub fn set_in_point(&mut self, t: Option<f64>)
+ pub fn set_out_point(&mut self, t: Option<f64>)
+ pub fn set_track_switch(
+ pub fn snap(&self, t: f64, targets: &[f64]) -> Option<(f64, f64)>
+ pub fn split_at(&mut self, t: f64, selection: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
+ pub fn split(&mut self, clip: ClipId, at: f64) -> Result<Vec<ClipId>, EditorError>
+ pub fn start_export(&mut self, output: PathBuf) -> Result<ExportJob, EditorError>
+ pub fn stats(&self) -> PlayerStats
+ pub fn stop(&self)
+ pub fn sync_timeline(&mut self, project: &Project) -> Result<(), EditorError>
+ pub fn time(&self, x: f64) -> f64
+ pub fn timeline_snapshot(&self) -> TimelineSnapshot
+ pub fn title(&self) -> &str
+ pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError>
+ pub fn undo(&mut self) -> bool
+ pub fn update(
+ pub fn wait(&self) -> Result<&ExportReport, &EditorError>
+ pub fn x(&self, t: f64) -> f64
+ pub(crate) fn forget_where(&mut self, keep: impl Fn(&JobKey) -> bool)
+ pub(crate) fn from_frames(frames: Vec<BgraFrame>, max_frames: usize, height: u32) -> Filmstrip
+ pub(crate) fn new() -> Visuals
+ pub(crate) fn shutdown(&mut self, deadline: Instant)
+ pub(crate) fn shutdown(&self, deadline: Instant)
+ pub(crate) fn start(results: Sender<JobResult>) -> Pool
+ pub(crate) fn submit_frame(&mut self, job: FrameJob)
+ pub(crate) fn submit_visual(&mut self, job: VisualJob)
+ pub(crate) fn wait_until(&self, deadline: Instant) -> bool
+ pub(crate) fn with_project(project: Project) -> Editor
+pub const DEFAULT_PIXELS_PER_SECOND: f64
+pub const DEFAULT_ROW_HEIGHT: f64
+pub const IMAGE_EXTENSIONS: &[&str]
+pub const IMPORT_LABEL: &str
+pub const MAX_PIXELS_PER_SECOND: f64
+pub const MAX_ROW_HEIGHT: f64
+pub const MEDIA_EXTENSIONS: &[&str]
+pub const MIN_PIXELS_PER_SECOND: f64
+pub const MIN_ROW_HEIGHT: f64
+pub const NEW_TRACK_ZONE_HEIGHT: f64
+pub const PROJECT_EXTENSIONS: [&str; 2]
+pub const ROW_GAP: f64
+pub const RULER_HEIGHT: f64
+pub const SNAP_PIXELS: f64
+pub const THUMBNAIL_WIDTH: u32
+pub const VIDEO_AUDIO_DIVIDER_HEIGHT: f64
+pub enum Edge
+pub enum EditorError
+pub enum HitTarget
+pub enum MenuLocation
+pub enum TrackSwitch
+pub fn all_shortcuts() -> impl Iterator<Item
+pub fn apply_click(
+pub fn commands() -> &'static [CommandSpec]
+pub fn find(id: CommandId) -> Option<&'static CommandSpec>
+pub fn hit_test(
+pub fn is_image_path(path: &Path) -> bool
+pub fn is_media_path(path: &Path) -> bool
+pub fn is_project_file(path: &Path) -> bool
+pub fn marquee(
+pub fn media_timeline(project: &Project) -> Timeline
+pub fn probe_asset(path: &Path) -> Result<MediaAsset, EditorError>
+pub fn retain_existing(timeline: &TimelineSnapshot, selection: &mut Vec<ClipId>)
+pub fn selectable_group(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<ClipId>
+pub fn snapshot(project: &Project) -> TimelineSnapshot
+pub mod commands;
+pub mod document;
+pub mod error;
+pub mod export_job;
+pub mod import;
+pub mod interaction;
+pub mod playback;
+pub mod project_io;
+pub mod timeline_map;
+pub mod visuals;
+pub struct ClipRow
+pub struct ClipVisuals<'a>
+pub struct CommandContext
+pub struct CommandId(pub &'static str);
+pub struct CommandSpec
+pub struct Editor
+pub struct ExportJob
+pub struct Filmstrip
+pub struct ImportOutcome
+pub struct JobError
+pub struct LibraryItem<'a>
+pub struct MarkerRow
+pub struct Playback
+pub struct Rect
+pub struct RowGeometry
+pub struct StillFrame
+pub struct TimelineGeometry
+pub struct TimelineSnapshot
+pub struct TimelineTarget
+pub struct TrackRow
+pub struct TrimDrag
+pub struct TrimEdit
+pub struct TrimStep
+pub type MarkerId
+pub use commands::
+pub use document::
+pub use editroom_export::
+pub use editroom_media::
+pub use editroom_project::
+pub use error::EditorError;
+pub use export_job::ExportJob;
+pub use import::
+pub use project_io::
+pub use timeline_map::
+pub use visuals::
+pub(crate) const MAX_DECODERS: usize
+pub(crate) const SHUTDOWN_BUDGET: Duration
+pub(crate) const VISUAL_WORKERS: usize
+pub(crate) enum JobKey
+pub(crate) enum JobResult
+pub(crate) enum VisualKind
+pub(crate) enum VisualOutput
+pub(crate) fn drain<T>(receiver: &Receiver<T>) -> Vec<T>
+pub(crate) fn fresh_id() -> AssetId
+pub(crate) fn join_all(threads: Vec<Tracked>, deadline: Instant) -> usize
+pub(crate) fn join_one(thread: Tracked, deadline: Instant) -> bool
+pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked
+pub(crate) fn write_project_atomic(project: &Project, path: &Path) -> Result<(), EditorError>
+pub(crate) struct ExitSignal
+pub(crate) struct FrameJob
+pub(crate) struct Pool
+pub(crate) struct Tracked
+pub(crate) struct VisualJob
+pub(crate) struct Visuals
+
 ## editroom-export
 
 pub enum ExportError

@@ -1436,6 +1436,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "editroom-editor"
+version = "0.1.0"
+dependencies = [
+ "editroom-export",
+ "editroom-media",
+ "editroom-project",
+]
+
+[[package]]
 name = "editroom-export"
 version = "0.1.0"
 dependencies = [

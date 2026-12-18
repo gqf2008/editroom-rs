@@ -1,0 +1,16 @@
+[package]
+name = "editroom-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "GUI-free editor core for editroom-rs: the document session (project + undo stack + dirty flag), importing, background caches for thumbnails, filmstrips, waveforms and still frames, project files and export jobs"
+
+# Exactly the three crates below (the task's constraint). Everything else this
+# crate needs it gets through them: UUIDs as `editroom_project::{AssetId,
+# ClipId, TrackId}`, frames as `editroom_media::BgraFrame`.
+[dependencies]
+editroom-project.workspace = true
+editroom-media.workspace = true
+editroom-export.workspace = true
