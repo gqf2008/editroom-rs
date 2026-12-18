@@ -1551,6 +1551,77 @@ impl Backend for EditorBackend {
         wave1::cancel_export(self);
     }
 
+    fn cut_to_beats(&mut self) -> Result<String, String> {
+        use editroom_project::ClipKind;
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("Cut to Beat needs an open project".into());
+        };
+        let selection = self.selection.clone();
+        if selection.is_empty() {
+            return Err("Select an audio clip to cut to its beats".into());
+        }
+        // The first selected sound clip provides the beats; its linked
+        // partners are cut with it by Editor::cut_to_beats.
+        let source = {
+            let project = editor.project();
+            let clip = selection
+                .iter()
+                .filter_map(|id| project.clip(*id))
+                .find(|clip| clip.kind == ClipKind::Audio)
+                .ok_or_else(|| "Select an audio clip (A1/A2) to cut to its beats".to_string())?;
+            let asset = clip
+                .asset_id
+                .and_then(|id| project.asset(id))
+                .ok_or_else(|| "The selected sound clip has no media file".to_string())?;
+            let speed = if clip.speed > 0.0 { clip.speed } else { 1.0 };
+            (
+                std::path::PathBuf::from(asset.url()),
+                clip.start,
+                clip.end(),
+                clip.source_start.max(0.0),
+                clip.source_start.max(0.0) + clip.duration * speed,
+                speed,
+            )
+        };
+        let (path, start, end, from, to, speed) = source;
+        if to <= from {
+            return Err("The selected clip is too short to analyse".into());
+        }
+        let pcm = editroom_media::decode_audio_stereo(
+            &path,
+            std::time::Duration::from_secs_f64(from),
+            std::time::Duration::from_secs_f64(to),
+            48_000,
+        )
+        .map_err(|error| format!("Cannot decode the clip's audio: {error}"))?;
+        let mono: Vec<f32> = pcm
+            .samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| (pair[0] + pair[1]) * 0.5)
+            .collect();
+        let analysis = editroom_audio::detect_beats(&mono, f64::from(pcm.sample_rate))
+            .ok_or_else(|| "No steady beat found in the selected clip".to_string())?;
+        let beats: Vec<f64> = analysis
+            .beats
+            .iter()
+            .map(|beat| start + beat / speed)
+            .filter(|time| *time > start + 0.01 && *time < end - 0.01)
+            .collect();
+        if beats.is_empty() {
+            return Err("No beat fell inside the selected clip".into());
+        }
+        let cuts = editor
+            .cut_to_beats(&selection, &beats)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Cut to Beat: {cuts} cut(s) at {} beat(s) ({:.0} BPM)",
+            analysis.beats.len(),
+            analysis.bpm
+        ))
+    }
+
     fn command_context(&self) -> CommandContext {
         CommandContext {
             playhead: self.playhead,

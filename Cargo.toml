@@ -11,6 +11,7 @@ members = [
     "crates/editroom-render",
     "crates/editroom-mcp",
     "crates/editroom-magic",
+    "crates/editroom-settings",
     "spikes/a-video-to-gpui",
     "spikes/b-audio-sync",
 ]
@@ -31,6 +32,9 @@ editroom-project = { path = "crates/editroom-project" }
 editroom-editor = { path = "crates/editroom-editor" }
 editroom-audio = { path = "crates/editroom-audio" }
 editroom-render = { path = "crates/editroom-render" }
+# File-based, hot-reloaded settings (every behaviour switch lives in the
+# settings file, never in an environment variable; docs/SETTINGS.md).
+editroom-settings = { path = "crates/editroom-settings" }
 
 # GPUI is pre-1.0 and ships breaking changes in every release: pin the exact version
 # and commit Cargo.lock. GPUI declares no MSRV; it tracks the latest stable Rust.

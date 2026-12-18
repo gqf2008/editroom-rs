@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::engine::Engine;
-use crate::server::{DEFAULT_PORT, InitialProject, McpServer, McpServerConfig};
+use crate::server::{InitialProject, McpServer, McpServerConfig};
 use crate::stdio;
 
 const USAGE: &str = "\
@@ -72,7 +72,7 @@ fn run_http(args: &[String]) -> i32 {
         return 2;
     }
     let project = parse_project(first);
-    let mut port: u16 = DEFAULT_PORT;
+    let mut port: u16 = crate::settings::port(editroom_settings::Settings::current()) as u16;
     let mut auto_save: Option<PathBuf> = None;
     let mut index = 1;
     while index < args.len() {

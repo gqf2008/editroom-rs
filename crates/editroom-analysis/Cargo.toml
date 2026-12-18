@@ -17,6 +17,9 @@ image = { workspace = true, features = ["jpeg", "png"] }
 # (MIT OR Apache-2.0); no new supply-chain surface.
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+# Behaviour switches and analysis.* configuration: the shared settings file
+# (editroom-settings, workspace crate; hot-reloaded, see docs/SETTINGS.md).
+editroom-settings.workspace = true
 
 [dev-dependencies]
 # Tests build projects, exercise the editor session and run real exports for
