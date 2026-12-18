@@ -13,14 +13,22 @@
 | 夹具隔离补全 | `b8f1480`（`fix/fixture2` 的 `9256080`） | 并发跑两次 `cargo test -p editroom-export --test plan` 发现 `eq-fallback` wav 仍共享（pid 唯一但其 `next_id()` 每进程从 0 起）；改 `common::case_dir`；editor `fixture-failure` 与 analysis `scratch` 也改每调用唯一；并发双跑 27+27 通过 |
 | `editroom-settings` 基座（Wave 3 Owner 铁律） | `f00d2a0`（分支 `a909d13`，续原 WIP `314703c`） | 补齐 RED 骨架 `store.rs`（热加载 mtime+size、原子写保留未知键、损坏/不可读处理、stamp/snapshot）；修 path 空 HOME、value 浮点测试、threads 并发测试；`docs/SETTINGS.md` 20 键表；39 测试 + clippy 干净；合并后 `gates.sh` 10 项全 0 |
 
-## 各 worktree 现状（WIP 已提交，待 22:12 后原地续派）
+## 配额中断后单会话追加合并（18:20–18:55）
+
+| 内容 | 提交 | 说明 |
+| --- | --- | --- |
+| 设置基座 `editroom-settings` | `f00d2a0` | 见上表 |
+| magic 读设置文件、移除 `EDITROOM_MAGIC_REMOTE`/`ALLOW_INSECURE_HTTP` env 开关 | `65b49f4`（分支 `886e0fb`，`team/settings-magic`） | `ProviderSettings::from_env()` 保留名字但委派 `from_settings()`；凭据仍 env；配置 env 仅设置键为默认值时回退；新测试证明旧 env 开关被忽略、改文件无需重启生效 |
+| analysis 配置读设置文件 + 5 个 `analysis.*` 新键 | 分支 `a9467df`（`team/analysis-real3` 续做后合并） | `AnalysisConfig::load()`/`from_settings()`；`whisperEnabled`/`taggerEnabled` 只认设置文件；路径/命令设置优先、旧 env 仅回退；键表/测试/`docs/SETTINGS.md` 更新 |
+
+## 各 worktree 现状（余下 4 路）（WIP 已提交，待 22:12 后原地续派）
 
 | 路 | worktree / 分支 | WIP commit | 中断时进度（来自成员最后输出/工作区） | 续派要点 |
 | --- | --- | --- | --- | --- |
 | A | `ui-parity3` / `team/ui-parity3` | `48ac725` | 已在 `editroom-editor` 写 setter / cut-to-beat 编辑（commands.rs/document.rs/tests 改动），app 侧未开始 | 合入 main（含 settings crate）→ 完成 editor setter + 检查器可编辑/文本/变换、`.cube` 加载、Audio Scrubbing、cut-to-beat、多标签、Magic provider 可操作、Settings 面板接 `editroom-settings`、E2E 扩覆盖、真窗口截图 |
 | B | `render-parity3` / `team/render-parity3` | `120c711` | 新增 `effects.rs` 并改 color/compositor/frame/lib/project/spec/text/Cargo（在写 ClipEffects 渲染初期） | 6 项渲染缺口逐项做完（effects、cover 画布 reframe、shaping、Reverser、HEVC alpha、HDR/Log） |
 | C | `mcp-export-parity3` / `team/mcp-export-parity3` | `9ad166e`（在 `b68ccaf` 之上） | 已提交夹具隔离（已另并入 main）；WIP 新增 `analysis.rs`/`download.rs`/`settings.rs` 骨架 + Cargo 改动 | 13 工具 + 7 受限项；`download_media` 开关改读 `editroom_settings` 的 `mcp.allowDownload`（**不得用 env**）；`get_settings/set_setting` 工具；长工程导出内存；门禁证据归并 |
-| D | `analysis-real3` / `team/analysis-real3` | `d5e8e82` | 外盘已装 whisper.cpp（`/Volumes/DataExt/tmp/tools/whisper.cpp`，94M）与模型（`/Volumes/DataExt/tmp/models/whisper`，606M，sha256 与 HF LFS 匹配）、夹具；crate 新增 `config.rs`/`examples/real_models.rs`/tests 并改 cache/lib/tags/whisper_cli（配置装载收敛中） | 配置改为 `editroom_settings` `analysis.*`（行为开关 `analysis.whisperEnabled` 不得用 env）；跑真实转写/CLIP/搜索基准与 WER/CER；降级体验；证据 |
+| D | `analysis-real3` / `team/analysis-real3`（**已并入 main `cf...`**，见 §已并入） | `d5e8e82` | 外盘已装 whisper.cpp（`/Volumes/DataExt/tmp/tools/whisper.cpp`，94M）与模型（`/Volumes/DataExt/tmp/models/whisper`，606M，sha256 与 HF LFS 匹配）、夹具；crate 新增 `config.rs`/`examples/real_models.rs`/tests 并改 cache/lib/tags/whisper_cli（配置装载收敛中） | 配置改为 `editroom_settings` `analysis.*`（行为开关 `analysis.whisperEnabled` 不得用 env）；跑真实转写/CLIP/搜索基准与 WER/CER；降级体验；证据 |
 | E | `platform-onscreen3` / `team/platform-onscreen3` | `0ae6b42` | colima 曾以 `COLIMA_HOME=/Volumes/DataExt/tmp/colima` 启动并构建镜像（已 `colima stop`，外盘 9.4G VM 数据保留可复用）；`scripts/onscreen-capture.sh` 已写；Linux/Windows/上屏均未完成 | 续 colima（外盘、4C/6G）跑 Linux build/test/Xvfb；Windows 交叉检查；真窗口截屏/present 帧率/可听设备同步；清理记录 |
 
 （`settings-base` worktree 已合并并移除。）
