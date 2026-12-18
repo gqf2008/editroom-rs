@@ -273,47 +273,50 @@ fn model_grade(g: &editroom_project::ColorGrade) -> GradeParams {
 
 /// Maps the project model's typed `TextStyle` to the renderer's parameters.
 fn model_text(t: &editroom_project::TextStyle) -> TextSpec {
-    let mut spec = TextSpec::default();
-    spec.text = t.string.clone();
-    spec.font_name = t.font_name.clone();
-    spec.bold = t.bold;
-    spec.size = t.size as f32;
-    spec.color = Rgba::new(
-        t.color.r as f32,
-        t.color.g as f32,
-        t.color.b as f32,
-        t.color.a as f32,
-    );
-    spec.x = t.x as f32;
-    spec.y = t.y as f32;
-    if let Some(outline) = &t.outline {
-        if outline.on && outline.width > 0.0 {
-            spec.outline = Some(TextOutline {
-                color: Rgba::new(
-                    outline.color.r as f32,
-                    outline.color.g as f32,
-                    outline.color.b as f32,
-                    outline.color.a as f32,
-                ),
-                width: outline.width as f32,
-            });
-        }
+    let mut spec = TextSpec {
+        text: t.string.clone(),
+        font_name: t.font_name.clone(),
+        bold: t.bold,
+        size: t.size as f32,
+        color: Rgba::new(
+            t.color.r as f32,
+            t.color.g as f32,
+            t.color.b as f32,
+            t.color.a as f32,
+        ),
+        x: t.x as f32,
+        y: t.y as f32,
+        ..TextSpec::default()
+    };
+    if let Some(outline) = &t.outline
+        && outline.on
+        && outline.width > 0.0
+    {
+        spec.outline = Some(TextOutline {
+            color: Rgba::new(
+                outline.color.r as f32,
+                outline.color.g as f32,
+                outline.color.b as f32,
+                outline.color.a as f32,
+            ),
+            width: outline.width as f32,
+        });
     }
-    if let Some(shadow) = &t.shadow {
-        if shadow.on {
-            spec.shadow = Some(TextShadow {
-                color: Rgba::new(
-                    shadow.color.r as f32,
-                    shadow.color.g as f32,
-                    shadow.color.b as f32,
-                    shadow.color.a as f32,
-                ),
-                opacity: shadow.opacity as f32,
-                blur: shadow.blur as f32,
-                distance: shadow.distance as f32,
-                angle: shadow.angle.map(|a| a as f32),
-            });
-        }
+    if let Some(shadow) = &t.shadow
+        && shadow.on
+    {
+        spec.shadow = Some(TextShadow {
+            color: Rgba::new(
+                shadow.color.r as f32,
+                shadow.color.g as f32,
+                shadow.color.b as f32,
+                shadow.color.a as f32,
+            ),
+            opacity: shadow.opacity as f32,
+            blur: shadow.blur as f32,
+            distance: shadow.distance as f32,
+            angle: shadow.angle.map(|a| a as f32),
+        });
     }
     if let Some(tracking) = t.tracking {
         spec.tracking = tracking as f32;
@@ -326,10 +329,10 @@ fn model_text(t: &editroom_project::TextStyle) -> TextSpec {
     {
         spec.align = align;
     }
-    if let Some(fp) = t.other.get("fontPath").and_then(Value::as_str) {
-        if !fp.is_empty() {
-            spec.font_path = Some(std::path::PathBuf::from(fp));
-        }
+    if let Some(fp) = t.other.get("fontPath").and_then(Value::as_str)
+        && !fp.is_empty()
+    {
+        spec.font_path = Some(std::path::PathBuf::from(fp));
     }
     spec
 }
@@ -567,7 +570,6 @@ fn parse_transition_in(clip: &Clip) -> Result<Option<TransitionSpec>> {
             )
         };
     let v = extra;
-    let duration = duration;
     // The original's wipe runs its reveal edge through a smoothstep
     // (`RenderLayer.wipe(at:)`: p·p·(3−2p)); dissolve and dip use raw
     // progress. An explicit `curve` overrides either.
