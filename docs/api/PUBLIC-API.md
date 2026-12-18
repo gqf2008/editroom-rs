@@ -12,6 +12,8 @@
  pub fn pps(&self, lane_width: f32, duration: f64) -> f64
  pub fn set_library_width(&mut self, w: f32)
  pub fn set_timeline_height(&mut self, h: f32, window_height: f32)
+ pub fn shutdown(&mut self)
+ pub fn shutdown(&self)
  pub fn snapshot(&self) -> WorkspaceView
  pub fn time(&self, x: f32) -> f64
  pub fn track_at(&self, y: f32) -> Option<usize>
@@ -38,6 +40,7 @@ pub const LIBRARY_WIDTH: f32
 pub const MARKER_GREEN: u32
 pub const MARKER_RED: u32
 pub const MARKER_YELLOW: u32
+pub const MONO_FALLBACKS: [&str; 5]
 pub const MONO: &str
 pub const MUSIC_CLIP: DemoClip
 pub const PLAY_BUTTON_SIZE: f32
@@ -56,6 +59,9 @@ pub const TRACK_ROW_HEIGHT: f32
 pub const TRACK_ZONE_HEIGHT: f32
 pub const TRANSPORT_HEIGHT: f32
 pub const VALUE_BOX_WIDTH: f32
+pub const WHEEL_KNOB: f32
+pub const WHEEL_RING: f32
+pub const WHEEL_SIZE: f32
 pub const WINDOW_HEIGHT: f32
 pub const WINDOW_MIN_HEIGHT: f32
 pub const WINDOW_MIN_WIDTH: f32
@@ -72,7 +78,7 @@ pub fn asset_path(asset: &DemoAsset) -> PathBuf
 pub fn c(hex: u32) -> Hsla
 pub fn canvas_of(
 pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement
-pub fn curve_box(accent: bool) -> impl IntoElement
+pub fn curve_box(accent: bool, rising: bool) -> impl IntoElement
 pub fn demo_dir() -> PathBuf
 pub fn fade_row(
 pub fn gain_pill(text: &str) -> impl IntoElement
@@ -92,8 +98,9 @@ pub fn is_audio(kind: ClipKind) -> bool
 pub fn label_tracked(text: &str) -> String
 pub fn lanes_content(
 pub fn level_meter(left_on: usize, right_on: usize, total: usize) -> impl IntoElement
-pub fn library_panel(items: &[LibraryItemView], search: &str) -> gpui::Div
+pub fn library_panel(items: &[LibraryItemView], search: &str, width: f32) -> gpui::Div
 pub fn mini_key(content: MiniKeyContent) -> impl IntoElement
+pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks>
 pub fn needle(t: f64, range: (f64, f64), logarithmic: bool) -> f32
 pub fn paint_flag(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pixels)
 pub fn paint_lanes(
@@ -102,9 +109,11 @@ pub fn paint_line(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pi
 pub fn paint_ruler(
 pub fn paint_text(
 pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64
-pub fn parse_args() -> CaptureArgs
+pub fn parse_args_from<I>(args: I) -> Result<CaptureArgs, String>
+pub fn parse_args() -> Result<CaptureArgs, String>
 pub fn pill_prominent(text: &'static str) -> impl IntoElement
 pub fn preview_panel(transport: &TransportState, empty: bool) -> gpui::Div
+pub fn repo_root() -> PathBuf
 pub fn ruler_step(pps: f64) -> (f64, usize)
 pub fn search_field(text: &str) -> impl IntoElement
 pub fn secs(s: f64) -> Duration
@@ -112,6 +121,7 @@ pub fn section_label(text: &'static str, color: Hsla) -> impl IntoElement
 pub fn short_time(t: f64) -> String
 pub fn slider(needle: f32) -> impl IntoElement
 pub fn text_action(text: &'static str) -> impl IntoElement
+pub fn text_run_len(text: &str) -> usize
 pub fn timecode(t: f64, fps: f64) -> String
 pub fn timeline_panel(timeline: &TimelineView, state: &UiState, playhead: f64) -> gpui::Div
 pub fn toggle_chip(text: &'static str, on: bool) -> impl IntoElement
@@ -163,6 +173,8 @@ pub type Seconds
 pub type TrackId
 pub use handle::BackendHandle;
 pub use real::RealBackend;
+pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
+pub(crate) fn visible_bar_range(
 
 ## editroom-export
 

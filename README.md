@@ -21,8 +21,9 @@
 前置条件与已知坑（Rust 1.100.0、Metal 工具链、FFmpeg、`font-kit`、外盘 target 目录）都写在 `AGENTS.md` §11。
 
 ```bash
-scripts/gates.sh      # build → test → clippy → fmt，逐条打印退出码
-scripts/smoke.sh      # editroom-app 开窗并渲染出一帧非空白画面
+scripts/gen-demo-media.sh   # 生成桌面壳 demo 用的 .media/demo 素材（测试数据，不入库）
+scripts/gates.sh            # build → test → clippy → fmt，逐条打印退出码
+scripts/smoke.sh            # editroom-app 开窗并渲染出一帧非空白画面
 cargo run -p editroom-app
 ```
 
