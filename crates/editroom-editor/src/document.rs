@@ -675,10 +675,11 @@ impl Drop for Editor {
     /// Waits for the threads until the shutdown budget runs out; a worker
     /// mid-decode finishes on its own (see `jobs.rs`).
     fn drop(&mut self) {
-        let deadline = Instant::now() + SHUTDOWN_BUDGET;
         if let Some(job) = self.export.take() {
-            job.shutdown(deadline);
+            job.shutdown(Instant::now() + SHUTDOWN_BUDGET);
         }
-        self.visuals.shutdown(deadline);
+        // Each gets its own budget: a slow export shutdown must not eat the
+        // time the visual workers get to finish.
+        self.visuals.shutdown(Instant::now() + SHUTDOWN_BUDGET);
     }
 }

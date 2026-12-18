@@ -294,28 +294,58 @@ impl ExitSignal {
 }
 
 /// Spawns `body` on a thread named `name` that signals `ExitSignal` when it
-/// returns — or panics. A thread the OS refuses to start is reported on
-/// stderr and yields a `Tracked` that already reads as exited.
-pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked {
-    let exited = Arc::new(ExitSignal::default());
-    let handle = std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn({
-            let exited = Arc::clone(&exited);
-            move || {
-                let _guard = SignalOnDrop(exited);
-                body();
-            }
-        })
-        .map_err(|error| {
-            eprintln!("editroom-editor: cannot start thread {name}: {error}");
-            error
-        })
-        .ok();
-    if handle.is_none() {
-        exited.set();
+/// returns — or panics. Returns the OS error when the thread cannot start,
+/// so callers whose work would otherwise never finish (an export) can report
+/// it instead of leaving waiters blocked.
+pub(crate) fn try_spawn(
+    name: &str,
+    body: impl FnOnce() + Send + 'static,
+) -> std::io::Result<Tracked> {
+    #[cfg(test)]
+    if FAIL_NEXT_SPAWN.with(|flag| flag.replace(false)) {
+        return Err(std::io::Error::other("simulated thread-start failure"));
     }
-    Tracked { exited, handle }
+    let exited = Arc::new(ExitSignal::default());
+    let handle = std::thread::Builder::new().name(name.to_owned()).spawn({
+        let exited = Arc::clone(&exited);
+        move || {
+            let _guard = SignalOnDrop(exited);
+            body();
+        }
+    })?;
+    Ok(Tracked {
+        exited,
+        handle: Some(handle),
+    })
+}
+
+/// Spawns `body` like [`try_spawn`]; a thread the OS refuses to start is
+/// reported on stderr and yields a `Tracked` that already reads as exited.
+pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked {
+    match try_spawn(name, body) {
+        Ok(thread) => thread,
+        Err(error) => {
+            eprintln!("editroom-editor: cannot start thread {name}: {error}");
+            let exited = Arc::new(ExitSignal::default());
+            exited.set();
+            Tracked {
+                exited,
+                handle: None,
+            }
+        }
+    }
+}
+
+// Test hook: the next `try_spawn` on this thread fails, like an OS that
+// refuses a new thread. Consumed once.
+#[cfg(test)]
+thread_local! {
+    static FAIL_NEXT_SPAWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn fail_next_spawn() {
+    FAIL_NEXT_SPAWN.with(|flag| flag.set(true));
 }
 
 /// Calls `ExitSignal::set` when dropped, so a panicking worker still counts

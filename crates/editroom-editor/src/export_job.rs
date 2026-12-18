@@ -26,7 +26,7 @@ use editroom_project::Project;
 
 use crate::Editor;
 use crate::error::EditorError;
-use crate::jobs::{join_one, spawn};
+use crate::jobs::{join_one, try_spawn};
 
 /// An export in flight or finished: a shared handle, cheap to clone.
 #[derive(Clone)]
@@ -171,7 +171,7 @@ impl Editor {
             done_cv: Condvar::new(),
             thread: Mutex::new(None),
         });
-        let thread = spawn("editroom-editor-export", {
+        let thread = try_spawn("editroom-editor-export", {
             let state = Arc::clone(&state);
             let project = self.project.clone();
             move || {
@@ -183,7 +183,11 @@ impl Editor {
                 drop(state.done.lock());
                 state.done_cv.notify_all();
             }
-        });
+        })
+        .map_err(|error| {
+            eprintln!("editroom-editor: cannot start the export thread: {error}");
+            EditorError::Io(error)
+        })?;
         if let Ok(mut slot) = state.thread.lock() {
             *slot = Some(thread);
         }
@@ -228,4 +232,41 @@ fn export_project(
         &state.cancelled,
     )?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A thread the OS refuses to start must fail start_export right away:
+    /// returning a job whose `wait()` never wakes would hang the caller.
+    #[test]
+    fn a_failed_export_thread_start_is_reported_and_frees_the_slot() {
+        if editroom_export::locate_ffmpeg().is_none() {
+            eprintln!("SKIPPED: no ffmpeg on this machine");
+            return;
+        }
+        let mut editor = Editor::empty();
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-editor-tests").join("export-spawn-fail");
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+
+        crate::jobs::fail_next_spawn();
+        let error = editor
+            .start_export(dir.join("never.mp4"))
+            .expect_err("a failed thread start is an error");
+        assert!(matches!(error, EditorError::Io(_)), "{error}");
+        assert!(editor.active_export().is_none(), "no job occupies the slot");
+
+        let job = editor
+            .start_export(dir.join("empty.mp4"))
+            .expect("the slot is still usable");
+        let error = job.wait().expect_err("an empty timeline exports nothing");
+        assert!(
+            matches!(error, EditorError::Export(_)),
+            "the job still runs and reports its result: {error}"
+        );
+    }
 }

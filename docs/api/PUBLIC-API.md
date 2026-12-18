@@ -180,10 +180,12 @@ pub(crate) enum JobResult
 pub(crate) enum VisualKind
 pub(crate) enum VisualOutput
 pub(crate) fn drain<T>(receiver: &Receiver<T>) -> Vec<T>
+pub(crate) fn fail_next_spawn()
 pub(crate) fn fresh_id() -> AssetId
 pub(crate) fn join_all(threads: Vec<Tracked>, deadline: Instant) -> usize
 pub(crate) fn join_one(thread: Tracked, deadline: Instant) -> bool
 pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked
+pub(crate) fn try_spawn(
 pub(crate) fn write_project_atomic(project: &Project, path: &Path) -> Result<(), EditorError>
 pub(crate) struct ExitSignal
 pub(crate) struct FrameJob
