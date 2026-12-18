@@ -274,9 +274,13 @@ fn main() {
                 let _ = cx.update_window(handle.into(), |_, window, _| {
                     // The shell draws its own 52pt title bar and traffic
                     // lights; hide the native title bar (and its buttons) so
-                    // an unlocked session does not show two sets.
+                    // an unlocked session does not show two sets. On other
+                    // platforms the title bar is left alone, so the binding
+                    // is deliberately unused there.
                     #[cfg(target_os = "macos")]
                     window.set_native_titlebar_visibility(false);
+                    #[cfg(not(target_os = "macos"))]
+                    let _ = window;
                 });
             }
         })

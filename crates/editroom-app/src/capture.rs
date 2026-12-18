@@ -351,6 +351,8 @@ impl CaptureRun {
         let _ = cx.update_window(handle, |_, window, _| {
             #[cfg(target_os = "macos")]
             window.set_native_titlebar_visibility(false);
+            #[cfg(not(target_os = "macos"))]
+            let _ = window;
         });
 
         // The display link does not run for an occluded window (locked
