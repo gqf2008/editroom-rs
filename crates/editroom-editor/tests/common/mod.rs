@@ -105,7 +105,14 @@ pub fn small_editor(paths: &[PathBuf], repeats: usize) -> Editor {
             project.append_asset(*asset, video, audio).expect("clips");
         }
     }
-    let room = case_dir("small-editor").join(format!("{}.room", unique_stamp()));
+    // A folder of its own: export tests run in parallel and each builds one.
+    let dir = fixtures()
+        .expect("ffmpeg: the test needs fixtures")
+        .scratch
+        .join("small-editor")
+        .join(unique_stamp().to_string());
+    std::fs::create_dir_all(&dir).expect("small-editor dir");
+    let room = dir.join("small.room");
     project.save(&room).expect("project file");
     Editor::open(&room).expect("open")
 }
