@@ -9,6 +9,7 @@
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
 | **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
+| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-18 续做） | ✅ 已验证（setup 见 §1.5；`ldd` 无 x264/x265） | ✅ 918/919（唯一失败是 virtiofs 大小写不敏感挂载；容器 ext4 下单测通过） | ✅ fmt / clippy（修复 3 处 Linux-only `unused window` 警告后） | ⚠ 窗口在 Xvfb 下打开并渲染（`linux-xvfb-demo.jpg`）；`scripts/smoke.sh` 退出 4：GPUI 0.3.0 Linux 不实现 `render_to_image` | 未跑 `package-linux.sh`/AppImage | 见 §1.5，证据 `docs/evidence/p2/wave3-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
 | **Windows**（`x86_64-pc-windows-msvc`） | ⚠ 仅配置检查（`cargo metadata`、`editroom-project` 的 `cargo check` ✅；完整 check 见 §2） | ❌ 未验证 | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 草稿，未运行 | 见 §2 |
 
@@ -101,6 +102,31 @@ sudo apt-get install -y \
 后续步骤：装好上述包（或备好 FFmpeg 8 前缀）后直接重跑 `scripts/linux-verify.sh`；
 所有门禁退出码应全部为 0，届时把 `linux.log` 更新为通过版本。
 
+### 1.5 Linux：colima 容器验证（2026-12-18 续做，证据 `docs/evidence/p2/wave3-platform/`）
+
+- 脚本：`scripts/linux-colima.sh`（新增）。`COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1
+  LOG_FILE=docs/evidence/p2/wave3-platform/linux-colima.log scripts/linux-colima.sh`。VM 数据/镜像/构建产物全在外盘
+  （`COLIMA_HOME=/Volumes/DataExt/tmp/colima`；`/Volumes/DataExt/tmp/editroom-linux/vm/{src,target}`），容器
+  `editroom-linux`（Ubuntu 24.04 arm64，Rust 1.100.0）。
+- FFmpeg：产品链接 **LGPL-only 8.1.4**（`/opt/ffmpeg`，`--disable-gpl --disable-nonfree --disable-version3`，
+  `ldd` 无 x264/x265）；另有**仅测试用** CLI `/usr/local/bin/ffmpeg`（`/opt/ffmpeg-test`，含 libopenh264 + 仅作片源
+  生成器的 libx264/libx265/libvpx/libopus），`locate_ffmpeg()` 先找到它。apt GPL `ffmpeg`（`/usr/bin`）只给
+  `gen-test-media.sh` 生成测试素材。
+- 结果（`linux-colima.log`）：`fetch` 0 / `fmt` 0 / `build --workspace -j 1` 0（142s）/ `test --workspace --no-fail-fast
+  -j 1` **101（918 passed, 1 failed）** / `clippy --all-targets -j 4 -- -D warnings` 0 / `gen-test-media.sh --demo` 0 /
+  `xvfb-run -a scripts/smoke.sh` **4**（133s）。
+  - 唯一失败 `editroom-mcp util::tests::paths_equal_is_case_sensitive_on_linux`：scratch 在 virtiofs（宿主 APFS，
+    大小写不敏感）上；把该测试二进制的 `CARGO_TARGET_DIR` 指到容器内 ext4（`/tmp/mcp-ext4`）重跑 = 1 passed。
+  - `smoke.sh` 失败原因：GPUI 0.3.0 Linux 平台未实现 `Window::render_to_image`（`gpui-0.3.0/src/platform.rs:1552`
+    默认 bail）；窗口实际已在 Xvfb 下打开并渲染（`xwininfo` 见 `"editroom-rs" 1480x940+62+30`，`import -window root`
+    1600×1000 非空白，截图 `linux-xvfb-demo.jpg`）。
+- 6 GiB VM 限制：build/test 并行链接大二进制会被 OOM（`ld terminated with signal 9`）；用 `LINK_JOBS=1`（串行链接）。
+- 本路修复（随分支提交）：`crates/editroom-app/src/{main,capture,script}.rs` Linux 下未用 `window` 参数（clippy
+  `-D warnings` 判红）；`crates/editroom-analysis/src/tags.rs` `kill_process_group()` 的 `kill -KILL -<pid>` 在
+  Ubuntu procps-ng 4.0.4 上会 SIGKILL 自己的进程组 → 改为 `kill -KILL -- -<pid>`（Linux 验证暴露的真 bug）。
+- 未验证：`scripts/package-linux.sh`/AppImage 未跑；Xvfb 下 E2E 脚本未跑；Wayland 未测；全量测试未整体在 ext4 target
+  下复跑。
+
 ## 2. Windows
 
 **结论：仅做了配置层面的检查，没有任何 Windows 上的构建、运行或打包验证。** 证据见
@@ -147,6 +173,18 @@ sudo apt-get install -y \
   Windows crate 仍在编译。本机是 macOS，没有 Windows 版 FFmpeg 的 headers/导入库，因此这**不是**代码问题的
   证据，但也不能算 Windows 构建验证。
 - **未验证**：在真实 Windows 上构建/链接/测试/开窗/打包；这些必须在一台 Windows 机器（或 Windows CI）上补。
+
+### 2.4 2026-12-18 续做交叉检查（`docs/evidence/p2/wave3-platform/windows-crosscheck.log`）
+
+- `cargo check --target x86_64-pc-windows-gnu -p editroom-project -p editroom-audio -p editroom-settings` → exit 0；
+  `-p editroom-app` → exit 101（`ffmpeg-sys-next` 找不到 FFmpeg 前缀；环境限制，不是代码结论）。
+- 静态核对发现（**均未在 Windows 上验证**，详见 `windows-crosscheck.log`）：
+  `spikes/a-video-to-gpui/src/sysinfo.rs` 无条件使用 `libc::rusage/getrusage/RUSAGE_SELF`（libc Windows 无此符号，
+  `cargo build --workspace` 在 Windows 会编译失败）；`editroom-export/src/ffmpeg.rs` 的 `locate_ffmpeg`/`ffprobe_path`
+  只找无 `.exe` 的 `ffmpeg`/`ffprobe` 与 Unix 路径且不查 PATH，`package-windows.ps1` 也不拷贝 `ffmpeg.exe`/`ffprobe.exe`；
+  `cli.rs` 默认导出目录 / `magic/history.rs` / `mcp/util.rs` 的 `~` 展开只看 `$HOME`；
+  `analysis/src/tags.rs` 非 Unix 的 `kill_process_group` 是空操作；多个测试文件整文件 `#![cfg(unix)]`。
+- `scripts/package-windows.ps1` 仍未在任何 PowerShell 上运行。
 
 ## 3. 打包
 

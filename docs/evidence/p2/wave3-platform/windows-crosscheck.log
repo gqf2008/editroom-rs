@@ -1,0 +1,136 @@
+# Windows cross-check (no Windows machine available — NOT verified on Windows)
+
+date: 2026-12-18 21:35–  CST · tree: team/platform3e @ 3d2bf04 (+ working changes)
+host: Darwin 27.2.0 arm64 · rustc 1.100.0 (0ef1bc386 2026-11-09)
+rustup targets installed for 1.100.0: x86_64-pc-windows-gnu, x86_64-pc-windows-msvc (already present, no download)
+
+> Nothing here is a Windows build, link, run or package verification. It is a
+> source/manifest cross-check plus `cargo check` for the crates whose Windows
+> dependency tree does not need FFmpeg. The full check stops in
+> `ffmpeg-sys-next` because this macOS host has no Windows FFmpeg headers /
+> import libraries (`FFMPEG_DIR` unset); that is an environment limitation, not
+> a finding about the code.
+
+## 1. GPUI Windows backend (source of the 0.3.0 crates in ~/.cargo/registry)
+
+- `gpui_platform-0.3.0`: features `font-kit = ["gpui_platform_macos/font-kit"]` (no-op on
+  Windows), `test-support` lists `gpui/test-support`, `gpui_platform_macos/test-support`,
+  `gpui_platform_windows/test-support`, `gpui_renderer_wgpu/test-support`
+  (`gpui_renderer_wgpu` is an optional Linux-only dep, but it is in Cargo.lock);
+  `x11`/`wayland` only map to `gpui_platform_linux/*`.
+- `gpui_platform_windows-0.3.0`: default features `gpui/default` + `d3d11`
+  (`gpui_renderer_d3d11`, D3D11 renderer); text via DirectWrite; Windows crates use
+  `windows 0.62.2`, `accesskit_windows 0.34`, `windows-future`, etc. (all in Cargo.lock).
+- `editroom-app/Cargo.toml`: `gpui_platform = { features = ["font-kit"] }` is harmless on
+  Windows; the `x11`/`wayland` features sit under `[target.'cfg(target_os = "linux")']`.
+  The `evidence` feature (`gpui_platform/test-support`) is a dev aid only; the Windows
+  release build (`scripts/package-windows.ps1`) does not enable it.
+- Verdict: no manifest change is needed for Windows; `cargo metadata --filter-platform
+  x86_64-pc-windows-msvc` resolves (recorded in docs/evidence/p2/platform/windows-check.log).
+
+## 2. cfg(unix) / hard-coded Unix assumptions (static review of the source)
+
+Findings ordered by impact. None of these can be confirmed or refuted by a real
+Windows build here.
+
+1. `spikes/a-video-to-gpui/src/sysinfo.rs:43-50` — `process_cpu_time()` calls
+   `libc::rusage`, `libc::getrusage`, `libc::RUSAGE_SELF` unconditionally. `libc 0.2.191`'s
+   Windows module has no `rusage`/`getrusage`/`RUSAGE_SELF` (only `timeval` and errno
+   constants; verified in the registry source). `editroom-spike-a-video` is a workspace
+   member, so **`cargo build --workspace` on Windows will fail to compile that spike**
+   until it gets a `#[cfg(unix)]` fallback (the neighbouring `thread_cpu_time` already
+   has one). The product crates do not use `libc::rusage`.
+2. `crates/editroom-export/src/ffmpeg.rs:71-98` — `locate_ffmpeg()` only looks at
+   `<exe dir>/ffmpeg`, `/opt/homebrew/bin/ffmpeg`, `/usr/local/bin/ffmpeg`,
+   `/usr/bin/ffmpeg` (no `.exe` suffix, no `PATH` lookup); `ffprobe_path()` joins
+   `ffprobe` with no `.exe` either. On Windows an `ffmpeg.exe`/`ffprobe.exe` next to
+   `Editroom.exe` would not be found → export/`ffprobe` would fail to locate the CLI.
+   `scripts/package-windows.ps1` copies only `avcodec-*.dll`/`avformat-*.dll`/... from
+   `$FfmpegDir\bin`, not `ffmpeg.exe`/`ffprobe.exe`, so a packaged folder has no CLI at
+   all for the export path. (The DLLs are found next to the exe by Windows itself.)
+3. `crates/editroom-app/src/cli.rs:173-190` — `default_export_path()` resolves the
+   fallback folder from `$HOME`; on Windows `HOME` is usually unset (`USERPROFILE` is
+   set), so it falls back to `./Movies` relative to the current directory.
+4. `crates/editroom-magic/src/history.rs:48-75` — default history path uses
+   `$XDG_STATE_HOME`/`$HOME` only; Windows `%LOCALAPPDATA%`/`%APPDATA%` are not
+   consulted, and with `HOME` unset it writes `editroom-magic-history.json` into the
+   current directory. (`editroom-settings` does handle `%APPDATA%`,
+   `crates/editroom-settings/src/path.rs:76`.)
+5. `crates/editroom-mcp/src/util.rs:31-43` — `expand_tilde()` expands `~` against `$HOME`
+   only; on Windows (no `HOME`) MCP tool paths starting with `~` are left literal.
+6. `crates/editroom-analysis/src/tags.rs:1020-1034` — `kill_process_group()` is a no-op
+   on non-Unix (`let _ = pid;`), so a timed-out whisper/tagger child process is not
+   killed on Windows (the timeout returns, the child keeps running).
+7. Tests that are Unix-only (whole files `#![cfg(unix)]`, i.e. empty on Windows; they
+   will compile as empty test binaries, not fail):
+   `crates/editroom-analysis/tests/tagger_provider.rs:5`,
+   `transcript_provider.rs:5`, `config_sources.rs:6`;
+   `crates/editroom-settings/tests/settings_file.rs` (2 cases),
+   `crates/editroom-editor/tests/fixtures.rs` (has a non-Unix no-op stub),
+   `crates/editroom-mcp/tests/flow.rs`, `crates/editroom-mcp/src/engine_tests.rs`
+   (symlink cases), `editroom-export/tests/plan.rs` (chmod executables),
+   `editroom-render/src/export.rs` (chmod), `editroom-analysis/src/cache.rs|tags.rs`.
+   Windows therefore loses permission/symlink/shell-provider test coverage.
+8. `crates/editroom-export/src/run.rs:220-234` — Windows rename over an existing file is
+   remove-then-rename (not atomic); already documented in the code as unverified on a
+   Windows machine.
+9. `crates/editroom-app/src/cli.rs:213-258` (tests) and other tests generate fixtures
+   with `ffmpeg ... -c:v libx264` (GPL CLI, test data only) and skip when ffmpeg is
+   missing/fails; on a Windows machine without a GPL ffmpeg CLI those tests will skip.
+10. `crates/editroom-app/src/theme.rs:119-127` — `MONO` is `Menlo` / `monospace` /
+    `Consolas` per `target_os` (Windows is handled). `set_native_titlebar_visibility`
+    calls are `#[cfg(target_os = "macos")]`; Linux/Windows windows keep the native
+    title bar (untested).
+
+## 3. scripts/package-windows.ps1 (draft, never executed)
+
+- Builds `cargo build --release -p editroom-app --target x86_64-pc-windows-msvc`,
+  stages `Editroom.exe` (renamed from `editroom-app.exe`), copies `avcodec-*.dll`,
+  `avformat-*.dll`, `avutil-*.dll`, `swscale-*.dll`, `swresample-*.dll` and FFmpeg
+  license files from `-FfmpegDir`/`FFMPEG_DIR`, plus LICENSE, then `Compress-Archive`.
+- Gaps found: (a) no `ffmpeg.exe`/`ffprobe.exe` copied and `locate_ffmpeg()` cannot find
+  them on Windows anyway (finding 2 above); (b) no MSVC runtime redistribution check;
+  (c) no dependency walk (`dumpbin /dependents`) to prove only LGPL DLLs are pulled in;
+  (d) no version/arch guards; (e) never run on PowerShell/Windows, syntax not
+  parse-checked by PowerShell here.
+   Compiling autocfg v1.5.2
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling num-traits v0.2.19
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling zmij v1.0.23
+    Checking num-integer v0.1.47
+   Compiling getrandom v0.4.4
+   Compiling serde_json v1.0.157
+   Compiling syn v3.0.10
+    Checking cfg-if v1.0.5
+   Compiling serde v1.0.230
+    Checking strength_reduce v0.2.4
+    Checking memchr v2.8.4
+    Checking itoa v1.0.19
+    Checking transpose v0.2.3
+    Checking primal-check v0.3.4
+    Checking num-complex v0.4.6
+    Checking rustfft v6.4.1
+    Checking uuid v1.29.3
+    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform3e/crates/editroom-audio)
+    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform3e/crates/editroom-settings)
+   Compiling serde_derive v1.0.230
+    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform3e/crates/editroom-project)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 16.20s
+
+### cargo check --target x86_64-pc-windows-gnu -p editroom-project -p editroom-audio -p editroom-settings -j 2
+exit=0 (16.20s) — see attached log above
+
+### cargo check --target x86_64-pc-windows-gnu -p editroom-app -j 2
+exit=101 — build script ffmpeg-sys-next v9.1.1: FFmpeg not found (no Windows FFmpeg prefix;
+pkg-config has not been configured to support cross-compilation). Output excerpt:
+92:   Compiling pkg-config v0.3.34
+125:error: failed to run custom build command for `ffmpeg-sys-next v9.1.1`
+146:  error: FFmpeg not found.
+151:    3. pkg-config (libavutil not found: pkg-config has not been configured to support cross-compilation.
+155:  cross-compiling wrapper for pkg-config and set it via
+161:    - Install FFmpeg and ensure pkg-config can find it
+
+Both logs: /Volumes/DataExt/tmp/editroom-linux/logs/windows-check-gnu-{free,app}.log

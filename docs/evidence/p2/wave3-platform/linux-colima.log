@@ -1,0 +1,117 @@
+=== editroom-rs Linux verification (colima container) ===
+time:      2026-12-18T15:06:39+00:00
+host:      macOS host, colima VM Linux 6.8.0-100-generic aarch64
+os:        Ubuntu 24.04.5 LTS
+cpus:      4
+disk:      597G free on /Volumes/DataExt/tmp/editroom-linux
+rustc:     rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo:     cargo 1.100.0 (3acc79c0c 2026-11-05)
+target:    /Volumes/DataExt/tmp/editroom-linux/vm/target
+jobs:      clippy/smoke -j 4; build/test -j 1 (6 GiB VM: parallel links OOM)
+
+--- ffmpeg ---
+linked libs (pkg-config): /opt/ffmpeg/lib/pkgconfig
+pkg-config libavcodec: 62.28.104
+pkg-config libavformat: 62.12.104
+pkg-config libavutil: 60.26.104
+pkg-config libswscale: 9.5.104
+pkg-config libswresample: 6.3.104
+configure: --prefix=/opt/ffmpeg --disable-gpl --disable-nonfree --disable-version3 --disable-static --enable-shared --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages --enable-ffmpeg --enable-ffprobe --extra-ldf
+gpl libs linked into /opt/ffmpeg: 0 (expect 0)
+
+--- gates ---
+cargo-fetch    exit=0       1s  cargo fetch
+fmt            exit=0       0s  cargo fmt --all -- --check
+build          exit=0     142s  cargo build --workspace -j 1
+test           exit=101   114s  cargo test --workspace --no-fail-fast -j 1
+clippy         exit=0       8s  cargo clippy --workspace --all-targets -j 4 -- -D warnings
+gen-media      exit=0       0s  scripts/gen-test-media.sh --demo
+smoke          exit=4     133s  xvfb-run -a scripts/smoke.sh
+
+--- failure excerpts ---
+### test (exit 101)
+113:[mov,mp4,m4a,3gp,3g2,mj2 @ 0xed7d64001200] moov atom not found
+171:[mov,mp4,m4a,3gp,3g2,mj2 @ 0xea709c000e80] moov atom not found
+174:test backend::editor::tests::visual_cache_rebuilds_after_a_trim_and_prunes_removed_clips ... ok[mov,mp4,m4a,3gp,3g2,mj2 @ 0xea709c000e80] moov atom not found
+303:test error::tests::display_of_each_variant ... ok
+304:test error::tests::editor_error_is_send_and_sync ... ok
+427:ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+429:ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+431:ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+432:ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+460:[mov,mp4,m4a,3gp,3g2,mj2 @ 0xe51618002110] moov atom not found
+462:test edits_that_change_nothing_record_no_step ... ok[mov,mp4,m4a,3gp,3g2,mj2 @ 0xe516200027c0] moov atom not found
+465:[mov,mp4,m4a,3gp,3g2,mj2 @ 0xe516200027c0] moov atom not found
+470:[mov,mp4,m4a,3gp,3g2,mj2 @ 0xe515ec05a300] moov atom not found
+513:test error::tests::display_names_the_clip_and_the_reason ... ok
+520:test error::tests::display_of_ffmpeg_failure_carries_command_and_stderr ... ok
+--- tail ---
+   Doc-tests editroom_settings
+
+running 1 test
+test crates/editroom-settings/src/lib.rs - (line 33) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.26s; merged doctests compilation took 0.26s
+error: 1 target failed:
+    `-p editroom-mcp --lib`
+
+### smoke (exit 4)
+3:libEGL warning: DRI3 error: Could not get DRI3 device
+--- tail ---
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: render failed: render_to_image not implemented for this platform
+editroom-app: capture timed out after 90s waiting for the decodes (ready=true, decode failures=0)
+SMOKE FAIL: exit 4
+
+--- test result lines ---
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.89s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 59 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.47s
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.19s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.85s
+test result: ok. 82 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: FAILED. 42 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.17s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.58s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.95s
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.62s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.65s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+totals: 918 passed, 1 failed
+
+=== end ===

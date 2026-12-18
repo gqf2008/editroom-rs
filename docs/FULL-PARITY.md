@@ -80,13 +80,14 @@
 
 ## 8. 跨平台与打包
 - [~] Linux 172：真机已连、Rust 1.100.0 安装、project 58 测试通过；workspace 构建被缺 FFmpeg/ALSA 系统开发库阻塞（apt 清单在 docs/PLATFORM.md，未 sudo）；Xvfb 开窗未到达
-- [~] Windows：`cargo metadata --filter-platform` 与 project check 通过；完整 check 停缺 FFmpeg 前缀；package-windows.ps1 草稿未运行
+- [x] Linux colima 容器（2026-12-18 续做，`scripts/linux-colima.sh` + `docs/evidence/p2/wave3-platform/`）：build/fmt/clippy 通过（LGPL-only FFmpeg 8.1.4），测试 918/919（唯一失败是 virtiofs 大小写不敏感挂载，ext4 下单测通过）；Xvfb 窗口打开并渲染（`linux-xvfb-demo.jpg`）；`scripts/smoke.sh` 仍失败于 GPUI 0.3.0 Linux 未实现 `render_to_image`；package-linux/AppImage 未跑
+- [~] Windows：`cargo metadata --filter-platform`、`editroom-project`/`editroom-audio`/`editroom-settings` 的 windows-gnu check 通过；完整 check 停缺 Windows FFmpeg 前缀；静态发现 `spikes/a-video-to-gpui` 用 `libc::rusage`、`locate_ffmpeg` 无 `.exe` 等（`windows-crosscheck.log`）；**未在 Windows 实机验证**，package-windows.ps1 未运行
 - [x] macOS DMG 脚本实跑（6.6MB ad-hoc，包内 headless 导出冒烟通过）；Linux/Windows 脚本与配方（Linux 缺系统库未产出）
 
 ## 9. 交互 E2E 自动化与播放指标
 - [x] 脚本驱动窗口（`--script` 指令：key/command/click/drag-edge/... 走真实 Workspace 逻辑）：89 步 E2E（trim/move/⌘K split/undo/redo/调色+look/dissolve/text/Magic/marker/save/open/导出/range/sticky/搜索）exit 0，证据 `docs/evidence/p2/e2e/` 与 `docs/E2E.md`
 - [x] 播放质量（`scripts/playback-metrics.sh`，player_bench 10s×4 组）：1080p software 240 shown/1 late/p50 0.66ms/p95 2.42ms/1 underrun(cpu 34.4%)；1080p videotoolbox 240/3/5.19/9.15/1(14.4%)；720p software 301/0/0.47/1.18/0；720p videotoolbox 301/2/0.74/1.19/0；`silent:true` 墙钟口径、含启动 lead-in（`docs/evidence/p2/e2e/playback.{log,json}`）
-- [~] 解锁后 `screencapture -x` / `capture-window.sh` 成功（`docs/evidence/p2/e2e/editroom-app-screencapture.png`，抓的是 `--demo` 对齐壳窗口）；真实 editor 窗口上屏截屏、可听设备时钟下的音画同步与真上屏 present 帧率未测（已注明）
+- [~] 解锁后 `screencapture -x` / `capture-window.sh` 成功（`docs/evidence/p2/e2e/editroom-app-screencapture.png`，抓的是 `--demo` 对齐壳窗口）；真实 editor 窗口上屏截屏、可听设备时钟下的音画同步与真上屏 present 帧率未测（已注明）；2026-12-18 21:36 复测会话仍锁屏（`screencapture -x` 全黑 2940×1912，记录 `wave3-platform/onscreen-probe-locked.log`），阻塞项保留
 
 ## 10. 最终遗留矩阵（完整复刻后仍存在，均已在各 REPORT/REVIEW-P2 记录）
 | 项 | 现状 | 说明/回退 |
@@ -96,7 +97,7 @@
 | HDR / Log 源色彩管理、倒放内存 Reverser、HEVC alpha | 未实现 / 回退 | SDR 处理；倒放向后 seek；HEVC alpha 本机 FFmpeg 解不出→不透明回退 |
 | Audio Scrubbing UI / 按拍剪辑 UI / 多标签页 | 未接 UI | 引擎/纯函数/命令表已有；单工程明确 no-op |
 | 真实 whisper/CLIP 模型 | 未运行 | 框架+假 CLI/loopback HTTP 契约+降级已验证；模型不入库 |
-| 跨平台 | Linux 缺 dev 包、Windows 仅检查 | 见 `docs/PLATFORM.md`；DMG ad-hoc 未公证 |
+| 跨平台 | Linux 容器已验证 build/test/clippy（918/919）与 Xvfb 渲染，smoke 受 GPUI `render_to_image` 限制；Windows 仅检查 | 见 `docs/PLATFORM.md` §1.5/§2.4；DMG ad-hoc 未公证 |
 | 解锁真上屏/可听设备音画同步 | 部分 | `--demo` 壳窗口 screencapture 已拿；真实 editor 窗口与可听设备同步未测 |
 
 ## 11. 已知不可移植 / 降级（明确标注）
