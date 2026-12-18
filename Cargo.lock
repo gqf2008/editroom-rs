@@ -1425,6 +1425,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
+name = "editroom-analysis"
+version = "0.1.0"
+dependencies = [
+ "editroom-editor",
+ "editroom-export",
+ "editroom-media",
+ "editroom-project",
+ "image",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "editroom-app"
 version = "0.1.0"
 dependencies = [

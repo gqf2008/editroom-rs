@@ -1,0 +1,26 @@
+[package]
+name = "editroom-analysis"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Offline analysis for editroom-rs: whisper-compatible transcripts, optional local content tags, degradation-aware search, contact sheets, and the format-matrix / long-project checks"
+
+[dependencies]
+# Decoding for thumbnails and probe facts (the shared FFmpeg-backed media crate).
+editroom-media.workspace = true
+# JPEG/PNG decoding and JPEG encoding for contact sheets. Already in the
+# workspace lockfile (same pinned version the app uses); MIT OR Apache-2.0.
+image = { workspace = true, features = ["jpeg", "png"] }
+# Cache files are JSON. Exact pins identical to editroom-project/editroom-export
+# (MIT OR Apache-2.0); no new supply-chain surface.
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[dev-dependencies]
+# Tests build projects, exercise the editor session and run real exports for
+# the format matrix and stress example. Product code does not depend on them.
+editroom-project.workspace = true
+editroom-editor.workspace = true
+editroom-export.workspace = true
