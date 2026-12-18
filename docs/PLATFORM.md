@@ -9,7 +9,7 @@
 | 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
 | **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
-| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-18 续做） | ✅ 已验证（setup 见 §1.5；`ldd` 无 x264/x265；合并 main 后） | ⚠ 998/1000（2 failed：1 个为 virtiofs 大小写不敏感挂载属性、容器 ext4 单测通过 `linux-colima-test-ext4.log`；1 个为 main 的 B 路 `render` kerning 测试口径 bug，见 §1.5） | ✅ fmt / clippy / clippy-evidence（修 main.rs 1 处 Linux-only warning + evidence 代码 2 处静态发现后） | ⚠ 窗口在 Xvfb 下打开并渲染（`scripts/linux-xvfb-capture.sh`，`linux-xvfb-demo.jpg`）；`scripts/smoke.sh` 退出 4：GPUI 0.3.0 Linux 不实现 `render_to_image` | 未跑 `package-linux.sh`/AppImage | 见 §1.5，证据 `docs/evidence/p2/wave3-platform/` |
+| **Linux**（colima VM + Ubuntu 24.04 arm64 容器，Rust 1.100.0，自建 FFmpeg 8.1.4 LGPL，2026-12-18 续做） | ✅ 已验证（setup 见 §1.5；`ldd` 无 x264/x265；合并 main 后） | ⚠ 999/1000（run14 为 998/1000；随后修复 `render` kerning 测试口径并验证 `editroom-render --lib` 156/156；剩 1 failed 为 virtiofs 大小写不敏感挂载属性，容器 ext4 单测通过 `linux-colima-test-ext4.log`） | ✅ fmt / clippy / clippy-evidence（修 main.rs 1 处 Linux-only warning + evidence 代码 2 处静态发现后） | ⚠ 窗口在 Xvfb 下打开并渲染（`scripts/linux-xvfb-capture.sh`，`linux-xvfb-demo.jpg`）；`scripts/smoke.sh` 退出 4：GPUI 0.3.0 Linux 不实现 `render_to_image` | 未跑 `package-linux.sh`/AppImage | 见 §1.5，证据 `docs/evidence/p2/wave3-platform/` |
 | **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
 | **Windows**（`x86_64-pc-windows-msvc` / 交叉 `x86_64-pc-windows-gnu`） | ⚠ 仅配置/交叉 check（`cargo metadata`；`editroom-project`、`editroom-audio`、`editroom-settings` 的 windows-gnu `cargo check` ✅；`editroom-app` 停缺 Windows FFmpeg 前缀；完整 check 见 §2） | ❌ 未验证（**未在 Windows 实机验证**） | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 草稿，未运行 | 见 §2 |
 
@@ -129,10 +129,12 @@ sudo apt-get install -y \
   - 失败 1 `editroom-mcp util::tests::paths_equal_is_case_sensitive_on_linux`：scratch 在 virtiofs（宿主 APFS，
     大小写不敏感）上；`linux-colima-test-ext4.log`（HEAD `d45cf94`，容器内 `CARGO_TARGET_DIR=/tmp/mcp-ext4` 跑同一
     测试二进制）→ **1 passed**。
-  - 失败 2 `editroom-render text::tests::latin_shaping_applies_kerning_and_fi_ligature`（merge main 带入的 B 路新测试，
-    本路未修）：Linux 字体上失败；根因是测试用 ab_glyph `h_advance`（按字体行高缩放，DejaVu 0.859× em）与 swash
-    `.size(100)`（px/em）两种口径比较——插桩显示 shaped=130.42（kern 已生效，em 名义 136.82）但 nominal=117.53。
-    详见 REPORT.md §1。**不影响 Linux 实际 shaping 输出，仅测试断言口径需在 B 路修正**。
+  - 失败 2 `editroom-render text::tests::latin_shaping_applies_kerning_and_fi_ligature`（merge main 带入）——**已修**：
+    原测试用 ab_glyph `h_advance`（按字体行高缩放，DejaVu 0.859× em）当 nominal，与 swash `.size(100)`（px/em）的
+    shaped 不同口径（nominal=117.53 vs shaped=130.42；kerning 本身已生效）。改为同一 `shape_line`/同一字体分别量
+    `"A"`、`"V"` 之和与 `"AV"` 比较（保留 `fi` ligature 断言）。验证：host 与 Linux 容器 `cargo test -p editroom-render
+    --lib -j 2` 均 **156 passed, 0 failed**，host `clippy -p editroom-render --all-targets -D warnings` rc 0；未重跑
+    整轮 8 门禁（据此全量应为 999/1000，唯一余项为上面的挂载属性）。
   - `smoke.sh` 失败原因：GPUI 0.3.0 Linux 平台未实现 `Window::render_to_image`（`gpui-0.3.0/src/platform.rs:1552`
     默认 bail）；窗口实际已在 Xvfb 下打开并渲染（`scripts/linux-xvfb-capture.sh`：xwininfo 见
     `"editroom-rs" 1480x940+62+30`，`import -window root` 1600×1000，YMAX=235 YAVG=62.23，非空白，截图

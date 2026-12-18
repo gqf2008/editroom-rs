@@ -1323,8 +1323,6 @@ mod tests {
         let Some((chain, path)) = chain_for_test("fiAV") else {
             panic!("no font with f/i/A/V glyphs found on this machine");
         };
-        let face = &chain.fonts[0].font;
-        let scaled = face.as_scaled(PxScale::from(100.0));
         // "fi" is shaped to a ligature glyph (some faces do not carry the
         // ligature; find one that does, or fall back to the kerning check).
         let mut ligature_checked = false;
@@ -1357,12 +1355,22 @@ mod tests {
             ligature_checked,
             "no system font with an fi ligature found on this machine"
         );
-        // Kerning: the shaped "AV" advance is narrower than the two nominal
-        // advances (Helvetica/Degular kern pairs; faces without kerning give
-        // equal, so require a kerned face among the chain fonts).
-        let av = shape_line(&chain, "AV", 100.0);
-        let shaped: f32 = av.iter().map(|c| c.advance).sum();
-        let nominal = scaled.h_advance(face.glyph_id('A')) + scaled.h_advance(face.glyph_id('V'));
+        // Kerning: the shaped "AV" advance is narrower than the sum of the
+        // separately shaped "A" and "V" advances (Helvetica/Degular kern pairs;
+        // faces without kerning give equal, so require a kerned face among the
+        // chain fonts). Nominal and shaped must come from the same shaper at
+        // the same size: ab_glyph's `h_advance` scales by the font's line
+        // height instead of px/em (DejaVu: 0.859x), which made the nominal too
+        // small on Linux fonts (117.53 vs shaped 130.42) and failed the test
+        // even though the kerning itself was applied.
+        let advance_sum = |chain: &FontChain, text: &str| -> f32 {
+            shape_line(chain, text, 100.0)
+                .iter()
+                .map(|cluster| cluster.advance)
+                .sum()
+        };
+        let shaped = advance_sum(&chain, "AV");
+        let nominal = advance_sum(&chain, "A") + advance_sum(&chain, "V");
         let mut any_kerned = shaped < nominal - 0.5;
         if !any_kerned {
             for candidate in available_font_paths() {
@@ -1372,11 +1380,8 @@ mod tests {
                 let Ok(c) = FontChain::load(&spec) else {
                     continue;
                 };
-                let cl = shape_line(&c, "AV", 100.0);
-                let shaped: f32 = cl.iter().map(|x| x.advance).sum();
-                let f = &c.fonts[0].font;
-                let sc = f.as_scaled(PxScale::from(100.0));
-                let nom = sc.h_advance(f.glyph_id('A')) + sc.h_advance(f.glyph_id('V'));
+                let shaped = advance_sum(&c, "AV");
+                let nom = advance_sum(&c, "A") + advance_sum(&c, "V");
                 if shaped < nom - 0.5 {
                     any_kerned = true;
                     break;

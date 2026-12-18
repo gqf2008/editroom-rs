@@ -2,7 +2,7 @@
 
 ## 续做记录（2026-12-18 21:35–23:45 CST，team/platform3e；已 `git merge main` 到 8e4c5fb）
 
-### 1. Linux 验证（colima VM + Ubuntu 24.04 容器）— build/两套 clippy 通过；合并 main 后测试 998/1000
+### 1. Linux 验证（colima VM + Ubuntu 24.04 容器）— build/两套 clippy 通过；合并 main 后测试 998/1000（run14），修复 render kerning 测试后 999/1000
 
 **环境**：colima 0.10.1（macOS Virtualization.framework；profile **4 vCPU / 6 GiB / 20 GiB root + 40 GiB 数据盘**，
 profile 缺失时脚本用 `colima start --cpu 4 --memory 6 --disk 40` 创建，已存在则复用）；VM 数据在**外盘**
@@ -53,7 +53,7 @@ rc 为数字且等于 0、无格式错误/未知行，且 `summary.txt` 以 `===
 | `cargo fetch` | 0 | 1s | |
 | `cargo fmt --all -- --check` | 0 | 1s | |
 | `cargo build --workspace -j 1` | 0 | 142s | 全 workspace 编译+链接通过（含 GPUI Linux x11/wayland、cpal/ALSA、ffmpeg-next 对 FFmpeg 8.1.4） |
-| `cargo test --workspace --no-fail-fast -j 1` | **101** | 112s | **998 passed, 2 failed**（见下） |
+| `cargo test --workspace --no-fail-fast -j 1` | **101** | 112s | **998 passed, 2 failed**（run14；失败 2 随后已修，见下，未重跑整轮） |
 | `cargo clippy --workspace --all-targets -j 4 -- -D warnings` | 0 | 6s | 修 main.rs 的 1 处 Linux-only warning 后转绿 |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 4 -- -D warnings` | 0 | 1s | 新增门禁；覆盖 evidence 特性代码（capture.rs/script.rs 的 warning 已修） |
 | `scripts/gen-test-media.sh --demo` | 0 | 0s | 素材由 apt GPL `ffmpeg` CLI 生成（测试数据） |
@@ -65,17 +65,18 @@ rc 为数字且等于 0、无格式错误/未知行，且 `summary.txt` 以 `===
    （本环境是 virtiofs → 宿主 APFS，大小写不敏感），在 ext4 上断言成立。**已按评审要求重跑并留日志**：
    `linux-colima-test-ext4.log`（HEAD `d45cf94`，容器内 `CARGO_TARGET_DIR=/tmp/mcp-ext4`，同一测试二进制，
    `util::tests::paths_equal_is_case_sensitive_on_linux --exact` → **1 passed, test_rc=0**）。挂载属性，不是 Linux 代码缺陷。
-2. `editroom-render` `text::tests::latin_shaping_applies_kerning_and_fi_ligature`（**main 的 B 路合并带入的新测试，
-   本次未修**，属 B 的文本 shaping 范围）：Linux 容器里 DejaVu/Liberation/Noto CJK/Noto Sans 全部失败，报
-   `no font with AV kerning found: shaped 130.41992`。临时插桩（仅容器内副本，已还原）得到
-   `shaped=130.41992 nominal=117.53356 face A adv=58.76678 V adv=58.76678`（DejaVuSans.ttf）——**kerning 实际已生效**
-   （DejaVu em 口径名义 advance = 136.82，kern -131/2048 em = -6.40 → 130.42），但测试的 `nominal` 用 ab_glyph
-   `ScaleFont::h_advance` 计算，ab_glyph 的 `h_scale_factor = scale / height_unscaled` 按字体行高（2384/2048 = 1.164）
-   缩放，而 swash `.size(100)` 是 px/em，两者相差 0.859×，所以 nominal 永远偏小、断言在 DejaVu 上必红（macOS 的
-   Helvetica 行高比例不同才侥幸通过）。**建议**（未在本分支改）：测试用同一 shaper 量单字 advance（或按
-   `units_per_em` 缩放）再比较；这是测试口径 bug，不影响 Linux 实际 shaping 结果。
-   其余 998 个测试（含 compose 导出、声音导出、格式矩阵、MCP flow、tagger/transcript、contact sheet、render、
-   editor、app CLI 等）全部通过。
+2. `editroom-render` `text::tests::latin_shaping_applies_kerning_and_fi_ligature`（main 的 B 路合并带入的测试）——
+   **已修（跨平台测试口径修复）**：原测试的 `nominal` 用 ab_glyph `ScaleFont::h_advance`，其
+   `h_scale_factor = scale / height_unscaled` 按字体行高缩放（DejaVu 2384/2048 = 1.164），而 `shape_line`（swash
+   `.size(100)`）是 px/em，两种口径差 0.859×，导致 `nominal=117.53` 而 shaped=130.42（kerning 实际已生效：em 名义
+   136.82，DejaVu AV kern -131/2048 em = -6.40）。现在 `nominal` 改为用同一 `shape_line`/同一字体分别对 `"A"`、`"V"`
+   求 advance 之和，再与 `"AV"` 的 shaped 比较；`fi` ligature 断言保留。**验证**：host
+   `cargo test -p editroom-render --lib -j 2 -- latin_shaping` → 1 passed；host `cargo test -p editroom-render --lib
+   -j 2` → **156 passed, 0 failed**；容器内 Linux（DejaVu 字体）同样跑 `cargo test -p editroom-render --lib -j 2`
+   → **156 passed, 0 failed**（`latin_shaping` 1 passed）；host `cargo clippy -p editroom-render --all-targets -j 2 --
+   -D warnings` rc 0。整轮 8 门禁未重跑；据此推算合并后全量为 999/1000（唯一余项即上面第 1 个挂载属性）。
+   其余测试（compose 导出、声音导出、格式矩阵、MCP flow、tagger/transcript、contact sheet、render、editor、app CLI
+   等）在 run14 全部通过。
 
 **真实窗口证据（补充 smoke）**：`scripts/linux-xvfb-capture.sh`（新增，可复跑）：容器内 Xvfb 1600×1000 跑
 `editroom-app --demo` → `xwininfo -root -tree` 等到 `"editroom-rs" 1480x940+62+30` → `import -window root` →
@@ -112,6 +113,9 @@ implemented for this platform")`，只有 macOS 平台与 test 平台实现）�
    `.State.Running` 并 `docker start`；另在 profile 缺失时按最低配置 `--cpu 4 --memory 6 --disk 40` 创建。
 8. 合并 main 后新测试 `clip_tagger` 报 `No module named 'PIL'` → 脚本/容器装 `python3-pil`（现 `clip_tagger` 3/3 通过）。
 9. 门禁裁决假绿隐患（P1-1）：见上「裁决」——已改为独立断言 8 门禁各一行 + 结束标记 + `--selftest` 负向夹具。
+10. 合并 main 后 `editroom-render` 的 `latin_shaping_applies_kerning_and_fi_ligature` 在 Linux 失败（测试把 ab_glyph
+    行高口径的 `h_advance` 与 swash px/em 的 shaped advance 相比）→ 改为同 shaper 同字体比较 `"A"+"V"` 与 `"AV"`
+    （保留 ligature 断言）；host 与 Linux 容器 `editroom-render --lib` 均 156 passed。
 
 **前检索 / 复用结论（P2-8）**：
 - 候选 `scripts/linux-verify.sh`（ssh 到 tap-gpu-01 的既有 Linux 验证脚本，含 `run_gate`/`rc.txt`/summary 的结构）：
@@ -127,8 +131,8 @@ implemented for this platform")`，只有 macOS 平台与 test 平台实现）�
 - 代码侧：`kill_process_group` 改为同文件纯函数 + 单测，未引入近似重复实现；`libc::kill` 未采用（避免新增依赖面）。
 
 **未验证 / 限制**：`scripts/smoke.sh` 在 Linux 上因 GPUI 局限仍失败；未跑 `scripts/package-linux.sh`/AppImage；
-未在 Xvfb 下跑 E2E 脚本；Wayland 未测；全量测试在 ext4 target 下未整体复跑（单测已用 ext4 验证）；B 的
-`latin_shaping_applies_kerning_and_fi_ligature` 测试口径问题未在本分支修。
+未在 Xvfb 下跑 E2E 脚本；Wayland 未测；全量测试在 ext4 target 下未整体复跑（单测已用 ext4 验证）；render kerning
+测试修复后未重跑整轮 8 门禁（只重跑了 `editroom-render --lib` 在 host 与 Linux 容器，均为 156 passed）。
 
 ### 2. Windows 交叉检查（**未在 Windows 实机验证**）
 
