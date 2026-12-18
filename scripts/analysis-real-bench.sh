@@ -118,22 +118,22 @@ else
   note "no zh_CN say voice; Chinese transcription/CER run will be skipped"
 fi
 
-image_source="ffmpeg solid-colour fallback"
-if [ ! -f "$MEDIA/coast.jpg" ]; then
+image_source="existing files in $MEDIA"
+if command -v sips >/dev/null 2>&1 && [ -f "/System/Library/Desktop Pictures/.thumbnails/Big Sur Coastline.heic" ]; then
   for pair in "Big Sur Coastline:coast" "Big Sur Mountains:mountain" "Catalina Sunset:sunset"; do
     src="${pair%%:*}"; dst="${pair##*:}"
-    thumb="/System/Library/Desktop Pictures/.thumbnails/$src.heic"
-    if [ -f "$thumb" ] && command -v sips >/dev/null 2>&1; then
-      sips -s format jpeg -Z 1024 "$thumb" --out "$MEDIA/$dst.jpg" >/dev/null 2>&1 || true
-    fi
+    sips -s format jpeg -Z 1024 "/System/Library/Desktop Pictures/.thumbnails/$src.heic" \
+      --out "$MEDIA/$dst.jpg" >/dev/null 2>&1 || true
   done
-  if [ -f "$MEDIA/coast.jpg" ]; then
+  if [ -f "$MEDIA/coast.jpg" ] && [ -f "$MEDIA/mountain.jpg" ] && [ -f "$MEDIA/sunset.jpg" ]; then
     image_source="macOS Desktop Pictures thumbnails (coast/mountain/sunset)"
-  else
-    ffmpeg -y -loglevel error -f lavfi -i "color=c=0x2a6fb0:s=640x360" -frames:v 1 "$MEDIA/coast.jpg"
-    ffmpeg -y -loglevel error -f lavfi -i "color=c=0x5a7d4a:s=640x360" -frames:v 1 "$MEDIA/mountain.jpg"
-    ffmpeg -y -loglevel error -f lavfi -i "color=c=0xc86a3a:s=640x360" -frames:v 1 "$MEDIA/sunset.jpg"
   fi
+fi
+if [ ! -f "$MEDIA/coast.jpg" ] || [ ! -f "$MEDIA/mountain.jpg" ] || [ ! -f "$MEDIA/sunset.jpg" ]; then
+  ffmpeg -y -loglevel error -f lavfi -i "color=c=0x2a6fb0:s=640x360" -frames:v 1 "$MEDIA/coast.jpg"
+  ffmpeg -y -loglevel error -f lavfi -i "color=c=0x5a7d4a:s=640x360" -frames:v 1 "$MEDIA/mountain.jpg"
+  ffmpeg -y -loglevel error -f lavfi -i "color=c=0xc86a3a:s=640x360" -frames:v 1 "$MEDIA/sunset.jpg"
+  image_source="ffmpeg solid-colour fallback"
 fi
 if [ ! -f "$MEDIA/slideshow.mp4" ]; then
   ffmpeg -y -loglevel error -loop 1 -t 2 -i "$MEDIA/coast.jpg" -loop 1 -t 2 -i "$MEDIA/mountain.jpg" \

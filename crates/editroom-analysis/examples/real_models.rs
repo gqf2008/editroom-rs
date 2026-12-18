@@ -528,11 +528,21 @@ fn run_item(
                     (Outcome::Ready(a), Outcome::Ready(b)) => a.text() == b.text(),
                     _ => false,
                 });
-                println!(
-                    "REAL_ANALYSIS cache-hit file={} transcript warm_ms={:.3}",
-                    item.name,
-                    warm.as_secs_f64() * 1000.0
-                );
+                if matches!(warm_outcome, Outcome::Ready(_)) {
+                    println!(
+                        "REAL_ANALYSIS cache-hit file={} transcript warm_ms={:.3}",
+                        item.name,
+                        warm.as_secs_f64() * 1000.0
+                    );
+                } else {
+                    println!(
+                        "REAL_ANALYSIS warm-transcript file={} outcome={} warm_ms={:.3} reason={:?}",
+                        item.name,
+                        outcome_name(warm_outcome),
+                        warm.as_secs_f64() * 1000.0,
+                        warm_outcome.reason()
+                    );
+                }
             }
             value
         }
