@@ -1,5 +1,5 @@
 === onscreen-capture 2026-12-19T01:00:16+0800 session=unlocked
-HEAD 96f7dfd uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664  
+HEAD 96f7dfd uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664
 app /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
 build project: exit 0 -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/real-media.room (4 media refs)
 SHOT FAIL 01_editor_paused: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/onscreen4/docs/evidence/p2/wave3-onscreen/shots/01_editor_paused.png is only 15164 bytes
