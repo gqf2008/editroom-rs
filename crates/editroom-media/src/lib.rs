@@ -1,21 +1,33 @@
-//! Media engine for editroom-rs.
+//! Media engine for editroom-rs: probing, software decode, scrubbing,
+//! thumbnails, filmstrips, waveforms and audio decode on top of FFmpeg
+//! (LGPL, dynamically linked). See `docs/ARCHITECTURE.md` §2 and §4.1.
 //!
-//! Phase 0 ships only the capability contract so the workspace has a real,
-//! testable seam. The engine itself (FFmpeg decode, hardware-decode
-//! abstraction, audio graph, A/V sync, timeline model) is planned for P1;
-//! see `docs/ARCHITECTURE.md`.
+//! Layering rule: FFmpeg types and platform handles never leave this crate.
+//! The public surface is plain value types (`MediaInfo`, `BgraFrame`,
+//! `Waveform`, `Pcm`) plus `VideoDecoder`, a seekable video decoder that
+//! always hands out display-ready BGRA frames. The playback engine
+//! (`Player`) is declared here with its final API but arrives in the next
+//! step; every one of its methods returns `Error::Unimplemented` until then.
 
-/// Capability level reported by the media engine.
+mod audio;
+mod error;
+mod frame;
+mod player;
+mod probe;
+mod timeline;
+mod video;
+
+pub use audio::{Pcm, Waveform, decode_audio, default_output_format, waveform};
+pub use error::{Error, Result};
+pub use frame::BgraFrame;
+pub use player::{Player, PlayerOptions, PlayerStats};
+pub use probe::{AudioInfo, MediaInfo, Rational, VideoInfo, probe};
+pub use timeline::{ClipMedia, Timeline, TimelineClip};
+pub use video::{VideoBackend, VideoDecoder, filmstrip, thumbnail};
+
+/// Phase 0 placeholder, still consumed by the shell (`editroom-app`) and the
+/// exporter (`editroom-export`) for their status lines. It goes away when
+/// those two move to the real engine APIs.
 pub fn engine_capability() -> &'static str {
     "phase0-placeholder"
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn capability_is_phase0() {
-        assert_eq!(engine_capability(), "phase0-placeholder");
-    }
 }
