@@ -420,9 +420,10 @@ fn trim_enforces_minimum_length_and_source_bounds() {
         project.trim_tail(id, 7.0),
         Err(EditError::TrimBeyondSource { source_limit, .. }) if source_limit == 6.0
     ));
-    // Exactly at the minimum is fine.
-    project.trim_tail(id, MIN_CLIP).expect("min length");
-    assert_eq!(project.clip(id).expect("clip").duration, MIN_CLIP);
+    // Exactly at the minimum is fine: max(MIN_CLIP, 1/fps) at 25 fps.
+    let min_dur = MIN_CLIP.max(1.0 / project.fps);
+    project.trim_tail(id, min_dur).expect("min length");
+    assert_eq!(project.clip(id).expect("clip").duration, min_dur);
     // Unknown clips are errors naming the clip.
     let unknown = Uuid::new_v4();
     assert!(matches!(
@@ -618,4 +619,178 @@ fn errors_display_specifically() {
         )
     );
     assert!(format!("{}", EditError::BadDocument("no version".into())).contains("no version"));
+}
+
+#[test]
+fn trim_stops_at_neighbours_on_the_same_track() {
+    let (mut project, [v1, _, _, _]) = fresh();
+    let asset_id = Uuid::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, 20.0, false));
+    let first = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 4.0, None);
+    let mut second = clip(v1, ClipKind::Video, Some(asset_id), 4.0, 4.0, None);
+    second.source_start = 4.0;
+    let (first_id, second_id) = (first.id, second.id);
+    project.clips.push(first);
+    project.clips.push(second);
+
+    // The first clip's tail cannot grow into the second one.
+    assert!(matches!(
+        project.trim_tail(first_id, 5.0),
+        Err(EditError::TrimOverlap { limit, .. }) if (limit - 4.0).abs() < 1e-9
+    ));
+    // The second clip's head cannot grow into the first one (the source has
+    // room, so the neighbour is what stops it).
+    assert!(matches!(
+        project.trim_head(second_id, 3.0),
+        Err(EditError::TrimOverlap { limit, .. }) if (limit - 4.0).abs() < 1e-9
+    ));
+    assert_eq!(project.clip(first_id).expect("first").end(), 4.0);
+    assert_eq!(project.clip(second_id).expect("second").start, 4.0);
+    // Trimming away from the neighbour is fine.
+    project.trim_tail(first_id, 3.0).expect("shorten");
+    project.trim_head(second_id, 5.0).expect("shorten");
+    assert_eq!(project.clip(first_id).expect("first").end(), 3.0);
+    assert_eq!(project.clip(second_id).expect("second").start, 5.0);
+}
+
+#[test]
+fn trim_ignores_clips_moving_with_the_group_or_sharing_its_link() {
+    let (mut project, [v1, _, _, _]) = fresh();
+    let asset_id = Uuid::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, 20.0, true));
+    let link = Uuid::new_v4();
+    let first = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 4.0, Some(link));
+    let second = clip(v1, ClipKind::Video, Some(asset_id), 4.0, 4.0, Some(link));
+    let first_id = first.id;
+    project.clips.push(first);
+    project.clips.push(second);
+
+    // A single trim ignores the same link group when checking neighbours
+    // (the original's `trimLimits` excludes the linked clips moving along).
+    project
+        .trim_tail(first_id, 5.0)
+        .expect("same link group does not block the trim");
+    assert_eq!(project.clip(first_id).expect("first").end(), 5.0);
+
+    // A group trim moves every listed clip by the same delta and excludes
+    // all of them from each other's neighbour checks.
+    let mut project2 = {
+        let (mut p, [v1, _, _, _]) = fresh();
+        p.assets.push(asset(asset_id, MediaKind::Video, 20.0, true));
+        p.clips
+            .push(clip(v1, ClipKind::Video, Some(asset_id), 0.0, 4.0, None));
+        p.clips
+            .push(clip(v1, ClipKind::Video, Some(asset_id), 4.0, 4.0, None));
+        p
+    };
+    let ids: Vec<Uuid> = project2.clips.iter().map(|c| c.id).collect();
+    project2
+        .trim_group_tail(&ids, 5.0)
+        .expect("group moves together");
+    assert!((project2.clip(ids[0]).expect("a").end() - 5.0).abs() < 1e-9);
+    assert!((project2.clip(ids[1]).expect("b").end() - 9.0).abs() < 1e-9);
+}
+
+#[test]
+fn trim_minimum_length_follows_the_frame_rate() {
+    let (mut project, [v1, _, _, _]) = fresh();
+    let asset_id = Uuid::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, 10.0, false));
+    let id = Uuid::new_v4();
+    let mut c = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 5.0, None);
+    c.id = id;
+    project.clips.push(c);
+
+    // 1/60 s is longer than MIN_CLIP but shorter than a 25 fps frame.
+    let frame_min = MIN_CLIP.max(1.0 / project.fps);
+    assert!(frame_min > MIN_CLIP);
+    assert!(matches!(
+        project.trim_tail(id, 1.0 / 60.0),
+        Err(EditError::TrimTooShort { min_duration, .. })
+            if (min_duration - frame_min).abs() < 1e-12
+    ));
+    assert_eq!(project.clip(id).expect("clip").duration, 5.0);
+
+    // At 60 fps the floor is the frame itself (1/60 s), which is allowed.
+    project.fps = 60.0;
+    project
+        .trim_tail(id, MIN_CLIP)
+        .expect("one frame at 60 fps");
+    assert!((project.clip(id).expect("clip").duration - MIN_CLIP).abs() < 1e-12);
+}
+
+#[test]
+fn trim_head_never_starts_an_image_or_freeze_before_zero() {
+    let (mut project, [v1, _, _, _]) = fresh();
+    let asset_id = Uuid::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, 10.0, false));
+    let image = clip(v1, ClipKind::Image, None, 0.0, 5.0, None);
+    let mut frozen = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 5.0, None);
+    frozen.source_start = 3.0;
+    frozen
+        .other
+        .insert("freeze".to_string(), serde_json::json!(true));
+    let (image_id, frozen_id) = (image.id, frozen.id);
+    project.clips.push(image);
+    project.clips.push(frozen);
+
+    assert!(matches!(
+        project.trim_head(image_id, -1.0),
+        Err(EditError::TrimOverlap { limit, .. }) if limit == 0.0
+    ));
+    assert!(matches!(
+        project.trim_head(frozen_id, -1.0),
+        Err(EditError::TrimOverlap { limit, .. }) if limit == 0.0
+    ));
+    assert_eq!(project.clip(image_id).expect("image").start, 0.0);
+    assert_eq!(project.clip(frozen_id).expect("freeze").start, 0.0);
+}
+
+#[test]
+fn trim_group_moves_every_clip_or_none() {
+    let (mut project, [v1, _, a1, _]) = fresh();
+    let asset_id = Uuid::new_v4();
+    project
+        .assets
+        .push(asset(asset_id, MediaKind::Video, 20.0, true));
+    let link = Uuid::new_v4();
+    let video = clip(v1, ClipKind::Video, Some(asset_id), 0.0, 10.0, Some(link));
+    let audio = clip(a1, ClipKind::Audio, Some(asset_id), 0.0, 10.0, Some(link));
+    let (v_id, a_id) = (video.id, audio.id);
+    project.clips.push(video);
+    project.clips.push(audio);
+
+    project
+        .trim_group_tail(&[v_id, a_id], 6.0)
+        .expect("tail trims both");
+    assert_eq!(project.clip(v_id).expect("v").end(), 6.0);
+    assert_eq!(project.clip(a_id).expect("a").end(), 6.0);
+    project
+        .trim_group_head(&[v_id, a_id], 2.0)
+        .expect("head trims both");
+    for id in [v_id, a_id] {
+        let clip = project.clip(id).expect("clip");
+        assert_eq!((clip.start, clip.duration), (2.0, 4.0));
+        assert_eq!(clip.source_start, 2.0);
+    }
+
+    let before = project.clone();
+    assert!(matches!(
+        project.trim_group_tail(&[v_id, a_id], 20.5),
+        Err(EditError::TrimBeyondSource { .. })
+    ));
+    assert!(project == before, "a failed group trim changes nothing");
+    assert!(matches!(
+        project.trim_group_tail(&[v_id, Uuid::new_v4()], 5.0),
+        Err(EditError::ClipNotFound(_))
+    ));
+    assert!(project == before);
 }

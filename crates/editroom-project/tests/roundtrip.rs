@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use editroom_project::{Clip, ClipKind, Marker, MediaAsset, Project, Track, TrackKind};
+use editroom_project::{Clip, ClipKind, EditError, Marker, MediaAsset, Project, Track, TrackKind};
 
 const SAMPLE: &str = include_str!("fixtures/sample.room");
 
@@ -14,7 +14,7 @@ fn sample() -> Project {
 }
 
 fn project_json(project: &Project) -> serde_json::Value {
-    serde_json::from_str(&project.to_json()).expect("own output parses")
+    serde_json::from_str(&project.to_json().expect("json")).expect("own output parses")
 }
 
 fn tmp_file(name: &str) -> PathBuf {
@@ -107,7 +107,7 @@ fn unmodelled_fields_survive_the_round_trip_verbatim() {
 #[test]
 fn loading_saving_and_loading_again_is_lossless() {
     let first = sample();
-    let second = Project::from_json(&first.to_json()).expect("own output re-reads");
+    let second = Project::from_json(&first.to_json().expect("json")).expect("own output re-reads");
     assert_eq!(first, second);
 }
 
@@ -136,7 +136,7 @@ fn uuids_serialize_uppercase_but_read_either_case() {
     let lower = SAMPLE.replace("AAAAAAAA-A000-4000-8000", "aaaaaaaa-a000-4000-8000");
     let from_lower = Project::from_json(&lower).expect("lowercase ids read");
     assert_eq!(from_lower, sample(), "ids parse case-insensitively");
-    let json = from_lower.to_json();
+    let json = from_lower.to_json().expect("json");
     assert!(
         json.contains("AAAAAAAA-A000-4000-8000-000000000001"),
         "ids should be written uppercase"
@@ -371,4 +371,75 @@ fn clip_and_asset_helpers_behave() {
     let mut twin = project.clone();
     twin.other = BTreeMap::new();
     assert_ne!(project, twin);
+}
+
+#[test]
+fn to_json_refuses_non_finite_numbers_instead_of_writing_null() {
+    let base = sample();
+    let mut bad = base.clone();
+    bad.clips[0].start = f64::INFINITY;
+    let error = bad.to_json().expect_err("infinity is refused");
+    assert!(
+        matches!(&error, EditError::BadDocument(detail) if detail.contains("start")),
+        "{error}"
+    );
+
+    let mut bad = base.clone();
+    bad.fps = f64::NAN;
+    assert!(matches!(bad.to_json(), Err(EditError::BadDocument(_))));
+
+    let mut bad = base.clone();
+    bad.markers.as_mut().expect("markers")[0].time = f64::NEG_INFINITY;
+    assert!(matches!(bad.to_json(), Err(EditError::BadDocument(_))));
+
+    let mut bad = base.clone();
+    bad.audio_tracks[0].gain_db = f64::NAN;
+    assert!(matches!(bad.to_json(), Err(EditError::BadDocument(_))));
+}
+
+#[test]
+fn saving_a_non_finite_project_fails_without_writing_a_file() {
+    let mut project = sample();
+    project.clips[0].duration = f64::INFINITY;
+    let path = tmp_file("non-finite.room");
+    let _ = std::fs::remove_file(&path);
+    let error = project
+        .save(&path)
+        .expect_err("non-finite project is refused");
+    assert!(matches!(error, EditError::BadDocument(_)), "{error}");
+    assert!(!path.exists(), "no file was written");
+}
+
+#[test]
+fn loading_rejects_invalid_dimensions_rate_and_non_finite_numbers() {
+    let base = r#"{"version":1,"project":{"width":640,"height":360,"fps":30}}"#;
+    assert!(Project::from_json(base).is_ok(), "the baseline is valid");
+
+    let cases: Vec<(String, &str)> = vec![
+        (base.replace(r#""fps":30"#, r#""fps":0"#), "fps"),
+        (base.replace(r#""fps":30"#, r#""fps":-30"#), "fps"),
+        (base.replace(r#""width":640"#, r#""width":0"#), "frame size"),
+        (base.replace(r#""height":360"#, r#""height":0"#), "frame size"),
+        (
+            base.replace(
+                r#""fps":30"#,
+                r#""fps":30,"clips":[{"id":"AAAAAAAA-0000-4000-8000-000000000001","trackID":"AAAAAAAA-0000-4000-8000-000000000002","kind":"video","start":1e400,"duration":1}]"#,
+            ),
+            "out of range",
+        ),
+        (
+            base.replace(
+                r#""fps":30"#,
+                r#""fps":30,"videoTracks":[{"id":"AAAAAAAA-0000-4000-8000-000000000003","kind":"video","gainDB":1e400}]"#,
+            ),
+            "out of range",
+        ),
+    ];
+    for (json, needle) in cases {
+        let error = Project::from_json(&json).expect_err("invalid document is refused");
+        assert!(
+            matches!(&error, EditError::BadDocument(detail) if detail.contains(needle)),
+            "{needle}: {error}"
+        );
+    }
 }

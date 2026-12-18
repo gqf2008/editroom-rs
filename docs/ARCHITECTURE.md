@@ -26,6 +26,10 @@
                     └───────────────┬────────────────────────────┘
                                     │ 只传值类型 + 帧句柄，不传 FFmpeg / 平台类型
                     ┌───────────────┴────────────────────────────┐
+  编辑器内核        │ crates/editroom-editor                      │  文档会话（工程 + 撤销栈 + 脏标记）
+                    │   导入 / 素材缓存 / 工程存取 / 导出任务      │  命令表、交互规则（骨架）、播放控制
+                    └───────────────┬────────────────────────────┘  在界面与 project / media / export 之间
+                    ┌───────────────┴────────────────────────────┐
   媒体引擎          │ crates/editroom-media                       │
                     │   decode（FFmpeg + 硬解抽象）  audio（cpal） │
                     │   timeline（模型 + 时钟）     compositor(GPU)│
@@ -38,6 +42,7 @@
                                                        └────────────────────┘
 ```
 
+- `editroom-editor` 是界面无关的编辑器内核：界面持有它，它调 `editroom-project`（文档与剪辑）、`editroom-media`（探测、解码、波形）、`editroom-export`（导出），并补上它们没有的会话职责（一步撤销、脏标记、后台任务与缓存、原子存盘）；无任何 GUI 类型。
 - `editroom-media` 与 `editroom-export` 在 Phase 0 是**占位**（只导出能力查询函数，保证工作区可测试）。
 - 分层规则：FFmpeg 类型、平台句柄（`CVPixelBuffer`、`ID3D11Texture2D`…）不出 `editroom-media`；
   跨边界的是 `DecodedFrame` 这种带平台句柄的枚举（句柄是不透明 `Send + Sync` 的引用计数对象）。

@@ -24,8 +24,11 @@
 //!   everything later on the same track left by the removed length.
 //!
 //! Trimming keeps the original's mechanics (`Clip.trimHead/trimTail`,
-//! `Project.swift:236–262`) but, having no UI to constrain the drag, turns
-//! the limits the editor applies (`Project.trimLimits`) into errors.
+//! `Project.swift:236–262`) and the full limits the editor applies
+//! (`Project.trimLimits`, `Project.swift:778–796`), turned into errors
+//! instead of the UI clamping the drag. A group of clips (a linked video and
+//! its sound, or a multi-clip trim) trims by one shared delta and either all
+//! move or none does.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -263,64 +266,84 @@ impl Project {
 
     // MARK: Trimming
 
-    /// Trims the clip's head to `t` (original `Clip.trimHead(to:)` with the
-    /// bounds from `Project.trimLimits`): the source in point follows, fades
-    /// clamp, nothing else moves. The clip may not run past its source's
-    /// start and must keep at least `MIN_CLIP`.
-    pub fn trim_head(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError> {
-        let index = self
-            .index_of(clip_id)
-            .ok_or(EditError::ClipNotFound(clip_id))?;
-        let clip = self.clips[index].clone();
-        if clip.is_ramped() {
-            return Err(EditError::SpeedRampUnsupported { clip_id });
-        }
-        if clip.end() - to < MIN_CLIP {
-            return Err(EditError::TrimTooShort {
-                clip_id,
-                to,
-                min_duration: MIN_CLIP,
-            });
-        }
-        if clip.plays_source() && clip.source_time_at(to) < 0.0 {
-            return Err(EditError::TrimBeyondSource {
-                clip_id,
-                to,
-                source_limit: 0.0,
-            });
-        }
-        self.clips[index].trim_head_to(to);
-        Ok(())
+    /// How close to a limit a trim may land and still count as inside it; a
+    /// few ulps of slack keeps frame-grid arithmetic from rejecting a trim
+    /// the UI computed at the boundary.
+    const TRIM_EPS: f64 = 1e-9;
+
+    /// The minimum clip length at this project's frame rate
+    /// (original `max(Project.minClip, 1 / fps)`).
+    fn min_clip_duration(&self) -> f64 {
+        MIN_CLIP.max(1.0 / self.fps)
     }
 
-    /// Trims the clip's tail to `t`: the source out point follows, fades
-    /// clamp, nothing else moves. The clip may not run past its source's
-    /// duration and must keep at least `MIN_CLIP`.
-    pub fn trim_tail(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError> {
-        let index = self
-            .index_of(clip_id)
-            .ok_or(EditError::ClipNotFound(clip_id))?;
-        let clip = self.clips[index].clone();
+    /// Checks one trim against the full `Project.trimLimits` bounds
+    /// (`Project.swift:778–796`): the source's start or end, the minimum
+    /// length at this frame rate, and the neighbouring clips on the same
+    /// track. Clips in `excluding` — the other clips moving with this one —
+    /// and clips sharing this clip's link group don't block it. A head trim
+    /// also never goes before time zero (the original's default `prevEnd`),
+    /// which also keeps image and freeze clips from starting negative.
+    fn check_trim(
+        &self,
+        clip: &Clip,
+        head: bool,
+        to: f64,
+        excluding: &HashSet<ClipId>,
+    ) -> Result<(), EditError> {
+        let clip_id = clip.id;
         if clip.is_ramped() {
             return Err(EditError::SpeedRampUnsupported { clip_id });
         }
-        if to - clip.start < MIN_CLIP {
-            return Err(EditError::TrimTooShort {
-                clip_id,
-                to,
-                min_duration: MIN_CLIP,
-            });
-        }
-        if clip.plays_source() {
-            // The source limit is the asset's length (original
-            // `Project.sourceLimit`); a clip without an asset has none.
-            let limit = clip
-                .asset_id
-                .and_then(|asset_id| self.asset(asset_id))
-                .map(|asset| asset.duration);
-            if let Some(limit) = limit {
-                let source_end = clip.source_start + (to - clip.start) * clip.speed;
-                if source_end > limit + 1e-9 {
+        let min_dur = self.min_clip_duration();
+        let eps = Self::TRIM_EPS;
+        let linked = clip.link_id;
+        let neighbours = || {
+            self.clips.iter().filter(move |other| {
+                other.track_id == clip.track_id
+                    && other.id != clip.id
+                    && !excluding.contains(&other.id)
+                    && !(linked.is_some() && other.link_id == linked)
+            })
+        };
+        if head {
+            if clip.plays_source() {
+                let span = clip.timeline_span(0.0, clip.source_start);
+                if to - clip.start < -span - eps {
+                    return Err(EditError::TrimBeyondSource {
+                        clip_id,
+                        to,
+                        source_limit: 0.0,
+                    });
+                }
+            }
+            if clip.end() - to < min_dur - eps {
+                return Err(EditError::TrimTooShort {
+                    clip_id,
+                    to,
+                    min_duration: min_dur,
+                });
+            }
+            let prev_end = neighbours()
+                .filter(|other| other.end() <= clip.start + 1e-6)
+                .map(Clip::end)
+                .fold(0.0_f64, f64::max);
+            if to < prev_end - eps {
+                return Err(EditError::TrimOverlap {
+                    clip_id,
+                    to,
+                    limit: prev_end,
+                });
+            }
+        } else {
+            if clip.plays_source()
+                && let Some(limit) = clip
+                    .asset_id
+                    .and_then(|asset_id| self.asset(asset_id))
+                    .map(|asset| asset.duration)
+            {
+                let span = clip.timeline_span(clip.source_start, limit);
+                if to - clip.start > span + eps {
                     return Err(EditError::TrimBeyondSource {
                         clip_id,
                         to,
@@ -328,8 +351,106 @@ impl Project {
                     });
                 }
             }
+            if to - clip.start < min_dur - eps {
+                return Err(EditError::TrimTooShort {
+                    clip_id,
+                    to,
+                    min_duration: min_dur,
+                });
+            }
+            let next_start = neighbours()
+                .filter(|other| other.start >= clip.end() - 1e-6)
+                .map(|other| other.start)
+                .fold(f64::INFINITY, f64::min);
+            if to > next_start + eps {
+                return Err(EditError::TrimOverlap {
+                    clip_id,
+                    to,
+                    limit: next_start,
+                });
+            }
         }
+        Ok(())
+    }
+
+    /// Trims the clip's head to `t` (original `Clip.trimHead(to:)` with the
+    /// bounds from `Project.trimLimits`): the source in point follows, fades
+    /// clamp, nothing else moves. The clip may not run past its source's
+    /// start, before zero, into a neighbour on its track, or shorter than
+    /// `max(MIN_CLIP, 1/fps)`.
+    pub fn trim_head(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError> {
+        let index = self
+            .index_of(clip_id)
+            .ok_or(EditError::ClipNotFound(clip_id))?;
+        let clip = &self.clips[index];
+        self.check_trim(clip, true, to, &HashSet::new())?;
+        self.clips[index].trim_head_to(to);
+        Ok(())
+    }
+
+    /// Trims the clip's tail to `t`: the source out point follows, fades
+    /// clamp, nothing else moves. The clip may not run past its source's
+    /// duration, into a neighbour on its track, or shorter than
+    /// `max(MIN_CLIP, 1/fps)`.
+    pub fn trim_tail(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError> {
+        let index = self
+            .index_of(clip_id)
+            .ok_or(EditError::ClipNotFound(clip_id))?;
+        let clip = &self.clips[index];
+        self.check_trim(clip, false, to, &HashSet::new())?;
         self.clips[index].trim_tail_to(to);
+        Ok(())
+    }
+
+    /// Trims the heads of `clip_ids` together by one shared delta. The first
+    /// clip is the reference: its head moves to `to`, and every other clip's
+    /// head moves by the same amount. All clips share the intersected
+    /// `trimLimits` (each clip ignores the others moving with it and its own
+    /// link group), so either every clip is trimmed or none is.
+    pub fn trim_group_head(&mut self, clip_ids: &[ClipId], to: f64) -> Result<(), EditError> {
+        self.trim_group(clip_ids, true, to)
+    }
+
+    /// Trims the tails of `clip_ids` together; see [`Project::trim_group_head`].
+    pub fn trim_group_tail(&mut self, clip_ids: &[ClipId], to: f64) -> Result<(), EditError> {
+        self.trim_group(clip_ids, false, to)
+    }
+
+    fn trim_group(&mut self, clip_ids: &[ClipId], head: bool, to: f64) -> Result<(), EditError> {
+        if clip_ids.is_empty() {
+            return Ok(());
+        }
+        let mut ids: Vec<ClipId> = Vec::with_capacity(clip_ids.len());
+        for id in clip_ids {
+            if !ids.contains(id) {
+                ids.push(*id);
+            }
+        }
+        let mut indices = Vec::with_capacity(ids.len());
+        for id in &ids {
+            indices.push(self.index_of(*id).ok_or(EditError::ClipNotFound(*id))?);
+        }
+        let anchor = &self.clips[indices[0]];
+        let anchor_edge = if head { anchor.start } else { anchor.end() };
+        let delta = to - anchor_edge;
+        let excluding: HashSet<ClipId> = ids.iter().copied().collect();
+        // Validate every moving clip before touching any of them, so a
+        // failed trim leaves the document exactly as it was.
+        let mut targets = Vec::with_capacity(indices.len());
+        for index in indices {
+            let clip = &self.clips[index];
+            let edge = if head { clip.start } else { clip.end() };
+            let target = edge + delta;
+            self.check_trim(clip, head, target, &excluding)?;
+            targets.push((index, target));
+        }
+        for (index, target) in targets {
+            if head {
+                self.clips[index].trim_head_to(target);
+            } else {
+                self.clips[index].trim_tail_to(target);
+            }
+        }
         Ok(())
     }
 

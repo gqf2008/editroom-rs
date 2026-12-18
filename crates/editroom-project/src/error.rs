@@ -33,6 +33,13 @@ pub enum EditError {
         to: f64,
         source_limit: f64,
     },
+    /// The trim would make the clip overlap a neighbour on its track (or,
+    /// for a head trim, run before time zero).
+    TrimOverlap {
+        clip_id: ClipId,
+        to: f64,
+        limit: f64,
+    },
     /// The clip plays through a speed ramp, which this operation can't
     /// preserve yet (ramp source-time math is not in P1).
     SpeedRampUnsupported { clip_id: ClipId },
@@ -76,6 +83,10 @@ impl fmt::Display for EditError {
             } => write!(
                 f,
                 "trim of clip {clip_id} to {to:.6}s runs past the end of its source at {source_limit:.6}s"
+            ),
+            EditError::TrimOverlap { clip_id, to, limit } => write!(
+                f,
+                "trim of clip {clip_id} to {to:.6}s would overlap a neighbouring clip or run before the start at {limit:.6}s"
             ),
             EditError::SpeedRampUnsupported { clip_id } => write!(
                 f,

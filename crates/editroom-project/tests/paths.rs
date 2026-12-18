@@ -235,7 +235,7 @@ fn a_stamped_project_round_trips_through_a_file() {
     let mut expected = project.clone();
     expected.stamp_relative_paths(&root);
     // Through the same normalization a load applies (clip defaults filled in).
-    let expected = Project::from_json(&expected.to_json()).expect("re-read");
+    let expected = Project::from_json(&expected.to_json().expect("json")).expect("re-read");
     assert_eq!(loaded, expected, "save = stamp + write");
     let relative = loaded.assets[0].relative_path.clone().expect("stamped");
     assert!(
