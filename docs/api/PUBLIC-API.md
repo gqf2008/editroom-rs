@@ -23,7 +23,10 @@
  pub fn entry_path(&self, namespace: &str, key: &str) -> PathBuf
  pub fn flavor(&self) -> Option<CliFlavor>
  pub fn frames(mut self, frames: usize) -> Self
+ pub fn from_config_in(config: &AnalysisConfig, dirs: &[PathBuf]) -> Self
+ pub fn from_config(config: &AnalysisConfig) -> Self
  pub fn from_env() -> Self
+ pub fn from_settings(settings: &editroom_settings::Settings) -> Self
  pub fn http(url: impl Into<String>) -> Self
  pub fn into_result(self) -> Result<T>
  pub fn invalidate(&self, namespace: &str, key: &str) -> Result<()>
@@ -35,6 +38,7 @@
  pub fn key(&self, tagger: &dyn Tagger, request: &TagRequest) -> Option<String>
  pub fn language(mut self, language: impl Into<String>) -> Self
  pub fn len(&self) -> usize
+ pub fn load() -> Self
  pub fn matching_with(&self, word: &str, typing: bool) -> Vec<Tag>
  pub fn matching(&self, word: &str) -> Vec<Tag>
  pub fn new(asset_path: &Path, provider: &str, version: &str) -> Result<Self>
@@ -61,6 +65,7 @@
  pub fn speech(&self, gap: f64) -> Vec<TimeRange>
  pub fn tag(&self, tagger: &dyn Tagger, request: &TagRequest) -> TagResult
  pub fn tagger_status(&self) -> &ProviderStatus
+ pub fn tagger(&self) -> ExternalCmdTagger
  pub fn text(&self) -> String
  pub fn times(mut self, times: Vec<f64>) -> Self
  pub fn top(&self, n: usize) -> Vec<String>
@@ -68,12 +73,31 @@
  pub fn unavailable(provider: impl Into<String>, reason: impl Into<String>) -> Self
  pub fn unavailable(reason: impl Into<String>) -> Self
  pub fn value(&self) -> Option<&T>
+ pub fn whisper_cli_config(&self) -> WhisperCliConfig
+ pub fn whisper_cli(&self) -> WhisperCli
  pub fn with_backend(backend: TaggerBackend) -> Self
  pub fn with_default_dir() -> Self
  pub fn word_timestamps(mut self, on: bool) -> Self
  pub fn words_in_range(&self, range: TimeRange) -> Vec<&Word>
  pub fn write<T: Serialize>(&self, namespace: &str, key: &str, value: &T) -> Result<()>
+ pub(crate) fn from_sources(source: impl FnMut(&str, &str) -> Option<String>) -> Self
+pub const CACHE_ENV_VARS: &[&str]
 pub const DEFAULT_TAGGER_ARGS: &[&str]
+pub const DEFAULT_TAGGER_TIMEOUT: Duration
+pub const DEFAULT_WHISPER_TIMEOUT: Duration
+pub const SETTINGS_CACHE_DIR: &str
+pub const SETTINGS_TAGGER_ARGS: &str
+pub const SETTINGS_TAGGER_CMD: &str
+pub const SETTINGS_TAGGER_ENABLED: &str
+pub const SETTINGS_TAGGER_URL: &str
+pub const SETTINGS_WHISPER_ARGS: &str
+pub const SETTINGS_WHISPER_BIN: &str
+pub const SETTINGS_WHISPER_ENABLED: &str
+pub const SETTINGS_WHISPER_FLAVOR: &str
+pub const SETTINGS_WHISPER_LANGUAGE: &str
+pub const SETTINGS_WHISPER_MODEL: &str
+pub const SETTINGS_WHISPER_TIMEOUT_SECS: &str
+pub const TAGGER_ENV_VARS: &[&str]
 pub const WHISPER_ENV_VARS: &[&str]
 pub enum AnalysisError
 pub enum CliFlavor
@@ -97,6 +121,7 @@ pub fn singular(word: &str) -> String
 pub fn tokens(text: &str) -> Vec<String>
 pub fn transcript_mentions(transcript: &Transcript, phrase: &str, typing: bool) -> bool
 pub mod cache;
+pub mod config;
 pub mod contact_sheet;
 pub mod error;
 pub mod provider;
@@ -105,6 +130,7 @@ pub mod store;
 pub mod tags;
 pub mod transcript;
 pub mod whisper_cli;
+pub struct AnalysisConfig
 pub struct AssetFingerprint
 pub struct AssetTags
 pub struct ContactSheet
@@ -138,7 +164,9 @@ pub type Result<T>
 pub type TagResult
 pub type TranscribeResult
 pub use cache::
+pub use config::AnalysisConfig;
 pub use contact_sheet::
+pub use crate::config::WHISPER_ENV_VARS;
 pub use error::
 pub use provider::
 pub use search::
@@ -147,6 +175,7 @@ pub use tags::
 pub use transcript::
 pub use whisper_cli::
 pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()>
+pub(crate) fn disabled_reason(switch: &str) -> String
 pub(crate) fn executable_name(name: &str) -> String
 pub(crate) fn expand_placeholders(template: &str, vars: &[(&str, &str)]) -> String
 pub(crate) fn fnv1a64(bytes: &[u8]) -> u64
@@ -160,6 +189,7 @@ pub(crate) fn round_time(value: f64) -> f64
 pub(crate) fn run_command_status(
 pub(crate) fn run_command(
 pub(crate) fn split_words(text: &str, start: f64, end: f64) -> Vec<Word>
+pub(crate) fn tagger_on_path(dirs: &[PathBuf]) -> Option<PathBuf>
 pub(crate) fn tail_of(text: &str, limit: usize) -> String
 pub(crate) fn unique_stamp() -> String
 pub(crate) struct CommandOutput
@@ -2031,6 +2061,7 @@ pub(crate) struct TextCache
  pub const ALLOW_INSECURE_HTTP: &str
  pub const AUDIO_SCRUBBING: &str
  pub const BASE_URL: &str
+ pub const CACHE_DIR: &str
  pub const FILMSTRIPS: &str
  pub const HISTORY_ENABLED: &str
  pub const MODEL: &str
@@ -2040,13 +2071,17 @@ pub(crate) struct TextCache
  pub const SNAPPING: &str
  pub const TAGGER_ARGS: &str
  pub const TAGGER_CMD: &str
+ pub const TAGGER_ENABLED: &str
  pub const TAGGER_URL: &str
  pub const THEME: &str
  pub const TIMEOUT_SECONDS: &str
  pub const WHISPER_ARGS: &str
  pub const WHISPER_BIN: &str
  pub const WHISPER_ENABLED: &str
+ pub const WHISPER_FLAVOR: &str
+ pub const WHISPER_LANGUAGE: &str
  pub const WHISPER_MODEL: &str
+ pub const WHISPER_TIMEOUT_SECS: &str
  pub fn as_bool(&self) -> Option<bool>
  pub fn as_f64(&self) -> Option<f64>
  pub fn as_str(&self) -> Option<&str>

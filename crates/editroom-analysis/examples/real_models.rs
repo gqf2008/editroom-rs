@@ -376,6 +376,7 @@ impl Item {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_item(
     options: &Options,
     path: &Path,

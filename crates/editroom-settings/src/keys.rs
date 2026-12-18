@@ -81,6 +81,26 @@ pub mod analysis {
     /// A local HTTP tagger endpoint (`http://127.0.0.1:port/tag`) used when
     /// no tagger program is set. Empty (the default) means none.
     pub const TAGGER_URL: &str = "analysis.taggerUrl";
+
+    /// Use the local tagger for content tags. On by default; off leaves
+    /// search without tags (it degrades to names/transcripts).
+    pub const TAGGER_ENABLED: &str = "analysis.taggerEnabled";
+
+    /// CLI family override for the whisper program: `whisper-cpp`,
+    /// `ctranslate2` or `openai`. Empty (the default) detects from `--help`.
+    pub const WHISPER_FLAVOR: &str = "analysis.whisperFlavor";
+
+    /// Default language code for transcripts. Empty (the default) lets the
+    /// provider auto-detect.
+    pub const WHISPER_LANGUAGE: &str = "analysis.whisperLanguage";
+
+    /// Per-call timeout of the whisper command line, in seconds (default
+    /// 300; fractional values allowed).
+    pub const WHISPER_TIMEOUT_SECS: &str = "analysis.whisperTimeoutSecs";
+
+    /// Where transcripts and tags are cached. Empty (the default) means the
+    /// platform cache directory.
+    pub const CACHE_DIR: &str = "analysis.cacheDir";
 }
 
 /// The editor itself: `app.*`.
@@ -212,6 +232,36 @@ pub fn all() -> &'static [Key] {
                 kind: Kind::String,
                 default: Value::String(String::new()),
                 doc: "A local HTTP tagger endpoint, used when no tagger program is set.",
+            },
+            Key {
+                name: analysis::TAGGER_ENABLED,
+                kind: Kind::Bool,
+                default: Value::Bool(true),
+                doc: "Use the local tagger for content tags; off leaves search without tags.",
+            },
+            Key {
+                name: analysis::WHISPER_FLAVOR,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "CLI family override for the whisper program: whisper-cpp, ctranslate2 or openai; empty detects from --help.",
+            },
+            Key {
+                name: analysis::WHISPER_LANGUAGE,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "Default language code for transcripts; empty auto-detects.",
+            },
+            Key {
+                name: analysis::WHISPER_TIMEOUT_SECS,
+                kind: Kind::F64,
+                default: Value::F64(300.0),
+                doc: "Per-call timeout of the whisper command line, in seconds.",
+            },
+            Key {
+                name: analysis::CACHE_DIR,
+                kind: Kind::String,
+                default: Value::String(String::new()),
+                doc: "Where transcripts and tags are cached; empty is the platform cache directory.",
             },
             Key {
                 name: app::THEME,

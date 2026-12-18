@@ -149,12 +149,39 @@ impl Default for AnalysisConfig {
 
 impl AnalysisConfig {
     /// The configuration to use right now: settings file first, environment
-    /// variables as the fallback for path and command values.
+    /// variables as the fallback for path and command values. The two
+    /// switches (`analysis.whisperEnabled`, `analysis.taggerEnabled`) come
+    /// from the settings file only; no environment variable changes them.
     pub fn load() -> Self {
-        // The settings store (`crates/editroom-settings`) is not available
-        // yet; until it lands every setting is absent and the environment
-        // fallback answers. The switch itself stays settings-only.
-        Self::from_env()
+        Self::from_settings(editroom_settings::Settings::current())
+    }
+
+    /// The same as [`AnalysisConfig::load`] with an explicit settings
+    /// handle (tests and callers that hold one). Settings keys written in
+    /// the file win; when a key is absent the legacy `EDITROOM_*` variable
+    /// for that path/command value is the fallback.
+    pub fn from_settings(settings: &editroom_settings::Settings) -> Self {
+        use editroom_settings::Origin;
+        let from_file = |setting: &str| -> Option<String> {
+            if settings.origin(setting) != Origin::File {
+                return None;
+            }
+            let value = settings.get(setting);
+            if let Some(text) = value.as_str() {
+                let text = text.trim();
+                (!text.is_empty()).then(|| text.to_owned())
+            } else if let Some(number) = value.as_u64() {
+                Some(number.to_string())
+            } else {
+                value.as_f64().map(|number| number.to_string())
+            }
+        };
+        let mut config = Self::from_sources(|setting, env| {
+            from_file(setting).or_else(|| std::env::var(env).ok())
+        });
+        config.whisper_enabled = settings.bool(editroom_settings::keys::analysis::WHISPER_ENABLED);
+        config.tagger_enabled = settings.bool(editroom_settings::keys::analysis::TAGGER_ENABLED);
+        config
     }
 
     /// The environment fallback alone: `EDITROOM_WHISPER_*` and
@@ -368,5 +395,56 @@ mod tests {
         assert_eq!(cli.timeout, config.whisper_timeout);
         assert!(cli.word_timestamps);
         assert_eq!(cli.language, None);
+    }
+
+    #[test]
+    fn the_settings_file_answers_first_and_holds_the_switches() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-tests"));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = base
+            .join("editroom-analysis-tests")
+            .join(format!("settings-config-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"analysis.whisperEnabled": false, "analysis.taggerEnabled": false,
+                "analysis.whisperBin": "/from/settings/whisper-cli",
+                "analysis.whisperTimeoutSecs": 12.5,
+                "analysis.whisperLanguage": "zh",
+                "analysis.cacheDir": "/from/settings/cache"}"#,
+        )
+        .expect("settings file");
+        let settings = editroom_settings::Settings::load_from(&path);
+        let config = AnalysisConfig::from_settings(&settings);
+        assert!(
+            !config.whisper_enabled,
+            "the settings switch turns transcription off"
+        );
+        assert!(
+            !config.tagger_enabled,
+            "the settings switch turns tagging off"
+        );
+        assert_eq!(
+            config.whisper_bin,
+            Some(PathBuf::from("/from/settings/whisper-cli"))
+        );
+        assert_eq!(config.whisper_timeout, Duration::from_millis(12_500));
+        assert_eq!(config.whisper_language.as_deref(), Some("zh"));
+        assert_eq!(
+            config.cache_dir,
+            Some(PathBuf::from("/from/settings/cache"))
+        );
+        // The defaults leave the switches on and have no paths.
+        let empty = dir.join("empty.json");
+        let defaults =
+            AnalysisConfig::from_settings(&editroom_settings::Settings::load_from(&empty));
+        assert!(defaults.whisper_enabled);
+        assert!(defaults.tagger_enabled);
     }
 }

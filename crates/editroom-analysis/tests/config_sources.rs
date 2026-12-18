@@ -4,6 +4,7 @@
 //! (and never starts the tool), path and command values flow into the
 //! providers, and the environment is a fallback for those values only.
 #![cfg(unix)]
+#![allow(clippy::field_reassign_with_default)]
 
 mod common;
 
@@ -146,7 +147,7 @@ fn a_disabled_tagger_switch_degrades_search_and_skips_a_tagger_on_path() {
 
     let mut config = AnalysisConfig::default();
     config.tagger_enabled = false;
-    let tagger = ExternalCmdTagger::from_config_in(&config, &[on_path.clone()]);
+    let tagger = ExternalCmdTagger::from_config_in(&config, std::slice::from_ref(&on_path));
     let status = tagger.status();
     assert!(!status.available);
     let reason = status.reason.expect("reason");
