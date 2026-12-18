@@ -417,3 +417,80 @@ printf '%s' '{"transcription":[{"text":"hello there","offsets":{"from":0,"to":15
     assert!(line.contains(&format!("-f {}", media.display())), "{line}");
     assert!(line.ends_with("-t 4 -ng"), "{line}");
 }
+
+#[test]
+fn settings_file_timeout_and_missing_model_reach_the_provider() {
+    let dir = scratch("config-settings-timeout");
+    let counter = dir.join("slow-calls.txt");
+    let slow = shell_script(
+        &dir.join("slow-whisper-cli"),
+        &format!(
+            "printf 'called\\n' >> \"{}\"\nsleep 10\n",
+            counter.display()
+        ),
+    );
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let media = dir.join("clip.wav");
+    std::fs::write(&media, b"media").expect("media");
+    let settings_path = dir.join("settings.json");
+    let write_settings = |model_path: &str, timeout: f64| {
+        std::fs::write(
+            &settings_path,
+            format!(
+                "{{\"analysis.whisperBin\": \"{}\", \"analysis.whisperModel\": \"{}\", \
+                  \"analysis.whisperFlavor\": \"whisper-cpp\", \
+                  \"analysis.whisperTimeoutSecs\": {timeout}, \
+                  \"analysis.cacheDir\": \"{}\"}}",
+                slow.display(),
+                model_path,
+                dir.join("cache").display()
+            ),
+        )
+        .expect("settings");
+    };
+
+    // `analysis.whisperTimeoutSecs` from the settings file kills the CLI.
+    // The timeout leaves enough room for the shell to reach its first line
+    // (`printf` into the counter) before the process group is killed.
+    write_settings(&model.display().to_string(), 0.8);
+    let settings = editroom_settings::Settings::load_from(&settings_path);
+    let config = AnalysisConfig::from_settings(&settings);
+    assert!(config.whisper_timeout >= std::time::Duration::from_millis(500));
+    assert!(config.whisper_timeout <= std::time::Duration::from_millis(1000));
+    let provider = config.whisper_cli();
+    assert!(provider.available(), "{:?}", provider.status());
+    let started = std::time::Instant::now();
+    let outcome = TranscriptStore::new(dir.join("cache")).transcribe(
+        &provider,
+        &editroom_analysis::TranscriptRequest::new(&media),
+    );
+    assert!(outcome.is_failed(), "{outcome:?}");
+    let reason = outcome.reason().unwrap_or_default();
+    assert!(reason.contains("timed out"), "{reason}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "timeout must kill the child promptly"
+    );
+
+    // A missing model path in the settings file makes the provider
+    // unavailable with the path in the reason (never starts the CLI).
+    let missing = dir.join("missing.bin");
+    write_settings(&missing.display().to_string(), 0.8);
+    let settings = editroom_settings::Settings::load_from(&settings_path);
+    let config = AnalysisConfig::from_settings(&settings);
+    let cli = config.whisper_cli();
+    let status = cli.status();
+    assert!(!status.available);
+    let reason = status.reason.clone().unwrap_or_default();
+    assert!(reason.contains("model file not found"), "{reason}");
+    assert!(reason.contains("missing.bin"), "{reason}");
+    let outcome = TranscriptStore::new(dir.join("cache-2"))
+        .transcribe(&cli, &editroom_analysis::TranscriptRequest::new(&media));
+    assert!(outcome.is_unavailable(), "{outcome:?}");
+    assert_eq!(
+        call_count(&counter),
+        1,
+        "only the first run started the CLI"
+    );
+}
