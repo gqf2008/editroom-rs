@@ -14,7 +14,7 @@
 //! falling back to SRT then VTT when only subtitles were written.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -26,8 +26,8 @@ use crate::config::{
 use crate::error::{AnalysisError, Result};
 use crate::provider::{Provider, ProviderStatus, TranscriptRequest};
 use crate::tags::{
-    CommandOutput, contains_placeholder, executable_name, expand_placeholders, is_executable,
-    path_dirs, run_command, run_command_status, tail_of,
+    CommandOutput, WHISPER_PLACEHOLDERS, contains_placeholder, executable_name,
+    expand_placeholders, is_executable, path_dirs, run_command, run_command_status, tail_of,
 };
 
 pub use crate::config::WHISPER_ENV_VARS;
@@ -224,7 +224,11 @@ impl WhisperCli {
         // list with a placeholder is a complete template (legacy
         // EDITROOM_WHISPER_ARGS) that replaces it.
         let (template, extra): (Vec<String>, Vec<String>) = match &self.config.args {
-            Some(args) if args.iter().any(|arg| contains_placeholder(arg)) => {
+            Some(args)
+                if args
+                    .iter()
+                    .any(|arg| contains_placeholder(arg, WHISPER_PLACEHOLDERS)) =>
+            {
                 (args.clone(), Vec::new())
             }
             Some(args) => (preset, args.clone()),
@@ -396,7 +400,9 @@ impl Provider for WhisperCli {
                 request.asset_path.display()
             )));
         }
-        let work_dir = default_cache_dir().join("work").join(unique_stamp());
+        let work_root = default_cache_dir().join("work");
+        cleanup_stale_work(&work_root);
+        let work_dir = work_root.join(unique_stamp());
         create_private_dir(&work_dir)
             .map_err(|error| AnalysisError::Io(format!("{}: {error}", work_dir.display())))?;
         let _guard = WorkDirGuard(work_dir.clone());
@@ -444,6 +450,92 @@ impl Drop for WorkDirGuard {
 const WHISPER_CPP_AUDIO_EXTENSIONS: &[&str] = &["wav", "flac", "mp3", "ogg"];
 /// Sample rate of the WAV extracted for whisper.cpp (its native rate).
 const EXTRACT_SAMPLE_RATE: u32 = 16_000;
+/// Longest source duration the whisper.cpp WAV extraction accepts (4 hours).
+/// Extraction decodes the whole audio into memory and writes a 16-bit WAV;
+/// longer inputs are rejected with a clear error instead of risking memory
+/// exhaustion.
+const MAX_EXTRACT_SECONDS: f64 = 4.0 * 3600.0;
+/// Work directories older than this are removed when a transcription starts
+/// (a run killed before its guard could clean up leaves one behind).
+const WORK_DIR_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Refuses a source longer than [`MAX_EXTRACT_SECONDS`], saying why.
+fn check_extract_duration(asset_path: &Path, duration: Duration) -> Result<()> {
+    let seconds = duration.as_secs_f64();
+    if seconds > MAX_EXTRACT_SECONDS {
+        let message = format!(
+            "{} is {:.0} s long; whisper.cpp audio extraction is limited to {:.0} minutes (convert the audio to a single file and transcribe that instead)",
+            asset_path.display(),
+            seconds,
+            MAX_EXTRACT_SECONDS / 60.0
+        );
+        eprintln!("editroom-analysis: {message}");
+        return Err(AnalysisError::InvalidInput(message));
+    }
+    Ok(())
+}
+
+/// Removes work directories under `work_root` older than [`WORK_DIR_MAX_AGE`].
+/// The age comes from the `<pid>-<nanos>-<counter>` name (`cache::unique_stamp`)
+/// when it matches, else from the directory's modification time. Errors are
+/// reported on stderr and never fail a transcription.
+fn cleanup_stale_work(work_root: &Path) {
+    let Ok(entries) = std::fs::read_dir(work_root) else {
+        return;
+    };
+    let now_nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|delta| delta.as_nanos())
+        .unwrap_or(0);
+    let max_age_nanos = WORK_DIR_MAX_AGE.as_nanos();
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_dir() {
+            continue;
+        }
+        let created_nanos = entry
+            .file_name()
+            .to_str()
+            .and_then(stamp_nanos)
+            .unwrap_or_else(|| {
+                metadata
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|delta| delta.as_nanos())
+                    .unwrap_or(now_nanos)
+            });
+        if now_nanos.saturating_sub(created_nanos) > max_age_nanos {
+            match std::fs::remove_dir_all(&path) {
+                Ok(()) => removed += 1,
+                Err(error) => eprintln!(
+                    "editroom-analysis: could not remove stale work directory {}: {error}",
+                    path.display()
+                ),
+            }
+        }
+    }
+    if removed > 0 {
+        eprintln!(
+            "editroom-analysis: removed {removed} stale whisper work dir(s) from {}",
+            work_root.display()
+        );
+    }
+}
+
+/// The nanosecond timestamp in a `unique_stamp` directory name
+/// (`<pid>-<nanos>-<counter>`).
+fn stamp_nanos(name: &str) -> Option<u128> {
+    let mut parts = name.split('-');
+    let _pid = parts.next()?;
+    let nanos = parts.next()?.parse::<u128>().ok()?;
+    parts.next()?;
+    parts.next().is_none().then_some(nanos)
+}
 
 fn is_whisper_cpp_audio(path: &Path) -> bool {
     path.extension()
@@ -468,8 +560,16 @@ fn extract_audio_input(asset_path: &Path, work_dir: &Path) -> Result<PathBuf> {
             asset_path.display()
         )));
     }
+    if info.duration.is_zero() {
+        eprintln!(
+            "editroom-analysis: {} reports no duration; extracting at most {:.0} s of audio",
+            asset_path.display(),
+            MAX_EXTRACT_SECONDS
+        );
+    }
+    check_extract_duration(asset_path, info.duration)?;
     let to = if info.duration.is_zero() {
-        Duration::from_secs(24 * 60 * 60)
+        Duration::from_secs_f64(MAX_EXTRACT_SECONDS)
     } else {
         info.duration + Duration::from_millis(250)
     };
@@ -482,6 +582,16 @@ fn extract_audio_input(asset_path: &Path, work_dir: &Path) -> Result<PathBuf> {
         })?;
     let channels = usize::from(pcm.channels.max(1));
     let frames = pcm.samples.len() / channels;
+    let limit_frames = (MAX_EXTRACT_SECONDS * f64::from(EXTRACT_SAMPLE_RATE)) as usize;
+    if frames > limit_frames {
+        let message = format!(
+            "{} extracted {frames} frames; whisper.cpp audio extraction is limited to {:.0} minutes",
+            asset_path.display(),
+            MAX_EXTRACT_SECONDS / 60.0
+        );
+        eprintln!("editroom-analysis: {message}");
+        return Err(AnalysisError::InvalidInput(message));
+    }
     let lead = (pcm.start.as_secs_f64() * f64::from(EXTRACT_SAMPLE_RATE))
         .round()
         .max(0.0) as usize;
@@ -608,7 +718,7 @@ fn compute_version(config: &WhisperCliConfig, resolved: Option<&Resolved>) -> St
         config.language.as_deref().unwrap_or("auto"),
         config.word_timestamps
     ));
-    format!("whisper-cli/v2/{:016x}", fnv1a64(input.as_bytes()))
+    format!("whisper-cli/v3/{:016x}", fnv1a64(input.as_bytes()))
 }
 
 fn file_identity(path: &Path) -> String {
@@ -886,6 +996,21 @@ fn words_from_token_values(tokens: &[Value], seg_start: f64, seg_end: f64) -> Op
         if trimmed.is_empty() {
             continue;
         }
+        // A punctuation-only token joins the word before it (whisper.cpp
+        // can emit ASCII "," as its own token between CJK tokens); current
+        // is usually None after a CJK token, so the previous Word in the
+        // list is extended too. No punctuation-only Word is produced.
+        if !trimmed.chars().any(char::is_alphanumeric) {
+            let end = round_time(token.end.clamp(seg_lo, seg_hi));
+            if let Some(word) = current.as_mut() {
+                word.text.push_str(&trimmed);
+                word.end = word.end.max(end);
+            } else if let Some(last) = words.last_mut() {
+                last.text.push_str(&trimmed);
+                last.end = last.end.max(end);
+            }
+            continue;
+        }
         // Chinese/Japanese tokens carry no leading spaces: each CJK
         // ideograph/kana becomes its own word (time split inside the token
         // proportionally), otherwise the whole sentence would collapse into
@@ -939,10 +1064,6 @@ fn words_from_token_values(tokens: &[Value], seg_start: f64, seg_end: f64) -> Op
                 if let (Some(prev), Some(next)) = (word.confidence, token.confidence) {
                     word.confidence = Some((prev + next) / 2.0);
                 }
-            }
-            Some(word) if !trimmed.chars().any(char::is_alphanumeric) => {
-                word.text.push_str(&trimmed);
-                word.end = word.end.max(token.end);
             }
             _ => {
                 if let Some(word) = current.take() {
@@ -1451,6 +1572,94 @@ mod tests {
         assert!((hits[0].start - 0.6).abs() < 1e-6, "{:?}", hits[0]);
         assert!(transcript.snippet("天气", false).is_some());
         assert!(!transcript.occurrences("天气").is_empty());
+    }
+
+    #[test]
+    fn ascii_punctuation_tokens_join_the_previous_word_and_keep_phrases_searchable() {
+        // The real whisper.cpp Chinese token stream: the comma is its own
+        // token with no leading space and no CJK character.
+        let json = r#"{
+            "result": {"language": "zh"},
+            "transcription": [
+                {
+                    "offsets": {"from": 0, "to": 1200},
+                    "text": "很好,我们",
+                    "tokens": [
+                        {"text": "很好", "offsets": {"from": 0, "to": 600}, "p": 0.9},
+                        {"text": ",", "offsets": {"from": 600, "to": 700}, "p": 0.9},
+                        {"text": "我们", "offsets": {"from": 700, "to": 1200}, "p": 0.9}
+                    ]
+                }
+            ]
+        }"#;
+        let transcript = parse_whisper_json(json).expect("parse");
+        let words: Vec<&str> = transcript.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, vec!["很", "好,", "我", "们"], "{words:?}");
+        assert!(
+            transcript
+                .words
+                .iter()
+                .all(|word| word.text.chars().any(char::is_alphanumeric)),
+            "no punctuation-only word: {words:?}"
+        );
+        assert_eq!(transcript.text(), "很好,我们");
+        // The merged punctuation token extends the previous word's end.
+        assert!(
+            (transcript.words[1].end - 0.7).abs() < 1e-6,
+            "{:?}",
+            transcript.words[1]
+        );
+        // Phrases across the comma match (`tokens()` drops the punctuation).
+        assert!(transcript.says("很好我们", false));
+        assert!(transcript.says("好我", false));
+        let hits = crate::transcript::search_transcript(&transcript, "很好我们", None, false);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!(hits[0].context.contains("很好,我们") || hits[0].context.contains("好,"));
+        assert_eq!(transcript.occurrences("好我").len(), 1);
+        assert!(transcript.snippet("很好我们", false).is_some());
+    }
+
+    #[test]
+    fn stale_work_directories_are_removed_and_fresh_ones_kept() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-cleanup"))
+            .join("editroom-analysis-tests")
+            .join(format!("cleanup-{}", crate::cache::unique_stamp()));
+        let root = base.join("work");
+        std::fs::create_dir_all(&root).expect("work root");
+        let now_nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|delta| delta.as_nanos())
+            .unwrap_or(0);
+        let old = root.join(format!("1-{}-0", now_nanos - 25 * 3600 * 1_000_000_000));
+        let fresh = root.join(crate::cache::unique_stamp());
+        std::fs::create_dir_all(&old).expect("old dir");
+        std::fs::create_dir_all(&fresh).expect("fresh dir");
+        std::fs::write(old.join("audio.wav"), b"leftover").expect("leftover file");
+        std::fs::write(root.join("not-a-dir"), b"x").expect("file");
+        cleanup_stale_work(&root);
+        assert!(!old.exists(), "stale work dir must be removed");
+        assert!(fresh.exists(), "fresh work dir must be kept");
+        assert!(root.join("not-a-dir").exists(), "files are left alone");
+        cleanup_stale_work(&root.join("does-not-exist"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn extraction_duration_limit_is_reported_clearly() {
+        let path = Path::new("/media/long.mov");
+        assert!(check_extract_duration(path, Duration::from_secs(3600)).is_ok());
+        let error =
+            check_extract_duration(path, Duration::from_secs_f64(MAX_EXTRACT_SECONDS + 1.0))
+                .expect_err("over the limit");
+        match error {
+            AnalysisError::InvalidInput(message) => {
+                assert!(message.contains("limited to 240 minutes"), "{message}");
+                assert!(message.contains("/media/long.mov"), "{message}");
+            }
+            other => panic!("expected InvalidInput, got {other:?}"),
+        }
     }
 
     #[test]

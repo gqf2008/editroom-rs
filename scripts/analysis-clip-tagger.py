@@ -17,8 +17,10 @@ files (tokenizer.json, preprocessor_config.json, onnx/model_quantized.onnx):
 
 Requires onnxruntime, tokenizers, numpy and Pillow, and `ffmpeg`/`ffprobe` on
 PATH (or via --ffmpeg / --ffprobe). The exit code is non-zero with a one-line
-reason on stderr when the model, a runtime module or a frame is missing, so
-the provider reports it as a `Provider` error instead of silently guessing.
+reason on stderr when the model, a runtime module, ffprobe or frame
+extraction fails, so the provider reports it as a `Provider` error instead of
+silently guessing. Only a file that ffprobe confirms has no video stream
+(audio-only) prints `{"tags": []}` and exits 0.
 """
 
 import argparse
@@ -160,71 +162,114 @@ def sample_times(duration, times_text, frames):
     return []
 
 
-def has_video_stream(path, ffprobe):
-    result = subprocess.run(
-        [
-            ffprobe,
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "stream=index",
-            "-of",
-            "csv=p=0",
-            path,
-        ],
-        capture_output=True,
-        text=True,
-    )
-    return result.returncode == 0 and bool(result.stdout.strip())
+def video_stream_present(path, ffprobe):
+    """True when ffprobe finds a video stream; raises when ffprobe fails."""
+    try:
+        result = subprocess.run(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=index",
+                "-of",
+                "csv=p=0",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+        )
+    except OSError as error:
+        raise RuntimeError(
+            f"ffprobe could not be started ({ffprobe}): {error}"
+        ) from error
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(
+            f"ffprobe failed for {path} (exit {result.returncode}): "
+            f"{detail or 'no diagnostic output'}"
+        )
+    return bool(result.stdout.strip())
 
 
 def load_frames(args):
-    """Returns [(time, PIL.Image)] or [] for media without a video stream."""
-    from PIL import Image
+    """Returns [(time, PIL.Image)]; [] only for a confirmed audio-only file.
 
+    Raises RuntimeError when ffprobe fails or when the file has a video
+    stream but no frame could be extracted; the caller turns that into a
+    non-zero exit with the reason on stderr.
+    """
     path = args.input
     if not os.path.isfile(path):
         raise FileNotFoundError(f"input file not found: {path}")
     extension = path.rsplit(".", 1)[-1].lower() if "." in path else ""
     if extension in IMAGE_EXTENSIONS:
+        from PIL import Image
+
         return [(0.0, Image.open(path))]
-    if not has_video_stream(path, args.ffprobe):
+    if not video_stream_present(path, args.ffprobe):
         return []
+    from PIL import Image
+
     times = sample_times(args.duration, args.times, args.frames)
     if not times:
         times = [0.0]
     frames = []
+    failures = []
     for time in times:
-        result = subprocess.run(
-            [
-                args.ffmpeg,
-                "-v",
-                "error",
-                "-ss",
-                f"{time:.3f}",
-                "-i",
-                path,
-                "-frames:v",
-                "1",
-                "-f",
-                "image2pipe",
-                "-vcodec",
-                "png",
-                "-",
-            ],
-            capture_output=True,
-        )
+        try:
+            result = subprocess.run(
+                [
+                    args.ffmpeg,
+                    "-v",
+                    "error",
+                    "-ss",
+                    f"{time:.3f}",
+                    "-i",
+                    path,
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "-",
+                ],
+                capture_output=True,
+            )
+        except OSError as error:
+            failures.append(f"{time:.2f}s: ffmpeg could not be started: {error}")
+            continue
         if result.returncode != 0 or not result.stdout:
-            log(f"no frame at {time:.2f}s in {path}: {result.stderr.decode('utf-8', 'replace').strip()}")
+            detail = result.stderr.decode("utf-8", "replace").strip()
+            failures.append(f"{time:.2f}s: {detail or f'exit {result.returncode}'}")
             continue
         frames.append((time, Image.open(io.BytesIO(result.stdout))))
+    if not frames:
+        detail = "; ".join(failures) if failures else "no sample times"
+        raise RuntimeError(f"no frame could be extracted from {path}: {detail}")
+    for failure in failures:
+        log(f"skipped a frame at {failure}")
     return frames
 
 
 def main():
     args = parse_args()
+    # Probe the media first: audio-only files need no model at all, while
+    # ffprobe failures and unreadable video fail loudly before any model work.
+    try:
+        frames = load_frames(args)
+    except Exception as error:  # noqa: BLE001 - reported as a provider error
+        log(str(error))
+        return 1
+    if not frames:
+        # Confirmed audio-only (ffprobe found no video stream): nothing visual.
+        json.dump({"tags": []}, sys.stdout)
+        sys.stdout.write("\n")
+        return 0
+
     model_dir = args.model_dir
     model_path = os.path.join(model_dir, "onnx", "model_quantized.onnx")
     tokenizer_path = os.path.join(model_dir, "tokenizer.json")
@@ -241,17 +286,6 @@ def main():
     except ImportError as error:
         log(f"missing Python runtime module: {error} (needs onnxruntime, tokenizers, numpy, Pillow)")
         return 2
-
-    try:
-        frames = load_frames(args)
-    except Exception as error:  # noqa: BLE001 - reported as a provider error
-        log(str(error))
-        return 1
-    if not frames:
-        # Audio-only or a video without a picture: there is nothing visual to tag.
-        json.dump({"tags": []}, sys.stdout)
-        sys.stdout.write("\n")
-        return 0
 
     try:
         tokenizer = Tokenizer.from_file(tokenizer_path)

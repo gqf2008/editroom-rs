@@ -381,6 +381,30 @@ fn extra_args_without_placeholders_append_to_the_defaults() {
     assert!(recorded.contains("--duration 2.000"), "{recorded}");
     assert!(recorded.contains("--frames 1"), "{recorded}");
 
+    // `{model}` is not a tagger placeholder: a taggerArgs list containing it
+    // must keep the default template and append the extra arguments instead
+    // of replacing the template.
+    let counter_model = dir.join("tagger-calls-model.txt");
+    let program_model = fake_tagger(&dir, &counter_model);
+    let mut config = AnalysisConfig::default();
+    config.tagger_cmd = Some(program_model);
+    config.tagger_args = Some(vec!["--model".to_owned(), "{model}".to_owned()]);
+    let tagger = ExternalCmdTagger::from_config_in(&config, &[]);
+    assert!(tagger.available(), "{:?}", tagger.status());
+    let _ = TagStore::new(dir.join("cache-tags-model"))
+        .tag(&tagger, &TagRequest::new(&media).duration(2.0).frames(1))
+        .value()
+        .cloned()
+        .expect("tags");
+    let recorded = std::fs::read_to_string(&counter_model).expect("tagger calls");
+    assert!(
+        recorded
+            .trim()
+            .starts_with(&format!("--input {}", media.display())),
+        "{recorded}"
+    );
+    assert!(recorded.trim().ends_with("--model {model}"), "{recorded}");
+
     // Whisper: `analysis.whisperArgs` without a placeholder keeps the preset
     // (`-m`, `-f`, `-of`, `-ojf`) and appends the extra flags after it.
     let whisper_counter = dir.join("whisper-calls.txt");

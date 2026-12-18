@@ -8,15 +8,19 @@
 //! [`SETTINGS_TAGGER_ENABLED`]) and default to `true`; no environment
 //! variable can turn a provider on or off.
 //!
-//! Path and command values (the whisper binary, model, argument template,
-//! the tagger command / arguments / URL) are read **settings file first**
-//! (`analysis.*` keys, hot-reloaded) and fall back to `EDITROOM_*`
-//! environment variables only when the setting is absent. The settings
-//! store itself is being built in `crates/editroom-settings`; until it is
-//! available [`AnalysisConfig::load`] resolves to the environment fallback
-//! and nothing else, which keeps a single loader to switch over.
+//! Path and command values (the whisper binary, model, extra arguments,
+//! language, timeout, the tagger command / arguments / URL and the cache
+//! directory) are read **from the settings file first** (`analysis.*` keys via
+//! [`AnalysisConfig::from_settings`], hot-reloaded). The older `EDITROOM_*`
+//! environment variables (`EDITROOM_WHISPER_BIN`, `EDITROOM_WHISPER_MODEL`,
+//! `EDITROOM_WHISPER_FLAVOR`, `EDITROOM_WHISPER_LANGUAGE`,
+//! `EDITROOM_WHISPER_TIMEOUT_SECS`, `EDITROOM_WHISPER_ARGS`,
+//! `EDITROOM_TAGGER_CMD`, `EDITROOM_TAGGER_ARGS`, `EDITROOM_TAGGER_URL`,
+//! `EDITROOM_ANALYSIS_CACHE`) are kept only as a compatibility fallback for
+//! those path/command values when the corresponding settings key is absent
+//! from the file; they cannot turn a provider on or off.
 //!
-//! Call sites never read the environment themselves: [`crate::whisper_cli::WhisperCli::discover`]
+//! Call sites do not read the environment themselves: [`crate::whisper_cli::WhisperCli::discover`]
 //! and [`crate::tags::ExternalCmdTagger::discover`] go through
 //! [`AnalysisConfig::load`], and code that already knows the values builds an
 //! [`AnalysisConfig`] and calls `from_config`.
@@ -42,15 +46,19 @@ pub const SETTINGS_WHISPER_LANGUAGE: &str = "analysis.whisperLanguage";
 pub const SETTINGS_WHISPER_TIMEOUT_SECS: &str = "analysis.whisperTimeoutSecs";
 /// Settings key: extra whisper arguments, whitespace-separated; arguments
 /// without a placeholder are appended after the flavour's preset, while a
-/// list containing `{input}`/`{model}`/... replaces the preset as a full
-/// template (fallback `EDITROOM_WHISPER_ARGS`).
+/// list containing `{input}`, `{model}`, `{language}`, `{output_dir}` or
+/// `{output_base}` replaces the preset as a full template (fallback
+/// `EDITROOM_WHISPER_ARGS`).
 pub const SETTINGS_WHISPER_ARGS: &str = "analysis.whisperArgs";
 /// Settings key: whether content tagging may run (bool, default `true`).
 /// Settings file only — there is deliberately no environment variable.
 pub const SETTINGS_TAGGER_ENABLED: &str = "analysis.taggerEnabled";
 /// Settings key: the local tagger program (fallback `EDITROOM_TAGGER_CMD`).
 pub const SETTINGS_TAGGER_CMD: &str = "analysis.taggerCmd";
-/// Settings key: the tagger argument template (fallback `EDITROOM_TAGGER_ARGS`).
+/// Settings key: extra tagger arguments, whitespace-separated; arguments
+/// without a placeholder are appended after [`DEFAULT_TAGGER_ARGS`], while a
+/// list containing `{input}`, `{duration}`, `{times}` or `{frames}` replaces
+/// the default template (fallback `EDITROOM_TAGGER_ARGS`).
 pub const SETTINGS_TAGGER_ARGS: &str = "analysis.taggerArgs";
 /// Settings key: the local loopback tagger endpoint (fallback `EDITROOM_TAGGER_URL`).
 pub const SETTINGS_TAGGER_URL: &str = "analysis.taggerUrl";
@@ -112,7 +120,8 @@ pub struct AnalysisConfig {
     pub whisper_flavor: Option<CliFlavor>,
     /// Extra whisper CLI arguments (see [`SETTINGS_WHISPER_ARGS`]): appended
     /// after the flavour's preset, or a full template when any token
-    /// contains a placeholder.
+    /// contains a whisper placeholder (`{input}`, `{model}`, `{language}`,
+    /// `{output_dir}`, `{output_base}`).
     pub whisper_args: Option<Vec<String>>,
     /// Default language code; `None` lets the provider auto-detect.
     pub whisper_language: Option<String>,
@@ -124,7 +133,9 @@ pub struct AnalysisConfig {
     /// The local tagger program (a command-line wrapper script).
     pub tagger_cmd: Option<PathBuf>,
     /// The tagger argument template (default [`DEFAULT_TAGGER_ARGS`]) or
-    /// extra arguments appended to it when a token has no placeholder.
+    /// extra arguments appended to it; a token with a tagger placeholder
+    /// (`{input}`, `{duration}`, `{times}`, `{frames}`) makes the whole list
+    /// a template.
     pub tagger_args: Option<Vec<String>>,
     /// A local loopback HTTP tagger endpoint; used when no command is set.
     pub tagger_url: Option<String>,

@@ -115,8 +115,9 @@ impl Transcript {
         self.words.is_empty()
     }
 
-    /// The whole text: words joined by spaces, or the segments when a
-    /// transcript only carries segment-level timing.
+    /// The whole text: words joined by spaces (no space between CJK
+    /// neighbours / punctuation), or the segments when a transcript only
+    /// carries segment-level timing.
     pub fn text(&self) -> String {
         if !self.words.is_empty() {
             join_words(self.words.iter().map(|word| word.text.as_str()))
@@ -466,9 +467,6 @@ pub(crate) fn parse_timestamp(text: &str) -> Option<f64> {
     Some(hours * 3600.0 + minutes * 60.0 + seconds)
 }
 
-/// Makes a transcript self-consistent after parsing: fills words from the
-/// segments when the provider only gave segment timing, and fills segments
-/// from the words when it only gave words.
 /// Whether `ch` is written without spaces between words: CJK ideographs,
 /// kana and fullwidth/CJK punctuation. Hangul is deliberately excluded
 /// because Korean separates words with spaces.
@@ -495,58 +493,80 @@ fn is_cjk_letter(ch: char) -> bool {
 /// Splits text into display words: whitespace-separated Latin words stay
 /// whole, each CJK ideograph/kana becomes its own unit (Chinese and
 /// Japanese do not use spaces), and punctuation attaches to the word before
-/// it. Used by [`split_words`] and by the whisper token parser.
+/// it (leading punctuation attaches to the next word instead). A unit always
+/// holds at least one alphanumeric character, so no pure-punctuation Word is
+/// produced. Used by [`split_words`] and by the whisper token parser.
 pub(crate) fn word_units(text: &str) -> Vec<String> {
     let mut units: Vec<String> = Vec::new();
     let mut current = String::new();
-    fn flush(units: &mut Vec<String>, current: &mut String) {
+    // Punctuation that arrived before any word starts the next word.
+    let mut pending = String::new();
+    fn flush(units: &mut Vec<String>, current: &mut String, pending: &mut String) {
         if !current.is_empty() {
-            units.push(std::mem::take(current));
+            let mut unit = std::mem::take(pending);
+            unit.push_str(current);
+            current.clear();
+            units.push(unit);
         }
     }
     for ch in text.chars() {
         if ch.is_whitespace() {
-            flush(&mut units, &mut current);
+            flush(&mut units, &mut current, &mut pending);
         } else if is_cjk_letter(ch) {
-            flush(&mut units, &mut current);
-            units.push(ch.to_string());
+            flush(&mut units, &mut current, &mut pending);
+            let mut unit = std::mem::take(&mut pending);
+            unit.push(ch);
+            units.push(unit);
         } else if is_cjk_char(ch) || !(ch.is_alphanumeric() || ch == '\'') {
-            // CJK punctuation and Latin punctuation attach to the current
-            // word, else to the unit before it.
+            // CJK punctuation and ASCII punctuation attach to the current
+            // word, else to the unit before it, else wait for the next word.
             if !current.is_empty() {
                 current.push(ch);
             } else if let Some(last) = units.last_mut() {
                 last.push(ch);
-            } else if ch.is_alphanumeric() {
-                current.push(ch);
             } else {
-                units.push(ch.to_string());
+                pending.push(ch);
             }
         } else {
             current.push(ch);
         }
     }
-    flush(&mut units, &mut current);
+    flush(&mut units, &mut current, &mut pending);
+    if !pending.is_empty()
+        && let Some(last) = units.last_mut()
+    {
+        last.push_str(&pending);
+    }
     units
 }
 
-/// Joins word texts back into a sentence: no space between two CJK
-/// neighbours (including CJK punctuation), a space everywhere else.
+/// Characters that sit next to each other without a space in displayed text:
+/// CJK characters, CJK/fullwidth punctuation and ASCII punctuation (whisper
+/// emits ASCII `,`/`.` for Chinese, and "很好,我们" must not gain spaces).
+fn joins_without_space(ch: char) -> bool {
+    is_cjk_char(ch) || ch.is_ascii_punctuation()
+}
+
+/// Joins word texts back into a sentence: no space between CJK neighbours
+/// (including punctuation around them), a space everywhere else.
 pub(crate) fn join_words<'a>(words: impl IntoIterator<Item = &'a str>) -> String {
     let mut out = String::new();
-    let mut previous_cjk = false;
+    let mut previous_joined = false;
     for text in words {
-        let starts_cjk = text.chars().next().is_some_and(is_cjk_char);
-        let ends_cjk = text.chars().last().is_some_and(is_cjk_char);
-        if !out.is_empty() && !(previous_cjk && starts_cjk) {
+        let starts_joined = text.chars().next().is_some_and(joins_without_space);
+        let ends_joined = text.chars().last().is_some_and(joins_without_space);
+        if !out.is_empty() && !(previous_joined && starts_joined) {
             out.push(' ');
         }
         out.push_str(text);
-        previous_cjk = ends_cjk;
+        previous_joined = ends_joined;
     }
     out
 }
 
+/// Makes a transcript self-consistent after parsing: fills words from the
+/// segments when the provider only gave segment timing, and fills segments
+/// from the words when it only gave words.
 pub(crate) fn normalize_transcript(transcript: &mut Transcript) {
     transcript.words.sort_by(|a, b| {
         a.start
@@ -618,6 +638,29 @@ mod tests {
     }
 
     #[test]
+    fn ascii_punctuation_in_cjk_segments_keeps_text_tight_and_searchable() {
+        let words = split_words("很好,我们", 0.0, 1.2);
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, vec!["很", "好,", "我", "们"], "{texts:?}");
+        let transcript = Transcript {
+            language: "zh".into(),
+            provider: "test".into(),
+            provider_version: "1".into(),
+            words,
+            segments: Vec::new(),
+        };
+        assert_eq!(transcript.text(), "很好,我们");
+        assert!(transcript.says("很好我们", false));
+        assert_eq!(
+            search_transcript(&transcript, "很好我们", None, false).len(),
+            1
+        );
+        // Leading punctuation attaches to the next word, not a bare word.
+        assert_eq!(word_units(",你好"), vec![",你", "好"]);
+        assert_eq!(join_words([",", "你", "好"]), ",你好");
+    }
+
+    #[test]
     fn cjk_is_tokenised_per_character_and_joined_without_spaces() {
         assert_eq!(
             tokens("今天天气很好，hello world 2026"),
@@ -633,6 +676,11 @@ mod tests {
             join_words(["今", "天", "好，", "hello", "world"]),
             "今天好， hello world"
         );
+        // ASCII punctuation between CJK neighbours joins without spaces too.
+        assert_eq!(join_words(["很", "好", ",", "我", "们"]), "很好,我们");
+        // Leading/trailing punctuation never produces a punctuation-only unit.
+        assert_eq!(word_units(",你好。"), vec![",你", "好。"]);
+        assert!(word_units("...").is_empty());
     }
 
     #[test]

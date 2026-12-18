@@ -174,7 +174,9 @@ pub use store::
 pub use tags::
 pub use transcript::
 pub use whisper_cli::
-pub(crate) fn contains_placeholder(token: &str) -> bool
+pub(crate) const TAGGER_PLACEHOLDERS: &[&str]
+pub(crate) const WHISPER_PLACEHOLDERS: &[&str]
+pub(crate) fn contains_placeholder(token: &str, names: &[&str]) -> bool
 pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()>
 pub(crate) fn disabled_reason(switch: &str) -> String
 pub(crate) fn executable_name(name: &str) -> String
