@@ -22,8 +22,8 @@ mod view_model;
 mod widgets;
 
 use gpui::{
-    actions, App, AppContext as _, Bounds, Menu, MenuItem, TaskExt as _, TitlebarOptions,
-    WindowBounds, WindowOptions, px, size,
+    App, AppContext as _, Bounds, Menu, MenuItem, TaskExt as _, TitlebarOptions, WindowBounds,
+    WindowOptions, actions, px, size,
 };
 use gpui_platform::application;
 

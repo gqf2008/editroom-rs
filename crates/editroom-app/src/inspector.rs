@@ -54,7 +54,11 @@ fn header(state: &InspectorState, empty: bool) -> gpui::Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(crate::icons::icon(header_glyph(state, empty), 15.0, rgb(theme::DARK.text_dim))),
+                .child(crate::icons::icon(
+                    header_glyph(state, empty),
+                    15.0,
+                    rgb(theme::DARK.text_dim),
+                )),
         )
         .child(
             div()

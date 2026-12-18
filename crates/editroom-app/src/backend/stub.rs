@@ -78,6 +78,7 @@ struct StubClip {
     selected: bool,
     source: Option<u64>,
     title_text: Option<&'static str>,
+    transition: Option<f32>,
 }
 
 /// The mock's cut: V2 The Coast 8–18, V1 Golden hour 0–8, Ridge walk 8–29
@@ -96,6 +97,7 @@ const CLIPS: [StubClip; 6] = [
         selected: false,
         source: None,
         title_text: Some("The Coast"),
+        transition: None,
     },
     StubClip {
         id: 12,
@@ -109,6 +111,7 @@ const CLIPS: [StubClip; 6] = [
         selected: false,
         source: Some(2),
         title_text: None,
+        transition: None,
     },
     StubClip {
         id: 13,
@@ -122,6 +125,7 @@ const CLIPS: [StubClip; 6] = [
         selected: true,
         source: Some(1),
         title_text: None,
+        transition: Some(1.2),
     },
     StubClip {
         id: 14,
@@ -135,6 +139,7 @@ const CLIPS: [StubClip; 6] = [
         selected: false,
         source: Some(3),
         title_text: None,
+        transition: None,
     },
     StubClip {
         id: 15,
@@ -148,6 +153,7 @@ const CLIPS: [StubClip; 6] = [
         selected: false,
         source: Some(3),
         title_text: None,
+        transition: None,
     },
     StubClip {
         id: 16,
@@ -161,6 +167,7 @@ const CLIPS: [StubClip; 6] = [
         selected: false,
         source: Some(4),
         title_text: None,
+        transition: None,
     },
 ];
 
@@ -280,10 +287,9 @@ impl StubBackend {
                             None,
                         )
                     }
-                    ClipKind::Video => (
-                        None,
-                        c.source.and_then(images::film_tiles).map(Into::into),
-                    ),
+                    ClipKind::Video => {
+                        (None, c.source.and_then(images::film_tiles).map(Into::into))
+                    }
                     ClipKind::Text => (None, None),
                 };
                 ClipView {
@@ -295,6 +301,7 @@ impl StubBackend {
                     start: c.start,
                     duration: c.duration,
                     speed_percent: c.speed_percent,
+                    transition_in: c.transition,
                     selected: c.selected,
                     linked: None,
                     source: c.source,

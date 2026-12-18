@@ -110,6 +110,9 @@ pub struct ClipView {
     pub duration: Seconds,
     /// Speed shown in the label ("· 200%"); None means 100%.
     pub speed_percent: Option<u32>,
+    /// A crossfade into this clip, in seconds; the lanes draw the hatched
+    /// block over the cut (mock `.xfade`, TimelineCanvas's transition span).
+    pub transition_in: Option<f32>,
     pub selected: bool,
     /// The linked clip (a video and its own sound).
     pub linked: Option<ClipId>,

@@ -129,6 +129,67 @@ pub fn paint_lanes(
         draw_clip(clip, bounds, content, window, cx);
     }
 
+    // Crossfades: the hatched block over the cut (drawn after both clips,
+    // like the original's transition pass).
+    for clip in &content.timeline.clips {
+        let Some(fade) = clip.transition_in else {
+            continue;
+        };
+        let y = top + content.layout.track_top(clip.track) - content.scroll_y + 3.0;
+        let h = content.layout.row_height - 6.0;
+        let cut = left + content.map.x(clip.start);
+        let x0 = left + content.map.x(clip.start - fade as f64);
+        let w = cut - x0;
+        if w < 2.0 || x0 > left + width || cut < left {
+            continue;
+        }
+        let radius = 4.0_f32.min(w / 2.0);
+        window.paint_quad(gpui::quad(
+            quad_bounds(x0, y, w, h),
+            corners(radius),
+            gpui::black().opacity(0.35),
+            gpui::Edges::default(),
+            gpui::transparent_black(),
+            gpui::BorderStyle::default(),
+        ));
+        // The hatch: 2pt diagonal strokes every 7pt, each clipped to the
+        // block (the original clips the hatch path).
+        let mut sx = x0 - h;
+        while sx < x0 + w {
+            // The stroke runs (sx, bottom) -> (sx + h, top); clip it to the
+            // block's x range, moving the endpoints up/down accordingly.
+            let (ax, ay) = (sx, y + h);
+            let (bx, by) = (sx + h, y);
+            let lo = ax.max(bx).min(x0).max(x0);
+            let _ = lo;
+            let seg_x0 = ax.max(x0);
+            let seg_x1 = bx.min(x0 + w);
+            if seg_x1 > seg_x0 {
+                // x moves linearly from ax..bx as y goes y+h..y.
+                let t0 = (seg_x0 - ax) / (bx - ax);
+                let t1 = (seg_x1 - ax) / (bx - ax);
+                let y0 = ay + (by - ay) * t0;
+                let y1 = ay + (by - ay) * t1;
+                widgets::paint_line(
+                    window,
+                    gpui::point(px(seg_x0), px(y0)),
+                    gpui::point(px(seg_x1), px(y1)),
+                    2.0,
+                    gpui::white().opacity(0.35),
+                );
+            }
+            sx += 7.0;
+        }
+        window.paint_quad(gpui::quad(
+            quad_bounds(x0, y, w, h),
+            corners(radius),
+            gpui::transparent_black(),
+            gpui::Edges::all(px(1.5)),
+            gpui::white().opacity(0.55),
+            gpui::BorderStyle::default(),
+        ));
+    }
+
     // The playhead's stem, over everything.
     let ph_x = left + content.map.x(content.playhead);
     crate::timeline::playhead::paint_line(window, px(ph_x), bounds.top(), bounds.bottom());
@@ -189,38 +250,38 @@ fn draw_clip(
     // block by only drawing tiles that intersect it.
     if c.kind == ClipKind::Video
         && let Some(tiles) = &c.film_tiles
-            && !tiles.is_empty()
+        && !tiles.is_empty()
     {
-            let tile_w = (row_h - 4.0) * 16.0 / 9.0;
-            let visible_left = left.max(x);
-            let visible_right = (left + canvas_width).min(x + r.2);
-            let first = (((visible_left - x) / tile_w).floor() as i32).max(0);
-            let mut k = first;
-            loop {
-                let tx = x + k as f32 * tile_w;
-                if tx >= visible_right {
-                    break;
-                }
-                if tx + tile_w >= visible_left {
-                    // A frame at its true shape with a 1pt gap between frames;
-                    // consecutive tiles cycle through the source's frames.
-                    let tile = &tiles[k.unsigned_abs() as usize % tiles.len()];
-                    let _ = window.paint_image(
-                        quad_bounds(tx, r.1, (tile_w - 1.0).max(1.0), r.3),
-                        quad_bounds(tx, r.1, (tile_w - 1.0).max(1.0), r.3),
-                        Corners::default(),
-                        tile.clone(),
-                        0,
-                        false,
-                    );
-                }
-                k += 1;
+        let tile_w = (row_h - 4.0) * 16.0 / 9.0;
+        let visible_left = left.max(x);
+        let visible_right = (left + canvas_width).min(x + r.2);
+        let first = (((visible_left - x) / tile_w).floor() as i32).max(0);
+        let mut k = first;
+        loop {
+            let tx = x + k as f32 * tile_w;
+            if tx >= visible_right {
+                break;
             }
-            // The shade under the label strip.
-            window.paint_quad(gpui::fill(
-                quad_bounds(r.0, r.1, r.2, 17.0),
-                gpui::black().opacity(0.45),
-            ));
+            if tx + tile_w >= visible_left {
+                // A frame at its true shape with a 1pt gap between frames;
+                // consecutive tiles cycle through the source's frames.
+                let tile = &tiles[k.unsigned_abs() as usize % tiles.len()];
+                let _ = window.paint_image(
+                    quad_bounds(tx, r.1, (tile_w - 1.0).max(1.0), r.3),
+                    quad_bounds(tx, r.1, (tile_w - 1.0).max(1.0), r.3),
+                    Corners::default(),
+                    tile.clone(),
+                    0,
+                    false,
+                );
+            }
+            k += 1;
+        }
+        // The shade under the label strip.
+        window.paint_quad(gpui::fill(
+            quad_bounds(r.0, r.1, r.2, 17.0),
+            gpui::black().opacity(0.45),
+        ));
     }
 
     // The mirrored waveform around the clip's centre line.

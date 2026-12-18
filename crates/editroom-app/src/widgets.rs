@@ -4,8 +4,8 @@
 //! the mock's sizes.
 
 use gpui::{
-    App, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString, TextAlign, Window,
-    div, prelude::*, px, relative,
+    App, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString, TextAlign, Window, div,
+    prelude::*, px, relative,
 };
 
 use crate::{icons::Icon, theme};
