@@ -8,15 +8,16 @@
 
 | 工作流 | 范围（crate/目录） | 状态 |
 | --- | --- | --- |
-| core-parity | editroom-project + editroom-editor：模型补全、编辑命令、调色/转场/变速/文本/音频参数、render IR、命令表对齐原版 | ◐ |
-| audio-parity | 新 editroom-audio + editroom-export + media 音频：EQ、淡入淡出、电平/限幅、LUFS 归一化、节拍、Voice Isolation 替代、导出响度/画幅 | ◐ |
-| video-render | 新 editroom-render：合成器（调色/LUT/转场/叠加/画中画/alpha/标题/定格/变速/reframe）+ 合成导出 | ◐ |
-| analysis-parity | 新 editroom-analysis：转写（whisper 兼容 CLI）、内容搜索（场景/物体，可选本地模型 + 降级）、格式矩阵、长工程压测 | ◐ |
-| mcp-parity | 新 editroom-mcp：本机 HTTP + stdio 桥 + 工具集，客户端脚本证据 | ◐ |
-| magic-parity | 新 editroom-magic：MagicPlan/规则规划器、预演/确认/应用、provider（本地可配端点 / 自带 key 远端，默认关 / Apple 仅 macOS feature-gate）、自然语言→编辑证据 | ◐ |
-| platform-parity | Linux（172 真机构建/测试/Xvfb）日志、Windows 配置检查文档、打包脚本（DMG/AppImage） | ◐ |
-| ui-parity（Wave 2） | editroom-app：检查器（调色/LUT/转场/变速/文本/EQ/响度/画幅）、导出面板选项、Magic、搜索/转写、MCP 状态、标签页/设置、时间线绘制 | ☐ |
-| e2e-parity（Wave 2） | 交互 E2E 脚本驱动（trim/split/undo/save/export/调色/转场）、播放质量指标、解锁会话真上屏 | ☐ |
+| core-parity | editroom-project + editroom-editor：模型补全、编辑命令、调色/转场/变速/文本/音频参数、render IR、命令表对齐原版 | ☑ 7aaa592（评审 R1 修复后合并） |
+| audio-parity | 新 editroom-audio + editroom-export + media 音频：EQ、淡入淡出、电平/限幅、LUFS 归一化、节拍、Voice Isolation 替代、导出响度/画幅 | ☑ c16651d（评审修复后合并） |
+| video-render | 新 editroom-render：合成器（调色/LUT/转场/叠加/画中画/alpha/标题/定格/变速/reframe）+ 合成导出 | ☑ e9b0b2b（评审修复后合并） |
+| analysis-parity | 新 editroom-analysis：转写（whisper 兼容 CLI）、内容搜索（场景/物体，可选本地模型 + 降级）、格式矩阵、长工程压测 | ☑ d817bb4（评审修复后合并） |
+| mcp-parity | 新 editroom-mcp：本机 HTTP + stdio 桥 + 工具集，客户端脚本证据 | ☑ 0a9ebc9（评审修复+core 适配后合并） |
+| magic-parity | 新 editroom-magic：MagicPlan/规则规划器、预演/确认/应用、provider（本地可配端点 / 自带 key 远端，默认关 / Apple 仅 macOS feature-gate）、自然语言→编辑证据 | ☑ 263d3ac（评审修复+typed 适配后合并） |
+| platform-parity | Linux（172 真机构建/测试/Xvfb）日志、Windows 配置检查文档、打包脚本（DMG/AppImage） | ☑ 908cf3d（Linux 被系统开发库阻塞，如实记录） |
+| ui-parity（Wave 2） | editroom-app：检查器（调色/LUT/转场/变速/文本/EQ/响度/画幅）、导出面板选项、Magic、搜索/转写、MCP 状态、标签页/设置、时间线绘制、E2E 脚本钩子 | ◐ 并行中 |
+| e2e-parity（Wave 2） | 交互 E2E 脚本驱动（trim/split/undo/save/export/调色/转场）、播放质量指标、解锁会话真上屏 | ◐ 由 ui-parity 内置钩子 + 待做指标/上屏 |
+| integration-parity（Wave 2） | editroom-editor 合成预览/合成导出、Magic/MCP 接通 core 新能力、render adapter | ◐ 并行中 |
 
 ## 1. 调色（原版 `Model/ColorGrade.swift`、`UI/InspectorView.swift`、SelfTest）
 - [ ] Exposure / Contrast / White Balance / Saturation / Temperature / Tint 参数模型 + 真实像素渲染
@@ -97,3 +98,15 @@
 | MetalFX 超分 | ⚠ | Lanczos/双三次 |
 | Sparkle 自更新 | ⚠ | 包装脚本/文档（不做在线更新） |
 | 安全书签 | ⚠ | 普通路径 + 最近文件 |
+
+## 11. 各工作流证据与门禁（合并记录）
+
+| 工作流 | 合并提交 | 证据目录 | 门禁 | 关键未验证/限制 |
+| --- | --- | --- | --- | --- |
+| core-parity | `7aaa592` | `docs/evidence/p2/core/` | GATES GREEN（b2ee3cf，10 项） | 未用原版 App 实测互读；像素渲染/导出在 render/audio 路 |
+| audio-parity | `c16651d` | `docs/evidence/p2/audio/` | GATES GREEN（602bfad，10 项） | 变速为 tape 重采样；Voice Isolation 为降噪替代；仅 macOS；AAC 过冲至 −1.0 dBFS |
+| video-render | `e9b0b2b` | `docs/evidence/p2/render/` | GATES GREEN（3ac7794，10 项） | HEVC alpha 本机不可用回退；无字体 shaping；HDR/Log 未移植；benchmark 受并行负载影响 |
+| analysis-parity | `d817bb4` | `docs/evidence/p2/analysis/` | GATES GREEN（638686e，10 项） | 无真实 whisper/CLIP 模型运行（假 CLI + loopback HTTP）；格式矩阵依赖本机 ffmpeg 编码器 |
+| mcp-parity | `0a9ebc9` | `docs/evidence/p2/mcp/` | GATES GREEN（10d08cf，10 项；合并后复跑 GREEN） | 仅 macOS；未接 GUI 进程（独立 headless Editor）；部分工具在 core 合并后已可用（待 integration 补） |
+| magic-parity | `263d3ac` | `docs/evidence/p2/magic/` | GATES GREEN（dc56528，10 项；合并后复跑 GREEN） | 远端 HTTPS 未调用真实收费服务；Apple 本地仅占位；AutoPlanner/Improver 基础版 |
+| platform-parity | `908cf3d` | `docs/evidence/p2/platform/`、`docs/PLATFORM.md` | GATES GREEN | Linux 缺系统开发库（apt 清单已列）；Windows 仅配置检查；DMG ad-hoc 未公证 |
