@@ -1,0 +1,13 @@
+gen   clip-a.mp4
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+gen   dillama-arrival.mp4
+gen   dillama-fence.mp4
+gen   dillama-jump.mp4
+gen   dillama-night.mp4
+gen   bbb-butterfly.mp4
+gen   sintel-snow.mp4
+gen   sintel-sunset.mp4
+done: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis-parity/.media

@@ -82,7 +82,7 @@
 - `TranscriptStore::transcribe(provider, request) -> TranscribeResult`：先查 `available`（false → `Unavailable`），
   再查缓存，再调用 provider 并在成功时写回（写缓存失败只打印 stderr，不丢结果）。
 
-### 1.5 假 CLI 端到端测试（`tests/transcript_provider.rs`，`#![cfg(unix)]`）
+### 1.5 假 CLI 端到端测试（`tests/transcript_provider.rs`，`#![cfg(unix)]`；7 个测试，第 79 行起）
 
 | 测试 | 覆盖 | 假 CLI 行为 |
 | --- | --- | --- |
@@ -103,7 +103,7 @@
 - `Tag { name, confidence, times, kind: TagKind(Scene/Object/Person/Other), source }`、
   `AssetTags { tags, provider, version }`；`AssetTags::new` 规范化名字（小写、下划线转空格、合并重复：置信度取最大、
   times 取并集）。
-- 原版 `SceneTags.swift` 的别名表（约 130 条）与匹配规则移植为 `aliases(name)`、`singular`、`same_stem`、
+- 原版 `SceneTags.swift` 的别名表（125 条，逐条移植）与匹配规则移植为 `aliases(name)`、`singular`、`same_stem`、
   `AssetTags::shows` / `matching` / `matching_with`（支持多词查询：每个 token 都匹配标签名或别名），`top(n)`。
 - `TagRequest { asset_path, duration, times, frames }`，`sample_times()` 复刻原版
   `(i+0.5)*duration/n`（n∈1..=20）与显式 times。
@@ -136,7 +136,7 @@
 - 单元测试（`src/search.rs` `#[cfg(test)]`）：标签别名命中、降级模式（不命中标签但仍命中文件名/元数据/转写，
   `degraded/reason` 正确）、时间范围过滤（标签 times 与转写命中）、typing 前缀与 limit、空查询保留降级标记。
 
-### 2.4 假 tagger 端到端测试（`tests/tagger_provider.rs`）
+### 2.4 假 tagger 端到端测试（`tests/tagger_provider.rs`；6 个测试，第 32 行起）
 
 | 测试 | 覆盖 |
 | --- | --- |
@@ -157,7 +157,7 @@
 - 拼图：`image::RgbImage`；`BgraFrame` 内存序 B,G,R,A → 写 RGB 时按 `r=data[2], g=data[1], b=data[0]`；
   不同尺寸帧最近邻居中；`JpegEncoder::new_with_quality`（默认 80）。
 - 静态图（PNG/JPEG）走 `still_image_sheet`：单格、无时间标签、`times=[]`。
-- 测试（`tests/contact_sheet.rs`，ffmpeg 缺失时打印 SKIP 并跳过）：
+- 测试（`tests/contact_sheet.rs`，ffmpeg 缺失时打印 SKIP 并跳过；5 个测试，第 68 行起）：
   - `video_contact_sheet_has_the_expected_grid_and_frames`：4 帧 320×180 → 160×90/格，宽 `4*160+3*4=652`、高 90，
     JPEG SOI、可解码尺寸一致、非空白（>20 种颜色）；
   - `explicit_times_are_clamped_and_limited`：越界时间夹取、超 12 帧截断 → 4 列 × 3 行；
@@ -167,7 +167,7 @@
 
 ## 4. 格式矩阵（`tests/format_matrix.rs`、`scripts/analysis-format-matrix.sh`）
 
-在既有 `editroom-media` / `editroom-export` 能力上验证，不改它们的源码。每个夹具由本机 ffmpeg 生成
+在既有 `editroom-media` / `editroom-export` 能力上验证，不改它们的源码（测试入口 `tests/format_matrix.rs:268`）。每个夹具由本机 ffmpeg 生成
 （320×240 或 1280×720、25 fps、1 s，H.264/HEVC/VP9/MPEG-2/DNxHD/MPEG-4 带音频），依次执行：
 
 1. `editroom_media::probe`：断言容器、视频 codec、分辨率、时长（±0.15 s）、音频 codec；
@@ -299,4 +299,22 @@ full 运行还包含每轮重新 `Editor::open`（50 次）与 undo 历史对 40
 
 ## 9. 门禁
 
-（门禁在本提交后的树上运行，日志写入 `docs/evidence/p2/analysis/gates/`，结果在后续提交回填本表。）
+```
+gates @ 2026-12-18 13:54:25 +0800 · HEAD b805762 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+```
+
+| 门禁 | 退出码 | 耗时 | 命令 |
+| --- | ---: | ---: | --- |
+| `build` | 0 | 1045 s | `cargo build --workspace -j 2` |
+| `test` | 0 | 119 s | `cargo test --workspace -j 2` |
+| `clippy` | 0 | 212 s | `cargo clippy --workspace --all-targets -j 2 -- -D warnings` |
+| `fmt` | 0 | 1 s | `cargo fmt --all -- --check` |
+| `build-evidence` | 0 | 38 s | `cargo build -p editroom-app --features evidence -j 2` |
+| `clippy-evidence` | 0 | 3 s | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` |
+| `api-snapshot` | 0 | 0 s | `scripts/api-snapshot.sh --check` |
+| `dup-ledger` | 0 | 0 s | `python3 scripts/dup-ledger.py --check` |
+| `dup-selftest` | 0 | 0 s | `python3 scripts/dup-ledger.py --selftest` |
+| `demo-media` | 0 | 19 s | `scripts/gen-demo-media.sh` |
+| `smoke` | 0 | 4 s | `scripts/smoke.sh` |
+
+完整逐条日志与 `summary.txt` 在 `docs/evidence/p2/analysis/gates/`；总判定：**GATES GREEN**。
