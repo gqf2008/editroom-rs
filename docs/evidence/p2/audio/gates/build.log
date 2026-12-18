@@ -1,1 +1,5 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 1.11s
+   Compiling editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/audio-parity/crates/editroom-audio)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/audio-parity/crates/editroom-export)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/audio-parity/crates/editroom-editor)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/audio-parity/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 45.62s

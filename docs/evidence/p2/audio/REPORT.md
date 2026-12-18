@@ -264,9 +264,31 @@ True peak:
 
 ## 4. 门禁
 
-（最终干净树门禁结果在提交后回填：`git status --porcelain` 为空留档于
-`docs/evidence/p2/audio/git-status-before-gates.txt`，
-`CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/audio/gates scripts/gates.sh`。）
+干净树（HEAD `602bfad`；`git status --porcelain` 为空，留档见
+`docs/evidence/p2/audio/git-status-before-gates.txt`）上运行
+`CARGO_JOBS=2 LOG_DIR=docs/evidence/p2/audio/gates scripts/gates.sh`：
+
+| gate | exit | 耗时 | 命令 |
+| --- | ---: | ---: | --- |
+| build | 0 | 46s | `cargo build --workspace -j 2` |
+| test | 0 | 80s | `cargo test --workspace -j 2` |
+| clippy | 0 | 1s | `cargo clippy --workspace --all-targets -j 2 -- -D warnings` |
+| fmt | 0 | 1s | `cargo fmt --all -- --check` |
+| build-evidence | 0 | 33s | `cargo build -p editroom-app --features evidence -j 2` |
+| clippy-evidence | 0 | 4s | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` |
+| api-snapshot | 0 | 0s | `scripts/api-snapshot.sh --check` |
+| dup-ledger | 0 | 0s | `python3 scripts/dup-ledger.py --check` |
+| dup-selftest | 0 | 0s | `python3 scripts/dup-ledger.py --selftest` |
+| smoke | 0 | 13s | `scripts/smoke.sh` |
+
+summary 开头：`gates @ 2026-12-18 14:44:07 +0800 · HEAD 602bfad ·
+uncommitted files: 0`；结尾：`summary: build=0 test=0 clippy=0 fmt=0
+build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0
+dup-selftest=0 smoke=0` / `GATES GREEN`。逐条日志与 `summary.txt` 在
+`docs/evidence/p2/audio/gates/`（本次门禁运行会重写这些日志，随后与本节
+一并提交；最终 HEAD 仅比 602bfad 多这些证据文档改动）。`scripts/
+p2-audio-evidence.sh` 在修复后重跑通过（export exit=0、ffprobe exit=0、
+ebur128 exit=0，新证据见 §3.1）。
 
 ## 5. 未验证项 / 已知差异 / 剩余风险
 
