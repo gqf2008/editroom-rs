@@ -1,0 +1,134 @@
+# Windows target / config check evidence (no Windows host available)
+# date: 2026-12-18 13:37:14 +0800
+# host: Darwin 27.2.0 arm64, rustc rustc 1.100.0 (0ef1bc386 2026-11-09)
+# tree: HEAD 0ea00f0 (docs/PLATFORM.md and this log uncommitted when run)
+# note: cross-target cargo check is NOT a Windows build/run verification.
+
+=== rustup targets installed ===
+aarch64-apple-darwin
+x86_64-pc-windows-gnu
+x86_64-pc-windows-msvc
+x86_64-unknown-linux-musl
+
+=== cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc ===
+exit=0 (selected resolved packages for the Windows target)
+  accesskit 0.24.1
+  accesskit_consumer 0.38.0
+  accesskit_windows 0.34.0
+  cpal 0.18.2
+  editroom-app 0.1.0
+  editroom-editor 0.1.0
+  editroom-export 0.1.0
+  editroom-media 0.1.0
+  editroom-project 0.1.0
+  editroom-spike-a-video 0.1.0
+  editroom-spike-b-audio 0.1.0
+  ffmpeg-next 9.1.0
+  ffmpeg-sys-next 9.1.1
+  gpui 0.3.0
+  gpui-macros 0.3.0
+  gpui_bench_metrics 0.3.0
+  gpui_derive_refineable 0.3.0
+  gpui_http_client 0.3.0
+  gpui_platform 0.3.0
+  gpui_platform_windows 0.3.0
+  gpui_refineable 0.3.0
+  gpui_renderer_d3d11 0.3.0
+  gpui_scheduler 0.3.0
+  gpui_shared_string 0.3.0
+  gpui_sum_tree 0.3.0
+  gpui_util 0.3.0
+  windows-capture 1.5.0
+
+=== cargo check -p editroom-project --target x86_64-pc-windows-msvc -j 4 ===
+exit=0
+    Checking memchr v2.8.4
+    Checking itoa v1.0.19
+    Checking uuid v1.29.3
+   Compiling serde_derive v1.0.230
+    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform-parity/crates/editroom-project)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 33.36s
+=== cargo check -p editroom-app --target x86_64-pc-windows-msvc -j 4 ===
+exit=101 (expected on this macOS host: no Windows FFmpeg libraries)
+error excerpt:
+error: failed to run custom build command for `ffmpeg-sys-next v9.1.1`
+
+Caused by:
+  process didn't exit successfully: `/Volumes/DataExt/tmp/cargo-targets/platform-parity-518d13e5/debug/build/ffmpeg-sys-next/03cb65963e4f7e96/out/build_script_build` (exit status: 1)
+  --- stdout
+  cargo:rerun-if-env-changed=FFMPEG_DIR
+  cargo:rerun-if-env-changed=LIBAVUTIL_NO_PKG_CONFIG
+  cargo:rerun-if-env-changed=PKG_CONFIG_ALLOW_CROSS_x86_64-pc-windows-msvc
+  cargo:rerun-if-env-changed=PKG_CONFIG_ALLOW_CROSS_x86_64_pc_windows_msvc
+  cargo:rerun-if-env-changed=TARGET_PKG_CONFIG_ALLOW_CROSS
+  cargo:rerun-if-env-changed=PKG_CONFIG_ALLOW_CROSS
+  cargo:rerun-if-env-changed=PKG_CONFIG_x86_64-pc-windows-msvc
+  cargo:rerun-if-env-changed=PKG_CONFIG_x86_64_pc_windows_msvc
+  cargo:rerun-if-env-changed=TARGET_PKG_CONFIG
+  cargo:rerun-if-env-changed=PKG_CONFIG
+  cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64-pc-windows-msvc
+  cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR_x86_64_pc_windows_msvc
+  cargo:rerun-if-env-changed=TARGET_PKG_CONFIG_SYSROOT_DIR
+  cargo:rerun-if-env-changed=PKG_CONFIG_SYSROOT_DIR
+
+  --- stderr
+  error: FFmpeg not found.
+
+  FFmpeg libraries could not be found using any of the following methods:
+    1. FFMPEG_DIR environment variable (not set)
+    2. vcpkg package manager (ffmpeg package not found)
+    3. pkg-config (libavutil not found: pkg-config has not been configured to support cross-compilation.
+
+  Install a sysroot for the target platform and configure it via
+  PKG_CONFIG_SYSROOT_DIR and PKG_CONFIG_PATH, or install a
+  cross-compiling wrapper for pkg-config and set it via
+  PKG_CONFIG environment variable.)
+
+  To fix this, please do one of the following:
+    - Set FFMPEG_DIR to point to your FFmpeg installation directory
+    - Install FFmpeg via vcpkg: vcpkg install ffmpeg
+    - Install FFmpeg and ensure pkg-config can find it
+    - Enable the 'build' feature to compile FFmpeg from source
+warning: build failed, waiting for other jobs to finish...
+WIN_APP_CHECK_RC=101
+last line: WIN_APP_CHECK_RC=101
+
+=== GPUI 0.3.0 platform feature config (source check, crates.io registry) ===
+path: $HOME/.cargo/registry/src/index.crates.io-*/gpui_platform-0.3.0/Cargo.toml
+33:    "gpui_renderer_wgpu/bench-support",
+34:    "font-kit",
+37:font-kit = ["gpui_platform_macos/font-kit"]
+47:    "gpui_platform_windows/screen-capture",
+50:test-support = [
+51:    "gpui/test-support",
+52:    "gpui_platform_macos/test-support",
+53:    "gpui_platform_windows/test-support",
+54:    "gpui_renderer_wgpu/test-support",
+56:wayland = ["gpui_platform_linux/wayland"]
+57:x11 = ["gpui_platform_linux/x11"]
+139:[target.'cfg(target_os = "linux")'.dependencies.gpui_renderer_wgpu]
+142:package = "gpui_renderer_wgpu"
+151:features = ["windows-manifest"]
+155:[target.'cfg(target_os = "windows")'.dependencies.gpui_platform_windows]
+157:package = "gpui_platform_windows"
+
+path: .../gpui_platform_windows-0.3.0/Cargo.toml (features)
+32:[features]
+33-d3d11 = ["dep:gpui_renderer_d3d11"]
+34-default = [
+35-    "gpui/default",
+36-    "d3d11",
+37-]
+
+path: .../gpui_platform_linux-0.3.0/Cargo.toml (features x11/wayland; Linux only)
+33:default = [
+42:wayland = [
+59:x11 = [
+
+=== conclusion ===
+- Verified on this machine: dependency resolution for x86_64-pc-windows-msvc (metadata, exit 0) and
+  cargo check of the pure-Rust editroom-project crate for that target (exit 0).
+- editroom-app check stops at ffmpeg-sys-next because there is no Windows FFmpeg prefix
+  (FFMPEG_DIR unset; pkg-config refuses cross compilation). GPUI's Windows crates were still
+  compiling when the build failed.
+- NOT verified: linking, tests, running, window rendering, packaging on Windows.

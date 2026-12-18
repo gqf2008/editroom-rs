@@ -1,0 +1,221 @@
+# PLATFORM — 跨平台构建、验证与打包
+
+本文记录 editroom-rs 在 macOS / Linux / Windows 上的**实际验证状态**与打包方式。
+口径：只有命令真的跑过并留下退出码的才写「已验证」；只做了依赖解析或源码核对的写「仅配置检查」；
+其余写「未验证」。证据在 [`docs/evidence/p2/platform/`](evidence/p2/platform/)。
+
+## 0. 状态矩阵
+
+| 平台 | 构建 | 测试 | clippy / fmt | 开窗 / 冒烟 | 打包 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **macOS**（Apple M4，Darwin 27.2.0，Rust 1.100.0，FFmpeg 8.1） | ✅ 已验证 | ✅ 已验证 | ✅ 已验证 | ✅ `scripts/smoke.sh` 离屏渲染（P1 + P2 重跑） | ✅ `scripts/package-macos.sh` 本机跑通（ad-hoc DMG） | 基线平台 |
+| **Linux**（Ubuntu 22.04 真机，Rust 1.100.0，FFmpeg CLI 4.4.2） | ❌ 缺系统开发库（`ffmpeg-sys-next` 找不到 `libavutil.pc`） | ❌ 同构建；`editroom-project` 58 个测试 ✅ | fmt ✅；clippy ❌（`alsa-sys` 找不到 `alsa.pc`） | ❌ 构建失败，未到 Xvfb | ⚠ 脚本在 172 上跑到 `cargo build` 失败（exit 101），未产出 AppDir | 环境阻塞，见 §1 |
+| **Windows**（`x86_64-pc-windows-msvc`） | ⚠ 仅配置检查（`cargo metadata`、`editroom-project` 的 `cargo check` ✅；完整 check 见 §2） | ❌ 未验证 | ❌ 未验证 | ❌ 未验证 | ⚠ `package-windows.ps1` 草稿，未运行 | 见 §2 |
+
+证据文件：
+
+- `docs/evidence/p2/platform/linux.log` — `scripts/linux-verify.sh` 的汇总输出（远端机器/时间/工具链/每条门禁退出码/失败摘要/测试计数）。
+- `docs/evidence/p2/platform/windows-check.log` — 本机能做的 Windows 目标检查命令与退出码。
+- `docs/evidence/p2/platform/macos-package.log` — macOS release 构建、`Editroom.app`、DMG、签名校验、打包后的运行冒烟。
+
+## 1. Linux（172 真机）
+
+### 1.1 主机与范围
+
+- 主机：`ssh tap-gpu-01`（`~/.ssh/config` 已配；HostName `172.19.68.217`；远端 hostname `tap-ai-002`），Ubuntu 22.04.4 LTS，内核 `5.15.0-113-generic`，80 核，`/` 约 47–52 GB 可用。
+- 主机上已有别的服务在跑；本任务**不 sudo、不动现有服务/端口/进程**，只在 `$HOME/editroom-linux/` 下工作：
+  - `$HOME/editroom-linux/src` — 由本 worktree rsync 过去（不含 `.git` / `target` / `.media`）；
+  - `$HOME/editroom-linux/target` — `CARGO_TARGET_DIR`；
+  - `$HOME/editroom-linux/logs` — 每条门禁的原始日志与 `rc.txt`；
+  - Rust 1.100.0 用 rustup 装在用户目录 `$HOME/.rustup` + `$HOME/.cargo`（已有 rustup/cargo，默认 stable 1.100.1；
+    因 `rust-toolchain.toml` 钉 1.100.0，脚本补装了 `1.100.0` 与 `rustfmt`/`clippy` 组件）。
+- 并发：所有 cargo 命令 `-j 8`（`CARGO_BUILD_JOBS=8`）；没有用满 80 核。
+- 测试素材在远端用 `scripts/gen-test-media.sh --demo` 生成（远端 `/usr/bin/ffmpeg` 4.4.2 可用，退出码 0）。
+
+### 1.2 一键脚本
+
+```bash
+scripts/linux-verify.sh                                  # 默认 LINUX_HOST=tap-gpu-01、REMOTE_DIR='$HOME/editroom-linux'
+LINUX_HOST=tap-gpu-01 REMOTE_DIR='$HOME/editroom-linux' CARGO_JOBS=8 scripts/linux-verify.sh
+SKIP_SYNC=1 scripts/linux-verify.sh                      # 跳过 rsync，复用已同步源码
+LOG_FILE=docs/evidence/p2/platform/linux.log scripts/linux-verify.sh
+```
+
+脚本做的事（见脚本头注）：rsync 源码 → 记录系统事实 → 缺则安装 Rust 1.100.0 → 逐条跑
+`cargo fetch` / `fmt` / `build` / `test` / `clippy` / `gen-test-media.sh --demo` / `xvfb-run -a scripts/smoke.sh`，
+并额外跑纯 Rust 的 `editroom-project` 的 build/test/clippy 与 `cargo metadata`。
+每条命令的退出码由命令本身捕获（不经管道）写入 `rc.txt`，再汇总进 `LOG_FILE`；
+**任一门禁非 0 时脚本退出码为 1**（本次 `VERIFY_RC=1`）。脚本幂等：可重复运行，覆盖远端日志与本地汇总；
+rsync `--delete` 只作用于 `$REMOTE_DIR/src`，不影响 `target`/`logs`。
+
+### 1.3 本次结果（2026-12-18，`docs/evidence/p2/platform/linux.log`）
+
+| 门禁 | 退出码 | 说明 |
+| --- | --- | --- |
+| `cargo fetch` | 0 | 网络可用，依赖下载成功 |
+| `cargo fmt --all -- --check` | 0 | —— |
+| `cargo build --workspace -j 8` | **101** | `ffmpeg-sys-next v9.1.1` 自定义构建脚本失败：`error: FFmpeg not found.` / `Package libavutil was not found` |
+| `cargo test --workspace -j 8` | **101** | 同上（构建阶段即失败，测试未开始） |
+| `cargo clippy --workspace --all-targets -j 8 -- -D warnings` | **101** | `alsa-sys v0.4.0` 构建脚本失败：`Package alsa was not found`（cpal 的 ALSA 后端） |
+| `scripts/gen-test-media.sh --demo` | 0 | 远端 FFmpeg 4.4.2 生成全部测试/演示素材成功 |
+| `xvfb-run -a scripts/smoke.sh` | **101** | `editroom-app` 构建失败（同 `ffmpeg-sys-next`），未到开窗；主机有 `xvfb-run`/`Xvfb` |
+| `cargo build -p editroom-project -j 8` | 0 | 纯 Rust crate |
+| `cargo test -p editroom-project -j 8` | 0 | **58 passed**（21 + 20 + 5 + 12，0 failed） |
+| `cargo clippy -p editroom-project --all-targets -j 8 -- -D warnings` | 0 | —— |
+| `cargo metadata --format-version 1 --no-deps` | 0 | 依赖解析成功 |
+
+### 1.4 缺的系统包（未安装：**没有 sudo**，仅记录）
+
+`pkg-config --modversion libavcodec libavformat libavutil libswscale libswresample` 全部 MISSING；
+`alsa`、`xkbcommon` 也没有 `.pc`。要在这台 Ubuntu 22.04 上构建，需要以下 apt 包（需 Owner/机器管理员授权安装）：
+
+```bash
+sudo apt-get install -y \
+  build-essential pkg-config clang libclang-dev \
+  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+  libasound2-dev \
+  libxkbcommon-dev libxkbcommon-x11-dev \
+  libx11-dev libxcb1-dev libgl1-mesa-dev
+```
+
+依据：
+
+- `ffmpeg-sys-next 9.1.1`：用 pkg-config 探测 `libavutil` / `libavcodec` / `libavformat` / `libswscale` / `libswresample`
+  且用 bindgen 生成绑定（需要 libclang；主机已有 `clang 14` / `libclang1-14`，但构建在 pkg-config 阶段就失败了）。
+  本仓库只开 `codec`、`format`、`software-scaling`、`software-resampling` 特性，不需要 `libavfilter-dev`/`libavdevice-dev`。
+- `alsa-sys 0.4.0`（经 `cpal 0.18.2`，Linux 默认 ALSA 后端）：pkg-config 探测 `alsa` → `libasound2-dev`。
+- `xkbcommon 0.8.0`（经 `gpui_platform_linux` 的 `x11` 特性）源码里是 `#[link(name = "xkbcommon")]` 与
+  `#[link(name = "xkbcommon-x11")]`（无 dlopen），链接阶段需要 `libxkbcommon-dev`、`libxkbcommon-x11-dev`。
+  （这条是源码核对；因构建在前面阶段失败，**链接阶段尚未实际走到**。）
+- `wayland-backend` 在 GPUI 里开着 `dlopen` 特性，`wayland-sys` 不链接系统库，运行期才 dlopen；
+  主机已有 `libwayland-client0`。`libx11-dev`、`libxcb1-dev`、`libgl1-mesa-dev`、`libfontconfig-dev`、
+  `libfreetype-dev` 主机已装（供参考）。
+- **FFmpeg 版本注意**：Ubuntu 22.04 的 `libav*-dev` 是 FFmpeg **4.4.2**，而本项目在 macOS 上针对 FFmpeg **8.1**
+  开发与验证（`ffmpeg-next` 声明兼容 FFmpeg 3.4–8.0）。即使装了 apt 包，也建议按 `docs/ARCHITECTURE.md §8`
+  构建一份 **LGPL-only 的 FFmpeg 8.x** 到 `$HOME/editroom-linux/ffmpeg`，再
+  `PKG_CONFIG_PATH=$HOME/editroom-linux/ffmpeg/lib/pkgconfig`（或 `FFMPEG_DIR=`）后重跑脚本：
+  这样既满足 8.x 的一致性，也满足发布包的 LGPL 要求。**该方案未在 172 上执行过**。
+- 装完 dev 包后，Xvfb 下开窗还依赖 wgpu 能找到软件渲染设备（例如 Mesa lavapipe / `mesa-vulkan-drivers`），
+  主机当前**没有验证过**；这是下一步要试的项，不在此下结论。
+
+后续步骤：装好上述包（或备好 FFmpeg 8 前缀）后直接重跑 `scripts/linux-verify.sh`；
+所有门禁退出码应全部为 0，届时把 `linux.log` 更新为通过版本。
+
+## 2. Windows
+
+**结论：仅做了配置层面的检查，没有任何 Windows 上的构建、运行或打包验证。** 证据见
+`docs/evidence/p2/platform/windows-check.log`。
+
+### 2.1 目标与工具链
+
+- target：`x86_64-pc-windows-msvc`（需要 MSVC 链接器 + Windows SDK，即 Visual Studio Build Tools 2022）。
+- Rust：仓库钉的 `1.100.0`，并加装目标：
+  `rustup target add x86_64-pc-windows-msvc --toolchain 1.100.0`；组件 `rustfmt`、`clippy` 同 `rust-toolchain.toml`。
+- FFmpeg：**LGPL-only** 的共享库构建（不能带 `--enable-gpl` / `--enable-nonfree`，见 `docs/ARCHITECTURE.md §8`），
+  提供 headers、导入库（`avcodec.lib` 等）和运行期 DLL（`avcodec-*.dll`、`avformat-*.dll`、`avutil-*.dll`、
+  `swscale-*.dll`、`swresample-*.dll`）。`ffmpeg-sys-next` 按以下顺序找 FFmpeg：
+  1. 环境变量 `FFMPEG_DIR`（指向前缀根目录）；2. vcpkg；3. pkg-config。
+  另外 `ffmpeg-sys-next` 的构建脚本用 bindgen，需要 libclang（装 LLVM，设置 `LIBCLANG_PATH`）。
+- `cpal 0.18.2` 在 Windows 走 WASAPI（`windows` crate），不需要额外系统开发包（Cargo 未启用 `asio` 特性）。
+
+### 2.2 GPUI 0.3.0 的平台配置（按 crates.io 源码核对）
+
+核对对象：`~/.cargo/registry/src/.../gpui_platform-0.3.0/Cargo.toml`、`gpui_platform_windows-0.3.0/Cargo.toml`、
+`gpui_platform_linux-0.3.0/Cargo.toml`。
+
+- `gpui_platform` 门面在 `target_os = "windows"` 时依赖 `gpui_platform_windows = "=0.3.0"`（默认特性开启），
+  并给 `gpui` 打开 `windows-manifest` 特性；`gpui_platform_windows` 的默认特性是 `gpui/default` + `d3d11`
+  （即 `gpui_renderer_d3d11`，D3D11 渲染器）。**所以 `editroom-app` 在 Windows 上不需要再加任何特性**。
+- `gpui_platform` 的 `font-kit` 特性只映射到 `gpui_platform_macos/font-kit`（`font-kit = ["gpui_platform_macos/font-kit"]`），
+  在 Windows 上是 no-op；Windows 的字体/文本由 `gpui_platform_windows` 走 DirectWrite（其 `windows 0.62`
+  依赖打开了 `Win32_Graphics_DirectWrite`、`Win32_UI_Input_Ime`、`Win32_Graphics_Dwm` 等）。工作区里
+  `gpui_platform = { features = ["font-kit"] }` 对 Windows 无害、也不起作用，不需要单独处理。
+- `editroom-app` 的 `[target.'cfg(target_os = "linux")'.dependencies]` 里那两个 `x11`/`wayland` 特性只在 Linux 生效，
+  Windows 不受影响。
+- 已解析的 Windows 依赖（`cargo metadata --filter-platform x86_64-pc-windows-msvc`）：`gpui_platform_windows 0.3.0`、
+  `gpui_renderer_d3d11 0.3.0`、`accesskit_windows 0.34.0`、`windows 0.62.2`、`cpal 0.18.2`、`ffmpeg-sys-next 9.1.1` 等。
+- 风险（未验证）：`editroom-app` 的 `evidence` 特性 = `gpui_platform/test-support`，而 `gpui_platform` 的
+  `test-support` 列了 `gpui_renderer_wgpu/test-support`（Linux 专用可选依赖）；它在 Windows 上是否可解析/编译未经验证。
+
+### 2.3 本次能做的检查（`windows-check.log`）
+
+- `cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc` → 退出码 0（依赖解析成功）。
+- `cargo check -p editroom-project --target x86_64-pc-windows-msvc -j 4` → 退出码 0（纯 Rust 的基础 crate 可以针对
+  Windows 目标通过类型检查；**不是链接、不是运行**）。
+- `cargo check -p editroom-app --target x86_64-pc-windows-msvc -j 4` → 退出码 **101**：在 `ffmpeg-sys-next 9.1.1`
+  的构建脚本处失败（`FFMPEG_DIR` 未设、pkg-config 拒绝交叉编译、找不到 `libavutil`）；失败时 GPUI 的
+  Windows crate 仍在编译。本机是 macOS，没有 Windows 版 FFmpeg 的 headers/导入库，因此这**不是**代码问题的
+  证据，但也不能算 Windows 构建验证。
+- **未验证**：在真实 Windows 上构建/链接/测试/开窗/打包；这些必须在一台 Windows 机器（或 Windows CI）上补。
+
+## 3. 打包
+
+### 3.1 macOS：`scripts/package-macos.sh`（已实际运行）
+
+```bash
+scripts/package-macos.sh                         # CARGO_JOBS 默认 4，target 由 scripts/lib/target-dir.sh 选外盘
+CARGO_JOBS=4 scripts/package-macos.sh
+```
+
+流程：`cargo build --release -p editroom-app -j "${CARGO_JOBS:-4}"` → 组装 `Editroom.app`
+（`Contents/MacOS/editroom-app`、`Contents/Info.plist`（bundle id `io.editroomrs.Editroom`，版本取自
+`Cargo.toml`）、`PkgInfo`）→ `codesign --force --sign -`（ad-hoc）+ `codesign --verify --deep --strict` →
+`hdiutil create -volname "Editroom <ver>" -srcfolder <stage> -format UDZO` 生成 DMG（含 `Applications` 软链）到
+`$CARGO_TARGET_DIR/dist/` → 打印 app/DMG 路径、字节数与 sha256。退出码直接用各命令自身的（无管道）。
+
+本次实测（2026-12-18，`docs/evidence/p2/platform/macos-package.log`）：
+
+- release 构建 2m 08s（`-j 4`）；`Editroom.app` 约 18M，可执行文件 18,663,440 字节。
+- DMG：`/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/dist/Editroom-0.1.0-macos-arm64.dmg`，
+  **6,955,748 字节（6.6M）**，sha256
+  `6e7fa3b084b8c4c60adb452ac2bcc1a8ece938d852b642ba27f8c92f4c7949a4`；`hdiutil verify` 通过；挂载后
+  `codesign --verify --deep --strict` 退出码 0（`Signature=adhoc`，`TeamIdentifier=not set`）；`plutil -lint` OK。
+- 运行冒烟：DMG 外解出的 `Editroom.app/Contents/MacOS/editroom-app --new --import .media/clip-a.mp4 --append --export out.mp4`
+  退出码 0，stdout 0 字节，导出 `h264 1280x720 + aac 12.0s`、424,162 字节。
+- **限制（不要当作发布包）**：签名是 ad-hoc，未做 Developer ID / 公证；无 app 图标（`Contents/Resources` 为空）；
+  `otool -L` 显示链接的是构建机 Homebrew FFmpeg（`/opt/homebrew/opt/ffmpeg/lib/libav*`，**GPL 构建**），
+  按 `ARCHITECTURE.md §8` 发布包必须换成本仓库自建的 LGPL-only FFmpeg（并解决动态库打包/`@rpath`）；
+  未验证打包后的窗口 GUI 截图（只跑了 headless `--export`）。DMG 留在外盘 target 目录，不入库。
+
+### 3.2 Linux：`scripts/package-linux.sh` + AppImage
+
+```bash
+CARGO_JOBS=4 CARGO_TARGET_DIR=$HOME/editroom-linux/target scripts/package-linux.sh
+APPIMAGETOOL=/path/to/appimagetool scripts/package-linux.sh   # 有 appimagetool 时顺便出 AppImage
+REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 没有 appimagetool 就判失败
+```
+
+流程：`cargo build --release -p editroom-app` → 组装 `Editroom-<ver>-<arch>.AppDir/`：
+`usr/bin/editroom-app`、`AppRun`（设置 `LD_LIBRARY_PATH=$here/usr/lib` 并 exec）、`editroom-app.desktop`、
+`editroom-app.png`（256×256 占位图标，由 python3 标准库生成，仓库暂时没有图标素材）、`usr/lib/`（`ldd` 找到的
+非系统前缀共享库，例如自定义 FFmpeg，连同 `ldd-<arch>.txt` 记录）→ `tar -czf` 成
+`Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在 PATH 或 `APPIMAGETOOL` 指定则
+`ARCH=<arch> appimagetool <AppDir> <AppImage>`；没有则打印获取与运行命令（不自动下载）。
+
+**状态**：脚本过了 `bash -n`，并在 172 上**实际尝试运行过一次**
+（`CARGO_JOBS=4 CARGO_TARGET_DIR=$HOME/editroom-linux/target bash scripts/package-linux.sh`）：
+退出码 **101**，停在 `cargo build --release` 阶段（本次先报 `alsa-sys` 构建脚本找不到 `alsa.pc`，
+此前 debug 构建先报 `ffmpeg-sys-next` 找不到 `libavutil`）——即 §1.4 的系统开发库缺失，
+**没有生成 AppDir / tar.gz / AppImage**。AppDir 组装、`ldd` 共享库收集、tar.gz 与 `appimagetool` 分支
+都还没有真正执行过。等 172 装好依赖后按上面命令运行即可；
+若主机没有 appimagetool，按脚本打印的说明从 AppImageKit releases 取对应架构的 `appimagetool`
+（或用 `--appimage-extract` 方式运行）再执行。AppImage 运行期还需要 FUSE（或 `--appimage-extract-and-run`），
+未验证。发布前同样要把 FFmpeg 换成 LGPL 构建，并确认 `usr/lib` 里只带 LGPL 库。
+
+### 3.3 Windows：`scripts/package-windows.ps1`（草稿，未运行）
+
+PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-windows-msvc` → 在
+`$CARGO_TARGET_DIR\dist\Editroom\` 组装 `Editroom.exe` + FFmpeg DLL（从 `-FfmpegDir`/`FFMPEG_DIR` 的 `bin\` 拷贝
+`avcodec-*.dll` 等）与许可证文件 → `Compress-Archive` 成 zip 并打印 sha256。
+**没有在 Windows 上执行过**，也不含 MSI/Inno Setup 安装器（后续可用 WiX/Inno 包装该目录）。
+参数与前置条件见脚本头注与 §2。
+
+## 4. 未验证项（汇总）
+
+- Linux：装包后的完整 `build`/`test`/`clippy`/`smoke`；Xvfb 下的 GPUI 窗口渲染（wgpu 在无 GPU 主机上的软件渲染）；
+  `scripts/package-linux.sh` 的实际运行与 AppImage 产出/运行。
+- Linux：`xkbcommon`/`xkbcommon-x11` 链接依赖是按源码核对推断的（构建尚未走到链接阶段）。
+- Windows：真实机器上的构建/链接/测试/运行/打包全流程；`evidence` 特性（`test-support`）在 Windows 上的解析；
+  `package-windows.ps1` 从未运行。
+- macOS：打包产物的 GUI 窗口显示（只有 headless 导出冒烟）；发布所需的 LGPL FFmpeg 与公证未做。
+- 三平台发布包的 LGPL 合规（打包自带 LGPL FFmpeg、附许可证文本与源码获取方式）尚未落实。

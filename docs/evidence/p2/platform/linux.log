@@ -1,0 +1,148 @@
+=== editroom-rs Linux verification ===
+time:     2026-12-18T13:35:20+08:00
+host:     tap-ai-002
+kernel:   Linux 5.15.0-113-generic x86_64
+distro:   Ubuntu 22.04.4 LTS
+cpus:     80
+disk:     47G free on /
+rustc:    rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo:    cargo 1.100.0 (3acc79c0c 2026-11-05)
+target:   $HOME/editroom-linux/target
+jobs:     8
+
+--- system ---
+ffmpeg:   ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021 the FFmpeg developers
+pkg-config libavcodec: MISSING (Package libavcodec was not found in the pkg-config search path.
+Perhaps you should add the directory containing `libavcodec.pc'
+to the PKG_CONFIG_PATH environment variable
+No package 'libavcodec' found)
+pkg-config libavformat: MISSING (Package libavformat was not found in the pkg-config search path.
+Perhaps you should add the directory containing `libavformat.pc'
+to the PKG_CONFIG_PATH environment variable
+No package 'libavformat' found)
+pkg-config libavutil: MISSING (Package libavutil was not found in the pkg-config search path.
+Perhaps you should add the directory containing `libavutil.pc'
+to the PKG_CONFIG_PATH environment variable
+No package 'libavutil' found)
+pkg-config libswscale: MISSING (Package libswscale was not found in the pkg-config search path.
+Perhaps you should add the directory containing `libswscale.pc'
+to the PKG_CONFIG_PATH environment variable
+No package 'libswscale' found)
+pkg-config libswresample: MISSING (Package libswresample was not found in the pkg-config search path.
+Perhaps you should add the directory containing `libswresample.pc'
+to the PKG_CONFIG_PATH environment variable
+No package 'libswresample' found)
+sudo not used; system packages were not modified.
+
+--- gates ---
+cargo-fetch      exit=0      0s  cargo fetch
+fmt              exit=0      1s  cargo fmt --all -- --check
+build            exit=101    5s  cargo build --workspace -j 8
+test             exit=101    2s  cargo test --workspace -j 8
+clippy           exit=101   11s  cargo clippy --workspace --all-targets -j 8 -- -D warnings
+gen-media        exit=0      0s  scripts/gen-test-media.sh --demo
+smoke            exit=101    3s  xvfb-run -a scripts/smoke.sh
+project-build    exit=0      0s  cargo build -p editroom-project -j 8
+project-test     exit=0      1s  cargo test -p editroom-project -j 8
+project-clippy   exit=0      0s  cargo clippy -p editroom-project --all-targets -j 8 -- -D warnings
+metadata         exit=0      0s  cargo metadata --format-version 1 --no-deps
+
+--- failure excerpts ---
+### build (exit 101)
+9:error: failed to run custom build command for `ffmpeg-sys-next v9.1.1`
+34:  error: FFmpeg not found.
+36:  FFmpeg libraries could not be found using any of the following methods:
+38:    2. vcpkg package manager (ffmpeg package not found)
+39:    3. pkg-config (libavutil not found: 
+44:    Package libavutil was not found in the pkg-config search path.
+47:    No package 'libavutil' found
+49:  The system library `libavutil` required by crate `ffmpeg-sys-next` was not found.
+--- tail ---
+
+  HINT: if you have installed the library, try setting PKG_CONFIG_PATH to the directory containing `libavutil.pc`.
+  )
+
+  To fix this, please do one of the following:
+    - Set FFMPEG_DIR to point to your FFmpeg installation directory
+    - Install FFmpeg via vcpkg: vcpkg install ffmpeg
+    - Install FFmpeg and ensure pkg-config can find it
+    - Enable the 'build' feature to compile FFmpeg from source
+warning: build failed, waiting for other jobs to finish...
+
+### test (exit 101)
+5:error: failed to run custom build command for `alsa-sys v0.4.0`
+36:    Package alsa was not found in the pkg-config search path.
+39:    No package 'alsa' found
+41:  The system library `alsa` required by crate `alsa-sys` was not found.
+49:error: failed to run custom build command for `ffmpeg-sys-next v9.1.1`
+74:  error: FFmpeg not found.
+76:  FFmpeg libraries could not be found using any of the following methods:
+78:    2. vcpkg package manager (ffmpeg package not found)
+79:    3. pkg-config (libavutil not found: 
+84:    Package libavutil was not found in the pkg-config search path.
+87:    No package 'libavutil' found
+89:  The system library `libavutil` required by crate `ffmpeg-sys-next` was not found.
+--- tail ---
+  The PKG_CONFIG_PATH environment variable is not set.
+
+  HINT: if you have installed the library, try setting PKG_CONFIG_PATH to the directory containing `libavutil.pc`.
+  )
+
+  To fix this, please do one of the following:
+    - Set FFMPEG_DIR to point to your FFmpeg installation directory
+    - Install FFmpeg via vcpkg: vcpkg install ffmpeg
+    - Install FFmpeg and ensure pkg-config can find it
+    - Enable the 'build' feature to compile FFmpeg from source
+
+### clippy (exit 101)
+9:error: failed to run custom build command for `alsa-sys v0.4.0`
+40:    Package alsa was not found in the pkg-config search path.
+43:    No package 'alsa' found
+45:  The system library `alsa` required by crate `alsa-sys` was not found.
+--- tail ---
+    No package 'alsa' found
+
+  The system library `alsa` required by crate `alsa-sys` was not found.
+  The file `alsa.pc` needs to be installed and the PKG_CONFIG_PATH environment variable must contain its parent directory.
+  The PKG_CONFIG_PATH environment variable is not set.
+
+  HINT: if you have installed the library, try setting PKG_CONFIG_PATH to the directory containing `alsa.pc`.
+
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+warning: build failed, waiting for other jobs to finish...
+
+### smoke (exit 101)
+9:error: failed to run custom build command for `ffmpeg-sys-next v9.1.1`
+34:  error: FFmpeg not found.
+36:  FFmpeg libraries could not be found using any of the following methods:
+38:    2. vcpkg package manager (ffmpeg package not found)
+39:    3. pkg-config (libavutil not found: 
+44:    Package libavutil was not found in the pkg-config search path.
+47:    No package 'libavutil' found
+49:  The system library `libavutil` required by crate `ffmpeg-sys-next` was not found.
+62:error: failed to run custom build command for `alsa-sys v0.4.0`
+93:    Package alsa was not found in the pkg-config search path.
+96:    No package 'alsa' found
+98:  The system library `alsa` required by crate `alsa-sys` was not found.
+--- tail ---
+    No package 'alsa' found
+
+  The system library `alsa` required by crate `alsa-sys` was not found.
+  The file `alsa.pc` needs to be installed and the PKG_CONFIG_PATH environment variable must contain its parent directory.
+  The PKG_CONFIG_PATH environment variable is not set.
+
+  HINT: if you have installed the library, try setting PKG_CONFIG_PATH to the directory containing `alsa.pc`.
+
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+SMOKE FAIL: build exit 101
+
+--- test result lines ---
+### test
+### project-test
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== end ===

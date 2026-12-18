@@ -1,0 +1,100 @@
+# packages/editroom-app into a self-contained Windows folder (and optional zip).
+#
+# STATUS: draft, NOT verified — no Windows machine was available when this was
+# written (see docs/PLATFORM.md). It documents the intended steps; treat any
+# line below as unrun until it has been executed on Windows.
+#
+# Prerequisites (x64):
+#   - Rust 1.100.0 with the x86_64-pc-windows-msvc target:
+#       rustup toolchain install 1.100.0 --component rustfmt clippy
+#       rustup target add x86_64-pc-windows-msvc --toolchain 1.100.0
+#   - Visual Studio Build Tools 2022 (MSVC linker + Windows SDK).
+#   - An LGPL-only FFmpeg shared build (no --enable-gpl / --enable-nonfree):
+#     bin/avcodec-*.dll, avformat-*.dll, avutil-*.dll, swscale-*.dll,
+#     swresample-*.dll plus the import libraries and headers. Point
+#     FFMPEG_DIR at the prefix and make pkg-config (or FFMPEG_DIR) visible to
+#     ffmpeg-sys-next; e.g. use a vcpkg/msys2 pkg-config with PKG_CONFIG_PATH.
+#
+# Usage (from the repo root in PowerShell):
+#   pwsh -File scripts/package-windows.ps1
+#   pwsh -File scripts/package-windows.ps1 -FfmpegDir C:\deps\ffmpeg-lgpl -Jobs 4
+#
+# Outputs under $env:CARGO_TARGET_DIR\dist (or target\dist):
+#   Editroom\Editroom.exe + the FFmpeg DLLs + LICENSE files
+#   Editroom-<version>-windows-x64.zip
+
+param(
+    [string]$FfmpegDir = $env:FFMPEG_DIR,
+    [int]$Jobs = 4,
+    [switch]$SkipBuild
+)
+
+$ErrorActionPreference = "Stop"
+
+$repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+Set-Location $repo
+
+$targetDir = $env:CARGO_TARGET_DIR
+if ([string]::IsNullOrWhiteSpace($targetDir)) {
+    $targetDir = Join-Path $repo "target"
+}
+$env:CARGO_TARGET_DIR = $targetDir
+if (-not [string]::IsNullOrWhiteSpace($FfmpegDir)) {
+    $env:FFMPEG_DIR = $FfmpegDir
+}
+
+# Workspace version from Cargo.toml ([workspace.package] version).
+$version = (Select-String -Path (Join-Path $repo "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
+    Select-Object -First 1).Matches[0].Groups[1].Value
+if ([string]::IsNullOrWhiteSpace($version)) {
+    Write-Error "package-windows: cannot read the workspace version from Cargo.toml"
+    exit 1
+}
+
+if (-not $SkipBuild) {
+    Write-Host "package-windows: building editroom-app release (jobs=$Jobs, target=$targetDir)"
+    cargo build --release -p editroom-app --target x86_64-pc-windows-msvc -j $Jobs
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "package-windows: cargo build failed (exit $LASTEXITCODE)"
+        exit $LASTEXITCODE
+    }
+}
+
+$exe = Join-Path $targetDir "x86_64-pc-windows-msvc\release\editroom-app.exe"
+if (-not (Test-Path $exe)) {
+    Write-Error "package-windows: missing release binary at $exe"
+    exit 1
+}
+
+$dist = Join-Path $targetDir "dist"
+$stage = Join-Path $dist "Editroom"
+if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+New-Item -ItemType Directory -Path $stage | Out-Null
+Copy-Item $exe (Join-Path $stage "Editroom.exe")
+
+# Bundled LGPL FFmpeg runtime DLLs (never GPL libs such as libx264/x265).
+if ([string]::IsNullOrWhiteSpace($FfmpegDir)) {
+    Write-Warning "package-windows: FFMPEG_DIR is not set; the exe will need FFmpeg DLLs on PATH"
+} else {
+    $dlls = @("avcodec-*.dll", "avformat-*.dll", "avutil-*.dll", "swscale-*.dll", "swresample-*.dll")
+    foreach ($pattern in $dlls) {
+        Get-ChildItem -Path (Join-Path $FfmpegDir "bin") -Filter $pattern -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item $_.FullName $stage }
+    }
+    foreach ($doc in @("LICENSE", "COPYING.LGPLv2.1", "COPYING.LGPLv3")) {
+        if (Test-Path (Join-Path $FfmpegDir $doc)) {
+            Copy-Item (Join-Path $FfmpegDir $doc) (Join-Path $stage "FFmpeg-$doc")
+        }
+    }
+}
+if (Test-Path (Join-Path $repo "LICENSE")) {
+    Copy-Item (Join-Path $repo "LICENSE") $stage
+}
+
+$zip = Join-Path $dist "Editroom-$version-windows-x64.zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip
+Write-Host "package-windows: folder $stage"
+Write-Host "package-windows: zip    $zip ($((Get-Item $zip).Length) bytes)"
+Write-Host "package-windows: sha256 $((Get-FileHash $zip -Algorithm SHA256).Hash)"
+exit 0
