@@ -40,7 +40,7 @@ FFmpeg 8.1；明细见 `environment.txt`）。会话在整个任务期间一直�
 - `screencapture -x <文件>` 得到一张全黑图（2940×1912）；
 - 窗口本身是开着的：`CGWindowListCopyWindowInfo` 能列出 `owner=editroom-app name=editroom-rs` 的窗口，有正常的位置和大小。
 
-所以证据图改用应用自己的渲染器：`editroom-app --capture <png>`（`evidence` 特性）打开同一个窗口，
+所以证据图改用应用自己的渲染器：`editroom-app --demo --capture <png>`（`evidence` 特性；`--demo` 是随后改为显式启用的 demo 外壳）打开同一个窗口，
 用 GPUI / Metal 离屏渲染 5 帧，把最后一帧写成 PNG，并由程序自己数颜色（少于 12 种判为空白，退出码 3）。
 这张图（2240×1522 像素，766 种颜色）证明的是「GPUI 窗口能开、Metal 渲染内容正确、文字正常」；**它不是屏幕截图**。
 

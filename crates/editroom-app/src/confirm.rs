@@ -64,6 +64,39 @@ impl UnsavedFlow {
     }
 }
 
+/// The pending action after a Save As prompt opened by the unsaved-changes
+/// panel. Armed only when that panel's Save has to ask for a path, and
+/// disarmed on any cancellation, so a later ordinary Save As can never run a
+/// stale action.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct SaveAsFlow {
+    after: Option<PendingAction>,
+}
+
+impl SaveAsFlow {
+    /// The unsaved panel's Save needs a path first: remember the action to
+    /// run once that Save As completes.
+    pub fn arm(&mut self, action: PendingAction) {
+        self.after = Some(action);
+    }
+
+    /// The Save As prompt was cancelled (Cancel button, Escape or an empty
+    /// path): forget the pending action.
+    pub fn cancel(&mut self) {
+        self.after = None;
+    }
+
+    /// A save finished: hand back the pending action (once).
+    pub fn take_after_save(&mut self) -> Option<PendingAction> {
+        self.after.take()
+    }
+
+    /// A save failed: hand the action back so the prompt can be restored.
+    pub fn take_for_recovery(&mut self) -> Option<PendingAction> {
+        self.after.take()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +143,33 @@ mod tests {
         flow.request(PendingAction::NewProject, true);
         assert_eq!(flow.discard(), Some(PendingAction::NewProject));
         assert!(!flow.is_open());
+    }
+
+    #[test]
+    fn cancelling_save_as_disarms_the_pending_action() {
+        let mut flow = UnsavedFlow::default();
+        assert_eq!(
+            flow.request(PendingAction::NewProject, true),
+            FlowStep::Confirm
+        );
+        assert_eq!(flow.save(), Some(PendingAction::NewProject));
+
+        // Save was chosen for a project with no path: the Save As prompt is
+        // armed with the New Project action, then cancelled (Cancel button,
+        // Escape or empty path).
+        let mut save_as = SaveAsFlow::default();
+        save_as.arm(PendingAction::NewProject);
+        save_as.cancel();
+        // A later ordinary Save As completes: the cancelled action must not
+        // run.
+        assert_eq!(save_as.take_after_save(), None);
+
+        // The normal path still hands the action back exactly once.
+        save_as.arm(PendingAction::OpenProject("/tmp/b.room".into()));
+        assert_eq!(
+            save_as.take_after_save(),
+            Some(PendingAction::OpenProject("/tmp/b.room".into()))
+        );
+        assert_eq!(save_as.take_after_save(), None);
     }
 }

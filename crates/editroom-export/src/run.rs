@@ -47,8 +47,9 @@ pub struct ExportProgress {
 #[derive(Clone, Debug)]
 pub struct ExportReport {
     pub strategy: Strategy,
-    /// The full argument list that was run (without the program name, with
-    /// the output path as the last argument).
+    /// The full argument list that was run (without the program name). Its
+    /// last argument is the temporary output file in the destination's
+    /// directory, which is renamed over the requested output on success.
     pub command: Vec<String>,
     /// Wall time from spawn to reaping the child.
     pub elapsed: Duration,

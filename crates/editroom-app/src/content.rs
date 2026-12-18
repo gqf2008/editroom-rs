@@ -24,7 +24,7 @@ use editroom_editor::interaction::{
 };
 
 use crate::backend::BackendHandle;
-use crate::confirm::PendingAction;
+use crate::confirm::{PendingAction, SaveAsFlow};
 use crate::state::{DialogKind, DialogState, TextFocus, Tool, UiState};
 use crate::theme;
 use crate::view_model::{ExportPhase, WorkspaceView};
@@ -111,8 +111,9 @@ pub struct Workspace {
     /// stale UI toast.
     seen_backend_status: Option<String>,
     /// The action to run once a Save As prompt (opened by the unsaved panel
-    /// for a project that has no file yet) succeeded.
-    save_as_after: Option<PendingAction>,
+    /// for a project that has no file yet) succeeded; disarmed when that
+    /// prompt is cancelled so a later ordinary Save As cannot run it.
+    save_as_after: SaveAsFlow,
 }
 
 impl Workspace {
@@ -144,7 +145,7 @@ impl Workspace {
             focus_handle,
             drag: DragState::None,
             seen_backend_status: None,
-            save_as_after: None,
+            save_as_after: SaveAsFlow::default(),
         }
     }
 
@@ -187,6 +188,12 @@ impl Workspace {
             }
             UiAction::DialogSubmit => self.submit_dialog(window, cx),
             UiAction::DialogCancel => {
+                if self.ui.dialog.is_some() {
+                    // Cancelling any path dialog aborts an armed Save As
+                    // continuation (e.g. the Save As opened by the unsaved
+                    // panel's Save).
+                    self.save_as_after.cancel();
+                }
                 self.ui.dialog = None;
                 self.ui.text_focus = TextFocus::None;
                 cx.notify();
@@ -200,6 +207,7 @@ impl Workspace {
             }
             UiAction::ConfirmCancel => {
                 self.ui.unsaved.cancel();
+                self.save_as_after.cancel();
                 cx.notify();
             }
             UiAction::ExportStart => self.start_export_from_panel(window, cx),
@@ -279,6 +287,8 @@ impl Workspace {
                 cx.notify();
             }
             ShellRequest::SaveAs => {
+                // A fresh, ordinary Save As starts without a pending action.
+                self.save_as_after.cancel();
                 let text = self
                     .backend
                     .with(|backend| backend.project_path())
@@ -442,6 +452,7 @@ impl Workspace {
             }
             DialogKind::SaveAs => {
                 if raw.is_empty() {
+                    self.save_as_after.cancel();
                     self.set_status("Save cancelled: no path given", cx);
                     return;
                 }
@@ -457,7 +468,7 @@ impl Workspace {
                     Err(error) => {
                         eprintln!("editroom-app: save failed: {error}");
                         self.set_status(format!("Save failed: {error}"), cx);
-                        if let Some(action) = self.save_as_after.take() {
+                        if let Some(action) = self.save_as_after.take_for_recovery() {
                             let _ = self.ui.unsaved.request(action, true);
                         }
                     }
@@ -554,7 +565,7 @@ impl Workspace {
             .is_some();
         if !has_path {
             let action = self.ui.unsaved.save().expect("pending action");
-            self.save_as_after = Some(action);
+            self.save_as_after.arm(action);
             self.ui.dialog = Some(DialogState {
                 kind: DialogKind::SaveAs,
                 text: String::new(),
@@ -568,7 +579,7 @@ impl Workspace {
             Ok(path) => {
                 // The Save runs on a worker thread; its Saved event runs the
                 // pending action once the file is durably in place.
-                self.save_as_after = Some(action);
+                self.save_as_after.arm(action);
                 self.set_status(format!("Saving {}…", path.display()), cx);
             }
             Err(error) => {
@@ -593,12 +604,12 @@ impl Workspace {
                     self.backend.with(|backend| backend.seek(0.0));
                 }
                 crate::backend::BackendEvent::Saved(_) => {
-                    if let Some(action) = self.save_as_after.take() {
+                    if let Some(action) = self.save_as_after.take_after_save() {
                         self.perform_pending(action, cx);
                     }
                 }
                 crate::backend::BackendEvent::SaveFailed(_) => {
-                    if let Some(action) = self.save_as_after.take() {
+                    if let Some(action) = self.save_as_after.take_for_recovery() {
                         let _ = self.ui.unsaved.request(action, true);
                     }
                 }
@@ -677,6 +688,9 @@ impl Workspace {
         match key {
             "escape" => {
                 if self.ui.dialog.is_some() {
+                    // Escaping the Save As prompt cancels the continuation
+                    // armed by the unsaved panel's Save.
+                    self.save_as_after.cancel();
                     self.ui.dialog = None;
                 } else if self.ui.export_open && target == TextFocus::ExportPath {
                     self.ui.export_open = false;
