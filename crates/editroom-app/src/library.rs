@@ -37,7 +37,7 @@ pub fn library_panel(items: &[LibraryItemView], search: &str) -> gpui::Div {
         .px(px(12.0))
         .flex()
         .flex_wrap()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .content_start()
         .overflow_hidden();
     for item in items {

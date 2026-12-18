@@ -196,16 +196,16 @@ pub fn transport_bar(transport: &TransportState) -> gpui::Div {
                 ),
         )
         .child(
-            // Centre: the five keys.
+            // Centre: the five keys, close together like the reference.
             div()
                 .flex()
                 .items_center()
-                .gap(px(6.0))
-                .child(widgets::icon_button(Icon::ToStart, 34.0, true))
-                .child(widgets::icon_button(Icon::StepBack, 34.0, true))
+                .gap(px(2.0))
+                .child(widgets::icon_button(Icon::ToStart, 28.0, true))
+                .child(widgets::icon_button(Icon::StepBack, 28.0, true))
                 .child(play_button(transport.playing))
-                .child(widgets::icon_button(Icon::StepForward, 34.0, true))
-                .child(widgets::icon_button(Icon::ToEnd, 34.0, true)),
+                .child(widgets::icon_button(Icon::StepForward, 28.0, true))
+                .child(widgets::icon_button(Icon::ToEnd, 28.0, true)),
         )
         .child(
             // Right: loop, meter, Fit, full screen.

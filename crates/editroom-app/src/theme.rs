@@ -157,7 +157,7 @@ pub const LIBRARY_MAX: f32 = 440.0;
 pub const TIMELINE_MIN: f32 = 170.0;
 /// Library grid tiles: two columns in the 252pt panel, 16:9 tiles with the
 /// duration badge inside and the name below (real screenshot).
-pub const GRID_TILE_WIDTH: f32 = 109.0;
+pub const GRID_TILE_WIDTH: f32 = 108.0;
 pub const GRID_TILE_HEIGHT: f32 = 61.0;
 /// Fade rows in the inspector: the icon, label, slider, value box and the
 /// curve dropdown, on one 30pt row.

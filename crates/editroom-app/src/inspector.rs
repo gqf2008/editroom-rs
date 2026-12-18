@@ -36,7 +36,7 @@ pub fn inspector_panel(state: &InspectorState, empty: bool) -> gpui::Div {
                 .pt(px(6.0))
                 .flex()
                 .flex_col()
-                .gap(px(16.0))
+                .gap(px(12.0))
                 .child(section("VIDEO FADE", true))
                 .child(fade_row(Icon::FadeIn, "Fade In", state.fade_in, false))
                 .child(fade_row(Icon::FadeOut, "Fade Out", state.fade_out, false))
@@ -45,7 +45,7 @@ pub fn inspector_panel(state: &InspectorState, empty: bool) -> gpui::Div {
                     Icon::FadeIn,
                     "Fade In",
                     state.fade_in.max(0.2),
-                    state.fade_in > 0.0,
+                    true,
                 ))
                 .child(fade_row(Icon::FadeOut, "Fade Out", state.fade_out, false))
                 .child(section("GRADE", true))
@@ -117,13 +117,15 @@ fn header_glyph(state: &InspectorState, empty: bool) -> Icon {
 }
 
 /// A section head: the chevron and the tracked caps label (InspectorSection's
-/// title row, expanded).
+/// title row, expanded). The top padding gives the gap the screenshot has
+/// before each section.
 fn section(title: &'static str, _expanded: bool) -> impl IntoElement {
     div()
         .flex()
         .items_center()
         .gap(px(6.0))
         .h(px(16.0))
+        .pt(px(14.0))
         .child(crate::icons::icon(
             Icon::ChevronDown,
             9.0,
