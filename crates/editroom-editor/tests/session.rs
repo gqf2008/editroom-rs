@@ -207,7 +207,7 @@ fn append_targets_tracks_by_index_and_refuses_what_is_not_there() {
     );
 
     let error = editor
-        .append_to_timeline(&imported.added[0..1].to_vec(), TimelineTarget::new(5, 0))
+        .append_to_timeline(&imported.added[0..1], TimelineTarget::new(5, 0))
         .unwrap_err();
     assert!(matches!(error, EditorError::Unsupported(_)), "{error}");
     assert_eq!(editor.revision(), revision);

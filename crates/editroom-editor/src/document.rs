@@ -487,7 +487,7 @@ impl Editor {
         let clip = self
             .project
             .clip(clip)
-            .ok_or_else(|| EditorError::Edit(EditError::ClipNotFound(clip)))?;
+            .ok_or(EditorError::Edit(EditError::ClipNotFound(clip)))?;
         if self.project.is_locked(clip.track_id) {
             return Err(EditorError::Edit(EditError::TrackLocked {
                 track_id: clip.track_id,

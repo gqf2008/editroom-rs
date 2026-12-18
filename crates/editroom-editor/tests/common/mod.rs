@@ -85,6 +85,42 @@ pub fn editor_with_sequence() -> Editor {
     editor
 }
 
+/// An editor opened from a project file whose sequence is the frame size of
+/// the test clips (320×180), with `paths` appended `repeats` times — so an
+/// export of it has little to encode. Built through the public API only: a
+/// throwaway editor probes the files, the project crate writes the file.
+pub fn small_editor(paths: &[PathBuf], repeats: usize) -> Editor {
+    let mut probe = Editor::empty();
+    let assets: Vec<_> = probe.import(paths).added;
+    assert_eq!(assets.len(), paths.len(), "every path imports");
+    let mut project = editroom_project::Project::new(320, 180, 30.0);
+    for asset in &assets {
+        project
+            .assets
+            .push(probe.project().asset(*asset).expect("asset").clone());
+    }
+    let (video, audio) = (project.video_tracks[0].id, project.audio_tracks[0].id);
+    for _ in 0..repeats {
+        for asset in &assets {
+            project.append_asset(*asset, video, audio).expect("clips");
+        }
+    }
+    let room = case_dir("small-editor").join(format!("{}.room", unique_stamp()));
+    project.save(&room).expect("project file");
+    Editor::open(&room).expect("open")
+}
+
+/// A name no other call shares.
+fn unique_stamp() -> u128 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    nanos.wrapping_add(u128::from(COUNTER.fetch_add(1, Ordering::Relaxed)))
+}
+
 /// Polls until no job is out, for at most `timeout`; returns how many
 /// results arrived in total. Fails the test on a timeout.
 pub fn wait_for_jobs(editor: &mut Editor, timeout: Duration) -> usize {
