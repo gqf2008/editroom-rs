@@ -1,0 +1,65 @@
+# SETTINGS — 文件式行为开关（Owner 铁律）
+
+> **铁律（2026-12-18）**：行为开关禁止用环境变量（进程启动才读、不重启不生效、界面上看不见）。
+> 行为开关一律写进**设置文件**，由 Settings 面板的开关控制，读取时**热加载**（文件改了立即生效，不重启），界面上可见。
+> 凭据（API key，如 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / 本地端点 key）不在此列：只读环境变量，永不写入设置文件、永不打印。
+
+实现：`crates/editroom-settings`（`Settings::current()` / `load_from()` / `get` / `set` / `reset` / `snapshot`）。
+
+## 文件位置
+
+| 平台 | 路径 |
+| --- | --- |
+| macOS | `~/Library/Application Support/editroom/settings.json` |
+| Linux | `$XDG_CONFIG_HOME/editroom/settings.json`（缺省 `~/.config/editroom/settings.json`） |
+| Windows | `%APPDATA%\editroom\settings.json` |
+
+- 缺失或空文件 = 全部默认值，读取**不会创建**文件；损坏的文件不会 panic、不会被覆盖，默认值生效并通过 `last_error()` 报告。
+- 写入是原子的（同目录临时文件 + fsync + rename），保留本版本不认识的键（未知标量可在 `snapshot()` 看到，对象原样保留在文件里）。
+- 热加载依据（修改时间, 大小）：外部改文件后下一次读取即生效；本进程写入直接更新缓存与 stamp。
+- `EDITROOM_SETTINGS_PATH` 只用于**测试/CI 隔离**把设置文件指到别处（这是文件位置，不是行为开关）。
+
+## 键表（`editroom_settings::keys`）
+
+| 键 | 类型 | 默认 | Settings 面板控件 | 说明 / 替代的 env |
+| --- | --- | --- | --- | --- |
+| `magic.remoteEnabled` | bool | false | 开关「允许远端 AI」 | 允许 OpenAI/Anthropic 兼容 provider 访问远端端点；**替代 `EDITROOM_MAGIC_REMOTE`** |
+| `magic.allowInsecureHttp` | bool | false | 开关「允许明文 HTTP」 | 非 loopback 明文 http 携带 key 需显式打开；替代 `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` |
+| `magic.baseUrl` | string | `""` | 文本 | 兼容端点根 URL；空=各 provider 官方端点；loopback/私网为本地端点 |
+| `magic.model` | string | `""` | 文本 | 模型名；空=provider 默认 |
+| `magic.timeoutSeconds` | u64 | 120 | 数字 | 单次请求总时限（1..=600） |
+| `magic.historyEnabled` | bool | true | 开关 | 记录提示词历史（只存文本，不含 key） |
+| `mcp.allowDownload` | bool | false | 开关「允许 MCP 下载媒体」 | `download_media` 外网下载开关；关闭时工具报错说明 |
+| `mcp.port` | u64 | 47920 | 数字 | MCP 服务器监听端口（原版 `MCPServer.port`） |
+| `analysis.whisperEnabled` | bool | true | 开关「使用本地转写」 | 关闭后转写不可用并标原因 |
+| `analysis.whisperBin` | string | `""` | 文本 | whisper 兼容程序路径；空=在 PATH 探测 |
+| `analysis.whisperModel` | string | `""` | 文本 | 模型路径；空=程序默认；模型不入库 |
+| `analysis.whisperArgs` | string | `""` | 文本 | 额外参数（按空白切分） |
+| `analysis.taggerCmd` | string | `""` | 文本 | 本地标签器程序；空=未配置 |
+| `analysis.taggerArgs` | string | `""` | 文本 | 标签器额外参数 |
+| `analysis.taggerUrl` | string | `""` | 文本 | 本地标签器 HTTP 端点（仅 loopback） |
+| `app.theme` | string | `system` | 下拉 | `system` / `dark` / `light` |
+| `app.audioScrubbing` | bool | false | 开关（工具栏 Audio） | 拖动播放头时出声 |
+| `app.filmstrips` | bool | true | 开关（工具栏 Strip） | 片段胶片条显示 |
+| `app.snapping` | bool | true | 开关（工具栏 Snap） | 拖动吸附 |
+| `app.skimming` | bool | true | 开关（工具栏 Skim） | 悬停预览 |
+
+## 用法（crate 作者）
+
+```rust
+use editroom_settings::{Settings, keys};
+
+let settings = Settings::current();          // 进程内单例，每次读取都热加载
+if settings.bool(keys::magic::REMOTE_ENABLED) {
+    // 只有设置文件打开开关时才允许访问远端
+}
+settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Settings 面板与 CLI 都走这里
+```
+
+凭据仍由调用方从环境变量读取（并脱敏）；不得写入设置文件。
+
+## 未完成 / 迁移清单（配额中断时状态）
+
+- `editroom-magic` 的 `EDITROOM_MAGIC_REMOTE` / `EDITROOM_MAGIC_ALLOW_INSECURE_HTTP` 迁移到本设置文件：待 Wave 3 `settings-base` 成员恢复后完成（crate 已就绪）。
+- Settings 面板 UI（`editroom-app`）：由 Wave 3 路 A 接入。
+- `editroom-mcp`（`mcp.allowDownload`/`mcp.port`）与 `editroom-analysis`（`analysis.*`）配置读取：由路 C / D 接入。
