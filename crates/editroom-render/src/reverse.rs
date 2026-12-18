@@ -18,7 +18,15 @@
 //! cloned frame handed to the compositor). The index is sorted by
 //! presentation time; a lookup returns the last frame whose pts is at or
 //! before the requested source time, matching the forward decoder's
-//! `frame_at` semantics.
+//! `frame_at` semantics — but only for times inside the buffered window (one
+//! frame period of tolerance at either end). Times outside it return `None`
+//! so the provider can decode that frame exactly (transition lead-in/out
+//! beyond the window must not show a clamped boundary frame).
+//!
+//! A budget of zero ([`ReverseBufferConfig::disabled`]) turns the buffer off
+//! entirely: the provider opens no store and spills nothing (used by the
+//! per-frame preview paths, which must not decode a whole reversed clip on
+//! every frame).
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -44,11 +52,15 @@ static SPILL_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Limits and spill destination for reversed-clip prefetch buffers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReverseBufferConfig {
-    /// Largest number of decoded frame bytes kept in memory.
+    /// Largest number of decoded frame bytes kept in memory. `0` disables
+    /// the prefetch buffer: no store is built and nothing is spilled; the
+    /// provider uses direct per-frame decoding (the pre-buffer behaviour).
     pub max_memory_bytes: usize,
-    /// Directory for spilled frames (temporary files removed on drop).
-    /// `None` means memory only: exceeding the budget falls back to direct
-    /// per-frame backward decoding with a recorded note.
+    /// Directory for spilled frames (temporary files removed on drop). It
+    /// must be on an external volume (not the system root's filesystem);
+    /// `build` refuses an internal directory. `None` means memory only:
+    /// exceeding the budget falls back to direct per-frame backward decoding
+    /// with a recorded note.
     pub spill_dir: Option<PathBuf>,
 }
 
@@ -70,12 +82,54 @@ impl ReverseBufferConfig {
             spill_dir: find_external_spill_dir(None),
         }
     }
+
+    /// No prefetch buffer: the provider decodes reversed frames directly
+    /// (per-frame backward seek) and never builds a store or writes a spill
+    /// file. For per-frame preview paths and one-off callers.
+    pub fn disabled() -> ReverseBufferConfig {
+        ReverseBufferConfig {
+            max_memory_bytes: 0,
+            spill_dir: None,
+        }
+    }
+
+    /// Whether the prefetch buffer is turned off (zero memory budget).
+    pub fn is_disabled(&self) -> bool {
+        self.max_memory_bytes == 0
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Unit tests that exercise the spill mechanics on a machine without an
+    /// external volume may allow the scratch directory they inject; only
+    /// this thread sees the override and production never sets it.
+    static ALLOW_INTERNAL_SPILL_FOR_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the test-only "trust the injected spill directory" override
+/// set on this thread (unit tests only).
+#[cfg(test)]
+fn with_test_spill_override<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ALLOW_INTERNAL_SPILL_FOR_TEST.with(|flag| flag.set(false));
+        }
+    }
+    ALLOW_INTERNAL_SPILL_FOR_TEST.with(|flag| flag.set(true));
+    let _reset = Reset;
+    f()
 }
 
 /// Whether `path` lies on a different filesystem than the system root.
 /// On Unix this compares device ids; elsewhere it returns `true` (so an
 /// explicitly supplied directory is trusted).
 fn is_external(path: &Path) -> bool {
+    #[cfg(test)]
+    if ALLOW_INTERNAL_SPILL_FOR_TEST.with(|flag| flag.get()) {
+        return true;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -91,6 +145,88 @@ fn is_external(path: &Path) -> bool {
     {
         let _ = path;
         true
+    }
+}
+
+/// Whether `path` (or its nearest existing ancestor) is on an external
+/// volume, so a spill directory that does not exist yet can be validated
+/// before it is created.
+fn is_external_target(path: &Path) -> bool {
+    let mut probe = path;
+    loop {
+        if probe.exists() {
+            return is_external(probe);
+        }
+        match probe.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => probe = parent,
+            _ => return false,
+        }
+    }
+}
+
+/// RAII cleanup for a spill file being written in `build`: if construction
+/// fails part-way (a write error, a decode error), the half-written temp file
+/// is removed when the guard drops; on success `disarm` hands the file and
+/// path to the [`ReverseStore`], whose own `Drop` removes it.
+struct SpillGuard {
+    file: Option<File>,
+    path: Option<PathBuf>,
+}
+
+impl SpillGuard {
+    fn create(dir: &Path, note: &str) -> Result<SpillGuard, RenderError> {
+        if !is_external_target(dir) {
+            return Err(RenderError::Decode(format!(
+                "reverse buffer spill dir {} is not on an external volume ({note}); refusing to spill to the internal disk",
+                dir.display()
+            )));
+        }
+        std::fs::create_dir_all(dir).map_err(|e| {
+            RenderError::Decode(format!(
+                "reverse buffer spill directory {}: {e}",
+                dir.display()
+            ))
+        })?;
+        let counter = SPILL_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let spill = dir.join(format!(
+            ".editroom-reverse-{}-{counter}.bgra",
+            std::process::id()
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&spill)
+            .map_err(|e| {
+                RenderError::Decode(format!(
+                    "reverse buffer creating spill file {}: {e}",
+                    spill.display()
+                ))
+            })?;
+        Ok(SpillGuard {
+            file: Some(file),
+            path: Some(spill),
+        })
+    }
+
+    fn file_mut(&mut self) -> &mut File {
+        self.file.as_mut().expect("spill guard has its file")
+    }
+
+    fn disarm(mut self) -> (File, PathBuf) {
+        (
+            self.file.take().expect("spill guard has its file"),
+            self.path.take().expect("spill guard has its path"),
+        )
+    }
+}
+
+impl Drop for SpillGuard {
+    fn drop(&mut self) {
+        self.file.take();
+        if let Some(path) = self.path.take() {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 
@@ -144,6 +280,9 @@ struct Entry {
 pub struct ReverseStore {
     entries: Vec<Entry>,
     window: (f64, f64),
+    /// One frame period of tolerance at either end of the buffered pts
+    /// range (estimated from the decoded frame spacing).
+    frame_tolerance: f64,
     memory_bytes: usize,
     spilled_frames: usize,
     spilled_bytes: u64,
@@ -196,8 +335,7 @@ impl ReverseStore {
         let mut memory_bytes = 0usize;
         let mut spilled_frames = 0usize;
         let mut spilled_bytes = 0u64;
-        let mut spill_file: Option<File> = None;
-        let mut spill_path: Option<PathBuf> = None;
+        let mut spill: Option<SpillGuard> = None;
 
         loop {
             if entries.len() >= MAX_REVERSE_FRAMES {
@@ -213,12 +351,10 @@ impl ReverseStore {
             if !pts.is_finite() {
                 continue;
             }
-            // A frame starting past the window cannot cover it; stop.
-            if pts > window.1 + 1e-6 && window.1 > 0.0 {
-                // Keep it only if it is the first frame at/after a single-frame
-                // window (lookup would need it) — simpler: stop, the previous
-                // frames cover everything up to window.1.
-                let _ = pts;
+            // A frame starting past the window cannot cover it; stop (keep at
+            // most one frame for a zero-length window so a freeze lookup has
+            // something to return, and never drain the rest of the file).
+            if pts > window.1 + 1e-6 && !entries.is_empty() {
                 break;
             }
             let Some(frame) = Frame::from_bgra(bgra.width, bgra.height, bgra.data) else {
@@ -239,7 +375,7 @@ impl ReverseStore {
             } else {
                 // Over the memory budget: spill this frame to the external
                 // temp file, or give up (never spill to the internal disk).
-                if spill_file.is_none() {
+                if spill.is_none() {
                     let Some(dir) = &config.spill_dir else {
                         return Err(RenderError::Decode(format!(
                             "reverse buffer for {} exceeds its {} byte memory budget after {} frames and no spill directory is configured",
@@ -248,34 +384,16 @@ impl ReverseStore {
                             entries.len()
                         )));
                     };
-                    std::fs::create_dir_all(dir).map_err(|e| {
-                        RenderError::Decode(format!(
-                            "reverse buffer spill directory {}: {e}",
-                            dir.display()
-                        ))
-                    })?;
-                    let counter = SPILL_COUNTER.fetch_add(1, Ordering::SeqCst);
-                    let spill = dir.join(format!(
-                        ".editroom-reverse-{}-{counter}.bgra",
-                        std::process::id()
-                    ));
-                    let file = OpenOptions::new()
-                        .create_new(true)
-                        .read(true)
-                        .write(true)
-                        .open(&spill)
-                        .map_err(|e| {
-                            RenderError::Decode(format!(
-                                "reverse buffer creating spill file {}: {e}",
-                                spill.display()
-                            ))
-                        })?;
-                    spill_file = Some(file);
-                    spill_path = Some(spill);
+                    spill = Some(SpillGuard::create(
+                        dir,
+                        &format!("{} byte memory budget exceeded", config.max_memory_bytes),
+                    )?);
                 }
-                let file = spill_file.as_mut().expect("spill file created above");
+                let guard = spill.as_mut().expect("spill guard created above");
                 let offset = spilled_bytes;
-                file.write_all(&frame.data)
+                guard
+                    .file_mut()
+                    .write_all(&frame.data)
                     .map_err(|e| RenderError::Decode(format!("reverse buffer spill write: {e}")))?;
                 spilled_bytes += frame_bytes as u64;
                 spilled_frames += 1;
@@ -289,12 +407,28 @@ impl ReverseStore {
                 });
             }
         }
-        if let Some(file) = spill_file.as_mut() {
-            let _ = file.flush();
+        if let Some(guard) = spill.as_mut() {
+            let _ = guard.file_mut().flush();
         }
+        // One frame period of tolerance: the average pts step of the decoded
+        // frames (at least 1 ms; 0.5 s for a single frame).
+        let frame_tolerance = if entries.len() >= 2 {
+            let span = entries[entries.len() - 1].pts - entries[0].pts;
+            (span / (entries.len() - 1) as f64).max(1e-3)
+        } else {
+            0.5
+        };
+        let (spill_file, spill_path) = match spill {
+            Some(guard) => {
+                let (file, path) = guard.disarm();
+                (Some(file), Some(path))
+            }
+            None => (None, None),
+        };
         Ok(ReverseStore {
             entries,
             window,
+            frame_tolerance,
             memory_bytes,
             spilled_frames,
             spilled_bytes,
@@ -304,10 +438,14 @@ impl ReverseStore {
     }
 
     /// The frame showing at source time `t` (the last frame with pts at or
-    /// before `t`, like the forward decoder's `frame_at`), or `None` when the
-    /// buffer has no frame in range (the caller falls back to direct decode).
+    /// before `t`, like the forward decoder's `frame_at`), or `None` when `t`
+    /// is outside the buffered pts range by more than one frame period (the
+    /// caller falls back to direct decode for that frame).
     pub fn frame_at(&mut self, t: f64) -> Option<Frame> {
-        if self.entries.is_empty() {
+        let first = self.entries.first()?.pts;
+        let last = self.entries.last()?.pts;
+        let tolerance = self.frame_tolerance.max(1e-6);
+        if t < first - tolerance - 1e-6 || t > last + tolerance + 1e-6 {
             return None;
         }
         let index = self.entries.partition_point(|entry| entry.pts <= t + 1e-6);
@@ -368,16 +506,17 @@ mod tests {
         editroom_export::locate_ffmpeg().expect("ffmpeg required for reverse buffer tests")
     }
 
-    fn external_test_dir(tag: &str) -> Option<PathBuf> {
-        // Tests may only spill onto the external volume (never the internal
-        // disk); skip the spill assertion when the machine has none.
-        let base = find_external_spill_dir(None)?;
-        let dir = base.join(format!(
+    /// Scratch directory for the spill mechanics test. It runs inside
+    /// `with_test_spill_override` so the injected directory is trusted; the
+    /// production refusal of an internal-disk directory is exercised by
+    /// `build_refuses_a_spill_dir_on_the_internal_disk`.
+    fn spill_test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
             "editroom-reverse-test-{}-{tag}",
             std::process::id()
         ));
-        std::fs::create_dir_all(&dir).ok()?;
-        Some(dir)
+        std::fs::create_dir_all(&dir).expect("test spill dir");
+        dir
     }
 
     /// A 64x64 clip whose frames are filled with grey step `index * 16`, so
@@ -423,8 +562,12 @@ mod tests {
         );
         assert_eq!(store.spilled_frames(), 0);
         assert!(store.memory_bytes() <= config.max_memory_bytes);
-        let late = store.frame_at(2.5).expect("last frame at/past end");
+        let late = store.frame_at(1.95).expect("last frame within one period");
         let early = store.frame_at(0.0).expect("first frame");
+        // Outside the buffered range by more than one frame period: None so
+        // the provider decodes that time exactly instead of clamping.
+        assert!(store.frame_at(2.5).is_none(), "past the last frame");
+        assert!(store.frame_at(-0.5).is_none(), "before the first frame");
         assert!(
             late.get(10, 10).r > early.get(10, 10).r + 0.3,
             "later source time shows a brighter frame: {:?} vs {:?}",
@@ -462,18 +605,16 @@ mod tests {
             "{err}"
         );
 
-        // With an external spill dir, overflow frames go there and are
-        // removed when the store drops.
-        let Some(spill_dir) = external_test_dir("spill") else {
-            eprintln!("skipping spill assertion: no external volume temp dir");
-            let _ = std::fs::remove_dir_all(&src_dir);
-            return;
-        };
+        // With a spill dir injected on this thread, overflow frames go
+        // there and are removed when the store drops.
+        let spill_dir = spill_test_dir("spill");
         let config = ReverseBufferConfig {
             max_memory_bytes: 64 * 64 * 4, // one frame in memory, the rest spilled
             spill_dir: Some(spill_dir.clone()),
         };
-        let mut store = ReverseStore::build(&clip, (0.0, 2.0), &config).expect("build spilled");
+        let mut store = with_test_spill_override(|| {
+            ReverseStore::build(&clip, (0.0, 2.0), &config).expect("build spilled")
+        });
         assert_eq!(store.memory_bytes(), 64 * 64 * 4);
         assert!(
             store.spilled_frames() >= 15,
@@ -484,12 +625,74 @@ mod tests {
         let path = store.spill_path().expect("spill path").to_path_buf();
         assert!(path.starts_with(&spill_dir));
         assert!(path.is_file());
-        let late = store.frame_at(2.5).expect("late frame from spill");
+        let late = store.frame_at(1.95).expect("late frame from spill");
         let early = store.frame_at(0.0).expect("early frame from memory");
         assert!(late.get(10, 10).r > early.get(10, 10).r + 0.3);
         drop(store);
         assert!(!path.exists(), "spill file removed on drop");
         let _ = std::fs::remove_dir_all(&spill_dir);
         let _ = std::fs::remove_dir_all(&src_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_refuses_a_spill_dir_on_the_internal_disk() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-reverse-src3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("step.mp4");
+        make_step_clip(&ffmpeg, &clip);
+        let internal = dir.join("spill");
+        if !is_external_target(&internal) {
+            let config = ReverseBufferConfig {
+                max_memory_bytes: 1, // force the spill path on the first frame
+                spill_dir: Some(internal.clone()),
+            };
+            let err = ReverseStore::build(&clip, (0.0, 0.1), &config)
+                .err()
+                .expect("internal spill dir must be refused");
+            assert!(
+                err.to_string().contains("not on an external volume"),
+                "{err}"
+            );
+            assert!(
+                !internal.exists(),
+                "refused build must not create the internal spill dir"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zero_length_window_decodes_one_frame_not_the_whole_file() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-reverse-src4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("step.mp4");
+        make_step_clip(&ffmpeg, &clip);
+        let config = ReverseBufferConfig {
+            max_memory_bytes: 64 * 1024 * 1024,
+            spill_dir: None,
+        };
+        let store = ReverseStore::build(&clip, (0.0, 0.0), &config).expect("zero window");
+        assert!(
+            store.frame_count() <= 2,
+            "zero-length window must stop at its first frame, decoded {}",
+            store.frame_count()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spill_guard_removes_a_half_written_file_when_dropped_early() {
+        let dir = spill_test_dir("guard");
+        let guard = with_test_spill_override(|| SpillGuard::create(&dir, "test").expect("guard"));
+        let path = guard.path.clone().expect("guard path");
+        assert!(path.is_file());
+        drop(guard);
+        assert!(!path.exists(), "guard removes the file on early drop");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
