@@ -72,6 +72,7 @@
  pub fn time(&self, x: f64) -> f64
  pub fn timeline_snapshot(&self) -> TimelineSnapshot
  pub fn title(&self) -> &str
+ pub fn trim_group(&mut self, clips: &[ClipId], edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError>
  pub fn undo(&mut self) -> bool
  pub fn update(
@@ -322,6 +323,8 @@ pub(crate) fn pixel_format_name(format: ffmpeg::format::Pixel) -> String
  pub fn track_kind(&self) -> TrackKind
  pub fn track_kind(self) -> TrackKind
  pub fn track(&self, id: crate::TrackId) -> Option<&Track>
+ pub fn trim_group_head(&mut self, clip_ids: &[ClipId], to: f64) -> Result<(), EditError>
+ pub fn trim_group_tail(&mut self, clip_ids: &[ClipId], to: f64) -> Result<(), EditError>
  pub fn trim_head(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError>
  pub fn trim_tail(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError>
  pub fn undo(&mut self, project: &mut Project) -> Option<&str>
@@ -335,6 +338,7 @@ pub(crate) fn pixel_format_name(format: ffmpeg::format::Pixel) -> String
  pub(crate) fn linked(&self, ids: &[ClipId]) -> Vec<ClipId>
  pub(crate) fn plays_source(&self) -> bool
  pub(crate) fn source_time_at(&self, t: f64) -> f64
+ pub(crate) fn timeline_span(&self, from: f64, to: f64) -> f64
  pub(crate) fn trim_head_to(&mut self, t: f64)
  pub(crate) fn trim_tail_to(&mut self, t: f64)
  pub(crate) fn unlocked(&self, ids: &[ClipId]) -> Vec<ClipId>

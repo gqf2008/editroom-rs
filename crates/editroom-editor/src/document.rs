@@ -298,15 +298,34 @@ impl Editor {
     }
 
     /// Trims one end of a clip to `to` (original `Clip.trimHead`/`trimTail`
-    /// with `Project.trimLimits`): the source in or out point follows, fades
-    /// clamp, nothing else moves. Beyond the source's start or end, or
-    /// shorter than `MIN_CLIP`, is an error and changes nothing.
+    /// with the full `Project.trimLimits`): the source in or out point
+    /// follows, fades clamp, nothing else moves. Beyond the source's start or
+    /// end, before time zero, into a neighbouring clip on the same track, or
+    /// shorter than `max(MIN_CLIP, 1/fps)`, is an error and changes nothing.
     pub fn trim(&mut self, clip: ClipId, edge: Edge, to: f64) -> Result<(), EditorError> {
+        self.trim_group(std::slice::from_ref(&clip), edge, to)
+    }
+
+    /// Trims the same end of a group of clips — a linked picture and its
+    /// sound, or every clip selected for a trim — by one shared delta, as one
+    /// undo step (original `TimelineCanvas.updateTrim`,
+    /// `TimelineCanvas.swift:911–946`). The first clip is the reference: its
+    /// edge moves to `to`, and every other clip's edge of the same side moves
+    /// by the same amount. The limits all moving clips share are checked
+    /// first, ignoring the clips moving with each other and their link
+    /// groups; if any clip's limit is crossed the whole call fails and the
+    /// document is unchanged.
+    pub fn trim_group(&mut self, clips: &[ClipId], edge: Edge, to: f64) -> Result<(), EditorError> {
         let to = finite(to, "trim time")?;
-        self.ensure_editable(clip)?;
+        if clips.is_empty() {
+            return Ok(());
+        }
+        for clip in clips {
+            self.ensure_editable(*clip)?;
+        }
         self.edit_project(LABEL_TRIM, |project| match edge {
-            Edge::Head => project.trim_head(clip, to),
-            Edge::Tail => project.trim_tail(clip, to),
+            Edge::Head => project.trim_group_head(clips, to),
+            Edge::Tail => project.trim_group_tail(clips, to),
         })
     }
 

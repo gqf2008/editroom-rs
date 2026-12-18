@@ -276,6 +276,17 @@ impl Clip {
         self.source_start + (t - self.start) * self.speed
     }
 
+    /// Timeline seconds to play footage from `s0` to `s1`
+    /// (original `Clip.timelineSpan(from:to:)`, linear branch — P1 has no
+    /// speed ramps). A zero speed cannot reach any footage.
+    pub(crate) fn timeline_span(&self, from: f64, to: f64) -> f64 {
+        if self.speed > 1e-9 {
+            (to - from) / self.speed
+        } else {
+            0.0
+        }
+    }
+
     /// Keeps fades inside the clip after a trim (original `Clip.clampFades`).
     pub(crate) fn clamp_fades(&mut self) {
         self.fade_in = self.fade_in.clamp(0.0, self.duration);

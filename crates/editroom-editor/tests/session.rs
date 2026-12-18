@@ -593,3 +593,150 @@ fn markers_points_and_switches_follow_the_original() {
         "each change that stuck is a step; refusals are not"
     );
 }
+
+#[test]
+fn trim_group_trims_linked_clips_together_as_one_undo_step() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let video = video_clips(&editor)[0].clone();
+    let audio = editor
+        .project()
+        .clips
+        .iter()
+        .find(|clip| clip.link_id == video.link_id && clip.kind == ClipKind::Audio)
+        .expect("the sound of the first clip")
+        .clone();
+    let steps_before = editor.history().labels().count();
+    let revision = editor.revision();
+
+    editor
+        .trim_group(&[video.id, audio.id], Edge::Tail, 2.0)
+        .expect("group tail trim");
+    for id in [video.id, audio.id] {
+        let clip = editor.project().clip(id).expect("clip");
+        assert_eq!((clip.start, clip.duration), (0.0, 2.0), "both trimmed");
+        assert_eq!(clip.source_start, 0.0);
+    }
+    assert_eq!(
+        editor.history().labels().count(),
+        steps_before + 1,
+        "one undo step for the whole group"
+    );
+    assert_eq!(editor.history().labels().last(), Some("Trim"));
+    assert_eq!(editor.revision(), revision + 1);
+
+    assert!(editor.undo());
+    for id in [video.id, audio.id] {
+        let clip = editor.project().clip(id).expect("clip");
+        assert_eq!(
+            (clip.start, clip.duration),
+            (0.0, 4.0),
+            "undo restores both"
+        );
+    }
+}
+
+#[test]
+fn trim_group_is_all_or_nothing_on_limits_and_locks() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let video = video_clips(&editor)[0].clone();
+    let audio = editor
+        .project()
+        .clips
+        .iter()
+        .find(|clip| clip.link_id == video.link_id && clip.kind == ClipKind::Audio)
+        .expect("sound")
+        .clone();
+    let before = editor.project().clone();
+    let revision = editor.revision();
+    let labels_before = labels(&editor);
+
+    // Past the source end: nothing moves, no step is recorded.
+    let error = editor
+        .trim_group(&[video.id, audio.id], Edge::Tail, 20.0)
+        .unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrimBeyondSource { .. })),
+        "{error}"
+    );
+    assert!(*editor.project() == before);
+    assert_eq!(editor.revision(), revision);
+    assert_eq!(labels(&editor), labels_before);
+
+    // A locked track in the group refuses the whole trim.
+    let a1 = editor.project().audio_tracks[0].id;
+    editor
+        .set_track_switch(a1, TrackSwitch::Locked, true)
+        .expect("lock");
+    let locked = editor.project().clone();
+    let locked_revision = editor.revision();
+    let error = editor
+        .trim_group(&[video.id, audio.id], Edge::Tail, 3.0)
+        .unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrackLocked { .. })),
+        "{error}"
+    );
+    assert!(*editor.project() == locked);
+    assert_eq!(editor.revision(), locked_revision);
+}
+
+#[test]
+fn trim_refuses_to_overlap_a_neighbour_or_leave_less_than_a_frame() {
+    if fixtures().is_none() {
+        eprintln!("skip: no ffmpeg on this machine");
+        return;
+    }
+    let mut editor = editor_with_sequence();
+    let first = video_clips(&editor)[0].id;
+    let pieces = editor.split(first, 2.0).expect("split");
+    assert_eq!(pieces.len(), 2, "the picture and its sound split");
+    let v1 = editor.project().video_tracks[0].id;
+    let video_pieces: Vec<_> = editor
+        .project()
+        .clips
+        .iter()
+        .filter(|clip| clip.track_id == v1 && clip.kind == ClipKind::Video)
+        .cloned()
+        .collect();
+    let left = video_pieces
+        .iter()
+        .find(|clip| clip.start == 0.0)
+        .expect("left picture")
+        .clone();
+    let right = video_pieces
+        .iter()
+        .find(|clip| clip.start == 2.0)
+        .expect("right picture")
+        .clone();
+    let before = editor.project().clone();
+    let revision = editor.revision();
+
+    // Extending the left piece's tail over the right piece is refused.
+    let error = editor.trim(left.id, Edge::Tail, 3.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrimOverlap { limit, .. }) if (limit - 2.0).abs() < 1e-9),
+        "{error}"
+    );
+    // Extending the right piece's head over the left piece is refused.
+    let error = editor.trim(right.id, Edge::Head, 1.0).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrimOverlap { limit, .. }) if (limit - 2.0).abs() < 1e-9),
+        "{error}"
+    );
+    // 0.03 s is above MIN_CLIP (1/60) but below one frame at 30 fps.
+    let error = editor.trim(left.id, Edge::Tail, 0.03).unwrap_err();
+    assert!(
+        matches!(error, EditorError::Edit(EditError::TrimTooShort { min_duration, .. }) if (min_duration - 1.0 / 30.0).abs() < 1e-12),
+        "{error}"
+    );
+    assert!(*editor.project() == before);
+    assert_eq!(editor.revision(), revision);
+}
