@@ -1,0 +1,2521 @@
+//! The tool engine: one headless `Editor`, the server's playhead/export
+//! state, and every tool handler.
+//!
+//! Handlers use only the public `editroom_editor::Editor` /
+//! `editroom_project::Project` APIs. Where the editor core has no operation
+//! yet (moving, grades, transitions, speed, text, freeze, duplicate, detach
+//! audio, fades, track label/gain, source offsets on add) the tool validates
+//! its arguments and answers with a clear `unsupported` error naming the
+//! missing capability — those are listed for core-parity in the report.
+
+use std::collections::{BTreeSet, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use editroom_editor::commands::{CommandContext, commands};
+use editroom_editor::{Edge, Editor, MarkerId, TimelineTarget, TrackSwitch};
+use editroom_project::{
+    AssetId, Clip, ClipId, ClipKind, MIN_CLIP, Marker, MarkerTint, MediaAsset, MediaKind, Project,
+    Track, TrackId, TrackKind,
+};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::protocol::ToolError;
+use crate::server::InitialProject;
+use crate::util::{absolute, expand_tilde, round3, uuid_string};
+use crate::worker::WorkerHandler;
+
+/// A tiny helper so the match arms read like `ToolError::new("...")`.
+impl ToolError {
+    fn missing(key: &str) -> ToolError {
+        ToolError::new(format!("missing required argument `{key}`"))
+    }
+}
+
+fn unsupported(tool: &str, detail: &str) -> ToolError {
+    ToolError::new(format!("{tool} is unsupported in this build: {detail}"))
+}
+
+/// The state one server owns (on the worker thread for HTTP, inline for stdio).
+pub(crate) struct Engine {
+    editor: Editor,
+    playhead: f64,
+    playing: bool,
+    exports: Vec<Value>,
+    auto_save: Option<PathBuf>,
+}
+
+impl Engine {
+    /// Builds the engine: an empty project or one opened from disk, plus the
+    /// optional auto-save path (`--save`).
+    pub(crate) fn new(
+        project: InitialProject,
+        auto_save: Option<PathBuf>,
+    ) -> Result<Engine, String> {
+        let editor = match project {
+            InitialProject::New => Editor::empty(),
+            InitialProject::Open(path) => {
+                let resolved = absolute(&path)?;
+                Editor::open(&resolved)
+                    .map_err(|error| format!("cannot open project {}: {error}", path.display()))?
+            }
+        };
+        let auto_save = match auto_save {
+            Some(path) => Some(absolute(&path)?),
+            None => None,
+        };
+        Ok(Engine {
+            editor,
+            playhead: 0.0,
+            playing: false,
+            exports: Vec::new(),
+            auto_save,
+        })
+    }
+
+    /// Saves a dirty document on shutdown when `--save` was given.
+    pub(crate) fn shutdown(&mut self) {
+        if self.editor.is_dirty()
+            && let Some(path) = self.auto_save.clone()
+        {
+            match self.editor.save(&path) {
+                Ok(()) => eprintln!(
+                    "editroom-mcp: saved the project to {} on shutdown",
+                    path.display()
+                ),
+                Err(error) => eprintln!(
+                    "editroom-mcp: could not save the project to {} on shutdown: {error}",
+                    path.display()
+                ),
+            }
+        }
+    }
+
+    fn project(&self) -> &Project {
+        self.editor.project()
+    }
+
+    fn top_label(&self) -> Option<String> {
+        self.editor.history().labels().last().map(str::to_owned)
+    }
+
+    /// Runs one editor call, mapping its error to a tool error and recording
+    /// the undo label when the document changed.
+    fn apply<T>(
+        &mut self,
+        labels: &mut Vec<String>,
+        action: impl FnOnce(&mut Editor) -> Result<T, editroom_editor::EditorError>,
+    ) -> Result<T, ToolError> {
+        let before = self.editor.revision();
+        match action(&mut self.editor) {
+            Ok(value) => {
+                if self.editor.revision() != before
+                    && let Some(label) = self.top_label()
+                {
+                    labels.push(label);
+                }
+                Ok(value)
+            }
+            Err(error) => Err(ToolError::new(error.to_string())),
+        }
+    }
+
+    /// Records a step for edits whose Editor method returns `()` / bool.
+    fn note_step(&self, labels: &mut Vec<String>, before: u64) {
+        if self.editor.revision() != before
+            && let Some(label) = self.top_label()
+        {
+            labels.push(label);
+        }
+    }
+
+    fn summary(&self) -> Value {
+        let project = self.project();
+        json!({
+            "duration": round3(project.duration()),
+            "clip_count": project.clips.len(),
+            "track_count": project.video_tracks.len() + project.audio_tracks.len(),
+            "video_tracks": project.video_tracks.len(),
+            "audio_tracks": project.audio_tracks.len(),
+            "marker_count": project.markers().len(),
+            "dirty": self.editor.is_dirty(),
+            "revision": self.editor.revision(),
+            "playhead": round3(self.playhead),
+        })
+    }
+
+    fn range_value(&self) -> Value {
+        let project = self.project();
+        json!({
+            "in": project.in_point.map(round3),
+            "out": project.out_point.map(round3),
+        })
+    }
+
+    fn in_out_value(&self) -> Value {
+        let project = self.project();
+        if project.in_point.is_none() && project.out_point.is_none() {
+            Value::Null
+        } else {
+            self.range_value()
+        }
+    }
+
+    fn markers_value(&self) -> Value {
+        let markers: Vec<Value> = self.project().markers().iter().map(marker_json).collect();
+        json!(markers)
+    }
+
+    fn tracks_value(&self) -> Value {
+        let project = self.project();
+        let mut tracks = Vec::new();
+        // Video tracks are drawn highest first (Vn … V1), audio A1 … An.
+        for (index, track) in project.video_tracks.iter().enumerate().rev() {
+            let mut object = Map::new();
+            object.insert("id".into(), json!(uuid_string(track.id)));
+            object.insert("name".into(), json!(format!("V{}", index + 1)));
+            object.insert("kind".into(), json!("video"));
+            object.insert("index".into(), json!(index + 1));
+            if let Some(label) = track.name.as_deref().filter(|l| !l.is_empty()) {
+                object.insert("label".into(), json!(label));
+            }
+            object.insert("hidden".into(), json!(track.hidden));
+            object.insert("locked".into(), json!(track.locked));
+            tracks.push(Value::Object(object));
+        }
+        for (index, track) in project.audio_tracks.iter().enumerate() {
+            let mut object = Map::new();
+            object.insert("id".into(), json!(uuid_string(track.id)));
+            object.insert("name".into(), json!(format!("A{}", index + 1)));
+            object.insert("kind".into(), json!("audio"));
+            object.insert("index".into(), json!(index + 1));
+            if let Some(label) = track.name.as_deref().filter(|l| !l.is_empty()) {
+                object.insert("label".into(), json!(label));
+            }
+            object.insert("muted".into(), json!(track.muted));
+            object.insert("solo".into(), json!(track.solo));
+            object.insert("locked".into(), json!(track.locked));
+            object.insert("gain_db".into(), json!(round3(track.gain_db)));
+            tracks.push(Value::Object(object));
+        }
+        json!(tracks)
+    }
+
+    /// Clips sorted the way the original's `get_project` orders them: by
+    /// track name, then start time, with the id as a stable tie-break.
+    fn clips_sorted(&self, track_filter: Option<TrackId>) -> Vec<Value> {
+        let project = self.project();
+        let mut clips: Vec<&Clip> = project
+            .clips
+            .iter()
+            .filter(|clip| track_filter.is_none_or(|track| clip.track_id == track))
+            .collect();
+        clips.sort_by(|a, b| {
+            let key = |clip: &Clip| {
+                (
+                    track_name(project, clip.track_id),
+                    clip.start,
+                    uuid_string(clip.id),
+                )
+            };
+            key(a)
+                .partial_cmp(&key(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        clips
+            .into_iter()
+            .map(|clip| clip_json(project, clip))
+            .collect()
+    }
+
+    fn project_value(&self) -> Value {
+        let project = self.project();
+        json!({
+            "name": self.editor.title(),
+            "path": self.editor.project_path().map(|p| p.display().to_string()),
+            "dirty": self.editor.is_dirty(),
+            "revision": self.editor.revision(),
+            "sequence": {
+                "width": project.width,
+                "height": project.height,
+                "fps": project.fps,
+                "hdr": project.hdr.unwrap_or(false),
+                "duration": round3(project.duration()),
+            },
+            "playhead": round3(self.playhead),
+            "tracks": self.tracks_value(),
+            "clips": self.clips_sorted(None),
+            "markers": self.markers_value(),
+            "in_out": self.in_out_value(),
+            "media_count": project.assets.len(),
+        })
+    }
+
+    /// Combines a tool's extra fields with the common edit report.
+    fn edit_result(
+        &self,
+        mut extra: Map<String, Value>,
+        labels: &[String],
+        changed: bool,
+    ) -> Value {
+        extra.insert("changed".into(), json!(changed));
+        extra.insert(
+            "undo_label".into(),
+            json!(labels.last().map(String::as_str)),
+        );
+        extra.insert("undo_labels".into(), json!(labels));
+        extra.insert("undo_steps".into(), json!(labels.len()));
+        extra.insert("summary".into(), self.summary());
+        Value::Object(extra)
+    }
+
+    /// Auto-save after a successful mutating tool when `--save` was given.
+    fn post_process(&mut self, name: &str, mut value: Value) -> Value {
+        if !is_mutating(name) || self.auto_save.is_none() || !self.editor.is_dirty() {
+            return value;
+        }
+        let path = self.auto_save.clone().expect("checked above");
+        match self.editor.save(&path) {
+            Ok(()) => {
+                let saved_to = path.display().to_string();
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("autosaved_to".into(), json!(saved_to));
+                    object.insert("saved_to".into(), json!(saved_to));
+                    object.insert("summary".into(), self.summary());
+                }
+                value
+            }
+            Err(error) => {
+                eprintln!(
+                    "editroom-mcp: auto-save to {} failed: {error}",
+                    path.display()
+                );
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("autosave_error".into(), json!(error.to_string()));
+                }
+                value
+            }
+        }
+    }
+
+    /// The public entry used by the stdio loop and the worker adapter: runs
+    /// a tool and applies auto-save.
+    pub(crate) fn call_tool(
+        &mut self,
+        name: &str,
+        args: Map<String, Value>,
+    ) -> Result<Value, ToolError> {
+        match self.handle_tool(name, &Args { map: &args }) {
+            Ok(value) => Ok(self.post_process(name, value)),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn handle_tool(&mut self, name: &str, args: &Args<'_>) -> Result<Value, ToolError> {
+        // Canonicalise the aliases the original client vocabulary uses.
+        let canonical = match name {
+            "add_title" => "add_text",
+            "duplicate_clip" => "duplicate",
+            "set_transition" => "add_transition",
+            "save_project" => "save",
+            other => other,
+        };
+        match canonical {
+            "get_project" => Ok(self.project_value()),
+            "get_timeline" => {
+                let project = self.project();
+                Ok(json!({
+                    "duration": round3(project.duration()),
+                    "width": project.width,
+                    "height": project.height,
+                    "fps": project.fps,
+                    "playhead": round3(self.playhead),
+                    "tracks": self.tracks_value(),
+                    "clips": self.clips_sorted(None),
+                    "markers": self.markers_value(),
+                    "in_out": self.in_out_value(),
+                }))
+            }
+            "list_clips" => {
+                let filter = match args.string_opt("track")? {
+                    Some(raw) => Some(track_id_arg(self.project(), &raw)?),
+                    None => None,
+                };
+                let clips = self.clips_sorted(filter);
+                Ok(json!({"count": clips.len(), "clips": clips}))
+            }
+            "get_clip" => self.tool_get_clip(args),
+            "list_media" => {
+                let media: Vec<Value> = self.project().assets.iter().map(asset_json).collect();
+                Ok(json!({"count": media.len(), "media": media}))
+            }
+            "search_media" => self.tool_search_media(args),
+            "get_markers" => {
+                let markers = self.markers_value();
+                let count = markers.as_array().map(Vec::len).unwrap_or(0);
+                Ok(json!({"count": count, "markers": markers}))
+            }
+            "get_playhead" => Ok(json!({
+                "playhead": round3(self.playhead),
+                "playing": self.playing,
+                "duration": round3(self.project().duration()),
+            })),
+            "set_playhead" => self.tool_set_playhead(args),
+            "playback" => self.tool_playback(args),
+            "list_commands" => self.tool_list_commands(),
+            "find_clip" => self.tool_find_clip(args),
+            "find_empty_space" => self.tool_find_empty_space(args),
+            "clip_at_time" => self.tool_clip_at_time(args),
+            "get_grade" => {
+                let _ = self.clip_arg(args, "clip_id")?;
+                Err(unsupported(
+                    "get_grade",
+                    "the editor core does not model clip grades yet: the raw `grade` field is preserved in the project document, but there is no Editor grade API to read a grade model. Listed for core-parity.",
+                ))
+            }
+            "export_status" => {
+                if self.exports.is_empty() {
+                    Ok(
+                        json!({"exports": [], "note": "Nothing exporting, and nothing finished recently."}),
+                    )
+                } else {
+                    Ok(json!({"exports": self.exports}))
+                }
+            }
+            "import_media" => self.tool_import_media(args),
+            "open_project" => self.tool_open_project(args),
+            "add_clip" => self.tool_add_clip(args),
+            "move_clip" => self.tool_move_clip(args),
+            "move_clips" => self.tool_move_clips(args),
+            "trim_clip" => self.tool_trim_clip(args),
+            "split_clip" => self.tool_split_clip(args),
+            "split_at_playhead" => self.tool_split_at_playhead(args),
+            "delete_clip" => {
+                let id = self.clip_arg(args, "clip_id")?;
+                let deleted = self.delete_ids(&[id], false)?;
+                Ok(deleted)
+            }
+            "delete_clips" => self.tool_delete_clips(args, false),
+            "ripple_delete" => self.tool_delete_clips(args, true),
+            "duplicate" => {
+                let id = self.clip_arg(args, "clip_id")?;
+                let _ = args.number_opt("start")?;
+                Err(unsupported(
+                    "duplicate",
+                    &format!(
+                        "no Editor::duplicate_clip yet for clip {}; listed for core-parity.",
+                        uuid_string(id)
+                    ),
+                ))
+            }
+            "detach_audio" => {
+                let id = self.clip_arg(args, "clip_id")?;
+                Err(unsupported(
+                    "detach_audio",
+                    &format!(
+                        "no Editor::detach_audio yet for clip {} (the project has no unlink operation exposed); listed for core-parity.",
+                        uuid_string(id)
+                    ),
+                ))
+            }
+            "freeze_frame" => {
+                let id = self.clip_arg(args, "clip_id")?;
+                let _ = args.number_opt("at")?;
+                let _ = args.number_opt("seconds")?;
+                Err(unsupported(
+                    "freeze_frame",
+                    &format!(
+                        "no Editor::freeze_frame yet for clip {}; listed for core-parity.",
+                        uuid_string(id)
+                    ),
+                ))
+            }
+            "add_text" => {
+                let words = args.string_req("text")?;
+                if words.trim().is_empty() {
+                    return Err(ToolError::new("The title needs some text."));
+                }
+                let _ = args.number_opt("start")?;
+                let _ = args.number_opt("duration")?;
+                if let Some(track) = args.string_opt("track")? {
+                    let _ = parse_track_ref(self.project(), &track)?;
+                }
+                Err(unsupported(
+                    "add_text",
+                    "no Editor::add_text yet: the project model has title clips, but the editor core cannot create one; listed for core-parity.",
+                ))
+            }
+            "set_clip_gain" => self.tool_set_clip_gain(args),
+            "set_audio" => self.tool_set_audio(args),
+            "set_track_mute" => self.tool_track_switch(args, TrackSwitch::Muted, "muted"),
+            "set_track_solo" => self.tool_track_switch(args, TrackSwitch::Solo, "solo"),
+            "set_track" => self.tool_set_track(args),
+            "add_marker" => self.tool_add_marker(args),
+            "set_marker" => {
+                if args.string_opt("marker_id")?.is_some() {
+                    return Err(unsupported(
+                        "set_marker",
+                        "changing an existing marker is not available yet: the editor core has no Editor::set_marker (only add_marker/delete_marker); listed for core-parity.",
+                    ));
+                }
+                self.tool_add_marker(args)
+            }
+            "delete_marker" => self.tool_delete_marker(args),
+            "delete_markers" => self.tool_delete_markers(args),
+            "set_in_point" => self.tool_set_in_point(args),
+            "set_out_point" => self.tool_set_out_point(args),
+            "clear_in_out" => self.tool_clear_in_out(),
+            "set_in_out" => self.tool_set_in_out(args),
+            "set_grade" => {
+                let clips = self.clip_ids_or_single(args)?;
+                let _ = clips;
+                Err(unsupported(
+                    "set_grade",
+                    "the editor core does not model clip grades yet (no Editor::set_grade); listed for core-parity.",
+                ))
+            }
+            "add_transition" => {
+                let id = self.clip_arg(args, "clip_id")?;
+                let kind = args.string_req("kind")?;
+                if !["dissolve", "dipToBlack", "wipe", "none"].contains(&kind.as_str()) {
+                    return Err(ToolError::new(
+                        "kind is dissolve, dipToBlack, wipe or none.",
+                    ));
+                }
+                let _ = args.number_opt("duration")?;
+                Err(unsupported(
+                    "add_transition",
+                    &format!(
+                        "no Editor transition API yet for clip {}; listed for core-parity.",
+                        uuid_string(id)
+                    ),
+                ))
+            }
+            "set_speed" => {
+                let id = self.clip_arg(args, "clip_id")?;
+                let speed = args.number_req("speed")?;
+                if !(0.05..=100.0).contains(&speed) {
+                    return Err(ToolError::new("speed must be between 0.05 and 100."));
+                }
+                Err(unsupported(
+                    "set_speed",
+                    &format!(
+                        "no Editor::set_speed yet for clip {}; listed for core-parity.",
+                        uuid_string(id)
+                    ),
+                ))
+            }
+            "undo" => self.tool_undo(),
+            "redo" => self.tool_redo(),
+            "history" => match args.string_req("action")?.as_str() {
+                "undo" => self.tool_undo(),
+                "redo" => self.tool_redo(),
+                _ => Err(ToolError::new("action is undo or redo.")),
+            },
+            "save" => self.tool_save(args),
+            "export" => self.tool_export(args),
+            other => Err(ToolError::new(format!("Unknown tool: {other}"))),
+        }
+    }
+
+    // ---- Read tools -------------------------------------------------------
+
+    fn tool_get_clip(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let project = self.project();
+        let clip = if let Some(raw) = args.string_opt("clip_id")?.or(args.string_opt("id")?) {
+            let id = parse_uuid(&raw, "clip id")?;
+            project.clip(id).ok_or_else(|| {
+                ToolError::new(format!("No clip with id {raw}; list_clips lists them."))
+            })?
+        } else if let Some(index) = args.number_opt("index")? {
+            if index.fract() != 0.0 || index < 0.0 {
+                return Err(ToolError::new("index must be a non-negative integer"));
+            }
+            let index = index as usize;
+            project.clips.get(index).ok_or_else(|| {
+                ToolError::new(format!(
+                    "clip index {index} is out of range (the project has {} clips)",
+                    project.clips.len()
+                ))
+            })?
+        } else {
+            return Err(ToolError::new("give clip_id or index"));
+        };
+        Ok(clip_json(project, clip))
+    }
+
+    fn tool_search_media(&self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let query = args
+            .string_opt("query")?
+            .or(args.string_opt("shows")?)
+            .unwrap_or_default();
+        let said = args.string_opt("said")?.unwrap_or_default();
+        let words: Vec<String> = query
+            .split_whitespace()
+            .map(|word| word.to_lowercase())
+            .filter(|word| !word.is_empty())
+            .collect();
+        if words.is_empty() && said.trim().is_empty() {
+            return Err(ToolError::new("Give query (or shows / said)."));
+        }
+        let mut found = Vec::new();
+        if !words.is_empty() {
+            for asset in &self.project().assets {
+                let name = asset.name.to_lowercase();
+                let path = asset.path.to_lowercase();
+                let in_name = words.iter().all(|word| name.contains(word));
+                let in_path = words.iter().all(|word| path.contains(word));
+                if in_name || in_path {
+                    found.push(json!({
+                        "asset_id": uuid_string(asset.id),
+                        "name": asset.name,
+                        "kind": media_kind_str(asset.kind),
+                        "matched_in": if in_name { "name" } else { "path" },
+                    }));
+                }
+            }
+        }
+        let mut notes = Vec::new();
+        if args.string_opt("shows")?.is_some() {
+            notes.push("semantic scene tags are not available in this build; shows is matched against names and paths only");
+        }
+        if !said.trim().is_empty() {
+            notes.push("transcripts are not available in this build (get_transcript is not ported); said matched nothing");
+        }
+        let mut out = json!({"found": found, "count": found.len(),
+            "times": "Seconds in each file, like source_start."});
+        if !notes.is_empty() {
+            out["note"] = json!(notes.join("; "));
+        }
+        Ok(out)
+    }
+
+    fn tool_set_playhead(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let time = args.number_req("time")?;
+        let snapped = snap_time(self.project(), time, "time")?;
+        let old = self.playhead;
+        self.playhead = snapped;
+        Ok(json!({
+            "playhead": round3(snapped),
+            "requested": round3(time),
+            "changed": (snapped - old).abs() > 1e-9,
+            "duration": round3(self.project().duration()),
+        }))
+    }
+
+    fn tool_playback(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        match args.string_req("action")?.as_str() {
+            "play" => self.playing = true,
+            "pause" => self.playing = false,
+            "seek" => {
+                let time = args.number_req("time")?;
+                self.playhead = snap_time(self.project(), time, "time")?;
+            }
+            _ => return Err(ToolError::new("action is play, pause or seek.")),
+        }
+        Ok(json!({
+            "action": args.string_req("action")?,
+            "playhead": round3(self.playhead),
+            "playing": self.playing,
+            "duration": round3(self.project().duration()),
+            "note": "headless MCP server: there is no media output, so play/pause only track state; seek moves the playhead.",
+        }))
+    }
+
+    fn tool_list_commands(&self) -> Result<Value, ToolError> {
+        let engine = self;
+        let context = CommandContext {
+            playhead: engine.playhead,
+            selection: Vec::new(),
+            pointer: None,
+        };
+        let list: Vec<Value> = commands()
+            .iter()
+            .map(|spec| {
+                json!({
+                    "id": spec.id.0,
+                    "title": spec.title,
+                    "menu": format!("{:?}", spec.menu).to_lowercase(),
+                    "shortcuts": spec.shortcuts,
+                    "enabled": (spec.enabled)(&engine.editor, &context),
+                })
+            })
+            .collect();
+        Ok(json!({"count": list.len(), "commands": list}))
+    }
+
+    fn tool_find_clip(&self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let name_filter = args
+            .string_opt("name")?
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty());
+        let time = match args.number_opt("time")? {
+            Some(value) => {
+                if value < 0.0 {
+                    return Err(ToolError::new("time must be 0 or more"));
+                }
+                Some(value)
+            }
+            None => None,
+        };
+        if name_filter.is_none() && time.is_none() && args.string_opt("track")?.is_none() {
+            return Err(ToolError::new("Give name and/or time."));
+        }
+        let track_filter = match args.string_opt("track")? {
+            Some(raw) => Some(track_id_arg(self.project(), &raw)?),
+            None => None,
+        };
+        let kind_filter = match args.string_opt("kind")? {
+            Some(raw) => Some(parse_clip_kind(&raw)?),
+            None => None,
+        };
+        let project = self.project();
+        let mut matches: Vec<&Clip> = project
+            .clips
+            .iter()
+            .filter(|clip| {
+                if let Some(track) = track_filter
+                    && clip.track_id != track
+                {
+                    return false;
+                }
+                if let Some(kind) = kind_filter
+                    && clip.kind != kind
+                {
+                    return false;
+                }
+                if let Some(time) = time
+                    && !(clip.start <= time && time < clip.end())
+                {
+                    return false;
+                }
+                if let Some(word) = &name_filter {
+                    let name = clip
+                        .asset_id
+                        .and_then(|id| project.asset(id))
+                        .map(|asset| asset.name.to_lowercase())
+                        .unwrap_or_default();
+                    if !name.contains(word) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+        matches.sort_by(|a, b| {
+            let key = |clip: &Clip| {
+                (
+                    track_name(project, clip.track_id),
+                    clip.start,
+                    uuid_string(clip.id),
+                )
+            };
+            key(a)
+                .partial_cmp(&key(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let clips: Vec<Value> = matches.into_iter().map(|c| clip_json(project, c)).collect();
+        Ok(json!({"count": clips.len(), "matches": clips}))
+    }
+
+    fn tool_find_empty_space(&self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let needed = args.number_req("duration")?;
+        if !needed.is_finite() || needed <= 0.0 {
+            return Err(ToolError::new("duration must be a positive number"));
+        }
+        let track_raw = args.string_opt("track")?.unwrap_or_else(|| "V1".to_owned());
+        let (kind, index) = parse_track_ref(self.project(), &track_raw)?;
+        let project = self.project();
+        let track_id = match kind {
+            TrackKind::Video => project.video_tracks[index].id,
+            TrackKind::Audio => project.audio_tracks[index].id,
+        };
+        let after = args.number_opt("after")?.unwrap_or(0.0);
+        if !after.is_finite() || after < 0.0 {
+            return Err(ToolError::new("after must be 0 or more"));
+        }
+        let before = args.number_opt("before")?;
+        if let Some(limit) = before {
+            if !limit.is_finite() {
+                return Err(ToolError::new("before must be a finite number"));
+            }
+            if limit <= after {
+                return Err(ToolError::new("before must be greater than after"));
+            }
+        }
+        let track_name_text = format_track_name(kind, index);
+        let mut cursor = after;
+        for clip in project.clips_on(track_id) {
+            if clip.end() <= cursor + 1e-9 {
+                continue;
+            }
+            if clip.start > cursor + 1e-9 {
+                let gap_end = clip.start;
+                if gap_end - cursor >= needed - 1e-9 {
+                    let end = cursor + needed;
+                    if before.is_none_or(|limit| end <= limit + 1e-9) {
+                        return Ok(json!({
+                            "found": true,
+                            "track": track_name_text,
+                            "start": round3(cursor),
+                            "end": round3(end),
+                            "gap_end": round3(gap_end),
+                            "available": round3(gap_end - cursor),
+                        }));
+                    }
+                }
+            }
+            cursor = cursor.max(clip.end());
+            if let Some(limit) = before
+                && cursor >= limit - 1e-9
+            {
+                break;
+            }
+        }
+        let end = cursor + needed;
+        let within = before.is_none_or(|limit| end <= limit + 1e-9);
+        if within {
+            Ok(json!({
+                "found": true,
+                "track": track_name_text,
+                "start": round3(cursor),
+                "end": round3(end),
+                "gap_end": Value::Null,
+                "available": Value::Null,
+            }))
+        } else {
+            Ok(json!({
+                "found": false,
+                "track": track_name_text,
+                "note": format!("no gap of {needed}s on {track_name_text} at or after {} and before {}", round3(after), round3(before.unwrap_or(0.0))),
+            }))
+        }
+    }
+
+    fn tool_clip_at_time(&self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let time = args.number_req("time")?;
+        if !time.is_finite() || time < 0.0 {
+            return Err(ToolError::new("time must be 0 or more"));
+        }
+        let project = self.project();
+        let mut clips: Vec<&Clip> = Vec::new();
+        if let Some(raw) = args.string_opt("track")? {
+            let track = track_id_arg(project, &raw)?;
+            if let Some(clip) = project.clip_at(track, time) {
+                clips.push(clip);
+            }
+        } else {
+            clips.extend(
+                project
+                    .clips
+                    .iter()
+                    .filter(|clip| clip.start <= time && time < clip.end()),
+            );
+            clips.sort_by(|a, b| {
+                let key = |clip: &Clip| {
+                    (
+                        track_name(project, clip.track_id),
+                        clip.start,
+                        uuid_string(clip.id),
+                    )
+                };
+                key(a)
+                    .partial_cmp(&key(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
+        let out: Vec<Value> = clips.into_iter().map(|c| clip_json(project, c)).collect();
+        Ok(json!({"time": round3(time), "count": out.len(), "clips": out}))
+    }
+
+    // ---- Import and project files ----------------------------------------
+
+    fn tool_import_media(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw_paths = args.string_array_req("paths")?;
+        if raw_paths.is_empty() {
+            return Err(ToolError::new(
+                "paths must list at least one file or folder",
+            ));
+        }
+        let before = self.editor.revision();
+        let existing: HashSet<AssetId> = self.project().assets.iter().map(|a| a.id).collect();
+        let mut paths: Vec<PathBuf> = Vec::new();
+        let mut missing: Vec<String> = Vec::new();
+        for raw in &raw_paths {
+            if raw.trim().is_empty() {
+                return Err(ToolError::new("paths must not contain empty strings"));
+            }
+            let expanded = expand_tilde(raw);
+            let resolved = absolute(&expanded).map_err(ToolError::new)?;
+            if !resolved.exists() {
+                missing.push(resolved.display().to_string());
+                continue;
+            }
+            if resolved.is_dir() {
+                collect_media_files(&resolved, &mut paths, 0)?;
+            } else {
+                paths.push(resolved);
+            }
+        }
+        if !missing.is_empty() {
+            return Err(ToolError::new(format!("No file at {}", missing.join(", "))));
+        }
+        let outcome = self.editor.import(&paths);
+        let mut labels = Vec::new();
+        self.note_step(&mut labels, before);
+        let changed = self.editor.revision() != before;
+        let project = self.project();
+        let imported: Vec<Value> = outcome
+            .added
+            .iter()
+            .filter_map(|id| project.asset(*id))
+            .map(|asset| {
+                let mut value = asset_json(asset);
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("new".into(), json!(!existing.contains(&asset.id)));
+                }
+                value
+            })
+            .collect();
+        let failed: Vec<Value> = outcome
+            .failed
+            .iter()
+            .map(|(path, error)| json!({"path": path.display().to_string(), "error": error.to_string()}))
+            .collect();
+        let mut extra = Map::new();
+        extra.insert("imported".into(), json!(imported));
+        extra.insert("failed".into(), json!(failed));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_open_project(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw = args.string_req("path")?;
+        let force = args.bool_opt("force")?.unwrap_or(false);
+        if !force && self.editor.is_dirty() {
+            return Err(ToolError::new(
+                "the current project has unsaved changes; save it first or pass force: true",
+            ));
+        }
+        let (editor, opened) = if raw.trim().eq_ignore_ascii_case("new") {
+            (Editor::empty(), "new".to_owned())
+        } else {
+            let expanded = expand_tilde(&raw);
+            let resolved = absolute(&expanded).map_err(ToolError::new)?;
+            let editor = Editor::open(&resolved).map_err(|error| {
+                ToolError::new(format!("cannot open {}: {error}", expanded.display()))
+            })?;
+            (editor, resolved.display().to_string())
+        };
+        self.editor = editor;
+        self.playhead = 0.0;
+        self.playing = false;
+        self.exports.clear();
+        Ok(json!({
+            "opened": opened,
+            "summary": self.summary(),
+            "project": self.project_value(),
+        }))
+    }
+
+    // ---- Adding clips -----------------------------------------------------
+
+    fn tool_add_clip(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let before_rev = self.editor.revision();
+        let mut labels: Vec<String> = Vec::new();
+        let mut imported_asset: Option<Value> = None;
+        let asset: MediaAsset = if let Some(raw) = args.string_opt("asset_id")? {
+            let id = parse_uuid(&raw, "asset id")?;
+            self.project().asset(id).cloned().ok_or_else(|| {
+                ToolError::new(format!("No media with id {raw}; list_media lists them."))
+            })?
+        } else if let Some(raw) = args.string_opt("path")? {
+            if raw.trim().is_empty() {
+                return Err(ToolError::new("path must not be empty"));
+            }
+            let resolved = absolute(&expand_tilde(&raw)).map_err(ToolError::new)?;
+            if !resolved.exists() {
+                return Err(ToolError::new(format!("No file at {}", resolved.display())));
+            }
+            if resolved.is_dir() {
+                return Err(ToolError::new(format!(
+                    "{} is a folder; import_media takes folders and add_clip needs a media file",
+                    resolved.display()
+                )));
+            }
+            if let Some(existing) = self
+                .project()
+                .assets
+                .iter()
+                .find(|asset| {
+                    Path::new(asset.url()) == resolved.as_path()
+                        || Path::new(&asset.path) == resolved.as_path()
+                })
+                .cloned()
+            {
+                existing
+            } else {
+                let rev = self.editor.revision();
+                let outcome = self.editor.import(std::slice::from_ref(&resolved));
+                self.note_step(&mut labels, rev);
+                if let Some((_, error)) = outcome.failed.first() {
+                    return Err(ToolError::new(format!(
+                        "could not import {}: {error}",
+                        resolved.display()
+                    )));
+                }
+                let Some(id) = outcome.added.first().copied() else {
+                    return Err(ToolError::new(format!(
+                        "could not import {}",
+                        resolved.display()
+                    )));
+                };
+                let asset = self.project().asset(id).cloned().ok_or_else(|| {
+                    ToolError::new("the imported media disappeared from the library")
+                })?;
+                imported_asset = Some(asset_json(&asset));
+                asset
+            }
+        } else {
+            return Err(ToolError::new("give asset_id (from list_media) or path"));
+        };
+
+        // Which track?
+        let default_track = if asset.kind == MediaKind::Audio {
+            "A1"
+        } else {
+            "V1"
+        };
+        let track_raw = args
+            .string_opt("track")?
+            .unwrap_or_else(|| default_track.to_owned());
+        let (kind, index) = parse_track_ref(self.project(), &track_raw)?;
+        match (asset.kind, kind) {
+            (MediaKind::Audio, TrackKind::Audio) => {}
+            (MediaKind::Audio, TrackKind::Video) => {
+                return Err(ToolError::new(format!(
+                    "{} is audio only; place it on an audio track like A1",
+                    asset.name
+                )));
+            }
+            (_, TrackKind::Video) => {}
+            (_, TrackKind::Audio) => {
+                return Err(ToolError::new(format!(
+                    "{} is picture media; place it on a video track like V1",
+                    asset.name
+                )));
+            }
+        }
+
+        let project = self.project();
+        let fps = project.fps;
+        let frame = if fps > 0.0 { 1.0 / fps } else { 1.0 / 30.0 };
+        let track_id = match kind {
+            TrackKind::Video => project.video_tracks[index].id,
+            TrackKind::Audio => project.audio_tracks[index].id,
+        };
+        let expected_start = project.end_of_track(track_id);
+        if let Some(start) = args.number_opt("start")? {
+            if !start.is_finite() || start < 0.0 {
+                return Err(ToolError::new("start must be 0 or more"));
+            }
+            if (start - expected_start).abs() > frame * 0.5 + 1e-9 {
+                return Err(unsupported(
+                    "add_clip",
+                    &format!(
+                        "start {start}s is not available: Editor::append_to_timeline only places a clip at the end of its track ({}s on {track_raw}); the editor core has no place-at / move operation yet",
+                        round3(expected_start)
+                    ),
+                ));
+            }
+        }
+        if let Some(source_start) = args.number_opt("source_start")? {
+            if !source_start.is_finite() || source_start < 0.0 {
+                return Err(ToolError::new("source_start must be 0 or more"));
+            }
+            if source_start > 1e-9 {
+                return Err(unsupported(
+                    "add_clip",
+                    "source_start is not available: the editor core has no placement API that offsets a clip's source without moving its start; add the clip and trim its head instead",
+                ));
+            }
+        }
+        let available = payload_duration(&asset, fps);
+        let duration_req = args.number_opt("duration")?;
+        if let Some(duration) = duration_req {
+            if !duration.is_finite() || duration <= 0.0 {
+                return Err(ToolError::new("duration must be a positive number"));
+            }
+            let minimum = MIN_CLIP.max(frame);
+            if duration < minimum - 1e-9 {
+                return Err(ToolError::new(format!(
+                    "duration {duration}s is shorter than the minimum clip length {minimum:.6}s"
+                )));
+            }
+            if duration > available + 1e-9 {
+                return Err(ToolError::new(format!(
+                    "duration {duration}s is longer than {} ({}s available)",
+                    asset.name,
+                    round3(available)
+                )));
+            }
+        }
+        let target = match kind {
+            TrackKind::Video => TimelineTarget::new(index, 0),
+            TrackKind::Audio => TimelineTarget::new(0, index),
+        };
+        let asset_id = asset.id;
+        let created = self.apply(&mut labels, |editor| {
+            editor.append_to_timeline(&[asset_id], target)
+        })?;
+        if created.is_empty() {
+            return Err(ToolError::new(format!(
+                "couldn't make a clip from {}",
+                asset.name
+            )));
+        }
+        let mut trimmed = false;
+        if let Some(duration) = duration_req
+            && duration < available - 1e-6
+        {
+            let to = expected_start + duration;
+            let rev = self.editor.revision();
+            match self.editor.trim_group(&created, Edge::Tail, to) {
+                Ok(()) => {
+                    self.note_step(&mut labels, rev);
+                    trimmed = true;
+                }
+                Err(error) => {
+                    let _ = self.editor.undo();
+                    return Err(ToolError::new(format!(
+                        "add_clip could not limit the duration and was rolled back: {error}"
+                    )));
+                }
+            }
+        }
+        let project = self.project();
+        let clips: Vec<Value> = created
+            .iter()
+            .filter_map(|id| project.clip(*id))
+            .map(|clip| clip_json(project, clip))
+            .collect();
+        let changed = self.editor.revision() != before_rev;
+        let mut extra = Map::new();
+        extra.insert("added".into(), json!(clips));
+        extra.insert(
+            "added_ids".into(),
+            json!(
+                created
+                    .iter()
+                    .map(|id| uuid_string(*id))
+                    .collect::<Vec<_>>()
+            ),
+        );
+        extra.insert("asset_id".into(), json!(uuid_string(asset_id)));
+        extra.insert("track".into(), json!(format_track_name(kind, index)));
+        extra.insert("trimmed".into(), json!(trimmed));
+        if let Some(imported) = imported_asset {
+            extra.insert("imported_asset".into(), imported);
+        }
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_move_clip(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let id = self.clip_arg(args, "clip_id")?;
+        let start = args.number_req("start")?;
+        if !start.is_finite() || start < 0.0 {
+            return Err(ToolError::new("start must be 0 or more"));
+        }
+        let clip = self
+            .project()
+            .clip(id)
+            .cloned()
+            .ok_or_else(|| ToolError::new("clip disappeared"))?;
+        if let Some(track_raw) = args.string_opt("track")? {
+            let target = track_id_arg(self.project(), &track_raw)?;
+            if target != clip.track_id {
+                return Err(unsupported(
+                    "move_clip",
+                    "moving a clip to another track is not available: the editor core has no move-to-track operation yet",
+                ));
+            }
+        }
+        let delta = start - clip.start;
+        self.try_move(&[id], delta)
+    }
+
+    fn tool_move_clips(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw_moves = args
+            .get("moves")
+            .and_then(Value::as_array)
+            .ok_or_else(|| ToolError::missing("moves"))?
+            .clone();
+        if raw_moves.is_empty() {
+            return Err(ToolError::new("moves must list at least one clip"));
+        }
+        let mut ids: Vec<ClipId> = Vec::new();
+        let mut delta: Option<f64> = None;
+        for (position, item) in raw_moves.iter().enumerate() {
+            let object = item
+                .as_object()
+                .ok_or_else(|| ToolError::new(format!("moves[{position}] must be an object")))?;
+            let move_args = Args { map: object };
+            let id = self.clip_arg(&move_args, "clip_id")?;
+            let start = move_args.number_req("start")?;
+            if !start.is_finite() || start < 0.0 {
+                return Err(ToolError::new("start must be 0 or more"));
+            }
+            let clip = self
+                .project()
+                .clip(id)
+                .cloned()
+                .ok_or_else(|| ToolError::new("clip disappeared"))?;
+            if let Some(track_raw) = move_args.string_opt("track")? {
+                let target = track_id_arg(self.project(), &track_raw)?;
+                if target != clip.track_id {
+                    return Err(unsupported(
+                        "move_clips",
+                        "moving a clip to another track is not available: the editor core has no move-to-track operation yet",
+                    ));
+                }
+            }
+            let this_delta = start - clip.start;
+            match delta {
+                Some(existing) if (existing - this_delta).abs() > 1e-9 => {
+                    return Err(unsupported(
+                        "move_clips",
+                        "moves with different target times cannot be expressed as one Editor::move_clips(&ids, delta) call",
+                    ));
+                }
+                None => delta = Some(this_delta),
+                _ => {}
+            }
+            ids.push(id);
+        }
+        self.try_move(&ids, delta.unwrap_or(0.0))
+    }
+
+    fn try_move(&mut self, ids: &[ClipId], delta: f64) -> Result<Value, ToolError> {
+        let before = self.editor.revision();
+        match self.editor.move_clips(ids, delta) {
+            Ok(()) => {
+                let mut labels = Vec::new();
+                self.note_step(&mut labels, before);
+                let changed = self.editor.revision() != before;
+                let project = self.project();
+                let clips: Vec<Value> = ids
+                    .iter()
+                    .filter_map(|id| project.clip(*id))
+                    .map(|clip| clip_json(project, clip))
+                    .collect();
+                let mut extra = Map::new();
+                extra.insert("clips".into(), json!(clips));
+                Ok(self.edit_result(extra, &labels, changed))
+            }
+            Err(editroom_editor::EditorError::Unimplemented(message)) => Err(unsupported(
+                "move_clip",
+                &format!("{message}; listed for core-parity."),
+            )),
+            Err(error) => Err(ToolError::new(error.to_string())),
+        }
+    }
+
+    // ---- Trimming, splitting, deleting ------------------------------------
+
+    fn tool_trim_clip(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let clip_id = self.clip_arg(args, "clip_id")?;
+        let clip = self
+            .project()
+            .clip(clip_id)
+            .cloned()
+            .ok_or_else(|| ToolError::new("clip disappeared"))?;
+        let start = args.number_opt("start")?;
+        let end = args.number_opt("end")?;
+        let edge_raw = args.string_opt("edge")?;
+        let to = args.number_opt("to")?;
+        if edge_raw.is_some() || to.is_some() {
+            if start.is_some() || end.is_some() {
+                return Err(ToolError::new("give either start/end or edge/to, not both"));
+            }
+            let Some(edge_raw) = edge_raw else {
+                return Err(ToolError::new("edge is needed with to (head or tail)"));
+            };
+            let Some(to) = to else {
+                return Err(ToolError::new("to is needed with edge"));
+            };
+            let edge = match edge_raw.as_str() {
+                "head" | "start" => Edge::Head,
+                "tail" | "end" => Edge::Tail,
+                _ => return Err(ToolError::new("edge is head or tail.")),
+            };
+            return self.apply_trim(clip_id, &clip, edge, to, Vec::new());
+        }
+        if start.is_none() && end.is_none() {
+            return Err(ToolError::new("give start and/or end (or edge and to)"));
+        }
+        let mut labels = Vec::new();
+        let mut changed = false;
+        let mut did_head = false;
+        if let Some(new_start) = start {
+            let snapped = snap_time(self.project(), new_start, "start")?;
+            if (snapped - clip.start).abs() > 1e-9 {
+                let rev = self.editor.revision();
+                let group = linked_group(self.project(), clip_id);
+                if let Err(error) = self.editor.trim_group(&group, Edge::Head, snapped) {
+                    return Err(ToolError::new(error.to_string()));
+                }
+                self.note_step(&mut labels, rev);
+                did_head = true;
+                changed = true;
+            }
+        }
+        if let Some(new_end) = end {
+            let snapped = snap_time(self.project(), new_end, "end")?;
+            let current = self
+                .project()
+                .clip(clip_id)
+                .cloned()
+                .ok_or_else(|| ToolError::new("clip disappeared"))?;
+            if (snapped - current.end()).abs() > 1e-9 {
+                let rev = self.editor.revision();
+                let group = linked_group(self.project(), clip_id);
+                if let Err(error) = self.editor.trim_group(&group, Edge::Tail, snapped) {
+                    if did_head {
+                        let _ = self.editor.undo();
+                        labels.pop();
+                    }
+                    return Err(ToolError::new(if did_head {
+                        format!("{error} (the head trim was rolled back)")
+                    } else {
+                        error.to_string()
+                    }));
+                }
+                self.note_step(&mut labels, rev);
+                changed = true;
+            }
+        }
+        let project = self.project();
+        let group = linked_group(project, clip_id);
+        let clips: Vec<Value> = group
+            .iter()
+            .filter_map(|id| project.clip(*id))
+            .map(|clip| clip_json(project, clip))
+            .collect();
+        let mut extra = Map::new();
+        extra.insert("clip".into(), clips.first().cloned().unwrap_or(Value::Null));
+        extra.insert("clips".into(), json!(clips));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn apply_trim(
+        &mut self,
+        clip_id: ClipId,
+        clip: &Clip,
+        edge: Edge,
+        to: f64,
+        mut labels: Vec<String>,
+    ) -> Result<Value, ToolError> {
+        let snapped = snap_time(
+            self.project(),
+            to,
+            match edge {
+                Edge::Head => "start",
+                Edge::Tail => "end",
+            },
+        )?;
+        let reference = match edge {
+            Edge::Head => clip.start,
+            Edge::Tail => clip.end(),
+        };
+        let mut changed = false;
+        if (snapped - reference).abs() > 1e-9 {
+            let group = linked_group(self.project(), clip_id);
+            let rev = self.editor.revision();
+            self.editor
+                .trim_group(&group, edge, snapped)
+                .map_err(|error| ToolError::new(error.to_string()))?;
+            self.note_step(&mut labels, rev);
+            changed = true;
+        }
+        let project = self.project();
+        let group = linked_group(project, clip_id);
+        let clips: Vec<Value> = group
+            .iter()
+            .filter_map(|id| project.clip(*id))
+            .map(|clip| clip_json(project, clip))
+            .collect();
+        let mut extra = Map::new();
+        extra.insert("clip".into(), clips.first().cloned().unwrap_or(Value::Null));
+        extra.insert("clips".into(), json!(clips));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_split_clip(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let clip_id = self.clip_arg(args, "clip_id")?;
+        let at = args.number_req("at")?;
+        let project = self.project();
+        let fps = project.fps;
+        let clip = project
+            .clip(clip_id)
+            .cloned()
+            .ok_or_else(|| ToolError::new("clip disappeared"))?;
+        let snapped = snap_time(project, at, "at")?;
+        let half = 0.5 / fps;
+        if !(snapped > clip.start + half && snapped < clip.end() - half) {
+            return Err(ToolError::new(format!(
+                "{}s isn't inside the clip ({}–{})",
+                round3(snapped),
+                round3(clip.start),
+                round3(clip.end())
+            )));
+        }
+        let left_ids = linked_group(project, clip_id);
+        let mut labels = Vec::new();
+        let right_ids = self.apply(&mut labels, |editor| editor.split(clip_id, snapped))?;
+        if right_ids.is_empty() {
+            return Err(ToolError::new(format!(
+                "splitting at {}s produced no pieces",
+                round3(snapped)
+            )));
+        }
+        let project = self.project();
+        let left: Vec<Value> = left_ids
+            .iter()
+            .filter_map(|id| project.clip(*id))
+            .map(|clip| clip_json(project, clip))
+            .collect();
+        let right: Vec<Value> = right_ids
+            .iter()
+            .filter_map(|id| project.clip(*id))
+            .map(|clip| clip_json(project, clip))
+            .collect();
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("at".into(), json!(round3(snapped)));
+        extra.insert("left".into(), json!(left));
+        extra.insert("right".into(), json!(right));
+        extra.insert(
+            "right_ids".into(),
+            json!(
+                right_ids
+                    .iter()
+                    .map(|id| uuid_string(*id))
+                    .collect::<Vec<_>>()
+            ),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_split_at_playhead(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let time = match args.number_opt("time")? {
+            Some(value) => value,
+            None => self.playhead,
+        };
+        let snapped = snap_time(self.project(), time, "time")?;
+        let selection: Vec<ClipId> = match args.string_array_opt("clip_ids")? {
+            Some(raw_ids) => {
+                let mut ids = Vec::new();
+                for raw in raw_ids {
+                    let id = parse_uuid(&raw, "clip id")?;
+                    if self.project().clip(id).is_none() {
+                        return Err(ToolError::new(format!(
+                            "No clip with id {raw}; get_project lists them."
+                        )));
+                    }
+                    ids.push(id);
+                }
+                ids
+            }
+            None => Vec::new(),
+        };
+        let mut labels = Vec::new();
+        let right_ids = self.apply(&mut labels, |editor| editor.split_at(snapped, &selection))?;
+        let project = self.project();
+        let right: Vec<Value> = right_ids
+            .iter()
+            .filter_map(|id| project.clip(*id))
+            .map(|clip| clip_json(project, clip))
+            .collect();
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("at".into(), json!(round3(snapped)));
+        extra.insert("right".into(), json!(right));
+        extra.insert(
+            "right_ids".into(),
+            json!(
+                right_ids
+                    .iter()
+                    .map(|id| uuid_string(*id))
+                    .collect::<Vec<_>>()
+            ),
+        );
+        if right_ids.is_empty() {
+            extra.insert(
+                "note".into(),
+                json!("nothing crossed that time, so the timeline is unchanged"),
+            );
+        }
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_delete_clips(
+        &mut self,
+        args: &Args<'_>,
+        force_ripple: bool,
+    ) -> Result<Value, ToolError> {
+        let raw_ids = args.string_array_req("clip_ids")?;
+        if raw_ids.is_empty() {
+            return Err(ToolError::new("clip_ids must list at least one clip"));
+        }
+        let ripple = force_ripple || args.bool_opt("ripple")?.unwrap_or(false);
+        let mut ids = Vec::new();
+        for raw in raw_ids {
+            let id = parse_uuid(&raw, "clip id")?;
+            if self.project().clip(id).is_none() {
+                return Err(ToolError::new(format!(
+                    "No clip with id {raw}; get_project lists them."
+                )));
+            }
+            ids.push(id);
+        }
+        self.delete_ids(&ids, ripple)
+    }
+
+    fn delete_ids(&mut self, ids: &[ClipId], ripple: bool) -> Result<Value, ToolError> {
+        let before_ids: BTreeSet<ClipId> = self.project().clips.iter().map(|c| c.id).collect();
+        let before = self.editor.revision();
+        let mut labels = Vec::new();
+        self.apply(&mut labels, |editor| editor.delete(ids, ripple))?;
+        let after_ids: BTreeSet<ClipId> = self.project().clips.iter().map(|c| c.id).collect();
+        let removed: Vec<ClipId> = before_ids.difference(&after_ids).copied().collect();
+        if removed.is_empty() {
+            return Err(ToolError::new("Nothing was deleted (locked tracks?)"));
+        }
+        let changed = self.editor.revision() != before;
+        let mut extra = Map::new();
+        extra.insert("ripple".into(), json!(ripple));
+        extra.insert("count".into(), json!(removed.len()));
+        extra.insert(
+            "deleted_ids".into(),
+            json!(
+                removed
+                    .iter()
+                    .map(|id| uuid_string(*id))
+                    .collect::<Vec<_>>()
+            ),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    // ---- Gain, audio, tracks ----------------------------------------------
+
+    fn tool_set_clip_gain(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let clip_id = self.clip_arg(args, "clip_id")?;
+        let db = args.number_req("gain_db")?;
+        if !db.is_finite() {
+            return Err(ToolError::new("gain_db must be a finite number"));
+        }
+        let clamped = db.clamp(-60.0, 12.0);
+        let mut labels = Vec::new();
+        self.apply(&mut labels, |editor| editor.set_clip_gain(clip_id, clamped))?;
+        let project = self.project();
+        let clip = project
+            .clip(clip_id)
+            .map(|clip| clip_json(project, clip))
+            .unwrap_or(Value::Null);
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clip".into(), clip);
+        extra.insert("gain_db".into(), json!(round3(clamped)));
+        extra.insert("clamped".into(), json!((clamped - db).abs() > 1e-9));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_audio(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let clip_id = self.clip_arg(args, "clip_id")?;
+        let gain_db = args.number_opt("gain_db")?;
+        let fade_in = args.number_opt("fade_in")?;
+        let fade_out = args.number_opt("fade_out")?;
+        if gain_db.is_none() && fade_in.is_none() && fade_out.is_none() {
+            return Err(ToolError::new("Give gain_db, fade_in or fade_out."));
+        }
+        for (name, value) in [("fade_in", fade_in), ("fade_out", fade_out)] {
+            if let Some(value) = value {
+                if !value.is_finite() || value < 0.0 {
+                    return Err(ToolError::new(format!("{name} must be 0 or more")));
+                }
+                if value > 1e-9 {
+                    return Err(unsupported(
+                        "set_audio",
+                        "fade_in/fade_out are not editable yet: the fade fields are in the project model but the editor core has no Editor fade API; listed for core-parity.",
+                    ));
+                }
+            }
+        }
+        let mut labels = Vec::new();
+        if let Some(db) = gain_db {
+            if !db.is_finite() {
+                return Err(ToolError::new("gain_db must be a finite number"));
+            }
+            let clamped = db.clamp(-60.0, 12.0);
+            self.apply(&mut labels, |editor| editor.set_clip_gain(clip_id, clamped))?;
+        }
+        let project = self.project();
+        let clip = project
+            .clip(clip_id)
+            .map(|clip| clip_json(project, clip))
+            .unwrap_or(Value::Null);
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("clip".into(), clip);
+        extra.insert(
+            "gain_db".into(),
+            json!(gain_db.map(|db| round3(db.clamp(-60.0, 12.0)))),
+        );
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_track_switch(
+        &mut self,
+        args: &Args<'_>,
+        switch: TrackSwitch,
+        key: &str,
+    ) -> Result<Value, ToolError> {
+        let raw_track = args.string_req("track")?;
+        let track_id = track_id_arg(self.project(), &raw_track)?;
+        let on = args.bool_req(key)?;
+        let mut labels = Vec::new();
+        self.apply(&mut labels, |editor| {
+            editor.set_track_switch(track_id, switch, on)
+        })?;
+        let project = self.project();
+        let track = project
+            .track(track_id)
+            .map(|track| track_details(project, track))
+            .unwrap_or(Value::Null);
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("track".into(), track);
+        extra.insert(key.into(), json!(on));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_track(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw_track = args.string_req("track")?;
+        let track_id = track_id_arg(self.project(), &raw_track)?;
+        if args.get("label").is_some_and(|v| !v.is_null()) {
+            return Err(unsupported(
+                "set_track",
+                "renaming a track is not editable yet: the editor core has no Editor track-label API; listed for core-parity.",
+            ));
+        }
+        if args.get("gain_db").is_some_and(|v| !v.is_null()) {
+            return Err(unsupported(
+                "set_track",
+                "track gain_db is not editable yet: the editor core has no Editor track-gain API; listed for core-parity.",
+            ));
+        }
+        let hidden = args.bool_opt("hidden")?;
+        let muted = args.bool_opt("muted")?;
+        let solo = args.bool_opt("solo")?;
+        let locked = args.bool_opt("locked")?;
+        if hidden.is_none() && muted.is_none() && solo.is_none() && locked.is_none() {
+            return Err(ToolError::new("Give hidden, muted, solo or locked."));
+        }
+        let kind = self
+            .project()
+            .track(track_id)
+            .map(|track| track.kind)
+            .ok_or_else(|| ToolError::new(format!("There's no track {raw_track}.")))?;
+        if hidden.is_some() && kind != TrackKind::Video {
+            return Err(ToolError::new(format!(
+                "hidden applies to video tracks only; track {raw_track} is an audio track"
+            )));
+        }
+        if solo.is_some() && kind != TrackKind::Audio {
+            return Err(ToolError::new(format!(
+                "solo applies to audio tracks only; track {raw_track} is a video track"
+            )));
+        }
+        let mut labels = Vec::new();
+        let mut applied = 0usize;
+        let switches: [(TrackSwitch, Option<bool>); 4] = [
+            (TrackSwitch::Hidden, hidden),
+            (TrackSwitch::Muted, muted),
+            (TrackSwitch::Solo, solo),
+            (TrackSwitch::Locked, locked),
+        ];
+        for (switch, value) in switches {
+            let Some(value) = value else { continue };
+            let rev = self.editor.revision();
+            if let Err(error) = self.editor.set_track_switch(track_id, switch, value) {
+                for _ in 0..applied {
+                    let _ = self.editor.undo();
+                }
+                labels.clear();
+                return Err(ToolError::new(error.to_string()));
+            }
+            if self.editor.revision() != rev {
+                if let Some(label) = self.top_label() {
+                    labels.push(label);
+                }
+                applied += 1;
+            }
+        }
+        let project = self.project();
+        let track = project
+            .track(track_id)
+            .map(|track| track_details(project, track))
+            .unwrap_or(Value::Null);
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("track".into(), track);
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    // ---- Markers and in/out ------------------------------------------------
+
+    fn tool_add_marker(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let time = args.number_req("time")?;
+        let name = args.string_opt("name")?.unwrap_or_default();
+        if let Some(color) = args.string_opt("color")? {
+            let tint = parse_tint(&color)?;
+            if tint != MarkerTint::Yellow {
+                return Err(unsupported(
+                    "add_marker",
+                    "only yellow markers can be created in this build: Editor::add_marker always makes a yellow marker (no marker tint API); listed for core-parity.",
+                ));
+            }
+        }
+        let snapped = snap_time(self.project(), time, "time")?;
+        let mut labels = Vec::new();
+        let marker = self.apply(&mut labels, |editor| editor.add_marker(snapped, name))?;
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("marker".into(), marker_json(&marker));
+        extra.insert("markers".into(), self.markers_value());
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_delete_marker(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw = args.string_req("marker_id")?;
+        let id = parse_uuid(&raw, "marker id")?;
+        if !self
+            .project()
+            .markers()
+            .iter()
+            .any(|marker| marker.id == id)
+        {
+            return Err(ToolError::new(format!(
+                "No marker with id {raw}; get_markers lists them."
+            )));
+        }
+        let before = self.editor.revision();
+        let mut labels = Vec::new();
+        self.editor.delete_marker(id);
+        self.note_step(&mut labels, before);
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("deleted".into(), json!(uuid_string(id)));
+        extra.insert("markers".into(), self.markers_value());
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_delete_markers(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let ids: Vec<MarkerId> = if args.bool_opt("all")?.unwrap_or(false) {
+            self.project().markers().iter().map(|m| m.id).collect()
+        } else {
+            let raw_ids = args
+                .string_array_opt("marker_ids")?
+                .ok_or_else(|| ToolError::new("Give marker_ids, or all: true."))?;
+            if raw_ids.is_empty() {
+                return Err(ToolError::new("Give marker_ids, or all: true."));
+            }
+            let mut ids = Vec::new();
+            for raw in raw_ids {
+                let id = parse_uuid(&raw, "marker id")?;
+                if !self
+                    .project()
+                    .markers()
+                    .iter()
+                    .any(|marker| marker.id == id)
+                {
+                    return Err(ToolError::new(format!(
+                        "No marker with id {raw}; get_markers lists them."
+                    )));
+                }
+                ids.push(id);
+            }
+            ids
+        };
+        if ids.is_empty() {
+            return Err(ToolError::new("There are no markers to delete."));
+        }
+        let mut labels = Vec::new();
+        for id in &ids {
+            let before = self.editor.revision();
+            self.editor.delete_marker(*id);
+            self.note_step(&mut labels, before);
+        }
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("deleted".into(), json!(ids.len()));
+        extra.insert("markers".into(), self.markers_value());
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_in_point(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        self.set_point(args, true)
+    }
+
+    fn tool_set_out_point(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        self.set_point(args, false)
+    }
+
+    fn set_point(&mut self, args: &Args<'_>, is_in: bool) -> Result<Value, ToolError> {
+        let clear = args.bool_opt("clear")?.unwrap_or(false);
+        let time_value = args.get("time");
+        let time = if clear || matches!(time_value, Some(Value::Null)) {
+            None
+        } else {
+            Some(args.number_req("time")?)
+        };
+        let snapped = match time {
+            Some(value) => Some(snap_time(self.project(), value, "time")?),
+            None => None,
+        };
+        let before = self.editor.revision();
+        let mut labels = Vec::new();
+        if is_in {
+            self.editor.set_in_point(snapped);
+        } else {
+            self.editor.set_out_point(snapped);
+        }
+        self.note_step(&mut labels, before);
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("range".into(), self.range_value());
+        extra.insert("in".into(), json!(self.project().in_point.map(round3)));
+        extra.insert("out".into(), json!(self.project().out_point.map(round3)));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_clear_in_out(&mut self) -> Result<Value, ToolError> {
+        let before = self.editor.revision();
+        let mut labels = Vec::new();
+        self.editor.clear_in_out();
+        self.note_step(&mut labels, before);
+        let changed = !labels.is_empty();
+        let mut extra = Map::new();
+        extra.insert("range".into(), self.range_value());
+        extra.insert("in".into(), Value::Null);
+        extra.insert("out".into(), Value::Null);
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_set_in_out(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        if args.bool_opt("clear")?.unwrap_or(false) {
+            return self.tool_clear_in_out();
+        }
+        let in_raw = args.number_opt("in")?;
+        let out_raw = args.number_opt("out")?;
+        if in_raw.is_none() && out_raw.is_none() {
+            return Err(ToolError::new("Give in and/or out, or clear: true."));
+        }
+        let in_snap = match in_raw {
+            Some(value) => Some(snap_time(self.project(), value, "in")?),
+            None => None,
+        };
+        let out_snap = match out_raw {
+            Some(value) => Some(snap_time(self.project(), value, "out")?),
+            None => None,
+        };
+        if let (Some(start), Some(end)) = (in_snap, out_snap)
+            && end <= start
+        {
+            return Err(ToolError::new("out has to be after in."));
+        }
+        let before = self.editor.revision();
+        let mut labels = Vec::new();
+        if let Some(start) = in_snap {
+            let rev = self.editor.revision();
+            self.editor.set_in_point(Some(start));
+            self.note_step(&mut labels, rev);
+        }
+        if let Some(end) = out_snap {
+            let rev = self.editor.revision();
+            self.editor.set_out_point(Some(end));
+            self.note_step(&mut labels, rev);
+        }
+        let changed = self.editor.revision() != before;
+        let mut extra = Map::new();
+        extra.insert("range".into(), self.range_value());
+        extra.insert("in".into(), json!(self.project().in_point.map(round3)));
+        extra.insert("out".into(), json!(self.project().out_point.map(round3)));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    // ---- History, save, export ---------------------------------------------
+
+    fn tool_undo(&mut self) -> Result<Value, ToolError> {
+        if !self.editor.history().can_undo() {
+            return Err(ToolError::new("Nothing to undo."));
+        }
+        let label = self.top_label();
+        let done = self.editor.undo();
+        if !done {
+            return Err(ToolError::new("Nothing to undo."));
+        }
+        let mut labels = Vec::new();
+        if let Some(label) = label {
+            labels.push(label);
+        }
+        let changed = true;
+        let mut extra = Map::new();
+        extra.insert("undone".into(), json!(true));
+        extra.insert("can_undo".into(), json!(self.editor.history().can_undo()));
+        extra.insert("can_redo".into(), json!(self.editor.history().can_redo()));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_redo(&mut self) -> Result<Value, ToolError> {
+        if !self.editor.history().can_redo() {
+            return Err(ToolError::new("Nothing to redo."));
+        }
+        let done = self.editor.redo();
+        if !done {
+            return Err(ToolError::new("Nothing to redo."));
+        }
+        let labels: Vec<String> = self.top_label().into_iter().collect();
+        let changed = true;
+        let mut extra = Map::new();
+        extra.insert("redone".into(), json!(true));
+        extra.insert("can_undo".into(), json!(self.editor.history().can_undo()));
+        extra.insert("can_redo".into(), json!(self.editor.history().can_redo()));
+        Ok(self.edit_result(extra, &labels, changed))
+    }
+
+    fn tool_save(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let explicit = args.string_opt("path")?;
+        let path = if let Some(raw) = explicit {
+            if raw.trim().is_empty() {
+                return Err(ToolError::new("path must not be empty"));
+            }
+            absolute(&expand_tilde(&raw)).map_err(ToolError::new)?
+        } else if let Some(auto) = &self.auto_save {
+            auto.clone()
+        } else if let Some(current) = self.editor.project_path() {
+            current.to_path_buf()
+        } else {
+            return Err(ToolError::new(
+                "This project has never been saved; pass path or start the server with --save <path>.",
+            ));
+        };
+        self.editor.save(&path).map_err(|error| {
+            ToolError::new(format!("saving {} failed: {error}", path.display()))
+        })?;
+        Ok(json!({
+            "saved_to": path.display().to_string(),
+            "title": self.editor.title(),
+            "dirty": self.editor.is_dirty(),
+            "revision": self.editor.revision(),
+            "summary": self.summary(),
+        }))
+    }
+
+    fn tool_export(&mut self, args: &Args<'_>) -> Result<Value, ToolError> {
+        let raw_path = args.string_req("path")?;
+        if raw_path.trim().is_empty() {
+            return Err(ToolError::new("path must not be empty"));
+        }
+        let target = absolute(&expand_tilde(&raw_path)).map_err(ToolError::new)?;
+        if target
+            .extension()
+            .map(|ext| !ext.eq_ignore_ascii_case("mp4"))
+            .unwrap_or(true)
+        {
+            return Err(ToolError::new(format!(
+                "export path must end in .mp4 (this build exports mp4): {}",
+                target.display()
+            )));
+        }
+        let overwrite = args.bool_opt("overwrite")?.unwrap_or(false);
+        let timeout_seconds = args.number_opt("timeout_seconds")?.unwrap_or(240.0);
+        if !timeout_seconds.is_finite() || !(1.0..=600.0).contains(&timeout_seconds) {
+            return Err(ToolError::new("timeout_seconds must be between 1 and 600"));
+        }
+        let timeout = Duration::from_secs_f64(timeout_seconds);
+        let started = Instant::now();
+        let job = match self.editor.start_export_with(target.clone(), overwrite) {
+            Ok(job) => job,
+            Err(error) => {
+                self.record_export(json!({
+                    "file": target.display().to_string(),
+                    "status": format!("failed: {error}"),
+                }));
+                return Err(ToolError::new(format!("export failed to start: {error}")));
+            }
+        };
+        loop {
+            if job.is_finished() {
+                break;
+            }
+            if started.elapsed() >= timeout {
+                job.cancel();
+                self.record_export(json!({
+                    "file": target.display().to_string(),
+                    "status": "cancelled (timeout)",
+                }));
+                return Err(ToolError::new(format!(
+                    "export timed out after {}s and was cancelled: {}",
+                    round3(timeout_seconds),
+                    target.display()
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let report_result = job.wait();
+        let (strategy, elapsed, ffprobe, error_message) = match report_result {
+            Ok(report) => {
+                let strategy = match &report.strategy {
+                    editroom_editor::Strategy::StreamCopy => json!("stream_copy"),
+                    editroom_editor::Strategy::Reencode { video_encoder } => {
+                        json!(format!("reencode:{video_encoder}"))
+                    }
+                };
+                let ffprobe = report.output.as_ref().map(|summary| {
+                    json!({
+                        "format": summary.format,
+                        "duration": round3(summary.duration),
+                        "streams": summary.streams.iter().map(|stream| json!({
+                            "kind": stream.kind,
+                            "codec": stream.codec,
+                            "width": stream.width,
+                            "height": stream.height,
+                            "fps": stream.fps.map(round3),
+                            "sample_rate": stream.sample_rate,
+                            "channels": stream.channels,
+                            "duration": stream.duration.map(round3),
+                        })).collect::<Vec<_>>(),
+                    })
+                });
+                (
+                    strategy,
+                    round3(report.elapsed.as_secs_f64()),
+                    ffprobe,
+                    None,
+                )
+            }
+            Err(error) => ("unknown".into(), 0.0, None, Some(error.to_string())),
+        };
+        if let Some(message) = error_message {
+            self.record_export(json!({
+                "file": target.display().to_string(),
+                "status": format!("failed: {message}"),
+            }));
+            return Err(ToolError::new(format!("the export failed: {message}")));
+        }
+        let file_size = fs::metadata(&target).ok().map(|meta| meta.len());
+        let mut record = Map::new();
+        record.insert("file".into(), json!(target.display().to_string()));
+        record.insert("status".into(), json!("done"));
+        record.insert("strategy".into(), strategy.clone());
+        if let Some(Value::Object(probe)) = &ffprobe
+            && let Some(duration) = probe.get("duration")
+        {
+            record.insert("duration".into(), duration.clone());
+        }
+        self.record_export(Value::Object(record));
+        Ok(json!({
+            "path": target.display().to_string(),
+            "status": "done",
+            "strategy": strategy,
+            "elapsed_seconds": elapsed,
+            "file_size_bytes": file_size,
+            "ffprobe": ffprobe,
+            "summary": self.summary(),
+        }))
+    }
+
+    fn record_export(&mut self, record: Value) {
+        self.exports.push(record);
+        if self.exports.len() > 20 {
+            self.exports.remove(0);
+        }
+    }
+
+    // ---- Shared argument helpers -------------------------------------------
+
+    fn clip_arg(&self, args: &Args<'_>, key: &str) -> Result<ClipId, ToolError> {
+        let raw = args.string_req(key)?;
+        let id = parse_uuid(&raw, "clip id")?;
+        if self.project().clip(id).is_none() {
+            return Err(ToolError::new(format!(
+                "No clip with id {raw}; get_project lists them."
+            )));
+        }
+        Ok(id)
+    }
+
+    fn clip_ids_or_single(&self, args: &Args<'_>) -> Result<Vec<ClipId>, ToolError> {
+        let raw_ids = if let Some(list) = args.string_array_opt("clip_ids")? {
+            list
+        } else if let Some(single) = args.string_opt("clip_id")? {
+            vec![single]
+        } else {
+            return Err(ToolError::new("give clip_ids or clip_id"));
+        };
+        if raw_ids.is_empty() {
+            return Err(ToolError::new("clip_ids must not be empty"));
+        }
+        let mut ids = Vec::new();
+        for raw in raw_ids {
+            let id = parse_uuid(&raw, "clip id")?;
+            if self.project().clip(id).is_none() {
+                return Err(ToolError::new(format!(
+                    "No clip with id {raw}; get_project lists them."
+                )));
+            }
+            ids.push(id);
+        }
+        Ok(ids)
+    }
+}
+
+impl WorkerHandler for Engine {
+    fn call(&mut self, name: &str, args: Value) -> Result<Value, ToolError> {
+        let map = match args {
+            Value::Object(map) => map,
+            _ => Map::new(),
+        };
+        self.call_tool(name, map)
+    }
+
+    fn shutdown(&mut self) {
+        Engine::shutdown(self);
+    }
+}
+
+// ---- Argument reader -------------------------------------------------------
+
+struct Args<'a> {
+    map: &'a Map<String, Value>,
+}
+
+impl Args<'_> {
+    fn get(&self, key: &str) -> Option<&Value> {
+        self.map.get(key)
+    }
+
+    fn string_opt(&self, key: &str) -> Result<Option<String>, ToolError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(value)) => Ok(Some(value.clone())),
+            Some(_) => Err(ToolError::new(format!("argument `{key}` must be a string"))),
+        }
+    }
+
+    fn string_req(&self, key: &str) -> Result<String, ToolError> {
+        self.string_opt(key)?.ok_or_else(|| ToolError::missing(key))
+    }
+
+    fn number_opt(&self, key: &str) -> Result<Option<f64>, ToolError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Number(number)) => number
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .map(Some)
+                .ok_or_else(|| ToolError::new(format!("argument `{key}` is not a finite number"))),
+            Some(_) => Err(ToolError::new(format!("argument `{key}` must be a number"))),
+        }
+    }
+
+    fn number_req(&self, key: &str) -> Result<f64, ToolError> {
+        self.number_opt(key)?.ok_or_else(|| ToolError::missing(key))
+    }
+
+    fn bool_opt(&self, key: &str) -> Result<Option<bool>, ToolError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Bool(value)) => Ok(Some(*value)),
+            Some(_) => Err(ToolError::new(format!(
+                "argument `{key}` must be true or false"
+            ))),
+        }
+    }
+
+    fn bool_req(&self, key: &str) -> Result<bool, ToolError> {
+        self.bool_opt(key)?.ok_or_else(|| ToolError::missing(key))
+    }
+
+    fn string_array_opt(&self, key: &str) -> Result<Option<Vec<String>>, ToolError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    let Some(text) = item.as_str() else {
+                        return Err(ToolError::new(format!(
+                            "argument `{key}` must be an array of strings"
+                        )));
+                    };
+                    out.push(text.to_owned());
+                }
+                Ok(Some(out))
+            }
+            Some(_) => Err(ToolError::new(format!(
+                "argument `{key}` must be an array of strings"
+            ))),
+        }
+    }
+
+    fn string_array_req(&self, key: &str) -> Result<Vec<String>, ToolError> {
+        self.string_array_opt(key)?
+            .ok_or_else(|| ToolError::missing(key))
+    }
+}
+
+// ---- Value helpers ---------------------------------------------------------
+
+fn parse_uuid(raw: &str, what: &str) -> Result<Uuid, ToolError> {
+    Uuid::parse_str(raw.trim())
+        .map_err(|_| ToolError::new(format!("invalid {what}: `{raw}` is not a UUID")))
+}
+
+fn parse_tint(raw: &str) -> Result<MarkerTint, ToolError> {
+    match raw.trim().to_lowercase().as_str() {
+        "white" => Ok(MarkerTint::White),
+        "yellow" => Ok(MarkerTint::Yellow),
+        "green" => Ok(MarkerTint::Green),
+        "blue" => Ok(MarkerTint::Blue),
+        "purple" => Ok(MarkerTint::Purple),
+        "red" => Ok(MarkerTint::Red),
+        _ => Err(ToolError::new(
+            "color is white, yellow, green, blue, purple or red.",
+        )),
+    }
+}
+
+fn tint_str(tint: MarkerTint) -> &'static str {
+    match tint {
+        MarkerTint::White => "white",
+        MarkerTint::Yellow => "yellow",
+        MarkerTint::Green => "green",
+        MarkerTint::Blue => "blue",
+        MarkerTint::Purple => "purple",
+        MarkerTint::Red => "red",
+    }
+}
+
+fn parse_clip_kind(raw: &str) -> Result<ClipKind, ToolError> {
+    match raw.trim().to_lowercase().as_str() {
+        "video" => Ok(ClipKind::Video),
+        "audio" => Ok(ClipKind::Audio),
+        "image" => Ok(ClipKind::Image),
+        "solid" => Ok(ClipKind::Solid),
+        "text" => Ok(ClipKind::Text),
+        _ => Err(ToolError::new(
+            "kind is video, audio, image, solid or text.",
+        )),
+    }
+}
+
+fn kind_str(kind: ClipKind) -> &'static str {
+    match kind {
+        ClipKind::Video => "video",
+        ClipKind::Audio => "audio",
+        ClipKind::Image => "image",
+        ClipKind::Solid => "solid",
+        ClipKind::Text => "text",
+    }
+}
+
+fn media_kind_str(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Video => "video",
+        MediaKind::Audio => "audio",
+        MediaKind::Image => "image",
+    }
+}
+
+/// Snaps a time to the project's frame grid, refusing negative or
+/// frame-grid-overflowing values.
+fn snap_time(project: &Project, value: f64, what: &str) -> Result<f64, ToolError> {
+    if !value.is_finite() {
+        return Err(ToolError::new(format!("{what} is not a number")));
+    }
+    if value < 0.0 {
+        return Err(ToolError::new(format!("{what} must be 0 or more")));
+    }
+    let snapped = project.snap_frame(value);
+    if !snapped.is_finite() {
+        return Err(ToolError::new(format!(
+            "{what} is too large for the frame grid"
+        )));
+    }
+    Ok(snapped)
+}
+
+fn parse_track_ref(project: &Project, raw: &str) -> Result<(TrackKind, usize), ToolError> {
+    let text = raw.trim();
+    if let Ok(id) = Uuid::parse_str(text)
+        && let Some((kind, index)) = project.track_index(id)
+    {
+        return Ok((kind, index));
+    }
+    let upper = text.to_uppercase();
+    if let Some(rest) = upper.strip_prefix('V')
+        && let Ok(number) = rest.parse::<usize>()
+        && number >= 1
+        && number <= project.video_tracks.len()
+    {
+        return Ok((TrackKind::Video, number - 1));
+    }
+    if let Some(rest) = upper.strip_prefix('A')
+        && let Ok(number) = rest.parse::<usize>()
+        && number >= 1
+        && number <= project.audio_tracks.len()
+    {
+        return Ok((TrackKind::Audio, number - 1));
+    }
+    Err(ToolError::new(format!(
+        "There's no track {raw}; tracks are V1, V2… and A1, A2… (or a track id from get_project)."
+    )))
+}
+
+fn track_id_arg(project: &Project, raw: &str) -> Result<TrackId, ToolError> {
+    let (kind, index) = parse_track_ref(project, raw)?;
+    Ok(match kind {
+        TrackKind::Video => project.video_tracks[index].id,
+        TrackKind::Audio => project.audio_tracks[index].id,
+    })
+}
+
+fn format_track_name(kind: TrackKind, index: usize) -> String {
+    match kind {
+        TrackKind::Video => format!("V{}", index + 1),
+        TrackKind::Audio => format!("A{}", index + 1),
+    }
+}
+
+fn track_name(project: &Project, track_id: TrackId) -> String {
+    match project.track_index(track_id) {
+        Some((kind, index)) => format_track_name(kind, index),
+        None => String::new(),
+    }
+}
+
+fn track_details(project: &Project, track: &Track) -> Value {
+    let (kind, index) = project.track_index(track.id).unwrap_or((track.kind, 0));
+    let mut object = Map::new();
+    object.insert("id".into(), json!(uuid_string(track.id)));
+    object.insert("name".into(), json!(format_track_name(kind, index)));
+    object.insert("kind".into(), json!(kind.to_string()));
+    if let Some(label) = track.name.as_deref().filter(|l| !l.is_empty()) {
+        object.insert("label".into(), json!(label));
+    }
+    object.insert("hidden".into(), json!(track.hidden));
+    object.insert("muted".into(), json!(track.muted));
+    object.insert("solo".into(), json!(track.solo));
+    object.insert("locked".into(), json!(track.locked));
+    object.insert("gain_db".into(), json!(round3(track.gain_db)));
+    Value::Object(object)
+}
+
+fn marker_json(marker: &Marker) -> Value {
+    json!({
+        "id": uuid_string(marker.id),
+        "time": round3(marker.time),
+        "name": marker.name,
+        "color": tint_str(marker.tint),
+    })
+}
+
+fn asset_json(asset: &MediaAsset) -> Value {
+    let path = Path::new(asset.url());
+    let folder = path
+        .parent()
+        .map(|parent| parent.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    json!({
+        "id": uuid_string(asset.id),
+        "name": asset.name,
+        "kind": media_kind_str(asset.kind),
+        "path": asset.path,
+        "folder": folder,
+        "duration": round3(asset.duration),
+        "width": asset.width,
+        "height": asset.height,
+        "fps": round3(asset.fps),
+        "has_audio": asset.has_audio,
+        "missing": !path.exists(),
+    })
+}
+
+fn clip_json(project: &Project, clip: &Clip) -> Value {
+    let name = clip
+        .asset_id
+        .and_then(|id| project.asset(id))
+        .map(|asset| asset.name.clone())
+        .unwrap_or_else(|| match clip.kind {
+            ClipKind::Solid => "Solid".to_owned(),
+            ClipKind::Text => "Title".to_owned(),
+            _ => String::new(),
+        });
+    let mut object = Map::new();
+    object.insert("id".into(), json!(uuid_string(clip.id)));
+    object.insert("name".into(), json!(name));
+    object.insert("kind".into(), json!(kind_str(clip.kind)));
+    object.insert("track".into(), json!(track_name(project, clip.track_id)));
+    object.insert("start".into(), json!(round3(clip.start)));
+    object.insert("end".into(), json!(round3(clip.end())));
+    object.insert("duration".into(), json!(round3(clip.duration)));
+    if clip.kind.uses_source() {
+        object.insert("source_start".into(), json!(round3(clip.source_start)));
+        object.insert(
+            "asset_id".into(),
+            json!(clip.asset_id.map(uuid_string).unwrap_or_default()),
+        );
+    }
+    if (clip.speed - 1.0).abs() > 1e-9 {
+        object.insert("speed".into(), json!(clip.speed));
+    }
+    if clip
+        .other
+        .get("freeze")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        object.insert("freeze_frame".into(), json!(true));
+    }
+    if let Some(link) = clip.link_id
+        && let Some(other) = project
+            .clips
+            .iter()
+            .find(|other| other.id != clip.id && other.link_id == Some(link))
+    {
+        object.insert("linked_to".into(), json!(uuid_string(other.id)));
+    }
+    if clip.kind == ClipKind::Audio || clip.gain_db != 0.0 {
+        object.insert("gain_db".into(), json!(round3(clip.gain_db)));
+    }
+    if clip.fade_in > 0.0 {
+        object.insert("fade_in".into(), json!(round3(clip.fade_in)));
+    }
+    if clip.fade_out > 0.0 {
+        object.insert("fade_out".into(), json!(round3(clip.fade_out)));
+    }
+    if let Some(transition) = clip.other.get("transitionIn")
+        && !transition.is_null()
+    {
+        object.insert("transition_in".into(), transition.clone());
+    }
+    Value::Object(object)
+}
+
+/// The clip plus every clip sharing its link id (the original's `linked`).
+fn linked_group(project: &Project, clip_id: ClipId) -> Vec<ClipId> {
+    let Some(clip) = project.clip(clip_id) else {
+        return vec![clip_id];
+    };
+    let mut ids = vec![clip_id];
+    if let Some(link) = clip.link_id {
+        for other in &project.clips {
+            if other.id != clip_id && other.link_id == Some(link) && !ids.contains(&other.id) {
+                ids.push(other.id);
+            }
+        }
+    }
+    ids
+}
+
+fn payload_duration(asset: &MediaAsset, fps: f64) -> f64 {
+    if asset.kind == MediaKind::Image {
+        return 5.0;
+    }
+    let frame = if fps > 0.0 { 1.0 / fps } else { 1.0 / 30.0 };
+    f64::max(frame, (asset.duration * fps + 1e-6).floor() / fps)
+}
+
+fn collect_media_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Result<(), ToolError> {
+    if depth > 32 {
+        return Err(ToolError::new(format!(
+            "folder nesting is deeper than 32 levels at {}",
+            dir.display()
+        )));
+    }
+    let entries = fs::read_dir(dir)
+        .map_err(|error| ToolError::new(format!("reading {} failed: {error}", dir.display())))?;
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            ToolError::new(format!("reading {} failed: {error}", dir.display()))
+        })?;
+        paths.push(entry.path());
+    }
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            collect_media_files(&path, out, depth + 1)?;
+        } else if editroom_editor::import::is_media_path(&path) {
+            out.push(path);
+            if out.len() > 10_000 {
+                return Err(ToolError::new(
+                    "more than 10000 media files were found in the given folders",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Tools that can change the project document (used for auto-save and the
+/// `changed` bookkeeping). Read tools, playhead state, save/export and
+/// open_project are deliberately not here.
+fn is_mutating(name: &str) -> bool {
+    matches!(
+        name,
+        "import_media"
+            | "add_clip"
+            | "move_clip"
+            | "move_clips"
+            | "trim_clip"
+            | "split_clip"
+            | "split_at_playhead"
+            | "delete_clip"
+            | "delete_clips"
+            | "ripple_delete"
+            | "duplicate"
+            | "duplicate_clip"
+            | "detach_audio"
+            | "freeze_frame"
+            | "add_text"
+            | "add_title"
+            | "set_clip_gain"
+            | "set_audio"
+            | "set_track_mute"
+            | "set_track_solo"
+            | "set_track"
+            | "add_marker"
+            | "set_marker"
+            | "delete_marker"
+            | "delete_markers"
+            | "set_in_point"
+            | "set_out_point"
+            | "clear_in_out"
+            | "set_in_out"
+            | "set_grade"
+            | "add_transition"
+            | "set_transition"
+            | "set_speed"
+            | "undo"
+            | "redo"
+            | "history"
+    )
+}
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;
