@@ -40,7 +40,10 @@ pub const SETTINGS_WHISPER_FLAVOR: &str = "analysis.whisperFlavor";
 pub const SETTINGS_WHISPER_LANGUAGE: &str = "analysis.whisperLanguage";
 /// Settings key: per-call timeout in seconds (fallback `EDITROOM_WHISPER_TIMEOUT_SECS`).
 pub const SETTINGS_WHISPER_TIMEOUT_SECS: &str = "analysis.whisperTimeoutSecs";
-/// Settings key: argument template, whitespace-separated (fallback `EDITROOM_WHISPER_ARGS`).
+/// Settings key: extra whisper arguments, whitespace-separated; arguments
+/// without a placeholder are appended after the flavour's preset, while a
+/// list containing `{input}`/`{model}`/... replaces the preset as a full
+/// template (fallback `EDITROOM_WHISPER_ARGS`).
 pub const SETTINGS_WHISPER_ARGS: &str = "analysis.whisperArgs";
 /// Settings key: whether content tagging may run (bool, default `true`).
 /// Settings file only — there is deliberately no environment variable.
@@ -107,7 +110,9 @@ pub struct AnalysisConfig {
     pub whisper_model: Option<PathBuf>,
     /// CLI family override; `None` detects it from `--help` and the file name.
     pub whisper_flavor: Option<CliFlavor>,
-    /// Argument template overriding the flavour's preset.
+    /// Extra whisper CLI arguments (see [`SETTINGS_WHISPER_ARGS`]): appended
+    /// after the flavour's preset, or a full template when any token
+    /// contains a placeholder.
     pub whisper_args: Option<Vec<String>>,
     /// Default language code; `None` lets the provider auto-detect.
     pub whisper_language: Option<String>,
@@ -118,7 +123,8 @@ pub struct AnalysisConfig {
     pub tagger_enabled: bool,
     /// The local tagger program (a command-line wrapper script).
     pub tagger_cmd: Option<PathBuf>,
-    /// The tagger argument template (default [`DEFAULT_TAGGER_ARGS`]).
+    /// The tagger argument template (default [`DEFAULT_TAGGER_ARGS`]) or
+    /// extra arguments appended to it when a token has no placeholder.
     pub tagger_args: Option<Vec<String>>,
     /// A local loopback HTTP tagger endpoint; used when no command is set.
     pub tagger_url: Option<String>,

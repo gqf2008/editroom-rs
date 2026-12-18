@@ -34,13 +34,13 @@
 | `analysis.whisperEnabled` | bool | true | 开关「使用本地转写」 | 关闭后转写不可用并标原因 |
 | `analysis.whisperBin` | string | `""` | 文本 | whisper 兼容程序路径；空=在 PATH 探测 |
 | `analysis.whisperModel` | string | `""` | 文本 | 模型路径；空=程序默认；模型不入库 |
-| `analysis.whisperArgs` | string | `""` | 文本 | 额外参数（按空白切分） |
+| `analysis.whisperArgs` | string | `""` | 文本 | 额外参数（按空白切分，追加在 flavor 预设之后）；含 `{input}`/`{model}`/`{language}`/`{output_dir}`/`{output_base}` 占位符时作为完整模板替换预设（兼容旧 `EDITROOM_WHISPER_ARGS`） |
 | `analysis.taggerCmd` | string | `""` | 文本 | 本地标签器程序；空=未配置 |
-| `analysis.taggerArgs` | string | `""` | 文本 | 标签器额外参数 |
+| `analysis.taggerArgs` | string | `""` | 文本 | 标签器额外参数（追加在默认模板之后）；含 `{input}`/`{duration}`/`{times}`/`{frames}` 占位符时作为完整模板替换默认模板 |
 | `analysis.taggerUrl` | string | `""` | 文本 | 本地标签器 HTTP 端点（仅 loopback） |
 | `analysis.taggerEnabled` | bool | true | 开关「使用本地标签器」 | 关闭后内容搜索降级为名称/转写并标原因 |
 | `analysis.whisperFlavor` | string | `""` | 文本 | CLI 家族覆盖：`whisper-cpp`/`ctranslate2`/`openai`；空=按 `--help` 判定 |
-| `analysis.whisperLanguage` | string | `""` | 文本 | 默认语言码；空=自动检测 |
+| `analysis.whisperLanguage` | string | `""` | 文本 | 默认语言码；空=自动检测（`-l auto`）；改语言会换缓存键 |
 | `analysis.whisperTimeoutSecs` | f64 | 300 | 数字 | whisper 单次调用超时（秒） |
 | `analysis.cacheDir` | string | `""` | 文本 | 转写/标签缓存目录；空=平台缓存目录 |
 | `app.theme` | string | `system` | 下拉 | `system` / `dark` / `light` |

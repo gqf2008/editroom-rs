@@ -69,6 +69,9 @@ pub mod analysis {
     pub const WHISPER_MODEL: &str = "analysis.whisperModel";
 
     /// Extra arguments for the whisper command line, split on whitespace.
+    /// Appended after the flavour's preset; a list containing a
+    /// `{input}`/`{model}`/`{language}`/`{output_dir}`/`{output_base}`
+    /// placeholder is a full argument template that replaces the preset.
     pub const WHISPER_ARGS: &str = "analysis.whisperArgs";
 
     /// The local tagger program that tags frames (an ONNX/CLIP wrapper).
@@ -76,6 +79,9 @@ pub mod analysis {
     pub const TAGGER_CMD: &str = "analysis.taggerCmd";
 
     /// Extra arguments for the tagger program, split on whitespace.
+    /// Appended after the default template; a list containing a placeholder
+    /// (`{input}`, `{duration}`, `{times}`, `{frames}`) replaces the default
+    /// template.
     pub const TAGGER_ARGS: &str = "analysis.taggerArgs";
 
     /// A local HTTP tagger endpoint (`http://127.0.0.1:port/tag`) used when
@@ -213,7 +219,7 @@ pub fn all() -> &'static [Key] {
                 name: analysis::WHISPER_ARGS,
                 kind: Kind::String,
                 default: Value::String(String::new()),
-                doc: "Extra arguments for the whisper command line, split on whitespace.",
+                doc: "Extra arguments for the whisper command line, split on whitespace; a placeholder token makes the list a full template.",
             },
             Key {
                 name: analysis::TAGGER_CMD,
@@ -225,7 +231,7 @@ pub fn all() -> &'static [Key] {
                 name: analysis::TAGGER_ARGS,
                 kind: Kind::String,
                 default: Value::String(String::new()),
-                doc: "Extra arguments for the tagger program, split on whitespace.",
+                doc: "Extra arguments for the tagger program, split on whitespace; a placeholder token makes the list a full template.",
             },
             Key {
                 name: analysis::TAGGER_URL,

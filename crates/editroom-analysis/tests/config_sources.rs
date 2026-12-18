@@ -348,3 +348,72 @@ fn the_environment_is_only_a_fallback_for_paths_and_commands() {
         assert!(key.starts_with("analysis."), "{key}");
     }
 }
+
+#[test]
+fn extra_args_without_placeholders_append_to_the_defaults() {
+    let dir = scratch("config-extra-args");
+    let media = dir.join("clip.wav");
+    std::fs::write(&media, b"media").expect("media");
+
+    // Tagger: `analysis.taggerArgs` without a placeholder is appended after
+    // the default template (`DEFAULT_TAGGER_ARGS`).
+    let counter = dir.join("tagger-calls.txt");
+    let program = fake_tagger(&dir, &counter);
+    let mut config = AnalysisConfig::default();
+    config.tagger_cmd = Some(program);
+    config.tagger_args = Some(vec!["--top".to_owned(), "5".to_owned()]);
+    let tagger = ExternalCmdTagger::from_config_in(&config, &[]);
+    assert!(tagger.available(), "{:?}", tagger.status());
+    let tags = TagStore::new(dir.join("cache-tags"))
+        .tag(&tagger, &TagRequest::new(&media).duration(2.0).frames(1))
+        .value()
+        .cloned()
+        .expect("tags");
+    assert!(tags.shows("beach", false));
+    let recorded = std::fs::read_to_string(&counter).expect("tagger calls");
+    assert!(
+        recorded
+            .trim()
+            .starts_with(&format!("--input {}", media.display())),
+        "{recorded}"
+    );
+    assert!(recorded.trim().ends_with("--top 5"), "{recorded}");
+    assert!(recorded.contains("--duration 2.000"), "{recorded}");
+    assert!(recorded.contains("--frames 1"), "{recorded}");
+
+    // Whisper: `analysis.whisperArgs` without a placeholder keeps the preset
+    // (`-m`, `-f`, `-of`, `-ojf`) and appends the extra flags after it.
+    let whisper_counter = dir.join("whisper-calls.txt");
+    let body = r#"printf '%s
+' "$*" >> "__COUNTER__"
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-of" ]; then out="$a"; fi
+  prev="$a"
+done
+printf '%s' '{"transcription":[{"text":"hello there","offsets":{"from":0,"to":1500}}]}' > "$out.json"
+"#
+    .replace("__COUNTER__", &whisper_counter.display().to_string());
+    let whisper_bin = shell_script(&dir.join("rec-whisper-cli"), &body);
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let mut config = AnalysisConfig::default();
+    config.whisper_bin = Some(whisper_bin);
+    config.whisper_model = Some(model.clone());
+    config.whisper_flavor = Some(editroom_analysis::CliFlavor::WhisperCpp);
+    config.whisper_args = Some(vec!["-t".to_owned(), "4".to_owned(), "-ng".to_owned()]);
+    let provider = config.whisper_cli();
+    assert!(provider.available(), "{:?}", provider.status());
+    let outcome = TranscriptStore::new(dir.join("cache-whisper")).transcribe(
+        &provider,
+        &editroom_analysis::TranscriptRequest::new(&media),
+    );
+    assert!(matches!(outcome, Outcome::Ready(_)), "{outcome:?}");
+    let args = std::fs::read_to_string(&whisper_counter).expect("whisper calls");
+    let line = args.lines().next().unwrap_or_default();
+    assert!(line.contains("-ojf"), "{line}");
+    assert!(line.contains(&format!("-m {}", model.display())), "{line}");
+    assert!(line.contains(&format!("-f {}", media.display())), "{line}");
+    assert!(line.ends_with("-t 4 -ng"), "{line}");
+}

@@ -35,6 +35,7 @@ struct Options {
     tagger_cmd: Option<PathBuf>,
     tagger_args: Option<Vec<String>>,
     tagger_url: Option<String>,
+    whisper_args: Option<Vec<String>>,
     frames: usize,
     probe_words: Vec<String>,
     queries: Vec<String>,
@@ -53,6 +54,7 @@ fn parse_options() -> Options {
         tagger_cmd: None,
         tagger_args: None,
         tagger_url: None,
+        whisper_args: None,
         frames: 6,
         probe_words: Vec::new(),
         queries: Vec::new(),
@@ -89,6 +91,14 @@ fn parse_options() -> Options {
                         .collect(),
                 );
             }
+            "--whisper-args" => {
+                options.whisper_args = Some(
+                    next(&mut index, arg)
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect(),
+                );
+            }
             "--frames" => {
                 options.frames = next(&mut index, arg).parse().unwrap_or(options.frames);
             }
@@ -106,7 +116,7 @@ fn parse_options() -> Options {
             "--help" | "-h" => {
                 eprintln!(
                     "real_models [--label L] [--whisper-bin P] [--model P] [--language C] \
-                     [--tagger-cmd P | --tagger-url U] [--tagger-args T] [--frames N] \
+                     [--tagger-cmd P | --tagger-url U] [--tagger-args T] [--whisper-args A] [--frames N] \
                      [--probe-word W]... [--query Q]... [--json OUT] [--no-tags] \
                      [--no-transcripts] <media>..."
                 );
@@ -155,6 +165,9 @@ fn main() {
     config.tagger_url = options.tagger_url.clone().or(config.tagger_url);
     if options.tagger_args.is_some() {
         config.tagger_args = options.tagger_args.clone();
+    }
+    if options.whisper_args.is_some() {
+        config.whisper_args = options.whisper_args.clone();
     }
     if options.skip_tags {
         config.tagger_enabled = false;

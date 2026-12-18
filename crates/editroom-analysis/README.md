@@ -71,7 +71,11 @@ your own and stays outside the repository.
    Or build `WhisperCli::new(WhisperCliConfig { program, model, flavor, args, language, timeout, word_timestamps })`
    in code. `EDITROOM_WHISPER_FLAVOR` (`whisper-cpp`, `ctranslate2`,
    `openai-whisper`) overrides flavour detection and `EDITROOM_WHISPER_ARGS`
-   replaces the argument template (whitespace-separated).
+   holds extra arguments (whitespace-separated, appended after the preset); a
+   list containing a placeholder (`{input}`, `{model}`, ...) is a full
+   argument template that replaces the preset. In the settings file the same
+   values live under `analysis.whisper*` (see `docs/SETTINGS.md`); the
+   settings file wins over the environment fallback.
 
 ### Detection and presets
 
@@ -104,6 +108,16 @@ CTranslate2 is treated as the Python openai-whisper CLI.
 timeout per candidate), so construct the provider off the UI thread.
 
 ### Output parsing and fallbacks
+
+**Input formats:** whisper.cpp's CLI decodes only `wav`, `flac`, `mp3` and
+`ogg` itself (miniaudio). For any other input (an `.mp4`/`.mov` video, an
+`.m4a` recording, ...) the provider first decodes the audio through
+`editroom-media` (FFmpeg) into a 16 kHz mono 16-bit WAV inside the private
+per-call work directory and hands that WAV to the CLI, so timestamps still
+line up with the source audio. A file with no audio stream fails with a clear
+`invalid input: <path> has no audio stream to transcribe` error; a file FFmpeg
+cannot probe is passed to the CLI unchanged. The ctranslate2 and
+openai-whisper flavours decode video themselves and receive the original path.
 
 Output is read from the files first (`{output_base}.json`, `{stem}.json` in
 the work directory), then JSON on stdout (only when it starts with `{` or

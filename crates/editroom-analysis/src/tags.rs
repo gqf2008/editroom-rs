@@ -554,12 +554,23 @@ impl ExternalCmdTagger {
                 disabled_reason(SETTINGS_TAGGER_ENABLED)
             ));
         }
-        let args = config.tagger_args.clone().unwrap_or_else(|| {
-            DEFAULT_TAGGER_ARGS
+        let default_args: Vec<String> = DEFAULT_TAGGER_ARGS
+            .iter()
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        // `analysis.taggerArgs` is documented as extra arguments and works
+        // as one: without a placeholder they are appended after the default
+        // template; with a `{input}`-style placeholder the whole list is a
+        // template that replaces the default (the historical behaviour).
+        let args = match &config.tagger_args {
+            Some(args) if args.iter().any(|arg| contains_placeholder(arg)) => args.clone(),
+            Some(args) => default_args
                 .iter()
-                .map(|arg| (*arg).to_owned())
-                .collect()
-        });
+                .cloned()
+                .chain(args.iter().cloned())
+                .collect(),
+            None => default_args,
+        };
         if let Some(program) = &config.tagger_cmd {
             if !program.is_file() {
                 return Self::unavailable(format!(
@@ -1084,6 +1095,27 @@ pub(crate) fn tail_of(text: &str, limit: usize) -> String {
         start += 1;
     }
     format!("…{}", &text[start..])
+}
+
+/// Whether `token` names a placeholder that the whisper and tagger argument
+/// expanders substitute (`{input}`, `{model}`, `{language}`, `{output_dir}`,
+/// `{output_base}`, `{duration}`, `{times}`, `{frames}`). Used to tell a full
+/// argument template (any placeholder) from extra arguments appended after the
+/// flavour's preset.
+pub(crate) fn contains_placeholder(token: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "input",
+        "model",
+        "language",
+        "output_dir",
+        "output_base",
+        "duration",
+        "times",
+        "frames",
+    ];
+    NAMES
+        .iter()
+        .any(|name| token.contains(&format!("{{{name}}}")))
 }
 
 /// Expands `{name}` placeholders in `template` in a single pass. Values are
