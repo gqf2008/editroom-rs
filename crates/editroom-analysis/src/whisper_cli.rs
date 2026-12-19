@@ -743,7 +743,6 @@ fn extract_audio_input(
     let mut window_start = Duration::ZERO;
     // Absolute position (in 16 kHz frames) the next written frame lands on.
     let mut next_frame: u64 = 0;
-    let mut first = true;
     let mut scratch: Vec<u8> = Vec::new();
     while window_start < total {
         if Instant::now() >= deadline {
@@ -770,23 +769,21 @@ fn extract_audio_input(
                 })?;
         let channels = usize::from(pcm.channels.max(1));
         let frames = (pcm.samples.len() / channels) as u64;
-        let start_frame = if first {
-            first = false;
-            (pcm.start.as_secs_f64() * rate).round().max(0.0) as u64
-        } else {
-            (window_start.as_secs_f64() * rate).round() as u64
-        };
+        // `pcm.start` is where the window's first sample really sits in the
+        // source (lossy seeks can start a frame early or late). Never move
+        // backwards: samples are appended at `next_frame`; a later start is
+        // filled with silence so the timeline stays aligned.
+        let start_frame =
+            ((pcm.start.as_secs_f64() * rate).round().max(0.0) as u64).max(next_frame);
         if start_frame > next_frame {
-            let pad = (start_frame - next_frame).min(limit_frames.saturating_sub(next_frame));
-            wav.write_silence(pad, &extracted)?;
-            next_frame += pad;
+            wav.write_silence(start_frame - next_frame, &extracted)?;
+            next_frame = start_frame;
         }
-        let room = limit_frames.saturating_sub(next_frame.max(start_frame));
-        if frames > room {
+        if next_frame.saturating_add(frames) > limit_frames {
             let message = format!(
                 "{} extracted at least {} frames; whisper.cpp audio extraction is limited to {:.0} minutes",
                 asset_path.display(),
-                start_frame + frames,
+                next_frame.saturating_add(frames),
                 MAX_EXTRACT_SECONDS / 60.0
             );
             eprintln!("editroom-analysis: {message}");
@@ -809,7 +806,7 @@ fn extract_audio_input(
                 scratch.extend_from_slice(&sample.to_le_bytes());
             }
             wav.write_samples(&scratch, &extracted)?;
-            next_frame = start_frame + frames;
+            next_frame += frames;
         }
         window_start = window_end;
         if frames == 0 && !known_duration {
