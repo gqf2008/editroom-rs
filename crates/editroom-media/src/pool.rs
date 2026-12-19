@@ -57,6 +57,199 @@ impl FramePool {
 mod tests {
     use super::*;
 
+    /// Counts Rust heap allocations of a frame's size or larger (the C side
+    /// — libavcodec, swscale — allocates through malloc and is not seen;
+    /// the frame buffers the player hands around are all `Vec<u8>`).
+    const BIG: usize = 1 << 20;
+    static BIG_ALLOCATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    struct Counting;
+
+    fn note(size: usize) {
+        if size >= BIG {
+            BIG_ALLOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+            note(layout.size());
+            unsafe { std::alloc::System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+            unsafe { std::alloc::System.dealloc(ptr, layout) }
+        }
+        unsafe fn realloc(
+            &self,
+            ptr: *mut u8,
+            layout: std::alloc::Layout,
+            new_size: usize,
+        ) -> *mut u8 {
+            note(new_size);
+            unsafe { std::alloc::System.realloc(ptr, layout, new_size) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+            note(layout.size());
+            unsafe { std::alloc::System.alloc_zeroed(layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
+
+    /// The ffmpeg CLI: `FFMPEG_BIN`, then the usual Homebrew places.
+    /// `None` (with a reason printed) when there is none.
+    fn ffmpeg_bin() -> Option<std::path::PathBuf> {
+        if let Some(path) = std::env::var_os("FFMPEG_BIN") {
+            let path = std::path::PathBuf::from(path);
+            if path.is_file() {
+                return Some(path);
+            }
+            eprintln!("skipping: FFMPEG_BIN is set but not a file");
+            return None;
+        }
+        for candidate in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"] {
+            let path = std::path::PathBuf::from(candidate);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        eprintln!("skipping: no ffmpeg on this machine");
+        None
+    }
+
+    /// A 1280x720@30 H.264 clip with 440 Hz audio for the allocation test
+    /// (a 720p BGRA frame is 3.5 MiB, well over the 1 MiB threshold), built
+    /// once under CARGO_TARGET_DIR (never /tmp or $HOME) and published by
+    /// rename so a concurrent reader never sees a half-written file.
+    fn allocation_clip(ffmpeg: &std::path::Path) -> Option<std::path::PathBuf> {
+        let target = std::env::var_os("CARGO_TARGET_DIR")?;
+        let dir = std::path::PathBuf::from(target).join("editroom-media-tests");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join("pool-steady-720p30.mp4");
+        if path.is_file() {
+            return Some(path);
+        }
+        let temp = dir.join(format!(".pool-steady-{}.mp4", std::process::id()));
+        let ok = std::process::Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=1280x720:rate=30:duration=8",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000:duration=8",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "60",
+                "-sc_threshold",
+                "0",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "64k",
+                "-shortest",
+            ])
+            .arg(&temp)
+            .status()
+            .is_ok_and(|status| status.success());
+        if !ok {
+            eprintln!("skipping: could not build the allocation-test clip");
+            let _ = std::fs::remove_file(&temp);
+            return None;
+        }
+        let _ = std::fs::rename(&temp, &path);
+        Some(path)
+    }
+
+    /// Steady playback must not allocate frame buffers per frame (issue 6,
+    /// `docs/ARCHITECTURE.md` §4.3 item 4): after a warm-up that fills the
+    /// decode-ahead queue, the published slot and the retired list, every
+    /// buffer handed to the decoder is one the pool got back. One second of
+    /// 30 fps playback may therefore contain no allocation of a frame's
+    /// size (3.5 MiB for the 1280x720 clip) or larger. The other unit tests
+    /// of the crate never allocate a MiB, so their threads do not disturb
+    /// the count.
+    #[test]
+    fn steady_playback_allocates_no_frame_buffers() {
+        use std::sync::atomic::Ordering;
+        use std::time::{Duration, Instant};
+
+        use crate::{ClipMedia, Player, PlayerOptions, Timeline, TimelineClip, VideoBackend};
+
+        let Some(ffmpeg) = ffmpeg_bin() else { return };
+        let Some(clip_path) = allocation_clip(&ffmpeg) else {
+            return;
+        };
+        let clip = |kind: ClipMedia| TimelineClip {
+            id: format!("{kind:?}-steady"),
+            kind,
+            path: clip_path.clone(),
+            start: Duration::ZERO,
+            duration: Duration::from_secs(8),
+            source_start: Duration::ZERO,
+            speed: 1.0,
+            gain: 1.0,
+            audible: kind == ClipMedia::Audio,
+        };
+        let mut timeline = Timeline {
+            fps: 30.0,
+            ..Default::default()
+        };
+        timeline.video.push(clip(ClipMedia::Video));
+        timeline.audio.push(clip(ClipMedia::Audio));
+        let player = Player::open(
+            &timeline,
+            PlayerOptions {
+                backend: VideoBackend::Software,
+                silent: true,
+                ..Default::default()
+            },
+        )
+        .expect("player");
+        player.play().expect("play");
+        // Warm-up: the frames of the lead, the published slot and the
+        // retired list are fresh buffers by construction.
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(1500) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let warm_up = BIG_ALLOCATIONS.load(Ordering::Relaxed);
+        assert!(
+            warm_up >= 1,
+            "the counter must see the frame buffers of the warm-up"
+        );
+        let shown_before = player.stats().frames_shown;
+        let window = Instant::now();
+        while window.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let shown = player.stats().frames_shown;
+        let big = BIG_ALLOCATIONS.load(Ordering::Relaxed) - warm_up;
+        player.pause();
+        player.shutdown();
+        assert!(
+            shown.saturating_sub(shown_before) >= 25,
+            "only {} frames shown in the measured second",
+            shown.saturating_sub(shown_before)
+        );
+        assert_eq!(
+            big, 0,
+            "{big} allocations >= 1 MiB during one second of steady playback"
+        );
+    }
+
     #[test]
     fn take_and_put_round_trips_the_buffer() {
         let pool = FramePool::new(2);

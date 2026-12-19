@@ -505,15 +505,19 @@ impl VideoCursor {
                                         // the decode time; skip frames already
                                         // behind the frontier (bounded by the
                                         // loop guard). The buffer returns to
-                                        // the pool for the next frame.
-                                        self.pool.put(frame.width, frame.height, frame.data);
+                                        // the pool for the next frame when
+                                        // nothing else holds it (the decoder's
+                                        // `shown` cache may).
+                                        if let Ok(frame) = Arc::try_unwrap(frame) {
+                                            self.pool.put(frame.width, frame.height, frame.data);
+                                        }
                                         continue;
                                     }
                                     self.pool_dims = (frame.width, frame.height);
                                     let bytes = frame.data.len();
                                     self.queue.push_back(QueueEntry {
                                         pts_us,
-                                        frame: Some(Arc::new(frame)),
+                                        frame: Some(frame),
                                         bytes,
                                     });
                                     self.queue_bytes += bytes;
@@ -552,10 +556,12 @@ impl VideoCursor {
         }
     }
 
-    /// Returns a frame's buffer to the pool when the UI has dropped it;
-    /// otherwise drops our handle entirely (the UI owns it now).
-    fn retire_buffer(&mut self, frame: &Arc<BgraFrame>) {
-        if let Ok(frame) = Arc::try_unwrap(Arc::clone(frame)) {
+    /// Returns a frame's buffer to the pool when nothing else holds the
+    /// frame; otherwise drops our handle entirely (the UI owns it now).
+    /// Takes the handle by value: `try_unwrap` only succeeds on the last
+    /// reference, so the handle itself must be the one unwrapped.
+    fn retire_buffer(&mut self, frame: Arc<BgraFrame>) {
+        if let Ok(frame) = Arc::try_unwrap(frame) {
             self.pool.put(frame.width, frame.height, frame.data);
         }
     }
@@ -566,7 +572,7 @@ impl VideoCursor {
         self.retired.push(Arc::clone(frame));
         while self.retired.len() > 3 {
             let old = self.retired.remove(0);
-            self.retire_buffer(&old);
+            self.retire_buffer(old);
         }
     }
 
