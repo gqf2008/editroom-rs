@@ -10,14 +10,19 @@
 //! of iPhone HLG), roll highlights brighter than white off smoothly, and
 //! encode with the Rec.709 curve.
 //!
-//! Apple Log / Apple Log 2 are *recognised* when the metadata says so but
-//! their conversion is **not supported**: see
-//! [`SourceColor::unsupported_reason`]. ffprobe 8.1 reports an Apple Log
-//! clip's transfer as `bt709` and does not expose QuickTime's
-//! `LogTransferFunction` side data at all (verified with a clip made by the
-//! original's `scripts/make-test-clip.swift applelog`), and this machine has
-//! no trusted reference conversion to validate the log curve against — so
-//! those clips pass through unchanged instead of being guessed at.
+//! Apple Log / Apple Log 2 use the curve and published primaries from the
+//! original `Engine/SourceColor.swift` (`decode`, `linear`, `toRec709`):
+//! the published Apple Log curve (Log 2 shares it) to scene light, Rec.2020
+//! (Log) or Apple Wide Gamut (Log 2) primaries into Rec.709, the same Log
+//! camera Exposure / Temperature / Highlights-recovery step the original
+//! applies to the camera's full range before converting, the soft
+//! highlight roll-off at knee 0.9, and Rec.709 encoding. Automatic
+//! detection of Apple Log is still **not** available: ffprobe 8.1 reports an
+//! Apple Log clip's transfer as `bt709`, `color_primaries=bt2020` and does
+//! not expose QuickTime's `LogTransferFunction` side data at all (verified
+//! with a clip made by the original's `scripts/make-test-clip.swift
+//! applelog`), so the document must say so explicitly
+//! (`other.sourceColor = "appleLog"` / `"appleLog2"`).
 //!
 //! Detection reads a file's first video stream with `ffprobe`
 //! (`color_transfer`, `color_primaries`, and any side-data text mentioning a
@@ -47,10 +52,11 @@ pub enum SourceColor {
     Hlg,
     /// HDR10 / PQ (ST 2084): tone-mapped to SDR.
     Pq,
-    /// Apple Log (Rec.2020): recognised, conversion unsupported (passes
-    /// through unchanged).
+    /// Apple Log (iPhone 15 Pro and 16 Pro), in Rec.2020 colours: converted
+    /// with the published Apple Log curve.
     AppleLog,
-    /// Apple Log 2 (Apple Wide Gamut): recognised, conversion unsupported.
+    /// Apple Log 2 (iPhone 17 Pro): the same curve, in Apple Wide Gamut
+    /// colours.
     AppleLog2,
 }
 
@@ -96,20 +102,18 @@ impl SourceColor {
         matches!(self, SourceColor::AppleLog | SourceColor::AppleLog2)
     }
 
-    /// Whether [`SourceColor::bake`] implements a conversion for this kind.
-    /// Apple Log is recognised but its conversion is unsupported.
+    /// Whether [`SourceColor::bake`] implements a conversion for this kind
+    /// (every non-standard variant does; Standard is the identity).
     pub fn is_supported(self) -> bool {
-        !self.is_log()
+        true
     }
 
-    /// Why an unsupported source colour passes through unchanged.
+    /// Why an unsupported source colour would pass through unchanged. Every
+    /// variant is supported now (Apple Log was ported from the original
+    /// `SourceColor.swift`), so this is always `None`; kept for callers that
+    /// report unsupported source colours.
     pub fn unsupported_reason(self) -> Option<&'static str> {
-        match self {
-            SourceColor::AppleLog | SourceColor::AppleLog2 => Some(
-                "Apple Log conversion is not supported: ffprobe 8.1 reports Apple Log clips as bt709 with no LogTransferFunction side data (so the tag is not reliably readable through this pipeline), and there is no verified reference conversion on this machine to validate the log curve against; pixels pass through unchanged as SDR Rec.709",
-            ),
-            _ => None,
-        }
+        None
     }
 
     /// Detects a source colour from ffprobe-style metadata strings:
@@ -153,10 +157,28 @@ impl SourceColor {
 
     /// Result of the source conversion for one encoded RGB colour (0...1):
     /// the same colour in encoded Rec.709 (0...1), or the input unchanged
-    /// for `Standard` and the unsupported Log kinds.
+    /// for `Standard`. Uses the default (neutral) Log camera gains; see
+    /// [`SourceColor::convert_rgb_with_camera`] for a graded Log clip.
     pub fn convert_rgb(self, r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+        self.convert_rgb_with_camera(r, g, b, LogCamera::default())
+    }
+
+    /// Same as [`SourceColor::convert_rgb`], with the original's Log camera
+    /// Exposure / Temperature / Highlights recovery applied to the Log
+    /// clip's full range in linear light (after the Log curve and the
+    /// primaries matrix, before the roll-off and Rec.709 encoding; the
+    /// original `SourceColor.Camera`: the grade leaves Exposure and
+    /// Temperature out for Log clips and passes them here). Ignored for
+    /// non-Log colours.
+    pub fn convert_rgb_with_camera(
+        self,
+        r: f64,
+        g: f64,
+        b: f64,
+        camera: LogCamera,
+    ) -> (f64, f64, f64) {
         match self {
-            SourceColor::Standard | SourceColor::AppleLog | SourceColor::AppleLog2 => (r, g, b),
+            SourceColor::Standard => (r, g, b),
             SourceColor::Hlg | SourceColor::Pq => {
                 let lin = [self.decode(r), self.decode(g), self.decode(b)];
                 let m = REC2020_TO_709;
@@ -189,14 +211,40 @@ impl SourceColor {
                     rec709_encode(c[2]),
                 )
             }
+            SourceColor::AppleLog | SourceColor::AppleLog2 => {
+                // The original `SourceColor.linear`: decode the log curve to
+                // scene light, move the camera primaries to Rec.709, clamp
+                // negative channels.
+                let lin = [self.decode(r), self.decode(g), self.decode(b)];
+                let m = if self == SourceColor::AppleLog2 {
+                    WIDE_GAMUT_TO_709
+                } else {
+                    REC2020_TO_709
+                };
+                let mut c = [0.0f64; 3];
+                for (i, slot) in c.iter_mut().enumerate() {
+                    *slot = (m[i][0] * lin[0] + m[i][1] * lin[1] + m[i][2] * lin[2]).max(0.0);
+                }
+                if !camera.is_neutral() {
+                    c = camera.apply(c);
+                }
+                // Log clips roll off at the ordinary SDR knee (0.9), not the
+                // HDR knee (original `SourceColor.convert`: `hdr ? hdrKnee : knee`).
+                let c = roll_off(c, LOG_KNEE);
+                (
+                    rec709_encode(c[0]),
+                    rec709_encode(c[1]),
+                    rec709_encode(c[2]),
+                )
+            }
         }
     }
 
     /// One encoded colour in linear light (the format's reference white at
-    /// 1), in Rec.709 primaries.
+    /// 1), before the primaries matrix.
     fn decode(self, v: f64) -> f64 {
         match self {
-            SourceColor::Standard | SourceColor::AppleLog | SourceColor::AppleLog2 => v,
+            SourceColor::Standard => v,
             SourceColor::Hlg => {
                 // Inverse HLG curve; diffuse white at 75% (scene light
                 // 0.2647, BT.2408).
@@ -221,39 +269,75 @@ impl SourceColor {
                 let y = ((p - c1).max(0.0) / (c2 - c3 * p)).powf(1.0 / m1);
                 y * 10000.0 / 203.0
             }
+            SourceColor::AppleLog | SourceColor::AppleLog2 => {
+                // Apple Log (and Log 2, which shares the curve) to scene
+                // light (18% grey = 0.18), from Apple's published curve; the
+                // exact constants of the original `SourceColor.decode`.
+                let r0 = APPLE_LOG_R0;
+                let rt = APPLE_LOG_RT;
+                let c = APPLE_LOG_C;
+                let b = APPLE_LOG_B;
+                let g = APPLE_LOG_G;
+                let be = APPLE_LOG_BE;
+                let pt = c * (rt - r0) * (rt - r0);
+                if v >= pt {
+                    2f64.powf((v - be) / g) - b
+                } else if v > 0.0 {
+                    (v / c).sqrt() + r0
+                } else {
+                    r0
+                }
+            }
         }
     }
 
     /// Bakes the source conversion into a 33³ RGB cube the compositor looks
-    /// up per pixel (`None` for standard and unsupported Log kinds). The
-    /// table is computed once per [`SourceColor`] and cached process-wide
-    /// (the preview hot path constructs a compositor per frame, which must
-    /// not re-bake 35,937 grid points each time); the same cube is cloned
-    /// out of the cache.
+    /// up per pixel (`None` for standard). The table is computed once per
+    /// ([`SourceColor`], [`LogCamera`]) and cached process-wide (the preview
+    /// hot path constructs a compositor per frame, which must not re-bake
+    /// 35,937 grid points each time); the same cube is cloned out of the
+    /// cache.
     pub fn bake(self) -> Option<BakedGrade> {
+        self.bake_with_camera(LogCamera::default())
+    }
+
+    /// Same as [`SourceColor::bake`] with Log camera gains folded into the
+    /// conversion (see [`SourceColor::convert_rgb_with_camera`]).
+    pub fn bake_with_camera(self, camera: LogCamera) -> Option<BakedGrade> {
         if self.is_standard() || !self.is_supported() {
             return None;
         }
+        let camera = if self.is_log() {
+            camera
+        } else {
+            LogCamera::default()
+        };
+        let key = (self, camera.bits());
         if let Ok(cache) = baked_cache().lock()
-            && let Some(baked) = cache.get(&self)
+            && let Some(baked) = cache.get(&key)
         {
             return Some(baked.clone());
         }
-        let baked = self.bake_uncached()?;
+        let baked = self.bake_uncached(camera)?;
         if let Ok(mut cache) = baked_cache().lock() {
-            cache.insert(self, baked.clone());
+            cache.insert(key, baked.clone());
         }
         Some(baked)
     }
 
-    fn bake_uncached(self) -> Option<BakedGrade> {
+    fn bake_uncached(self, camera: LogCamera) -> Option<BakedGrade> {
         let n = CUBE_DIMENSION;
         let d = (n - 1) as f64;
         let mut values = vec![0.0f32; n * n * n * 3];
         for b in 0..n {
             for g in 0..n {
                 for r in 0..n {
-                    let (rr, gg, bb) = self.convert_rgb(r as f64 / d, g as f64 / d, b as f64 / d);
+                    let (rr, gg, bb) = self.convert_rgb_with_camera(
+                        r as f64 / d,
+                        g as f64 / d,
+                        b as f64 / d,
+                        camera,
+                    );
                     let index = ((b * n + g) * n + r) * 3;
                     values[index] = rr.clamp(0.0, 1.0) as f32;
                     values[index + 1] = gg.clamp(0.0, 1.0) as f32;
@@ -265,12 +349,90 @@ impl SourceColor {
     }
 }
 
-/// Process-wide cache of baked source-colour cubes, keyed by [`SourceColor`]
-/// (at most one entry per HDR variant).
-fn baked_cache() -> &'static std::sync::Mutex<std::collections::HashMap<SourceColor, BakedGrade>> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<SourceColor, BakedGrade>>,
-    > = std::sync::OnceLock::new();
+/// The original `SourceColor.Camera` for Log clips: Exposure (stops),
+/// Temperature (-50...50, white balance as channel gains) and Highlights
+/// recovery (0...1) applied to the camera's full linear-light range after
+/// the Log decode and primaries matrix (before roll-off and Rec.709
+/// encoding); the grade skips Exposure and Temperature for Log clips
+/// (`SourceColor.swift` `Camera`, `ColorGrade.cube(for:log:)`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LogCamera {
+    /// Stops, -2...2 (the grade's exposure).
+    pub exposure: f64,
+    /// -50...50, negative is cooler (the grade's temperature).
+    pub temperature: f64,
+    /// 0...1, derived from the grade's negative highlights level
+    /// (`min(100, max(0, -highlightsLevel)) / 100`).
+    pub recover: f64,
+}
+
+impl LogCamera {
+    /// The camera gains the original derives from a clip's grade (neutral
+    /// when the grade is off or absent).
+    pub fn from_grade(grade: &crate::color::GradeParams) -> LogCamera {
+        if grade.off {
+            return LogCamera::default();
+        }
+        LogCamera {
+            exposure: f64::from(grade.exposure),
+            temperature: f64::from(grade.temperature),
+            recover: f64::from((-grade.highlights_level).clamp(0.0, 100.0)) / 100.0,
+        }
+    }
+
+    /// `Camera() == Camera()` in the original: no exposure, temperature or
+    /// recovery.
+    pub fn is_neutral(&self) -> bool {
+        self.exposure == 0.0 && self.temperature == 0.0 && self.recover == 0.0
+    }
+
+    /// Channel gains: Exposure in stops, white balance as `2^(±temperature
+    /// / 50 * 0.5)` (the original `Camera.gains`).
+    fn gains(&self) -> [f64; 3] {
+        let w = self.temperature / 50.0 * 0.5;
+        [
+            2f64.powf(self.exposure + w),
+            2f64.powf(self.exposure),
+            2f64.powf(self.exposure - w),
+        ]
+    }
+
+    /// Linear light in, linear light out: exposure and white balance, then
+    /// recovery bending everything above 0.6 down smoothly (the original
+    /// `Camera.apply`).
+    fn apply(&self, c: [f64; 3]) -> [f64; 3] {
+        let gains = self.gains();
+        let mut c = [c[0] * gains[0], c[1] * gains[1], c[2] * gains[2]];
+        let p = c[0].max(c[1]).max(c[2]);
+        if self.recover > 0.0 && p > 1e-6 {
+            let x = (p / 0.6).log2();
+            let soft = (1.0 + 2f64.powf(2.0 * x)).log2() / 2.0;
+            let scale = 0.6 * 2f64.powf(x - 0.8 * self.recover * soft) / p;
+            for v in &mut c {
+                *v *= scale;
+            }
+        }
+        c
+    }
+
+    /// Bit pattern used as the bake-cache key (f64 equality via bits;
+    /// `-0.0` is normalised to `0.0`).
+    fn bits(&self) -> [u64; 3] {
+        let norm = |v: f64| if v == 0.0 { 0.0 } else { v };
+        [
+            norm(self.exposure).to_bits(),
+            norm(self.temperature).to_bits(),
+            norm(self.recover).to_bits(),
+        ]
+    }
+}
+
+/// Process-wide cache of baked source-colour cubes, keyed by
+/// ([`SourceColor`], `LogCamera` bits).
+type BakedCache = std::sync::Mutex<std::collections::HashMap<(SourceColor, [u64; 3]), BakedGrade>>;
+
+fn baked_cache() -> &'static BakedCache {
+    static CACHE: std::sync::OnceLock<BakedCache> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -282,6 +444,23 @@ const REC2020_TO_709: [[f64; 3]; 3] = [
     [-0.018150763355, -0.100578898008, 1.118729661363],
 ];
 
+/// Apple Wide Gamut → Rec.709 linear primaries (same computation, from the
+/// Apple Log 2 white paper primaries in the original `appleWideGamut`:
+/// R (0.725, 0.301), G (0.221, 0.814), B (0.068, -0.076); D65 white).
+const WIDE_GAMUT_TO_709: [[f64; 3]; 3] = [
+    [1.707280377174, -0.519019919932, -0.188260457242],
+    [-0.125010746108, 1.314662365482, -0.189651619374],
+    [-0.043624333388, -0.191214371733, 1.234838705120],
+];
+
+/// Apple Log / Apple Log 2 curve constants (the original `SourceColor.decode`).
+const APPLE_LOG_R0: f64 = -0.05641088;
+const APPLE_LOG_RT: f64 = 0.01;
+const APPLE_LOG_C: f64 = 47.28711236;
+const APPLE_LOG_B: f64 = 0.00964052;
+const APPLE_LOG_G: f64 = 0.08550479;
+const APPLE_LOG_BE: f64 = 0.69336945;
+
 /// Where HDR's reference white lands in SDR linear light, and where its
 /// highlights start easing (the original's constants).
 const HDR_GAIN: f64 = 0.317;
@@ -289,6 +468,8 @@ const HDR_POWER: f64 = 0.88;
 const HDR_LIFT: f64 = 0.0143;
 const HDR_KNEE: f64 = 0.85;
 const HDR_SATURATION: f64 = 0.88;
+/// Highlight roll-off knee for Log clips (the original's `SourceColor.knee`).
+const LOG_KNEE: f64 = 0.9;
 
 /// Smooth shoulder for linear light brighter than `knee`: scales all three
 /// channels together so hue stays put.
@@ -448,21 +629,23 @@ mod tests {
             ),
             SourceColor::Hlg
         );
-        // A log transfer tag is recognised (and marked unsupported).
+        // A log transfer tag is recognised (and now converted like the
+        // original).
         let log = SourceColor::from_metadata(
             "bt2020",
             "bt709",
             Some("{\"LogTransferFunction\":\"com.apple.rec2020.apple-log\"}"),
         );
         assert_eq!(log, SourceColor::AppleLog);
-        assert!(!log.is_supported());
-        assert!(log.unsupported_reason().unwrap().contains("not supported"));
+        assert!(log.is_supported());
+        assert!(log.unsupported_reason().is_none());
         let log2 = SourceColor::from_metadata(
             "bt2020",
             "bt709",
             Some("{\"LogTransferFunction\":\"com.apple.apple-wide-gamut.apple-log\"}"),
         );
         assert_eq!(log2, SourceColor::AppleLog2);
+        assert!(log2.is_supported());
         // Key parsing round-trips.
         for key in ["standard", "hlg", "pq", "appleLog", "appleLog2"] {
             let color = SourceColor::from_key(key).expect(key);
@@ -517,9 +700,14 @@ mod tests {
     }
 
     #[test]
-    fn baked_cube_matches_direct_conversion_and_unsupported_log_bakes_none() {
-        for color in [SourceColor::Hlg, SourceColor::Pq] {
-            let cube = color.bake().expect("HDR bakes");
+    fn baked_cube_matches_direct_conversion_including_log() {
+        for color in [
+            SourceColor::Hlg,
+            SourceColor::Pq,
+            SourceColor::AppleLog,
+            SourceColor::AppleLog2,
+        ] {
+            let cube = color.bake().expect("conversion bakes");
             assert_eq!(cube.dimension(), 33);
             for (r, g, b) in [
                 (0.0f32, 0.0f32, 0.0f32),
@@ -540,8 +728,179 @@ mod tests {
             }
         }
         assert!(SourceColor::Standard.bake().is_none());
-        assert!(SourceColor::AppleLog.bake().is_none());
-        assert!(SourceColor::AppleLog2.bake().is_none());
+    }
+
+    /// Forward Apple Log curve of the original `make-test-clip.swift`
+    /// (`oetf`, case "applelog"): scene light -> encoded log.
+    fn apple_log_oetf(e: f64) -> f64 {
+        let (r0, rt) = (APPLE_LOG_R0, APPLE_LOG_RT);
+        if e >= rt {
+            APPLE_LOG_G * (e + APPLE_LOG_B).log2() + APPLE_LOG_BE
+        } else if e >= r0 {
+            APPLE_LOG_C * (e - r0) * (e - r0)
+        } else {
+            0.0
+        }
+    }
+
+    fn srgb_to_linear(v: f64) -> f64 {
+        let c = v / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    #[test]
+    fn apple_log_decode_inverts_the_published_curve() {
+        for light in [
+            0.0, 0.002, 0.005, 0.009, 0.01, 0.018, 0.1, 0.18, 0.5, 1.0, 4.0,
+        ] {
+            let encoded = apple_log_oetf(light);
+            let decoded = SourceColor::AppleLog.decode(encoded);
+            assert!(
+                (decoded - light).abs() < 1e-6,
+                "Apple Log round trip at {light}: encoded {encoded}, decoded {decoded}"
+            );
+            // Log 2 shares the curve.
+            assert!((SourceColor::AppleLog2.decode(encoded) - decoded).abs() < 1e-12);
+        }
+        // Mono below zero encoded: the toe clamps at R0.
+        assert!((SourceColor::AppleLog.decode(0.0) - APPLE_LOG_R0).abs() < 1e-12);
+        assert!((SourceColor::AppleLog.decode(-0.2) - APPLE_LOG_R0).abs() < 1e-12);
+        // The curve's breakpoint matches the generator's Rt point.
+        let pt = APPLE_LOG_C * (APPLE_LOG_RT - APPLE_LOG_R0) * (APPLE_LOG_RT - APPLE_LOG_R0);
+        assert!((SourceColor::AppleLog.decode(pt) - APPLE_LOG_RT).abs() < 1e-6);
+    }
+
+    #[test]
+    fn apple_log_conversion_matches_the_original_generator_patches() {
+        // The six patches of the original `scripts/make-test-clip.swift`
+        // (sRGB 0...255), converted the way that script writes `applelog`:
+        // sRGB -> linear Rec.709 -> Rec.2020 matrix -> Apple Log OETF.
+        // Expected SDR output: the Rec.709 encoding of the linear patch
+        // (the primaries round trip and the roll-off knee 0.9 does not bite
+        // below 0.83), computed from the original formulas. Values verified
+        // independently (see docs/evidence/p2/wave4-render/REPORT.md).
+        let patches: [([f64; 3], [f64; 3]); 6] = [
+            ([118.0, 118.0, 118.0], [0.410484, 0.410484, 0.410484]),
+            ([235.0, 235.0, 235.0], [0.912030, 0.912030, 0.912030]),
+            ([200.0, 40.0, 40.0], [0.759466, 0.095099, 0.095099]),
+            ([40.0, 170.0, 60.0], [0.095099, 0.630270, 0.173741]),
+            ([40.0, 60.0, 200.0], [0.095099, 0.173741, 0.759466]),
+            ([224.0, 172.0, 105.0], [0.863884, 0.638834, 0.356524]),
+        ];
+        // The script's rounded Rec.709 -> Rec.2020 matrix.
+        let m709to2020 = [
+            [0.6274, 0.3293, 0.0433],
+            [0.0691, 0.9195, 0.0114],
+            [0.0164, 0.0880, 0.8956],
+        ];
+        for (patch, expected) in patches {
+            let lin = [
+                srgb_to_linear(patch[0]),
+                srgb_to_linear(patch[1]),
+                srgb_to_linear(patch[2]),
+            ];
+            let wide = [0, 1, 2].map(|i| {
+                m709to2020[i][0] * lin[0] + m709to2020[i][1] * lin[1] + m709to2020[i][2] * lin[2]
+            });
+            let encoded = wide.map(apple_log_oetf);
+            let (rr, gg, bb) =
+                SourceColor::AppleLog.convert_rgb(encoded[0], encoded[1], encoded[2]);
+            let out = [rr, gg, bb];
+            for i in 0..3 {
+                assert!(
+                    (out[i] - expected[i]).abs() < 2e-3,
+                    "patch {patch:?} channel {i}: got {:?}, expected {expected:?}",
+                    out
+                );
+            }
+        }
+        // Mid-grey encoded 0.5: scene light 0.19891 -> Rec.709 0.43237.
+        let grey = SourceColor::AppleLog.convert_rgb(0.5, 0.5, 0.5);
+        assert!(
+            close(grey.0, 0.432370, 1e-5)
+                && close(grey.0, grey.1, 1e-9)
+                && close(grey.1, grey.2, 1e-9),
+            "Apple Log 0.5 grey: {grey:?}"
+        );
+        // Black stays black (negative decoded channels clamp to 0).
+        let black = SourceColor::AppleLog.convert_rgb(0.0, 0.0, 0.0);
+        assert!(
+            black.0 == 0.0 && black.1 == 0.0 && black.2 == 0.0,
+            "{black:?}"
+        );
+    }
+
+    #[test]
+    fn apple_log2_uses_the_wide_gamut_matrix_and_log_camera() {
+        // Apple Log 2 decodes the same curve through Apple Wide Gamut
+        // primaries; a saturated colour therefore differs from Apple Log.
+        let log = SourceColor::AppleLog.convert_rgb(0.5, 0.35, 0.2);
+        let log2 = SourceColor::AppleLog2.convert_rgb(0.5, 0.35, 0.2);
+        assert!(close(log.0, 0.539340, 1e-5), "log: {log:?}");
+        assert!(
+            close(log2.0, 0.550643, 1e-5) && close(log2.1, 0.165184, 1e-5) && log2.2 < 1e-6,
+            "log2: {log2:?}"
+        );
+        assert!((log.0 - log2.0).abs() > 0.005);
+        // Log camera (original `SourceColor.Camera`): exposure +1 doubles
+        // the linear light before the Log primaries matrix; temperature +25
+        // warms (red up, blue down).
+        let exposure = SourceColor::AppleLog.convert_rgb_with_camera(
+            0.5,
+            0.5,
+            0.5,
+            LogCamera {
+                exposure: 1.0,
+                temperature: 0.0,
+                recover: 0.0,
+            },
+        );
+        assert!(close(exposure.0, 0.626873, 1e-5), "{exposure:?}");
+        let warm = SourceColor::AppleLog.convert_rgb_with_camera(
+            0.5,
+            0.5,
+            0.5,
+            LogCamera {
+                exposure: 0.0,
+                temperature: 25.0,
+                recover: 0.0,
+            },
+        );
+        assert!(
+            close(warm.0, 0.475464, 1e-5)
+                && close(warm.1, 0.432370, 1e-5)
+                && close(warm.2, 0.392509, 1e-5),
+            "{warm:?}"
+        );
+        // Recovery bends highlights above 0.6 down: a bright value ends up
+        // darker than without recovery while a mid-tone stays put.
+        let camera = LogCamera {
+            exposure: 0.0,
+            temperature: 0.0,
+            recover: 1.0,
+        };
+        let mid = SourceColor::AppleLog.convert_rgb_with_camera(0.5, 0.5, 0.5, camera);
+        // The recovery curve leaves the mid-tone nearly where it was
+        // (0.4324 -> 0.4225, the original's "leaving the middle where it was").
+        assert!(
+            close(mid.0, 0.422489, 1e-5) && (0.432370 - mid.0).abs() < 0.011,
+            "mid-tone nearly unchanged: {mid:?}"
+        );
+        let bright = SourceColor::AppleLog.convert_rgb(0.67, 0.67, 0.67);
+        let recovered = SourceColor::AppleLog.convert_rgb_with_camera(0.67, 0.67, 0.67, camera);
+        assert!(
+            close(recovered.0, 0.732001, 1e-5) && recovered.0 < bright.0 - 0.1,
+            "recovery lowers highlights: {recovered:?} vs {bright:?}"
+        );
+        // The camera is ignored for HDR (HLG/PQ convert differently).
+        assert_eq!(
+            SourceColor::Hlg.convert_rgb_with_camera(0.5, 0.5, 0.5, camera),
+            SourceColor::Hlg.convert_rgb(0.5, 0.5, 0.5)
+        );
     }
 
     #[test]
@@ -613,12 +972,12 @@ mod tests {
     }
 
     #[test]
-    fn bake_is_cached_per_source_color() {
+    fn bake_is_cached_per_source_color_and_camera() {
         let first = SourceColor::Hlg.bake().expect("HLG bakes");
         assert!(
             baked_cache()
                 .lock()
-                .map(|cache| cache.contains_key(&SourceColor::Hlg))
+                .map(|cache| cache.contains_key(&(SourceColor::Hlg, LogCamera::default().bits())))
                 .unwrap_or(false),
             "bake inserts into the process-wide cache"
         );
@@ -636,12 +995,40 @@ mod tests {
         assert!(
             baked_cache()
                 .lock()
-                .map(|cache| cache.contains_key(&SourceColor::Pq))
+                .map(|cache| cache.contains_key(&(SourceColor::Pq, LogCamera::default().bits())))
                 .unwrap_or(false)
         );
         assert_ne!(first.sample([0.5, 0.5, 0.5]), pq.sample([0.5, 0.5, 0.5]));
         assert!(SourceColor::Standard.bake().is_none());
-        assert!(SourceColor::AppleLog.bake().is_none());
+        let log = SourceColor::AppleLog.bake().expect("Apple Log bakes");
+        assert_ne!(
+            log.sample([0.5, 0.5, 0.5]),
+            SourceColor::Pq.bake().expect("PQ").sample([0.5, 0.5, 0.5])
+        );
+        // A Log camera bake is cached separately from the neutral one.
+        let camera = LogCamera {
+            exposure: 1.0,
+            temperature: 0.0,
+            recover: 0.0,
+        };
+        let exposed = SourceColor::AppleLog
+            .bake_with_camera(camera)
+            .expect("camera bake");
+        assert!(
+            baked_cache()
+                .lock()
+                .map(|cache| cache.contains_key(&(SourceColor::AppleLog, camera.bits())))
+                .unwrap_or(false)
+        );
+        assert_ne!(exposed.sample([0.5, 0.5, 0.5]), log.sample([0.5, 0.5, 0.5]));
+        // Non-Log colours ignore the camera (the neutral cube is reused).
+        let hlg_camera = SourceColor::Hlg
+            .bake_with_camera(camera)
+            .expect("HLG camera bake");
+        assert_eq!(
+            hlg_camera.sample([0.5, 0.5, 0.5]),
+            first.sample([0.5, 0.5, 0.5])
+        );
     }
 
     #[test]
