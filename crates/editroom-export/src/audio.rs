@@ -16,8 +16,10 @@
 //! pass lives in memory only up to [`MIX_MEMORY_CAP_BYTES`] and then in a
 //! scratch file — so the peak memory of an export does not grow with the
 //! timeline's length (issue 9: 1 h x 2 tracks used to take ~7.8 GiB).
-//! [`render_audio`] is the same render collected into one buffer, kept as
-//! the whole-buffer reference.
+//! [`render_audio`] is the same streaming render collected into one buffer;
+//! the bit-identical reference for the pre-Wave-4 whole-buffer
+//! implementation lives in the crate's tests (`legacy_render_audio` in
+//! `tests/streaming_audio.rs`).
 //!
 //! Speed: a clip at `speed != 1` is resampled by linear interpolation, so
 //! its pitch follows its speed ("tape" mode); the original preserves pitch
@@ -415,10 +417,14 @@ impl ClipSource {
     /// offset (up to 0.5 input sample) and every window boundary clicks.
     fn decode_window(&self, w_from: usize, w_frames: usize, step: usize) -> Result<Vec<f32>> {
         let step = step.max(1);
-        let pre = if w_from > 0 {
+        // A window that starts inside the lead-in itself has no room for a
+        // full roll-in: decode from the clip's start (frame 0, itself on
+        // the source grid) and drop the `w_from` frames before the window
+        // instead. `w_from - WINDOW_ROLL_FRAMES` would underflow there.
+        let pre = if w_from > WINDOW_ROLL_FRAMES {
             WINDOW_ROLL_FRAMES + (w_from - WINDOW_ROLL_FRAMES).rem_euclid(step)
         } else {
-            0
+            w_from
         };
         debug_assert_eq!((w_from - pre) % step, 0, "window start off the source grid");
         let decode_from = w_from - pre;
@@ -1255,6 +1261,94 @@ mod tests {
             ..plan
         };
         assert!(render_audio(&plan, &cancel).is_err());
+    }
+
+    /// A `seconds`-long 48 kHz mono PCM16 tone WAV.
+    fn write_mono_wav(path: &Path, seconds: f64) {
+        let rate = 48_000u32;
+        let frames = (seconds * f64::from(rate)) as usize;
+        let mut data = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let t = i as f64 / f64::from(rate);
+            let v = (2.0 * std::f64::consts::PI * 440.0 * t).sin() * 0.5;
+            data.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
+        }
+        let data_bytes = data.len() as u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_bytes.to_le_bytes());
+        out.extend_from_slice(&data);
+        std::fs::write(path, out).expect("write wav");
+    }
+
+    fn plan_clip(path: &Path, seconds: f64) -> AudioClipPlan {
+        AudioClipPlan {
+            path: path.to_string_lossy().into_owned(),
+            timeline_start: 0.0,
+            duration: seconds,
+            clip_start: 0.0,
+            clip_duration: seconds,
+            source_start: 0.0,
+            speed: 1.0,
+            gain_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            fade_in_curve: FadeCurve::Linear,
+            fade_out_curve: FadeCurve::Linear,
+            eq: None,
+            voice_isolation: None,
+        }
+    }
+
+    #[test]
+    fn decode_window_handles_a_start_inside_the_lead_in_and_off_phase_starts() {
+        // Regression: a window starting at `0 < w_from < WINDOW_ROLL_FRAMES`
+        // used to underflow `w_from - WINDOW_ROLL_FRAMES` (panic in debug).
+        // With `pre = w_from` it decodes from the clip's start (frame 0) and
+        // drops the lead — still on the source grid, still identical to the
+        // whole-clip decode. Off-phase starts (step 160 = 44.1 kHz) and a
+        // window starting a little past the roll-in are checked too.
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base).join("editroom-export-tests");
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let wav = dir.join(format!("decode-window-{}.wav", std::process::id()));
+        write_mono_wav(&wav, 1.0);
+        let plan = plan_clip(&wav, 1.0);
+        let source = ClipSource::new(&plan);
+        let whole = source.decode_whole().expect("whole decode");
+        assert_eq!(whole.len(), 48_000 * 2);
+        let cases: [(usize, usize, usize); 8] = [
+            (100, 800, 1),   // inside the lead-in (the underflow case)
+            (100, 800, 160), // ... with a 44.1 kHz grid step
+            (1, 10, 1),      // one frame in
+            (WINDOW_ROLL_FRAMES, 1200, 160),
+            (WINDOW_ROLL_FRAMES + 1, 1200, 160),
+            (30_000, 1000, 160), // off-grid mid-clip start, 44.1 kHz step
+            (30_001, 1000, 1),
+            (47_000, 1000, 1), // runs to the clip's end
+        ];
+        for (w_from, w_frames, step) in cases {
+            let window = source
+                .decode_window(w_from, w_frames, step)
+                .unwrap_or_else(|e| panic!("window {w_from}/{w_frames}/{step}: {e}"));
+            assert_eq!(window.len(), w_frames * 2, "window {w_from}/{step} length");
+            assert_eq!(
+                window.as_slice(),
+                &whole[w_from * 2..(w_from + w_frames) * 2],
+                "window {w_from}/{w_frames} step {step} differs from the whole decode"
+            );
+        }
+        let _ = std::fs::remove_file(&wav);
     }
 
     #[test]

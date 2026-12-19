@@ -650,14 +650,14 @@ fn streaming_render_matches_the_legacy_whole_buffer_render_bit_for_bit() {
     let wav_short = dir.join("tone48-3s.wav");
     write_tone_wav(&wav_short, 3.0, 48_000, 2, 600.0);
 
-    // 1. 44.1 kHz clips at off-grid starts (0.001 s = frame 48, 12.05 s =
-    //    frame 578400; neither is a multiple of 160, so the windowed decoder
+    // 1. 44.1 kHz clips at off-grid starts (0.001 s = frame 48, 12.052 s =
+    //    frame 578496; neither is a multiple of 160, so the windowed decoder
     //    must lengthen its lead-in to stay in phase), spanning several 10 s
     //    windows; one on the clip's own start, one with a source offset.
     let mut off_grid = clip(&wav44, 0.001, 12.0, 0.0);
     off_grid.gain_db = 1.5;
     off_grid.fade_in = 0.2;
-    let mut second = clip(&wav44, 12.05, 2.0, 2.5);
+    let mut second = clip(&wav44, 12.052, 2.0, 2.5);
     second.gain_db = -2.0;
     let mut low = clip(&wav44, 0.0, 10.5, 1.0);
     low.gain_db = -3.0;

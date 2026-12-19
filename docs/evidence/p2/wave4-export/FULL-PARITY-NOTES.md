@@ -17,8 +17,8 @@
   不可测/静音/空工程；`editroom-audio` 内 `StreamMixer`/`LoudnessMeter`/`AlignedLimiter`/`normalize_plan_with` 各自对
   `mix_frames`/`measure`/`limit_aligned`/`normalize_plan` 逐位一致（含 EQ/duck/speed/fade/limiter）。两处 `EqualizerFilter` 修复改变了
   **相对于 Wave 4 之前 audio crate** 的结果（收尾后残余滤波、整帧边界 span 归属）——REPORT §2.1。
-- 1 h 实测（`raw.log`，服务进程 RSS）：**1 h×2 轨 delta 62.5 MiB（峰值 72.8 MiB）**、300 s×2 轨 62.7 MiB（旧整段实现同计划 +666.2 MiB，外推 1 h ≈ 7.9 GiB）、
-  1 h×1 轨 54.6 MiB、**1 h 2 视频+2 音频（A2 对 A1 duck）delta 63.0 MiB（峰值 73.2 MiB）**；输出 ebur128 独立实测 −14.0 LUFS / 真峰值 −13.3 dBFS（多轨 −12.6 dBFS）。
+- 1 h 实测（`raw.log`，服务进程 RSS）：**1 h×2 轨 delta 62.7 MiB（峰值 73.0 MiB）**、300 s×2 轨 62.7 MiB（旧整段实现同计划 +666.2 MiB，外推 1 h ≈ 7.9 GiB）、
+  1 h×1 轨 55.0 MiB、**1 h 2 视频+2 音频（A2 对 A1 duck）delta 63.8 MiB（峰值 74.0 MiB）**；输出 ebur128 独立实测 −14.0 LUFS / 真峰值 −13.3 dBFS（多轨 −12.6 dBFS）。
 - 残余限制：① 压缩源/voice-isolation 片段仍整段解码（内存随这类片段时长增长）——根因是 `editroom-media` 的流式读取器
   `AudioStream`/`ClipAudioReader` 未公开；建议 `editroom-media` 增加公开的 span 读取器后把 `ClipSource` 的 `Whole` 分支也换成窗口解码。
   ② app 自己的合成导出路径（`crates/editroom-app/src/backend/export_composed.rs`，路线 U 的文件）仍调用 `render_audio` + `write_wav_f32`
@@ -30,7 +30,7 @@
 建议替换：
 
 - **长工程多轨音频导出内存**：`已修复（Wave 4 X，team/export-parity4）`：流式分块混音 + 10 s 窗口解码（PCM 源）+ 32 MiB 内存上限后落临时文件；
-  1 h×2 轨实测峰值 72.8 MiB（delta 62.5）、1 h 2 视频+2 音频合成导出峰值 73.2 MiB（delta 63.0）、ebur128 −14.0 LUFS / −13.3 dBFS（`p2/wave4-export/REPORT.md` §3）；
+  1 h×2 轨实测峰值 73.0 MiB（delta 62.7）、1 h 1 轨 65.3/55.0、1 h 2 视频+2 音频合成导出峰值 74.0 MiB（delta 63.8）、ebur128 −14.0 LUFS / −13.3 dBFS（`p2/wave4-export/REPORT.md` §3）；
   压缩源/voice-isolation 片段仍整段解码 + app 面板路径未改（见上）。
 - **MCP 导出/下载限制**：HEVC ✅（`hevc_videotoolbox`，mp4/mov/mkv，`hvc1`；无该编码器的机器明确报「HEVC export is not available」并说明原因，
   从不使用 GPL x265）；`quality` ✅（high/web → 码控：VideoToolbox `-q:v` 65/45（H.264）、65/50（HEVC），libopenh264 码率/上限按原版 0.2/0.085 bpp，
