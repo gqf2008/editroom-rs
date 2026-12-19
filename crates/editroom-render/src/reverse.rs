@@ -199,9 +199,9 @@ fn windows_system_drive() -> char {
         .unwrap_or('C')
 }
 
-/// Candidate spill directories for each non-system Windows drive:
-/// `X:\tmp` first (when it exists), then the drive root; the system drive is
-/// never a candidate.
+/// Candidate spill directories for each non-system Windows drive: always
+/// `<drive>:\tmp` (created on demand), never the drive root; the system
+/// drive is never a candidate.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_spill_candidates(system: char, exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let system = system.to_ascii_uppercase();
@@ -217,16 +217,18 @@ fn windows_spill_candidates(system: char, exists: impl Fn(&Path) -> bool) -> Vec
         // Built as a string so the separator is the Windows backslash on
         // every platform (unit-testable off Windows).
         out.push(PathBuf::from(format!("{letter}:\\tmp")));
-        out.push(root);
     }
     out
 }
 
 /// Parses `/proc/mounts` (or `/proc/self/mountinfo`-style fields) into
-/// candidate directories on real mounted filesystems other than the root:
-/// `<mount>/tmp` then `<mount>` for every non-pseudo mount outside the
-/// kernel/system mount points. Octal escapes (`\040` for a space) are
-/// decoded. Pure so it can be tested on any platform.
+/// candidate `<mount>/tmp` directories for external/shared media only:
+/// mounts under `/media`, `/run/media` or `/mnt` backed by a block device,
+/// and shared/VM filesystems (`virtiofs`, `9p`, `nfs`, `nfs4`, `cifs`,
+/// `smb3`) mounted outside kernel/system directories. Internal-disk
+/// partitions mounted elsewhere (`/home`, `/var`, `/usr`, `/opt`, `/srv`,
+/// `/data`, ...) are not spill candidates. Octal escapes (`\040` for a
+/// space) are decoded. Pure so it can be tested on any platform.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_proc_mount_candidates(mounts: &str) -> Vec<PathBuf> {
     const PSEUDO_FS: &[&str] = &[
@@ -257,6 +259,11 @@ fn parse_proc_mount_candidates(mounts: &str) -> Vec<PathBuf> {
         "nsfs",
         "bpf",
     ];
+    const SHARED_FS: &[&str] = &["virtiofs", "9p", "nfs", "nfs4", "cifs", "smb3"];
+    const MEDIA_ROOTS: &[&str] = &["/media", "/run/media", "/mnt"];
+    const SYSTEM_DIRS: &[&str] = &[
+        "/proc", "/sys", "/dev", "/boot", "/snap", "/var/lib", "/usr", "/etc",
+    ];
     let mut out = Vec::new();
     for line in mounts.lines() {
         let mut fields = line.split_whitespace();
@@ -273,24 +280,29 @@ fn parse_proc_mount_candidates(mounts: &str) -> Vec<PathBuf> {
         if PSEUDO_FS.contains(&fstype) {
             continue;
         }
-        // Pseudo mounts can still have a different device id from `/`
-        // (tmpfs, 9p); only block devices and the VM shared-folder
-        // filesystems count as external storage.
-        let real = source.starts_with("/dev/")
-            || matches!(fstype, "virtiofs" | "9p" | "nfs" | "nfs4" | "cifs" | "smb3");
-        if !real {
+        if SYSTEM_DIRS
+            .iter()
+            .any(|prefix| mount == *prefix || mount.starts_with(&format!("{prefix}/")))
+        {
             continue;
         }
-        // System mount points (`/boot`, `/sys`, ...) are not spill space;
-        // `/run/media` is handled by the explicit media scan instead.
-        let system_mount = ["/proc", "/sys", "/dev", "/boot", "/snap", "/var/lib"]
+        let shared = SHARED_FS.contains(&fstype);
+        let media_mount = MEDIA_ROOTS
             .iter()
             .any(|prefix| mount == *prefix || mount.starts_with(&format!("{prefix}/")));
-        if system_mount {
+        let allowed = if shared {
+            true
+        } else {
+            // A non-shared mount is only external media when it lives under
+            // the removable-media roots and comes from a block device; a
+            // block device mounted at /home, /var, /data, ... is an internal
+            // partition and must not be written.
+            media_mount && source.starts_with("/dev/")
+        };
+        if !allowed {
             continue;
         }
         out.push(mount_path.join("tmp"));
-        out.push(mount_path);
     }
     out.sort();
     out.dedup();
@@ -340,16 +352,14 @@ fn sorted_subdirs(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Per-platform candidate spill directories, in preference order. Every
-/// candidate still has to pass [`pick_spill_candidate`] (exists, on a
-/// different filesystem than the root, writable), so a stale or internal
-/// path here is harmless.
+/// candidate is `<mount>/tmp` (never a volume/drive root); it still has to
+/// pass [`pick_spill_candidate`] (external volume, creatable and writable).
 fn platform_spill_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     #[cfg(target_os = "macos")]
     {
         for volume in sorted_subdirs(Path::new("/Volumes")) {
             out.push(volume.join("tmp"));
-            out.push(volume);
         }
     }
     #[cfg(target_os = "linux")]
@@ -357,12 +367,10 @@ fn platform_spill_candidates() -> Vec<PathBuf> {
         for root in ["/media", "/mnt", "/run/media"] {
             for child in sorted_subdirs(Path::new(root)) {
                 out.push(child.join("tmp"));
-                out.push(child.clone());
                 if root == "/media" || root == "/run/media" {
                     // `/run/media/<user>/<volume>` and `/media/<user>/<volume>`.
                     for grandchild in sorted_subdirs(&child) {
                         out.push(grandchild.join("tmp"));
-                        out.push(grandchild);
                     }
                 }
             }
@@ -380,15 +388,33 @@ fn platform_spill_candidates() -> Vec<PathBuf> {
     out
 }
 
-/// First candidate that is an existing, external, non-read-only directory.
+/// First candidate that is on an external volume, can be created and is
+/// actually writable (a create-new probe file write, not just the readonly
+/// bit). Candidates are tried in order: an unwritable or read-only volume
+/// falls through to the next one instead of failing the whole search.
 fn pick_spill_candidate(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    candidates.into_iter().find(|dir| {
-        dir.is_dir()
-            && is_external(dir)
-            && std::fs::metadata(dir)
-                .map(|m| !m.permissions().readonly())
-                .unwrap_or(false)
-    })
+    for dir in candidates {
+        if !is_external_target(&dir) {
+            continue;
+        }
+        if std::fs::create_dir_all(&dir).is_err() {
+            continue;
+        }
+        let counter = SPILL_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let probe = dir.join(format!(
+            ".editroom-spill-probe-{}-{counter}",
+            std::process::id()
+        ));
+        match OpenOptions::new().create_new(true).write(true).open(&probe) {
+            Ok(file) => {
+                drop(file);
+                let _ = std::fs::remove_file(&probe);
+                return Some(dir);
+            }
+            Err(_) => continue,
+        }
+    }
+    None
 }
 
 /// Records (once per process, on stderr) that no external spill directory
@@ -487,12 +513,12 @@ impl Drop for SpillGuard {
 /// Picks a writable temporary directory on an external (non-root) volume for
 /// reverse-buffer spill files. `preferred` is tried first when it is on an
 /// external volume; otherwise the platform's external-volume locations are
-/// scanned: macOS `/Volumes/*`; Linux `/media/*`, `/mnt/*`, `/run/media/*`
-/// and every real filesystem mounted elsewhere than the root (from
-/// `/proc/mounts`); Windows every drive other than the system drive. Returns
-/// `None` when no external directory exists — callers must then stay
-/// memory-only rather than spilling to the internal disk — and logs that
-/// once to stderr.
+/// scanned for `<mount>/tmp`: macOS `/Volumes/*`; Linux `/media/*`,
+/// `/mnt/*`, `/run/media/*` and external/shared filesystems from
+/// `/proc/mounts`; Windows every drive other than the system drive. Never a
+/// volume/drive root and never an internal partition. Returns `None` when no
+/// external directory exists — callers must then stay memory-only rather
+/// than spilling to the internal disk — and logs that once to stderr.
 pub fn find_external_spill_dir(preferred: Option<&Path>) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(path) = preferred {
@@ -600,30 +626,15 @@ impl ReverseStore {
             if !pts.is_finite() {
                 continue;
             }
-            // A frame starting past the window cannot cover it; stop (keep at
-            // most one frame for a zero-length window so a freeze lookup has
-            // something to return, and never drain the rest of the file).
-            // Decode order is not presentation order for streams with
-            // B-frames: a stream may deliver a frame past window.1 before an
-            // earlier one, so keep decoding until frames are a full second
-            // past the window end (bounded reorder depth) and filter by pts
-            // after sorting below.
-            let reorder_guard = if (window.1 - window.0).abs() < 1e-9 {
-                1e-6
-            } else {
-                1.000001
-            };
+            // A frame starting past the window cannot cover it; stop without
+            // storing it (a zero-length window keeps the frame whose pts is
+            // at or before window.0 — the one covering it — and if the first
+            // decoded frame is already past the window the provider falls
+            // back to exact per-frame decoding). libavcodec delivers frames
+            // in presentation order (it reorders B-frames internally); the
+            // sort below is a defensive guard for any non-monotonic pts.
             if pts > window.1 + 1e-6 {
-                if !entries.is_empty() && pts > window.1 + reorder_guard {
-                    break;
-                }
-                if !entries.is_empty() {
-                    // A reorder-guard frame (a B-frame delivered after a
-                    // later-pts frame): keep decoding to reach the frames
-                    // that belong to the window, but do not store or spill
-                    // this one.
-                    continue;
-                }
+                break;
             }
             let Some(frame) = Frame::from_bgra(bgra.width, bgra.height, bgra.data) else {
                 return Err(RenderError::Decode(format!(
@@ -678,12 +689,11 @@ impl ReverseStore {
         if let Some(guard) = spill.as_mut() {
             let _ = guard.file_mut().flush();
         }
-        // Decode order is not presentation order for streams with B-frames
-        // (H.264/HEVC with reordering): the lookup index must be sorted by
-        // presentation time, and only frames starting inside the window can
-        // cover it (the reorder guard above may have decoded past window.1).
+        // Defensive: keep the lookup index sorted by presentation time even
+        // if a decoder ever hands frames back out of order (libavcodec
+        // normally reorders internally, and every stored frame is already at
+        // or before window.1).
         entries.sort_by(|a, b| a.pts.total_cmp(&b.pts));
-        entries.retain(|entry| entry.pts <= window.1 + 1e-6);
         // One frame period of tolerance: the average pts step of the decoded
         // frames (at least 1 ms; 0.5 s for a single frame).
         let frame_tolerance = if entries.len() >= 2 {
@@ -824,9 +834,9 @@ mod tests {
             std::env::temp_dir().join(format!("editroom-reverse-bframes-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp dir");
         let clip = dir.join("bframes.mp4");
-        // libx264 with B-frames: decode order differs from presentation
-        // order (the previous implementation indexed decode order and
-        // mismatched 4 of 60 HEVC frames).
+        // libx264 with B-frames: checks the sorted-by-pts lookup index and
+        // clipped-window filtering (libavcodec delivers presentation order,
+        // so this guards the index invariant rather than a known failure).
         let status = Command::new(&ffmpeg)
             .args([
                 "-hide_banner",
@@ -867,8 +877,7 @@ mod tests {
                 "B-frame stream frame at {t}s is byte-identical to direct seek"
             );
         }
-        // A clipped window keeps only frames inside it even though the
-        // reorder guard decodes past window.1.
+        // A clipped window keeps only frames inside 0..1 s.
         let mut clipped = ReverseStore::build(&clip, (0.0, 1.0), &config).expect("clipped store");
         assert!(
             clipped.frame_count() >= 8 && clipped.frame_count() <= 12,
@@ -1045,7 +1054,7 @@ mod tests {
     }
 
     #[test]
-    fn proc_mount_parser_finds_real_mounts_and_skips_pseudo_root_and_system_mounts() {
+    fn proc_mount_parser_finds_external_media_mounts_and_skips_internal_partitions() {
         let mounts = "\
 /dev/disk1s1 / apfs rw 0 0
 devtmpfs /dev devtmpfs rw 0 0
@@ -1055,15 +1064,32 @@ sysfs /sys sysfs rw 0 0
 /dev/sda1 /boot/efi vfat rw 0 0
 /dev/sda2 /media/usb vfat rw,nosuid 0 0
 /dev/sdb1 /mnt/my\\040drive ext4 rw 0 0
+/dev/sda3 /home ext4 rw 0 0
+/dev/sda4 /var ext4 rw 0 0
+/dev/sda5 /data xfs rw 0 0
+/dev/sda6 /opt ext4 rw 0 0
+/dev/sda7 /srv ext4 rw 0 0
 overlay /var/lib/docker/overlay2/abc overlay rw 0 0
 DataExt /mnt/shared virtiofs rw 0 0
+nas:/export /srv/nas nfs4 rw 0 0
 ";
         let candidates = parse_proc_mount_candidates(mounts);
-        assert!(candidates.contains(&PathBuf::from("/media/usb/tmp")));
-        assert!(candidates.contains(&PathBuf::from("/media/usb")));
-        assert!(candidates.contains(&PathBuf::from("/mnt/my drive/tmp")));
-        assert!(candidates.contains(&PathBuf::from("/mnt/my drive")));
-        assert!(candidates.contains(&PathBuf::from("/mnt/shared/tmp")));
+        for expected in [
+            "/media/usb/tmp",
+            "/mnt/my drive/tmp",
+            "/mnt/shared/tmp",
+            "/srv/nas/tmp",
+        ] {
+            assert!(
+                candidates.contains(&PathBuf::from(expected)),
+                "{expected} missing from {candidates:?}"
+            );
+        }
+        // Only <mount>/tmp ever, never a mount/volume root.
+        assert!(
+            candidates.iter().all(|p| p.ends_with("tmp")),
+            "candidates must be <mount>/tmp: {candidates:?}"
+        );
         for skipped in [
             "/",
             "/dev",
@@ -1072,13 +1098,17 @@ DataExt /mnt/shared virtiofs rw 0 0
             "/sys",
             "/boot/efi",
             "/var/lib/docker/overlay2/abc",
+            "/home",
+            "/var",
+            "/data",
+            "/opt",
+            "/srv",
         ] {
             assert!(
-                !candidates.iter().any(|p| {
-                    p.as_path() == Path::new(skipped)
-                        || p.as_path() == Path::new(skipped).join("tmp").as_path()
-                }),
-                "{skipped} must not be a spill candidate: {candidates:?}"
+                !candidates
+                    .iter()
+                    .any(|p| p.as_path() == Path::new(skipped).join("tmp").as_path()),
+                "{skipped}/tmp must not be a spill candidate: {candidates:?}"
             );
         }
         // Octal escapes decode: \040 is a space, \134 a backslash.
@@ -1086,57 +1116,71 @@ DataExt /mnt/shared virtiofs rw 0 0
     }
 
     #[test]
-    fn windows_candidates_skip_the_system_drive() {
+    fn windows_candidates_use_only_the_drive_tmp_dir_and_skip_the_system_drive() {
         let candidates = windows_spill_candidates('C', |path| {
             let text = path.to_string_lossy();
             text.starts_with("C:") || text.starts_with("D:") || text.starts_with("E:")
         });
         assert_eq!(
             candidates,
-            vec![
-                PathBuf::from("D:\\tmp"),
-                PathBuf::from("D:\\"),
-                PathBuf::from("E:\\tmp"),
-                PathBuf::from("E:\\"),
-            ],
-            "no candidate on the system drive; tmp before the drive root"
+            vec![PathBuf::from("D:\\tmp"), PathBuf::from("E:\\tmp")],
+            "no candidate on the system drive and never a drive root"
         );
         assert_eq!(windows_drive_letter(Path::new("d:\\foo")), Some('D'));
         assert_eq!(windows_drive_letter(Path::new("/mnt/foo")), None);
     }
 
     #[test]
-    fn candidate_selection_skips_missing_dirs_and_requires_an_external_volume() {
+    fn candidate_selection_creates_tmp_dirs_and_falls_through_unwritable_ones() {
         let base = std::env::temp_dir().join(format!(
             "editroom-reverse-candidates-{}",
             std::process::id()
         ));
-        let first = base.join("first");
-        let second = base.join("second");
-        std::fs::create_dir_all(&first).expect("first");
-        std::fs::create_dir_all(&second).expect("second");
-        let missing = base.join("missing");
-        let picked = with_test_spill_override(|| {
-            pick_spill_candidate(vec![missing.clone(), first.clone(), second.clone()])
-        });
-        assert_eq!(
-            picked,
-            Some(first.clone()),
-            "missing skipped, first dir wins"
+        let _ = std::fs::remove_dir_all(&base);
+        let missing = base.join("missing_tmp");
+        // A missing external directory is created and selected in order.
+        let picked = with_test_spill_override(|| pick_spill_candidate(vec![missing.clone()]));
+        assert_eq!(picked, Some(missing.clone()), "missing dir is created");
+        assert!(missing.is_dir());
+        assert!(
+            std::fs::read_dir(&missing)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(true),
+            "selection leaves no probe file behind"
         );
-        with_test_spill_override(|| {
+        // An unwritable candidate is skipped in favour of the next one.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let read_only = base.join("read_only");
+            let writable = base.join("writable");
+            std::fs::create_dir_all(&read_only).expect("read_only");
+            std::fs::create_dir_all(&writable).expect("writable");
+            let mut perms = std::fs::metadata(&read_only).expect("meta").permissions();
+            perms.set_mode(0o555);
+            std::fs::set_permissions(&read_only, perms).expect("chmod 0555");
+            let picked = with_test_spill_override(|| {
+                pick_spill_candidate(vec![read_only.clone(), writable.clone()])
+            });
             assert_eq!(
-                pick_spill_candidate(vec![missing.clone(), base.join("gone")]),
-                None,
-                "no existing candidate -> None (never a made-up dir)"
+                picked,
+                Some(writable.clone()),
+                "read-only candidate falls through to the next writable one"
             );
-        });
+            let mut perms = std::fs::metadata(&read_only).expect("meta").permissions();
+            perms.set_mode(0o755);
+            let _ = std::fs::set_permissions(&read_only, perms);
+        }
         // Without the test override an internal-disk directory is refused.
-        if !is_external(&first) {
+        if !is_external(&base) {
             assert_eq!(
-                pick_spill_candidate(vec![first.clone()]),
+                pick_spill_candidate(vec![base.join("internal_tmp")]),
                 None,
                 "internal volume refused without the test override"
+            );
+            assert!(
+                !base.join("internal_tmp").exists(),
+                "refused candidate is not created"
             );
         }
         let _ = std::fs::remove_dir_all(&base);
