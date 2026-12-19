@@ -169,9 +169,32 @@ fn search_panel(
         &format!("Transcription: {}", s.transcript_status),
         true,
     ));
+    list = list.child(text_line(&format!("Tagging: {}", s.tagger_status), true));
+    if s.total > 0 {
+        let progress = if s.analyzing {
+            format!(
+                "Analysis running: {} of {} asset(s) done (transcribe + tag run in the background)",
+                s.analyzed, s.total
+            )
+        } else {
+            format!(
+                "Analysis complete: {} of {} asset(s) analysed",
+                s.analyzed, s.total
+            )
+        };
+        list = list.child(text_line(&progress, true));
+    }
+    for note in &s.notes {
+        list = list.child(
+            div()
+                .text_size(px(10.0))
+                .text_color(rgb(theme::ALERT))
+                .child(SharedString::from(format!("Analysis note: {note}"))),
+        );
+    }
     if s.query.is_empty() {
         list = list.child(text_line(
-            "Type in the Media panel's search box: names, metadata and cached transcripts are searched (content tags need a local tag model, which is not bundled).",
+            "Type in the Media panel's search box: names, metadata, content tags and transcripts are searched. Tags need a local tagger (analysis.taggerCmd or analysis.taggerUrl in the settings file); transcripts need a whisper-compatible CLI (analysis.whisperBin/model). Without them the search degrades and says why above.",
             true,
         ));
     } else if s.hits.is_empty() {

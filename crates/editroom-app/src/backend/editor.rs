@@ -41,6 +41,7 @@ use editroom_project::{
 };
 
 mod scrub;
+mod search;
 mod wave1;
 
 use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for};
@@ -490,11 +491,33 @@ pub struct EditorBackend {
     /// The library signature the cached search index was built from:
     /// (asset id, name, url, kind, duration bits).
     search_library_key: Vec<(AssetId, String, String, String, u64)>,
+    /// The settings-file stamp the index (providers, caches) was built at; a
+    /// change rebuilds it so new provider paths/tags/transcripts apply.
+    search_settings_stamp: Option<editroom_settings::Stamp>,
     /// asset id string -> (view id, display name) for hit mapping.
     search_meta: Vec<(String, u64, String)>,
     search_index: Option<editroom_analysis::SearchIndex>,
+    /// The entries of the current index, patched as fresh analysis lands.
+    search_entries: Vec<editroom_analysis::SearchEntry>,
+    /// The tagger provider status the index was built with.
+    search_tagger: Option<editroom_analysis::ProviderStatus>,
     /// Cached whisper provider status: (transcript_status, available).
     search_transcript: Option<(String, bool)>,
+    /// The background analysis worker for the current build, if running.
+    search_job: Option<search::SearchJob>,
+    /// Assets of the current build still waiting for a fresh transcript/tags.
+    search_pending: usize,
+    /// Assets in the current build.
+    search_total: usize,
+    /// The current build reached the end of its asset list.
+    search_complete: bool,
+    /// Per-asset analysis failures, shown in the Search panel.
+    search_notes: Vec<String>,
+    /// The SearchIndex object must be rebuilt from `search_entries`.
+    search_stale: bool,
+    /// The published SearchView is out of date (index, statuses or query
+    /// moved): re-run the query on the next refresh.
+    search_dirty: bool,
     magic: crate::view_model::MagicView,
     magic_plan: Option<editroom_magic::MagicPlan>,
     /// The stamp the provider statuses were derived at (settings edits hot
@@ -553,9 +576,19 @@ impl EditorBackend {
             search: crate::view_model::SearchView::default(),
             search_query: String::new(),
             search_library_key: Vec::new(),
+            search_settings_stamp: None,
             search_meta: Vec::new(),
             search_index: None,
+            search_entries: Vec::new(),
+            search_tagger: None,
             search_transcript: None,
+            search_job: None,
+            search_pending: 0,
+            search_total: 0,
+            search_complete: true,
+            search_notes: Vec::new(),
+            search_stale: false,
+            search_dirty: false,
             magic: crate::view_model::MagicView::default(),
             magic_plan: None,
             magic_providers_stamp: None,
@@ -586,9 +619,19 @@ impl EditorBackend {
         self.composed_revision = None;
         self.search = crate::view_model::SearchView::default();
         self.search_library_key.clear();
+        self.search_settings_stamp = None;
         self.search_meta.clear();
         self.search_index = None;
+        self.search_entries.clear();
+        self.search_tagger = None;
         self.search_transcript = None;
+        self.search_job = None;
+        self.search_pending = 0;
+        self.search_total = 0;
+        self.search_complete = true;
+        self.search_notes.clear();
+        self.search_stale = false;
+        self.search_dirty = false;
         self.magic = crate::view_model::MagicView::default();
         self.magic_plan = None;
         self.magic_providers_stamp = None;
@@ -1202,7 +1245,7 @@ impl EditorBackend {
             None => true,
         };
         let ready = ready && composed_ready;
-        wave1::refresh_search(self, &search_items, revision_now);
+        search::refresh_search(self, &search_items, revision_now);
         wave1::ensure_provider_statuses(self);
 
         let export = if let Some(job) = &self.composed_export {

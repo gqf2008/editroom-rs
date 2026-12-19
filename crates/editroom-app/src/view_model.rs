@@ -436,6 +436,16 @@ pub struct SearchView {
     /// The whisper provider status line (available or why not).
     pub transcript_status: String,
     pub transcript_available: bool,
+    /// The local tagger provider status line (available or why not).
+    pub tagger_status: String,
+    pub tagger_available: bool,
+    /// Whether the background analysis worker is still running, and how many
+    /// of the library's assets have been analysed (`analyzed` of `total`).
+    pub analyzing: bool,
+    pub analyzed: usize,
+    pub total: usize,
+    /// Per-asset analysis failures (e.g. a corrupt model), shown in the panel.
+    pub notes: Vec<String>,
 }
 
 /// The Magic panel's preview/status.
