@@ -1,0 +1,239 @@
+{
+  "version": "wave4.2",
+  "description": "Labelled evaluation set for scripts/analysis-clip-tagger.py (label set wave4.2: 87 labels, grouped scoring, thresholds content 0.20 / attribute 0.40). Images are materialised into an external media dir by scripts/analysis-clip-eval.py (macOS Desktop Pictures thumbnails via sips, synthetic images via Pillow) and never committed. Labels are from the tagger's own label set; one annotator (the route-A agent), labels a reasonable viewer would agree are depicted.",
+  "images": [
+    {
+      "id": "bigsur_coastline",
+      "source": "desktop:Big Sur Coastline",
+      "labels": [
+        "ocean"
+      ]
+    },
+    {
+      "id": "bigsur_horizon",
+      "source": "desktop:Big Sur Horizon",
+      "labels": [
+        "ocean"
+      ]
+    },
+    {
+      "id": "bigsur_mountains",
+      "source": "desktop:Big Sur Mountains",
+      "labels": [
+        "mountain",
+        "forest"
+      ]
+    },
+    {
+      "id": "bigsur_night_grasses",
+      "source": "desktop:Big Sur Night Grasses",
+      "labels": [
+        "dark",
+        "blue"
+      ]
+    },
+    {
+      "id": "bigsur_road",
+      "source": "desktop:Big Sur Road",
+      "labels": [
+        "street",
+        "mountain"
+      ]
+    },
+    {
+      "id": "bigsur_shore_rocks",
+      "source": "desktop:Big Sur Shore Rocks",
+      "labels": [
+        "ocean"
+      ]
+    },
+    {
+      "id": "bigsur_waters_edge",
+      "source": "desktop:Big Sur Waters Edge",
+      "labels": [
+        "ocean"
+      ]
+    },
+    {
+      "id": "catalina_clouds",
+      "source": "desktop:Catalina Clouds",
+      "labels": [
+        "ocean",
+        "dark"
+      ]
+    },
+    {
+      "id": "catalina_coast",
+      "source": "desktop:Catalina Coast",
+      "labels": [
+        "ocean"
+      ]
+    },
+    {
+      "id": "catalina_evening",
+      "source": "desktop:Catalina Evening",
+      "labels": [
+        "ocean",
+        "sunset sunrise"
+      ]
+    },
+    {
+      "id": "catalina_silhouette",
+      "source": "desktop:Catalina Silhouette",
+      "labels": [
+        "ocean",
+        "dark"
+      ]
+    },
+    {
+      "id": "catalina_sunset",
+      "source": "desktop:Catalina Sunset",
+      "labels": [
+        "ocean",
+        "sunset sunrise"
+      ]
+    },
+    {
+      "id": "chroma_blue",
+      "source": "desktop:Chroma Blue",
+      "labels": [
+        "abstract",
+        "blue",
+        "dark"
+      ]
+    },
+    {
+      "id": "chroma_red",
+      "source": "desktop:Chroma Red",
+      "labels": [
+        "abstract",
+        "red"
+      ]
+    },
+    {
+      "id": "grid_green",
+      "source": "desktop:Grid Green",
+      "labels": [
+        "abstract",
+        "green",
+        "dark"
+      ]
+    },
+    {
+      "id": "hello_blue",
+      "source": "desktop:hello Blue",
+      "labels": [
+        "abstract",
+        "blue",
+        "bright"
+      ]
+    },
+    {
+      "id": "hello_yellow",
+      "source": "desktop:hello Yellow",
+      "labels": [
+        "abstract",
+        "yellow"
+      ]
+    },
+    {
+      "id": "motion_blue",
+      "source": "desktop:Motion Blue",
+      "labels": [
+        "abstract",
+        "blue"
+      ]
+    },
+    {
+      "id": "peak",
+      "source": "desktop:Peak",
+      "labels": [
+        "mountain",
+        "snow"
+      ]
+    },
+    {
+      "id": "solar_gradients",
+      "source": "desktop:Solar Gradients",
+      "labels": [
+        "abstract",
+        "colorful"
+      ]
+    },
+    {
+      "id": "solid_red",
+      "source": "synthetic:solid:#c81e1e",
+      "labels": [
+        "red"
+      ]
+    },
+    {
+      "id": "solid_blue",
+      "source": "synthetic:solid:#1e5fc8",
+      "labels": [
+        "blue"
+      ]
+    },
+    {
+      "id": "solid_green",
+      "source": "synthetic:solid:#2e9e44",
+      "labels": [
+        "green"
+      ]
+    },
+    {
+      "id": "solid_yellow",
+      "source": "synthetic:solid:#f2d42a",
+      "labels": [
+        "yellow"
+      ]
+    },
+    {
+      "id": "solid_orange",
+      "source": "synthetic:solid:#f07a1e",
+      "labels": [
+        "orange"
+      ]
+    },
+    {
+      "id": "solid_purple",
+      "source": "synthetic:solid:#7a2ac8",
+      "labels": [
+        "purple"
+      ]
+    },
+    {
+      "id": "solid_black",
+      "source": "synthetic:solid:#000000",
+      "labels": [
+        "black",
+        "dark"
+      ]
+    },
+    {
+      "id": "solid_white",
+      "source": "synthetic:solid:#ffffff",
+      "labels": [
+        "white",
+        "bright"
+      ]
+    },
+    {
+      "id": "gradient_blue_orange",
+      "source": "synthetic:gradient:#1e5fc8:#f07a1e",
+      "labels": [
+        "abstract",
+        "colorful"
+      ]
+    },
+    {
+      "id": "text_screenshot",
+      "source": "synthetic:text",
+      "labels": [
+        "text",
+        "bright",
+        "white"
+      ]
+    }
+  ]
+}

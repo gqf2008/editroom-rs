@@ -85,6 +85,7 @@ pub const CACHE_ENV_VARS: &[&str]
 pub const DEFAULT_TAGGER_ARGS: &[&str]
 pub const DEFAULT_TAGGER_TIMEOUT: Duration
 pub const DEFAULT_WHISPER_TIMEOUT: Duration
+pub const MAX_WHISPER_TIMEOUT_SECS: f64
 pub const SETTINGS_CACHE_DIR: &str
 pub const SETTINGS_TAGGER_ARGS: &str
 pub const SETTINGS_TAGGER_CMD: &str
@@ -194,6 +195,7 @@ pub(crate) fn round_time(value: f64) -> f64
 pub(crate) fn run_command_status(
 pub(crate) fn run_command(
 pub(crate) fn split_words(text: &str, start: f64, end: f64) -> Vec<Word>
+pub(crate) fn static_path_identity(path: &Path) -> Option<String>
 pub(crate) fn tagger_on_path(dirs: &[PathBuf]) -> Option<PathBuf>
 pub(crate) fn tail_of(text: &str, limit: usize) -> String
 pub(crate) fn unique_stamp() -> String

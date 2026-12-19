@@ -1,0 +1,1 @@
+real_models: tagging failed for coast.jpg: Some("io error: connect 127.0.0.1:58905: Connection refused (os error 61)")

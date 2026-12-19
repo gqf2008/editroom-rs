@@ -1,0 +1,10 @@
+{
+  "analysis.whisperEnabled": true,
+  "analysis.whisperBin": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+  "analysis.whisperModel": "/Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo.bin",
+  "analysis.whisperFlavor": "whisper-cpp",
+  "analysis.whisperTimeoutSecs": 600,
+  "analysis.taggerEnabled": false,
+  "analysis.cacheDir": "/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/large-v3-turbo",
+  "analysis.whisperLanguage": "zh"
+}

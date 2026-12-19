@@ -1,0 +1,516 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/wave4-tagger-url/settings-live.json",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 170832,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "coast.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+      "tags": {
+        "cold_ms": 1930.96775,
+        "count": 1,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.3077,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          }
+        ],
+        "warm_ms": 0.087,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    },
+    {
+      "bytes": 81985,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "mountain.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/mountain.jpg",
+      "tags": {
+        "cold_ms": 1793.612875,
+        "count": 1,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.7293,
+            "kind": "scene",
+            "name": "mountain",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          }
+        ],
+        "warm_ms": 0.05525,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    },
+    {
+      "bytes": 203665,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "night.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/night.jpg",
+      "tags": {
+        "cold_ms": 2090.0254170000003,
+        "count": 2,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.8088,
+            "kind": "other",
+            "name": "blue",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          },
+          {
+            "confidence": 0.2941,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          }
+        ],
+        "warm_ms": 0.09641699999999999,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    },
+    {
+      "bytes": 64108,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "sunset.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/sunset.jpg",
+      "tags": {
+        "cold_ms": 2170.5705000000003,
+        "count": 1,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.3665,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.0
+            ]
+          }
+        ],
+        "warm_ms": 0.08887500000000001,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    },
+    {
+      "bytes": 83636,
+      "duration_s": 6.0,
+      "metadata_keywords": [
+        "h264",
+        "mov",
+        "mp4",
+        "m4a",
+        "3gp",
+        "3g2",
+        "mj2"
+      ],
+      "name": "slideshow.mp4",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
+      "tags": {
+        "cold_ms": 9690.671083,
+        "count": 2,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.5443,
+            "kind": "scene",
+            "name": "mountain",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              2.5,
+              3.5
+            ]
+          },
+          {
+            "confidence": 0.3551,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              0.5,
+              1.5,
+              4.5,
+              5.5
+            ]
+          }
+        ],
+        "warm_ms": 0.089417,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    },
+    {
+      "bytes": 318502,
+      "duration_s": 18.52,
+      "metadata_keywords": [
+        "h264",
+        "aac",
+        "mov",
+        "mp4",
+        "m4a",
+        "3gp",
+        "3g2",
+        "mj2"
+      ],
+      "name": "speech_video.mp4",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+      "tags": {
+        "cold_ms": 9014.074833,
+        "count": 1,
+        "outcome": "ready",
+        "reason": null,
+        "top": [
+          {
+            "confidence": 0.2218,
+            "kind": "scene",
+            "name": "ocean",
+            "source": "clip-vit-base-patch32-q8",
+            "times": [
+              13.89
+            ]
+          }
+        ],
+        "warm_ms": 0.100791,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    },
+    {
+      "bytes": 526612,
+      "duration_s": 16.454188,
+      "metadata_keywords": [
+        "pcm_s16le",
+        "wav"
+      ],
+      "name": "speech_en.wav",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
+      "tags": {
+        "cold_ms": 62.142,
+        "count": 0,
+        "outcome": "ready",
+        "reason": null,
+        "top": [],
+        "warm_ms": 3.332417,
+        "warm_outcome": "ready",
+        "warm_same_tags": true
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    }
+  ],
+  "label": "live",
+  "search": {
+    "degraded": false,
+    "queries": [
+      {
+        "degraded": false,
+        "query": "ocean",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "sunset.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/sunset.jpg",
+            "score": 103.665,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.3665,
+                "name": "ocean",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "slideshow.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
+            "score": 103.551,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.3551,
+                "name": "ocean",
+                "times": [
+                  0.5,
+                  1.5,
+                  4.5,
+                  5.5
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "coast.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+            "score": 103.077,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.3077,
+                "name": "ocean",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "night.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/night.jpg",
+            "score": 102.941,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.2941,
+                "name": "ocean",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "speech_video.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
+            "score": 102.218,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.2218,
+                "name": "ocean",
+                "times": [
+                  13.89
+                ]
+              }
+            ],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "mountain",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": true,
+            "metadata_match": false,
+            "name": "mountain.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/mountain.jpg",
+            "score": 137.293,
+            "sources": [
+              "tags",
+              "filename"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.7293,
+                "name": "mountain",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          },
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "slideshow.mp4",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
+            "score": 105.443,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.5443,
+                "name": "mountain",
+                "times": [
+                  2.5,
+                  3.5
+                ]
+              }
+            ],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "blue",
+        "reason": null,
+        "results": [
+          {
+            "degraded": false,
+            "filename_match": false,
+            "metadata_match": false,
+            "name": "night.jpg",
+            "path": "/Volumes/DataExt/tmp/analysis-bench/media/night.jpg",
+            "score": 108.088,
+            "sources": [
+              "tags"
+            ],
+            "tag_matches": [
+              {
+                "confidence": 0.8088,
+                "name": "blue",
+                "times": [
+                  0.0
+                ]
+              }
+            ],
+            "transcript_hits": []
+          }
+        ],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      },
+      {
+        "degraded": false,
+        "query": "dark",
+        "reason": null,
+        "results": [],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      }
+    ],
+    "reason": null,
+    "tagger_status": {
+      "available": true,
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
+    }
+  },
+  "started": "2026-12-19T15:33:24Z",
+  "tagger": {
+    "backend": "Some(Http { url: \"http://127.0.0.1:58905/tag\", timeout: 120s })",
+    "status": {
+      "available": true,
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
+    }
+  },
+  "whisper": {
+    "flavor": null,
+    "language": null,
+    "model": null,
+    "program": null,
+    "status": {
+      "available": false,
+      "provider": "whisper-cli",
+      "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+    }
+  }
+}

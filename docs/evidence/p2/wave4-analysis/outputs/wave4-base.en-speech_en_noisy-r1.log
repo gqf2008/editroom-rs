@@ -1,0 +1,17 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/base.en
+REAL_ANALYSIS transcript file=speech_en_noisy.wav dur=16.454s cold_ms=1041.5 lang=en segments=3 words=44 rtf=0.0633 text="quick brown fox jumps over the lazy dog, editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cashed so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS words file=speech_en_noisy.wav "quick" start=0.010s end=0.290s
+REAL_ANALYSIS words file=speech_en_noisy.wav "brown" start=0.400s end=0.780s
+REAL_ANALYSIS words file=speech_en_noisy.wav "fox" start=0.780s end=1.010s
+REAL_ANALYSIS accuracy file=speech_en_noisy.wav metric=wer 0.0444 (S=1 D=1 I=0 / 45)
+REAL_ANALYSIS cache-hit file=speech_en_noisy.wav transcript warm_ms=3.332
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="snow" degraded=true hits=0 
+REAL_ANALYSIS search query="beach" degraded=true hits=0 
+REAL_ANALYSIS search query="city" degraded=true hits=0 
+REAL_ANALYSIS search query="people" degraded=true hits=0 
+REAL_ANALYSIS search query="red" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-model/base.en-speech_en_noisy-r1.json

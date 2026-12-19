@@ -1,0 +1,17 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(CTranslate2) program=Some("/Volumes/DataExt/tmp/analysis-bench/fw-venv/bin/whisper-ctranslate2") model=Some("/Volumes/DataExt/tmp/analysis-bench/models-ct2/small") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/ct2-small
+REAL_ANALYSIS transcript file=speech_en_long.wav dur=61.916s cold_ms=26041.9 lang=en segments=23 words=198 rtf=0.4206 text="Video editing used to mean expensive hardware and weeks of training. Today a laptop and a free editor are enough to cut a film, add titles and mix the sound. The hard part is no longer the software, it is deciding what the story is. A rough cut is worth more than a perfect plan. So editors start by placing clips on a timeline and watching what happens. Every cut is a question. Does this shot belong here? And does the rhythm hold? Color correction comes later. After the structure is stable. Sound is half of the picture. Yet it is often the last thing people think about. A quiet room. A good microphone and a few minutes of clean up make a recording sound professional. Speech recognition can help too. A transcript lets you search for a sentence. Jump to the moment it was said. And write subtitles in a fraction of the time. Local models keep the audio on your machine. Which matters for interviews and personal notes. Speed is not everything. Accuracy and consistency decide whether the transcript is useful. Measuring both on real recordings is the only way to know which model to pick."
+REAL_ANALYSIS words file=speech_en_long.wav "Video" start=0.000s end=0.320s
+REAL_ANALYSIS words file=speech_en_long.wav "editing" start=0.320s end=0.600s
+REAL_ANALYSIS words file=speech_en_long.wav "used" start=0.600s end=0.960s
+REAL_ANALYSIS accuracy file=speech_en_long.wav metric=wer 0.0152 (S=2 D=0 I=1 / 197)
+REAL_ANALYSIS cache-hit file=speech_en_long.wav transcript warm_ms=0.203
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="snow" degraded=true hits=0 
+REAL_ANALYSIS search query="beach" degraded=true hits=0 
+REAL_ANALYSIS search query="city" degraded=true hits=0 
+REAL_ANALYSIS search query="people" degraded=true hits=1 speech_en_long.wav [50.0 transcript x1]
+REAL_ANALYSIS search query="red" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-model/ct2-small-speech_en_long-r2.json

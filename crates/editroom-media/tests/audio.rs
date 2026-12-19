@@ -290,3 +290,144 @@ fn default_output_format_matches_a_sane_device() {
         }
     }
 }
+
+/// Mean absolute error between `window[i]` and `whole[offset + i + lag]`
+/// (frames from the window's reported start), for the best lag within
+/// `max_lag`.
+fn best_lag(window: &[f32], whole: &[f32], offset: usize, max_lag: isize) -> (isize, f32) {
+    let mut best = (0isize, f32::INFINITY);
+    for lag in -max_lag..=max_lag {
+        let mut sum = 0.0_f64;
+        let mut count = 0usize;
+        for (i, value) in window.iter().enumerate() {
+            let at = offset as isize + i as isize + lag;
+            if at < 0 || at as usize >= whole.len() {
+                continue;
+            }
+            sum += f64::from((*value - whole[at as usize]).abs());
+            count += 1;
+        }
+        if count == 0 {
+            continue;
+        }
+        let error = (sum / count as f64) as f32;
+        if error < best.1 {
+            best = (lag, error);
+        }
+    }
+    best
+}
+
+/// Decoding a lossy stream window by window must agree with one whole
+/// decode — also when a window boundary falls inside a codec frame. The
+/// fixture is 16 kHz mono AAC (1024-sample frames = 64 ms), so 60 s is
+/// 937.5 frames in: the frame that starts before the boundary must be
+/// trimmed at the window start, never replayed there (a seek used to clamp
+/// the frame's start to the boundary and keep its 512 pre-roll samples,
+/// which duplicated 32 ms of audio at every boundary and dropped 32 ms at
+/// the window end).
+/// 125 s of 16 kHz mono AAC (1024-sample frames = 64 ms, so 60 s is
+/// 937.5 frames in and the window boundary falls inside a frame), built
+/// once with the machine's ffmpeg; `None` when ffmpeg is unavailable.
+fn aac_125s() -> Option<std::path::PathBuf> {
+    use std::process::Command;
+    common::extra_clip("aac-125s.m4a", |ffmpeg, out| {
+        Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=d=125:r=16000:c=pink:a=0.3:s=7",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+            ])
+            .arg(out)
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    })
+}
+
+#[test]
+fn decode_audio_windows_match_a_whole_decode_across_aac_frame_boundaries() {
+    let Some(path) = aac_125s() else {
+        return;
+    };
+    let rate = 16_000u32;
+    let total = Duration::from_secs(125);
+    let whole = decode_audio(&path, Duration::ZERO, total, rate).expect("whole decode");
+    assert_eq!(whole.channels, 1);
+    assert_eq!(whole.sample_rate, rate);
+    let whole_start = whole.start.as_secs_f64() * f64::from(rate);
+    assert!(
+        whole_start.abs() < 2.0,
+        "whole decode starts at {whole_start}"
+    );
+
+    let window = Duration::from_secs(60);
+    let mut from = Duration::ZERO;
+    let mut window_index = 0usize;
+    let mut summed_len = 0usize;
+    while from < total {
+        let to = (from + window).min(total);
+        let pcm = decode_audio(&path, from, to, rate).expect("window decode");
+        assert_eq!(pcm.channels, 1);
+        let start_frame = (pcm.start.as_secs_f64() * f64::from(rate)).round() as i64;
+        let nominal = (from.as_secs_f64() * f64::from(rate)).round() as i64;
+        assert!(
+            (start_frame - nominal).abs() <= 1,
+            "window {window_index} starts at frame {start_frame}, expected {nominal}"
+        );
+        let frames = pcm.samples.len();
+        let expected = ((to - from).as_secs_f64() * f64::from(rate)).round() as usize;
+        assert!(
+            frames.abs_diff(expected) <= 1024,
+            "window {window_index}: {frames} frames for {expected}"
+        );
+        // The restarted decoder's first AAC frame is incomplete, so the
+        // comparison starts after one AAC frame (64 ms).
+        let base = start_frame.max(0) as usize;
+        let head_from = 1024.min(frames / 4);
+        for (name, range) in [
+            ("head", head_from..(head_from + 4096).min(frames)),
+            ("middle", frames / 2 - 2048..(frames / 2 + 2048).min(frames)),
+            ("tail", frames.saturating_sub(4096)..frames),
+        ] {
+            if range.is_empty() {
+                continue;
+            }
+            let (lag, error) = best_lag(
+                &pcm.samples[range.clone()],
+                &whole.samples,
+                base + range.start,
+                1024,
+            );
+            assert!(
+                lag.abs() <= 1,
+                "window {window_index} {name}: matches the whole decode at lag {lag} \
+                 (mean error {error:.5}) — samples are shifted, not aligned"
+            );
+            assert!(
+                error < 0.01,
+                "window {window_index} {name}: mean error {error:.5} at lag {lag}"
+            );
+        }
+        summed_len += frames;
+        from = to;
+        window_index += 1;
+    }
+    let whole_frames = whole.samples.len();
+    assert!(
+        summed_len.abs_diff(whole_frames) <= 1024,
+        "windows gave {summed_len} frames, the whole decode {whole_frames}"
+    );
+}
