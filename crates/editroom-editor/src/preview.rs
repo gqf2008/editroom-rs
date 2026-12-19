@@ -6,8 +6,13 @@
 //! bakes `.cube` LUTs into 33³ tables and keeps rasterised text), so the
 //! editor holds one [`PreviewCache`] keyed by [`Editor::revision`] and
 //! rebuilds it only when the document changed. The media provider is created
-//! per call (its FFmpeg decoder set is not `Send`, and `Editor` stays `Send`
-//! for the MCP worker); the compositor's LUT bake and text cache persist.
+//! per call (`MediaProvider` owns FFmpeg decoders, which are not `Send`, and
+//! `Editor` stays `Send` for the MCP worker); the compositor's LUT bake and
+//! text cache persist. Playback compositing in the app (`backend/preview_worker.rs`)
+//! keeps one buffered `MediaProvider` per revision instead, so reversed
+//! clips are prefetched into memory once per revision there; this editor
+//! path is the per-frame still/scrub path and keeps the reversed-clip
+//! prefetch buffer off (direct per-frame decoding, no whole-clip decode).
 //!
 //! Cost per frame is the CPU compositor's: a 1080p graded layer takes on the
 //! order of 100–200 ms on one core (see `docs/evidence/p2/render/REPORT.md`),
@@ -130,10 +135,12 @@ impl Editor {
             .preview
             .as_mut()
             .expect("the preview cache was just built");
-        // Preview is a per-frame path: disable the reversed-clip prefetch
-        // buffer so a reversed clip is not decoded forwards in full (and
-        // spilled) again on every rendered frame; direct per-frame decoding
-        // keeps this path allocation- and spill-free.
+        // This editor preview path is a per-call still/scrub render: the
+        // provider cannot be cached on `Editor` (FFmpeg decoders are not
+        // `Send`, and `Editor` must stay `Send`), so a buffered store would
+        // be rebuilt on every call. Keep the reversed-clip prefetch buffer
+        // off here (direct per-frame decoding, no spill); the app's playback
+        // preview worker reuses a memory-budgeted provider per revision.
         let mut provider =
             MediaProvider::with_reverse_config(None, ReverseBufferConfig::disabled());
         let frame = cache.compositor.render_frame(t, &mut provider)?;

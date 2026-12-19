@@ -9,12 +9,17 @@
 //! Fallbacks (for example HEVC alpha on an FFmpeg decoder without alpha
 //! output) are recorded in [`MediaProvider::notes`], never silently ignored.
 //!
-//! Reversed clips of ordinary (non-alpha) video use the bounded prefetch
-//! buffer in [`crate::reverse`] unless its config is disabled (zero memory
-//! budget): the store is built once per layer, not per frame. All HEVC
-//! streams (which may carry Apple's alpha plane that `VideoDecoder` does not
-//! expose) and all alpha-format layers stay on the per-frame pipe/decoder
-//! path.
+//! Reversed clips of ordinary (non-alpha) video — H.264, and HEVC once its
+//! first frame decodes opaque — use the bounded prefetch buffer in
+//! [`crate::reverse`] unless its config is disabled (zero memory budget):
+//! the store is built once per layer, not per frame. Alpha-carrying layers
+//! (an alpha pixel format, HEVC with an alpha signal, or an HEVC stream
+//! whose first decoded frame really carries alpha) stay on the per-frame
+//! FFmpeg pipe path, because `VideoDecoder` returns an opaque BGRA picture
+//! and would silently drop their transparency. An opaque HEVC stream is
+//! told apart from an alpha one by decoding its first frame once through
+//! the alpha probe (FFmpeg 8.1's `hevc` decoder outputs `yuva420p` for
+//! Apple's HEVC-with-alpha and an opaque format otherwise).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -153,10 +158,51 @@ impl MediaProvider {
         if let Some(ffmpeg_path) = &ffmpeg {
             match probe_alpha(Path::new(path), ffmpeg_path) {
                 Ok(probe) => {
-                    let alpha_candidate =
-                        probe.alpha_format || probe.hevc_alpha_signal || probe.codec == "hevc";
-                    if alpha_candidate {
-                        let hevc_support = self.hevc_support_for(&probe);
+                    let mut alpha_layer = probe.alpha_format || probe.hevc_alpha_signal;
+                    let mut hevc_support = None;
+                    if probe.codec == "hevc" && !alpha_layer {
+                        // A plain HEVC stream may still carry Apple's alpha
+                        // plane. Decode the first frame once through the
+                        // alpha pipe: alpha really used -> keep the pipe
+                        // path; fully opaque -> ordinary HEVC, which can use
+                        // the regular decoder (and the reversed-clip
+                        // prefetch buffer). A failed check stays on the
+                        // conservative alpha path.
+                        hevc_support = self.hevc_support_for(&probe);
+                        match decode_frame_with_probe(
+                            Path::new(path),
+                            0.0,
+                            ffmpeg_path,
+                            &probe,
+                            hevc_support.as_ref(),
+                        ) {
+                            Ok(decoded) if decoded.alpha_used => {
+                                alpha_layer = true;
+                                self.record_note(format!(
+                                    "{key}: HEVC stream carries alpha (first frame decoded with transparency); using the alpha pipe path"
+                                ));
+                            }
+                            Ok(_) => {
+                                let target = if layer.reversed && !self.reverse_config.is_disabled()
+                                {
+                                    "the reversed-clip prefetch buffer"
+                                } else {
+                                    "the regular decoder"
+                                };
+                                self.record_note(format!(
+                                    "{key}: HEVC stream decoded opaque (no alpha in the first frame); using {target}"
+                                ));
+                            }
+                            Err(error) => {
+                                alpha_layer = true;
+                                self.record_note(format!(
+                                    "{key}: HEVC first-frame alpha check failed ({error}); keeping the alpha pipe path"
+                                ));
+                            }
+                        }
+                    }
+                    if alpha_layer {
+                        let hevc_support = hevc_support.or_else(|| self.hevc_support_for(&probe));
                         self.record_alpha_notes(key, &probe);
                         self.slots.insert(
                             key.to_string(),
@@ -605,6 +651,222 @@ mod tests {
             !preview.notes().iter().any(|n| n.contains("reverse buffer")),
             "disabled config records no reverse-buffer note: {:?}",
             preview.notes()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A small opaque HEVC fixture (10 fps step ramp, 2 s). Uses libx265
+    /// when present (GPL encoder, fixture data only), else
+    /// hevc_videotoolbox; returns false when neither is available.
+    fn make_hevc_step_clip(ffmpeg: &Path, path: &Path) -> bool {
+        use std::process::Command;
+        let encoders = Command::new(ffmpeg)
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+            .unwrap_or_default();
+        let filter = "color=c=black:s=64x64:r=10:d=2.0,geq=lum='min(235,N*12)':cb=128:cr=128";
+        let mut args: Vec<&str> = vec![
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            filter,
+        ];
+        if encoders.contains("libx265") {
+            args.extend([
+                "-c:v",
+                "libx265",
+                "-preset",
+                "veryfast",
+                "-x265-params",
+                "log-level=error:keyint=10:min-keyint=10",
+                "-pix_fmt",
+                "yuv420p",
+                "-tag:v",
+                "hvc1",
+            ]);
+        } else if encoders.contains("hevc_videotoolbox") {
+            args.extend([
+                "-c:v",
+                "hevc_videotoolbox",
+                "-pix_fmt",
+                "yuv420p",
+                "-tag:v",
+                "hvc1",
+            ]);
+        } else {
+            return false;
+        }
+        Command::new(ffmpeg)
+            .args(&args)
+            .arg(path)
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    #[test]
+    fn opaque_hevc_uses_the_regular_decoder_and_the_reverse_prefetch_buffer() {
+        let ffmpeg = editroom_export::locate_ffmpeg().expect("ffmpeg required");
+        let dir =
+            std::env::temp_dir().join(format!("editroom-reverse-hevc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("step_hevc.mp4");
+        if !make_hevc_step_clip(&ffmpeg, &clip) {
+            eprintln!("no HEVC encoder available; skipping opaque HEVC test");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let probe = probe_alpha(&clip, &ffmpeg).expect("probe hevc");
+        assert_eq!(probe.codec, "hevc");
+        assert!(
+            !probe.alpha_format && !probe.hevc_alpha_signal,
+            "opaque fixture"
+        );
+
+        // Non-reversed opaque HEVC: the regular VideoDecoder path, same
+        // bytes as a direct decoder, with an explanatory note (no alpha
+        // fallback note).
+        let mut plain = RenderLayer::media("hevc", clip.to_string_lossy().into_owned(), 0.0, 1.0);
+        plain.reversed = false;
+        let mut provider = MediaProvider::new(Some(ffmpeg.clone()));
+        let frame = provider.frame_at(&plain, 0.5).expect("hevc frame");
+        let mut direct = VideoDecoder::open(&clip, VideoBackend::Software).expect("direct open");
+        let expected = direct
+            .frame_at(Duration::from_millis(500))
+            .expect("direct decode");
+        assert_eq!(
+            frame.data, expected.data,
+            "opaque HEVC matches direct decode"
+        );
+        assert!(
+            provider
+                .notes()
+                .iter()
+                .any(|n| n.contains("HEVC stream decoded opaque") && n.contains("regular decoder")),
+            "opaque HEVC note: {:?}",
+            provider.notes()
+        );
+        assert!(
+            !provider
+                .notes()
+                .iter()
+                .any(|n| n.contains("not supported") || n.contains("HEVC alpha")),
+            "no alpha fallback note for an opaque HEVC stream: {:?}",
+            provider.notes()
+        );
+
+        // Reversed opaque HEVC: the bounded prefetch buffer (built once),
+        // byte-identical to a direct backward seek for both sampled times.
+        let mut layer = RenderLayer::media("hevc", clip.to_string_lossy().into_owned(), 0.0, 1.0);
+        layer.reversed = true;
+        layer.source_length = Some(2.0);
+        let mut provider = MediaProvider::with_reverse_config(
+            Some(ffmpeg.clone()),
+            ReverseBufferConfig {
+                max_memory_bytes: 64 * 1024 * 1024,
+                spill_dir: None,
+            },
+        );
+        // The provider takes source time (the compositor's SourceClock
+        // mirrors reversed timeline time); sample inside the buffered window
+        // and compare each lookup byte-for-byte with a direct decoder seek.
+        for source_time in [0.1_f64, 1.9, 0.5] {
+            let buffered = provider
+                .frame_at(&layer, source_time)
+                .expect("buffered frame");
+            let mut direct =
+                VideoDecoder::open(&clip, VideoBackend::Software).expect("direct open");
+            let expected = direct
+                .frame_at(Duration::try_from_secs_f64(source_time).unwrap_or(Duration::ZERO))
+                .expect("direct frame");
+            assert_eq!(
+                buffered.data, expected.data,
+                "buffered HEVC frame at source {source_time} is byte-identical to direct seek"
+            );
+        }
+        assert_eq!(provider.reverse_builds, 1, "HEVC store built once");
+        assert!(
+            provider
+                .notes()
+                .iter()
+                .any(|n| n.contains("using the reversed-clip prefetch buffer")),
+            "note names the prefetch buffer: {:?}",
+            provider.notes()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hevc_with_an_alpha_plane_stays_on_the_alpha_pipe_path() {
+        use std::process::Command;
+        let ffmpeg = editroom_export::locate_ffmpeg().expect("ffmpeg required");
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-reverse-hevc-alpha-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("alpha_hevc.mov");
+        let status = Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red@0.5:s=64x64:d=0.5:r=10,format=rgba",
+                "-c:v",
+                "hevc_videotoolbox",
+                "-alpha_quality",
+                "0.75",
+                "-pix_fmt",
+                "ayuv",
+                "-tag:v",
+                "hvc1",
+            ])
+            .arg(&clip)
+            .status();
+        let encoded = status.map(|s| s.success()).unwrap_or(false)
+            && std::fs::metadata(&clip)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false);
+        if !encoded {
+            eprintln!("hevc_videotoolbox alpha unavailable; skipping HEVC alpha path test");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let probe = probe_alpha(&clip, &ffmpeg).expect("probe hevc alpha");
+        if probe.codec != "hevc" {
+            eprintln!("fixture is not an HEVC stream; skipping");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let mut layer =
+            RenderLayer::media("hevc-alpha", clip.to_string_lossy().into_owned(), 0.0, 0.4);
+        layer.reversed = true;
+        layer.source_length = Some(0.4);
+        let mut provider = MediaProvider::with_reverse_config(
+            Some(ffmpeg),
+            ReverseBufferConfig {
+                max_memory_bytes: 64 * 1024 * 1024,
+                spill_dir: None,
+            },
+        );
+        let frame = provider.frame_at(&layer, 0.0).expect("alpha frame");
+        assert!(
+            frame.get(32, 32).a < 0.9,
+            "alpha layer keeps its transparency through the pipe path: {:?}",
+            frame.get(32, 32)
+        );
+        assert_eq!(
+            provider.reverse_builds, 0,
+            "an HEVC alpha layer never builds a prefetch store"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

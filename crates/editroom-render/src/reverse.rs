@@ -31,7 +31,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use editroom_media::{VideoBackend, VideoDecoder};
@@ -42,6 +42,14 @@ use crate::frame::Frame;
 /// Default memory budget for one reversed clip's prefetch buffer: 128 MiB
 /// (about 16 uncompressed 1080p BGRA frames).
 pub const DEFAULT_REVERSE_MEMORY_BYTES: usize = 128 * 1024 * 1024;
+
+/// Memory budget for the preview playback path's reversed-clip prefetch
+/// buffer. Preview never spills to an external disk (a scrub/playback preview
+/// must not write whole clips to disk): clips that fit the budget are decoded
+/// once into memory and reused across frames of one document revision; a
+/// longer clip exceeds it, the provider records a note and falls back to the
+/// old per-frame backward seek.
+pub const PREVIEW_REVERSE_MEMORY_BYTES: usize = 128 * 1024 * 1024;
 
 /// Upper bound on frames decoded into one buffer (500,000 frames ≈ 4.6 h at
 /// 30 fps): a guard so a corrupt or absurd stream cannot run forever.
@@ -85,10 +93,20 @@ impl ReverseBufferConfig {
 
     /// No prefetch buffer: the provider decodes reversed frames directly
     /// (per-frame backward seek) and never builds a store or writes a spill
-    /// file. For per-frame preview paths and one-off callers.
+    /// file. For one-off callers.
     pub fn disabled() -> ReverseBufferConfig {
         ReverseBufferConfig {
             max_memory_bytes: 0,
+            spill_dir: None,
+        }
+    }
+
+    /// The preview playback path's config: prefetch into memory up to
+    /// [`PREVIEW_REVERSE_MEMORY_BYTES`], never spill to disk. Over-budget
+    /// clips fall back to per-frame backward decoding with a recorded note.
+    pub fn preview() -> ReverseBufferConfig {
+        ReverseBufferConfig {
+            max_memory_bytes: PREVIEW_REVERSE_MEMORY_BYTES,
             spill_dir: None,
         }
     }
@@ -123,8 +141,9 @@ fn with_test_spill_override<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Whether `path` lies on a different filesystem than the system root.
-/// On Unix this compares device ids; elsewhere it returns `true` (so an
-/// explicitly supplied directory is trusted).
+/// On Unix this compares device ids; on Windows it compares the drive letter
+/// with the system drive (`SystemDrive`, `C:` by default); elsewhere it
+/// returns `true` (so an explicitly supplied directory is trusted).
 fn is_external(path: &Path) -> bool {
     #[cfg(test)]
     if ALLOW_INTERNAL_SPILL_FOR_TEST.with(|flag| flag.get()) {
@@ -141,10 +160,245 @@ fn is_external(path: &Path) -> bool {
         };
         target.dev() != root.dev()
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        let Some(drive) = windows_drive_letter(path) else {
+            return false;
+        };
+        drive != windows_system_drive()
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         true
+    }
+}
+
+/// The drive letter of a Windows path like `D:\tmp` (uppercased). Compiles
+/// on every platform so the drive-selection logic can be unit tested.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_drive_letter(path: &Path) -> Option<char> {
+    let text = path.to_string_lossy();
+    let mut chars = text.chars();
+    let letter = chars.next()?;
+    if letter.is_ascii_alphabetic() && chars.next() == Some(':') {
+        Some(letter.to_ascii_uppercase())
+    } else {
+        None
+    }
+}
+
+/// The Windows system drive letter (`SystemDrive`, `C:` when unset).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_system_drive() -> char {
+    std::env::var("SystemDrive")
+        .ok()
+        .and_then(|drive| drive.chars().next())
+        .filter(|c| c.is_ascii_alphabetic())
+        .map(|c| c.to_ascii_uppercase())
+        .unwrap_or('C')
+}
+
+/// Candidate spill directories for each non-system Windows drive:
+/// `X:\tmp` first (when it exists), then the drive root; the system drive is
+/// never a candidate.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_spill_candidates(system: char, exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let system = system.to_ascii_uppercase();
+    let mut out = Vec::new();
+    for letter in (b'A'..=b'Z').map(char::from) {
+        if letter == system {
+            continue;
+        }
+        let root = PathBuf::from(format!("{letter}:\\"));
+        if !exists(&root) {
+            continue;
+        }
+        // Built as a string so the separator is the Windows backslash on
+        // every platform (unit-testable off Windows).
+        out.push(PathBuf::from(format!("{letter}:\\tmp")));
+        out.push(root);
+    }
+    out
+}
+
+/// Parses `/proc/mounts` (or `/proc/self/mountinfo`-style fields) into
+/// candidate directories on real mounted filesystems other than the root:
+/// `<mount>/tmp` then `<mount>` for every non-pseudo mount outside the
+/// kernel/system mount points. Octal escapes (`\040` for a space) are
+/// decoded. Pure so it can be tested on any platform.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_proc_mount_candidates(mounts: &str) -> Vec<PathBuf> {
+    const PSEUDO_FS: &[&str] = &[
+        "proc",
+        "sysfs",
+        "tmpfs",
+        "devtmpfs",
+        "devpts",
+        "cgroup",
+        "cgroup2",
+        "pstore",
+        "securityfs",
+        "debugfs",
+        "tracefs",
+        "configfs",
+        "fusectl",
+        "mqueue",
+        "hugetlbfs",
+        "autofs",
+        "binfmt_misc",
+        "efivarfs",
+        "rpc_pipefs",
+        "nfsd",
+        "selinuxfs",
+        "squashfs",
+        "overlay",
+        "ramfs",
+        "nsfs",
+        "bpf",
+    ];
+    let mut out = Vec::new();
+    for line in mounts.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(source), Some(mount), Some(fstype)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let mount = decode_mount_escapes(mount);
+        let mount_path = PathBuf::from(&mount);
+        if !mount_path.is_absolute() || mount_path == Path::new("/") {
+            continue;
+        }
+        if PSEUDO_FS.contains(&fstype) {
+            continue;
+        }
+        // Pseudo mounts can still have a different device id from `/`
+        // (tmpfs, 9p); only block devices and the VM shared-folder
+        // filesystems count as external storage.
+        let real = source.starts_with("/dev/")
+            || matches!(fstype, "virtiofs" | "9p" | "nfs" | "nfs4" | "cifs" | "smb3");
+        if !real {
+            continue;
+        }
+        // System mount points (`/boot`, `/sys`, ...) are not spill space;
+        // `/run/media` is handled by the explicit media scan instead.
+        let system_mount = ["/proc", "/sys", "/dev", "/boot", "/snap", "/var/lib"]
+            .iter()
+            .any(|prefix| mount == *prefix || mount.starts_with(&format!("{prefix}/")));
+        if system_mount {
+            continue;
+        }
+        out.push(mount_path.join("tmp"));
+        out.push(mount_path);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Decodes the octal escapes `/proc/mounts` uses in mount paths (`\040` is
+/// a space, `\011` a tab, `\012` a newline, `\134` a backslash).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn decode_mount_escapes(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\'
+            && i + 3 < bytes.len()
+            && bytes[i + 1..=i + 3]
+                .iter()
+                .all(|b| (b'0'..=b'7').contains(b))
+        {
+            let value = (bytes[i + 1] - b'0') as u32 * 64
+                + (bytes[i + 2] - b'0') as u32 * 8
+                + (bytes[i + 3] - b'0') as u32;
+            out.push(value as u8);
+            i += 4;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Lists subdirectories of `dir`, sorted by path for deterministic choice.
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+fn sorted_subdirs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// Per-platform candidate spill directories, in preference order. Every
+/// candidate still has to pass [`pick_spill_candidate`] (exists, on a
+/// different filesystem than the root, writable), so a stale or internal
+/// path here is harmless.
+fn platform_spill_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        for volume in sorted_subdirs(Path::new("/Volumes")) {
+            out.push(volume.join("tmp"));
+            out.push(volume);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for root in ["/media", "/mnt", "/run/media"] {
+            for child in sorted_subdirs(Path::new(root)) {
+                out.push(child.join("tmp"));
+                out.push(child.clone());
+                if root == "/media" || root == "/run/media" {
+                    // `/run/media/<user>/<volume>` and `/media/<user>/<volume>`.
+                    for grandchild in sorted_subdirs(&child) {
+                        out.push(grandchild.join("tmp"));
+                        out.push(grandchild);
+                    }
+                }
+            }
+        }
+        if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+            out.extend(parse_proc_mount_candidates(&mounts));
+        }
+    }
+    #[cfg(windows)]
+    {
+        out.extend(windows_spill_candidates(windows_system_drive(), |path| {
+            path.is_dir()
+        }));
+    }
+    out
+}
+
+/// First candidate that is an existing, external, non-read-only directory.
+fn pick_spill_candidate(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    candidates.into_iter().find(|dir| {
+        dir.is_dir()
+            && is_external(dir)
+            && std::fs::metadata(dir)
+                .map(|m| !m.permissions().readonly())
+                .unwrap_or(false)
+    })
+}
+
+/// Records (once per process, on stderr) that no external spill directory
+/// exists so the buffer stays memory-only and falls back when over budget.
+fn log_no_external_spill_dir_once() {
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+    if !LOGGED.swap(true, Ordering::SeqCst) {
+        eprintln!(
+            "editroom-render: no external spill directory found; the reversed-clip buffer stays memory-only and falls back to per-frame backward seek when over budget"
+        );
     }
 }
 
@@ -232,31 +486,26 @@ impl Drop for SpillGuard {
 
 /// Picks a writable temporary directory on an external (non-root) volume for
 /// reverse-buffer spill files. `preferred` is tried first when it is on an
-/// external volume; otherwise the conventional macOS external-volume temp
-/// locations (`/Volumes/<name>/tmp`) are scanned. Returns `None` when no
-/// external directory exists — callers must then stay memory-only rather
-/// than spilling to the internal disk.
+/// external volume; otherwise the platform's external-volume locations are
+/// scanned: macOS `/Volumes/*`; Linux `/media/*`, `/mnt/*`, `/run/media/*`
+/// and every real filesystem mounted elsewhere than the root (from
+/// `/proc/mounts`); Windows every drive other than the system drive. Returns
+/// `None` when no external directory exists — callers must then stay
+/// memory-only rather than spilling to the internal disk — and logs that
+/// once to stderr.
 pub fn find_external_spill_dir(preferred: Option<&Path>) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(path) = preferred {
         candidates.push(path.to_path_buf());
     }
-    if let Ok(entries) = std::fs::read_dir("/Volumes") {
-        let mut volumes: Vec<PathBuf> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path().join("tmp"))
-            .filter(|p| p.is_dir())
-            .collect();
-        volumes.sort();
-        candidates.extend(volumes);
+    candidates.extend(platform_spill_candidates());
+    match pick_spill_candidate(candidates) {
+        Some(dir) => Some(dir),
+        None => {
+            log_no_external_spill_dir_once();
+            None
+        }
     }
-    candidates.into_iter().find(|dir| {
-        dir.is_dir()
-            && is_external(dir)
-            && std::fs::metadata(dir)
-                .map(|m| !m.permissions().readonly())
-                .unwrap_or(false)
-    })
 }
 
 enum Location {
@@ -354,8 +603,27 @@ impl ReverseStore {
             // A frame starting past the window cannot cover it; stop (keep at
             // most one frame for a zero-length window so a freeze lookup has
             // something to return, and never drain the rest of the file).
-            if pts > window.1 + 1e-6 && !entries.is_empty() {
-                break;
+            // Decode order is not presentation order for streams with
+            // B-frames: a stream may deliver a frame past window.1 before an
+            // earlier one, so keep decoding until frames are a full second
+            // past the window end (bounded reorder depth) and filter by pts
+            // after sorting below.
+            let reorder_guard = if (window.1 - window.0).abs() < 1e-9 {
+                1e-6
+            } else {
+                1.000001
+            };
+            if pts > window.1 + 1e-6 {
+                if !entries.is_empty() && pts > window.1 + reorder_guard {
+                    break;
+                }
+                if !entries.is_empty() {
+                    // A reorder-guard frame (a B-frame delivered after a
+                    // later-pts frame): keep decoding to reach the frames
+                    // that belong to the window, but do not store or spill
+                    // this one.
+                    continue;
+                }
             }
             let Some(frame) = Frame::from_bgra(bgra.width, bgra.height, bgra.data) else {
                 return Err(RenderError::Decode(format!(
@@ -410,6 +678,12 @@ impl ReverseStore {
         if let Some(guard) = spill.as_mut() {
             let _ = guard.file_mut().flush();
         }
+        // Decode order is not presentation order for streams with B-frames
+        // (H.264/HEVC with reordering): the lookup index must be sorted by
+        // presentation time, and only frames starting inside the window can
+        // cover it (the reorder guard above may have decoded past window.1).
+        entries.sort_by(|a, b| a.pts.total_cmp(&b.pts));
+        entries.retain(|entry| entry.pts <= window.1 + 1e-6);
         // One frame period of tolerance: the average pts step of the decoded
         // frames (at least 1 ms; 0.5 s for a single frame).
         let frame_tolerance = if entries.len() >= 2 {
@@ -541,6 +815,80 @@ mod tests {
             .status()
             .expect("run ffmpeg");
         assert!(status.success(), "fixture encode failed");
+    }
+
+    #[test]
+    fn reverse_buffer_sorts_frames_by_pts_for_streams_with_b_frames() {
+        let ffmpeg = require_ffmpeg();
+        let dir =
+            std::env::temp_dir().join(format!("editroom-reverse-bframes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("bframes.mp4");
+        // libx264 with B-frames: decode order differs from presentation
+        // order (the previous implementation indexed decode order and
+        // mismatched 4 of 60 HEVC frames).
+        let status = Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=64x64:r=10:d=2.0,geq=lum='min(235,N*12)':cb=128:cr=128",
+                "-c:v",
+                "libx264",
+                "-bf",
+                "3",
+                "-x264-params",
+                "bframes=3:keyint=10",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&clip)
+            .status()
+            .expect("run ffmpeg");
+        assert!(status.success(), "fixture encode failed");
+        let config = ReverseBufferConfig {
+            max_memory_bytes: 64 * 1024 * 1024,
+            spill_dir: None,
+        };
+        // Full window: every lookup is byte-identical to a direct seek.
+        let mut store = ReverseStore::build(&clip, (0.0, 2.0), &config).expect("build store");
+        let mut direct = VideoDecoder::open(&clip, VideoBackend::Software).expect("direct open");
+        for t in [0.05_f64, 0.25, 0.5, 0.95, 1.3, 1.95] {
+            let buffered = store.frame_at(t).expect("buffered lookup");
+            let expected = direct
+                .frame_at(Duration::try_from_secs_f64(t).unwrap_or(Duration::ZERO))
+                .expect("direct lookup");
+            assert_eq!(
+                buffered.data, expected.data,
+                "B-frame stream frame at {t}s is byte-identical to direct seek"
+            );
+        }
+        // A clipped window keeps only frames inside it even though the
+        // reorder guard decodes past window.1.
+        let mut clipped = ReverseStore::build(&clip, (0.0, 1.0), &config).expect("clipped store");
+        assert!(
+            clipped.frame_count() >= 8 && clipped.frame_count() <= 12,
+            "window 0..1s holds about 10 frames: {}",
+            clipped.frame_count()
+        );
+        let mut direct = VideoDecoder::open(&clip, VideoBackend::Software).expect("direct open");
+        for t in [0.05_f64, 0.5, 0.95] {
+            let buffered = clipped.frame_at(t).expect("clipped lookup");
+            let expected = direct
+                .frame_at(Duration::try_from_secs_f64(t).unwrap_or(Duration::ZERO))
+                .expect("direct lookup");
+            assert_eq!(
+                buffered.data, expected.data,
+                "clipped window frame at {t}s matches direct seek"
+            );
+        }
+        // Outside the clipped window (more than a frame period): None.
+        assert!(clipped.frame_at(1.5).is_none(), "1.5s is outside 0..1s");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -694,5 +1042,113 @@ mod tests {
         drop(guard);
         assert!(!path.exists(), "guard removes the file on early drop");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn proc_mount_parser_finds_real_mounts_and_skips_pseudo_root_and_system_mounts() {
+        let mounts = "\
+/dev/disk1s1 / apfs rw 0 0
+devtmpfs /dev devtmpfs rw 0 0
+tmpfs /run tmpfs rw 0 0
+proc /proc proc rw 0 0
+sysfs /sys sysfs rw 0 0
+/dev/sda1 /boot/efi vfat rw 0 0
+/dev/sda2 /media/usb vfat rw,nosuid 0 0
+/dev/sdb1 /mnt/my\\040drive ext4 rw 0 0
+overlay /var/lib/docker/overlay2/abc overlay rw 0 0
+DataExt /mnt/shared virtiofs rw 0 0
+";
+        let candidates = parse_proc_mount_candidates(mounts);
+        assert!(candidates.contains(&PathBuf::from("/media/usb/tmp")));
+        assert!(candidates.contains(&PathBuf::from("/media/usb")));
+        assert!(candidates.contains(&PathBuf::from("/mnt/my drive/tmp")));
+        assert!(candidates.contains(&PathBuf::from("/mnt/my drive")));
+        assert!(candidates.contains(&PathBuf::from("/mnt/shared/tmp")));
+        for skipped in [
+            "/",
+            "/dev",
+            "/run",
+            "/proc",
+            "/sys",
+            "/boot/efi",
+            "/var/lib/docker/overlay2/abc",
+        ] {
+            assert!(
+                !candidates.iter().any(|p| {
+                    p.as_path() == Path::new(skipped)
+                        || p.as_path() == Path::new(skipped).join("tmp").as_path()
+                }),
+                "{skipped} must not be a spill candidate: {candidates:?}"
+            );
+        }
+        // Octal escapes decode: \040 is a space, \134 a backslash.
+        assert_eq!(decode_mount_escapes("/mnt/a\\040b\\134c"), "/mnt/a b\\c");
+    }
+
+    #[test]
+    fn windows_candidates_skip_the_system_drive() {
+        let candidates = windows_spill_candidates('C', |path| {
+            let text = path.to_string_lossy();
+            text.starts_with("C:") || text.starts_with("D:") || text.starts_with("E:")
+        });
+        assert_eq!(
+            candidates,
+            vec![
+                PathBuf::from("D:\\tmp"),
+                PathBuf::from("D:\\"),
+                PathBuf::from("E:\\tmp"),
+                PathBuf::from("E:\\"),
+            ],
+            "no candidate on the system drive; tmp before the drive root"
+        );
+        assert_eq!(windows_drive_letter(Path::new("d:\\foo")), Some('D'));
+        assert_eq!(windows_drive_letter(Path::new("/mnt/foo")), None);
+    }
+
+    #[test]
+    fn candidate_selection_skips_missing_dirs_and_requires_an_external_volume() {
+        let base = std::env::temp_dir().join(format!(
+            "editroom-reverse-candidates-{}",
+            std::process::id()
+        ));
+        let first = base.join("first");
+        let second = base.join("second");
+        std::fs::create_dir_all(&first).expect("first");
+        std::fs::create_dir_all(&second).expect("second");
+        let missing = base.join("missing");
+        let picked = with_test_spill_override(|| {
+            pick_spill_candidate(vec![missing.clone(), first.clone(), second.clone()])
+        });
+        assert_eq!(
+            picked,
+            Some(first.clone()),
+            "missing skipped, first dir wins"
+        );
+        with_test_spill_override(|| {
+            assert_eq!(
+                pick_spill_candidate(vec![missing.clone(), base.join("gone")]),
+                None,
+                "no existing candidate -> None (never a made-up dir)"
+            );
+        });
+        // Without the test override an internal-disk directory is refused.
+        if !is_external(&first) {
+            assert_eq!(
+                pick_spill_candidate(vec![first.clone()]),
+                None,
+                "internal volume refused without the test override"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn preview_config_is_memory_only_and_disabled_config_still_means_off() {
+        let preview = ReverseBufferConfig::preview();
+        assert_eq!(preview.max_memory_bytes, PREVIEW_REVERSE_MEMORY_BYTES);
+        assert!(preview.spill_dir.is_none(), "preview never spills");
+        assert!(!preview.is_disabled());
+        assert!(ReverseBufferConfig::disabled().is_disabled());
+        assert_eq!(ReverseBufferConfig::disabled().max_memory_bytes, 0);
     }
 }

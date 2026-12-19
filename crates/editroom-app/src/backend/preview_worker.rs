@@ -20,7 +20,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
 use editroom_project::{Clip, ClipKind, Project};
-use editroom_render::{Compositor, Frame, MediaProvider, RenderSpec, render_spec_from_project};
+use editroom_render::{
+    Compositor, Frame, MediaProvider, RenderSpec, ReverseBufferConfig, render_spec_from_project,
+};
 
 /// Widest preview frame (the viewer is at most ~1200 pt wide; 640 px keeps a
 /// graded frame well under a frame time while still looking sharp).
@@ -168,10 +170,17 @@ impl Drop for PreviewWorker {
     }
 }
 
-/// The cached per-revision render state of the preview worker.
+/// The cached per-revision render state of the preview worker: the
+/// compositor and the media provider (its decoders and reversed-clip
+/// prefetch buffers) live for one document revision and are dropped when the
+/// revision changes.
 struct CachedRender {
     revision: u64,
     compositor: Compositor,
+    /// Reused for every frame of this revision: keeps per-layer decoders and
+    /// decoded reversed-clip frames (in memory only) instead of rebuilding
+    /// them per frame.
+    provider: MediaProvider,
     /// Revision-level notes (source-colour probe, compositor construction).
     static_notes: Vec<String>,
 }
@@ -186,13 +195,17 @@ struct CachedRender {
 #[cfg(test)]
 thread_local! {
     static CACHED_RENDER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static CACHED_PROVIDER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Builds (or reuses, when `revision` is unchanged) the preview compositor
-/// for `project`: probes each media file's source colour once per revision
-/// (ffprobe spawns are not per frame), then bakes the source-colour cube once
-/// process-wide (`SourceColor::bake` cache). Notes are printed to stderr only
-/// when the note set changes.
+/// and media provider for `project`: probes each media file's source colour
+/// once per revision (ffprobe spawns are not per frame), then bakes the
+/// source-colour cube once process-wide (`SourceColor::bake` cache). The
+/// provider prefetches reversed clips into memory (never spills to disk) and
+/// is reused across frames of the revision, so a reversed clip is decoded
+/// once per revision instead of backward-seeking every frame. Notes are
+/// printed to stderr only when the note set changes.
 fn compose(
     cached: &mut Option<CachedRender>,
     last_notes: &mut Vec<String>,
@@ -215,22 +228,32 @@ fn compose(
                 notes.push(note.clone());
             }
         }
+        // Preview playback: prefetch reversed clips into memory within a
+        // budget, never spill to an external disk; over-budget clips record
+        // a note and fall back to per-frame backward decoding.
+        let provider = MediaProvider::with_reverse_config(None, ReverseBufferConfig::preview());
+        #[cfg(test)]
+        CACHED_PROVIDER_BUILDS.with(|builds| builds.set(builds.get() + 1));
+        // Replacing the entry drops the previous revision's provider (and
+        // with it its decoders and prefetched frames).
         *cached = Some(CachedRender {
             revision,
             compositor,
+            provider,
             static_notes: notes,
         });
     }
     let entry = cached.as_mut().expect("cached render just built");
-    // Preview frames are requested one at a time: disable the reversed-clip
-    // prefetch buffer (no per-frame full-clip decode or spill).
-    let mut provider =
-        MediaProvider::with_reverse_config(None, editroom_render::ReverseBufferConfig::disabled());
-    let frame = entry
-        .compositor
-        .render_frame(t, &mut provider)
+    let CachedRender {
+        compositor,
+        provider,
+        static_notes,
+        ..
+    } = entry;
+    let frame = compositor
+        .render_frame(t, provider)
         .map_err(|error| error.to_string())?;
-    let mut notes = entry.static_notes.clone();
+    let mut notes = static_notes.clone();
     for note in provider.notes() {
         if !notes.contains(note) {
             notes.push(note.clone());
@@ -439,5 +462,46 @@ mod tests {
         );
         let _ = compose(&mut cached, &mut notes, &project, 8, 0.0).expect("frame c");
         assert_eq!(builds() - before, 2, "a new revision rebuilds once");
+    }
+
+    #[test]
+    fn compose_reuses_one_memory_only_provider_per_revision_and_drops_it_on_change() {
+        let provider_builds = || CACHED_PROVIDER_BUILDS.with(|builds| builds.get());
+        let project = Project::new(320, 180, 30.0);
+        let mut cached = None;
+        let mut notes = Vec::new();
+        let before = provider_builds();
+        let _ = compose(&mut cached, &mut notes, &project, 11, 0.0).expect("frame a");
+        let config = cached
+            .as_ref()
+            .expect("cached")
+            .provider
+            .reverse_config()
+            .clone();
+        assert_eq!(
+            config,
+            ReverseBufferConfig::preview(),
+            "preview uses the in-memory prefetch budget"
+        );
+        assert!(config.spill_dir.is_none(), "preview never spills to disk");
+        assert!(
+            config.max_memory_bytes > 0,
+            "preview prefetches within budget"
+        );
+        let _ = compose(&mut cached, &mut notes, &project, 11, 0.1).expect("frame b");
+        let _ = compose(&mut cached, &mut notes, &project, 11, 0.2).expect("frame c");
+        assert_eq!(
+            provider_builds() - before,
+            1,
+            "three frames of one revision reuse a single provider"
+        );
+        // A revision change rebuilds (and drops the old provider/store).
+        let _ = compose(&mut cached, &mut notes, &project, 12, 0.0).expect("frame d");
+        assert_eq!(
+            provider_builds() - before,
+            2,
+            "a new revision builds a fresh provider"
+        );
+        assert_eq!(cached.as_ref().expect("cached").revision, 12);
     }
 }

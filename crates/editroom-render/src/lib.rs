@@ -95,11 +95,11 @@ pub use reframe::{
     reframe_centered, scale_to_fit,
 };
 pub use reverse::{
-    DEFAULT_REVERSE_MEMORY_BYTES, MAX_REVERSE_FRAMES, ReverseBufferConfig, ReverseStore,
-    find_external_spill_dir,
+    DEFAULT_REVERSE_MEMORY_BYTES, MAX_REVERSE_FRAMES, PREVIEW_REVERSE_MEMORY_BYTES,
+    ReverseBufferConfig, ReverseStore, find_external_spill_dir,
 };
 pub use source::{SourceClock, SpeedRamp};
-pub use source_color::{SourceColor, probe_source_color, probe_source_colors};
+pub use source_color::{LogCamera, SourceColor, probe_source_color, probe_source_colors};
 pub use spec::{
     ClipEffects, Container, ExportOptions, ExportProgress, ExportReport, LayerSource,
     ReframeOutput, RenderLayer, RenderSpec, TransformSpec, TransitionInstance,
