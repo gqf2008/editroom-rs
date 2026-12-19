@@ -11,7 +11,7 @@
 | D 下载加固 + 工具/文档 | `team/tools-parity4` | ACCEPT WITH CHANGES（无 P0/P1，P2×4） | ACCEPT | `76698eb` |
 | A 分析 | `team/analysis-parity4` | ACCEPT WITH CHANGES（P1×2 + P2） | ACCEPT | `67b585f` |
 | U 界面 | `team/ui-parity4` | ACCEPT WITH CHANGES（P1×1 + P2×7） | ACCEPT WITH CHANGES（仅 2 条文档行，已在 main 上更正） | `ad70e4f` |
-| X 导出 | `team/export-parity4` | 进行中 | — | — |
+| X 导出 | `team/export-parity4` | ACCEPT WITH CHANGES（P1×3 + P2×6） | ACCEPT | `2309f9a` |
 | P 平台 | `team/platform-parity4` | ACCEPT WITH CHANGES（P1×1 + P2×8） | ACCEPT | `00f1692` |
 | R 渲染 | `team/render-parity4` | ACCEPT WITH CHANGES（P1×2 + P2×9） | ACCEPT | `5dbb600` |
 
@@ -77,3 +77,16 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P1-1（已修复）**：Linux E2E 不因空白/跳过截图失败。新增 `x11_e2e_check_shots`（任一行非 `nonblank` 或 `nonblank` 数 ≠ plan 行数即失败；watcher 越过记 `missed`），`e2e-p2.sh`/`e2e-wave3.sh` 折进 `fail`；5 夹具自测 + 重跑 e2e-p2 通过。
 - **P2（已修复）**：Linux smoke 只抓新出现的 `editroom-rs` 窗口 id（不再抓根窗口）；`x11_mean_abs_diff` 尺寸不同 255.000/`|| true`/alpha 说明；打包 GPL 守卫 fail-closed（空 `configuration:` 拒绝，PS `$null.ToString()` 修）；缺 ffprobe 告警、verify probe 用同目录/AppDir；`split_search_path` 仅绝对项（含 Windows 拼写）；`taskkill` 走 `%SystemRoot%\System32`；合并 main 保留「先 cd 再 source」；run4 最终 HEAD 8 门禁全 0。
 - **残留（已记 issue 19/20 并修文档）**：`editroom-media` scaler 测试依赖 ffmpeg ≥7 `-colorspace` 行为；`tagger_provider` 假 CLI 脚本 virtiofs 上偶发 `Text file busy`；E2E 仍抓根窗口（Xvfb 下无问题）；AppImage 未产出；Wayland 仅 headless cage；Windows 实机未验证。
+
+## X — 导出（合并 `2309f9a`，分支 HEAD `aca299d`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（无 P0）。
+
+已核对通过：音频 DSP 层（`StreamMixer`/`LoudnessMeter`/`AlignedLimiter`/`normalize_plan_with`）与旧实现逐位测试（1/977/2400/2401/48000 分块、duck 前瞻、limiter 短缓冲）；EQ 两处修复正确；HEVC 仅 `hevc_videotoolbox`（无 x265 链接/参数）、`hvc1`、WebM 拒绝；quality 映射与原版 `Exporter.swift` 的 bpp/HEVC×0.62/关键帧/AAC 码率一致；MCP 音频后台作业与视频 job 同构；无凭据/大产物入库；9+7 提交带署名。
+
+- **P1-1（已修复）**：44.1k 等非整除率 PCM 源窗口边界亚采样相位跳变（每 10 s 一次台阶；测试 clip 全 ≤10 s 没跨窗）。`decode_window` 窗口起点对齐源采样网格（`step = 48000/gcd(48000,R)`，44.1k→160）；回归测试 12.5 s 44.1k 非对齐起点跨窗逐位一致。
+- **P1-2（已修复）**：`render_audio` 被改成流式后「新旧逐位一致」没有真正测到旧实现。测试内保留 `legacy_render_audio`（取自 `6b4c2c2`）并与新流式端到端逐位对比（44.1k 非对齐、8k、speed 16、AAC、voice-isolation、响度/limiter、不可测、静音、空工程）；文档改正（EQ 修复改变相对旧 audio crate 结果的说明）。
+- **P1-3（已修复）**：MCP `format:"audio"` 无 `range_only` 时静默按工程 in/out 裁剪。改为 `options.range.or(Some((0.0, project.duration())))` 与视频一致；composed 与 MCP 各补回归测试。
+- **P2（已修复）**：speed>10 跨窗填满 + `pcm_scratch` 有界（speed 16 逐位）；`SpillFile` 先关后删；HEVC+WebM 与 encoder/codec 不一致拒绝；编码参数集中到 `editroom-export/src/options.rs`（planner 与 render 共用）；REPORT 数字与日志对齐（负载、删无日志数字、补 fmt/clippy 日志、冒烟 345）；小项（临时名计数器、`Strategy` 注释、`render_audio_wav` 契约等）；复核补充：`decode_window` 在 `0 < w_from ≤ 2400` 的 usize 下溢一行修复 + 单测。
+- **残留（记 issue 21）**：压缩源/voice-isolation 整段解码；app 导出面板路径仍用 `render_audio`（Vec 收集 + 系统 temp 溢出）；SIGKILL 溢出文件残留；HDR 未实现；1 h 实测用 8 kHz 源（44.1k 由单测覆盖）。
+- **接口变更**：`editroom-render` 不再公开 `select_encoder`（工作区内无调用方，快照已更新）；新增 `RateControl`/`export_composed_with`。
