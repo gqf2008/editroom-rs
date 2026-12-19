@@ -1983,6 +1983,7 @@ pub(crate) fn new_clip(
  pub fn apply_frame(&self, frame: &mut Frame)
  pub fn apply_rgb(&self, rgb: [f32; 3], cube_look: Option<&CubeLut>) -> [f32; 3]
  pub fn apply(self, x: f32) -> f32
+ pub fn bake_with_camera(self, camera: LogCamera) -> Option<BakedGrade>
  pub fn bake(params: &GradeParams, cube_look: Option<&CubeLut>) -> Option<BakedGrade>
  pub fn bake(self) -> Option<BakedGrade>
  pub fn blend_channel(self, base: f32, top: f32) -> f32
@@ -1990,6 +1991,7 @@ pub(crate) fn new_clip(
  pub fn build(
  pub fn changes_pixels(&self) -> bool
  pub fn composite_over(&mut self, src: &Frame, opacity: f32, mode: BlendMode)
+ pub fn convert_rgb_with_camera(
  pub fn convert_rgb(self, r: f64, g: f64, b: f64) -> (f64, f64, f64)
  pub fn crop(&self, x: u32, y: u32, width: u32, height: u32) -> Frame
  pub fn dimension(&self) -> usize
@@ -2007,6 +2009,7 @@ pub(crate) fn new_clip(
  pub fn frame_count(&self) -> usize
  pub fn from_bgra(width: u32, height: u32, data: Vec<u8>) -> Option<Frame>
  pub fn from_cube(dimension: usize, values: Vec<f32>) -> Option<BakedGrade>
+ pub fn from_grade(grade: &crate::color::GradeParams) -> LogCamera
  pub fn from_key(key: &str) -> Option<BlendMode>
  pub fn from_key(key: &str) -> Option<FadeCurve>
  pub fn from_key(key: &str) -> Option<FitMode>
@@ -2044,6 +2047,7 @@ pub(crate) fn new_clip(
  pub fn offset(&self) -> [f32; 3]
  pub fn parse(text: &str) -> Result<CubeLut, LutError>
  pub fn pixels(&self) -> usize
+ pub fn preview() -> ReverseBufferConfig
  pub fn render_frame(&mut self, t: f64, provider: &mut dyn FrameProvider) -> Result<Frame>
  pub fn reverse_config(&self) -> &ReverseBufferConfig
  pub fn sample_bilinear(&self, x: f32, y: f32) -> Rgba
@@ -2082,6 +2086,7 @@ pub const MAX_CUBE_BYTES: u64
 pub const MAX_DIMENSION: u32
 pub const MAX_PIXELS: usize
 pub const MAX_REVERSE_FRAMES: usize
+pub const PREVIEW_REVERSE_MEMORY_BYTES: usize
 pub const SUPPORTED_EFFECTS: &[&str]
 pub enum BlendMode
 pub enum Container
@@ -2187,6 +2192,7 @@ pub struct ExportProgress
 pub struct ExportReport
 pub struct Frame
 pub struct GradeParams
+pub struct LogCamera
 pub struct MediaProvider
 pub struct NoFrames;
 pub struct PictureRect

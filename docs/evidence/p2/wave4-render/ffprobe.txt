@@ -1,0 +1,14 @@
+# ffprobe 8.1 on the original make-test-clip.swift applelog fixture (320x180, 10 fps, 0.5 s)
+# command: ffprobe -v error -print_format json -show_streams -select_streams v:0 applelog.mov
+{
+  "codec_name": "hevc",
+  "codec_tag_string": "hvc1",
+  "pix_fmt": "yuv420p10le",
+  "width": 320,
+  "height": 180,
+  "color_primaries": "bt2020",
+  "color_transfer": "bt709",
+  "color_space": "bt2020nc",
+  "color_range": "tv",
+  "side_data_list": null
+}
