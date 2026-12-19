@@ -504,4 +504,159 @@ mod tests {
         );
         assert_eq!(cached.as_ref().expect("cached").revision, 12);
     }
+    fn make_ramp_clip(path: &std::path::Path, width: u32, height: u32, fps: u32, seconds: f64) {
+        use std::process::Command;
+        let ffmpeg = editroom_export::locate_ffmpeg().expect("ffmpeg required");
+        let filter = format!(
+            "color=c=black:s={width}x{height}:r={fps}:d={seconds:.3},geq=lum='min(235,N*6)':cb=128:cr=128"
+        );
+        let status = Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                &filter,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-g",
+                &fps.to_string(),
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(path)
+            .status()
+            .expect("run ffmpeg");
+        assert!(status.success(), "fixture encode failed");
+    }
+
+    fn reversed_project(
+        clip: &std::path::Path,
+        width: u32,
+        height: u32,
+        fps: f64,
+        duration: f64,
+    ) -> Project {
+        let mut project = Project::new(width, height, fps);
+        let uuid = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(editroom_project::MediaAsset {
+            id: uuid,
+            path: clip.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: "ramp.mp4".into(),
+            kind: editroom_project::MediaKind::Video,
+            duration,
+            width: i64::from(width),
+            height: i64::from(height),
+            fps,
+            has_audio: false,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let track_id = project.video_tracks[0].id;
+        project.clips.push(Clip {
+            id: uuid,
+            track_id,
+            kind: ClipKind::Video,
+            asset_id: Some(uuid),
+            start: 0.0,
+            duration,
+            reversed: Some(true),
+            ..Clip::default()
+        });
+        project
+    }
+
+    #[test]
+    fn compose_builds_the_reverse_buffer_once_per_revision_for_a_reversed_clip() {
+        let dir =
+            std::env::temp_dir().join(format!("editroom-preview-reversed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("ramp.mp4");
+        make_ramp_clip(&clip, 64, 64, 10, 2.0);
+        let project = reversed_project(&clip, 64, 64, 10.0, 2.0);
+        let builds = || CACHED_RENDER_BUILDS.with(|b| b.get());
+        let before = builds();
+        let mut cached = None;
+        let mut notes = Vec::new();
+        // Reversed: timeline 0.1 shows source 1.9 (bright), 1.9 shows 0.1 (dark).
+        let first = compose(&mut cached, &mut notes, &project, 21, 0.1).expect("frame a");
+        let second = compose(&mut cached, &mut notes, &project, 21, 1.9).expect("frame b");
+        assert!(
+            first.get(32, 32).r > second.get(32, 32).r + 0.2,
+            "reversed order: {:.3} vs {:.3}",
+            first.get(32, 32).r,
+            second.get(32, 32).r
+        );
+        let entry = cached.as_ref().expect("cached");
+        assert_eq!(
+            entry.provider.reverse_builds(),
+            1,
+            "two frames of one revision build the reversed-clip store once"
+        );
+        assert!(
+            !entry
+                .provider
+                .notes()
+                .iter()
+                .any(|n| n.contains("reverse buffer unavailable")),
+            "within budget: {:?}",
+            entry.provider.notes()
+        );
+        assert_eq!(builds() - before, 1, "one cached render for the revision");
+        // A new revision drops the provider and builds a fresh store.
+        let rebuilt = compose(&mut cached, &mut notes, &project, 22, 0.1).expect("frame c");
+        assert!(rebuilt.get(32, 32).r > 0.2);
+        assert_eq!(builds() - before, 2, "revision change rebuilds");
+        assert_eq!(
+            cached.as_ref().expect("cached").provider.reverse_builds(),
+            1,
+            "the new revision's provider builds its own store once"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compose_over_budget_reversed_clip_records_the_fallback_note_and_still_renders() {
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-preview-overbudget-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("big.mp4");
+        // 1080p: one BGRA frame is 8,294,400 bytes; the 128 MiB preview
+        // budget fits 16 frames, so a 1 s 30 fps clip exceeds it.
+        make_ramp_clip(&clip, 1920, 1080, 30, 1.0);
+        let project = reversed_project(&clip, 1920, 1080, 30.0, 1.0);
+        let mut cached = None;
+        let mut notes = Vec::new();
+        let frame = compose(&mut cached, &mut notes, &project, 31, 0.1).expect("frame");
+        assert_eq!((frame.width, frame.height), (640, 360));
+        let entry = cached.as_ref().expect("cached");
+        assert_eq!(
+            entry.provider.reverse_builds(),
+            1,
+            "the over-budget store build is attempted"
+        );
+        assert!(
+            entry
+                .provider
+                .notes()
+                .iter()
+                .any(|n| n.contains("reverse buffer unavailable") && n.contains("memory budget")),
+            "over-budget fallback note: {:?}",
+            entry.provider.notes()
+        );
+        assert!(
+            entry.provider.reverse_config().spill_dir.is_none(),
+            "preview never spills"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
