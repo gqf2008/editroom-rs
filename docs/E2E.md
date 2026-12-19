@@ -166,7 +166,7 @@ CARGO_JOBS=2 E2E_OUT_DIR=docs/evidence/p2/wave4-ui/e2e scripts/e2e-wave4.sh
 需要外盘的真实分析资产（模型与测试素材，均不入库；路径可用 `ANALYSIS_MEDIA_DIR` / `CLIP_PYTHON` /
 `CLIP_MODEL_DIR` / `WHISPER_BIN` / `WHISPER_MODEL` 覆盖，来源见
 `docs/evidence/p2/wave3-analysis/REPORT.md`）。脚本用隔离的 `EDITROOM_SETTINGS_PATH` 与隔离的
-`analysis.cacheDir`，在同一个 app 窗口里跑 105 步：
+`analysis.cacheDir`，在同一个 app 窗口里跑 104 步：
 
 | 区间 | 操作 | 断言/产出 |
 | --- | --- | --- |
