@@ -303,8 +303,10 @@ impl AlignedLimiter {
     }
 
     /// Feeds the next interleaved stereo frames; returns the aligned output
-    /// that is complete now. An odd tail sample is not a frame and is
-    /// ignored, as `PeakLimiter::process` does.
+    /// that is complete now. **Callers must push whole frames** (an even
+    /// number of samples): an odd tail sample is not a frame and is dropped,
+    /// as `PeakLimiter::process` does. (Unlike [`crate::LoudnessMeter`],
+    /// which carries a half frame across pushes, this limiter does not.)
     pub fn push(&mut self, samples: &[f32]) -> Vec<f32> {
         let whole = samples.len() / 2 * 2;
         let mut chunk = samples[..whole].to_vec();

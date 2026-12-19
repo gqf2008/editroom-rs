@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use editroom_audio::fade::FadeCurve;
 use editroom_audio::loudness::CEILING_LOSSY_DBTP;
-use editroom_audio::{Equalizer, LoudnessResult, MixTimeline};
+use editroom_audio::{Equalizer, LoudnessResult};
 use serde_json::Value;
 
 use crate::error::{ExportError, Result};
@@ -401,9 +401,26 @@ impl ClipSource {
     /// Decodes clip-local frames `[w_from, w_from + w_frames)` with a
     /// lead-in (unless the window starts the clip) and a lead-out (unless
     /// it ends it), aligned and trimmed to exactly `w_frames` frames.
-    /// Bit-identical to [`ClipSource::decode_whole`] on PCM sources.
-    fn decode_window(&self, w_from: usize, w_frames: usize) -> Result<Vec<f32>> {
-        let pre = if w_from > 0 { WINDOW_ROLL_FRAMES } else { 0 };
+    ///
+    /// Bit-identical to [`ClipSource::decode_whole`] on PCM sources. For a
+    /// source rate `R` whose `48000 / R` is not an integer (44.1 kHz,
+    /// 32 kHz, 22.05 kHz, 88.2 kHz, …) the resampler's output grid only
+    /// lines up with the whole-clip decode when the window's first input
+    /// sample is at a multiple of `R / gcd(48000, R)` input samples from
+    /// the clip's start: `step` is that multiple expressed in output frames
+    /// (`48000 / gcd(48000, R)`: 160 for 44.1 kHz, 1 for 48/96 kHz), and
+    /// the lead-in is lengthened by at most `step - 1` frames so that
+    /// `w_from - pre` is a multiple of `step`. Without it a window opened
+    /// at an arbitrary clip-local frame starts at a sub-sample phase
+    /// offset (up to 0.5 input sample) and every window boundary clicks.
+    fn decode_window(&self, w_from: usize, w_frames: usize, step: usize) -> Result<Vec<f32>> {
+        let step = step.max(1);
+        let pre = if w_from > 0 {
+            WINDOW_ROLL_FRAMES + (w_from - WINDOW_ROLL_FRAMES).rem_euclid(step)
+        } else {
+            0
+        };
+        debug_assert_eq!((w_from - pre) % step, 0, "window start off the source grid");
         let decode_from = w_from - pre;
         let from = Duration::from_secs_f64(self.time_of(decode_from));
         // The last window decodes to the same end the whole-clip decode
@@ -452,8 +469,10 @@ enum DecodeKind {
     /// enhancement runs over the whole clip.
     Whole { pcm: Vec<f32> },
     /// An uncompressed PCM source decoded a window at a time, the window
-    /// cached until the mixer moves past it.
+    /// cached until the mixer moves past it. `step` is the source-grid
+    /// alignment in output frames (see [`ClipSource::decode_window`]).
     Windowed {
+        step: usize,
         cache: Vec<f32>,
         cache_start: usize,
         cache_frames: usize,
@@ -479,15 +498,39 @@ struct ClipDecoder {
     kind: DecodeKind,
 }
 
-/// Whether a source's audio decoder is uncompressed PCM: windowed decodes
-/// of PCM are bit-identical to one whole decode (`tests/streaming_audio.rs`
-/// checks 48 kHz, 44.1 kHz and 8 kHz WAV). Anything else — AAC, MP3, FLAC,
-/// a probe failure — is decoded whole, exactly as before.
-fn is_pcm_source(path: &str) -> bool {
+/// The source sample rate when a source's audio decoder is uncompressed
+/// PCM: windowed decodes of PCM are bit-identical to one whole decode
+/// (`tests/streaming_audio.rs` checks 48 kHz, 44.1 kHz, 8 kHz and
+/// longer-than-a-window clips at non-grid starts). Anything else — AAC,
+/// MP3, FLAC, a probe failure — is `None` and is decoded whole, exactly as
+/// before.
+fn pcm_source_rate(path: &str) -> Option<u32> {
     editroom_media::probe(Path::new(path))
         .ok()
         .and_then(|info| info.audio)
-        .is_some_and(|audio| audio.codec.starts_with("pcm_"))
+        .filter(|audio| audio.codec.starts_with("pcm_"))
+        .map(|audio| audio.sample_rate)
+}
+
+/// The source-sample grid step, in 48 kHz output frames, at which a
+/// windowed decode starts in phase with a continuous decode of a source at
+/// `rate`: `48000 / gcd(48000, rate)` (160 for 44.1 kHz, 3 for 32 kHz, 1
+/// for 48 kHz and 96 kHz).
+fn source_grid_step(rate: u32) -> usize {
+    fn gcd(mut a: u32, mut b: u32) -> u32 {
+        while b != 0 {
+            let t = a % b;
+            a = b;
+            b = t;
+        }
+        a
+    }
+    let g = if rate == 0 {
+        1
+    } else {
+        gcd(48_000, rate).max(1)
+    };
+    (48_000 / g) as usize
 }
 
 impl ClipDecoders {
@@ -502,8 +545,14 @@ impl ClipDecoders {
                     return Err(ExportError::Cancelled);
                 }
                 let source = ClipSource::new(clip);
-                let kind = if source.voice_isolation.is_none() && is_pcm_source(&source.path) {
+                let pcm_rate = if source.voice_isolation.is_none() {
+                    pcm_source_rate(&source.path)
+                } else {
+                    None
+                };
+                let kind = if let Some(rate) = pcm_rate {
                     DecodeKind::Windowed {
+                        step: source_grid_step(rate),
                         cache: Vec::new(),
                         cache_start: 0,
                         cache_frames: 0,
@@ -532,7 +581,11 @@ impl ClipDecoders {
         })
     }
 
-    /// Reads clip-local frames `[from, from + frames)` into `out`.
+    /// Reads clip-local frames `[from, from + frames)` into `out`: a whole
+    /// clip copies, while a windowed clip serves from its cached window and
+    /// decodes as many further windows as the request spans (a speed > 10
+    /// clip asks for more than one window's worth of source per chunk).
+    /// Frames past the clip's end stay silence.
     fn read(&mut self, track: usize, clip: usize, from: usize, out: &mut [f32]) -> Result<()> {
         let want = out.len() / 2;
         out.fill(0.0);
@@ -545,67 +598,69 @@ impl ClipDecoders {
             out[..(need_end - from) * 2].copy_from_slice(&pcm[from * 2..need_end * 2]);
             return Ok(());
         }
-        let (covers, cache_start, cache_frames) = match &self.clips[track][clip].kind {
-            DecodeKind::Windowed {
-                cache_start,
-                cache_frames,
-                ..
-            } => (
-                *cache_frames > 0
-                    && from >= *cache_start
-                    && need_end <= *cache_start + *cache_frames,
-                *cache_start,
-                *cache_frames,
-            ),
-            DecodeKind::Whole { .. } => unreachable!("handled above"),
-        };
-        let (start, count) = if covers {
-            self.tick += 1;
-            if let DecodeKind::Windowed { touch, .. } = &mut self.clips[track][clip].kind {
-                *touch = self.tick;
+        let mut pos = from;
+        while pos < need_end {
+            let (step, cache_start, cache_frames) = match &self.clips[track][clip].kind {
+                DecodeKind::Windowed {
+                    step,
+                    cache_start,
+                    cache_frames,
+                    ..
+                } => (*step, *cache_start, *cache_frames),
+                DecodeKind::Whole { .. } => unreachable!("handled above"),
+            };
+            if cache_frames > 0 && pos >= cache_start && pos < cache_start + cache_frames {
+                // A cache hit: copy the covered part of the request.
+                let copy_to = need_end.min(cache_start + cache_frames);
+                self.tick += 1;
+                let tick = self.tick;
+                if let DecodeKind::Windowed { touch, cache, .. } = &mut self.clips[track][clip].kind
+                {
+                    *touch = tick;
+                    let src = (pos - cache_start) * 2;
+                    let len = (copy_to - pos) * 2;
+                    let dst = (pos - from) * 2;
+                    out[dst..dst + len].copy_from_slice(&cache[src..src + len]);
+                }
+                pos = copy_to;
+                continue;
             }
-            (cache_start, cache_frames)
-        } else {
-            let w_from = from;
+            // A miss: decode the window that starts at `pos` and loop back
+            // to copy from it.
+            let w_from = pos;
             let w_frames = DECODE_WINDOW_FRAMES.min(frames - w_from);
-            let decoded = self.sources[track][clip].decode_window(w_from, w_frames)?;
+            let decoded = self.sources[track][clip].decode_window(w_from, w_frames, step)?;
             self.tick += 1;
+            let tick = self.tick;
             if let DecodeKind::Windowed {
                 cache,
                 cache_start,
                 cache_frames,
                 touch,
+                ..
             } = &mut self.clips[track][clip].kind
             {
                 self.cache_bytes = self.cache_bytes + decoded.capacity() * 4 - cache.capacity() * 4;
                 *cache = decoded;
                 *cache_start = w_from;
                 *cache_frames = w_frames;
-                *touch = self.tick;
+                *touch = tick;
             }
-            self.evict();
-            (w_from, w_frames)
-        };
-        let copy_from = from.max(start);
-        let copy_to = need_end.min(start + count);
-        if copy_to > copy_from
-            && let DecodeKind::Windowed { cache, .. } = &self.clips[track][clip].kind
-        {
-            let src = (copy_from - start) * 2;
-            let len = (copy_to - copy_from) * 2;
-            let dst = (copy_from - from) * 2;
-            out[dst..dst + len].copy_from_slice(&cache[src..src + len]);
+            self.evict(track, clip);
         }
         Ok(())
     }
 
     /// Drops the least recently used window caches while they hold more
     /// than [`MAX_CACHED_PCM_BYTES`].
-    fn evict(&mut self) {
+    fn evict(&mut self, keep_track: usize, keep_clip: usize) {
         while self.cache_bytes > MAX_CACHED_PCM_BYTES {
             let mut oldest: Option<(u64, usize, usize)> = None;
             for (t, track) in self.clips.iter().enumerate() {
                 for (c, clip) in track.iter().enumerate() {
+                    if t == keep_track && c == keep_clip {
+                        continue;
+                    }
                     if let DecodeKind::Windowed {
                         touch,
                         cache_frames,
@@ -663,12 +718,15 @@ struct MixStore {
 }
 
 struct SpillFile {
-    file: std::fs::File,
+    /// `None` once dropped: the file handle is closed before the path is
+    /// removed, because Windows refuses to unlink an open file.
+    file: Option<std::fs::File>,
     path: std::path::PathBuf,
 }
 
 impl Drop for SpillFile {
     fn drop(&mut self) {
+        self.file.take();
         let _ = std::fs::remove_file(&self.path);
     }
 }
@@ -692,8 +750,10 @@ impl MixStore {
     /// system temp dir) once the in-memory part is full.
     fn push(&mut self, samples: &[f32], scratch_dir: Option<&Path>) -> std::io::Result<()> {
         self.frames += samples.len() / 2;
-        if let Some(spill) = self.spill.as_mut() {
-            return write_f32_le(&mut spill.file, samples);
+        if let Some(spill) = self.spill.as_mut()
+            && let Some(file) = spill.file.as_mut()
+        {
+            return write_f32_le(file, samples);
         }
         let new_bytes = (self.memory.len() + samples.len()) * 4;
         if new_bytes <= MIX_MEMORY_CAP_BYTES {
@@ -723,7 +783,10 @@ impl MixStore {
         write_f32_le(&mut file, samples)?;
         self.memory = Vec::new();
         self.memory.shrink_to_fit();
-        self.spill = Some(SpillFile { file, path });
+        self.spill = Some(SpillFile {
+            file: Some(file),
+            path,
+        });
         Ok(())
     }
 
@@ -735,19 +798,16 @@ impl MixStore {
     ) -> Result<()> {
         if let Some(spill) = self.spill.as_mut() {
             use std::io::{Read, Seek, SeekFrom};
-            spill
-                .file
-                .seek(SeekFrom::Start(0))
-                .map_err(ExportError::Io)?;
+            let file = spill.file.as_mut().ok_or_else(|| {
+                ExportError::Io(std::io::Error::other("spill file already closed"))
+            })?;
+            file.seek(SeekFrom::Start(0)).map_err(ExportError::Io)?;
             let mut bytes = vec![0u8; chunk_frames * 2 * 4];
             let mut samples: Vec<f32> = Vec::with_capacity(chunk_frames * 2);
             loop {
                 let mut filled = 0usize;
                 while filled < bytes.len() {
-                    let n = spill
-                        .file
-                        .read(&mut bytes[filled..])
-                        .map_err(ExportError::Io)?;
+                    let n = file.read(&mut bytes[filled..]).map_err(ExportError::Io)?;
                     if n == 0 {
                         break;
                     }
@@ -964,18 +1024,15 @@ pub fn render_audio_to(
             clips,
         });
     }
-    let timeline = MixTimeline {
-        tracks: Vec::new(),
-        master_gain_db: 0.0,
-        limiter_ceiling_db: None,
-    };
-    // Pass 1: mix into the interim store and measure the mix.
+    // Pass 1: mix into the interim store and measure the mix. The master
+    // limiter stays off here: the normalisation stage applies gain and
+    // limiter over the stored mix.
     let mut meter = editroom_audio::LoudnessMeter::new(2, rate)
         .ok_or_else(|| ExportError::Unsupported("loudness meter needs 48 kHz stereo".into()))?;
     let mut store = MixStore::new();
     {
         let mut mixer =
-            editroom_audio::StreamMixer::new(&timeline, timeline_tracks, frames, &mut source);
+            editroom_audio::StreamMixer::new(timeline_tracks, 0.0, None, frames, &mut source);
         loop {
             if cancel.load(Ordering::SeqCst) {
                 return Err(ExportError::Cancelled);
@@ -1087,6 +1144,12 @@ pub fn render_audio_to(
 /// Renders the plan straight into a 32-bit float WAV at `path` (see
 /// [`render_audio_to`]): the file is created with its final header and the
 /// samples stream into it, so a long export never holds the mix in memory.
+///
+/// Contract: `path` is created (overwritten) directly — the header is
+/// written before the first sample, so a failed or cancelled render leaves
+/// a partial file behind. Callers that need atomic replacement (the
+/// editor's export job, the MCP tool, `run::export`) write to a temporary
+/// name and rename it into place (or remove it on failure) themselves.
 pub fn render_audio_wav(
     plan: &AudioRenderPlan,
     cancel: &AtomicBool,
@@ -1106,10 +1169,20 @@ pub fn render_audio_wav(
 /// mixes the tracks, applies the loudness target and/or limiter, and returns
 /// the final interleaved samples with a report of what was measured.
 ///
-/// This is [`render_audio_to`] collected into one buffer; it is the
-/// whole-buffer reference the streaming path is tested against, and callers
-/// that can stream should use [`render_audio_to`] / [`render_audio_wav`]
-/// instead (a 1 h stereo mix is 1.29 GiB).
+/// This is [`render_audio_to`] **collected into one `Vec`**: it runs the
+/// same streaming pipeline (windowed decoding, `StreamMixer`, loudness
+/// replay) and then holds the whole finished mix in memory — a 1 h stereo
+/// mix is 1.29 GiB, and the interim store spills to the **system temp
+/// directory** (`std::env::temp_dir()`) when the mix outgrows
+/// [`MIX_MEMORY_CAP_BYTES`]. It is kept for callers that want the samples
+/// (tests; the desktop shell's own export path); anything writing a file
+/// should use [`render_audio_wav`] / [`render_audio_to`] with the output
+/// folder as `scratch_dir`.
+///
+/// The reference for "the streaming export equals the pre-Wave-4
+/// whole-buffer implementation" lives in `tests/streaming_audio.rs`
+/// (`legacy_render_audio`, copied from the implementation before this
+/// change), which compares it bit for bit against [`render_audio_to`].
 pub fn render_audio(
     plan: &AudioRenderPlan,
     cancel: &AtomicBool,

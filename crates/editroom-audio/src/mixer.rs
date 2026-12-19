@@ -518,6 +518,12 @@ pub trait ClipPcmSource {
     fn read_clip(&mut self, track: usize, clip: usize, from: usize, out: &mut [f32]);
 }
 
+/// The most source frames a streaming mix reads from a clip in one go:
+/// 10 s at 48 kHz (a fast clip's chunk is split into pieces of at most
+/// this source span, so `pcm_scratch` stays one 10 s window whatever the
+/// clip's speed).
+pub const MAX_PCM_READ_FRAMES: usize = 480_000;
+
 /// Frames of a duck target's sound that must be rendered ahead of the
 /// master chunk being mixed: a stretch's end is only known once the merge
 /// gap (0.35 s) after it has been checked, plus one 0.05 s activity step to
@@ -664,10 +670,14 @@ pub struct StreamMixer<'a, S: ClipPcmSource + ?Sized> {
 }
 
 impl<'a, S: ClipPcmSource + ?Sized> StreamMixer<'a, S> {
-    /// Builds a mixer for the first `total_frames` timeline frames.
+    /// Builds a mixer for the first `total_frames` timeline frames, with a
+    /// master gain (dB) and an optional master limiter ceiling (dBTP — the
+    /// export mixes leave the limiter to its own normalisation stage and
+    /// pass `None`).
     pub fn new(
-        timeline: &MixTimeline,
         stream_tracks: Vec<StreamTrack>,
+        master_gain_db: f64,
+        limiter_ceiling_db: Option<f64>,
         total_frames: usize,
         source: &'a mut S,
     ) -> StreamMixer<'a, S> {
@@ -738,13 +748,11 @@ impl<'a, S: ClipPcmSource + ?Sized> StreamMixer<'a, S> {
             source,
             total_frames,
             produced: 0,
-            master_gain_db: timeline.master_gain_db,
+            master_gain_db,
             audible,
             needed,
             tracks,
-            master_limiter: timeline
-                .limiter_ceiling_db
-                .map(crate::limiter::AlignedLimiter::new),
+            master_limiter: limiter_ceiling_db.map(crate::limiter::AlignedLimiter::new),
             pcm_scratch: Vec::new(),
         }
     }
@@ -906,26 +914,44 @@ impl<'a, S: ClipPcmSource + ?Sized> StreamMixer<'a, S> {
                 continue;
             }
             let speed = params.speed();
-            // Clip-local source frames this timeline range reads: the
-            // interpolation needs one frame past the last one.
-            let lo = ((first - start_frame) as f64 * speed).floor();
-            let hi = ((last - start_frame) as f64 * speed).ceil() + 1.0;
             let clip_frames = self.source.clip_frames(index, clip_index);
-            let pcm_base = (lo.max(0.0) as i64).min(clip_frames as i64) as usize;
-            let pcm_end = (hi.max(0.0) as i64).min(clip_frames as i64) as usize;
-            let pcm_frames = pcm_end.saturating_sub(pcm_base);
-            self.pcm_scratch.resize(pcm_frames * CHANNELS, 0.0);
-            if pcm_frames > 0 {
-                self.source.read_clip(
-                    index,
-                    clip_index,
+            // A fast clip reads `speed` source frames per timeline frame; a
+            // single chunk at speed 1000 would ask for 48M frames (384 MB)
+            // in one `read_clip`. Render the range in pieces whose source
+            // span stays under `MAX_PCM_READ_FRAMES` so the scratch buffer
+            // (and each read) is bounded, whatever the speed.
+            let piece_frames = ((MAX_PCM_READ_FRAMES as f64 / speed).floor() as usize).max(1);
+            let mut piece_first = first as usize;
+            let last = last as usize;
+            while piece_first < last {
+                let piece_last = (piece_first + piece_frames).min(last);
+                // Clip-local source frames this piece reads: the
+                // interpolation needs one frame past the last one.
+                let lo = ((piece_first as i64 - start_frame) as f64 * speed).floor();
+                let hi = ((piece_last as i64 - start_frame) as f64 * speed).ceil() + 1.0;
+                let pcm_base = (lo.max(0.0) as i64).min(clip_frames as i64) as usize;
+                let pcm_end = (hi.max(0.0) as i64).min(clip_frames as i64) as usize;
+                let pcm_frames = pcm_end.saturating_sub(pcm_base);
+                self.pcm_scratch.resize(pcm_frames * CHANNELS, 0.0);
+                if pcm_frames > 0 {
+                    self.source.read_clip(
+                        index,
+                        clip_index,
+                        pcm_base,
+                        &mut self.pcm_scratch[..pcm_frames * CHANNELS],
+                    );
+                }
+                let out =
+                    &mut chunk[(piece_first - from) * CHANNELS..(piece_last - from) * CHANNELS];
+                render_clip_range(
+                    &params,
+                    &self.pcm_scratch,
                     pcm_base,
-                    &mut self.pcm_scratch[..pcm_frames * CHANNELS],
+                    piece_first..piece_last,
+                    out,
                 );
+                piece_first = piece_last;
             }
-            let (first, last) = (first as usize, last as usize);
-            let out = &mut chunk[(first - from) * CHANNELS..(last - from) * CHANNELS];
-            render_clip_range(&params, &self.pcm_scratch, pcm_base, first..last, out);
         }
         if let Some(activity) = track.activity.as_mut() {
             activity.push(&chunk);
@@ -1414,7 +1440,13 @@ mod tests {
                 max_read: 0,
             };
             let tracks = stream_tracks(&timeline);
-            let mut mixer = StreamMixer::new(&timeline, tracks, frames, &mut source);
+            let mut mixer = StreamMixer::new(
+                tracks,
+                timeline.master_gain_db,
+                timeline.limiter_ceiling_db,
+                frames,
+                &mut source,
+            );
             let mut out = Vec::with_capacity(frames * 2);
             loop {
                 let piece = mixer.next_chunk(chunk);
@@ -1494,7 +1526,13 @@ mod tests {
                 max_read: 0,
             };
             let tracks = stream_tracks(&timeline);
-            let mut mixer = StreamMixer::new(&timeline, tracks, frames, &mut source);
+            let mut mixer = StreamMixer::new(
+                tracks,
+                timeline.master_gain_db,
+                timeline.limiter_ceiling_db,
+                frames,
+                &mut source,
+            );
             let mut out = Vec::new();
             loop {
                 let piece = mixer.next_chunk(chunk);
@@ -1525,7 +1563,13 @@ mod tests {
                     max_read: 0,
                 };
                 let tracks = stream_tracks(&timeline);
-                let mut mixer = StreamMixer::new(&timeline, tracks, frames, &mut source);
+                let mut mixer = StreamMixer::new(
+                    tracks,
+                    timeline.master_gain_db,
+                    timeline.limiter_ceiling_db,
+                    frames,
+                    &mut source,
+                );
                 let mut out = Vec::new();
                 loop {
                     let piece = mixer.next_chunk(chunk);
@@ -1548,6 +1592,75 @@ mod tests {
                     diff.map(|i| whole[i])
                 );
             }
+        }
+    }
+
+    #[test]
+    fn streaming_mix_matches_with_a_high_speed_clip() {
+        // A clip at speed 16.0: one 48 kHz chunk reads 16 x 48000 = 768000
+        // source frames (more than one 10 s read piece of the streaming
+        // mixer), so the piece splitting and the interpolation across
+        // pieces must give exactly the whole-buffer result.
+        let source = sine_pcm(220.0, 0.5, 16.0);
+        let mut fast = MixClip::new(0.05, 0.95, source);
+        fast.speed = 16.0;
+        fast.gain_db = -1.0;
+        fast.fade_in = 0.02;
+        fast.fade_out = 0.03;
+        let mut tail = MixClip::new(0.3, 0.7, sine_pcm(330.0, 0.3, 0.7));
+        tail.gain_db = 2.0;
+        let timeline = MixTimeline {
+            tracks: vec![
+                MixTrack {
+                    clips: vec![fast],
+                    ..MixTrack::default()
+                },
+                MixTrack {
+                    clips: vec![tail],
+                    ..MixTrack::default()
+                },
+            ],
+            master_gain_db: -0.5,
+            limiter_ceiling_db: None,
+        };
+        let frames = 48_000usize;
+        let whole = mix_frames(&timeline, frames);
+        for chunk in [48000usize, 2401, 977, 33333] {
+            let mut source = PcmMap {
+                clips: timeline
+                    .tracks
+                    .iter()
+                    .map(|t| t.clips.iter().map(|c| c.pcm.clone()).collect())
+                    .collect(),
+                read_calls: 0,
+                max_read: 0,
+            };
+            let tracks = stream_tracks(&timeline);
+            let mut mixer = StreamMixer::new(
+                tracks,
+                timeline.master_gain_db,
+                timeline.limiter_ceiling_db,
+                frames,
+                &mut source,
+            );
+            let mut out = Vec::new();
+            loop {
+                let piece = mixer.next_chunk(chunk);
+                if piece.is_empty() {
+                    break;
+                }
+                out.extend_from_slice(&piece);
+            }
+            out.extend_from_slice(&mixer.finish());
+            assert_eq!(out.len(), whole.len(), "chunk {chunk}");
+            assert_eq!(out, whole, "chunk {chunk}");
+            // The mixer asks for at most MAX_PCM_READ_FRAMES of source at a
+            // time (plus the interpolation neighbour), whatever the speed.
+            assert!(
+                source.max_read <= MAX_PCM_READ_FRAMES + 2,
+                "chunk {chunk}: read {} source frames at once (cap {MAX_PCM_READ_FRAMES})",
+                source.max_read
+            );
         }
     }
 
