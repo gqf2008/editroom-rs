@@ -83,6 +83,13 @@ pub struct Args {
     pub capture_dir: Option<PathBuf>,
     /// `--stats`: print Playback::stats() counters to stderr on exit.
     pub stats: bool,
+    /// `--export-vertical` (the original's flag, ExportSheet.swift:366): the
+    /// export sheet opens on the vertical 9:16 shape with its crop centred at
+    /// (0.3, 0.5).
+    pub export_vertical: bool,
+    /// `--export-reframe X,Y` (extension): the crop centre the export sheet
+    /// opens with, 0…1 across and down.
+    pub export_reframe: Option<(f64, f64)>,
 }
 
 /// Which backend the window runs.
@@ -119,6 +126,8 @@ impl Args {
             || self.trim.is_some()
             || self.save.is_some()
             || self.export.is_some()
+            || self.export_vertical
+            || self.export_reframe.is_some()
     }
 
     /// Whether this invocation runs without a window (`--export`).
@@ -250,6 +259,13 @@ where
                 parsed.capture_dir = Some(PathBuf::from(next_value(&mut argv, "--capture-dir")?));
             }
             "--stats" => parsed.stats = true,
+            "--export-vertical" => parsed.export_vertical = true,
+            "--export-reframe" => {
+                let spec = next_value(&mut argv, "--export-reframe")?
+                    .to_string_lossy()
+                    .into_owned();
+                parsed.export_reframe = Some(parse_reframe(&spec)?);
+            }
             other => return Err(format!("unknown argument: {other:?}")),
         }
     }
@@ -276,6 +292,26 @@ where
         );
     }
     Ok(parsed)
+}
+
+/// Parses `--export-reframe X,Y` (two crop-centre fractions in 0…1).
+fn parse_reframe(spec: &str) -> Result<(f64, f64), String> {
+    let (x, y) = spec
+        .split_once(',')
+        .ok_or_else(|| format!("--export-reframe expects X,Y, got {spec:?}"))?;
+    let parse = |text: &str, axis: &str| -> Result<f64, String> {
+        let number: f64 = text
+            .trim()
+            .parse()
+            .map_err(|_| format!("--export-reframe {axis} is not a number: {spec:?}"))?;
+        if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+            return Err(format!(
+                "--export-reframe {axis} must be within 0..=1, got {number}"
+            ));
+        }
+        Ok(number)
+    };
+    Ok((parse(x, "X")?, parse(y, "Y")?))
 }
 
 fn parse_trim(spec: &str) -> Result<TrimSpec, String> {
@@ -657,5 +693,18 @@ mod tests {
         assert!(parse_args_from(args(&["--select", "x"])).is_err());
         // --export is headless and cannot be paired with --capture.
         assert!(parse_args_from(args(&["--export", "a.mp4", "--capture", "b.png"])).is_err());
+        // --export-vertical is the original's export-sheet flag; --export-reframe
+        // takes an X,Y centre within 0..=1 (the demo shell refuses both).
+        let vertical = parse_args_from(args(&["--open", "p.room", "--export-vertical"]))
+            .expect("--export-vertical");
+        assert!(vertical.export_vertical);
+        assert_eq!(vertical.export_reframe, None);
+        let centred = parse_args_from(args(&["--open", "p.room", "--export-reframe", "0.3,0.5"]))
+            .expect("--export-reframe");
+        assert_eq!(centred.export_reframe, Some((0.3, 0.5)));
+        assert!(parse_args_from(args(&["--export-reframe", "0.3"])).is_err());
+        assert!(parse_args_from(args(&["--export-reframe", "1.5,0.5"])).is_err());
+        assert!(parse_args_from(args(&["--export-reframe", "x,0.5"])).is_err());
+        assert!(parse_args_from(args(&["--demo", "--export-vertical"])).is_err());
     }
 }

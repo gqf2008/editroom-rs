@@ -39,6 +39,9 @@ pub struct ExportUiOptions {
     pub true_peak: Option<f64>,
     pub range_only: bool,
     pub include_audio: bool,
+    /// Crop window centre 0…1 (the original `settings.reframe`): which part
+    /// of the picture the export keeps when the output crops the sequence.
+    pub reframe: (f64, f64),
 }
 
 impl Default for ExportUiOptions {
@@ -54,6 +57,7 @@ impl Default for ExportUiOptions {
             true_peak: None,
             range_only: false,
             include_audio: true,
+            reframe: (0.5, 0.5),
         }
     }
 }
@@ -75,6 +79,15 @@ impl ExportUiOptions {
         [None, Some(-14.0), Some(-16.0), Some(-23.0)][self.loudness.min(3)]
     }
 
+    /// Picks a shape and recentres the crop (the original ExportSheet resets
+    /// `settings.reframe` to (0.5, 0.5) whenever the shape changes).
+    pub fn select_shape(&mut self, shape: usize) {
+        if self.shape != shape {
+            self.reframe = (0.5, 0.5);
+        }
+        self.shape = shape;
+    }
+
     pub fn to_request(
         &self,
         output: std::path::PathBuf,
@@ -92,9 +105,121 @@ impl ExportUiOptions {
             true_peak: self.true_peak,
             range_only: self.range_only,
             include_audio: self.include_audio,
+            reframe: self.reframe,
         }
     }
 }
+
+/// The export preview's layout for a reframe crop: where the picture sits
+/// inside the preview box and which window of it the export keeps, in box
+/// pixels — a port of the original ExportSheet's `geometry(_ crop: in:)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReframeGeometry {
+    /// The picture fitted inside the box: (x, y, width, height).
+    pub picture: (f32, f32, f32, f32),
+    /// The crop window the export keeps: (x, y, width, height).
+    pub window: (f32, f32, f32, f32),
+    /// The window's centre after clamping, 0…1 of the picture.
+    pub center: (f64, f64),
+}
+
+/// Lays out the project picture in the preview box and the crop window the
+/// export keeps around `center` (clamped so the window stays inside the
+/// picture — the same clamp `editroom_render::cover_canvas` applies).
+pub fn reframe_geometry(
+    project_aspect: f64,
+    crop_aspect: f64,
+    box_w: f32,
+    box_h: f32,
+    center: (f64, f64),
+) -> ReframeGeometry {
+    let box_w = f64::from(box_w.max(1.0));
+    let box_h = f64::from(box_h.max(1.0));
+    let pa = if project_aspect.is_finite() && project_aspect > 0.0 {
+        project_aspect
+    } else {
+        16.0 / 9.0
+    };
+    let oa = if crop_aspect.is_finite() && crop_aspect > 0.0 {
+        crop_aspect
+    } else {
+        pa
+    };
+    let pw = box_w.min(box_h * pa);
+    let ph = pw / pa;
+    let (px, py) = ((box_w - pw) / 2.0, (box_h - ph) / 2.0);
+    let (ww, wh) = if oa < pa {
+        (ph * oa, ph)
+    } else {
+        (pw, pw / oa)
+    };
+    let half_x = (ww / 2.0 / pw).clamp(0.0, 0.5);
+    let half_y = (wh / 2.0 / ph).clamp(0.0, 0.5);
+    let cx = if center.0.is_finite() { center.0 } else { 0.5 };
+    let cy = if center.1.is_finite() { center.1 } else { 0.5 };
+    let cx = cx.clamp(half_x, 1.0 - half_x);
+    let cy = cy.clamp(half_y, 1.0 - half_y);
+    ReframeGeometry {
+        picture: (px as f32, py as f32, pw as f32, ph as f32),
+        window: (
+            (px + cx * pw - ww / 2.0) as f32,
+            (py + cy * ph - wh / 2.0) as f32,
+            ww as f32,
+            wh as f32,
+        ),
+        center: (cx, cy),
+    }
+}
+
+/// The centre range a crop window of `crop_aspect` may take inside a
+/// `project_aspect` picture: `(min_x, max_x, min_y, max_y)` — half the window
+/// as a fraction of the picture, so the window's edge can reach the
+/// picture's edge but not pass it (the same clamp the drag and cover canvas
+/// apply).
+pub fn reframe_limits(
+    project_aspect: f64,
+    crop_aspect: f64,
+    box_w: f32,
+    box_h: f32,
+) -> (f64, f64, f64, f64) {
+    let g = reframe_geometry(project_aspect, crop_aspect, box_w, box_h, (0.5, 0.5));
+    let pw = f64::from(g.picture.2).max(1.0);
+    let ph = f64::from(g.picture.3).max(1.0);
+    let hx = (f64::from(g.window.2) / 2.0 / pw).clamp(0.0, 0.5);
+    let hy = (f64::from(g.window.3) / 2.0 / ph).clamp(0.0, 0.5);
+    (hx, 1.0 - hx, hy, 1.0 - hy)
+}
+
+/// The crop centre after dragging the crop window `(dx, dy)` box pixels from
+/// `start` (the original `DragGesture`: translation over the picture's size,
+/// clamped so the window stays inside the picture).
+pub fn drag_reframe_center(
+    project_aspect: f64,
+    crop_aspect: f64,
+    box_w: f32,
+    box_h: f32,
+    start: (f64, f64),
+    dx: f64,
+    dy: f64,
+) -> (f64, f64) {
+    let g = reframe_geometry(project_aspect, crop_aspect, box_w, box_h, start);
+    let pw = f64::from(g.picture.2).max(1.0);
+    let ph = f64::from(g.picture.3).max(1.0);
+    let half_x = (f64::from(g.window.2) / 2.0 / pw).clamp(0.0, 0.5);
+    let half_y = (f64::from(g.window.3) / 2.0 / ph).clamp(0.0, 0.5);
+    let sx = if start.0.is_finite() { start.0 } else { 0.5 };
+    let sy = if start.1.is_finite() { start.1 } else { 0.5 };
+    (
+        (sx + dx / pw).clamp(half_x, 1.0 - half_x),
+        (sy + dy / ph).clamp(half_y, 1.0 - half_y),
+    )
+}
+
+/// The export preview box's size in points (the original preview is 388 pt
+/// wide at 16:9; the card sits beside the option column at the 1080 pt
+/// minimum window width).
+pub const EXPORT_PREVIEW_W: f32 = 360.0;
+pub const EXPORT_PREVIEW_H: f32 = 202.5;
 
 /// A move drag's preview: the clips being moved and the delta so far.
 #[derive(Clone, Debug, PartialEq)]
@@ -245,6 +370,15 @@ pub struct UiState {
     /// The Settings list's (viewport height, content height) recorded by the
     /// last paint, so scrolling clamps to the real list height.
     pub settings_metrics: Arc<Mutex<(f32, f32)>>,
+    /// The export sheet's crop preview box, as laid out by the last paint
+    /// (window coordinates), so crop drags map pointer positions to the box.
+    pub reframe_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// `--export-vertical` (the original CLI flag): the export sheet opens on
+    /// the vertical shape with the crop centred at (0.3, 0.5).
+    pub export_vertical: bool,
+    /// `--export-reframe X,Y` (extension): the crop centre the export sheet
+    /// opens with.
+    pub export_reframe: Option<(f64, f64)>,
 }
 
 impl UiState {
@@ -297,6 +431,9 @@ impl UiState {
             inspector_scroll: 0.0,
             settings_scroll: 0.0,
             settings_metrics: Arc::new(Mutex::new((0.0, 0.0))),
+            reframe_bounds: Arc::new(Mutex::new(None)),
+            export_vertical: false,
+            export_reframe: None,
         }
     }
 
@@ -384,6 +521,111 @@ mod tests {
         o.loudness = 99;
         assert_eq!(o.container_key(), "webm");
         assert_eq!(o.loudness_value(), Some(-23.0));
+    }
+
+    #[test]
+    fn export_options_carry_the_crop_centre_and_reset_it_on_shape_change() {
+        let mut o = ExportUiOptions::default();
+        assert_eq!(o.reframe, (0.5, 0.5));
+        assert_eq!(
+            o.to_request(std::path::PathBuf::from("out.mp4"), false)
+                .reframe,
+            (0.5, 0.5)
+        );
+        o.reframe = (0.3, 0.6);
+        assert_eq!(
+            o.to_request(std::path::PathBuf::from("out.mp4"), false)
+                .reframe,
+            (0.3, 0.6)
+        );
+        // Selecting the same shape keeps the centre; another resets it.
+        o.select_shape(0);
+        assert_eq!(o.reframe, (0.3, 0.6));
+        o.select_shape(1);
+        assert_eq!(o.shape, 1);
+        assert_eq!(o.reframe, (0.5, 0.5));
+        // The request's output size / crop predicate match the export math.
+        let req = o.to_request(std::path::PathBuf::from("out.mp4"), false);
+        assert_eq!(req.output_size(1920, 1080), (1080, 1920));
+        assert!(req.crops(1920, 1080));
+        let mut original = req.clone();
+        original.shape = "original".into();
+        assert_eq!(original.output_size(1920, 1080), (1920, 1080));
+        assert!(!original.crops(1920, 1080));
+        original.height = Some(720);
+        assert_eq!(original.output_size(1920, 1080), (1280, 720));
+        assert!(!original.crops(1920, 1080));
+        original.shape = "square".into();
+        original.height = Some(1080);
+        assert_eq!(original.output_size(1920, 1080), (1080, 1080));
+        assert!(original.crops(1920, 1080));
+    }
+
+    #[test]
+    fn reframe_geometry_matches_the_original_export_sheet() {
+        // 16:9 picture in a 360x202.5 box fills it; a 9:16 crop window is
+        // full height, 202.5 * 9/16 wide, centred at x = 0.5.
+        let g = reframe_geometry(16.0 / 9.0, 9.0 / 16.0, 360.0, 202.5, (0.5, 0.5));
+        assert!((g.picture.0).abs() < 1e-4 && (g.picture.1).abs() < 1e-4);
+        assert!((g.picture.2 - 360.0).abs() < 1e-3 && (g.picture.3 - 202.5).abs() < 1e-3);
+        let ww = 202.5 * 9.0 / 16.0;
+        assert!((g.window.2 as f64 - ww).abs() < 1e-3, "{:?}", g.window);
+        assert!((g.window.3 - 202.5).abs() < 1e-4);
+        assert!((g.window.0 as f64 - (360.0 - ww) / 2.0).abs() < 1e-3);
+        assert!((g.window.1).abs() < 1e-4);
+        // The centre clamps so the window stays inside the picture: x=0 puts
+        // the window at the left edge, x=1 at the right edge.
+        let left = reframe_geometry(16.0 / 9.0, 9.0 / 16.0, 360.0, 202.5, (0.0, 0.5));
+        assert!(left.window.0.abs() < 1e-4);
+        assert!((left.center.0 - ww / 2.0 / 360.0).abs() < 1e-6);
+        let right = reframe_geometry(16.0 / 9.0, 9.0 / 16.0, 360.0, 202.5, (1.0, 0.5));
+        assert!((right.window.0 + right.window.2 - 360.0).abs() < 1e-3);
+        // A square crop on a 16:9 picture: full height, square.
+        let sq = reframe_geometry(16.0 / 9.0, 1.0, 360.0, 202.5, (0.5, 0.5));
+        assert!((sq.window.2 - sq.window.3).abs() < 1e-3);
+        // A 9:16 picture in the box is letterboxed left/right (not height-fit):
+        // picture w = 202.5 * 9/16, centred; square window spans its width.
+        let tall = reframe_geometry(9.0 / 16.0, 1.0, 360.0, 202.5, (0.5, 0.5));
+        let pw = 202.5 * 9.0 / 16.0;
+        assert!((f64::from(tall.picture.2) - pw).abs() < 1e-3);
+        assert!((f64::from(tall.picture.0) - (360.0 - pw) / 2.0).abs() < 1e-3);
+        assert!((f64::from(tall.window.2) - pw).abs() < 1e-3);
+        assert!((f64::from(tall.window.3) - pw).abs() < 1e-3);
+        // Degenerate inputs never produce NaN.
+        let bad = reframe_geometry(f64::NAN, 0.0, 0.0, 0.0, (f64::NAN, f64::INFINITY));
+        for v in [bad.picture.0, bad.picture.2, bad.window.0, bad.window.2] {
+            assert!(v.is_finite(), "{v}");
+        }
+    }
+
+    #[test]
+    fn dragging_the_crop_window_moves_and_clamps_the_centre() {
+        let pa = 16.0 / 9.0;
+        let oa = 9.0 / 16.0;
+        // Drag right by 10 % of the picture width: centre moves from 0.5 to 0.6.
+        let moved = drag_reframe_center(pa, oa, 360.0, 202.5, (0.5, 0.5), 36.0, 0.0);
+        assert!((moved.0 - 0.6).abs() < 1e-5, "{moved:?}");
+        assert!((moved.1 - 0.5).abs() < 1e-5);
+        // A huge drag clamps so the crop window's edge sits on the picture edge.
+        let clamped = drag_reframe_center(pa, oa, 360.0, 202.5, (0.5, 0.5), 1000.0, 1000.0);
+        let ww = 202.5 * 9.0 / 16.0 / 360.0;
+        assert!((clamped.0 - (1.0 - ww / 2.0)).abs() < 1e-5, "{clamped:?}");
+        assert!(
+            (clamped.1 - 0.5).abs() < 1e-5,
+            "a 9:16 crop fills the height"
+        );
+        // Vertical drag on a square crop: the window is full height, so no
+        // vertical movement is possible.
+        let sq = drag_reframe_center(pa, 1.0, 360.0, 202.5, (0.5, 0.5), 0.0, 100.0);
+        assert!((sq.0 - 0.5).abs() < 1e-5);
+        assert!((sq.1 - 0.5).abs() < 1e-5);
+        // Starting from an unclamped centre: the drag moves relative to it.
+        let from_edge = drag_reframe_center(pa, oa, 360.0, 202.5, (0.0, 0.5), 36.0, 0.0);
+        let half = 202.5 * 9.0 / 16.0 / 2.0 / 360.0;
+        assert!(
+            (from_edge.0 - (0.1_f64).max(half)).abs() < 1e-5,
+            "{from_edge:?}"
+        );
     }
 
     #[test]

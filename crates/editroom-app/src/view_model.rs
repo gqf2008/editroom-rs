@@ -502,6 +502,10 @@ pub struct WorkspaceView {
     /// True when the snapshot is an editable `Editor` session.
     pub editable: bool,
     pub empty: bool,
+    /// The sequence's pixel size (the export sheet's crop preview fits the
+    /// picture by this aspect and derives the output size from it).
+    pub project_width: u32,
+    pub project_height: u32,
     /// True once the background decodes have landed and the viewer frame
     /// for the current playhead is in place (capture waits for it).
     pub ready: bool,

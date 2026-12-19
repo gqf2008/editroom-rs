@@ -27,6 +27,7 @@ use editroom_editor::interaction::{
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
 use crate::backend::BackendHandle;
 use crate::confirm::{PendingAction, SaveAsFlow, TabBinding, resume_after_save};
+use crate::state;
 use crate::state::{
     DialogKind, DialogState, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
 };
@@ -138,6 +139,15 @@ enum DragState {
     Wheel {
         kind: WheelKind,
         bounds: Bounds<Pixels>,
+    },
+    /// Dragging the export sheet's crop window: the centre at drag start, the
+    /// pointer position (box coordinates) where the drag began, and the two
+    /// aspects the crop geometry needs.
+    Reframe {
+        start: (f64, f64),
+        origin: (f32, f32),
+        project_aspect: f64,
+        crop_aspect: f64,
     },
 }
 
@@ -728,13 +738,41 @@ impl Workspace {
     }
 
     fn cycle_export_option(&mut self, field: u8, delta: i32) {
+        if field == 5 || field == 6 {
+            // Crop-centre steppers: 0.05 a step, clamped so the crop window
+            // stays inside the picture (the same limits the drag uses).
+            let snapshot = self.backend.snapshot();
+            let probe = self.ui.export_opts.to_request(PathBuf::new(), false);
+            let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
+            let (pa, oa) = (
+                snapshot.project_width as f64 / snapshot.project_height.max(1) as f64,
+                out_w as f64 / out_h.max(1) as f64,
+            );
+            let geometry = state::reframe_geometry(
+                pa,
+                oa,
+                state::EXPORT_PREVIEW_W,
+                state::EXPORT_PREVIEW_H,
+                self.ui.export_opts.reframe,
+            );
+            let limits =
+                state::reframe_limits(pa, oa, state::EXPORT_PREVIEW_W, state::EXPORT_PREVIEW_H);
+            let step = f64::from(delta) * 0.05;
+            let center = &mut self.ui.export_opts.reframe;
+            if field == 5 {
+                center.0 = (geometry.center.0 + step).clamp(limits.0, limits.1);
+            } else {
+                center.1 = (geometry.center.1 + step).clamp(limits.2, limits.3);
+            }
+            return;
+        }
         let opts = &mut self.ui.export_opts;
         let cycle = |value: usize, len: usize, delta: i32| -> usize {
             ((value as i32 + delta).rem_euclid(len as i32)) as usize
         };
         match field {
             0 => opts.container = cycle(opts.container, 4, delta),
-            1 => opts.shape = cycle(opts.shape, 4, delta),
+            1 => opts.select_shape(cycle(opts.shape, 4, delta)),
             2 => {
                 const HEIGHTS: [Option<u32>; 6] = [
                     None,
@@ -1041,6 +1079,27 @@ impl Workspace {
                 .with(|backend| backend.default_export_path())
                 .unwrap_or_else(|| cli::default_export_path(None, "Untitled"));
             self.ui.export_path = path.display().to_string();
+        }
+        // `--export-vertical` is the original's flag: the sheet opens on the
+        // vertical shape with its crop centred at (0.3, 0.5)
+        // (ExportSheet.swift:366). `--export-reframe X,Y` (our extension) then
+        // names the centre explicitly.
+        if self.ui.export_vertical {
+            self.ui.export_opts.select_shape(1);
+            self.ui.export_opts.reframe = (0.3, 0.5);
+        }
+        if let Some((x, y)) = self.ui.export_reframe {
+            let x = if x.is_finite() {
+                x.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            let y = if y.is_finite() {
+                y.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            self.ui.export_opts.reframe = (x, y);
         }
         self.ui.text_focus = TextFocus::ExportPath;
     }
@@ -1593,6 +1652,12 @@ impl Workspace {
                 self.ui.wheel_draft = Some((kind.key().to_string(), wx, wy));
                 cx.notify();
             }
+            DragState::Reframe { .. } => {
+                let moved = self.reframe_move_core(px_x, px_y);
+                if moved {
+                    cx.notify();
+                }
+            }
             _ => {}
         }
     }
@@ -1619,10 +1684,110 @@ impl Workspace {
                 });
                 cx.notify();
             }
+            // A crop drag ends wherever the button is released; the centre is
+            // already updated from the last move.
+            DragState::Reframe { .. } => {
+                cx.notify();
+            }
             other => {
                 self.drag = other;
             }
         }
+    }
+
+    // ---- export sheet crop drag ------------------------------------------
+
+    /// The export sheet's crop preview as laid out by the last paint: the
+    /// box bounds, the crop geometry and the two aspects, or `None` when the
+    /// preview is not laid out or the output does not crop.
+    fn reframe_layout(&self) -> Option<(Bounds<Pixels>, state::ReframeGeometry, (f64, f64))> {
+        let bounds = (*self.ui.reframe_bounds.lock().ok()?)?;
+        let snapshot = self.backend.snapshot();
+        let probe = self.ui.export_opts.to_request(PathBuf::new(), false);
+        let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
+        if !probe.crops(snapshot.project_width, snapshot.project_height) {
+            return None;
+        }
+        let pa = snapshot.project_width as f64 / snapshot.project_height.max(1) as f64;
+        let oa = out_w as f64 / out_h.max(1) as f64;
+        let geometry = state::reframe_geometry(
+            pa,
+            oa,
+            state::EXPORT_PREVIEW_W,
+            state::EXPORT_PREVIEW_H,
+            self.ui.export_opts.reframe,
+        );
+        Some((bounds, geometry, (pa, oa)))
+    }
+
+    /// Mouse-down on the export sheet's crop window (the bright frame): a
+    /// drag starts only inside the window, as in the original (the drag
+    /// gesture sits on the frame, not the whole preview).
+    pub(crate) fn on_reframe_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if event.button != MouseButton::Left {
+            return;
+        }
+        if self.reframe_down_core(f32::from(event.position.x), f32::from(event.position.y)) {
+            cx.notify();
+        }
+    }
+
+    /// Begins a crop drag at window coordinates `(x, y)`; true when the
+    /// pointer is inside the crop window.
+    pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool {
+        let Some((bounds, geometry, (pa, oa))) = self.reframe_layout() else {
+            return false;
+        };
+        let bx = x - f32::from(bounds.origin.x);
+        let by = y - f32::from(bounds.origin.y);
+        let (wx, wy, ww, wh) = geometry.window;
+        if bx < wx || by < wy || bx > wx + ww || by > wy + wh {
+            return false;
+        }
+        self.drag = DragState::Reframe {
+            start: self.ui.export_opts.reframe,
+            origin: (bx, by),
+            project_aspect: pa,
+            crop_aspect: oa,
+        };
+        true
+    }
+
+    /// Updates the crop centre for a pointer at window coordinates `(x, y)`
+    /// while a crop drag is active (the original's `DragGesture` handler).
+    pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool {
+        let (start, origin, project_aspect, crop_aspect) = match self.drag {
+            DragState::Reframe {
+                start,
+                origin,
+                project_aspect,
+                crop_aspect,
+            } => (start, origin, project_aspect, crop_aspect),
+            _ => return false,
+        };
+        let bounds = {
+            let guard = self
+                .ui
+                .reframe_bounds
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let Some(bounds) = *guard else {
+                return false;
+            };
+            bounds
+        };
+        let dx = f64::from(x - f32::from(bounds.origin.x)) - f64::from(origin.0);
+        let dy = f64::from(y - f32::from(bounds.origin.y)) - f64::from(origin.1);
+        self.ui.export_opts.reframe = state::drag_reframe_center(
+            project_aspect,
+            crop_aspect,
+            state::EXPORT_PREVIEW_W,
+            state::EXPORT_PREVIEW_H,
+            start,
+            dx,
+            dy,
+        );
+        true
     }
 
     // ---- timeline mouse --------------------------------------------------
@@ -1820,7 +1985,7 @@ impl Workspace {
                 *preview = step.to;
                 self.ui.trim_preview = Some(step.to);
             }
-            DragState::Marquee { .. } | DragState::Scrub => {}
+            DragState::Marquee { .. } | DragState::Scrub | DragState::Reframe { .. } => {}
             DragState::Move {
                 clips,
                 origin_time,
@@ -2870,8 +3035,11 @@ fn confirm_overlay(
 }
 
 /// The export sheet: output path, the Wave-1 options (container, quality,
-/// shape/size, loudness target, true peak, in/out range, audio), Start /
-/// Cancel, progress bar, and the result of the last export.
+/// shape/size, loudness target, true peak, in/out range, audio), the crop
+/// preview (the project frame with the crop window the export keeps, the
+/// original ExportSheet's `reframeOverlay` — drag the bright window to
+/// choose what to keep), Start / Cancel, progress bar, and the result of the
+/// last export.
 fn export_overlay(
     snapshot: &WorkspaceView,
     ui: &UiState,
@@ -2906,22 +3074,50 @@ fn export_overlay(
         Some(v) => format!("{v:.1} dBTP"),
     };
     let has_range = snapshot.transport.duration > 0.0;
-    let mut card = div()
-        .w(px(560.0))
-        .p(px(18.0))
-        .rounded(px(12.0))
-        .bg(rgb(theme::DARK.panel))
-        .border_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+    // The output shape the crop preview draws: the same math the export runs.
+    let probe = o.to_request(PathBuf::new(), false);
+    let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
+    let crops = probe.crops(snapshot.project_width, snapshot.project_height);
+    let project_aspect = snapshot.project_width as f64 / snapshot.project_height.max(1) as f64;
+    let crop_aspect = out_w as f64 / out_h.max(1) as f64;
+    let geometry = state::reframe_geometry(
+        project_aspect,
+        crop_aspect,
+        state::EXPORT_PREVIEW_W,
+        state::EXPORT_PREVIEW_H,
+        o.reframe,
+    );
+    let crop_x_label = format!("{:.2}", geometry.center.0);
+    let crop_y_label = format!("{:.2}", geometry.center.1);
+    let preview = export_crop_preview(snapshot, ui, geometry, crops, cx);
+    let summary = if crops {
+        format!(
+            "Output {out_w}×{out_h} · crop centre X {:.2} · Y {:.2} — drag the bright frame to choose what to keep",
+            geometry.center.0, geometry.center.1
+        )
+    } else {
+        format!(
+            "Output {out_w}×{out_h} keeps the sequence's shape: pick a different Resolution to crop"
+        )
+    };
+    let preview_column = div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .w(px(state::EXPORT_PREVIEW_W))
+        .child(preview)
+        .child(
+            div()
+                .text_size(px(10.0))
+                .text_color(rgb(theme::DARK.text_dim))
+                .child(SharedString::from(summary)),
+        );
+
+    let mut options = div()
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(
-            div()
-                .text_size(px(13.5))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Export"),
-        )
+        .w(px(560.0))
         .child(
             field_box(&ui.export_path, focused)
                 .id("export-field")
@@ -2933,6 +3129,12 @@ fn export_overlay(
         // Height option is only shown for the other shapes.
         .when(o.shape != 3, |card| {
             card.child(option_row("Height", &height_label, 2, cx))
+        })
+        // The crop centre (the original export sheet's reframe): shown only
+        // when the output crops the sequence's picture.
+        .when(crops, |card| {
+            card.child(option_row("Crop centre X", &crop_x_label, 5, cx))
+                .child(option_row("Crop centre Y", &crop_y_label, 6, cx))
         })
         .child(option_row("Quality", quality_label, 3, cx))
         .child(option_row("Loudness", loudness_label, 4, cx))
@@ -2989,7 +3191,7 @@ fn export_overlay(
                 ),
         );
     if o.shape == 3 {
-        card = card.child(
+        options = options.child(
             div()
                 .flex()
                 .gap(px(6.0))
@@ -3036,7 +3238,7 @@ fn export_overlay(
                 ExportPhase::Done(note) => (format!("{} — {note}", export.output), false),
                 ExportPhase::Failed(error) => (format!("Failed: {error}"), false),
             };
-            card = card
+            options = options
                 .child(
                     div()
                         .w_full()
@@ -3082,10 +3284,10 @@ fn export_overlay(
                 false,
                 cx,
             ));
-            card = card.child(buttons);
+            options = options.child(buttons);
         }
         None => {
-            card = card
+            options = options
                 .child(
                     div()
                         .text_size(px(11.5))
@@ -3120,7 +3322,157 @@ fn export_overlay(
         .flex()
         .items_center()
         .justify_center()
-        .child(card)
+        .child(
+            div()
+                .p(px(18.0))
+                .rounded(px(12.0))
+                .bg(rgb(theme::DARK.panel))
+                .border_1()
+                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Export"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(18.0))
+                        .child(preview_column)
+                        .child(options),
+                ),
+        )
+}
+
+/// The export preview with the crop window (the original ExportSheet's
+/// `PreviewPlayerBox` + `reframeOverlay`): the project frame fitted into the
+/// box, a dimmed surround and a bright frame around the window the export
+/// keeps. Dragging the bright frame moves the crop centre; the canvas records
+/// the box bounds so pointer positions map into the preview.
+fn export_crop_preview(
+    snapshot: &WorkspaceView,
+    ui: &UiState,
+    geometry: state::ReframeGeometry,
+    crops: bool,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let (pic_x, pic_y, pic_w, pic_h) = geometry.picture;
+    let (win_x, win_y, win_w, win_h) = geometry.window;
+    let bounds_slot = ui.reframe_bounds.clone();
+    let mut box_div = div()
+        .id("export-crop-box")
+        .relative()
+        .w(px(state::EXPORT_PREVIEW_W))
+        .h(px(state::EXPORT_PREVIEW_H))
+        .rounded(px(9.0))
+        .overflow_hidden()
+        .bg(gpui::hsla(0.0, 0.0, 0.0, 1.0))
+        .border_1()
+        .border_color(theme::ink(0.14))
+        .child(
+            widgets::canvas_of(move |bounds, _window, _cx| {
+                if let Ok(mut slot) = bounds_slot.lock() {
+                    *slot = Some(bounds);
+                }
+            })
+            .absolute()
+            .inset_0(),
+        );
+    match snapshot.transport.frame.clone() {
+        Some(frame) => {
+            box_div = box_div.child(
+                gpui::img(frame)
+                    .absolute()
+                    .left(px(pic_x))
+                    .top(px(pic_y))
+                    .w(px(pic_w))
+                    .h(px(pic_h)),
+            );
+        }
+        None => {
+            box_div = box_div.child(
+                div()
+                    .absolute()
+                    .left(px(pic_x))
+                    .top(px(pic_y))
+                    .w(px(pic_w))
+                    .h(px(pic_h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(10.5))
+                    .text_color(rgb(theme::DARK.text_faint))
+                    .child("No frame at this playhead"),
+            );
+        }
+    }
+    if crops {
+        let dim = gpui::hsla(0.0, 0.0, 0.0, 0.6);
+        let right = (state::EXPORT_PREVIEW_W - win_x - win_w).max(0.0);
+        let bottom = (state::EXPORT_PREVIEW_H - win_y - win_h).max(0.0);
+        box_div = box_div
+            // Top / bottom / left / right of the bright window, dimmed.
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w_full()
+                    .h(px(win_y.max(0.0)))
+                    .bg(dim),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px((win_y + win_h).max(0.0)))
+                    .w_full()
+                    .h(px(bottom))
+                    .bg(dim),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(win_y.max(0.0)))
+                    .w(px(win_x.max(0.0)))
+                    .h(px(win_h.max(0.0)))
+                    .bg(dim),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px((win_x + win_w).max(0.0)))
+                    .top(px(win_y.max(0.0)))
+                    .w(px(right))
+                    .h(px(win_h.max(0.0)))
+                    .bg(dim),
+            )
+            // The bright window: the drag handle.
+            .child(
+                div()
+                    .id("export-crop-window")
+                    .absolute()
+                    .left(px(win_x))
+                    .top(px(win_y))
+                    .w(px(win_w))
+                    .h(px(win_h))
+                    .border_1()
+                    .border_color(gpui::hsla(0.0, 0.0, 1.0, 0.9))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                            this.on_reframe_down(event, cx);
+                        }),
+                    ),
+            );
+    }
+    box_div
 }
 
 fn option_row(
@@ -3147,7 +3499,9 @@ fn option_row(
                 1 => "export-f1-prev",
                 2 => "export-f2-prev",
                 3 => "export-f3-prev",
-                _ => "export-f4-prev",
+                4 => "export-f4-prev",
+                5 => "export-f5-prev",
+                _ => "export-f6-prev",
             },
             UiAction::ExportStep(field, -1),
             false,
@@ -3173,7 +3527,9 @@ fn option_row(
                 1 => "export-f1-next",
                 2 => "export-f2-next",
                 3 => "export-f3-next",
-                _ => "export-f4-next",
+                4 => "export-f4-next",
+                5 => "export-f5-next",
+                _ => "export-f6-next",
             },
             UiAction::ExportStep(field, 1),
             false,
@@ -3648,13 +4004,43 @@ impl Workspace {
                 }
             }
             "shape" => {
-                o.shape = match value {
+                let shape = match value {
                     "original" => 0,
                     "vertical" => 1,
                     "square" => 2,
                     "custom" => 3,
                     other => return Err(format!("unknown shape {other:?}")),
+                };
+                o.select_shape(shape);
+            }
+            "reframex" | "reframey" => {
+                let number: f64 = value
+                    .parse()
+                    .map_err(|_| format!("bad crop centre {value:?}"))?;
+                if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+                    return Err(format!("crop centre {value:?} is outside 0..=1"));
                 }
+                if field == "reframex" {
+                    o.reframe.0 = number;
+                } else {
+                    o.reframe.1 = number;
+                }
+            }
+            "reframe" => {
+                let (x, y) = value
+                    .split_once(',')
+                    .ok_or_else(|| format!("reframe expects X,Y, got {value:?}"))?;
+                let parse = |text: &str| -> Result<f64, String> {
+                    let number: f64 = text
+                        .trim()
+                        .parse()
+                        .map_err(|_| format!("bad crop centre {text:?}"))?;
+                    if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+                        return Err(format!("crop centre {text:?} is outside 0..=1"));
+                    }
+                    Ok(number)
+                };
+                o.reframe = (parse(x)?, parse(y)?);
             }
             "height" => {
                 o.height = if value == "auto" {
@@ -3711,6 +4097,25 @@ impl Workspace {
     pub(crate) fn script_export(&mut self, path: PathBuf, overwrite: bool) -> Result<(), String> {
         self.ui.export_path = path.display().to_string();
         self.begin_export_core(path, overwrite)
+    }
+
+    /// Drags the export sheet's crop window by `(dx, dy)` box pixels through
+    /// the same down/move path the mouse uses (the original drag gesture).
+    pub(crate) fn script_reframe_drag(&mut self, dx: f32, dy: f32) -> Result<(), String> {
+        let (bounds, geometry, _) = self.reframe_layout().ok_or_else(|| {
+            "no crop frame: open the export sheet on a cropping shape first".to_string()
+        })?;
+        let x0 = f32::from(bounds.origin.x) + geometry.window.0 + geometry.window.2 / 2.0;
+        let y0 = f32::from(bounds.origin.y) + geometry.window.1 + geometry.window.3 / 2.0;
+        if !self.reframe_down_core(x0, y0) {
+            return Err("the crop frame's centre does not start a drag".to_string());
+        }
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            self.reframe_move_core(x0 + dx * t, y0 + dy * t);
+        }
+        self.drag = DragState::None;
+        Ok(())
     }
 
     pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String> {
@@ -3878,6 +4283,26 @@ impl Workspace {
                 ),
             );
         }
+        // The export sheet's options as the panel shows them (the crop
+        // preview's output size and whether it crops come from the same math
+        // the export runs).
+        let export_state = {
+            let view = self.backend.snapshot();
+            let probe = self
+                .ui
+                .export_opts
+                .to_request(std::path::PathBuf::new(), false);
+            let (out_w, out_h) = probe.output_size(view.project_width, view.project_height);
+            serde_json::json!({
+                "open": self.ui.export_open,
+                "container": self.ui.export_opts.container_key(),
+                "shape": self.ui.export_opts.shape_key(),
+                "quality": self.ui.export_opts.quality_key(),
+                "reframe": [self.ui.export_opts.reframe.0, self.ui.export_opts.reframe.1],
+                "output": [out_w, out_h],
+                "crops": probe.crops(view.project_width, view.project_height),
+            })
+        };
         serde_json::json!({
             "snapping": self.ui.snapping,
             "skimming": self.ui.skimming,
@@ -3909,6 +4334,7 @@ impl Workspace {
                 "key": edit.key,
                 "text": edit.text,
             })),
+            "export": export_state,
             "status": self.ui.status,
             "lut_path": self.ui.lut_path,
             "lut_error": self.ui.lut_error,

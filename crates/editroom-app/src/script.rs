@@ -27,8 +27,10 @@
 //! seek <seconds>                  move the playhead
 //! scrub <seconds>                 playhead drag with audio scrubbing (when on)
 //! search <query>                  type a Media search query (SearchIndex)
-//! export-set <field> <value>      export sheet option
-//!                                 (container/shape/height/quality/loudness/range/audio)
+//! export-set <field> <value>      export sheet option (container/shape/height/
+//!                                 quality/loudness/range/audio/reframex/reframey/
+//!                                 reframe "X,Y")
+//! reframe-drag <dx> <dy>          drag the export crop window by pixels
 //! export <path> [--overwrite]     composed export with the sheet options
 //!                                 (existing targets are refused unless --overwrite)
 //! save <path>                     Editor::save (worker thread)
@@ -85,6 +87,7 @@ pub enum ScriptStep {
     Scrub(f64),
     Search(String),
     ExportSet { field: String, value: String },
+    ReframeDrag(f32, f32),
     Export { path: PathBuf, overwrite: bool },
     Save(PathBuf),
     Open(PathBuf),
@@ -326,6 +329,13 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                     field: tokens[1].clone(),
                     value: tokens[2].clone(),
                 }
+            }
+            "reframe-drag" => {
+                need(3)?;
+                ScriptStep::ReframeDrag(
+                    parse_num::<f64>(&tokens[1], "dx", line_no)? as f32,
+                    parse_num::<f64>(&tokens[2], "dy", line_no)? as f32,
+                )
             }
             "export" => {
                 need(2)?;
@@ -902,6 +912,7 @@ pub mod runner {
             ScriptStep::Scrub(_) => "scrub",
             ScriptStep::Search(_) => "search",
             ScriptStep::ExportSet { .. } => "export-set",
+            ScriptStep::ReframeDrag(..) => "reframe-drag",
             ScriptStep::Export { .. } => "export",
             ScriptStep::Save(_) => "save",
             ScriptStep::Open(_) => "open",
@@ -985,6 +996,7 @@ pub mod runner {
                     Ok(())
                 }
                 ScriptStep::ExportSet { field, value } => ws.script_export_set(field, value),
+                ScriptStep::ReframeDrag(dx, dy) => ws.script_reframe_drag(*dx, *dy),
                 ScriptStep::Export { path, overwrite } => {
                     ws.script_export(path.clone(), *overwrite)
                 }

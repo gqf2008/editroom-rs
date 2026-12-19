@@ -860,6 +860,10 @@ impl EditorBackend {
 
         let timeline = editor.timeline_snapshot();
         let duration = timeline.duration;
+        let (project_width, project_height) = {
+            let project = editor.project();
+            (project.width, project.height)
+        };
         retain_existing(&timeline, &mut self.selection);
 
         // Offline items and cache pruning follow the project revision (open,
@@ -1234,6 +1238,8 @@ impl EditorBackend {
             saved,
             editable: true,
             empty: is_empty,
+            project_width,
+            project_height,
             ready,
             decode_failures: self.failures,
             library,
@@ -1957,6 +1963,10 @@ fn empty_view() -> WorkspaceView {
         saved: true,
         editable: false,
         empty: true,
+        // No project: a 16:9 default so the export sheet's layout math stays
+        // finite (an empty timeline cannot export anyway).
+        project_width: 1920,
+        project_height: 1080,
         ready: false,
         decode_failures: 0,
         library: Vec::new(),

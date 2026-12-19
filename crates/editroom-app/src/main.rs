@@ -184,6 +184,8 @@ fn main() {
             .unwrap_or((theme::WINDOW_WIDTH, theme::WINDOW_HEIGHT));
         let mut ui = state::UiState::new();
         ui.initial_time = args.at;
+        ui.export_vertical = args.export_vertical;
+        ui.export_reframe = args.export_reframe;
         if let Some(seconds) = args.zoom {
             ui.initial_zoom = Some(seconds.max(0.5));
             ui.zoom_seconds = Some(seconds.max(0.5));
