@@ -203,7 +203,27 @@ mod tests {
         let dir = scratch("case-linux");
         let file = dir.join("Clip.MP4");
         fs::write(&file, b"media").expect("write");
-        assert!(!paths_equal(&file, &dir.join("clip.mp4")));
+        // Targets that do not exist yet are compared by name, which is
+        // case-sensitive on Linux whatever volume the scratch folder is on.
         assert!(!paths_equal(&dir.join("New.Room"), &dir.join("new.room")));
+        // Existing files are matched through the volume: on a case-folding
+        // volume (a virtiofs share of APFS, vfat, ...) "clip.mp4" resolves
+        // to the same file as "Clip.MP4", so the property under test only
+        // exists on a case-sensitive volume. Say so and skip instead of
+        // failing on the mount's attribute (the colima container's
+        // CARGO_TARGET_DIR sits on virtiofs; the same binary passes with an
+        // ext4 target dir).
+        if dir.join("clip.mp4").exists() {
+            eprintln!(
+                "SKIPPED: scratch folder {} is on a case-insensitive volume",
+                dir.display()
+            );
+            assert!(
+                paths_equal(&file, &dir.join("clip.mp4")),
+                "on a case-folding volume both spellings are the same file"
+            );
+            return;
+        }
+        assert!(!paths_equal(&file, &dir.join("clip.mp4")));
     }
 }
