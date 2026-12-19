@@ -1,5 +1,5 @@
 # command: /Volumes/DataExt/tmp/cargo-targets/render4-81b83e3c/release/examples/wave4_evidence --out-dir docs/evidence/p2/wave4-render --apple-clips /Volumes/DataExt/tmp/wave4-render/clips
-# run at: 2026-12-20 00:11:52 CST
+# run at: 2026-12-20 00:51:28 CST
 {"check":"apple_log_auto_detect","file":"applelog.mov","detected":"standard","supported":true,"note":"ffprobe 8.1 exposes no LogTransferFunction side data (transfer bt709, primaries bt2020); explicit other.sourceColor = appleLog required"}
 {"check":"apple_log_patch","file":"applelog.mov","patch":"grey118","srgb":[118,118,118],"decoded_log_rgb":[0.4824,0.4824,0.4824],"converted_rgb":[0.3976,0.3976,0.3976],"baked_rgb":[0.3960,0.3980,0.3981],"expected_rec709":[0.4105,0.4105,0.4105],"max_diff":0.0145,"max_diff_255":3.69}
 {"check":"apple_log_patch","file":"applelog.mov","patch":"white235","srgb":[235,235,235],"decoded_log_rgb":[0.6627,0.6627,0.6627],"converted_rgb":[0.8784,0.8784,0.8784],"baked_rgb":[0.8659,0.8694,0.8693],"expected_rec709":[0.9120,0.9120,0.9120],"max_diff":0.0461,"max_diff_255":11.76}

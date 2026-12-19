@@ -19,14 +19,16 @@ for export. Shared semantics follow the original Editroom Swift sources
   automatic (ffprobe 8.1 exposes no QuickTime `LogTransferFunction` side
   data): documents set `other.sourceColor = "appleLog"` / `"appleLog2"`.
 - `alpha`, `media`: `MediaProvider` decoding media layers (`VideoDecoder`
-  for ordinary video, FFmpeg pipe for alpha-carrying overlays; opaque HEVC
-  is decided by decoding its first frame once). Reversed clips use the
-  bounded prefetch buffer in `reverse`.
+  for ordinary video, FFmpeg pipe for alpha-carrying overlays; HEVC is
+  classified by FFmpeg's decoder output pixel format — `yuva420p` alpha
+  plane vs `yuv420p` — cached per path/size/mtime, never by pixel values).
+  Reversed clips use the bounded prefetch buffer in `reverse`.
 - `reverse`: `ReverseStore` (decode the reversed window once forwards,
   memory up to a budget, optional external-disk spill; cross-platform spill
   directory discovery for macOS/Linux/Windows) and `ReverseBufferConfig`
-  (`disabled()` for per-call still previews, `preview()` = 128 MiB in
-  memory and never spills, `with_external_spill_dir()` for exports).
+  (`disabled()` for per-call still previews, `preview()` = 128 MiB per
+  reversed layer in memory and never spills, `with_external_spill_dir()` for
+  exports: `<mount>/tmp` on external volumes / shared filesystems only).
 - `text`: shaped text rasterisation: `unicode-bidi` + `swash` (GSUB/GPOS),
   per-character script resolution, script-specific complex-script fonts,
   `ab_glyph` outlines, outline/shadow/alignment/tracking. Shaping is

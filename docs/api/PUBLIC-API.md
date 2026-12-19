@@ -2098,6 +2098,7 @@ pub(crate) fn new_clip(
  pub fn pixels(&self) -> usize
  pub fn preview() -> ReverseBufferConfig
  pub fn render_frame(&mut self, t: f64, provider: &mut dyn FrameProvider) -> Result<Frame>
+ pub fn reverse_builds(&self) -> u64
  pub fn reverse_config(&self) -> &ReverseBufferConfig
  pub fn sample_bilinear(&self, x: f32, y: f32) -> Rgba
  pub fn sample(&self, rgb: [f32; 3]) -> [f32; 3]
@@ -2171,6 +2172,7 @@ pub fn container_extension(container: Container) -> &'static str
 pub fn cover_canvas(
 pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<DecodedAlphaFrame>
 pub fn decode_single_frame(
+pub fn decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> Result<String>
 pub fn export_composed(
 pub fn fade_frame(frame: &Frame, amount: f32, color: Rgba) -> Frame
 pub fn fade_from_black(frame: &Frame, amount: f32) -> Frame

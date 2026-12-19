@@ -7,10 +7,10 @@
 
 - Non-alpha HEVC now goes through the same `ReverseStore` prefetch buffer as
   H.264 (`crates/editroom-render/src/media.rs`, `ensure_slot`: a plain HEVC
-  stream's first frame is decoded once through the alpha probe; an opaque
-  first frame uses the regular `VideoDecoder`/reverse buffer, an
-  alpha-carrying one stays on the per-frame FFmpeg pipe path because
-  `VideoDecoder` returns opaque BGRA).
+  stream is classified by the decoder's output pixel format — `yuva420p`
+  alpha plane keeps the per-frame FFmpeg pipe because `VideoDecoder` returns
+  opaque BGRA; `yuv420p` uses the regular `VideoDecoder`/reverse buffer.
+  Pixel values are not used; the probe is cached per path/size/mtime).
 - Preview playback (app `backend/preview_worker.rs` `CachedRender`) keeps one
   `MediaProvider` across frames of a document revision and prefetches
   reversed clips into memory (`ReverseBufferConfig::preview()`, 128 MiB,
@@ -20,12 +20,14 @@
   still uses `disabled()` because `MediaProvider` is not `Send` (FFmpeg
   input contexts) and `Editor` must stay `Send`; documented in
   `crates/editroom-editor/src/preview.rs`.
-- Spill directory discovery is cross-platform: macOS `/Volumes/*`; Linux
-  `/media/*`, `/mnt/*`, `/run/media/*` (two-level) plus real mounts parsed
-  from `/proc/mounts` (block devices and virtiofs/9p/NFS/SMB, skipping
-  pseudo filesystems and system mount points); Windows every drive except
-  the system drive (`X:\tmp`, then `X:\`). No external directory -> stays
-  memory-only and logs once on stderr.
+- Spill directory discovery is cross-platform and only ever uses
+  `<mount>/tmp` (created on demand, writability probed, falls through
+  unwritable candidates): macOS `/Volumes/*/tmp`; Linux `/media/*/tmp`,
+  `/mnt/*/tmp`, `/run/media/*/tmp` (two-level) plus removable-media mounts
+  and shared filesystems (virtiofs/9p/NFS/SMB) from `/proc/mounts`;
+  internal partitions and system directories excluded; Windows non-system
+  drives `X:\tmp` only. No external directory -> stays memory-only and logs
+  once on stderr.
 - Multi-fixture benchmark (resolution/fps/duration/HEVC) and byte-identical
   pixel checks: see `docs/evidence/p2/wave4-render/`.
 - Limits: alpha-carrying layers keep the FFmpeg pipe path (no buffer);
@@ -40,7 +42,9 @@
   curve, Rec.2020 / Apple Wide Gamut -> Rec.709 matrices, the Log camera
   Exposure/Temperature/Highlights-recovery step, knee 0.9 roll-off, Rec.709
   encoding; grade skips Exposure/Temperature for Log clips like the
-  original `ColorGrade.cube(for:log:)`).
+  original `ColorGrade.cube(for:log:)`; `look_is_log` + a `.cube` look
+  keeps the Log pixels and the grade's Exposure/Temperature, as the original
+  `keepsLog`). Baked cubes are cached in a 40-entry bounded cache.
 - Automatic detection still **not supported**: `scripts/make-test-clip.swift
   applelog` produces a clip ffprobe 8.1 reports as `color_transfer=bt709`,
   `color_primaries=bt2020`, no side data; documents must set
@@ -72,7 +76,9 @@
   the second glyph at the cluster's first pen — e.g. Devanagari `नमस्ते`
   vowel sign was 96.9 px too far left and Khmer coengs stacked at x=0).
 - Added follow-on script font paths for Telugu, Malayalam, Bengali, Sinhala,
-  Oriya, Tibetan, Thai (not CoreText-verified here). Still unsupported /
+  Oriya, Tibetan, Thai (not CoreText-verified here). The CoreText golden
+  tests are macOS-gated and resolve fonts through `script_font_candidates`,
+  skipping when a font is missing (Linux/Windows stay green); complex
+  scripts on Linux/Windows were not run on those OSes. Still unsupported /
   unverified: line breaking/wrapping (unchanged), cluster-level font
-  fallback (emoji ZWJ sequences etc.), TTC face index other than 0, complex
-  fonts on Linux/Windows not run on those OSes.
+  fallback (emoji ZWJ sequences etc.), TTC face index other than 0.
