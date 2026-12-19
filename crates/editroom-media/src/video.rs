@@ -295,6 +295,14 @@ impl VideoDecoder {
         Ok((Some(shared), Vec::new()))
     }
 
+    /// Drops the cached last-shown frame. The player calls this when it
+    /// discards a frame it has just decoded (a seek landing before the
+    /// frontier): the cache's reference would otherwise keep that frame's
+    /// buffer out of the pool while the next frame allocates a fresh one.
+    pub(crate) fn forget_shown(&mut self) {
+        self.shown = None;
+    }
+
     /// The frame shown at `to`: the last frame whose presentation interval
     /// covers it (`pts <= to < next pts`). Past the end of the stream this
     /// is the final frame; before the first frame, the first one.

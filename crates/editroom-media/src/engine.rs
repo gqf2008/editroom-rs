@@ -299,9 +299,12 @@ impl VideoCursor {
 
     /// Drops decoders and the queue (epoch change or seek reposition).
     fn rebuild(&mut self) {
-        self.flush_queue();
+        // Drop the decoders first: a decoder's `shown` cache holds the
+        // newest decoded frame, so the queue can only return that frame's
+        // buffer to the pool once nothing else references it.
         self.current = None;
         self.upcoming = None;
+        self.flush_queue();
     }
 
     /// Processes one iteration: seeks, timeline swaps, presentation,
@@ -504,10 +507,17 @@ impl VideoCursor {
                                         // The seek landed on a keyframe before
                                         // the decode time; skip frames already
                                         // behind the frontier (bounded by the
-                                        // loop guard). The buffer returns to
-                                        // the pool for the next frame when
-                                        // nothing else holds it (the decoder's
-                                        // `shown` cache may).
+                                        // loop guard). The decoder's `shown`
+                                        // cache holds this very frame, so let
+                                        // it go first: the buffer then returns
+                                        // to the pool for the next frame
+                                        // instead of a fresh one being
+                                        // allocated for every skipped frame.
+                                        self.current
+                                            .as_mut()
+                                            .expect("decoder")
+                                            .decoder
+                                            .forget_shown();
                                         if let Ok(frame) = Arc::try_unwrap(frame) {
                                             self.pool.put(frame.width, frame.height, frame.data);
                                         }
