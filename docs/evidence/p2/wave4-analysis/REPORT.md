@@ -18,7 +18,7 @@
 | 1 流式抽音频 + 墙钟超时 | ✅ 60 s 窗口流式 WAV（内存与时长无关），`analysis.whisperTimeoutSecs` 成为整次调用（抽音频 + CLI）的墙钟预算；60 min 峰值 RSS 38 MB（旧 367 MB） | `extract-bench.txt`、`src/whisper_cli.rs`、新增单测 7 个 |
 | 2 更多模型 + 第二种 flavor | ✅ whisper.cpp base.en/small/large-v3-turbo-q5_0/large-v3-turbo，第二种 flavor `ctranslate2` 实跑（whisper-ctranslate2 0.5.9 + CT2 small；**预设 `--model` 改为 `--model_directory`**）；6 个片段（英/中/英长/中英混说/噪声）× 3 次运行 | `model-bench.txt`、`model-bench.tsv` |
 | 3 CLIP 标签集与评估 | ✅ 标签 38 → 87（对照原版 Vision 别名表 + 视频检索词），分组 softmax + 阈值 content 0.20 / attribute 0.40；30 图标注集：micro F1 0.68 / macro 0.49 / top-1 0.80；`analysis.taggerUrl` 用真实回环 CLIP 服务实跑（含关服降级） | `clip-eval.json/.txt`、`clip-labels/ground-truth.json`、`tagger-url.txt` |
-| 4 降级体验复查 + README | ✅ 新路径的错误信息/缓存/降级补测试；README 更新；flake 循环见 §5 | §4、§5 |
+| 4 降级体验复查 + README | ✅ 新路径的错误信息/缓存/降级补测试；README 更新；flake 循环与门禁见 §7 | §5、§7 |
 
 ## 1. 机器、会话与外部资产
 
