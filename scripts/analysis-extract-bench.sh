@@ -42,6 +42,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+case "$WORK_DIR" in
+  "$repo"|"$repo"/*) printf 'analysis-extract-bench: --work-dir must be outside the repo (%s)\n' "$WORK_DIR" >&2; exit 2 ;;
+esac
+
 MEDIA="$WORK_DIR/media"
 OUT="$WORK_DIR/out/wave4-extract"
 SETTINGS="$WORK_DIR/settings/wave4-extract"

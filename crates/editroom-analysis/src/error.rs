@@ -15,7 +15,8 @@ pub enum AnalysisError {
     InvalidInput(String),
     /// A provider ran but failed (non-zero exit, malformed output, ...).
     Provider { provider: String, message: String },
-    /// A provider did not finish in time and was killed.
+    /// A provider (or its audio extraction) did not finish in time and was
+    /// stopped.
     Timeout { provider: String, after_secs: f64 },
     /// File system or process-spawn error.
     Io(String),

@@ -51,10 +51,6 @@ GROUPED_ATTRIBUTE = [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60]
 ATTRIBUTE_KINDS = {"colour", "light"}
 
 
-def attribute_kinds_labels(labels, attribute_names):
-    return attribute_names
-
-
 def grouped_scores(tagger, cosines):
     """Two-group softmax probabilities from the cosine similarities."""
     import numpy as np
@@ -143,21 +139,21 @@ def materialise(entry, media_dir):
     raise ValueError(f"unknown source {source!r}")
 
 
-def evaluate(truth, scores, labels, threshold, mode, attribute_threshold=None, attribute_kinds=None):
+def evaluate(truth, scores, labels, threshold, mode, attribute_threshold=None, attribute_names=()):
     tp = fp = fn = 0
     per_label = {name: {"tp": 0, "fp": 0, "fn": 0} for name in labels}
     predicted_tags = 0
     hit = 0
     if attribute_threshold is None:
         attribute_threshold = threshold
-    attribute_kinds = attribute_kinds or set()
+    attribute_names = set(attribute_names)
     for item, row in zip(truth, scores):
         truth_labels = set(item["labels"])
         predicted = {
             labels[i]
             for i in range(len(labels))
             if float(row[i])
-            >= (attribute_threshold if labels[i] in attribute_kinds_labels(labels, attribute_kinds) else threshold)
+            >= (attribute_threshold if labels[i] in attribute_names else threshold)
         }
         predicted_tags += len(predicted)
         if predicted & truth_labels:
@@ -280,7 +276,7 @@ def main(argv=None):
                 content_t,
                 "grouped",
                 attribute_threshold=attribute_t,
-                attribute_kinds=attribute_labels,
+                attribute_names=attribute_labels,
             )
             row["content_threshold"] = content_t
             row["attribute_threshold"] = attribute_t

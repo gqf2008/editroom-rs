@@ -503,8 +503,9 @@ const EXTRACT_SAMPLE_RATE: u32 = 16_000;
 /// 460 MB) and the decoding time.
 const MAX_EXTRACT_SECONDS: f64 = 4.0 * 3600.0;
 /// Source seconds decoded per window when extracting a WAV. Peak memory per
-/// window is `window x 16 kHz x channels x 4 bytes` (7.7 MB mono, 15.4 MB
-/// stereo), independent of the source length.
+/// window is `window x 16 kHz x channels x 4 bytes` (3.8 MB for 60 s mono,
+/// 7.7 MB stereo; the decoded window plus the f32 copy `keep_within` keeps),
+/// independent of the source length.
 const EXTRACT_WINDOW: Duration = Duration::from_secs(60);
 /// Size of the canonical RIFF/WAVE header written before the PCM data.
 const WAV_HEADER_BYTES: usize = 44;
@@ -747,6 +748,7 @@ fn extract_audio_input(
     // Absolute position (in 16 kHz frames) the next written frame lands on.
     let mut next_frame: u64 = 0;
     let mut scratch: Vec<u8> = Vec::new();
+    let mut empty_windows = 0u32;
     while window_start < total {
         if Instant::now() >= deadline {
             let message = format!(
@@ -812,9 +814,19 @@ fn extract_audio_input(
             next_frame += frames;
         }
         window_start = window_end;
-        if frames == 0 && !known_duration {
-            // Unknown length: an empty window means the stream ended.
-            break;
+        if known_duration {
+            continue;
+        }
+        // Unknown length: stop after two empty windows in a row — one empty
+        // window can be a gap or a track that starts late; two minutes of
+        // nothing is taken as the end of the stream.
+        if frames == 0 {
+            empty_windows += 1;
+            if empty_windows >= 2 {
+                break;
+            }
+        } else {
+            empty_windows = 0;
         }
     }
     wav.finish(&extracted)?;
@@ -2089,7 +2101,10 @@ mod tests {
             .join(format!("stream-budget-{}", crate::cache::unique_stamp()));
         std::fs::create_dir_all(&dir).expect("scratch");
         let media = dir.join("clip.mov");
-        write_pcm_wav(&media, 8000, 1, &vec![16384_i16; 4000]);
+        // 0.25 s of audio: a few milliseconds of extraction, far inside the
+        // budget even on a loaded machine (the point is the CLI's remaining
+        // budget, not a race against extraction).
+        write_pcm_wav(&media, 8000, 1, &vec![16384_i16; 2000]);
         let counter = dir.join("calls.txt");
         let script = dir.join("slow-whisper-cli");
         std::fs::write(
@@ -2115,7 +2130,7 @@ mod tests {
             flavor: Some(CliFlavor::WhisperCpp),
             args: None,
             language: None,
-            timeout: Duration::from_millis(600),
+            timeout: Duration::from_secs(2),
             word_timestamps: true,
         });
         let started = Instant::now();
@@ -2129,11 +2144,11 @@ mod tests {
                 after_secs,
             } => {
                 assert_eq!(provider, "whisper-cli", "the CLI phase ran: {error:?}");
-                assert_eq!(*after_secs, 0.6);
+                assert_eq!(*after_secs, 2.0);
             }
             other => panic!("expected Timeout, got {other:?}"),
         }
-        assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
+        assert!(elapsed < Duration::from_secs(10), "took {elapsed:?}");
         assert!(
             std::fs::read_to_string(&counter)
                 .map(|text| text.contains("started"))

@@ -65,8 +65,15 @@ SETTINGS="$WORK_DIR/settings/wave4-model"
 mkdir -p "$OUT" "$SETTINGS" "$EVIDENCE_DIR/outputs" "$WORK_DIR/cache"
 log() { printf 'analysis-model-bench: %s\n' "$*"; }
 TSV="$OUT/model-bench.tsv"
+LOADS="$OUT/model-bench-loads.txt"
 printf 'flavor\tmodel\tclip\tlang\trun\tduration_s\tcold_ms\trtf\tmetric\tvalue\tcounts\twarm_ms\twall_s\tpeak_rss_bytes\tmodel_bytes\toutcome\treason\n' > "$TSV"
+: > "$LOADS"
 rc_all=0
+record_load() { # record_load <label> — the load average at the start of a model batch
+  local line
+  line="$(uptime | sed 's/^.*load averages: //')"
+  printf '%-32s load %s\n' "$1" "$line" | tee -a "$LOADS"
+}
 
 if [ "$DO_BUILD" -eq 1 ]; then
   cargo build -p editroom-analysis --example real_models -j 2 > "$OUT/build.log" 2>&1
@@ -207,16 +214,22 @@ summary() {
     echo "date: $(date '+%Y-%m-%d %H:%M:%S %z')"
     echo "head: $(git rev-parse HEAD)"
     echo "host: $(uname -srm) · $(sysctl -n machdep.cpu.brand_string 2>/dev/null) · ncpu $(sysctl -n hw.ncpu 2>/dev/null) · mem $(sysctl -n hw.memsize 2>/dev/null) bytes"
-    echo "load: $(uptime | sed 's/^ *//')"
+    echo "load at summary time: $(uptime | sed 's/^ *//')"
+    echo "per-batch load average (start of each model batch):"
+    cat "$LOADS" 2>/dev/null | sed 's/^/  /'
     echo "runs per provider case: $RUNS; whisper.cpp threads: default (4); CT2 threads: default"
     [ -x "$WHISPER_BIN" ] && echo "whisper-cli: $(shasum -a 256 "$WHISPER_BIN" | cut -d' ' -f1)  $WHISPER_BIN  ($("$WHISPER_BIN" --version 2>&1 | head -1))"
     [ -x "$CT2_BIN" ] && echo "ct2-bin: $CT2_BIN ($("$CT2_BIN" --version 2>&1 | head -1))"
-    for pair in ${MODELS[@]+"${MODELS[@]}"} ${CT2_MODELS[@]+"${CT2_MODELS[@]}"}; do
+    for pair in ${MODELS[@]+"${MODELS[@]}"}; do
       path="${pair#*=}"
       if [ -f "$path" ]; then
         echo "model ${pair%%=*}: $(shasum -a 256 "$path" | cut -d' ' -f1)  $path  ($(wc -c < "$path" | tr -d ' ') bytes)"
-      elif [ -d "$path" ]; then
-        echo "model ${pair%%=*}: dir $path  ($(du -sk "$path" | cut -f1) KiB)  sha256($(ls "$path" | tr '\n' ' ')): $(cat "$path"/* 2>/dev/null | shasum -a 256 | cut -d' ' -f1)"
+      fi
+    done
+    for pair in ${CT2_MODELS[@]+"${CT2_MODELS[@]}"}; do
+      path="${pair#*=}"
+      if [ -d "$path" ]; then
+        echo "model ct2-${pair%%=*}: dir $path  ($(du -sk "$path" | cut -f1) KiB)  sha256($(ls "$path" | tr '\n' ' ')): $(cat "$path"/* 2>/dev/null | shasum -a 256 | cut -d' ' -f1)"
       fi
     done
     echo "clip fixtures:"
@@ -279,7 +292,8 @@ PY
 for entry in ${MODELS[@]+"${MODELS[@]}"}; do
   label="${entry%%=*}"; model="${entry#*=}"
   [ -f "$model" ] || { log "missing model $model"; rc_all=1; continue; }
-  log "whisper.cpp model $label — load: $(uptime | sed 's/^.*load averages: //')"
+  log "whisper.cpp model $label"
+  record_load "whisper.cpp $label"
   for clip in $(for item in $CLIPS; do printf '%s ' "${item%%:*}"; done); do
     lang="$(clip_lang "$clip")"
     for run in $(seq 1 "$RUNS"); do
@@ -295,11 +309,14 @@ for entry in ${CT2_MODELS[@]+"${CT2_MODELS[@]}"}; do
   label="${entry%%=*}"; model="${entry#*=}"
   [ -d "$model" ] || { log "missing CT2 model dir $model"; rc_all=1; continue; }
   [ -x "$CT2_BIN" ] || { log "missing CT2 binary $CT2_BIN"; rc_all=1; continue; }
-  log "ctranslate2 model $label — load: $(uptime | sed 's/^.*load averages: //')"
+  log "ctranslate2 model $label"
+  record_load "ctranslate2 $label"
   for clip in $(for item in $CLIPS; do printf '%s ' "${item%%:*}"; done); do
     lang="$(clip_lang "$clip")"
     for run in $(seq 1 "$RUNS"); do
-      run_provider ctranslate2 "$label" "$model" "$CT2_BIN" "$clip" "$lang" "$run" || rc_all=1
+      # The flavour is part of the label: settings, cache dir and per-run
+      # logs of `--ct2 small` must not overwrite whisper.cpp `small`.
+      run_provider ctranslate2 "ct2-$label" "$model" "$CT2_BIN" "$clip" "$lang" "$run" || rc_all=1
     done
   done
 done
