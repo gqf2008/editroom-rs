@@ -170,7 +170,7 @@ CARGO_JOBS=2 E2E_OUT_DIR=docs/evidence/p2/wave4-ui/e2e scripts/e2e-wave4.sh
 
 | 区间 | 操作 | 断言/产出 |
 | --- | --- | --- |
-| `app.theme` | `setting-set dark/grey/amber/light`、`setting-external light`（热加载）、`setting-reset`；4 张离屏截图 | `ui.theme.{choice,resolved,background,panel,text}`：每档调色板值真的换掉（`#0A0A0A`→`#1C1C1C`→`#100B06`→`#E3E3E0`）；`system` 按系统外观解析 |
+| `app.theme` | 缺省 `dark`（与原版一致）；`setting-set grey/amber/light`、`setting-external light`（热加载）、`setting-set system`、`setting-reset`；4 张离屏截图 | `ui.theme.{choice,resolved,background,panel,text}`：缺省 `dark` `#0A0A0A`，每档调色板值真的换掉（`#0A0A0A`→`#1C1C1C`→`#100B06`→`#E3E3E0`）；`system` 按系统外观解析；`setting-reset` 回到 `dark` |
 | skim | `seek 1`、`hover 3`、`seek 1.5`；截图 | `playhead` 始终不变；`ui.skim_time=3` 后 `null` |
 | 导出裁剪中心 | `command export`、`export-set shape vertical`/`height 360`、`reframe-drag -72 0`、`export-set reframe 0.8,0.5`；三张导出 `out_left/out_mid/out_right.mp4`；截图 | `ui.export.{crops,output,reframe}`：360×640；ffprobe 尺寸/时长；首帧平均 RGB：左 (0.3,0.5)=(252,0,0)、中 (0.5,0.5)=(126,0,126)、右 (0.8,0.5)=(0,0,253)（红/蓝左右分色片源），证明裁剪中心真的换窗口 |
 | `--export-vertical` | 另起一次 `--open room --export-vertical` 运行 | 导出面板以 vertical 9:16 打开且中心 (0.3,0.5)（同原版 `ExportSheet.swift:366`） |

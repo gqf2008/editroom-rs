@@ -32,7 +32,7 @@ set -uo pipefail
 
 . "$(cd "$(dirname "$0")" && pwd)/lib/target-dir.sh"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo"
+cd "$repo" || exit 1
 jobs="${CARGO_JOBS:-2}"
 out="${E2E_OUT_DIR:-docs/evidence/p2/wave4-ui/e2e}"
 shots="$out/shots"
@@ -118,12 +118,9 @@ room="$work/wave4.room"
 # 3. The main script.
 script="$work/e2e.txt"
 cat > "$script" <<SCRIPT
-# ---- app.theme: palettes, Settings-panel writes and external hot reload ---
-assert ui.theme.choice=system
-assert ui.theme.system=$system_look
-assert ui.theme.resolved=$system_look
-setting-set app.theme dark
+# ---- app.theme: default dark (as the original), palettes, hot reload ------
 assert ui.theme.choice=dark
+assert ui.theme.system=$system_look
 assert ui.theme.resolved=dark
 assert ui.theme.background=#0A0A0A
 assert ui.theme.panel=#111111
@@ -145,11 +142,15 @@ assert ui.theme.resolved=light
 assert ui.theme.background=#E3E3E0
 assert ui.theme.panel=#F4F4F2
 shot 04_theme_light
-setting-reset app.theme
+# system follows the OS appearance (the original's auto).
+setting-set app.theme system
 assert ui.theme.choice=system
 assert ui.theme.resolved=$system_look
-setting-set app.theme dark
+# Resetting removes the key: back to the default, dark (original ?? .dark).
+setting-reset app.theme
+assert ui.theme.choice=dark
 assert ui.theme.resolved=dark
+assert ui.theme.background=#0A0A0A
 # ---- Skimming: hover previews on the skimmer line, playhead stays ---------
 seek 1
 assert playhead=1

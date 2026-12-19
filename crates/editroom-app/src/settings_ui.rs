@@ -305,23 +305,24 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
         let settings = Settings::load_from(&path);
-        // The default is `system`; one step forward is `dark`.
-        assert_eq!(settings.string(keys::app::THEME), "system");
-        assert_eq!(cycle_theme(&settings, 1).unwrap(), "dark");
+        // The default is `dark` (as in the original); the stepper walks the
+        // original CaseIterable order (system → dark → grey → amber → light).
         assert_eq!(settings.string(keys::app::THEME), "dark");
         assert_eq!(cycle_theme(&settings, 1).unwrap(), "grey");
+        assert_eq!(settings.string(keys::app::THEME), "grey");
         assert_eq!(cycle_theme(&settings, 1).unwrap(), "amber");
         assert_eq!(cycle_theme(&settings, 1).unwrap(), "light");
         assert_eq!(cycle_theme(&settings, 1).unwrap(), "system");
-        assert_eq!(cycle_theme(&settings, -1).unwrap(), "light");
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "dark");
+        assert_eq!(cycle_theme(&settings, -1).unwrap(), "system");
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("\"app.theme\": \"light\""), "{text}");
-        // A corrupt value falls back to the default and is repaired on the
-        // next step (never a panic).
+        assert!(text.contains("\"app.theme\": \"system\""), "{text}");
+        // A corrupt value falls back to dark and is repaired on the next
+        // step (never a panic).
         settings
             .set(keys::app::THEME, Value::String("purple".into()))
             .unwrap();
-        assert_eq!(cycle_theme(&settings, 1).unwrap(), "dark");
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "grey");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

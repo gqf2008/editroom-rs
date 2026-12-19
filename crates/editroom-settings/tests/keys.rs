@@ -72,11 +72,7 @@ fn the_initial_key_table_is_the_documented_one() {
                 Kind::String,
                 Value::String(String::new())
             ),
-            (
-                "app.theme",
-                Kind::String,
-                Value::String("system".to_string())
-            ),
+            ("app.theme", Kind::String, Value::String("dark".to_string())),
             ("app.audioScrubbing", Kind::Bool, Value::Bool(false)),
             ("app.filmstrips", Kind::Bool, Value::Bool(true)),
             ("app.snapping", Kind::Bool, Value::Bool(true)),

@@ -4,8 +4,8 @@
 //!
 //! Every colour Editroom has always had lives here; views read them through
 //! `theme::p()` instead of sprinkling hex values. `app.theme` picks the
-//! look (`system`, `dark`, `grey`, `amber`, `light` — the original's
-//! Appearance choices, `system` being its `auto`): `Workspace::render` calls
+//! look (`dark` by default, `system`, `grey`, `amber`, `light` — the
+//! original's Appearance choices, `system` being its `auto`): `Workspace::render` calls
 //! [`sync_from_settings`] with the window's OS appearance on every frame, so a
 //! Settings-panel change or an external edit of the settings file (hot
 //! reload) repaints the whole window with the new palette. Sizes that
@@ -232,13 +232,14 @@ pub const MARKER_RED: u32 = 0xFF4A1C;
 // ---- theme choice -----------------------------------------------------------
 
 /// The five looks of the original `AppTheme` (`Theme.swift:28–54`): the
-/// settings-file value `app.theme` is `system` (the original's `auto`:
-/// Light or Dark as the OS is), `dark`, `grey`, `amber` or `light`.
+/// settings-file value `app.theme` is `dark` (the default, as in the
+/// original `?? .dark`), `system` (the original's `auto`: Light or Dark as
+/// the OS is), `grey`, `amber` or `light`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Choice {
     #[default]
-    System,
     Dark,
+    System,
     Grey,
     Amber,
     Light,
@@ -254,17 +255,18 @@ impl Choice {
         Choice::Light,
     ];
 
-    /// Parses a settings value; `None` for anything else (the key's allowed
-    /// spellings are validated by `settings_ui::parse_value`).
+    /// The value used when the settings file is missing, the key is absent or
+    /// its value is not one of the five spellings: `dark`, as the original
+    /// (`AppTheme.saved ?? .dark`, Theme.swift:52).
+    pub const DEFAULT: Choice = Choice::Dark;
+
+    /// Parses a settings value; `None` for anything else. The accepted
+    /// spellings are exactly [`Choice::as_str`] (and the same set the
+    /// Settings panel validates), so a hand-edited file and the panel agree.
     pub fn parse(text: &str) -> Option<Choice> {
-        match text.trim().to_ascii_lowercase().as_str() {
-            "system" | "auto" => Some(Choice::System),
-            "dark" => Some(Choice::Dark),
-            "grey" | "gray" => Some(Choice::Grey),
-            "amber" => Some(Choice::Amber),
-            "light" => Some(Choice::Light),
-            _ => None,
-        }
+        Choice::ALL
+            .into_iter()
+            .find(|choice| choice.as_str().eq_ignore_ascii_case(text.trim()))
     }
 
     /// The settings-file spelling (`system` for the original's `auto`).
@@ -284,8 +286,14 @@ impl Choice {
         Self::ALL[((index + delta).rem_euclid(Self::ALL.len() as i32)) as usize]
     }
 
-    fn index(self) -> u8 {
-        Self::ALL.iter().position(|c| *c == self).unwrap_or(0) as u8
+    const fn index(self) -> u8 {
+        match self {
+            Choice::System => 0,
+            Choice::Dark => 1,
+            Choice::Grey => 2,
+            Choice::Amber => 3,
+            Choice::Light => 4,
+        }
     }
 
     /// What this choice draws with: `system` becomes Dark or Light from the
@@ -350,8 +358,13 @@ impl Resolved {
         self == Resolved::Light
     }
 
-    fn index(self) -> u8 {
-        Self::ALL.iter().position(|r| *r == self).unwrap_or(0) as u8
+    const fn index(self) -> u8 {
+        match self {
+            Resolved::Dark => 0,
+            Resolved::Grey => 1,
+            Resolved::Amber => 2,
+            Resolved::Light => 3,
+        }
     }
 
     fn from_index(index: u8) -> Resolved {
@@ -361,8 +374,9 @@ impl Resolved {
 
 /// The palette in use (resolved), stored as an index into `Resolved::ALL`.
 static RESOLVED: AtomicU8 = AtomicU8::new(0);
-/// The chosen value (`app.theme`), stored as an index into `Choice::ALL`.
-static CHOICE: AtomicU8 = AtomicU8::new(0);
+/// The chosen value (`app.theme`), stored as an index into `Choice::ALL`
+/// (`Choice::DEFAULT` is Dark = index 1 until the first sync).
+static CHOICE: AtomicU8 = AtomicU8::new(Choice::DEFAULT.index());
 /// Whether the OS appearance was dark at the last sync.
 static SYSTEM_DARK: AtomicBool = AtomicBool::new(true);
 
@@ -388,17 +402,17 @@ pub fn sync(choice: Choice, system_dark: bool) -> bool {
 /// settings file take effect on the next frame without a restart.
 pub fn sync_from_settings(system_dark: bool) -> Resolved {
     let text = editroom_settings::Settings::current().string(editroom_settings::keys::app::THEME);
-    let choice = Choice::parse(&text).unwrap_or_default();
+    let choice = Choice::parse(&text).unwrap_or(Choice::DEFAULT);
     sync(choice, system_dark);
     resolved()
 }
 
-/// The chosen theme value (`app.theme` as last synced; `System` until then).
+/// The chosen theme value (`app.theme` as last synced; `dark` until then).
 pub fn choice() -> Choice {
     Choice::ALL
         .get(CHOICE.load(Ordering::Relaxed) as usize)
         .copied()
-        .unwrap_or_default()
+        .unwrap_or(Choice::DEFAULT)
 }
 
 /// The resolved look in use (never `system`).
@@ -541,7 +555,12 @@ mod tests {
 
     #[test]
     fn theme_choices_and_resolution_follow_the_original_appearance() {
-        // The five values `app.theme` accepts parse, round-trip and step.
+        // The missing key / unknown value falls back to dark, like the
+        // original `AppTheme.saved ?? .dark` (Theme.swift:52).
+        assert_eq!(Choice::default(), Choice::Dark);
+        assert_eq!(Choice::DEFAULT, Choice::Dark);
+        // The five values `app.theme` accepts parse, round-trip and step; the
+        // spellings are exactly `as_str` (the Settings panel's whitelist too).
         for (text, choice) in [
             ("system", Choice::System),
             ("dark", Choice::Dark),
@@ -552,8 +571,10 @@ mod tests {
             assert_eq!(Choice::parse(text), Some(choice));
             assert_eq!(choice.as_str(), text);
         }
-        // `auto` is the original's spelling of our `system`.
-        assert_eq!(Choice::parse("auto"), Some(Choice::System));
+        assert_eq!(Choice::parse(" DARK "), Some(Choice::Dark));
+        // Spellings the panel does not accept are not silently taken either.
+        assert_eq!(Choice::parse("auto"), None);
+        assert_eq!(Choice::parse("gray"), None);
         assert_eq!(Choice::parse("purple"), None);
         // The Settings stepper walks the original CaseIterable order and wraps.
         assert_eq!(Choice::System.step(1), Choice::Dark);
@@ -574,6 +595,14 @@ mod tests {
         }
         assert!(Resolved::Light.is_light());
         assert!(!Resolved::Amber.is_light());
+        // The index mappings stay in step with the stepper order.
+        for (i, choice) in Choice::ALL.iter().enumerate() {
+            assert_eq!(choice.index() as usize, i, "{choice:?}");
+        }
+        for (i, look) in Resolved::ALL.iter().enumerate() {
+            assert_eq!(look.index() as usize, i, "{look:?}");
+            assert_eq!(Resolved::from_index(i as u8), *look);
+        }
     }
 
     #[test]
