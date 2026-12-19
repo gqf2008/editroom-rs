@@ -1,0 +1,4 @@
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/flakefix/crates/editroom-app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 4.61s
+  Executable unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559/debug/build/editroom-app/6f4c1d076c65f0ce/out/editroom_app-6f4c1d076c65f0ce)
+EXIT=0

@@ -159,6 +159,7 @@ Linux 的临时端口分配带随机起点（`inet_csk_find_open_port`，未在�
 | `python3 scripts/dup-ledger.py --check` | 0 |
 | `python3 scripts/dup-ledger.py --selftest` | 0（`selftest ok`，`gate-dup-selftest.log`） |
 | `cargo test -p editroom-app --bin editroom-app --no-run -j 2`（修复后二进制，sha256 前缀 `0e7f7d56b00f8941`） | 0 |
+| 同上，在只含缓存修复的提交 `54f3f26` 的源码状态上（`wave1.rs` 临时回到 main 版） | 0（`build-commit-cache-only.log`；证明每个提交可构建） |
 
 第一次 clippy 报 `unused_doc_comments`（`thread_local!` 宏调用上不能挂 `///` 文档注释），改成普通 `//` 注释后重跑为 0。
 `scripts/smoke.sh` 与全 workspace 的 `cargo test`/`gates.sh` 由 Leader 合并前在 `main` 上跑（本分支只改测试与 `#[cfg(test)]` 代码）。
