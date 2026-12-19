@@ -1,0 +1,8 @@
+fmt exit=0
+clippy exit=0
+clippy-evidence exit=0
+api-snapshot exit=0
+dup-ledger exit=0
+build exit=0
+binary sha256 prefix 0e7f7d56b00f8941
+dup-selftest exit=0

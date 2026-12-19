@@ -2110,20 +2110,53 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
+    /// A loopback address nothing listens on, for the whole test.
+    ///
+    /// The port is taken from below every platform's default ephemeral range
+    /// (macOS and Windows hand out 49152–65535 to `bind(0)`, Linux
+    /// 32768–60999) and verified free by binding it first (a dev-machine
+    /// service on the candidate makes the next one be tried). No parallel
+    /// test's `TcpListener::bind("127.0.0.1:0")` can be handed such a port,
+    /// so the address stays closed. The earlier "drop this test's own
+    /// ephemeral listener, then expect the port closed" version relied on
+    /// nobody being re-assigned a released port, which no kernel promises
+    /// (Linux picks ephemeral ports from a random offset).
+    ///
+    /// Each call gets its own candidates: the two probe tests run side by
+    /// side, and one test's connect must never land inside the other's
+    /// verification bind on the same port.
+    fn closed_loopback_addr() -> std::net::SocketAddr {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static CALLS: AtomicU32 = AtomicU32::new(0);
+        const LOWEST: u32 = 1024;
+        const SPAN: u32 = 30_000; // 1024..=31023, below 32768 on every platform
+        const CANDIDATES_PER_CALL: u32 = 64;
+        let call = CALLS.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        (0..CANDIDATES_PER_CALL)
+            .map(|attempt| {
+                let step = (call * CANDIDATES_PER_CALL + attempt).wrapping_mul(7919);
+                let port = LOWEST + pid.wrapping_add(step) % SPAN;
+                std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port as u16))
+            })
+            .find(|addr| TcpListener::bind(addr).is_ok())
+            .expect("a free loopback port below the ephemeral range")
+    }
+
     #[test]
     fn probe_addresses_tries_every_resolved_address_within_the_budget() {
+        // Stays bound for the whole test: a held port cannot be taken.
         let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
         let open = listener.local_addr().expect("addr");
-        let closed_listener = TcpListener::bind("127.0.0.1:0").expect("closed listener");
-        let closed = closed_listener.local_addr().expect("addr");
-        drop(closed_listener);
+        let closed = closed_loopback_addr();
         // Only a closed address: the error names it (connection refused).
         let err = probe_addresses(
             &[closed],
             Duration::from_millis(200),
             Duration::from_millis(500),
         );
-        assert!(err.is_err());
+        let err = err.expect_err("a closed address is an error");
+        assert!(err.contains(&closed.to_string()), "{err}");
         // A closed address first, an open one second: iteration continues to
         // the second address and succeeds.
         let ok = probe_addresses(
@@ -2161,8 +2194,11 @@ mod tests {
 
     #[test]
     fn run_provider_check_validates_configuration_and_probes_local_endpoints() {
+        // Stays bound until the end: a held port cannot be taken by a
+        // parallel test; the closed endpoint never relies on a released one.
         let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
         let addr = listener.local_addr().expect("addr");
+        let closed = closed_loopback_addr();
         let mut settings = ProviderSettings::default();
         assert!(
             run_provider_check(&settings, "local")
@@ -2180,11 +2216,13 @@ mod tests {
         settings.base_url = Some(format!("http://{addr}/v1"));
         let ok = run_provider_check(&settings, "openai-compat").expect("local endpoint");
         assert!(ok.contains("reachable"), "{ok}");
-        // After the listener is gone the same check is a connectivity error.
-        drop(listener);
+        // An endpoint nothing listens on is a connectivity error.
+        settings.base_url = Some(format!("http://{closed}/v1"));
         let err = run_provider_check(&settings, "openai-compat").unwrap_err();
         assert!(err.contains("connectivity error"), "{err}");
+        assert!(err.contains(&closed.to_string()), "{err}");
         assert!(run_provider_check(&settings, "unknown-provider").is_err());
+        drop(listener);
     }
 
     #[test]

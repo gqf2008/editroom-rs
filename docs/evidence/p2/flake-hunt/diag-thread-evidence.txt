@@ -1,0 +1,39 @@
+# Thread evidence for REPORT §4.1: instrumented pre-fix binary (main 8801d6f + FLAKE-DIAG prints; diff in diag-preview_worker.diff).
+# Command: scripts/test-flake-hunt.sh --runs 40 --exe <editroom_app-diag> --log-dir <dir> -- --nocapture
+# Result: 24/40 runs failed, every one the cache test. Raw stream (--nocapture: libtest lines and the prints interleave).
+# Reading: the cache test's own build is the one on its own thread; every 'build #N on thread Some("editroom-preview-compose")'
+#          is a PreviewWorker started by ANOTHER test's refresh() — those are the extra +1s the test read.
+
+=== run-00001.log ===
+FLAKE-DIAG build #1 on thread Some("editroom-preview-compose") id=ThreadId(64)
+FLAKE-DIAG test before=test backend::export_composed::tests::an_existing_target_is_refused_without_overwrite ... ok
+FLAKE-DIAG build #2 on thread Some("backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one") id=ThreadId(66)
+FLAKE-DIAG test after frame a: 2
+FLAKE-DIAG build #3 on thread Some("editroom-preview-compose") id=ThreadId(77)
+FLAKE-DIAG test after frame b: 3
+thread 'backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one' (125671595) panicked at crates/editroom-app/src/backend/preview_worker.rs
+assertion `left == right` failed: one compositor/probe build for two frames of the same revision
+  left: 2
+
+=== run-00003.log ===
+FLAKE-DIAG build #1 on thread Some(test backend::export_composed::tests::mux_args_reencode_for_a_range_and_copy_for_a_plain_high_export ... ok
+FLAKE-DIAG test before=1 on thread Some("backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one") id=ThreadId(64)
+FLAKE-DIAG build #3 on thread Some("backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one") id=ThreadId(64)
+FLAKE-DIAG build #2 on thread test backend::preview_worker::tests::a_plain_project_keeps_the_decoded_frame_path ... Some(ok
+FLAKE-DIAG test after frame a: 3
+test backend::real::tests::inspector_uses_real_fade_values_and_empty_state ... okFLAKE-DIAG test after frame b: 3
+thread 'backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one' (125683509) panicked at crates/editroom-app/src/backend/preview_worker.rs
+assertion `left == right` failed: one compositor/probe build for two frames of the same revision
+  left: 2
+
+=== run-00004.log ===
+FLAKE-DIAG test before=0 on thread Some("backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one") id=ThreadId(66)
+FLAKE-DIAG build #1 on thread Some("backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one") id=ThreadId(66)
+FLAKE-DIAG test after frame a: 1
+FLAKE-DIAG test after frame b: 1
+FLAKE-DIAG build #test backend::preview_worker::tests::transitions_text_freeze_reverse_and_fades_need_the_compositor ... ok
+FLAKE-DIAG build #3 on thread Some("editroom-preview-compose")test backend::editor::tests::move_plan_snaps_clamps_and_commits_with_undo ... ok id=ThreadId(80)
+thread 'backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one' (125688057) panicked at crates/editroom-app/src/backend/preview_worker.rs
+assertion `left == right` failed: a new revision rebuilds once
+  left: 3
+
