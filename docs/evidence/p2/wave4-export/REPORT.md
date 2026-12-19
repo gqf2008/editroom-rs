@@ -1,6 +1,7 @@
 # Wave 4 X — 导出引擎与 MCP 导出工具：流式音频（issue 9）、HEVC、quality、音频后台作业、HDR 可行性
 
-> 分支 `team/export-parity4`（基于 `main 6b4c2c2`）。本目录的原始输出全部由脚本直接写出：
+> 分支 `team/export-parity4`（基于 `main 6b4c2c2`）；提交：`306063c`（audio 流式件）→ `a87b0ea`（export 流式渲染）→ `da50c90`（HEVC/quality/音频后台作业）→ `7d1267b`（测试与冒烟）→ `509cc1e`（10 s 解码窗口 + 证据）。
+> 本目录的原始输出全部由脚本直接写出：
 > `raw.log`（1 h 长工程，`scripts/mcp-long-export.py`）、`quality.log`（档位与 HEVC，`quality_evidence.py`）、
 > `quality-calibration.log`（VideoToolbox `-q:v` 标定）、`quality-*.png`（各档位 320×180 抽样帧）、
 > `streaming-memory.log`（计数分配器测试）、`mcp-smoke.log`（冒烟）。
