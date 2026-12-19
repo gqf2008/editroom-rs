@@ -1,0 +1,21 @@
+editroom-analysis: audio extraction of /Volumes/DataExt/tmp/analysis-bench/media/long_60m.mp4 exceeded the 0.6 s wall-clock limit (analysis.whisperTimeoutSecs) at 1380 s of source
+editroom-analysis: audio extraction of /Volumes/DataExt/tmp/analysis-bench/media/long_60m.mp4 exceeded the 0.6 s wall-clock limit (analysis.whisperTimeoutSecs) at 1320 s of source
+real_models: transcript failed for long_60m.mp4: Some("provider whisper-cli audio extraction timed out after 0.60 s and was stopped")
+        1.32 real         1.11 user         0.07 sys
+            40812544  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                3058  page reclaims
+                  49  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  24  voluntary context switches
+                2716  involuntary context switches
+         14407370905  instructions retired
+          3263276376  cycles elapsed
+            30310904  peak memory footprint

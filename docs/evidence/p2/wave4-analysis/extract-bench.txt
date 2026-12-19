@@ -1,0 +1,29 @@
+# Wave 4 audio-extraction benchmark
+date: 2026-12-19 22:54:16 +0800
+head: 8851f39adc76171ea257ee4e0c56d8ea6eb593d6
+host: Darwin 27.2.0 arm64 · Apple M4 · ncpu 10 · mem 17179869184 bytes
+load: 22:54  up 19 days, 12:40, 1 user, load averages: 12.49 11.39 7.86
+new binary: /Volumes/DataExt/tmp/cargo-targets/analysis4-29a1c222/debug/examples/real_models (0215f393c88e9b12a9e4ab9ae64e525a4534a7e38793100186420be10783cdb9)
+old binary: /Volumes/DataExt/tmp/cargo-targets/analysis3d-8f4c5950/debug/examples/real_models (0160f66430fe77b30f8d40ca25834ad07025a8cb4105b7a7e4e655729536f384)
+fixture long_30m.mp4: 7646735 bytes sha256=6c2e1cb27f00cfa978cd3d78adafd2712fb4c405a1cd09d522dec57277c29e93
+fixture long_60m.mp4: 15285458 bytes sha256=84397d3db01a6d8a491e9fac9fea111d366e6768dd87fc0165b62424ba7d96f9
+status lines:
+REAL_ANALYSIS cache-hit file=long_30m.mp4 transcript warm_ms=0.079
+REAL_ANALYSIS cache-hit file=long_30m.mp4 transcript warm_ms=0.526
+REAL_ANALYSIS cache-hit file=long_60m.mp4 transcript warm_ms=0.060
+REAL_ANALYSIS cache-hit file=long_60m.mp4 transcript warm_ms=0.064
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=850.2 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=861.3 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1717.4 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1786.5 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS warm-transcript file=long_60m.mp4 outcome=failed warm_ms=639.350 reason=Some("provider whisper-cli audio extraction timed out after 0.60 s and was stopped")
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/fake-whisper-cli") model=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/extract-model.bin") reason=None
+time -l (real / max RSS) per run:
+ffmpeg-60m:  | 
+new-30m: 0.93 real         0.71 user         0.07 sys | 32079872  maximum resident set size
+new-60m-timeout: 1.32 real         1.11 user         0.07 sys | 40812544  maximum resident set size
+new-60m: 1.84 real         1.48 user         0.11 sys | 38191104  maximum resident set size
+old-30m: 0.92 real         0.65 user         0.09 sys | 192118784  maximum resident set size
+old-60m: 1.77 real         1.29 user         0.12 sys | 366772224  maximum resident set size

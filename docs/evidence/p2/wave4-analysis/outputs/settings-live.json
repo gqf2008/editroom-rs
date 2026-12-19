@@ -1,0 +1,6 @@
+{
+  "analysis.whisperEnabled": false,
+  "analysis.taggerEnabled": true,
+  "analysis.taggerUrl": "http://127.0.0.1:54311/tag",
+  "analysis.cacheDir": "/Volumes/DataExt/tmp/analysis-bench/cache/wave4-tagger-url/settings-live.json"
+}

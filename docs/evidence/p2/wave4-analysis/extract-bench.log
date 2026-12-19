@@ -1,0 +1,4 @@
+REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=861.3 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1786.5 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=850.2 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1717.4 lang=en segments=1 words=1 rtf=0.0005 text="fake"

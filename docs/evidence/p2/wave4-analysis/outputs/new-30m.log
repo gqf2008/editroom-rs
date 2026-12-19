@@ -1,0 +1,14 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/fake-whisper-cli") model=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/extract-model.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-extract/settings-new-30m.json
+REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=861.3 lang=en segments=1 words=1 rtf=0.0005 text="fake"
+REAL_ANALYSIS words file=long_30m.mp4 "fake" start=0.000s end=0.500s
+REAL_ANALYSIS cache-hit file=long_30m.mp4 transcript warm_ms=0.526
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="snow" degraded=true hits=0 
+REAL_ANALYSIS search query="beach" degraded=true hits=0 
+REAL_ANALYSIS search query="city" degraded=true hits=0 
+REAL_ANALYSIS search query="people" degraded=true hits=0 
+REAL_ANALYSIS search query="red" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-extract/new-30m.json
