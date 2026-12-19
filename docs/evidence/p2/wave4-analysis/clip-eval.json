@@ -1,0 +1,5261 @@
+{
+  "label_set": "wave4.2",
+  "provider": "clip-vit-base-patch32-q8",
+  "labels": 87,
+  "ground_truth": "ground-truth.json",
+  "images_evaluated": 30,
+  "images_skipped": [],
+  "sweep": [
+    {
+      "mode": "probability",
+      "threshold": 0.01,
+      "micro_precision": 0.1536,
+      "micro_recall": 0.8491,
+      "micro_f1": 0.2601,
+      "macro_precision": 0.1244,
+      "macro_recall": 0.2619,
+      "macro_f1": 0.1541,
+      "tp": 45,
+      "fp": 248,
+      "fn": 8,
+      "mean_tags_per_image": 9.77,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.02,
+      "micro_precision": 0.2638,
+      "micro_recall": 0.8113,
+      "micro_f1": 0.3981,
+      "macro_precision": 0.1813,
+      "macro_recall": 0.29,
+      "macro_f1": 0.2108,
+      "tp": 43,
+      "fp": 120,
+      "fn": 10,
+      "mean_tags_per_image": 5.43,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.03,
+      "micro_precision": 0.3361,
+      "micro_recall": 0.7547,
+      "micro_f1": 0.4651,
+      "macro_precision": 0.2474,
+      "macro_recall": 0.3325,
+      "macro_f1": 0.268,
+      "tp": 40,
+      "fp": 79,
+      "fn": 13,
+      "mean_tags_per_image": 3.97,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.04,
+      "micro_precision": 0.4524,
+      "micro_recall": 0.717,
+      "micro_f1": 0.5547,
+      "macro_precision": 0.2813,
+      "macro_recall": 0.3505,
+      "macro_f1": 0.2942,
+      "tp": 38,
+      "fp": 46,
+      "fn": 15,
+      "mean_tags_per_image": 2.8,
+      "hit_rate": 0.9667
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.05,
+      "micro_precision": 0.493,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.5645,
+      "macro_precision": 0.2636,
+      "macro_recall": 0.3324,
+      "macro_f1": 0.2793,
+      "tp": 35,
+      "fp": 36,
+      "fn": 18,
+      "mean_tags_per_image": 2.37,
+      "hit_rate": 0.9333
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.06,
+      "micro_precision": 0.5645,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6087,
+      "macro_precision": 0.3039,
+      "macro_recall": 0.3645,
+      "macro_f1": 0.3179,
+      "tp": 35,
+      "fp": 27,
+      "fn": 18,
+      "mean_tags_per_image": 2.07,
+      "hit_rate": 0.9333
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.08,
+      "micro_precision": 0.66,
+      "micro_recall": 0.6226,
+      "micro_f1": 0.6408,
+      "macro_precision": 0.4284,
+      "macro_recall": 0.4226,
+      "macro_f1": 0.4124,
+      "tp": 33,
+      "fp": 17,
+      "fn": 20,
+      "mean_tags_per_image": 1.67,
+      "hit_rate": 0.9
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.1,
+      "micro_precision": 0.7317,
+      "micro_recall": 0.566,
+      "micro_f1": 0.6383,
+      "macro_precision": 0.462,
+      "macro_recall": 0.4295,
+      "macro_f1": 0.4271,
+      "tp": 30,
+      "fp": 11,
+      "fn": 23,
+      "mean_tags_per_image": 1.37,
+      "hit_rate": 0.8667
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.12,
+      "micro_precision": 0.8108,
+      "micro_recall": 0.566,
+      "micro_f1": 0.6667,
+      "macro_precision": 0.4837,
+      "macro_recall": 0.4295,
+      "macro_f1": 0.439,
+      "tp": 30,
+      "fp": 7,
+      "fn": 23,
+      "mean_tags_per_image": 1.23,
+      "hit_rate": 0.8667
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.15,
+      "micro_precision": 0.8485,
+      "micro_recall": 0.5283,
+      "micro_f1": 0.6512,
+      "macro_precision": 0.4659,
+      "macro_recall": 0.4212,
+      "macro_f1": 0.4276,
+      "tp": 28,
+      "fp": 5,
+      "fn": 25,
+      "mean_tags_per_image": 1.1,
+      "hit_rate": 0.8333
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.2,
+      "micro_precision": 0.9032,
+      "micro_recall": 0.5283,
+      "micro_f1": 0.6667,
+      "macro_precision": 0.5119,
+      "macro_recall": 0.4413,
+      "macro_f1": 0.4638,
+      "tp": 28,
+      "fp": 3,
+      "fn": 25,
+      "mean_tags_per_image": 1.03,
+      "hit_rate": 0.8333
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.25,
+      "micro_precision": 0.8966,
+      "micro_recall": 0.4906,
+      "micro_f1": 0.6341,
+      "macro_precision": 0.4603,
+      "macro_recall": 0.3778,
+      "macro_f1": 0.4071,
+      "tp": 26,
+      "fp": 3,
+      "fn": 27,
+      "mean_tags_per_image": 0.97,
+      "hit_rate": 0.8
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.3,
+      "micro_precision": 0.9259,
+      "micro_recall": 0.4717,
+      "micro_f1": 0.625,
+      "macro_precision": 0.4833,
+      "macro_recall": 0.3911,
+      "macro_f1": 0.4232,
+      "tp": 25,
+      "fp": 2,
+      "fn": 28,
+      "mean_tags_per_image": 0.9,
+      "hit_rate": 0.7667
+    },
+    {
+      "mode": "probability",
+      "threshold": 0.4,
+      "micro_precision": 0.9048,
+      "micro_recall": 0.3585,
+      "micro_f1": 0.5135,
+      "macro_precision": 0.475,
+      "macro_recall": 0.3228,
+      "macro_f1": 0.3668,
+      "tp": 19,
+      "fp": 2,
+      "fn": 34,
+      "mean_tags_per_image": 0.7,
+      "hit_rate": 0.6333
+    }
+  ],
+  "cosine_sweep": [
+    {
+      "mode": "cosine",
+      "threshold": 0.12,
+      "micro_precision": 0.0203,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0398,
+      "macro_precision": 0.0203,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0353,
+      "tp": 53,
+      "fp": 2557,
+      "fn": 0,
+      "mean_tags_per_image": 87.0,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.13,
+      "micro_precision": 0.0203,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0398,
+      "macro_precision": 0.0203,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0353,
+      "tp": 53,
+      "fp": 2557,
+      "fn": 0,
+      "mean_tags_per_image": 87.0,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.14,
+      "micro_precision": 0.0203,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0398,
+      "macro_precision": 0.0203,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0353,
+      "tp": 53,
+      "fp": 2557,
+      "fn": 0,
+      "mean_tags_per_image": 87.0,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.15,
+      "micro_precision": 0.0203,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0398,
+      "macro_precision": 0.0203,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0353,
+      "tp": 53,
+      "fp": 2557,
+      "fn": 0,
+      "mean_tags_per_image": 87.0,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.16,
+      "micro_precision": 0.0203,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0398,
+      "macro_precision": 0.0203,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0353,
+      "tp": 53,
+      "fp": 2557,
+      "fn": 0,
+      "mean_tags_per_image": 87.0,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.17,
+      "micro_precision": 0.0203,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0398,
+      "macro_precision": 0.0203,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0353,
+      "tp": 53,
+      "fp": 2555,
+      "fn": 0,
+      "mean_tags_per_image": 86.93,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.18,
+      "micro_precision": 0.0205,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0402,
+      "macro_precision": 0.0203,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0353,
+      "tp": 53,
+      "fp": 2534,
+      "fn": 0,
+      "mean_tags_per_image": 86.23,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.19,
+      "micro_precision": 0.0213,
+      "micro_recall": 1.0,
+      "micro_f1": 0.0417,
+      "macro_precision": 0.0206,
+      "macro_recall": 0.2184,
+      "macro_f1": 0.0356,
+      "tp": 53,
+      "fp": 2433,
+      "fn": 0,
+      "mean_tags_per_image": 82.87,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.2,
+      "micro_precision": 0.0225,
+      "micro_recall": 0.9811,
+      "micro_f1": 0.044,
+      "macro_precision": 0.0208,
+      "macro_recall": 0.2146,
+      "macro_f1": 0.0358,
+      "tp": 52,
+      "fp": 2261,
+      "fn": 1,
+      "mean_tags_per_image": 77.1,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.21,
+      "micro_precision": 0.027,
+      "micro_recall": 0.9623,
+      "micro_f1": 0.0526,
+      "macro_precision": 0.0229,
+      "macro_recall": 0.2088,
+      "macro_f1": 0.039,
+      "tp": 51,
+      "fp": 1837,
+      "fn": 2,
+      "mean_tags_per_image": 62.93,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.22,
+      "micro_precision": 0.0394,
+      "micro_recall": 0.9623,
+      "micro_f1": 0.0757,
+      "macro_precision": 0.0298,
+      "macro_recall": 0.2189,
+      "macro_f1": 0.0502,
+      "tp": 51,
+      "fp": 1244,
+      "fn": 2,
+      "mean_tags_per_image": 43.17,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.23,
+      "micro_precision": 0.0679,
+      "micro_recall": 0.9245,
+      "micro_f1": 0.1265,
+      "macro_precision": 0.0465,
+      "macro_recall": 0.2378,
+      "macro_f1": 0.0737,
+      "tp": 49,
+      "fp": 673,
+      "fn": 4,
+      "mean_tags_per_image": 24.07,
+      "hit_rate": 1.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.24,
+      "micro_precision": 0.1303,
+      "micro_recall": 0.8679,
+      "micro_f1": 0.2266,
+      "macro_precision": 0.1113,
+      "macro_recall": 0.2623,
+      "macro_f1": 0.1372,
+      "tp": 46,
+      "fp": 307,
+      "fn": 7,
+      "mean_tags_per_image": 11.77,
+      "hit_rate": 0.9667
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.25,
+      "micro_precision": 0.2676,
+      "micro_recall": 0.717,
+      "micro_f1": 0.3897,
+      "macro_precision": 0.2393,
+      "macro_recall": 0.3395,
+      "macro_f1": 0.2532,
+      "tp": 38,
+      "fp": 104,
+      "fn": 15,
+      "mean_tags_per_image": 4.73,
+      "hit_rate": 0.8667
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.26,
+      "micro_precision": 0.5,
+      "micro_recall": 0.6038,
+      "micro_f1": 0.547,
+      "macro_precision": 0.3556,
+      "macro_recall": 0.4578,
+      "macro_f1": 0.3755,
+      "tp": 32,
+      "fp": 32,
+      "fn": 21,
+      "mean_tags_per_image": 2.13,
+      "hit_rate": 0.7333
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.27,
+      "micro_precision": 0.6944,
+      "micro_recall": 0.4717,
+      "micro_f1": 0.5618,
+      "macro_precision": 0.4,
+      "macro_recall": 0.3722,
+      "macro_f1": 0.362,
+      "tp": 25,
+      "fp": 11,
+      "fn": 28,
+      "mean_tags_per_image": 1.2,
+      "hit_rate": 0.6
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.28,
+      "micro_precision": 0.9545,
+      "micro_recall": 0.3962,
+      "micro_f1": 0.56,
+      "macro_precision": 0.4,
+      "macro_recall": 0.3483,
+      "macro_f1": 0.3678,
+      "tp": 21,
+      "fp": 1,
+      "fn": 32,
+      "mean_tags_per_image": 0.73,
+      "hit_rate": 0.5
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.29,
+      "micro_precision": 0.9167,
+      "micro_recall": 0.2075,
+      "micro_f1": 0.3385,
+      "macro_precision": 0.25,
+      "macro_recall": 0.1604,
+      "macro_f1": 0.1883,
+      "tp": 11,
+      "fp": 1,
+      "fn": 42,
+      "mean_tags_per_image": 0.4,
+      "hit_rate": 0.3667
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.3,
+      "micro_precision": 1.0,
+      "micro_recall": 0.1321,
+      "micro_f1": 0.2333,
+      "macro_precision": 0.1579,
+      "macro_recall": 0.1118,
+      "macro_f1": 0.1282,
+      "tp": 7,
+      "fp": 0,
+      "fn": 46,
+      "mean_tags_per_image": 0.23,
+      "hit_rate": 0.2333
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.31,
+      "micro_precision": 1.0,
+      "micro_recall": 0.0755,
+      "micro_f1": 0.1404,
+      "macro_precision": 0.1053,
+      "macro_recall": 0.0724,
+      "macro_f1": 0.0813,
+      "tp": 4,
+      "fp": 0,
+      "fn": 49,
+      "mean_tags_per_image": 0.13,
+      "hit_rate": 0.1333
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.32,
+      "micro_precision": 0.0,
+      "micro_recall": 0.0,
+      "micro_f1": 0.0,
+      "macro_precision": 0.0,
+      "macro_recall": 0.0,
+      "macro_f1": 0.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 53,
+      "mean_tags_per_image": 0.0,
+      "hit_rate": 0.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.33,
+      "micro_precision": 0.0,
+      "micro_recall": 0.0,
+      "micro_f1": 0.0,
+      "macro_precision": 0.0,
+      "macro_recall": 0.0,
+      "macro_f1": 0.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 53,
+      "mean_tags_per_image": 0.0,
+      "hit_rate": 0.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.34,
+      "micro_precision": 0.0,
+      "micro_recall": 0.0,
+      "micro_f1": 0.0,
+      "macro_precision": 0.0,
+      "macro_recall": 0.0,
+      "macro_f1": 0.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 53,
+      "mean_tags_per_image": 0.0,
+      "hit_rate": 0.0
+    },
+    {
+      "mode": "cosine",
+      "threshold": 0.35,
+      "micro_precision": 0.0,
+      "micro_recall": 0.0,
+      "micro_f1": 0.0,
+      "macro_precision": 0.0,
+      "macro_recall": 0.0,
+      "macro_f1": 0.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 53,
+      "mean_tags_per_image": 0.0,
+      "hit_rate": 0.0
+    }
+  ],
+  "grouped_sweep": [
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.2548,
+      "micro_recall": 0.7547,
+      "micro_f1": 0.381,
+      "macro_precision": 0.1651,
+      "macro_recall": 0.313,
+      "macro_f1": 0.2004,
+      "tp": 40,
+      "fp": 117,
+      "fn": 13,
+      "mean_tags_per_image": 5.23,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.1
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.2708,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.3959,
+      "macro_precision": 0.1878,
+      "macro_recall": 0.3008,
+      "macro_f1": 0.2117,
+      "tp": 39,
+      "fp": 105,
+      "fn": 14,
+      "mean_tags_per_image": 4.8,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.15
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.3023,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4286,
+      "macro_precision": 0.2213,
+      "macro_recall": 0.3008,
+      "macro_f1": 0.2394,
+      "tp": 39,
+      "fp": 90,
+      "fn": 14,
+      "mean_tags_per_image": 4.3,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.2
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.325,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4509,
+      "macro_precision": 0.2333,
+      "macro_recall": 0.3008,
+      "macro_f1": 0.2472,
+      "tp": 39,
+      "fp": 81,
+      "fn": 14,
+      "mean_tags_per_image": 4.0,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.25
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.3362,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4615,
+      "macro_precision": 0.2427,
+      "macro_recall": 0.3008,
+      "macro_f1": 0.2532,
+      "tp": 39,
+      "fp": 77,
+      "fn": 14,
+      "mean_tags_per_image": 3.87,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.3
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.3421,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4671,
+      "macro_precision": 0.2613,
+      "macro_recall": 0.3083,
+      "macro_f1": 0.2679,
+      "tp": 39,
+      "fp": 75,
+      "fn": 14,
+      "mean_tags_per_image": 3.8,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.35
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.3486,
+      "micro_recall": 0.717,
+      "micro_f1": 0.4691,
+      "macro_precision": 0.2851,
+      "macro_recall": 0.3034,
+      "macro_f1": 0.2748,
+      "tp": 38,
+      "fp": 71,
+      "fn": 15,
+      "mean_tags_per_image": 3.63,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.4
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.3333,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.443,
+      "macro_precision": 0.268,
+      "macro_recall": 0.2821,
+      "macro_f1": 0.2548,
+      "tp": 35,
+      "fp": 70,
+      "fn": 18,
+      "mean_tags_per_image": 3.5,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.5
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.04,
+      "micro_precision": 0.3269,
+      "micro_recall": 0.6415,
+      "micro_f1": 0.4331,
+      "macro_precision": 0.268,
+      "macro_recall": 0.2769,
+      "macro_f1": 0.252,
+      "tp": 34,
+      "fp": 70,
+      "fn": 19,
+      "mean_tags_per_image": 3.47,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.04,
+      "attribute_threshold": 0.6
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.303,
+      "micro_recall": 0.7547,
+      "micro_f1": 0.4324,
+      "macro_precision": 0.1966,
+      "macro_recall": 0.3667,
+      "macro_f1": 0.2386,
+      "tp": 40,
+      "fp": 92,
+      "fn": 13,
+      "mean_tags_per_image": 4.4,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.1
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.3277,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4535,
+      "macro_precision": 0.2232,
+      "macro_recall": 0.3524,
+      "macro_f1": 0.2519,
+      "tp": 39,
+      "fp": 80,
+      "fn": 14,
+      "mean_tags_per_image": 3.97,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.15
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.375,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4968,
+      "macro_precision": 0.2624,
+      "macro_recall": 0.3524,
+      "macro_f1": 0.2844,
+      "tp": 39,
+      "fp": 65,
+      "fn": 14,
+      "mean_tags_per_image": 3.47,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.2
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.4105,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.527,
+      "macro_precision": 0.2765,
+      "macro_recall": 0.3524,
+      "macro_f1": 0.2935,
+      "tp": 39,
+      "fp": 56,
+      "fn": 14,
+      "mean_tags_per_image": 3.17,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.25
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.4286,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.5417,
+      "macro_precision": 0.2875,
+      "macro_recall": 0.3524,
+      "macro_f1": 0.3005,
+      "tp": 39,
+      "fp": 52,
+      "fn": 14,
+      "mean_tags_per_image": 3.03,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.3
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.4382,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.5493,
+      "macro_precision": 0.3106,
+      "macro_recall": 0.3627,
+      "macro_f1": 0.3192,
+      "tp": 39,
+      "fp": 50,
+      "fn": 14,
+      "mean_tags_per_image": 2.97,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.35
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.4524,
+      "micro_recall": 0.717,
+      "micro_f1": 0.5547,
+      "macro_precision": 0.3403,
+      "macro_recall": 0.3586,
+      "macro_f1": 0.3289,
+      "tp": 38,
+      "fp": 46,
+      "fn": 15,
+      "mean_tags_per_image": 2.8,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.4
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.4375,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.5263,
+      "macro_precision": 0.3201,
+      "macro_recall": 0.3333,
+      "macro_f1": 0.3053,
+      "tp": 35,
+      "fp": 45,
+      "fn": 18,
+      "mean_tags_per_image": 2.67,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.5
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.06,
+      "micro_precision": 0.4304,
+      "micro_recall": 0.6415,
+      "micro_f1": 0.5152,
+      "macro_precision": 0.3201,
+      "macro_recall": 0.3273,
+      "macro_f1": 0.302,
+      "tp": 34,
+      "fp": 45,
+      "fn": 19,
+      "mean_tags_per_image": 2.63,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.06,
+      "attribute_threshold": 0.6
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.3252,
+      "micro_recall": 0.7547,
+      "micro_f1": 0.4545,
+      "macro_precision": 0.2273,
+      "macro_recall": 0.3889,
+      "macro_f1": 0.2622,
+      "tp": 40,
+      "fp": 83,
+      "fn": 13,
+      "mean_tags_per_image": 4.1,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.1
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.3545,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4785,
+      "macro_precision": 0.2556,
+      "macro_recall": 0.3737,
+      "macro_f1": 0.2763,
+      "tp": 39,
+      "fp": 71,
+      "fn": 14,
+      "mean_tags_per_image": 3.67,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.15
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.4105,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.527,
+      "macro_precision": 0.2971,
+      "macro_recall": 0.3737,
+      "macro_f1": 0.3107,
+      "tp": 39,
+      "fp": 56,
+      "fn": 14,
+      "mean_tags_per_image": 3.17,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.2
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.4535,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.5612,
+      "macro_precision": 0.312,
+      "macro_recall": 0.3737,
+      "macro_f1": 0.3204,
+      "tp": 39,
+      "fp": 47,
+      "fn": 14,
+      "mean_tags_per_image": 2.87,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.25
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.4756,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.5778,
+      "macro_precision": 0.3237,
+      "macro_recall": 0.3737,
+      "macro_f1": 0.3278,
+      "tp": 39,
+      "fp": 43,
+      "fn": 14,
+      "mean_tags_per_image": 2.73,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.3
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.4875,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.5865,
+      "macro_precision": 0.3495,
+      "macro_recall": 0.3854,
+      "macro_f1": 0.3485,
+      "tp": 39,
+      "fp": 41,
+      "fn": 14,
+      "mean_tags_per_image": 2.67,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.35
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.5067,
+      "micro_recall": 0.717,
+      "micro_f1": 0.5938,
+      "macro_precision": 0.3823,
+      "macro_recall": 0.3817,
+      "macro_f1": 0.3598,
+      "tp": 38,
+      "fp": 37,
+      "fn": 15,
+      "mean_tags_per_image": 2.5,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.4
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.493,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.5645,
+      "macro_precision": 0.3608,
+      "macro_recall": 0.3548,
+      "macro_f1": 0.3347,
+      "tp": 35,
+      "fp": 36,
+      "fn": 18,
+      "mean_tags_per_image": 2.37,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.5
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.08,
+      "micro_precision": 0.4857,
+      "micro_recall": 0.6415,
+      "micro_f1": 0.5528,
+      "macro_precision": 0.3608,
+      "macro_recall": 0.3484,
+      "macro_f1": 0.3311,
+      "tp": 34,
+      "fp": 36,
+      "fn": 19,
+      "mean_tags_per_image": 2.33,
+      "hit_rate": 0.9333,
+      "content_threshold": 0.08,
+      "attribute_threshold": 0.6
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.3421,
+      "micro_recall": 0.7358,
+      "micro_f1": 0.4671,
+      "macro_precision": 0.2524,
+      "macro_recall": 0.4241,
+      "macro_f1": 0.2887,
+      "tp": 39,
+      "fp": 75,
+      "fn": 14,
+      "mean_tags_per_image": 3.8,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.1
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.3762,
+      "micro_recall": 0.717,
+      "micro_f1": 0.4935,
+      "macro_precision": 0.2835,
+      "macro_recall": 0.4074,
+      "macro_f1": 0.3042,
+      "tp": 38,
+      "fp": 63,
+      "fn": 15,
+      "mean_tags_per_image": 3.37,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.15
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.4419,
+      "micro_recall": 0.717,
+      "micro_f1": 0.5468,
+      "macro_precision": 0.3292,
+      "macro_recall": 0.4074,
+      "macro_f1": 0.3421,
+      "tp": 38,
+      "fp": 48,
+      "fn": 15,
+      "mean_tags_per_image": 2.87,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.2
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.4935,
+      "micro_recall": 0.717,
+      "micro_f1": 0.5846,
+      "macro_precision": 0.3456,
+      "macro_recall": 0.4074,
+      "macro_f1": 0.3527,
+      "tp": 38,
+      "fp": 39,
+      "fn": 15,
+      "mean_tags_per_image": 2.57,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.25
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.5205,
+      "micro_recall": 0.717,
+      "micro_f1": 0.6032,
+      "macro_precision": 0.3585,
+      "macro_recall": 0.4074,
+      "macro_f1": 0.3609,
+      "tp": 38,
+      "fp": 35,
+      "fn": 15,
+      "mean_tags_per_image": 2.43,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.3
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.5352,
+      "micro_recall": 0.717,
+      "micro_f1": 0.6129,
+      "macro_precision": 0.3881,
+      "macro_recall": 0.4215,
+      "macro_f1": 0.3848,
+      "tp": 38,
+      "fp": 33,
+      "fn": 15,
+      "mean_tags_per_image": 2.37,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.35
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.5606,
+      "micro_recall": 0.6981,
+      "micro_f1": 0.6218,
+      "macro_precision": 0.4257,
+      "macro_recall": 0.4187,
+      "macro_f1": 0.3986,
+      "tp": 37,
+      "fp": 29,
+      "fn": 16,
+      "mean_tags_per_image": 2.2,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.4
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.5484,
+      "micro_recall": 0.6415,
+      "micro_f1": 0.5913,
+      "macro_precision": 0.4019,
+      "macro_recall": 0.3889,
+      "macro_f1": 0.3709,
+      "tp": 34,
+      "fp": 28,
+      "fn": 19,
+      "mean_tags_per_image": 2.07,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.5
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.1,
+      "micro_precision": 0.541,
+      "micro_recall": 0.6226,
+      "micro_f1": 0.5789,
+      "macro_precision": 0.4019,
+      "macro_recall": 0.3817,
+      "macro_f1": 0.3669,
+      "tp": 33,
+      "fp": 28,
+      "fn": 20,
+      "mean_tags_per_image": 2.03,
+      "hit_rate": 0.9,
+      "content_threshold": 0.1,
+      "attribute_threshold": 0.6
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.3663,
+      "micro_recall": 0.6981,
+      "micro_f1": 0.4805,
+      "macro_precision": 0.2657,
+      "macro_recall": 0.4658,
+      "macro_f1": 0.3184,
+      "tp": 37,
+      "fp": 64,
+      "fn": 16,
+      "mean_tags_per_image": 3.37,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.1
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.4091,
+      "micro_recall": 0.6792,
+      "micro_f1": 0.5106,
+      "macro_precision": 0.3016,
+      "macro_recall": 0.4466,
+      "macro_f1": 0.3363,
+      "tp": 36,
+      "fp": 52,
+      "fn": 17,
+      "mean_tags_per_image": 2.93,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.15
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.4932,
+      "micro_recall": 0.6792,
+      "micro_f1": 0.5714,
+      "macro_precision": 0.3543,
+      "macro_recall": 0.4466,
+      "macro_f1": 0.38,
+      "tp": 36,
+      "fp": 37,
+      "fn": 17,
+      "mean_tags_per_image": 2.43,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.2
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.5625,
+      "micro_recall": 0.6792,
+      "micro_f1": 0.6154,
+      "macro_precision": 0.3733,
+      "macro_recall": 0.4466,
+      "macro_f1": 0.3923,
+      "tp": 36,
+      "fp": 28,
+      "fn": 17,
+      "mean_tags_per_image": 2.13,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.25
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.6,
+      "micro_recall": 0.6792,
+      "micro_f1": 0.6372,
+      "macro_precision": 0.3881,
+      "macro_recall": 0.4466,
+      "macro_f1": 0.4017,
+      "tp": 36,
+      "fp": 24,
+      "fn": 17,
+      "mean_tags_per_image": 2.0,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.3
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.6207,
+      "micro_recall": 0.6792,
+      "micro_f1": 0.6486,
+      "macro_precision": 0.4236,
+      "macro_recall": 0.4644,
+      "macro_f1": 0.4311,
+      "tp": 36,
+      "fp": 22,
+      "fn": 17,
+      "mean_tags_per_image": 1.93,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.35
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.6604,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6604,
+      "macro_precision": 0.469,
+      "macro_recall": 0.463,
+      "macro_f1": 0.4492,
+      "tp": 35,
+      "fp": 18,
+      "fn": 18,
+      "mean_tags_per_image": 1.77,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.4
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.6531,
+      "micro_recall": 0.6038,
+      "micro_f1": 0.6275,
+      "macro_precision": 0.4413,
+      "macro_recall": 0.4282,
+      "macro_f1": 0.4168,
+      "tp": 32,
+      "fp": 17,
+      "fn": 21,
+      "mean_tags_per_image": 1.63,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.5
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.12,
+      "micro_precision": 0.6458,
+      "micro_recall": 0.5849,
+      "micro_f1": 0.6139,
+      "macro_precision": 0.4413,
+      "macro_recall": 0.4199,
+      "macro_f1": 0.4121,
+      "tp": 31,
+      "fp": 17,
+      "fn": 22,
+      "mean_tags_per_image": 1.6,
+      "hit_rate": 0.8667,
+      "content_threshold": 0.12,
+      "attribute_threshold": 0.6
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.3711,
+      "micro_recall": 0.6792,
+      "micro_f1": 0.48,
+      "macro_precision": 0.2816,
+      "macro_recall": 0.48,
+      "macro_f1": 0.3325,
+      "tp": 36,
+      "fp": 61,
+      "fn": 17,
+      "mean_tags_per_image": 3.23,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.1
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.4167,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.5109,
+      "macro_precision": 0.3189,
+      "macro_recall": 0.46,
+      "macro_f1": 0.3511,
+      "tp": 35,
+      "fp": 49,
+      "fn": 18,
+      "mean_tags_per_image": 2.8,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.15
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.5072,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.5738,
+      "macro_precision": 0.3738,
+      "macro_recall": 0.46,
+      "macro_f1": 0.3965,
+      "tp": 35,
+      "fp": 34,
+      "fn": 18,
+      "mean_tags_per_image": 2.3,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.2
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.5833,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6195,
+      "macro_precision": 0.3935,
+      "macro_recall": 0.46,
+      "macro_f1": 0.4093,
+      "tp": 35,
+      "fp": 25,
+      "fn": 18,
+      "mean_tags_per_image": 2.0,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.25
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.625,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6422,
+      "macro_precision": 0.4089,
+      "macro_recall": 0.46,
+      "macro_f1": 0.4191,
+      "tp": 35,
+      "fp": 21,
+      "fn": 18,
+      "mean_tags_per_image": 1.87,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.3
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.6481,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6542,
+      "macro_precision": 0.4468,
+      "macro_recall": 0.4792,
+      "macro_f1": 0.4505,
+      "tp": 35,
+      "fp": 19,
+      "fn": 18,
+      "mean_tags_per_image": 1.8,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.35
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.6939,
+      "micro_recall": 0.6415,
+      "micro_f1": 0.6667,
+      "macro_precision": 0.4952,
+      "macro_recall": 0.4783,
+      "macro_f1": 0.4702,
+      "tp": 34,
+      "fp": 15,
+      "fn": 19,
+      "mean_tags_per_image": 1.63,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.4
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.6889,
+      "micro_recall": 0.5849,
+      "micro_f1": 0.6327,
+      "macro_precision": 0.4662,
+      "macro_recall": 0.442,
+      "macro_f1": 0.4363,
+      "tp": 31,
+      "fp": 14,
+      "fn": 22,
+      "mean_tags_per_image": 1.5,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.5
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.15,
+      "micro_precision": 0.6818,
+      "micro_recall": 0.566,
+      "micro_f1": 0.6186,
+      "macro_precision": 0.4662,
+      "macro_recall": 0.4333,
+      "macro_f1": 0.4315,
+      "tp": 30,
+      "fp": 14,
+      "fn": 23,
+      "mean_tags_per_image": 1.47,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.15,
+      "attribute_threshold": 0.6
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.3789,
+      "micro_recall": 0.6792,
+      "micro_f1": 0.4865,
+      "macro_precision": 0.2934,
+      "macro_recall": 0.5,
+      "macro_f1": 0.3463,
+      "tp": 36,
+      "fp": 59,
+      "fn": 17,
+      "mean_tags_per_image": 3.17,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.1
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.4268,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.5185,
+      "macro_precision": 0.3322,
+      "macro_recall": 0.4792,
+      "macro_f1": 0.3657,
+      "tp": 35,
+      "fp": 47,
+      "fn": 18,
+      "mean_tags_per_image": 2.73,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.15
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.5224,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.5833,
+      "macro_precision": 0.3894,
+      "macro_recall": 0.4792,
+      "macro_f1": 0.4131,
+      "tp": 35,
+      "fp": 32,
+      "fn": 18,
+      "mean_tags_per_image": 2.23,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.2
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.6034,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6306,
+      "macro_precision": 0.4099,
+      "macro_recall": 0.4792,
+      "macro_f1": 0.4264,
+      "tp": 35,
+      "fp": 23,
+      "fn": 18,
+      "mean_tags_per_image": 1.93,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.25
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.6481,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6542,
+      "macro_precision": 0.4259,
+      "macro_recall": 0.4792,
+      "macro_f1": 0.4366,
+      "tp": 35,
+      "fp": 19,
+      "fn": 18,
+      "mean_tags_per_image": 1.8,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.3
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.6731,
+      "micro_recall": 0.6604,
+      "micro_f1": 0.6667,
+      "macro_precision": 0.4662,
+      "macro_recall": 0.5,
+      "macro_f1": 0.4701,
+      "tp": 35,
+      "fp": 17,
+      "fn": 18,
+      "mean_tags_per_image": 1.73,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.35
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.7234,
+      "micro_recall": 0.6415,
+      "micro_f1": 0.68,
+      "macro_precision": 0.5177,
+      "macro_recall": 0.5,
+      "macro_f1": 0.4915,
+      "tp": 34,
+      "fp": 13,
+      "fn": 19,
+      "mean_tags_per_image": 1.57,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.4
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.7209,
+      "micro_recall": 0.5849,
+      "micro_f1": 0.6458,
+      "macro_precision": 0.4874,
+      "macro_recall": 0.4621,
+      "macro_f1": 0.4562,
+      "tp": 31,
+      "fp": 12,
+      "fn": 22,
+      "mean_tags_per_image": 1.43,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.5
+    },
+    {
+      "mode": "grouped",
+      "threshold": 0.2,
+      "micro_precision": 0.7143,
+      "micro_recall": 0.566,
+      "micro_f1": 0.6316,
+      "macro_precision": 0.4874,
+      "macro_recall": 0.453,
+      "macro_f1": 0.4511,
+      "tp": 30,
+      "fp": 12,
+      "fn": 23,
+      "mean_tags_per_image": 1.4,
+      "hit_rate": 0.8333,
+      "content_threshold": 0.2,
+      "attribute_threshold": 0.6
+    }
+  ],
+  "recommended_mode": "grouped",
+  "recommended_threshold": 0.2,
+  "recommended_attribute_threshold": 0.4,
+  "detail": {
+    "mode": "grouped",
+    "threshold": 0.2,
+    "attribute_threshold": 0.4,
+    "top1_accuracy": 0.8,
+    "per_label": [
+      {
+        "label": "abstract",
+        "tp": 8,
+        "fp": 5,
+        "fn": 0,
+        "precision": 0.615,
+        "recall": 1.0
+      },
+      {
+        "label": "ocean",
+        "tp": 6,
+        "fp": 1,
+        "fn": 3,
+        "precision": 0.857,
+        "recall": 0.667
+      },
+      {
+        "label": "blue",
+        "tp": 5,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "mountain",
+        "tp": 3,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      {
+        "label": "dark",
+        "tp": 2,
+        "fp": 1,
+        "fn": 4,
+        "precision": 0.667,
+        "recall": 0.333
+      },
+      {
+        "label": "green",
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "yellow",
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "text",
+        "tp": 1,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.5,
+        "recall": 1.0
+      },
+      {
+        "label": "colorful",
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      {
+        "label": "orange",
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "purple",
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "red",
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      {
+        "label": "street",
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "logo",
+        "tp": 0,
+        "fp": 2,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "desert",
+        "tp": 0,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "swimming pool",
+        "tp": 0,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "black",
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "bright",
+        "tp": 0,
+        "fp": 0,
+        "fn": 3,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "forest",
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "snow",
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "sunset sunrise",
+        "tp": 0,
+        "fp": 0,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "white",
+        "tp": 0,
+        "fp": 0,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0
+      }
+    ],
+    "per_image": [
+      {
+        "id": "bigsur_coastline",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.332
+          },
+          {
+            "label": "colorful",
+            "p": 0.2555
+          },
+          {
+            "label": "hiking",
+            "p": 0.1479
+          },
+          {
+            "label": "dark",
+            "p": 0.1283
+          },
+          {
+            "label": "blue",
+            "p": 0.1283
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.3021
+          },
+          {
+            "label": "hiking",
+            "p": 0.1346
+          },
+          {
+            "label": "field",
+            "p": 0.0922
+          },
+          {
+            "label": "mountain",
+            "p": 0.0481
+          },
+          {
+            "label": "camping",
+            "p": 0.0368
+          }
+        ]
+      },
+      {
+        "id": "bigsur_horizon",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.454
+          },
+          {
+            "label": "blue",
+            "p": 0.2948
+          },
+          {
+            "label": "grey",
+            "p": 0.2361
+          },
+          {
+            "label": "dark",
+            "p": 0.1796
+          },
+          {
+            "label": "lake",
+            "p": 0.1015
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.3883
+          },
+          {
+            "label": "lake",
+            "p": 0.0868
+          },
+          {
+            "label": "beach",
+            "p": 0.0592
+          },
+          {
+            "label": "blue",
+            "p": 0.0427
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.0379
+          }
+        ]
+      },
+      {
+        "id": "bigsur_mountains",
+        "truth": [
+          "mountain",
+          "forest"
+        ],
+        "predicted": [
+          "mountain"
+        ],
+        "top5": [
+          {
+            "label": "mountain",
+            "p": 0.6965
+          },
+          {
+            "label": "grey",
+            "p": 0.1787
+          },
+          {
+            "label": "dark",
+            "p": 0.1723
+          },
+          {
+            "label": "blue",
+            "p": 0.165
+          },
+          {
+            "label": "colorful",
+            "p": 0.1395
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "mountain",
+            "p": 0.6593
+          },
+          {
+            "label": "farmland",
+            "p": 0.051
+          },
+          {
+            "label": "desert",
+            "p": 0.0309
+          },
+          {
+            "label": "hiking",
+            "p": 0.0307
+          },
+          {
+            "label": "field",
+            "p": 0.0159
+          }
+        ]
+      },
+      {
+        "id": "bigsur_night_grasses",
+        "truth": [
+          "dark",
+          "blue"
+        ],
+        "predicted": [
+          "blue",
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "blue",
+            "p": 0.8384
+          },
+          {
+            "label": "ocean",
+            "p": 0.2973
+          },
+          {
+            "label": "field",
+            "p": 0.1161
+          },
+          {
+            "label": "night sky",
+            "p": 0.0892
+          },
+          {
+            "label": "beach",
+            "p": 0.0614
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "blue",
+            "p": 0.4917
+          },
+          {
+            "label": "ocean",
+            "p": 0.1229
+          },
+          {
+            "label": "field",
+            "p": 0.048
+          },
+          {
+            "label": "night sky",
+            "p": 0.0369
+          },
+          {
+            "label": "beach",
+            "p": 0.0254
+          }
+        ]
+      },
+      {
+        "id": "bigsur_road",
+        "truth": [
+          "street",
+          "mountain"
+        ],
+        "predicted": [
+          "mountain",
+          "street"
+        ],
+        "top5": [
+          {
+            "label": "dark",
+            "p": 0.3565
+          },
+          {
+            "label": "mountain",
+            "p": 0.3429
+          },
+          {
+            "label": "street",
+            "p": 0.2276
+          },
+          {
+            "label": "grey",
+            "p": 0.2078
+          },
+          {
+            "label": "desert",
+            "p": 0.1054
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "mountain",
+            "p": 0.3286
+          },
+          {
+            "label": "street",
+            "p": 0.2182
+          },
+          {
+            "label": "desert",
+            "p": 0.101
+          },
+          {
+            "label": "farmland",
+            "p": 0.033
+          },
+          {
+            "label": "motorcycle",
+            "p": 0.0291
+          }
+        ]
+      },
+      {
+        "id": "bigsur_shore_rocks",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [],
+        "top5": [
+          {
+            "label": "blue",
+            "p": 0.3935
+          },
+          {
+            "label": "purple",
+            "p": 0.1931
+          },
+          {
+            "label": "ocean",
+            "p": 0.0864
+          },
+          {
+            "label": "pink",
+            "p": 0.0711
+          },
+          {
+            "label": "white",
+            "p": 0.0698
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "blue",
+            "p": 0.1063
+          },
+          {
+            "label": "ocean",
+            "p": 0.0631
+          },
+          {
+            "label": "purple",
+            "p": 0.0521
+          },
+          {
+            "label": "boat",
+            "p": 0.0492
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.044
+          }
+        ]
+      },
+      {
+        "id": "bigsur_waters_edge",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "swimming pool"
+        ],
+        "top5": [
+          {
+            "label": "pink",
+            "p": 0.3526
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.326
+          },
+          {
+            "label": "colorful",
+            "p": 0.1484
+          },
+          {
+            "label": "red",
+            "p": 0.1411
+          },
+          {
+            "label": "ocean",
+            "p": 0.1344
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "swimming pool",
+            "p": 0.2934
+          },
+          {
+            "label": "ocean",
+            "p": 0.121
+          },
+          {
+            "label": "swimming",
+            "p": 0.0865
+          },
+          {
+            "label": "lake",
+            "p": 0.0861
+          },
+          {
+            "label": "pink",
+            "p": 0.0352
+          }
+        ]
+      },
+      {
+        "id": "catalina_clouds",
+        "truth": [
+          "ocean",
+          "dark"
+        ],
+        "predicted": [
+          "dark",
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.6527
+          },
+          {
+            "label": "dark",
+            "p": 0.4574
+          },
+          {
+            "label": "grey",
+            "p": 0.2059
+          },
+          {
+            "label": "beach",
+            "p": 0.1024
+          },
+          {
+            "label": "blue",
+            "p": 0.0843
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.5962
+          },
+          {
+            "label": "beach",
+            "p": 0.0935
+          },
+          {
+            "label": "boat",
+            "p": 0.0419
+          },
+          {
+            "label": "dark",
+            "p": 0.0396
+          },
+          {
+            "label": "surfing",
+            "p": 0.0278
+          }
+        ]
+      },
+      {
+        "id": "catalina_coast",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "mountain"
+        ],
+        "top5": [
+          {
+            "label": "mountain",
+            "p": 0.4573
+          },
+          {
+            "label": "grey",
+            "p": 0.3177
+          },
+          {
+            "label": "dark",
+            "p": 0.2501
+          },
+          {
+            "label": "lake",
+            "p": 0.1953
+          },
+          {
+            "label": "blue",
+            "p": 0.1713
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "mountain",
+            "p": 0.4205
+          },
+          {
+            "label": "lake",
+            "p": 0.1796
+          },
+          {
+            "label": "ocean",
+            "p": 0.0946
+          },
+          {
+            "label": "boat",
+            "p": 0.0395
+          },
+          {
+            "label": "grey",
+            "p": 0.0256
+          }
+        ]
+      },
+      {
+        "id": "catalina_evening",
+        "truth": [
+          "ocean",
+          "sunset sunrise"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.4228
+          },
+          {
+            "label": "blue",
+            "p": 0.2344
+          },
+          {
+            "label": "dark",
+            "p": 0.167
+          },
+          {
+            "label": "mountain",
+            "p": 0.1081
+          },
+          {
+            "label": "grey",
+            "p": 0.0961
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.396
+          },
+          {
+            "label": "mountain",
+            "p": 0.1012
+          },
+          {
+            "label": "lake",
+            "p": 0.0355
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.0333
+          },
+          {
+            "label": "helicopter",
+            "p": 0.0295
+          }
+        ]
+      },
+      {
+        "id": "catalina_silhouette",
+        "truth": [
+          "ocean",
+          "dark"
+        ],
+        "predicted": [
+          "dark",
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.6223
+          },
+          {
+            "label": "dark",
+            "p": 0.4188
+          },
+          {
+            "label": "grey",
+            "p": 0.2386
+          },
+          {
+            "label": "blue",
+            "p": 0.1368
+          },
+          {
+            "label": "mountain",
+            "p": 0.0623
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.5592
+          },
+          {
+            "label": "mountain",
+            "p": 0.056
+          },
+          {
+            "label": "lake",
+            "p": 0.0539
+          },
+          {
+            "label": "dark",
+            "p": 0.0425
+          },
+          {
+            "label": "boat",
+            "p": 0.0363
+          }
+        ]
+      },
+      {
+        "id": "catalina_sunset",
+        "truth": [
+          "ocean",
+          "sunset sunrise"
+        ],
+        "predicted": [
+          "dark",
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "dark",
+            "p": 0.4366
+          },
+          {
+            "label": "ocean",
+            "p": 0.302
+          },
+          {
+            "label": "grey",
+            "p": 0.1622
+          },
+          {
+            "label": "mountain",
+            "p": 0.1303
+          },
+          {
+            "label": "blue",
+            "p": 0.1199
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.2705
+          },
+          {
+            "label": "mountain",
+            "p": 0.1167
+          },
+          {
+            "label": "sunset sunrise",
+            "p": 0.0931
+          },
+          {
+            "label": "aircraft",
+            "p": 0.061
+          },
+          {
+            "label": "dark",
+            "p": 0.0456
+          }
+        ]
+      },
+      {
+        "id": "chroma_blue",
+        "truth": [
+          "abstract",
+          "blue",
+          "dark"
+        ],
+        "predicted": [
+          "abstract",
+          "blue"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.9514
+          },
+          {
+            "label": "blue",
+            "p": 0.5886
+          },
+          {
+            "label": "colorful",
+            "p": 0.1816
+          },
+          {
+            "label": "grey",
+            "p": 0.0503
+          },
+          {
+            "label": "white",
+            "p": 0.0392
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.9109
+          },
+          {
+            "label": "blue",
+            "p": 0.025
+          },
+          {
+            "label": "text",
+            "p": 0.0142
+          },
+          {
+            "label": "logo",
+            "p": 0.0124
+          },
+          {
+            "label": "colorful",
+            "p": 0.0077
+          }
+        ]
+      },
+      {
+        "id": "chroma_red",
+        "truth": [
+          "abstract",
+          "red"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.9709
+          },
+          {
+            "label": "colorful",
+            "p": 0.3554
+          },
+          {
+            "label": "purple",
+            "p": 0.163
+          },
+          {
+            "label": "red",
+            "p": 0.109
+          },
+          {
+            "label": "pink",
+            "p": 0.0849
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.9356
+          },
+          {
+            "label": "colorful",
+            "p": 0.0129
+          },
+          {
+            "label": "logo",
+            "p": 0.0083
+          },
+          {
+            "label": "text",
+            "p": 0.0069
+          },
+          {
+            "label": "purple",
+            "p": 0.0059
+          }
+        ]
+      },
+      {
+        "id": "grid_green",
+        "truth": [
+          "abstract",
+          "green",
+          "dark"
+        ],
+        "predicted": [
+          "abstract",
+          "green"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.9332
+          },
+          {
+            "label": "green",
+            "p": 0.4438
+          },
+          {
+            "label": "blue",
+            "p": 0.2099
+          },
+          {
+            "label": "colorful",
+            "p": 0.1889
+          },
+          {
+            "label": "text",
+            "p": 0.0354
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.8351
+          },
+          {
+            "label": "green",
+            "p": 0.0466
+          },
+          {
+            "label": "text",
+            "p": 0.0317
+          },
+          {
+            "label": "blue",
+            "p": 0.0221
+          },
+          {
+            "label": "colorful",
+            "p": 0.0199
+          }
+        ]
+      },
+      {
+        "id": "hello_blue",
+        "truth": [
+          "abstract",
+          "blue",
+          "bright"
+        ],
+        "predicted": [
+          "abstract",
+          "blue"
+        ],
+        "top5": [
+          {
+            "label": "blue",
+            "p": 0.8393
+          },
+          {
+            "label": "abstract",
+            "p": 0.7968
+          },
+          {
+            "label": "logo",
+            "p": 0.0566
+          },
+          {
+            "label": "white",
+            "p": 0.0322
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0172
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.4874
+          },
+          {
+            "label": "blue",
+            "p": 0.3259
+          },
+          {
+            "label": "logo",
+            "p": 0.0346
+          },
+          {
+            "label": "white",
+            "p": 0.0125
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0105
+          }
+        ]
+      },
+      {
+        "id": "hello_yellow",
+        "truth": [
+          "abstract",
+          "yellow"
+        ],
+        "predicted": [
+          "abstract",
+          "yellow"
+        ],
+        "top5": [
+          {
+            "label": "yellow",
+            "p": 0.8153
+          },
+          {
+            "label": "abstract",
+            "p": 0.6881
+          },
+          {
+            "label": "foliage",
+            "p": 0.1175
+          },
+          {
+            "label": "orange",
+            "p": 0.0625
+          },
+          {
+            "label": "colorful",
+            "p": 0.0358
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.416
+          },
+          {
+            "label": "yellow",
+            "p": 0.3225
+          },
+          {
+            "label": "foliage",
+            "p": 0.071
+          },
+          {
+            "label": "orange",
+            "p": 0.0247
+          },
+          {
+            "label": "colorful",
+            "p": 0.0142
+          }
+        ]
+      },
+      {
+        "id": "motion_blue",
+        "truth": [
+          "abstract",
+          "blue"
+        ],
+        "predicted": [
+          "abstract",
+          "blue"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.9291
+          },
+          {
+            "label": "blue",
+            "p": 0.6599
+          },
+          {
+            "label": "colorful",
+            "p": 0.0867
+          },
+          {
+            "label": "purple",
+            "p": 0.0849
+          },
+          {
+            "label": "grey",
+            "p": 0.0386
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.8284
+          },
+          {
+            "label": "blue",
+            "p": 0.0716
+          },
+          {
+            "label": "text",
+            "p": 0.0178
+          },
+          {
+            "label": "colorful",
+            "p": 0.0094
+          },
+          {
+            "label": "purple",
+            "p": 0.0092
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "truth": [
+          "mountain",
+          "snow"
+        ],
+        "predicted": [
+          "desert",
+          "mountain"
+        ],
+        "top5": [
+          {
+            "label": "desert",
+            "p": 0.6056
+          },
+          {
+            "label": "mountain",
+            "p": 0.2458
+          },
+          {
+            "label": "white",
+            "p": 0.2117
+          },
+          {
+            "label": "orange",
+            "p": 0.1947
+          },
+          {
+            "label": "red",
+            "p": 0.1297
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "desert",
+            "p": 0.5856
+          },
+          {
+            "label": "mountain",
+            "p": 0.2377
+          },
+          {
+            "label": "abstract",
+            "p": 0.0186
+          },
+          {
+            "label": "snow",
+            "p": 0.0134
+          },
+          {
+            "label": "ocean",
+            "p": 0.0096
+          }
+        ]
+      },
+      {
+        "id": "solar_gradients",
+        "truth": [
+          "abstract",
+          "colorful"
+        ],
+        "predicted": [
+          "abstract",
+          "colorful"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.8533
+          },
+          {
+            "label": "colorful",
+            "p": 0.7382
+          },
+          {
+            "label": "sunset sunrise",
+            "p": 0.0757
+          },
+          {
+            "label": "blue",
+            "p": 0.0657
+          },
+          {
+            "label": "orange",
+            "p": 0.0602
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.6955
+          },
+          {
+            "label": "colorful",
+            "p": 0.1365
+          },
+          {
+            "label": "sunset sunrise",
+            "p": 0.0617
+          },
+          {
+            "label": "text",
+            "p": 0.0174
+          },
+          {
+            "label": "blue",
+            "p": 0.0122
+          }
+        ]
+      },
+      {
+        "id": "solid_red",
+        "truth": [
+          "red"
+        ],
+        "predicted": [
+          "abstract",
+          "red"
+        ],
+        "top5": [
+          {
+            "label": "red",
+            "p": 0.8367
+          },
+          {
+            "label": "abstract",
+            "p": 0.2001
+          },
+          {
+            "label": "logo",
+            "p": 0.1023
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0573
+          },
+          {
+            "label": "selfie",
+            "p": 0.049
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "red",
+            "p": 0.6456
+          },
+          {
+            "label": "abstract",
+            "p": 0.0457
+          },
+          {
+            "label": "logo",
+            "p": 0.0234
+          },
+          {
+            "label": "yellow",
+            "p": 0.0181
+          },
+          {
+            "label": "white",
+            "p": 0.0156
+          }
+        ]
+      },
+      {
+        "id": "solid_blue",
+        "truth": [
+          "blue"
+        ],
+        "predicted": [
+          "abstract",
+          "blue"
+        ],
+        "top5": [
+          {
+            "label": "blue",
+            "p": 0.9119
+          },
+          {
+            "label": "abstract",
+            "p": 0.3549
+          },
+          {
+            "label": "logo",
+            "p": 0.1848
+          },
+          {
+            "label": "text",
+            "p": 0.103
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0268
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "blue",
+            "p": 0.7497
+          },
+          {
+            "label": "abstract",
+            "p": 0.0631
+          },
+          {
+            "label": "logo",
+            "p": 0.0329
+          },
+          {
+            "label": "text",
+            "p": 0.0183
+          },
+          {
+            "label": "colorful",
+            "p": 0.0129
+          }
+        ]
+      },
+      {
+        "id": "solid_green",
+        "truth": [
+          "green"
+        ],
+        "predicted": [
+          "green",
+          "logo"
+        ],
+        "top5": [
+          {
+            "label": "green",
+            "p": 0.9401
+          },
+          {
+            "label": "logo",
+            "p": 0.23
+          },
+          {
+            "label": "abstract",
+            "p": 0.0866
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0535
+          },
+          {
+            "label": "text",
+            "p": 0.048
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "green",
+            "p": 0.8397
+          },
+          {
+            "label": "logo",
+            "p": 0.0246
+          },
+          {
+            "label": "abstract",
+            "p": 0.0093
+          },
+          {
+            "label": "colorful",
+            "p": 0.0078
+          },
+          {
+            "label": "red",
+            "p": 0.0074
+          }
+        ]
+      },
+      {
+        "id": "solid_yellow",
+        "truth": [
+          "yellow"
+        ],
+        "predicted": [
+          "abstract",
+          "yellow"
+        ],
+        "top5": [
+          {
+            "label": "yellow",
+            "p": 0.9819
+          },
+          {
+            "label": "abstract",
+            "p": 0.2879
+          },
+          {
+            "label": "logo",
+            "p": 0.1375
+          },
+          {
+            "label": "text",
+            "p": 0.067
+          },
+          {
+            "label": "smartphone",
+            "p": 0.044
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "yellow",
+            "p": 0.95
+          },
+          {
+            "label": "abstract",
+            "p": 0.0093
+          },
+          {
+            "label": "orange",
+            "p": 0.005
+          },
+          {
+            "label": "logo",
+            "p": 0.0045
+          },
+          {
+            "label": "text",
+            "p": 0.0022
+          }
+        ]
+      },
+      {
+        "id": "solid_orange",
+        "truth": [
+          "orange"
+        ],
+        "predicted": [
+          "abstract",
+          "logo",
+          "orange"
+        ],
+        "top5": [
+          {
+            "label": "orange",
+            "p": 0.9083
+          },
+          {
+            "label": "logo",
+            "p": 0.2817
+          },
+          {
+            "label": "abstract",
+            "p": 0.224
+          },
+          {
+            "label": "text",
+            "p": 0.032
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0299
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "orange",
+            "p": 0.7864
+          },
+          {
+            "label": "logo",
+            "p": 0.0378
+          },
+          {
+            "label": "abstract",
+            "p": 0.0301
+          },
+          {
+            "label": "red",
+            "p": 0.0223
+          },
+          {
+            "label": "yellow",
+            "p": 0.0147
+          }
+        ]
+      },
+      {
+        "id": "solid_purple",
+        "truth": [
+          "purple"
+        ],
+        "predicted": [
+          "abstract",
+          "purple"
+        ],
+        "top5": [
+          {
+            "label": "purple",
+            "p": 0.9794
+          },
+          {
+            "label": "abstract",
+            "p": 0.3142
+          },
+          {
+            "label": "logo",
+            "p": 0.094
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0607
+          },
+          {
+            "label": "text",
+            "p": 0.0499
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "purple",
+            "p": 0.9543
+          },
+          {
+            "label": "abstract",
+            "p": 0.0081
+          },
+          {
+            "label": "blue",
+            "p": 0.0076
+          },
+          {
+            "label": "colorful",
+            "p": 0.0038
+          },
+          {
+            "label": "logo",
+            "p": 0.0024
+          }
+        ]
+      },
+      {
+        "id": "solid_black",
+        "truth": [
+          "black",
+          "dark"
+        ],
+        "predicted": [
+          "text"
+        ],
+        "top5": [
+          {
+            "label": "text",
+            "p": 0.3336
+          },
+          {
+            "label": "green",
+            "p": 0.2111
+          },
+          {
+            "label": "blue",
+            "p": 0.1403
+          },
+          {
+            "label": "black",
+            "p": 0.0962
+          },
+          {
+            "label": "white",
+            "p": 0.0957
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "text",
+            "p": 0.1942
+          },
+          {
+            "label": "green",
+            "p": 0.0882
+          },
+          {
+            "label": "blue",
+            "p": 0.0586
+          },
+          {
+            "label": "sport",
+            "p": 0.0516
+          },
+          {
+            "label": "logo",
+            "p": 0.0515
+          }
+        ]
+      },
+      {
+        "id": "solid_white",
+        "truth": [
+          "white",
+          "bright"
+        ],
+        "predicted": [],
+        "top5": [
+          {
+            "label": "grey",
+            "p": 0.2078
+          },
+          {
+            "label": "purple",
+            "p": 0.1891
+          },
+          {
+            "label": "pink",
+            "p": 0.1865
+          },
+          {
+            "label": "smartphone",
+            "p": 0.1052
+          },
+          {
+            "label": "text",
+            "p": 0.1043
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "grey",
+            "p": 0.0759
+          },
+          {
+            "label": "purple",
+            "p": 0.0691
+          },
+          {
+            "label": "pink",
+            "p": 0.0681
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0668
+          },
+          {
+            "label": "text",
+            "p": 0.0662
+          }
+        ]
+      },
+      {
+        "id": "gradient_blue_orange",
+        "truth": [
+          "abstract",
+          "colorful"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.918
+          },
+          {
+            "label": "colorful",
+            "p": 0.3507
+          },
+          {
+            "label": "orange",
+            "p": 0.3277
+          },
+          {
+            "label": "blue",
+            "p": 0.1526
+          },
+          {
+            "label": "purple",
+            "p": 0.0404
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.7011
+          },
+          {
+            "label": "colorful",
+            "p": 0.0829
+          },
+          {
+            "label": "orange",
+            "p": 0.0774
+          },
+          {
+            "label": "blue",
+            "p": 0.0361
+          },
+          {
+            "label": "text",
+            "p": 0.0107
+          }
+        ]
+      },
+      {
+        "id": "text_screenshot",
+        "truth": [
+          "text",
+          "bright",
+          "white"
+        ],
+        "predicted": [
+          "text"
+        ],
+        "top5": [
+          {
+            "label": "text",
+            "p": 0.6089
+          },
+          {
+            "label": "grey",
+            "p": 0.2975
+          },
+          {
+            "label": "purple",
+            "p": 0.1267
+          },
+          {
+            "label": "red",
+            "p": 0.1182
+          },
+          {
+            "label": "pink",
+            "p": 0.0695
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "text",
+            "p": 0.5288
+          },
+          {
+            "label": "microphone",
+            "p": 0.0475
+          },
+          {
+            "label": "grey",
+            "p": 0.0391
+          },
+          {
+            "label": "laptop",
+            "p": 0.0304
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0262
+          }
+        ]
+      }
+    ]
+  },
+  "detail_probability_at_default": {
+    "mode": "probability",
+    "threshold": 0.2,
+    "attribute_threshold": null,
+    "top1_accuracy": 0.8,
+    "per_label": [
+      {
+        "label": "abstract",
+        "tp": 8,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "ocean",
+        "tp": 6,
+        "fp": 0,
+        "fn": 3,
+        "precision": 1.0,
+        "recall": 0.667
+      },
+      {
+        "label": "mountain",
+        "tp": 3,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      {
+        "label": "blue",
+        "tp": 3,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.6
+      },
+      {
+        "label": "yellow",
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "green",
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      {
+        "label": "orange",
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "purple",
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "red",
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      {
+        "label": "street",
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "text",
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      {
+        "label": "desert",
+        "tp": 0,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "swimming pool",
+        "tp": 0,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "black",
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "bright",
+        "tp": 0,
+        "fp": 0,
+        "fn": 3,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "colorful",
+        "tp": 0,
+        "fp": 0,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "dark",
+        "tp": 0,
+        "fp": 0,
+        "fn": 6,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "forest",
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "snow",
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "sunset sunrise",
+        "tp": 0,
+        "fp": 0,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "label": "white",
+        "tp": 0,
+        "fp": 0,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0
+      }
+    ],
+    "per_image": [
+      {
+        "id": "bigsur_coastline",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.3021
+          },
+          {
+            "label": "hiking",
+            "p": 0.1346
+          },
+          {
+            "label": "field",
+            "p": 0.0922
+          },
+          {
+            "label": "mountain",
+            "p": 0.0481
+          },
+          {
+            "label": "camping",
+            "p": 0.0368
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.3021
+          },
+          {
+            "label": "hiking",
+            "p": 0.1346
+          },
+          {
+            "label": "field",
+            "p": 0.0922
+          },
+          {
+            "label": "mountain",
+            "p": 0.0481
+          },
+          {
+            "label": "camping",
+            "p": 0.0368
+          }
+        ]
+      },
+      {
+        "id": "bigsur_horizon",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.3883
+          },
+          {
+            "label": "lake",
+            "p": 0.0868
+          },
+          {
+            "label": "beach",
+            "p": 0.0592
+          },
+          {
+            "label": "blue",
+            "p": 0.0427
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.0379
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.3883
+          },
+          {
+            "label": "lake",
+            "p": 0.0868
+          },
+          {
+            "label": "beach",
+            "p": 0.0592
+          },
+          {
+            "label": "blue",
+            "p": 0.0427
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.0379
+          }
+        ]
+      },
+      {
+        "id": "bigsur_mountains",
+        "truth": [
+          "mountain",
+          "forest"
+        ],
+        "predicted": [
+          "mountain"
+        ],
+        "top5": [
+          {
+            "label": "mountain",
+            "p": 0.6593
+          },
+          {
+            "label": "farmland",
+            "p": 0.051
+          },
+          {
+            "label": "desert",
+            "p": 0.0309
+          },
+          {
+            "label": "hiking",
+            "p": 0.0307
+          },
+          {
+            "label": "field",
+            "p": 0.0159
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "mountain",
+            "p": 0.6593
+          },
+          {
+            "label": "farmland",
+            "p": 0.051
+          },
+          {
+            "label": "desert",
+            "p": 0.0309
+          },
+          {
+            "label": "hiking",
+            "p": 0.0307
+          },
+          {
+            "label": "field",
+            "p": 0.0159
+          }
+        ]
+      },
+      {
+        "id": "bigsur_night_grasses",
+        "truth": [
+          "dark",
+          "blue"
+        ],
+        "predicted": [
+          "blue"
+        ],
+        "top5": [
+          {
+            "label": "blue",
+            "p": 0.4917
+          },
+          {
+            "label": "ocean",
+            "p": 0.1229
+          },
+          {
+            "label": "field",
+            "p": 0.048
+          },
+          {
+            "label": "night sky",
+            "p": 0.0369
+          },
+          {
+            "label": "beach",
+            "p": 0.0254
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "blue",
+            "p": 0.4917
+          },
+          {
+            "label": "ocean",
+            "p": 0.1229
+          },
+          {
+            "label": "field",
+            "p": 0.048
+          },
+          {
+            "label": "night sky",
+            "p": 0.0369
+          },
+          {
+            "label": "beach",
+            "p": 0.0254
+          }
+        ]
+      },
+      {
+        "id": "bigsur_road",
+        "truth": [
+          "street",
+          "mountain"
+        ],
+        "predicted": [
+          "mountain",
+          "street"
+        ],
+        "top5": [
+          {
+            "label": "mountain",
+            "p": 0.3286
+          },
+          {
+            "label": "street",
+            "p": 0.2182
+          },
+          {
+            "label": "desert",
+            "p": 0.101
+          },
+          {
+            "label": "farmland",
+            "p": 0.033
+          },
+          {
+            "label": "motorcycle",
+            "p": 0.0291
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "mountain",
+            "p": 0.3286
+          },
+          {
+            "label": "street",
+            "p": 0.2182
+          },
+          {
+            "label": "desert",
+            "p": 0.101
+          },
+          {
+            "label": "farmland",
+            "p": 0.033
+          },
+          {
+            "label": "motorcycle",
+            "p": 0.0291
+          }
+        ]
+      },
+      {
+        "id": "bigsur_shore_rocks",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [],
+        "top5": [
+          {
+            "label": "blue",
+            "p": 0.1063
+          },
+          {
+            "label": "ocean",
+            "p": 0.0631
+          },
+          {
+            "label": "purple",
+            "p": 0.0521
+          },
+          {
+            "label": "boat",
+            "p": 0.0492
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.044
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "blue",
+            "p": 0.1063
+          },
+          {
+            "label": "ocean",
+            "p": 0.0631
+          },
+          {
+            "label": "purple",
+            "p": 0.0521
+          },
+          {
+            "label": "boat",
+            "p": 0.0492
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.044
+          }
+        ]
+      },
+      {
+        "id": "bigsur_waters_edge",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "swimming pool"
+        ],
+        "top5": [
+          {
+            "label": "swimming pool",
+            "p": 0.2934
+          },
+          {
+            "label": "ocean",
+            "p": 0.121
+          },
+          {
+            "label": "swimming",
+            "p": 0.0865
+          },
+          {
+            "label": "lake",
+            "p": 0.0861
+          },
+          {
+            "label": "pink",
+            "p": 0.0352
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "swimming pool",
+            "p": 0.2934
+          },
+          {
+            "label": "ocean",
+            "p": 0.121
+          },
+          {
+            "label": "swimming",
+            "p": 0.0865
+          },
+          {
+            "label": "lake",
+            "p": 0.0861
+          },
+          {
+            "label": "pink",
+            "p": 0.0352
+          }
+        ]
+      },
+      {
+        "id": "catalina_clouds",
+        "truth": [
+          "ocean",
+          "dark"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.5962
+          },
+          {
+            "label": "beach",
+            "p": 0.0935
+          },
+          {
+            "label": "boat",
+            "p": 0.0419
+          },
+          {
+            "label": "dark",
+            "p": 0.0396
+          },
+          {
+            "label": "surfing",
+            "p": 0.0278
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.5962
+          },
+          {
+            "label": "beach",
+            "p": 0.0935
+          },
+          {
+            "label": "boat",
+            "p": 0.0419
+          },
+          {
+            "label": "dark",
+            "p": 0.0396
+          },
+          {
+            "label": "surfing",
+            "p": 0.0278
+          }
+        ]
+      },
+      {
+        "id": "catalina_coast",
+        "truth": [
+          "ocean"
+        ],
+        "predicted": [
+          "mountain"
+        ],
+        "top5": [
+          {
+            "label": "mountain",
+            "p": 0.4205
+          },
+          {
+            "label": "lake",
+            "p": 0.1796
+          },
+          {
+            "label": "ocean",
+            "p": 0.0946
+          },
+          {
+            "label": "boat",
+            "p": 0.0395
+          },
+          {
+            "label": "grey",
+            "p": 0.0256
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "mountain",
+            "p": 0.4205
+          },
+          {
+            "label": "lake",
+            "p": 0.1796
+          },
+          {
+            "label": "ocean",
+            "p": 0.0946
+          },
+          {
+            "label": "boat",
+            "p": 0.0395
+          },
+          {
+            "label": "grey",
+            "p": 0.0256
+          }
+        ]
+      },
+      {
+        "id": "catalina_evening",
+        "truth": [
+          "ocean",
+          "sunset sunrise"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.396
+          },
+          {
+            "label": "mountain",
+            "p": 0.1012
+          },
+          {
+            "label": "lake",
+            "p": 0.0355
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.0333
+          },
+          {
+            "label": "helicopter",
+            "p": 0.0295
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.396
+          },
+          {
+            "label": "mountain",
+            "p": 0.1012
+          },
+          {
+            "label": "lake",
+            "p": 0.0355
+          },
+          {
+            "label": "swimming pool",
+            "p": 0.0333
+          },
+          {
+            "label": "helicopter",
+            "p": 0.0295
+          }
+        ]
+      },
+      {
+        "id": "catalina_silhouette",
+        "truth": [
+          "ocean",
+          "dark"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.5592
+          },
+          {
+            "label": "mountain",
+            "p": 0.056
+          },
+          {
+            "label": "lake",
+            "p": 0.0539
+          },
+          {
+            "label": "dark",
+            "p": 0.0425
+          },
+          {
+            "label": "boat",
+            "p": 0.0363
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.5592
+          },
+          {
+            "label": "mountain",
+            "p": 0.056
+          },
+          {
+            "label": "lake",
+            "p": 0.0539
+          },
+          {
+            "label": "dark",
+            "p": 0.0425
+          },
+          {
+            "label": "boat",
+            "p": 0.0363
+          }
+        ]
+      },
+      {
+        "id": "catalina_sunset",
+        "truth": [
+          "ocean",
+          "sunset sunrise"
+        ],
+        "predicted": [
+          "ocean"
+        ],
+        "top5": [
+          {
+            "label": "ocean",
+            "p": 0.2705
+          },
+          {
+            "label": "mountain",
+            "p": 0.1167
+          },
+          {
+            "label": "sunset sunrise",
+            "p": 0.0931
+          },
+          {
+            "label": "aircraft",
+            "p": 0.061
+          },
+          {
+            "label": "dark",
+            "p": 0.0456
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "ocean",
+            "p": 0.2705
+          },
+          {
+            "label": "mountain",
+            "p": 0.1167
+          },
+          {
+            "label": "sunset sunrise",
+            "p": 0.0931
+          },
+          {
+            "label": "aircraft",
+            "p": 0.061
+          },
+          {
+            "label": "dark",
+            "p": 0.0456
+          }
+        ]
+      },
+      {
+        "id": "chroma_blue",
+        "truth": [
+          "abstract",
+          "blue",
+          "dark"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.9109
+          },
+          {
+            "label": "blue",
+            "p": 0.025
+          },
+          {
+            "label": "text",
+            "p": 0.0142
+          },
+          {
+            "label": "logo",
+            "p": 0.0124
+          },
+          {
+            "label": "colorful",
+            "p": 0.0077
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.9109
+          },
+          {
+            "label": "blue",
+            "p": 0.025
+          },
+          {
+            "label": "text",
+            "p": 0.0142
+          },
+          {
+            "label": "logo",
+            "p": 0.0124
+          },
+          {
+            "label": "colorful",
+            "p": 0.0077
+          }
+        ]
+      },
+      {
+        "id": "chroma_red",
+        "truth": [
+          "abstract",
+          "red"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.9356
+          },
+          {
+            "label": "colorful",
+            "p": 0.0129
+          },
+          {
+            "label": "logo",
+            "p": 0.0083
+          },
+          {
+            "label": "text",
+            "p": 0.0069
+          },
+          {
+            "label": "purple",
+            "p": 0.0059
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.9356
+          },
+          {
+            "label": "colorful",
+            "p": 0.0129
+          },
+          {
+            "label": "logo",
+            "p": 0.0083
+          },
+          {
+            "label": "text",
+            "p": 0.0069
+          },
+          {
+            "label": "purple",
+            "p": 0.0059
+          }
+        ]
+      },
+      {
+        "id": "grid_green",
+        "truth": [
+          "abstract",
+          "green",
+          "dark"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.8351
+          },
+          {
+            "label": "green",
+            "p": 0.0466
+          },
+          {
+            "label": "text",
+            "p": 0.0317
+          },
+          {
+            "label": "blue",
+            "p": 0.0221
+          },
+          {
+            "label": "colorful",
+            "p": 0.0199
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.8351
+          },
+          {
+            "label": "green",
+            "p": 0.0466
+          },
+          {
+            "label": "text",
+            "p": 0.0317
+          },
+          {
+            "label": "blue",
+            "p": 0.0221
+          },
+          {
+            "label": "colorful",
+            "p": 0.0199
+          }
+        ]
+      },
+      {
+        "id": "hello_blue",
+        "truth": [
+          "abstract",
+          "blue",
+          "bright"
+        ],
+        "predicted": [
+          "abstract",
+          "blue"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.4874
+          },
+          {
+            "label": "blue",
+            "p": 0.3259
+          },
+          {
+            "label": "logo",
+            "p": 0.0346
+          },
+          {
+            "label": "white",
+            "p": 0.0125
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0105
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.4874
+          },
+          {
+            "label": "blue",
+            "p": 0.3259
+          },
+          {
+            "label": "logo",
+            "p": 0.0346
+          },
+          {
+            "label": "white",
+            "p": 0.0125
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0105
+          }
+        ]
+      },
+      {
+        "id": "hello_yellow",
+        "truth": [
+          "abstract",
+          "yellow"
+        ],
+        "predicted": [
+          "abstract",
+          "yellow"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.416
+          },
+          {
+            "label": "yellow",
+            "p": 0.3225
+          },
+          {
+            "label": "foliage",
+            "p": 0.071
+          },
+          {
+            "label": "orange",
+            "p": 0.0247
+          },
+          {
+            "label": "colorful",
+            "p": 0.0142
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.416
+          },
+          {
+            "label": "yellow",
+            "p": 0.3225
+          },
+          {
+            "label": "foliage",
+            "p": 0.071
+          },
+          {
+            "label": "orange",
+            "p": 0.0247
+          },
+          {
+            "label": "colorful",
+            "p": 0.0142
+          }
+        ]
+      },
+      {
+        "id": "motion_blue",
+        "truth": [
+          "abstract",
+          "blue"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.8284
+          },
+          {
+            "label": "blue",
+            "p": 0.0716
+          },
+          {
+            "label": "text",
+            "p": 0.0178
+          },
+          {
+            "label": "colorful",
+            "p": 0.0094
+          },
+          {
+            "label": "purple",
+            "p": 0.0092
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.8284
+          },
+          {
+            "label": "blue",
+            "p": 0.0716
+          },
+          {
+            "label": "text",
+            "p": 0.0178
+          },
+          {
+            "label": "colorful",
+            "p": 0.0094
+          },
+          {
+            "label": "purple",
+            "p": 0.0092
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "truth": [
+          "mountain",
+          "snow"
+        ],
+        "predicted": [
+          "desert",
+          "mountain"
+        ],
+        "top5": [
+          {
+            "label": "desert",
+            "p": 0.5856
+          },
+          {
+            "label": "mountain",
+            "p": 0.2377
+          },
+          {
+            "label": "abstract",
+            "p": 0.0186
+          },
+          {
+            "label": "snow",
+            "p": 0.0134
+          },
+          {
+            "label": "ocean",
+            "p": 0.0096
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "desert",
+            "p": 0.5856
+          },
+          {
+            "label": "mountain",
+            "p": 0.2377
+          },
+          {
+            "label": "abstract",
+            "p": 0.0186
+          },
+          {
+            "label": "snow",
+            "p": 0.0134
+          },
+          {
+            "label": "ocean",
+            "p": 0.0096
+          }
+        ]
+      },
+      {
+        "id": "solar_gradients",
+        "truth": [
+          "abstract",
+          "colorful"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.6955
+          },
+          {
+            "label": "colorful",
+            "p": 0.1365
+          },
+          {
+            "label": "sunset sunrise",
+            "p": 0.0617
+          },
+          {
+            "label": "text",
+            "p": 0.0174
+          },
+          {
+            "label": "blue",
+            "p": 0.0122
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.6955
+          },
+          {
+            "label": "colorful",
+            "p": 0.1365
+          },
+          {
+            "label": "sunset sunrise",
+            "p": 0.0617
+          },
+          {
+            "label": "text",
+            "p": 0.0174
+          },
+          {
+            "label": "blue",
+            "p": 0.0122
+          }
+        ]
+      },
+      {
+        "id": "solid_red",
+        "truth": [
+          "red"
+        ],
+        "predicted": [
+          "red"
+        ],
+        "top5": [
+          {
+            "label": "red",
+            "p": 0.6456
+          },
+          {
+            "label": "abstract",
+            "p": 0.0457
+          },
+          {
+            "label": "logo",
+            "p": 0.0234
+          },
+          {
+            "label": "yellow",
+            "p": 0.0181
+          },
+          {
+            "label": "white",
+            "p": 0.0156
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "red",
+            "p": 0.6456
+          },
+          {
+            "label": "abstract",
+            "p": 0.0457
+          },
+          {
+            "label": "logo",
+            "p": 0.0234
+          },
+          {
+            "label": "yellow",
+            "p": 0.0181
+          },
+          {
+            "label": "white",
+            "p": 0.0156
+          }
+        ]
+      },
+      {
+        "id": "solid_blue",
+        "truth": [
+          "blue"
+        ],
+        "predicted": [
+          "blue"
+        ],
+        "top5": [
+          {
+            "label": "blue",
+            "p": 0.7497
+          },
+          {
+            "label": "abstract",
+            "p": 0.0631
+          },
+          {
+            "label": "logo",
+            "p": 0.0329
+          },
+          {
+            "label": "text",
+            "p": 0.0183
+          },
+          {
+            "label": "colorful",
+            "p": 0.0129
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "blue",
+            "p": 0.7497
+          },
+          {
+            "label": "abstract",
+            "p": 0.0631
+          },
+          {
+            "label": "logo",
+            "p": 0.0329
+          },
+          {
+            "label": "text",
+            "p": 0.0183
+          },
+          {
+            "label": "colorful",
+            "p": 0.0129
+          }
+        ]
+      },
+      {
+        "id": "solid_green",
+        "truth": [
+          "green"
+        ],
+        "predicted": [
+          "green"
+        ],
+        "top5": [
+          {
+            "label": "green",
+            "p": 0.8397
+          },
+          {
+            "label": "logo",
+            "p": 0.0246
+          },
+          {
+            "label": "abstract",
+            "p": 0.0093
+          },
+          {
+            "label": "colorful",
+            "p": 0.0078
+          },
+          {
+            "label": "red",
+            "p": 0.0074
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "green",
+            "p": 0.8397
+          },
+          {
+            "label": "logo",
+            "p": 0.0246
+          },
+          {
+            "label": "abstract",
+            "p": 0.0093
+          },
+          {
+            "label": "colorful",
+            "p": 0.0078
+          },
+          {
+            "label": "red",
+            "p": 0.0074
+          }
+        ]
+      },
+      {
+        "id": "solid_yellow",
+        "truth": [
+          "yellow"
+        ],
+        "predicted": [
+          "yellow"
+        ],
+        "top5": [
+          {
+            "label": "yellow",
+            "p": 0.95
+          },
+          {
+            "label": "abstract",
+            "p": 0.0093
+          },
+          {
+            "label": "orange",
+            "p": 0.005
+          },
+          {
+            "label": "logo",
+            "p": 0.0045
+          },
+          {
+            "label": "text",
+            "p": 0.0022
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "yellow",
+            "p": 0.95
+          },
+          {
+            "label": "abstract",
+            "p": 0.0093
+          },
+          {
+            "label": "orange",
+            "p": 0.005
+          },
+          {
+            "label": "logo",
+            "p": 0.0045
+          },
+          {
+            "label": "text",
+            "p": 0.0022
+          }
+        ]
+      },
+      {
+        "id": "solid_orange",
+        "truth": [
+          "orange"
+        ],
+        "predicted": [
+          "orange"
+        ],
+        "top5": [
+          {
+            "label": "orange",
+            "p": 0.7864
+          },
+          {
+            "label": "logo",
+            "p": 0.0378
+          },
+          {
+            "label": "abstract",
+            "p": 0.0301
+          },
+          {
+            "label": "red",
+            "p": 0.0223
+          },
+          {
+            "label": "yellow",
+            "p": 0.0147
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "orange",
+            "p": 0.7864
+          },
+          {
+            "label": "logo",
+            "p": 0.0378
+          },
+          {
+            "label": "abstract",
+            "p": 0.0301
+          },
+          {
+            "label": "red",
+            "p": 0.0223
+          },
+          {
+            "label": "yellow",
+            "p": 0.0147
+          }
+        ]
+      },
+      {
+        "id": "solid_purple",
+        "truth": [
+          "purple"
+        ],
+        "predicted": [
+          "purple"
+        ],
+        "top5": [
+          {
+            "label": "purple",
+            "p": 0.9543
+          },
+          {
+            "label": "abstract",
+            "p": 0.0081
+          },
+          {
+            "label": "blue",
+            "p": 0.0076
+          },
+          {
+            "label": "colorful",
+            "p": 0.0038
+          },
+          {
+            "label": "logo",
+            "p": 0.0024
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "purple",
+            "p": 0.9543
+          },
+          {
+            "label": "abstract",
+            "p": 0.0081
+          },
+          {
+            "label": "blue",
+            "p": 0.0076
+          },
+          {
+            "label": "colorful",
+            "p": 0.0038
+          },
+          {
+            "label": "logo",
+            "p": 0.0024
+          }
+        ]
+      },
+      {
+        "id": "solid_black",
+        "truth": [
+          "black",
+          "dark"
+        ],
+        "predicted": [],
+        "top5": [
+          {
+            "label": "text",
+            "p": 0.1942
+          },
+          {
+            "label": "green",
+            "p": 0.0882
+          },
+          {
+            "label": "blue",
+            "p": 0.0586
+          },
+          {
+            "label": "sport",
+            "p": 0.0516
+          },
+          {
+            "label": "logo",
+            "p": 0.0515
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "text",
+            "p": 0.1942
+          },
+          {
+            "label": "green",
+            "p": 0.0882
+          },
+          {
+            "label": "blue",
+            "p": 0.0586
+          },
+          {
+            "label": "sport",
+            "p": 0.0516
+          },
+          {
+            "label": "logo",
+            "p": 0.0515
+          }
+        ]
+      },
+      {
+        "id": "solid_white",
+        "truth": [
+          "white",
+          "bright"
+        ],
+        "predicted": [],
+        "top5": [
+          {
+            "label": "grey",
+            "p": 0.0759
+          },
+          {
+            "label": "purple",
+            "p": 0.0691
+          },
+          {
+            "label": "pink",
+            "p": 0.0681
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0668
+          },
+          {
+            "label": "text",
+            "p": 0.0662
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "grey",
+            "p": 0.0759
+          },
+          {
+            "label": "purple",
+            "p": 0.0691
+          },
+          {
+            "label": "pink",
+            "p": 0.0681
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0668
+          },
+          {
+            "label": "text",
+            "p": 0.0662
+          }
+        ]
+      },
+      {
+        "id": "gradient_blue_orange",
+        "truth": [
+          "abstract",
+          "colorful"
+        ],
+        "predicted": [
+          "abstract"
+        ],
+        "top5": [
+          {
+            "label": "abstract",
+            "p": 0.7011
+          },
+          {
+            "label": "colorful",
+            "p": 0.0829
+          },
+          {
+            "label": "orange",
+            "p": 0.0774
+          },
+          {
+            "label": "blue",
+            "p": 0.0361
+          },
+          {
+            "label": "text",
+            "p": 0.0107
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "abstract",
+            "p": 0.7011
+          },
+          {
+            "label": "colorful",
+            "p": 0.0829
+          },
+          {
+            "label": "orange",
+            "p": 0.0774
+          },
+          {
+            "label": "blue",
+            "p": 0.0361
+          },
+          {
+            "label": "text",
+            "p": 0.0107
+          }
+        ]
+      },
+      {
+        "id": "text_screenshot",
+        "truth": [
+          "text",
+          "bright",
+          "white"
+        ],
+        "predicted": [
+          "text"
+        ],
+        "top5": [
+          {
+            "label": "text",
+            "p": 0.5288
+          },
+          {
+            "label": "microphone",
+            "p": 0.0475
+          },
+          {
+            "label": "grey",
+            "p": 0.0391
+          },
+          {
+            "label": "laptop",
+            "p": 0.0304
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0262
+          }
+        ],
+        "top5_global": [
+          {
+            "label": "text",
+            "p": 0.5288
+          },
+          {
+            "label": "microphone",
+            "p": 0.0475
+          },
+          {
+            "label": "grey",
+            "p": 0.0391
+          },
+          {
+            "label": "laptop",
+            "p": 0.0304
+          },
+          {
+            "label": "smartphone",
+            "p": 0.0262
+          }
+        ]
+      }
+    ]
+  }
+}
