@@ -192,7 +192,7 @@ HLG OETF → `p010le` 管道 → `hevc_videotoolbox -profile:v main10` + `hevc_m
 | 重复台账 | `python3 scripts/dup-ledger.py --check` | `no unlisted duplicates, 1 ledger row(s) valid (1 pair(s) above 0.8)` |
 | 流式内存测试 | `cargo test -p editroom-export --test streaming_audio_memory -- --nocapture` | `streaming-memory.log`：30 s×2 轨 live 峰值 32.9 MiB、120 s×2 轨 47.8 MiB、120 s×1 轨 43.5 MiB（增长 15.0 MiB = 中间混音涨到 32 MiB 上限；断言 < 128 MiB 与 < 64 MiB），1 passed |
 | 流式等价 | `cargo test -p editroom-export --test streaming_audio` | 8 passed（含 `legacy_render_audio` 旧整段实现逐位对比、>10 s 44.1 kHz 非对齐起点、speed 16、AAC、voice-isolation、EQ） |
-| flake 猎杀（改动过的测试二进制，≥100 轮） | `scripts/test-flake-hunt.sh --runs 100 --exe <bin>` | 全部 **100 轮 0 失败（verdict: stable，exit 0）**，`flake-hunt.log`：editor lib（33 tests）、audio lib（60）、export codec_quality（1）、export streaming_audio（5）、export streaming_audio_memory（1）、render lib（158）、mcp lib（61）；猎杀期间机器负载 14–44（同机其它成员构建），每轮耗时被抬高 |
+| flake 猎杀（改动过的测试二进制，≥100 轮） | `scripts/test-flake-hunt.sh --runs 100 --exe <bin>` | 全部 **100 轮 0 失败（verdict: stable，exit 0）**，`flake-hunt.log`（评审修复后重跑，00:38–00:49）：editor lib（34 tests）、audio lib（61）、export codec_quality（2）、export streaming_audio（8）、export streaming_audio_memory（1）、render lib（159）、mcp lib（70）；期间机器负载 7–31（同机其它成员构建），每轮耗时被抬高 |
 | 1 h 实测 | `python3 scripts/mcp-long-export.py --bin <debug/editroom-mcp> --work /Volumes/DataExt/tmp/wave4-export/long --log docs/evidence/p2/wave4-export/raw.log --keep` | 7/7 用例完成，见 §3 / `raw.log` |
 | 档位/HEVC 证据 | `python3 docs/evidence/p2/wave4-export/quality_evidence.py ...` | 4 组导出 + 5 组两两对比，见 §4 / `quality.log` |
 
