@@ -45,19 +45,28 @@ target=""
 list_only=0
 jobs="${CARGO_JOBS:-2}"
 
+# An option that needs a value: no value at the end of the line is a usage
+# error (exit 2), not an unbound variable under `set -u`.
+need_value() {
+  if [ "$2" -lt 2 ]; then
+    printf 'test-flake-hunt.sh: %s needs a value\n' "$1" >&2
+    usage
+  fi
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --runs) runs="$2"; shift 2 ;;
-    --timeout) timeout="$2"; shift 2 ;;
-    --log) log="$2"; shift 2 ;;
-    --log-dir) log_dir="$2"; shift 2 ;;
-    --exe) exe="$2"; shift 2 ;;
-    -p|--package) package="$2"; shift 2 ;;
+    --runs) need_value "$1" $#; runs="$2"; shift 2 ;;
+    --timeout) need_value "$1" $#; timeout="$2"; shift 2 ;;
+    --log) need_value "$1" $#; log="$2"; shift 2 ;;
+    --log-dir) need_value "$1" $#; log_dir="$2"; shift 2 ;;
+    --exe) need_value "$1" $#; exe="$2"; shift 2 ;;
+    -p|--package) need_value "$1" $#; package="$2"; shift 2 ;;
     --bin|--lib|--test)
-      target="${1#--}"; if [ "$target" != "lib" ]; then target="$target $2"; shift; fi; shift ;;
+      target="${1#--}"; if [ "$target" != "lib" ]; then need_value "$1" $#; target="$target $2"; shift; fi; shift ;;
     --workspace) package="__workspace__"; shift ;;
     --list) list_only=1; shift ;;
-    --jobs) jobs="$2"; shift 2 ;;
+    --jobs) need_value "$1" $#; jobs="$2"; shift 2 ;;
     --) shift; break ;;
     -h|--help) usage ;;
     *) printf 'test-flake-hunt.sh: unknown argument %s\n' "$1" >&2; usage ;;
@@ -75,6 +84,12 @@ fi
 case "$timeout" in
   ''|*[!0-9]*) printf 'test-flake-hunt.sh: --timeout needs a number of seconds, got %q\n' "$timeout" >&2; exit 2 ;;
 esac
+# Cap before the arithmetic: a value that long would overflow `$((timeout * 5))`
+# and could trip the watchdog at once. 604800 s = 7 days.
+if [ "${#timeout}" -gt 6 ] || [ "$((10#$timeout))" -gt 604800 ]; then
+  printf 'test-flake-hunt.sh: --timeout is at most 604800 seconds (7 days), got %s\n' "$timeout" >&2
+  exit 2
+fi
 timeout=$((10#$timeout))
 if [ "$timeout" -lt 1 ]; then
   printf 'test-flake-hunt.sh: --timeout must be at least 1 second\n' >&2
