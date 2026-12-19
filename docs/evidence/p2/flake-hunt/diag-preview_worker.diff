@@ -1,0 +1,34 @@
+--- /Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559/flake-hunt/diag/preview_worker.main.rs	2026-12-19 11:43:12
++++ /Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559/flake-hunt/diag/preview_worker.diag.rs	2026-12-19 11:43:12
+@@ -194,7 +194,14 @@
+ ) -> Result<Frame, String> {
+     if cached.as_ref().map(|entry| entry.revision) != Some(revision) {
+         #[cfg(test)]
+-        CACHED_RENDER_BUILDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++        {
++            let after = CACHED_RENDER_BUILDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
++            eprintln!(
++                "FLAKE-DIAG build #{after} on thread {:?} id={:?}",
++                std::thread::current().name(),
++                std::thread::current().id()
++            );
++        }
+         let mut spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
+         let mut notes = Vec::new();
+         if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
+@@ -419,8 +426,15 @@
+         let mut cached = None;
+         let mut notes = Vec::new();
+         let before = CACHED_RENDER_BUILDS.load(Ordering::SeqCst);
++        eprintln!(
++            "FLAKE-DIAG test before={before} on thread {:?} id={:?}",
++            std::thread::current().name(),
++            std::thread::current().id()
++        );
+         let a = compose(&mut cached, &mut notes, &project, 7, 0.0).expect("frame a");
++        eprintln!("FLAKE-DIAG test after frame a: {}", CACHED_RENDER_BUILDS.load(Ordering::SeqCst));
+         let b = compose(&mut cached, &mut notes, &project, 7, 0.1).expect("frame b");
++        eprintln!("FLAKE-DIAG test after frame b: {}", CACHED_RENDER_BUILDS.load(Ordering::SeqCst));
+         assert_eq!((a.width, a.height), (b.width, b.height));
+         assert_eq!(
+             CACHED_RENDER_BUILDS.load(Ordering::SeqCst) - before,

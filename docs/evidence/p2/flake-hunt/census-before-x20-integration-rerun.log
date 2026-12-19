@@ -1,0 +1,27 @@
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559/flake-hunt/before/integration-51e410053e1bf8f1
+flake-hunt: runs=20 tests=10 started=2026-12-19 12:05:00 +0800 host=Darwin 27.2.0 arm64 threads=default
+flake-hunt: failing runs' output kept in docs/evidence/p2/flake-hunt/census-before-x20-failures/integration-51e410053e1bf8f1
+run    1: ok
+run    2: ok
+run    3: ok
+run    4: ok
+run    5: ok
+run    6: ok
+run    7: ok
+run    8: ok
+run    9: ok
+run   10: ok
+run   11: ok
+run   12: ok
+run   13: ok
+run   14: ok
+run   15: ok
+run   16: ok
+run   17: ok
+run   18: ok
+run   19: ok
+run   20: ok
+flake-hunt: finished=2026-12-19 12:07:22 +0800
+summary: runs=20 failed_runs=0
+verdict: stable (exit 0)
+EXIT=0

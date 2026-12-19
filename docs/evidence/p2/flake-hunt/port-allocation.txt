@@ -1,0 +1,53 @@
+# macOS ephemeral-port allocation measurements behind REPORT §4.2 (this machine, 2026-12-19)
+# All commands were run as written; outputs are verbatim.
+
+$ sysctl net.inet.ip.portrange.first net.inet.ip.portrange.last
+net.inet.ip.portrange.first: 49152
+net.inet.ip.portrange.last: 65535
+$ sysctl net.inet.ip.portrange            # no "randomized" knob exists here
+net.inet.ip.portrange.lowfirst: 1023
+net.inet.ip.portrange.lowlast: 600
+net.inet.ip.portrange.first: 49152
+net.inet.ip.portrange.last: 65535
+net.inet.ip.portrange.hifirst: 49152
+net.inet.ip.portrange.hilast: 65535
+net.inet.ip.portrange.ipport_allow_udp_port_exhaustion: 0
+
+# Python socket.bind(("127.0.0.1", 0)) x40, each closed at once: strictly +1
+first 40 (each closed immediately): [60054, 60055, 60056, ... 60093]
+steps: [1, 1, 1, ...]
+# a released port comes back only after the cursor wraps the whole range
+released: 60094
+released port seen again at bind #: [16347] (of 20000)
+
+# The counter is global across processes: A binds 3, B (another process) binds 3, A again 3
+proc A: [50704, 50705, 50706]  proc B: [50707, 50708, 50709]  proc A again: [50710, 50711, 50712]
+
+# Rust std (TcpListener::bind, SO_REUSEADDR set by std): x12 -> consecutive
+[53546, 53547, 53548, 53549, 53550, 53551, 53552, 53553, 53554, 53555, 53556, 53557]
+
+# Counter travel during one pre-fix app test run (bind(0) before and after): 28 ports
+before 50713
+after  50741
+
+# 127.0.0.2 is not "refused" on this Mac: connect hangs until the client timeout
+127.0.0.2:57811 -> TimeoutError('timed out') in 502.1 ms
+# low ports: refused immediately, bindable unprivileged
+low port 20480 -> ConnectionRefusedError(61, 'Connection refused') in 0.1 ms
+low port 24567 -> ConnectionRefusedError(61, 'Connection refused') in 0.0 ms
+low port 31999 -> ConnectionRefusedError(61, 'Connection refused') in 0.0 ms
+
+$ python3 -I docs/evidence/p2/flake-hunt/port-reuse-demo.py 2000
+ephemeral range: 49152..65535
+rounds=2000 released port handed to the very next bind(0): 0 (0.00%) examples=[]
+$ python3 -I docs/evidence/p2/flake-hunt/port-reuse-demo.py 20000
+ephemeral range: 49152..65535
+rounds=20000 released port handed to the very next bind(0): 0 (0.00%) examples=[]
+
+$ rustc -O -o port_race port-race.rs && ./port_race 3000 4
+iterations=3000 other_threads=4 other_binds=74184 reachable_after_drop=0 examples=[]
+
+# Machine services that hold fixed ports inside the ephemeral range (lsof -nP -iTCP -sTCP:LISTEN, 12:0x):
+rapportd *:49530, Feishu 127.0.0.1:56928, Lark Host *:64619, Code Helper 127.0.0.1:50541,
+Antigravity 127.0.0.1:52415 / 127.0.0.1:51816, language servers 127.0.0.1:51821 / 51822,
+GitHub Copilot 127.0.0.1:54760, limactl 127.0.0.1:54335

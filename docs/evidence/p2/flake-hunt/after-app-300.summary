@@ -1,0 +1,6 @@
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559/flake-hunt/after/editroom_app-6f4c1d076c65f0ce
+flake-hunt: runs=300 tests=77 started=2026-12-19 12:14:24 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: failing runs' output kept in docs/evidence/p2/flake-hunt/after-app-300-failures
+flake-hunt: finished=2026-12-19 12:28:49 +0800
+summary: runs=300 failed_runs=0
+verdict: stable (exit 0)

@@ -1,0 +1,102 @@
+
+running 77 tests
+test backend::editor::scrub::tests::an_empty_project_scrubs_silence_and_counts_no_clips ... ok
+test backend::editor::scrub::tests::output_without_a_snippet_is_silent_at_any_device_rate ... ok
+test backend::editor::tests::a_still_only_matches_the_playhead_it_was_decoded_for ... ok
+test backend::editor::tests::inspector_follows_selection_and_linked_audio ... ok
+test backend::editor::tests::bgra_to_render_checks_the_buffer_shape ... ok
+test backend::editor::tests::marker_tints_map_to_distinct_flag_colours ... ok
+test backend::editor::tests::failed_thumbnail_conversion_is_remembered_not_retried_every_tick ... ok
+test backend::editor::tests::visual_cache_rebuilds_after_a_trim_and_prunes_removed_clips ... ok
+test backend::editor::tests::pause_stops_a_playing_transport ... ok
+test backend::editor::scrub::tests::the_editor_backend_starts_with_no_scrub_requests ... ok
+test backend::editor::tests::waveform_mapping_keeps_peaks_and_rate ... ok
+test backend::editor::tests::opening_another_project_clears_failures ... ok
+test backend::editor::wave1::tests::a_settings_change_clears_the_old_provider_check ... ok
+test backend::export_composed::tests::audio_plan_applies_range_clips_and_true_peak_limits ... ok
+test backend::editor::wave1::tests::run_provider_check_validates_configuration_and_probes_local_endpoints ... ok
+test backend::editor::wave1::tests::probe_addresses_tries_every_resolved_address_within_the_budget ... ok
+test backend::export_composed::tests::fade_curves_map_to_the_audio_crate_types ... ok
+test backend::export_composed::tests::mux_args_reencode_for_a_range_and_copy_for_a_plain_high_export ... ok
+test backend::export_composed::tests::output_sizes_follow_the_shape_options ... ok
+test backend::preview_worker::tests::a_plain_project_keeps_the_decoded_frame_path ... ok
+test backend::preview_worker::tests::preview_spec_scales_wide_frames_to_the_cap_and_keeps_aspect ... ok
+test backend::export_composed::tests::an_existing_target_is_refused_without_overwrite ... ok
+test backend::preview_worker::tests::transitions_text_freeze_reverse_and_fades_need_the_compositor ... ok
+test backend::editor::wave1::tests::local_endpoint_addresses_parses_host_and_default_port ... ok
+test backend::real::tests::a1_twins_never_overlap ... ok
+test backend::real::tests::inspector_uses_real_fade_values_and_empty_state ... ok
+test backend::real::tests::build_view_maps_tracks_clips_and_inspector ... ok
+test backend::editor::tests::move_plan_snaps_clamps_and_commits_with_undo ... ok
+test backend::editor::tests::sticky_trim_moves_the_following_clip_and_undoes_in_one_step ... ok
+test backend::real::tests::demo_dir_is_relative_to_the_workspace_root ... ok
+test backend::real::tests::viewer_target_follows_the_playhead_and_overlay ... ok
+test backend::real::tests::window_waveform_slices_the_clip_window ... ok
+test capture::tests::default_start_is_the_real_editor_and_demo_is_explicit_only ... ok
+test backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one ... FAILED
+test capture::tests::parse_args_accepts_demo_capture_and_play ... ok
+test backend::editor::tests::missing_files_map_to_offline_library_items_and_clips ... ok
+test capture::tests::parse_args_reads_capture_path_and_options ... ok
+test capture::tests::parse_args_rejects_missing_and_invalid_values ... ok
+test capture::tests::parse_args_without_capture_parses_project_flags ... ok
+test confirm::tests::cancel_keeps_the_request_unperformed_and_clear ... ok
+test confirm::tests::cancelling_save_as_disarms_the_pending_action ... ok
+test confirm::tests::clean_projects_proceed_and_dirty_ones_ask ... ok
+test confirm::tests::editing_during_a_save_makes_close_ask_again_instead_of_losing_edits ... ok
+test confirm::tests::save_and_discard_both_hand_the_action_back_once ... ok
+test content::tests::sticky_trim_delta_follows_the_previewed_edge ... ok
+test content::tests::suspending_a_backend_pauses_playback_and_stops_scrubbing ... ok
+test content::tests::text_focus_consumes_keys_that_would_otherwise_run_commands ... ok
+test script::tests::json_path_and_value_matches_work_for_assertions ... ok
+test inspector::tests::sliders_round_trip_through_their_actions ... ok
+test cli::tests::empty_project_maps_to_an_empty_workspace ... ok
+test script::tests::parses_the_settings_verbs ... ok
+test settings_ui::tests::every_key_has_a_value_text_and_parses_back ... ok
+test script::tests::parses_the_script_verbs_and_rejects_bad_lines ... ok
+test settings_ui::tests::labels_cover_status_origin_and_areas ... ok
+test settings_ui::tests::parse_refuses_bad_input_with_the_key_name ... ok
+test state::tests::defaults_match_the_original_toggles ... ok
+test state::tests::export_options_map_to_the_request ... ok
+test state::tests::pps_is_clamped_for_drawing_and_hit_testing_alike ... ok
+test timeline::geometry::tests::hit_test_finds_clips_and_trim_edges ... ok
+test timeline::geometry::tests::needle_maps_linear_and_log_ranges ... ok
+test timeline::geometry::tests::ruler_step_selects_coarse_intervals_when_zoomed_out ... ok
+test timeline::geometry::tests::timecode_formats_frames_from_fps ... [mov,mp4,m4a,3gp,3g2,mj2 @ 0x792c814000] Format mov,mp4,m4a,3gp,3g2,mj2 detected only with low score of 1, misdetection possible!
+ok
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x792c814000] moov atom not found
+test timeline::geometry::tests::timecode_zero_fps_falls_back_to_30 ... ok
+test timeline::geometry::tests::x_map_roundtrips_time_through_scroll_and_zoom ... ok
+test timeline::geometry::tests::y_layout_matches_interaction_geometry ... ok
+test timeline::geometry::tests::y_layout_rows_match_the_mock ... ok
+test timeline::lanes::tests::text_width_run_counts_utf8_bytes ... ok
+test timeline::lanes::tests::waveform_bars_are_clipped_to_the_visible_canvas ... ok
+test timeline::ruler::tests::tick_plan_gives_the_first_label_and_step ... ok
+test timeline::ruler::tests::tick_plan_rejects_degenerate_maps_instead_of_looping ... ok
+test widgets::tests::text_run_len_counts_utf8_bytes_not_chars ... ok
+test widgets::tests::wheel_metrics_match_the_original_color_wheel ... ok
+test settings_ui::tests::a_toggle_write_sets_and_writes_the_file_and_hot_reloads ... ok
+test settings_ui::tests::range_rules_refuse_out_of_range_values ... ok
+test backend::editor::tests::inspector_actions_edit_the_model_in_one_step_and_target_the_right_clip_and_track ... ok
+test backend::editor::tests::inspector_text_transform_and_blend_actions_go_through_the_editor_setters ... ok
+test cli::tests::scripted_cli_chain_round_trips_a_project_and_exports ... ok
+
+failures:
+
+---- backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one stdout ----
+FLAKE-DIAG test before=0 on thread Some("backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one") id=ThreadId(64)
+FLAKE-DIAG build #1 on thread Some("backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one") id=ThreadId(64)
+FLAKE-DIAG test after frame a: 1
+FLAKE-DIAG test after frame b: 2
+
+thread 'backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one' (125558796) panicked at crates/editroom-app/src/backend/preview_worker.rs:439:9:
+assertion `left == right` failed: one compositor/probe build for two frames of the same revision
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one
+
+test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.03s
+

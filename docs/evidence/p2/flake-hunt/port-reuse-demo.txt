@@ -1,0 +1,4 @@
+ephemeral range: 49152..65535
+rounds=2000 released port handed to the very next bind(0): 0 (0.00%) examples=[]
+ephemeral range: 49152..65535
+rounds=20000 released port handed to the very next bind(0): 0 (0.00%) examples=[]

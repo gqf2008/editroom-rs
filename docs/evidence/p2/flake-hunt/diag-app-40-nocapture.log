@@ -1,0 +1,49 @@
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559/flake-hunt/diag/editroom_app-diag
+flake-hunt: runs=40 tests=77 started=2026-12-19 11:58:26 +0800 host=Darwin 27.2.0 arm64 threads=default
+flake-hunt: failing runs' output kept in /Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559/flake-hunt/diag/nocapture-failures
+run 1: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.06s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run    2: ok
+run 3: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.13s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 4: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run    5: ok
+run    6: ok
+run    7: ok
+run 8: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.98s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run    9: ok
+run   10: ok
+run 11: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.94s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 12: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   13: ok
+run 14: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.01s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 15: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.09s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 16: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 17: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.97s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 18: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.95s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   19: ok
+run 20: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.17s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 21: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.02s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   22: ok
+run 23: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.19s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 24: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.04s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   25: ok
+run   26: ok
+run 27: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.18s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   28: ok
+run 29: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.23s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   30: ok
+run 31: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.19s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   32: ok
+run   33: ok
+run 34: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.24s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 35: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.18s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run   36: ok
+run 37: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 38: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 39: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+run 40: FAILED exit=101 test result: FAILED. 76 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.22s failed=[backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one]
+flake-hunt: finished=2026-12-19 12:00:32 +0800
+summary: runs=40 failed_runs=24
+failing tests (count = runs in which the test failed):
+  24  backend::preview_worker::tests::compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one
+verdict: FLAKY (exit 1)
+EXIT=1
