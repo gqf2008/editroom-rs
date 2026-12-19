@@ -655,3 +655,170 @@ fn export_wav_project(
         audio: Some(audio_report),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    /// A 1 s 48 kHz mono PCM WAV.
+    fn write_wav(path: &Path) {
+        let rate = 48_000u32;
+        let frames = rate as usize;
+        let mut data = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let v = (2.0 * std::f64::consts::PI * 440.0 * i as f64 / f64::from(rate)).sin() * 0.4;
+            data.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
+        }
+        let data_bytes = data.len() as u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_bytes.to_le_bytes());
+        out.extend_from_slice(&data);
+        std::fs::write(path, out).expect("write wav");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        use std::sync::atomic::AtomicU64;
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-editor-tests").join(format!(
+            "wav-export-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    /// An editor holding a project with one 1 s audio clip on A1.
+    fn editor_with_audio(name: &str) -> (Editor, PathBuf) {
+        let dir = scratch(name);
+        let wav = dir.join("tone.wav");
+        write_wav(&wav);
+        let mut project = Project::new(320, 240, 30.0);
+        let asset = editroom_project::MediaAsset {
+            id: crate::import::fresh_id(),
+            path: wav.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: "tone".to_owned(),
+            kind: editroom_project::MediaKind::Audio,
+            duration: 1.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        };
+        let asset_id = asset.id;
+        project.assets = vec![asset];
+        let v1 = project.video_tracks[0].id;
+        let a1 = project.audio_tracks[0].id;
+        project.append_asset(asset_id, v1, a1).expect("audio clip");
+        let room = dir.join("e.room");
+        project.save(&room).expect("save project");
+        (Editor::open(&room).expect("open project"), dir)
+    }
+
+    #[test]
+    fn wav_export_job_writes_the_mix_and_reports_its_facts() {
+        let (mut editor, dir) = editor_with_audio("ok");
+        let out = dir.join("mix.wav");
+        let options = ComposedExportOptions {
+            loudness_lufs: Some(-14.0),
+            ..ComposedExportOptions::default()
+        };
+        let job = editor
+            .start_wav_export(out.clone(), options)
+            .expect("start wav export");
+        let report = job.wait().expect("wav export succeeds").clone();
+        assert_eq!(job.progress(), 1.0);
+        assert!(matches!(
+            &report.strategy,
+            Strategy::Reencode { video_encoder } if video_encoder == editroom_export::AUDIO_MIX_ENCODER
+        ));
+        assert!(report.command.is_empty());
+        let audio = report.audio.expect("audio report");
+        assert_eq!(audio.frames, 48_000);
+        assert!(audio.normalized);
+        let probed = report.output.expect("ffprobe summary");
+        assert_eq!(probed.streams[0].codec, "pcm_f32le");
+        assert!((probed.duration - 1.0).abs() < 0.05, "{}", probed.duration);
+        assert!(out.is_file() && std::fs::metadata(&out).expect("meta").len() > 48_000 * 8);
+        // No temporary part file left beside the output.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".part.wav"))
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "part files left: {leftovers:?}");
+        // The slot is free again and an existing target needs overwrite.
+        let error = editor
+            .start_wav_export(out.clone(), ComposedExportOptions::default())
+            .expect_err("existing target refused");
+        assert!(error.to_string().contains("already exists"), "{error}");
+        let overwrite = ComposedExportOptions {
+            overwrite: true,
+            ..ComposedExportOptions::default()
+        };
+        let job = editor
+            .start_wav_export(out.clone(), overwrite)
+            .expect("overwrite starts");
+        job.wait().expect("overwrite succeeds");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wav_export_job_cancels_cleanly_and_needs_audio() {
+        let (mut editor, dir) = editor_with_audio("cancel");
+        let out = dir.join("cancelled.wav");
+        let job = editor
+            .start_wav_export(out.clone(), ComposedExportOptions::default())
+            .expect("start wav export");
+        job.cancel();
+        let error = job.wait().expect_err("cancelled export fails");
+        assert!(
+            matches!(error, EditorError::Export(ExportError::Cancelled)),
+            "{error}"
+        );
+        assert!(!out.exists(), "no output after cancel");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".part.wav"))
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "part files left: {leftovers:?}");
+        // A silent timeline has nothing to write.
+        let mut silent = Project::new(320, 240, 30.0);
+        let room = dir.join("silent.room");
+        silent.save(&room).expect("save silent project");
+        let mut silent_editor = Editor::open(&room).expect("open silent project");
+        let error = silent_editor
+            .start_wav_export(dir.join("silent.wav"), ComposedExportOptions::default())
+            .expect_err("no audio clips");
+        assert!(error.to_string().contains("no sound"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -13,9 +13,19 @@ Cases:
                      video path's memory over a whole hour of timeline.
   audio-60s-1track / audio-300s-1track / audio-300s-2tracks :
                      WAV audio exports of a generated 8 kHz tone placed on 1
-                     or 2 audio tracks; the 300 s cases are extrapolated to
-                     1 h with the measured linear scaling (PCM buffers grow
-                     with duration x audible tracks; see REPORT).
+                     or 2 audio tracks (Wave 3 C's scaling cases; kept for
+                     comparison with `wave3-mcp-export/`).
+  audio-1h-2tracks : 1 h x 2 audio tracks, WAV export with a -14 LUFS
+                     target (Wave 4 X, issue 9: the streaming mix).
+  video-audio-1h-multitrack : 1 h timeline with 2 solid video tracks
+                     (64x36 @ 1 fps) and 2 audio tracks (the second ducks
+                     under the first) -> composed mp4 with h264 video and
+                     aac audio: the whole composed export at 1 h.
+  audio-1h-1track  : 1 h x 1 audio track (the track-count dimension).
+
+Every case records the server process's baseline/peak RSS, elapsed time,
+output size, ffprobe streams and (for outputs with sound) ffmpeg ebur128
+integrated loudness / true peak.
 
     python3 scripts/mcp-long-export.py --bin <editroom-mcp> --work <dir> \
         --log docs/evidence/p2/wave3-mcp-export/raw.log
@@ -123,8 +133,49 @@ def write_tone(path: str, seconds: float, rate: int = 8000) -> None:
         output.writeframes(samples.tobytes())
 
 
-def track(kind: str) -> dict:
-    return {"id": uid(), "kind": kind}
+def write_tone_ffmpeg(ffmpeg: str, path: str, seconds: float, rate: int = 8000) -> None:
+    """A 1 h tone fixture: 8 kHz mono PCM16 WAV (16 KiB/s), made by ffmpeg."""
+    subprocess.run(
+        [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+         "-i", f"sine=frequency=440:sample_rate={rate}",
+         "-ac", "1", "-c:a", "pcm_s16le", "-t", f"{seconds}",
+         path],
+        check=True,
+    )
+
+
+def ebur128(ffmpeg: str, path: str) -> tuple[float | None, float | None]:
+    """ffmpeg's ebur128=peak=true summary: (integrated LUFS, true peak dBFS)."""
+    output = subprocess.run(
+        [ffmpeg, "-hide_banner", "-nostats", "-i", path,
+         "-filter_complex", "ebur128=peak=true", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    integrated = None
+    true_peak = None
+    for line in output.stderr.splitlines():
+        trimmed = line.strip()
+        if trimmed.startswith("I:") and integrated is None:
+            parts = trimmed[2:].split()
+            if parts:
+                try:
+                    integrated = float(parts[0])
+                except ValueError:
+                    pass
+        if trimmed.startswith("Peak:") and true_peak is None:
+            parts = trimmed[5:].split()
+            if parts:
+                try:
+                    true_peak = float(parts[0])
+                except ValueError:
+                    pass
+    return integrated, true_peak
+
+
+def track(kind: str, **extra: object) -> dict:
+    value = {"id": uid(), "kind": kind}
+    value.update(extra)
+    return value
 
 
 def clip(track_id: str, kind: str, start: float, duration: float, **extra: object) -> dict:
@@ -152,6 +203,47 @@ def video_room() -> str:
         "audioTracks": [track("audio")],
         "clips": clips,
         "assets": [],
+    })
+
+
+def video_audio_room(wav_path: str, seconds: float, video_tracks: int, audio_tracks: int) -> str:
+    """A 1 h room with solid video tracks (64x36 @ 1 fps) and a tone on
+    `audio_tracks` audio tracks; the second audio track ducks under the
+    first."""
+    asset_id = uid()
+    vtracks = [track("video") for _ in range(video_tracks)]
+    atracks = []
+    for index in range(audio_tracks):
+        if index == 1 and atracks:
+            atracks.append(track("audio", duckUnder=atracks[0]["id"], duckDB=-12.0))
+        else:
+            atracks.append(track("audio"))
+    colors = [(0.9, 0.1, 0.1, 1.0), (0.1, 0.9, 0.1, 1.0), (0.1, 0.1, 0.9, 1.0)]
+    clips = []
+    for item, (r, g, b, a) in zip(vtracks, colors):
+        clips.append(clip(item["id"], "solid", 0.0, seconds,
+                          color={"r": r, "g": g, "b": b, "a": a}))
+    for item in atracks:
+        clips.append(clip(item["id"], "audio", 0.0, seconds, assetID=asset_id,
+                          sourceStart=0.0, gainDB=0.0))
+    return room({
+        "width": 64,
+        "height": 36,
+        "fps": 1.0,
+        "videoTracks": vtracks,
+        "audioTracks": atracks,
+        "clips": clips,
+        "assets": [{
+            "id": asset_id,
+            "path": wav_path,
+            "name": os.path.splitext(os.path.basename(wav_path))[0],
+            "kind": "audio",
+            "duration": seconds,
+            "width": 0,
+            "height": 0,
+            "fps": 0.0,
+            "hasAudio": True,
+        }],
     })
 
 
@@ -253,11 +345,24 @@ def run_case(bin_path: str, work: str, name: str, room_text: str, export_args: d
                 "delta_rss_mib": round((peak - baseline) / 1024, 1),
                 "output_mib": round(size / 1024 / 1024, 2),
                 "ffprobe_duration": probe.get("duration"),
+                "ffprobe_streams": [
+                    f"{s.get('kind')}:{s.get('codec')}:{s.get('channels') or s.get('width')}"
+                    for s in probe.get("streams", [])
+                ],
                 "format": payload.get("format", "video"),
                 "path": os.path.basename(output),
             }
             if payload.get("loudness_lufs") is not None:
                 result["loudness_lufs"] = payload.get("loudness_lufs")
+            if payload.get("true_peak_dbtp") is not None:
+                result["true_peak_dbtp"] = payload.get("true_peak_dbtp")
+            # ffmpeg's own measurement of the written file (independent of
+            # the exporter's report).
+            if output and os.path.isfile(output) and ffmpeg and any(
+                    s.get("kind") == "audio" for s in probe.get("streams", [])):
+                lufs, peak_db = ebur128(ffmpeg, output)
+                result["ebur128_lufs"] = lufs
+                result["ebur128_true_peak_dbfs"] = peak_db
             return result
         finally:
             process.terminate()
@@ -297,6 +402,8 @@ def main() -> int:
     write_tone(wav60, 60.0)
     wav300 = os.path.join(args.work, "tone-300s.wav")
     write_tone(wav300, 300.0)
+    wav1h = os.path.join(args.work, "tone-1h.wav")
+    write_tone_ffmpeg(ffmpeg, wav1h, 3600.0)
 
     cases: list[tuple[str, str, dict]] = [
         ("video-1h-3tracks", video_room(), {
@@ -316,6 +423,21 @@ def main() -> int:
         ("audio-300s-2tracks", audio_room(wav300, 300.0, 2), {
             "path": os.path.join(args.work, "audio-300s-2t.wav"),
             "format": "audio", "wait": True, "timeout_seconds": 600,
+        }),
+        ("audio-1h-1track", audio_room(wav1h, 3600.0, 1), {
+            "path": os.path.join(args.work, "audio-1h-1t.wav"),
+            "format": "audio", "loudness": -14.0, "wait": True,
+            "timeout_seconds": 600,
+        }),
+        ("audio-1h-2tracks", audio_room(wav1h, 3600.0, 2), {
+            "path": os.path.join(args.work, "audio-1h-2t.wav"),
+            "format": "audio", "loudness": -14.0, "wait": True,
+            "timeout_seconds": 600,
+        }),
+        ("video-audio-1h-multitrack", video_audio_room(wav1h, 3600.0, 2, 2), {
+            "path": os.path.join(args.work, "video-audio-1h.mp4"),
+            "include_audio": True, "loudness": -14.0, "wait": True,
+            "timeout_seconds": 600,
         }),
     ]
     results: list[dict] = []
