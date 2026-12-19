@@ -296,7 +296,8 @@ impl SourceColor {
     /// ([`SourceColor`], [`LogCamera`]) and cached process-wide (the preview
     /// hot path constructs a compositor per frame, which must not re-bake
     /// 35,937 grid points each time); the same cube is cloned out of the
-    /// cache.
+    /// cache. The cache is bounded at 40 entries (cleared past that, like the
+    /// original).
     pub fn bake(self) -> Option<BakedGrade> {
         self.bake_with_camera(LogCamera::default())
     }
@@ -320,6 +321,13 @@ impl SourceColor {
         }
         let baked = self.bake_uncached(camera)?;
         if let Ok(mut cache) = baked_cache().lock() {
+            // Bounded like the original `SourceColor.cube(_:)`: past 40 cubes
+            // (dragging a Log clip's exposure/temperature creates a new
+            // camera key per value) the cache is cleared instead of growing
+            // without limit.
+            if cache.len() >= 40 {
+                cache.clear();
+            }
             cache.insert(key, baked.clone());
         }
         Some(baked)
@@ -900,6 +908,41 @@ mod tests {
         assert_eq!(
             SourceColor::Hlg.convert_rgb_with_camera(0.5, 0.5, 0.5, camera),
             SourceColor::Hlg.convert_rgb(0.5, 0.5, 0.5)
+        );
+    }
+
+    #[test]
+    fn baked_cube_cache_is_bounded_like_the_original() {
+        // Dragging a Log clip's exposure creates a new camera key per value;
+        // the cache must not grow without limit (original: >40 clears).
+        let mut last = None;
+        for i in 0..45 {
+            let camera = LogCamera {
+                exposure: f64::from(i) * 0.01,
+                temperature: 0.0,
+                recover: 0.0,
+            };
+            let baked = SourceColor::AppleLog
+                .bake_with_camera(camera)
+                .expect("camera cube");
+            last = Some((camera, baked));
+        }
+        let (camera, baked) = last.expect("last camera");
+        let cache = baked_cache().lock().expect("cache lock");
+        assert!(
+            cache.len() <= 40,
+            "bake cache stays bounded: {} entries",
+            cache.len()
+        );
+        assert!(
+            cache.contains_key(&(SourceColor::AppleLog, camera.bits())),
+            "the most recent camera cube survives (the cache clears before inserting)"
+        );
+        assert_eq!(
+            cache
+                .get(&(SourceColor::AppleLog, camera.bits()))
+                .map(|cube| cube.sample([0.5, 0.5, 0.5])),
+            Some(baked.sample([0.5, 0.5, 0.5]))
         );
     }
 
