@@ -19,7 +19,9 @@
   ADTS 裸流（`.aac`）的解码比源 WAV **早 21.4 ms 开始**——开头多出 1024 个采样（21.3 ms），
   P1 必须显式裁掉，否则这类素材的声音会比画面晚这么多。
 - **这是管线的同步精度，不是上屏的同步精度**。测的时候会话锁着屏，播放头由定时器驱动、离屏渲染；
-  真实上屏还要叠加显示管线的延迟和「一帧在屏幕上停一个刷新周期」的量化（60 Hz 下最多 16.7 ms）。这一条没有测到，见文末。
+  真实上屏还要叠加显示管线的延迟和「一帧在屏幕上停一个刷新周期」的量化（60 Hz 下最多 16.7 ms）。
+  真实上屏的 `live` 后来在**已解锁**会话里补测了（2026-12-19，见「解锁会话补测：live」）：
+  60 Hz 刷新逐拍出帧 3600 帧，mean +4.02 ms —— 其中 4.17 ms 是故意画出来的 `--lead-ms` 提前量 —— |误差| p95 4.14 ms、drift −0.12 ms。
 
 ## 怎么跑
 
@@ -46,6 +48,7 @@ M=spikes/b-audio-sync/.media
 ```
 
 `live` 模式在没有刷新回调时 5 秒内自行退出，退出码 2，不打印 `RESULT_ROW` 行。
+2026-12-19 解锁会话补测的 `live` 行见「解锁会话补测：live」。
 
 ## 测试信号
 
@@ -112,6 +115,38 @@ beeps-wav    live        -   exit 2       -       -       -       -        -    
 
 这一轮的完整输出在 `docs/evidence/spike-b-run.log`；它存下的一帧在 `docs/evidence/spike-b-timer-frame.png`。
 
+## 解锁会话补测：live（2026-12-19）
+
+同一台机器（Mac16,12 · Apple M4 · 10 核 · 16 GB · macOS 27.2.1，Release 构建，FFmpeg 8.1，Rust 1.100.0），
+会话**已解锁**（`ioreg … IOConsoleUsers` 在开始与结束时都查过），
+`SPIKE_JOBS=2 SPIKE_RESULTS_DIR=… spikes/b-audio-sync/run_all.sh`（rc=0；4 个运行：三个 `timer` + 一个 `live`，每组 60.0 s、预热 3 s）。
+原始输出：`docs/evidence/p2/wave3-onscreen/logs/spike-b/spike-b-20261219-011632.log`、同目录 `run_all.out.txt`；
+环境与口径见 `docs/evidence/p2/wave3-onscreen/REPORT.md` §0、§3。测量期间本路不编译，机器非空载（start load 4.10，end load 2.84），`live` 只跑了 1 次。
+**默认输出设备不是内置扬声器**：`kAudioHardwarePropertyDefaultOutputDevice` = 「ToDesk Virtual Audio」，
+cpal 实际打开 48000 Hz · 2 ch · F32 · 256 帧回调，`latency_ms 5.33`（buffer 256 + device 0 + safety 0 帧），`output muted:true`；
+没有改系统默认输出设备或音量，也没有耳听验证。
+
+`live` 行，原样取自这一轮的 `run_all.out.txt`（列的含义与上面锁屏表相同）：
+
+```text
+input        mode   frames     mean     p50     p95     p99     max    drift  latency    cb    draw  render interval   offset
+beeps-wav    live     3600    +4.02    4.02    4.14    4.14    9.39    -0.12     5.33   256       -       -    16.67        -
+```
+
+读数：
+
+- **这一行由 GPUI 的刷新回调驱动、真上屏**（60 Hz，`interval` p50 16.67 ms、p95 16.85、p99 17.00、max 43.76；
+  60.00 s 里 3600 帧 = 每拍一帧，11833 次音频回调）。
+- **误差的定义与 `timer` 相同**（播放头时刻 − 该帧画出来那一刻 `heard(X)`），但 `live` 画的是 `heard(绘制时刻 + lead)`：
+  `--lead-ms` 默认 1000/240 = **4.17 ms**（预期 120 Hz 屏一帧停留时间的中点；本机实际 60 Hz）。
+  所以 **mean +4.02 ms 基本就是那 4.17 ms 的故意提前量**（比 lead 小 0.15 ms）；|误差| p50 4.02、p95 4.14、p99 4.14、max 9.39 ms，
+  60 s 内 drift −0.12 ms。把它理解成「播放头比 `heard(now)` 领先 4 ms 整」即可；屏幕上真实看到的时刻还要再加显示管线的固有延迟
+  （`nextDrawable`/present + 一帧在屏的停留），这一项没有测。
+- 音频侧仍然很稳：11833 次回调间隔的 jitter p95 0.02 ms、p99 0.04 ms、max 0.18 ms（取自同一轮 `RESULT_JSON`）。
+- 同一轮的三个 `timer` 行在 `run_all.out.txt` 里（`latency_ms` 5.33、p50 0.85–1.27 等）：那是虚拟输出设备而不是内置扬声器（锁屏轮 7.58 ms latency），
+  且是解锁会话，**与上面锁屏表不混比**；这里只把 `live` 行当作上屏结论。
+- 数字由 `docs/evidence/p2/wave4-tools/check-spike-tables.py` 从日志逐项核对（每一格都对 `RESULT_ROW` / `RESULT_JSON`）。
+
 ## 读数
 
 - **误差的形状**：定时器每 16.67 ms 敲一次，播放头按「预计这一帧完成的时刻」取音频时间，实际完成时刻与预计的差就是误差。
@@ -134,9 +169,10 @@ beeps-wav    live        -   exit 2       -       -       -       -        -    
 
 ## 没测到的、要注意的
 
-- **上屏没测到**。`live` 模式由 GPUI 的刷新回调驱动；锁屏时窗口没有刷新回调，这一轮它以退出码 2 结束。
-  上屏比这里多三样：显示器刷新的量化（一帧在屏幕上停 16.7 ms，60 Hz）、显示管线的固有延迟、以及 `nextDrawable` 的等待。
-  未锁屏时直接跑 `run_all.sh` 就能得到 `live` 的数字。
+- **上屏在锁屏轮次没测到**（`live` 以退出码 2 结束）：锁屏时窗口没有刷新回调。上屏比定时模式多三样：
+  显示器刷新的量化（一帧在屏幕上停 16.7 ms，60 Hz）、显示管线的固有延迟、以及 `nextDrawable` 的等待。
+  2026-12-19 的解锁会话补测了 `live`（「解锁会话补测：live」），但测量用的是默认输出设备「ToDesk Virtual Audio」而不是内置可听扬声器，
+  每个运行只有 1 次，没有测显示管线的固有延迟，也没有做绝对对齐的物理校准。
 - **「听到」的时刻是算出来的**。它依赖 CoreAudio 报告的设备延迟和安全偏移（本机 60 + 48 帧），以及「回调交出去的缓冲要过一个缓冲周期才播到」这个假设；
   没有用录音回路或高速摄像做物理验证，所以可能有一个常量偏差（量级是一个缓冲，5 ms 左右）。换设备（蓝牙耳机 150–300 ms）必须重新读延迟；
   换平台目前读不到后两项。

@@ -12,19 +12,28 @@
 //!   literal loopback / private / link-local / unique-local address (or a DNS
 //!   name that resolves to one) is refused, so a 302 cannot downgrade to
 //!   plain HTTP or reach this machine / the local network (SSRF guard).
-//!   DNS rebinding between this check and ureq's own connect is not covered;
-//!   the resolved addresses are checked as they resolve here.
+//!   DNS rebinding between this check and the connect is closed: the
+//!   addresses that pass the check are the ones the socket is opened to.
+//!   Each hop gets its own ureq agent whose resolver answers with exactly
+//!   that address list (and refuses every other name), so a name that
+//!   resolves differently by the time ureq connects is never consulted
+//!   again. TLS still verifies the URL's host name (SNI and certificate)
+//!   and the `Host` header is the URL's host; only the TCP peer is pinned.
 //! - 2xx only; a web page (`text/*`, `*html*`, `*json*`) is refused.
 //! - Non-empty and at most 200 MiB, streamed to a private `.part` file and
 //!   counted on the way in (an over-long body is cut off, not buffered).
 //! - One overall timeout (120 s like the original's request timeout).
 //! - Every failure removes the partial file; nothing is kept half-written.
-//! - `Sources.txt` is refused when it is a symlink/non-file (checked with
-//!   `symlink_metadata` and `O_NOFOLLOW` on Unix), and every written field is
-//!   sanitised so a URL/page/licence cannot inject new lines or control
-//!   characters.
+//! - `Sources.txt` is refused when it is a symlink/non-file. The check is
+//!   made on the file that is actually opened, not only on the name
+//!   beforehand: Unix opens with `O_NOFOLLOW`, Windows opens the reparse
+//!   point itself (`FILE_FLAG_OPEN_REPARSE_POINT`) and checks the handle,
+//!   so a link swapped in after the precheck is refused instead of
+//!   followed. Every written field is sanitised so a URL/page/licence
+//!   cannot inject new lines or control characters.
 
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -69,22 +78,52 @@ pub(crate) struct Fetched {
 /// Validates the URL and fetches it into `folder`. Returns the saved file;
 /// the caller still verifies it is playable audio.
 pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
-    let mut current = validate_url(request.url)?;
-    let agent = ureq::AgentBuilder::new()
-        .timeout(TIMEOUT)
-        .redirects(0)
-        .build();
+    fetch_with(request, &system_lookup)
+}
+
+/// How a host name becomes socket addresses: the system resolver in
+/// production; the tests pass one whose answers change between lookups to
+/// show the connection is pinned to what was validated.
+type Lookup = dyn Fn(&str, u16) -> io::Result<Vec<SocketAddr>>;
+
+fn system_lookup(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    (host, port).to_socket_addrs().map(|addrs| addrs.collect())
+}
+
+/// A URL that passed the policy together with the socket addresses a
+/// connection to it may be opened to: what the validation step resolved
+/// and checked, resolved once per hop.
+#[derive(Debug)]
+struct Target {
+    url: Url,
+    addrs: Vec<SocketAddr>,
+}
+
+impl Target {
+    fn validate(raw: &str, lookup: &Lookup) -> Result<Target, ToolError> {
+        let url = validate_url_text(raw)?;
+        let addrs = validate_parsed_url(&url, lookup)?;
+        Ok(Target { url, addrs })
+    }
+}
+
+fn fetch_with(request: &Request<'_>, lookup: &Lookup) -> Result<Fetched, ToolError> {
+    let mut current = Target::validate(request.url, lookup)?;
     let mut redirects = 0usize;
     let response = loop {
+        // A fresh agent per hop: its resolver only knows this hop's
+        // validated addresses, and no pooled connection from an earlier
+        // hop can skip the resolution.
+        let agent = pinned_agent(&current.url, &current.addrs);
         match agent
-            .get(current.as_str())
+            .get(current.url.as_str())
             .set("User-Agent", "Editroom")
             .call()
         {
             Ok(response) => {
                 let status = response.status();
                 if (300..400).contains(&status) {
-                    current = redirect_target(&current, &response, status, redirects)?;
+                    current = redirect_target(&current.url, &response, status, redirects, lookup)?;
                     redirects += 1;
                     continue;
                 }
@@ -96,7 +135,7 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
                 break response;
             }
             Err(ureq::Error::Status(status, response)) if (300..400).contains(&status) => {
-                current = redirect_target(&current, &response, status, redirects)?;
+                current = redirect_target(&current.url, &response, status, redirects, lookup)?;
                 redirects += 1;
             }
             Err(ureq::Error::Status(status, _)) => {
@@ -107,7 +146,7 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
             Err(ureq::Error::Transport(error)) => {
                 return Err(ToolError::new(format!(
                     "Couldn't download it: {}",
-                    scrub_url(&error.to_string(), current.as_str())
+                    scrub_url(&error.to_string(), current.url.as_str())
                 )));
             }
         }
@@ -140,9 +179,9 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
     let suggested = response
         .header("Content-Disposition")
         .and_then(disposition_filename);
-    let final_url = current.to_string();
+    let final_url = current.url.to_string();
     let extension = extension_for(
-        current.as_str(),
+        current.url.as_str(),
         suggested.as_deref(),
         content_type.as_deref(),
     );
@@ -155,7 +194,7 @@ pub(crate) fn fetch(request: &Request<'_>) -> Result<Fetched, ToolError> {
                 .and_then(|p| p.file_stem())
                 .and_then(|s| s.to_str()))
             .unwrap_or_else(|| {
-                Path::new(url_path(current.as_str()))
+                Path::new(url_path(current.url.as_str()))
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or("Music")
@@ -212,7 +251,8 @@ fn redirect_target(
     response: &ureq::Response,
     status: u16,
     redirects: usize,
-) -> Result<Url, ToolError> {
+    lookup: &Lookup,
+) -> Result<Target, ToolError> {
     if redirects >= MAX_REDIRECTS {
         return Err(ToolError::new(
             "Too many redirects: the link kept redirecting (more than five hops).",
@@ -234,13 +274,14 @@ fn redirect_target(
     let next = current
         .join(location)
         .map_err(|_| ToolError::new("The redirect target is not a valid link."))?;
-    validate_parsed_url(&next)
+    let addrs = validate_parsed_url(&next, lookup)
         .map_err(|error| ToolError::new(format!("The redirect was refused: {}", error.message)))?;
-    Ok(next)
+    Ok(Target { url: next, addrs })
 }
 
-/// Parses `raw` and applies the scheme/host policy (see the module docs).
-fn validate_url(raw: &str) -> Result<Url, ToolError> {
+/// Parses `raw` and applies the textual checks: length, characters a link
+/// cannot have, a parseable URL with a scheme.
+fn validate_url_text(raw: &str) -> Result<Url, ToolError> {
     let text = raw.trim();
     if text.is_empty() || text.len() > MAX_URL_CHARS || text.chars().any(char::is_whitespace) {
         return Err(ToolError::new(
@@ -256,10 +297,7 @@ fn validate_url(raw: &str) -> Result<Url, ToolError> {
             scrub_url(text, text)
         )));
     }
-    let parsed =
-        Url::parse(text).map_err(|_| ToolError::new("Use an https link to the audio file."))?;
-    validate_parsed_url(&parsed)?;
-    Ok(parsed)
+    Url::parse(text).map_err(|_| ToolError::new("Use an https link to the audio file."))
 }
 
 fn loopback_error() -> ToolError {
@@ -274,57 +312,108 @@ fn blocked_remote_error() -> ToolError {
     )
 }
 
-fn validate_parsed_url(url: &Url) -> Result<(), ToolError> {
+fn validate_parsed_url(url: &Url, lookup: &Lookup) -> Result<Vec<SocketAddr>, ToolError> {
     let Some(host) = url.host() else {
         return Err(ToolError::new("Use an https link to the audio file."));
     };
+    let port = url.port_or_known_default().unwrap_or(443);
     match url.scheme() {
-        "https" => {
-            match host {
-                Host::Ipv4(ip) => {
-                    if is_blocked_remote(IpAddr::V4(ip)) {
-                        return Err(blocked_remote_error());
-                    }
+        "https" => match host {
+            Host::Ipv4(ip) => {
+                if is_blocked_remote(IpAddr::V4(ip)) {
+                    return Err(blocked_remote_error());
                 }
-                Host::Ipv6(ip) => {
-                    if is_blocked_remote(IpAddr::V6(ip)) {
-                        return Err(blocked_remote_error());
-                    }
-                }
-                Host::Domain(domain) => {
-                    let name = domain.trim_end_matches('.').to_ascii_lowercase();
-                    if name.is_empty() || name == "localhost" || name.ends_with(".localhost") {
-                        return Err(blocked_remote_error());
-                    }
-                    let port = url.port_or_known_default().unwrap_or(443);
-                    let addrs: Vec<SocketAddr> = (name.as_str(), port)
-                        .to_socket_addrs()
-                        .map_err(|_| ToolError::new(format!("Couldn't resolve the host {name}.")))?
-                        .collect();
-                    if addrs.is_empty() {
-                        return Err(ToolError::new(format!("Couldn't resolve the host {name}.")));
-                    }
-                    if addrs.iter().any(|addr| is_blocked_remote(addr.ip())) {
-                        return Err(blocked_remote_error());
-                    }
-                }
+                Ok(vec![SocketAddr::new(IpAddr::V4(ip), port)])
             }
-            Ok(())
-        }
+            Host::Ipv6(ip) => {
+                if is_blocked_remote(IpAddr::V6(ip)) {
+                    return Err(blocked_remote_error());
+                }
+                Ok(vec![SocketAddr::new(IpAddr::V6(ip), port)])
+            }
+            Host::Domain(domain) => {
+                let name = domain.trim_end_matches('.').to_ascii_lowercase();
+                if name.is_empty() || name == "localhost" || name.ends_with(".localhost") {
+                    return Err(blocked_remote_error());
+                }
+                let addrs = lookup(&name, port)
+                    .map_err(|_| ToolError::new(format!("Couldn't resolve the host {name}.")))?;
+                if addrs.is_empty() {
+                    return Err(ToolError::new(format!("Couldn't resolve the host {name}.")));
+                }
+                if addrs.iter().any(|addr| is_blocked_remote(addr.ip())) {
+                    return Err(blocked_remote_error());
+                }
+                Ok(addrs)
+            }
+        },
         "http" => {
             let loopback = match host {
                 Host::Ipv4(ip) => ip.is_loopback(),
                 Host::Ipv6(ip) => ip.is_loopback(),
                 Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
             };
-            if loopback {
-                Ok(())
-            } else {
-                Err(loopback_error())
+            if !loopback {
+                return Err(loopback_error());
             }
+            // "This machine's own address" is decided by the same lookup the
+            // connection is pinned to: every address the name resolves to
+            // must be loopback, or plain HTTP is not allowed to go there.
+            let addrs = match host {
+                Host::Ipv4(ip) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
+                Host::Ipv6(ip) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
+                Host::Domain(domain) => {
+                    let name = domain.trim_end_matches('.').to_ascii_lowercase();
+                    lookup(&name, port)
+                        .map_err(|_| ToolError::new(format!("Couldn't resolve the host {name}.")))?
+                }
+            };
+            if addrs.is_empty() || addrs.iter().any(|addr| !addr.ip().is_loopback()) {
+                return Err(loopback_error());
+            }
+            Ok(addrs)
         }
         _ => Err(ToolError::new("Use an https link to the audio file.")),
     }
+}
+
+/// An agent whose resolver knows exactly the `addrs` validated for `url`
+/// and nothing else: ureq asks it for the URL's own `host:port` when it
+/// opens the socket, gets the pinned list, and any other name (a proxy, if
+/// one were ever configured) is refused rather than resolved. TLS SNI,
+/// certificate verification and the `Host` header come from the URL, not
+/// from these addresses.
+fn pinned_agent(url: &Url, addrs: &[SocketAddr]) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(TIMEOUT)
+        .redirects(0)
+        .resolver(pinned_resolver(url, addrs))
+        .build()
+}
+
+fn pinned_resolver(url: &Url, addrs: &[SocketAddr]) -> impl ureq::Resolver + 'static {
+    let netloc = netloc_of(url);
+    let pinned = addrs.to_vec();
+    move |asked: &str| {
+        if asked != netloc {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to resolve a host that was not validated",
+            ));
+        }
+        Ok(pinned.clone())
+    }
+}
+
+/// `host:port` the way ureq's `connect_host` asks its resolver: the URL's
+/// `host_str()` (brackets included for IPv6) and the explicit or
+/// scheme-default port.
+fn netloc_of(url: &Url) -> String {
+    let port = url.port().unwrap_or(match url.scheme() {
+        "https" => 443,
+        _ => 80,
+    });
+    format!("{}:{}", url.host_str().unwrap_or_default(), port)
 }
 
 /// Addresses a remote download must never reach: loopback, RFC1918 private,
@@ -433,7 +522,7 @@ pub(crate) fn record_source(
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.is_file() {
                 return Err(ToolError::new(format!(
-                    "{} is not a plain file; refusing to write the download source beside the music",
+                    "{} {NOT_A_PLAIN_FILE}",
                     note.display()
                 )));
             }
@@ -459,25 +548,59 @@ pub(crate) fn record_source(
         sanitize_field(source_page.unwrap_or("not given")),
         sanitize_field(licence.unwrap_or("not given"))
     );
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    let mut handle = options.open(&note).map_err(|error| {
-        ToolError::new(format!(
-            "cannot open {} for the download source: {error}",
-            note.display()
-        ))
-    })?;
+    let mut handle = open_sources_note(&note)?;
     handle
         .write_all(entry.as_bytes())
         .map_err(|error| ToolError::new(format!("cannot write {}: {error}", note.display())))?;
     handle
         .flush()
         .map_err(|error| ToolError::new(format!("cannot write {}: {error}", note.display())))
+}
+
+const NOT_A_PLAIN_FILE: &str =
+    "is not a plain file; refusing to write the download source beside the music";
+
+/// Opens `Sources.txt` for appending without ever writing through a link,
+/// whichever way the name changed since `symlink_metadata` saw it. Unix
+/// opens with `O_NOFOLLOW`: a symlink in the last component fails with
+/// ELOOP. Windows has no such flag for `CreateFile`; it opens the reparse
+/// point itself (`FILE_FLAG_OPEN_REPARSE_POINT`) and the check below is
+/// made on the handle that will be written to, so a symlink or junction
+/// swapped in after the precheck is seen and refused, not followed (a
+/// handle's reparse-point attribute is what `is_symlink` reports there).
+/// The same check refuses a FIFO or device in place of the file on every
+/// platform; `O_NONBLOCK` keeps such an open from waiting for a reader.
+fn open_sources_note(note: &Path) -> Result<File, ToolError> {
+    let not_plain = || ToolError::new(format!("{} {NOT_A_PLAIN_FILE}", note.display()));
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: open the reparse point itself, not
+        // its target. Read access is only there so the handle carries the
+        // attribute rights the metadata check needs.
+        options.read(true).custom_flags(0x0020_0000);
+    }
+    let handle = options.open(note).map_err(|error| {
+        ToolError::new(format!(
+            "cannot open {} for the download source: {error}",
+            note.display()
+        ))
+    })?;
+    match handle.metadata() {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => Ok(handle),
+        Ok(_) => Err(not_plain()),
+        Err(error) => Err(ToolError::new(format!(
+            "cannot inspect the opened {}: {error}",
+            note.display()
+        ))),
+    }
 }
 
 /// `YYYY-MM-DDThh:mm:ssZ` for now (UTC), without a date crate.
@@ -653,6 +776,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
 
+    /// The policy check with the system resolver, URL only (what the
+    /// accept/refuse tests look at).
+    fn validate_url(raw: &str) -> Result<Url, ToolError> {
+        Target::validate(raw, &system_lookup).map(|target| target.url)
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "editroom-mcp-dl-{name}-{}-{}",
@@ -667,8 +796,14 @@ mod tests {
         dir
     }
 
-    fn spawn_server(handler: impl Fn(&str) -> String + Send + 'static) -> (u16, Arc<AtomicUsize>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+    /// A loopback server answering `handler(path)` on IPv4, or on IPv6
+    /// when `v6` (skips when the machine has no IPv6 loopback).
+    fn spawn_server_on(
+        v6: bool,
+        handler: impl Fn(&str) -> String + Send + 'static,
+    ) -> Option<(u16, Arc<AtomicUsize>)> {
+        let bind = if v6 { "[::1]:0" } else { "127.0.0.1:0" };
+        let listener = TcpListener::bind(bind).ok()?;
         let port = listener.local_addr().expect("local addr").port();
         let hits = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&hits);
@@ -687,7 +822,18 @@ mod tests {
                 let _ = stream.flush();
             }
         });
-        (port, hits)
+        Some((port, hits))
+    }
+
+    fn spawn_server(handler: impl Fn(&str) -> String + Send + 'static) -> (u16, Arc<AtomicUsize>) {
+        spawn_server_on(false, handler).expect("bind IPv4 test server")
+    }
+
+    /// A minimal 200 response with a four-byte body, as the loopback test
+    /// servers answer.
+    fn wav_response() -> String {
+        "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 4\r\nConnection: close\r\n\r\nWAVX"
+            .to_owned()
     }
 
     #[test]
@@ -925,6 +1071,242 @@ mod tests {
             .expect_err("symlinked Sources.txt must be refused");
         assert!(error.message.contains("plain file"), "{}", error.message);
         assert_eq!(std::fs::read(&outside).expect("read"), b"untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DNS rebinding: the lookup that validated the URL answered with the
+    /// test server; a later lookup would answer with a private address.
+    /// The connection must use the validated address (here: the server's
+    /// port, not the URL's) and the name must never be looked up again —
+    /// a second lookup or a system lookup would both miss the server.
+    #[test]
+    fn the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change() {
+        let (server_port, hits) = spawn_server(|_| wav_response());
+        let lookups = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&lookups);
+        let lookup = move |host: &str, port: u16| -> io::Result<Vec<SocketAddr>> {
+            assert_eq!((host, port), ("localhost", 1), "the URL's own name");
+            let first = counted.fetch_add(1, Ordering::SeqCst) == 0;
+            match first {
+                true => Ok(vec![SocketAddr::new(
+                    IpAddr::V4(Ipv4Addr::LOCALHOST),
+                    server_port,
+                )]),
+                false => Ok(vec![SocketAddr::new(
+                    IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
+                    server_port,
+                )]),
+            }
+        };
+        let dir = scratch("pinned");
+        let fetched = fetch_with(
+            &Request {
+                url: "http://localhost:1/pinned.wav",
+                name: Some("Pinned"),
+                folder: &dir,
+            },
+            &lookup,
+        )
+        .expect("download through the pinned address");
+        assert_eq!(std::fs::read(&fetched.path).expect("saved"), b"WAVX");
+        assert_eq!(
+            lookups.load(Ordering::SeqCst),
+            1,
+            "resolved once, at validation"
+        );
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "one connection, to the validated address"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A plain-http `localhost` whose lookup leaves loopback is refused
+    /// before any connection, exactly like a literal non-loopback address.
+    #[test]
+    fn http_localhost_whose_lookups_leave_loopback_is_refused() {
+        let lookups = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&lookups);
+        let lookup = move |_: &str, port: u16| -> io::Result<Vec<SocketAddr>> {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port),
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1)), port),
+            ])
+        };
+        let error =
+            Target::validate("http://localhost:8080/x.wav", &lookup).expect_err("not loopback");
+        assert!(error.message.contains("loopback"), "{}", error.message);
+        assert_eq!(lookups.load(Ordering::SeqCst), 1);
+    }
+
+    /// The pinned resolver answers only for the URL's own `host:port`, in
+    /// the form ureq asks for (`host_str`, brackets kept for IPv6, explicit
+    /// or scheme-default port), and gives back the validated list.
+    #[test]
+    fn pinned_resolver_answers_only_the_validated_host() {
+        use ureq::Resolver;
+        let public = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)), 443);
+        let resolver =
+            pinned_resolver(&Url::parse("https://example.com/a.mp3").unwrap(), &[public]);
+        assert_eq!(resolver.resolve("example.com:443").unwrap(), vec![public]);
+        assert!(resolver.resolve("example.com").is_err(), "no port");
+        assert!(resolver.resolve("example.com:8443").is_err(), "other port");
+        assert!(resolver.resolve("other.example:443").is_err(), "other host");
+        assert!(
+            resolver.resolve("93.184.216.34:443").is_err(),
+            "not the address either"
+        );
+        let v6 = SocketAddr::new(IpAddr::V6(std::net::Ipv6Addr::LOCALHOST), 8080);
+        let resolver = pinned_resolver(&Url::parse("http://[::1]:8080/x.wav").unwrap(), &[v6]);
+        assert_eq!(resolver.resolve("[::1]:8080").unwrap(), vec![v6]);
+        let https = Url::parse("https://example.com:8443/a.mp3").unwrap();
+        assert_eq!(netloc_of(&https), "example.com:8443");
+        assert_eq!(
+            netloc_of(&Url::parse("http://example.com/a").unwrap()),
+            "example.com:80"
+        );
+        assert_eq!(
+            netloc_of(&Url::parse("https://[2606:2800:220:1:248:1893:25c8:1946]/a").unwrap()),
+            "[2606:2800:220:1:248:1893:25c8:1946]:443"
+        );
+    }
+
+    /// An IPv6 literal loopback URL connects through the pinned resolver:
+    /// the netloc ureq asks for keeps the brackets.
+    #[test]
+    fn an_ipv6_literal_loopback_url_connects_through_the_pinned_resolver() {
+        let Some((port, hits)) = spawn_server_on(true, |_| wav_response()) else {
+            eprintln!("skipping: no IPv6 loopback on this machine");
+            return;
+        };
+        let dir = scratch("pinned-v6");
+        let fetched = fetch(&Request {
+            url: &format!("http://[::1]:{port}/v6.wav"),
+            name: Some("V6"),
+            folder: &dir,
+        })
+        .expect("IPv6 loopback download");
+        assert_eq!(std::fs::read(&fetched.path).expect("saved"), b"WAVX");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A redirect to another loopback path is followed with a fresh pinned
+    /// agent for the new hop.
+    #[test]
+    fn a_redirect_within_loopback_is_followed_through_a_pinned_agent() {
+        let (port, hits) = spawn_server(|path| {
+            if path == "/start.wav" {
+                "HTTP/1.1 302 Found\r\nLocation: /final.wav\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_owned()
+            } else {
+                wav_response()
+            }
+        });
+        let dir = scratch("redirect-ok");
+        let fetched = fetch(&Request {
+            url: &format!("http://127.0.0.1:{port}/start.wav"),
+            name: None,
+            folder: &dir,
+        })
+        .expect("followed");
+        assert_eq!(
+            fetched.final_url,
+            format!("http://127.0.0.1:{port}/final.wav")
+        );
+        assert!(fetched.path.ends_with("final.wav"), "{:?}", fetched.path);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The open that appends to Sources.txt goes to the file it checked:
+    /// a regular file is appended to (never truncated).
+    #[test]
+    fn opening_sources_txt_appends_to_a_plain_file() {
+        let dir = scratch("sources-append");
+        let note = dir.join("Sources.txt");
+        open_sources_note(&note)
+            .expect("created")
+            .write_all(b"first\n")
+            .expect("write");
+        open_sources_note(&note)
+            .expect("opened again")
+            .write_all(b"second\n")
+            .expect("append");
+        assert_eq!(
+            std::fs::read_to_string(&note).expect("read"),
+            "first\nsecond\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_sources_txt_refuses_a_directory() {
+        let dir = scratch("sources-dir");
+        let note = dir.join("Sources.txt");
+        std::fs::create_dir(&note).expect("dir");
+        let error = open_sources_note(&note).expect_err("a directory is not a plain file");
+        // The open itself fails (EISDIR) before the handle check can speak.
+        assert!(
+            error.message.contains("plain file") || error.message.contains("cannot open"),
+            "{}",
+            error.message
+        );
+        let error = record_source(
+            &dir,
+            &dir.join("song.wav"),
+            "https://example.com/a.mp3",
+            None,
+            None,
+        )
+        .expect_err("record_source refuses it too");
+        assert!(error.message.contains("plain file"), "{}", error.message);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The TOCTOU window: `symlink_metadata` saw a regular file, the name
+    /// became a symlink before the open. The open must refuse it and the
+    /// link's target must stay untouched.
+    #[cfg(unix)]
+    #[test]
+    fn opening_sources_txt_refuses_a_link_swapped_in_after_the_precheck() {
+        let dir = scratch("sources-swapped");
+        let note = dir.join("Sources.txt");
+        std::fs::write(&note, b"preexisting\n").expect("plain file first");
+        std::fs::remove_file(&note).expect("removed");
+        let outside = dir.join("outside.txt");
+        std::fs::write(&outside, b"untouched").expect("outside");
+        std::os::unix::fs::symlink(&outside, &note).expect("swapped for a link");
+        let error = open_sources_note(&note).expect_err("a link is refused at open time");
+        assert!(error.message.contains("cannot open"), "{}", error.message);
+        assert_eq!(std::fs::read(&outside).expect("read"), b"untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A FIFO in place of the file is refused without blocking on a reader.
+    #[cfg(unix)]
+    #[test]
+    fn opening_sources_txt_refuses_a_fifo_without_blocking() {
+        let dir = scratch("sources-fifo");
+        let note = dir.join("Sources.txt");
+        // `mkfifo(1)`: this crate forbids unsafe code, so no libc call here.
+        let made = std::process::Command::new("mkfifo")
+            .arg(&note)
+            .status()
+            .is_ok_and(|status| status.success());
+        if !made {
+            eprintln!("skipping: mkfifo is not available on this machine");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let error = open_sources_note(&note).expect_err("a FIFO is not a plain file");
+        assert!(
+            error.message.contains("plain file") || error.message.contains("cannot open"),
+            "{}",
+            error.message
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
