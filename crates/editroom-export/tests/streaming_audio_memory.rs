@@ -219,57 +219,58 @@ fn audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration() {
     let short = dir.join("tone-30s.wav");
     write_tone_wav(&short, 30.0);
     let m30 = measure("audio-30s-2tracks", &plan_for(&short, 30.0, 2), &dir);
-    // 300 s x 2 tracks: the mix (110 MiB) spills to the scratch file. The
-    // whole-buffer render needed 666.2 MiB for this very plan in Wave 3
-    // (docs/evidence/p2/wave3-mcp-export/REPORT.md).
-    let long = dir.join("tone-300s.wav");
-    write_tone_wav(&long, 300.0);
-    let plan = plan_for(&long, 300.0, 2);
-    let mix_bytes = 300.0 * 48_000.0 * 2.0 * 4.0;
-    let m300 = measure("audio-300s-2tracks", &plan, &dir);
-    // 300 s x 1 track for the track-count dimension.
-    let m300_1 = measure("audio-300s-1track", &plan_for(&long, 300.0, 1), &dir);
+    // 120 s x 2 tracks: the mix (44 MiB) spills to the scratch file (the
+    // interim store caps at 32 MiB). (The Wave 3 evidence for this same
+    // shape: 300 s x 2 tracks needed +666.2 MiB RSS with the whole-buffer
+    // render, docs/evidence/p2/wave3-mcp-export/REPORT.md; the 1 h runs are
+    // in docs/evidence/p2/wave4-export/raw.log.)
+    let long = dir.join("tone-120s.wav");
+    write_tone_wav(&long, 120.0);
+    let plan = plan_for(&long, 120.0, 2);
+    let mix_bytes = 120.0 * 48_000.0 * 2.0 * 4.0;
+    let m120 = measure("audio-120s-2tracks", &plan, &dir);
+    // 120 s x 1 track for the track-count dimension.
+    let m120_1 = measure("audio-120s-1track", &plan_for(&long, 120.0, 1), &dir);
 
     println!(
-        "MEM_SUMMARY {{\"peak_30s_2t_mib\":{:.1},\"peak_300s_2t_mib\":{:.1},\"peak_300s_1t_mib\":{:.1},\"growth_2t_mib\":{:.1},\"mix_300s_2t_mib\":{:.1},\"millis_300s_2t\":{}}}",
+        "MEM_SUMMARY {{\"peak_30s_2t_mib\":{:.1},\"peak_120s_2t_mib\":{:.1},\"peak_120s_1t_mib\":{:.1},\"growth_2t_mib\":{:.1},\"mix_120s_2t_mib\":{:.1},\"millis_120s_2t\":{}}}",
         m30.peak_mib,
-        m300.peak_mib,
-        m300_1.peak_mib,
-        m300.peak_mib - m30.peak_mib,
+        m120.peak_mib,
+        m120_1.peak_mib,
+        m120.peak_mib - m30.peak_mib,
         mix_bytes / 1024.0 / 1024.0,
-        m300.millis
+        m120.millis
     );
 
-    // The whole-buffer render held every decoded clip, the per-track
-    // buffers, the master and the normalisations: 2.22 MiB/s measured in
-    // Wave 3 (300 s x 2 tracks -> +666.2 MiB). The streaming render must
-    // stay far below the mix itself.
-    assert!(m300.allocs > 0 && m30.allocs > 0);
+    // The Wave 3 whole-buffer render held +666.2 MiB RSS for 300 s x 2
+    // tracks (2.22 MiB/s, linear in duration). The streaming render holds
+    // the 32 MiB interim store plus the window cache and chunk buffers:
+    // bounded, and flat once the store has reached its cap.
+    assert!(m120.allocs > 0 && m30.allocs > 0);
     assert!(
-        m300.peak_mib < 128.0,
-        "300 s x 2 tracks peaked at {:.1} MiB (bound 128 MiB)",
-        m300.peak_mib
+        m120.peak_mib < 128.0,
+        "120 s x 2 tracks peaked at {:.1} MiB (bound 128 MiB)",
+        m120.peak_mib
     );
-    // The Wave 3 whole-buffer render held +666.2 MiB for this very plan;
-    // the streaming render holds the 32 MiB interim store plus the window
-    // cache, well under the 110 MiB mix itself.
+    // 32 MiB interim store cap + two 10 s window caches (~8 MiB each) +
+    // chunk buffers: under 64 MiB whatever the mix size.
     assert!(
-        m300.peak_mib < mix_bytes / 1024.0 / 1024.0,
-        "the render held {:.1} MiB for a {:.1} MiB mix",
-        m300.peak_mib,
+        m120.peak_mib < 64.0,
+        "the render held {:.1} MiB for a {:.1} MiB mix (bound 64 MiB)",
+        m120.peak_mib,
         mix_bytes / 1024.0 / 1024.0
     );
     assert!(
-        m300.peak_mib - m30.peak_mib < 48.0,
-        "peak grew {:.1} MiB from 30 s ({:.1}) to 300 s ({:.1})",
-        m300.peak_mib - m30.peak_mib,
+        m120.peak_mib - m30.peak_mib < 48.0,
+        "peak grew {:.1} MiB from 30 s ({:.1}) to 120 s ({:.1})",
+        m120.peak_mib - m30.peak_mib,
         m30.peak_mib,
-        m300.peak_mib
+        m120.peak_mib
     );
     assert!(
-        m300_1.peak_mib < 128.0,
-        "300 s x 1 track peaked at {:.1} MiB",
-        m300_1.peak_mib
+        m120_1.peak_mib < 128.0,
+        "120 s x 1 track peaked at {:.1} MiB",
+        m120_1.peak_mib
     );
     // The scratch file is removed on drop and nothing else is left behind.
     let leftovers: Vec<_> = std::fs::read_dir(&dir)

@@ -1,5 +1,5 @@
 # editroom-mcp smoke evidence
-# HEAD da50c90 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
+# HEAD 509cc1e (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
 # reproduce: scripts/mcp-smoke.sh
 # client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
 # server: editroom-mcp --http new --port 0 --save <work>/autosave.room
@@ -188,6 +188,8 @@
 #   editroom-mcp: tools/call export -> error: export path must end in .wav (an audio wav)
 #   editroom-mcp: tools/call set_in_out -> ok
 #   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
 #   editroom-mcp: tools/call export_status -> ok
 #   editroom-mcp: tools/call export_status -> ok
 #   editroom-mcp: tools/call export_status -> ok

@@ -1,0 +1,52 @@
+# Wave 4 X flake hunts: changed test binaries looped 100 times each (scripts/test-flake-hunt.sh)
+# machine: Darwin 27.2.0 arm64 / 10 cpus; host load during the hunts 14-44 (other members' builds)
+# command: scripts/test-flake-hunt.sh --runs 100 -p <crate> --lib | --test <name>
+
+== editroom-editor lib
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-editor/acee05ea798152bb/out/editroom_editor-acee05ea798152bb
+flake-hunt: runs=100 tests=33 started=2026-12-19 23:35:06 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: finished=2026-12-19 23:35:33 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)
+
+== editroom-audio lib
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-audio/a0c724094e17165c/out/editroom_audio-a0c724094e17165c
+flake-hunt: runs=100 tests=60 started=2026-12-19 23:35:40 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: finished=2026-12-19 23:37:45 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)
+
+== editroom-export codec_quality
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/0cb269eb8600d038/out/codec_quality-0cb269eb8600d038
+flake-hunt: runs=100 tests=1 started=2026-12-19 23:37:54 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: finished=2026-12-19 23:39:55 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)
+
+== editroom-export streaming_audio
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/f1377f2109b16dbf/out/streaming_audio-f1377f2109b16dbf
+flake-hunt: runs=100 tests=5 started=2026-12-19 23:40:03 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: finished=2026-12-19 23:58:20 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)
+
+== editroom-export streaming_audio_memory
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/e6cbc3b8c14df000/out/streaming_audio_memory-e6cbc3b8c14df000
+flake-hunt: runs=100 tests=1 started=2026-12-19 23:50:28 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: finished=2026-12-19 23:59:30 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)
+
+== editroom-render lib
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-render/60da7985cda30696/out/editroom_render-60da7985cda30696
+flake-hunt: runs=100 tests=158 started=2026-12-19 23:45:45 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: finished=2026-12-19 23:50:12 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)
+
+== editroom-mcp lib
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-mcp/c516203bc51d2d1b/out/editroom_mcp-c516203bc51d2d1b
+flake-hunt: runs=100 tests=61 started=2026-12-19 23:47:00 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: finished=2026-12-19 23:49:02 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)

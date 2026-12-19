@@ -1,16 +1,16 @@
    Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/export4/crates/editroom-export)
-    Finished `test` profile [optimized + debuginfo] target(s) in 2.36s
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.17s
      Running tests/streaming_audio_memory.rs (/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/e6cbc3b8c14df000/out/streaming_audio_memory-e6cbc3b8c14df000)
 
 running 1 test
 MEM_MAX_SINGLE audio-30s-2tracks: 8.0 MiB
-MEM_JSON {"case":"audio-30s-2tracks","seconds":30,"tracks":2,"peak_mib":27.1,"millis":577,"allocs":12808,"output_mib":10.99,"frames":1440000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
-MEM_MAX_SINGLE audio-300s-2tracks: 8.0 MiB
-MEM_JSON {"case":"audio-300s-2tracks","seconds":300,"tracks":2,"peak_mib":47.8,"millis":5848,"allocs":129148,"output_mib":109.86,"frames":14400000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
-MEM_MAX_SINGLE audio-300s-1track: 8.0 MiB
-MEM_JSON {"case":"audio-300s-1track","seconds":300,"tracks":1,"peak_mib":43.5,"millis":4562,"allocs":65062,"output_mib":109.86,"frames":14400000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
-MEM_SUMMARY {"peak_30s_2t_mib":27.1,"peak_300s_2t_mib":47.8,"peak_300s_1t_mib":43.5,"growth_2t_mib":20.7,"mix_300s_2t_mib":109.9,"millis_300s_2t":5848}
+MEM_JSON {"case":"audio-30s-2tracks","seconds":30,"tracks":2,"peak_mib":27.1,"millis":1334,"allocs":12808,"output_mib":10.99,"frames":1440000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_MAX_SINGLE audio-120s-2tracks: 8.0 MiB
+MEM_JSON {"case":"audio-120s-2tracks","seconds":120,"tracks":2,"peak_mib":47.8,"millis":3136,"allocs":51562,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_MAX_SINGLE audio-120s-1track: 8.0 MiB
+MEM_JSON {"case":"audio-120s-1track","seconds":120,"tracks":1,"peak_mib":43.5,"millis":3165,"allocs":25996,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_SUMMARY {"peak_30s_2t_mib":27.1,"peak_120s_2t_mib":47.8,"peak_120s_1t_mib":43.5,"growth_2t_mib":20.7,"mix_120s_2t_mib":43.9,"millis_120s_2t":3136}
 test audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.06s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.67s
 

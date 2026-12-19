@@ -36,9 +36,9 @@
      全部改走 `render_audio_wav`；`editroom-app` 自己的导出路径（路线 U 的文件）未改（§7）。
    - 等价性证明：`crates/editroom-export/tests/streaming_audio.rs` 断言流式与整段渲染的 **WAV 字节与报告逐位一致**
      （48k/44.1k/8k PCM、AAC、voice-isolation、目标响度/limiter 轮/force_limit/不可测/静音/空工程/取消）。
-   - 内存实测（计数分配器，`streaming-memory.log`）：30 s×2 轨 live 峰值 **27.1 MiB**、300 s×2 轨 **47.8 MiB**、300 s×1 轨 **43.5 MiB**；
-     同计划的整段收集形式（`render_audio` → Vec，多持有 110 MiB 成品）live 峰值 192.9 MiB（一次性探索测量）；Wave 3 旧整段实现（保留每条 clip PCM + 轨道缓冲 +
-     归一化副本）RSS **+666.2 MiB**。1 h 实测（RSS 口径）见 §3。
+   - 内存实测（计数分配器，`streaming-memory.log`）：30 s×2 轨 live 峰值 **27.1 MiB**、120 s×2 轨 **47.8 MiB**、120 s×1 轨 **43.5 MiB**（120 s 混音 44 MiB 已溢出到临时文件，峰值 = 32 MiB 中间混音上限 + 两个 10 s 窗口 + 块缓冲，不随混音变大）；
+     300 s×2 的整段收集形式（`render_audio` → Vec，多持有 110 MiB 成品）一次性探索测量 live 峰值 192.9 MiB；Wave 3 旧整段实现（保留每条 clip PCM + 轨道缓冲 +
+     归一化副本）300 s×2 的 RSS **+666.2 MiB**。1 h 实测（RSS 口径）见 §3。
 2. **HEVC 导出**（`da50c90`）：合成导出（`export_composed_with` + `RateControl`）与 planner（`plan_with`）支持
    `ExportCodec::Hevc` → `hevc_videotoolbox`（`-q:v`、`yuv420p`、mp4/mov `-tag:v hvc1`、`-g` = 2 s）；
    无 `hevc_videotoolbox` 的 ffmpeg 明确报 `HEVC export is not available: ... has no hevc_videotoolbox encoder
@@ -177,15 +177,15 @@ HLG OETF → `p010le` 管道 → `hevc_videotoolbox -profile:v main10` + `hevc_m
 
 | 检查 | 命令 | 结果 |
 | --- | --- | --- |
-| 格式 | `cargo fmt --all -- --check` | __FMT__ |
-| clippy（改动的 5 个 crate） | `cargo clippy -p <audio\|export\|render\|editor\|mcp> --all-targets -j 2 -- -D warnings` | __CLIPPY__ |
-| 单元/集成测试 | `cargo test -p editroom-audio -j 2`；`-p editroom-export`；`-p editroom-render`；`-p editroom-editor`；`-p editroom-mcp` | __TESTS__ |
+| 格式 | `cargo fmt --all -- --check` | exit 0 |
+| clippy（改动的 5 个 crate） | `cargo clippy -p <audio\|export\|render\|editor\|mcp> --all-targets -j 2 -- -D warnings` | 5 个 crate 全部 exit 0，无警告 |
+| 单元/集成测试 | `cargo test -p editroom-audio -j 2`；`-p editroom-export`；`-p editroom-render`；`-p editroom-editor`；`-p editroom-mcp` | 全部 exit 0（`tests.log`）：audio 60；export 19+9+1+7+27+5+1+1（lib / audio_export / codec_quality / export_run / plan / streaming_audio / streaming_audio_memory / doctest）；render 158+2+1；editor 33+17+5+1+10+37+1+8+19+1+9+1；mcp 61+1+9+4（lib / flow / http / stdio） |
 | 冒烟 | `scripts/mcp-smoke.sh`（`mcp-smoke.log`） | **340 checks PASS**（原 336；替换 2 条旧负向断言 + 新增 audio 后台作业 / HEVC / quality 检查） |
 | 公开 API 快照 | `scripts/api-snapshot.sh`（已随本路再生成）→ `scripts/api-snapshot.sh --check` | 通过（新增流式 API、`RateControl`/`export_composed_with`、`select_encoder_for`/`select_audio_encoder` 新签名、`ExportOptions` 新字段；删去 `select_encoder`） |
 | 重复台账 | `python3 scripts/dup-ledger.py --check` | `no unlisted duplicates, 1 ledger row(s) valid (1 pair(s) above 0.8)` |
-| 流式内存测试 | `cargo test -p editroom-export --test streaming_audio_memory -- --nocapture` | `streaming-memory.log`：__MEM__ |
+| 流式内存测试 | `cargo test -p editroom-export --test streaming_audio_memory -- --nocapture` | `streaming-memory.log`：30 s×2 轨 live 峰值 27.1 MiB、120 s×2 轨 47.8 MiB、120 s×1 轨 43.5 MiB（增长 20.7 MiB = 中间混音涨到 32 MiB 上限；断言 < 128 MiB 与 < 64 MiB），1 passed |
 | 流式等价 | `cargo test -p editroom-export --test streaming_audio` | 5 passed（逐位一致的 WAV 字节/报告） |
-| flake 猎杀（改动过的测试二进制，≥100 轮） | `scripts/test-flake-hunt.sh --runs 100 --exe <bin>` | __FLAKE__ |
+| flake 猎杀（改动过的测试二进制，≥100 轮） | `scripts/test-flake-hunt.sh --runs 100 --exe <bin>` | 全部 **100 轮 0 失败（verdict: stable，exit 0）**，`flake-hunt.log`：editor lib（33 tests）、audio lib（60）、export codec_quality（1）、export streaming_audio（5）、export streaming_audio_memory（1）、render lib（158）、mcp lib（61）；猎杀期间机器负载 14–44（同机其它成员构建），每轮耗时被抬高 |
 | 1 h 实测 | `python3 scripts/mcp-long-export.py --bin <debug/editroom-mcp> --work /Volumes/DataExt/tmp/wave4-export/long --log docs/evidence/p2/wave4-export/raw.log --keep` | 7/7 用例完成，见 §3 / `raw.log` |
 | 档位/HEVC 证据 | `python3 docs/evidence/p2/wave4-export/quality_evidence.py ...` | 4 组导出 + 5 组两两对比，见 §4 / `quality.log` |
 
@@ -220,6 +220,8 @@ HLG OETF → `p010le` 管道 → `hevc_videotoolbox -profile:v main10` + `hevc_m
 - 1 h 实测在并发负载（load 8–16）下测得，耗时只作参考；RSS 不受 CPU 争用影响。ffmpeg 子进程 RSS 未计入。
 - 1 h 多轨视频用例是 64×36@1fps（3600 帧）+ 1 h AAC；不代表 1080p30 的编码耗时。
 - HDR 工程输出未实现（§5）。
+- MCP `export` 的 `timeout_seconds` 默认 240 s（视频与音频统一）：1 h 音频在 debug（opt-level 1）构建、负载 20–22 下导出耗时 52–70 s
+  （`raw.log`），在 240 s 内；更长的工程或慢机器应显式给更大的 `timeout_seconds`（上限 600），否则会按设计超时取消且不留残余文件。
 
 ## 8. 给 Leader 的回填建议
 
