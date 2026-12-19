@@ -493,7 +493,7 @@ pub struct EditorBackend {
     search_query: String,
     /// The library signature the cached search index was built from:
     /// (asset id, name, url, kind, duration bits).
-    search_library_key: Vec<(AssetId, String, String, String, u64)>,
+    search_library_key: Vec<(AssetId, String, String, String, u64, bool)>,
     /// The settings-file stamp the index (providers, caches) was built at; a
     /// change rebuilds it so new provider paths/tags/transcripts apply.
     search_settings_stamp: Option<editroom_settings::Stamp>,
@@ -1216,7 +1216,7 @@ impl EditorBackend {
             &tracks,
         );
 
-        let search_items: Vec<(AssetId, String, String, MediaKind, f64)> = editor
+        let search_items: Vec<(AssetId, String, String, MediaKind, f64, bool)> = editor
             .library()
             .iter()
             .map(|item| {
@@ -1226,6 +1226,7 @@ impl EditorBackend {
                     item.asset.url().to_string(),
                     item.asset.kind,
                     item.asset.duration,
+                    item.asset.has_audio,
                 )
             })
             .collect();

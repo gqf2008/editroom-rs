@@ -48,6 +48,9 @@ struct SearchAsset {
     path: PathBuf,
     kind: MediaKind,
     duration: f64,
+    /// Whether the asset has an audio stream to transcribe (silent videos
+    /// and images are not sent to the transcript provider).
+    has_audio: bool,
 }
 
 /// What the analysis worker sends to the UI thread.
@@ -69,8 +72,9 @@ enum SearchMsg {
         tags: Option<AssetTags>,
         notes: Vec<String>,
     },
-    /// Every asset was attempted; `notes` holds the per-asset failures.
-    Finished { notes: Vec<String> },
+    /// Every asset was attempted (the per-asset failures already arrived with
+    /// their `Update`s).
+    Finished,
 }
 
 /// The background index build in flight. Dropping it (project reset, new
@@ -93,19 +97,20 @@ impl Drop for SearchJob {
 /// moved.
 pub(super) fn refresh_search(
     backend: &mut EditorBackend,
-    items: &[(ProjectClipId, String, String, MediaKind, f64)],
+    items: &[(ProjectClipId, String, String, MediaKind, f64, bool)],
     _revision: u64,
 ) {
     let query = backend.search_query.clone();
-    let key: Vec<(ProjectClipId, String, String, String, u64)> = items
+    let key: Vec<(ProjectClipId, String, String, String, u64, bool)> = items
         .iter()
-        .map(|(id, name, url, kind, duration)| {
+        .map(|(id, name, url, kind, duration, has_audio)| {
             (
                 *id,
                 name.clone(),
                 url.clone(),
                 format!("{kind:?}"),
                 duration.to_bits(),
+                *has_audio,
             )
         })
         .collect();
@@ -129,24 +134,25 @@ pub(super) fn refresh_search(
 /// and spawns the analysis worker (empty libraries need no worker).
 fn start_build(
     backend: &mut EditorBackend,
-    items: &[(ProjectClipId, String, String, MediaKind, f64)],
-    key: Vec<(ProjectClipId, String, String, String, u64)>,
+    items: &[(ProjectClipId, String, String, MediaKind, f64, bool)],
+    key: Vec<(ProjectClipId, String, String, String, u64, bool)>,
     stamp: editroom_settings::Stamp,
 ) {
     backend.search_job = None; // Drop cancels the old worker.
     let assets: Vec<SearchAsset> = items
         .iter()
-        .map(|(id, name, url, kind, duration)| SearchAsset {
+        .map(|(id, name, url, kind, duration, has_audio)| SearchAsset {
             asset_id: id.to_string(),
             name: name.clone(),
             path: PathBuf::from(url),
             kind: *kind,
             duration: *duration,
+            has_audio: *has_audio,
         })
         .collect();
     backend.search_meta = items
         .iter()
-        .map(|(id, name, _url, _kind, _duration)| {
+        .map(|(id, name, _url, _kind, _duration, _audio)| {
             let view_id = backend.ids.asset_view_id(*id);
             (id.to_string(), view_id, name.clone())
         })
@@ -224,7 +230,7 @@ fn run_worker(
     let mut needs_tags: Vec<String> = Vec::new();
     let mut pending = 0usize;
     for asset in &assets {
-        let wants_transcript = whisper_status.available && asset.kind != MediaKind::Image;
+        let wants_transcript = whisper_status.available && asset.has_audio;
         let wants_tags = tagger_status.available && asset.kind != MediaKind::Audio;
         let transcript = wants_transcript
             .then(|| transcripts.cached(&whisper, &TranscriptRequest::new(&asset.path)))
@@ -273,7 +279,6 @@ fn run_worker(
     }
 
     // Phase 2: fresh analysis, one asset at a time, cancellable between steps.
-    let mut failed: Vec<String> = Vec::new();
     for asset in &assets {
         if cancel.load(Ordering::SeqCst) {
             return;
@@ -319,7 +324,6 @@ fn run_worker(
                 }
             }
         }
-        failed.extend(notes.iter().cloned());
         if tx
             .send(SearchMsg::Update {
                 asset_id: asset.asset_id.clone(),
@@ -332,7 +336,7 @@ fn run_worker(
             return;
         }
     }
-    let _ = tx.send(SearchMsg::Finished { notes: failed });
+    let _ = tx.send(SearchMsg::Finished);
 }
 
 /// Folds the worker's messages into the index state (non-blocking).
@@ -394,8 +398,7 @@ fn poll_job(backend: &mut EditorBackend) {
                 backend.search_pending = backend.search_pending.saturating_sub(1);
                 backend.search_stale = true;
             }
-            SearchMsg::Finished { notes } => {
-                backend.search_notes.extend(notes);
+            SearchMsg::Finished => {
                 backend.search_complete = true;
                 backend.search_pending = 0;
                 backend.search_stale = true;
@@ -545,13 +548,14 @@ mod tests {
         dir
     }
 
-    fn asset(id: &str, name: &str, kind: MediaKind) -> SearchAsset {
+    fn asset(id: &str, name: &str, kind: MediaKind, has_audio: bool) -> SearchAsset {
         SearchAsset {
             asset_id: id.to_string(),
             name: name.to_string(),
             path: PathBuf::from(format!("/media/{name}")),
             kind,
             duration: 4.0,
+            has_audio,
         }
     }
 
@@ -567,8 +571,9 @@ mod tests {
             ..AnalysisConfig::default()
         };
         let assets = vec![
-            asset("a1", "coast.jpg", MediaKind::Image),
-            asset("a2", "speech_en.wav", MediaKind::Audio),
+            asset("a1", "coast.jpg", MediaKind::Image, false),
+            asset("a2", "speech_en.wav", MediaKind::Audio, true),
+            asset("a3", "silent.mp4", MediaKind::Video, false),
         ];
         let (tx, rx) = mpsc::channel();
         run_worker(config, assets, tx, Arc::new(AtomicBool::new(false)));
@@ -581,7 +586,7 @@ mod tests {
                 transcript_available,
                 pending,
             } => {
-                assert_eq!(entries.len(), 2);
+                assert_eq!(entries.len(), 3);
                 assert_eq!(pending, 0, "nothing to run when no provider is available");
                 assert!(!tagger.available);
                 assert!(tagger.reason.is_some(), "the tagger says why it is off");
@@ -602,7 +607,7 @@ mod tests {
             _ => panic!("the worker must send the index first"),
         };
         assert!(
-            matches!(messages.pop(), Some(SearchMsg::Finished { notes }) if notes.is_empty()),
+            matches!(messages.pop(), Some(SearchMsg::Finished)),
             "the worker finishes after the index"
         );
         // The degraded index still finds assets by file name and flags why.
@@ -706,10 +711,7 @@ mod tests {
             notes: vec!["coast.jpg: tagging: model crashed".into()],
         })
         .unwrap();
-        tx.send(SearchMsg::Finished {
-            notes: vec!["coast.jpg: tagging: model crashed".into()],
-        })
-        .unwrap();
+        tx.send(SearchMsg::Finished).unwrap();
         poll_job(&mut backend);
         assert!(backend.search_job.is_none());
         assert!(backend.search_complete);
@@ -737,8 +739,8 @@ mod tests {
         assert_eq!(backend.search.analyzed, 2);
         assert_eq!(backend.search.total, 2);
         assert!(!backend.search.analyzing);
-        // The failure note is kept for the panel, never swallowed.
-        assert_eq!(backend.search.notes.len(), 2);
+        // The failure note is kept for the panel, never swallowed (once).
+        assert_eq!(backend.search.notes.len(), 1);
         assert!(backend.search.notes[0].contains("model crashed"));
         // A transcript phrase hits the other asset with its context.
         query_index(&mut backend, "quick brown");
