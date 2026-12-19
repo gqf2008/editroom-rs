@@ -204,6 +204,7 @@ pub(crate) struct LocalHttpEndpoint
 ## editroom-app
 
  pub const ALL: [Choice; 5]
+ pub const DEFAULT: Choice
  pub fn arm(&mut self, action: PendingAction, binding: TabBinding)
  pub fn as_str(self) -> &'static str
  pub fn backend_choice(&self) -> BackendChoice
@@ -614,6 +615,8 @@ pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
+pub(crate) fn hover_lanes_skim(
+pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
 pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
