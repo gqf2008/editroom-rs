@@ -1,5 +1,5 @@
 # editroom-mcp smoke evidence
-# HEAD 509cc1e (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
+# HEAD 53b95f3 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
 # reproduce: scripts/mcp-smoke.sh
 # client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
 # server: editroom-mcp --http new --port 0 --save <work>/autosave.room
@@ -191,8 +191,6 @@
 #   editroom-mcp: tools/call export_status -> ok
 #   editroom-mcp: tools/call export_status -> ok
 #   editroom-mcp: tools/call export_status -> ok
-#   editroom-mcp: tools/call export_status -> ok
-#   editroom-mcp: tools/call export_status -> ok
 #   editroom-mcp: tools/call clear_in_out -> ok
 #   editroom-mcp: tools/call export -> ok
 #   editroom-mcp: tools/call export_status -> ok
@@ -213,6 +211,8 @@
 #   editroom-mcp: tools/call download_media -> error: That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.
 #   editroom-mcp: tools/call download_media -> error: <work>/Downloaded Music/Sources.txt is not a plain file; refusing to write the download so
 #   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call download_media -> error: <work>/Downloaded Music/Sources.txt is not a plain file; refusing to write the download so
+#   editroom-mcp: tools/call download_media -> ok
 #   editroom-mcp: tools/call download_media -> ok
 #   editroom-mcp: tools/call download_media -> ok
 #   editroom-mcp: tools/call list_media -> ok
@@ -538,11 +538,16 @@ PASS download_media refuses a file that is not playable audio
 PASS download_media refuses a symlinked Sources.txt and rolls back
 PASS list_media after the rolled-back download
 PASS rolled-back download is not in the library
+PASS download_media refuses a directory Sources.txt and rolls back
 PASS download_media fetches loopback audio with the gate on
 PASS download_media saves audio and adds it to the library
 PASS Sources.txt records the source page and licence
+PASS Sources.txt keeps what was there before the download
 PASS download_media fetches loopback IPv6 audio
 PASS IPv6 [::1] loopback URL is accepted and downloaded
+PASS download_media fetches http://localhost through the pinned resolver
+PASS http://localhost resolves to loopback and downloads
+PASS Sources.txt appends every download in order
 PASS list_media after download_media
 PASS list_media includes the downloaded track
 PASS get_settings after disabling download in the file
@@ -569,4 +574,4 @@ PASS stdio export finishes and writes stdio-out.mp4
 PASS stdio project has 4 clips and 1 marker
 PASS stdio bridge exits 0 on EOF
 PASS stdio stderr carries the startup log, stdout stayed protocol-only
-MCP SMOKE OK: 340 checks passed
+MCP SMOKE OK: 345 checks passed

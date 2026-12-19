@@ -1,0 +1,27 @@
+# Wave 4 X: clippy on the five changed crates (final branch state)
+# command: cargo clippy -p <crate> --all-targets -j 2 -- -D warnings
+
+== editroom-audio
+exit=0
+    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/export4/crates/editroom-audio)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 3.07s
+
+== editroom-export
+exit=0
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/export4/crates/editroom-export)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 33.02s
+
+== editroom-render
+exit=0
+    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/export4/crates/editroom-render)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 36.60s
+
+== editroom-editor
+exit=0
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/export4/crates/editroom-editor)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 2.37s
+
+== editroom-mcp
+exit=0
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/export4/crates/editroom-mcp)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 28.74s

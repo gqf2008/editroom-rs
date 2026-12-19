@@ -175,12 +175,12 @@ pub(crate) fn parse_voice_isolation(value: &Value) -> Option<f64> {
 
 /// Decoded frames a windowed clip decoder keeps from one decode (10 s at
 /// 48 kHz): the memory a long PCM clip costs is one window, whatever the
-/// clip's length. 10 s keeps both the live window and the decoder's
-/// transient buffers small enough that macOS malloc recycles them instead of
-/// letting freed large blocks sit in the footprint: for a 1 h x 2 track
-/// export the server's peak RSS delta was ~340 MiB with 30 s windows,
-/// ~60 MiB with 10 s (measured, docs/evidence/p2/wave4-export/REPORT.md
-/// §3), ~27 MiB with 5 s for 15 % more time.
+/// clip's length. 10 s also keeps the decoder's transient buffers (each
+/// window decode allocates and frees 10-20 MiB) small enough that macOS
+/// malloc recycles them instead of letting freed large blocks sit in the
+/// process footprint: a 1 h x 2 track export measures a 62.5 MiB RSS delta
+/// at this size (docs/evidence/p2/wave4-export/REPORT.md §3); larger
+/// windows measured several times the live bytes in RSS.
 const DECODE_WINDOW_FRAMES: usize = 10 * 48_000;
 /// Lead-in / lead-out decoded around a window so the decoder, resampler and
 /// sample trimming settle before the window proper: with them a windowed
