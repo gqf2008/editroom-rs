@@ -25,9 +25,11 @@
 
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")" && pwd)/lib/target-dir.sh"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo"
+cd "$repo" || exit 1
+# Sourced after the cd: target-dir.sh picks the target directory
+# from the repository it is run in (scripts/lib/target-dir.sh).
+. "$repo/scripts/lib/target-dir.sh"
 jobs="${CARGO_JOBS:-8}"
 # Default: the sibling Editroom checkout next to the main repository (the
 # parent of the git common dir, so it works from a linked worktree too);
