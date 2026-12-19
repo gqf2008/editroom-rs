@@ -494,9 +494,11 @@ pub struct EditorBackend {
     /// The library signature the cached search index was built from:
     /// (asset id, name, url, kind, duration bits).
     search_library_key: Vec<(AssetId, String, String, String, u64, bool)>,
-    /// The settings-file stamp the index (providers, caches) was built at; a
-    /// change rebuilds it so new provider paths/tags/transcripts apply.
-    search_settings_stamp: Option<editroom_settings::Stamp>,
+    /// Digest of the analysis configuration (`analysis.*` + env fallbacks)
+    /// the index (providers, caches) was built with; a change rebuilds it so
+    /// new provider paths/languages/tagger settings apply. Unrelated settings
+    /// changes do not restart analysis.
+    search_config_digest: Option<u64>,
     /// asset id string -> (view id, display name) for hit mapping.
     search_meta: Vec<(String, u64, String)>,
     search_index: Option<editroom_analysis::SearchIndex>,
@@ -580,7 +582,7 @@ impl EditorBackend {
             search: crate::view_model::SearchView::default(),
             search_query: String::new(),
             search_library_key: Vec::new(),
-            search_settings_stamp: None,
+            search_config_digest: None,
             search_meta: Vec::new(),
             search_index: None,
             search_entries: Vec::new(),
@@ -623,7 +625,7 @@ impl EditorBackend {
         self.composed_revision = None;
         self.search = crate::view_model::SearchView::default();
         self.search_library_key.clear();
-        self.search_settings_stamp = None;
+        self.search_config_digest = None;
         self.search_meta.clear();
         self.search_index = None;
         self.search_entries.clear();
@@ -651,6 +653,8 @@ impl EditorBackend {
         if let Some(job) = self.composed_export.take() {
             job.shutdown(Duration::from_secs(2));
         }
+        // Dropping the search job cancels the analysis worker between assets.
+        self.search_job = None;
         self.synced_revision = editor.revision();
         self.playback_error = None;
         self.playhead = 0.0;

@@ -114,10 +114,15 @@ pub(super) fn refresh_search(
             )
         })
         .collect();
-    let stamp = editroom_settings::Settings::current().stamp();
-    let rebuild = backend.search_library_key != key || backend.search_settings_stamp != Some(stamp);
+    // Only the analysis-relevant configuration (the `analysis.*` values and
+    // their env fallbacks `AnalysisConfig::load()` resolves) rebuilds the
+    // index; unrelated settings (`app.*`, `mcp.*`, `magic.*`) do not restart
+    // a transcription/tagging run.
+    let config = AnalysisConfig::load();
+    let digest = config_digest(&config);
+    let rebuild = backend.search_library_key != key || backend.search_config_digest != Some(digest);
     if rebuild {
-        start_build(backend, items, key, stamp);
+        start_build(backend, items, key, digest, config);
     }
     poll_job(backend);
     // Nothing moved and the query is already answered: keep the last result.
@@ -132,11 +137,33 @@ pub(super) fn refresh_search(
 
 /// Starts a fresh build: cancels the previous worker, snapshots the library
 /// and spawns the analysis worker (empty libraries need no worker).
+fn config_digest(config: &AnalysisConfig) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    config.whisper_enabled.hash(&mut hasher);
+    config.whisper_bin.hash(&mut hasher);
+    config.whisper_model.hash(&mut hasher);
+    config
+        .whisper_flavor
+        .map(|flavor| flavor.as_str())
+        .hash(&mut hasher);
+    config.whisper_args.hash(&mut hasher);
+    config.whisper_language.hash(&mut hasher);
+    config.whisper_timeout.hash(&mut hasher);
+    config.tagger_enabled.hash(&mut hasher);
+    config.tagger_cmd.hash(&mut hasher);
+    config.tagger_args.hash(&mut hasher);
+    config.tagger_url.hash(&mut hasher);
+    config.cache_dir.hash(&mut hasher);
+    hasher.finish()
+}
+
 fn start_build(
     backend: &mut EditorBackend,
     items: &[(ProjectClipId, String, String, MediaKind, f64, bool)],
     key: Vec<(ProjectClipId, String, String, String, u64, bool)>,
-    stamp: editroom_settings::Stamp,
+    digest: u64,
+    config: AnalysisConfig,
 ) {
     backend.search_job = None; // Drop cancels the old worker.
     let assets: Vec<SearchAsset> = items
@@ -158,12 +185,14 @@ fn start_build(
         })
         .collect();
     backend.search_library_key = key;
-    backend.search_settings_stamp = Some(stamp);
+    backend.search_config_digest = Some(digest);
     backend.search_entries.clear();
     backend.search_notes.clear();
     backend.search_tagger = None;
     backend.search_transcript = None;
-    backend.search_pending = 0;
+    // Until the worker's `Index` message arrives nothing is known: report 0
+    // of N rather than a fake "N of N done".
+    backend.search_pending = assets.len();
     backend.search_total = assets.len();
     backend.search_complete = assets.is_empty();
     // An empty index until the worker answers, so the query path stays valid.
@@ -176,7 +205,6 @@ fn start_build(
     if assets.is_empty() {
         return;
     }
-    let config = AnalysisConfig::load();
     let (tx, rx) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&cancel);
@@ -190,6 +218,7 @@ fn start_build(
             eprintln!("editroom-app: search: {message}");
             backend.search_notes.push(message);
             backend.search_complete = true;
+            backend.search_pending = 0;
         }
     }
 }
@@ -756,6 +785,96 @@ mod tests {
             backend.search.hits[0].snippet
         );
         backend.shutdown();
+    }
+
+    #[test]
+    fn the_config_digest_tracks_only_the_analysis_settings() {
+        let base = AnalysisConfig::default();
+        let digest = config_digest(&base);
+        assert_eq!(digest, config_digest(&base.clone()));
+        let mut other = base.clone();
+        other.tagger_cmd = Some(PathBuf::from("/opt/tagger"));
+        assert_ne!(
+            digest,
+            config_digest(&other),
+            "a tagger path change rebuilds"
+        );
+        let mut lang = base.clone();
+        lang.whisper_language = Some("zh".into());
+        assert_ne!(digest, config_digest(&lang), "a language change rebuilds");
+        let mut off = base.clone();
+        off.tagger_enabled = false;
+        assert_ne!(digest, config_digest(&off), "a provider switch rebuilds");
+        // Any analysis value the config carries changes the digest (so does
+        // the timeout); the digest is computed from `AnalysisConfig` alone,
+        // which is why app.*/mcp.*/magic.* changes never rebuild the index.
+        let mut timeout = base.clone();
+        timeout.whisper_timeout = std::time::Duration::from_secs(10);
+        assert_ne!(digest, config_digest(&timeout));
+        let mut cache = base.clone();
+        cache.cache_dir = Some(PathBuf::from("/tmp/other-cache"));
+        assert_ne!(digest, config_digest(&cache));
+    }
+
+    #[test]
+    fn progress_starts_at_zero_until_the_worker_reports_the_index() {
+        let mut backend = EditorBackend::new(Editor::empty());
+        let (tx, rx) = mpsc::channel();
+        backend.search_job = Some(SearchJob {
+            rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+        });
+        backend.search_total = 3;
+        backend.search_pending = 3; // what start_build sets before `Index`
+        let entry = |id: &str| SearchEntry {
+            asset_id: id.into(),
+            path: PathBuf::from(format!("/media/{id}")),
+            name: id.into(),
+            duration: 0.0,
+            tags: None,
+            transcript: None,
+            metadata_keywords: Vec::new(),
+        };
+        tx.send(SearchMsg::Index {
+            entries: vec![entry("a"), entry("b"), entry("c")],
+            tagger: ProviderStatus::unavailable("local-tagger", "no tagger"),
+            transcript_status: "no whisper".into(),
+            transcript_available: false,
+            pending: 1,
+        })
+        .unwrap();
+        poll_job(&mut backend);
+        query_index(&mut backend, "x");
+        // Two assets needed no fresh run (cached/not applicable): after the
+        // Index message they already count as analysed, the pending one not.
+        assert_eq!((backend.search.analyzed, backend.search.total), (2, 3));
+        assert!(backend.search.analyzing);
+        tx.send(SearchMsg::Update {
+            asset_id: "a".into(),
+            transcript: None,
+            tags: None,
+            notes: Vec::new(),
+        })
+        .unwrap();
+        tx.send(SearchMsg::Finished).unwrap();
+        poll_job(&mut backend);
+        query_index(&mut backend, "x");
+        assert_eq!((backend.search.analyzed, backend.search.total), (3, 3));
+        assert!(!backend.search.analyzing);
+        // Before any Index message the published view says 0 of N (checked
+        // through the same computation query_index uses).
+        let mut fresh = EditorBackend::new(Editor::empty());
+        fresh.search_total = 3;
+        fresh.search_pending = 3;
+        fresh.search_index = Some(SearchIndex::new(
+            Vec::new(),
+            ProviderStatus::unavailable("local-tagger", "finding a local tagger…"),
+        ));
+        query_index(&mut fresh, "x");
+        assert_eq!((fresh.search.analyzed, fresh.search.total), (0, 3));
+        assert!(!fresh.search.analyzing, "no job is running in this check");
+        backend.shutdown();
+        fresh.shutdown();
     }
 
     #[test]
