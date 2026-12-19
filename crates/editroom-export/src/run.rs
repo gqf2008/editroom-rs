@@ -99,12 +99,12 @@ pub fn export(
     let mut command: Vec<String> = if let Some(audio) = &plan.audio {
         let wav = side_temp_path(&output_abs);
         side_guard.paths.push(wav.clone());
-        let (samples, report) = crate::audio::render_audio(audio, cancel)?;
+        // Streamed straight into the WAV: the mix is never held in memory.
+        let report =
+            crate::audio::render_audio_wav(audio, cancel, &wav, output_abs.parent(), &mut |_| {})?;
         if cancel.load(Ordering::SeqCst) {
             return Err(ExportError::Cancelled);
         }
-        crate::audio::write_wav_f32(&wav, &samples, audio.sample_rate, audio.channels)
-            .map_err(ExportError::Io)?;
         audio_report = Some(report);
         let wav_text = wav.to_string_lossy().into_owned();
         plan.command

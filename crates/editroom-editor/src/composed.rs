@@ -14,19 +14,27 @@
 //! 1. `editroom_render::render_spec_from_project` builds the render spec from
 //!    the document snapshot (typed `grade`/`text`/`transform`/`transition_in`/
 //!    `freeze`/`ramp`/`reversed` fields, hidden video tracks skipped).
-//! 2. `editroom_export::audio_render_plan` + `render_audio` decode the audible
-//!    audio clips, mix, measure EBU R128 and normalise to the loudness target
-//!    / true-peak ceiling; the 48 kHz stereo float WAV is written beside the
-//!    output (removed on every exit path).
-//! 3. `editroom_render::export_composed` composes each frame, reframes it to
-//!    the output shape and pipes BGRA frames + the WAV into ffmpeg (H.264:
-//!    `h264_videotoolbox` → `libopenh264`, never x264/x265; WebM: VP9/VP8 +
-//!    Opus/Vorbis). The output is written to a temp file and renamed atomically.
+//! 2. `editroom_export::audio_render_plan` + `render_audio_wav` decode the
+//!    audible audio clips, mix, measure EBU R128 and normalise to the loudness
+//!    target / true-peak ceiling as a stream (bounded memory, issue 9); the
+//!    48 kHz stereo float WAV is written beside the output (removed on every
+//!    exit path).
+//! 3. `editroom_render::export_composed_with` composes each frame, reframes it
+//!    to the output shape and pipes BGRA frames + the WAV into ffmpeg with the
+//!    export sheet's codec and quality (`RateControl`; H.264:
+//!    `h264_videotoolbox` → `libopenh264`; HEVC: `hevc_videotoolbox` only; WebM:
+//!    VP9/VP8 + Opus/Vorbis; never x264/x265). The output is written to a temp
+//!    file and renamed atomically.
+//!
+//! [`Editor::start_wav_export`] is the audio-only sibling (the MCP `export`
+//! tool's `format: "audio"`): same job handle, same cancellation and atomic
+//! rename, writing the DSP mix straight into a WAV.
 //!
 //! Codec choice follows the repository rule: no GPL encoder enters the
-//! product path. `editroom-render::export_composed` checks the encoder list
-//! itself and fails with `export: ... has none of ...` when the machine's
-//! ffmpeg lacks an allowed encoder.
+//! product path. `editroom-render::export_composed_with` checks the encoder
+//! list itself and fails with `export: ... has none of ...` when the machine's
+//! ffmpeg lacks an allowed encoder (HEVC without `hevc_videotoolbox` reports
+//! "HEVC export is not available" and why).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,7 +44,9 @@ use std::time::Duration;
 use editroom_export::{
     Container, ExportError, ExportOptions, ExportReport, Reframe, Shape, Strategy, paths_same,
 };
-use editroom_project::{ExportFormat, ExportSettings, ExportShape, Project};
+use editroom_project::{
+    ExportCodec, ExportFormat, ExportQuality, ExportSettings, ExportShape, Project,
+};
 use editroom_render::{MediaProvider, ReframeOutput, RenderError, render_spec_from_project};
 
 use crate::Editor;
@@ -76,6 +86,13 @@ pub struct ComposedExportOptions {
     pub encoder: Option<String>,
     /// Explicit audio encoder name (must be allowed for the container).
     pub audio_encoder: Option<String>,
+    /// Video codec (the export sheet's `codec`): H.264, or HEVC through
+    /// VideoToolbox (`hevc_videotoolbox`; unavailable machines fail with a
+    /// clear error — the GPL x265 encoders are never used).
+    pub codec: ExportCodec,
+    /// Quality tier (the export sheet's `quality`): mapped to the video
+    /// encoder's rate control and the AAC bitrate.
+    pub quality: ExportQuality,
     /// Explicit ffmpeg binary; `None` locates one.
     pub ffmpeg: Option<PathBuf>,
 }
@@ -93,6 +110,8 @@ impl Default for ComposedExportOptions {
             protected_paths: Vec::new(),
             encoder: None,
             audio_encoder: None,
+            codec: ExportCodec::H264,
+            quality: ExportQuality::High,
             ffmpeg: None,
         }
     }
@@ -159,6 +178,8 @@ impl ComposedExportOptions {
             true_peak_db: settings.true_peak_db,
             include_audio: settings.include_audio,
             range,
+            codec: settings.codec,
+            quality: settings.quality,
             ..ComposedExportOptions::default()
         })
     }
@@ -172,6 +193,11 @@ struct WavGuard {
 impl WavGuard {
     fn new(path: PathBuf) -> WavGuard {
         WavGuard { path: Some(path) }
+    }
+
+    /// Keeps the file (it was renamed into place).
+    fn disarm(&mut self) {
+        self.path = None;
     }
 }
 
@@ -207,37 +233,25 @@ fn render_container(container: Container) -> editroom_render::Container {
 }
 
 impl Editor {
-    /// Starts composing and exporting the timeline as it is now to `output`,
-    /// with the full P2 pipeline (see the module docs), returning the same
-    /// [`ExportJob`] handle as [`Editor::start_export_with`].
-    ///
-    /// Target checks happen here, before the thread starts: a directory, the
-    /// project file, any library media asset, any `options.protected_paths`
-    /// entry, or an existing file when `options.overwrite` is false are
-    /// refused. The write itself goes to a temporary file beside the target
-    /// and is renamed over it only when ffmpeg succeeded.
-    pub fn start_composed_export(
-        &mut self,
-        output: PathBuf,
-        options: ComposedExportOptions,
-    ) -> Result<ExportJob, EditorError> {
-        if self.export.as_ref().is_some_and(ExportJob::is_finished) {
-            self.export = None;
-        }
-        if let Some(running) = &self.export {
-            return Err(EditorError::Busy(format!(
-                "an export to {} is already running",
-                running.output().display()
-            )));
-        }
-        let target = std::path::absolute(&output)?;
+    /// The checks every export target gets, before any thread starts: a
+    /// directory, the project file, any library media asset, any
+    /// `protected_paths` entry, or an existing file when `overwrite` is
+    /// false are refused. Returns the absolute target and the protected
+    /// list (with the project file and the assets added).
+    fn check_export_target(
+        &self,
+        output: &Path,
+        protected_paths: &[PathBuf],
+        overwrite: bool,
+    ) -> Result<(PathBuf, Vec<PathBuf>), EditorError> {
+        let target = std::path::absolute(output)?;
         if target.is_dir() {
             return Err(EditorError::Unsupported(format!(
                 "export target {} is a directory",
                 target.display()
             )));
         }
-        let mut protected: Vec<PathBuf> = options.protected_paths.clone();
+        let mut protected: Vec<PathBuf> = protected_paths.to_vec();
         if let Some(project) = self.project_path.as_deref() {
             let project = std::path::absolute(project)?;
             if paths_same(&project, &target) {
@@ -260,7 +274,7 @@ impl Editor {
                 protected.push(abs);
             }
         }
-        for extra in &options.protected_paths {
+        for extra in protected_paths {
             if paths_same(extra, &target) {
                 return Err(EditorError::Unsupported(format!(
                     "refusing to export over protected file {}",
@@ -268,12 +282,46 @@ impl Editor {
                 )));
             }
         }
-        if target.exists() && !options.overwrite {
+        if target.exists() && !overwrite {
             return Err(EditorError::Unsupported(format!(
                 "export target {} already exists; choose another path or pass overwrite",
                 target.display()
             )));
         }
+        Ok((target, protected))
+    }
+
+    /// Reserves the export slot for a new job.
+    fn reserve_export_slot(&mut self) -> Result<(), EditorError> {
+        if self.export.as_ref().is_some_and(ExportJob::is_finished) {
+            self.export = None;
+        }
+        if let Some(running) = &self.export {
+            return Err(EditorError::Busy(format!(
+                "an export to {} is already running",
+                running.output().display()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Starts composing and exporting the timeline as it is now to `output`,
+    /// with the full P2 pipeline (see the module docs), returning the same
+    /// [`ExportJob`] handle as [`Editor::start_export_with`].
+    ///
+    /// Target checks happen here, before the thread starts: a directory, the
+    /// project file, any library media asset, any `options.protected_paths`
+    /// entry, or an existing file when `options.overwrite` is false are
+    /// refused. The write itself goes to a temporary file beside the target
+    /// and is renamed over it only when ffmpeg succeeded.
+    pub fn start_composed_export(
+        &mut self,
+        output: PathBuf,
+        options: ComposedExportOptions,
+    ) -> Result<ExportJob, EditorError> {
+        self.reserve_export_slot()?;
+        let (target, protected) =
+            self.check_export_target(&output, &options.protected_paths, options.overwrite)?;
         let ffmpeg = match &options.ffmpeg {
             Some(path) => path.clone(),
             None => editroom_export::locate_ffmpeg()
@@ -317,6 +365,65 @@ impl Editor {
             ComposedExportOptions::from_settings(&self.export_settings, &self.project)?;
         options.overwrite = overwrite;
         self.start_composed_export(output, options)
+    }
+
+    /// Starts exporting the timeline's DSP audio mix to a 32-bit float WAV
+    /// at `output`, on the export thread, with the same [`ExportJob`]
+    /// semantics as the video export: progress, cancellation (`ExportJob::cancel`
+    /// stops the render and leaves no partial file), atomic rename into
+    /// place, failure cleanup and result polling. This is what the MCP
+    /// `export` tool's `format: "audio"` runs for `wait: false`,
+    /// `timeout_seconds` and `export_status`.
+    ///
+    /// The options used are `loudness_lufs`, `true_peak_db`, `include_audio`
+    /// (must be true), `range` (the range to render), `overwrite` and
+    /// `protected_paths`; the video options (container, codec, quality,
+    /// reframe, encoders) do not apply to a WAV. The mix is streamed
+    /// straight into the file, so its memory does not grow with the
+    /// timeline's length.
+    pub fn start_wav_export(
+        &mut self,
+        output: PathBuf,
+        options: ComposedExportOptions,
+    ) -> Result<ExportJob, EditorError> {
+        if !options.include_audio {
+            return Err(EditorError::Unsupported(
+                "include_audio: false leaves nothing to write for an audio export".into(),
+            ));
+        }
+        if !self
+            .project
+            .clips
+            .iter()
+            .any(|clip| clip.kind == editroom_project::ClipKind::Audio)
+        {
+            return Err(EditorError::Unsupported(
+                "There's no sound on the timeline.".into(),
+            ));
+        }
+        self.reserve_export_slot()?;
+        let (target, _protected) =
+            self.check_export_target(&output, &options.protected_paths, options.overwrite)?;
+        let state = Arc::new(ExportState::new(target));
+        let thread = try_spawn("editroom-editor-wav-export", {
+            let state = Arc::clone(&state);
+            let project = self.project.clone();
+            let options = options.clone();
+            move || {
+                let outcome = export_wav_project(&state, &project, &options);
+                state.finish(outcome);
+            }
+        })
+        .map_err(|error| {
+            eprintln!("editroom-editor: cannot start the audio export thread: {error}");
+            EditorError::Io(error)
+        })?;
+        if let Ok(mut slot) = state.thread.lock() {
+            *slot = Some(thread);
+        }
+        let job = ExportJob::from_state(Arc::clone(&state));
+        self.export = Some(job.clone());
+        Ok(job)
     }
 }
 
@@ -390,6 +497,8 @@ fn export_composed_project(
         true_peak_db: options.true_peak_db,
         reframe: options.reframe,
         include_audio: options.include_audio,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::High,
     };
     let (audio_plan, _mix_notes) =
         editroom_export::audio_render_plan(project, &export_options, Some(timeline_range))?;
@@ -397,14 +506,28 @@ fn export_composed_project(
     let mut wav_path = None;
     let mut _wav_guard = None;
     if let Some(plan) = audio_plan {
-        let (samples, report) = editroom_export::render_audio(&plan, &state.cancelled)?;
-        audio_report = Some(report);
-        if !samples.is_empty() {
+        // Streamed straight into the temporary WAV (the mix is never held
+        // in memory: issue 9). The audio stage reports the first 10 % of the
+        // job's progress, the video frames the rest.
+        if editroom_export::render_frames(&plan) > 0 {
             let path = temp_wav_path(&state.output);
             // The guard exists before the write, so a failed or partial
             // write still removes the temporary WAV.
             let guard = WavGuard::new(path.clone());
-            editroom_export::write_wav_f32(&path, &samples, 48_000, 2).map_err(EditorError::Io)?;
+            let progress_state = Arc::clone(state);
+            let report = editroom_export::render_audio_wav(
+                &plan,
+                &state.cancelled,
+                &path,
+                state.output.parent(),
+                &mut |fraction| {
+                    let per_mille = (fraction.clamp(0.0, 1.0) * 100.0) as u32;
+                    if per_mille > progress_state.progress.load(Ordering::SeqCst) {
+                        progress_state.progress.store(per_mille, Ordering::SeqCst);
+                    }
+                },
+            )?;
+            audio_report = Some(report);
             _wav_guard = Some(guard);
             wav_path = Some(path);
         }
@@ -427,10 +550,11 @@ fn export_composed_project(
         protected_paths: protected.to_vec(),
     };
     let progress_state = Arc::clone(state);
-    let mut reported = 0u32;
+    let mut reported = state.progress.load(Ordering::SeqCst);
     let mut on_progress = |progress: editroom_render::ExportProgress| {
         let total = progress.total_frames.max(1) as f64;
-        let per_mille = ((progress.frame as f64 / total).clamp(0.0, 1.0) * 1000.0) as u32;
+        // The video frames fill the last 90 % (the audio stage took 10 %).
+        let per_mille = 100 + ((progress.frame as f64 / total).clamp(0.0, 1.0) * 900.0) as u32;
         if per_mille > reported {
             reported = per_mille;
             progress_state.progress.store(per_mille, Ordering::SeqCst);
@@ -442,11 +566,12 @@ fn export_composed_project(
             editroom_render::DEFAULT_REVERSE_MEMORY_BYTES,
         ),
     );
-    let report = editroom_render::export_composed(
+    let report = editroom_render::export_composed_with(
         &spec,
         &mut provider,
         &state.output,
         &render_options,
+        editroom_render::RateControl::new(options.codec, options.quality),
         &mut on_progress,
         &state.cancelled,
     )
@@ -464,4 +589,306 @@ fn export_composed_project(
         output,
         audio: audio_report,
     })
+}
+
+/// The WAV export body, run on the export thread: plan the DSP mix, stream
+/// it into a temporary WAV beside the target (progress 0..1000 per-mille)
+/// and rename it into place. Removes the temporary on every failure path.
+fn export_wav_project(
+    state: &Arc<ExportState>,
+    project: &Project,
+    options: &ComposedExportOptions,
+) -> Result<ExportReport, EditorError> {
+    let started = std::time::Instant::now();
+    let export_options = ExportOptions {
+        container: Container::Mp4,
+        loudness_lufs: options.loudness_lufs,
+        true_peak_db: options.true_peak_db,
+        reframe: Reframe::default(),
+        include_audio: true,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::High,
+    };
+    // Same range rule as the video path: `options.range` when the caller
+    // asked for a range (the export sheet's `rangeOnly`), otherwise the
+    // whole timeline — never the project's in/out points implicitly (a WAV
+    // export without `range_only` is the complete sound, as it was before
+    // the audio job existed and as a video export is).
+    let range = options.range.or(Some((0.0, project.duration())));
+    let (plan, _notes) = editroom_export::audio_render_plan(project, &export_options, range)?;
+    let Some(plan) = plan else {
+        return Err(EditorError::Unsupported(
+            "There's no sound on the timeline.".into(),
+        ));
+    };
+    let parent = state
+        .output
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    std::fs::create_dir_all(&parent)?;
+    let stem = state
+        .output
+        .file_stem()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "export".to_owned());
+    let counter = WAV_COUNTER.fetch_add(1, Ordering::SeqCst);
+    let temp = parent.join(format!(".{stem}.{}.{counter}.part.wav", std::process::id()));
+    let mut guard = WavGuard::new(temp.clone());
+    let progress_state = Arc::clone(state);
+    let audio_report = editroom_export::render_audio_wav(
+        &plan,
+        &state.cancelled,
+        &temp,
+        Some(&parent),
+        &mut |fraction| {
+            let per_mille = (fraction.clamp(0.0, 1.0) * 1000.0) as u32;
+            if per_mille > progress_state.progress.load(Ordering::SeqCst) {
+                progress_state.progress.store(per_mille, Ordering::SeqCst);
+            }
+        },
+    )?;
+    if state.cancelled.load(Ordering::SeqCst) {
+        return Err(EditorError::Export(ExportError::Cancelled));
+    }
+    if state.output.exists() && options.overwrite {
+        // Windows refuses a rename over an existing file.
+        let _ = std::fs::remove_file(&state.output);
+    }
+    std::fs::rename(&temp, &state.output)?;
+    guard.disarm();
+    let output = editroom_export::locate_ffmpeg()
+        .and_then(|ffmpeg| editroom_export::ffprobe(&state.output, &ffmpeg).ok());
+    Ok(ExportReport {
+        strategy: Strategy::Reencode {
+            video_encoder: editroom_export::AUDIO_MIX_ENCODER.to_owned(),
+        },
+        command: Vec::new(),
+        elapsed: started.elapsed(),
+        output,
+        audio: Some(audio_report),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    /// A `seconds`-long 48 kHz mono PCM WAV.
+    fn write_wav(path: &Path, seconds: f64) {
+        let rate = 48_000u32;
+        let frames = (seconds * f64::from(rate)) as usize;
+        let mut data = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let v = (2.0 * std::f64::consts::PI * 440.0 * i as f64 / f64::from(rate)).sin() * 0.4;
+            data.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
+        }
+        let data_bytes = data.len() as u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_bytes.to_le_bytes());
+        out.extend_from_slice(&data);
+        std::fs::write(path, out).expect("write wav");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        use std::sync::atomic::AtomicU64;
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-editor-tests").join(format!(
+            "wav-export-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    /// An editor holding a project with one `seconds`-long audio clip on A1.
+    fn editor_with_audio(name: &str, seconds: f64) -> (Editor, PathBuf) {
+        let (mut project, dir, wav) = audio_project(name, seconds);
+        add_audio_clip(&mut project, &wav, seconds);
+        let room = dir.join("e.room");
+        project.save(&room).expect("save project");
+        (Editor::open(&room).expect("open project"), dir)
+    }
+
+    fn audio_project(name: &str, seconds: f64) -> (Project, PathBuf, PathBuf) {
+        let dir = scratch(name);
+        let wav = dir.join("tone.wav");
+        write_wav(&wav, seconds);
+        (Project::new(320, 240, 30.0), dir, wav)
+    }
+
+    fn add_audio_clip(project: &mut Project, wav: &Path, seconds: f64) {
+        let asset = editroom_project::MediaAsset {
+            id: crate::import::fresh_id(),
+            path: wav.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: "tone".to_owned(),
+            kind: editroom_project::MediaKind::Audio,
+            duration: seconds,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        };
+        let asset_id = asset.id;
+        project.assets = vec![asset];
+        let v1 = project.video_tracks[0].id;
+        let a1 = project.audio_tracks[0].id;
+        project.append_asset(asset_id, v1, a1).expect("audio clip");
+    }
+
+    #[test]
+    fn wav_export_job_writes_the_mix_and_reports_its_facts() {
+        let (mut editor, dir) = editor_with_audio("ok", 1.0);
+        let out = dir.join("mix.wav");
+        let options = ComposedExportOptions {
+            loudness_lufs: Some(-14.0),
+            ..ComposedExportOptions::default()
+        };
+        let job = editor
+            .start_wav_export(out.clone(), options)
+            .expect("start wav export");
+        let report = job.wait().expect("wav export succeeds").clone();
+        assert_eq!(job.progress(), 1.0);
+        assert!(matches!(
+            &report.strategy,
+            Strategy::Reencode { video_encoder } if video_encoder == editroom_export::AUDIO_MIX_ENCODER
+        ));
+        assert!(report.command.is_empty());
+        let audio = report.audio.expect("audio report");
+        assert_eq!(audio.frames, 48_000);
+        assert!(audio.normalized);
+        let probed = report.output.expect("ffprobe summary");
+        assert_eq!(probed.streams[0].codec, "pcm_f32le");
+        assert!((probed.duration - 1.0).abs() < 0.05, "{}", probed.duration);
+        assert!(out.is_file() && std::fs::metadata(&out).expect("meta").len() > 48_000 * 8);
+        // No temporary part file left beside the output.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".part.wav"))
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "part files left: {leftovers:?}");
+        // The slot is free again and an existing target needs overwrite.
+        let error = editor
+            .start_wav_export(out.clone(), ComposedExportOptions::default())
+            .expect_err("existing target refused");
+        assert!(error.to_string().contains("already exists"), "{error}");
+        let overwrite = ComposedExportOptions {
+            overwrite: true,
+            ..ComposedExportOptions::default()
+        };
+        let job = editor
+            .start_wav_export(out.clone(), overwrite)
+            .expect("overwrite starts");
+        job.wait().expect("overwrite succeeds");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wav_export_job_cancels_cleanly_and_needs_audio() {
+        let (mut editor, dir) = editor_with_audio("cancel", 1.0);
+        let out = dir.join("cancelled.wav");
+        let job = editor
+            .start_wav_export(out.clone(), ComposedExportOptions::default())
+            .expect("start wav export");
+        job.cancel();
+        let error = job.wait().expect_err("cancelled export fails");
+        assert!(
+            matches!(error, EditorError::Export(ExportError::Cancelled)),
+            "{error}"
+        );
+        assert!(!out.exists(), "no output after cancel");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".part.wav"))
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "part files left: {leftovers:?}");
+        // A silent timeline has nothing to write.
+        let silent = Project::new(320, 240, 30.0);
+        let room = dir.join("silent.room");
+        silent.save(&room).expect("save silent project");
+        let mut silent_editor = Editor::open(&room).expect("open silent project");
+        let error = silent_editor
+            .start_wav_export(dir.join("silent.wav"), ComposedExportOptions::default())
+            .expect_err("no audio clips");
+        assert!(error.to_string().contains("no sound"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wav_export_without_a_range_is_the_whole_timeline_even_with_in_out_points() {
+        // The project has a 4 s clip and in/out points at 1..2 s. A WAV
+        // export without `range_only` (no `range`) must be the complete 4 s
+        // sound, as a video export and the pre-job MCP audio export were;
+        // `range_only` (an explicit range) exports just 1..2 s.
+        let (mut project, dir, wav) = audio_project("range", 4.0);
+        add_audio_clip(&mut project, &wav, 4.0);
+        project.set_in_point(Some(1.0));
+        project.set_out_point(Some(2.0));
+        let room = dir.join("e.room");
+        project.save(&room).expect("save project");
+        let mut editor = Editor::open(&room).expect("open project");
+
+        let whole = dir.join("whole.wav");
+        let job = editor
+            .start_wav_export(whole.clone(), ComposedExportOptions::default())
+            .expect("start whole wav export");
+        let report = job.wait().expect("whole wav export succeeds").clone();
+        assert_eq!(report.audio.expect("audio report").frames, 4 * 48_000);
+        let probed = report.output.expect("ffprobe summary");
+        assert!(
+            (probed.duration - 4.0).abs() < 0.05,
+            "whole-timeline export was {} s",
+            probed.duration
+        );
+
+        let ranged = dir.join("ranged.wav");
+        let job = editor
+            .start_wav_export(
+                ranged.clone(),
+                ComposedExportOptions {
+                    range: Some((1.0, 2.0)),
+                    ..ComposedExportOptions::default()
+                },
+            )
+            .expect("start ranged wav export");
+        let report = job.wait().expect("ranged wav export succeeds").clone();
+        assert_eq!(report.audio.expect("audio report").frames, 48_000);
+        let probed = report.output.expect("ffprobe summary");
+        assert!(
+            (probed.duration - 1.0).abs() < 0.05,
+            "range_only export was {} s",
+            probed.duration
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

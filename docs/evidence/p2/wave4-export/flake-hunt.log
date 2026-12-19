@@ -1,0 +1,30 @@
+build rc=0
+exe audio = /Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-audio/a0c724094e17165c/out/editroom_audio-a0c724094e17165c
+exe streaming_audio = /Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/f1377f2109b16dbf/out/streaming_audio-f1377f2109b16dbf
+exe streaming_memory = /Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/e6cbc3b8c14df000/out/streaming_audio_memory-e6cbc3b8c14df000
+exe codec_quality = /Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/0cb269eb8600d038/out/codec_quality-0cb269eb8600d038
+exe editor = /Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-editor/acee05ea798152bb/out/editroom_editor-acee05ea798152bb
+exe render = /Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-render/60da7985cda30696/out/editroom_render-60da7985cda30696
+exe mcp = /Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-mcp/c516203bc51d2d1b/out/editroom_mcp-c516203bc51d2d1b
+== audio rc=0
+flake-hunt: runs=100 tests=61 started=2026-12-20 00:38:11 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+summary: runs=100 failed_runs=0
+== streaming_audio rc=0
+flake-hunt: runs=100 tests=8 started=2026-12-20 00:38:11 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+summary: runs=100 failed_runs=0
+== streaming_memory rc=0
+flake-hunt: runs=100 tests=1 started=2026-12-20 00:38:11 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+summary: runs=100 failed_runs=0
+== codec_quality rc=0
+flake-hunt: runs=100 tests=2 started=2026-12-20 00:38:11 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+summary: runs=100 failed_runs=0
+== editor rc=0
+flake-hunt: runs=100 tests=34 started=2026-12-20 00:38:11 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+summary: runs=100 failed_runs=0
+== render rc=0
+flake-hunt: runs=100 tests=159 started=2026-12-20 00:38:11 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+summary: runs=100 failed_runs=0
+== mcp rc=0
+flake-hunt: runs=100 tests=70 started=2026-12-20 00:38:11 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+summary: runs=100 failed_runs=0
+ALL HUNTS DONE

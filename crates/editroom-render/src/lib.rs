@@ -83,8 +83,8 @@ pub use compositor::{Compositor, FrameProvider, NoFrames};
 pub use effects::supported_effects;
 pub use error::{RenderError, Result};
 pub use export::{
-    available_audio_encoders, available_encoders, compare_exported_frame, export_composed,
-    frame_time, select_audio_encoder, select_encoder, select_encoder_for,
+    RateControl, available_audio_encoders, available_encoders, compare_exported_frame,
+    export_composed, export_composed_with, frame_time, select_audio_encoder, select_encoder_for,
 };
 pub use frame::{Frame, Rgba, mean_abs_diff};
 pub use lut::{CubeLut, LutError, MAX_1D_SIZE, MAX_3D_SIZE};

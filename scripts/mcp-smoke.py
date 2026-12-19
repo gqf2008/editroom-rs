@@ -285,6 +285,55 @@ def wait_for_server(process: subprocess.Popen, stderr_path: str, log: Log) -> in
     return 0
 
 
+def check_audio_export_job(client: "Client", log: "Log", work: str) -> None:
+    """Wave 4 X: `format: audio` runs on the same job as the video export:
+    wait:false returns started and export_status reports the finished WAV
+    (strategy audio_mix, audio facts), and wait:true returns the same facts
+    with timeout_seconds accepted."""
+    out = os.path.join(work, "background-audio.wav")
+    failed, text, started = client.call("export", {
+        "path": out, "format": "audio", "loudness": -16.0,
+        "wait": False, "timeout_seconds": 120})
+    log.check("audio export wait:false returns started",
+              not failed and started is not None
+              and started.get("status") == "started"
+              and started.get("format") == "audio",
+              text[:200])
+    entry: dict = {}
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        _, _, payload = client.call("export_status", {})
+        payload = payload or {}
+        entry = next((item for item in payload.get("exports", [])
+                      if item.get("file") == out), {})
+        if entry and (entry.get("status") == "done"
+                      or str(entry.get("status", "")).startswith("failed")):
+            break
+        time.sleep(0.1)
+    log.check("background audio export finishes and export_status reports done",
+              entry.get("status") == "done"
+              and entry.get("strategy") == "audio_mix"
+              and entry.get("format") == "audio"
+              and isinstance(entry.get("audio"), dict)
+              and os.path.isfile(out) and os.path.getsize(out) > 0,
+              json.dumps(entry)[:240])
+    failed, text, again = client.call("export", {
+        "path": out, "format": "audio", "overwrite": True, "wait": True,
+        "timeout_seconds": 120})
+    log.check("audio export wait:true returns done with audio_mix facts",
+              not failed and again is not None
+              and again.get("status") == "done"
+              and again.get("strategy") == "audio_mix"
+              and isinstance(again.get("audio_mix"), dict)
+              and again.get("settings", {}).get("format") == "audio",
+              text[:240])
+    failed, text, _ = client.call("export", {
+        "path": os.path.join(work, "bad-audio.wav"), "format": "audio",
+        "include_audio": False})
+    log.check("format audio still needs include_audio", failed and "include_audio" in text,
+              text[:200])
+
+
 def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, str, int]:
     clip_path = os.path.join(media_dir, "clip-a.mp4")
     music_path = os.path.join(media_dir, "music.m4a")
@@ -1061,16 +1110,13 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                   and os.path.isfile(wav_out) and os.path.getsize(wav_out) > 0
                   and wav_audio.get("codec") == "pcm_f32le",
                   json.dumps(wav_export)[:240])
-        log.check("WAV export flags video-only settings and synchronous mode",
-                  wav_export.get("synchronous") is True
-                  and wav_export.get("timeout_applied") is False
+        log.check("WAV export flags video-only settings and reports the audio mix",
+                  wav_export.get("status") == "done"
+                  and wav_export.get("strategy") == "audio_mix"
+                  and isinstance(wav_export.get("audio_mix"), dict)
                   and wav_export.get("settings", {}).get("not_applied")
                   == ["shape", "quality"],
                   json.dumps(wav_export.get("settings", {}))[:200])
-        call_err("format audio refuses wait: false", "export",
-                 {"path": os.path.join(work, "wait-false.wav"), "format": "audio",
-                  "wait": False},
-                 "wait: false is not available for audio")
         log.check("WAV export reports a measured loudness near -16 LUFS",
                   isinstance(wav_export.get("loudness_lufs"), (int, float))
                   and abs(wav_export["loudness_lufs"] + 16.0) <= 1.5,
@@ -1109,9 +1155,27 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                   and vertical.get("settings", {}).get("range_only") is True,
                   json.dumps(vertical)[:240])
         call_ok("clear_in_out after range export", "clear_in_out", {})
-        call_err("export rejects hevc honestly", "export",
-                 {"path": os.path.join(work, "bad.mp4"), "codec": "hevc"},
-                 "hevc export is not available")
+        hevc_out = os.path.join(work, "hevc.mp4")
+        failed, text, hevc = client.call("export", {
+            "path": hevc_out, "codec": "hevc", "quality": "web",
+            "include_audio": False, "wait": True, "timeout_seconds": 240})
+        if failed:
+            log.check("export codec hevc is refused honestly without hevc_videotoolbox",
+                      "HEVC export is not available" in text
+                      and "hevc_videotoolbox" in text, text[:200])
+        else:
+            hevc_streams = (hevc or {}).get("ffprobe", {}).get("streams", [])
+            hevc_video = next((s for s in hevc_streams if s.get("kind") == "video"), {})
+            log.check("export codec hevc writes an hevc mp4",
+                      hevc.get("status") == "done"
+                      and hevc_video.get("codec") == "hevc"
+                      and os.path.isfile(hevc_out),
+                      json.dumps(hevc)[:200])
+            log.check("export quality is applied and echoed (not in not_applied)",
+                      hevc.get("settings", {}).get("quality") == "web"
+                      and hevc.get("settings", {}).get("codec") == "hevc"
+                      and hevc.get("settings", {}).get("not_applied") == [],
+                      json.dumps(hevc.get("settings", {}))[:200])
         call_err("export rejects an unknown shape", "export",
                  {"path": os.path.join(work, "bad.mp4"), "shape": "wide"},
                  "shape is original")
@@ -1156,6 +1220,7 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                   bg_entry.get("status") == "done" and os.path.isfile(bg_out),
                   json.dumps(bg_entry)[:200])
         call_ok("clear_in_out after background export", "clear_in_out", {})
+        check_audio_export_job(client, log, work)
 
         # ---- download_media: settings gate, local server, cleanup ----------
         download_url = f"http://127.0.0.1:{media_port}/track.wav"

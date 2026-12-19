@@ -100,76 +100,161 @@ fn gated_loudness(steps: &[f64]) -> Option<f64> {
 /// not 1 or 2, the sound is shorter than 400 ms, or nothing passes the
 /// absolute gate.
 pub fn measure(samples: &[f32], channels: u16, rate: u32) -> Option<LoudnessResult> {
-    measure_inner(samples, usize::from(channels), rate)
+    let mut meter = LoudnessMeter::new(channels, rate)?;
+    meter.push(samples);
+    meter.finish()
 }
 
-/// Real K-weighting accumulation (keeps per-channel biquad state).
-fn measure_inner(samples: &[f32], channels: usize, rate: u32) -> Option<LoudnessResult> {
-    if rate != LOUDNESS_RATE || !(1..=2).contains(&channels) {
-        return None;
-    }
-    let frames = samples.len() / channels;
-    let step = 4800usize;
-    let filters = k_weighting();
-    let mut states = [[(0.0_f64, 0.0_f64); 2]; 2];
-    let mut steps: Vec<f64> = Vec::with_capacity(frames / step);
-    let mut acc = 0.0_f64;
-    let mut count = 0usize;
-    let mut peak: f32 = 0.0;
-    let mut detector = TruePeakDetector::new();
-    let mut true_peak: f32 = 0.0;
+/// A streaming EBU R128 meter: the same measurement as [`measure`], fed
+/// chunk by chunk (a whole mix never has to be in memory at once). The
+/// result of pushing a signal in any split and calling [`LoudnessMeter::finish`]
+/// is bit-identical to measuring the whole signal in one go: every filter,
+/// accumulator and counter runs in input order, whatever the chunking.
+///
+/// State is small and does not grow with the sound except for one mean-square
+/// value per 100 ms (28.8 KiB per hour): the K-weighting biquads, the
+/// true-peak detector's delay line, the running 100 ms step and the step
+/// history the gates and the momentary / short-term curves are read from.
+#[derive(Clone, Debug)]
+pub struct LoudnessMeter {
+    channels: usize,
+    /// Per-channel biquad state (two sections each).
+    states: [[(f64, f64); 2]; 2],
+    steps: Vec<f64>,
+    acc: f64,
+    count: usize,
+    peak: f32,
+    detector: TruePeakDetector,
+    true_peak: f32,
+    /// A frame split across two pushes (a stereo push ending mid-frame).
+    partial: [f32; 2],
+    partial_len: usize,
+    frames: u64,
+}
 
-    for frame in 0..frames {
-        let base = frame * channels;
-        let l = samples[base];
-        let r = if channels > 1 { samples[base + 1] } else { l };
-        peak = peak.max(l.abs()).max(r.abs());
-        true_peak = true_peak.max(detector.push(l, r));
-        for (ch, value) in [l, r].into_iter().take(channels).enumerate() {
+impl LoudnessMeter {
+    /// A meter for `channels` interleaved channels at `rate`; `None` when
+    /// the rate is not 48 kHz or the channel count is not 1 or 2 (the
+    /// cases [`measure`] answers `None` for).
+    pub fn new(channels: u16, rate: u32) -> Option<LoudnessMeter> {
+        let channels = usize::from(channels);
+        if rate != LOUDNESS_RATE || !(1..=2).contains(&channels) {
+            return None;
+        }
+        Some(LoudnessMeter {
+            channels,
+            states: [[(0.0, 0.0); 2]; 2],
+            steps: Vec::new(),
+            acc: 0.0,
+            count: 0,
+            peak: 0.0,
+            detector: TruePeakDetector::new(),
+            true_peak: 0.0,
+            partial: [0.0; 2],
+            partial_len: 0,
+            frames: 0,
+        })
+    }
+
+    /// Frames pushed so far.
+    pub fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    /// Feeds the next interleaved samples. A push may end mid-frame; the
+    /// leftover sample is kept for the next push. Odd-length mono pushes
+    /// are whole frames already (one sample per frame).
+    pub fn push(&mut self, samples: &[f32]) {
+        let channels = self.channels;
+        let filters = k_weighting();
+        let mut start = 0usize;
+        if self.partial_len > 0 {
+            // Complete the pending frame with samples from this push.
+            while self.partial_len < channels && start < samples.len() {
+                self.partial[self.partial_len] = samples[start];
+                self.partial_len += 1;
+                start += 1;
+            }
+            if self.partial_len == channels {
+                let frame = [self.partial[0], self.partial[1]];
+                self.step(frame, &filters);
+                self.partial_len = 0;
+            } else {
+                return;
+            }
+        }
+        // Whole frames in this push; a tail that ends mid-frame is parked.
+        let whole = (samples.len() - start) / channels * channels;
+        for chunk in samples[start..start + whole].chunks_exact(channels) {
+            let frame = [chunk[0], if channels > 1 { chunk[1] } else { chunk[0] }];
+            self.step(frame, &filters);
+        }
+        for value in &samples[start + whole..] {
+            self.partial[self.partial_len] = *value;
+            self.partial_len += 1;
+        }
+    }
+
+    /// One frame through the peak trackers, the K-weighting and the 100 ms
+    /// step accumulator.
+    fn step(&mut self, frame: [f32; 2], filters: &[Biquad; 2]) {
+        let (l, r) = (frame[0], frame[1]);
+        self.peak = self.peak.max(l.abs()).max(r.abs());
+        self.true_peak = self.true_peak.max(self.detector.push(l, r));
+        for (ch, value) in [l, r].into_iter().take(self.channels).enumerate() {
             let mut x = f64::from(value);
             for (s, filter) in filters.iter().enumerate() {
-                let (z1, z2) = &mut states[ch][s];
+                let (z1, z2) = &mut self.states[ch][s];
                 x = filter.step(x, z1, z2);
             }
-            acc += x * x;
+            self.acc += x * x;
         }
-        count += 1;
-        if count == step {
-            steps.push(acc / step as f64);
-            acc = 0.0;
-            count = 0;
+        self.count += 1;
+        self.frames += 1;
+        if self.count == LOUDNESS_STEP_FRAMES {
+            self.steps.push(self.acc / LOUDNESS_STEP_FRAMES as f64);
+            self.acc = 0.0;
+            self.count = 0;
         }
     }
-    // Flush the true-peak detector with half a window of silence, as the
-    // original does, and never report less than the sample peak.
-    for _ in 0..TRUE_PEAK_HALF {
-        true_peak = true_peak.max(detector.push(0.0, 0.0));
-    }
-    let integrated = gated_loudness(&steps)?;
 
-    let momentary_lufs: Vec<f64> = (0..=steps.len() - 4)
-        .map(|k| lufs_of((steps[k] + steps[k + 1] + steps[k + 2] + steps[k + 3]) / 4.0))
-        .collect();
-    let mut short_term_lufs = Vec::new();
-    if steps.len() >= 30 {
-        let mut window_sum: f64 = steps[..30].iter().sum();
-        short_term_lufs.push(lufs_of(window_sum / 30.0));
-        for k in 30..steps.len() {
-            window_sum += steps[k] - steps[k - 30];
+    /// Ends the measurement: flushes the true-peak detector with half a
+    /// window of silence (as the original's loudness meter does) and gates
+    /// the steps. `None` when under 400 ms was pushed or nothing passes the
+    /// absolute gate. A pending partial frame is dropped, as [`measure`]
+    /// would not see it either.
+    pub fn finish(mut self) -> Option<LoudnessResult> {
+        for _ in 0..TRUE_PEAK_HALF {
+            self.true_peak = self.true_peak.max(self.detector.push(0.0, 0.0));
+        }
+        let integrated = gated_loudness(&self.steps)?;
+        let steps = &self.steps;
+        let momentary_lufs: Vec<f64> = (0..=steps.len() - 4)
+            .map(|k| lufs_of((steps[k] + steps[k + 1] + steps[k + 2] + steps[k + 3]) / 4.0))
+            .collect();
+        let mut short_term_lufs = Vec::new();
+        if steps.len() >= 30 {
+            let mut window_sum: f64 = steps[..30].iter().sum();
             short_term_lufs.push(lufs_of(window_sum / 30.0));
+            for k in 30..steps.len() {
+                window_sum += steps[k] - steps[k - 30];
+                short_term_lufs.push(lufs_of(window_sum / 30.0));
+            }
         }
+        let peak_db = db_of(self.peak);
+        let true_peak = self.true_peak.max(self.peak);
+        Some(LoudnessResult {
+            lufs: integrated,
+            peak_db,
+            true_peak_db: db_of(true_peak),
+            momentary_lufs,
+            short_term_lufs,
+        })
     }
-
-    let peak_db = db_of(peak);
-    let true_peak = true_peak.max(peak);
-    Some(LoudnessResult {
-        lufs: integrated,
-        peak_db,
-        true_peak_db: db_of(true_peak),
-        momentary_lufs,
-        short_term_lufs,
-    })
 }
+
+/// Frames per mean-square step: 100 ms at 48 kHz.
+const LOUDNESS_STEP_FRAMES: usize = 4800;
 
 fn db_of(value: f32) -> f64 {
     if value > 0.0 {
@@ -234,13 +319,38 @@ pub fn normalize_plan(
 ) -> Option<NormalizePlan> {
     let channels = usize::from(channels).max(1);
     let first = measure(samples, channels as u16, LOUDNESS_RATE)?;
+    normalize_plan_with(
+        |gain, limit| {
+            let processed = process_with(samples, channels, gain, limit);
+            measure(&processed, channels as u16, LOUDNESS_RATE)
+        },
+        first,
+        target_lufs,
+        ceiling_db,
+        force_limit,
+    )
+}
+
+/// [`normalize_plan`] for a mix that is not (or not only) in memory:
+/// `first` is the mix's measured loudness, and `replay` runs the whole mix
+/// through `gain_db` and an optional limiter ceiling once and returns what
+/// it measures (or `None` when the result cannot be measured). Every plan
+/// is the same decisions as [`normalize_plan`] makes over a buffer, so a
+/// caller that replays from a file (or re-mixes) plans exactly the gain a
+/// whole-buffer normalisation would.
+pub fn normalize_plan_with(
+    mut replay: impl FnMut(f64, Option<f64>) -> Option<LoudnessResult>,
+    first: LoudnessResult,
+    target_lufs: f64,
+    ceiling_db: f64,
+    force_limit: bool,
+) -> Option<NormalizePlan> {
     let mut gain = (target_lufs - first.lufs).min(40.0);
     let mut limit: Option<f64> = if force_limit { Some(ceiling_db) } else { None };
     if first.true_peak_db + gain > ceiling_db || limit.is_some() {
         limit = Some(ceiling_db);
         for _ in 0..4 {
-            let processed = process_with(samples, channels, gain, limit);
-            let Some(limited) = measure(&processed, channels as u16, LOUDNESS_RATE) else {
+            let Some(limited) = replay(gain, limit) else {
                 break;
             };
             let short = target_lufs - limited.lufs;
@@ -250,10 +360,7 @@ pub fn normalize_plan(
             }
         }
     }
-    let after = limit.and_then(|ceiling| {
-        let processed = process_with(samples, channels, gain, Some(ceiling));
-        measure(&processed, channels as u16, LOUDNESS_RATE)
-    });
+    let after = limit.and_then(|ceiling| replay(gain, Some(ceiling)));
     Some(NormalizePlan {
         gain_db: gain,
         limit_db: limit,
@@ -464,5 +571,70 @@ mod tests {
         // force_limit (equalizer in the chain) always engages the limiter.
         let plan = normalize_plan(&quiet, 2, -14.0, CEILING_LOSSY_DBTP, true).expect("plan");
         assert_eq!(plan.limit_db, Some(CEILING_LOSSY_DBTP));
+    }
+
+    #[test]
+    fn streaming_meter_matches_measure_for_any_chunking() {
+        let mut signal = sine(1000.0, -18.0, 2.5, 2);
+        signal.extend(sine(440.0, -30.0, 2.0, 2));
+        let whole = measure(&signal, 2, RATE).expect("measurable");
+        for chunk in [1usize, 2, 7, 4800, 4801, 12_345, 1_000_000] {
+            let mut meter = LoudnessMeter::new(2, RATE).expect("supported");
+            for piece in signal.chunks(chunk * 2) {
+                meter.push(piece);
+            }
+            assert_eq!(meter.frames(), signal.len() as u64 / 2);
+            let streamed = meter.finish().expect("measurable");
+            assert_eq!(streamed, whole, "chunk {chunk}");
+        }
+        // Mono, odd sample counts, and a partial frame carried over.
+        let mono = sine(700.0, -20.0, 1.5, 1);
+        let whole = measure(&mono, 1, RATE).expect("mono measurable");
+        let mut meter = LoudnessMeter::new(1, RATE).expect("mono supported");
+        for piece in mono.chunks(3) {
+            meter.push(piece);
+        }
+        assert_eq!(meter.finish().expect("mono measurable"), whole);
+        // Unsupported shapes answer None up front, like measure does.
+        assert!(LoudnessMeter::new(2, 44_100).is_none());
+        assert!(LoudnessMeter::new(3, RATE).is_none());
+        assert!(LoudnessMeter::new(2, RATE).unwrap().finish().is_none());
+    }
+
+    #[test]
+    fn replay_planned_normalisation_matches_the_buffer_planner() {
+        let quiet = sine(1000.0, -30.0, 4.0, 2);
+        let loud = sine(1000.0, -12.0, 3.0, 2);
+        let mut peaky = sine(1000.0, -12.0, 2.0, 2);
+        peaky.extend(sine(1000.0, -12.0, 2.0, 2).into_iter().map(|v| v * 3.2));
+        for (signal, target, force) in [
+            (&quiet, -14.0, false),
+            (&loud, -14.0, true),
+            (&peaky, -14.0, false),
+            (&peaky, -23.0, true),
+        ] {
+            let buffer =
+                normalize_plan(signal, 2, target, CEILING_LOSSY_DBTP, force).expect("plan");
+            let first = measure(signal, 2, RATE).expect("measurable");
+            let mut replays = 0usize;
+            let replayed = normalize_plan_with(
+                |gain, limit| {
+                    replays += 1;
+                    let processed = process_with(signal, 2, gain, limit);
+                    measure(&processed, 2, RATE)
+                },
+                first.clone(),
+                target,
+                CEILING_LOSSY_DBTP,
+                force,
+            )
+            .expect("replay plan");
+            assert_eq!(replayed, buffer, "gain {target} force {force}");
+            assert_eq!(
+                replays > 0,
+                buffer.limit_db.is_some(),
+                "a limited plan replays the mix, an unlimited one does not"
+            );
+        }
     }
 }

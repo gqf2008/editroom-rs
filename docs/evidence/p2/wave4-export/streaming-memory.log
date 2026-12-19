@@ -1,0 +1,16 @@
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/export4/crates/editroom-export)
+    Finished `test` profile [optimized + debuginfo] target(s) in 2.16s
+     Running tests/streaming_audio_memory.rs (/Volumes/DataExt/tmp/cargo-targets/export4-f0d7c5bb/debug/build/editroom-export/e6cbc3b8c14df000/out/streaming_audio_memory-e6cbc3b8c14df000)
+
+running 1 test
+MEM_MAX_SINGLE audio-30s-2tracks: 8.0 MiB
+MEM_JSON {"case":"audio-30s-2tracks","seconds":30,"tracks":2,"peak_mib":32.9,"millis":778,"allocs":11700,"output_mib":10.99,"frames":1440000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_MAX_SINGLE audio-120s-2tracks: 8.0 MiB
+MEM_JSON {"case":"audio-120s-2tracks","seconds":120,"tracks":2,"peak_mib":47.8,"millis":2198,"allocs":46638,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_MAX_SINGLE audio-120s-1track: 8.0 MiB
+MEM_JSON {"case":"audio-120s-1track","seconds":120,"tracks":1,"peak_mib":43.5,"millis":1269,"allocs":23498,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_SUMMARY {"peak_30s_2t_mib":32.9,"peak_120s_2t_mib":47.8,"peak_120s_1t_mib":43.5,"growth_2t_mib":15.0,"mix_120s_2t_mib":43.9,"millis_120s_2t":2198}
+test audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.27s
+

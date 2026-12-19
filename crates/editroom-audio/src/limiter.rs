@@ -262,26 +262,81 @@ impl PeakLimiter {
 /// compensated: `latency` frames are dropped from the front and its flush
 /// appended).
 pub fn limit_aligned(ceiling_db: f64, samples: &[f32]) -> Vec<f32> {
-    let mut limiter = PeakLimiter::new(ceiling_db);
-    let mut processed = samples.to_vec();
-    limiter.process(&mut processed);
-    let latency = limiter.latency();
-    let flush = limiter.flush();
-    let total_frames = samples.len() / 2;
-    let mut out = Vec::with_capacity(total_frames * 2);
-    if total_frames >= latency {
-        // The processed output holds the first N−latency input frames
-        // (frames latency..N); the flush supplies the last latency frames.
-        out.extend_from_slice(&processed[latency * 2..]);
-        out.extend_from_slice(&flush[..latency * 2]);
-    } else {
-        // A buffer shorter than the limiter's latency produces no output
-        // during process(); its frames sit at the end of the flush
-        // (flush[latency − N .. latency]).
-        let skip = latency - total_frames;
-        out.extend_from_slice(&flush[skip * 2..latency * 2]);
-    }
+    let mut aligned = AlignedLimiter::new(ceiling_db);
+    let mut out = aligned.push(samples);
+    out.extend(aligned.finish());
     out
+}
+
+/// [`PeakLimiter`] applied to a stream with its latency taken back out, so
+/// the whole output lines up sample for sample with the input — the
+/// streaming form of [`limit_aligned`]. Pushing a signal in any chunking
+/// and finishing gives bit-identical samples to limiting the whole buffer
+/// at once: the limiter is per-frame stateful, and this wrapper only holds
+/// the last `latency` frames back until the next push (or the flush) has
+/// decided them.
+#[derive(Clone, Debug)]
+pub struct AlignedLimiter {
+    limiter: PeakLimiter,
+    /// Limited output not yet handed out: aligned output frames
+    /// `drained - latency .. pushed` (one frame per pushed input frame).
+    pending: Vec<f32>,
+    pushed: usize,
+    emitted: usize,
+    drained: usize,
+}
+
+impl AlignedLimiter {
+    pub fn new(ceiling_db: f64) -> AlignedLimiter {
+        AlignedLimiter {
+            limiter: PeakLimiter::new(ceiling_db),
+            pending: Vec::new(),
+            pushed: 0,
+            emitted: 0,
+            drained: 0,
+        }
+    }
+
+    /// Frames the sound comes out late (`half + ahead`).
+    pub fn latency(&self) -> usize {
+        self.limiter.latency()
+    }
+
+    /// Feeds the next interleaved stereo frames; returns the aligned output
+    /// that is complete now. **Callers must push whole frames** (an even
+    /// number of samples): an odd tail sample is not a frame and is dropped,
+    /// as `PeakLimiter::process` does. (Unlike [`crate::LoudnessMeter`],
+    /// which carries a half frame across pushes, this limiter does not.)
+    pub fn push(&mut self, samples: &[f32]) -> Vec<f32> {
+        let whole = samples.len() / 2 * 2;
+        let mut chunk = samples[..whole].to_vec();
+        self.limiter.process(&mut chunk);
+        self.pending.extend_from_slice(&chunk);
+        self.pushed += whole / 2;
+        self.release(self.pushed.saturating_sub(self.limiter.latency()))
+    }
+
+    /// Ends the stream: flushes the limiter and returns the rest, so that
+    /// exactly as many frames come out as went in.
+    pub fn finish(&mut self) -> Vec<f32> {
+        self.pending.extend_from_slice(&self.limiter.flush());
+        self.release(self.pushed)
+    }
+
+    /// Hands out aligned output frames up to `until`.
+    fn release(&mut self, until: usize) -> Vec<f32> {
+        if until <= self.emitted {
+            return Vec::new();
+        }
+        let latency = self.limiter.latency();
+        let from = self.emitted + latency - self.drained;
+        let to = until + latency - self.drained;
+        let out = self.pending[from * 2..to * 2].to_vec();
+        self.pending.drain(..to * 2);
+        self.drained += to;
+        self.emitted = until;
+        out
+    }
 }
 
 #[cfg(test)]
@@ -452,5 +507,45 @@ mod tests {
             .map(|(i, _)| i)
             .expect("frames");
         assert_eq!(peak_frame, 100, "impulse stays at its own frame");
+    }
+
+    #[test]
+    fn aligned_limiter_streams_bit_identically_to_limit_aligned() {
+        let frames = 48_000usize;
+        let mut signal = Vec::with_capacity(frames * 2);
+        for frame in 0..frames {
+            let t = frame as f64 / 48_000.0;
+            let l = 0.9 * (2.0 * PI * 220.0 * t).sin() + 0.5 * (2.0 * PI * 3300.0 * t).sin();
+            let r = 0.8 * (2.0 * PI * 180.0 * t + 0.4).sin();
+            let burst = if (0.5..0.6).contains(&t) || (1.0..1.02).contains(&t) {
+                2.5
+            } else {
+                1.0
+            };
+            signal.push((l * burst) as f32);
+            signal.push((r * burst) as f32);
+        }
+        for ceiling in [-1.0_f64, -6.0] {
+            let whole = limit_aligned(ceiling, &signal);
+            for chunk in [1usize, 7, 512, 2400, 2401, 48_000, 100_000] {
+                let mut limiter = AlignedLimiter::new(ceiling);
+                let mut out = Vec::new();
+                for piece in signal.chunks(chunk * 2) {
+                    out.extend_from_slice(&limiter.push(piece));
+                }
+                out.extend_from_slice(&limiter.finish());
+                assert_eq!(out.len(), whole.len(), "ceiling {ceiling} chunk {chunk}");
+                assert_eq!(out, whole, "ceiling {ceiling} chunk {chunk}");
+            }
+        }
+        // Shorter than the limiter's latency: all output comes from the flush.
+        for frames in [1usize, 50, 247, 248] {
+            let short: Vec<f32> = signal[..frames * 2].to_vec();
+            let whole = limit_aligned(-1.0, &short);
+            let mut limiter = AlignedLimiter::new(-1.0);
+            let mut out = limiter.push(&short);
+            out.extend_from_slice(&limiter.finish());
+            assert_eq!(out, whole, "short {frames} frames");
+        }
     }
 }

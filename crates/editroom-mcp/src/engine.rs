@@ -3251,7 +3251,6 @@ impl Engine {
         if !timeout_seconds.is_finite() || !(1.0..=600.0).contains(&timeout_seconds) {
             return Err(ToolError::new("timeout_seconds must be between 1 and 600"));
         }
-        let timeout = Duration::from_secs_f64(timeout_seconds);
         let overwrite = args.bool_opt("overwrite")?.unwrap_or(false);
         let wait = args.bool_opt("wait")?.unwrap_or(true);
 
@@ -3285,13 +3284,7 @@ impl Engine {
             Some("hevc") => ExportCodec::Hevc,
             Some(_) => return Err(ToolError::new("codec is h264 or hevc.")),
         };
-        if codec == ExportCodec::Hevc {
-            return Err(ToolError::new(
-                "hevc export is not available: the composed export uses the allowed H.264 encoders (h264_videotoolbox / libopenh264); no GPL/x265 encoder is linked.",
-            ));
-        }
-        let quality_raw = args.string_opt("quality")?;
-        let quality = match quality_raw.as_deref() {
+        let quality = match args.string_opt("quality")?.as_deref() {
             None | Some("high") => ExportQuality::High,
             Some("web") => ExportQuality::Web,
             Some(_) => return Err(ToolError::new("quality is high or web.")),
@@ -3420,16 +3413,20 @@ impl Engine {
             if let Some(value) = height {
                 echo.insert("height".into(), json!(value));
             }
-            echo.insert("codec".into(), json!("h264"));
-            if quality_raw.is_some() {
-                echo.insert(
-                    "quality".into(),
-                    json!(match quality {
-                        ExportQuality::High => "high",
-                        ExportQuality::Web => "web",
-                    }),
-                );
-            }
+            echo.insert(
+                "codec".into(),
+                json!(match codec {
+                    ExportCodec::H264 => "h264",
+                    ExportCodec::Hevc => "hevc",
+                }),
+            );
+            echo.insert(
+                "quality".into(),
+                json!(match quality {
+                    ExportQuality::High => "high",
+                    ExportQuality::Web => "web",
+                }),
+            );
             echo.insert("include_audio".into(), json!(include_audio));
             if let Some(value) = loudness {
                 echo.insert("loudness".into(), json!(value));
@@ -3437,32 +3434,118 @@ impl Engine {
             echo.insert("range_only".into(), json!(range_only));
             echo.insert("reframe_x".into(), json!(round3(reframe_x)));
             echo.insert("reframe_y".into(), json!(round3(reframe_y)));
-            echo.insert(
-                "not_applied".into(),
-                json!(if quality_raw.is_some() {
-                    vec!["quality"]
-                } else {
-                    Vec::<&str>::new()
-                }),
-            );
+            echo.insert("not_applied".into(), json!(Vec::<&str>::new()));
             Value::Object(echo)
         };
 
         if format == ExportFormat::Wav {
-            if !wait {
+            if !include_audio {
                 return Err(ToolError::new(
-                    "format audio exports run synchronously; wait: false is not available for audio (use wait: true or omit wait).",
+                    "include_audio: false leaves nothing to write for format audio.",
                 ));
             }
-            return self.export_wav(
-                &target,
-                &project,
-                loudness,
-                range,
+            if !project
+                .clips
+                .iter()
+                .any(|clip| clip.kind == editroom_project::ClipKind::Audio)
+            {
+                return Err(ToolError::new("There's no sound on the timeline."));
+            }
+            // The audio export runs on the same ExportJob machinery as the
+            // video export: wait / wait:false, timeout_seconds, cancel on
+            // shutdown and export_status all behave the same way.
+            let mut options = ComposedExportOptions {
+                loudness_lufs: loudness,
                 overwrite,
-                include_audio,
-                settings_echo,
-            );
+                range,
+                ..ComposedExportOptions::default()
+            };
+            if let Some(auto) = &self.auto_save {
+                options.protected_paths.push(auto.clone());
+            }
+            let started = Instant::now();
+            let job = match self.editor.start_wav_export(target.clone(), options) {
+                Ok(job) => job,
+                Err(error) => {
+                    self.record_export(json!({
+                        "file": target.display().to_string(),
+                        "status": format!("failed: {error}"),
+                        "format": "audio",
+                    }));
+                    return Err(ToolError::new(format!("export failed to start: {error}")));
+                }
+            };
+            if !wait {
+                self.record_export(json!({
+                    "file": target.display().to_string(),
+                    "status": "started",
+                    "format": "audio",
+                }));
+                return Ok(json!({
+                    "file": target.display().to_string(),
+                    "path": target.display().to_string(),
+                    "status": "started",
+                    "format": "audio",
+                    "settings": settings_echo,
+                    "note": "audio export started in the background; export_status says how it is going",
+                }));
+            }
+            let stop = self.wait_for_export(&job, timeout_seconds, started);
+            if stop.is_some() {
+                job.cancel();
+                let grace = Instant::now() + Duration::from_secs(5);
+                while !job.is_finished() && Instant::now() < grace {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            return match job.wait() {
+                Ok(report) => {
+                    let (strategy, elapsed, ffprobe, audio) = report_parts(report);
+                    let note = stop
+                        .as_ref()
+                        .map(|_| "completed before cancellation took effect");
+                    let mut payload = self.finish_export_ok(
+                        &target, strategy, elapsed, ffprobe, audio, loudness, note,
+                    );
+                    payload["format"] = json!("audio");
+                    if let Some(audio) = payload.get("audio").cloned() {
+                        payload["audio_mix"] = json!({
+                            "normalized": audio["normalized"],
+                            "gain_db": audio["gain_db"],
+                            "limit_db": audio["limit_db"],
+                        });
+                    }
+                    payload["settings"] = settings_echo;
+                    Ok(payload)
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    let cancelled = message.to_lowercase().contains("cancel");
+                    let status = match (&stop, cancelled) {
+                        (Some(ExportStop::Shutdown), _) => "cancelled: shutdown".to_owned(),
+                        (Some(ExportStop::Timeout(_)), true) => "cancelled: timeout".to_owned(),
+                        _ => format!("failed: {message}"),
+                    };
+                    self.record_export(json!({
+                        "file": target.display().to_string(),
+                        "status": status,
+                        "format": "audio",
+                    }));
+                    Err(ToolError::new(match &stop {
+                        Some(ExportStop::Shutdown) => {
+                            format!("export cancelled: server is shutting down ({message})")
+                        }
+                        Some(ExportStop::Timeout(seconds)) if cancelled => format!(
+                            "export timed out after {seconds}s and was cancelled: {}",
+                            target.display()
+                        ),
+                        Some(ExportStop::Timeout(seconds)) => format!(
+                            "export failed while being cancelled after {seconds}s: {message}"
+                        ),
+                        None => format!("the export failed: {message}"),
+                    }))
+                }
+            };
         }
         let settings = ExportSettings {
             format: ExportFormat::Mp4,
@@ -3515,18 +3598,7 @@ impl Engine {
             }));
         }
         // Wait for completion, a timeout or a shutdown request.
-        let stop = loop {
-            if job.is_finished() {
-                break None;
-            }
-            if self.is_shutting_down() {
-                break Some(ExportStop::Shutdown);
-            }
-            if started.elapsed() >= timeout {
-                break Some(ExportStop::Timeout(round3(timeout_seconds)));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
+        let stop = self.wait_for_export(&job, timeout_seconds, started);
         if let Some(reason) = stop {
             job.cancel();
             let grace = Instant::now() + Duration::from_secs(5);
@@ -3647,164 +3719,27 @@ impl Engine {
             .ok_or_else(|| ToolError::new("no folder to export into; pass path"))
     }
 
-    /// `format: audio` export: the DSP audio mix (gain, fades, EQ, ducking,
-    /// loudness target and true-peak limiter) written as a 32-bit float WAV.
-    #[allow(clippy::too_many_arguments)]
-    fn export_wav(
-        &mut self,
-        target: &Path,
-        project: &Project,
-        loudness: Option<f64>,
-        range: Option<(f64, f64)>,
-        overwrite: bool,
-        include_audio: bool,
-        settings_echo: Value,
-    ) -> Result<Value, ToolError> {
-        if !include_audio {
-            return Err(ToolError::new(
-                "include_audio: false leaves nothing to write for format audio.",
-            ));
-        }
-        if !project
-            .clips
-            .iter()
-            .any(|clip| clip.kind == ClipKind::Audio)
-        {
-            return Err(ToolError::new("There's no sound on the timeline."));
-        }
-        if target.is_dir() {
-            let message = format!("export target {} is a directory", target.display());
-            return Err(ToolError::new(format!("export failed to start: {message}")));
-        }
-        if target.exists() && !overwrite {
-            self.record_export(json!({
-                "file": target.display().to_string(),
-                "status": format!("failed: export target {} already exists; choose another path or pass overwrite", target.display()),
-            }));
-            return Err(ToolError::new(format!(
-                "export failed to start: export target {} already exists; choose another path or pass overwrite",
-                target.display()
-            )));
-        }
-        let render_range = range.unwrap_or((0.0, project.duration()));
-        let options = editroom_export::ExportOptions {
-            container: editroom_export::Container::Mp4,
-            loudness_lufs: loudness,
-            true_peak_db: None,
-            reframe: editroom_export::Reframe::default(),
-            include_audio: true,
-        };
-        let started = Instant::now();
-        let (plan, notes) = match editroom_export::audio_render_plan(
-            project,
-            &options,
-            Some(render_range),
-        ) {
-            Ok((Some(plan), notes)) => (plan, notes),
-            Ok((None, _)) => {
-                let message = "There's no sound on the timeline.".to_owned();
-                self.record_export(json!({"file": target.display().to_string(), "status": format!("failed: {message}")}));
-                return Err(ToolError::new(message));
+    /// Waits for an export job to finish, hit `timeout_seconds`, or see a
+    /// shutdown request (`None` when it finished).
+    fn wait_for_export(
+        &self,
+        job: &editroom_editor::ExportJob,
+        timeout_seconds: f64,
+        started: Instant,
+    ) -> Option<ExportStop> {
+        let timeout = Duration::from_secs_f64(timeout_seconds);
+        loop {
+            if job.is_finished() {
+                return None;
             }
-            Err(error) => {
-                let message = format!("export failed: {error}");
-                self.record_export(json!({"file": target.display().to_string(), "status": format!("failed: {error}")}));
-                return Err(ToolError::new(message));
+            if self.is_shutting_down() {
+                return Some(ExportStop::Shutdown);
             }
-        };
-        let cancel = Arc::clone(&self.shutdown);
-        let (samples, report) = match editroom_export::render_audio(&plan, &cancel) {
-            Ok(value) => value,
-            Err(error) => {
-                self.record_export(json!({"file": target.display().to_string(), "status": format!("failed: {error}")}));
-                return Err(ToolError::new(format!("the export failed: {error}")));
+            if started.elapsed() >= timeout {
+                return Some(ExportStop::Timeout(round3(timeout_seconds)));
             }
-        };
-        let elapsed = started.elapsed();
-        let parent = target.parent().unwrap_or_else(|| Path::new("."));
-        if let Err(error) = fs::create_dir_all(parent) {
-            self.record_export(
-                json!({"file": target.display().to_string(), "status": format!("failed: {error}")}),
-            );
-            return Err(ToolError::new(format!(
-                "export failed: cannot create {}: {error}",
-                parent.display()
-            )));
+            std::thread::sleep(Duration::from_millis(20));
         }
-        let stem = target
-            .file_stem()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "export".to_owned());
-        let temp = parent.join(format!(".{stem}.{}.part.wav", std::process::id()));
-        if let Err(error) = editroom_export::write_wav_f32(&temp, &samples, 48_000, 2) {
-            let _ = fs::remove_file(&temp);
-            self.record_export(
-                json!({"file": target.display().to_string(), "status": format!("failed: {error}")}),
-            );
-            return Err(ToolError::new(format!(
-                "cannot write the wav export: {error}"
-            )));
-        }
-        if target.exists() && overwrite {
-            let _ = fs::remove_file(target);
-        }
-        if let Err(error) = fs::rename(&temp, target) {
-            let _ = fs::remove_file(&temp);
-            self.record_export(
-                json!({"file": target.display().to_string(), "status": format!("failed: {error}")}),
-            );
-            return Err(ToolError::new(format!(
-                "cannot move the wav export into place: {error}"
-            )));
-        }
-        let file_size = fs::metadata(target).ok().map(|meta| meta.len());
-        let duration = samples.len() as f64 / 2.0 / 48_000.0;
-        let mut payload = json!({
-            "file": target.display().to_string(),
-            "path": target.display().to_string(),
-            "status": "done",
-            "format": "audio",
-            "strategy": "audio_mix",
-            "synchronous": true,
-            "timeout_applied": false,
-            "elapsed_seconds": round3(elapsed.as_secs_f64()),
-            "file_size_bytes": file_size,
-            "duration": round3(duration),
-            "settings": settings_echo,
-            "summary": self.summary(),
-        });
-        let mut record = Map::new();
-        record.insert("file".into(), json!(target.display().to_string()));
-        record.insert("status".into(), json!("done"));
-        record.insert("duration".into(), json!(round3(duration)));
-        if let Some(after) = &report.after {
-            payload["loudness_lufs"] = json!(round3(after.lufs));
-            payload["true_peak_dbtp"] = json!(round3(after.true_peak_db));
-            record.insert("loudness_lufs".into(), json!(round3(after.lufs)));
-            if let Some(target_lufs) = loudness
-                && (after.lufs - target_lufs).abs() > 1.0
-            {
-                payload["note"] = json!(format!(
-                    "The target was {:.0} LUFS; the sound is too quiet or too short to reach it.",
-                    target_lufs
-                ));
-            }
-        }
-        if let Some(ffmpeg) = editroom_export::locate_ffmpeg()
-            && let Ok(summary) = editroom_export::ffprobe(target, &ffmpeg)
-        {
-            payload["ffprobe"] = summary_json(&summary);
-        }
-        payload["audio_mix"] = json!({
-            "normalized": report.normalized,
-            "gain_db": round3(report.gain_db),
-            "limit_db": report.limit_db.map(round3),
-        });
-        if !notes.is_empty() {
-            payload["notes"] = json!(notes);
-        }
-        self.record_export(Value::Object(record));
-        Ok(payload)
     }
 
     /// Records and returns a successful export's payload (`note` is set when
@@ -6274,21 +6209,27 @@ fn report_parts(
 ) -> (Value, f64, Option<Value>, Option<Value>) {
     let strategy = match &report.strategy {
         editroom_editor::Strategy::StreamCopy => json!("stream_copy"),
+        editroom_editor::Strategy::Reencode { video_encoder }
+            if video_encoder == editroom_export::AUDIO_MIX_ENCODER =>
+        {
+            json!("audio_mix")
+        }
         editroom_editor::Strategy::Reencode { video_encoder } => {
             json!(format!("reencode:{video_encoder}"))
         }
     };
     let ffprobe = report.output.as_ref().map(summary_json);
-    let audio = report.audio.as_ref().and_then(|audio| {
-        audio.after.as_ref().map(|after| {
-            json!({
-                "loudness_lufs": round3(after.lufs),
-                "true_peak_dbtp": round3(after.true_peak_db),
-                "gain_db": round3(audio.gain_db),
-                "limit_db": audio.limit_db.map(round3),
-                "normalized": audio.normalized,
-            })
-        })
+    let audio = report.audio.as_ref().map(|audio| {
+        let mut value = json!({
+            "gain_db": round3(audio.gain_db),
+            "limit_db": audio.limit_db.map(round3),
+            "normalized": audio.normalized,
+        });
+        if let Some(after) = audio.after.as_ref() {
+            value["loudness_lufs"] = json!(round3(after.lufs));
+            value["true_peak_dbtp"] = json!(round3(after.true_peak_db));
+        }
+        value
     });
     (
         strategy,

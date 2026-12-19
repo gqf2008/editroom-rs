@@ -1,0 +1,22 @@
+# VideoToolbox constant-quality calibration (Wave 4 X)
+# fixture: lavfi testsrc2 1280x720@30, 10 s (libx264 crf 18 source, test data only)
+# command: ffmpeg -i calib-src.mp4 -c:v <enc> -q:v <q> -pix_fmt yuv420p [-tag:v hvc1] q<q>.mp4; bitrate = size * 8 / 10 s
+# original budget at this size/fps: high 0.2 bpp = 5529.6 kbit/s; web 0.085 bpp = 2350.1 kbit/s; HEVC x0.62: high 3428.4, web 1457.0 kbit/s
+h264_videotoolbox q:v 30 -> 1036 kbit/s
+h264_videotoolbox q:v 40 -> 1460 kbit/s
+h264_videotoolbox q:v 45 -> 1759 kbit/s
+h264_videotoolbox q:v 50 -> 2211 kbit/s
+h264_videotoolbox q:v 55 -> 2992 kbit/s
+h264_videotoolbox q:v 60 -> 3538 kbit/s
+h264_videotoolbox q:v 65 -> 4150 kbit/s
+h264_videotoolbox q:v 70 -> 5127 kbit/s
+h264_videotoolbox q:v 75 -> 5897 kbit/s
+h264_videotoolbox q:v 80 -> 7076 kbit/s
+hevc_videotoolbox q:v 40 -> 972 kbit/s
+hevc_videotoolbox q:v 45 -> 1235 kbit/s
+hevc_videotoolbox q:v 50 -> 1691 kbit/s
+hevc_videotoolbox q:v 55 -> 2756 kbit/s
+hevc_videotoolbox q:v 60 -> 3454 kbit/s
+hevc_videotoolbox q:v 65 -> 4157 kbit/s
+hevc_videotoolbox q:v 70 -> 5176 kbit/s
+# chosen: high q:v 65 for both codecs (the exporter's existing h264 value); web q:v 45 H.264 (1760 kbit/s = 42.4% of 4150) and q:v 50 HEVC (1690 kbit/s = 40.7% of 4157) -- both close to the original's 0.085/0.2 = 42.5% tier ratio

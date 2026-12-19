@@ -174,6 +174,7 @@ fn main() -> ExitCode {
             center_y: 0.5,
         },
         include_audio: true,
+        ..ExportOptions::default()
     };
     let plan = match plan_with(&project, &ffmpeg, &options) {
         Ok(plan) => plan,
