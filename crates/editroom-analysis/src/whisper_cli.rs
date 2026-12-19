@@ -1499,6 +1499,7 @@ pub fn parse_transcript_json(text: &str) -> Result<Transcript> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn parses_whisper_cpp_json_with_tokens() {
@@ -2139,6 +2140,153 @@ mod tests {
                 .unwrap_or(false),
             "the CLI started after the extraction finished"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ffmpeg CLI for fixtures the ffmpeg-next bindings cannot encode (AAC).
+    fn ffmpeg_cli() -> Option<PathBuf> {
+        if let Some(path) = std::env::var_os("FFMPEG_BIN") {
+            let path = PathBuf::from(path);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        for candidate in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        let output = Command::new("which").arg("ffmpeg").output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        path.is_file().then_some(path)
+    }
+
+    fn best_lag_i16(
+        windowed: &[i16],
+        whole: &[i16],
+        offset: usize,
+        max_lag: isize,
+    ) -> (isize, f64) {
+        let mut best = (0isize, f64::INFINITY);
+        for lag in -max_lag..=max_lag {
+            let mut sum = 0.0_f64;
+            let mut count = 0usize;
+            for (i, value) in windowed.iter().enumerate() {
+                let at = offset as isize + i as isize + lag;
+                if at < 0 || at as usize >= whole.len() {
+                    continue;
+                }
+                sum += f64::from(i32::from(*value) - i32::from(whole[at as usize])).abs();
+                count += 1;
+            }
+            if count == 0 {
+                continue;
+            }
+            let error = sum / count as f64;
+            if error < best.1 {
+                best = (lag, error);
+            }
+        }
+        best
+    }
+
+    /// A window boundary inside an AAC frame: the frame that starts before
+    /// the boundary (1024 samples = 64 ms at 16 kHz) must be trimmed at the
+    /// window start, never replayed there. The extracted WAV of 2 s windows
+    /// over a 5 s AAC m4a has to match the one-window extraction sample for
+    /// sample (after the restarted decoder's first frame) and have the same
+    /// length within one AAC frame.
+    #[test]
+    fn streaming_extraction_trims_aac_pre_roll_at_window_boundaries() {
+        let Some(ffmpeg) = ffmpeg_cli() else {
+            return;
+        };
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-tests"))
+            .join("editroom-analysis-tests")
+            .join(format!("aac-boundary-{}", crate::cache::unique_stamp()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let media = dir.join("clip.m4a");
+        let status = Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=d=5:r=16000:c=pink:a=0.3:s=5",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+            ])
+            .arg(&media)
+            .status();
+        if !status.is_ok_and(|status| status.success()) {
+            eprintln!("skipping: ffmpeg could not build the AAC fixture");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let far = Instant::now() + Duration::from_secs(60);
+        let whole_dir = dir.join("whole");
+        let windowed_dir = dir.join("windowed");
+        std::fs::create_dir_all(&whole_dir).expect("whole dir");
+        std::fs::create_dir_all(&windowed_dir).expect("windowed dir");
+        let whole_path = extract_audio_input(
+            &media,
+            &whole_dir,
+            far,
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+        )
+        .expect("one-window extraction");
+        let windowed_path = extract_audio_input(
+            &media,
+            &windowed_dir,
+            far,
+            Duration::from_secs(60),
+            Duration::from_secs(2),
+        )
+        .expect("2 s-window extraction");
+        let (_, _, _, whole) = read_wav_i16(&whole_path);
+        let (_, _, _, windowed) = read_wav_i16(&windowed_path);
+        assert!(
+            windowed.len().abs_diff(whole.len()) <= 1024,
+            "windowed {} samples vs whole {} (more than one AAC frame)",
+            windowed.len(),
+            whole.len()
+        );
+        for boundary in [2usize, 4] {
+            let start = boundary * 16_000; // 16 kHz x seconds
+            let head = start + 1024..(start + 1024 + 4096).min(windowed.len());
+            let (lag, error) = best_lag_i16(&windowed[head.clone()], &whole, head.start, 1024);
+            assert!(
+                lag.abs() <= 1,
+                "after the {boundary} s boundary the samples sit at lag {lag} (error {error:.2})"
+            );
+            assert!(error < 30.0, "boundary {boundary}: mean error {error:.2}");
+            let tail_from = (start - 4096)..start;
+            let (lag, error) =
+                best_lag_i16(&windowed[tail_from.clone()], &whole, tail_from.start, 1024);
+            assert!(
+                lag.abs() <= 1,
+                "before the {boundary} s boundary the samples sit at lag {lag} (error {error:.2})"
+            );
+            assert!(
+                error < 30.0,
+                "boundary {boundary} tail: mean error {error:.2}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
