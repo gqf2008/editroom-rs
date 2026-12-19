@@ -1734,23 +1734,36 @@ mod tests {
     /// `docs/evidence/p2/wave4-render/`). Glyph ids are the font's own
     /// OpenType glyph indices, so they are directly comparable for the same
     /// face; x positions are compared with a small tolerance.
+    /// First existing candidate font for `script` (macOS paths first, then
+    /// common Linux paths; `None` lets a test skip on a machine without it).
+    fn script_font(script: Script) -> Option<PathBuf> {
+        script_font_candidates(script)
+            .iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+    }
+
     fn assert_coretext_match(
         label: &str,
-        path: &str,
+        path: &Path,
         text: &str,
         expected_ids: &[u16],
         expected_x: &[f32],
     ) {
-        let font = Path::new(path);
-        assert!(
-            font.is_file(),
-            "{label}: reference font {path} missing on this machine"
-        );
+        if !path.is_file() {
+            eprintln!(
+                "{label}: reference font {} missing on this machine; skipping",
+                path.display()
+            );
+            return;
+        }
+        let font = path;
         let got = shape_with_font(font, text);
         let ids: Vec<u16> = got.iter().map(|g| g.0).collect();
         let xs: Vec<f32> = got.iter().map(|g| g.1).collect();
         println!(
-            "SHAPING_REF {{\"label\":\"{label}\",\"text\":\"{text}\",\"font\":\"{path}\",\"glyphs\":{ids:?},\"x\":{xs:?}}}"
+            "SHAPING_REF {{\"label\":\"{label}\",\"text\":\"{text}\",\"font\":\"{}\",\"glyphs\":{ids:?},\"x\":{xs:?}}}",
+            path.display()
         );
         assert_eq!(ids, expected_ids, "{label}: glyph ids differ from CoreText");
         assert_eq!(got.len(), expected_x.len(), "{label}: glyph count");
@@ -1763,14 +1776,17 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn devanagari_shaping_matches_coretext() {
-        require_font();
-        let font = "/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc";
+        let Some(font) = script_font(Script::Devanagari) else {
+            eprintln!("devanagari: no Devanagari font on this machine; skipping");
+            return;
+        };
         // "नमस्ते" (namaste): nominal shaping.
         assert_coretext_match(
             "devanagari_namaste",
-            font,
+            &font,
             "नमस्ते",
             &[155, 161, 1077, 1283],
             &[0.0, 58.0566, 116.1133, 198.6328],
@@ -1778,17 +1794,17 @@ mod tests {
         // "कि" (ki): the i-vowel sign is reordered before the consonant.
         assert_coretext_match(
             "devanagari_ki_reorder",
-            font,
+            &font,
             "कि",
             &[1292, 136],
             &[0.0, 25.6836],
         );
         // "क्ष" (ksha): conjunct ligature, one glyph.
-        assert_coretext_match("devanagari_ksha", font, "क्ष", &[391], &[0.0]);
+        assert_coretext_match("devanagari_ksha", &font, "क्ष", &[391], &[0.0]);
         // "र्क" (rka): reph (RA + virama) moves after the consonant.
         assert_coretext_match(
             "devanagari_rka_reph",
-            font,
+            &font,
             "र्क",
             &[136, 1257],
             &[0.0, 35.7910],
@@ -1796,45 +1812,52 @@ mod tests {
         // "हिन्दी" (hindi): reordering in a longer word with a nukta form.
         assert_coretext_match(
             "devanagari_hindi",
-            font,
+            &font,
             "हिन्दी",
             &[1292, 172, 957, 1221],
             &[0.0, 25.6836, 72.9492, 160.4004],
         );
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn gujarati_gurmukhi_kannada_and_tamil_shaping_match_coretext() {
-        require_font();
-        let gujarati = "/System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc";
+        let Some(gujarati) = script_font(Script::Gujarati) else {
+            eprintln!("gujarati/gurmukhi/kannada/tamil: no script fonts; skipping");
+            return;
+        };
         assert_coretext_match(
             "gujarati_namaste",
-            gujarati,
+            &gujarati,
             "નમસ્તે",
             &[151, 156, 409, 147, 176],
             &[0.0, 66.3265, 127.611, 178.2113, 242.9772],
         );
         assert_coretext_match(
             "gujarati_ki_reorder",
-            gujarati,
+            &gujarati,
             "કિ",
             &[748, 132],
             &[0.0, 21.9088],
         );
-        assert_coretext_match("gujarati_ksha", gujarati, "ક્ષ", &[213], &[0.0]);
+        assert_coretext_match("gujarati_ksha", &gujarati, "ક્ષ", &[213], &[0.0]);
 
-        let gurmukhi = "/System/Library/Fonts/Supplemental/Gurmukhi Sangam MN.ttc";
+        let Some(gurmukhi) = script_font(Script::Gurmukhi) else {
+            eprintln!("gurmukhi font missing; skipping");
+            return;
+        };
         // "ਨਮਸਤੇ": CoreText (and HarfBuzz) merge ਤ + ੇ into the precomposed
         // glyph 206 (`gur_ta.ee`) at x = 181.20. Swash leaves them as two
         // glyphs (145, 217) at the same pen (181.20 / 236.72) and the same
         // total advance (236.71875 each) — a known shaping difference, not a
         // placement bug: the three leading glyphs, the last cluster's start
         // and the line width match CoreText exactly. Compare those parts.
-        let (got, total) = shape_detail(Path::new(gurmukhi), "ਨਮਸਤੇ");
+        let (got, total) = shape_detail(&gurmukhi, "ਨਮਸਤੇ");
         let ids: Vec<u16> = got.iter().map(|g| g.0).collect();
         let xs: Vec<f32> = got.iter().map(|g| g.1).collect();
         println!(
-            "SHAPING_REF {{\"label\":\"gurmukhi_namasate\",\"text\":\"ਨਮਸਤੇ\",\"font\":\"{gurmukhi}\",\"glyphs\":{ids:?},\"x\":{xs:?},\"advance_total\":{total:.2}}}"
+            "SHAPING_REF {{\"label\":\"gurmukhi_namasate\",\"text\":\"ਨਮਸਤੇ\",\"font\":\"{}\",\"glyphs\":{ids:?},\"x\":{xs:?},\"advance_total\":{total:.2}}}",
+            gurmukhi.display()
         );
         assert_eq!(&ids[..3], &[149, 154, 161], "leading glyphs match CoreText");
         assert!((xs[0] - 0.0).abs() < 0.6 && (xs[1] - 62.0117).abs() < 0.6);
@@ -1855,13 +1878,16 @@ mod tests {
         );
         assert_coretext_match(
             "gurmukhi_ki_reorder",
-            gurmukhi,
+            &gurmukhi,
             "ਕਿ",
             &[165, 130],
             &[0.0, 24.2188],
         );
 
-        let kannada = "/System/Library/Fonts/Supplemental/Kannada Sangam MN.ttc";
+        let Some(kannada) = script_font(Script::Kannada) else {
+            eprintln!("kannada font missing; skipping");
+            return;
+        };
         // "ನಮಸ್ಕಾರ": CoreText and HarfBuzz both give
         // [154, 159, 316, 528, 246, 161] at x
         // [0, 73.05, 179.69, 253.32, 299.46, 314.11] (width 380.37). Swash
@@ -1870,11 +1896,12 @@ mod tests {
         // Known swash limitation; the leading glyphs, glyph set and width
         // are verified below, the order difference is documented in the
         // report.
-        let (got, total) = shape_detail(Path::new(kannada), "ನಮಸ್ಕಾರ");
+        let (got, total) = shape_detail(&kannada, "ನಮಸ್ಕಾರ");
         let ids: Vec<u16> = got.iter().map(|g| g.0).collect();
         let xs: Vec<f32> = got.iter().map(|g| g.1).collect();
         println!(
-            "SHAPING_REF {{\"label\":\"kannada_namaskara\",\"text\":\"ನಮಸ್ಕಾರ\",\"font\":\"{kannada}\",\"glyphs\":{ids:?},\"x\":{xs:?},\"advance_total\":{total:.2}}}"
+            "SHAPING_REF {{\"label\":\"kannada_namaskara\",\"text\":\"ನಮಸ್ಕಾರ\",\"font\":\"{}\",\"glyphs\":{ids:?},\"x\":{xs:?},\"advance_total\":{total:.2}}}",
+            kannada.display()
         );
         assert_eq!(&ids[..3], &[154, 159, 316], "leading glyphs match CoreText");
         assert!((xs[0] - 0.0).abs() < 0.6 && (xs[1] - 73.0469).abs() < 0.6);
@@ -1888,7 +1915,7 @@ mod tests {
         );
         // "ಕಿ": CoreText [321, 561] where 561 is a zero-advance blank; swash
         // emits only the visible glyph 321 (same advance 61.87).
-        let (got, total) = shape_detail(Path::new(kannada), "ಕಿ");
+        let (got, total) = shape_detail(&kannada, "ಕಿ");
         assert_eq!(
             got.iter().map(|g| g.0).collect::<Vec<u16>>(),
             vec![321],
@@ -1896,72 +1923,94 @@ mod tests {
         );
         assert!((total - 61.8652).abs() < 0.6, "advance {total}");
 
-        let tamil = "/System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc";
+        let Some(tamil) = script_font(Script::Tamil) else {
+            eprintln!("tamil font missing; skipping");
+            return;
+        };
         assert_coretext_match(
             "tamil_vanakkam",
-            tamil,
+            &tamil,
             "வணக்கம்",
             &[463, 451, 488, 445, 476],
             &[0.0, 73.1934, 190.2344, 261.4746, 332.7148],
         );
-        assert_coretext_match("tamil_ki", tamil, "கி", &[495], &[0.0]);
+        assert_coretext_match("tamil_ki", &tamil, "கி", &[495], &[0.0]);
         // "கொ" (ko): the e-vowel sign splits around the consonant (two-part
         // vowel sign), CoreText order [1229, 445, 1225] with the second part
         // after the consonant.
         assert_coretext_match(
             "tamil_ko_reorder",
-            tamil,
+            &tamil,
             "கொ",
             &[1229, 445, 1225],
             &[0.0, 74.4141, 145.6543],
         );
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn khmer_and_myanmar_shaping_match_coretext() {
-        require_font();
-        let khmer = "/System/Library/Fonts/Supplemental/Khmer MN.ttc";
+        let Some(khmer) = script_font(Script::Khmer) else {
+            eprintln!("khmer font missing; skipping");
+            return;
+        };
         // Khmer coeng (subscript) reordering in "សួស្តី".
         assert_coretext_match(
             "khmer_suesdey",
-            khmer,
+            &khmer,
             "សួស្តី",
             &[144, 583, 144, 240, 578],
             &[0.0, 90.5273, 90.5273, 181.0547, 181.0547],
         );
-        let myanmar = "/System/Library/Fonts/Supplemental/Myanmar Sangam MN.ttc";
+        let Some(myanmar) = script_font(Script::Myanmar) else {
+            eprintln!("myanmar font missing; skipping");
+            return;
+        };
         // Myanmar reorders the medial/kinzi clusters.
         assert_coretext_match(
             "myanmar_mingalaba",
-            myanmar,
+            &myanmar,
             "မင်္ဂလာပါ",
             &[139, 116, 251, 142, 231, 135, 230],
             &[
                 0.0, 62.0117, 124.0234, 124.0234, 232.0312, 277.1484, 339.1602,
             ],
         );
-        assert_coretext_match("myanmar_kya", myanmar, "ကျ", &[114, 242], &[0.0, 108.0078]);
+        assert_coretext_match("myanmar_kya", &myanmar, "ကျ", &[114, 242], &[0.0, 108.0078]);
     }
 
     #[test]
     fn joiners_and_spacing_marks_stay_in_the_base_font_segment() {
-        require_font();
-        // The default chain starts with Helvetica (no Devanagari glyphs);
-        // the Devanagari fallback face is further down the chain. A joiner
-        // (ZWJ/ZWNJ, script Inherited, glyph 0 in Helvetica) must not fall
-        // back to Helvetica and split the syllable.
-        let devanagari = "/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc";
-        let default_chain = {
+        let Some(devanagari) = script_font(Script::Devanagari) else {
+            eprintln!("no Devanagari font on this machine; skipping joiner test");
+            return;
+        };
+        // Find a primary face without Devanagari glyphs (Helvetica on macOS,
+        // DejaVu/Liberation on Linux): the Devanagari fallback face then sits
+        // further down the chain. A joiner (ZWJ/ZWNJ, script Inherited) must
+        // not fall back to the primary face and split the syllable.
+        let mut chosen = None;
+        for path in available_font_paths() {
             let mut spec = TextSpec::new("क्ष");
+            spec.font_path = Some(path.clone());
             spec.bold = false;
-            FontChain::load(&spec).expect("default chain")
+            if let Ok(chain) = FontChain::load(&spec)
+                && !chain.fonts.is_empty()
+                && chain.fonts[0].font.glyph_id('क') == GlyphId(0)
+            {
+                chosen = Some((path, chain));
+                break;
+            }
+        }
+        let Some((primary, default_chain)) = chosen else {
+            eprintln!("no primary font without Devanagari glyphs; skipping joiner test");
+            return;
         };
         assert!(
-            default_chain.fonts.len() >= 2
-                && default_chain.fonts[0].font.glyph_id('क') == GlyphId(0),
-            "primary font (Helvetica) has no Devanagari glyphs"
+            default_chain.fonts.len() >= 2,
+            "the Devanagari fallback face is in the chain"
         );
-        let base = shape_with_font(Path::new(devanagari), "क्ष");
+        let base = shape_with_font(&devanagari, "क्ष");
         let clusters = shape_line(&default_chain, "क्ष", 100.0);
         let glyphs: Vec<&ShapedGlyph> = clusters.iter().flat_map(|c| c.glyphs.iter()).collect();
         assert_eq!(
@@ -1977,6 +2026,7 @@ mod tests {
             let text = format!("क्{joiner}ष");
             let got = {
                 let mut spec = TextSpec::new(&text);
+                spec.font_path = Some(primary.clone());
                 spec.bold = false;
                 let chain = FontChain::load(&spec).expect("chain");
                 let clusters = shape_line(&chain, &text, 100.0);
@@ -1993,7 +2043,7 @@ mod tests {
                 got.iter().all(|(_, font)| *font == got[0].1) && got[0].1 != 0,
                 "ZWJ/ZWNJ stay in the base font segment: {got:?}"
             );
-            let with_explicit = shape_with_font(Path::new(devanagari), &text);
+            let with_explicit = shape_with_font(&devanagari, &text);
             assert_eq!(
                 got.iter().map(|(id, _)| *id).collect::<Vec<u16>>(),
                 with_explicit.iter().map(|g| g.0).collect::<Vec<u16>>(),
