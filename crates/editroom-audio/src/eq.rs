@@ -383,6 +383,12 @@ impl EqualizerFilter {
     }
 
     /// Filters `frames` frames of interleaved samples in place.
+    ///
+    /// Once the equalizer is off, only its 50 ms ring-out tail (`fading`
+    /// frames) is filtered and everything after passes untouched. The tail
+    /// is counted out frame by frame, so where the caller splits the sound
+    /// into chunks does not matter: a chunked stream and one whole buffer
+    /// produce the same samples, bit for bit.
     pub fn process(&mut self, samples: &mut [f32], frames: usize) {
         let channels = self.channels;
         if frames == 0 || samples.len() < frames * channels {
@@ -391,7 +397,42 @@ impl EqualizerFilter {
         if self.passes {
             return;
         }
+        if self.target_eq.is_none() {
+            // Only the ring-out tail is left to filter; after it the sound
+            // is untouched (and `passes` turns true below).
+            let tail = frames.min(self.fading);
+            if tail == 0 {
+                self.snap_flat();
+                return;
+            }
+            self.process_tail(samples, tail);
+            return;
+        }
+        self.process_active(samples, frames);
+    }
+
+    /// The `fading`-frame ring-out after the equalizer went: glide to flat,
+    /// then snap and pass.
+    fn process_tail(&mut self, samples: &mut [f32], frames: usize) {
+        self.process_active(samples, frames);
+        self.fading = self.fading.saturating_sub(frames);
+        if self.fading == 0 {
+            self.snap_flat();
+        }
+    }
+
+    fn snap_flat(&mut self) {
         let flat = [Biquad::FLAT, Biquad::FLAT, Biquad::FLAT, Biquad::FLAT];
+        self.current.fill(flat);
+        for channel in &mut self.state {
+            channel.fill(SectionState::default());
+        }
+        self.fading = 0;
+        self.passes = true;
+    }
+
+    fn process_active(&mut self, samples: &mut [f32], frames: usize) {
+        let channels = self.channels;
         let jumping = self.jump;
         self.jump = false;
         for frame in 0..frames {
@@ -418,18 +459,6 @@ impl EqualizerFilter {
                 samples[base + ch] = x as f32;
             }
         }
-        // If flat and the glide is effectively done, snap so `passes` can
-        // become true once the tail has rung out.
-        if self.target_eq.is_none() {
-            self.fading = self.fading.saturating_sub(frames);
-            if self.fading == 0 {
-                self.current.fill(flat);
-                for channel in &mut self.state {
-                    channel.fill(SectionState::default());
-                }
-                self.passes = true;
-            }
-        }
         if self.target_eq.is_some() && self.glide == 0.0 {
             self.jump = true;
         }
@@ -453,16 +482,28 @@ impl EqualizerFilter {
         let mut done = 0usize;
         while done < frames {
             let now = at + done as f64 / rate;
+            // The same boundary epsilon on both sides: a boundary within
+            // 1e-9 s of `now` is already behind us, so a stretch that ends
+            // on a frame boundary (0.1 s + 1.3 s = 1.4 s = frame 67200)
+            // turns off at that frame instead of running on to the end of
+            // the buffer (which a chunked stream and one whole buffer
+            // would disagree about).
             let span = spans
                 .iter()
-                .find(|(start, end, _)| now >= *start - 1e-9 && now < *end);
+                .find(|(start, end, _)| now >= *start - 1e-9 && now < *end - 1e-9);
             let next = spans
                 .iter()
                 .flat_map(|(start, end, _)| [*start, *end])
                 .filter(|boundary| *boundary > now + 1e-9)
                 .fold(f64::INFINITY, f64::min);
             let n = if next.is_finite() {
-                let until = ((next - now) * rate).ceil().max(1.0) as usize;
+                // A frame belongs to this stretch while its time is before
+                // `next - 1e-9` (the epsilon the span lookup uses), counted
+                // on the absolute frame grid: a boundary that falls on a
+                // frame — clip starts and durations are often whole frames —
+                // is the same frame in one whole buffer and in chunks.
+                let boundary_frame = ((next - at) * rate - 1e-9 * rate).ceil();
+                let until = (boundary_frame - done as f64).max(1.0) as usize;
                 until.min(frames - done)
             } else {
                 frames - done
@@ -747,5 +788,64 @@ mod tests {
             (ratio_db - 6.0).abs() < 0.6,
             "second stretch should be +6 dB: {ratio_db} dB"
         );
+    }
+
+    #[test]
+    fn chunked_filtering_equals_one_whole_buffer_across_the_ring_out_tail() {
+        let frames = 48_000 * 2;
+        let mut signal = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            let t = frame as f64 / 48_000.0;
+            let v = (2.0 * std::f64::consts::PI * 1000.0 * t).sin() * 0.3;
+            signal[frame * 2] = v as f32;
+            signal[frame * 2 + 1] = (v * 0.5) as f32;
+        }
+        // A stretch ending exactly on a frame boundary (0.5 s = frame 24000)
+        // and another ending off the grid (1.25 s).
+        for end in [0.5_f64, 1.25] {
+            let eq = Equalizer {
+                on: true,
+                cut_rumble: true,
+                bass: 6.0,
+                mid: 0.0,
+                treble: 4.0,
+            };
+            let spans = vec![(0.1, 0.1 + 0.4, eq), (0.5, end, eq)];
+            let mut whole = signal.clone();
+            let mut whole_filter = EqualizerFilter::new(2, RATE);
+            whole_filter.process_spans(&mut whole, frames, 0.0, &spans);
+            for chunk in [1usize, 100, 2400, 2401, 7777] {
+                let mut streamed = signal.clone();
+                let mut filter = EqualizerFilter::new(2, RATE);
+                let mut at = 0usize;
+                while at < frames {
+                    let n = chunk.min(frames - at);
+                    let slice = &mut streamed[at * 2..(at + n) * 2];
+                    filter.process_spans(slice, n, at as f64 / RATE, &spans);
+                    at += n;
+                }
+                assert_eq!(streamed.len(), whole.len());
+                let diff = whole
+                    .iter()
+                    .zip(&streamed)
+                    .position(|(a, b)| a.to_bits() != b.to_bits());
+                assert!(
+                    diff.is_none(),
+                    "end {end} chunk {chunk}: first diff at frame {:?}",
+                    diff.map(|i| i / 2)
+                );
+            }
+            // After the last stretch's 50 ms tail the equalizer is done and
+            // the sound passes untouched — also on a whole buffer.
+            let tail_end = ((end + 0.05) * RATE) as usize + 48;
+            let start = (tail_end).min(frames);
+            assert!(
+                whole[start * 2..]
+                    .iter()
+                    .zip(&signal[start * 2..])
+                    .all(|(a, b)| a == b),
+                "end {end}: samples after the tail must be untouched"
+            );
+        }
     }
 }

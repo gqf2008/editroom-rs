@@ -29,7 +29,9 @@
 //!   eased in over 96 frames and out over 160.
 //! - [`mixer`]: multi-track 48 kHz stereo mixer (track/clip gain, fades with
 //!   curves, EQ spans, mute/solo, duck-under, speed resampling, master
-//!   limiter) fed by PCM decoded elsewhere.
+//!   limiter) fed by PCM decoded elsewhere — as one buffer ([`mix`]) or as
+//!   a bounded-memory stream ([`StreamMixer`], PCM pulled a window at a
+//!   time from a [`ClipPcmSource`]).
 
 #![forbid(unsafe_code)]
 
@@ -46,12 +48,16 @@ pub mod scrub;
 pub use beat::{MusicAnalysis, detect_beats};
 pub use eq::{EqBand, EqPreset, Equalizer, EqualizerFilter};
 pub use fade::FadeCurve;
-pub use limiter::{PeakLimiter, TruePeakDetector, limit_aligned, true_peak_db};
+pub use limiter::{AlignedLimiter, PeakLimiter, TruePeakDetector, limit_aligned, true_peak_db};
 pub use loudness::{
-    Loudness, LoudnessResult, NormalizePlan, apply_normalization, measure, normalize_plan,
+    Loudness, LoudnessMeter, LoudnessResult, NormalizePlan, apply_normalization, measure,
+    normalize_plan, normalize_plan_with,
 };
 pub use meter::{MeterReading, MeterState, measure_levels};
-pub use mixer::{MixClip, MixTimeline, MixTrack, mix};
+pub use mixer::{
+    ClipPcmSource, DUCK_LOOKAHEAD_FRAMES, MixClip, MixTimeline, MixTrack, StreamClip, StreamMixer,
+    StreamTrack, mix,
+};
 
 /// The sample rate the DSP assumes (the original mixes and measures at 48 kHz).
 pub const SAMPLE_RATE: u32 = 48_000;
