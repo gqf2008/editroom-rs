@@ -21,7 +21,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use editroom_audio::fade::FadeCurve;
-use editroom_project::{Clip, ClipKind, Project};
+use editroom_project::{Clip, ClipKind, ExportCodec, ExportQuality, ExportSettings, Project};
 
 use crate::audio::{
     AUDIO_INPUT_PLACEHOLDER, AudioClipPlan, AudioRenderPlan, AudioTrackPlan, parse_equalizer,
@@ -1217,9 +1217,36 @@ fn reencode_mix(
     let container = options.container;
     let available = encoders(ffmpeg)?;
 
+    // The original's rate control (ExportSettings.videoBitrate): 0.2 bits
+    // per pixel at the output size and frame rate for High, 0.085 for Web,
+    // x0.62 for HEVC; VideoToolbox in constant quality (-q:v, calibrated),
+    // libopenh264 at that bitrate with the same cap, the keyframe interval
+    // 2 seconds (AVVideoMaxKeyFrameIntervalKey).
+    let budget = ExportSettings {
+        codec: options.codec,
+        quality: options.quality,
+        ..ExportSettings::default()
+    }
+    .video_bitrate(width, height, fps)
+    .max(200_000);
+    let keyint = (fps * 2.0).round().max(1.0) as u64;
+    let vt_quality: &str = match (options.codec, options.quality) {
+        (_, ExportQuality::High) => "65",
+        (ExportCodec::H264, ExportQuality::Web) => "45",
+        (ExportCodec::Hevc, ExportQuality::Web) => "50",
+    };
     let (encoder, encoder_args): (&str, Vec<String>) = match container {
         Container::Webm => {
+            if options.codec == ExportCodec::Hevc {
+                return Err(ExportError::Unsupported(
+                    "HEVC export is not available for WebM: WebM carries VP9/VP8 only".into(),
+                ));
+            }
             if available.contains_key("libvpx-vp9") {
+                let crf = match options.quality {
+                    ExportQuality::High => "32",
+                    ExportQuality::Web => "40",
+                };
                 (
                     "libvpx-vp9",
                     vec![
@@ -1228,7 +1255,7 @@ fn reencode_mix(
                         "-b:v",
                         "0",
                         "-crf",
-                        "32",
+                        crf,
                         "-row-mt",
                         "1",
                         "-pix_fmt",
@@ -1241,10 +1268,14 @@ fn reencode_mix(
             } else if available.contains_key("libvpx") {
                 (
                     "libvpx",
-                    vec!["-c:v", "libvpx", "-b:v", "1M", "-pix_fmt", "yuv420p"]
-                        .into_iter()
-                        .map(String::from)
-                        .collect(),
+                    vec![
+                        "-c:v".to_string(),
+                        "libvpx".to_string(),
+                        "-b:v".to_string(),
+                        format!("{}k", budget / 1000),
+                        "-pix_fmt".to_string(),
+                        "yuv420p".to_string(),
+                    ],
                 )
             } else {
                 return Err(ExportError::Unsupported(format!(
@@ -1254,34 +1285,63 @@ fn reencode_mix(
                 )));
             }
         }
+        _ if options.codec == ExportCodec::Hevc => {
+            if available.contains_key("hevc_videotoolbox") {
+                let mut args: Vec<String> = vec![
+                    "-c:v".to_string(),
+                    "hevc_videotoolbox".to_string(),
+                    "-q:v".to_string(),
+                    vt_quality.to_string(),
+                    "-pix_fmt".to_string(),
+                    "yuv420p".to_string(),
+                ];
+                if matches!(container, Container::Mp4 | Container::Mov) {
+                    args.extend(["-tag:v".to_string(), "hvc1".to_string()]);
+                }
+                args.extend(["-g".to_string(), keyint.to_string()]);
+                ("hevc_videotoolbox", args)
+            } else {
+                return Err(ExportError::Unsupported(format!(
+                    "HEVC export is not available: this ffmpeg (at {}) has no hevc_videotoolbox encoder \
+                     (HEVC export uses Apple's VideoToolbox hardware encoder; the GPL libx265/x265 encoders \
+                     are never linked or run)",
+                    ffmpeg.display()
+                )));
+            }
+        }
         _ => {
             if available.contains_key("h264_videotoolbox") {
                 (
                     "h264_videotoolbox",
                     vec![
-                        "-c:v",
-                        "h264_videotoolbox",
-                        "-q:v",
-                        "65",
-                        "-pix_fmt",
-                        "yuv420p",
-                    ]
-                    .into_iter()
-                    .map(String::from)
-                    .collect(),
+                        "-c:v".to_string(),
+                        "h264_videotoolbox".to_string(),
+                        "-q:v".to_string(),
+                        vt_quality.to_string(),
+                        "-pix_fmt".to_string(),
+                        "yuv420p".to_string(),
+                        "-g".to_string(),
+                        keyint.to_string(),
+                    ],
                 )
             } else if available.contains_key("libopenh264") {
                 // BSD software fallback; GPL libx264 is never auto-selected.
-                let bitrate = software_h264_bitrate(width, height, fps);
+                let kbps = budget / 1000;
                 (
                     "libopenh264",
                     vec![
                         "-c:v".to_string(),
                         "libopenh264".to_string(),
                         "-b:v".to_string(),
-                        bitrate,
+                        format!("{kbps}k"),
+                        "-maxrate".to_string(),
+                        format!("{kbps}k"),
+                        "-bufsize".to_string(),
+                        format!("{}k", kbps * 2),
                         "-pix_fmt".to_string(),
                         "yuv420p".to_string(),
+                        "-g".to_string(),
+                        keyint.to_string(),
                     ],
                 )
             } else {
@@ -1315,7 +1375,14 @@ fn reencode_mix(
                     }
                 }
             }
-            _ => Some(("aac", "192k")),
+            // The original's AAC bitrate by quality tier.
+            _ => Some((
+                "aac",
+                match options.quality {
+                    ExportQuality::High => "256k",
+                    ExportQuality::Web => "160k",
+                },
+            )),
         }
     } else {
         None
@@ -1498,7 +1565,9 @@ pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
         command.push("+faststart".into());
     }
     notes.push(format!(
-        "re-encode: video {encoder}, audio {}, {rw}x{rh} @ {} fps, container {}",
+        "re-encode: video {encoder} ({:?}, {:?}), audio {}, {rw}x{rh} @ {} fps, container {}",
+        options.codec,
+        options.quality,
         audio_args
             .map(|(codec, bitrate)| format!("{codec} {bitrate}"))
             .unwrap_or_else(|| "none".into()),

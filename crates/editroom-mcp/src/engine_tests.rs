@@ -1935,7 +1935,7 @@ fn search_media_shows_matches_paths_and_reports_degradation() {
 }
 
 #[test]
-fn audio_export_rejects_wait_false_and_echoes_only_effective_settings() {
+fn audio_export_runs_as_a_job_and_echoes_only_effective_settings() {
     let dir = scratch("audio-export");
     let wav = dir.join("tone.wav");
     write_wav_seconds(&wav, 1.2);
@@ -1952,32 +1952,26 @@ fn audio_export_rejects_wait_false_and_echoes_only_effective_settings() {
         json!({"asset_id": asset_id, "track": "A1", "duration": 1.0}),
     );
     let out = dir.join("out.wav");
-    let message = err(
-        &mut engine,
-        "export",
-        json!({"path": out.display().to_string(), "format": "audio", "wait": false}),
-    );
-    assert!(
-        message.contains("wait: false is not available for audio"),
-        "{message}"
-    );
     let exported = ok(
         &mut engine,
         "export",
         json!({"path": out.display().to_string(), "format": "audio",
-               "shape": "vertical", "height": 180, "quality": "web",
-               "loudness": -16.0, "timeout_seconds": 10, "wait": true}),
+               "shape": "vertical", "height": 180, "codec": "hevc",
+               "quality": "web", "loudness": -16.0,
+               "timeout_seconds": 10, "wait": true}),
     );
     assert_eq!(exported["status"], json!("done"));
     assert_eq!(exported["format"], json!("audio"));
-    assert_eq!(exported["synchronous"], json!(true));
-    assert_eq!(exported["timeout_applied"], json!(false));
+    assert_eq!(exported["strategy"], json!("audio_mix"));
     assert_eq!(exported["settings"]["format"], json!("audio"));
     assert_eq!(exported["settings"]["loudness"], json!(-16.0));
+    // Video-only settings are listed as not applied; quality is the audio
+    // mix's own ignored field too (it is a video setting).
     assert_eq!(
         exported["settings"]["not_applied"],
-        json!(["shape", "height", "quality"])
+        json!(["shape", "height", "codec", "quality"])
     );
+    assert!(exported["audio_mix"]["normalized"].is_boolean());
     assert!(out.is_file() && fs::metadata(&out).unwrap().len() > 0);
     let message = err(
         &mut engine,
@@ -1985,4 +1979,46 @@ fn audio_export_rejects_wait_false_and_echoes_only_effective_settings() {
         json!({"path": out.display().to_string(), "format": "audio"}),
     );
     assert!(message.contains("already exists"), "{message}");
+
+    // wait: false starts the same job and export_status reports it done
+    // with the WAV's facts.
+    let bg = dir.join("background.wav");
+    let started = ok(
+        &mut engine,
+        "export",
+        json!({"path": bg.display().to_string(), "format": "audio",
+               "loudness": -16.0, "wait": false}),
+    );
+    assert_eq!(started["status"], json!("started"));
+    assert_eq!(started["format"], json!("audio"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut entry = serde_json::Value::Null;
+    while std::time::Instant::now() < deadline {
+        let status = ok(&mut engine, "export_status", json!({}));
+        if let Some(found) = status["exports"].as_array().and_then(|exports| {
+            exports
+                .iter()
+                .find(|item| item["file"] == json!(bg.display().to_string()))
+                .cloned()
+        }) && (found["status"] == json!("done")
+            || found["status"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("failed")))
+        {
+            entry = found;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(entry["status"], json!("done"), "{entry}");
+    assert_eq!(entry["strategy"], json!("audio_mix"), "{entry}");
+    assert!(entry["audio"]["loudness_lufs"].is_number(), "{entry}");
+    assert!(bg.is_file() && fs::metadata(&bg).unwrap().len() > 0);
+    // No temporary part file is left beside it.
+    let leftovers: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".part.wav"))
+        .collect();
+    assert!(leftovers.is_empty(), "part files left: {leftovers:?}");
 }

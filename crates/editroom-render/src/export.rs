@@ -19,12 +19,15 @@
 //! - ffmpeg's stderr is drained on its own thread so a chatty encoder cannot
 //!   wedge the pipe; the error message carries what ffmpeg said.
 //!
-//! Encoder selection for H.264 containers: `h264_videotoolbox` then
-//! `libopenh264` (BSD), and nothing else — the GPL `libx264`/`libx265` and
-//! `x265` encoders are never auto-selected (a machine that has neither h264
-//! encoder fails with `Unsupported`). WebM uses `libvpx-vp9` → `libvpx` and
-//! `libopus` → `opus` → `libvorbis` → `vorbis`. The crate never links FFmpeg
-//! or any encoder itself; ffmpeg is a subprocess.
+//! Encoder selection for H.264/HEVC containers: `h264_videotoolbox` then
+//! `libopenh264` (BSD) for H.264; `hevc_videotoolbox` for HEVC (a machine
+//! without it reports HEVC as unavailable — the GPL `libx264`/`libx265` and
+//! `x265` encoders are never selected or run). WebM uses `libvpx-vp9` →
+//! `libvpx` and `libopus` → `opus` → `libvorbis` → `vorbis`. The quality
+//! tier maps to each encoder's rate control (VideoToolbox constant quality,
+//! libopenh264 bitrate/cap) and the audio bitrate (AAC 256k/160k); see
+//! [`RateControl`]. The crate never links FFmpeg or any encoder itself;
+//! ffmpeg is a subprocess.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -32,6 +35,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+use editroom_project::{ExportCodec, ExportQuality, ExportSettings};
 
 use crate::compositor::{Compositor, FrameProvider};
 use crate::error::{RenderError, Result};
@@ -155,79 +160,235 @@ pub fn available_audio_encoders(ffmpeg: &Path) -> Result<Vec<String>> {
     query_encoders(ffmpeg, ENCODER_QUERY_TIMEOUT, 'A')
 }
 
-/// The encoder arguments for one video encoder name.
-fn encoder_args(name: &str) -> Vec<&'static str> {
-    match name {
-        "h264_videotoolbox" => vec![
-            "-c:v",
-            "h264_videotoolbox",
-            "-q:v",
-            "65",
-            "-pix_fmt",
-            "yuv420p",
-        ],
-        "libopenh264" => vec![
-            "-c:v",
-            "libopenh264",
-            "-b:v",
-            "6000000",
-            "-pix_fmt",
-            "yuv420p",
-        ],
-        "libvpx-vp9" => vec![
-            "-c:v",
-            "libvpx-vp9",
-            "-b:v",
-            "0",
-            "-crf",
-            "32",
-            "-pix_fmt",
-            "yuv420p",
-        ],
-        "libvpx" => vec!["-c:v", "libvpx", "-b:v", "6000000", "-pix_fmt", "yuv420p"],
-        _ => vec!["-pix_fmt", "yuv420p"],
+/// Codec and quality tier for the composed export: the export sheet's
+/// `codec` and `quality` (`editroom_project::ExportCodec` /
+/// `ExportQuality`). The quality maps to each encoder's rate control the
+/// way the original `ExportSettings.videoBitrate` does — a bitrate budget
+/// of 0.2 bits per pixel at the output size and frame rate for High,
+/// 0.085 for Web, x0.62 for HEVC — with VideoToolbox encoding in constant
+/// quality mode (`-q:v`, calibrated against that budget), libopenh264 at
+/// the bitrate itself with that cap, the original's audio bitrates
+/// (AAC 256k High / 160k Web) and its 2-second keyframe interval.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RateControl {
+    pub codec: ExportCodec,
+    pub quality: ExportQuality,
+}
+
+impl RateControl {
+    pub fn new(codec: ExportCodec, quality: ExportQuality) -> RateControl {
+        RateControl { codec, quality }
     }
 }
 
-fn encoder_args_for(name: &str, container: Container) -> Result<Vec<String>> {
-    let allowed = if container.is_webm() {
-        ["libvpx-vp9", "libvpx"].as_slice()
-    } else {
-        ["h264_videotoolbox", "libopenh264"].as_slice()
+/// The rate control with the geometry the bitrate budget needs.
+#[derive(Clone, Copy, Debug)]
+struct EncoderRate {
+    control: RateControl,
+    width: u32,
+    height: u32,
+    fps: f64,
+}
+
+/// The original's bitrate budget for the output (`ExportSettings.video_bitrate`),
+/// at least 200 kbit/s (the software fallback's floor).
+fn bitrate_budget(rate: &EncoderRate, hevc: bool) -> u64 {
+    let settings = ExportSettings {
+        codec: if hevc {
+            ExportCodec::Hevc
+        } else {
+            ExportCodec::H264
+        },
+        quality: rate.control.quality,
+        ..ExportSettings::default()
     };
+    settings
+        .video_bitrate(rate.width, rate.height, rate.fps)
+        .max(200_000)
+}
+
+/// VideoToolbox's constant-quality value (`-q:v`, 1..100) for a tier. High
+/// keeps 65 (what this exporter has always passed to h264_videotoolbox);
+/// Web is calibrated so the Web encode lands near the original's
+/// 0.085 / 0.2 = 42.5 % of the High bitrate: on a 720p30 test clip q:v 65
+/// gave 4150 kbit/s, q:v 45 1760 kbit/s (H.264, 42 %) and q:v 50
+/// 1690 kbit/s (HEVC, 41 %) — see
+/// docs/evidence/p2/wave4-export/REPORT.md.
+fn videotoolbox_quality(codec: ExportCodec, quality: ExportQuality) -> u32 {
+    match (codec, quality) {
+        (_, ExportQuality::High) => 65,
+        (ExportCodec::H264, ExportQuality::Web) => 45,
+        (ExportCodec::Hevc, ExportQuality::Web) => 50,
+    }
+}
+
+/// The encoder arguments for one video encoder name at a rate control: the
+/// keyframe interval is the original's 2 seconds
+/// (`AVVideoMaxKeyFrameIntervalKey = fps x 2`), VideoToolbox encodes in
+/// constant-quality mode (`-q:v`), libopenh264 at the bitrate budget with
+/// that cap and a 2 s buffer, libvpx at a CRF that follows the tier.
+fn video_encoder_args(name: &str, container: Container, rate: &EncoderRate) -> Vec<String> {
+    let keyint = (rate.fps * 2.0).round().max(1.0) as u64;
+    let mut args: Vec<String> = Vec::new();
+    match name {
+        "h264_videotoolbox" | "hevc_videotoolbox" => {
+            let codec = if name == "hevc_videotoolbox" {
+                ExportCodec::Hevc
+            } else {
+                ExportCodec::H264
+            };
+            args.extend(["-c:v".to_string(), name.to_string()]);
+            args.extend([
+                "-q:v".to_string(),
+                videotoolbox_quality(codec, rate.control.quality).to_string(),
+            ]);
+            args.extend(["-pix_fmt".to_string(), "yuv420p".to_string()]);
+            if name == "hevc_videotoolbox" && matches!(container, Container::Mp4 | Container::Mov) {
+                // The 'hvc1' sample entry (not 'hev1') is what QuickTime and
+                // Safari play in mp4/mov.
+                args.extend(["-tag:v".to_string(), "hvc1".to_string()]);
+            }
+        }
+        "libopenh264" => {
+            let kbps = bitrate_budget(rate, false) / 1000;
+            args.extend([
+                "-c:v".to_string(),
+                "libopenh264".to_string(),
+                "-b:v".to_string(),
+                format!("{kbps}k"),
+                "-maxrate".to_string(),
+                format!("{kbps}k"),
+                "-bufsize".to_string(),
+                format!("{}k", kbps * 2),
+                "-pix_fmt".to_string(),
+                "yuv420p".to_string(),
+            ]);
+        }
+        "libvpx-vp9" => {
+            let crf = match rate.control.quality {
+                ExportQuality::High => 32,
+                ExportQuality::Web => 40,
+            };
+            args.extend([
+                "-c:v".to_string(),
+                "libvpx-vp9".to_string(),
+                "-b:v".to_string(),
+                "0".to_string(),
+                "-crf".to_string(),
+                crf.to_string(),
+                "-pix_fmt".to_string(),
+                "yuv420p".to_string(),
+            ]);
+        }
+        "libvpx" => {
+            let kbps = bitrate_budget(rate, false) / 1000;
+            args.extend([
+                "-c:v".to_string(),
+                "libvpx".to_string(),
+                "-b:v".to_string(),
+                format!("{kbps}k"),
+                "-pix_fmt".to_string(),
+                "yuv420p".to_string(),
+            ]);
+        }
+        _ => args.extend(["-pix_fmt".to_string(), "yuv420p".to_string()]),
+    }
+    args.extend(["-g".to_string(), keyint.to_string()]);
+    args
+}
+
+/// The encoders allowed per container. GPL encoders (`libx264`, `libx265`,
+/// `x265`) are never on any list.
+fn allowed_encoders(container: Container) -> &'static [&'static str] {
+    if container.is_webm() {
+        &["libvpx-vp9", "libvpx"]
+    } else {
+        &["h264_videotoolbox", "libopenh264", "hevc_videotoolbox"]
+    }
+}
+
+fn encoder_unavailable(ffmpeg: &Path, name: &str) -> String {
+    if name == "hevc_videotoolbox" {
+        format!(
+            "HEVC export is not available: {} has no hevc_videotoolbox encoder (HEVC export uses Apple's VideoToolbox hardware encoder; the GPL libx265/x265 encoders are never linked or run)",
+            ffmpeg.display()
+        )
+    } else {
+        format!(
+            "requested encoder {name} is not available in {}",
+            ffmpeg.display()
+        )
+    }
+}
+
+fn encoder_args_for(name: &str, container: Container, rate: &EncoderRate) -> Result<Vec<String>> {
+    let allowed = allowed_encoders(container);
     if !allowed.contains(&name) {
+        if name == "hevc_videotoolbox" || name == "libx265" || name == "x265" {
+            return Err(RenderError::Export(format!(
+                "encoder {name} is not allowed for {} (allowed: {}); the GPL x265 encoders are never used",
+                container.extension(),
+                allowed.join(", ")
+            )));
+        }
         return Err(RenderError::Export(format!(
             "encoder {name} is not allowed for {} (allowed: {})",
             container.extension(),
             allowed.join(", ")
         )));
     }
-    Ok(encoder_args(name).into_iter().map(str::to_string).collect())
+    Ok(video_encoder_args(name, container, rate))
 }
 
-/// Picks the video encoder: the explicit `preferred` name when given (must
-/// be available and allowed for `container`), else `h264_videotoolbox` →
-/// `libopenh264` for mp4/mov/mkv and `libvpx-vp9` → `libvpx` for webm.
-/// GPL encoders (libx264/libx265/x265) are never selected.
+/// Picks the video encoder for `container`: the explicit `preferred` name
+/// when given (must be available and allowed), else the first available in
+/// the original's order for the codec — H.264: `h264_videotoolbox` →
+/// `libopenh264`; HEVC: `hevc_videotoolbox` only (a machine without it
+/// reports HEVC as unavailable: no GPL x265 is ever used) — and
+/// `libvpx-vp9` → `libvpx` for webm.
 pub fn select_encoder_for(
     ffmpeg: &Path,
     container: Container,
     preferred: Option<&str>,
+    rate: &RateControl,
+    width: u32,
+    height: u32,
+    fps: f64,
 ) -> Result<(String, Vec<String>)> {
     let available = available_encoders(ffmpeg)?;
     let choose = |name: &str| available.iter().any(|e| e == name);
+    let encode_rate = EncoderRate {
+        control: *rate,
+        width,
+        height,
+        fps,
+    };
     let order: &[&str] = if container.is_webm() {
         &["libvpx-vp9", "libvpx"]
+    } else if rate.codec == ExportCodec::Hevc {
+        &["hevc_videotoolbox"]
     } else {
         &["h264_videotoolbox", "libopenh264"]
     };
     let encoder = match preferred {
         Some(name) => {
-            if !choose(name) {
+            let allowed = allowed_encoders(container);
+            if !allowed.contains(&name) {
+                if matches!(name, "hevc_videotoolbox" | "libx265" | "x265") {
+                    return Err(RenderError::Export(format!(
+                        "encoder {name} is not allowed for {} (allowed: {}); the GPL x265 encoders are never used",
+                        container.extension(),
+                        allowed.join(", ")
+                    )));
+                }
                 return Err(RenderError::Export(format!(
-                    "requested encoder {name} is not available in {}",
-                    ffmpeg.display()
+                    "encoder {name} is not allowed for {} (allowed: {})",
+                    container.extension(),
+                    allowed.join(", ")
                 )));
+            }
+            if !choose(name) {
+                return Err(RenderError::Export(encoder_unavailable(ffmpeg, name)));
             }
             name.to_string()
         }
@@ -236,28 +397,30 @@ pub fn select_encoder_for(
             .copied()
             .find(|name| choose(name))
             .ok_or_else(|| {
-                RenderError::Export(format!(
-                    "{} has none of {} for {} (GPL encoders are not used)",
-                    ffmpeg.display(),
-                    order.join(", "),
-                    container.extension()
-                ))
+                if rate.codec == ExportCodec::Hevc && !container.is_webm() {
+                    RenderError::Export(encoder_unavailable(ffmpeg, "hevc_videotoolbox"))
+                } else {
+                    RenderError::Export(format!(
+                        "{} has none of {} for {} (GPL encoders are not used)",
+                        ffmpeg.display(),
+                        order.join(", "),
+                        container.extension()
+                    ))
+                }
             })?
             .to_string(),
     };
-    let args = encoder_args_for(&encoder, container)?;
+    let args = encoder_args_for(&encoder, container, &encode_rate)?;
     Ok((encoder, args))
 }
 
-/// Picks a video encoder for the default H.264 containers (mp4/mov/mkv):
-/// `h264_videotoolbox` → `libopenh264`, else an error.
-pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)> {
-    select_encoder_for(ffmpeg, Container::Mp4, preferred)
-}
-
-fn audio_encoder_args(name: &str) -> Vec<String> {
+fn audio_encoder_args(name: &str, quality: ExportQuality) -> Vec<String> {
     let bitrate = match name {
-        "aac" => "192k",
+        // The original's AVAudioEncoderBitRateKey: 256 kbit/s High, 160 Web.
+        "aac" => match quality {
+            ExportQuality::High => "256k",
+            ExportQuality::Web => "160k",
+        },
         "libopus" | "opus" => "128k",
         "libvorbis" | "vorbis" => "160k",
         _ => return Vec::new(),
@@ -270,7 +433,11 @@ fn audio_encoder_args(name: &str) -> Vec<String> {
     ]
 }
 
-fn audio_encoder_args_for(name: &str, container: Container) -> Result<Vec<String>> {
+fn audio_encoder_args_for(
+    name: &str,
+    container: Container,
+    quality: ExportQuality,
+) -> Result<Vec<String>> {
     let allowed = if container.is_webm() {
         ["libopus", "opus", "libvorbis", "vorbis"].as_slice()
     } else {
@@ -283,7 +450,7 @@ fn audio_encoder_args_for(name: &str, container: Container) -> Result<Vec<String
             allowed.join(", ")
         )));
     }
-    Ok(audio_encoder_args(name))
+    Ok(audio_encoder_args(name, quality))
 }
 
 /// Picks an audio encoder for a container: the explicit `preferred` name when
@@ -293,6 +460,7 @@ pub fn select_audio_encoder(
     ffmpeg: &Path,
     container: Container,
     preferred: Option<&str>,
+    quality: ExportQuality,
 ) -> Result<(String, Vec<String>)> {
     let available = available_audio_encoders(ffmpeg)?;
     let choose = |name: &str| available.iter().any(|e| e == name);
@@ -325,7 +493,7 @@ pub fn select_audio_encoder(
             })?
             .to_string(),
     };
-    let args = audio_encoder_args_for(&encoder, container)?;
+    let args = audio_encoder_args_for(&encoder, container, quality)?;
     Ok((encoder, args))
 }
 
@@ -443,6 +611,28 @@ pub fn export_composed(
     provider: &mut dyn FrameProvider,
     output: &Path,
     options: &ExportOptions,
+    on_progress: &mut dyn FnMut(ExportProgress),
+    cancel: &AtomicBool,
+) -> Result<ExportReport> {
+    export_composed_with(
+        spec,
+        provider,
+        output,
+        options,
+        RateControl::default(),
+        on_progress,
+        cancel,
+    )
+}
+
+/// [`export_composed`] with an explicit codec and quality tier (the export
+/// sheet's `codec` and `quality`; see [`RateControl`]).
+pub fn export_composed_with(
+    spec: &RenderSpec,
+    provider: &mut dyn FrameProvider,
+    output: &Path,
+    options: &ExportOptions,
+    rate: RateControl,
     on_progress: &mut dyn FnMut(ExportProgress),
     cancel: &AtomicBool,
 ) -> Result<ExportReport> {
@@ -576,18 +766,26 @@ pub fn export_composed(
     render_spec.reframe = effective_reframe;
     validate_render_spec(&render_spec)?;
     let mut compositor = Compositor::new(render_spec)?;
-    let (encoder, enc_args) =
-        select_encoder_for(&ffmpeg, options.container, options.encoder.as_deref())?;
+    let fps = spec.fps;
+    let (encoder, enc_args) = select_encoder_for(
+        &ffmpeg,
+        options.container,
+        options.encoder.as_deref(),
+        &rate,
+        out_width,
+        out_height,
+        fps,
+    )?;
     let audio_enc = if audio_abs.is_some() {
         Some(select_audio_encoder(
             &ffmpeg,
             options.container,
             options.audio_encoder.as_deref(),
+            rate.quality,
         )?)
     } else {
         None
     };
-    let fps = spec.fps;
     let duration = total_frames as f64 / fps;
 
     let temp = temp_output_path(&output_abs, options.container);
@@ -818,21 +1016,42 @@ mod tests {
         assert!((frame_time(30, 30.0) - 1.0001).abs() < 1e-9);
     }
 
+    fn test_rate(
+        codec: ExportCodec,
+        quality: ExportQuality,
+        width: u32,
+        height: u32,
+        fps: f64,
+    ) -> EncoderRate {
+        EncoderRate {
+            control: RateControl { codec, quality },
+            width,
+            height,
+            fps,
+        }
+    }
+
     #[test]
     fn only_allowed_encoders_are_accepted_per_container() {
+        let rate = test_rate(ExportCodec::H264, ExportQuality::High, 1280, 720, 30.0);
         // GPL encoders are refused outright, even when explicitly named.
-        assert!(encoder_args_for("libx264", Container::Mp4).is_err());
-        assert!(encoder_args_for("libx265", Container::Mp4).is_err());
-        assert!(encoder_args_for("x265", Container::Mp4).is_err());
-        assert!(encoder_args_for("h264_videotoolbox", Container::Mp4).is_ok());
-        assert!(encoder_args_for("libopenh264", Container::Mkv).is_ok());
-        assert!(encoder_args_for("h264_videotoolbox", Container::Webm).is_err());
-        assert!(encoder_args_for("libvpx-vp9", Container::Webm).is_ok());
-        assert!(encoder_args_for("libvpx", Container::Webm).is_ok());
-        assert!(audio_encoder_args_for("aac", Container::Mp4).is_ok());
-        assert!(audio_encoder_args_for("aac", Container::Webm).is_err());
-        assert!(audio_encoder_args_for("libopus", Container::Webm).is_ok());
-        assert!(audio_encoder_args_for("libopus", Container::Mov).is_err());
+        assert!(encoder_args_for("libx264", Container::Mp4, &rate).is_err());
+        assert!(encoder_args_for("libx265", Container::Mp4, &rate).is_err());
+        assert!(encoder_args_for("x265", Container::Mp4, &rate).is_err());
+        assert!(encoder_args_for("h264_videotoolbox", Container::Mp4, &rate).is_ok());
+        assert!(encoder_args_for("libopenh264", Container::Mkv, &rate).is_ok());
+        assert!(encoder_args_for("h264_videotoolbox", Container::Webm, &rate).is_err());
+        assert!(encoder_args_for("libvpx-vp9", Container::Webm, &rate).is_ok());
+        assert!(encoder_args_for("libvpx", Container::Webm, &rate).is_ok());
+        // HEVC is allowed in the mp4/mov/mkv containers and never in webm.
+        assert!(encoder_args_for("hevc_videotoolbox", Container::Mp4, &rate).is_ok());
+        assert!(encoder_args_for("hevc_videotoolbox", Container::Mov, &rate).is_ok());
+        assert!(encoder_args_for("hevc_videotoolbox", Container::Mkv, &rate).is_ok());
+        assert!(encoder_args_for("hevc_videotoolbox", Container::Webm, &rate).is_err());
+        assert!(audio_encoder_args_for("aac", Container::Mp4, ExportQuality::High).is_ok());
+        assert!(audio_encoder_args_for("aac", Container::Webm, ExportQuality::High).is_err());
+        assert!(audio_encoder_args_for("libopus", Container::Webm, ExportQuality::High).is_ok());
+        assert!(audio_encoder_args_for("libopus", Container::Mov, ExportQuality::High).is_err());
         assert_eq!(Container::Mkv.extension(), "mkv");
         assert_eq!(Container::Webm.extension(), "webm");
         assert!(Container::Webm.is_webm());
@@ -840,10 +1059,106 @@ mod tests {
     }
 
     #[test]
+    fn quality_tier_maps_to_each_encoders_rate_control() {
+        let arg = |args: &[String], flag: &str| -> Option<String> {
+            args.iter()
+                .position(|a| a == flag)
+                .and_then(|i| args.get(i + 1).cloned())
+        };
+        // VideoToolbox: constant quality, 65 for High on both codecs, the
+        // calibrated Web values, the 2-second keyframe interval (30 fps ->
+        // 60), and the hvc1 tag for HEVC in mp4/mov only.
+        let h264_high = video_encoder_args(
+            "h264_videotoolbox",
+            Container::Mp4,
+            &test_rate(ExportCodec::H264, ExportQuality::High, 1280, 720, 30.0),
+        );
+        assert_eq!(arg(&h264_high, "-q:v").as_deref(), Some("65"));
+        assert_eq!(arg(&h264_high, "-g").as_deref(), Some("60"));
+        assert!(arg(&h264_high, "-tag:v").is_none());
+        let h264_web = video_encoder_args(
+            "h264_videotoolbox",
+            Container::Mp4,
+            &test_rate(ExportCodec::H264, ExportQuality::Web, 1280, 720, 30.0),
+        );
+        assert_eq!(arg(&h264_web, "-q:v").as_deref(), Some("45"));
+        let hevc_high = video_encoder_args(
+            "hevc_videotoolbox",
+            Container::Mp4,
+            &test_rate(ExportCodec::Hevc, ExportQuality::High, 1280, 720, 30.0),
+        );
+        assert_eq!(arg(&hevc_high, "-q:v").as_deref(), Some("65"));
+        assert_eq!(arg(&hevc_high, "-tag:v").as_deref(), Some("hvc1"));
+        assert_eq!(arg(&hevc_high, "-pix_fmt").as_deref(), Some("yuv420p"));
+        let hevc_web = video_encoder_args(
+            "hevc_videotoolbox",
+            Container::Mkv,
+            &test_rate(ExportCodec::Hevc, ExportQuality::Web, 1280, 720, 30.0),
+        );
+        assert_eq!(arg(&hevc_web, "-q:v").as_deref(), Some("50"));
+        assert!(
+            arg(&hevc_web, "-tag:v").is_none(),
+            "mkv takes no hvc1 sample entry tag"
+        );
+        // libopenh264: the original's bitrate budget (0.2 / 0.085 bpp) as
+        // the average, a maxrate cap at the same value and a 2 s buffer.
+        let oh264_high = video_encoder_args(
+            "libopenh264",
+            Container::Mp4,
+            &test_rate(ExportCodec::H264, ExportQuality::High, 1280, 720, 30.0),
+        );
+        // 1280 * 720 * 30 * 0.2 = 5_529_600 bit/s -> 5529k.
+        assert_eq!(arg(&oh264_high, "-b:v").as_deref(), Some("5529k"));
+        assert_eq!(arg(&oh264_high, "-maxrate").as_deref(), Some("5529k"));
+        assert_eq!(arg(&oh264_high, "-bufsize").as_deref(), Some("11058k"));
+        assert_eq!(arg(&oh264_high, "-g").as_deref(), Some("60"));
+        let oh264_web = video_encoder_args(
+            "libopenh264",
+            Container::Mp4,
+            &test_rate(ExportCodec::H264, ExportQuality::Web, 1280, 720, 30.0),
+        );
+        // 1280 * 720 * 30 * 0.085 = 2_350_080 bit/s -> 2350k (42.5 %).
+        assert_eq!(arg(&oh264_web, "-b:v").as_deref(), Some("2350k"));
+        // Tiny outputs keep the 200 kbit/s floor; the budget counts at most
+        // 60 fps (fps.min(60) like the original), the keyframe interval
+        // still follows the real frame rate (120 fps -> 240 frames).
+        let tiny = video_encoder_args(
+            "libopenh264",
+            Container::Mp4,
+            &test_rate(ExportCodec::H264, ExportQuality::Web, 64, 36, 120.0),
+        );
+        assert_eq!(arg(&tiny, "-b:v").as_deref(), Some("200k"));
+        assert_eq!(arg(&tiny, "-g").as_deref(), Some("240"));
+        let capped = video_encoder_args(
+            "libopenh264",
+            Container::Mp4,
+            &test_rate(ExportCodec::H264, ExportQuality::High, 1280, 720, 120.0),
+        );
+        assert_eq!(arg(&capped, "-b:v").as_deref(), Some("11059k"));
+        // Audio: the original's AAC bitrates by tier.
+        assert_eq!(
+            audio_encoder_args("aac", ExportQuality::High),
+            vec!["-c:a", "aac", "-b:a", "256k"]
+        );
+        assert_eq!(
+            audio_encoder_args("aac", ExportQuality::Web),
+            vec!["-c:a", "aac", "-b:a", "160k"]
+        );
+        // The default rate control is the original's default export: H.264, High.
+        assert_eq!(
+            RateControl::default(),
+            RateControl::new(ExportCodec::H264, ExportQuality::High)
+        );
+    }
+
+    #[test]
     fn encoder_selection_prefers_videotoolbox_and_honours_explicit_choice() {
         let ffmpeg = require_ffmpeg();
         let available = available_encoders(&ffmpeg).expect("encoders");
-        let (name, args) = select_encoder(&ffmpeg, None).expect("auto encoder");
+        let rate = RateControl::default();
+        let (name, args) =
+            select_encoder_for(&ffmpeg, Container::Mp4, None, &rate, 1280, 720, 30.0)
+                .expect("auto encoder");
         let expected = ["h264_videotoolbox", "libopenh264"]
             .into_iter()
             .find(|n| available.iter().any(|a| a == n))
@@ -851,11 +1166,169 @@ mod tests {
         assert_eq!(name, expected);
         assert!(args.contains(&"-pix_fmt".to_string()));
         if available.iter().any(|a| a == "h264_videotoolbox") {
-            let (explicit, _) =
-                select_encoder(&ffmpeg, Some("h264_videotoolbox")).expect("explicit");
+            let (explicit, _) = select_encoder_for(
+                &ffmpeg,
+                Container::Mp4,
+                Some("h264_videotoolbox"),
+                &rate,
+                1280,
+                720,
+                30.0,
+            )
+            .expect("explicit");
             assert_eq!(explicit, "h264_videotoolbox");
         }
-        assert!(select_encoder(&ffmpeg, Some("not_a_real_encoder")).is_err());
+        assert!(
+            select_encoder_for(
+                &ffmpeg,
+                Container::Mp4,
+                Some("not_a_real_encoder"),
+                &rate,
+                1280,
+                720,
+                30.0
+            )
+            .is_err()
+        );
+        // The GPL x264/x265 encoders are refused even when asked for by name.
+        assert!(
+            select_encoder_for(
+                &ffmpeg,
+                Container::Mp4,
+                Some("libx265"),
+                &rate,
+                1280,
+                720,
+                30.0
+            )
+            .is_err()
+        );
+        // HEVC: VideoToolbox when the ffmpeg has it, an honest error saying
+        // why when it does not (never a GPL fallback).
+        let hevc_rate = RateControl::new(ExportCodec::Hevc, ExportQuality::High);
+        match select_encoder_for(&ffmpeg, Container::Mp4, None, &hevc_rate, 1280, 720, 30.0) {
+            Ok((encoder, args)) => {
+                assert_eq!(encoder, "hevc_videotoolbox");
+                let at = args.iter().position(|a| a == "-q:v").expect("-q:v");
+                assert_eq!(args[at + 1], "65");
+            }
+            Err(error) => {
+                let text = error.to_string();
+                assert!(
+                    available.iter().all(|a| a != "hevc_videotoolbox"),
+                    "selection only fails when the encoder is missing: {text}"
+                );
+                assert!(
+                    text.contains("HEVC export is not available")
+                        && text.contains("hevc_videotoolbox")
+                        && text.contains("never linked"),
+                    "the error explains why: {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hevc_export_writes_an_hvc1_hevc_mp4_consistent_with_h264() {
+        let ffmpeg = require_ffmpeg();
+        let available = available_encoders(&ffmpeg).expect("encoders");
+        if !available.iter().any(|a| a == "hevc_videotoolbox") {
+            eprintln!("skipping: this ffmpeg has no hevc_videotoolbox encoder");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("editroom-render-hevc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let spec = tiny_spec();
+        let cancel = AtomicBool::new(false);
+        let mut options = options_for(&ffmpeg);
+        options.overwrite = true;
+
+        let h264_out = dir.join("h264.mp4");
+        let h264 = export_composed_with(
+            &spec,
+            &mut NoFrames,
+            &h264_out,
+            &options,
+            RateControl::new(ExportCodec::H264, ExportQuality::High),
+            &mut |_| {},
+            &cancel,
+        )
+        .expect("h264 export");
+        let hevc_out = dir.join("hevc.mp4");
+        let hevc = export_composed_with(
+            &spec,
+            &mut NoFrames,
+            &hevc_out,
+            &options,
+            RateControl::new(ExportCodec::Hevc, ExportQuality::Web),
+            &mut |_| {},
+            &cancel,
+        )
+        .expect("hevc export");
+        assert_eq!(h264.encoder, "h264_videotoolbox");
+        assert_eq!(hevc.encoder, "hevc_videotoolbox");
+        assert_eq!(hevc.frames, h264.frames);
+        assert!(hevc.bytes > 100);
+
+        let probe = editroom_export::ffprobe(&hevc_out, &ffmpeg).expect("probe hevc");
+        let video = &probe.streams[0];
+        assert_eq!(video.kind, "video");
+        assert_eq!(video.codec, "hevc");
+        assert_eq!((video.width, video.height), (Some(64), Some(48)));
+        // The mp4 sample entry is hvc1 (what QuickTime/Safari play).
+        let tag = Command::new(&ffmpeg)
+            .args(["-hide_banner", "-i"])
+            .arg(&hevc_out)
+            .output()
+            .expect("ffmpeg -i");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&tag.stdout),
+            String::from_utf8_lossy(&tag.stderr)
+        );
+        assert!(
+            text.contains("hvc1") || text.contains("Video: hevc"),
+            "ffmpeg reads the HEVC stream: {text}"
+        );
+        let tag_probe = Command::new(ffmpeg.with_file_name("ffprobe"))
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=codec_tag_string",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&hevc_out)
+            .output();
+        if let Ok(output) = tag_probe
+            && output.status.success()
+        {
+            let tag = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            assert_eq!(tag, "hvc1", "mp4 sample entry tag");
+        }
+
+        // Pixel consistency with the H.264 export: both are decoded back
+        // with ffmpeg and compared to the directly composed frame.
+        let mut compositor = Compositor::new(spec.clone()).expect("compositor");
+        let direct = compositor
+            .render_frame(0.0, &mut NoFrames)
+            .expect("direct frame");
+        let diff_h264 =
+            compare_exported_frame(&ffmpeg, &h264_out, 64, 48, 0.0, &direct).expect("h264 frame");
+        let diff_hevc =
+            compare_exported_frame(&ffmpeg, &hevc_out, 64, 48, 0.0, &direct).expect("hevc frame");
+        assert!(
+            diff_hevc < 12.0 && diff_h264 < 12.0,
+            "exported frame mean abs diff: h264 {diff_h264:.2}, hevc {diff_hevc:.2}"
+        );
+        assert!(
+            (diff_hevc - diff_h264).abs() < 6.0,
+            "hevc and h264 exports differ from each other: {diff_hevc:.2} vs {diff_h264:.2}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

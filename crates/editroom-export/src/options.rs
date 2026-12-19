@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use editroom_project::{ExportCodec, ExportQuality};
+
 /// The output picture's shape, matching `ExportSettings.Shape` in the
 /// original `Exporter.swift`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,6 +216,14 @@ pub struct ExportOptions {
     pub reframe: Reframe,
     /// Include the mixed audio stream (default true).
     pub include_audio: bool,
+    /// Video codec for the re-encode (the export sheet's `codec`): H.264
+    /// (VideoToolbox → libopenh264) or HEVC (VideoToolbox only — the GPL
+    /// x265 encoders are never used).
+    pub codec: ExportCodec,
+    /// Quality tier (the export sheet's `quality`): mapped to each
+    /// encoder's rate control (VideoToolbox constant quality, libopenh264
+    /// bitrate/cap) and the AAC bitrate (256k high / 160k web).
+    pub quality: ExportQuality,
 }
 
 impl Default for ExportOptions {
@@ -224,6 +234,8 @@ impl Default for ExportOptions {
             true_peak_db: None,
             reframe: Reframe::default(),
             include_audio: true,
+            codec: ExportCodec::H264,
+            quality: ExportQuality::High,
         }
     }
 }
