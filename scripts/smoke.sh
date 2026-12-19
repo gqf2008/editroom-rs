@@ -12,9 +12,11 @@
 
 set -uo pipefail
 
-. "$(cd "$(dirname "$0")" && pwd)/lib/target-dir.sh"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo"
+cd "$repo" || exit 1
+# Sourced after the cd: target-dir.sh picks the target directory
+# from the repository it is run in (scripts/lib/target-dir.sh).
+. "$repo/scripts/lib/target-dir.sh"
 jobs="${CARGO_JOBS:-8}"
 
 target_dir="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"

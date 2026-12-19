@@ -1,0 +1,72 @@
+build.sh: lock acquired 23:11:11 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-mcp --lib download::tests -- --test-threads=4
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.43s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c516203bc51d2d1b/out/editroom_mcp-c516203bc51d2d1b)
+
+running 20 tests
+test download::tests::a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting ... ok
+test download::tests::a_declared_body_over_the_size_cap_is_refused ... ok
+test download::tests::a_redirect_to_a_private_https_address_is_refused ... ok
+test download::tests::civil_dates_match_the_calendar ... ok
+test download::tests::extension_follows_link_then_name_then_mime ... ok
+test download::tests::http_localhost_whose_lookups_leave_loopback_is_refused ... ok
+test download::tests::https_to_local_private_and_link_local_addresses_is_refused ... ok
+test download::tests::an_ipv6_literal_loopback_url_connects_through_the_pinned_resolver ... ok
+test download::tests::a_redirect_within_loopback_is_followed_through_a_pinned_agent ... ok
+test download::tests::names_are_cleaned_and_made_unique ... ok
+test download::tests::opening_sources_txt_appends_to_a_plain_file ... ok
+test download::tests::pinned_resolver_answers_only_the_validated_host ... ok
+test download::tests::opening_sources_txt_refuses_a_directory ... FAILED
+test download::tests::opening_sources_txt_refuses_a_link_swapped_in_after_the_precheck ... ok
+test download::tests::sources_txt_sanitizes_control_characters ... ok
+test download::tests::sources_txt_refuses_a_symlink ... ok
+test download::tests::the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change ... ok
+test download::tests::redirect_loops_stop_after_five_hops ... ok
+test download::tests::opening_sources_txt_refuses_a_fifo_without_blocking ... ok
+test download::tests::url_guard_accepts_public_https_and_loopback_http ... ok
+
+failures:
+
+---- download::tests::opening_sources_txt_refuses_a_directory stdout ----
+
+thread 'download::tests::opening_sources_txt_refuses_a_directory' (130817336) panicked at crates/editroom-mcp/src/download.rs:1233:9:
+cannot open /var/folders/p5/14l49lwd3y77mdbdw7wvtdk00000gn/T/editroom-mcp-dl-sources-dir-76485-1797693072828245000/Sources.txt for the download source: Is a directory (os error 21)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    download::tests::opening_sources_txt_refuses_a_directory
+
+test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p editroom-mcp --lib`
+build.sh: rc=101 23:11:12 cmd=test -p editroom-mcp --lib download::tests -- --test-threads=4
+build.sh: lock acquired 23:11:17 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-mcp --lib download::tests -- --test-threads=4
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-mcp)
+    Finished `test` profile [optimized + debuginfo] target(s) in 2.77s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c516203bc51d2d1b/out/editroom_mcp-c516203bc51d2d1b)
+
+running 20 tests
+test download::tests::a_declared_body_over_the_size_cap_is_refused ... ok
+test download::tests::a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting ... ok
+test download::tests::civil_dates_match_the_calendar ... ok
+test download::tests::extension_follows_link_then_name_then_mime ... ok
+test download::tests::a_redirect_to_a_private_https_address_is_refused ... ok
+test download::tests::http_localhost_whose_lookups_leave_loopback_is_refused ... ok
+test download::tests::a_redirect_within_loopback_is_followed_through_a_pinned_agent ... ok
+test download::tests::https_to_local_private_and_link_local_addresses_is_refused ... ok
+test download::tests::opening_sources_txt_refuses_a_directory ... ok
+test download::tests::an_ipv6_literal_loopback_url_connects_through_the_pinned_resolver ... ok
+test download::tests::opening_sources_txt_appends_to_a_plain_file ... ok
+test download::tests::names_are_cleaned_and_made_unique ... ok
+test download::tests::pinned_resolver_answers_only_the_validated_host ... ok
+test download::tests::opening_sources_txt_refuses_a_link_swapped_in_after_the_precheck ... ok
+test download::tests::sources_txt_refuses_a_symlink ... ok
+test download::tests::sources_txt_sanitizes_control_characters ... ok
+test download::tests::redirect_loops_stop_after_five_hops ... ok
+test download::tests::the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change ... ok
+test download::tests::opening_sources_txt_refuses_a_fifo_without_blocking ... ok
+test download::tests::url_guard_accepts_public_https_and_loopback_http ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.01s
+
+build.sh: rc=0 23:11:20 cmd=test -p editroom-mcp --lib download::tests -- --test-threads=4

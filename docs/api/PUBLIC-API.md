@@ -1474,6 +1474,7 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub(crate) fn capacity_frames(&self) -> usize
  pub(crate) fn clear_cap(&self)
  pub(crate) fn clear(&self)
+ pub(crate) fn forget_shown(&mut self)
  pub(crate) fn from_ffmpeg(rate: ffmpeg::Rational) -> Self
  pub(crate) fn from_strided_bgra_into(
  pub(crate) fn from_strided_bgra(
