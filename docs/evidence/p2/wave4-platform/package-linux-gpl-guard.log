@@ -1,0 +1,12 @@
+package-linux: building editroom-app release (jobs=4, target=/Volumes/DataExt/tmp/editroom-linux/vm/target)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1.12s
+package-linux: warning: /opt/ffmpeg-test/bin/ffmpeg is a GPL/nonfree build; ffmpeg/ffprobe NOT bundled
+package-linux: appdir /Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
+package-linux: tar    /Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz (72381143 bytes)
+package-linux: appimagetool not found; AppDir and tar.gz are ready.
+  To build the AppImage, get appimagetool for aarch64 from the AppImageKit releases
+  and run: ARCH=aarch64 appimagetool "/Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-aarch64.AppDir" "/Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-aarch64.AppImage"
+package-linux: verify: ldd editroom-app -> no missing libraries
+package-linux: verify: AppRun headless export exit 0 (log /Volumes/DataExt/tmp/editroom-linux/vm/target/dist/verify/export.log)
+package-linux: verify: exported video stream h264,320,180 (65197 bytes, ffprobe /usr/local/bin/ffprobe)
+package-linux: verify: packaged window opened and painted under Xvfb (X root grab YMAX=224)

@@ -19,7 +19,15 @@
 | `c1b35d7` | fix(scripts): `package-linux.sh` 的 Xvfb 窗口校验取 `import` 的退出码（之前取到被 kill 的 app 的 143）+ 打包证据 |
 | `357fe20` | fix(scripts): Linux E2E 把 `key cmd-...` 发成 `ctrl-...`；app 提前退出时 watcher 记录 `skipped` 不再抓黑屏 + e2e-p2 证据 |
 | `8be2c52` | docs: 本报告、`PLATFORM.md` 矩阵、Wayland 脚本 weston backend 名修正（`headless`）、e2e-wave3 证据 |
-| 末次提交 | docs: 本提交表补全（无代码改动） |
+| `38853de` | docs: 本提交表补全（无代码改动） |
+| `5bb4312` | merge: main `f694124` 合入（三个脚本冲突按「保留 main 先 cd 再 source、接回 Linux 块」解决；重生成 `PUBLIC-API.md`） |
+| `801f39b` | fix(scripts): Linux E2E 在抓图 BLANK / skipped / missed 或 plan 不齐时失败（评审 P1-1、P2-6）；`x11_mean_abs_diff` 修 `\|\| true`/尺寸不同 255.000（P2-5）；lib 加窗口 id 辅助 |
+| `276fbca` | fix(scripts): Linux smoke 按新窗口 id `import -window <id>` 抓应用窗口本身（评审 P2-4），头注「三次」（P2-5） |
+| `e5d96fc` | fix(scripts): 打包脚本 GPL 守卫 fail-closed、缺 ffprobe 告警、verify 用正确的 ffprobe（评审 P2-2、P2-3） |
+| `eaccdd4` | fix: `PATH` 只取绝对项（P2-1）、`taskkill` 走 `%SystemRoot%\System32\taskkill.exe`（P2-7） |
+| `085a647` | docs: 报告/PLATFORM 措辞（P2-1、P2-7） |
+| `faf8d16` | fix(scripts): `linux-colima.sh` 的 `FFMPEG_BIN` 改指 8.1.4 测试 CLI（见 §11） |
+| 末次提交 | docs: 本评审修改记录、§11 重跑结果与 §10 磁盘 |
 
 ## 1. Linux `scripts/smoke.sh` 转绿
 
@@ -322,18 +330,81 @@ COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1 \
   `GetProcessTimes` 同上（两函数 FFI）。
 - 未新增任何第三方依赖；`Cargo.lock` 未变。
 
+## 11. 独立评审（ACCEPT WITH CHANGES）后的修改与重跑（2026-12-20 00:12–01:00 CST）
+
+评审文件：`/Volumes/DataExt/tmp/review-wave4-platform4.md`（无 P0，1 条 P1 + P2）。按清单逐项修复并提交（见上表）。
+
+**合并 main**（`5bb4312`，main 到 `f694124`）：`scripts/smoke.sh`、`scripts/e2e-p2.sh`、`scripts/e2e-wave3.sh` 三处冲突，保留 main 的
+「先 `cd "$repo"` 再 source `lib/target-dir.sh`」顺序（smoke 的 `lib_dir` 改用 `$repo/scripts/lib`）并把本分支 Linux
+块接在后面；`crates/editroom-analysis/src/tags.rs`（main 改 `static_path_identity`）自动合并；`docs/api/PUBLIC-API.md`
+重新生成后 `--check` 通过（含 main 的 `MAX_WHISPER_TIMEOUT_SECS`/`static_path_identity` 与本分支的 `home_dir`）。
+
+**评审项处置**
+- **P1-1**（已修，`801f39b`）：新增 `x11_e2e_check_shots <plan> <watch_log>` —— `shots-watch.log` 任一行第 5 列不是
+  `nonblank`（BLANK / skipped / missed）或 `nonblank` 记录数 ≠ plan 行数即返回 1，并打印问题行；`e2e-p2.sh`、
+  `e2e-wave3.sh` 在 `cat` 之后调用并折进 `fail=1`（另打一行 `e2e-p2/wave3 FAIL: a Linux capture is blank, skipped or missed`）。
+  本地用 5 个夹具自测（good rc 0；blank/skip/missed/missing rc 1）。
+- **P2-6**（已修，同提交）：watcher 发现已越过（`ok_count > plan_idx`）时记 `…	missed	late by N step(s)`，不再把过期画面
+  当本步截图（该行也被上面的判定判红）。
+- **P2-4**（已修，`276fbca`）：smoke Linux 分支记录启动前已有的 `editroom-rs` 窗口 id，等一个**新**的、标题精确等于
+  `editroom-rs` 的窗口（`x11_window_ids` 按 `xwininfo` 的 `"editroom-rs":` 精确匹配），`import -window <id>` 只抓应用
+  窗口本身（不再是根窗口：壁纸/别的窗口不再造成误过，桌面动画不再造成误败；非合成桌面下被别的窗口完全遮住时
+  XGetImage 拿到的是遮挡后的像素——已在注释写明）。容器门禁里实测 `SMOKE OK: … window grab settled after 8s and is
+  non-blank (YMAX=235 YAVG=64.1074)`（1480×940 窗口，非 1600×1000 根）。
+- **P2-5**（已修）：`smoke.sh` 头注改「three grabs in a row」；`x11_mean_abs_diff` 的 `compare` 加 `|| true`（`compare`
+  只要图不同就退出 1，之前只靠调用处的 `||` 没炸）、尺寸不同打印 `255.000`（与驱动 `mean_abs_diff` 一致）、注释写明
+  ImageMagick MAE 含 alpha 而驱动只算 RGB（本路抓图是 24-bit RGB，无 alpha，口径一致）。
+- **P2-2**（已修，`e5d96fc`）：`package-linux.sh` 的 `configuration:` 行为空（ffmpeg 跑不起来/不是 ffmpeg）时拒绝捆绑并告警
+  （fail closed）；`package-windows.ps1` 用 `@(… | Select-String …) -join "`n"` 修 `$null.ToString()` 报错，空串同样拒绝；
+  两个脚本头注写明被捆的 FFmpeg 共享库/DLL 前缀未做许可校验。容器实测 GPL 前缀
+  （`FFMPEG_CLI_PREFIX=/opt/ffmpeg-test`）→ `warning: /opt/ffmpeg-test/bin/ffmpeg is a GPL/nonfree build; ffmpeg/ffprobe
+  NOT bundled`，`usr/bin/` 只剩 `editroom-app`（`package-linux-gpl-guard.log`）；换回 LGPL CLI 前缀后正常
+  （`package-linux-review.log`：rc 0，91 s，tar 74,607,580 B，verify 全绿，`ffprobe /usr/local/bin/ffprobe`）。
+- **P2-3**（已修，同提交）：`ffprobe` 缺失时告警（不再 `|| true` 静默）；verify 的 probe 依次用 fixture ffmpeg 同目录的
+  `ffprobe` → AppDir 的 `usr/bin/ffprobe` → PATH，都没有则明确失败而不是误报「没有视频流」。
+- **P2-1**（已修，`eaccdd4`）：`split_search_path` 丢弃相对项（`.`、`bin`、`..\bin`），绝对性按目标平台拼写判断
+  （`/…`、`C:\`/`C:/`、UNC；裸盘符 `C:ffmpeg` 算相对）——新单测 `relative_path_entries_are_dropped`；REPORT 措辞改为
+  「Unix 原有 4 个候选顺序不变，末尾新增 PATH 兜底（仅绝对项）」。
+- **P2-7**（已修，同提交）：`taskkill_program()` 用 `%SystemRoot%\System32\taskkill.exe`（存在时），否则退回裸名。
+- **P2-8**（已做）：合并后首次完整 8 门禁（run3，HEAD `5bb4312` 之前的工作树、main 已合入）**test 101**：7/8 绿，两个
+  **main 侧新测试**在容器里失败（不属本路文件；日志 `linux-colima-run3-console.log`、`linux-colima-run3-test.log`）：
+  1. `editroom-media video::tests::a_mid_stream_colour_change_rebuilds_the_scaler`：`frame 0: mean RGB (255.0, 24.0, 0.0)`。
+     根因是**门禁环境**（本路 `linux-colima.sh` 的 `FFMPEG_BIN=/usr/bin/ffmpeg` = Ubuntu apt FFmpeg 6.1.1）：6.1.1 的
+     `-colorspace bt709` 只写标签、不改 RGB→YUV 转换矩阵（实测产出 fixture 的 `color_primaries=unknown`），解码出绿色 24；
+     容器里的测试 CLI `/usr/local/bin/ffmpeg`（8.1.4，`locate_ffmpeg()` 找到的同一个）建的 fixture 该测试通过（单独复跑
+     1 passed）。已改 `linux-colima.sh` 的 `FFMPEG_BIN=/usr/local/bin/ffmpeg`（`faf8d16`），并保留 apt CLI 的说明。
+  2. `editroom-analysis tests/tagger_provider.rs::command_tagger_failure_and_timeout_are_reported`：
+     `Io("spawn …/slow-tagger: Text file busy (os error 26)")` —— virtiofs 上「写完脚本立刻 exec」的 ETXTBSY 偶发；
+     单独复跑 3 次全过，test 单独重跑一轮全 workspace **1034 passed / 0 failed**。main 侧夹具的健壮性问题（非本路文件），
+     **建议** A 路在 `shell_script` 后用重试/先 open+close 或把假 CLI 写成已存在文件；本路未改。
+- **最终 HEAD 的 8 门禁重跑（run4，HEAD `faf8d16`）**：**全 0**（`linux-colima.log`、`linux-colima-run4-console.log`、
+  `linux-colima-run4-test.log`，整轮 1m19.5s）：
+  fetch 1s / fmt 1s / build 0s / test 66s（**1034 passed, 0 failed**）/ clippy 1s / clippy-evidence 0s / gen-media 0s /
+  smoke 9s（`SMOKE OK: window appeared after 0s, window grab settled after 8s and is non-blank (YMAX=235 YAVG=64.1074)`）；
+  裁决 `all 8 gates present exactly once and exit 0`。run3 的 test 编译（合并 main 后 570s）与 build（380s）已在 run3 完成，
+  run4 是缓存后的复跑。
+- **e2e-p2 重跑（最终 HEAD，带新的抓图判定）**：rc 0，217 s，`e2e-p2 OK: 89 script steps, export 1660346 bytes,
+  8 screenshots`，9 次根抓图全 `235 nonblank`（`x11_e2e_check_shots` 实测通过），`compare-shot 03_before_grade: mean abs
+  diff 1.780 (min 0.2)`（证据 `e2e-p2/e2e.log`、`e2e-p2/shots-watch.log`、`e2e-p2/console-final-head.log`）。
+- **宿主机自检（合并 + 评审修改后）**：`cargo test -p editroom-export -p editroom-analysis -p editroom-mcp -p editroom-magic
+  -p editroom-app -j 2` → **425 passed / 0 failed**（含新测 `relative_path_entries_are_dropped`）；`cargo clippy` 同五 crate
+  `--all-targets -- -D warnings` rc 0；`cargo fmt --all -- --check` rc 0；`scripts/api-snapshot.sh --check` ok；
+  `dup-ledger.py --check` ok；7 个脚本 `shellcheck -S warning` rc 0；`linux-colima.sh --selftest` 全 PASS；
+  macOS `CARGO_JOBS=2 scripts/smoke.sh` rc 0（`SMOKE OK: window rendered a non-blank frame`）；`cargo check --target
+  x86_64-pc-windows-gnu`（project/audio/settings + 临时交叉检查 workspace，含改后的 `tags.rs`/`ffmpeg.rs`）rc 0。
+
 ## 10. 磁盘与清理（2026-12-20 00:12 CST）
 
 - `COLIMA_HOME=/Volumes/DataExt/tmp/colima colima stop` → `The instance colima has shut down`（VM 数据保留外盘，
   下次 `colima start` 复用容器 `editroom-linux` 里的 `/opt/ffmpeg`、`/opt/ffmpeg-test`、`/opt/ffmpeg-cli` 与 cargo 缓存）。
   确认没有遗留的 `editroom-app`/`Xvfb`/`cage`/`weston` 进程或运行中的容器（`docker ps` 停止前只有 `editroom-linux`；
   结束后仍看到的 `limactl hostagent`（siptest）与 `colima daemon` 不是本路的，`cargo check -p editroom-app` 是别路成员的）。
-- 外盘占用：`/Volumes/DataExt/tmp/colima` **10G**；`/Volumes/DataExt/tmp/editroom-linux` **26G**
-  （`vm/target/debug` 22G、`vm/target/release` 3.0G、`vm/target/dist` 407M = AppDir 327M + tar 71M + verify）；
-  `/Volumes/DataExt/tmp/cargo-targets/platform4-3ca8f24b`（本 worktree 宿主 target）**6.0G**；
-  临时交叉检查 workspace `/Volumes/DataExt/tmp/wave4-wincheck`（源码 68K + target，可删；保留以便复现）。
-- `df -h`（结束时）：内盘 `/` **29Gi 可用**（开始时 27Gi；本任务未往内盘写构建产物）；外盘 `/Volumes/DataExt`
-  **473Gi 可用**。
+- 外盘占用（评审修改后再次 `colima stop`，2026-12-20 00:57 CST）：`/Volumes/DataExt/tmp/colima` **10G**；
+  `/Volumes/DataExt/tmp/editroom-linux` **26G**（`vm/target/debug` 22G、`vm/target/release` 3.0G、`dist` 407M = AppDir +
+  tar 75M + verify）；`/Volumes/DataExt/tmp/cargo-targets/platform4-3ca8f24b` **7.9G**；临时交叉检查 workspace
+  `/Volumes/DataExt/tmp/wave4-wincheck`（源码 68K + target，可删；保留以便复现）。
+- `df -h`（结束时）：内盘 `/` **30Gi 可用**（开始时 27Gi；本任务未往内盘写构建产物）；外盘 `/Volumes/DataExt`
+  **457Gi 可用**；`colima stop` 后无 `editroom-app`/Xvfb/cage/weston 进程，容器只有停止前的 `editroom-linux`。
 - 入库证据：`docs/evidence/p2/wave4-platform/`（`REPORT.md`、`FULL-PARITY-NOTES.md`、`linux-colima*.log`、
   `package-linux.log`、`package-inspect.log`、`linux-package-window.jpg`、`linux-wayland-capture.log`、
   `linux-wayland-demo.png`、`e2e-p2/`、`e2e-wave3/`、`mcp-case-test-ext4.log`）。

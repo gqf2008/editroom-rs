@@ -161,9 +161,11 @@ sudo apt-get install -y \
   无 `DISPLAY` 时自己 `exec xvfb-run`。容器内 `SMOKE OK: window appeared after 1s, root grab settled after 8s and
   is non-blank (YMAX=235 YAVG=60.0876)`。macOS 路径未变。
 - **colima 完整 8 门禁全 0**（`COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1
-  LOG_FILE=docs/evidence/p2/wave4-platform/linux-colima.log scripts/linux-colima.sh`，HEAD `38a3a87`）：
-  fetch/fmt/build/test/clippy/clippy-evidence/gen-media/smoke 退出码全 0，**1009 passed / 0 failed**，裁决
-  `all 8 gates present exactly once and exit 0`。run1 的唯一红灯 `paths_equal_is_case_sensitive_on_linux` 是 virtiofs
+  LOG_FILE=docs/evidence/p2/wave4-platform/linux-colima.log scripts/linux-colima.sh`）：HEAD `38a3a87` 时
+  **1009 passed / 0 failed**；合入 main `f694124` + 评审修改后最终 HEAD `faf8d16` 重跑（run4，1m19.5s）
+  **1034 passed / 0 failed**，8 条 `exit=0`，裁决 `all 8 gates present exactly once and exit 0`。门禁的
+  `FFMPEG_BIN` 改指测试用 FFmpeg 8.1.4 CLI（`/usr/local/bin/ffmpeg`；apt 6.1.1 的 `-colorspace bt709` 只写标签，
+  会让 mid-stream 色彩切换测试的 fixture 解码出偏色）。run1 的唯一红灯 `paths_equal_is_case_sensitive_on_linux` 是 virtiofs
   大小写折叠卷属性（该卷上两个拼写同 inode），测试改为探测卷属性后打印原因跳过（大小写敏感卷断言不变；容器 ext4
   `/tmp` 上该测试 1 passed）。
 - **打包**：`scripts/package-linux.sh` 补了 LGPL ffmpeg/ffprobe CLI 捆绑（来自链接的 FFmpeg 前缀或

@@ -1,0 +1,25 @@
+package-linux: building editroom-app release (jobs=4, target=/Volumes/DataExt/tmp/editroom-linux/vm/target)
+   Compiling yeslogic-fontconfig-sys v6.0.2
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-media)
+   Compiling zed-font-kit v0.3.0
+   Compiling gpui_renderer_wgpu v0.3.0
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-export)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-analysis)
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-render)
+   Compiling gpui_platform_linux v0.3.0
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-editor)
+   Compiling gpui_platform v0.3.0
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-magic)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/tmp/editroom-linux/vm/src/crates/editroom-app)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 13s
+package-linux: bundled ffmpeg CLI from /opt/ffmpeg-cli/bin (LGPL)
+package-linux: appdir /Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-aarch64.AppDir
+package-linux: tar    /Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-linux-aarch64.tar.gz (74607580 bytes)
+package-linux: appimagetool not found; AppDir and tar.gz are ready.
+  To build the AppImage, get appimagetool for aarch64 from the AppImageKit releases
+  and run: ARCH=aarch64 appimagetool "/Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-aarch64.AppDir" "/Volumes/DataExt/tmp/editroom-linux/vm/target/dist/Editroom-0.1.0-aarch64.AppImage"
+package-linux: verify: ldd editroom-app -> no missing libraries
+package-linux: verify: ldd ffmpeg -> no missing libraries
+package-linux: verify: AppRun headless export exit 0 (log /Volumes/DataExt/tmp/editroom-linux/vm/target/dist/verify/export.log)
+package-linux: verify: exported video stream h264,320,180 (65197 bytes, ffprobe /usr/local/bin/ffprobe)
+package-linux: verify: packaged window opened and painted under Xvfb (X root grab YMAX=224)

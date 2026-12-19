@@ -1,12 +1,12 @@
-# P2 UI E2E — 2026-12-19 15:59:26 +0000
+# P2 UI E2E — 2026-12-19 16:50:07 +0000
 cwd: /Volumes/DataExt/tmp/editroom-linux/vm/src
 git HEAD: unknown
 uncommitted files: 0
-E2E_OUT_DIR: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2
+E2E_OUT_DIR: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2
 app: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/editroom-app
 script: /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/e2e.txt
 settings file (isolated): /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/settings.json
-shots: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots
+shots: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots
 lock state: unknown
 
 ## script
@@ -109,7 +109,7 @@ exit=0
 --- stderr ---
 libEGL warning: DRI3 error: Could not get DRI3 device
 libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
-editroom-app: script /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/e2e-linux.txt: 89 step(s), captures -> /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots
+editroom-app: script /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/e2e-linux.txt: 89 step(s), captures -> /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots
 editroom-app: script [00] ok: "save"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "search"
@@ -313,9 +313,9 @@ assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
 
 
 ## compare-shot (Linux: shell comparison of the X root grabs)
-compare-shot 03_before_grade: mean abs diff 1.776 (min 0.2)
+compare-shot 03_before_grade: mean abs diff 1.780 (min 0.2)
 ## exported file
--rw-r--r-- 1 builder builder 1660346 Dec 19 16:01 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_vertical.mp4
+-rw-r--r-- 1 builder builder 1660346 Dec 19 16:51 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_vertical.mp4
 index=0
 codec_name=h264
 codec_type=video
@@ -332,7 +332,7 @@ size=1660346
 measured integrated loudness: -14.0 LUFS (target -14)
 
 ## range export (in=1s out=3s)
--rw-r--r-- 1 builder builder 1030605 Dec 19 16:04 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
+-rw-r--r-- 1 builder builder 1030605 Dec 19 16:53 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
 index=0
 codec_name=h264
 codec_type=video
@@ -346,12 +346,12 @@ size=1030605
 range export: duration=2.000000 dims=1080,1920 audio=aac
 
 ## screenshots
--rw-r--r-- 1 builder builder 161556 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/01_initial.png
--rw-r--r-- 1 builder builder 174944 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/02_after_trim.png
--rw-r--r-- 1 builder builder 168441 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/03_before_grade.png
--rw-r--r-- 1 builder builder 159118 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/04_after_grade.png
--rw-r--r-- 1 builder builder 164729 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/05_transition_text.png
--rw-r--r-- 1 builder builder 192161 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/06_magic_preview.png
--rw-r--r-- 1 builder builder 173119 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/07_export_sheet.png
--rw-r--r-- 1 builder builder 173852 Dec 19 16:01 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/08_final.png
+-rw-r--r-- 1 builder builder 161556 Dec 19 16:50 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/01_initial.png
+-rw-r--r-- 1 builder builder 175027 Dec 19 16:50 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/02_after_trim.png
+-rw-r--r-- 1 builder builder 168084 Dec 19 16:50 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/03_before_grade.png
+-rw-r--r-- 1 builder builder 159118 Dec 19 16:50 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/04_after_grade.png
+-rw-r--r-- 1 builder builder 164729 Dec 19 16:50 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/05_transition_text.png
+-rw-r--r-- 1 builder builder 192161 Dec 19 16:50 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/06_magic_preview.png
+-rw-r--r-- 1 builder builder 173119 Dec 19 16:50 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/07_export_sheet.png
+-rw-r--r-- 1 builder builder 173852 Dec 19 16:51 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2-r2/shots/08_final.png
 shot_count=8
