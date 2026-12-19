@@ -40,19 +40,26 @@
 #      built here if missing);
 #   3. make sure LGPL-only FFmpeg 8.1.4 is installed in the container at
 #      /opt/ffmpeg (shared libs, --disable-gpl --disable-nonfree --disable-version3,
-#      tarball SHA-256 checked); the product links only these. Ubuntu's apt
-#      `ffmpeg` CLI (GPL, libx264/x265) is used only to GENERATE test media
-#      (AGENTS.md §11), never linked; a second, TEST-ONLY CLI is built into
-#      /opt/ffmpeg-test and symlinked as /usr/local/bin/ffmpeg (+ffprobe), which
-#      locate_ffmpeg() finds before /usr/bin: it has libopenh264 (BSD — the
-#      export planner's non-Apple encoder), plus libx264/libx265 for fixture
-#      generation only (the planner refuses GPL encoders). /opt/ffmpeg stays
-#      LGPL-only;
+#      tarball SHA-256 checked); the product links only these. A second,
+#      TEST-ONLY CLI is built into /opt/ffmpeg-test and symlinked as
+#      /usr/local/bin/ffmpeg (+ffprobe), which locate_ffmpeg() finds before
+#      /usr/bin: it has libopenh264 (BSD — the export planner's non-Apple
+#      encoder), plus libx264/libx265 for fixture generation only (the planner
+#      refuses GPL encoders). /opt/ffmpeg stays LGPL-only; Ubuntu's apt
+#      `ffmpeg` CLI (GPL, 6.1.1) is still installed but is no longer the
+#      fixture builder — the gates export FFMPEG_BIN=/usr/local/bin/ffmpeg
+#      (FFmpeg 8.1.4): FFmpeg 6.1.1 does not apply `-colorspace bt709` to the
+#      RGB→YUV conversion, so a fixture produced by it is bt601 inside a
+#      bt709 tag and editroom-media's mid-stream colour-change test reads
+#      green 24 for red (observed 2026-12-20; with 8.1.4 it passes);
 #   4. rsync this worktree to $LINUX_DIR/vm/src (no .git / target / .media);
 #   5. run, inside the container, each gate with its own log and exit code:
 #      cargo fetch / fmt --check / build / test --no-fail-fast / clippy /
 #      clippy (editroom-app --features evidence) / gen-test-media.sh --demo /
-#      xvfb-run -a scripts/smoke.sh;
+#      xvfb-run -a scripts/smoke.sh (on Linux the smoke takes its frame from
+#      the X server — scripts/lib/x11-capture.sh — because gpui 0.3.0 cannot
+#      read one back there; it needs imagemagick + x11-utils, installed on
+#      demand in step 3d);
 #   6. print a summary (tool versions, FFmpeg configure line, per-gate exit code and
 #      seconds, failure excerpts, test result lines) and write it to LOG_FILE;
 #   7. independently verify the result: the expected gate list below must each
@@ -387,10 +394,24 @@ fi
 if ! docker exec "$container" python3 -c 'import PIL' > /dev/null 2>&1; then
   say "linux-colima: installing python3-pil in $container"
   docker exec -u root "$container" sh -c \
-    "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pil > '$LINUX_DIR/logs/apt-pil.log' 2>&1"
+    "apt-get update > '$LINUX_DIR/logs/apt-pil.log' 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pil >> '$LINUX_DIR/logs/apt-pil.log' 2>&1"
   status=$?
   if [ "$status" -ne 0 ]; then
     say "linux-colima: apt-get install python3-pil failed (exit $status; see $LINUX_DIR/logs/apt-pil.log)"
+    exit "$status"
+  fi
+fi
+
+# 3d. Capture tools for the Linux smoke path (scripts/lib/x11-capture.sh:
+#     ImageMagick `import` for the root-window grab, `xwininfo` to wait for
+#     the window; an ffmpeg CLI for the blankness measure is already there).
+if ! docker exec "$container" sh -c 'command -v import > /dev/null && command -v xwininfo > /dev/null' 2> /dev/null; then
+  say "linux-colima: installing imagemagick + x11-utils in $container"
+  docker exec -u root "$container" sh -c \
+    "apt-get update > '$LINUX_DIR/logs/apt-capture-tools.log' 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends imagemagick x11-utils >> '$LINUX_DIR/logs/apt-capture-tools.log' 2>&1"
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    say "linux-colima: apt-get install of imagemagick/x11-utils failed (exit $status; see $LINUX_DIR/logs/apt-capture-tools.log)"
     exit "$status"
   fi
 fi
@@ -409,14 +430,14 @@ if [ "${SKIP_SYNC:-0}" != "1" ]; then
 fi
 
 # 5. Gates inside the container. Each command writes its own log; the exit code
-#    is the command's own (no pipes). /usr/bin/ffmpeg is the apt GPL CLI, used
-#    only to generate test media; the binaries link /opt/ffmpeg/lib (pkg-config
-#    and ld.so.conf point there).
+#    is the command's own (no pipes). FFMPEG_BIN is the TEST-ONLY FFmpeg 8.1.4
+#    CLI (fixture generation only; GPL codecs allowed in test data); the
+#    binaries link /opt/ffmpeg/lib (pkg-config and ld.so.conf point there).
 docker exec -i \
   -e CARGO_TARGET_DIR="$LINUX_DIR/vm/target" \
   -e CARGO_BUILD_JOBS="$jobs" \
   -e PKG_CONFIG_PATH=/opt/ffmpeg/lib/pkgconfig \
-  -e FFMPEG_BIN=/usr/bin/ffmpeg \
+  -e FFMPEG_BIN=/usr/local/bin/ffmpeg \
   -e CARGO_JOBS="$jobs" \
   -e HOME=/home/builder \
   -e PATH="/home/builder/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
@@ -501,6 +522,8 @@ if [ -f "$logs/test.log" ]; then
   grep -E '^test result:' "$logs/test.log" | head -40
   echo "totals: $(grep -E '^test result:' "$logs/test.log" | awk '{p+=$4; f+=$6} END {print p " passed, " f " failed"}')"
 fi
+echo "--- smoke verdict ---"
+grep -E '^SMOKE ' "$logs/smoke.log" 2>/dev/null | tail -1
 echo
 echo "=== end ==="
 REMOTE

@@ -1,0 +1,69 @@
+=== Linux Wayland window capture — 2026-12-20T00:10:54+0800 ===
+HEAD: 357fe2019104205aff809040a655d6be81a53407
+command: COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-wayland-capture.sh /Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform4/docs/evidence/p2/wave4-platform
+note: headless compositors in the container; gpui 0.3.0 picks Wayland when WAYLAND_DISPLAY is set (DISPLAY unset).
+
+=== cage (wlroots headless) + grim ===
+cage_rc=143
+--- cage log ---
+Failed to initialize glamor, falling back to sw
+The XKEYBOARD keymap compiler (xkbcomp) reports:
+> Warning:          Could not resolve keysym XF86CameraAccessEnable
+> Warning:          Could not resolve keysym XF86CameraAccessDisable
+> Warning:          Could not resolve keysym XF86CameraAccessToggle
+> Warning:          Could not resolve keysym XF86NextElement
+> Warning:          Could not resolve keysym XF86PreviousElement
+> Warning:          Could not resolve keysym XF86AutopilotEngageToggle
+> Warning:          Could not resolve keysym XF86MarkWaypoint
+> Warning:          Could not resolve keysym XF86Sos
+> Warning:          Could not resolve keysym XF86NavChart
+> Warning:          Could not resolve keysym XF86FishingChart
+> Warning:          Could not resolve keysym XF86SingleRangeRadar
+> Warning:          Could not resolve keysym XF86DualRangeRadar
+> Warning:          Could not resolve keysym XF86RadarOverlay
+> Warning:          Could not resolve keysym XF86TraditionalSonar
+> Warning:          Could not resolve keysym XF86ClearvuSonar
+> Warning:          Could not resolve keysym XF86SidevuSonar
+> Warning:          Could not resolve keysym XF86NavInfo
+Errors from xkbcomp are not fatal to the X server
+--- app log under cage (tail) ---
+
+MESA: error: ZINK: failed to choose pdev
+libEGL warning: egl: failed to create dri2 screen
+[swscaler @ 0xefb0f8259180] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0xefb0f8273dc0] No accelerated colorspace conversion found from yuv420p to bgra.
+--- screenshot ---
+-rw-r--r-- 1 builder builder 125646 Dec 19 16:10 /Volumes/DataExt/tmp/editroom-linux/logs/wayland-shot.png
+b8615c544959afe2547971864fcb1636  /Volumes/DataExt/tmp/editroom-linux/logs/wayland-shot.png
+--- signalstats ---
+lavfi.signalstats.YMIN=16
+lavfi.signalstats.YAVG=60.9049
+lavfi.signalstats.YMAX=235
+lavfi.signalstats.SATAVG=20.0017
+=== weston --backend=headless ===
+weston_app_alive_after_12s=0
+--- weston log (tail) ---
+could not load cursor 'dnd-move'
+could not load cursor 'dnd-copy'
+could not load cursor 'dnd-none'
+[16:10:54.790] caught signal 15
+[16:10:54.791] no-op renderer SHM seed: 14
+--- wayland protocol trace (app) ---
+xdg_toplevel                       0
+0
+wl_surface@[0-9]*\.commit          0
+0
+wl_buffer@[0-9]*                   0
+0
+xdg_wm_base                        2
+--- app log tail under weston (non-protocol lines) ---
+thread 'main' (62946) panicked at /home/builder/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gpui_platform_linux-0.3.0/src/linux/platform.rs:380:45:
+Wayland compositor does not provide wl_seat
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+[swscaler @ 0xf982a4257110] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0xf982a427d7a0] No accelerated colorspace conversion found from yuv420p to bgra.
+
+--- summary ---
+cage_rc=143 screenshot=yes (60.9049 / YMAX=235)
+weston trace: xdg_toplevel=0 wl_surface.commit=0 wl_buffer=0
+verdict: SCREENSHOT-NON-BLANK

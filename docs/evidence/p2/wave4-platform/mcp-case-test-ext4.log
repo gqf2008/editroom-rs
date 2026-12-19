@@ -1,0 +1,20 @@
+binary: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/build/editroom-mcp/066e24c3df1d51f8/out/editroom_mcp-066e24c3df1d51f8.d
+bash: line 6: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/build/editroom-mcp/066e24c3df1d51f8/out/editroom_mcp-066e24c3df1d51f8.d: Permission denied
+editroom-mcp-tests
+overlay        overlay  40971488 5120176  33737880  14% /
+binary: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/build/editroom-mcp/27c66eb767617e5f/out/editroom_mcp-27c66eb767617e5f
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+found: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/build/editroom-mcp/498dabaf893755bf/out/editroom_mcp-498dabaf893755bf
+found: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/build/editroom-mcp/935f183f58326cc2/out/editroom_mcp-935f183f58326cc2
+BIN=/Volumes/DataExt/tmp/editroom-linux/vm/target/debug/build/editroom-mcp/935f183f58326cc2/out/editroom_mcp-935f183f58326cc2
+
+running 1 test
+test util::tests::paths_equal_is_case_sensitive_on_linux ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 0.01s
+
+scratch created on /tmp: editroom-mcp-tests 

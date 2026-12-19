@@ -1,0 +1,52 @@
+=== dist:
+-rw-r--r-- 1 builder builder 74565945 Dec 19 15:55 Editroom-0.1.0-linux-aarch64.tar.gz
+a50eeb0a57ec994cf530b7ff5f7e1dfb78c1ce79b2779748cfda3fe0e1d24d75  Editroom-0.1.0-linux-aarch64.tar.gz
+=== AppDir:
+327M	Editroom-0.1.0-aarch64.AppDir
+Editroom-0.1.0-aarch64.AppDir
+Editroom-0.1.0-aarch64.AppDir/AppRun
+Editroom-0.1.0-aarch64.AppDir/usr
+Editroom-0.1.0-aarch64.AppDir/usr/bin
+Editroom-0.1.0-aarch64.AppDir/usr/bin/ffmpeg
+Editroom-0.1.0-aarch64.AppDir/usr/bin/ffprobe
+Editroom-0.1.0-aarch64.AppDir/usr/bin/editroom-app
+Editroom-0.1.0-aarch64.AppDir/usr/lib
+Editroom-0.1.0-aarch64.AppDir/usr/lib/libavfilter.so.11
+Editroom-0.1.0-aarch64.AppDir/usr/lib/libavformat.so.62
+Editroom-0.1.0-aarch64.AppDir/usr/lib/libswscale.so.9
+Editroom-0.1.0-aarch64.AppDir/usr/lib/libavcodec.so.62
+Editroom-0.1.0-aarch64.AppDir/usr/lib/libavdevice.so.62
+Editroom-0.1.0-aarch64.AppDir/usr/lib/libswresample.so.6
+Editroom-0.1.0-aarch64.AppDir/usr/lib/libavutil.so.60
+Editroom-0.1.0-aarch64.AppDir/editroom-app.png
+Editroom-0.1.0-aarch64.AppDir/editroom-app.desktop
+=== usr/lib:
+ 
+14951496 libavcodec.so.62
+134568 libavdevice.so.62
+4527384 libavfilter.so.11
+2890088 libavformat.so.62
+854736 libavutil.so.60
+133424 libswresample.so.6
+1247856 libswscale.so.9
+=== usr/bin:
+total 309992
+-rwxr-xr-x 1 builder builder 303082656 Dec 19 15:55 editroom-app
+-rwxr-xr-x 1 builder builder    461032 Dec 19 15:55 ffmpeg
+-rwxr-xr-x 1 builder builder    264400 Dec 19 15:55 ffprobe
+=== gpl libs in AppDir usr/lib:
+0
+=== CLI ldd (non-system):
+=== app ldd external:
+=== verify dir:
+total 288
+-rw-r--r-- 1 builder builder 146917 Dec 19 15:55 app-window.png
+-rw-r--r-- 1 builder builder  65197 Dec 19 15:55 clip.mp4
+-rw-r--r-- 1 builder builder    170 Dec 19 15:55 export.log
+-rw-r--r-- 1 builder builder    134 Dec 19 15:55 gui.log
+-rw-r--r-- 1 builder builder   2375 Dec 19 15:55 ldd-editroom-app.txt
+-rw-r--r-- 1 builder builder   2085 Dec 19 15:55 ldd-ffmpeg.txt
+-rw-r--r-- 1 builder builder  65197 Dec 19 15:55 out.mp4
+libopenh264 encode rc=0
+-rw-r--r-- 1 builder builder 126631 Dec 19 15:58 verify/openh264.mp4
+h264,320,180

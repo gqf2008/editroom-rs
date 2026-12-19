@@ -991,7 +991,11 @@ pub(crate) fn run_command(
 /// The child runs in its own process group on Unix; a timeout kills the whole
 /// group (`kill -KILL -- -<pid>` — the `--` is load-bearing, see
 /// [`kill_process_group_args`]), so a shell wrapper that did not `exec` its
-/// real program cannot leave grandchildren running. The stdout/stderr reader
+/// real program cannot leave grandchildren running. On Windows the child is
+/// created in a new process group (`CREATE_NEW_PROCESS_GROUP`) and the timeout
+/// ends its tree with `taskkill /PID <pid> /T /F` (see
+/// [`kill_process_tree_args`]; a window between the parent exiting and an
+/// orphaned grandchild is documented there). The stdout/stderr reader
 /// threads only hold the pipes until EOF: after the child exits we wait at
 /// most [`READER_GRACE`] for their data and drop (never join) handles that
 /// are still blocked on an inherited pipe. Each stream keeps at most
@@ -1012,6 +1016,15 @@ pub(crate) fn run_command_status(
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NEW_PROCESS_GROUP (winbase.h): keeps a console Ctrl+C from
+        // reaching the child. std does not name the constant and the `windows`
+        // crate is not a dependency of this crate.
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
     }
     let mut child = command
         .spawn()
@@ -1145,9 +1158,55 @@ fn kill_process_group(pid: u32) {
         .status();
 }
 
+/// The argv that ends a child's process tree on Windows: `taskkill /PID <pid>
+/// /T /F` (`/T` also ends every child of `<pid>`; `/F` forces it). The
+/// program run is `taskkill_program()` (`%SystemRoot%\System32\taskkill.exe`
+/// when present); `argv[1..]` are its arguments.
+///
+/// Windows has no POSIX process groups, so this is not the same guarantee
+/// as Unix `kill -KILL -- -<pgid>` (see [`kill_process_group_args`]): the
+/// tree is walked through the parent–child relation at the moment of the
+/// call, so a grandchild whose parent already exited (orphaned) is not
+/// reached. The child is spawned with `CREATE_NEW_PROCESS_GROUP` so a
+/// Ctrl+C in our console does not reach it either.
+#[cfg(not(unix))]
+fn kill_process_tree_args(pid: u32) -> [String; 5] {
+    [
+        "taskkill".to_owned(),
+        "/PID".to_owned(),
+        pid.to_string(),
+        "/T".to_owned(),
+        "/F".to_owned(),
+    ]
+}
+
+/// The `taskkill.exe` to run: `%SystemRoot%\System32\taskkill.exe` when
+/// that file exists, else the bare name. CreateProcess searches the current
+/// directory before System32, and the current directory can be any project
+/// folder the user opened.
+#[cfg(not(unix))]
+fn taskkill_program() -> std::path::PathBuf {
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let candidate = std::path::PathBuf::from(root)
+            .join("System32")
+            .join("taskkill.exe");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    std::path::PathBuf::from("taskkill")
+}
+
+/// Kills the whole process tree a child spawned (Windows: `taskkill /T /F`).
 #[cfg(not(unix))]
 fn kill_process_group(pid: u32) {
-    let _ = pid;
+    let argv = kill_process_tree_args(pid);
+    let _ = Command::new(taskkill_program())
+        .args(&argv[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Reads a pipe until EOF, keeping at most the last `cap` bytes.
@@ -1718,6 +1777,21 @@ mod tests {
                 "-KILL".to_owned(),
                 "--".to_owned(),
                 "-4242".to_owned()
+            ]
+        );
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn kill_process_tree_argv_forces_the_whole_tree() {
+        assert_eq!(
+            kill_process_tree_args(4242),
+            [
+                "taskkill".to_owned(),
+                "/PID".to_owned(),
+                "4242".to_owned(),
+                "/T".to_owned(),
+                "/F".to_owned()
             ]
         );
     }

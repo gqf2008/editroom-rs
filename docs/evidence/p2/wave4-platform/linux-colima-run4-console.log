@@ -1,0 +1,83 @@
+----- remote output -----
+=== editroom-rs Linux verification (colima container) ===
+time:      2026-12-19T16:49:57+00:00
+host:      Linux container on a colima VM (kernel Linux 6.8.0-100-generic aarch64); macOS host outside
+os:        Ubuntu 24.04.5 LTS
+cpus:      4
+disk:      460G free on /Volumes/DataExt/tmp/editroom-linux
+rustc:     rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo:     cargo 1.100.0 (3acc79c0c 2026-11-05)
+target:    /Volumes/DataExt/tmp/editroom-linux/vm/target
+jobs:      clippy/smoke -j 4; build/test -j 1 (6 GiB VM: parallel links OOM)
+
+--- ffmpeg ---
+linked libs (pkg-config): /opt/ffmpeg/lib/pkgconfig
+pkg-config libavcodec: 62.28.104
+pkg-config libavformat: 62.12.104
+pkg-config libavutil: 60.26.104
+pkg-config libswscale: 9.5.104
+pkg-config libswresample: 6.3.104
+configure: --prefix=/opt/ffmpeg --disable-gpl --disable-nonfree --disable-version3 --disable-static --enable-shared --disable-doc --disable-htmlpages --disable-manpages --disable-podpages --disable-txtpages --enable-ffmpeg --enable-ffprobe --extra-ldf
+gpl libs linked into /opt/ffmpeg: 0 (expect 0)
+
+--- gates ---
+cargo-fetch      exit=0       1s  cargo fetch
+fmt              exit=0       1s  cargo fmt --all -- --check
+build            exit=0       0s  cargo build --workspace -j 1
+test             exit=0      66s  cargo test --workspace --no-fail-fast -j 1
+clippy           exit=0       1s  cargo clippy --workspace --all-targets -j 4 -- -D warnings
+clippy-evidence  exit=0       0s  cargo clippy -p editroom-app --features evidence --all-targets -j 4 -- -D warnings
+gen-media        exit=0       0s  scripts/gen-test-media.sh --demo
+smoke            exit=0       9s  xvfb-run -a scripts/smoke.sh
+
+--- failure excerpts ---
+--- test result lines ---
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.75s
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.59s
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.16s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.52s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+test result: ok. 84 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.49s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.52s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.47s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.43s
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.89s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.57s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+totals: 1034 passed, 0 failed
+--- smoke verdict ---
+SMOKE OK: window appeared after 0s, window grab settled after 8s and is non-blank (YMAX=235 YAVG=64.1074) -> /Volumes/DataExt/tmp/editroom-linux/vm/target/evidence/editroom-app-window.png
+
+=== end ===
+-------------------------
+linux-colima: summary written to docs/evidence/p2/wave4-platform/linux-colima.log
+linux-colima: all 8 gates present exactly once and exit 0
+COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1 LOG_FILE=   0.56s user 0.59s system 1% cpu 1:19.51 total

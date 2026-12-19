@@ -26,21 +26,26 @@ pub(crate) fn uuid_string(id: uuid::Uuid) -> String {
     id.to_string().to_uppercase()
 }
 
-/// Expands a leading `~/` (or a bare `~`) against `$HOME`; anything else is
-/// returned unchanged. Like the original's `expandingTildeInPath`.
+/// Expands a leading `~/` (or a bare `~`) against the user's home directory
+/// (`$HOME` on Unix, `%USERPROFILE%` on Windows — [`editroom_magic::history::home_dir`]);
+/// anything else is returned unchanged. Like the original's
+/// `expandingTildeInPath`.
 pub(crate) fn expand_tilde(raw: &str) -> PathBuf {
+    expand_tilde_with(raw, editroom_magic::history::home_dir().as_deref())
+}
+
+/// Pure core of [`expand_tilde`] (the home directory is a parameter so the
+/// expansion is testable without the environment).
+fn expand_tilde_with(raw: &str, home: Option<&Path>) -> PathBuf {
     let trimmed = raw.trim();
-    if trimmed == "~"
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return PathBuf::from(home);
+    match home {
+        Some(home) if trimmed == "~" => home.to_path_buf(),
+        Some(home) => match trimmed.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => PathBuf::from(trimmed),
+        },
+        None => PathBuf::from(trimmed),
     }
-    if let Some(rest) = trimmed.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return PathBuf::from(home).join(rest);
-    }
-    PathBuf::from(trimmed)
 }
 
 /// Absolute path for a user-supplied path, keeping the error message readable.
@@ -107,6 +112,39 @@ mod tests {
     }
 
     #[test]
+    fn tilde_expands_against_the_platform_home_only() {
+        let home = Path::new("/home/u");
+        assert_eq!(expand_tilde_with("~", Some(home)), PathBuf::from("/home/u"));
+        assert_eq!(
+            expand_tilde_with("~/Movies/out.mp4", Some(home)),
+            PathBuf::from("/home/u/Movies/out.mp4")
+        );
+        assert_eq!(
+            expand_tilde_with("  ~/a b/c.mp4 ", Some(home)),
+            PathBuf::from("/home/u/a b/c.mp4"),
+            "surrounding whitespace is trimmed"
+        );
+        assert_eq!(
+            expand_tilde_with("~other/x", Some(home)),
+            PathBuf::from("~other/x"),
+            "only a bare ~ or ~/ expands"
+        );
+        assert_eq!(
+            expand_tilde_with("~/x", None),
+            PathBuf::from("~/x"),
+            "no home directory: unchanged"
+        );
+        assert_eq!(
+            expand_tilde_with("rel/path.mp4", Some(home)),
+            PathBuf::from("rel/path.mp4")
+        );
+        assert_eq!(
+            expand_tilde_with("/abs/path.mp4", Some(home)),
+            PathBuf::from("/abs/path.mp4")
+        );
+    }
+
+    #[test]
     fn paths_equal_handles_relative_spelling_and_missing_targets() {
         let dir = scratch("spelling");
         let a = dir.join("film.room");
@@ -165,7 +203,27 @@ mod tests {
         let dir = scratch("case-linux");
         let file = dir.join("Clip.MP4");
         fs::write(&file, b"media").expect("write");
-        assert!(!paths_equal(&file, &dir.join("clip.mp4")));
+        // Targets that do not exist yet are compared by name, which is
+        // case-sensitive on Linux whatever volume the scratch folder is on.
         assert!(!paths_equal(&dir.join("New.Room"), &dir.join("new.room")));
+        // Existing files are matched through the volume: on a case-folding
+        // volume (a virtiofs share of APFS, vfat, ...) "clip.mp4" resolves
+        // to the same file as "Clip.MP4", so the property under test only
+        // exists on a case-sensitive volume. Say so and skip instead of
+        // failing on the mount's attribute (the colima container's
+        // CARGO_TARGET_DIR sits on virtiofs; the same binary passes with an
+        // ext4 target dir).
+        if dir.join("clip.mp4").exists() {
+            eprintln!(
+                "SKIPPED: scratch folder {} is on a case-insensitive volume",
+                dir.display()
+            );
+            assert!(
+                paths_equal(&file, &dir.join("clip.mp4")),
+                "on a case-folding volume both spellings are the same file"
+            );
+            return;
+        }
+        assert!(!paths_equal(&file, &dir.join("clip.mp4")));
     }
 }
