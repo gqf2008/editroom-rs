@@ -5,7 +5,7 @@
 > `raw.log`（1 h 长工程，`scripts/mcp-long-export.py`）、`quality.log`（档位与 HEVC，`quality_evidence.py`）、
 > `quality-calibration.log`（VideoToolbox `-q:v` 标定）、`quality-*.png`（各档位 320×180 抽样帧）、
 > `streaming-memory.log`（计数分配器测试）、`mcp-smoke.log`（冒烟）、`flake-hunt.log`（7 个测试二进制各 100 轮）、
-> `tests.log`（5 个 crate 的测试结果与退出码）。复现命令见各节。分支头 `1c5daa5`。
+> `tests.log`（5 个 crate 的测试结果与退出码）。复现命令见各节（其后仅有 `docs/evidence` 的小提交）。
 
 ## 1. 机器与口径
 
