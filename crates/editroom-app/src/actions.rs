@@ -87,6 +87,16 @@ pub enum TrackSwitchView {
     Locked,
 }
 
+/// Whether a grade `look` names a `.cube` LUT file rather than one of the
+/// built-in looks. The original's `GradeBaker` decides the same way: a
+/// built-in look's name (or alias) wins, anything else is a file path — no
+/// file-name suffix is required. Shared by the inspector's LUT field, the
+/// Look/LUT actions and the backend so both ends agree on what is a LUT.
+pub fn look_is_lut(look: &str) -> bool {
+    let name = look.trim();
+    !name.is_empty() && !editroom_render::is_builtin_look(name)
+}
+
 /// What a click or drag in the inspector asks the backend to change. Every
 /// variant that changes the document goes through one `Editor` API call
 /// (one undo step).
@@ -265,4 +275,25 @@ pub enum SliderAction {
     TransformY,
     TransformRotation,
     Opacity,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn look_is_lut_follows_builtin_look_names_not_a_suffix() {
+        // Built-in look names (and their aliases) are looks, never LUT files.
+        for name in editroom_render::builtin_look_names() {
+            assert!(!look_is_lut(name), "{name}");
+        }
+        // A path is a LUT file whatever its extension; the original accepts
+        // any parseable file as a look and requires no `.cube` suffix.
+        assert!(look_is_lut("/tmp/grade.cube"));
+        assert!(look_is_lut("/tmp/grade.cub"));
+        assert!(look_is_lut("  /tmp/grade  "));
+        // An empty look is no look at all.
+        assert!(!look_is_lut(""));
+        assert!(!look_is_lut("   "));
+    }
 }

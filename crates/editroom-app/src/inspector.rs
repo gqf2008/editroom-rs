@@ -221,7 +221,7 @@ fn slider_ratio(action: SliderAction, detail: &InspectorDetail) -> f64 {
                 ((t.size - TEXT_SIZE_SLIDER.0) / (TEXT_SIZE_SLIDER.1 - TEXT_SIZE_SLIDER.0))
                     .clamp(0.0, 1.0)
             })
-            .unwrap_or(0.17),
+            .unwrap_or(TEXT_SIZE_DEFAULT_RATIO),
         SliderAction::TextX => detail
             .text
             .as_ref()
@@ -305,10 +305,17 @@ fn slider_value_text(action: SliderAction, ratio: f64, detail: &InspectorDetail)
     }
 }
 
-/// The title size slider's range in points (the original Inspector's
-/// `textSection` Size row: 12…600); the shared constant keeps the slider
-/// position, the action value and the value text in sync.
-pub const TEXT_SIZE_SLIDER: (f64, f64) = (12.0, 600.0);
+/// The title size slider's range in points: the editor's own
+/// `TEXT_SIZE_RANGE` (1…4096), so every size the editor accepts is reachable
+/// on the slider and the action, ratio and value text can never disagree
+/// with `Editor::set_text_style`'s bounds. (The original inspector's row runs
+/// 12…600, but its model accepts any size a project holds.)
+pub const TEXT_SIZE_SLIDER: (f64, f64) = editroom_editor::document::TEXT_SIZE_RANGE;
+
+/// The default title size's position on the size slider (the default text
+/// style is 110 pt; see `editroom_project::TextStyle`).
+pub const TEXT_SIZE_DEFAULT_RATIO: f64 =
+    (110.0 - TEXT_SIZE_SLIDER.0) / (TEXT_SIZE_SLIDER.1 - TEXT_SIZE_SLIDER.0);
 
 /// `#RRGGBB` for a text colour (alpha shown separately when not opaque).
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String {
@@ -597,7 +604,7 @@ fn interactive_body(
             d.grade
                 .look
                 .clone()
-                .filter(|l| l.to_ascii_lowercase().ends_with(".cube"))
+                .filter(|l| crate::actions::look_is_lut(l))
                 .unwrap_or_default()
         };
         let lut_shown = if lut_focused {
@@ -1932,9 +1939,17 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         match slider_action_value(SliderAction::TextSize, 0.0) {
-            InspectorAction::SetTextSize(size) => assert!((size - 12.0).abs() < 1e-9),
+            InspectorAction::SetTextSize(size) => {
+                assert!((size - editroom_editor::document::TEXT_SIZE_RANGE.0).abs() < 1e-9)
+            }
             other => panic!("unexpected {other:?}"),
         }
+        // The slider spans the editor's whole TEXT_SIZE_RANGE (1..4096), so
+        // the ends match the bounds `Editor::set_text_style` enforces.
+        assert_eq!(TEXT_SIZE_SLIDER, editroom_editor::document::TEXT_SIZE_RANGE);
+        assert!(
+            (TEXT_SIZE_SLIDER.0 - 1.0).abs() < 1e-9 && (TEXT_SIZE_SLIDER.1 - 4096.0).abs() < 1e-9
+        );
         assert_eq!(
             slider_value_text(SliderAction::TransformRotation, 0.5, &d),
             "+0°"
@@ -1942,7 +1957,7 @@ mod tests {
         assert_eq!(slider_value_text(SliderAction::Opacity, 1.0, &d), "100%");
         // The new sliders invert exactly: the value from the action fed
         // back into the detail recovers the same ratio (including the title
-        // size range 12..600 shared by the action, ratio and value text).
+        // size range shared by the action, ratio and value text).
         let mut edited = detail();
         edited.text = Some(crate::view_model::TextDetail {
             string: String::new(),

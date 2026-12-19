@@ -366,7 +366,7 @@ impl Workspace {
                         .inspector
                         .detail
                         .and_then(|detail| detail.grade.look)
-                        .filter(|look| look.to_ascii_lowercase().ends_with(".cube"))
+                        .filter(|look| crate::actions::look_is_lut(look))
                 {
                     self.ui.lut_path = look;
                 }
@@ -756,7 +756,7 @@ impl Workspace {
     pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction) {
         let touches_lut = matches!(&action, InspectorAction::SetLut { .. })
             || matches!(&action, InspectorAction::Look(Some(look))
-                if look.to_ascii_lowercase().ends_with(".cube"));
+                if crate::actions::look_is_lut(look));
         let result = self
             .backend
             .with(|backend| backend.inspector_apply(&action));
@@ -768,9 +768,7 @@ impl Workspace {
                         self.ui.lut_path = path.trim().to_string();
                     }
                     InspectorAction::SetLut { path: None } => self.ui.lut_path.clear(),
-                    InspectorAction::Look(Some(look))
-                        if look.to_ascii_lowercase().ends_with(".cube") =>
-                    {
+                    InspectorAction::Look(Some(look)) if crate::actions::look_is_lut(look) => {
                         self.ui.lut_path = look.trim().to_string();
                     }
                     _ => {}

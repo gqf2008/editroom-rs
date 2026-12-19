@@ -158,11 +158,6 @@ fn set_wipe_field(transition: &mut Transition, direction: Option<&str>, softness
     transition.other.insert("wipe".into(), wipe);
 }
 
-/// Whether a grade look names a `.cube` file rather than a built-in look.
-pub(super) fn is_cube_path(look: &str) -> bool {
-    look.trim().to_ascii_lowercase().ends_with(".cube")
-}
-
 type LutCache =
     std::sync::Mutex<HashMap<String, (Option<(Option<u128>, u64)>, Result<String, String>)>>;
 
@@ -332,7 +327,7 @@ pub(super) fn inspector_detail(
     let lut = grade
         .look
         .as_ref()
-        .filter(|look| is_cube_path(look))
+        .filter(|look| crate::actions::look_is_lut(look))
         .map(|path| match lut_summary(path) {
             Ok(summary) => LutView {
                 path: path.clone(),
@@ -744,7 +739,7 @@ pub(super) fn inspector_apply(
                 .unwrap_or_default();
             let look = look.clone().filter(|l| !l.trim().is_empty());
             let done = match &look {
-                Some(name) if is_cube_path(name) => {
+                Some(name) if crate::actions::look_is_lut(name) => {
                     let summary =
                         lut_summary(name).map_err(|error| format!("LUT {name}: {error}"))?;
                     grade.look = Some(name.clone());

@@ -2747,4 +2747,67 @@ mod tests {
         );
         f.backend.shutdown();
     }
+
+    #[test]
+    fn lut_actions_and_the_inspector_agree_without_a_file_suffix() {
+        let mut f = fixture("lut-look-rule");
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-app-tests").join("lut-look-rule");
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        // A valid cube at a path with NO `.cube` suffix: the Load path and
+        // the inspector's LUT recognition must agree on it (issue 8).
+        let cube = dir.join("swap.lut");
+        std::fs::write(
+            &cube,
+            "TITLE \"swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n",
+        )
+        .expect("write cube");
+        f.backend.set_selection(vec![f.a]);
+        let _ = f.backend.snapshot();
+        f.backend
+            .inspector_apply(&InspectorAction::SetLut {
+                path: Some(cube.display().to_string()),
+            })
+            .expect("SetLut accepts a cube without the suffix");
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("detail");
+        let lut = detail.lut.as_ref().expect("the inspector shows the LUT");
+        assert!(lut.ok, "{}", lut.summary);
+        assert!(lut.summary.contains("3D"), "{}", lut.summary);
+        // A built-in look name is a look, not a LUT path (the original
+        // GradeBaker rule: built-in name first, anything else a file path).
+        assert!(!crate::actions::look_is_lut("Golden hour"));
+        assert!(crate::actions::look_is_lut(&cube.display().to_string()));
+        assert!(crate::actions::look_is_lut("  ").eq(&false));
+        f.backend
+            .inspector_apply(&InspectorAction::Look(Some("Golden hour".into())))
+            .expect("built-in look");
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("detail");
+        assert!(
+            detail.lut.is_none(),
+            "a built-in look is not shown as a LUT"
+        );
+        assert_eq!(detail.grade.look.as_deref(), Some("Golden hour"));
+        // Anything that is not a built-in look is tried as a LUT file; an
+        // unreadable one is refused with the reason, not stored silently.
+        let err = f
+            .backend
+            .inspector_apply(&InspectorAction::Look(Some(
+                dir.join("missing.lut").display().to_string(),
+            )))
+            .expect_err("an unreadable LUT path is refused");
+        assert!(err.contains("LUT"), "{err}");
+        // SetLut on the same path is refused the same way.
+        assert!(
+            f.backend
+                .inspector_apply(&InspectorAction::SetLut {
+                    path: Some(dir.join("missing.lut").display().to_string()),
+                })
+                .is_err()
+        );
+        f.backend.shutdown();
+    }
 }
