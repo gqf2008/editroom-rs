@@ -323,6 +323,10 @@ pub struct UiState {
     pub filmstrips: bool,
     /// The pointer over the timeline, as (seconds, view-y pixels).
     pub pointer: Option<(f64, f64)>,
+    /// The skimmer: the time under the pointer while skimming (the original
+    /// `EditorModel.skimTime`). Skimming previews that frame on its own line;
+    /// it never moves the playhead.
+    pub skim_time: Option<f64>,
     /// The time the edge of a trim drag is previewed at.
     pub trim_preview: Option<f64>,
     /// The last laid-out bounds of the lanes and ruler canvases (window
@@ -407,6 +411,7 @@ impl UiState {
             audio_scrubbing: false,
             filmstrips: true,
             pointer: None,
+            skim_time: None,
             trim_preview: None,
             lane_bounds: Arc::new(Mutex::new(None)),
             ruler_bounds: Arc::new(Mutex::new(None)),

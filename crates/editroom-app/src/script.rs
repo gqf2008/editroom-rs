@@ -25,6 +25,8 @@
 //! magic-apply                     Confirm Apply the planned Magic steps
 //! magic-check <provider>          check one Magic provider (config/connectivity)
 //! seek <seconds>                  move the playhead
+//! hover <seconds>                 skim the timeline there (preview, no playhead move)
+//! mark <label>                    print a checkpoint line (script MARK <label>)
 //! scrub <seconds>                 playhead drag with audio scrubbing (when on)
 //! search <query>                  type a Media search query (SearchIndex)
 //! export-set <field> <value>      export sheet option (container/shape/height/
@@ -85,6 +87,8 @@ pub enum ScriptStep {
     MagicApply,
     MagicCheck(String),
     Seek(f64),
+    Hover(f64),
+    Mark(String),
     Scrub(f64),
     Search(String),
     ExportSet { field: String, value: String },
@@ -320,6 +324,18 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
             "seek" => {
                 need(2)?;
                 ScriptStep::Seek(parse_num(&tokens[1], "seconds", line_no)?)
+            }
+            "hover" => {
+                need(2)?;
+                ScriptStep::Hover(parse_num(&tokens[1], "seconds", line_no)?)
+            }
+            "mark" => {
+                need(2)?;
+                let text = rest_raw.trim().trim_matches('"').to_string();
+                if text.is_empty() {
+                    return Err(format!("line {line_no}: mark needs a label"));
+                }
+                ScriptStep::Mark(text)
             }
             "scrub" => {
                 need(2)?;
@@ -921,6 +937,8 @@ pub mod runner {
             ScriptStep::MagicApply => "magic-apply",
             ScriptStep::MagicCheck(_) => "magic-check",
             ScriptStep::Seek(_) => "seek",
+            ScriptStep::Hover(_) => "hover",
+            ScriptStep::Mark(_) => "mark",
             ScriptStep::Scrub(_) => "scrub",
             ScriptStep::Search(_) => "search",
             ScriptStep::ExportSet { .. } => "export-set",
@@ -998,6 +1016,13 @@ pub mod runner {
                 ScriptStep::MagicCheck(name) => ws.script_magic_check(name),
                 ScriptStep::Seek(t) => {
                     ws.script_seek(*t);
+                    Ok(())
+                }
+                ScriptStep::Hover(t) => ws.script_hover(*t),
+                ScriptStep::Mark(text) => {
+                    // A named checkpoint the shell can wait for before it
+                    // captures the on-screen window (state, not a sleep).
+                    eprintln!("editroom-app: script MARK {text}");
                     Ok(())
                 }
                 ScriptStep::Scrub(t) => {

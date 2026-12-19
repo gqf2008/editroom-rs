@@ -1664,6 +1664,20 @@ impl Workspace {
     pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let px_x = f32::from(event.position.x);
         let px_y = f32::from(event.position.y);
+        // Leaving the lanes ends skimming (the original `mouseExited`).
+        if self.ui.skim_time.is_some() && matches!(self.drag, DragState::None) {
+            let inside = self
+                .ui
+                .lane_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| *bounds)
+                .is_some_and(|bounds| point_in(bounds, px(px_x), px(px_y)));
+            if !inside {
+                self.clear_skim();
+                cx.notify();
+            }
+        }
         match &self.drag {
             DragState::Slider { id, bounds, .. } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
@@ -1847,6 +1861,13 @@ impl Workspace {
         self.backend.snapshot().transport.position
     }
 
+    /// Ends skimming: the viewer returns to the playhead's frame.
+    pub(crate) fn clear_skim(&mut self) {
+        if self.ui.skim_time.take().is_some() {
+            self.backend.with(|backend| backend.set_skim(None));
+        }
+    }
+
     pub(crate) fn on_lanes_down(
         &mut self,
         event: &MouseDownEvent,
@@ -1869,6 +1890,7 @@ impl Workspace {
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
         self.ui.ripple_preview = None;
+        self.clear_skim();
         let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
         };
@@ -2032,9 +2054,18 @@ impl Workspace {
             DragState::None => {
                 if self.ui.skimming && !self.backend.with(|backend| backend.is_playing()) {
                     let t = pointer_time.clamp(0.0, snapshot.duration.max(0.0));
-                    if (t - self.playhead_for()).abs() > 1e-3 {
-                        self.backend.with(|backend| backend.seek(t));
+                    // Skimming previews the frame under the pointer on its own
+                    // skimmer line; the playhead stays put (the original
+                    // `EditorModel.skim`). Seeking the playhead here made a
+                    // stray hover move it (the `onscreen-capture.sh` issue-12
+                    // frames).
+                    if self.ui.skim_time != Some(t) {
+                        self.ui.skim_time = Some(t);
+                        self.backend.with(|backend| backend.set_skim(Some(t)));
                     }
+                } else if self.ui.skim_time.is_some() {
+                    self.ui.skim_time = None;
+                    self.backend.with(|backend| backend.set_skim(None));
                 }
             }
         }
@@ -2185,6 +2216,7 @@ impl Workspace {
     pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool) {
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
+        self.clear_skim();
         let Some((lx, width)) = self.ruler_local(x) else {
             return;
         };
@@ -2226,6 +2258,7 @@ impl Workspace {
     /// Moves the playhead and, when `app.audioScrubbing` is on, plays the
     /// 80 ms scrub snippet at the new position (the original scrub sound).
     fn seek_with_scrub(&mut self, t: f64) {
+        self.clear_skim();
         self.backend.with(|backend| backend.seek(t));
         if self.ui.audio_scrubbing {
             self.backend.with(|backend| backend.scrub_audio(t));
@@ -2410,6 +2443,10 @@ impl Render for Workspace {
             cx.update_global::<ShellGlobal, _>(|shell, _| shell.backend = active);
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        // Skimming only previews while paused with the Skim toggle on.
+        if self.ui.skim_time.is_some() && (snapshot.transport.playing || !self.ui.skimming) {
+            self.clear_skim();
+        }
         let selected_clip = snapshot.inspector.detail.as_ref().map(|d| d.clip_id);
         if selected_clip != self.shown_lut_clip {
             self.shown_lut_clip = selected_clip;
@@ -4023,7 +4060,30 @@ impl Workspace {
     }
 
     pub(crate) fn script_seek(&mut self, t: f64) {
+        self.clear_skim();
         self.backend.with(|backend| backend.seek(t));
+    }
+
+    /// Hovers the lanes at timeline time `t` (the real skimming path minus
+    /// the mouse): previews `t` on the skimmer line without moving the
+    /// playhead.
+    pub(crate) fn script_hover(&mut self, t: f64) -> Result<(), String> {
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no open project".to_string())?;
+        let lane_bounds = (*self
+            .ui
+            .lane_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()))
+        .ok_or_else(|| "the timeline has not been laid out yet".to_string())?;
+        let width = f32::from(lane_bounds.size.width);
+        let geometry = self.geometry_for(&snapshot, width);
+        let x = f32::from(lane_bounds.origin.x) + g_x(&geometry, t) as f32;
+        let y = f32::from(lane_bounds.origin.y) + f32::from(lane_bounds.size.height) * 0.5;
+        self.lanes_move_core(px(x), px(y), false, false);
+        Ok(())
     }
 
     /// A playhead drag with audio scrubbing (the real path minus the mouse).
@@ -4388,6 +4448,7 @@ impl Workspace {
                 "panel": format!("#{:06X}", crate::theme::p().panel),
                 "text": format!("#{:06X}", crate::theme::p().text),
             },
+            "skim_time": self.ui.skim_time,
             "status": self.ui.status,
             "lut_path": self.ui.lut_path,
             "lut_error": self.ui.lut_error,

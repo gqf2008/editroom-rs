@@ -44,6 +44,8 @@ pub struct LanesContent {
     pub move_preview: Option<crate::state::MovePreview>,
     /// The ripple trim preview span (accent band).
     pub ripple_preview: Option<(f64, f64)>,
+    /// The skimmer time while skimming (`None` when not skimming).
+    pub skim: Option<f64>,
 }
 
 /// Draw everything; called from a canvas element (see `lanes_canvas`).
@@ -275,7 +277,16 @@ pub fn paint_lanes(
         }
     }
 
-    // The playhead's stem, over everything.
+    // The playhead's stem, over everything; the skimmer's line under it.
+    if let Some(skim) = content.skim {
+        let skim_x = left + content.map.x(skim);
+        crate::timeline::playhead::paint_skim_line(
+            window,
+            px(skim_x),
+            bounds.top(),
+            bounds.bottom(),
+        );
+    }
     let ph_x = left + content.map.x(content.playhead);
     crate::timeline::playhead::paint_line(window, px(ph_x), bounds.top(), bounds.bottom());
 }
@@ -746,6 +757,7 @@ pub fn lanes_content(
         trim_preview: state.trim_preview,
         move_preview: state.move_preview.clone(),
         ripple_preview: state.ripple_preview,
+        skim: state.skim_time,
     }
 }
 

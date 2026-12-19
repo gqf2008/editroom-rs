@@ -451,6 +451,9 @@ pub struct EditorBackend {
     /// The playhead when the current play started (for the `--play` ready
     /// check).
     play_started: f64,
+    /// The time under the pointer while skimming: the viewer previews this
+    /// frame while the playhead stays put (`EditorModel.skimTime`).
+    skim_time: Option<f64>,
     playing: bool,
     loop_on: bool,
     selection: Vec<EditorClipId>,
@@ -550,6 +553,7 @@ impl EditorBackend {
             playback_error: None,
             playhead: 0.0,
             play_started: 0.0,
+            skim_time: None,
             playing: false,
             loop_on: false,
             selection: Vec::new(),
@@ -658,6 +662,7 @@ impl EditorBackend {
         self.ids.clear();
         self.cache.clear();
         self.frame_key = None;
+        self.skim_time = None;
         self.status = None;
         self.seen_job_error = None;
         self.failures = 0;
@@ -994,9 +999,10 @@ impl EditorBackend {
             }
         }
         if !self.playing {
-            let key = (editor.revision(), self.playhead.to_bits());
+            let shown = self.skim_time.unwrap_or(self.playhead);
+            let key = (editor.revision(), shown.to_bits());
             if self.frame_key != Some(key) {
-                editor.request_frame(self.playhead);
+                editor.request_frame(shown);
                 self.frame_key = Some(key);
             }
         }
@@ -1159,7 +1165,8 @@ impl EditorBackend {
         }
 
         // The viewer picture: the player's frame while playing, the editor's
-        // still frame when paused.
+        // still frame when paused (or the skimmer's frame while skimming).
+        let shown_time = self.skim_time.unwrap_or(self.playhead);
         let mut frame_image: Option<std::sync::Arc<RenderImage>> = None;
         if self.playing {
             if let Some(playback) = self.playback.as_ref() {
@@ -1167,7 +1174,7 @@ impl EditorBackend {
             }
         } else if let Some(still) = editor
             .frame()
-            .filter(|still| still_matches_playhead(still.t, self.playhead))
+            .filter(|still| still_matches_playhead(still.t, shown_time))
         {
             frame_image = self.cache.still(still, &mut self.failures);
         } else if let Some(playback) = self.playback.as_ref() {
@@ -1331,6 +1338,7 @@ impl Backend for EditorBackend {
             .unwrap_or(0.0);
         let target = to.clamp(0.0, duration);
         self.playhead = target;
+        self.skim_time = None;
         if self.playing {
             if let Some(playback) = &self.playback {
                 playback.seek(secs_duration(target));
@@ -1349,7 +1357,27 @@ impl Backend for EditorBackend {
     }
 
     fn start_playback(&mut self) {
+        self.skim_time = None;
         self.start_playback();
+    }
+
+    fn set_skim(&mut self, to: Option<f64>) {
+        let duration = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.project().duration().max(0.0))
+            .unwrap_or(0.0);
+        let next = to.map(|t| {
+            if t.is_finite() {
+                t.clamp(0.0, duration)
+            } else {
+                0.0
+            }
+        });
+        if self.skim_time != next {
+            self.skim_time = next;
+            self.frame_key = None;
+        }
     }
 
     fn is_playing(&self) -> bool {
@@ -2861,6 +2889,35 @@ mod tests {
                 })
                 .is_err()
         );
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn skimming_previews_a_frame_without_moving_the_playhead() {
+        let mut f = fixture("skim-preview");
+        // The playhead sits at 1.5 s; skimming 3.5 s must not move it.
+        f.backend.seek(1.5);
+        let _ = f.backend.snapshot();
+        assert_eq!(f.backend.playhead, 1.5);
+        f.backend.set_skim(Some(3.5));
+        let view = f.backend.snapshot();
+        assert!(
+            (view.transport.position - 1.5).abs() < 1e-9,
+            "the playhead stays"
+        );
+        assert_eq!(f.backend.skim_time, Some(3.5));
+        // Skimming clamps to the timeline and clears on request.
+        f.backend.set_skim(Some(1e9));
+        assert_eq!(f.backend.skim_time, Some(6.0));
+        f.backend.set_skim(None);
+        assert_eq!(f.backend.skim_time, None);
+        // A seek or starting playback ends skimming.
+        f.backend.set_skim(Some(2.5));
+        f.backend.seek(0.5);
+        assert_eq!(f.backend.skim_time, None);
+        f.backend.set_skim(Some(2.5));
+        Backend::start_playback(&mut f.backend);
+        assert_eq!(f.backend.skim_time, None);
         f.backend.shutdown();
     }
 }

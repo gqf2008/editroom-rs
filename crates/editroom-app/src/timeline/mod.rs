@@ -219,6 +219,7 @@ fn ruler_row(
             map,
             markers: markers.clone(),
             playhead,
+            skim: state.skim_time,
         };
         ruler::paint_ruler(bounds, &content, window, cx);
     });

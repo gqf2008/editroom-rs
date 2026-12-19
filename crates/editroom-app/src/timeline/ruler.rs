@@ -24,6 +24,8 @@ pub struct RulerContent {
     pub map: XMap,
     pub markers: Vec<crate::view_model::MarkerView>,
     pub playhead: f64,
+    /// The skimmer time while skimming (`None` when not skimming).
+    pub skim: Option<f64>,
 }
 
 /// The ruler's tick plan for a map and a canvas width: `(first major k,
@@ -144,6 +146,12 @@ pub fn paint_ruler(
     // The playhead's flag, stem running into the lanes' line.
     let playhead_x = left + content.map.x(content.playhead);
     crate::timeline::playhead::paint_flag(window, px(playhead_x), px(top), bounds.bottom());
+    // The skimmer: its own line and head; the playhead does not move.
+    if let Some(skim) = content.skim {
+        let skim_x = left + content.map.x(skim);
+        crate::timeline::playhead::paint_skim_line(window, px(skim_x), px(top), bounds.bottom());
+        crate::timeline::playhead::paint_skim_head(window, px(skim_x), bounds.bottom());
+    }
 }
 
 /// The horizontal zoom bar under the lanes (ZoomScrollBar's look): a panel

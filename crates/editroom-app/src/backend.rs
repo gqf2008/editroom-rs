@@ -82,6 +82,9 @@ pub trait Backend: Send {
         false
     }
     fn toggle_loop(&mut self) {}
+    /// Skimming: the frame to preview under the pointer (`None` = back to the
+    /// playhead's frame). Never moves the playhead.
+    fn set_skim(&mut self, _to: Option<f64>) {}
     /// Plays a short scrub snippet at `at` (audio scrubbing while the
     /// playhead is dragged; the switch is read from the settings file).
     fn scrub_audio(&mut self, _at: Seconds) {}
