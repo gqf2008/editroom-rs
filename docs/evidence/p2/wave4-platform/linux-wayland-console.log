@@ -1,0 +1,2 @@
+linux-wayland-capture: cage_rc=143 YMAX=235 xdg_toplevel=0 buffers=0 -> SCREENSHOT-NON-BLANK (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/platform4/docs/evidence/p2/wave4-platform/linux-wayland-capture.log)
+COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-wayland-capture.sh   0.46s user 0.44s system 2% cpu 33.155 total

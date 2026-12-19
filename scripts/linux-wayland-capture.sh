@@ -9,7 +9,7 @@
 #   1. cage (wlroots, headless backend: WLR_BACKENDS=headless) + grim
 #      (wlr-screencopy): a real screenshot, judged non-blank with ffmpeg
 #      signalstats (YMAX >= 32 — scripts/lib/x11-capture.sh);
-#   2. weston --backend=headless-backend as the fallback: weston has no
+#   2. weston --backend=headless as the fallback: weston has no
 #      screencopy protocol, so the evidence is the app's WAYLAND_DEBUG trace
 #      (xdg_toplevel map + wl_buffer commit = the window is up and painting).
 #
@@ -94,7 +94,7 @@ echo "=== cage (wlroots headless) + grim ==="
 command -v cage > /dev/null && command -v grim > /dev/null || { echo "cage/grim missing"; exit 3; }
 rm -f "$OUT_PNG"
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
-  timeout 90 cage -d -- sh -c '
+  timeout 45 cage -d -- sh -c '
     export WAYLAND_DISPLAY
     "$BIN" --demo > /dev/null 2> "$LINUX_DIR/logs/wayland-app-cage.log" &
     app=$!
@@ -124,9 +124,9 @@ if [ -f "$OUT_PNG" ]; then
     | grep -E 'lavfi\.signalstats\.(YMIN|YAVG|YMAX|SATAVG)'
 fi
 
-echo "=== weston --backend=headless-backend ==="
+echo "=== weston --backend=headless ==="
 command -v weston > /dev/null || { echo "weston missing"; exit 0; }
-weston --backend=headless-backend --socket=wayland-weston --width=1600 --height=1000 \
+weston --backend=headless --socket=wayland-weston --width=1600 --height=1000 \
   --idle-time=0 > "$LINUX_DIR/logs/weston.log" 2>&1 &
 wpid=$!
 sleep 3

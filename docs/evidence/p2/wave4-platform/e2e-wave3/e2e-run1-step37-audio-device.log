@@ -1,0 +1,573 @@
+# Wave-3 UI E2E — 2026-12-19 16:04:39 +0000
+cwd: /Volumes/DataExt/tmp/editroom-linux/vm/src
+git HEAD: unknown
+uncommitted files: 0
+E2E_OUT_DIR: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-wave3
+app: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/editroom-app
+script: /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/e2e.txt
+settings file (isolated): /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/settings.json
+shots: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-wave3/shots
+lock state: unknown
+
+## script
+# ---- Settings panel / settings file: defaults, writes, hot reload --------
+assert ui.settings.status_raw=missing
+assert ui.snapping=true
+assert ui.settings.values.app.snapping=true
+assert ui.settings.origin.app.snapping=default
+setting-toggle app.snapping
+assert ui.snapping=false
+assert ui.settings.values.app.snapping=false
+assert ui.settings.origin.app.snapping=file
+assert ui.settings.status_raw=loaded
+setting-set magic.baseUrl http://127.0.0.1:9/mcp
+assert ui.settings.values.magic.baseUrl=http://127.0.0.1:9/mcp
+assert ui.settings.origin.magic.baseUrl=file
+setting-set mcp.port 48011
+assert ui.settings.values.mcp.port=48011
+setting-set analysis.whisperLanguage zh
+assert ui.settings.values.analysis.whisperLanguage=zh
+setting-reset mcp.port
+assert ui.settings.values.mcp.port=47920
+assert ui.settings.origin.mcp.port=default
+# External edit of the file (bypasses Settings::set): next read hot-reloads.
+setting-external app.skimming false
+assert ui.settings.values.app.skimming=false
+assert ui.settings.origin.app.skimming=file
+assert ui.skimming=false
+panel settings
+shot 01_settings_panel
+panel none
+# ---- Audio scrubbing: switch + scrubber path -----------------------------
+setting-toggle app.audioScrubbing
+assert ui.audio_scrubbing=true
+assert ui.settings.values.app.audioScrubbing=true
+scrub 1.0
+assert audio_scrub.enabled=true
+assert audio_scrub.requests=1
+setting-external app.audioScrubbing false
+assert ui.audio_scrubbing=false
+scrub 1.5
+# The hot-reloaded switch is off in the UI, so the drag does not reach the
+# scrubber at all (still one request) and the output stream was closed on
+# the next refresh.
+assert audio_scrub.requests=1
+assert audio_scrub.enabled=false
+assert audio_scrub.device=not_opened
+assert audio_scrub.status=off
+# ---- Magic provider rows: local / remote status + connectivity error -----
+assert magic.providers.0.name=local
+assert magic.providers.0.remote=false
+assert magic.providers.0.available=true
+assert magic.providers.1.name=openai-compat
+# magic.baseUrl is a local endpoint right now, so the provider is local.
+assert magic.providers.1.remote=false
+magic-check local
+assert magic.provider_check.name=local
+assert magic.provider_check.ok=true
+# magic.baseUrl is a local endpoint (127.0.0.1:9): an unreachable port is a
+# connectivity error shown in the Magic panel.
+magic-check openai-compat
+assert magic.provider_check.name=openai-compat
+assert magic.provider_check.ok=false
+panel magic
+shot 02_magic_provider
+panel none
+setting-reset magic.baseUrl
+# A magic.* change clears the old check result before the next check.
+assert magic.provider_check=null
+magic-check openai-compat
+assert magic.provider_check.ok=false
+# Back to the official endpoint: the provider row refreshes to remote.
+assert magic.providers.1.remote=true
+# ---- Grade sliders / colour wheel + transition controls ------------------
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/base.room
+assert clip_count=4
+select 0
+seek 1
+wheel shadows 0.3 -0.2
+assert grade.shadows.0=0.3
+assert grade.shadows.1=-0.2
+grade exposure 0.5
+assert grade.exposure=0.5
+look "Golden hour"
+assert grade.look=Golden hour
+select 1
+seek 4
+command addDissolve
+assert clips.1.transition=dissolve
+transition-duration 1.5
+assert transition.duration=1.5
+transition-kind wipe
+assert transition.kind=wipe
+transition-direction rightToLeft
+assert transition.direction=rightToLeft
+transition-softness 0.4
+assert transition.softness=0.4
+# ---- Inspector: title text style (through Editor::set_text_*) -----------
+seek 0
+command addText
+assert clip_count=5
+select 4
+assert clips.4.kind=text
+seek 1.5
+text-set string Hello Wave3
+assert text.string=Hello Wave3
+text-set font Helvetica
+assert text.font_name=Helvetica
+text-set bold false
+assert text.bold=false
+text-set size 150
+assert text.size=150
+text-set color #FF8000
+text-set x 0.25
+assert text.x=0.25
+text-set y 0.4
+assert text.y=0.4
+text-set tracking 12.5
+assert text.tracking=12.5
+text-set outline true
+assert text.outline_on=true
+text-set shadow true
+assert text.shadow_on=true
+inspector-scroll 180
+shot 03_text_style
+inspector-scroll 0
+# ---- Inspector: geometry (through Editor::set_transform*/opacity/blend) --
+select 0
+seek 1
+transform-set scale 1.5
+assert transform.scale=1.5
+transform-set x 0.1
+transform-set y -0.05
+assert transform.x=0.1
+assert transform.y=-0.05
+transform-set rotation 15
+assert transform.rotation=15
+transform-set opacity 75
+assert transform.opacity=0.75
+transform-set blend multiply
+assert transform.blend_mode=Multiply
+assert transform.blend=Multiply
+inspector-scroll 780
+shot 04_transform
+inspector-scroll 0
+# ---- Real .cube LUT files: 3D, 1D, invalid ------------------------------
+select 0
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+assert lut.ok=true
+assert lut.summary=swap · 3D · size 2
+assert ui.lut_error_present=false
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert lut.ok=true
+assert lut.summary=ramp · 1D · size 4
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/bad.cube
+assert ui.lut_error_present=true
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert lut.ok=true
+# Selecting another clip clears the stale error; the invalid file did not
+# replace the look.
+select 1
+assert ui.lut_error_present=false
+select 0
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert ui.lut_error_present=false
+assert ui.lut_path=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+assert lut.summary=swap · 3D · size 2
+assert ui.lut_path=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+inspector-scroll 300
+shot 05_lut
+inspector-scroll 0
+# Normal blend so the LUT-graded picture is visible over the black canvas
+# (multiply over nothing renders black, which cannot show a LUT change).
+transform-set blend normal
+# ---- Export with and without the LUT (pixel comparison in the shell) -----
+export-set shape original
+export-set height 480
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_lut.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_lut.mp4
+lut none
+assert ui.lut_path=
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_nolut.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_nolut.mp4
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+# ---- Export cancel: stops the job and leaves no output -------------------
+export-cancel /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/cancelled.mp4
+assert export.state=failed
+assert export.message=export cancelled
+# ---- Cut to Beat on the 120 BPM click track (clip 3) ---------------------
+select 3
+assert clips.3.kind=audio
+# Sound clips have no picture: no GEOMETRY detail.
+assert transform=null
+command cutToBeat
+assert-min clip_count=6
+shot 06_cut_to_beat
+# ---- Relink a library item to a new path ---------------------------------
+relink 0 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/clip1b.mp4
+assert ui.status=Relinked to /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/clip1b.mp4
+assert library.0.offline=false
+# ---- Multiple project tabs: state and undo survive switching ------------
+select 0
+transform-set scale 2.0
+assert transform.scale=2
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/final.room
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/final.room
+tab-new
+assert ui.tab_count=2
+assert ui.active_tab=1
+assert empty=true
+assert clip_count=0
+open /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/base.room
+assert clip_count=4
+assert empty=false
+shot 07_second_tab
+tab-switch 0
+assert ui.active_tab=0
+assert ui.tab_count=2
+assert-min clip_count=6
+select 0
+assert transform.scale=2
+key cmd-z
+assert transform.scale=1.5
+shot 08_two_tabs
+command nextTab
+assert ui.active_tab=1
+assert clip_count=4
+command previousTab
+assert ui.active_tab=0
+
+## run
+exit=1
+--- stderr ---
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+editroom-app: script /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/e2e-linux.txt: 206 step(s), captures -> /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-wave3/shots
+editroom-app: script [00] ok: "assert"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "setting-toggle"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "assert"
+editroom-app: script [09] ok: "setting-set"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "setting-set"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "setting-set"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "setting-reset"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "assert"
+editroom-app: script [19] ok: "setting-external"
+editroom-app: script [20] ok: "assert"
+editroom-app: script [21] ok: "assert"
+editroom-app: script [22] ok: "assert"
+editroom-app: script [23] ok: "panel"
+editroom-app: script [24] ok: "wait"
+editroom-app: script [25] ok: "panel"
+editroom-app: script [26] ok: "setting-toggle"
+editroom-app: script [27] ok: "assert"
+editroom-app: script [28] ok: "assert"
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM default
+editroom-app: audio scrubbing unavailable: no default output config: The requested audio device is not available. It may have been disconnected.
+editroom-app: script [29] ok: "scrub"
+editroom-app: script [30] ok: "assert"
+editroom-app: script [31] ok: "assert"
+editroom-app: script [32] ok: "setting-external"
+editroom-app: script [33] ok: "assert"
+editroom-app: script [34] ok: "scrub"
+editroom-app: script [35] ok: "assert"
+editroom-app: script [36] ok: "assert"
+editroom-app: script [37] FAIL: assert audio_scrub.device=not_opened: actual "unavailable"
+editroom-app: stats: no player open
+editroom-app: script FAILED
+--- end stderr ---
+stdout bytes: 0
+linux capture: script translated (shot -> wait + X root grab), see below
+--- translated script (/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/e2e-linux.txt) ---
+# ---- Settings panel / settings file: defaults, writes, hot reload --------
+assert ui.settings.status_raw=missing
+assert ui.snapping=true
+assert ui.settings.values.app.snapping=true
+assert ui.settings.origin.app.snapping=default
+setting-toggle app.snapping
+assert ui.snapping=false
+assert ui.settings.values.app.snapping=false
+assert ui.settings.origin.app.snapping=file
+assert ui.settings.status_raw=loaded
+setting-set magic.baseUrl http://127.0.0.1:9/mcp
+assert ui.settings.values.magic.baseUrl=http://127.0.0.1:9/mcp
+assert ui.settings.origin.magic.baseUrl=file
+setting-set mcp.port 48011
+assert ui.settings.values.mcp.port=48011
+setting-set analysis.whisperLanguage zh
+assert ui.settings.values.analysis.whisperLanguage=zh
+setting-reset mcp.port
+assert ui.settings.values.mcp.port=47920
+assert ui.settings.origin.mcp.port=default
+# External edit of the file (bypasses Settings::set): next read hot-reloads.
+setting-external app.skimming false
+assert ui.settings.values.app.skimming=false
+assert ui.settings.origin.app.skimming=file
+assert ui.skimming=false
+panel settings
+wait 2500
+panel none
+# ---- Audio scrubbing: switch + scrubber path -----------------------------
+setting-toggle app.audioScrubbing
+assert ui.audio_scrubbing=true
+assert ui.settings.values.app.audioScrubbing=true
+scrub 1.0
+assert audio_scrub.enabled=true
+assert audio_scrub.requests=1
+setting-external app.audioScrubbing false
+assert ui.audio_scrubbing=false
+scrub 1.5
+# The hot-reloaded switch is off in the UI, so the drag does not reach the
+# scrubber at all (still one request) and the output stream was closed on
+# the next refresh.
+assert audio_scrub.requests=1
+assert audio_scrub.enabled=false
+assert audio_scrub.device=not_opened
+assert audio_scrub.status=off
+# ---- Magic provider rows: local / remote status + connectivity error -----
+assert magic.providers.0.name=local
+assert magic.providers.0.remote=false
+assert magic.providers.0.available=true
+assert magic.providers.1.name=openai-compat
+# magic.baseUrl is a local endpoint right now, so the provider is local.
+assert magic.providers.1.remote=false
+magic-check local
+assert magic.provider_check.name=local
+assert magic.provider_check.ok=true
+# magic.baseUrl is a local endpoint (127.0.0.1:9): an unreachable port is a
+# connectivity error shown in the Magic panel.
+magic-check openai-compat
+assert magic.provider_check.name=openai-compat
+assert magic.provider_check.ok=false
+panel magic
+wait 2500
+panel none
+setting-reset magic.baseUrl
+# A magic.* change clears the old check result before the next check.
+assert magic.provider_check=null
+magic-check openai-compat
+assert magic.provider_check.ok=false
+# Back to the official endpoint: the provider row refreshes to remote.
+assert magic.providers.1.remote=true
+# ---- Grade sliders / colour wheel + transition controls ------------------
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/base.room
+assert clip_count=4
+select 0
+seek 1
+wheel shadows 0.3 -0.2
+assert grade.shadows.0=0.3
+assert grade.shadows.1=-0.2
+grade exposure 0.5
+assert grade.exposure=0.5
+look "Golden hour"
+assert grade.look=Golden hour
+select 1
+seek 4
+command addDissolve
+assert clips.1.transition=dissolve
+transition-duration 1.5
+assert transition.duration=1.5
+transition-kind wipe
+assert transition.kind=wipe
+transition-direction rightToLeft
+assert transition.direction=rightToLeft
+transition-softness 0.4
+assert transition.softness=0.4
+# ---- Inspector: title text style (through Editor::set_text_*) -----------
+seek 0
+command addText
+assert clip_count=5
+select 4
+assert clips.4.kind=text
+seek 1.5
+text-set string Hello Wave3
+assert text.string=Hello Wave3
+text-set font Helvetica
+assert text.font_name=Helvetica
+text-set bold false
+assert text.bold=false
+text-set size 150
+assert text.size=150
+text-set color #FF8000
+text-set x 0.25
+assert text.x=0.25
+text-set y 0.4
+assert text.y=0.4
+text-set tracking 12.5
+assert text.tracking=12.5
+text-set outline true
+assert text.outline_on=true
+text-set shadow true
+assert text.shadow_on=true
+inspector-scroll 180
+wait 2500
+inspector-scroll 0
+# ---- Inspector: geometry (through Editor::set_transform*/opacity/blend) --
+select 0
+seek 1
+transform-set scale 1.5
+assert transform.scale=1.5
+transform-set x 0.1
+transform-set y -0.05
+assert transform.x=0.1
+assert transform.y=-0.05
+transform-set rotation 15
+assert transform.rotation=15
+transform-set opacity 75
+assert transform.opacity=0.75
+transform-set blend multiply
+assert transform.blend_mode=Multiply
+assert transform.blend=Multiply
+inspector-scroll 780
+wait 2500
+inspector-scroll 0
+# ---- Real .cube LUT files: 3D, 1D, invalid ------------------------------
+select 0
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+assert lut.ok=true
+assert lut.summary=swap · 3D · size 2
+assert ui.lut_error_present=false
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert lut.ok=true
+assert lut.summary=ramp · 1D · size 4
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/bad.cube
+assert ui.lut_error_present=true
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert lut.ok=true
+# Selecting another clip clears the stale error; the invalid file did not
+# replace the look.
+select 1
+assert ui.lut_error_present=false
+select 0
+assert grade.look=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+assert ui.lut_error_present=false
+assert ui.lut_path=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/ramp.cube
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+assert lut.summary=swap · 3D · size 2
+assert ui.lut_path=/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+inspector-scroll 300
+wait 2500
+inspector-scroll 0
+# Normal blend so the LUT-graded picture is visible over the black canvas
+# (multiply over nothing renders black, which cannot show a LUT change).
+transform-set blend normal
+# ---- Export with and without the LUT (pixel comparison in the shell) -----
+export-set shape original
+export-set height 480
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_lut.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_lut.mp4
+lut none
+assert ui.lut_path=
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_nolut.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_nolut.mp4
+lut /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/swap.cube
+# ---- Export cancel: stops the job and leaves no output -------------------
+export-cancel /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/cancelled.mp4
+assert export.state=failed
+assert export.message=export cancelled
+# ---- Cut to Beat on the 120 BPM click track (clip 3) ---------------------
+select 3
+assert clips.3.kind=audio
+# Sound clips have no picture: no GEOMETRY detail.
+assert transform=null
+command cutToBeat
+assert-min clip_count=6
+wait 2500
+# ---- Relink a library item to a new path ---------------------------------
+relink 0 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/clip1b.mp4
+assert ui.status=Relinked to /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/clip1b.mp4
+assert library.0.offline=false
+# ---- Multiple project tabs: state and undo survive switching ------------
+select 0
+transform-set scale 2.0
+assert transform.scale=2
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/final.room
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/final.room
+tab-new
+assert ui.tab_count=2
+assert ui.active_tab=1
+assert empty=true
+assert clip_count=0
+open /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/base.room
+assert clip_count=4
+assert empty=false
+wait 2500
+tab-switch 0
+assert ui.active_tab=0
+assert ui.tab_count=2
+assert-min clip_count=6
+select 0
+assert transform.scale=2
+key ctrl-z
+assert transform.scale=1.5
+wait 2500
+command nextTab
+assert ui.active_tab=1
+assert clip_count=4
+command previousTab
+assert ui.active_tab=0
+--- end translated script ---
+--- X root grabs (step kind name YMAX verdict) ---
+24	shot	01_settings_panel	235	nonblank
+51	shot	02_magic_provider	skipped	app exited before this step
+--- end X root grabs ---
+
+
+## compare-shot (Linux: shell comparison of the X root grabs)
+## settings file (/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/settings.json)
+{
+  "app.snapping": false,
+  "magic.baseUrl": "http://127.0.0.1:9/mcp",
+  "analysis.whisperLanguage": "zh",
+  "app.skimming": false,
+  "app.audioScrubbing": false
+}
+
+settings check app.snapping: ok
+settings check app.skimming: ok
+settings check app.audioScrubbing: ok
+settings check analysis.whisperLanguage: ok
+settings check mcp.port reset (absent): ok
+settings check magic.baseUrl reset (absent): FAIL
+settings check no credential keys: ok
+
+## exports
+ls: cannot access '/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_lut.mp4': No such file or directory
+ls: cannot access '/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/out_nolut.mp4': No such file or directory
+ls: cannot access '/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-wave3/cancelled.mp4': No such file or directory
+
+## audio scrubbing
+device: unavailable — degraded to silence:
+editroom-app: audio scrubbing unavailable: no default output config: The requested audio device is not available. It may have been disconnected.
+
+## screenshots
+-rw-r--r-- 1 builder builder 169138 Dec 19 16:04 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-wave3/shots/01_settings_panel.png
+shot_count=1
