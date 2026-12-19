@@ -97,3 +97,18 @@
 P2 修复：播放头时间码换算（6.40 s / 7.57 s）；`received=423` 口径（含 2 s 预热，窗口内 shown=360/dropped=2）；异常轮可复核物 + issue 12；复现命令对齐 `EDITROOM_APP`/target；CGWindow bounds 与 `screencapture -o` 约 1 pt 差异注记；`env.log` 状态行；旧 `wave3-platform/REPORT.md` 两处加 2026-12-19 更正指向（1000×1000 为 GPUI 辅助窗而非权限占位；默认输出 ToDesk Virtual Audio）。
 
 结论：FULL-PARITY §9 真上屏截图与 present 帧率转 `[x]`；音画同步保持 `[~]`（设备时钟 live 数字已入库，内建可听扬声器与绝对校准未做，issue 10 标「基本完成」）。
+
+## 追加：门禁随机失败的修复（`fix/test-flakes` → `72fdb0a`，分支 HEAD `79f0e51`）
+
+评审结论：**ACCEPT**（无 P0/P1；10 条 P2，文档类已在 main 上更正，其余记 issue 14）。
+
+背景：Owner 授权推送后，Leader 在 `main` `8801d6f`（仅文档变更）跑全量门禁，test 门禁 76 passed / 1 failed；代码与此前全绿的提交相同。循环 `editroom-app` 单测二进制可稳定复现随机失败。
+
+- **根因 1（已确认）**：`preview_worker::tests::compose_reuses_the_cached_render_…` 读进程级 `static CACHED_RENDER_BUILDS` 的差值；别的测试经 `refresh()` 起的 `editroom-preview-compose` 线程并发 `compose` 也累加同一计数（诊断二进制直接看到多出的 +1 落在该线程）。修前 app 二进制 ×100 失败 14 次（Leader 复现 8/100）。
+- **根因 2（原假设被推翻，触发源未定位）**：`wave1::tests::run_provider_check_validates_configuration_and_probes_local_endpoints` 依赖「刚释放的临时端口现在连不上」。门禁里出现过一次 `reachable in 0 ms`；成员实测本机 macOS 的 `bind(0)` 是顺序分配，并行测试拿不到刚释放的端口，那次失败的真实触发源未定位（候选：别的进程显式绑定，或拦截型代理对 loopback connect 代答）。旧写法依赖内核未承诺的行为，仍然要改。
+- **修复（只动 `#[cfg(test)]`，生产行为零改动）**：计数器改 thread-local；closed 端点改用临时端口范围之下（1024–31023）、先 bind 验证空闲的端口，两次调用的候选集互不相交；断言只增强（错误必须含 `connectivity error` 与 closed 地址）。
+- **验证**：`scripts/test-flake-hunt.sh` 循环测试二进制并统计失败（退出码为唯一权威）。修后 app ×300、51 个二进制 ×50 均 0 失败；评审者从入库提交重建二进制再跑 ×100 为 0 失败（代码段与证据二进制相同）。
+- **如实记录**：此前几次「门禁全绿」含有运气成分（该测试每次整二进制运行约 8–14% 失败）；成员在普查运行中改写脚本导致一轮误报 exit 2（是误报失败而非误报通过），已重跑并写进报告。
+- **文档更正（Leader，main 上 `docs:` 提交）**：脚本版本口径、诊断 summary 的 29/28、过于绝对的触发源表述、时间笔误、写前检索结论、构建口径、§10 剩余风险。
+
+教训（并入流程）：新加的测试若读取进程级可变状态、或依赖「刚释放的端口保持关闭」，在并行测试下会随机失败；评审与门禁各跑一次发现不了，需用 `scripts/test-flake-hunt.sh` 循环验证。

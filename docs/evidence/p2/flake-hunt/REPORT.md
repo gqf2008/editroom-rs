@@ -37,7 +37,8 @@ scripts/test-flake-hunt.sh --runs 100 -p editroom-app --bin editroom-app   # 等
 
 构建产物只落外盘：脚本与 `scripts/gates.sh` 一样 source `scripts/lib/target-dir.sh`，用的是本 worktree 自己的
 `CARGO_TARGET_DIR`（`/Volumes/DataExt/tmp/cargo-targets/flakefix-3de71559`）。
-（跑完所有验证之后只给脚本补了一处 shellcheck 建议的 `cd "$repo" || exit 1`，逻辑不变；跑验证时用的版本与入库版本仅此一行不同。）
+（跑完所有验证之后只给脚本补了一处 shellcheck 建议的 `cd "$repo" || exit 1`，逻辑不变。）**脚本版本口径**（评审更正）：修前、诊断与修前普查的日志来自更早一版脚本（表头是 `threads=default`），
+只有 `after-app-300` 与 `census-after-x50` 用的是入库版本（表头 `extra-args=[…]`）；修后数字对应入库版本。
 
 ## 3. 修前数字（`main` 8801d6f）
 
@@ -73,7 +74,8 @@ provider check 的那条在修前 100 次里**没有**出现（概率低；Leade
 **直接证据**（临时诊断构建，不入库：main 版 `preview_worker.rs` + 每次 `fetch_add` 打印线程名/计数，测试在读数点也打印；
 补丁见 `diag-preview_worker.diff`，二进制副本在外盘 `flake-hunt/diag/editroom_app-diag`，sha256 前缀 `f1556477d2802b8e`，失败运行的完整输出见 §8）：
 
-- 诊断二进制循环 100 次（`diag-app-100.log`）：**29 次失败，全部是这个测试**。失败运行的完整输出在本目录 `diag-app-100-failures/`：
+- 诊断二进制循环 100 次（`diag-app-100.log`）：**29 次失败，全部是这个测试**
+  （`diag-app-100.summary` 是旧版脚本生成的，只提取到 28 个名字；按 29 个失败日志逐一核对，全部是该测试）。失败运行的完整输出在本目录 `diag-app-100-failures/`：
   每一个都是测试线程自己只做了 **1 次** build（`build #1 on thread Some("backend::preview_worker::tests::compose_reuses_…")`），
   但读数时计数已 +2——多出来的 +1 只能来自另一条线程上的 `compose()`。
   （worker 线程的打印在这一轮看不到：`std` 会把 libtest 的输出捕获继承给测试里 spawn 的线程，测试通过时整段丢弃。）
@@ -100,7 +102,8 @@ main 版测试：`bind("127.0.0.1:0")` → 探测「可达」→ `drop(listener)
 - app 测试二进制里会 bind 端口的只有这两个探测测试自己（全仓 `TcpListener|UdpSocket::bind|TcpStream::connect` 检索见 §9）。
 
 所以 Leader 观察到的那次 `reachable in 0 ms`（端口 57811）**不能**由「并行测试的 `bind(0)` 抢到端口」解释；
-剩下的解释只有「同一瞬间机器上别的进程恰好显式绑定了这个端口」（本机常驻若干固定监听在该范围内的服务：Feishu 56928、
+剩下的候选解释有「同一瞬间机器上别的进程恰好显式绑定了这个端口」和「拦截型代理 / 网络扩展（TUN 增强模式、
+企业安全 Agent）对 loopback connect 代答」——后者会让任何 closed 端口都「可达」（本机常驻若干固定监听在该范围内的服务：Feishu 56928、
 Code Helper 50541、Antigravity 52415/51816、language server 51821/51822、GitHub Copilot 54760、limactl 54335…），
 这个触发源无法复现、也无法证明。**但**测试断言的是「刚释放的端口现在连不上」——这是内核没有承诺的事：
 Linux 的临时端口分配带随机起点（`inet_csk_find_open_port`，未在本机实测），别的测试 `bind(0)` 拿到刚释放端口的概率非零；
@@ -108,6 +111,10 @@ Linux 的临时端口分配带随机起点（`inet_csk_find_open_port`，未在�
 不再依赖任何已释放端口。
 
 ## 5. 修复
+
+**写前检索 / 复用结论**：既有测试里的 `TcpListener::bind("127.0.0.1:0")`（`crates/editroom-magic/src/http.rs:451/511/615`、
+`crates/editroom-mcp/src/download.rs:671`、`crates/editroom-analysis/tests/tagger_provider.rs:143`）都是把 listener 交给服务线程持有，
+提供的是「打开的端口」，没有现成的「确定性关闭的地址」可复用；仓库里也没有既有的测试二进制循环脚本，故新增 `scripts/test-flake-hunt.sh`。
 
 ### 5.1 预览缓存：计数器改为 thread-local（只动 `#[cfg(test)]` 代码）
 
@@ -141,11 +148,15 @@ Linux 的临时端口分配带随机起点（`inet_csk_find_open_port`，未在�
 
 其它 50 个测试二进制与修前**逐字节相同**（sha256 全部一致，只有 app 二进制不同），所以普查既覆盖修前也覆盖修后。
 口径与 §3 相同：app ×300 **单独**跑（期间没有编译或别的测试，与修前 ×100 一致）；普查期间也没有其它重负载。
+**构建口径**（评审补充）：修前二进制来自 workspace 级 `cargo test --workspace --no-run`，修后二进制来自 `cargo test -p editroom-app`
+（与 `scripts/gates.sh` test 门禁在 `main` 上的包级口径相同），两者 sha256 / 体积不可直接比较；结论依据是同一断言、同一行号。
+整文件 sha256 受构建非确定性影响（重编即变），只用于标识证据文件。
+
 全部日志在 `docs/evidence/p2/flake-hunt/`，原始输出未改动；复现命令即 §2 的脚本调用（`--runs`、`--exe` 见各日志首行）。
 
 | 对象 | 次数 | 失败运行 | 失败用例 | 日志 |
 | --- | ---: | ---: | --- | --- |
-| `editroom-app` 单测二进制（77 个测试并行） | 300 | **0** | — | `after-app-300.log`、`after-app-300.summary`（12:14:24–12:28:54；没有失败运行，所以没有 `after-app-300-failures/`） |
+| `editroom-app` 单测二进制（77 个测试并行） | 300 | **0** | — | `after-app-300.log`、`after-app-300.summary`（12:14:24–12:28:49；没有失败运行，所以没有 `after-app-300-failures/`） |
 | 其它 50 个测试二进制 + 新的 app 二进制再跑一遍（各 50 次；`census.sh` 按 `after/executables.txt` 遍历，列表里含 app，所以 app 合计 **350** 次） | 51 × 50 = 2550 | **0** | — | `census-after-x50.log`/`.summary`（12:28:49–13:08:18；51 行全部 `failed_runs=0 \| stable`） |
 
 ## 7. 门禁（本 worktree，修复后；逐条先读退出码，日志 `gate-*.log`、汇总 `gates.log`）
@@ -213,5 +224,8 @@ grep -n 'fixture("' crates/editroom-app/src/backend/editor.rs | sed -E 's/.*fixt
 - **provider check 在本机的真实触发源未定位**（§4.2）：修复消除了「依赖已释放端口」这一前提，但无法用复现证明原来那次失败不会再以别的形式出现；
   修后 app ×300（§6）里该测试 0 失败。
 - 验证后的门禁里没跑 `scripts/smoke.sh` 和全 workspace `cargo test`/`gates.sh`（留给 Leader 合并前在 `main` 上跑；本分支不改生产行为）。
+- **拦截型代理 / 网络扩展对 loopback connect 代答的环境**（评审 P2-3）：两个探测测试会必现失败而不是偶发（本机修后 ×450 次通过，
+  说明不存在）；届时把探测做成可注入（假 probe）即可彻底不碰网络（评审 P2-8，见 issue 14）。
+- `scripts/test-flake-hunt.sh` 的 `--runs 0` 会被判成 `stable (exit 0)`（评审 P2-5，见 issue 14）；单轮没有看门狗，测试二进制挂死时脚本不结束（P2-6）。
 - 跨进程类：同一 `CARGO_TARGET_DIR` 下两个测试进程同时跑同一个用固定 scratch 子目录的测试（如 `export-overwrite`）会互相删文件；项目约定一个 worktree 一个 target，本次未改。
 
