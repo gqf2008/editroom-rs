@@ -218,11 +218,14 @@ pub struct ExportOptions {
     pub include_audio: bool,
     /// Video codec for the re-encode (the export sheet's `codec`): H.264
     /// (VideoToolbox → libopenh264) or HEVC (VideoToolbox only — the GPL
-    /// x265 encoders are never used).
+    /// x265 encoders are never used). Used by `plan_with`; the P1 `plan()`
+    /// path (and `audio_render_plan`, which only builds the audio mix)
+    /// ignores it.
     pub codec: ExportCodec,
     /// Quality tier (the export sheet's `quality`): mapped to each
     /// encoder's rate control (VideoToolbox constant quality, libopenh264
-    /// bitrate/cap) and the AAC bitrate (256k high / 160k web).
+    /// bitrate/cap) and the AAC bitrate (256k high / 160k web) by
+    /// `plan_with`; the P1 `plan()` path ignores it (fixed high tier).
     pub quality: ExportQuality,
 }
 
@@ -245,6 +248,59 @@ impl ExportOptions {
     pub fn ceiling_db(&self) -> f64 {
         self.true_peak_db
             .unwrap_or(crate::audio::DEFAULT_TRUE_PEAK_DBTP)
+    }
+}
+
+// The export sheet's quality tier mapped to each encoder's rate control:
+// one source of truth for both the planner (`plan_with`, this crate) and the
+// composed export (`editroom-render`). The bitrate budget itself is
+// `editroom_project::ExportSettings::video_bitrate`; these are the rest of
+// the original `ExportSettings` mapping.
+
+/// VideoToolbox's constant-quality value (`-q:v`, 1..100) for a codec and
+/// tier. High keeps 65 (the value this exporter has always passed to
+/// `h264_videotoolbox`); Web is calibrated so the Web encode lands near the
+/// original's 0.085 / 0.2 = 42.5 % tier ratio: on a 720p30 testsrc2 clip
+/// q:v 65 gave 4150 kbit/s, q:v 45 1760 kbit/s (H.264, 42 %) and q:v 50
+/// 1690 kbit/s (HEVC, 41 %) — see
+/// `docs/evidence/p2/wave4-export/quality-calibration.log`.
+pub fn videotoolbox_quality(codec: ExportCodec, quality: ExportQuality) -> u32 {
+    match (codec, quality) {
+        (_, ExportQuality::High) => 65,
+        (ExportCodec::H264, ExportQuality::Web) => 45,
+        (ExportCodec::Hevc, ExportQuality::Web) => 50,
+    }
+}
+
+/// AAC bitrate in kbit/s for a quality tier: the original's
+/// `AVEncoderBitRateKey` (256 kbit/s High, 160 kbit/s Web).
+pub fn aac_bitrate_kbps(quality: ExportQuality) -> u32 {
+    match quality {
+        ExportQuality::High => 256,
+        ExportQuality::Web => 160,
+    }
+}
+
+/// The keyframe interval in frames: the original's 2 seconds
+/// (`AVVideoMaxKeyFrameIntervalKey = Int((fps * 2).rounded())`), at least 1.
+pub fn keyframe_interval(fps: f64) -> u64 {
+    (fps * 2.0).round().max(1.0) as u64
+}
+
+/// VP9 constant-quality value (`-crf`) for a quality tier.
+pub fn vp9_crf(quality: ExportQuality) -> u32 {
+    match quality {
+        ExportQuality::High => 32,
+        ExportQuality::Web => 40,
+    }
+}
+
+/// The HEVC sample entry tag: `hvc1` (what QuickTime and Safari play) in
+/// mp4/mov; `None` for other containers (mkv takes no sample entry tag).
+pub fn hevc_sample_entry_tag(container: Container) -> Option<&'static str> {
+    match container {
+        Container::Mp4 | Container::Mov => Some("hvc1"),
+        Container::Mkv | Container::Webm => None,
     }
 }
 
@@ -354,6 +410,40 @@ mod tests {
         let (_, _, ox, oy) = wild.canvas_and_offset(1920, 1080);
         assert_eq!(ox, 3413 - 1080);
         assert_eq!(oy, 0);
+    }
+
+    #[test]
+    fn quality_tier_mapping_is_one_table_for_planner_and_renderer() {
+        // Both `plan_with` (this crate) and `editroom-render`'s composed
+        // export call these helpers, so the tiers cannot drift apart.
+        assert_eq!(
+            videotoolbox_quality(ExportCodec::H264, ExportQuality::High),
+            65
+        );
+        assert_eq!(
+            videotoolbox_quality(ExportCodec::Hevc, ExportQuality::High),
+            65
+        );
+        assert_eq!(
+            videotoolbox_quality(ExportCodec::H264, ExportQuality::Web),
+            45
+        );
+        assert_eq!(
+            videotoolbox_quality(ExportCodec::Hevc, ExportQuality::Web),
+            50
+        );
+        assert_eq!(aac_bitrate_kbps(ExportQuality::High), 256);
+        assert_eq!(aac_bitrate_kbps(ExportQuality::Web), 160);
+        assert_eq!(keyframe_interval(30.0), 60);
+        assert_eq!(keyframe_interval(29.97), 60);
+        assert_eq!(keyframe_interval(10.0), 20);
+        assert_eq!(keyframe_interval(0.0), 1);
+        assert_eq!(vp9_crf(ExportQuality::High), 32);
+        assert_eq!(vp9_crf(ExportQuality::Web), 40);
+        assert_eq!(hevc_sample_entry_tag(Container::Mp4), Some("hvc1"));
+        assert_eq!(hevc_sample_entry_tag(Container::Mov), Some("hvc1"));
+        assert_eq!(hevc_sample_entry_tag(Container::Mkv), None);
+        assert_eq!(hevc_sample_entry_tag(Container::Webm), None);
     }
 
     #[test]

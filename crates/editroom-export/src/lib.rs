@@ -81,7 +81,10 @@ pub use audio::{
 };
 pub use error::{ExportError, Result};
 pub use ffmpeg::{MediaSummary, StreamSummary, ffprobe, locate_ffmpeg};
-pub use options::{Container, ExportOptions, Reframe, Shape};
+pub use options::{
+    Container, ExportOptions, Reframe, Shape, aac_bitrate_kbps, hevc_sample_entry_tag,
+    keyframe_interval, videotoolbox_quality, vp9_crf,
+};
 pub use paths::paths_same;
 pub use plan::{ExportPlan, Strategy, audio_render_plan, plan, plan_with};
 pub use run::{ExportProgress, ExportReport, export};

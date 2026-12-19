@@ -207,28 +207,13 @@ fn bitrate_budget(rate: &EncoderRate, hevc: bool) -> u64 {
         .max(200_000)
 }
 
-/// VideoToolbox's constant-quality value (`-q:v`, 1..100) for a tier. High
-/// keeps 65 (what this exporter has always passed to h264_videotoolbox);
-/// Web is calibrated so the Web encode lands near the original's
-/// 0.085 / 0.2 = 42.5 % of the High bitrate: on a 720p30 test clip q:v 65
-/// gave 4150 kbit/s, q:v 45 1760 kbit/s (H.264, 42 %) and q:v 50
-/// 1690 kbit/s (HEVC, 41 %) — see
-/// docs/evidence/p2/wave4-export/REPORT.md.
-fn videotoolbox_quality(codec: ExportCodec, quality: ExportQuality) -> u32 {
-    match (codec, quality) {
-        (_, ExportQuality::High) => 65,
-        (ExportCodec::H264, ExportQuality::Web) => 45,
-        (ExportCodec::Hevc, ExportQuality::Web) => 50,
-    }
-}
-
 /// The encoder arguments for one video encoder name at a rate control: the
 /// keyframe interval is the original's 2 seconds
 /// (`AVVideoMaxKeyFrameIntervalKey = fps x 2`), VideoToolbox encodes in
 /// constant-quality mode (`-q:v`), libopenh264 at the bitrate budget with
 /// that cap and a 2 s buffer, libvpx at a CRF that follows the tier.
 fn video_encoder_args(name: &str, container: Container, rate: &EncoderRate) -> Vec<String> {
-    let keyint = (rate.fps * 2.0).round().max(1.0) as u64;
+    let keyint = editroom_export::keyframe_interval(rate.fps);
     let mut args: Vec<String> = Vec::new();
     match name {
         "h264_videotoolbox" | "hevc_videotoolbox" => {
@@ -240,13 +225,20 @@ fn video_encoder_args(name: &str, container: Container, rate: &EncoderRate) -> V
             args.extend(["-c:v".to_string(), name.to_string()]);
             args.extend([
                 "-q:v".to_string(),
-                videotoolbox_quality(codec, rate.control.quality).to_string(),
+                editroom_export::videotoolbox_quality(codec, rate.control.quality).to_string(),
             ]);
             args.extend(["-pix_fmt".to_string(), "yuv420p".to_string()]);
-            if name == "hevc_videotoolbox" && matches!(container, Container::Mp4 | Container::Mov) {
+            if name == "hevc_videotoolbox"
+                && let Some(tag) = editroom_export::hevc_sample_entry_tag(match container {
+                    Container::Mp4 => editroom_export::Container::Mp4,
+                    Container::Mov => editroom_export::Container::Mov,
+                    Container::Mkv => editroom_export::Container::Mkv,
+                    Container::Webm => editroom_export::Container::Webm,
+                })
+            {
                 // The 'hvc1' sample entry (not 'hev1') is what QuickTime and
                 // Safari play in mp4/mov.
-                args.extend(["-tag:v".to_string(), "hvc1".to_string()]);
+                args.extend(["-tag:v".to_string(), tag.to_string()]);
             }
         }
         "libopenh264" => {
@@ -265,17 +257,15 @@ fn video_encoder_args(name: &str, container: Container, rate: &EncoderRate) -> V
             ]);
         }
         "libvpx-vp9" => {
-            let crf = match rate.control.quality {
-                ExportQuality::High => 32,
-                ExportQuality::Web => 40,
-            };
             args.extend([
                 "-c:v".to_string(),
                 "libvpx-vp9".to_string(),
                 "-b:v".to_string(),
                 "0".to_string(),
                 "-crf".to_string(),
-                crf.to_string(),
+                editroom_export::vp9_crf(rate.control.quality).to_string(),
+                "-row-mt".to_string(),
+                "1".to_string(),
                 "-pix_fmt".to_string(),
                 "yuv420p".to_string(),
             ]);
@@ -355,6 +345,12 @@ pub fn select_encoder_for(
     height: u32,
     fps: f64,
 ) -> Result<(String, Vec<String>)> {
+    if rate.codec == ExportCodec::Hevc && container.is_webm() {
+        return Err(RenderError::Export(format!(
+            "HEVC export is not available for {}: WebM carries VP9/VP8 only",
+            container.extension()
+        )));
+    }
     let available = available_encoders(ffmpeg)?;
     let choose = |name: &str| available.iter().any(|e| e == name);
     let encode_rate = EncoderRate {
@@ -387,6 +383,17 @@ pub fn select_encoder_for(
                     allowed.join(", ")
                 )));
             }
+            // The explicit encoder must belong to the requested codec: an
+            // HEVC request with an H.264 encoder (or the reverse) is a
+            // mistake, not a silent fallback.
+            let matches_codec = container.is_webm()
+                || (rate.codec == ExportCodec::Hevc) == (name == "hevc_videotoolbox");
+            if !matches_codec {
+                return Err(RenderError::Export(format!(
+                    "encoder {name} does not match the requested codec {:?} (HEVC uses hevc_videotoolbox; H.264 uses h264_videotoolbox or libopenh264)",
+                    rate.codec
+                )));
+            }
             if !choose(name) {
                 return Err(RenderError::Export(encoder_unavailable(ffmpeg, name)));
             }
@@ -417,10 +424,14 @@ pub fn select_encoder_for(
 fn audio_encoder_args(name: &str, quality: ExportQuality) -> Vec<String> {
     let bitrate = match name {
         // The original's AVAudioEncoderBitRateKey: 256 kbit/s High, 160 Web.
-        "aac" => match quality {
-            ExportQuality::High => "256k",
-            ExportQuality::Web => "160k",
-        },
+        "aac" => {
+            return vec![
+                "-c:a".into(),
+                name.to_string(),
+                "-b:a".into(),
+                format!("{}k", editroom_export::aac_bitrate_kbps(quality)),
+            ];
+        }
         "libopus" | "opus" => "128k",
         "libvorbis" | "vorbis" => "160k",
         _ => return Vec::new(),
@@ -1224,6 +1235,96 @@ mod tests {
                         && text.contains("never linked"),
                     "the error explains why: {text}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn webm_refuses_hevc_and_mismatched_explicit_encoders_are_refused() {
+        let ffmpeg = require_ffmpeg();
+        let hevc_rate = RateControl::new(ExportCodec::Hevc, ExportQuality::High);
+        // WebM carries VP9/VP8 only: HEVC on WebM is refused up front, as
+        // the planner refuses it.
+        let error = select_encoder_for(&ffmpeg, Container::Webm, None, &hevc_rate, 1280, 720, 30.0)
+            .expect_err("HEVC is not a WebM codec");
+        assert!(
+            error
+                .to_string()
+                .contains("HEVC export is not available for webm"),
+            "{error}"
+        );
+        // An explicit encoder must belong to the requested codec: an HEVC
+        // request with an H.264 encoder (or the reverse) is an error, not a
+        // silent fallback.
+        let h264_rate = RateControl::default();
+        let error = select_encoder_for(
+            &ffmpeg,
+            Container::Mp4,
+            Some("hevc_videotoolbox"),
+            &h264_rate,
+            1280,
+            720,
+            30.0,
+        )
+        .expect_err("HEVC encoder for an H.264 request");
+        assert!(
+            error
+                .to_string()
+                .contains("does not match the requested codec"),
+            "{error}"
+        );
+        let error = select_encoder_for(
+            &ffmpeg,
+            Container::Mp4,
+            Some("h264_videotoolbox"),
+            &hevc_rate,
+            1280,
+            720,
+            30.0,
+        )
+        .expect_err("H.264 encoder for an HEVC request");
+        assert!(
+            error
+                .to_string()
+                .contains("does not match the requested codec"),
+            "{error}"
+        );
+        let available = available_encoders(&ffmpeg).expect("encoders");
+        if available.iter().any(|e| e == "hevc_videotoolbox") {
+            let (name, _) = select_encoder_for(
+                &ffmpeg,
+                Container::Mp4,
+                Some("hevc_videotoolbox"),
+                &hevc_rate,
+                1280,
+                720,
+                30.0,
+            )
+            .expect("the matching explicit encoder is accepted");
+            assert_eq!(name, "hevc_videotoolbox");
+        }
+        assert!(
+            select_encoder_for(
+                &ffmpeg,
+                Container::Webm,
+                Some("h264_videotoolbox"),
+                &h264_rate,
+                1280,
+                720,
+                30.0
+            )
+            .is_err()
+        );
+        // Writes the tier-mapped VP9 arguments (CRF by tier, -g, -row-mt).
+        let web_rate = RateControl::new(ExportCodec::H264, ExportQuality::Web);
+        if let Ok((name, args)) =
+            select_encoder_for(&ffmpeg, Container::Webm, None, &web_rate, 1280, 720, 30.0)
+        {
+            assert!(name.starts_with("libvpx"), "{name}");
+            assert!(args.windows(2).any(|p| p == ["-g", "60"]), "{args:?}");
+            if name == "libvpx-vp9" {
+                assert!(args.windows(2).any(|p| p == ["-row-mt", "1"]), "{args:?}");
+                assert!(args.windows(2).any(|p| p == ["-crf", "40"]), "{args:?}");
             }
         }
     }

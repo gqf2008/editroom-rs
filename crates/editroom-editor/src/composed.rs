@@ -609,8 +609,13 @@ fn export_wav_project(
         codec: ExportCodec::H264,
         quality: ExportQuality::High,
     };
-    let (plan, _notes) =
-        editroom_export::audio_render_plan(project, &export_options, options.range)?;
+    // Same range rule as the video path: `options.range` when the caller
+    // asked for a range (the export sheet's `rangeOnly`), otherwise the
+    // whole timeline — never the project's in/out points implicitly (a WAV
+    // export without `range_only` is the complete sound, as it was before
+    // the audio job existed and as a video export is).
+    let range = options.range.or(Some((0.0, project.duration())));
+    let (plan, _notes) = editroom_export::audio_render_plan(project, &export_options, range)?;
     let Some(plan) = plan else {
         return Err(EditorError::Unsupported(
             "There's no sound on the timeline.".into(),
@@ -627,7 +632,8 @@ fn export_wav_project(
         .file_stem()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "export".to_owned());
-    let temp = parent.join(format!(".{stem}.{}.part.wav", std::process::id()));
+    let counter = WAV_COUNTER.fetch_add(1, Ordering::SeqCst);
+    let temp = parent.join(format!(".{stem}.{}.{counter}.part.wav", std::process::id()));
     let mut guard = WavGuard::new(temp.clone());
     let progress_state = Arc::clone(state);
     let audio_report = editroom_export::render_audio_wav(
@@ -669,10 +675,10 @@ mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
 
-    /// A 1 s 48 kHz mono PCM WAV.
-    fn write_wav(path: &Path) {
+    /// A `seconds`-long 48 kHz mono PCM WAV.
+    fn write_wav(path: &Path, seconds: f64) {
         let rate = 48_000u32;
-        let frames = rate as usize;
+        let frames = (seconds * f64::from(rate)) as usize;
         let mut data = Vec::with_capacity(frames * 2);
         for i in 0..frames {
             let v = (2.0 * std::f64::consts::PI * 440.0 * i as f64 / f64::from(rate)).sin() * 0.4;
@@ -711,12 +717,23 @@ mod tests {
         dir
     }
 
-    /// An editor holding a project with one 1 s audio clip on A1.
-    fn editor_with_audio(name: &str) -> (Editor, PathBuf) {
+    /// An editor holding a project with one `seconds`-long audio clip on A1.
+    fn editor_with_audio(name: &str, seconds: f64) -> (Editor, PathBuf) {
+        let (mut project, dir, wav) = audio_project(name, seconds);
+        add_audio_clip(&mut project, &wav, seconds);
+        let room = dir.join("e.room");
+        project.save(&room).expect("save project");
+        (Editor::open(&room).expect("open project"), dir)
+    }
+
+    fn audio_project(name: &str, seconds: f64) -> (Project, PathBuf, PathBuf) {
         let dir = scratch(name);
         let wav = dir.join("tone.wav");
-        write_wav(&wav);
-        let mut project = Project::new(320, 240, 30.0);
+        write_wav(&wav, seconds);
+        (Project::new(320, 240, 30.0), dir, wav)
+    }
+
+    fn add_audio_clip(project: &mut Project, wav: &Path, seconds: f64) {
         let asset = editroom_project::MediaAsset {
             id: crate::import::fresh_id(),
             path: wav.to_string_lossy().into_owned(),
@@ -724,7 +741,7 @@ mod tests {
             playable_path: None,
             name: "tone".to_owned(),
             kind: editroom_project::MediaKind::Audio,
-            duration: 1.0,
+            duration: seconds,
             width: 0,
             height: 0,
             fps: 0.0,
@@ -737,14 +754,11 @@ mod tests {
         let v1 = project.video_tracks[0].id;
         let a1 = project.audio_tracks[0].id;
         project.append_asset(asset_id, v1, a1).expect("audio clip");
-        let room = dir.join("e.room");
-        project.save(&room).expect("save project");
-        (Editor::open(&room).expect("open project"), dir)
     }
 
     #[test]
     fn wav_export_job_writes_the_mix_and_reports_its_facts() {
-        let (mut editor, dir) = editor_with_audio("ok");
+        let (mut editor, dir) = editor_with_audio("ok", 1.0);
         let out = dir.join("mix.wav");
         let options = ComposedExportOptions {
             loudness_lufs: Some(-14.0),
@@ -796,7 +810,7 @@ mod tests {
 
     #[test]
     fn wav_export_job_cancels_cleanly_and_needs_audio() {
-        let (mut editor, dir) = editor_with_audio("cancel");
+        let (mut editor, dir) = editor_with_audio("cancel", 1.0);
         let out = dir.join("cancelled.wav");
         let job = editor
             .start_wav_export(out.clone(), ComposedExportOptions::default())
@@ -819,7 +833,7 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "part files left: {leftovers:?}");
         // A silent timeline has nothing to write.
-        let mut silent = Project::new(320, 240, 30.0);
+        let silent = Project::new(320, 240, 30.0);
         let room = dir.join("silent.room");
         silent.save(&room).expect("save silent project");
         let mut silent_editor = Editor::open(&room).expect("open silent project");
@@ -827,6 +841,54 @@ mod tests {
             .start_wav_export(dir.join("silent.wav"), ComposedExportOptions::default())
             .expect_err("no audio clips");
         assert!(error.to_string().contains("no sound"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wav_export_without_a_range_is_the_whole_timeline_even_with_in_out_points() {
+        // The project has a 4 s clip and in/out points at 1..2 s. A WAV
+        // export without `range_only` (no `range`) must be the complete 4 s
+        // sound, as a video export and the pre-job MCP audio export were;
+        // `range_only` (an explicit range) exports just 1..2 s.
+        let (mut project, dir, wav) = audio_project("range", 4.0);
+        add_audio_clip(&mut project, &wav, 4.0);
+        project.set_in_point(Some(1.0));
+        project.set_out_point(Some(2.0));
+        let room = dir.join("e.room");
+        project.save(&room).expect("save project");
+        let mut editor = Editor::open(&room).expect("open project");
+
+        let whole = dir.join("whole.wav");
+        let job = editor
+            .start_wav_export(whole.clone(), ComposedExportOptions::default())
+            .expect("start whole wav export");
+        let report = job.wait().expect("whole wav export succeeds").clone();
+        assert_eq!(report.audio.expect("audio report").frames, 4 * 48_000);
+        let probed = report.output.expect("ffprobe summary");
+        assert!(
+            (probed.duration - 4.0).abs() < 0.05,
+            "whole-timeline export was {} s",
+            probed.duration
+        );
+
+        let ranged = dir.join("ranged.wav");
+        let job = editor
+            .start_wav_export(
+                ranged.clone(),
+                ComposedExportOptions {
+                    range: Some((1.0, 2.0)),
+                    ..ComposedExportOptions::default()
+                },
+            )
+            .expect("start ranged wav export");
+        let report = job.wait().expect("ranged wav export succeeds").clone();
+        assert_eq!(report.audio.expect("audio report").frames, 48_000);
+        let probed = report.output.expect("ffprobe summary");
+        assert!(
+            (probed.duration - 1.0).abs() < 0.05,
+            "range_only export was {} s",
+            probed.duration
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

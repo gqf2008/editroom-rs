@@ -21,7 +21,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use editroom_audio::fade::FadeCurve;
-use editroom_project::{Clip, ClipKind, ExportCodec, ExportQuality, ExportSettings, Project};
+use editroom_project::{Clip, ClipKind, ExportCodec, ExportSettings, Project};
 
 use crate::audio::{
     AUDIO_INPUT_PLACEHOLDER, AudioClipPlan, AudioRenderPlan, AudioTrackPlan, parse_equalizer,
@@ -37,9 +37,15 @@ pub enum Strategy {
     /// Remux the source's own packets (`-c copy`): instant, no quality loss.
     StreamCopy,
     /// Decode and encode again. `video_encoder` is the ffmpeg encoder name
-    /// the plan picked (`h264_videotoolbox` on macOS, `libopenh264` — the
-    /// BSD-licensed software fallback — when the machine's ffmpeg has no
-    /// VideoToolbox encoder; `libx264` is GPL and is never selected).
+    /// the plan picked (`h264_videotoolbox` on macOS, `hevc_videotoolbox`
+    /// for HEVC, `libopenh264` — the BSD-licensed software fallback — when
+    /// the machine's ffmpeg has no VideoToolbox H.264 encoder; `libx264` /
+    /// `libx265` are GPL and are never selected).
+    ///
+    /// An audio-only (WAV) export reports [`crate::AUDIO_MIX_ENCODER`]
+    /// (`"audio_mix"`) here: there are no video frames, the file is the
+    /// DSP audio mix and no encoder ran. Consumers that print the strategy
+    /// map that value to `audio_mix` rather than `reencode:audio_mix`.
     Reencode { video_encoder: String },
 }
 
@@ -800,8 +806,11 @@ pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
     })
 }
 
-/// The bitrate argument for the `libopenh264` software fallback: the
-/// original's high-quality 0.2 bits per pixel at up to 60 fps, at least 200 kbit/s.
+/// The bitrate argument for the 1-bitrate `libopenh264` software fallback of
+/// the P1 `plan()` path: the original's high-quality 0.2 bits per pixel at
+/// up to 60 fps, at least 200 kbit/s. `plan()` has no `ExportOptions`, so it
+/// always uses the high tier; `plan_with` uses [`encoder_rate`] and honours
+/// the codec and quality settings.
 fn software_h264_bitrate(width: u32, height: u32, fps: f64) -> String {
     let bits = f64::from(width) * f64::from(height) * fps.min(60.0) * 0.2;
     format!("{}k", (bits / 1000.0).round().max(200.0) as i64)
@@ -1229,12 +1238,9 @@ fn reencode_mix(
     }
     .video_bitrate(width, height, fps)
     .max(200_000);
-    let keyint = (fps * 2.0).round().max(1.0) as u64;
-    let vt_quality: &str = match (options.codec, options.quality) {
-        (_, ExportQuality::High) => "65",
-        (ExportCodec::H264, ExportQuality::Web) => "45",
-        (ExportCodec::Hevc, ExportQuality::Web) => "50",
-    };
+    // The tier mapping lives in `options.rs` (shared with editroom-render).
+    let keyint = crate::keyframe_interval(fps).to_string();
+    let vt_quality = crate::videotoolbox_quality(options.codec, options.quality).to_string();
     let (encoder, encoder_args): (&str, Vec<String>) = match container {
         Container::Webm => {
             if options.codec == ExportCodec::Hevc {
@@ -1243,27 +1249,23 @@ fn reencode_mix(
                 ));
             }
             if available.contains_key("libvpx-vp9") {
-                let crf = match options.quality {
-                    ExportQuality::High => "32",
-                    ExportQuality::Web => "40",
-                };
+                let crf = crate::vp9_crf(options.quality).to_string();
                 (
                     "libvpx-vp9",
                     vec![
-                        "-c:v",
-                        "libvpx-vp9",
-                        "-b:v",
-                        "0",
-                        "-crf",
+                        "-c:v".to_string(),
+                        "libvpx-vp9".to_string(),
+                        "-b:v".to_string(),
+                        "0".to_string(),
+                        "-crf".to_string(),
                         crf,
-                        "-row-mt",
-                        "1",
-                        "-pix_fmt",
-                        "yuv420p",
-                    ]
-                    .into_iter()
-                    .map(String::from)
-                    .collect(),
+                        "-row-mt".to_string(),
+                        "1".to_string(),
+                        "-pix_fmt".to_string(),
+                        "yuv420p".to_string(),
+                        "-g".to_string(),
+                        keyint.clone(),
+                    ],
                 )
             } else if available.contains_key("libvpx") {
                 (
@@ -1275,6 +1277,8 @@ fn reencode_mix(
                         format!("{}k", budget / 1000),
                         "-pix_fmt".to_string(),
                         "yuv420p".to_string(),
+                        "-g".to_string(),
+                        keyint.clone(),
                     ],
                 )
             } else {
@@ -1291,14 +1295,14 @@ fn reencode_mix(
                     "-c:v".to_string(),
                     "hevc_videotoolbox".to_string(),
                     "-q:v".to_string(),
-                    vt_quality.to_string(),
+                    vt_quality.clone(),
                     "-pix_fmt".to_string(),
                     "yuv420p".to_string(),
                 ];
-                if matches!(container, Container::Mp4 | Container::Mov) {
-                    args.extend(["-tag:v".to_string(), "hvc1".to_string()]);
+                if let Some(tag) = crate::hevc_sample_entry_tag(container) {
+                    args.extend(["-tag:v".to_string(), tag.to_string()]);
                 }
-                args.extend(["-g".to_string(), keyint.to_string()]);
+                args.extend(["-g".to_string(), keyint.clone()]);
                 ("hevc_videotoolbox", args)
             } else {
                 return Err(ExportError::Unsupported(format!(
@@ -1317,11 +1321,11 @@ fn reencode_mix(
                         "-c:v".to_string(),
                         "h264_videotoolbox".to_string(),
                         "-q:v".to_string(),
-                        vt_quality.to_string(),
+                        vt_quality.clone(),
                         "-pix_fmt".to_string(),
                         "yuv420p".to_string(),
                         "-g".to_string(),
-                        keyint.to_string(),
+                        keyint.clone(),
                     ],
                 )
             } else if available.contains_key("libopenh264") {
@@ -1341,7 +1345,7 @@ fn reencode_mix(
                         "-pix_fmt".to_string(),
                         "yuv420p".to_string(),
                         "-g".to_string(),
-                        keyint.to_string(),
+                        keyint.clone(),
                     ],
                 )
             } else {
@@ -1355,7 +1359,7 @@ fn reencode_mix(
     };
 
     let include_audio = audio_plan.is_some() && options.include_audio;
-    let audio_args: Option<(&str, &str)> = if include_audio {
+    let audio_args: Option<(&str, String)> = if include_audio {
         match container {
             Container::Webm => {
                 let mut picked = None;
@@ -1366,7 +1370,7 @@ fn reencode_mix(
                     }
                 }
                 match picked {
-                    Some(name) => Some((name, "128k")),
+                    Some(name) => Some((name, "128k".to_string())),
                     None => {
                         return Err(ExportError::Unsupported(format!(
                             "this ffmpeg (at {}) has no Opus or Vorbis encoder; WebM needs one for audio",
@@ -1378,10 +1382,7 @@ fn reencode_mix(
             // The original's AAC bitrate by quality tier.
             _ => Some((
                 "aac",
-                match options.quality {
-                    ExportQuality::High => "256k",
-                    ExportQuality::Web => "160k",
-                },
+                format!("{}k", crate::aac_bitrate_kbps(options.quality)),
             )),
         }
     } else {
@@ -1554,11 +1555,11 @@ pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
     for arg in encoder_args {
         command.push(arg);
     }
-    if let Some((codec, bitrate)) = audio_args {
+    if let Some((codec, bitrate)) = audio_args.as_ref() {
         command.push("-c:a".into());
-        command.push(codec.into());
+        command.push((*codec).into());
         command.push("-b:a".into());
-        command.push(bitrate.into());
+        command.push(bitrate.clone());
     }
     if matches!(container, Container::Mp4 | Container::Mov) {
         command.push("-movflags".into());
@@ -1569,6 +1570,7 @@ pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
         options.codec,
         options.quality,
         audio_args
+            .as_ref()
             .map(|(codec, bitrate)| format!("{codec} {bitrate}"))
             .unwrap_or_else(|| "none".into()),
         num(fps),

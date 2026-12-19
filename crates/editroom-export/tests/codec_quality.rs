@@ -203,6 +203,59 @@ fn quality_tiers_drive_the_encoders_rate_control_in_the_planner() {
     }
 }
 
+#[test]
+fn webm_vp9_args_follow_the_tier_and_the_keyframe_interval() {
+    let Some(ffmpeg) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let dir = common::case_dir("planner-webm-quality");
+    let video = common::gen_video(&ffmpeg, &dir, 1.0, false);
+    let project = project(&video, &video, 1.0);
+    let plan = |quality| {
+        plan_with(
+            &project,
+            &ffmpeg,
+            &ExportOptions {
+                container: Container::Webm,
+                quality,
+                ..ExportOptions::default()
+            },
+        )
+        .expect("webm plan")
+    };
+    let high = plan(ExportQuality::High);
+    let web = plan(ExportQuality::Web);
+    if value_of(&high.command, "-c:v") == Some("libvpx-vp9") {
+        assert!(has_pair(&high.command, "-crf", "32"), "{:?}", high.command);
+        assert!(has_pair(&web.command, "-crf", "40"), "{:?}", web.command);
+        // Aligned with the composed export: keyframe interval and row-mt.
+        assert!(has_pair(&high.command, "-g", "60"), "{:?}", high.command);
+        assert!(
+            has_pair(&high.command, "-row-mt", "1"),
+            "{:?}",
+            high.command
+        );
+    }
+    // HEVC is refused for WebM by the planner before anything runs.
+    let error = plan_with(
+        &project,
+        &ffmpeg,
+        &ExportOptions {
+            container: Container::Webm,
+            codec: ExportCodec::Hevc,
+            ..ExportOptions::default()
+        },
+    )
+    .expect_err("HEVC + WebM");
+    assert!(
+        error
+            .to_string()
+            .contains("HEVC export is not available for WebM"),
+        "{error}"
+    );
+}
+
 /// The ffmpeg's `-encoders` names (the test-side capability probe).
 fn editroom_render_encoders(ffmpeg: &Path) -> Vec<String> {
     let output = std::process::Command::new(ffmpeg)

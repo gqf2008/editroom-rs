@@ -2021,4 +2021,33 @@ fn audio_export_runs_as_a_job_and_echoes_only_effective_settings() {
         .filter(|e| e.file_name().to_string_lossy().ends_with(".part.wav"))
         .collect();
     assert!(leftovers.is_empty(), "part files left: {leftovers:?}");
+
+    // A WAV export without range_only is the whole timeline even when the
+    // project has in/out points; range_only exports just that range.
+    ok(&mut engine, "set_in_out", json!({"in": 0.2, "out": 0.6}));
+    let whole_out = dir.join("whole.wav");
+    let whole = ok(
+        &mut engine,
+        "export",
+        json!({"path": whole_out.display().to_string(), "format": "audio",
+               "timeout_seconds": 10, "wait": true}),
+    );
+    let whole_duration = whole["ffprobe"]["duration"].as_f64().unwrap_or(0.0);
+    assert!(
+        (whole_duration - 1.0).abs() < 0.05,
+        "without range_only the whole 1 s timeline exports: {whole}"
+    );
+    let ranged_out = dir.join("ranged.wav");
+    let ranged = ok(
+        &mut engine,
+        "export",
+        json!({"path": ranged_out.display().to_string(), "format": "audio",
+               "range_only": true, "timeout_seconds": 10, "wait": true}),
+    );
+    let ranged_duration = ranged["ffprobe"]["duration"].as_f64().unwrap_or(0.0);
+    assert!(
+        (ranged_duration - 0.4).abs() < 0.06,
+        "range_only exports the 0.2..0.6 s in/out range: {ranged}"
+    );
+    ok(&mut engine, "clear_in_out", json!({}));
 }
