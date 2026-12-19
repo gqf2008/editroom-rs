@@ -13,7 +13,7 @@
 | U 界面 | `team/ui-parity4` | ACCEPT WITH CHANGES（P1×1 + P2×7） | ACCEPT WITH CHANGES（仅 2 条文档行，已在 main 上更正） | `ad70e4f` |
 | X 导出 | `team/export-parity4` | 进行中 | — | — |
 | P 平台 | `team/platform-parity4` | 进行中 | — | — |
-| R 渲染 | `team/render-parity4` | 22:38 被 429 限流终止（无改动），名额空出后重派 | — | — |
+| R 渲染 | `team/render-parity4` | ACCEPT WITH CHANGES（P1×2 + P2×9） | ACCEPT | `5dbb600` |
 
 ## D — 下载加固、测试工具、播放器 issue 6、上屏文档回填（合并 `76698eb`，分支 HEAD `c703645`）
 
@@ -55,3 +55,15 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **评审修复轮发现的既有 flake（已修）**：`closed_loopback_addr()` 只靠 `bind(127.0.0.1:port)` 验证候选，macOS ControlCenter（AirPlay Receiver）通配监听 `*:7000` 时该 bind 仍成功而端口可达（`reachable in 0 ms`）。修法：临时 listener 释放后再 `connect_timeout(50ms)` 必须失败；新单测。注意：门禁里最早那次失败是端口 `57811`，该次触发源仍未解释（不归因到这个修复）。
 - **文档更正（Leader 在 main 上）**：REPORT 测试数 94→95（77→+18）；旧套件回归日志按 main 重跑结果更新（见下）。
 - **未验证/限制**：系统外观运行中切换未测；`taggerUrl` 未在 app 内实跑；裁剪中心仅 16:9→9:16 红蓝分片像素证据；真窗口复跑期间机器有其它负载；见 issue 15/16。
+
+## R — 渲染（合并 `5dbb600`，分支 HEAD `66d7b01`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（无 P0）。
+
+已核对通过：Apple Log 数学与原版 `SourceColor.swift` 逐项一致（评审 Python 独立复算曲线/矩阵/Log camera/knee 12 位小数吻合）；CoreText 对照日志与 Rust 输出逐 script 一致（Devanagari/Gujarati/Gurmukhi/Tamil/Khmer/Myanmar）；基准 4 夹具×3 case 与日志一致（H.264 720p 8.5×、1080p 7.4×、360p 13.1×、HEVC 17.3×，memory/spill 像素全一致）；预览 provider 同 revision 复用、不写 spill；HDR 结论克制；范围/无新依赖/env/署名核对通过。
+
+- **P1-1（已修复）**：HEVC alpha 不能看首帧像素值（首帧全不透明、后续透明的流会丢 alpha，相对 main 是回归）。改为按解码器输出像素格式判定（`alpha::decoder_output_pix_fmt` 解析 `yuva420p`/`yuv420p`），有 alpha 平面一律走 alpha pipe；新回归测试「首帧 255、后续 128」。
+- **P1-2（已修复）**：spill 候选写卷根/盘根且 Linux 纳入了内盘分区。改为只写 `<mount>/tmp`（缺失时创建）；Linux `/proc/mounts` 仅 `/media`、`/run/media`、`/mnt` 下块设备与 virtiofs/9p/NFS/SMB 共享挂载，排除内盘分区与系统目录；Windows 仅 `X:\tmp`。
+- **P2（已修复）**：探测结果按（路径,size,mtime）有界缓存；候选按序可写性探测顺延；baked cube 缓存上限 40（对齐原版）；`keeps_log` 实现（Log 源 + `look_is_log` 非内置 `.cube` look 时跳过源转换并保留 exposure/temperature）；shaping 测试可移植（CoreText 金值仅 macOS、字体缺失 skip）；去掉 1 s reorder guard 与「decode order」错误口径；Kannada/Apple Log 措辞按日志更正；预览倒放行为测试（同 revision build 1 次、换 revision 重建、超预算 note 回退）；REPORT 写明 128 MiB 为每层预算。
+- **残留（非阻塞，记 issue 18）**：cube 缓存测试并行窄竞态；探测缓存也缓存瞬时 `Err`；解析 ffmpeg 默认 stderr 文本。**转交 issue 17**：默认 open-GOP HEVC 下 `editroom-media::VideoDecoder` seek 返回 CRA 帧（缓冲路径正确）。
+- **未验证**：Linux/Windows spill 与复杂字体仅纯逻辑/可移植测试；Apple Log 自动检测仍不支持；HDR 工程输出未实现；Apple Log 端到端受 10-bit→8-bit BGRA 解码限制（max diff 11.76/255，数学 1e-5）。
