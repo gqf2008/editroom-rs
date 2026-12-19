@@ -1,0 +1,4 @@
+label large-v3-turbo-q5_0 clip speech_mixed lang auto model /Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo-q5_0.bin
+duration_s 15.050 wall_s 4.620 rtf_wall 0.3070
+whisper_timings_s load 0.290 encode 3.424 decode 0.007 batchd 0.470 total 4.475
+max_rss_bytes 813334528

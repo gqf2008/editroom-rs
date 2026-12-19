@@ -1,0 +1,17 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-small.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/small
+REAL_ANALYSIS transcript file=speech_mixed.wav dur=15.050s cold_ms=1442.9 lang=zh segments=3 words=35 rtf=0.0959 text="我们先看一下销售额的数据但是成本也增加了不少,我们需要小心 Let's move on to the next slide"
+REAL_ANALYSIS words file=speech_mixed.wav "我" start=0.020s end=0.295s
+REAL_ANALYSIS words file=speech_mixed.wav "们" start=0.295s end=0.570s
+REAL_ANALYSIS words file=speech_mixed.wav "先" start=0.570s end=0.850s
+REAL_ANALYSIS accuracy file=speech_mixed.wav metric=cer 0.5772 (S=0 D=71 I=0 / 123)
+REAL_ANALYSIS cache-hit file=speech_mixed.wav transcript warm_ms=0.208
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="snow" degraded=true hits=0 
+REAL_ANALYSIS search query="beach" degraded=true hits=0 
+REAL_ANALYSIS search query="city" degraded=true hits=0 
+REAL_ANALYSIS search query="people" degraded=true hits=0 
+REAL_ANALYSIS search query="red" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-model/small-speech_mixed-r3.json

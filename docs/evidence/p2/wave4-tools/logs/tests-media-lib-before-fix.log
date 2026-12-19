@@ -1,0 +1,26 @@
+build.sh: lock acquired 23:12:01 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-media --lib pool::tests::steady_playback_allocates_no_frame_buffers
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+    Finished `test` profile [optimized + debuginfo] target(s) in 3.17s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/7ce5b542cc9d680f/out/editroom_media-7ce5b542cc9d680f)
+
+running 1 test
+test pool::tests::steady_playback_allocates_no_frame_buffers ... FAILED
+
+failures:
+
+---- pool::tests::steady_playback_allocates_no_frame_buffers stdout ----
+
+thread 'pool::tests::steady_playback_allocates_no_frame_buffers' (130844945) panicked at crates/editroom-media/src/pool.rs:247:9:
+assertion `left == right` failed: 60 allocations >= 1 MiB during one second of steady playback
+  left: 60
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pool::tests::steady_playback_allocates_no_frame_buffers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 2.73s
+
+error: test failed, to rerun pass `-p editroom-media --lib`
+build.sh: rc=101 23:12:07 cmd=test -p editroom-media --lib pool::tests::steady_playback_allocates_no_frame_buffers

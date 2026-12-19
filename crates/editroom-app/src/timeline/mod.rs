@@ -44,7 +44,7 @@ pub fn timeline_panel(
     div()
         .flex_none()
         .h(px(state.timeline_height))
-        .bg(rgb(theme::DARK.bg))
+        .bg(rgb(theme::p().bg))
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -71,7 +71,7 @@ fn toolbar(
     div()
         .h(px(theme::TOOLBAR_HEIGHT))
         .flex_none()
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .flex()
         .items_center()
         .gap(px(8.0))
@@ -84,7 +84,7 @@ fn toolbar(
                 .gap(px(2.0))
                 .p(px(3.0))
                 .rounded(px(9.0))
-                .bg(rgb(theme::DARK.bg))
+                .bg(rgb(theme::p().bg))
                 .child(
                     tool_key(Icon::Cursor, state.tool == crate::state::Tool::Select)
                         .id("tool-select")
@@ -171,14 +171,14 @@ fn body(
                     div()
                         .w(px(theme::TRACK_HEADER_WIDTH))
                         .flex_none()
-                        .bg(rgb(theme::DARK.panel)),
+                        .bg(rgb(theme::p().panel)),
                 )
                 .child(ruler_row(timeline, state, playhead, cx))
                 .child(
                     div()
                         .w(px(theme::RANGE_BAR_THICKNESS))
                         .flex_none()
-                        .bg(rgb(theme::DARK.panel)),
+                        .bg(rgb(theme::p().panel)),
                 ),
         )
         // Main row: headers + lanes + the row-zoom bar.
@@ -219,6 +219,7 @@ fn ruler_row(
             map,
             markers: markers.clone(),
             playhead,
+            skim: state.skim_time,
         };
         ruler::paint_ruler(bounds, &content, window, cx);
     });
@@ -317,22 +318,22 @@ fn vertical_bar(lanes_visible: f32) -> impl IntoElement {
         .child(
             div()
                 .h(px(theme::RULER_HEIGHT))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_b_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha)),
+                .border_color(theme::ink(theme::p().stroke_alpha)),
         )
         .child(
             div()
                 .flex_1()
                 .min_h_0()
                 .border_l_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .child(ruler::v_scroll_canvas(lanes_visible, content_height, 0.0)),
         )
         .child(
             div()
                 .h(px(theme::RANGE_BAR_THICKNESS))
-                .bg(rgb(theme::DARK.panel)),
+                .bg(rgb(theme::p().panel)),
         )
 }
 
@@ -348,19 +349,19 @@ fn horizontal_bar(timeline: &TimelineView, state: &UiState) -> impl IntoElement 
             div()
                 .w(px(theme::TRACK_HEADER_WIDTH + 1.0))
                 .flex_none()
-                .bg(rgb(theme::DARK.panel)),
+                .bg(rgb(theme::p().panel)),
         )
         .child(
             div()
                 .flex_1()
                 .border_t_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .child(ruler::h_scroll_canvas(visible, total, scroll)),
         )
         .child(
             div()
                 .w(px(theme::RANGE_BAR_THICKNESS))
                 .flex_none()
-                .bg(rgb(theme::DARK.panel)),
+                .bg(rgb(theme::p().panel)),
         )
 }

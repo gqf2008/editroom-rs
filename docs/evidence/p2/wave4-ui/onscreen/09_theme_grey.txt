@@ -1,0 +1,5 @@
+assert ui.theme.choice=grey
+assert ui.theme.resolved=grey
+assert playhead=2
+mark 09_theme_grey_ready
+wait 60000

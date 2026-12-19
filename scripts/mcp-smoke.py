@@ -18,7 +18,9 @@ composed export options (WAV/vertical/range/background) and `download_media`
 against an isolated settings file and local loopback HTTP servers (IPv4 +
 IPv6): off -> on -> off hot reload by writing the settings file itself (MCP
 clients cannot flip `mcp.allowDownload` via `set_setting`), redirect/SSRF/web
-page/size/short/bogus refusals, symlinked `Sources.txt` rollback and cleanup.
+page/size/short/bogus refusals, symlinked or directory `Sources.txt` rollback,
+the `Sources.txt` append (pre-existing and earlier entries kept), a hostname
+URL (`http://localhost`) going through the pinned resolver, and cleanup.
 
     scripts/mcp-smoke.sh        # builds, generates media, calls this script
 """
@@ -1237,6 +1239,20 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                   not any(item.get("name") == "Symlink Track"
                           for item in libraries.get("media", [])))
         os.unlink(sources_txt)
+        # A directory in place of Sources.txt is refused and rolled back too
+        # (the precheck and the open-time handle check both require a file).
+        os.mkdir(sources_txt)
+        failed, text, _ = client.call("download_media",
+                                      {"url": download_url, "name": "Directory Track",
+                                       "source_page": "x", "licence": "CC0"})
+        log.check("download_media refuses a directory Sources.txt and rolls back",
+                  failed and "plain file" in text
+                  and not os.path.exists(os.path.join(download_dir, "Directory Track.wav")),
+                  text[:200])
+        os.rmdir(sources_txt)
+        # An existing Sources.txt is appended to, never replaced.
+        with open(sources_txt, "w", encoding="utf-8") as handle:
+            handle.write("Pre-existing note\n")
         downloaded = call_ok("download_media fetches loopback audio with the gate on",
                              "download_media",
                              {"url": download_url, "name": "Test Track",
@@ -1255,6 +1271,11 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
         log.check("Sources.txt records the source page and licence",
                   "Found on: http://127.0.0.1/page.html" in source_text
                   and "Licence: CC0" in source_text, source_text[:160])
+        log.check("Sources.txt keeps what was there before the download",
+                  source_text.startswith("Pre-existing note\n")
+                  and source_text.count("  Downloaded: ") == 1
+                  and "Test Track.wav\n" in source_text,
+                  source_text[:160].replace("\n", " | "))
         if media_port_v6:
             ipv6_download = call_ok("download_media fetches loopback IPv6 audio",
                                     "download_media",
@@ -1268,6 +1289,26 @@ def run_http(bin_path: str, media_dir: str, work: str, log: Log) -> tuple[str, s
                       json.dumps(ipv6_download)[:200])
         else:
             log.check("IPv6 [::1] loopback test server available", False, "bind failed")
+        # A host name URL: the lookup happens once at validation and the
+        # connection is pinned to the addresses it returned (download.rs).
+        localhost_download = call_ok("download_media fetches http://localhost through the pinned resolver",
+                                     "download_media",
+                                     {"url": f"http://localhost:{media_port}/track.wav",
+                                      "name": "Localhost Track",
+                                      "source_page": "http://localhost/page.html",
+                                      "licence": "CC0"})
+        log.check("http://localhost resolves to loopback and downloads",
+                  localhost_download.get("added", {}).get("kind") == "audio"
+                  and os.path.isfile(localhost_download.get("saved_to", "")),
+                  json.dumps(localhost_download)[:200])
+        with open(sources_txt, "r", encoding="utf-8") as handle:
+            source_text = handle.read()
+        log.check("Sources.txt appends every download in order",
+                  source_text.startswith("Pre-existing note\n")
+                  and source_text.index("Test Track.wav\n")
+                  < source_text.index("Localhost Track.wav\n")
+                  and source_text.count("  Downloaded: ") == 3,
+                  source_text[:200].replace("\n", " | "))
         download_media = call_ok("list_media after download_media", "list_media", {})
         log.check("list_media includes the downloaded track",
                   any(item.get("name") == "Test Track"

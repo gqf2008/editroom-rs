@@ -1,0 +1,6 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen/11_theme_light.txt: 5 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen/captures
+editroom-app: script [00] ok: "assert"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script MARK 11_theme_light_ready
+editroom-app: script [03] ok: "mark"

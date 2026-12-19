@@ -102,7 +102,7 @@ pub fn hairline() -> gpui::Div {
     div()
         .h(px(1.0))
         .w_full()
-        .bg(theme::ink(theme::DARK.stroke_alpha))
+        .bg(theme::ink(theme::p().stroke_alpha))
 }
 
 /// Vertical hairline (`Hairline(vertical: true)`).
@@ -110,7 +110,7 @@ pub fn hairline_v() -> gpui::Div {
     div()
         .w(px(1.0))
         .h_full()
-        .bg(theme::ink(theme::DARK.stroke_alpha))
+        .bg(theme::ink(theme::p().stroke_alpha))
 }
 
 fn rgb(hex: u32) -> gpui::Hsla {
@@ -133,7 +133,7 @@ pub fn section_label(text: &'static str, color: Hsla) -> impl IntoElement {
 pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> gpui::Div {
     let glyph = size * 0.46;
     let color = if enabled {
-        rgb(theme::DARK.text_dim)
+        rgb(theme::p().text_dim)
     } else {
         theme::ink(0.35)
     };
@@ -152,8 +152,8 @@ pub fn pill_prominent(text: impl Into<SharedString>) -> gpui::Div {
         .h(px(28.0))
         .px(px(16.0))
         .rounded(px(14.0))
-        .bg(rgb(theme::DARK.text))
-        .text_color(rgb(theme::DARK.on_text))
+        .bg(rgb(theme::p().text))
+        .text_color(rgb(theme::p().on_text))
         .text_size(px(12.0))
         .font_weight(FontWeight::SEMIBOLD)
         .flex()
@@ -169,7 +169,7 @@ pub fn text_action(text: &'static str) -> gpui::Div {
         .rounded(px(7.0))
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .flex()
         .items_center()
         .child(text)
@@ -187,11 +187,11 @@ pub fn toggle_chip(text: &'static str, on: bool) -> gpui::Div {
         .text_size(px(10.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if on {
-            rgb(theme::DARK.text)
+            rgb(theme::p().text)
         } else if text == "Audio" {
-            rgb(theme::DARK.text_faint).opacity(0.55)
+            rgb(theme::p().text_faint).opacity(0.55)
         } else {
-            rgb(theme::DARK.text_faint)
+            rgb(theme::p().text_faint)
         })
         .child(text)
 }
@@ -199,9 +199,9 @@ pub fn toggle_chip(text: &'static str, on: bool) -> gpui::Div {
 /// One key of the tool selector: 30×24 in the rounded tray (ToolKey).
 pub fn tool_key(icon: Icon, on: bool) -> gpui::Div {
     let color = if on {
-        rgb(theme::DARK.text)
+        rgb(theme::p().text)
     } else {
-        rgb(theme::DARK.text_dim)
+        rgb(theme::p().text_dim)
     };
     div()
         .w(px(30.0))
@@ -211,7 +211,7 @@ pub fn tool_key(icon: Icon, on: bool) -> gpui::Div {
         .items_center()
         .justify_center()
         .when(on, |d| {
-            d.bg(rgb(theme::DARK.raised))
+            d.bg(rgb(theme::p().raised))
                 .border_1()
                 .border_color(theme::ink(0.1))
         })
@@ -225,9 +225,9 @@ pub fn mini_key(content: MiniKeyContent) -> gpui::Div {
         MiniKeyContent::Icon(i, on) => (None, Some(i), on),
     };
     let color = if on {
-        rgb(theme::DARK.on_text).opacity(0.85)
+        rgb(theme::p().on_text).opacity(0.85)
     } else {
-        rgb(theme::DARK.text_dim)
+        rgb(theme::p().text_dim)
     };
     div()
         .size(px(20.0))
@@ -235,8 +235,8 @@ pub fn mini_key(content: MiniKeyContent) -> gpui::Div {
         .flex()
         .items_center()
         .justify_center()
-        .bg(rgb(theme::DARK.field))
-        .when(on, |d| d.bg(rgb(theme::DARK.text)))
+        .bg(rgb(theme::p().field))
+        .when(on, |d| d.bg(rgb(theme::p().text)))
         .text_size(px(10.0))
         .font_weight(FontWeight::BOLD)
         .text_color(color)
@@ -256,12 +256,12 @@ pub fn gain_pill(text: &str) -> gpui::Div {
         .h(px(22.0))
         .px(px(7.0))
         .rounded(px(6.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .flex()
         .items_center()
         .text_size(px(10.0))
         .font_family(theme::MONO)
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child(SharedString::from(text.to_string()))
 }
 
@@ -336,7 +336,7 @@ pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement {
                 );
                 b.close();
                 if let Ok(path) = b.build() {
-                    window.paint_path(path, rgb(theme::DARK.field));
+                    window.paint_path(path, rgb(theme::p().field));
                 }
                 // The faint axis cross: 1pt of ink at 10%, spanning the inner
                 // disc (`s - 14`).
@@ -411,9 +411,9 @@ fn column(on: usize, total: usize) -> impl IntoElement {
         .gap(px(1.0));
     for i in 0..total {
         col = col.child(div().h(px(2.0)).w_full().bg(if i < on {
-            rgb(theme::DARK.meter_low)
+            rgb(theme::p().meter_low)
         } else {
-            rgb(0x2A2A2A)
+            rgb(theme::p().well)
         }));
     }
     col
@@ -430,9 +430,9 @@ pub fn header_meter(on: usize, total: usize) -> impl IntoElement {
         .gap(px(1.0));
     for i in 0..total {
         col = col.child(div().h(px(2.0)).w_full().rounded(px(1.0)).bg(if i < on {
-            rgb(theme::DARK.meter_low)
+            rgb(theme::p().meter_low)
         } else {
-            rgb(0x262626)
+            rgb(theme::p().well)
         }));
     }
     col
@@ -444,15 +444,15 @@ pub fn value_box(text: &str, width: f32) -> impl IntoElement {
         .w(px(width))
         .h(px(22.0))
         .rounded(px(6.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .border_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
         .flex()
         .items_center()
         .justify_center()
         .text_size(px(11.0))
         .font_family(theme::MONO)
-        .text_color(rgb(theme::DARK.text))
+        .text_color(rgb(theme::p().text))
         .child(SharedString::from(text.to_string()))
 }
 
@@ -461,18 +461,18 @@ pub fn value_box(text: &str, width: f32) -> impl IntoElement {
 /// the curve is accent-coloured only while the fade is actually set.
 pub fn curve_box(accent: bool, rising: bool) -> impl IntoElement {
     let glyph = if accent {
-        rgb(theme::DARK.accent)
+        rgb(theme::p().accent)
     } else {
-        rgb(theme::DARK.text_dim)
+        rgb(theme::p().text_dim)
     };
     let icon = if rising { Icon::Curve } else { Icon::CurveDown };
     div()
         .w(px(theme::CURVE_BOX_WIDTH))
         .h(px(22.0))
         .rounded(px(6.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .border_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
         .flex()
         .items_center()
         .justify_center()
@@ -481,7 +481,7 @@ pub fn curve_box(accent: bool, rising: bool) -> impl IntoElement {
         .child(crate::icons::icon(
             Icon::ChevronDown,
             8.0,
-            rgb(theme::DARK.text_faint),
+            rgb(theme::p().text_faint),
         ))
 }
 
@@ -499,7 +499,7 @@ pub fn slider(needle: f32) -> impl IntoElement {
                 .w_full()
                 .h(px(1.5))
                 .rounded(px(1.0))
-                .bg(rgb(0x2A2A2A)),
+                .bg(rgb(theme::p().well)),
         )
         .child(
             div()
@@ -509,7 +509,7 @@ pub fn slider(needle: f32) -> impl IntoElement {
                 .w(relative(needle.clamp(0.0, 1.0)))
                 .h(px(1.5))
                 .rounded(px(1.0))
-                .bg(rgb(0x6A6A66)),
+                .bg(rgb(theme::p().text_dim)),
         )
         .child(
             div()
@@ -518,7 +518,7 @@ pub fn slider(needle: f32) -> impl IntoElement {
                 .top(px(5.0))
                 .size(px(12.0))
                 .rounded_full()
-                .bg(rgb(theme::DARK.text)),
+                .bg(rgb(theme::p().text)),
         )
 }
 
@@ -537,12 +537,12 @@ pub fn fade_row(
         .gap(px(8.0))
         .flex()
         .items_center()
-        .child(crate::icons::icon(icon, 13.0, rgb(theme::DARK.text_dim)))
+        .child(crate::icons::icon(icon, 13.0, rgb(theme::p().text_dim)))
         .child(
             div()
                 .w(px(52.0))
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child(label),
         )
         .child(slider(needle))
@@ -557,12 +557,12 @@ pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> i
         .gap(px(8.0))
         .flex()
         .items_center()
-        .child(crate::icons::icon(icon, 13.0, rgb(theme::DARK.text_dim)))
+        .child(crate::icons::icon(icon, 13.0, rgb(theme::p().text_dim)))
         .child(
             div()
                 .w(px(52.0))
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child(label),
         )
         .child(slider(needle))
@@ -583,7 +583,7 @@ pub fn grid_tile(
         .rounded(px(8.0))
         .overflow_hidden()
         .relative()
-        .bg(rgb(theme::DARK.field));
+        .bg(rgb(theme::p().field));
     if let Some(image) = thumb {
         tile = tile.child(
             gpui::img(image)
@@ -607,7 +607,7 @@ pub fn grid_tile(
             .text_size(px(9.5))
             .font_family(theme::MONO)
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .child(SharedString::from(crate::timeline::geometry::short_time(
                 duration,
             ))),
@@ -621,7 +621,7 @@ pub fn grid_tile(
         .child(
             div()
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .truncate()
                 .child(SharedString::from(name.to_string())),
         )
@@ -630,7 +630,7 @@ pub fn grid_tile(
                 div()
                     .text_size(px(9.5))
                     .font_family(theme::MONO)
-                    .text_color(rgb(theme::DARK.text_faint))
+                    .text_color(rgb(theme::p().text_faint))
                     .child(SharedString::from(dims.to_string())),
             )
         })
@@ -641,19 +641,19 @@ pub fn search_field(text: &str) -> gpui::Div {
     div()
         .h(px(30.0))
         .rounded(px(8.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .border_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
         .flex()
         .items_center()
         .gap(px(8.0))
         .px(px(10.0))
         .text_size(px(12.0))
-        .text_color(rgb(theme::DARK.text_faint))
+        .text_color(rgb(theme::p().text_faint))
         .child(crate::icons::icon(
             Icon::Search,
             12.0,
-            rgb(theme::DARK.text_faint),
+            rgb(theme::p().text_faint),
         ))
         .child(SharedString::from(text.to_string()))
 }

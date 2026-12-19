@@ -1,0 +1,74 @@
+{
+  "cache_dir": "/Volumes/DataExt/tmp/analysis-bench/cache/wave4-tagger-url/settings-live.json",
+  "frames": 6,
+  "host": {
+    "cpu": "Apple M4",
+    "ncpu": 10,
+    "uname": "Darwin 27.2.0 arm64"
+  },
+  "items": [
+    {
+      "bytes": 170832,
+      "duration_s": 0.04,
+      "metadata_keywords": [
+        "mjpeg",
+        "image2"
+      ],
+      "name": "coast.jpg",
+      "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
+      "tags": {
+        "cold_ms": 0.177292,
+        "outcome": "failed",
+        "reason": "io error: connect 127.0.0.1:58905: Connection refused (os error 61)",
+        "warm_ms": 0.170542,
+        "warm_outcome": "failed",
+        "warm_same_tags": false
+      },
+      "transcript": {
+        "outcome": "skipped",
+        "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+      }
+    }
+  ],
+  "label": "down",
+  "search": {
+    "degraded": false,
+    "queries": [
+      {
+        "degraded": false,
+        "query": "ocean",
+        "reason": null,
+        "results": [],
+        "searched_metadata": true,
+        "searched_tags": true,
+        "searched_transcript": true
+      }
+    ],
+    "reason": null,
+    "tagger_status": {
+      "available": true,
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
+    }
+  },
+  "started": "2026-12-19T15:33:51Z",
+  "tagger": {
+    "backend": "Some(Http { url: \"http://127.0.0.1:58905/tag\", timeout: 120s })",
+    "status": {
+      "available": true,
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
+    }
+  },
+  "whisper": {
+    "flavor": null,
+    "language": null,
+    "model": null,
+    "program": null,
+    "status": {
+      "available": false,
+      "provider": "whisper-cli",
+      "reason": "no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp"
+    }
+  }
+}

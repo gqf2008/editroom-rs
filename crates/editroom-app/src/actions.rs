@@ -87,6 +87,16 @@ pub enum TrackSwitchView {
     Locked,
 }
 
+/// Whether a grade `look` names a `.cube` LUT file rather than one of the
+/// built-in looks. The original's `GradeBaker` decides the same way: a
+/// built-in look's name (or alias) wins, anything else is a file path — no
+/// file-name suffix is required. Shared by the inspector's LUT field, the
+/// Look/LUT actions and the backend so both ends agree on what is a LUT.
+pub fn look_is_lut(look: &str) -> bool {
+    let name = look.trim();
+    !name.is_empty() && !editroom_render::is_builtin_look(name)
+}
+
 /// What a click or drag in the inspector asks the backend to change. Every
 /// variant that changes the document goes through one `Editor` API call
 /// (one undo step).
@@ -212,6 +222,74 @@ pub struct ExportRequest {
     pub true_peak: Option<f64>,
     pub range_only: bool,
     pub include_audio: bool,
+    /// Which part of the picture the crop keeps, as the crop window's centre
+    /// (0…1 across and down; (0.5, 0.5) is the middle) — the original export
+    /// sheet's `settings.reframe`. Only used when the output crops the
+    /// sequence (shape/aspect differs); the export clamps it so the window
+    /// stays inside the picture.
+    pub reframe: (f64, f64),
+}
+
+impl ExportRequest {
+    /// The output size this request asks for, given the sequence's size.
+    /// Shared by the export pipeline and the export sheet's preview so the
+    /// crop frame on screen is the window the export really keeps.
+    pub fn output_size(&self, project_width: u32, project_height: u32) -> (u32, u32) {
+        export_output_size(project_width, project_height, self)
+    }
+
+    /// Whether the output crops the sequence's picture: the aspect differs by
+    /// more than `editroom_render::reframe::cover_canvas`'s own tolerance
+    /// (0.001), so the export sheet's crop frame appears exactly when the
+    /// compositor really crops around the centre.
+    pub fn crops(&self, project_width: u32, project_height: u32) -> bool {
+        let (out_w, out_h) = self.output_size(project_width, project_height);
+        let project_aspect = project_width as f64 / project_height.max(1) as f64;
+        let out_aspect = out_w as f64 / out_h.max(1) as f64;
+        (out_aspect - project_aspect).abs() > 0.001
+    }
+}
+
+/// Output pixels for an export request (`ExportSettings.renderSize(for:)`):
+/// tall shapes name their short side, custom keeps its own aspect and
+/// `original` keeps the sequence's (scaled to `height` when given). Even
+/// dimensions only.
+pub fn export_output_size(width: u32, height: u32, request: &ExportRequest) -> (u32, u32) {
+    let even = |v: f64| -> u32 { (((v / 2.0).round()) * 2.0).max(2.0) as u32 };
+    let pw = width.max(1);
+    let ph = height.max(1);
+    match request.shape.as_str() {
+        "vertical" => {
+            let short = f64::from(request.height.unwrap_or(pw.min(ph)));
+            (even(short), even(short * 16.0 / 9.0))
+        }
+        "square" => {
+            let short = f64::from(request.height.unwrap_or(pw.min(ph)));
+            (even(short), even(short))
+        }
+        "custom" => {
+            let (cw, ch) = request.custom.unwrap_or((pw, ph));
+            if let Some(h) = request.height {
+                // A custom aspect scaled to the chosen height: keep w:h.
+                let w = if ch == 0 {
+                    cw
+                } else {
+                    (f64::from(h) * f64::from(cw) / f64::from(ch)).round() as u32
+                };
+                (even(f64::from(w.max(1))), even(f64::from(h.max(1))))
+            } else {
+                (even(f64::from(cw.max(1))), even(f64::from(ch.max(1))))
+            }
+        }
+        _ => {
+            if let Some(h) = request.height {
+                let w = f64::from(h) * f64::from(pw) / f64::from(ph);
+                (even(w), even(f64::from(h)))
+            } else {
+                (even(f64::from(pw)), even(f64::from(ph)))
+            }
+        }
+    }
 }
 
 impl Default for ExportRequest {
@@ -228,6 +306,7 @@ impl Default for ExportRequest {
             true_peak: None,
             range_only: false,
             include_audio: true,
+            reframe: (0.5, 0.5),
         }
     }
 }
@@ -265,4 +344,25 @@ pub enum SliderAction {
     TransformY,
     TransformRotation,
     Opacity,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn look_is_lut_follows_builtin_look_names_not_a_suffix() {
+        // Built-in look names (and their aliases) are looks, never LUT files.
+        for name in editroom_render::builtin_look_names() {
+            assert!(!look_is_lut(name), "{name}");
+        }
+        // A path is a LUT file whatever its extension; the original accepts
+        // any parseable file as a look and requires no `.cube` suffix.
+        assert!(look_is_lut("/tmp/grade.cube"));
+        assert!(look_is_lut("/tmp/grade.cub"));
+        assert!(look_is_lut("  /tmp/grade  "));
+        // An empty look is no look at all.
+        assert!(!look_is_lut(""));
+        assert!(!look_is_lut("   "));
+    }
 }

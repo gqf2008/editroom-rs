@@ -1,0 +1,17 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo-q5_0.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/large-v3-turbo-q5_0
+REAL_ANALYSIS transcript file=speech_zh_noisy.wav dur=15.087s cold_ms=2857.0 lang=zh segments=1 words=59 rtf=0.1894 text="今天天气很好,我们一起去公园散步吧,本地语音转写可以保护隐私,转写结果会被缓存起来,第二次搜索几乎不需要等待,这是第四段测试录音。\""
+REAL_ANALYSIS words file=speech_zh_noisy.wav "今" start=0.310s end=0.545s
+REAL_ANALYSIS words file=speech_zh_noisy.wav "天" start=0.545s end=0.780s
+REAL_ANALYSIS words file=speech_zh_noisy.wav "天" start=0.840s end=1.020s
+REAL_ANALYSIS accuracy file=speech_zh_noisy.wav metric=cer 0.0000 (S=0 D=0 I=0 / 59)
+REAL_ANALYSIS cache-hit file=speech_zh_noisy.wav transcript warm_ms=0.115
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="snow" degraded=true hits=0 
+REAL_ANALYSIS search query="beach" degraded=true hits=0 
+REAL_ANALYSIS search query="city" degraded=true hits=0 
+REAL_ANALYSIS search query="people" degraded=true hits=0 
+REAL_ANALYSIS search query="red" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-model/large-v3-turbo-q5_0-speech_zh_noisy-r2.json

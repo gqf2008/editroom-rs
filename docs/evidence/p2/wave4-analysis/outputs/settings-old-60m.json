@@ -1,0 +1,10 @@
+{
+  "analysis.whisperEnabled": true,
+  "analysis.whisperBin": "/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/fake-whisper-cli",
+  "analysis.whisperModel": "/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/extract-model.bin",
+  "analysis.whisperFlavor": "whisper-cpp",
+  "analysis.whisperLanguage": "en",
+  "analysis.whisperTimeoutSecs": 300.0,
+  "analysis.taggerEnabled": false,
+  "analysis.cacheDir": "/Volumes/DataExt/tmp/analysis-bench/cache/wave4-extract/settings-old-60m.json"
+}

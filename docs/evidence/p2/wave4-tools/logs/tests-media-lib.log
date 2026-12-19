@@ -1,0 +1,58 @@
+build.sh: lock acquired 23:11:24 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-media --lib
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.4
+   Compiling libloading v0.8.9
+   Compiling clang-sys v1.9.1
+   Compiling nom v7.1.3
+   Compiling syn v3.0.10
+   Compiling cexpr v0.6.0
+   Compiling bindgen v0.73.2
+   Compiling ffmpeg-sys-next v9.1.1
+   Compiling ffmpeg-next v9.1.0
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+    Finished `test` profile [optimized + debuginfo] target(s) in 28.79s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/7ce5b542cc9d680f/out/editroom_media-7ce5b542cc9d680f)
+
+running 37 tests
+test error::tests::only_eagain_and_eof_are_retryable ... ok
+test audio::stereo_tests::convert_channels_spreads_mono_and_keeps_stereo ... ok
+test frame::tests::zero_rotation_of_a_tight_buffer_is_a_copy ... ok
+test frame::tests::rotation_90_swaps_dimensions_and_maps_pixels ... ok
+test frame::tests::rotation_180_mirrors ... ok
+test frame::tests::padded_stride_is_packed_row_by_row ... ok
+test frame::tests::scaled_of_uniform_is_uniform ... ok
+test hw::tests::format_callback_prefers_videotoolbox ... ok
+test mix::tests::off_speed_clips_are_silent_and_reported ... ok
+test frame::tests::scaled_keeps_ratio_and_never_upscales ... ok
+test mix::tests::overlap_sums_like_a_crossfade_with_exact_edges ... ok
+test mix::tests::windows_clamp_to_the_clip_span ... ok
+test mix::tests::impulse_lands_at_the_sample_exact_position ... ok
+test player::tests::player_options_defaults ... ok
+test pool::tests::buckets_hold_at_most_the_budget ... ok
+test pool::tests::take_and_put_round_trips_the_buffer ... ok
+test pool::tests::wrongly_sized_buffers_are_not_stored ... ok
+test probe::tests::color_and_range_names_cover_the_common_cases ... ok
+test probe::tests::probe_of_a_missing_file_is_not_found ... ok
+test probe::tests::rational_as_f64_and_zero_den ... ok
+test ring::tests::clear_drops_pending_samples ... ok
+test mix::tests::overlapping_clips_sum_with_gains_and_mute ... ok
+test ring::tests::write_and_read_wrap_correctly ... ok
+test timeline::tests::timeline_duration_is_the_last_clip_end ... ok
+test hw::tests::device_creation_is_reported_honestly ... ok
+test ring::tests::spsc_threads_transfer_in_order ... ok
+test video::tests::filmstrip_targets_are_even_and_inclusive ... ok
+test video::tests::filmstrip_targets_of_a_reversed_window ... ok
+test audio::stereo_tests::decode_audio_stereo_centres_mono_and_resamples_to_48k ... ok
+test player::tests::callback_counts_underruns_on_an_empty_ring ... ok
+test player::tests::callback_is_silent_while_paused ... ok
+test player::tests::a_failed_open_spawns_no_worker_threads ... ok
+test clock::tests::transport_clock_audio_mode_freezes_and_jumps ... ok
+test video::tests::a_mid_stream_colour_change_rebuilds_the_scaler ... ok
+test video::tests::a_mid_stream_size_change_rebuilds_the_scaler ... ok
+test player::tests::dropping_the_last_handle_joins_the_workers ... ok
+test pool::tests::steady_playback_allocates_no_frame_buffers ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.96s
+
+build.sh: rc=0 23:11:57 cmd=test -p editroom-media --lib

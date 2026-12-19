@@ -1,0 +1,4 @@
+wait 4000
+assert-min playhead=2
+mark 02_ready
+wait 60000

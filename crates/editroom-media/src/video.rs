@@ -4,6 +4,7 @@
 //! (frame threads) → `sws_scale` to BGRA → row-wise pack, already rotated
 //! into display orientation. FFmpeg types stay inside this module.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ffmpeg_next as ffmpeg;
@@ -67,8 +68,10 @@ pub struct VideoDecoder {
     ready: std::collections::VecDeque<ffmpeg::frame::Video>,
     /// The frame most recently handed out, kept so that scrubbing back into
     /// it — or asking again past the end of the stream — returns the same
-    /// picture without re-decoding. One full-size frame of memory.
-    shown: Option<BgraFrame>,
+    /// picture without re-decoding. One full-size frame of memory, shared
+    /// with the player when the frame went out through `next_frame_into`
+    /// (`Arc`), so caching it costs no second copy of the pixels.
+    shown: Option<Arc<BgraFrame>>,
     /// pts (in stream ticks) of the last frame handed out.
     cursor: Option<i64>,
     /// The target `seek` last aimed at, so `frame_at` right after `seek`
@@ -76,6 +79,10 @@ pub struct VideoDecoder {
     sought: Option<i64>,
     /// Set once the decoder has been flushed (EOF sent and drained).
     flushed: bool,
+    /// Test-only: how many times the scaler had to be rebuilt (colour or
+    /// size change mid-stream, or the first frame).
+    #[cfg(test)]
+    scaler_rebuilds: u32,
 }
 
 /// Everything that forces a scaler rebuild.
@@ -203,6 +210,8 @@ impl VideoDecoder {
             cursor: None,
             sought: None,
             flushed: false,
+            #[cfg(test)]
+            scaler_rebuilds: 0,
         })
     }
 
@@ -262,25 +271,36 @@ impl VideoDecoder {
         };
         self.cursor = frame.pts();
         let converted = self.convert(&frame, None, None)?;
-        self.shown = Some(converted.clone());
+        self.shown = Some(Arc::new(converted.clone()));
         Ok(Some(converted))
     }
 
     /// `next_frame`, packing the pixels into a recycled buffer when it
-    /// fits (the player's frame pool). Returns the buffer when nothing
-    /// was decoded so the caller can keep it.
+    /// fits (the player's frame pool). The frame comes back behind an
+    /// `Arc` (what the player publishes anyway) and the `shown` cache
+    /// shares that same allocation: nothing copies a full frame here.
+    /// Returns the buffer when nothing was decoded so the caller can keep it.
     pub(crate) fn next_frame_into(
         &mut self,
         buffer: Vec<u8>,
-    ) -> Result<(Option<BgraFrame>, Vec<u8>)> {
+    ) -> Result<(Option<Arc<BgraFrame>>, Vec<u8>)> {
         let frame = match self.receive_next()? {
             Some(frame) => frame,
             None => return Ok((None, buffer)),
         };
         self.cursor = frame.pts();
         let converted = self.convert(&frame, None, Some(buffer))?;
-        self.shown = Some(converted.clone());
-        Ok((Some(converted), Vec::new()))
+        let shared = Arc::new(converted);
+        self.shown = Some(Arc::clone(&shared));
+        Ok((Some(shared), Vec::new()))
+    }
+
+    /// Drops the cached last-shown frame. The player calls this when it
+    /// discards a frame it has just decoded (a seek landing before the
+    /// frontier): the cache's reference would otherwise keep that frame's
+    /// buffer out of the pool while the next frame allocates a fresh one.
+    pub(crate) fn forget_shown(&mut self) {
+        self.shown = None;
     }
 
     /// The frame shown at `to`: the last frame whose presentation interval
@@ -333,18 +353,18 @@ impl VideoDecoder {
                     (self.shown.as_ref(), self.cursor),
                     (Some(_), Some(cursor)) if cursor <= target
                 );
-                if covered_by_shown && let Some(shown) = self.shown.clone() {
+                if covered_by_shown && let Some(shown) = self.shown.as_deref().cloned() {
                     return Ok(shown);
                 }
                 match self.pending.take() {
                     Some(first) => {
                         self.cursor = first.pts();
                         let converted = self.convert(&first, None, None)?;
-                        self.shown = Some(converted.clone());
+                        self.shown = Some(Arc::new(converted.clone()));
                         return Ok(converted);
                     }
                     None => {
-                        if let Some(shown) = self.shown.clone() {
+                        if let Some(shown) = self.shown.as_deref().cloned() {
                             // Asked again past the end of the stream: the
                             // shown frame is the final frame.
                             return Ok(shown);
@@ -356,7 +376,7 @@ impl VideoDecoder {
         };
         self.cursor = frame.pts();
         let converted = self.convert(&frame, None, None)?;
-        self.shown = Some(converted.clone());
+        self.shown = Some(Arc::new(converted.clone()));
         Ok(converted)
     }
 
@@ -500,6 +520,10 @@ impl VideoDecoder {
             set_colorspace_details(&mut scaler, space, full_range);
             self.scaler = Some(scaler);
             self.scaler_key = key;
+            #[cfg(test)]
+            {
+                self.scaler_rebuilds += 1;
+            }
         }
 
         // Reuse the scratch frame across frames of the same output
@@ -704,5 +728,205 @@ mod tests {
         let to = Duration::from_secs(1);
         assert_eq!(filmstrip_targets(from, to, 4), vec![from; 4]);
         assert!(filmstrip_targets(from, to, 0).is_empty());
+    }
+
+    /// The ffmpeg CLI (`FFMPEG_BIN`, Homebrew, PATH) and a fixture directory
+    /// under CARGO_TARGET_DIR (never /tmp or $HOME); `None` with the reason
+    /// printed when either is missing.
+    fn ffmpeg_and_dir() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+        let ffmpeg = match std::env::var_os("FFMPEG_BIN") {
+            Some(path) if std::path::Path::new(&path).is_file() => std::path::PathBuf::from(path),
+            _ => ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
+                .iter()
+                .map(std::path::PathBuf::from)
+                .find(|path| path.is_file())
+                .or_else(|| {
+                    std::env::var_os("PATH").and_then(|paths| {
+                        std::env::split_paths(&paths)
+                            .map(|dir| dir.join("ffmpeg"))
+                            .find(|path| path.is_file())
+                    })
+                })?,
+        };
+        let dir = std::path::PathBuf::from(std::env::var_os("CARGO_TARGET_DIR")?)
+            .join("editroom-media-tests");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some((ffmpeg, dir))
+    }
+
+    /// Builds (or reuses) a two-segment concat fixture under the target
+    /// directory; `None` (with a reason) when there is no ffmpeg or no
+    /// target directory to write to.
+    fn concat_fixture(
+        name: &str,
+        second_size: &str,
+        second_matrix: &str,
+    ) -> Option<std::path::PathBuf> {
+        let (ffmpeg, dir) = ffmpeg_and_dir().or_else(|| {
+            eprintln!("skipping: no ffmpeg or no CARGO_TARGET_DIR for the fixture");
+            None
+        })?;
+        let path = dir.join(name);
+        if path.is_file() {
+            return Some(path);
+        }
+        let temp = dir.join(format!(
+            ".{}.{}.mp4",
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("fixture"),
+            std::process::id()
+        ));
+        if !build_two_segment_concat(&ffmpeg, &temp, second_size, second_matrix) {
+            eprintln!("skipping: could not build the concat fixture {name}");
+            let _ = std::fs::remove_file(&temp);
+            return None;
+        }
+        // One rename publishes the complete file.
+        let _ = std::fs::rename(&temp, &path);
+        path.is_file().then_some(path)
+    }
+
+    /// Two one-second segments of the same solid red encoded separately —
+    /// each with its own H.264 SPS, so the second one changes the colour
+    /// description mid-stream — joined with stream copy (no re-encode).
+    /// `size` is the second segment's, so a size change can be exercised
+    /// the same way.
+    fn build_two_segment_concat(
+        ffmpeg: &std::path::Path,
+        out: &std::path::Path,
+        second_size: &str,
+        second_matrix: &str,
+    ) -> bool {
+        let dir = out.parent().expect("out has a parent");
+        let stem = out
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("fixture");
+        // Private names derived from `out` (itself unique to this call).
+        let first = dir.join(format!(".{stem}-a.mp4"));
+        let second = dir.join(format!(".{stem}-b.mp4"));
+        let list = dir.join(format!(".{stem}.txt"));
+        let encode = |path: &std::path::Path, size: &str, matrix: &str| -> bool {
+            std::process::Command::new(ffmpeg)
+                .args([
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                ])
+                .arg(format!("color=c=red:s={size}:r=30:d=1"))
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-g",
+                    "30",
+                    "-sc_threshold",
+                    "0",
+                    "-colorspace",
+                    matrix,
+                    "-color_primaries",
+                    "bt709",
+                    "-color_trc",
+                    "bt709",
+                    "-an",
+                ])
+                .arg(path)
+                .status()
+                .is_ok_and(|status| status.success())
+        };
+        let ok = encode(&first, "64x64", "bt709")
+            && encode(&second, second_size, second_matrix)
+            && std::fs::write(
+                &list,
+                format!(
+                    "file '{}'\nfile '{}'\n",
+                    first.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+                    second.file_name().and_then(|n| n.to_str()).unwrap_or("")
+                ),
+            )
+            .is_ok()
+            && std::process::Command::new(ffmpeg)
+                .current_dir(dir)
+                .args(["-y", "-hide_banner", "-loglevel", "error", "-f", "concat"])
+                .args(["-safe", "0", "-i"])
+                .arg(&list)
+                .args(["-c", "copy"])
+                .arg(out)
+                .status()
+                .is_ok_and(|status| status.success());
+        let _ = std::fs::remove_file(&first);
+        let _ = std::fs::remove_file(&second);
+        let _ = std::fs::remove_file(&list);
+        ok
+    }
+
+    /// Mean R, G, B over the frame (BGRA bytes: B, G, R, A).
+    fn mean_rgb(frame: &BgraFrame) -> (f64, f64, f64) {
+        let pixels = frame.data.as_chunks::<4>().0;
+        let (mut b, mut g, mut r) = (0u64, 0u64, 0u64);
+        for pixel in pixels {
+            b += u64::from(pixel[0]);
+            g += u64::from(pixel[1]);
+            r += u64::from(pixel[2]);
+        }
+        let n = pixels.len().max(1) as f64;
+        (r as f64 / n, g as f64 / n, b as f64 / n)
+    }
+
+    /// The colour description changing mid-stream (BT.709 for the first
+    /// second, BT.601 for the second) must rebuild the scaler: both
+    /// segments encode the same red and both must decode to that red. With
+    /// the first segment's matrix applied to the second (no rebuild) the
+    /// second segment's mean green is 24 (measured) instead of 0, which the
+    /// `g <= 4` bound and the rebuild counter both catch.
+    #[test]
+    fn a_mid_stream_colour_change_rebuilds_the_scaler() {
+        let Some(path) = concat_fixture("colour-change.mp4", "64x64", "smpte170m") else {
+            return;
+        };
+        let mut decoder = VideoDecoder::open(&path, VideoBackend::Software).expect("open");
+        let mut frames = Vec::new();
+        while let Some(frame) = decoder.next_frame().expect("decode") {
+            frames.push((mean_rgb(&frame), decoder.scaler_rebuilds));
+        }
+        assert_eq!(frames.len(), 60, "two one-second 30 fps segments");
+        assert_eq!(frames[0].1, 1, "one scaler for the first frame");
+        assert_eq!(frames[29].1, 1, "no rebuild inside the first segment");
+        assert_eq!(frames[30].1, 2, "rebuilt for the second segment's matrix");
+        assert_eq!(frames[59].1, 2, "and not again");
+        for (index, ((r, g, b), _)) in frames.iter().enumerate() {
+            assert!(
+                *r >= 248.0 && *g <= 4.0 && *b <= 4.0,
+                "frame {index}: mean RGB ({r:.1}, {g:.1}, {b:.1}) is not the source red"
+            );
+        }
+    }
+
+    /// A size change mid-stream rebuilds the scaler and the frames change
+    /// dimensions at the boundary.
+    #[test]
+    fn a_mid_stream_size_change_rebuilds_the_scaler() {
+        let Some(path) = concat_fixture("size-change.mp4", "96x64", "bt709") else {
+            return;
+        };
+        let mut decoder = VideoDecoder::open(&path, VideoBackend::Software).expect("open");
+        let mut frames = Vec::new();
+        while let Some(frame) = decoder.next_frame().expect("decode") {
+            frames.push((frame.width, frame.height, decoder.scaler_rebuilds));
+        }
+        assert_eq!(frames.len(), 60, "two one-second 30 fps segments");
+        assert!(frames[..30].iter().all(|&(w, h, _)| (w, h) == (64, 64)));
+        assert!(frames[30..].iter().all(|&(w, h, _)| (w, h) == (96, 64)));
+        assert_eq!(frames[29].2, 1);
+        assert_eq!(frames[30].2, 2, "rebuilt for the new size");
+        assert_eq!(frames[59].2, 2);
     }
 }

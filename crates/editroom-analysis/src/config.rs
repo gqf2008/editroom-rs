@@ -99,6 +99,11 @@ const CACHE_DIR_ENV: &str = "EDITROOM_ANALYSIS_CACHE";
 
 /// Default per-call timeout of the whisper CLI.
 pub const DEFAULT_WHISPER_TIMEOUT: Duration = Duration::from_secs(300);
+/// Longest accepted `analysis.whisperTimeoutSecs` (30 days). Keeps
+/// `Duration::from_secs_f64` and the deadline arithmetic finite: values
+/// above this (or non-finite ones) fall back to
+/// [`DEFAULT_WHISPER_TIMEOUT`] instead of panicking.
+pub const MAX_WHISPER_TIMEOUT_SECS: f64 = 30.0 * 24.0 * 3600.0;
 /// Default per-call timeout of the local tagger.
 pub const DEFAULT_TAGGER_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -222,7 +227,7 @@ impl AnalysisConfig {
         };
         let timeout = lookup(SETTINGS_WHISPER_TIMEOUT_SECS, WHISPER_TIMEOUT_ENV)
             .and_then(|secs| secs.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value > 0.0)
+            .filter(|value| value.is_finite() && *value > 0.0 && *value <= MAX_WHISPER_TIMEOUT_SECS)
             .map(Duration::from_secs_f64);
         AnalysisConfig {
             whisper_bin: lookup(SETTINGS_WHISPER_BIN, WHISPER_BIN_ENV).map(PathBuf::from),
@@ -400,6 +405,31 @@ mod tests {
         assert_eq!(config.whisper_bin, None);
         assert_eq!(config.whisper_timeout, DEFAULT_WHISPER_TIMEOUT);
         assert_eq!(config, AnalysisConfig::default());
+    }
+
+    #[test]
+    fn out_of_range_timeouts_fall_back_to_the_default() {
+        for value in ["0", "-3", "nan", "inf", "1e300", "99999999999999999999"] {
+            let config = AnalysisConfig::from_sources(|setting, _env| {
+                (setting == SETTINGS_WHISPER_TIMEOUT_SECS).then(|| value.to_owned())
+            });
+            assert_eq!(
+                config.whisper_timeout, DEFAULT_WHISPER_TIMEOUT,
+                "{value} must fall back to the default instead of panicking"
+            );
+        }
+        let config = AnalysisConfig::from_sources(|setting, _env| {
+            (setting == SETTINGS_WHISPER_TIMEOUT_SECS).then(|| "600".to_owned())
+        });
+        assert_eq!(config.whisper_timeout, Duration::from_secs(600));
+        let capped = AnalysisConfig::from_sources(|setting, _env| {
+            (setting == SETTINGS_WHISPER_TIMEOUT_SECS)
+                .then(|| format!("{MAX_WHISPER_TIMEOUT_SECS}"))
+        });
+        assert_eq!(
+            capped.whisper_timeout,
+            Duration::from_secs_f64(MAX_WHISPER_TIMEOUT_SECS)
+        );
     }
 
     #[test]

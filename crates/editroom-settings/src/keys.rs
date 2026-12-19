@@ -111,12 +111,13 @@ pub mod analysis {
 
 /// The editor itself: `app.*`.
 pub mod app {
-    /// The theme: `system` (the default, follows the OS), `light`, `dark`,
-    /// `grey` or `amber` (the original's Appearance choices).
+    /// The theme: `dark` (the default, as in the original), `system`
+    /// (follows the OS appearance), `light`, `grey` or `amber` (the
+    /// original's Appearance choices, `AppTheme` in `Theme.swift`).
     pub const THEME: &str = "app.theme";
 
-    /// Hear sound while dragging the playhead or skimming. Off by default
-    /// (the original's View › Audio Scrubbing).
+    /// Hear sound while dragging the playhead. Off by default (the
+    /// original's View › Audio Scrubbing).
     pub const AUDIO_SCRUBBING: &str = "app.audioScrubbing";
 
     /// Draw filmstrips (thumbnails) on video clips. On by default (the
@@ -272,14 +273,14 @@ pub fn all() -> &'static [Key] {
             Key {
                 name: app::THEME,
                 kind: Kind::String,
-                default: Value::String("system".to_string()),
-                doc: "The theme: system (default), light, dark, grey or amber.",
+                default: Value::String("dark".to_string()),
+                doc: "The theme: dark (default, as in the original), system (follows the OS), light, grey or amber.",
             },
             Key {
                 name: app::AUDIO_SCRUBBING,
                 kind: Kind::Bool,
                 default: Value::Bool(false),
-                doc: "Hear sound while dragging the playhead or skimming.",
+                doc: "Hear sound while dragging the playhead.",
             },
             Key {
                 name: app::FILMSTRIPS,

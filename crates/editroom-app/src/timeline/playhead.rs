@@ -45,8 +45,33 @@ pub fn paint_flag(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pi
     );
     b.close();
     if let Ok(path) = b.build() {
-        window.paint_path(path, theme::c(theme::DARK.accent));
+        window.paint_path(path, theme::c(theme::p().accent));
     }
+}
+
+/// The skimmer stem (the original `SkimLineView`): a 1pt ink(0.55) line
+/// down through the ruler and lanes, with a 6x6 head just above the lanes.
+pub fn paint_skim_line(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pixels) {
+    let x = f32::from(center_x).round();
+    window.paint_quad(gpui::fill(
+        gpui::Bounds {
+            origin: gpui::point(px(x - 0.5), top),
+            size: gpui::size(px(1.0), bottom - top),
+        },
+        theme::ink(0.55),
+    ));
+}
+
+/// The 6x6 square at the skimmer's head (`SkimLineView`: ruler - 6 .. ruler).
+pub fn paint_skim_head(window: &mut Window, center_x: Pixels, lanes_top: Pixels) {
+    let x = f32::from(center_x).round();
+    window.paint_quad(gpui::fill(
+        gpui::Bounds {
+            origin: gpui::point(px(x - 3.0), lanes_top - px(6.0)),
+            size: gpui::size(px(6.0), px(6.0)),
+        },
+        theme::ink(0.55),
+    ));
 }
 
 /// Just the 1pt stem, for the lanes canvas (below the ruler).
@@ -58,7 +83,7 @@ pub fn paint_line(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pi
             size: gpui::size(px(1.0), bottom - top),
         },
         gpui::Corners::default(),
-        theme::c(theme::DARK.accent),
+        theme::c(theme::p().accent),
         gpui::Edges::default(),
         gpui::transparent_black(),
         gpui::BorderStyle::default(),

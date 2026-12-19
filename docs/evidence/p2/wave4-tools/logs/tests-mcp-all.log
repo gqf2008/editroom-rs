@@ -1,0 +1,390 @@
+build.sh: lock acquired 23:12:56 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-mcp -j 2
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-export)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-analysis)
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-render)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-editor)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-magic)
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-mcp)
+    Finished `test` profile [optimized + debuginfo] target(s) in 8.04s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c516203bc51d2d1b/out/editroom_mcp-c516203bc51d2d1b)
+
+running 70 tests
+test analysis::tests::mono_resample_averages_channels_and_keeps_the_span ... ok
+test analysis::tests::cached_transcript_show_words_match_every_word ... ok
+test cli::tests::parse_project_maps_new_and_paths ... ok
+test download::tests::civil_dates_match_the_calendar ... ok
+test cli::tests::usage_errors_return_exit_code_2 ... ok
+test download::tests::extension_follows_link_then_name_then_mime ... ok
+test download::tests::http_localhost_whose_lookups_leave_loopback_is_refused ... ok
+test download::tests::https_to_local_private_and_link_local_addresses_is_refused ... ok
+test download::tests::opening_sources_txt_appends_to_a_plain_file ... ok
+test download::tests::names_are_cleaned_and_made_unique ... ok
+test download::tests::a_redirect_to_a_private_https_address_is_refused ... ok
+test download::tests::pinned_resolver_answers_only_the_validated_host ... ok
+test download::tests::a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting ... ok
+test download::tests::an_ipv6_literal_loopback_url_connects_through_the_pinned_resolver ... ok
+test download::tests::opening_sources_txt_refuses_a_directory ... ok
+test download::tests::a_declared_body_over_the_size_cap_is_refused ... ok
+test download::tests::a_redirect_within_loopback_is_followed_through_a_pinned_agent ... ok
+test analysis::tests::notes_round_trip_by_path ... ok
+test download::tests::opening_sources_txt_refuses_a_link_swapped_in_after_the_precheck ... ok
+test download::tests::sources_txt_sanitizes_control_characters ... ok
+test engine::tests::clips_sort_by_numeric_track_index_not_track_name_spelling ... ok
+test download::tests::sources_txt_refuses_a_symlink ... ok
+test download::tests::the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change ... ok
+test download::tests::opening_sources_txt_refuses_a_fifo_without_blocking ... ok
+test download::tests::redirect_loops_stop_after_five_hops ... ok
+test engine::tests::helper_parsers_and_json_shapes ... ok
+test download::tests::url_guard_accepts_public_https_and_loopback_http ... ok
+test engine::tests::dirty_project_needs_force_to_open_another ... ok
+test engine::tests::add_clip_by_path_imports_first_and_chains_its_undo_labels ... ok
+test engine::tests::add_clip_validates_before_importing_and_rolls_back_on_failure ... ok
+test engine::tests::search_media_shows_matches_paths_and_reports_degradation ... ok
+test engine::tests::default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds ... ok
+test engine::tests::export_of_an_empty_timeline_reports_failure_without_panicking ... ok
+test engine::tests::export_guard_refuses_project_media_and_symlink_targets ... ok
+test engine::tests::auto_save_target_guard_refuses_media_and_bad_extension ... ok
+test http::tests::head_parsing_rejects_bad_requests_and_normalises_headers ... ok
+test engine::tests::open_project_clears_the_auto_save_target ... ok
+test engine::tests::audio_export_rejects_wait_false_and_echoes_only_effective_settings ... ok
+test http::tests::host_allows_only_loopback_names_and_numeric_ports ... ok
+test http::tests::origin_allows_absent_loopback_and_refuses_web_pages ... ok
+test http::tests::terminator_finding_and_tokens ... ok
+test protocol::tests::busy_and_stopped_outcomes_are_rendered ... ok
+test engine::tests::shutdown_saves_a_dirty_project_to_the_auto_save_path ... ok
+test engine::tests::wave3_tools_validation_notes_captions_titles_solids_and_auto_edit ... ok
+test protocol::tests::initialize_falls_back_to_the_newest_version_for_unknown_requests ... ok
+test protocol::tests::initialize_negotiates_versions_and_mints_a_session ... ok
+test protocol::tests::notification_without_id_gets_no_body_and_status_202 ... ok
+test protocol::tests::ping_and_empty_lists_answer_like_the_original ... ok
+test protocol::tests::session_id_is_echoed_on_later_replies ... ok
+test protocol::tests::tools_list_returns_the_registry ... ok
+test protocol::tests::tools_call_wraps_results_and_errors_in_content ... ok
+test protocol::tests::unknown_method_is_32601_and_bad_requests_are_32600 ... ok
+test settings::tests::set_refuses_unknown_keys_and_wrong_types ... ok
+test settings::tests::a_damaged_file_is_reported_not_replaced ... ok
+test settings::tests::the_download_gate_is_hot_reloaded_from_the_settings_file ... ok
+test protocol::tests::the_session_table_is_bounded ... ok
+test settings::tests::defaults_apply_without_a_file_and_port_is_writable_but_download_is_not ... ok
+test tools::tests::every_definition_has_a_name_schema_and_annotations ... ok
+test tools::tests::tool_names_are_unique_and_cover_the_required_set ... ok
+test util::tests::paths_equal_case_folds_on_case_insensitive_volumes ... ok
+test tools::tests::required_fields_exist_in_properties ... ok
+test worker::tests::calls_after_shutdown_are_stopped ... ok
+test worker::tests::calls_are_serial_and_results_come_back ... ok
+test util::tests::paths_equal_handles_relative_spelling_and_missing_targets ... ok
+test worker::tests::a_panicking_handler_becomes_an_error_and_the_worker_survives ... ok
+test util::tests::paths_equal_resolves_symlinks_and_hard_links ... ok
+test worker::tests::shutdown_sets_the_cancel_flag_so_an_inflight_call_stops_quickly ... ok
+test engine::tests::save_refuses_media_non_project_existing_and_symlink_targets ... ok
+test worker::tests::a_call_not_taken_in_time_is_busy_and_never_runs ... ok
+test engine::tests::wav_flow_edit_markers_history_save_open ... ok
+
+test result: ok. 70 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.85s
+
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/9f0272b9c5fcfbdb/out/editroom_mcp-9f0272b9c5fcfbdb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/flow.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/dcd812214a01370b/out/flow-dcd812214a01370b)
+
+running 1 test
+test full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.47s
+
+     Running tests/http.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/da0df8e8c0bcd942/out/http-da0df8e8c0bcd942)
+
+running 9 tests
+test unauthenticated_origin_check_blocks_browser_style_requests_before_body_read ... ok
+test the_worker_busy_timeout_turns_away_a_call_that_never_starts ... ok
+test concurrent_requests_are_served_one_at_a_time_without_errors ... ok
+test oversized_headers_and_bodies_are_refused ... ok
+test handshake_tools_list_and_get_project_over_http ... ok
+test methods_paths_and_framing ... ok
+test json_rpc_protocol_errors_and_tool_errors ... ok
+test host_and_origin_must_be_loopback ... ok
+test slow_or_trickling_requests_hit_one_total_deadline ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/stdio.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c359ea226f298e7e/out/stdio-c359ea226f298e7e)
+
+running 4 tests
+test stdio_bridge_fails_cleanly_on_a_missing_project ... ok
+test stdio_bridge_refuses_an_oversized_line_and_keeps_serving ... ok
+test stdio_bridge_answers_requests_and_saves ... ok
+test stdio_bridge_keeps_stdout_protocol_only_on_usage_errors ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+   Doc-tests editroom_mcp
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+build.sh: rc=0 23:13:15 cmd=test -p editroom-mcp -j 2
+build.sh: lock acquired 23:15:35 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-mcp -j 2
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-export)
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-render)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-analysis)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-editor)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-magic)
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-mcp)
+    Finished `test` profile [optimized + debuginfo] target(s) in 15.68s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c516203bc51d2d1b/out/editroom_mcp-c516203bc51d2d1b)
+
+running 70 tests
+test analysis::tests::mono_resample_averages_channels_and_keeps_the_span ... ok
+test cli::tests::parse_project_maps_new_and_paths ... ok
+test analysis::tests::cached_transcript_show_words_match_every_word ... ok
+test download::tests::civil_dates_match_the_calendar ... ok
+test cli::tests::usage_errors_return_exit_code_2 ... ok
+test download::tests::extension_follows_link_then_name_then_mime ... ok
+test download::tests::http_localhost_whose_lookups_leave_loopback_is_refused ... ok
+test download::tests::https_to_local_private_and_link_local_addresses_is_refused ... ok
+test download::tests::names_are_cleaned_and_made_unique ... ok
+test download::tests::opening_sources_txt_refuses_a_directory ... ok
+test download::tests::a_redirect_to_a_private_https_address_is_refused ... ok
+test download::tests::a_declared_body_over_the_size_cap_is_refused ... ok
+test download::tests::pinned_resolver_answers_only_the_validated_host ... ok
+test download::tests::a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting ... ok
+test download::tests::opening_sources_txt_appends_to_a_plain_file ... ok
+test download::tests::an_ipv6_literal_loopback_url_connects_through_the_pinned_resolver ... ok
+test download::tests::opening_sources_txt_refuses_a_link_swapped_in_after_the_precheck ... ok
+test download::tests::a_redirect_within_loopback_is_followed_through_a_pinned_agent ... ok
+test analysis::tests::notes_round_trip_by_path ... ok
+test download::tests::sources_txt_sanitizes_control_characters ... ok
+test download::tests::sources_txt_refuses_a_symlink ... ok
+test download::tests::the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change ... ok
+test engine::tests::clips_sort_by_numeric_track_index_not_track_name_spelling ... ok
+test download::tests::opening_sources_txt_refuses_a_fifo_without_blocking ... ok
+test download::tests::redirect_loops_stop_after_five_hops ... ok
+test engine::tests::helper_parsers_and_json_shapes ... ok
+test download::tests::url_guard_accepts_public_https_and_loopback_http ... ok
+test engine::tests::add_clip_by_path_imports_first_and_chains_its_undo_labels ... ok
+test engine::tests::default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds ... ok
+test engine::tests::dirty_project_needs_force_to_open_another ... ok
+test engine::tests::add_clip_validates_before_importing_and_rolls_back_on_failure ... ok
+test engine::tests::export_of_an_empty_timeline_reports_failure_without_panicking ... ok
+test http::tests::head_parsing_rejects_bad_requests_and_normalises_headers ... ok
+test http::tests::host_allows_only_loopback_names_and_numeric_ports ... ok
+test engine::tests::search_media_shows_matches_paths_and_reports_degradation ... ok
+test engine::tests::export_guard_refuses_project_media_and_symlink_targets ... ok
+test engine::tests::auto_save_target_guard_refuses_media_and_bad_extension ... ok
+test http::tests::origin_allows_absent_loopback_and_refuses_web_pages ... ok
+test http::tests::terminator_finding_and_tokens ... ok
+test protocol::tests::initialize_falls_back_to_the_newest_version_for_unknown_requests ... ok
+test protocol::tests::busy_and_stopped_outcomes_are_rendered ... ok
+test protocol::tests::initialize_negotiates_versions_and_mints_a_session ... ok
+test protocol::tests::notification_without_id_gets_no_body_and_status_202 ... ok
+test protocol::tests::ping_and_empty_lists_answer_like_the_original ... ok
+test protocol::tests::session_id_is_echoed_on_later_replies ... ok
+test protocol::tests::tools_call_wraps_results_and_errors_in_content ... ok
+test protocol::tests::tools_list_returns_the_registry ... ok
+test protocol::tests::unknown_method_is_32601_and_bad_requests_are_32600 ... ok
+test settings::tests::set_refuses_unknown_keys_and_wrong_types ... ok
+test settings::tests::a_damaged_file_is_reported_not_replaced ... ok
+test protocol::tests::the_session_table_is_bounded ... ok
+test settings::tests::defaults_apply_without_a_file_and_port_is_writable_but_download_is_not ... ok
+test settings::tests::the_download_gate_is_hot_reloaded_from_the_settings_file ... ok
+test tools::tests::required_fields_exist_in_properties ... ok
+test tools::tests::tool_names_are_unique_and_cover_the_required_set ... ok
+test tools::tests::every_definition_has_a_name_schema_and_annotations ... ok
+test engine::tests::wave3_tools_validation_notes_captions_titles_solids_and_auto_edit ... ok
+test engine::tests::audio_export_rejects_wait_false_and_echoes_only_effective_settings ... ok
+test engine::tests::open_project_clears_the_auto_save_target ... ok
+test worker::tests::calls_after_shutdown_are_stopped ... ok
+test worker::tests::calls_are_serial_and_results_come_back ... ok
+test worker::tests::a_panicking_handler_becomes_an_error_and_the_worker_survives ... ok
+test util::tests::paths_equal_handles_relative_spelling_and_missing_targets ... ok
+test util::tests::paths_equal_case_folds_on_case_insensitive_volumes ... ok
+test worker::tests::shutdown_sets_the_cancel_flag_so_an_inflight_call_stops_quickly ... ok
+test engine::tests::shutdown_saves_a_dirty_project_to_the_auto_save_path ... ok
+test util::tests::paths_equal_resolves_symlinks_and_hard_links ... ok
+test engine::tests::save_refuses_media_non_project_existing_and_symlink_targets ... ok
+test worker::tests::a_call_not_taken_in_time_is_busy_and_never_runs ... ok
+test engine::tests::wav_flow_edit_markers_history_save_open ... ok
+
+test result: ok. 70 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.38s
+
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/9f0272b9c5fcfbdb/out/editroom_mcp-9f0272b9c5fcfbdb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/flow.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/dcd812214a01370b/out/flow-dcd812214a01370b)
+
+running 1 test
+test full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.97s
+
+     Running tests/http.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/da0df8e8c0bcd942/out/http-da0df8e8c0bcd942)
+
+running 9 tests
+test unauthenticated_origin_check_blocks_browser_style_requests_before_body_read ... ok
+test concurrent_requests_are_served_one_at_a_time_without_errors ... ok
+test the_worker_busy_timeout_turns_away_a_call_that_never_starts ... ok
+test oversized_headers_and_bodies_are_refused ... ok
+test handshake_tools_list_and_get_project_over_http ... ok
+test methods_paths_and_framing ... ok
+test json_rpc_protocol_errors_and_tool_errors ... ok
+test host_and_origin_must_be_loopback ... ok
+test slow_or_trickling_requests_hit_one_total_deadline ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/stdio.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c359ea226f298e7e/out/stdio-c359ea226f298e7e)
+
+running 4 tests
+test stdio_bridge_refuses_an_oversized_line_and_keeps_serving ... ok
+test stdio_bridge_fails_cleanly_on_a_missing_project ... ok
+test stdio_bridge_answers_requests_and_saves ... ok
+test stdio_bridge_keeps_stdout_protocol_only_on_usage_errors ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+   Doc-tests editroom_mcp
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+build.sh: rc=0 23:16:00 cmd=test -p editroom-mcp -j 2
+build.sh: lock acquired 23:36:20 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-mcp -j 2
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-export)
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-render)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-editor)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-magic)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-analysis)
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-mcp)
+    Finished `test` profile [optimized + debuginfo] target(s) in 8.50s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c516203bc51d2d1b/out/editroom_mcp-c516203bc51d2d1b)
+
+running 70 tests
+test cli::tests::parse_project_maps_new_and_paths ... ok
+test analysis::tests::mono_resample_averages_channels_and_keeps_the_span ... ok
+test analysis::tests::cached_transcript_show_words_match_every_word ... ok
+test download::tests::civil_dates_match_the_calendar ... ok
+test download::tests::extension_follows_link_then_name_then_mime ... ok
+test cli::tests::usage_errors_return_exit_code_2 ... ok
+test download::tests::http_localhost_whose_lookups_leave_loopback_is_refused ... ok
+test download::tests::https_to_local_private_and_link_local_addresses_is_refused ... ok
+test download::tests::opening_sources_txt_appends_to_a_plain_file ... ok
+test download::tests::names_are_cleaned_and_made_unique ... ok
+test download::tests::a_declared_body_over_the_size_cap_is_refused ... ok
+test download::tests::a_redirect_to_a_private_https_address_is_refused ... ok
+test download::tests::a_redirect_to_plain_http_outside_loopback_is_refused_without_connecting ... ok
+test download::tests::opening_sources_txt_refuses_a_directory ... ok
+test analysis::tests::notes_round_trip_by_path ... ok
+test download::tests::pinned_resolver_answers_only_the_validated_host ... ok
+test download::tests::an_ipv6_literal_loopback_url_connects_through_the_pinned_resolver ... ok
+test download::tests::sources_txt_refuses_a_symlink ... ok
+test download::tests::sources_txt_sanitizes_control_characters ... ok
+test download::tests::opening_sources_txt_refuses_a_link_swapped_in_after_the_precheck ... ok
+test download::tests::the_connection_is_pinned_to_the_validated_addresses_even_if_the_answers_change ... ok
+test engine::tests::clips_sort_by_numeric_track_index_not_track_name_spelling ... ok
+test download::tests::a_redirect_within_loopback_is_followed_through_a_pinned_agent ... ok
+test download::tests::opening_sources_txt_refuses_a_fifo_without_blocking ... ok
+test engine::tests::add_clip_by_path_imports_first_and_chains_its_undo_labels ... ok
+test download::tests::redirect_loops_stop_after_five_hops ... ok
+test engine::tests::add_clip_validates_before_importing_and_rolls_back_on_failure ... ok
+test engine::tests::helper_parsers_and_json_shapes ... ok
+test engine::tests::dirty_project_needs_force_to_open_another ... ok
+test engine::tests::default_add_text_never_trims_v1_and_image_durations_are_not_capped_to_five_seconds ... ok
+test download::tests::url_guard_accepts_public_https_and_loopback_http ... ok
+test engine::tests::auto_save_target_guard_refuses_media_and_bad_extension ... ok
+test http::tests::head_parsing_rejects_bad_requests_and_normalises_headers ... ok
+test http::tests::host_allows_only_loopback_names_and_numeric_ports ... ok
+test http::tests::origin_allows_absent_loopback_and_refuses_web_pages ... ok
+test http::tests::terminator_finding_and_tokens ... ok
+test protocol::tests::busy_and_stopped_outcomes_are_rendered ... ok
+test protocol::tests::initialize_falls_back_to_the_newest_version_for_unknown_requests ... ok
+test protocol::tests::initialize_negotiates_versions_and_mints_a_session ... ok
+test protocol::tests::notification_without_id_gets_no_body_and_status_202 ... ok
+test protocol::tests::ping_and_empty_lists_answer_like_the_original ... ok
+test protocol::tests::session_id_is_echoed_on_later_replies ... ok
+test engine::tests::export_guard_refuses_project_media_and_symlink_targets ... ok
+test engine::tests::search_media_shows_matches_paths_and_reports_degradation ... ok
+test protocol::tests::tools_list_returns_the_registry ... ok
+test protocol::tests::tools_call_wraps_results_and_errors_in_content ... ok
+test protocol::tests::unknown_method_is_32601_and_bad_requests_are_32600 ... ok
+test settings::tests::a_damaged_file_is_reported_not_replaced ... ok
+test settings::tests::set_refuses_unknown_keys_and_wrong_types ... ok
+test protocol::tests::the_session_table_is_bounded ... ok
+test tools::tests::every_definition_has_a_name_schema_and_annotations ... ok
+test settings::tests::defaults_apply_without_a_file_and_port_is_writable_but_download_is_not ... ok
+test settings::tests::the_download_gate_is_hot_reloaded_from_the_settings_file ... ok
+test engine::tests::export_of_an_empty_timeline_reports_failure_without_panicking ... ok
+test tools::tests::required_fields_exist_in_properties ... ok
+test tools::tests::tool_names_are_unique_and_cover_the_required_set ... ok
+test engine::tests::wave3_tools_validation_notes_captions_titles_solids_and_auto_edit ... ok
+test engine::tests::open_project_clears_the_auto_save_target ... ok
+test engine::tests::audio_export_rejects_wait_false_and_echoes_only_effective_settings ... ok
+test util::tests::paths_equal_case_folds_on_case_insensitive_volumes ... ok
+test util::tests::paths_equal_handles_relative_spelling_and_missing_targets ... ok
+test engine::tests::shutdown_saves_a_dirty_project_to_the_auto_save_path ... ok
+test util::tests::paths_equal_resolves_symlinks_and_hard_links ... ok
+test worker::tests::calls_after_shutdown_are_stopped ... ok
+test worker::tests::calls_are_serial_and_results_come_back ... ok
+test worker::tests::a_panicking_handler_becomes_an_error_and_the_worker_survives ... ok
+test worker::tests::shutdown_sets_the_cancel_flag_so_an_inflight_call_stops_quickly ... ok
+test engine::tests::save_refuses_media_non_project_existing_and_symlink_targets ... ok
+test worker::tests::a_call_not_taken_in_time_is_busy_and_never_runs ... ok
+test engine::tests::wav_flow_edit_markers_history_save_open ... ok
+
+test result: ok. 70 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/9f0272b9c5fcfbdb/out/editroom_mcp-9f0272b9c5fcfbdb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/flow.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/dcd812214a01370b/out/flow-dcd812214a01370b)
+
+running 1 test
+test full_edit_sequence_import_add_split_trim_marker_undo_redo_save_export ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.27s
+
+     Running tests/http.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/da0df8e8c0bcd942/out/http-da0df8e8c0bcd942)
+
+running 9 tests
+test unauthenticated_origin_check_blocks_browser_style_requests_before_body_read ... ok
+test concurrent_requests_are_served_one_at_a_time_without_errors ... ok
+test the_worker_busy_timeout_turns_away_a_call_that_never_starts ... ok
+test oversized_headers_and_bodies_are_refused ... ok
+test handshake_tools_list_and_get_project_over_http ... ok
+test methods_paths_and_framing ... ok
+test json_rpc_protocol_errors_and_tool_errors ... ok
+test host_and_origin_must_be_loopback ... ok
+test slow_or_trickling_requests_hit_one_total_deadline ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests/stdio.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-mcp/c359ea226f298e7e/out/stdio-c359ea226f298e7e)
+
+running 4 tests
+test stdio_bridge_refuses_an_oversized_line_and_keeps_serving ... ok
+test stdio_bridge_answers_requests_and_saves ... ok
+test stdio_bridge_fails_cleanly_on_a_missing_project ... ok
+test stdio_bridge_keeps_stdout_protocol_only_on_usage_errors ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+   Doc-tests editroom_mcp
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+build.sh: rc=0 23:36:40 cmd=test -p editroom-mcp -j 2

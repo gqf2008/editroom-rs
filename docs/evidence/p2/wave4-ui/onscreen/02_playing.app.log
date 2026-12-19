@@ -1,0 +1,5 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen/02_playing.txt: 4 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen/captures
+editroom-app: script [00] ok: "wait"
+editroom-app: script [01] ok: "assert-min"
+editroom-app: script MARK 02_ready
+editroom-app: script [02] ok: "mark"

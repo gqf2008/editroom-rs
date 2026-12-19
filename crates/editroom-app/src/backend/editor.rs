@@ -41,6 +41,7 @@ use editroom_project::{
 };
 
 mod scrub;
+mod search;
 mod wave1;
 
 use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for};
@@ -450,6 +451,9 @@ pub struct EditorBackend {
     /// The playhead when the current play started (for the `--play` ready
     /// check).
     play_started: f64,
+    /// The time under the pointer while skimming: the viewer previews this
+    /// frame while the playhead stays put (`EditorModel.skimTime`).
+    skim_time: Option<f64>,
     playing: bool,
     loop_on: bool,
     selection: Vec<EditorClipId>,
@@ -489,12 +493,36 @@ pub struct EditorBackend {
     search_query: String,
     /// The library signature the cached search index was built from:
     /// (asset id, name, url, kind, duration bits).
-    search_library_key: Vec<(AssetId, String, String, String, u64)>,
+    search_library_key: Vec<(AssetId, String, String, String, u64, bool)>,
+    /// Digest of the analysis configuration (`analysis.*` + env fallbacks)
+    /// the index (providers, caches) was built with; a change rebuilds it so
+    /// new provider paths/languages/tagger settings apply. Unrelated settings
+    /// changes do not restart analysis.
+    search_config_digest: Option<u64>,
     /// asset id string -> (view id, display name) for hit mapping.
     search_meta: Vec<(String, u64, String)>,
     search_index: Option<editroom_analysis::SearchIndex>,
+    /// The entries of the current index, patched as fresh analysis lands.
+    search_entries: Vec<editroom_analysis::SearchEntry>,
+    /// The tagger provider status the index was built with.
+    search_tagger: Option<editroom_analysis::ProviderStatus>,
     /// Cached whisper provider status: (transcript_status, available).
     search_transcript: Option<(String, bool)>,
+    /// The background analysis worker for the current build, if running.
+    search_job: Option<search::SearchJob>,
+    /// Assets of the current build still waiting for a fresh transcript/tags.
+    search_pending: usize,
+    /// Assets in the current build.
+    search_total: usize,
+    /// The current build reached the end of its asset list.
+    search_complete: bool,
+    /// Per-asset analysis failures, shown in the Search panel.
+    search_notes: Vec<String>,
+    /// The SearchIndex object must be rebuilt from `search_entries`.
+    search_stale: bool,
+    /// The published SearchView is out of date (index, statuses or query
+    /// moved): re-run the query on the next refresh.
+    search_dirty: bool,
     magic: crate::view_model::MagicView,
     magic_plan: Option<editroom_magic::MagicPlan>,
     /// The stamp the provider statuses were derived at (settings edits hot
@@ -527,6 +555,7 @@ impl EditorBackend {
             playback_error: None,
             playhead: 0.0,
             play_started: 0.0,
+            skim_time: None,
             playing: false,
             loop_on: false,
             selection: Vec::new(),
@@ -553,9 +582,19 @@ impl EditorBackend {
             search: crate::view_model::SearchView::default(),
             search_query: String::new(),
             search_library_key: Vec::new(),
+            search_config_digest: None,
             search_meta: Vec::new(),
             search_index: None,
+            search_entries: Vec::new(),
+            search_tagger: None,
             search_transcript: None,
+            search_job: None,
+            search_pending: 0,
+            search_total: 0,
+            search_complete: true,
+            search_notes: Vec::new(),
+            search_stale: false,
+            search_dirty: false,
             magic: crate::view_model::MagicView::default(),
             magic_plan: None,
             magic_providers_stamp: None,
@@ -586,9 +625,19 @@ impl EditorBackend {
         self.composed_revision = None;
         self.search = crate::view_model::SearchView::default();
         self.search_library_key.clear();
+        self.search_config_digest = None;
         self.search_meta.clear();
         self.search_index = None;
+        self.search_entries.clear();
+        self.search_tagger = None;
         self.search_transcript = None;
+        self.search_job = None;
+        self.search_pending = 0;
+        self.search_total = 0;
+        self.search_complete = true;
+        self.search_notes.clear();
+        self.search_stale = false;
+        self.search_dirty = false;
         self.magic = crate::view_model::MagicView::default();
         self.magic_plan = None;
         self.magic_providers_stamp = None;
@@ -604,6 +653,8 @@ impl EditorBackend {
         if let Some(job) = self.composed_export.take() {
             job.shutdown(Duration::from_secs(2));
         }
+        // Dropping the search job cancels the analysis worker between assets.
+        self.search_job = None;
         self.synced_revision = editor.revision();
         self.playback_error = None;
         self.playhead = 0.0;
@@ -615,6 +666,7 @@ impl EditorBackend {
         self.ids.clear();
         self.cache.clear();
         self.frame_key = None;
+        self.skim_time = None;
         self.status = None;
         self.seen_job_error = None;
         self.failures = 0;
@@ -724,6 +776,14 @@ impl EditorBackend {
     }
 
     fn start_playback(&mut self) {
+        // Playing while skimming starts from the skimmer and clears it: the
+        // original's `playFromSkimmer` default (`EditorModel.play`: "Space
+        // while skimming plays from where the skimmer is, the default, as in
+        // Final Cut").
+        if let Some(skim) = self.skim_time.take() {
+            self.playhead = skim;
+            self.frame_key = None;
+        }
         let Some(editor) = self.editor.as_ref() else {
             return;
         };
@@ -860,6 +920,10 @@ impl EditorBackend {
 
         let timeline = editor.timeline_snapshot();
         let duration = timeline.duration;
+        let (project_width, project_height) = {
+            let project = editor.project();
+            (project.width, project.height)
+        };
         retain_existing(&timeline, &mut self.selection);
 
         // Offline items and cache pruning follow the project revision (open,
@@ -947,9 +1011,10 @@ impl EditorBackend {
             }
         }
         if !self.playing {
-            let key = (editor.revision(), self.playhead.to_bits());
+            let shown = self.skim_time.unwrap_or(self.playhead);
+            let key = (editor.revision(), shown.to_bits());
             if self.frame_key != Some(key) {
-                editor.request_frame(self.playhead);
+                editor.request_frame(shown);
                 self.frame_key = Some(key);
             }
         }
@@ -1112,7 +1177,8 @@ impl EditorBackend {
         }
 
         // The viewer picture: the player's frame while playing, the editor's
-        // still frame when paused.
+        // still frame when paused (or the skimmer's frame while skimming).
+        let shown_time = self.skim_time.unwrap_or(self.playhead);
         let mut frame_image: Option<std::sync::Arc<RenderImage>> = None;
         if self.playing {
             if let Some(playback) = self.playback.as_ref() {
@@ -1120,7 +1186,7 @@ impl EditorBackend {
             }
         } else if let Some(still) = editor
             .frame()
-            .filter(|still| still_matches_playhead(still.t, self.playhead))
+            .filter(|still| still_matches_playhead(still.t, shown_time))
         {
             frame_image = self.cache.still(still, &mut self.failures);
         } else if let Some(playback) = self.playback.as_ref() {
@@ -1162,7 +1228,7 @@ impl EditorBackend {
             &tracks,
         );
 
-        let search_items: Vec<(AssetId, String, String, MediaKind, f64)> = editor
+        let search_items: Vec<(AssetId, String, String, MediaKind, f64, bool)> = editor
             .library()
             .iter()
             .map(|item| {
@@ -1172,6 +1238,7 @@ impl EditorBackend {
                     item.asset.url().to_string(),
                     item.asset.kind,
                     item.asset.duration,
+                    item.asset.has_audio,
                 )
             })
             .collect();
@@ -1198,7 +1265,7 @@ impl EditorBackend {
             None => true,
         };
         let ready = ready && composed_ready;
-        wave1::refresh_search(self, &search_items, revision_now);
+        search::refresh_search(self, &search_items, revision_now);
         wave1::ensure_provider_statuses(self);
 
         let export = if let Some(job) = &self.composed_export {
@@ -1234,6 +1301,8 @@ impl EditorBackend {
             saved,
             editable: true,
             empty: is_empty,
+            project_width,
+            project_height,
             ready,
             decode_failures: self.failures,
             library,
@@ -1282,6 +1351,7 @@ impl Backend for EditorBackend {
             .unwrap_or(0.0);
         let target = to.clamp(0.0, duration);
         self.playhead = target;
+        self.skim_time = None;
         if self.playing {
             if let Some(playback) = &self.playback {
                 playback.seek(secs_duration(target));
@@ -1300,7 +1370,27 @@ impl Backend for EditorBackend {
     }
 
     fn start_playback(&mut self) {
+        // The inherent `start_playback` reads and clears the skimmer itself.
         self.start_playback();
+    }
+
+    fn set_skim(&mut self, to: Option<f64>) {
+        let duration = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.project().duration().max(0.0))
+            .unwrap_or(0.0);
+        let next = to.map(|t| {
+            if t.is_finite() {
+                t.clamp(0.0, duration)
+            } else {
+                0.0
+            }
+        });
+        if self.skim_time != next {
+            self.skim_time = next;
+            self.frame_key = None;
+        }
     }
 
     fn is_playing(&self) -> bool {
@@ -1957,6 +2047,10 @@ fn empty_view() -> WorkspaceView {
         saved: true,
         editable: false,
         empty: true,
+        // No project: a 16:9 default so the export sheet's layout math stays
+        // finite (an empty timeline cannot export anyway).
+        project_width: 1920,
+        project_height: 1080,
         ready: false,
         decode_failures: 0,
         library: Vec::new(),
@@ -2745,6 +2839,113 @@ mod tests {
                 .inspector_apply(&InspectorAction::SetTextString("x".into()))
                 .is_err()
         );
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn lut_actions_and_the_inspector_agree_without_a_file_suffix() {
+        let mut f = fixture("lut-look-rule");
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-app-tests").join("lut-look-rule");
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        // A valid cube at a path with NO `.cube` suffix: the Load path and
+        // the inspector's LUT recognition must agree on it (issue 8).
+        let cube = dir.join("swap.lut");
+        std::fs::write(
+            &cube,
+            "TITLE \"swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n",
+        )
+        .expect("write cube");
+        f.backend.set_selection(vec![f.a]);
+        let _ = f.backend.snapshot();
+        f.backend
+            .inspector_apply(&InspectorAction::SetLut {
+                path: Some(cube.display().to_string()),
+            })
+            .expect("SetLut accepts a cube without the suffix");
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("detail");
+        let lut = detail.lut.as_ref().expect("the inspector shows the LUT");
+        assert!(lut.ok, "{}", lut.summary);
+        assert!(lut.summary.contains("3D"), "{}", lut.summary);
+        // A built-in look name is a look, not a LUT path (the original
+        // GradeBaker rule: built-in name first, anything else a file path).
+        assert!(!crate::actions::look_is_lut("Golden hour"));
+        assert!(crate::actions::look_is_lut(&cube.display().to_string()));
+        assert!(crate::actions::look_is_lut("  ").eq(&false));
+        f.backend
+            .inspector_apply(&InspectorAction::Look(Some("Golden hour".into())))
+            .expect("built-in look");
+        let view = f.backend.snapshot();
+        let detail = view.inspector.detail.as_ref().expect("detail");
+        assert!(
+            detail.lut.is_none(),
+            "a built-in look is not shown as a LUT"
+        );
+        assert_eq!(detail.grade.look.as_deref(), Some("Golden hour"));
+        // Anything that is not a built-in look is tried as a LUT file; an
+        // unreadable one is refused with the reason, not stored silently.
+        let err = f
+            .backend
+            .inspector_apply(&InspectorAction::Look(Some(
+                dir.join("missing.lut").display().to_string(),
+            )))
+            .expect_err("an unreadable LUT path is refused");
+        assert!(err.contains("LUT"), "{err}");
+        // SetLut on the same path is refused the same way.
+        assert!(
+            f.backend
+                .inspector_apply(&InspectorAction::SetLut {
+                    path: Some(dir.join("missing.lut").display().to_string()),
+                })
+                .is_err()
+        );
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn skimming_previews_a_frame_without_moving_the_playhead() {
+        let mut f = fixture("skim-preview");
+        // The playhead sits at 1.5 s; skimming 3.5 s must not move it.
+        f.backend.seek(1.5);
+        let _ = f.backend.snapshot();
+        assert_eq!(f.backend.playhead, 1.5);
+        f.backend.set_skim(Some(3.5));
+        let view = f.backend.snapshot();
+        assert!(
+            (view.transport.position - 1.5).abs() < 1e-9,
+            "the playhead stays"
+        );
+        assert_eq!(f.backend.skim_time, Some(3.5));
+        // Skimming clamps to the timeline and clears on request.
+        f.backend.set_skim(Some(1e9));
+        assert_eq!(f.backend.skim_time, Some(6.0));
+        f.backend.set_skim(None);
+        assert_eq!(f.backend.skim_time, None);
+        // A seek ends skimming.
+        f.backend.set_skim(Some(2.5));
+        f.backend.seek(0.5);
+        assert_eq!(f.backend.skim_time, None);
+        // Space while skimming plays from the skimmer (the original's default
+        // `playFromSkimmer = true`) and clears it.
+        f.backend.seek(0.5);
+        f.backend.set_skim(Some(2.5));
+        Backend::toggle_play(&mut f.backend);
+        assert_eq!(f.backend.skim_time, None);
+        assert!(
+            (f.backend.playhead - 2.5).abs() < 1e-9,
+            "playback starts from the skimmer, playhead = {}",
+            f.backend.playhead
+        );
+        Backend::pause(&mut f.backend);
+        // `--play` without a skimmer plays from the playhead as before.
+        f.backend.seek(1.0);
+        Backend::start_playback(&mut f.backend);
+        assert_eq!(f.backend.skim_time, None);
+        assert!((f.backend.playhead - 1.0).abs() < 1e-9);
+        Backend::pause(&mut f.backend);
         f.backend.shutdown();
     }
 }

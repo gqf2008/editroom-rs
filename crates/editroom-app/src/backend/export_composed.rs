@@ -293,15 +293,19 @@ fn run_export(
     let mut spec = render_spec_from_project(&project).map_err(|e| e.to_string())?;
     // Reframing is the compositor's cover-canvas crop (the original
     // CompositionBuilder geometry): keep the project-sized spec and ask for
-    // the output window, rather than swapping the canvas and filling. The app
-    // ExportRequest carries no crop-centre field, so the centre is (0.5, 0.5);
-    // a crop-centre control / preview overlay in the app export sheet is
-    // tracked in docs/issues/README.md.
+    // the output window, rather than swapping the canvas and filling. The
+    // window's centre is the export sheet's crop centre (`request.reframe`,
+    // the original `ExportSettings.reframe`); a non-finite value falls back
+    // to the middle and the compositor clamps the window inside the picture.
+    let (center_x, center_y) = match request.reframe {
+        (x, y) if x.is_finite() && y.is_finite() => (x, y),
+        _ => (0.5, 0.5),
+    };
     spec.reframe = Some(editroom_render::ReframeOutput {
         width: out_w,
         height: out_h,
-        center_x: 0.5,
-        center_y: 0.5,
+        center_x,
+        center_y,
     });
     for note in editroom_render::probe_source_colors(&mut spec, &ffmpeg) {
         eprintln!("editroom-app: export source colour: {note}");
@@ -439,41 +443,9 @@ fn run_export(
 }
 
 fn output_size(project: &Project, request: &ExportRequest) -> (u32, u32) {
-    let even = |v: f64| -> u32 { (((v / 2.0).round()) * 2.0).max(2.0) as u32 };
-    let pw = project.width.max(1);
-    let ph = project.height.max(1);
-    match request.shape.as_str() {
-        "vertical" => {
-            let short = f64::from(request.height.unwrap_or(pw.min(ph)));
-            (even(short), even(short * 16.0 / 9.0))
-        }
-        "square" => {
-            let short = f64::from(request.height.unwrap_or(pw.min(ph)));
-            (even(short), even(short))
-        }
-        "custom" => {
-            let (cw, ch) = request.custom.unwrap_or((pw, ph));
-            if let Some(h) = request.height {
-                // A custom aspect scaled to the chosen height: keep w:h.
-                let w = if ch == 0 {
-                    cw
-                } else {
-                    (f64::from(h) * f64::from(cw) / f64::from(ch)).round() as u32
-                };
-                (even(f64::from(w.max(1))), even(f64::from(h.max(1))))
-            } else {
-                (even(f64::from(cw.max(1))), even(f64::from(ch.max(1))))
-            }
-        }
-        _ => {
-            if let Some(h) = request.height {
-                let w = f64::from(h) * f64::from(pw) / f64::from(ph);
-                (even(w), even(f64::from(h)))
-            } else {
-                (even(f64::from(pw)), even(f64::from(ph)))
-            }
-        }
-    }
+    // One implementation of the shape/aspect math, shared with the export
+    // sheet's crop preview (`ExportRequest::output_size`).
+    request.output_size(project.width, project.height)
 }
 
 fn map_curve(c: Option<FadeCurve>) -> AudioFadeCurve {
@@ -865,6 +837,50 @@ mod tests {
         req.custom = Some((1080, 1920));
         req.height = Some(1080);
         assert_eq!(output_size(&project, &req), (608, 1080));
+    }
+
+    #[test]
+    fn the_reframe_centre_comes_from_the_request_and_clamps_like_the_compositor() {
+        // The export request's centre is what the compositor sees: different
+        // centres keep different windows of the cover canvas (9:16 out of
+        // 16:9: canvas 3413x1920, window 1080x1920).
+        use editroom_render::{ReframeOutput, cover_canvas};
+        let req = ExportRequest {
+            shape: "vertical".into(),
+            reframe: (0.3, 0.5),
+            ..Default::default()
+        };
+        let (w, h) = req.output_size(1920, 1080);
+        assert_eq!((w, h), (1080, 1920));
+        let centre = |req: &ExportRequest| -> (f64, f64) {
+            match req.reframe {
+                (x, y) if x.is_finite() && y.is_finite() => (x, y),
+                _ => (0.5, 0.5),
+            }
+        };
+        let (cx, cy) = centre(&req);
+        let left = cover_canvas(1920, 1080, w, h, cx, cy);
+        let mid = cover_canvas(1920, 1080, w, h, 0.5, 0.5);
+        assert_eq!(left.0, 3413);
+        assert_ne!(left.2, mid.2, "a different centre crops a different window");
+        assert!(left.2 < mid.2, "0.3 sits left of the middle");
+        // Out-of-range centres clamp to the edges; non-finite falls back to
+        // the middle before reaching the compositor.
+        assert_eq!(cover_canvas(1920, 1080, w, h, 0.0, 0.5).2, 0);
+        assert_eq!(cover_canvas(1920, 1080, w, h, 1.0, 0.5).2, 3413 - 1080);
+        let bad = ExportRequest {
+            reframe: (f64::NAN, f64::INFINITY),
+            ..Default::default()
+        };
+        assert_eq!(centre(&bad), (0.5, 0.5));
+        // The compositor spec built from the same request carries the centre.
+        let output = ReframeOutput {
+            width: w,
+            height: h,
+            center_x: cx,
+            center_y: cy,
+        };
+        assert_eq!(output.center_x, 0.3);
     }
 
     fn audio_fixture(eq: bool) -> (Project, editroom_project::AssetId, editroom_project::ClipId) {

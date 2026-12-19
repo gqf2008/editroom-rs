@@ -24,6 +24,8 @@ pub struct RulerContent {
     pub map: XMap,
     pub markers: Vec<crate::view_model::MarkerView>,
     pub playhead: f64,
+    /// The skimmer time while skimming (`None` when not skimming).
+    pub skim: Option<f64>,
 }
 
 /// The ruler's tick plan for a map and a canvas width: `(first major k,
@@ -57,13 +59,13 @@ pub fn paint_ruler(
     cx: &mut gpui::App,
 ) {
     // Panel fill + the hairline along its bottom edge.
-    window.paint_quad(gpui::fill(bounds, rgb(theme::DARK.panel)));
+    window.paint_quad(gpui::fill(bounds, rgb(theme::p().panel)));
     window.paint_quad(gpui::fill(
         Bounds {
             origin: gpui::point(bounds.left(), bounds.bottom() - px(1.0)),
             size: gpui::size(bounds.size.width, px(1.0)),
         },
-        theme::ink(theme::DARK.stroke_alpha),
+        theme::ink(theme::p().stroke_alpha),
     ));
 
     let left = f32::from(bounds.left());
@@ -93,7 +95,7 @@ pub fn paint_ruler(
                 10.0,
                 true,
                 gpui::FontWeight::NORMAL,
-                rgb(theme::DARK.text_faint),
+                rgb(theme::p().text_faint),
             );
         }
         // Subdivisions: 4pt faint ticks between majors.
@@ -137,20 +139,26 @@ pub fn paint_ruler(
             10.0,
             true,
             gpui::FontWeight::MEDIUM,
-            rgb(theme::DARK.text).opacity(0.92),
+            rgb(theme::p().text).opacity(0.92),
         );
     }
 
     // The playhead's flag, stem running into the lanes' line.
     let playhead_x = left + content.map.x(content.playhead);
     crate::timeline::playhead::paint_flag(window, px(playhead_x), px(top), bounds.bottom());
+    // The skimmer: its own line and head; the playhead does not move.
+    if let Some(skim) = content.skim {
+        let skim_x = left + content.map.x(skim);
+        crate::timeline::playhead::paint_skim_line(window, px(skim_x), px(top), bounds.bottom());
+        crate::timeline::playhead::paint_skim_head(window, px(skim_x), bounds.bottom());
+    }
 }
 
 /// The horizontal zoom bar under the lanes (ZoomScrollBar's look): a panel
 /// slot with the thumb showing what's on screen.
 pub fn h_scroll_canvas(visible: f64, total: f64, scroll: f64) -> impl IntoElement {
     widgets::canvas_of(move |bounds, window, _cx| {
-        window.paint_quad(gpui::fill(bounds, rgb(theme::DARK.panel)));
+        window.paint_quad(gpui::fill(bounds, rgb(theme::p().panel)));
         let w = f32::from(bounds.size.width);
         let fraction = if total > 0.0 {
             (visible / total).clamp(0.02, 1.0)
@@ -169,7 +177,7 @@ pub fn h_scroll_canvas(visible: f64, total: f64, scroll: f64) -> impl IntoElemen
                 size: gpui::size(px(len), px(8.0)),
             },
             gpui::Corners::from(px(4.0)),
-            rgb(0x2C2C2C),
+            rgb(theme::p().outline),
             gpui::Edges::default(),
             gpui::transparent_black(),
             gpui::BorderStyle::default(),
@@ -182,7 +190,7 @@ pub fn h_scroll_canvas(visible: f64, total: f64, scroll: f64) -> impl IntoElemen
 /// The vertical row-zoom bar beside the lanes.
 pub fn v_scroll_canvas(visible: f32, content: f32, scroll: f32) -> impl IntoElement {
     widgets::canvas_of(move |bounds, window, _cx| {
-        window.paint_quad(gpui::fill(bounds, rgb(theme::DARK.panel)));
+        window.paint_quad(gpui::fill(bounds, rgb(theme::p().panel)));
         let h = f32::from(bounds.size.height);
         let fraction = if content > 0.0 {
             (visible / content).clamp(0.05, 1.0)
@@ -201,7 +209,7 @@ pub fn v_scroll_canvas(visible: f32, content: f32, scroll: f32) -> impl IntoElem
                 size: gpui::size(px(8.0), px(len)),
             },
             gpui::Corners::from(px(4.0)),
-            rgb(0x2C2C2C),
+            rgb(theme::p().outline),
             gpui::Edges::default(),
             gpui::transparent_black(),
             gpui::BorderStyle::default(),

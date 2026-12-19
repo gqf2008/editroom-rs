@@ -99,22 +99,23 @@
 | 项 | 现状 | 说明/回退 |
 | --- | --- | --- |
 | 真窗口上屏截屏 / present 帧率 / 可听设备音画同步 | 截屏 + present 帧率已测；可听设备同步部分（虚拟输出设备 live） | `docs/evidence/p2/wave3-onscreen/`（2026-12-19 解锁会话）：6 张 2940×1846 真窗口 PNG（`onscreen-capture.sh` 修窗口选择与 magic 提示）；Spike A realtime 30.0 fps（1080p/4K，CPU 27.5–113.2%）、max 1080p 60.0 / 4K 58.4–58.5 fps、upload 60.0 fps（60 Hz 显示）；Spike B `live` 60 Hz：mean +4.02 ms（含 4.17 ms 设计 lead）、p95 4.14 / max 9.39 ms / drift −0.12，默认输出 ToDesk Virtual Audio（latency 5.33 ms）。**未测**：可听内置扬声器路径与绝对延迟物理校准（§9 U2 / issue 3）；界面离屏证据仍在 `p2/ui/`、`p2/e2e/` |
-| Audio Scrubbing 可听性 | 未耳听验证 | 输出流打开 + snippet 构建/播放已验证，40 ms 节流；无设备优雅静音并记一次 stderr |
-| `app.theme` 切换 | 值可读写/校验，调色板未实现 | `system/light/dark/grey/amber` 接受但单一配色 |
-| 导出面板裁剪中心（reframe centre） | app 固定 (0.5,0.5) | issue 7；`ExportSettings.reframe` 路径已支持 |
+| Audio Scrubbing 可听性 | 未耳听验证 | 输出流打开 + snippet 构建/播放已验证，40 ms 节流；无设备优雅静音并记一次 stderr；cpal error 回调节流（首条 + 每 10 s 带计数，Wave 4 U） |
+| `app.theme` 切换 | 已实现（Wave 4 U） | 五档 `dark`（缺省，原版 `AppTheme.saved ?? .dark`）/`system`（原版 `auto`，按 `window.appearance()`）/`grey`/`amber`/`light`；四套非 system 调色板逐值移植原版 `Palette.*`；Settings 步进 + 外部改文件热加载；缺省/未知值回退 dark。未验证：运行中切换系统 Dark↔Light 的实时跟随；原生菜单栏仍随系统外观 |
+| 时间线 skimming | 已修正（Wave 4 U） | 独立 skim 线 + 6×6 头 + 预览帧、不动播放头、Space 从 skimmer 起播、`duration>0` 守卫、`snapFrame` 对齐；UI 单测 hover 只 `set_skim` 不 `seek`；未做：skim 出声、`playFromSkimmer` 设置键（issue 16） |
+| 导出面板裁剪中心（reframe centre） | 已实现（Wave 4 U，issue 7） | 导出面板可拖裁剪框 + X/Y 步进 → `ExportRequest.reframe` → `RenderSpec::reframe`；`--export-vertical`(0.3,0.5) 原版、`--export-reframe` 扩展；像素证据 252/0/0、126/0/126、0/0/253；headless `cli.rs --export` 不带中心 |
 | HDR / Log 源色彩管理 | 部分 | HLG/PQ→Rec.709 拟合 tone-map + 显式 `other.sourceColor`；HDR 工程输出不支持；Apple Log 明确不支持（ffprobe 无 log side data，记录 note 直通）；Indic/Thai shaping 未验证 |
 | 倒放缓冲覆盖范围 | 部分 | 预览禁用预取（逐帧解码）；全部 HEVC 与 alpha 层走旧逐帧路径；spill 目录探测 macOS 取向；基准单夹具 |
 | 长工程多轨音频导出内存 | 风险（已知技术债） | 视频路径内存受控（1h 3 轨 +1.2 MiB）；音频混音 PCM 线性增长，1h 双轨外推 ~7.8 GiB 未实跑（`p2/wave3-mcp-export/REPORT.md`） |
 | MCP 导出/下载限制 | 部分 | 仅 H.264 编码器（HEVC 拒绝，不链接 GPL）；`quality` 不生效（`not_applied` 回显）；`format:"audio"` 同步且拒 `wait:false`；DNS 重绑定窗口；Windows `Sources.txt` 无 `O_NOFOLLOW`；真实外网 https 未实测 |
-| 真实模型覆盖 | 部分 | 仅 whisper.cpp flavor + base.en/small 两模型、单次运行 cold 波动 ±30–50%；CLIP 固定 38 标签、非校准、未评准确率、`taggerUrl` 未实跑；App 搜索面板 tagger 硬编码 unavailable；抽音频 4h 上限无墙钟超时 |
+| 真实模型覆盖 | 已补（Wave 4 A + U 接入 App 搜索面板） | whisper.cpp 4 个模型（base.en、small、large-v3-turbo-q5_0、large-v3-turbo）+ 第二种 flavor `ctranslate2`（whisper-ctranslate2 0.5.9 + CT2 small，实跑；`--model_directory` 修正）；英文/中文/中英混说/10 dB 噪声片段 ×3 次运行（WER/CER、RTF、RSS，`p2/wave4-analysis/model-bench.txt`）；抽音频 60 s 窗口流式 WAV（60 min 峰值 RSS 32.7 MiB vs 旧 355.1 MiB；AAC 窗口边界裁掉 pre-roll、与整段解码同长，`p2/wave4-analysis/REPORT.md` §2），`analysis.whisperTimeoutSecs` 成为整次调用墙钟预算；CLIP 标签 38→87、分组 softmax（内容 / 颜色光线分开）+ 30 图评估（micro F1 0.68、top-1 0.80；阈值 content 0.20 / attribute 0.40）；`analysis.taggerUrl` 用真实回环 CLIP 服务实跑（7 素材、与 CLI 阈值一致、关服降级连接拒绝）。**App 搜索面板**（Wave 4 U）：后台线程按库签名或 `AnalysisConfig` 摘要重建，whisper CLI + `taggerCmd`/`taggerUrl`，先缓存后分析、降级与进度可见（真机 `mountain`→视频标签、`quick brown`→转写命中）；在途子进程不可立即取消（issue 15）。**未做**：medium 未测、openai-whisper 未实跑、CLIP 物体类/人脸/美学未评、真实外网/WAL 端到端未测 |
 | 跨平台 | Linux 容器已验证（部分）| build/fmt/clippy/clippy-evidence + Xvfb 渲染通过；测试 999/1000（推算；唯一余项 virtiofs 大小写不敏感，ext4 单测通过）；`smoke.sh` 受 GPUI `render_to_image` 限制；`package-linux.sh`/AppImage/Wayland/Xvfb E2E 未跑；**Windows 未实机验证**（仅交叉检查；`spikes/a-video-to-gpui` libc::rusage、`locate_ffmpeg` 无 `.exe` 等静态发现） |
-| 小项（issue 8） | 待办 | scrub cpal error 回调限频；`SetLut` 无 `.cube` 后缀与 inspector 识别不一致；`TextSize` 滑块 12..600 显示上限；`SETTINGS.md` MCP 描述细节可恢复 |
+| 小项（issue 8） | 已完成（Wave 4 U） | 四项均已修并测试 |
 
 ## 11. 已知不可移植 / 降级（明确标注）
 | 原版能力 | 状态 | 回退 |
 | --- | --- | --- |
-| Vision 场景标签/人脸/美学 | ⚠ | 本地可选 CLIP ONNX/CLI（Wave 3 D 实跑）；无模型仅关键词/元数据/转写搜索并标注；人脸/美学未移植 |
-| Apple Speech 转写 | ⚠ | whisper.cpp 兼容 CLI（Wave 3 D 真实运行 base.en/small）；缺失时禁用并标注；其它 flavor 仅单测 |
+| Vision 场景标签/人脸/美学 | ⚠ | 本地 CLIP ONNX 标签器：87 标签分组 softmax + 30 图评估（micro F1 0.68）+ 回环 HTTP 服务（Wave 4 A）；无模型仅关键词/元数据/转写搜索并标注；人脸/美学未移植 |
+| Apple Speech 转写 | ⚠ | whisper.cpp 兼容 CLI（4 模型实测）+ ctranslate2 flavor（whisper-ctranslate2 0.5.9 实跑）；抽音频流式 + 墙钟预算；缺失时禁用并标注；openai-whisper 未实跑 |
 | Voice Isolation | ⚠ | 跨平台降噪替代；标注为替代品 |
 | FoundationModels 本地 Magic | ⚠ | 规则规划器 + 可选本地 LLM 端点；Apple 模式仅 macOS feature-gate |
 | MetalFX 超分 | ⚠ | Lanczos/双三次 |

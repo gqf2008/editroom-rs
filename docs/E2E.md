@@ -39,9 +39,13 @@ cargo build -p editroom-app --features evidence -j 4
 - `--stats`：退出前向 stderr 打印一行 `Playback::stats()` 计数
   （无打开的播放器时打印 `stats: no player open`）。
 - 其余 flag（`--import`/`--append`/`--open`/`--select`/`--save` …）先构建初始工程，
-  再进入脚本模式，与普通 CLI 共用 `capture.rs` 的参数解析。
+  再进入脚本模式，与普通 CLI 共用 `capture.rs` 的参数解析。`--export-vertical`（原版同名 flag）
+  让导出面板以 Vertical 9:16 打开并把裁剪中心设为 (0.3, 0.5)；`--export-reframe X,Y`（扩展）
+  指定初始裁剪中心（0..1，越界拒绝）。
 - 退出码：0 全部步骤成功；1 某步失败/窗口打不开；2 脚本解析错误或参数错误。
   失败时 stderr 打 `editroom-app: script [NN] FAIL: <原因>` 并停在失败步骤。
+- `--script` 模式下窗口忽略真实的 OS 鼠标事件（拖动/悬停/点击都只走脚本动词）：真实窗口开在桌面上时，
+  指针经过窗口会改掉脚本设好的 skim/选中状态（Wave 4 的 `hover` 断言曾因此偶发失败），脚本会话只由脚本驱动。
 
 `scripts/e2e-p2.sh` 封装了上述流程（生成 320×180 测试片源 → 构建 evidence 版 →
 跑 89 步脚本 → ffprobe/ebur128 校验导出 → 截图数量校验）：
@@ -78,9 +82,15 @@ ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 
 | `transition-duration <seconds>` | 转场时长 |
 | `prompt <text> [--apply]` | Magic 规划（`--apply` 同时确认应用） |
 | `magic-apply` | 确认应用已规划的 Magic 步骤 |
-| `seek <seconds>` | 移动播放头 |
-| `search <query>` | 在媒体库搜索框输入查询（走 `SearchIndex`，可断言降级标志） |
-| `export-set <field> <value>` | 导出面板选项：`container`/`shape`/`height`/`quality`/`loudness`/`range`/`audio` |
+| `seek <seconds>` | 移动播放头（同时结束 skim） |
+| `hover <seconds>` | 在时间线该时刻悬停（真实 skim 路径，不含鼠标）：设 skim 时间并在 skim 线上预览，**不移动播放头** |
+| `mark <label>` | 打印检查点 `editroom-app: script MARK <label>`（`scripts/onscreen-capture.sh` 等它再抓屏，不用固定 sleep） |
+| `search <query>` | 在媒体库搜索框输入查询（走 `SearchIndex`，可断言降级标志；真实 provider 在后台线程，脚本每步后等待其空闲） |
+| `export-set <field> <value>` | 导出面板选项：`container`/`shape`/`height`/`quality`/`loudness`/`range`/`audio`；裁剪中心 `reframex <0..1>` / `reframey <0..1>` / `reframe X,Y`（改 `shape` 会把中心复位为 0.5,0.5，与原版一致） |
+| `reframe-drag <dx> <dy>` | 按预览框像素拖动导出裁剪框（与鼠标相同的按下/移动路径，中心夹在画面内） |
+| `panel <settings\|magic\|search\|mcp\|none>` | 打开一个侧面板 |
+| `settings-scroll <px>` | 滚动 Settings 面板的键列表 |
+| `setting-toggle/-set/-reset/-external <key> [value]` | Settings 面板写路径 / 直接写 JSON（热加载） |
 | `export <path> [--overwrite]` | 按当前面板选项做合成导出；目标已存在且无 `--overwrite` 时拒绝 |
 | `save <path>` | `Editor::save`（后台线程） |
 | `open <path>` | 打开 `.room` 工程 |
@@ -106,7 +116,12 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `transition.{kind,duration,direction,softness}` / `text.{string,font_name,bold,size,x,y,outline_on,shadow_on}`
 - `eq.{on,preset,bass,mid,treble,cut_rumble}` / `gain_db` / `speed`
 - `export.{output,progress,state,message}`（`state` 为 `running|done|failed`）
-- `search.{query,hit_count,degraded,reason,transcript_status}` / `search_view.hits.<i>.{name,sources,snippet,score}`
+- `search.{query,hit_count,degraded,reason,transcript_status,transcript_available,tagger_status,tagger_available,searched_tags,searched_transcript,analyzing,analyzed,total,note_count}` / `search_view.hits.<i>.{name,sources,snippet,score}`
+- `ui.{snapping,skimming,filmstrips,audio_scrubbing,sticky,panel,status,lut_path,lut_error,tab_count,active_tab,tabs}`
+- `ui.settings.{path,status,status_raw,stamp,error,values,origin}` / `ui.settings_edit`
+- `ui.export.{open,container,shape,quality,reframe,output,crops}`（裁剪中心 `reframe.[0..1]`、导出尺寸、是否裁剪）
+- `ui.theme.{choice,resolved,system,background,panel,text}`（`setting-set`/`setting-external app.theme …` 后下一帧生效）
+- `ui.skim_time`（`null` 或秒）
 - `magic.{planned,can_apply,steps,summary,applied,error}`
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
 - `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）
@@ -140,6 +155,46 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 > 分辨率说明：E2E 导出按工程序列 1920×1080 做缩到 1080×1920 的竖向合成，
 > 在 debug 版 app 里逐帧 CPU 合成，range 导出要跑完整条 7.5 s 时间线的合成；
 > 这不是播放/合成性能基准（性能数字见 §4 的 release 基准）。
+
+### 3.1 `scripts/e2e-wave4.sh`（Wave 4 界面 E2E）
+
+```bash
+CARGO_JOBS=2 scripts/e2e-wave4.sh
+CARGO_JOBS=2 E2E_OUT_DIR=docs/evidence/p2/wave4-ui/e2e scripts/e2e-wave4.sh
+```
+
+需要外盘的真实分析资产（模型与测试素材，均不入库；路径可用 `ANALYSIS_MEDIA_DIR` / `CLIP_PYTHON` /
+`CLIP_MODEL_DIR` / `WHISPER_BIN` / `WHISPER_MODEL` 覆盖，来源见
+`docs/evidence/p2/wave3-analysis/REPORT.md`）。脚本用隔离的 `EDITROOM_SETTINGS_PATH` 与隔离的
+`analysis.cacheDir`，在同一个 app 窗口里跑 104 步：
+
+| 区间 | 操作 | 断言/产出 |
+| --- | --- | --- |
+| `app.theme` | 缺省 `dark`（与原版一致）；`setting-set grey/amber/light`、`setting-external light`（热加载）、`setting-set system`、`setting-reset`；4 张离屏截图 | `ui.theme.{choice,resolved,background,panel,text}`：缺省 `dark` `#0A0A0A`，每档调色板值真的换掉（`#0A0A0A`→`#1C1C1C`→`#100B06`→`#E3E3E0`）；`system` 按系统外观解析；`setting-reset` 回到 `dark` |
+| skim | `seek 1`、`hover 3`、`seek 1.5`；截图 | `playhead` 始终不变；`ui.skim_time=3` 后 `null` |
+| 导出裁剪中心 | `command export`、`export-set shape vertical`/`height 360`、`reframe-drag -72 0`、`export-set reframe 0.8,0.5`；三张导出 `out_left/out_mid/out_right.mp4`；截图 | `ui.export.{crops,output,reframe}`：360×640；ffprobe 尺寸/时长；首帧平均 RGB：左 (0.3,0.5)=(252,0,0)、中 (0.5,0.5)=(126,0,126)、右 (0.8,0.5)=(0,0,253)（红/蓝左右分色片源），证明裁剪中心真的换窗口 |
+| `--export-vertical` | 另起一次 `--open room --export-vertical` 运行 | 导出面板以 vertical 9:16 打开且中心 (0.3,0.5)（同原版 `ExportSheet.swift:366`） |
+| 搜索面板 | 先无 provider（降级）；再 `setting-external` 写入 `analysis.whisper*`/`tagger*`/`cacheDir`（stamp 变化重建索引、热加载），真实 CLIP 打标 + whisper 转写；截图 | 降级：`search.degraded=true`、`tagger_available=false`、`transcript_available=false`、文件名命中；热加载后 `analyzing=false`、`analyzed=3`、`note_count=0`、`mountain`→`slideshow`（`tags`）、`quick brown`→`speech_en`（`transcript`） |
+
+13 张离屏 PNG 在 `<E2E_OUT_DIR>/shots/`；日志与脚本原文在 `e2e.log`。
+
+### 3.2 `scripts/onscreen-capture.sh`（真窗口 `screencapture`）
+
+```bash
+scripts/onscreen-capture.sh docs/evidence/p2/wave4-ui/onscreen
+ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <dir>   # 只拍 01..05（issue 12 复跑）
+```
+
+解锁会话里对真实窗口 `screencapture -l <windowid>` 抓图。每次启动都用 `EDITROOM_SETTINGS_PATH`
+指到 `<out-dir>` 下的独立设置文件（不读、不写用户的真实设置）。**状态同步（issue 12 守卫）**：
+每个脚本化镜头先在 `--script` 里断言期望状态（`playhead`、面板、导出面板、裁剪中心、主题、搜索命中等），
+最后 `mark <label>`；shell 等 app 日志出现 `script MARK <label>`（不是固定 sleep）再抓屏，并且连续两次
+（间隔 0.4 s）抓图的 PNG 必须**逐字节相同**才算稳定，否则重抓（最多 6 次）；app 提前退出或任一步
+断言失败都判该镜头失败。镜头：`01_editor_paused`、`02_playing`/`02b_playing_later`、
+`03_export_panel`、`04_magic_panel`、`05_graded`、`06_export_crop`（vertical 9:16、中心 0.3,0.5）、
+`07..11_theme_{system,dark,grey,amber,light}`、`12_search_tags`（真实 CLIP 打标 `mountain`）、
+`13_search_transcript`（真实 whisper 转写 `quick brown`）。`06..13` 需要外盘真实分析资产（见 §3.1），
+`ONSCREEN_SHOTS=core` 时跳过。
 
 ## 4. 播放质量指标（PlayerStats）
 

@@ -1,0 +1,143 @@
+# P2 UI E2E — 2026-12-20 00:31:26 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs
+git HEAD: ad70e4f8221cfda4b3e7461927e6d2237c8f2401
+uncommitted files: 0
+E2E_OUT_DIR: /Volumes/DataExt/tmp/wave4-regression/p2
+app: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app
+script: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/e2e.txt
+settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/settings.json
+shots: /Volumes/DataExt/tmp/wave4-regression/p2/shots
+lock state: unlocked
+
+## script
+# initial project: clip1 (4s V1), clip2 (2s V1), tone (3s A1)
+save /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/base.room
+assert clip_count=3
+search clip1
+assert search.query=clip1
+assert search.degraded=true
+assert search.hit_count=1
+search ""
+shot 01_initial
+select 0
+command snapping
+drag-edge 0 tail 2.5
+assert clips.0.duration=2.5
+assert clips.0.start=0
+shot 02_after_trim
+drag-clip 1 0.5
+assert clips.1.start=4.5
+click-clip 1
+seek 5
+key cmd-k
+assert clip_count=4
+key cmd-z
+assert clip_count=3
+key shift-cmd-z
+assert clip_count=4
+# sticky trim: dragging clip 1's tail 0.2 s left (5.0 -> 4.8) carries the
+# touching following clip (clip 3, v2b) to 4.8; undo restores both.
+command sticky
+drag-edge 1 tail 4.8
+assert clips.1.duration=0.3
+assert clips.3.start=4.8
+key cmd-z
+assert clips.1.duration=0.5
+assert clips.3.start=5
+command sticky
+select 0
+seek 1
+shot 03_before_grade
+grade exposure 0.8
+assert grade.exposure=0.8
+look "Golden hour"
+assert grade.look=Golden hour
+compare-shot 03_before_grade 0.2
+shot 04_after_grade
+select 1
+seek 5
+command addDissolve
+assert clips.3.transition=dissolve
+seek 0
+command addText
+assert clip_count=5
+assert clips.4.kind=text
+assert clips.4.start=0
+assert clips.4.duration=5
+drag-edge 4 tail 7.5
+assert clips.4.duration=7.5
+seek 1.5
+shot 05_transition_text
+prompt add a marker at 0:02 Intro
+assert magic.planned=true
+assert magic.steps=1
+shot 06_magic_preview
+magic-apply
+assert marker_count=1
+assert markers.0.time=2
+assert magic.planned=false
+save /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/final.room
+assert-exists /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/final.room
+command export
+shot 07_export_sheet
+key escape
+export-set shape vertical
+export-set loudness -14
+export-set container mp4
+export /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/out_vertical.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/out_vertical.mp4
+open /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/final.room
+assert clip_count=5
+select 0
+assert grade.exposure=0.8
+assert clips.3.transition=dissolve
+assert marker_count=1
+shot 08_final
+# in/out range export (1..3 s): the range path must re-encode (not copy).
+seek 1
+command setIn
+seek 3
+command setOut
+export-set range inout
+export /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/out_range.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/out_range.mp4
+
+## run
+exit=1
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-p2/e2e.txt: 89 step(s), captures -> /Volumes/DataExt/tmp/wave4-regression/p2/shots
+editroom-app: script [00] ok: "save"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "search"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "search"
+editroom-app: script shot 01_initial: 2940x1846 px, 26782 colours -> /Volumes/DataExt/tmp/wave4-regression/p2/shots/01_initial.png
+editroom-app: script [07] ok: "shot"
+editroom-app: script [08] ok: "select"
+editroom-app: script [09] ok: "command"
+editroom-app: script [10] ok: "drag-edge"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert"
+editroom-app: script shot 02_after_trim: 2940x1846 px, 26358 colours -> /Volumes/DataExt/tmp/wave4-regression/p2/shots/02_after_trim.png
+editroom-app: script [13] ok: "shot"
+editroom-app: script [14] ok: "drag-clip"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "click-clip"
+2026-12-20 00:31:28.820 editroom-app[79622:133500507] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+2026-12-20 00:31:28.831 editroom-app[79622:133500507] error messaging the mach port for IMKCFRunLoopWakeUpReliable
+editroom-app: script [17] ok: "seek"
+editroom-app: script [18] ok: "key"
+editroom-app: script [19] ok: "assert"
+editroom-app: script [20] ok: "key"
+editroom-app: script [21] ok: "assert"
+editroom-app: script [22] ok: "key"
+editroom-app: script [23] FAIL: assert clip_count=4: actual 3
+editroom-app: stats: no player open
+editroom-app: script FAILED
+--- end stderr ---
+stdout bytes: 0
+

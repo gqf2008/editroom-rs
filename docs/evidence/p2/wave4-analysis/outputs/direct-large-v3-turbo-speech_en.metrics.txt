@@ -1,0 +1,4 @@
+label large-v3-turbo clip speech_en lang en model /Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo.bin
+duration_s 16.454 wall_s 4.520 rtf_wall 0.2747
+whisper_timings_s load 2.015 encode 1.502 decode 0.000 batchd 0.534 total 4.334
+max_rss_bytes 1960083456

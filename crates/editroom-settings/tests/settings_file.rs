@@ -37,7 +37,7 @@ fn a_missing_file_means_the_defaults_and_creates_nothing() {
 
     assert_eq!(settings.get(REMOTE), Value::Bool(false));
     assert_eq!(settings.get(TIMEOUT), Value::U64(120));
-    assert_eq!(settings.get(THEME), Value::String("system".to_string()));
+    assert_eq!(settings.get(THEME), Value::String("dark".to_string()));
     assert_eq!(settings.bool(keys::app::SNAPPING), true);
     assert_eq!(settings.bool(keys::app::AUDIO_SCRUBBING), false);
     assert_eq!(settings.u64(keys::mcp::PORT), 47920);
@@ -266,7 +266,7 @@ fn a_changed_file_takes_effect_at_the_next_read() {
     // Removing the file returns every key to its default.
     fs::remove_file(&path).expect("remove");
     assert_eq!(settings.status(), Status::Missing);
-    assert_eq!(settings.string(THEME), "system");
+    assert_eq!(settings.string(THEME), "dark");
     assert_eq!(settings.origin(THEME), Origin::Default);
     assert!(settings.stamp() > lite);
 
@@ -315,7 +315,7 @@ fn a_damaged_file_means_the_defaults_is_reported_and_is_never_overwritten() {
         "{error}"
     );
     assert_eq!(settings.bool(SNAPPING), true, "the defaults are in effect");
-    assert_eq!(settings.string(THEME), "system");
+    assert_eq!(settings.string(THEME), "dark");
 
     let error = is_corrupt(settings.set(SNAPPING, false));
     assert!(error.to_string().contains("was not changed"), "{error}");
@@ -565,7 +565,7 @@ fn a_directory_in_place_of_the_file_is_reported_not_a_panic() {
     let settings = Settings::load_from(&path);
     assert_ne!(settings.status(), Status::Loaded);
     assert!(settings.last_error().is_some());
-    assert_eq!(settings.string(THEME), "system");
+    assert_eq!(settings.string(THEME), "dark");
     assert!(settings.set(THEME, "dark").is_err());
 }
 

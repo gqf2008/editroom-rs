@@ -1,0 +1,5 @@
+command export
+assert ui.export.open=true
+assert playhead=2
+mark 03_ready
+wait 60000

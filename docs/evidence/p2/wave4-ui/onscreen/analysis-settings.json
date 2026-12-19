@@ -1,0 +1,11 @@
+{
+  "analysis.whisperEnabled": true,
+  "analysis.whisperBin": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+  "analysis.whisperModel": "/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin",
+  "analysis.whisperLanguage": "en",
+  "analysis.whisperTimeoutSecs": 300,
+  "analysis.taggerEnabled": true,
+  "analysis.taggerCmd": "/Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python",
+  "analysis.taggerArgs": "/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input {input} --duration {duration} --times {times} --frames {frames}",
+  "analysis.cacheDir": "/Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/onscreen-analysis-cache"
+}

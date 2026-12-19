@@ -27,6 +27,7 @@ use editroom_editor::interaction::{
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
 use crate::backend::BackendHandle;
 use crate::confirm::{PendingAction, SaveAsFlow, TabBinding, resume_after_save};
+use crate::state;
 use crate::state::{
     DialogKind, DialogState, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
 };
@@ -92,6 +93,8 @@ pub enum UiAction {
     SettingCommit,
     /// Reset one settings key to its default (removes it from the file).
     SettingReset(&'static str),
+    /// Step an enumerated string key (`app.theme`) by `delta` and write it.
+    SettingCycle(&'static str, i32),
     /// Activate a project tab by index.
     SwitchTab(usize),
 }
@@ -138,6 +141,15 @@ enum DragState {
     Wheel {
         kind: WheelKind,
         bounds: Bounds<Pixels>,
+    },
+    /// Dragging the export sheet's crop window: the centre at drag start, the
+    /// pointer position (box coordinates) where the drag began, and the two
+    /// aspects the crop geometry needs.
+    Reframe {
+        start: (f64, f64),
+        origin: (f32, f32),
+        project_aspect: f64,
+        crop_aspect: f64,
     },
 }
 
@@ -248,6 +260,9 @@ impl Workspace {
         self.ui.skimming = snap.bool(keys::app::SKIMMING);
         self.ui.filmstrips = snap.bool(keys::app::FILMSTRIPS);
         self.ui.audio_scrubbing = snap.bool(keys::app::AUDIO_SCRUBBING);
+        // app.theme: re-read with the last known OS appearance; the render
+        // loop refreshes the OS appearance itself every frame.
+        theme::sync_from_settings(theme::system_is_dark());
     }
 
     /// Writes one bool switch of the settings file (the toolbar chips and
@@ -366,7 +381,7 @@ impl Workspace {
                         .inspector
                         .detail
                         .and_then(|detail| detail.grade.look)
-                        .filter(|look| look.to_ascii_lowercase().ends_with(".cube"))
+                        .filter(|look| crate::actions::look_is_lut(look))
                 {
                     self.ui.lut_path = look;
                 }
@@ -546,6 +561,24 @@ impl Workspace {
             }
             UiAction::SwitchTab(index) => {
                 self.switch_tab(index);
+                cx.notify();
+            }
+            UiAction::SettingCycle(key, delta) => {
+                if let Some(spec) = editroom_settings::keys::lookup(key) {
+                    match crate::settings_ui::cycle_theme(
+                        editroom_settings::Settings::current(),
+                        delta,
+                    ) {
+                        Ok(next) => {
+                            self.ui.status = Some(format!("Setting {} = {next}", spec.name));
+                            self.sync_settings_from_file();
+                        }
+                        Err(error) => {
+                            eprintln!("editroom-app: setting {}: {error}", spec.name);
+                            self.ui.status = Some(format!("Setting {}: {error}", spec.name));
+                        }
+                    }
+                }
                 cx.notify();
             }
             UiAction::SettingReset(key) => {
@@ -728,13 +761,41 @@ impl Workspace {
     }
 
     fn cycle_export_option(&mut self, field: u8, delta: i32) {
+        if field == 5 || field == 6 {
+            // Crop-centre steppers: 0.05 a step, clamped so the crop window
+            // stays inside the picture (the same limits the drag uses).
+            let snapshot = self.backend.snapshot();
+            let probe = self.ui.export_opts.to_request(PathBuf::new(), false);
+            let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
+            let (pa, oa) = (
+                snapshot.project_width as f64 / snapshot.project_height.max(1) as f64,
+                out_w as f64 / out_h.max(1) as f64,
+            );
+            let geometry = state::reframe_geometry(
+                pa,
+                oa,
+                state::EXPORT_PREVIEW_W,
+                state::EXPORT_PREVIEW_H,
+                self.ui.export_opts.reframe,
+            );
+            let limits =
+                state::reframe_limits(pa, oa, state::EXPORT_PREVIEW_W, state::EXPORT_PREVIEW_H);
+            let step = f64::from(delta) * 0.05;
+            let center = &mut self.ui.export_opts.reframe;
+            if field == 5 {
+                center.0 = (geometry.center.0 + step).clamp(limits.0, limits.1);
+            } else {
+                center.1 = (geometry.center.1 + step).clamp(limits.2, limits.3);
+            }
+            return;
+        }
         let opts = &mut self.ui.export_opts;
         let cycle = |value: usize, len: usize, delta: i32| -> usize {
             ((value as i32 + delta).rem_euclid(len as i32)) as usize
         };
         match field {
             0 => opts.container = cycle(opts.container, 4, delta),
-            1 => opts.shape = cycle(opts.shape, 4, delta),
+            1 => opts.select_shape(cycle(opts.shape, 4, delta)),
             2 => {
                 const HEIGHTS: [Option<u32>; 6] = [
                     None,
@@ -756,7 +817,7 @@ impl Workspace {
     pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction) {
         let touches_lut = matches!(&action, InspectorAction::SetLut { .. })
             || matches!(&action, InspectorAction::Look(Some(look))
-                if look.to_ascii_lowercase().ends_with(".cube"));
+                if crate::actions::look_is_lut(look));
         let result = self
             .backend
             .with(|backend| backend.inspector_apply(&action));
@@ -768,9 +829,7 @@ impl Workspace {
                         self.ui.lut_path = path.trim().to_string();
                     }
                     InspectorAction::SetLut { path: None } => self.ui.lut_path.clear(),
-                    InspectorAction::Look(Some(look))
-                        if look.to_ascii_lowercase().ends_with(".cube") =>
-                    {
+                    InspectorAction::Look(Some(look)) if crate::actions::look_is_lut(look) => {
                         self.ui.lut_path = look.trim().to_string();
                     }
                     _ => {}
@@ -1043,6 +1102,27 @@ impl Workspace {
                 .with(|backend| backend.default_export_path())
                 .unwrap_or_else(|| cli::default_export_path(None, "Untitled"));
             self.ui.export_path = path.display().to_string();
+        }
+        // `--export-vertical` is the original's flag: the sheet opens on the
+        // vertical shape with its crop centred at (0.3, 0.5)
+        // (ExportSheet.swift:366). `--export-reframe X,Y` (our extension) then
+        // names the centre explicitly.
+        if self.ui.export_vertical {
+            self.ui.export_opts.select_shape(1);
+            self.ui.export_opts.reframe = (0.3, 0.5);
+        }
+        if let Some((x, y)) = self.ui.export_reframe {
+            let x = if x.is_finite() {
+                x.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            let y = if y.is_finite() {
+                y.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            self.ui.export_opts.reframe = (x, y);
         }
         self.ui.text_focus = TextFocus::ExportPath;
     }
@@ -1582,8 +1662,25 @@ impl Workspace {
     }
 
     pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.ui.script_mode {
+            return;
+        }
         let px_x = f32::from(event.position.x);
         let px_y = f32::from(event.position.y);
+        // Leaving the lanes ends skimming (the original `mouseExited`).
+        if self.ui.skim_time.is_some() && matches!(self.drag, DragState::None) {
+            let inside = self
+                .ui
+                .lane_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| *bounds)
+                .is_some_and(|bounds| point_in(bounds, px(px_x), px(px_y)));
+            if !inside {
+                self.clear_skim();
+                cx.notify();
+            }
+        }
         match &self.drag {
             DragState::Slider { id, bounds, .. } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
@@ -1595,11 +1692,20 @@ impl Workspace {
                 self.ui.wheel_draft = Some((kind.key().to_string(), wx, wy));
                 cx.notify();
             }
+            DragState::Reframe { .. } => {
+                let moved = self.reframe_move_core(px_x, px_y);
+                if moved {
+                    cx.notify();
+                }
+            }
             _ => {}
         }
     }
 
     pub(crate) fn on_root_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if self.ui.script_mode {
+            return;
+        }
         let px_x = f32::from(event.position.x);
         let px_y = f32::from(event.position.y);
         match std::mem::replace(&mut self.drag, DragState::None) {
@@ -1621,10 +1727,110 @@ impl Workspace {
                 });
                 cx.notify();
             }
+            // A crop drag ends wherever the button is released; the centre is
+            // already updated from the last move.
+            DragState::Reframe { .. } => {
+                cx.notify();
+            }
             other => {
                 self.drag = other;
             }
         }
+    }
+
+    // ---- export sheet crop drag ------------------------------------------
+
+    /// The export sheet's crop preview as laid out by the last paint: the
+    /// box bounds, the crop geometry and the two aspects, or `None` when the
+    /// preview is not laid out or the output does not crop.
+    fn reframe_layout(&self) -> Option<(Bounds<Pixels>, state::ReframeGeometry, (f64, f64))> {
+        let bounds = (*self.ui.reframe_bounds.lock().ok()?)?;
+        let snapshot = self.backend.snapshot();
+        let probe = self.ui.export_opts.to_request(PathBuf::new(), false);
+        let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
+        if !probe.crops(snapshot.project_width, snapshot.project_height) {
+            return None;
+        }
+        let pa = snapshot.project_width as f64 / snapshot.project_height.max(1) as f64;
+        let oa = out_w as f64 / out_h.max(1) as f64;
+        let geometry = state::reframe_geometry(
+            pa,
+            oa,
+            state::EXPORT_PREVIEW_W,
+            state::EXPORT_PREVIEW_H,
+            self.ui.export_opts.reframe,
+        );
+        Some((bounds, geometry, (pa, oa)))
+    }
+
+    /// Mouse-down on the export sheet's crop window (the bright frame): a
+    /// drag starts only inside the window, as in the original (the drag
+    /// gesture sits on the frame, not the whole preview).
+    pub(crate) fn on_reframe_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if event.button != MouseButton::Left || self.ui.script_mode {
+            return;
+        }
+        if self.reframe_down_core(f32::from(event.position.x), f32::from(event.position.y)) {
+            cx.notify();
+        }
+    }
+
+    /// Begins a crop drag at window coordinates `(x, y)`; true when the
+    /// pointer is inside the crop window.
+    pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool {
+        let Some((bounds, geometry, (pa, oa))) = self.reframe_layout() else {
+            return false;
+        };
+        let bx = x - f32::from(bounds.origin.x);
+        let by = y - f32::from(bounds.origin.y);
+        let (wx, wy, ww, wh) = geometry.window;
+        if bx < wx || by < wy || bx > wx + ww || by > wy + wh {
+            return false;
+        }
+        self.drag = DragState::Reframe {
+            start: self.ui.export_opts.reframe,
+            origin: (bx, by),
+            project_aspect: pa,
+            crop_aspect: oa,
+        };
+        true
+    }
+
+    /// Updates the crop centre for a pointer at window coordinates `(x, y)`
+    /// while a crop drag is active (the original's `DragGesture` handler).
+    pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool {
+        let (start, origin, project_aspect, crop_aspect) = match self.drag {
+            DragState::Reframe {
+                start,
+                origin,
+                project_aspect,
+                crop_aspect,
+            } => (start, origin, project_aspect, crop_aspect),
+            _ => return false,
+        };
+        let bounds = {
+            let guard = self
+                .ui
+                .reframe_bounds
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let Some(bounds) = *guard else {
+                return false;
+            };
+            bounds
+        };
+        let dx = f64::from(x - f32::from(bounds.origin.x)) - f64::from(origin.0);
+        let dy = f64::from(y - f32::from(bounds.origin.y)) - f64::from(origin.1);
+        self.ui.export_opts.reframe = state::drag_reframe_center(
+            project_aspect,
+            crop_aspect,
+            state::EXPORT_PREVIEW_W,
+            state::EXPORT_PREVIEW_H,
+            start,
+            dx,
+            dy,
+        );
+        true
     }
 
     // ---- timeline mouse --------------------------------------------------
@@ -1661,13 +1867,20 @@ impl Workspace {
         self.backend.snapshot().transport.position
     }
 
+    /// Ends skimming: the viewer returns to the playhead's frame.
+    pub(crate) fn clear_skim(&mut self) {
+        if self.ui.skim_time.take().is_some() {
+            self.backend.with(|backend| backend.set_skim(None));
+        }
+    }
+
     pub(crate) fn on_lanes_down(
         &mut self,
         event: &MouseDownEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button != MouseButton::Left {
+        if event.button != MouseButton::Left || self.ui.script_mode {
             return;
         }
         self.lanes_down_core(
@@ -1683,6 +1896,7 @@ impl Workspace {
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
         self.ui.ripple_preview = None;
+        self.clear_skim();
         let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
         };
@@ -1787,6 +2001,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         self.lanes_move_core(
             event.position.x,
             event.position.y,
@@ -1822,7 +2039,7 @@ impl Workspace {
                 *preview = step.to;
                 self.ui.trim_preview = Some(step.to);
             }
-            DragState::Marquee { .. } | DragState::Scrub => {}
+            DragState::Marquee { .. } | DragState::Scrub | DragState::Reframe { .. } => {}
             DragState::Move {
                 clips,
                 origin_time,
@@ -1844,12 +2061,17 @@ impl Workspace {
             }
             DragState::Slider { .. } | DragState::Wheel { .. } => {}
             DragState::None => {
-                if self.ui.skimming && !self.backend.with(|backend| backend.is_playing()) {
-                    let t = pointer_time.clamp(0.0, snapshot.duration.max(0.0));
-                    if (t - self.playhead_for()).abs() > 1e-3 {
-                        self.backend.with(|backend| backend.seek(t));
-                    }
-                }
+                // Skimming previews the frame under the pointer on its own
+                // skimmer line; the playhead stays put (the original
+                // `EditorModel.skim`). Seeking the playhead here made a stray
+                // hover move it (the `onscreen-capture.sh` issue-12 frames).
+                hover_lanes_skim(
+                    &mut self.ui,
+                    &self.backend,
+                    snapshot.duration,
+                    snapshot.fps,
+                    pointer_time,
+                );
             }
         }
     }
@@ -1860,6 +2082,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         self.lanes_up_core(event.position.x, event.position.y);
         cx.notify();
     }
@@ -1870,6 +2095,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         self.lanes_up_core(event.position.x, event.position.y);
         cx.notify();
     }
@@ -1989,7 +2217,7 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button != MouseButton::Left {
+        if event.button != MouseButton::Left || self.ui.script_mode {
             return;
         }
         self.ruler_down_core(event.position.x, event.position.y, event.modifiers.platform);
@@ -1999,6 +2227,7 @@ impl Workspace {
     pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool) {
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
+        self.clear_skim();
         let Some((lx, width)) = self.ruler_local(x) else {
             return;
         };
@@ -2040,6 +2269,7 @@ impl Workspace {
     /// Moves the playhead and, when `app.audioScrubbing` is on, plays the
     /// 80 ms scrub snippet at the new position (the original scrub sound).
     fn seek_with_scrub(&mut self, t: f64) {
+        self.clear_skim();
         self.backend.with(|backend| backend.seek(t));
         if self.ui.audio_scrubbing {
             self.backend.with(|backend| backend.scrub_audio(t));
@@ -2052,7 +2282,7 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.drag, DragState::Scrub) {
+        if !matches!(self.drag, DragState::Scrub) || self.ui.script_mode {
             return;
         }
         self.ruler_move_core(event.position.x, event.modifiers.platform);
@@ -2078,6 +2308,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         if matches!(self.drag, DragState::Scrub) {
             self.drag = DragState::None;
             self.backend.with(|backend| backend.stop_scrub());
@@ -2210,6 +2443,12 @@ impl Render for Workspace {
         if !self.focus_handle.is_focused(window) {
             window.focus(&self.focus_handle, cx);
         }
+        // app.theme: the resolved palette for this frame — `system` follows
+        // the window's OS appearance (the original `AppTheme.resolved`).
+        theme::sync_from_settings(matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        ));
         self.sync_settings_from_file();
         // Keep the app-global backend handle (menus, quit shutdown, the E2E
         // driver's state/idle reads) pointing at the active tab.
@@ -2218,6 +2457,10 @@ impl Render for Workspace {
             cx.update_global::<ShellGlobal, _>(|shell, _| shell.backend = active);
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        // Skimming only previews while paused with the Skim toggle on.
+        if self.ui.skim_time.is_some() && (snapshot.transport.playing || !self.ui.skimming) {
+            self.clear_skim();
+        }
         let selected_clip = snapshot.inspector.detail.as_ref().map(|d| d.clip_id);
         if selected_clip != self.shown_lut_clip {
             self.shown_lut_clip = selected_clip;
@@ -2315,8 +2558,8 @@ impl Render for Workspace {
             )
             .size_full()
             .relative()
-            .bg(rgb(theme::DARK.bg))
-            .text_color(rgb(theme::DARK.text))
+            .bg(rgb(theme::p().bg))
+            .text_color(rgb(theme::p().text))
             .font_family(theme::SANS)
             .flex()
             .flex_col()
@@ -2346,11 +2589,11 @@ impl Render for Workspace {
                             .px(px(14.0))
                             .py(px(7.0))
                             .rounded(px(8.0))
-                            .bg(rgb(theme::DARK.raised))
+                            .bg(rgb(theme::p().raised))
                             .border_1()
-                            .border_color(theme::ink(theme::DARK.stroke_alpha))
+                            .border_color(theme::ink(theme::p().stroke_alpha))
                             .text_size(px(11.5))
-                            .text_color(rgb(theme::DARK.text))
+                            .text_color(rgb(theme::p().text))
                             .child(text),
                     ),
             );
@@ -2403,7 +2646,7 @@ fn title_bar(
         .h(px(theme::TITLEBAR_HEIGHT))
         .flex_none()
         .relative()
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .border_b_1()
         .border_color(rgb(theme::HAIRLINE_SOLID))
         .flex()
@@ -2445,7 +2688,7 @@ fn title_bar(
                 .px(px(12.0))
                 .mr(px(8.0))
                 .rounded_full()
-                .bg(rgb(theme::DARK.button))
+                .bg(rgb(theme::p().button))
                 .flex()
                 .items_center()
                 .gap(px(5.0))
@@ -2455,13 +2698,13 @@ fn title_bar(
                 .child(crate::icons::icon(
                     crate::icons::Icon::Wand,
                     12.0,
-                    rgb(theme::DARK.text_dim),
+                    rgb(theme::p().text_dim),
                 ))
                 .child(
                     div()
                         .text_size(px(11.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::DARK.text))
+                        .text_color(rgb(theme::p().text))
                         .child("Magic"),
                 ),
         )
@@ -2494,7 +2737,7 @@ fn title_bar(
                                 .px(px(10.0))
                                 .rounded(px(6.0))
                                 .bg(rgb(if active {
-                                    theme::DARK.field
+                                    theme::p().field
                                 } else {
                                     theme::HAIRLINE_SOLID
                                 }))
@@ -2502,9 +2745,9 @@ fn title_bar(
                                 .items_center()
                                 .text_size(px(11.0))
                                 .text_color(rgb(if active {
-                                    theme::DARK.text
+                                    theme::p().text
                                 } else {
-                                    theme::DARK.text_dim
+                                    theme::p().text_dim
                                 }))
                                 .child(SharedString::from(if *dirty {
                                     format!("{name} •")
@@ -2520,7 +2763,7 @@ fn title_bar(
                     center.child(
                         div()
                             .text_size(px(12.5))
-                            .text_color(rgb(theme::DARK.text_dim))
+                            .text_color(rgb(theme::p().text_dim))
                             .child(title),
                     )
                 }),
@@ -2539,12 +2782,12 @@ fn pill_button(
         .px(px(10.0))
         .mr(px(6.0))
         .rounded_full()
-        .bg(rgb(theme::DARK.button))
+        .bg(rgb(theme::p().button))
         .flex()
         .items_center()
         .text_size(px(11.0))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child(label)
 }
 
@@ -2598,7 +2841,7 @@ fn vertical_splitter() -> impl IntoElement {
     div()
         .w(px(1.0))
         .h_full()
-        .bg(theme::ink(theme::DARK.stroke_alpha))
+        .bg(theme::ink(theme::p().stroke_alpha))
 }
 
 /// The horizontal splitter between the upper row and the timeline.
@@ -2621,17 +2864,17 @@ fn field_box(text: &str, focused: bool) -> gpui::Div {
         .w_full()
         .px(px(10.0))
         .rounded(px(7.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .border_1()
         .border_color(if focused {
-            rgb(theme::DARK.accent)
+            rgb(theme::p().accent)
         } else {
-            theme::ink(theme::DARK.stroke_alpha)
+            theme::ink(theme::p().stroke_alpha)
         })
         .flex()
         .items_center()
         .text_size(px(12.0))
-        .text_color(rgb(theme::DARK.text))
+        .text_color(rgb(theme::p().text))
         .child(shown)
 }
 
@@ -2649,9 +2892,9 @@ fn card_button(
             .h(px(28.0))
             .px(px(14.0))
             .rounded_full()
-            .bg(rgb(theme::DARK.button))
+            .bg(rgb(theme::p().button))
             .text_size(px(12.0))
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .flex()
             .items_center()
             .child(SharedString::from(label.to_string()))
@@ -2693,9 +2936,9 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
                 .w(px(520.0))
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -2713,7 +2956,7 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
                 .child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::DARK.text_faint))
+                        .text_color(rgb(theme::p().text_faint))
                         .child(hint),
                 )
                 .child(
@@ -2753,9 +2996,9 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
                 .w(px(480.0))
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -2768,7 +3011,7 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(format!("{} already exists. Replace it?", path.display())),
                 )
                 .child(
@@ -2821,9 +3064,9 @@ fn confirm_overlay(
                 .w(px(480.0))
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -2836,7 +3079,7 @@ fn confirm_overlay(
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(format!(
                             "{name} has unsaved changes. Save them before {what}?"
                         )),
@@ -2872,8 +3115,11 @@ fn confirm_overlay(
 }
 
 /// The export sheet: output path, the Wave-1 options (container, quality,
-/// shape/size, loudness target, true peak, in/out range, audio), Start /
-/// Cancel, progress bar, and the result of the last export.
+/// shape/size, loudness target, true peak, in/out range, audio), the crop
+/// preview (the project frame with the crop window the export keeps, the
+/// original ExportSheet's `reframeOverlay` — drag the bright window to
+/// choose what to keep), Start / Cancel, progress bar, and the result of the
+/// last export.
 fn export_overlay(
     snapshot: &WorkspaceView,
     ui: &UiState,
@@ -2908,22 +3154,50 @@ fn export_overlay(
         Some(v) => format!("{v:.1} dBTP"),
     };
     let has_range = snapshot.transport.duration > 0.0;
-    let mut card = div()
-        .w(px(560.0))
-        .p(px(18.0))
-        .rounded(px(12.0))
-        .bg(rgb(theme::DARK.panel))
-        .border_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+    // The output shape the crop preview draws: the same math the export runs.
+    let probe = o.to_request(PathBuf::new(), false);
+    let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
+    let crops = probe.crops(snapshot.project_width, snapshot.project_height);
+    let project_aspect = snapshot.project_width as f64 / snapshot.project_height.max(1) as f64;
+    let crop_aspect = out_w as f64 / out_h.max(1) as f64;
+    let geometry = state::reframe_geometry(
+        project_aspect,
+        crop_aspect,
+        state::EXPORT_PREVIEW_W,
+        state::EXPORT_PREVIEW_H,
+        o.reframe,
+    );
+    let crop_x_label = format!("{:.2}", geometry.center.0);
+    let crop_y_label = format!("{:.2}", geometry.center.1);
+    let preview = export_crop_preview(snapshot, ui, geometry, crops, cx);
+    let summary = if crops {
+        format!(
+            "Output {out_w}×{out_h} · crop centre X {:.2} · Y {:.2} — drag the bright frame to choose what to keep",
+            geometry.center.0, geometry.center.1
+        )
+    } else {
+        format!(
+            "Output {out_w}×{out_h} keeps the sequence's shape: pick a different Resolution to crop"
+        )
+    };
+    let preview_column = div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .w(px(state::EXPORT_PREVIEW_W))
+        .child(preview)
+        .child(
+            div()
+                .text_size(px(10.0))
+                .text_color(rgb(theme::p().text_dim))
+                .child(SharedString::from(summary)),
+        );
+
+    let mut options = div()
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(
-            div()
-                .text_size(px(13.5))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Export"),
-        )
+        .w(px(560.0))
         .child(
             field_box(&ui.export_path, focused)
                 .id("export-field")
@@ -2936,6 +3210,12 @@ fn export_overlay(
         .when(o.shape != 3, |card| {
             card.child(option_row("Height", &height_label, 2, cx))
         })
+        // The crop centre (the original export sheet's reframe): shown only
+        // when the output crops the sequence's picture.
+        .when(crops, |card| {
+            card.child(option_row("Crop centre X", &crop_x_label, 5, cx))
+                .child(option_row("Crop centre Y", &crop_y_label, 6, cx))
+        })
         .child(option_row("Quality", quality_label, 3, cx))
         .child(option_row("Loudness", loudness_label, 4, cx))
         .child(
@@ -2947,7 +3227,7 @@ fn export_overlay(
                     div()
                         .w(px(86.0))
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child("True peak"),
                 )
                 .child(card_button(
@@ -2983,7 +3263,7 @@ fn export_overlay(
         .child(
             div()
                 .text_size(px(10.0))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child(
                     "Composed export: grade/LUT, transitions, text, overlays, freeze/speed, \
                      loudness normalisation + true-peak limiter, reframe. Web quality re-encodes \
@@ -2991,7 +3271,7 @@ fn export_overlay(
                 ),
         );
     if o.shape == 3 {
-        card = card.child(
+        options = options.child(
             div()
                 .flex()
                 .gap(px(6.0))
@@ -3038,25 +3318,25 @@ fn export_overlay(
                 ExportPhase::Done(note) => (format!("{} — {note}", export.output), false),
                 ExportPhase::Failed(error) => (format!("Failed: {error}"), false),
             };
-            card = card
+            options = options
                 .child(
                     div()
                         .w_full()
                         .h(px(8.0))
                         .rounded(px(4.0))
-                        .bg(rgb(theme::DARK.field))
+                        .bg(rgb(theme::p().field))
                         .overflow_hidden()
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(progress))
-                                .bg(rgb(theme::DARK.accent)),
+                                .bg(rgb(theme::p().accent)),
                         ),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(phase_text),
                 );
             let mut buttons = div().flex().justify_end().gap(px(8.0));
@@ -3084,14 +3364,14 @@ fn export_overlay(
                 false,
                 cx,
             ));
-            card = card.child(buttons);
+            options = options.child(buttons);
         }
         None => {
-            card = card
+            options = options
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_faint))
+                        .text_color(rgb(theme::p().text_faint))
                         .child("Enter an output path (default: beside the project, or ~/Movies)"),
                 )
                 .child(
@@ -3122,7 +3402,157 @@ fn export_overlay(
         .flex()
         .items_center()
         .justify_center()
-        .child(card)
+        .child(
+            div()
+                .p(px(18.0))
+                .rounded(px(12.0))
+                .bg(rgb(theme::p().sheet))
+                .border_1()
+                .border_color(rgb(theme::p().sheet_field_stroke))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Export"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(18.0))
+                        .child(preview_column)
+                        .child(options),
+                ),
+        )
+}
+
+/// The export preview with the crop window (the original ExportSheet's
+/// `PreviewPlayerBox` + `reframeOverlay`): the project frame fitted into the
+/// box, a dimmed surround and a bright frame around the window the export
+/// keeps. Dragging the bright frame moves the crop centre; the canvas records
+/// the box bounds so pointer positions map into the preview.
+fn export_crop_preview(
+    snapshot: &WorkspaceView,
+    ui: &UiState,
+    geometry: state::ReframeGeometry,
+    crops: bool,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let (pic_x, pic_y, pic_w, pic_h) = geometry.picture;
+    let (win_x, win_y, win_w, win_h) = geometry.window;
+    let bounds_slot = ui.reframe_bounds.clone();
+    let mut box_div = div()
+        .id("export-crop-box")
+        .relative()
+        .w(px(state::EXPORT_PREVIEW_W))
+        .h(px(state::EXPORT_PREVIEW_H))
+        .rounded(px(9.0))
+        .overflow_hidden()
+        .bg(gpui::hsla(0.0, 0.0, 0.0, 1.0))
+        .border_1()
+        .border_color(rgb(theme::p().sheet_field_stroke))
+        .child(
+            widgets::canvas_of(move |bounds, _window, _cx| {
+                if let Ok(mut slot) = bounds_slot.lock() {
+                    *slot = Some(bounds);
+                }
+            })
+            .absolute()
+            .inset_0(),
+        );
+    match snapshot.transport.frame.clone() {
+        Some(frame) => {
+            box_div = box_div.child(
+                gpui::img(frame)
+                    .absolute()
+                    .left(px(pic_x))
+                    .top(px(pic_y))
+                    .w(px(pic_w))
+                    .h(px(pic_h)),
+            );
+        }
+        None => {
+            box_div = box_div.child(
+                div()
+                    .absolute()
+                    .left(px(pic_x))
+                    .top(px(pic_y))
+                    .w(px(pic_w))
+                    .h(px(pic_h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(10.5))
+                    .text_color(rgb(theme::p().text_faint))
+                    .child("No frame at this playhead"),
+            );
+        }
+    }
+    if crops {
+        let dim = gpui::hsla(0.0, 0.0, 0.0, 0.6);
+        let right = (state::EXPORT_PREVIEW_W - win_x - win_w).max(0.0);
+        let bottom = (state::EXPORT_PREVIEW_H - win_y - win_h).max(0.0);
+        box_div = box_div
+            // Top / bottom / left / right of the bright window, dimmed.
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w_full()
+                    .h(px(win_y.max(0.0)))
+                    .bg(dim),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px((win_y + win_h).max(0.0)))
+                    .w_full()
+                    .h(px(bottom))
+                    .bg(dim),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(win_y.max(0.0)))
+                    .w(px(win_x.max(0.0)))
+                    .h(px(win_h.max(0.0)))
+                    .bg(dim),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px((win_x + win_w).max(0.0)))
+                    .top(px(win_y.max(0.0)))
+                    .w(px(right))
+                    .h(px(win_h.max(0.0)))
+                    .bg(dim),
+            )
+            // The bright window: the drag handle.
+            .child(
+                div()
+                    .id("export-crop-window")
+                    .absolute()
+                    .left(px(win_x))
+                    .top(px(win_y))
+                    .w(px(win_w))
+                    .h(px(win_h))
+                    .border_1()
+                    .border_color(gpui::hsla(0.0, 0.0, 1.0, 0.9))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                            this.on_reframe_down(event, cx);
+                        }),
+                    ),
+            );
+    }
+    box_div
 }
 
 fn option_row(
@@ -3139,7 +3569,7 @@ fn option_row(
             div()
                 .w(px(86.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text_dim))
+                .text_color(rgb(theme::p().sheet_label))
                 .child(label),
         )
         .child(card_button(
@@ -3149,7 +3579,9 @@ fn option_row(
                 1 => "export-f1-prev",
                 2 => "export-f2-prev",
                 3 => "export-f3-prev",
-                _ => "export-f4-prev",
+                4 => "export-f4-prev",
+                5 => "export-f5-prev",
+                _ => "export-f6-prev",
             },
             UiAction::ExportStep(field, -1),
             false,
@@ -3160,12 +3592,12 @@ fn option_row(
                 .flex_1()
                 .h(px(26.0))
                 .rounded(px(6.0))
-                .bg(rgb(theme::DARK.field))
+                .bg(rgb(theme::p().sheet_field))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child(SharedString::from(value.to_string())),
         )
         .child(card_button(
@@ -3175,7 +3607,9 @@ fn option_row(
                 1 => "export-f1-next",
                 2 => "export-f2-next",
                 3 => "export-f3-next",
-                _ => "export-f4-next",
+                4 => "export-f4-next",
+                5 => "export-f5-next",
+                _ => "export-f6-next",
             },
             UiAction::ExportStep(field, 1),
             false,
@@ -3188,6 +3622,48 @@ fn option_row(
 // so the drag handlers only call them.
 #[allow(dead_code)]
 fn _uses(_: Bounds<Pixels>) {}
+
+/// The skimmer time for a hover over the lanes at `pointer_time`: the
+/// original `EditorModel.skim` guards (`skimming`, paused, a non-empty
+/// timeline) and its `snapFrame` (rounded to the frame grid), clamped to the
+/// timeline. `None` means "no skimmer".
+pub(crate) fn hover_skim_time(
+    skimming: bool,
+    playing: bool,
+    duration: f64,
+    fps: f64,
+    pointer_time: f64,
+) -> Option<f64> {
+    if !(skimming && !playing && duration > 0.0) {
+        return None;
+    }
+    let snapped = if fps.is_finite() && fps > 0.0 {
+        (pointer_time * fps).round() / fps
+    } else {
+        pointer_time
+    };
+    Some(snapped.clamp(0.0, duration))
+}
+
+/// The hover arm of the lanes pointer move (no drag active): applies the
+/// skimmer through `Backend::set_skim` only — it can never seek or move the
+/// playhead. Returns true when the skimmer changed.
+pub(crate) fn hover_lanes_skim(
+    ui: &mut UiState,
+    backend: &BackendHandle,
+    duration: f64,
+    fps: f64,
+    pointer_time: f64,
+) -> bool {
+    let playing = backend.with(|backend| backend.is_playing());
+    let next = hover_skim_time(ui.skimming, playing, duration, fps, pointer_time);
+    if ui.skim_time == next {
+        return false;
+    }
+    ui.skim_time = next;
+    backend.with(|backend| backend.set_skim(next));
+    true
+}
 
 /// The distance a sticky trim applies: the previewed edge minus the edge's
 /// position before the drag.
@@ -3435,6 +3911,22 @@ impl Workspace {
         self.ui.inspector_scroll = (px as f32).clamp(0.0, 900.0);
     }
 
+    /// Scrolls the Settings panel's key list (the wheel scroll's target), so
+    /// the E2E can photograph the `app.*` rows near the end of the list.
+    pub(crate) fn script_settings_scroll(&mut self, px: f32) {
+        let (viewport, content) = self
+            .ui
+            .settings_metrics
+            .lock()
+            .map(|metrics| *metrics)
+            .unwrap_or((0.0, 0.0));
+        self.ui.settings_scroll = if content > viewport {
+            px.clamp(0.0, content - viewport)
+        } else {
+            px.max(0.0)
+        };
+    }
+
     pub(crate) fn script_panel(&mut self, name: &str) -> Result<(), String> {
         self.ui.panel = match name {
             "none" => Panel::None,
@@ -3624,7 +4116,30 @@ impl Workspace {
     }
 
     pub(crate) fn script_seek(&mut self, t: f64) {
+        self.clear_skim();
         self.backend.with(|backend| backend.seek(t));
+    }
+
+    /// Hovers the lanes at timeline time `t` (the real skimming path minus
+    /// the mouse): previews `t` on the skimmer line without moving the
+    /// playhead.
+    pub(crate) fn script_hover(&mut self, t: f64) -> Result<(), String> {
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no open project".to_string())?;
+        let lane_bounds = (*self
+            .ui
+            .lane_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()))
+        .ok_or_else(|| "the timeline has not been laid out yet".to_string())?;
+        let width = f32::from(lane_bounds.size.width);
+        let geometry = self.geometry_for(&snapshot, width);
+        let x = f32::from(lane_bounds.origin.x) + g_x(&geometry, t) as f32;
+        let y = f32::from(lane_bounds.origin.y) + f32::from(lane_bounds.size.height) * 0.5;
+        self.lanes_move_core(px(x), px(y), false, false);
+        Ok(())
     }
 
     /// A playhead drag with audio scrubbing (the real path minus the mouse).
@@ -3650,13 +4165,43 @@ impl Workspace {
                 }
             }
             "shape" => {
-                o.shape = match value {
+                let shape = match value {
                     "original" => 0,
                     "vertical" => 1,
                     "square" => 2,
                     "custom" => 3,
                     other => return Err(format!("unknown shape {other:?}")),
+                };
+                o.select_shape(shape);
+            }
+            "reframex" | "reframey" => {
+                let number: f64 = value
+                    .parse()
+                    .map_err(|_| format!("bad crop centre {value:?}"))?;
+                if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+                    return Err(format!("crop centre {value:?} is outside 0..=1"));
                 }
+                if field == "reframex" {
+                    o.reframe.0 = number;
+                } else {
+                    o.reframe.1 = number;
+                }
+            }
+            "reframe" => {
+                let (x, y) = value
+                    .split_once(',')
+                    .ok_or_else(|| format!("reframe expects X,Y, got {value:?}"))?;
+                let parse = |text: &str| -> Result<f64, String> {
+                    let number: f64 = text
+                        .trim()
+                        .parse()
+                        .map_err(|_| format!("bad crop centre {text:?}"))?;
+                    if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+                        return Err(format!("crop centre {text:?} is outside 0..=1"));
+                    }
+                    Ok(number)
+                };
+                o.reframe = (parse(x)?, parse(y)?);
             }
             "height" => {
                 o.height = if value == "auto" {
@@ -3713,6 +4258,25 @@ impl Workspace {
     pub(crate) fn script_export(&mut self, path: PathBuf, overwrite: bool) -> Result<(), String> {
         self.ui.export_path = path.display().to_string();
         self.begin_export_core(path, overwrite)
+    }
+
+    /// Drags the export sheet's crop window by `(dx, dy)` box pixels through
+    /// the same down/move path the mouse uses (the original drag gesture).
+    pub(crate) fn script_reframe_drag(&mut self, dx: f32, dy: f32) -> Result<(), String> {
+        let (bounds, geometry, _) = self.reframe_layout().ok_or_else(|| {
+            "no crop frame: open the export sheet on a cropping shape first".to_string()
+        })?;
+        let x0 = f32::from(bounds.origin.x) + geometry.window.0 + geometry.window.2 / 2.0;
+        let y0 = f32::from(bounds.origin.y) + geometry.window.1 + geometry.window.3 / 2.0;
+        if !self.reframe_down_core(x0, y0) {
+            return Err("the crop frame's centre does not start a drag".to_string());
+        }
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            self.reframe_move_core(x0 + dx * t, y0 + dy * t);
+        }
+        self.drag = DragState::None;
+        Ok(())
     }
 
     pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String> {
@@ -3880,6 +4444,26 @@ impl Workspace {
                 ),
             );
         }
+        // The export sheet's options as the panel shows them (the crop
+        // preview's output size and whether it crops come from the same math
+        // the export runs).
+        let export_state = {
+            let view = self.backend.snapshot();
+            let probe = self
+                .ui
+                .export_opts
+                .to_request(std::path::PathBuf::new(), false);
+            let (out_w, out_h) = probe.output_size(view.project_width, view.project_height);
+            serde_json::json!({
+                "open": self.ui.export_open,
+                "container": self.ui.export_opts.container_key(),
+                "shape": self.ui.export_opts.shape_key(),
+                "quality": self.ui.export_opts.quality_key(),
+                "reframe": [self.ui.export_opts.reframe.0, self.ui.export_opts.reframe.1],
+                "output": [out_w, out_h],
+                "crops": probe.crops(view.project_width, view.project_height),
+            })
+        };
         serde_json::json!({
             "snapping": self.ui.snapping,
             "skimming": self.ui.skimming,
@@ -3911,6 +4495,16 @@ impl Workspace {
                 "key": edit.key,
                 "text": edit.text,
             })),
+            "export": export_state,
+            "theme": {
+                "choice": crate::theme::choice().as_str(),
+                "resolved": crate::theme::resolved().as_str(),
+                "system": if crate::theme::system_is_dark() { "dark" } else { "light" },
+                "background": format!("#{:06X}", crate::theme::p().bg),
+                "panel": format!("#{:06X}", crate::theme::p().panel),
+                "text": format!("#{:06X}", crate::theme::p().text),
+            },
+            "skim_time": self.ui.skim_time,
             "status": self.ui.status,
             "lut_path": self.ui.lut_path,
             "lut_error": self.ui.lut_error,
@@ -4003,6 +4597,59 @@ mod tests {
         suspend_backend(&handle);
         assert_eq!(paused.load(Ordering::SeqCst), 1);
         assert_eq!(stopped.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn hovering_the_lanes_sets_only_the_skimmer_and_never_seeks() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            playing: bool,
+            seeks: Arc<AtomicUsize>,
+            skims: Arc<std::sync::Mutex<Vec<Option<f64>>>>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn is_playing(&self) -> bool {
+                self.playing
+            }
+            fn seek(&mut self, _to: f64) {
+                self.seeks.fetch_add(1, Ordering::SeqCst);
+            }
+            fn set_skim(&mut self, to: Option<f64>) {
+                self.skims.lock().unwrap().push(to);
+            }
+        }
+        let seeks = Arc::new(AtomicUsize::new(0));
+        let skims = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let handle = BackendHandle::new(Box::new(Probe {
+            playing: false,
+            seeks: Arc::clone(&seeks),
+            skims: Arc::clone(&skims),
+        }));
+        let mut ui = UiState::new();
+        // Hovering at 3.01 s on a 30 fps, 10 s timeline: snapped to 3.0 s.
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.01));
+        assert_eq!(ui.skim_time, Some(3.0));
+        // Hovering again at the same frame is a no-op.
+        assert!(!hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.0));
+        // Leaving the valid range / skimming off / playing clears the skimmer.
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 99.0));
+        assert_eq!(ui.skim_time, Some(10.0), "clamped to the timeline");
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 4.0));
+        assert_eq!(ui.skim_time, None, "skimming off clears the skimmer");
+        ui.skimming = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 4.0));
+        ui.skim_time = None;
+        assert!(!hover_lanes_skim(&mut ui, &handle, 0.0, 30.0, 4.0));
+        assert_eq!(ui.skim_time, None, "an empty timeline has no skimmer");
+        // The hover path only ever calls set_skim: the playhead never moves.
+        assert_eq!(seeks.load(Ordering::SeqCst), 0, "hover must not seek");
+        let calls = skims.lock().unwrap();
+        assert_eq!(calls.as_slice(), &[Some(3.0), Some(10.0), None, Some(4.0)]);
     }
 
     #[test]

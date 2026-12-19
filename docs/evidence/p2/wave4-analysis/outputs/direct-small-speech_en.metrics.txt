@@ -1,0 +1,4 @@
+label small clip speech_en lang en model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
+duration_s 16.454 wall_s 1.450 rtf_wall 0.0881
+whisper_timings_s load 0.265 encode 0.266 decode 0.008 batchd 0.536 total 1.311
+max_rss_bytes 888946688
