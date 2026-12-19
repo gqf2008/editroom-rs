@@ -86,4 +86,5 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 - 音频 scrubbing 的**可听性**未通过耳听或电平表验证：只验证到输出流打开、片段构建并送入流；无输出设备环境只验证了降级路径（静默 + 状态记录）。
 - 真实上屏窗口截图未补：`docs/evidence/p2/wave3-ui/shots/` 的 8 张是离屏 `render_to_image` 渲染；真实窗口截屏依赖屏幕录制权限（E 路范围）。
-- `app.theme`：五套调色板在离屏渲染与真窗口截图（`docs/evidence/p2/wave4-ui/`）里核对；原版是 SwiftUI/AppKit 原生控件（菜单、弹窗、滚动条），我们的整个窗口都是自绘，原生菜单栏仍由系统按系统外观绘制（不随 `app.theme` 变），这是与原版的差异。
+- `app.theme`：五套调色板在离屏 E2E（`docs/evidence/p2/wave4-ui/e2e/shots/01..04_theme_*.png`，断言 `ui.theme.{background,panel,text}` 每档取值）与真窗口 `screencapture`（`docs/evidence/p2/wave4-ui/onscreen/07..11_theme_*.png`）里核对；本机系统外观为 Light，`system` 解析为 Light（真窗口 `07_theme_system.png` 与 `11_theme_light.png` sha256 相同，`08/09/10` 各不同）。**未验证**：运行中切换系统 Dark↔Light 时 `system` 的实时跟随（只验证启动时按 `window.appearance()` 解析）。原版是 SwiftUI/AppKit 原生控件（菜单、弹窗、滚动条），我们的整个窗口都是自绘，原生菜单栏仍由系统按系统外观绘制（不随 `app.theme` 变），这是与原版的差异。
+- 搜索面板真实 provider：本机实跑 CLIP ViT-B/32（`mountain`→`slideshow.mp4` 标签命中）与 whisper.cpp base.en（`quick brown`→`speech_en.wav` 转写命中），见 `docs/evidence/p2/wave4-ui/e2e/e2e.log` 与 `onscreen/12,13_*.png`；`analysis.taggerUrl`（loopback HTTP）在 app 里未实跑（同一 `ExternalCmdTagger` 代码路径，分析路的契约测试覆盖）。

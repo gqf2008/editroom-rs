@@ -1,0 +1,12 @@
+=== onscreen-capture 2026-12-19T23:28:40+0800 session=unlocked shots=core
+HEAD 9a0edb0 uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664   system_look=light
+app /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+build project: exit 0 -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04/real-media.room (4 media refs)
+SHOT OK 01_editor_paused: window 68205 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04/01_editor_paused.png 2940x1846px 560101 bytes sha256=6338ce6f4f5c0735f136182b4e58ae64d6e528107c3b0fab948f81cf17ea110d stable=yes (captures=2)
+SHOT OK 02_playing: window 68214 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04/02_playing.png 2940x1846px 575389 bytes sha256=7eaf86979bc7f8fab57a32fbe6079fe971e09b6f8a570f71d6d6adcfe786fcb9
+SHOT OK 02b_playing_later: window 68214 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04/02b_playing_later.png 2940x1846px 574928 bytes sha256=949ddc74a42b450e893817a761889bab615664c66d7b2d77de1dd906d3c0cdb7
+02 script exit: editroom-app: script [02] ok: "mark"
+SHOT OK 03_export_panel: window 68223 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04/03_export_panel.png 2940x1846px 600955 bytes sha256=b5397d7934a7746331a04ac4886f3f1de26e52dd433102c3250118b03e92f3a9 stable=yes (captures=2)
+SHOT OK 04_magic_panel: window 68232 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04/04_magic_panel.png 2940x1846px 636785 bytes sha256=0d87fd90f5a7fa312c88c1f670f08166f3952e1fceb49279f51dfdaceb360c62 stable=yes (captures=2)
+SHOT OK 05_graded: window 68241 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04/05_graded.png 2940x1846px 590118 bytes sha256=c2054440e4f721f8376ba7c41bd449cdd40b0cc714dcd81bd464990050822c69 stable=yes (captures=2)
+ONSCREEN-CAPTURE OK: 6 shots in /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-04

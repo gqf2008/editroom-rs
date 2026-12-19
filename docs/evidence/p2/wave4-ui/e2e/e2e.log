@@ -1,0 +1,315 @@
+# Wave-4 UI E2E — 2026-12-19 23:26:04 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4
+git HEAD: 9a0edb0dfc32679b9242a97abb9fa230f084149b
+uncommitted files: 0
+E2E_OUT_DIR: docs/evidence/p2/wave4-ui/e2e
+app: /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/debug/editroom-app
+script: /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/e2e.txt
+settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/settings.json
+analysis cache (isolated): /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/analysis-cache
+shots: docs/evidence/p2/wave4-ui/e2e/shots
+system look: light
+lock state: unlocked
+
+## script
+# ---- app.theme: palettes, Settings-panel writes and external hot reload ---
+assert ui.theme.choice=system
+assert ui.theme.system=light
+assert ui.theme.resolved=light
+setting-set app.theme dark
+assert ui.theme.choice=dark
+assert ui.theme.resolved=dark
+assert ui.theme.background=#0A0A0A
+assert ui.theme.panel=#111111
+shot 01_theme_dark
+setting-set app.theme grey
+assert ui.theme.resolved=grey
+assert ui.theme.background=#1C1C1C
+assert ui.theme.panel=#232323
+shot 02_theme_grey
+setting-set app.theme amber
+assert ui.theme.resolved=amber
+assert ui.theme.background=#100B06
+assert ui.theme.text=#F7E7CF
+shot 03_theme_amber
+# An external edit of the file (bypasses Settings::set) hot-reloads too.
+setting-external app.theme light
+assert ui.theme.choice=light
+assert ui.theme.resolved=light
+assert ui.theme.background=#E3E3E0
+assert ui.theme.panel=#F4F4F2
+shot 04_theme_light
+setting-reset app.theme
+assert ui.theme.choice=system
+assert ui.theme.resolved=light
+setting-set app.theme dark
+assert ui.theme.resolved=dark
+# ---- Skimming: hover previews on the skimmer line, playhead stays ---------
+seek 1
+assert playhead=1
+hover 3
+assert playhead=1
+assert ui.skim_time=3
+shot 05_skim_line
+seek 1.5
+assert playhead=1.5
+assert ui.skim_time=null
+# ---- Export sheet: crop centre (issue 7) ----------------------------------
+command export
+assert ui.export.open=true
+assert ui.export.shape=original
+assert ui.export.crops=false
+shot 06_export_original
+export-set shape vertical
+export-set height 360
+assert ui.export.shape=vertical
+assert ui.export.crops=true
+assert ui.export.output.0=360
+assert ui.export.output.1=640
+assert ui.export.reframe.0=0.5
+shot 07_export_vertical
+# Drag the crop frame 72 preview pixels left = 0.2 of the 360 px picture.
+reframe-drag -72 0
+assert ui.export.reframe.0=0.3
+assert ui.export.reframe.1=0.5
+shot 08_export_crop_left
+seek 0
+export /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/out_left.mp4
+assert export.state=done
+export-set reframe 0.8,0.5
+assert ui.export.reframe.0=0.8
+shot 09_export_crop_right
+export /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/out_right.mp4
+assert export.state=done
+export-set reframex 0.5
+assert ui.export.reframe.0=0.5
+export /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/out_mid.mp4
+assert export.state=done
+# ---- Search: degraded without providers ------------------------------------
+panel search
+search redblue
+assert search.degraded=true
+assert search.tagger_available=false
+assert search.transcript_available=false
+assert search.hit_count=1
+assert search.searched_tags=false
+shot 10_search_degraded
+# ---- Search: hot-reload the real analysis providers (settings stamp) ------
+setting-external analysis.cacheDir /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/analysis-cache
+setting-external analysis.whisperBin /Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli
+setting-external analysis.whisperModel /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin
+setting-external analysis.whisperLanguage en
+setting-external analysis.taggerArgs "/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/scripts/analysis-clip-tagger.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --input {input} --duration {duration} --times {times} --frames {frames}"
+setting-external analysis.taggerCmd /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python
+wait 200
+assert search.tagger_available=true
+assert search.transcript_available=true
+assert search.analyzing=false
+assert search.analyzed=3
+assert search.note_count=0
+search mountain
+assert search.degraded=false
+assert search.searched_tags=true
+assert search.searched_transcript=true
+assert-min search.hit_count=1
+assert search_view.hits.0.name=slideshow
+assert search_view.hits.0.sources=["tags"]
+shot 11_search_tags
+search "quick brown"
+assert search.degraded=false
+assert search.hit_count=1
+assert search_view.hits.0.name=speech_en
+assert search_view.hits.0.sources=["transcript"]
+shot 12_search_transcript
+panel none
+save /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/wave4.room
+assert-exists /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/wave4.room
+
+## run
+exit=0
+--- stderr ---
+[swscaler @ 0x74ba900000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0x74bb840000] deprecated pixel format used, make sure you did set range correctly
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/e2e.txt: 105 step(s), captures -> docs/evidence/p2/wave4-ui/e2e/shots
+editroom-app: script [00] ok: "assert"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "setting-set"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script shot 01_theme_dark: 2940x1846 px, 10235 colours -> docs/evidence/p2/wave4-ui/e2e/shots/01_theme_dark.png
+editroom-app: script [08] ok: "shot"
+editroom-app: script [09] ok: "setting-set"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert"
+editroom-app: script shot 02_theme_grey: 2940x1846 px, 10244 colours -> docs/evidence/p2/wave4-ui/e2e/shots/02_theme_grey.png
+editroom-app: script [13] ok: "shot"
+editroom-app: script [14] ok: "setting-set"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "assert"
+editroom-app: script [17] ok: "assert"
+editroom-app: script shot 03_theme_amber: 2940x1846 px, 10869 colours -> docs/evidence/p2/wave4-ui/e2e/shots/03_theme_amber.png
+editroom-app: script [18] ok: "shot"
+editroom-app: script [19] ok: "setting-external"
+editroom-app: script [20] ok: "assert"
+editroom-app: script [21] ok: "assert"
+editroom-app: script [22] ok: "assert"
+editroom-app: script [23] ok: "assert"
+editroom-app: script shot 04_theme_light: 2940x1846 px, 10446 colours -> docs/evidence/p2/wave4-ui/e2e/shots/04_theme_light.png
+editroom-app: script [24] ok: "shot"
+editroom-app: script [25] ok: "setting-reset"
+editroom-app: script [26] ok: "assert"
+editroom-app: script [27] ok: "assert"
+editroom-app: script [28] ok: "setting-set"
+editroom-app: script [29] ok: "assert"
+editroom-app: script [30] ok: "seek"
+editroom-app: script [31] ok: "assert"
+[swscaler @ 0x74b9c10000] deprecated pixel format used, make sure you did set range correctly
+editroom-app: script [32] ok: "hover"
+editroom-app: script [33] ok: "assert"
+editroom-app: script [34] ok: "assert"
+editroom-app: script shot 05_skim_line: 2940x1846 px, 59784 colours -> docs/evidence/p2/wave4-ui/e2e/shots/05_skim_line.png
+editroom-app: script [35] ok: "shot"
+editroom-app: script [36] ok: "seek"
+editroom-app: script [37] ok: "assert"
+editroom-app: script [38] ok: "assert"
+editroom-app: script [39] ok: "command"
+editroom-app: script [40] ok: "assert"
+editroom-app: script [41] ok: "assert"
+editroom-app: script [42] ok: "assert"
+editroom-app: script shot 06_export_original: 2940x1846 px, 10329 colours -> docs/evidence/p2/wave4-ui/e2e/shots/06_export_original.png
+editroom-app: script [43] ok: "shot"
+editroom-app: script [44] ok: "export-set"
+editroom-app: script [45] ok: "export-set"
+editroom-app: script [46] ok: "assert"
+editroom-app: script [47] ok: "assert"
+editroom-app: script [48] ok: "assert"
+editroom-app: script [49] ok: "assert"
+editroom-app: script [50] ok: "assert"
+editroom-app: script shot 07_export_vertical: 2940x1846 px, 10336 colours -> docs/evidence/p2/wave4-ui/e2e/shots/07_export_vertical.png
+editroom-app: script [51] ok: "shot"
+editroom-app: script [52] ok: "reframe-drag"
+editroom-app: script [53] ok: "assert"
+editroom-app: script [54] ok: "assert"
+editroom-app: script shot 08_export_crop_left: 2940x1846 px, 10336 colours -> docs/evidence/p2/wave4-ui/e2e/shots/08_export_crop_left.png
+editroom-app: script [55] ok: "shot"
+editroom-app: script [56] ok: "seek"
+[swscaler @ 0x74beae4000] deprecated pixel format used, make sure you did set range correctly
+editroom-app: script [57] ok: "export"
+editroom-app: script [58] ok: "assert"
+editroom-app: script [59] ok: "export-set"
+editroom-app: script [60] ok: "assert"
+editroom-app: script shot 09_export_crop_right: 2940x1846 px, 10046 colours -> docs/evidence/p2/wave4-ui/e2e/shots/09_export_crop_right.png
+editroom-app: script [61] ok: "shot"
+[swscaler @ 0x74ba484000] deprecated pixel format used, make sure you did set range correctly
+editroom-app: script [62] ok: "export"
+editroom-app: script [63] ok: "assert"
+editroom-app: script [64] ok: "export-set"
+editroom-app: script [65] ok: "assert"
+[swscaler @ 0x74be324000] deprecated pixel format used, make sure you did set range correctly
+editroom-app: script [66] ok: "export"
+editroom-app: script [67] ok: "assert"
+editroom-app: script [68] ok: "panel"
+editroom-app: script [69] ok: "search"
+editroom-app: script [70] ok: "assert"
+editroom-app: script [71] ok: "assert"
+editroom-app: script [72] ok: "assert"
+editroom-app: script [73] ok: "assert"
+editroom-app: script [74] ok: "assert"
+editroom-app: script shot 10_search_degraded: 2940x1846 px, 7788 colours -> docs/evidence/p2/wave4-ui/e2e/shots/10_search_degraded.png
+editroom-app: script [75] ok: "shot"
+editroom-app: script [76] ok: "setting-external"
+editroom-app: script [77] ok: "setting-external"
+editroom-app: script [78] ok: "setting-external"
+editroom-app: script [79] ok: "setting-external"
+editroom-app: script [80] ok: "setting-external"
+editroom-app: script [81] ok: "setting-external"
+editroom-app: script [82] ok: "wait"
+editroom-app: script [83] ok: "assert"
+editroom-app: script [84] ok: "assert"
+editroom-app: script [85] ok: "assert"
+editroom-app: script [86] ok: "assert"
+editroom-app: script [87] ok: "assert"
+editroom-app: script [88] ok: "search"
+editroom-app: script [89] ok: "assert"
+editroom-app: script [90] ok: "assert"
+editroom-app: script [91] ok: "assert"
+editroom-app: script [92] ok: "assert-min"
+editroom-app: script [93] ok: "assert"
+editroom-app: script [94] ok: "assert"
+editroom-app: script shot 11_search_tags: 2940x1846 px, 10010 colours -> docs/evidence/p2/wave4-ui/e2e/shots/11_search_tags.png
+editroom-app: script [95] ok: "shot"
+editroom-app: script [96] ok: "search"
+editroom-app: script [97] ok: "assert"
+editroom-app: script [98] ok: "assert"
+editroom-app: script [99] ok: "assert"
+editroom-app: script [100] ok: "assert"
+editroom-app: script shot 12_search_transcript: 2940x1846 px, 7533 colours -> docs/evidence/p2/wave4-ui/e2e/shots/12_search_transcript.png
+editroom-app: script [101] ok: "shot"
+editroom-app: script [102] ok: "panel"
+editroom-app: script [103] ok: "save"
+editroom-app: script [104] ok: "assert-exists"
+editroom-app: stats: no player open
+editroom-app: script OK (105 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## run 2 (--open room --export-vertical)
+exit=0
+--- stderr ---
+[swscaler @ 0x7784730000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0x7785af4000] deprecated pixel format used, make sure you did set range correctly
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/vertical-flag.txt: 8 step(s), captures -> docs/evidence/p2/wave4-ui/e2e/shots
+editroom-app: script [00] ok: "command"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script shot 13_export_vertical_flag: 2940x1846 px, 10339 colours -> docs/evidence/p2/wave4-ui/e2e/shots/13_export_vertical_flag.png
+editroom-app: script [07] ok: "shot"
+editroom-app: script OK (8 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+
+## exports
+-rw-r--r--@ 1 sqb  staff  485914 12月 19 23:26 /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/out_left.mp4
+-rw-r--r--@ 1 sqb  staff  489240 12月 19 23:26 /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/out_mid.mp4
+-rw-r--r--@ 1 sqb  staff  491056 12月 19 23:26 /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/e2e-wave4/out_right.mp4
+codec_name=h264
+width=360
+height=640
+duration=16.433000
+codec_name=h264
+width=360
+height=640
+duration=16.433000
+codec_name=h264
+width=360
+height=640
+duration=16.433000
+crop centre colour check: rc=0
+left(0.3) mean RGB 252.0/0.0/0.0
+mid(0.5)  mean RGB 126.0/0.0/126.0
+right(0.8) mean RGB 0.0/0.0/253.0
+
+## screenshots
+-rw-r--r--@ 1 sqb  staff   444695 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/01_theme_dark.png
+-rw-r--r--@ 1 sqb  staff   444641 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/02_theme_grey.png
+-rw-r--r--@ 1 sqb  staff   444810 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/03_theme_amber.png
+-rw-r--r--@ 1 sqb  staff   441798 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/04_theme_light.png
+-rw-r--r--@ 1 sqb  staff  1614148 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/05_skim_line.png
+-rw-r--r--@ 1 sqb  staff   561142 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/06_export_original.png
+-rw-r--r--@ 1 sqb  staff   579474 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/07_export_vertical.png
+-rw-r--r--@ 1 sqb  staff   579563 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/08_export_crop_left.png
+-rw-r--r--@ 1 sqb  staff   612829 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/09_export_crop_right.png
+-rw-r--r--@ 1 sqb  staff   685499 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/10_search_degraded.png
+-rw-r--r--@ 1 sqb  staff   634083 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/11_search_tags.png
+-rw-r--r--@ 1 sqb  staff   591212 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/12_search_transcript.png
+-rw-r--r--@ 1 sqb  staff   586153 12月 19 23:26 docs/evidence/p2/wave4-ui/e2e/shots/13_export_vertical_flag.png
+shot_count=13

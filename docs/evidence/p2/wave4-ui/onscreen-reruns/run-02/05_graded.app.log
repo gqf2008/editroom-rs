@@ -1,0 +1,9 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-02/05_graded.txt: 8 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-02/captures
+editroom-app: script [00] ok: "select"
+editroom-app: script [01] ok: "grade"
+editroom-app: script [02] ok: "look"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script MARK 05_ready
+editroom-app: script [06] ok: "mark"
