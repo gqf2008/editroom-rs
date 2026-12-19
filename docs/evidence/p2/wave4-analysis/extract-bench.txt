@@ -1,29 +1,29 @@
 # Wave 4 audio-extraction benchmark
-date: 2026-12-19 23:10:43 +0800
-head: 63da05c526772000e6f6d7979a916822bfd4bf9c
+date: 2026-12-19 23:31:45 +0800
+head: 3661c10802dabcba9ba8b64524be5d6eafc938cd
 host: Darwin 27.2.0 arm64 · Apple M4 · ncpu 10 · mem 17179869184 bytes
-load: 23:10  up 19 days, 12:57, 1 user, load averages: 11.70 11.51 9.94
-new binary: /Volumes/DataExt/tmp/cargo-targets/analysis4-29a1c222/debug/examples/real_models (a642ca1b024c06bcdb46997ad73b2b16ada7ab182992756c65bfb6de14e03a9f)
+load: 23:31  up 19 days, 13:18, 1 user, load averages: 12.93 12.34 11.89
+new binary: /Volumes/DataExt/tmp/cargo-targets/analysis4-29a1c222/debug/examples/real_models (05f4752a799676e5fcefa0dc08f6ebbb3b2c283b5e865fe9a5648e8e176274c7)
 old binary: /Volumes/DataExt/tmp/cargo-targets/analysis3d-8f4c5950/debug/examples/real_models (0160f66430fe77b30f8d40ca25834ad07025a8cb4105b7a7e4e655729536f384)
 fixture long_30m.mp4: 7646735 bytes sha256=6c2e1cb27f00cfa978cd3d78adafd2712fb4c405a1cd09d522dec57277c29e93
 fixture long_60m.mp4: 15285458 bytes sha256=84397d3db01a6d8a491e9fac9fea111d366e6768dd87fc0165b62424ba7d96f9
 status lines:
-REAL_ANALYSIS cache-hit file=long_30m.mp4 transcript warm_ms=0.075
-REAL_ANALYSIS cache-hit file=long_30m.mp4 transcript warm_ms=1.253
-REAL_ANALYSIS cache-hit file=long_60m.mp4 transcript warm_ms=0.060
-REAL_ANALYSIS cache-hit file=long_60m.mp4 transcript warm_ms=0.500
+REAL_ANALYSIS cache-hit file=long_30m.mp4 transcript warm_ms=0.068
+REAL_ANALYSIS cache-hit file=long_30m.mp4 transcript warm_ms=0.070
+REAL_ANALYSIS cache-hit file=long_60m.mp4 transcript warm_ms=0.046
+REAL_ANALYSIS cache-hit file=long_60m.mp4 transcript warm_ms=0.070
 REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
-REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=607.8 lang=en segments=1 words=1 rtf=0.0003 text="fake"
-REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=619.6 lang=en segments=1 words=1 rtf=0.0003 text="fake"
-REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1254.1 lang=en segments=1 words=1 rtf=0.0003 text="fake"
-REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1267.7 lang=en segments=1 words=1 rtf=0.0004 text="fake"
-REAL_ANALYSIS warm-transcript file=long_60m.mp4 outcome=failed warm_ms=623.855 reason=Some("provider whisper-cli audio extraction timed out after 0.60 s and was stopped")
+REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=642.2 lang=en segments=1 words=1 rtf=0.0004 text="fake"
+REAL_ANALYSIS transcript file=long_30m.mp4 dur=1800.000s cold_ms=688.0 lang=en segments=1 words=1 rtf=0.0004 text="fake"
+REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1282.9 lang=en segments=1 words=1 rtf=0.0004 text="fake"
+REAL_ANALYSIS transcript file=long_60m.mp4 dur=3600.000s cold_ms=1444.0 lang=en segments=1 words=1 rtf=0.0004 text="fake"
+REAL_ANALYSIS warm-transcript file=long_60m.mp4 outcome=failed warm_ms=638.188 reason=Some("provider whisper-cli audio extraction timed out after 0.60 s and was stopped")
 REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/fake-whisper-cli") model=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/extract-model.bin") reason=None
 time -l (real / max RSS) per run:
 ffmpeg-60m:  | 
-new-30m: 0.95 real         0.52 user         0.04 sys | 27852800  maximum resident set size
-new-60m-timeout: 1.28 real         1.17 user         0.04 sys | 35700736  maximum resident set size
-new-60m: 1.29 real         1.12 user         0.07 sys | 38141952  maximum resident set size
-old-30m: 0.64 real         0.48 user         0.04 sys | 193970176  maximum resident set size
-old-60m: 1.30 real         0.94 user         0.07 sys | 368443392  maximum resident set size
+new-30m: 0.99 real         0.58 user         0.04 sys | 27967488  maximum resident set size
+new-60m-timeout: 1.31 real         1.19 user         0.05 sys | 38486016  maximum resident set size
+new-60m: 1.40 real         1.20 user         0.07 sys | 34258944  maximum resident set size
+old-30m: 0.73 real         0.56 user         0.05 sys | 193003520  maximum resident set size
+old-60m: 1.48 real         1.15 user         0.08 sys | 372310016  maximum resident set size
