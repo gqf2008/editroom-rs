@@ -25,7 +25,7 @@ pub fn preview_panel(
         .flex_1()
         .min_w_0()
         .h_full()
-        .bg(rgb(theme::DARK.bg))
+        .bg(rgb(theme::p().bg))
         .flex()
         .flex_col()
         .pt(px(16.0))
@@ -94,7 +94,7 @@ fn empty_prompt() -> impl IntoElement {
         .rounded(px(16.0))
         .border_dashed()
         .border_1()
-        .border_color(rgb(theme::DARK.outline))
+        .border_color(rgb(theme::p().outline))
         .flex()
         .flex_col()
         .items_center()
@@ -105,13 +105,13 @@ fn empty_prompt() -> impl IntoElement {
             div()
                 .text_size(px(13.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child("Drop video, audio or images anywhere"),
         )
         .child(
             div()
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child("or press ⌘I to import  ·  MP4, MOV, MKV, WebM, WAV, MP3, JPG, PNG"),
         )
 }
@@ -121,8 +121,8 @@ fn film_frame_glyph() -> impl IntoElement {
     widgets::canvas_of(|bounds, window, _cx| {
         let s = f32::from(bounds.size.width) / 74.0;
         let p = |x: f32, y: f32| gpui::point(bounds.left() + px(x * s), bounds.top() + px(y * s));
-        let faint = rgb(theme::DARK.text_faint);
-        let text = rgb(theme::DARK.text);
+        let faint = rgb(theme::p().text_faint);
+        let text = rgb(theme::p().text);
         // The frame with its sprocket marks (EmptyViewerPrompt's Canvas).
         let stroke = || {
             gpui::PathStyle::Stroke(gpui::StrokeOptions {
@@ -194,14 +194,14 @@ pub fn transport_bar(
                         .text_size(px(20.0))
                         .font_family(theme::MONO)
                         .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(rgb(theme::DARK.text))
+                        .text_color(rgb(theme::p().text))
                         .child(SharedString::from(now)),
                 )
                 .child(
                     div()
                         .text_size(px(11.0))
                         .font_family(theme::MONO)
-                        .text_color(rgb(theme::DARK.text_faint))
+                        .text_color(rgb(theme::p().text_faint))
                         .child(SharedString::from(format!("/ {total}"))),
                 ),
         )
@@ -263,7 +263,7 @@ pub fn transport_bar(
                         div()
                             .text_size(px(9.5))
                             .font_family(theme::MONO)
-                            .text_color(rgb(theme::DARK.text_faint))
+                            .text_color(rgb(theme::p().text_faint))
                             .child(SharedString::from(format!(
                                 "f {}/{} late | a{} | u{} | p50 {:.0} p95 {:.0} ms",
                                 s.frames_shown,
@@ -293,7 +293,7 @@ fn play_button(playing: bool) -> impl IntoElement {
     div()
         .size(px(56.0))
         .rounded_full()
-        .bg(rgb(theme::DARK.transport))
+        .bg(rgb(theme::p().transport))
         .border_1()
         .border_color(theme::ink(0.05))
         .flex()
@@ -303,7 +303,7 @@ fn play_button(playing: bool) -> impl IntoElement {
             div()
                 .size(px(theme::PLAY_BUTTON_SIZE))
                 .rounded_full()
-                .bg(rgb(theme::DARK.text))
+                .bg(rgb(theme::p().text))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -316,14 +316,14 @@ fn play_button(playing: bool) -> impl IntoElement {
                             d.child(crate::icons::icon(
                                 Icon::Pause,
                                 16.0,
-                                rgb(theme::DARK.on_text),
+                                rgb(theme::p().on_text),
                             ))
                         })
                         .when(!playing, |d| {
                             d.child(crate::icons::icon(
                                 Icon::Play,
                                 16.0,
-                                rgb(theme::DARK.on_text),
+                                rgb(theme::p().on_text),
                             ))
                         }),
                 ),
@@ -338,16 +338,16 @@ fn fit_pill() -> gpui::Div {
         .px(px(8.0))
         .gap(px(4.0))
         .rounded(px(6.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .flex()
         .items_center()
         .text_size(px(11.5))
         .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child("Fit")
         .child(crate::icons::icon(
             Icon::ChevronDown,
             7.5,
-            rgb(theme::DARK.text_dim),
+            rgb(theme::p().text_dim),
         ))
 }

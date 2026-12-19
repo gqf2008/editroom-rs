@@ -43,7 +43,7 @@
 | `analysis.whisperLanguage` | string | `""` | 文本 | 默认语言码；空=自动检测（`-l auto`）；改语言会换缓存键 |
 | `analysis.whisperTimeoutSecs` | f64 | 300 | 数字 | whisper 单次调用超时（秒） |
 | `analysis.cacheDir` | string | `""` | 文本 | 转写/标签缓存目录；空=平台缓存目录 |
-| `app.theme` | string | `system` | 文本（可编辑） | `system` / `light` / `dark` / `grey` / `amber`（主题切换未实现，本构建仅一套调色板；值可读可写） |
+| `app.theme` | string | `system` | `‹ value ›` 步进（Settings 面板）+ 文本可编辑 | 配色：`system` / `dark` / `grey` / `amber` / `light`（原版 Appearance 的五档，`system` 即原版 `auto`：按系统外观取 Light/Dark）。五套调色板逐值移植自原版 `Theme.swift` 的 `Palette.dark/grey/amber/light`；Settings 面板切换下一帧即时生效，外部改文件热加载；`--script` 的 `ui.theme.{choice,resolved,system,background}` 可断言 |
 | `app.audioScrubbing` | bool | false | 开关（工具栏 Audio + Settings） | 拖动播放头时出声（`editroom-audio::scrub` 80 ms 片段经默认输出设备；无设备时静默降级并记录） |
 | `app.filmstrips` | bool | true | 开关（工具栏 Strip） | 片段胶片条显示 |
 | `app.snapping` | bool | true | 开关（工具栏 Snap） | 拖动吸附 |
@@ -68,11 +68,12 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 - `editroom-app` Settings 面板（标题栏 Settings 按钮）列出**全部 25 个键**（按 `magic.*` / `mcp.*` / `analysis.*` / `app.*` 分组，带 `docs/SETTINGS.md` 的说明）：
   - `bool` 键：ON/OFF 开关，点击即写 `Settings::set`（原子写文件）；
-  - `string` / `u64` / `f64` 键：点击字段进入编辑，Enter 或 Save 按声明类型解析并写回 `Settings::set`；Reset 删除该键（回默认值）；
+  - `string` / `u64` / `f64` 键：点击字段进入编辑，Enter 或 Save 按声明类型解析并写回 `Settings::set`；Reset 删除该键（回默认值）；`app.theme` 额外提供 `‹ value (resolved) ›` 步进控件（见下）；
   - 错误显示范围：设置文件本身的 `Corrupt` / `Unreadable`（`Settings::last_error()`）显示在面板头部；一次编辑的解析/写入错误（如 `mcp.port` 非数字、超范围、只读文件）写入**状态条**并记 stderr，不静默吞掉；LUT 字段的错误另显示在调色面板字段下方。面板不逐键保留错误文本；
   - 面板头部显示设置文件路径、`Settings::status`（missing/loaded/corrupt/unreadable）、`stamp`（`Stamp::value()`）与 `last_error()`；每个键显示来源 `[file]` / `[default]`（`Origin`）；
   - 凭据（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `EDITROOM_MAGIC_LOCAL_KEY`）**只检查环境变量是否存在（非空）**，显示「provided via environment variable (value hidden)」或「not set in the environment」；不保留、不显示、不写入值。
-- 工具栏/菜单的 `app.*` 开关（Strip/Snap/Skim/Audio，即 `app.filmstrips` / `app.snapping` / `app.skimming` / `app.audioScrubbing`）改为读写设置文件（不再只在内存里）；每次渲染比较 `Settings::stamp()`，外部修改设置文件后无需重启即热加载到工具栏与 Settings 面板（Sticky Edges 无对应键，仍为会话内状态）。`app.theme` 的合法取值为 `system` / `light` / `dark` / `grey` / `amber`（与 `keys.rs` 文档一致）；本构建只有 Editroom Dark 一套调色板，主题切换不生效。
+- 工具栏/菜单的 `app.*` 开关（Strip/Snap/Skim/Audio，即 `app.filmstrips` / `app.snapping` / `app.skimming` / `app.audioScrubbing`）改为读写设置文件（不再只在内存里）；每次渲染比较 `Settings::stamp()`，外部修改设置文件后无需重启即热加载到工具栏与 Settings 面板（Sticky Edges 无对应键，仍为会话内状态）。
+- `app.theme` 调色板（原版 Settings › General › Appearance）：值 `system` / `dark` / `grey` / `amber` / `light`（`system` 对应原版 `auto`，按窗口的系统外观解析成 Dark 或 Light——原版同样读 `AppleInterfaceStyle`，这里用 GPUI `Window::appearance()`）。Settings 面板的 `app.theme` 行是 `‹ value (resolved) ›` 步进控件，点击即经 `settings_ui::cycle_theme` → `commit_text` 校验并 `Settings::set` 原子写文件；`Workspace::render` 每帧调用 `theme::sync_from_settings(window.appearance())`，所以面板切换、`setting-set`/`setting-external` 与外部直接改文件都在下一帧重绘全部界面（含时间线画布）。四套非 system 调色板是原版 `Theme.swift` `Palette.dark/grey/amber/light` 的逐值移植（含导出面板的 `sheet*` 字段；浅色主题下 ink 变黑、片段的选中边沿用 `text` 色——与原版 `Theme.NS.selection` 一致）；当前生效值见 `ui.theme.*` 快照。
 - 热加载验证由 `--script` 覆盖（`scripts/e2e-wave3.sh`）：`setting-toggle` / `setting-set` / `setting-reset` 走与面板相同的 `Settings::set` 路径；`setting-external <key> <value>` 直接写 JSON 文件（绕过 `Settings::set`），随后 `assert ui.settings.values.*` 与 `ui.*` 证明下一次读取已热加载。`--script` 的 `assert` 自动合并 `ui.*`（Workspace 的 UI/设置快照）。
 - Magic provider 行：Settings 面板修改 `magic.baseUrl` / `magic.model` / `magic.remoteEnabled` / `magic.allowInsecureHttp` 后，`ProviderSettings::from_env()` 在下一帧重算（按 `Settings::stamp()` 缓存，旧 `provider_check` 结果在 `magic.*` 变化时清空），Magic 面板显示「本地规则 / 远程」provider 状态；每行 Check 按钮校验配置（`ProviderSettings::build`），对本地端点（loopback/私网）遍历解析到的全部地址做短超时 TCP 连通性探测并显示错误（在后台线程执行，不阻塞 UI），远程端点只校验配置不主动发起请求；凭据仍只读 env。
 - 迁移状态（2026-12-18，含 Wave 3 路 A 接入）：
@@ -85,4 +86,4 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 
 - 音频 scrubbing 的**可听性**未通过耳听或电平表验证：只验证到输出流打开、片段构建并送入流；无输出设备环境只验证了降级路径（静默 + 状态记录）。
 - 真实上屏窗口截图未补：`docs/evidence/p2/wave3-ui/shots/` 的 8 张是离屏 `render_to_image` 渲染；真实窗口截屏依赖屏幕录制权限（E 路范围）。
-- `app.theme` 只有值可读可写，主题调色板切换未实现（本构建仅 Editroom Dark）。
+- `app.theme`：五套调色板在离屏渲染与真窗口截图（`docs/evidence/p2/wave4-ui/`）里核对；原版是 SwiftUI/AppKit 原生控件（菜单、弹窗、滚动条），我们的整个窗口都是自绘，原生菜单栏仍由系统按系统外观绘制（不随 `app.theme` 变），这是与原版的差异。

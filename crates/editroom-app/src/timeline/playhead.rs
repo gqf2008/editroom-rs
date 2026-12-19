@@ -45,7 +45,7 @@ pub fn paint_flag(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pi
     );
     b.close();
     if let Ok(path) = b.build() {
-        window.paint_path(path, theme::c(theme::DARK.accent));
+        window.paint_path(path, theme::c(theme::p().accent));
     }
 }
 
@@ -58,7 +58,7 @@ pub fn paint_line(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pi
             size: gpui::size(px(1.0), bottom - top),
         },
         gpui::Corners::default(),
-        theme::c(theme::DARK.accent),
+        theme::c(theme::p().accent),
         gpui::Edges::default(),
         gpui::transparent_black(),
         gpui::BorderStyle::default(),

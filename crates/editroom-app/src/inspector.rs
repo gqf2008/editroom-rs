@@ -362,7 +362,7 @@ pub fn inspector_panel(
         .w(px(theme::INSPECTOR_WIDTH))
         .flex_shrink_0()
         .h_full()
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -374,7 +374,7 @@ pub fn inspector_panel(
                 .px(px(16.0))
                 .pt(px(8.0))
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child("Nothing selected"),
         );
     } else if let Some(detail) = &state.detail {
@@ -626,17 +626,17 @@ fn interactive_body(
                         .h(px(24.0))
                         .px(px(8.0))
                         .rounded(px(6.0))
-                        .bg(rgb(theme::DARK.field))
+                        .bg(rgb(theme::p().field))
                         .border_1()
                         .border_color(if lut_focused {
-                            rgb(theme::DARK.accent)
+                            rgb(theme::p().accent)
                         } else {
-                            theme::ink(theme::DARK.stroke_alpha)
+                            theme::ink(theme::p().stroke_alpha)
                         })
                         .flex()
                         .items_center()
                         .text_size(px(10.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .truncate()
                         .child(SharedString::from(lut_shown))
                         .on_click(action_listener(cx, UiAction::Focus(TextFocus::LutPath))),
@@ -674,7 +674,7 @@ fn interactive_body(
                 div()
                     .text_size(px(9.5))
                     .text_color(rgb(if lut.ok {
-                        theme::DARK.text_dim
+                        theme::p().text_dim
                     } else {
                         theme::ALERT
                     }))
@@ -968,7 +968,7 @@ fn interactive_body(
                             .rounded(px(3.0))
                             .bg(rgb(color_swatch))
                             .border_1()
-                            .border_color(theme::ink(theme::DARK.stroke_alpha)),
+                            .border_color(theme::ink(theme::p().stroke_alpha)),
                     )
                     .child(text_field_box(
                         "text-color-field",
@@ -1185,7 +1185,7 @@ fn interactive_body(
             div()
                 .pt(px(4.0))
                 .text_size(px(9.5))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child(SharedString::from(note.clone())),
         );
     }
@@ -1256,17 +1256,17 @@ fn text_field_box(
         .h(px(22.0))
         .px(px(7.0))
         .rounded(px(6.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .border_1()
         .border_color(if focused {
-            rgb(theme::DARK.accent)
+            rgb(theme::p().accent)
         } else {
-            theme::ink(theme::DARK.stroke_alpha)
+            theme::ink(theme::p().stroke_alpha)
         })
         .flex()
         .items_center()
         .text_size(px(10.5))
-        .text_color(rgb(theme::DARK.text))
+        .text_color(rgb(theme::p().text))
         .truncate()
         .child(SharedString::from(shown))
         .on_click(action_listener(cx, UiAction::Focus(focus)))
@@ -1275,7 +1275,7 @@ fn text_field_box(
 fn read_only_line(text: &str) -> gpui::Div {
     div()
         .text_size(px(10.5))
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child(SharedString::from(text.to_string()))
 }
 
@@ -1291,16 +1291,16 @@ fn small_button(
         .px(px(9.0))
         .rounded(px(6.0))
         .bg(if active {
-            rgb(theme::DARK.text)
+            rgb(theme::p().text)
         } else {
-            rgb(theme::DARK.field)
+            rgb(theme::p().field)
         })
         .text_size(px(10.5))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(if active {
-            rgb(theme::DARK.on_text)
+            rgb(theme::p().on_text)
         } else {
-            rgb(theme::DARK.text)
+            rgb(theme::p().text)
         })
         .flex()
         .items_center()
@@ -1317,9 +1317,9 @@ fn section(title: &'static str, _expanded: bool) -> impl IntoElement {
         .child(crate::icons::icon(
             Icon::ChevronDown,
             9.0,
-            rgb(theme::DARK.text_faint),
+            rgb(theme::p().text_faint),
         ))
-        .child(widgets::section_label(title, rgb(theme::DARK.text_dim)))
+        .child(widgets::section_label(title, rgb(theme::p().text_dim)))
 }
 
 fn level_slider_row(
@@ -1387,7 +1387,7 @@ fn slider_row_with(
             div()
                 .w(px(54.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .truncate()
                 .child(label),
         )
@@ -1480,12 +1480,12 @@ fn fade_slider_row(
         .flex()
         .items_center()
         .gap(px(8.0))
-        .child(crate::icons::icon(icon, 13.0, rgb(theme::DARK.text_dim)))
+        .child(crate::icons::icon(icon, 13.0, rgb(theme::p().text_dim)))
         .child(
             div()
                 .w(px(46.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child(label),
         )
         .child(track)
@@ -1533,7 +1533,7 @@ fn cycle_row(
         div()
             .w(px(54.0))
             .text_size(px(11.0))
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .child(label),
     );
     if let Some(prev) = prev {
@@ -1545,12 +1545,12 @@ fn cycle_row(
             .flex_1()
             .h(px(24.0))
             .rounded(px(6.0))
-            .bg(rgb(theme::DARK.field))
+            .bg(rgb(theme::p().field))
             .flex()
             .items_center()
             .justify_center()
             .text_size(px(10.5))
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .truncate()
             .child(SharedString::from(value.to_string())),
     );
@@ -1633,7 +1633,7 @@ fn eq_row(d: &InspectorDetail, cx: &mut Context<Workspace>) -> gpui::Div {
             div()
                 .w(px(54.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child("EQ"),
         )
         .child(
@@ -1670,14 +1670,14 @@ fn header(state: &InspectorState, empty: bool) -> gpui::Div {
                 .child(crate::icons::icon(
                     header_glyph(state, empty),
                     15.0,
-                    rgb(theme::DARK.text_dim),
+                    rgb(theme::p().text_dim),
                 )),
         )
         .child(
             div()
                 .text_size(px(13.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .truncate()
                 .child(SharedString::from(name.to_string())),
         )
@@ -1738,7 +1738,7 @@ fn wheel(label: &'static str, knob: (f32, f32)) -> impl IntoElement {
         .child(
             div()
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text_dim))
+                .text_color(rgb(theme::p().text_dim))
                 .child(label),
         )
 }
@@ -1800,7 +1800,7 @@ fn grade_wheels_interactive(
                 .child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(label),
                 ),
         );

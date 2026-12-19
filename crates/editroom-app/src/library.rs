@@ -35,7 +35,7 @@ pub fn library_panel(
         .flex_shrink_0()
         .w(px(width))
         .h_full()
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .flex()
         .flex_col()
         .overflow_hidden();
@@ -79,11 +79,11 @@ pub fn library_panel(
                         .h(px(22.0))
                         .px(px(8.0))
                         .rounded(px(6.0))
-                        .bg(rgb(crate::theme::DARK.button))
+                        .bg(rgb(crate::theme::p().button))
                         .flex()
                         .items_center()
                         .text_size(px(10.5))
-                        .text_color(rgb(crate::theme::DARK.text))
+                        .text_color(rgb(crate::theme::p().text))
                         .child("Relink…")
                         .on_click(action_listener(cx, UiAction::RelinkStart(id))),
                 ),
@@ -134,7 +134,7 @@ pub fn library_panel(
                 .w_full()
                 .mt(px(16.0))
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child("Imported media\nappears here"),
         );
     }
@@ -167,6 +167,6 @@ fn section_label() -> impl IntoElement {
     div()
         .text_size(px(10.0))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child(SharedString::from(theme::label_tracked("MEDIA")))
 }

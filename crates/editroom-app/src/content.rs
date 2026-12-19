@@ -93,6 +93,8 @@ pub enum UiAction {
     SettingCommit,
     /// Reset one settings key to its default (removes it from the file).
     SettingReset(&'static str),
+    /// Step an enumerated string key (`app.theme`) by `delta` and write it.
+    SettingCycle(&'static str, i32),
     /// Activate a project tab by index.
     SwitchTab(usize),
 }
@@ -258,6 +260,9 @@ impl Workspace {
         self.ui.skimming = snap.bool(keys::app::SKIMMING);
         self.ui.filmstrips = snap.bool(keys::app::FILMSTRIPS);
         self.ui.audio_scrubbing = snap.bool(keys::app::AUDIO_SCRUBBING);
+        // app.theme: re-read with the last known OS appearance; the render
+        // loop refreshes the OS appearance itself every frame.
+        theme::sync_from_settings(theme::system_is_dark());
     }
 
     /// Writes one bool switch of the settings file (the toolbar chips and
@@ -556,6 +561,24 @@ impl Workspace {
             }
             UiAction::SwitchTab(index) => {
                 self.switch_tab(index);
+                cx.notify();
+            }
+            UiAction::SettingCycle(key, delta) => {
+                if let Some(spec) = editroom_settings::keys::lookup(key) {
+                    match crate::settings_ui::cycle_theme(
+                        editroom_settings::Settings::current(),
+                        delta,
+                    ) {
+                        Ok(next) => {
+                            self.ui.status = Some(format!("Setting {} = {next}", spec.name));
+                            self.sync_settings_from_file();
+                        }
+                        Err(error) => {
+                            eprintln!("editroom-app: setting {}: {error}", spec.name);
+                            self.ui.status = Some(format!("Setting {}: {error}", spec.name));
+                        }
+                    }
+                }
                 cx.notify();
             }
             UiAction::SettingReset(key) => {
@@ -2373,6 +2396,12 @@ impl Render for Workspace {
         if !self.focus_handle.is_focused(window) {
             window.focus(&self.focus_handle, cx);
         }
+        // app.theme: the resolved palette for this frame — `system` follows
+        // the window's OS appearance (the original `AppTheme.resolved`).
+        theme::sync_from_settings(matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        ));
         self.sync_settings_from_file();
         // Keep the app-global backend handle (menus, quit shutdown, the E2E
         // driver's state/idle reads) pointing at the active tab.
@@ -2478,8 +2507,8 @@ impl Render for Workspace {
             )
             .size_full()
             .relative()
-            .bg(rgb(theme::DARK.bg))
-            .text_color(rgb(theme::DARK.text))
+            .bg(rgb(theme::p().bg))
+            .text_color(rgb(theme::p().text))
             .font_family(theme::SANS)
             .flex()
             .flex_col()
@@ -2509,11 +2538,11 @@ impl Render for Workspace {
                             .px(px(14.0))
                             .py(px(7.0))
                             .rounded(px(8.0))
-                            .bg(rgb(theme::DARK.raised))
+                            .bg(rgb(theme::p().raised))
                             .border_1()
-                            .border_color(theme::ink(theme::DARK.stroke_alpha))
+                            .border_color(theme::ink(theme::p().stroke_alpha))
                             .text_size(px(11.5))
-                            .text_color(rgb(theme::DARK.text))
+                            .text_color(rgb(theme::p().text))
                             .child(text),
                     ),
             );
@@ -2566,7 +2595,7 @@ fn title_bar(
         .h(px(theme::TITLEBAR_HEIGHT))
         .flex_none()
         .relative()
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .border_b_1()
         .border_color(rgb(theme::HAIRLINE_SOLID))
         .flex()
@@ -2608,7 +2637,7 @@ fn title_bar(
                 .px(px(12.0))
                 .mr(px(8.0))
                 .rounded_full()
-                .bg(rgb(theme::DARK.button))
+                .bg(rgb(theme::p().button))
                 .flex()
                 .items_center()
                 .gap(px(5.0))
@@ -2618,13 +2647,13 @@ fn title_bar(
                 .child(crate::icons::icon(
                     crate::icons::Icon::Wand,
                     12.0,
-                    rgb(theme::DARK.text_dim),
+                    rgb(theme::p().text_dim),
                 ))
                 .child(
                     div()
                         .text_size(px(11.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::DARK.text))
+                        .text_color(rgb(theme::p().text))
                         .child("Magic"),
                 ),
         )
@@ -2657,7 +2686,7 @@ fn title_bar(
                                 .px(px(10.0))
                                 .rounded(px(6.0))
                                 .bg(rgb(if active {
-                                    theme::DARK.field
+                                    theme::p().field
                                 } else {
                                     theme::HAIRLINE_SOLID
                                 }))
@@ -2665,9 +2694,9 @@ fn title_bar(
                                 .items_center()
                                 .text_size(px(11.0))
                                 .text_color(rgb(if active {
-                                    theme::DARK.text
+                                    theme::p().text
                                 } else {
-                                    theme::DARK.text_dim
+                                    theme::p().text_dim
                                 }))
                                 .child(SharedString::from(if *dirty {
                                     format!("{name} •")
@@ -2683,7 +2712,7 @@ fn title_bar(
                     center.child(
                         div()
                             .text_size(px(12.5))
-                            .text_color(rgb(theme::DARK.text_dim))
+                            .text_color(rgb(theme::p().text_dim))
                             .child(title),
                     )
                 }),
@@ -2702,12 +2731,12 @@ fn pill_button(
         .px(px(10.0))
         .mr(px(6.0))
         .rounded_full()
-        .bg(rgb(theme::DARK.button))
+        .bg(rgb(theme::p().button))
         .flex()
         .items_center()
         .text_size(px(11.0))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child(label)
 }
 
@@ -2761,7 +2790,7 @@ fn vertical_splitter() -> impl IntoElement {
     div()
         .w(px(1.0))
         .h_full()
-        .bg(theme::ink(theme::DARK.stroke_alpha))
+        .bg(theme::ink(theme::p().stroke_alpha))
 }
 
 /// The horizontal splitter between the upper row and the timeline.
@@ -2784,17 +2813,17 @@ fn field_box(text: &str, focused: bool) -> gpui::Div {
         .w_full()
         .px(px(10.0))
         .rounded(px(7.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .border_1()
         .border_color(if focused {
-            rgb(theme::DARK.accent)
+            rgb(theme::p().accent)
         } else {
-            theme::ink(theme::DARK.stroke_alpha)
+            theme::ink(theme::p().stroke_alpha)
         })
         .flex()
         .items_center()
         .text_size(px(12.0))
-        .text_color(rgb(theme::DARK.text))
+        .text_color(rgb(theme::p().text))
         .child(shown)
 }
 
@@ -2812,9 +2841,9 @@ fn card_button(
             .h(px(28.0))
             .px(px(14.0))
             .rounded_full()
-            .bg(rgb(theme::DARK.button))
+            .bg(rgb(theme::p().button))
             .text_size(px(12.0))
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .flex()
             .items_center()
             .child(SharedString::from(label.to_string()))
@@ -2856,9 +2885,9 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
                 .w(px(520.0))
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -2876,7 +2905,7 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
                 .child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::DARK.text_faint))
+                        .text_color(rgb(theme::p().text_faint))
                         .child(hint),
                 )
                 .child(
@@ -2916,9 +2945,9 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
                 .w(px(480.0))
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -2931,7 +2960,7 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(format!("{} already exists. Replace it?", path.display())),
                 )
                 .child(
@@ -2984,9 +3013,9 @@ fn confirm_overlay(
                 .w(px(480.0))
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -2999,7 +3028,7 @@ fn confirm_overlay(
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(format!(
                             "{name} has unsaved changes. Save them before {what}?"
                         )),
@@ -3109,7 +3138,7 @@ fn export_overlay(
         .child(
             div()
                 .text_size(px(10.0))
-                .text_color(rgb(theme::DARK.text_dim))
+                .text_color(rgb(theme::p().text_dim))
                 .child(SharedString::from(summary)),
         );
 
@@ -3147,7 +3176,7 @@ fn export_overlay(
                     div()
                         .w(px(86.0))
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child("True peak"),
                 )
                 .child(card_button(
@@ -3183,7 +3212,7 @@ fn export_overlay(
         .child(
             div()
                 .text_size(px(10.0))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child(
                     "Composed export: grade/LUT, transitions, text, overlays, freeze/speed, \
                      loudness normalisation + true-peak limiter, reframe. Web quality re-encodes \
@@ -3244,19 +3273,19 @@ fn export_overlay(
                         .w_full()
                         .h(px(8.0))
                         .rounded(px(4.0))
-                        .bg(rgb(theme::DARK.field))
+                        .bg(rgb(theme::p().field))
                         .overflow_hidden()
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(progress))
-                                .bg(rgb(theme::DARK.accent)),
+                                .bg(rgb(theme::p().accent)),
                         ),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(phase_text),
                 );
             let mut buttons = div().flex().justify_end().gap(px(8.0));
@@ -3291,7 +3320,7 @@ fn export_overlay(
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text_faint))
+                        .text_color(rgb(theme::p().text_faint))
                         .child("Enter an output path (default: beside the project, or ~/Movies)"),
                 )
                 .child(
@@ -3326,9 +3355,9 @@ fn export_overlay(
             div()
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().sheet))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(rgb(theme::p().sheet_field_stroke))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -3373,7 +3402,7 @@ fn export_crop_preview(
         .overflow_hidden()
         .bg(gpui::hsla(0.0, 0.0, 0.0, 1.0))
         .border_1()
-        .border_color(theme::ink(0.14))
+        .border_color(rgb(theme::p().sheet_field_stroke))
         .child(
             widgets::canvas_of(move |bounds, _window, _cx| {
                 if let Ok(mut slot) = bounds_slot.lock() {
@@ -3406,7 +3435,7 @@ fn export_crop_preview(
                     .items_center()
                     .justify_center()
                     .text_size(px(10.5))
-                    .text_color(rgb(theme::DARK.text_faint))
+                    .text_color(rgb(theme::p().text_faint))
                     .child("No frame at this playhead"),
             );
         }
@@ -3489,7 +3518,7 @@ fn option_row(
             div()
                 .w(px(86.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text_dim))
+                .text_color(rgb(theme::p().sheet_label))
                 .child(label),
         )
         .child(card_button(
@@ -3512,12 +3541,12 @@ fn option_row(
                 .flex_1()
                 .h(px(26.0))
                 .rounded(px(6.0))
-                .bg(rgb(theme::DARK.field))
+                .bg(rgb(theme::p().sheet_field))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child(SharedString::from(value.to_string())),
         )
         .child(card_button(
@@ -3787,6 +3816,22 @@ impl Workspace {
 
     pub(crate) fn script_inspector_scroll(&mut self, px: f64) {
         self.ui.inspector_scroll = (px as f32).clamp(0.0, 900.0);
+    }
+
+    /// Scrolls the Settings panel's key list (the wheel scroll's target), so
+    /// the E2E can photograph the `app.*` rows near the end of the list.
+    pub(crate) fn script_settings_scroll(&mut self, px: f32) {
+        let (viewport, content) = self
+            .ui
+            .settings_metrics
+            .lock()
+            .map(|metrics| *metrics)
+            .unwrap_or((0.0, 0.0));
+        self.ui.settings_scroll = if content > viewport {
+            px.clamp(0.0, content - viewport)
+        } else {
+            px.max(0.0)
+        };
     }
 
     pub(crate) fn script_panel(&mut self, name: &str) -> Result<(), String> {
@@ -4335,6 +4380,14 @@ impl Workspace {
                 "text": edit.text,
             })),
             "export": export_state,
+            "theme": {
+                "choice": crate::theme::choice().as_str(),
+                "resolved": crate::theme::resolved().as_str(),
+                "system": if crate::theme::system_is_dark() { "dark" } else { "light" },
+                "background": format!("#{:06X}", crate::theme::p().bg),
+                "panel": format!("#{:06X}", crate::theme::p().panel),
+                "text": format!("#{:06X}", crate::theme::p().text),
+            },
             "status": self.ui.status,
             "lut_path": self.ui.lut_path,
             "lut_error": self.ui.lut_error,

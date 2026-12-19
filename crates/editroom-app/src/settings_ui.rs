@@ -125,6 +125,17 @@ pub fn toggle_bool(settings: &Settings, key: &str) -> Result<bool, String> {
     Ok(next)
 }
 
+/// Steps `app.theme` through its five choices (the Settings panel's `‹ ›`
+/// control) and writes it through the same [`commit_text`] path the text
+/// field uses. Returns the new value.
+pub fn cycle_theme(settings: &Settings, delta: i32) -> Result<String, String> {
+    let current =
+        crate::theme::Choice::parse(&settings.string(keys::app::THEME)).unwrap_or_default();
+    let next = current.step(delta);
+    commit_text(settings, keys::app::THEME, next.as_str())?;
+    Ok(next.as_str().to_string())
+}
+
 /// The human label for the file status.
 pub fn status_label(status: Status) -> &'static str {
     match status {
@@ -278,6 +289,39 @@ mod tests {
         commit_text(&settings, keys::magic::TIMEOUT_SECONDS, "600").unwrap();
         commit_text(&settings, keys::analysis::WHISPER_TIMEOUT_SECS, "0.5").unwrap();
         commit_text(&settings, keys::app::THEME, "grey").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cycling_the_theme_walks_the_five_choices_and_writes_the_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-settings-theme-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let settings = Settings::load_from(&path);
+        // The default is `system`; one step forward is `dark`.
+        assert_eq!(settings.string(keys::app::THEME), "system");
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "dark");
+        assert_eq!(settings.string(keys::app::THEME), "dark");
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "grey");
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "amber");
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "light");
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "system");
+        assert_eq!(cycle_theme(&settings, -1).unwrap(), "light");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"app.theme\": \"light\""), "{text}");
+        // A corrupt value falls back to the default and is repaired on the
+        // next step (never a panic).
+        settings
+            .set(keys::app::THEME, Value::String("purple".into()))
+            .unwrap();
+        assert_eq!(cycle_theme(&settings, 1).unwrap(), "dark");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
