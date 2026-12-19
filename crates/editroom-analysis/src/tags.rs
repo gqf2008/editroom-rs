@@ -1159,7 +1159,9 @@ fn kill_process_group(pid: u32) {
 }
 
 /// The argv that ends a child's process tree on Windows: `taskkill /PID <pid>
-/// /T /F` (`/T` also ends every child of `<pid>`; `/F` forces it).
+/// /T /F` (`/T` also ends every child of `<pid>`; `/F` forces it). The
+/// program run is `taskkill_program()` (`%SystemRoot%\System32\taskkill.exe`
+/// when present); `argv[1..]` are its arguments.
 ///
 /// Windows has no POSIX process groups, so this is not the same guarantee
 /// as Unix `kill -KILL -- -<pgid>` (see [`kill_process_group_args`]): the
@@ -1178,11 +1180,28 @@ fn kill_process_tree_args(pid: u32) -> [String; 5] {
     ]
 }
 
+/// The `taskkill.exe` to run: `%SystemRoot%\System32\taskkill.exe` when
+/// that file exists, else the bare name. CreateProcess searches the current
+/// directory before System32, and the current directory can be any project
+/// folder the user opened.
+#[cfg(not(unix))]
+fn taskkill_program() -> std::path::PathBuf {
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let candidate = std::path::PathBuf::from(root)
+            .join("System32")
+            .join("taskkill.exe");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    std::path::PathBuf::from("taskkill")
+}
+
 /// Kills the whole process tree a child spawned (Windows: `taskkill /T /F`).
 #[cfg(not(unix))]
 fn kill_process_group(pid: u32) {
     let argv = kill_process_tree_args(pid);
-    let _ = Command::new(&argv[0])
+    let _ = Command::new(taskkill_program())
         .args(&argv[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

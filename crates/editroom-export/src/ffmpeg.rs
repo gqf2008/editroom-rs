@@ -76,7 +76,9 @@ pub(crate) fn is_executable(path: &Path) -> bool {
 /// too), there are no Homebrew/system directories, and `PATH` (separated by
 /// `;`) is the place a machine install shows up — `C:\ffmpeg\bin` and the
 /// like; `scripts/package-windows.ps1` copies `ffmpeg.exe` next to
-/// `Editroom.exe`, which the first candidate picks up.
+/// `Editroom.exe`, which the first candidate picks up. The Unix order of the
+/// original's four locations is unchanged; `PATH` is a new last resort on
+/// every platform, and only its absolute entries count.
 pub fn locate_ffmpeg() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe()
         .ok()
@@ -117,15 +119,42 @@ fn known_install_dirs(windows: bool) -> Vec<PathBuf> {
 }
 
 /// Splits a `PATH` value on the platform's separator (`;` on Windows, `:` on
-/// Unix), dropping empty entries and the quotes Windows allows around an
-/// entry (`"C:\Program Files\ffmpeg\bin"`).
+/// Unix), dropping empty entries, the quotes Windows allows around an entry
+/// (`"C:\Program Files\ffmpeg\bin"`), and relative entries (`.`, `bin`,
+/// `..\bin`): the program can run with any project folder as its working
+/// directory, so a relative `PATH` entry would let a file next to the user's
+/// media be executed.
 fn split_search_path(raw: &str, windows: bool) -> Vec<PathBuf> {
     let separator = if windows { ';' } else { ':' };
     raw.split(separator)
         .map(|entry| entry.trim().trim_matches('"'))
-        .filter(|entry| !entry.is_empty())
+        .filter(|entry| !entry.is_empty() && is_absolute_path_entry(entry, windows))
         .map(PathBuf::from)
         .collect()
+}
+
+/// Whether a `PATH` entry is absolute on the named platform. Judged from the
+/// spelling (not the host's `Path::is_absolute`) so the Windows rules are
+/// testable on a Unix host: `C:\bin`, `C:/bin`, `\\server\share` and
+/// `/bin` count on Windows; only `/bin` on Unix.
+fn is_absolute_path_entry(entry: &str, windows: bool) -> bool {
+    if entry.starts_with('/') {
+        return true;
+    }
+    if !windows {
+        return false;
+    }
+    let bytes = entry.as_bytes();
+    // Drive letter followed by a separator: `C:\` or `C:/`.
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+    {
+        return true;
+    }
+    // UNC path: `\\server\share` or `//server/share`.
+    (entry.starts_with("\\\\") || entry.starts_with("//")) && entry.len() > 2
 }
 
 /// Candidate ffmpeg paths, in lookup order: the program's own folder, the
@@ -375,7 +404,8 @@ mod tests {
         // A Windows machine: Unix prefixes are not consulted; the program's
         // folder and the `;`-separated PATH are. Forward slashes stand for
         // either separator (Windows accepts both; the expectations are
-        // normalised so the test means the same on a Unix host).
+        // normalised so the test means the same on a Unix host). Every entry
+        // here is absolute (`C:/...`).
         let search = split_search_path(
             "C:/ffmpeg/bin;\"C:/Program Files/ffmpeg/bin\";;C:/Windows/System32;",
             true,
@@ -409,6 +439,33 @@ mod tests {
             shown.iter().all(|p| !p.starts_with('/')),
             "no /opt/homebrew or /usr/bin on Windows"
         );
+    }
+
+    #[test]
+    fn relative_path_entries_are_dropped() {
+        // Unix: only entries starting with '/'.
+        assert_eq!(
+            split_search_path("./bin:bin:/opt/ffmpeg/bin:../tools:/usr/local/bin:", false),
+            vec![
+                PathBuf::from("/opt/ffmpeg/bin"),
+                PathBuf::from("/usr/local/bin")
+            ]
+        );
+        // Windows: drive-letter and UNC entries count; '.', 'bin' and a
+        // relative '..\\ffmpeg\\bin' do not.
+        assert_eq!(
+            split_search_path(
+                ".;bin;C:\\ffmpeg\\bin;C:/tools;;\\\\server\\share\\bin;..\\ffmpeg\\bin",
+                true
+            ),
+            vec![
+                PathBuf::from("C:\\ffmpeg\\bin"),
+                PathBuf::from("C:/tools"),
+                PathBuf::from("\\\\server\\share\\bin")
+            ]
+        );
+        // A bare drive ('C:ffmpeg') is relative to that drive's cwd.
+        assert!(split_search_path("C:ffmpeg", true).is_empty());
     }
 
     #[test]
