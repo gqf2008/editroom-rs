@@ -460,20 +460,26 @@ def main() -> int:
             "audio_60s_delta_mib": d60,
             "audio_300s_delta_mib": d300,
         }, sort_keys=True))
-        if "audio-300s-2tracks" in by_name:
-            d2 = by_name["audio-300s-2tracks"]["delta_rss_mib"]
-            per_second_mib = d2 / 300.0
-            emit(f"EXTRAPOLATE_JSON " + json.dumps({
-                "audio_2tracks_300s_delta_mib": d2,
-                "audio_2tracks_300s_vs_1track_ratio": round(d2 / d300, 2) if d300 > 0 else None,
-                "delta_mib_per_second_2tracks": round(per_second_mib, 4),
-                "projected_1h_delta_mib_2tracks": round(per_second_mib * 3600.0, 1),
-                "projected_1h_peak_mib_2tracks": round(
-                    by_name["audio-300s-2tracks"]["baseline_rss_mib"] + per_second_mib * 3600.0, 1),
-                "note": "linear in duration x audible tracks: 48 kHz stereo f32 PCM is "
-                        "0.366 MiB/s per copy (~1.29 GiB for 1 h per copy); "
-                        "render_audio keeps each clip PCM, the mix buffer and the normalised copy in memory",
-            }, sort_keys=True))
+    if "audio-300s-2tracks" in by_name and "audio-1h-2tracks" in by_name:
+        d300 = by_name["audio-300s-2tracks"]["delta_rss_mib"]
+        d1h = by_name["audio-1h-2tracks"]["delta_rss_mib"]
+        d300_1 = by_name.get("audio-300s-1track", {}).get("delta_rss_mib")
+        d1h_1 = by_name.get("audio-1h-1track", {}).get("delta_rss_mib")
+        emit("LONG_JSON " + json.dumps({
+            "audio_300s_2tracks_delta_mib": d300,
+            "audio_1h_2tracks_delta_mib": d1h,
+            "audio_1h_2tracks_peak_mib": by_name["audio-1h-2tracks"]["peak_rss_mib"],
+            "audio_300s_to_1h_2tracks_ratio": round(d1h / d300, 2) if d300 > 0 else None,
+            "audio_300s_1track_delta_mib": d300_1,
+            "audio_1h_1track_delta_mib": d1h_1,
+            "audio_1h_1track_peak_mib": by_name.get("audio-1h-1track", {}).get("peak_rss_mib"),
+            "video_audio_1h_peak_mib": by_name.get("video-audio-1h-multitrack", {}).get("peak_rss_mib"),
+            "video_audio_1h_delta_mib": by_name.get("video-audio-1h-multitrack", {}).get("delta_rss_mib"),
+            "note": "Wave 3 baseline for the same plan: 300 s x 2 tracks delta 666.2 MiB, linear in "
+                    "duration (projected 1 h x 2 tracks ~7994 MiB). Wave 4 streams the mix: the delta "
+                    "is the 32 MiB interim store plus the windowed decoders and chunk buffers, "
+                    "independent of duration (1 h x 2 tracks vs 300 s x 2 tracks).",
+        }, sort_keys=True))
 
     load_end = os.getloadavg()
     emit(f"# load_average_end: {load_end[0]:.2f} {load_end[1]:.2f} {load_end[2]:.2f}")

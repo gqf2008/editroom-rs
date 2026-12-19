@@ -1,0 +1,570 @@
+# editroom-mcp smoke evidence
+# HEAD da50c90 (code commit at run time; injected by scripts/mcp-smoke.sh, MCP_SMOKE_HEAD overrides)
+# reproduce: scripts/mcp-smoke.sh
+# client: Python stdlib (http.client over real sockets, subprocess pipes for stdio)
+# server: editroom-mcp --http new --port 0 --save <work>/autosave.room
+# server stderr (scrubbed):
+#   editroom-mcp: listening on http://127.0.0.1:<port>/mcp
+#   editroom-mcp: refused request with Host "evil.example"
+#   editroom-mcp: refused request with Origin "http://evil.example"
+#   editroom-mcp: refused request with Origin "null"
+#   editroom-mcp: ping -> 200
+#   editroom-mcp: 400 Parse error
+#   editroom-mcp: initialize by mcp-smoke-py -> session <uuid>
+#   editroom-mcp: notifications/initialized -> 202
+#   editroom-mcp: tools/list -> 200
+#   editroom-mcp: ping -> 200
+#   editroom-mcp: tools/call get_project -> ok
+#   editroom-mcp: tools/call list_commands -> ok
+#   editroom-mcp: tools/call import_media -> ok
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call search_media -> ok
+#   editroom-mcp: tools/call search_media -> ok
+#   editroom-mcp: tools/call add_clip -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call get_clip -> ok
+#   editroom-mcp: tools/call split_clip -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call trim_clip -> ok
+#   editroom-mcp: tools/call trim_clip -> ok
+#   editroom-mcp: tools/call add_marker -> ok
+#   editroom-mcp: tools/call get_markers -> ok
+#   editroom-mcp: tools/call set_in_point -> ok
+#   editroom-mcp: tools/call set_out_point -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call set_in_out -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call set_clip_gain -> ok
+#   editroom-mcp: tools/call set_track_mute -> ok
+#   editroom-mcp: tools/call set_track_mute -> ok
+#   editroom-mcp: tools/call set_track_solo -> ok
+#   editroom-mcp: tools/call set_track_solo -> ok
+#   editroom-mcp: tools/call set_playhead -> ok
+#   editroom-mcp: tools/call playback -> ok
+#   editroom-mcp: tools/call set_playhead -> ok
+#   editroom-mcp: tools/call get_playhead -> ok
+#   editroom-mcp: tools/call find_clip -> ok
+#   editroom-mcp: tools/call clip_at_time -> ok
+#   editroom-mcp: tools/call find_empty_space -> ok
+#   editroom-mcp: tools/call add_marker -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call redo -> ok
+#   editroom-mcp: tools/call delete_marker -> ok
+#   editroom-mcp: tools/call save -> ok
+#   editroom-mcp: tools/call save -> error: save path must end in .room or .cutplay (a project file): <media>/clip-a.mp4
+#   editroom-mcp: tools/call save -> error: refusing to overwrite existing file <work>/other.room: choose a new path (only the project
+#   editroom-mcp: tools/call save -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export -> error: export failed to start: unsupported: export target <work>/smoke.mp4 already exists; choose
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call set_grade -> ok
+#   editroom-mcp: tools/call get_grade -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call move_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call move_clips -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call get_clip -> ok
+#   editroom-mcp: tools/call duplicate -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call detach_audio -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call freeze_frame -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_title -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_speed -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_transition -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_transform -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_effects -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_effects -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_speed_ramp -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call reverse_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_track -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_sequence -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_transform -> error: unknown argument `bogus` for tool `set_transform`; allowed arguments: clip_id, focus_x, focus_y, from_focus_x, from_focus_y, remove, reset, scale, x, x_from, x_
+#   editroom-mcp: tools/call set_effects -> error: unknown field `sparkle` in grain; allowed: remove, on, amount, size, roughness, chroma
+#   editroom-mcp: tools/call set_grade -> error: No look called NoSuchLook. list_looks has the built-in ones.
+#   editroom-mcp: tools/call set_grade -> error: No file at /nonexistent/x.cube.
+#   editroom-mcp: tools/call set_transform -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_effects -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_text -> error: duration 0.001s is shorter than the minimum clip length 0.033333s
+#   editroom-mcp: tools/call add_track -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call get_clip -> error: invalid clip id: `not-a-uuid` is not a UUID
+#   editroom-mcp: tools/call get_clip -> error: No clip with id <uuid>; list_clips lists them.
+#   editroom-mcp: tools/call get_clip -> error: clip index 99 is out of range (the project has 4 clips)
+#   editroom-mcp: tools/call trim_clip -> error: give start and/or end (or edge and to)
+#   editroom-mcp: tools/call split_clip -> error: 9s isn't inside the clip (0–1.2)
+#   editroom-mcp: tools/call add_clip -> error: source_start 0s + duration 999s is longer than clip-a (12s available)
+#   editroom-mcp: tools/call import_media -> error: No file at /nonexistent/editroom-mcp-smoke.mp4
+#   editroom-mcp: tools/call no_such_tool -> JSON-RPC error -32602: Unknown tool: no_such_tool
+#   editroom-mcp: tools/call no_such_tool -> JSON-RPC error -32602: Unknown tool: no_such_tool
+#   editroom-mcp: tools/call open_project -> ok
+#   editroom-mcp: tools/call get_project -> ok
+#   editroom-mcp: tools/call list_looks -> ok
+#   editroom-mcp: tools/call analyze_media -> ok
+#   editroom-mcp: tools/call analyze_media -> error: moment_length must be a positive number
+#   editroom-mcp: tools/call analyze_media -> error: No media with id <uuid>; list_media lists them.
+#   editroom-mcp: tools/call get_transcript -> ok
+#   editroom-mcp: tools/call get_transcript -> error: invalid asset id: `not-a-uuid` is not a UUID
+#   editroom-mcp: tools/call look_at_media -> ok
+#   editroom-mcp: tools/call look_at_media -> error: music is sound only; analyze_media finds its beats.
+#   editroom-mcp: tools/call look_at_media -> error: frames must be a whole number from 1 to 12
+#   editroom-mcp: tools/call note_media -> ok
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call note_media -> error: Give notes: what's in it, with times.
+#   editroom-mcp: tools/call get_frame -> ok
+#   editroom-mcp: tools/call get_frame -> error: time must be 0 or more
+#   editroom-mcp: tools/call set_captions -> ok
+#   editroom-mcp: tools/call set_captions -> ok
+#   editroom-mcp: tools/call set_captions -> error: No caption at 0.50s.
+#   editroom-mcp: tools/call set_captions -> ok
+#   editroom-mcp: tools/call set_captions -> error: invalid clip id: `not-a-uuid` is not a UUID
+#   editroom-mcp: tools/call remove_range -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call remove_range -> error: end has to be after start (and start 0 or more).
+#   editroom-mcp: tools/call set_marker -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_marker -> error: No marker <uuid>; get_project lists them.
+#   editroom-mcp: tools/call set_track -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_track -> error: Give label, hidden, muted, solo, locked or gain_db.
+#   editroom-mcp: tools/call move_clip -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call move_clip -> error: A1 is a audio track; the clip is video
+#   editroom-mcp: tools/call set_audio -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call set_audio -> error: fade curve is linear, easeIn (exponential), easeOut (logarithmic) or smooth.
+#   editroom-mcp: tools/call playback -> ok
+#   editroom-mcp: tools/call add_text -> ok
+#   editroom-mcp: tools/call set_title_style -> ok
+#   editroom-mcp: tools/call set_title_style -> error: clip-a isn't a title.
+#   editroom-mcp: tools/call set_title_style -> error: Colors are hex, like #FF4A1C.
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call add_solid -> ok
+#   editroom-mcp: tools/call set_solid_color -> ok
+#   editroom-mcp: tools/call set_solid_color -> error: That clip isn't a solid.
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call search_media -> ok
+#   editroom-mcp: tools/call search_media -> error: Give query (or shows / said).
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call set_in_out -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export -> error: shape is original, vertical, square or portrait.
+#   editroom-mcp: tools/call export -> error: loudness is a LUFS target, -40…-5 (like -14).
+#   editroom-mcp: tools/call export -> error: format is video or audio.
+#   editroom-mcp: tools/call export -> error: There's no in/out range; set_in_out sets one.
+#   editroom-mcp: tools/call export -> error: include_audio: false leaves nothing to write for format audio.
+#   editroom-mcp: tools/call export -> error: export path must end in .wav (an audio wav)
+#   editroom-mcp: tools/call set_in_out -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call clear_in_out -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export_status -> ok
+#   editroom-mcp: tools/call export -> ok
+#   editroom-mcp: tools/call export -> error: include_audio: false leaves nothing to write for format audio.
+#   editroom-mcp: tools/call download_media -> error: download_media is off: turn on mcp.allowDownload in the settings file (the Settings panel) first. Nothing is fetched from the network while it is off.
+#   editroom-mcp: tools/call get_settings -> ok
+#   editroom-mcp: tools/call set_setting -> error: mcp.allowDownload is not a setting this server changes; allowed: mcp.port
+#   editroom-mcp: tools/call set_setting -> ok
+#   editroom-mcp: tools/call get_settings -> ok
+#   editroom-mcp: tools/call download_media -> error: Use an https link to the audio file (plain http is only accepted from this machine's own loopback address).
+#   editroom-mcp: tools/call download_media -> error: The redirect was refused: Use an https link to the audio file (plain http is only accepted from this machine's own loopback address).
+#   editroom-mcp: tools/call download_media -> error: The redirect was refused: That link points at a local, private or link-local address; refusing to download from it.
+#   editroom-mcp: tools/call download_media -> error: That link is a web page, not an audio file. Find the direct link to the file (it usually ends in .mp3 or .wav).
+#   editroom-mcp: tools/call download_media -> error: That file is over 200 MB, too big for a music track.
+#   editroom-mcp: tools/call download_media -> error: That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.
+#   editroom-mcp: tools/call download_media -> error: That file isn't audio Editroom can play. Find the direct link to an .mp3 or .wav.
+#   editroom-mcp: tools/call download_media -> error: <work>/Downloaded Music/Sources.txt is not a plain file; refusing to write the download so
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call download_media -> ok
+#   editroom-mcp: tools/call download_media -> ok
+#   editroom-mcp: tools/call list_media -> ok
+#   editroom-mcp: tools/call get_settings -> ok
+#   editroom-mcp: tools/call download_media -> error: download_media is off: turn on mcp.allowDownload in the settings file (the Settings panel) first. Nothing is fetched from the network while it is off.
+#   editroom-mcp: tools/call set_setting -> error: mcp.bogus is not a setting this server changes; allowed: mcp.port
+#   editroom-mcp: tools/call list_clips -> ok
+#   editroom-mcp: tools/call auto_edit -> ok
+#   editroom-mcp: tools/call undo -> ok
+#   editroom-mcp: tools/call list_clips -> ok
+# stdio stderr (scrubbed):
+#   editroom-mcp: stdio bridge ready (project: new)
+# checks:
+# editroom-mcp external client smoke test (Python 3 stdlib: http.client + stdio pipes)
+# server: editroom-mcp --http new --port 0 --save <work>/autosave.room (bound 127.0.0.1)
+PASS Host evil.example is refused with 403
+PASS Origin http://evil.example is refused with 403
+PASS Origin null is refused with 403
+PASS loopback Origin is allowed (200)
+PASS GET /mcp is 405 with Allow: POST, DELETE
+PASS non-/mcp path is 404
+PASS malformed JSON is 400 with JSON-RPC -32700
+PASS initialize returns 200 JSON with serverInfo editroom
+PASS initialize negotiates protocolVersion 2025-06-18
+PASS initialize returns an Mcp-Session-Id header
+PASS notifications/initialized is 202 with no body
+PASS tools/list returns at least 45 tools
+PASS tools/list includes every required tool
+PASS every tool has an object inputSchema and annotations
+PASS ping returns an empty result
+PASS get_project on the empty project
+PASS empty project: no clips, playhead 0, 1920x1080@30
+PASS list_commands
+PASS list_commands returns the editor command table (>20)
+PASS import_media imports clip-a.mp4 and music.m4a
+PASS import_media reports two new library items, none failed
+PASS imported assets have ids (clip-a, music)
+PASS list_media
+PASS list_media lists two items with kinds video and audio
+PASS search_media by name
+PASS search_media finds clip-a by name
+PASS search_media said query
+PASS search_media('said') returns nothing with a transcript note
+PASS add_clip places clip-a on V1 with duration 3.0
+PASS add_clip makes a linked video+audio pair on V1/A1, 3.0 s
+PASS add_clip places in one undo step (duration applied on placement)
+PASS list_clips after add_clip
+PASS list_clips shows 2 clips
+PASS get_clip by id
+PASS get_clip returns the video clip 0..3 on V1
+PASS split_clip at 1.5
+PASS split_clip cuts video and linked audio into right pieces at 1.5
+PASS list_clips after split
+PASS list_clips shows 4 clips after the split
+PASS trim_clip right video end to 2.5
+PASS trim_clip trims the linked pair to 1.5..2.5
+PASS trim_clip returns undo label Trim
+PASS trim_clip via edge/to on the audio clip
+PASS edge/to trim leaves the audio clip 1.2 s long
+PASS add_marker at 0.5
+PASS add_marker returns the marker and undo label Add Marker
+PASS get_markers
+PASS get_markers lists one marker
+PASS set_in_point 0.1
+PASS set_in_point sets in to 0.1
+PASS set_out_point 1.0
+PASS set_out_point sets out to 1.0
+PASS clear_in_out
+PASS clear_in_out clears both range points
+PASS set_in_out 0.1..1.0
+PASS set_in_out returns the range
+PASS clear_in_out before export
+PASS range cleared again
+PASS set_clip_gain -6 dB
+PASS set_clip_gain stores -6 dB on the audio clip
+PASS set_track_mute A1 on
+PASS set_track_mute mutes A1
+PASS set_track_mute A1 off
+PASS set_track_solo A1 on
+PASS set_track_solo soloes A1
+PASS set_track_solo A1 off
+PASS set_playhead -1 clamps to 0
+PASS negative set_playhead clamps to 0 with clamped flag
+PASS playback seek -2 clamps to 0
+PASS negative playback seek clamps to 0 with clamped flag
+PASS set_playhead 0.5
+PASS set_playhead snaps to the frame grid
+PASS get_playhead
+PASS get_playhead reports 0.5
+PASS find_clip by name
+PASS find_clip matches the four clip-a pieces
+PASS clip_at_time 0.25 on V1
+PASS clip_at_time finds one clip at 0.25
+PASS find_empty_space after 2.5
+PASS find_empty_space finds space at 2.5
+PASS add_marker 2.0 temp
+PASS undo the temp marker
+PASS undo removes the temp marker and reports the label
+PASS redo the temp marker
+PASS redo restores the temp marker
+PASS delete_marker temp
+PASS delete_marker leaves one marker
+PASS save to smoke.room
+PASS save reports the project clean and the file exists
+PASS saved .room is a version 1 document with 4 clips and 1 marker
+PASS save to a non-project extension is refused
+PASS save over another existing .room is refused
+PASS save to the project's own file again
+PASS saving to the project's own file is allowed
+PASS export to smoke.mp4
+PASS export finishes with status done and a file on disk
+PASS exported mp4 has h264 video and aac audio via ffprobe
+PASS exported duration is about the 2.5 s timeline
+PASS export refuses an existing file without overwrite
+PASS export_status
+PASS export_status lists the finished export
+PASS set_grade sets look and exposure
+PASS set_grade changes the clip
+PASS get_grade reads the grade back
+PASS get_grade returns the look and exposure
+PASS undo set_grade
+PASS move_clip moves a clip
+PASS move_clip changes the project
+PASS undo move_clip
+PASS move_clips moves clips
+PASS move_clips changes the project
+PASS undo move_clips
+PASS get right video clip
+PASS duplicate copies a clip
+PASS duplicate reports a change
+PASS undo duplicate
+PASS detach_audio runs
+PASS detach_audio reports a change
+PASS undo detach_audio
+PASS freeze_frame inserts a freeze
+PASS freeze_frame reports a change
+PASS undo freeze_frame
+PASS add_text adds a title
+PASS add_text reports a change
+PASS undo add_text
+PASS add_title adds a title
+PASS add_title reports a change
+PASS undo add_title
+PASS set_speed changes speed
+PASS set_speed reports a change
+PASS undo set_speed
+PASS add_transition sets a dissolve
+PASS add_transition reports a change
+PASS undo add_transition
+PASS set_transform sets scale
+PASS set_transform reports a change
+PASS undo set_transform
+PASS set_effects sets grain
+PASS set_effects reports a change
+PASS undo set_effects
+PASS set_effects sets the equalizer
+PASS set_effects reports a change
+PASS undo set_effects
+PASS set_speed_ramp sets a ramp
+PASS set_speed_ramp reports a change
+PASS undo set_speed_ramp
+PASS reverse_clip reverses
+PASS reverse_clip reports a change
+PASS undo reverse_clip
+PASS add_track adds a video track
+PASS add_track reports a change
+PASS undo add_track
+PASS set_sequence resizes
+PASS set_sequence reports a change
+PASS undo set_sequence
+PASS set_transform rejects unknown arguments
+PASS set_effects rejects unknown effect fields
+PASS set_grade rejects unknown look names
+PASS set_grade rejects a missing .cube file
+PASS set_transform with zoom and pan
+PASS set_transform zoom/pan land on the typed transform
+PASS undo zoom transform
+PASS set_effects reports unsupported renderer effects
+PASS unsupported_effects lists grain
+PASS undo grain
+PASS V1 clips before title
+PASS add_text adds a default title above V1
+PASS default add_text picks a track above V1
+PASS V1 clips after title
+PASS default add_text does not trim V1
+PASS second default title takes another free track
+PASS second default title uses a different track
+PASS undo second title
+PASS undo first title
+PASS add_text rejects a sub-frame duration
+PASS add_track with a label is one undo step
+PASS add_track label applies in the same undo step
+PASS undo labelled track
+PASS add_clip at an arbitrary start
+PASS add_clip places at start 7.0
+PASS undo placed add_clip
+PASS add_clip with source_start
+PASS add_clip honours source_start 0.5
+PASS undo sourced add_clip
+PASS get_clip with a bad UUID is rejected
+PASS get_clip with an unknown id is rejected
+PASS get_clip with an out-of-range index is rejected
+PASS trim_clip without an edge is rejected
+PASS split_clip outside the clip is rejected
+PASS add_clip with a duration longer than the media is rejected
+PASS import_media with a missing path is rejected
+PASS unknown tool returns JSON-RPC -32602
+PASS unknown tool error carries code -32602
+PASS open_project smoke.room
+PASS open_project reloads 4 clips and 1 marker
+PASS get_project after reopen
+PASS reopened project has 4 clips
+PASS list_looks returns the built-in looks
+PASS analyze_media on the music track
+PASS analyze_media reports duration and beat fields
+PASS analyze_media rejects a negative moment_length
+PASS analyze_media rejects an unknown asset
+PASS get_transcript degrades without a whisper CLI
+PASS get_transcript reports unavailable with a note
+PASS get_transcript rejects a bad asset id
+PASS look_at_media returns an image block and a text note
+PASS look_at_media refuses a sound-only item
+PASS look_at_media rejects too many frames
+PASS note_media saves notes
+PASS note_media reports saved
+PASS list_media after note_media
+PASS list_media hands the note back
+PASS note_media rejects empty notes
+PASS get_frame returns a PNG image block and a note
+PASS get_frame rejects a negative time
+PASS set_captions captions a sound clip and sets the style
+PASS set_captions stores the style and clip flags
+PASS set_captions explains missing transcripts
+PASS set_captions without clip_ids restyles the existing track
+PASS set_captions without clip_ids keeps the existing caption targets
+PASS set_captions edit needs a known caption time
+PASS set_captions remove takes captions off
+PASS set_captions remove leaves no caption track
+PASS set_captions rejects unknown clip ids
+PASS remove_range cuts 0.4..0.6 on V1
+PASS remove_range reports the removed span
+PASS undo remove_range
+PASS list_clips after undo remove_range
+PASS undo remove_range restores 4 clips
+PASS remove_range rejects end before start
+PASS set_marker renames and recolours an existing marker
+PASS set_marker updates the existing marker
+PASS undo set_marker change
+PASS set_marker rejects an unknown marker id
+PASS set_track sets label and gain_db
+PASS set_track stores label and gain in one step
+PASS undo set_track
+PASS set_track with no attribute is rejected
+PASS move_clip moves a video clip to V2
+PASS move_clip lands the clip on V2
+PASS undo cross-track move
+PASS move_clip refuses a track of the other kind
+PASS set_audio sets gain, fades and curves
+PASS set_audio stores gain, fades and curves
+PASS undo set_audio
+PASS set_audio rejects an unknown fade curve
+PASS playback seek reports audio output info
+PASS playback returns audio_output state
+PASS add_text for set_title_style
+PASS set_title_style styles a title
+PASS set_title_style updates the text and style
+PASS set_title_style refuses a non-title clip
+PASS set_title_style rejects a non-hex colour
+PASS undo set_title_style
+PASS undo add_text style source
+PASS add_solid adds a colour card
+PASS add_solid creates a solid clip with its colour
+PASS set_solid_color changes a solid
+PASS set_solid_color stores the new colour
+PASS set_solid_color refuses a non-solid clip
+PASS undo set_solid_color
+PASS undo add_solid
+PASS search_media shows falls back to names
+PASS search_media shows finds clip-a and reports degradation
+PASS search_media needs a query
+PASS export format audio writes a WAV with loudness
+PASS WAV export finishes with a pcm_f32le audio stream
+PASS WAV export flags video-only settings and reports the audio mix
+PASS WAV export reports a measured loudness near -16 LUFS
+PASS export name saves beside the project
+PASS named audio export cleans separators and stays in the project folder
+PASS set_in_out for range export
+PASS export shape vertical height 180 range_only
+PASS vertical range export is 180x320 h264 with no audio and ~0.4s
+PASS clear_in_out after range export
+PASS export codec hevc writes an hevc mp4
+PASS export quality is applied and echoed (not in not_applied)
+PASS export rejects an unknown shape
+PASS export rejects an out-of-range loudness
+PASS export rejects an unknown format
+PASS export range_only needs an in/out range
+PASS export format audio needs include_audio
+PASS export audio path must end in .wav
+PASS set_in_out for background export
+PASS export wait false returns started
+PASS wait: false returns started
+PASS background export finishes and export_status reports done
+PASS clear_in_out after background export
+PASS audio export wait:false returns started
+PASS background audio export finishes and export_status reports done
+PASS audio export wait:true returns done with audio_mix facts
+PASS format audio still needs include_audio
+PASS download_media is refused while mcp.allowDownload is off
+PASS get_settings before enabling download
+PASS get_settings reports mcp.allowDownload off and read-only
+PASS set_setting refuses mcp.allowDownload (MCP cannot open its own gate)
+PASS set_setting still writes mcp.port
+PASS set_setting accepts mcp.port
+PASS get_settings after the settings file enables download
+PASS get_settings hot-reloads allowDownload true from the settings file
+PASS download_media refuses plain http to a remote host
+PASS download_media refuses a redirect to remote plain http
+PASS download_media refuses a redirect to a private https address
+PASS download_media refuses a web page
+PASS download_media refuses an oversized body
+PASS download_media refuses audio shorter than one second
+PASS download_media refuses a file that is not playable audio
+PASS download_media refuses a symlinked Sources.txt and rolls back
+PASS list_media after the rolled-back download
+PASS rolled-back download is not in the library
+PASS download_media fetches loopback audio with the gate on
+PASS download_media saves audio and adds it to the library
+PASS Sources.txt records the source page and licence
+PASS download_media fetches loopback IPv6 audio
+PASS IPv6 [::1] loopback URL is accepted and downloaded
+PASS list_media after download_media
+PASS list_media includes the downloaded track
+PASS get_settings after disabling download in the file
+PASS get_settings hot-reloads allowDownload false from the settings file
+PASS download_media is refused again after turning the switch off
+PASS set_setting refuses an unknown key
+# download test files live under <work>/Downloaded Music and are removed with the work folder
+PASS list_clips before auto_edit
+PASS auto_edit builds a cut from the library
+PASS auto_edit makes a non-empty cut in one undo step
+PASS undo auto_edit
+PASS list_clips after undoing auto_edit
+PASS undo auto_edit restores the timeline
+PASS http server stdout stays empty (protocol/log separation)
+PASS stdio initialize returns serverInfo editroom
+PASS stdio tools/list returns the same tool set (>=45)
+PASS stdio get_project succeeds on an empty project
+PASS stdio import_media adds clip-a.mp4
+PASS stdio add_clip adds the linked pair (1.0 s)
+PASS stdio split_clip at 0.5 returns two right pieces
+PASS stdio add_marker changes the project and auto-saves
+PASS stdio save writes stdio-saved.room
+PASS stdio export finishes and writes stdio-out.mp4
+PASS stdio project has 4 clips and 1 marker
+PASS stdio bridge exits 0 on EOF
+PASS stdio stderr carries the startup log, stdout stayed protocol-only
+MCP SMOKE OK: 340 checks passed

@@ -14,19 +14,27 @@
 //! 1. `editroom_render::render_spec_from_project` builds the render spec from
 //!    the document snapshot (typed `grade`/`text`/`transform`/`transition_in`/
 //!    `freeze`/`ramp`/`reversed` fields, hidden video tracks skipped).
-//! 2. `editroom_export::audio_render_plan` + `render_audio` decode the audible
-//!    audio clips, mix, measure EBU R128 and normalise to the loudness target
-//!    / true-peak ceiling; the 48 kHz stereo float WAV is written beside the
-//!    output (removed on every exit path).
-//! 3. `editroom_render::export_composed` composes each frame, reframes it to
-//!    the output shape and pipes BGRA frames + the WAV into ffmpeg (H.264:
-//!    `h264_videotoolbox` → `libopenh264`, never x264/x265; WebM: VP9/VP8 +
-//!    Opus/Vorbis). The output is written to a temp file and renamed atomically.
+//! 2. `editroom_export::audio_render_plan` + `render_audio_wav` decode the
+//!    audible audio clips, mix, measure EBU R128 and normalise to the loudness
+//!    target / true-peak ceiling as a stream (bounded memory, issue 9); the
+//!    48 kHz stereo float WAV is written beside the output (removed on every
+//!    exit path).
+//! 3. `editroom_render::export_composed_with` composes each frame, reframes it
+//!    to the output shape and pipes BGRA frames + the WAV into ffmpeg with the
+//!    export sheet's codec and quality (`RateControl`; H.264:
+//!    `h264_videotoolbox` → `libopenh264`; HEVC: `hevc_videotoolbox` only; WebM:
+//!    VP9/VP8 + Opus/Vorbis; never x264/x265). The output is written to a temp
+//!    file and renamed atomically.
+//!
+//! [`Editor::start_wav_export`] is the audio-only sibling (the MCP `export`
+//! tool's `format: "audio"`): same job handle, same cancellation and atomic
+//! rename, writing the DSP mix straight into a WAV.
 //!
 //! Codec choice follows the repository rule: no GPL encoder enters the
-//! product path. `editroom-render::export_composed` checks the encoder list
-//! itself and fails with `export: ... has none of ...` when the machine's
-//! ffmpeg lacks an allowed encoder.
+//! product path. `editroom-render::export_composed_with` checks the encoder
+//! list itself and fails with `export: ... has none of ...` when the machine's
+//! ffmpeg lacks an allowed encoder (HEVC without `hevc_videotoolbox` reports
+//! "HEVC export is not available" and why).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

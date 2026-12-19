@@ -1,0 +1,13 @@
+# editroom-mcp export quality tiers and HEVC evidence (Wave 4 X)
+# machine: macOS-27.2.1-arm64-arm-64bit-Mach-O / 10 cpus / arm64
+# load_average: 15.73 12.52 10.83
+# fixture: clip-a.mp4 (424162 bytes)
+QUALITY_JSON {"audio_bitrate_kbps": 264, "codec": "h264", "duration": 6.0, "encoder": "reencode:h264_videotoolbox", "format_bitrate_kbps": 483, "height": 720, "label": "h264-high", "not_applied": [], "pix_fmt": "yuv420p", "png": "quality-h264-high.png", "psnr_vs_source": 19.936157, "sample_entry": "avc1", "settings_codec": "h264", "settings_quality": "high", "size_bytes": 362356, "ssim_vs_source": 0.972236, "video_bitrate_kbps": 209, "width": 1280}
+QUALITY_JSON {"audio_bitrate_kbps": 161, "codec": "h264", "duration": 6.0, "encoder": "reencode:h264_videotoolbox", "format_bitrate_kbps": 328, "height": 720, "label": "h264-web", "not_applied": [], "pix_fmt": "yuv420p", "png": "quality-h264-web.png", "psnr_vs_source": 19.934379, "sample_entry": "avc1", "settings_codec": "h264", "settings_quality": "web", "size_bytes": 246067, "ssim_vs_source": 0.969176, "video_bitrate_kbps": 158, "width": 1280}
+QUALITY_JSON {"audio_bitrate_kbps": 264, "codec": "hevc", "duration": 6.0, "encoder": "reencode:hevc_videotoolbox", "format_bitrate_kbps": 435, "height": 720, "label": "hevc-high", "not_applied": [], "pix_fmt": "yuv420p", "png": "quality-hevc-high.png", "psnr_vs_source": 19.937566, "sample_entry": "hvc1", "settings_codec": "hevc", "settings_quality": "high", "size_bytes": 326410, "ssim_vs_source": 0.971674, "video_bitrate_kbps": 161, "width": 1280}
+QUALITY_JSON {"audio_bitrate_kbps": 161, "codec": "hevc", "duration": 6.0, "encoder": "reencode:hevc_videotoolbox", "format_bitrate_kbps": 310, "height": 720, "label": "hevc-web", "not_applied": [], "pix_fmt": "yuv420p", "png": "quality-hevc-web.png", "psnr_vs_source": 19.936233, "sample_entry": "hvc1", "settings_codec": "hevc", "settings_quality": "web", "size_bytes": 232660, "ssim_vs_source": 0.967981, "video_bitrate_kbps": 140, "width": 1280}
+PAIR_JSON {"a": "h264-high", "b": "hevc-high", "frame_mae_gray_8bit": {"0.0": 0.162, "2.0": 0.17, "4.0": 0.164}, "psnr": 50.115656, "ssim": 0.997654}
+PAIR_JSON {"a": "h264-web", "b": "hevc-web", "frame_mae_gray_8bit": {"0.0": 0.782, "2.0": 0.701, "4.0": 0.679}, "psnr": 44.192936, "ssim": 0.992434}
+PAIR_JSON {"a": "h264-high", "b": "h264-web", "frame_mae_gray_8bit": {"0.0": 0.695, "2.0": 0.605, "4.0": 0.581}, "psnr": 45.038147, "ssim": 0.995061}
+PAIR_JSON {"a": "hevc-high", "b": "hevc-web", "frame_mae_gray_8bit": {"0.0": 0.305, "2.0": 0.315, "4.0": 0.309}, "psnr": 46.996182, "ssim": 0.994527}
+PAIR_JSON {"a": "h264-high", "b": "hevc-web", "frame_mae_gray_8bit": {"0.0": 0.322, "2.0": 0.342, "4.0": 0.329}, "psnr": 45.936833, "ssim": 0.993825}

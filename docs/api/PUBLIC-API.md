@@ -636,7 +636,10 @@ pub(super) fn stop_scrub(backend: &mut EditorBackend)
  pub fn clamped(self) -> Equalizer
  pub fn differs(&self, other: &MeterReading) -> bool
  pub fn equalizer(self) -> Equalizer
+ pub fn finish(&mut self) -> Vec<f32>
+ pub fn finish(mut self) -> Option<LoudnessResult>
  pub fn flush(&mut self) -> Vec<f32>
+ pub fn frames(&self) -> u64
  pub fn frames(&self) -> usize
  pub fn from_key(key: &str) -> Option<FadeCurve>
  pub fn high_pass(hz: f64, q: f64, rate: f64) -> Biquad
@@ -648,13 +651,17 @@ pub(super) fn stop_scrub(backend: &mut EditorBackend)
  pub fn low_pass(hz: f64, q: f64, rate: f64) -> Biquad
  pub fn magnitude_db(&self, hz: f64) -> f64
  pub fn mix(&self, voice: f64, polish: f64, background: f64) -> Vec<f32>
+ pub fn new(
  pub fn new() -> MeterState
  pub fn new() -> TruePeakDetector
  pub fn new(bass: f64, mid: f64, treble: f64, cut_rumble: bool) -> Equalizer
+ pub fn new(ceiling_db: f64) -> AlignedLimiter
  pub fn new(ceiling_db: f64) -> PeakLimiter
+ pub fn new(channels: u16, rate: u32) -> Option<LoudnessMeter>
  pub fn new(channels: usize, rate: f64) -> EqualizerFilter
  pub fn new(samples: Vec<f32>) -> ScrubBuffer
  pub fn new(start: f64, duration: f64, pcm: Vec<f32>) -> MixClip
+ pub fn next_chunk(&mut self, frames: usize) -> Vec<f32>
  pub fn passes(&self) -> bool
  pub fn peak(&self, time: f64, seconds: f64) -> f32
  pub fn period(&self) -> f64
@@ -664,15 +671,20 @@ pub(super) fn stop_scrub(backend: &mut EditorBackend)
  pub fn process(&mut self, buffer: &[f32], frames: usize) -> Vec<f32>
  pub fn process(&mut self, samples: &mut [f32], frames: usize)
  pub fn process(&mut self, samples: &mut [f32])
+ pub fn produced(&self) -> usize
  pub fn push(&mut self, l: f32, r: f32) -> f32
+ pub fn push(&mut self, samples: &[f32])
+ pub fn push(&mut self, samples: &[f32]) -> Vec<f32>
  pub fn rate(&self) -> f64
  pub fn reset(&mut self)
  pub fn response(&self, hz: f64, rate: f64) -> (f64, f64)
  pub fn set(&mut self, eq: Option<Equalizer>)
  pub fn shelf(high: bool, hz: f64, db: f64, q: f64, rate: f64) -> Biquad
+ pub fn source_mut(&mut self) -> &mut S
  pub fn step(&self, x: f64, z1: &mut f64, z2: &mut f64) -> f64
  pub fn stop(&mut self)
  pub fn title(self) -> &'static str
+ pub fn total_frames(&self) -> usize
  pub fn voice_isolation_mix(&self, amount: f64) -> Vec<f32>
 pub const CEILING_LOSSY_DBTP: f64
 pub const CEILING_WAV_DBTP: f64
@@ -682,6 +694,7 @@ pub const DEFAULT_TARGET_LUFS: f64
 pub const DUCK_ACTIVITY_STEP_SECS: f64
 pub const DUCK_ACTIVITY_THRESHOLD: f32
 pub const DUCK_ATTACK_SECS: f64
+pub const DUCK_LOOKAHEAD_FRAMES: usize
 pub const DUCK_MERGE_GAP_SECS: f64
 pub const DUCK_RELEASE_SECS: f64
 pub const FLOOR_DB: f64
@@ -714,6 +727,7 @@ pub fn mix_frames(timeline: &MixTimeline, frames: usize) -> Vec<f32>
 pub fn mix_voice_isolation(samples: &[f32], amount: f64) -> Vec<f32>
 pub fn mix(timeline: &MixTimeline, total_seconds: f64) -> Vec<f32>
 pub fn nearest_beat(beats: &[f64], time: f64) -> Option<f64>
+pub fn normalize_plan_with(
 pub fn normalize_plan(
 pub fn rms_db(samples: &[f32]) -> f64
 pub fn sample_peak_db(samples: &[f32]) -> f64
@@ -730,12 +744,14 @@ pub mod loudness;
 pub mod meter;
 pub mod mixer;
 pub mod scrub;
+pub struct AlignedLimiter
 pub struct BeatCut
 pub struct Biquad
 pub struct EnhanceStems
 pub struct EqBand
 pub struct Equalizer
 pub struct EqualizerFilter
+pub struct LoudnessMeter
 pub struct LoudnessResult
 pub struct MeterReading
 pub struct MeterState
@@ -747,7 +763,11 @@ pub struct NormalizePlan
 pub struct PeakLimiter
 pub struct ScrubBuffer
 pub struct ScrubPlayer
+pub struct StreamClip
+pub struct StreamMixer<'a, S: ClipPcmSource + ?Sized>
+pub struct StreamTrack
 pub struct TruePeakDetector
+pub trait ClipPcmSource
 pub type Loudness
 pub use beat::
 pub use crate::CHANNELS as MIX_CHANNELS;
@@ -912,6 +932,7 @@ pub use mixer::
  pub fn start_composed_export(
  pub fn start_export_with(
  pub fn start_export(&mut self, output: PathBuf) -> Result<ExportJob, EditorError>
+ pub fn start_wav_export(
  pub fn stats(&self) -> PlayerStats
  pub fn sticky_trim(
  pub fn stop(&self)
@@ -1102,13 +1123,16 @@ pub(crate) struct Visuals
 
  pub fn canvas_and_offset(
  pub fn ceiling_db(&self) -> f64
+ pub fn create(
  pub fn crops(&self, project_width: u32, project_height: u32) -> bool
  pub fn extension(self) -> &'static str
+ pub fn finish(self) -> std::io::Result<()>
  pub fn from_path(path: &Path) -> Option<Container>
  pub fn label(&self) -> String
  pub fn render_size(&self, project_width: u32, project_height: u32) -> (u32, u32)
  pub fn tallness(&self) -> Option<f64>
 pub const AUDIO_INPUT_PLACEHOLDER: &str
+pub const AUDIO_MIX_ENCODER: &str
 pub const DEFAULT_TRUE_PEAK_DBTP: f64
 pub enum Container
 pub enum ExportError
@@ -1123,7 +1147,10 @@ pub fn locate_ffmpeg() -> Option<PathBuf>
 pub fn paths_same(a: &Path, b: &Path) -> bool
 pub fn plan_with(project: &Project, ffmpeg: &Path, options: &ExportOptions) -> Result<ExportPlan>
 pub fn plan(project: &Project, ffmpeg: &Path) -> Result<ExportPlan>
+pub fn render_audio_to(
+pub fn render_audio_wav(
 pub fn render_audio(
+pub fn render_frames(plan: &AudioRenderPlan) -> usize
 pub fn write_wav_f32(
 pub struct AudioClipPlan
 pub struct AudioRenderPlan
@@ -1136,6 +1163,8 @@ pub struct ExportReport
 pub struct MediaSummary
 pub struct Reframe
 pub struct StreamSummary
+pub struct WavFileWriter
+pub trait AudioSink
 pub type Result<T>
 pub use audio::
 pub use error::
@@ -2034,6 +2063,7 @@ pub(crate) fn new_clip(
  pub fn memory_bytes(&self) -> usize
  pub fn mirrored(&self, length: f64) -> SpeedRamp
  pub fn needs_layer_image(&self) -> bool
+ pub fn new(codec: ExportCodec, quality: ExportQuality) -> RateControl
  pub fn new(ffmpeg: Option<PathBuf>) -> MediaProvider
  pub fn new(mut spec: RenderSpec) -> Result<Compositor>
  pub fn new(text: impl Into<String>) -> TextSpec
@@ -2117,6 +2147,7 @@ pub fn container_extension(container: Container) -> &'static str
 pub fn cover_canvas(
 pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<DecodedAlphaFrame>
 pub fn decode_single_frame(
+pub fn export_composed_with(
 pub fn export_composed(
 pub fn fade_frame(frame: &Frame, amount: f32, color: Rgba) -> Frame
 pub fn fade_from_black(frame: &Frame, amount: f32) -> Frame
@@ -2152,7 +2183,6 @@ pub fn render_spec_from_project(project: &Project) -> Result<RenderSpec>
 pub fn scale_to_fit(src: &Frame, width: u32, height: u32, fit: FitMode) -> Frame
 pub fn select_audio_encoder(
 pub fn select_encoder_for(
-pub fn select_encoder(ffmpeg: &Path, preferred: Option<&str>) -> Result<(String, Vec<String>)>
 pub fn supported_effects() -> &'static [&'static str]
 pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Result<Frame>
 pub fn validate_render_spec(spec: &RenderSpec) -> Result<()>
@@ -2191,6 +2221,7 @@ pub struct MediaProvider
 pub struct NoFrames;
 pub struct PictureRect
 pub struct Placement
+pub struct RateControl
 pub struct ReframeOutput
 pub struct ReframeSpec
 pub struct RenderLayer

@@ -173,10 +173,15 @@ pub(crate) fn parse_voice_isolation(value: &Value) -> Option<f64> {
     Some(amount.clamp(0.0, 100.0))
 }
 
-/// Decoded frames a windowed clip decoder keeps from one decode (30 s at
+/// Decoded frames a windowed clip decoder keeps from one decode (10 s at
 /// 48 kHz): the memory a long PCM clip costs is one window, whatever the
-/// clip's length.
-const DECODE_WINDOW_FRAMES: usize = 30 * 48_000;
+/// clip's length. 10 s keeps both the live window and the decoder's
+/// transient buffers small enough that macOS malloc recycles them instead of
+/// letting freed large blocks sit in the footprint: for a 1 h x 2 track
+/// export the server's peak RSS delta was ~340 MiB with 30 s windows,
+/// ~60 MiB with 10 s (measured, docs/evidence/p2/wave4-export/REPORT.md
+/// §3), ~27 MiB with 5 s for 15 % more time.
+const DECODE_WINDOW_FRAMES: usize = 10 * 48_000;
 /// Lead-in / lead-out decoded around a window so the decoder, resampler and
 /// sample trimming settle before the window proper: with them a windowed
 /// decode of an uncompressed PCM source is bit-identical to decoding the
@@ -184,6 +189,8 @@ const DECODE_WINDOW_FRAMES: usize = 30 * 48_000;
 /// history, but their mid-stream seeks are not sample-exact; they are
 /// decoded whole — see [`ClipDecoders::new`].)
 const WINDOW_ROLL_FRAMES: usize = 2_400;
+
+/// The decoding window is 10 s; the lead-in/out is 50 ms on either side.
 /// Windowed decoders keep their current window cached; the least recently
 /// used windows are dropped once the cache holds more than this.
 const MAX_CACHED_PCM_BYTES: usize = 48 * 1024 * 1024;
