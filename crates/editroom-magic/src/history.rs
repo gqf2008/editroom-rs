@@ -6,11 +6,15 @@
 //! Its path is configurable:
 //!
 //! 1. `$EDITROOM_MAGIC_HISTORY` when set;
-//! 2. `$XDG_STATE_HOME/editroom/magic-history.json` when `$XDG_STATE_HOME` is set;
+//! 2. on Windows: `%LOCALAPPDATA%\editroom\magic-history.json` when
+//!    `%LOCALAPPDATA%` is set; elsewhere `$XDG_STATE_HOME/editroom/magic-history.json`
+//!    when `$XDG_STATE_HOME` is set;
 //! 3. `~/Library/Application Support/editroom/magic-history.json` on macOS,
-//!    `~/.local/state/editroom/magic-history.json` elsewhere;
+//!    `~/.local/state/editroom/magic-history.json` elsewhere (with the home
+//!    directory from [`home_dir`]: `$HOME` on Unix, `%USERPROFILE%` on Windows);
 //! 4. `./editroom-magic-history.json` when no home directory is known.
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -38,6 +42,82 @@ pub struct MagicHistory {
     pub entries: Vec<MagicHistoryEntry>,
 }
 
+/// The application's folder inside the platform's state folder.
+const STATE_APP_DIR: &str = "editroom";
+/// The history file's name.
+const STATE_FILE_NAME: &str = "magic-history.json";
+
+/// The user's home directory: `$HOME` on Unix and macOS; on Windows
+/// `%USERPROFILE%` (where `HOME` is usually unset) falling back to `$HOME`.
+/// Empty values count as unset.
+///
+/// Shared by the tilde expansion of `editroom-mcp` and the app's default
+/// export folder. `editroom-settings`' `path.rs` resolves the same home for
+/// the settings file but keeps it private; exposing one home lookup from a
+/// common crate is the follow-up once a route owns that file.
+pub fn home_dir() -> Option<PathBuf> {
+    pick_home(
+        std::env::var_os("HOME"),
+        std::env::var_os("USERPROFILE"),
+        cfg!(windows),
+    )
+}
+
+fn non_empty(value: Option<OsString>) -> Option<OsString> {
+    value.filter(|value| !value.is_empty())
+}
+
+/// Pure core of [`home_dir`]: on Windows `%USERPROFILE%` wins, elsewhere
+/// only `$HOME` counts.
+fn pick_home(
+    home: Option<OsString>,
+    userprofile: Option<OsString>,
+    windows: bool,
+) -> Option<PathBuf> {
+    if windows {
+        non_empty(userprofile)
+            .or_else(|| non_empty(home))
+            .map(PathBuf::from)
+    } else {
+        non_empty(home).map(PathBuf::from)
+    }
+}
+
+/// Pure core of [`MagicHistory::default_path`] after the override: the
+/// platform's state folder for the history file.
+fn default_path_from(
+    xdg_state_home: Option<OsString>,
+    local_app_data: Option<OsString>,
+    home: Option<PathBuf>,
+    windows: bool,
+    macos: bool,
+) -> PathBuf {
+    if windows {
+        if let Some(dir) = non_empty(local_app_data) {
+            return PathBuf::from(dir).join(STATE_APP_DIR).join(STATE_FILE_NAME);
+        }
+    } else if let Some(state) = non_empty(xdg_state_home) {
+        return PathBuf::from(state)
+            .join(STATE_APP_DIR)
+            .join(STATE_FILE_NAME);
+    }
+    if let Some(home) = home {
+        if macos && !windows {
+            return home
+                .join("Library")
+                .join("Application Support")
+                .join(STATE_APP_DIR)
+                .join(STATE_FILE_NAME);
+        }
+        return home
+            .join(".local")
+            .join("state")
+            .join(STATE_APP_DIR)
+            .join(STATE_FILE_NAME);
+    }
+    PathBuf::from("editroom-magic-history.json")
+}
+
 impl MagicHistory {
     /// An empty history.
     pub fn new() -> MagicHistory {
@@ -46,31 +126,16 @@ impl MagicHistory {
 
     /// The default history file for this user/environment.
     pub fn default_path() -> PathBuf {
-        if let Some(path) = std::env::var_os("EDITROOM_MAGIC_HISTORY") {
+        if let Some(path) = non_empty(std::env::var_os("EDITROOM_MAGIC_HISTORY")) {
             return PathBuf::from(path);
         }
-        if let Some(state) = std::env::var_os("XDG_STATE_HOME") {
-            return PathBuf::from(state)
-                .join("editroom")
-                .join("magic-history.json");
-        }
-        if let Some(home) = std::env::var_os("HOME") {
-            let home = PathBuf::from(home);
-            #[cfg(target_os = "macos")]
-            let path = home
-                .join("Library")
-                .join("Application Support")
-                .join("editroom")
-                .join("magic-history.json");
-            #[cfg(not(target_os = "macos"))]
-            let path = home
-                .join(".local")
-                .join("state")
-                .join("editroom")
-                .join("magic-history.json");
-            return path;
-        }
-        PathBuf::from("editroom-magic-history.json")
+        default_path_from(
+            std::env::var_os("XDG_STATE_HOME"),
+            std::env::var_os("LOCALAPPDATA"),
+            home_dir(),
+            cfg!(windows),
+            cfg!(target_os = "macos"),
+        )
     }
 
     /// Reads the history from `path`. A missing file is an empty history;
@@ -222,5 +287,96 @@ mod tests {
         // shape of the answer for the current environment.
         let path = MagicHistory::default_path();
         assert!(path.file_name().is_some());
+    }
+
+    fn text(path: &Path) -> String {
+        path.to_string_lossy().replace('\\', "/")
+    }
+
+    #[test]
+    fn the_state_folder_follows_the_platform() {
+        let os = |s: &str| Some(OsString::from(s));
+        let home = || Some(PathBuf::from("HOME"));
+        // Windows: %LOCALAPPDATA% first, then the home folder.
+        assert_eq!(
+            text(&default_path_from(None, os("APP"), home(), true, false)),
+            "APP/editroom/magic-history.json"
+        );
+        assert_eq!(
+            text(&default_path_from(None, None, home(), true, false)),
+            "HOME/.local/state/editroom/magic-history.json"
+        );
+        // Windows ignores XDG_STATE_HOME (an XDG variable has no meaning there).
+        assert_eq!(
+            text(&default_path_from(
+                os("XDG"),
+                os("APP"),
+                home(),
+                true,
+                false
+            )),
+            "APP/editroom/magic-history.json"
+        );
+        // Unix: XDG_STATE_HOME first, then ~/.local/state.
+        assert_eq!(
+            text(&default_path_from(os("XDG"), None, home(), false, false)),
+            "XDG/editroom/magic-history.json"
+        );
+        assert_eq!(
+            text(&default_path_from(None, None, home(), false, false)),
+            "HOME/.local/state/editroom/magic-history.json"
+        );
+        // macOS uses Application Support for the ~/ fallback.
+        assert_eq!(
+            text(&default_path_from(None, None, home(), false, true)),
+            "HOME/Library/Application Support/editroom/magic-history.json"
+        );
+        assert_eq!(
+            text(&default_path_from(os("XDG"), None, home(), false, true)),
+            "XDG/editroom/magic-history.json"
+        );
+        // No home folder: the working directory, as before.
+        assert_eq!(
+            text(&default_path_from(None, None, None, false, false)),
+            "editroom-magic-history.json"
+        );
+        assert_eq!(
+            text(&default_path_from(os(""), os(""), home(), false, false)),
+            "HOME/.local/state/editroom/magic-history.json",
+            "an empty XDG_STATE_HOME counts as unset"
+        );
+        assert_eq!(
+            text(&default_path_from(None, os(""), None, false, false)),
+            "editroom-magic-history.json"
+        );
+    }
+
+    #[test]
+    fn the_home_directory_is_userprofile_on_windows_and_home_elsewhere() {
+        let os = |s: &str| Some(OsString::from(s));
+        assert_eq!(
+            pick_home(os("/home/u"), None, false),
+            Some(PathBuf::from("/home/u"))
+        );
+        assert_eq!(
+            pick_home(os("/home/u"), os("C:/Users/u"), false),
+            Some(PathBuf::from("/home/u")),
+            "USERPROFILE does not move the home on Unix"
+        );
+        assert_eq!(
+            pick_home(None, os("C:/Users/u"), true),
+            Some(PathBuf::from("C:/Users/u"))
+        );
+        assert_eq!(
+            pick_home(os("/msys/home/u"), os("C:/Users/u"), true),
+            Some(PathBuf::from("C:/Users/u")),
+            "on Windows USERPROFILE wins over a leftover HOME"
+        );
+        assert_eq!(
+            pick_home(os("/msys/home/u"), None, true),
+            Some(PathBuf::from("/msys/home/u"))
+        );
+        assert_eq!(pick_home(os(""), os(""), true), None);
+        assert_eq!(pick_home(None, None, false), None);
     }
 }

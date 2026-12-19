@@ -4,7 +4,9 @@
 //! Binary lookup follows the original `FFmpeg.binary`
 //! (`Editroom/Engine/MediaStore.swift:805–812`): the app's own bundled copy
 //! first (here: next to this program's executable), then the Homebrew and
-//! system locations.
+//! system locations, and finally the `PATH` entries (on Windows the
+//! executable is `ffmpeg.exe` / `ffprobe.exe` and `PATH` is where an install
+//! lives).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -66,27 +68,108 @@ pub(crate) fn is_executable(path: &Path) -> bool {
 }
 
 /// Finds an `ffmpeg` to run, in the original's order: next to this program
-/// (standing in for the original's bundled copy), then `/opt/homebrew/bin`,
-/// `/usr/local/bin` and `/usr/bin` (`MediaStore.swift:805–812`).
+/// (standing in for the original's bundled copy), then the platform's
+/// well-known locations (`/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`;
+/// `MediaStore.swift:805–812`), then the `PATH` entries.
+///
+/// On Windows the executable is `ffmpeg.exe` (a bare `ffmpeg` is accepted
+/// too), there are no Homebrew/system directories, and `PATH` (separated by
+/// `;`) is the place a machine install shows up — `C:\ffmpeg\bin` and the
+/// like; `scripts/package-windows.ps1` copies `ffmpeg.exe` next to
+/// `Editroom.exe`, which the first candidate picks up.
 pub fn locate_ffmpeg() -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        candidates.push(dir.join("ffmpeg"));
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let path_var = std::env::var_os("PATH");
+    let search_path = split_search_path(
+        &path_var.unwrap_or_default().to_string_lossy(),
+        cfg!(windows),
+    );
+    let known = known_install_dirs(cfg!(windows));
+    ffmpeg_candidates(exe_dir.as_deref(), cfg!(windows), &known, &search_path)
+        .into_iter()
+        .find(|p| is_executable(p))
+}
+
+/// The names an ffmpeg executable has on this platform, most specific first.
+fn ffmpeg_names(windows: bool) -> &'static [&'static str] {
+    if windows {
+        &["ffmpeg.exe", "ffmpeg"]
+    } else {
+        &["ffmpeg"]
     }
-    candidates.push(PathBuf::from("/opt/homebrew/bin/ffmpeg"));
-    candidates.push(PathBuf::from("/usr/local/bin/ffmpeg"));
-    candidates.push(PathBuf::from("/usr/bin/ffmpeg"));
-    candidates.into_iter().find(|p| is_executable(p))
+}
+
+/// The well-known directories the original checks (`MediaStore.swift:805–812`).
+/// Windows has no such convention: an install there is on `PATH`, or bundled
+/// next to the program.
+fn known_install_dirs(windows: bool) -> Vec<PathBuf> {
+    if windows {
+        Vec::new()
+    } else {
+        vec![
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/usr/bin"),
+        ]
+    }
+}
+
+/// Splits a `PATH` value on the platform's separator (`;` on Windows, `:` on
+/// Unix), dropping empty entries and the quotes Windows allows around an
+/// entry (`"C:\Program Files\ffmpeg\bin"`).
+fn split_search_path(raw: &str, windows: bool) -> Vec<PathBuf> {
+    let separator = if windows { ';' } else { ':' };
+    raw.split(separator)
+        .map(|entry| entry.trim().trim_matches('"'))
+        .filter(|entry| !entry.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Candidate ffmpeg paths, in lookup order: the program's own folder, the
+/// well-known directories, then the `PATH` entries. Pure so the Windows
+/// naming and `PATH` split are testable on any host.
+fn ffmpeg_candidates(
+    exe_dir: Option<&Path>,
+    windows: bool,
+    known_dirs: &[PathBuf],
+    search_path: &[PathBuf],
+) -> Vec<PathBuf> {
+    let names = ffmpeg_names(windows);
+    let mut out = Vec::new();
+    if let Some(dir) = exe_dir {
+        out.extend(names.iter().map(|name| dir.join(name)));
+    }
+    for dir in known_dirs.iter().chain(search_path.iter()) {
+        out.extend(names.iter().map(|name| dir.join(name)));
+    }
+    out
+}
+
+/// The `ffprobe` that ships with `ffmpeg`: same folder and same executable
+/// suffix (`ffmpeg.exe` → `ffprobe.exe`, `ffmpeg` → `ffprobe`).
+fn ffprobe_sibling(ffmpeg: &Path) -> PathBuf {
+    let name = ffmpeg
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    let bytes = name.as_bytes();
+    let probe = if bytes.len() >= 4 && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".exe") {
+        "ffprobe.exe"
+    } else {
+        "ffprobe"
+    };
+    match ffmpeg.parent() {
+        Some(dir) => dir.join(probe),
+        None => PathBuf::from(probe),
+    }
 }
 
 /// The `ffprobe` that ships with `ffmpeg`: same folder as the ffmpeg binary.
 fn ffprobe_path(ffmpeg: &Path) -> Result<PathBuf> {
-    let probe = ffmpeg
-        .parent()
-        .map(|dir| dir.join("ffprobe"))
-        .unwrap_or_else(|| PathBuf::from("ffprobe"));
+    let probe = ffprobe_sibling(ffmpeg);
     if is_executable(&probe) {
         Ok(probe)
     } else {
@@ -260,5 +343,98 @@ mod tests {
         assert_eq!(parse_rational("30000/1001"), Some(30000.0 / 1001.0));
         assert_eq!(parse_rational("0/0"), None);
         assert_eq!(parse_rational("30"), None);
+    }
+
+    #[test]
+    fn unix_candidates_keep_the_original_order_and_no_exe_suffix() {
+        let candidates = ffmpeg_candidates(
+            Some(Path::new("/app/bin")),
+            false,
+            &known_install_dirs(false),
+            &split_search_path("/opt/tools/bin:/usr/local/bin", false),
+        );
+        let shown: Vec<&str> = candidates
+            .iter()
+            .map(|p| p.to_str().expect("utf-8"))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "/app/bin/ffmpeg",
+                "/opt/homebrew/bin/ffmpeg",
+                "/usr/local/bin/ffmpeg",
+                "/usr/bin/ffmpeg",
+                "/opt/tools/bin/ffmpeg",
+                "/usr/local/bin/ffmpeg",
+            ]
+        );
+    }
+
+    #[test]
+    fn windows_candidates_look_for_exe_beside_the_program_and_on_path() {
+        // A Windows machine: Unix prefixes are not consulted; the program's
+        // folder and the `;`-separated PATH are. Forward slashes stand for
+        // either separator (Windows accepts both; the expectations are
+        // normalised so the test means the same on a Unix host).
+        let search = split_search_path(
+            "C:/ffmpeg/bin;\"C:/Program Files/ffmpeg/bin\";;C:/Windows/System32;",
+            true,
+        );
+        let candidates = ffmpeg_candidates(
+            Some(Path::new("C:/Program Files/Editroom")),
+            true,
+            &known_install_dirs(true),
+            &search,
+        );
+        let shown: Vec<String> = candidates
+            .iter()
+            .map(|p| p.to_str().expect("utf-8").replace('\\', "/"))
+            .collect();
+        let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+        assert_eq!(
+            shown,
+            [
+                "C:/Program Files/Editroom/ffmpeg.exe",
+                "C:/Program Files/Editroom/ffmpeg",
+                "C:/ffmpeg/bin/ffmpeg.exe",
+                "C:/ffmpeg/bin/ffmpeg",
+                "C:/Program Files/ffmpeg/bin/ffmpeg.exe",
+                "C:/Program Files/ffmpeg/bin/ffmpeg",
+                "C:/Windows/System32/ffmpeg.exe",
+                "C:/Windows/System32/ffmpeg",
+            ],
+            "no Unix prefixes, no empty PATH entry, quotes stripped"
+        );
+        assert!(
+            shown.iter().all(|p| !p.starts_with('/')),
+            "no /opt/homebrew or /usr/bin on Windows"
+        );
+    }
+
+    #[test]
+    fn ffprobe_sibling_keeps_the_executable_suffix() {
+        assert_eq!(
+            ffprobe_sibling(Path::new("/opt/ffmpeg/bin/ffmpeg")),
+            PathBuf::from("/opt/ffmpeg/bin/ffprobe")
+        );
+        // Windows paths with forward slashes parse the same on every host;
+        // Windows also accepts `\` as a separator.
+        assert_eq!(
+            ffprobe_sibling(Path::new("C:/tools/ffmpeg/bin/ffmpeg.exe")),
+            PathBuf::from("C:/tools/ffmpeg/bin/ffprobe.exe")
+        );
+        assert_eq!(
+            ffprobe_sibling(Path::new("C:/tools/FFMPEG.EXE")),
+            PathBuf::from("C:/tools/ffprobe.exe")
+        );
+        // A dot in the name is not an executable suffix.
+        assert_eq!(
+            ffprobe_sibling(Path::new("/opt/ffmpeg-8.1/ffmpeg")),
+            PathBuf::from("/opt/ffmpeg-8.1/ffprobe")
+        );
+        assert_eq!(
+            ffprobe_sibling(Path::new("ffmpeg")),
+            PathBuf::from("ffprobe")
+        );
     }
 }

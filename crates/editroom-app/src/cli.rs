@@ -169,14 +169,12 @@ pub fn run_headless(args: &Args) -> i32 {
 }
 
 /// The default export path for a project: `~/Movies/<title>.mp4` when the
-/// project has no file yet, else `<project folder>/<title>.mp4`.
+/// project has no file yet, else `<project folder>/<title>.mp4`. The home
+/// directory is the platform's (`$HOME` on Unix, `%USERPROFILE%` on Windows).
 pub fn default_export_path(project_path: Option<&Path>, title: &str) -> PathBuf {
     let folder = match project_path.and_then(Path::parent) {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-        _ => std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("Movies"),
+        _ => default_export_folder(editroom_magic::history::home_dir().as_deref()),
     };
     let safe: String = title
         .chars()
@@ -194,6 +192,14 @@ pub fn default_export_path(project_path: Option<&Path>, title: &str) -> PathBuf 
         safe
     };
     folder.join(format!("{stem}.mp4"))
+}
+
+/// `~/Movies` — the folder [`default_export_path`] uses for a project that
+/// has not been saved yet; `./Movies` when no home directory is known.
+fn default_export_folder(home: Option<&Path>) -> PathBuf {
+    home.map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Movies")
 }
 
 #[cfg(test)]
@@ -570,6 +576,33 @@ mod tests {
         assert_eq!(
             std::fs::read(&video).expect("clip bytes after refusal"),
             clip_bytes
+        );
+    }
+    #[test]
+    fn default_export_path_uses_the_project_folder_or_the_home_movies_folder() {
+        // A saved project exports next to its project file.
+        let saved = default_export_path(Some(Path::new("/work/demo.room")), "Cut 1");
+        assert_eq!(saved, PathBuf::from("/work/Cut 1.mp4"));
+        // A project without a folder part falls back to ~/Movies.
+        assert_eq!(
+            default_export_folder(Some(Path::new("/home/u"))),
+            PathBuf::from("/home/u/Movies")
+        );
+        assert_eq!(
+            default_export_folder(None),
+            PathBuf::from("./Movies"),
+            "no home directory: the working directory"
+        );
+        // Unsafe characters in the title are replaced; the folder is Movies.
+        let unsaved = default_export_path(None, "a:b?c");
+        assert_eq!(
+            unsaved.file_name().and_then(|n| n.to_str()),
+            Some("a_b_c.mp4")
+        );
+        assert!(
+            unsaved.ends_with("Movies/a_b_c.mp4"),
+            "{}",
+            unsaved.display()
         );
     }
 }

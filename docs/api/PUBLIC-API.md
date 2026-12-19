@@ -1249,6 +1249,7 @@ pub fn find(text: &str, project: &Project) -> Vec<MentionHit>
 pub fn folder_labels(project: &Project) -> Vec<FolderLabel>
 pub fn grade_value(clip: &Clip, key: MagicGradeKey) -> f64
 pub fn has_visual_media(project: &Project) -> bool
+pub fn home_dir() -> Option<PathBuf>
 pub fn is_audio(project: &Project, asset: AssetId) -> bool
 pub fn is_local_endpoint(url: &str) -> bool
 pub fn is_loopback_endpoint(url: &str) -> bool
