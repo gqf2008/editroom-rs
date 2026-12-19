@@ -1,0 +1,13 @@
+build.sh: lock acquired 23:12:14 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-media --lib video::tests::a_mid_stream_colour_change_rebuilds_the_scaler -- --nocapture
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.00s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/7ce5b542cc9d680f/out/editroom_media-7ce5b542cc9d680f)
+
+running 1 test
+NO-REBUILD frame 29: ((252.0, 0.0, 0.0), 1); frame 30: ((255.0, 24.0, 0.0), 1); frame 59: ((255.0, 24.0, 0.0), 1)
+NO-REBUILD worst: r_min 255.0 g_max 24.0 b_max 0.0
+test video::tests::a_mid_stream_colour_change_rebuilds_the_scaler ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+build.sh: rc=0 23:12:16 cmd=test -p editroom-media --lib video::tests::a_mid_stream_colour_change_rebuilds_the_scaler -- --nocapture
