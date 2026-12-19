@@ -16,6 +16,10 @@
 | `800e424` | feat(scripts): `package-linux.sh` 打 LGPL ffmpeg CLI、校验产物；新增 `scripts/linux-wayland-capture.sh` |
 | `dda9d33` | feat: Windows 静态修复（sysinfo 进程 CPU 时钟、`locate_ffmpeg`/`ffprobe_path`、HOME/USERPROFILE/APPDATA 路径、非 Unix 进程树结束、`package-windows.ps1`、API 快照 +1 行） |
 | `38a3a87` | test: `paths_equal_is_case_sensitive_on_linux` 在大小写折叠卷（virtiofs）上打印原因跳过（大小写敏感卷断言不变） |
+| `c1b35d7` | fix(scripts): `package-linux.sh` 的 Xvfb 窗口校验取 `import` 的退出码（之前取到被 kill 的 app 的 143）+ 打包证据 |
+| `357fe20` | fix(scripts): Linux E2E 把 `key cmd-...` 发成 `ctrl-...`；app 提前退出时 watcher 记录 `skipped` 不再抓黑屏 + e2e-p2 证据 |
+| `8be2c52` | docs: 本报告、`PLATFORM.md` 矩阵、Wayland 脚本 weston backend 名修正（`headless`）、e2e-wave3 证据 |
+| 末次提交 | docs: 本提交表补全（无代码改动） |
 
 ## 1. Linux `scripts/smoke.sh` 转绿
 
