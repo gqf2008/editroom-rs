@@ -17,8 +17,18 @@ set -uo pipefail
 
 . "$(cd "$(dirname "$0")" && pwd)/lib/target-dir.sh"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo"
+cd "$repo" || exit 1
 jobs="${CARGO_JOBS:-2}"
+
+# Linux without an X display: the frame capture needs an X server; re-run
+# under Xvfb (1600x1000, the size scripts/linux-xvfb-capture.sh uses).
+if [ "$(uname -s)" = "Linux" ] && [ -z "${DISPLAY:-}" ]; then
+  if command -v xvfb-run > /dev/null 2>&1; then
+    exec xvfb-run -a -s "-screen 0 1600x1000x24" "$repo/scripts/e2e-p2.sh"
+  fi
+  echo "e2e-p2: no DISPLAY and no xvfb-run; the Linux capture path needs an X server" >&2
+  exit 2
+fi
 out="${E2E_OUT_DIR:-docs/evidence/p2/ui}"
 shots="$out/shots"
 # Snapshot the tree state before this run writes anything, so the evidence
@@ -181,6 +191,34 @@ SCRIPT
 # a behaviour switch).
 settings_path="$work/settings.json"
 rm -f "$settings_path"
+# Linux: gpui 0.3.0 cannot read a frame back (render_to_image is not
+# implemented there), so the script driver's `shot` / `compare-shot` steps
+# would fail at the first shot and stop the script. Run a translated copy
+# (scripts/lib/x11-capture.sh): shots become waits and the X root window is
+# grabbed as the script reaches them; the macOS path runs the script as is.
+shots_plan="$work/shots-plan.tsv"
+run_script="$script"
+linux_x11=0
+if [ "$(uname -s)" = "Linux" ]; then
+  # shellcheck source=lib/x11-capture.sh
+  . "$repo/scripts/lib/x11-capture.sh"
+  missing="$(x11_capture_tools)"
+  if [ -n "$missing" ]; then
+    # shellcheck disable=SC2086  # one tool per line -> one line in the message
+    echo "e2e-p2 FAIL: the Linux capture path needs $(printf '%s ' $missing)(x11-utils imagemagick ffmpeg)" >&2
+    exit 1
+  fi
+  if ! x11_require_display; then
+    echo "e2e-p2 FAIL: no usable X display" >&2
+    exit 1
+  fi
+  x11_e2e_prepare_script "$script" "$work/e2e-linux.txt" "$shots_plan"
+  run_script="$work/e2e-linux.txt"
+  : > "$work/shots-watch.log"
+  rm -f "$work/compare-"*.png
+  linux_x11=1
+fi
+
 log="$out/e2e.log"
 : > "$log"
 {
@@ -203,9 +241,20 @@ log="$out/e2e.log"
 set +e
 EDITROOM_SETTINGS_PATH="$settings_path" "$app" --size 1480x940 --stats \
   --import "$work/clip1.mp4" --import "$work/clip2.mp4" --import "$work/tone.wav" --append \
-  --script "$script" --capture-dir "$shots" \
-  > "$work/stdout.txt" 2> "$work/stderr.txt"
+  --script "$run_script" --capture-dir "$shots" \
+  > "$work/stdout.txt" 2> "$work/stderr.txt" &
+app_pid=$!
+watch_pid=""
+if [ "$linux_x11" = "1" ]; then
+  x11_wait_window "editroom-rs" 60 0.5
+  x11_e2e_watch_shots "$work/stderr.txt" "$shots_plan" "$shots" "$work" "$app_pid" &
+  watch_pid=$!
+fi
+wait "$app_pid"
 app_rc=$?
+if [ -n "$watch_pid" ]; then
+  wait "$watch_pid"
+fi
 set -e
 {
   echo "## run"
@@ -219,10 +268,26 @@ set -e
     cat "$work/stdout.txt"
     echo "--- end stdout ---"
   fi
+  if [ "$linux_x11" = "1" ]; then
+    echo "linux capture: script translated (shot -> wait + X root grab), see below"
+    echo "--- translated script ($run_script) ---"
+    cat "$run_script"
+    echo "--- end translated script ---"
+    echo "--- X root grabs (step kind name YMAX verdict) ---"
+    cat "$work/shots-watch.log" 2>/dev/null
+    echo "--- end X root grabs ---"
+  fi
   echo
 } >> "$log"
 
-fail=0
+# Linux: finish the compare-shot steps the driver could not run (it compares
+# the current frame with the earlier shot; here both are X root grabs).
+compare_fail=0
+if [ "$linux_x11" = "1" ]; then
+  x11_e2e_compare_shots "$shots_plan" "$shots" "$work" "$log" || compare_fail=1
+fi
+
+fail=$compare_fail
 if [ "$app_rc" -ne 0 ]; then
   echo "e2e-p2 FAIL: app exit $app_rc"
   fail=1
@@ -323,6 +388,9 @@ if [ "$shot_count" -eq 0 ] || [ "$shot_count" -gt 8 ]; then
   fail=1
 fi
 
+if [ "$compare_fail" -ne 0 ]; then
+  echo "e2e-p2 FAIL: a compare-shot minimum was not reached on Linux (see $log)"
+fi
 if [ "$fail" -ne 0 ]; then
   echo "e2e-p2 FAIL (see $log)"
   exit 1

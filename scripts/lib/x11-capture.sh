@@ -112,3 +112,120 @@ x11_mean_abs_diff() {
       for (i = 1; i <= NF; i++) if ($i ~ /^\(/) { gsub(/[()]/, "", $i); printf "%.3f\n", $i * w; exit }
     }'
 }
+
+# ---- E2E script adaptation (scripts/e2e-p2.sh, scripts/e2e-wave3.sh) --------
+#
+# The script driver's `shot <name>` and `compare-shot <name> <min>` steps call
+# Window::render_to_image, which fails on Linux and stops the script at the
+# first shot. The E2E scripts therefore run a translated copy of the script
+# on Linux:
+#   - `shot <name>` becomes `wait <hold ms>` (the frame stays on screen while
+#     the watcher below grabs it from the X server into <capture-dir>/<name>.png);
+#   - `compare-shot <name> <min>` becomes the same `wait`, the watcher grabs
+#     into <work>/compare-<step>-<name>.png, and x11_e2e_compare_shots does
+#     the mean-abs-diff comparison in the shell once the app has exited;
+#   - every other line is kept as is, so the step indices (and the driver's
+#     `script [NN] ok:` lines) stay aligned with the original script.
+# The watcher triggers when the step *before* a capture reports `ok` (the
+# driver draws that step's frame right after printing the line) and grabs
+# X11_E2E_HOLD_MS / 2 ms later, inside the `wait` hold.
+
+X11_E2E_HOLD_MS=2500
+
+# x11_e2e_prepare_script <src_script> <run_script> <plan_tsv>
+# Translates a script for the Linux run and lists the captures to take, in
+# step order: `<step index>\t<shot|compare>\t<name>\t<min>`.
+x11_e2e_prepare_script() {
+  local src="$1" dst="$2" plan="$3"
+  : > "$plan"
+  awk -v plan="$plan" -v hold="$X11_E2E_HOLD_MS" '
+    BEGIN { step = 0 }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      sub(/[ \t]+$/, "", line)
+      if (line == "" || substr(line, 1, 1) == "#") { print $0; next }
+      n = split(line, tok, /[ \t]+/)
+      if (tok[1] == "shot" && n == 2) {
+        printf "%d\tshot\t%s\t0\n", step, tok[2] >> plan
+        printf "wait %s\n", hold
+      } else if (tok[1] == "compare-shot" && n == 3) {
+        printf "%d\tcompare\t%s\t%s\n", step, tok[2], tok[3] >> plan
+        printf "wait %s\n", hold
+      } else {
+        print $0
+      }
+      step++
+    }
+  ' "$src" > "$dst"
+}
+
+# x11_e2e_watch_shots <stderr_file> <plan_tsv> <shots_dir> <work_dir> <app_pid>
+# Runs in the background for the lifetime of the app: grabs the root window
+# for each planned capture into its file and logs
+# `<step>\t<kind>\t<name>\t<YMAX>\t<nonblank|BLANK>` to <work_dir>/shots-watch.log.
+x11_e2e_watch_shots() {
+  local stderr_file="$1" plan="$2" shots_dir="$3" work_dir="$4" app_pid="$5"
+  local plan_idx=() plan_kind=() plan_arg=() plan_min=()
+  local i k a m next n ok_count grab ymax verdict
+  while IFS=$'\t' read -r i k a m; do
+    [ -n "${i:-}" ] || continue
+    plan_idx+=("$i")
+    plan_kind+=("$k")
+    plan_arg+=("$a")
+    plan_min+=("${m:-0}")
+  done < "$plan"
+  next=0
+  n=${#plan_idx[@]}
+  while [ "$next" -lt "$n" ]; do
+    while kill -0 "$app_pid" 2> /dev/null; do
+      ok_count="$(grep -c 'editroom-app: script \[[0-9][0-9]*\] ok:' "$stderr_file" 2> /dev/null || true)"
+      [ "${ok_count:-0}" -ge "${plan_idx[$next]}" ] && break
+      sleep 0.1
+    done
+    # The driver draws the frame right after the previous step's ok line;
+    # half the hold leaves room for the draw and the grab.
+    sleep "$(awk -v ms="$X11_E2E_HOLD_MS" 'BEGIN { printf "%.1f", ms / 2000 }')"
+    if [ "${plan_kind[$next]}" = "shot" ]; then
+      grab="$shots_dir/${plan_arg[$next]}.png"
+    else
+      grab="$work_dir/compare-${plan_idx[$next]}-${plan_arg[$next]}.png"
+    fi
+    x11_grab_root "$grab"
+    ymax="$(x11_ymax "$grab")"
+    if x11_nonblank "${ymax:-}"; then verdict=nonblank; else verdict=BLANK; fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "${plan_idx[$next]}" "${plan_kind[$next]}" \
+      "${plan_arg[$next]}" "${ymax:-?}" "$verdict" >> "$work_dir/shots-watch.log"
+    next=$((next + 1))
+  done
+}
+
+# x11_e2e_compare_shots <plan_tsv> <shots_dir> <work_dir> <log_file>
+# Compares every `compare-shot` capture with the earlier `shot` of the same
+# name (mean absolute difference over RGB, 0..255 scale, like the driver's
+# `mean_abs_diff`) and appends the outcome to <log_file>. Returns 0 when every
+# comparison reaches its minimum (and every capture exists), 1 otherwise.
+x11_e2e_compare_shots() {
+  local plan="$1" shots_dir="$2" work_dir="$3" log="$4"
+  local i k a m current previous diff fails=0
+  {
+    echo
+    echo "## compare-shot (Linux: shell comparison of the X root grabs)"
+  } >> "$log"
+  while IFS=$'\t' read -r i k a m; do
+    [ "${k:-}" = "compare" ] || continue
+    current="$work_dir/compare-$i-$a.png"
+    previous="$shots_dir/$a.png"
+    if [ ! -s "$current" ] || [ ! -s "$previous" ]; then
+      echo "compare-shot $a: missing capture ($current or $previous)" >> "$log"
+      fails=1
+      continue
+    fi
+    diff="$(x11_mean_abs_diff "$previous" "$current")"
+    echo "compare-shot $a: mean abs diff ${diff:-<not measured>} (min $m)" >> "$log"
+    if [ -z "$diff" ] || ! awk -v d="$diff" -v min="$m" 'BEGIN { exit !(d >= min) }'; then
+      fails=1
+    fi
+  done < "$plan"
+  return "$fails"
+}
