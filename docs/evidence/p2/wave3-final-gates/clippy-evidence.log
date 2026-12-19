@@ -1,2 +1,5 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
     Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 2.67s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 4.52s

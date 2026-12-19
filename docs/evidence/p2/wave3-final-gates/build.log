@@ -1,3 +1,4 @@
+    Blocking waiting for file lock on package cache
    Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-media)
    Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-export)
    Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
@@ -6,4 +7,4 @@
    Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
    Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
    Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 2m 08s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 11.59s
