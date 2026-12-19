@@ -208,10 +208,12 @@ COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1 \
    `filetime_ticks_convert_to_a_duration`（全平台）、`process_cpu_time_is_non_negative_and_monotonic`（unix）。
 2. `crates/editroom-export/src/ffmpeg.rs` — `locate_ffmpeg()` 原来只找无 `.exe` 的 `ffmpeg` 与三个 Unix 目录、不查
    `PATH`；`ffprobe_path` 写死 `ffprobe`。现在候选顺序：可执行文件旁边 → 平台已知目录（Unix：`/opt/homebrew/bin`、
-   `/usr/local/bin`、`/usr/bin`；Windows：无）→ `PATH` 各项；Windows 名字 `ffmpeg.exe` 再 `ffmpeg`，`PATH` 按 `;`
-   切（去引号、丢空项），Unix 不变；`ffprobe_path` 保留 `.exe` 后缀（`ffmpeg.exe` → `ffprobe.exe`，按字节后缀判，
-   不会在非 ASCII 文件名上切坏 UTF-8）。纯函数 `ffmpeg_candidates` / `split_search_path` / `known_install_dirs` /
-   `ffprobe_sibling` + 3 个新单测（在任何宿主上都跑，Windows 分支用 `windows=true` 参数测）。
+   `/usr/local/bin`、`/usr/bin`；Windows：无）→ `PATH` 各项；**Unix 原有 4 个候选顺序不变，末尾新增 PATH 兜底
+   （仅绝对项：`.`、`bin`、`..\bin` 这类相对项被丢弃，避免程序以项目目录为 cwd 时执行到用户目录里的同名文件；
+   评审 P2-1）**；Windows 名字 `ffmpeg.exe` 再 `ffmpeg`，`PATH` 按 `;` 切（去引号、丢空项、仅绝对项：盘符 `C:\`/`C:/`
+   或 UNC）；`ffprobe_path` 保留 `.exe` 后缀（`ffmpeg.exe` → `ffprobe.exe`，按字节后缀判，不会在非 ASCII 文件名上
+   切坏 UTF-8）。纯函数 `ffmpeg_candidates` / `split_search_path` / `is_absolute_path_entry` / `known_install_dirs` /
+   `ffprobe_sibling` + 4 个新单测（在任何宿主上都跑，Windows 分支用 `windows=true` 参数测）。
    **注意（非本路文件）**：`crates/editroom-render/src/{source_color.rs:314,alpha.rs:61}` 各有一份私有
    `ffprobe_path` 直接 `join("ffprobe")`，Windows 上仍会找不到 `ffprobe.exe`，建议 R 路改成同规则或复用。
 3. 路径：
@@ -233,7 +235,8 @@ COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1 \
 4. `crates/editroom-analysis/src/tags.rs` — 非 Unix 的 `kill_process_group` 原来是空操作。现在 Windows：
    `run_command_status` 用 `creation_flags(CREATE_NEW_PROCESS_GROUP = 0x200)`（常量本地定义；该 crate 不依赖
    `windows` crate），超时/等待出错时 `kill_process_group` 执行 `taskkill /PID <pid> /T /F`（argv 由纯函数
-   `kill_process_tree_args` 产出，`#[cfg(not(unix))]` 单测断言）。**差异**：Windows 没有 POSIX 进程组，
+   `kill_process_tree_args` 产出，`#[cfg(not(unix))]` 单测断言）；程序取 `%SystemRoot%\System32\taskkill.exe`
+   （存在时；否则退回裸名 —— CreateProcess 会先查当前目录，而 cwd 可以是用户打开的项目文件夹；评审 P2-7）。**差异**：Windows 没有 POSIX 进程组，
    `taskkill /T` 在调用时按父→子关系遍历，父进程已退出而被孤儿化的孙进程不在树里（Unix 的 `kill -KILL -- -<pid>`
    覆盖整个进程组）；这一点写进了文档注释。Unix 路径不变。
 5. `scripts/package-windows.ps1` — 原来只拷贝 `avcodec-*.dll` 等 DLL，不拷 CLI。现在把 `bin\ffmpeg.exe`、

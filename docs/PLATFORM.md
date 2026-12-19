@@ -155,8 +155,9 @@ sudo apt-get install -y \
 ### 1.6 Linux：Wave 4（2026-12-19，`team/platform-parity4`，证据 `docs/evidence/p2/wave4-platform/REPORT.md`）
 
 - **`scripts/smoke.sh` 在 Linux 转绿**：gpui 0.3.0 的 Linux 平台不实现 `Window::render_to_image`，`--capture` 永远
-  拿不到帧；Linux 分支改为从 X server 取证（`scripts/lib/x11-capture.sh`：`xwininfo` 等窗口 → `import -window root`
-  连抓直到三次非空白且相同 → ffmpeg `signalstats` `YMAX >= 32` → 无 `decode failed`），退出码沿用 macOS 语义，
+  拿不到帧；Linux 分支改为从 X server 取证（`scripts/lib/x11-capture.sh`：`xwininfo` 等一个新的 `editroom-rs` 窗口（精确标题、
+  忽略启动前已有的窗口 id）→ `import -window <id>` 连抓直到三次非空白且相同 → ffmpeg `signalstats` `YMAX >= 32` →
+  无 `decode failed`），退出码沿用 macOS 语义，
   无 `DISPLAY` 时自己 `exec xvfb-run`。容器内 `SMOKE OK: window appeared after 1s, root grab settled after 8s and
   is non-blank (YMAX=235 YAVG=60.0876)`。macOS 路径未变。
 - **colima 完整 8 门禁全 0**（`COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=4 LINK_JOBS=1
@@ -247,8 +248,8 @@ sudo apt-get install -y \
 
 - `spikes/a-video-to-gpui/src/sysinfo.rs`：Windows 用 kernel32 `GetProcessTimes`（两函数 `unsafe extern "system"`，
   不新增 `windows-sys` 依赖）替代 `libc::getrusage`；删掉 Windows 上编不过的 `timeval` 桩。
-- `crates/editroom-export/src/ffmpeg.rs`：`locate_ffmpeg()` 增加 `PATH` 查找与 `.exe` 名字（exe 旁 → 已知目录 →
-  PATH，Windows 按 `;` 切），`ffprobe_path` 保留 `.exe`（`ffmpeg.exe` → `ffprobe.exe`）；纯函数 + 3 个新单测。
+- `crates/editroom-export/src/ffmpeg.rs`：`locate_ffmpeg()` 增加 `PATH` 兜底与 `.exe` 名字（Unix 原有 4 个候选顺序不变，末尾新增 PATH；
+  Windows 按 `;` 切；PATH 只取绝对项），`ffprobe_path` 保留 `.exe`（`ffmpeg.exe` → `ffprobe.exe`）；纯函数 + 3 个新单测。
 - 路径：`editroom-magic::history::home_dir()`（Windows `%USERPROFILE%` 再退 `$HOME`）、magic 历史默认
   `%LOCALAPPDATA%\editroom\magic-history.json`；`editroom-mcp` 的 `~` 展开与 `editroom-app` 默认导出目录改用它。
   公共 API 快照 +1 行 `pub fn home_dir`。`editroom-settings::path` 的同类解析仍是私有（无法不改文件复用）。
