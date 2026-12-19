@@ -1,6 +1,6 @@
-[swscaler @ 0x795a920000] deprecated pixel format used, make sure you did set range correctly
-[swscaler @ 0x7959920000] deprecated pixel format used, make sure you did set range correctly
-[swscaler @ 0x795bb8c000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0x78ba880000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0x78bb1f8000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0x78bb358000] deprecated pixel format used, make sure you did set range correctly
 editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen/13_search_transcript.txt: 10 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen/captures
 editroom-app: script [00] ok: "panel"
 editroom-app: script [01] ok: "search"
