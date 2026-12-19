@@ -160,8 +160,8 @@
 
 - `e2e/`：`scripts/e2e-wave4.sh`（评审修复后重跑：HEAD `27d74ba`，日志头 `uncommitted files: 0`）—— **exit 0**，
   104 步，13 张 2940×1846 离屏 PNG；导出像素校验 rc=0；缺省主题断言 dark、`system` 断言系统外观、reset 回 dark。
-- 旧套件回归（在 main `ad70e4f` 合并后重跑，日志 `e2e/regression/`）：`scripts/e2e-p2.sh` → **exit 0**（89 步、
-  8 张图，`uncommitted files: 0`）；`scripts/e2e-wave3.sh` → **exit 0**（206 步、8 张图）。
+- 旧套件回归（在 main 合并后重跑，日志 `e2e/regression/`，均 `uncommitted files: 0`）：`scripts/e2e-p2.sh` → **exit 0**（89 步、
+  8 张图；HEAD `ad70e4f`）；`scripts/e2e-wave3.sh` → **exit 0**（206 步、8 张图；HEAD `69b8a29`）。
 - `onscreen/`（真窗口 `screencapture -l`，2940×1846，评审修复后重拍，HEAD `f44a50a` uncommitted=0）：`01_editor_paused`、
   `02_playing`、`02b_playing_later`、`03_export_panel`、`04_magic_panel`、`05_graded`、`06_export_crop`、
   `07..11_theme_{system,dark,grey,amber,light}`、`12_search_tags`、`13_search_transcript`（14 张）＋ `capture.log`。

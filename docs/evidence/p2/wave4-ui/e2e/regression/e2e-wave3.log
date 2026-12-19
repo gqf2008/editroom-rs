@@ -1,12 +1,12 @@
-# Wave-3 UI E2E — 2026-12-20 00:31:30 +0800
+# Wave-3 UI E2E — 2026-12-20 00:32:10 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs
-git HEAD: ad70e4f8221cfda4b3e7461927e6d2237c8f2401
-uncommitted files: 4
-E2E_OUT_DIR: /Volumes/DataExt/tmp/wave4-regression/w3
+git HEAD: 69b8a290efd8ac8aa7d005d00124df36f81cd91f
+uncommitted files: 0
+E2E_OUT_DIR: /Volumes/DataExt/tmp/wave4-regression/w3b
 app: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/e2e.txt
 settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/settings.json
-shots: /Volumes/DataExt/tmp/wave4-regression/w3/shots
+shots: /Volumes/DataExt/tmp/wave4-regression/w3b/shots
 lock state: unlocked
 
 ## script
@@ -246,7 +246,7 @@ assert ui.active_tab=0
 ## run
 exit=0
 --- stderr ---
-editroom-app: script /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/e2e.txt: 206 step(s), captures -> /Volumes/DataExt/tmp/wave4-regression/w3/shots
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/e2e.txt: 206 step(s), captures -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots
 editroom-app: script [00] ok: "assert"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "assert"
@@ -271,15 +271,13 @@ editroom-app: script [20] ok: "assert"
 editroom-app: script [21] ok: "assert"
 editroom-app: script [22] ok: "assert"
 editroom-app: script [23] ok: "panel"
-editroom-app: script shot 01_settings_panel: 2940x1846 px, 10498 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/01_settings_panel.png
+editroom-app: script shot 01_settings_panel: 2940x1846 px, 10498 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/01_settings_panel.png
 editroom-app: script [24] ok: "shot"
 editroom-app: script [25] ok: "panel"
 editroom-app: script [26] ok: "setting-toggle"
 editroom-app: script [27] ok: "assert"
 editroom-app: script [28] ok: "assert"
 editroom-app: audio scrubbing stream opened (default output device; audibility not ear-verified)
-2026-12-20 00:31:31.997 editroom-app[79826:133501853] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
-2026-12-20 00:31:32.006 editroom-app[79826:133501853] error messaging the mach port for IMKCFRunLoopWakeUpReliable
 editroom-app: script [29] ok: "scrub"
 editroom-app: script [30] ok: "assert"
 editroom-app: script [31] ok: "assert"
@@ -302,7 +300,7 @@ editroom-app: script [47] ok: "magic-check"
 editroom-app: script [48] ok: "assert"
 editroom-app: script [49] ok: "assert"
 editroom-app: script [50] ok: "panel"
-editroom-app: script shot 02_magic_provider: 2940x1846 px, 12403 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/02_magic_provider.png
+editroom-app: script shot 02_magic_provider: 2940x1846 px, 12210 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/02_magic_provider.png
 editroom-app: script [51] ok: "shot"
 editroom-app: script [52] ok: "panel"
 editroom-app: script [53] ok: "setting-reset"
@@ -359,7 +357,7 @@ editroom-app: script [103] ok: "assert"
 editroom-app: script [104] ok: "text-set"
 editroom-app: script [105] ok: "assert"
 editroom-app: script [106] ok: "inspector-scroll"
-editroom-app: script shot 03_text_style: 2940x1846 px, 19250 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/03_text_style.png
+editroom-app: script shot 03_text_style: 2940x1846 px, 19250 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/03_text_style.png
 editroom-app: script [107] ok: "shot"
 editroom-app: script [108] ok: "inspector-scroll"
 editroom-app: script [109] ok: "select"
@@ -378,7 +376,7 @@ editroom-app: script [121] ok: "transform-set"
 editroom-app: script [122] ok: "assert"
 editroom-app: script [123] ok: "assert"
 editroom-app: script [124] ok: "inspector-scroll"
-editroom-app: script shot 04_transform: 2940x1846 px, 4757 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/04_transform.png
+editroom-app: script shot 04_transform: 2940x1846 px, 4757 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/04_transform.png
 editroom-app: script [125] ok: "shot"
 editroom-app: script [126] ok: "inspector-scroll"
 editroom-app: script [127] ok: "select"
@@ -407,7 +405,7 @@ editroom-app: script [148] ok: "lut"
 editroom-app: script [149] ok: "assert"
 editroom-app: script [150] ok: "assert"
 editroom-app: script [151] ok: "inspector-scroll"
-editroom-app: script shot 05_lut: 2940x1846 px, 4763 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/05_lut.png
+editroom-app: script shot 05_lut: 2940x1846 px, 4763 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/05_lut.png
 editroom-app: script [152] ok: "shot"
 editroom-app: script [153] ok: "inspector-scroll"
 editroom-app: script [154] ok: "transform-set"
@@ -430,7 +428,7 @@ editroom-app: script [170] ok: "assert"
 editroom-app: script [171] ok: "assert"
 editroom-app: script [172] ok: "command"
 editroom-app: script [173] ok: "assert-min"
-editroom-app: script shot 06_cut_to_beat: 2940x1846 px, 17500 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/06_cut_to_beat.png
+editroom-app: script shot 06_cut_to_beat: 2940x1846 px, 17500 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/06_cut_to_beat.png
 editroom-app: script [174] ok: "shot"
 editroom-app: script [175] ok: "relink"
 editroom-app: script [176] ok: "assert"
@@ -448,7 +446,7 @@ editroom-app: script [187] ok: "assert"
 editroom-app: script [188] ok: "open"
 editroom-app: script [189] ok: "assert"
 editroom-app: script [190] ok: "assert"
-editroom-app: script shot 07_second_tab: 2940x1846 px, 25138 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/07_second_tab.png
+editroom-app: script shot 07_second_tab: 2940x1846 px, 25144 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/07_second_tab.png
 editroom-app: script [191] ok: "shot"
 editroom-app: script [192] ok: "tab-switch"
 editroom-app: script [193] ok: "assert"
@@ -458,7 +456,7 @@ editroom-app: script [196] ok: "select"
 editroom-app: script [197] ok: "assert"
 editroom-app: script [198] ok: "key"
 editroom-app: script [199] ok: "assert"
-editroom-app: script shot 08_two_tabs: 2940x1846 px, 17952 colours -> /Volumes/DataExt/tmp/wave4-regression/w3/shots/08_two_tabs.png
+editroom-app: script shot 08_two_tabs: 2940x1846 px, 17952 colours -> /Volumes/DataExt/tmp/wave4-regression/w3b/shots/08_two_tabs.png
 editroom-app: script [200] ok: "shot"
 editroom-app: script [201] ok: "command"
 editroom-app: script [202] ok: "assert"
@@ -487,8 +485,8 @@ settings check magic.baseUrl reset (absent): ok
 settings check no credential keys: ok
 
 ## exports
--rw-r--r--@ 1 sqb  staff  711221 12月 20 00:31 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/out_lut.mp4
--rw-r--r--@ 1 sqb  staff  707441 12月 20 00:31 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/out_nolut.mp4
+-rw-r--r--@ 1 sqb  staff  711221 12月 20 00:32 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/out_lut.mp4
+-rw-r--r--@ 1 sqb  staff  707441 12月 20 00:32 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/out_nolut.mp4
 ls: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/e2e-wave3/cancelled.mp4: No such file or directory
 index=0
 codec_name=h264
@@ -516,12 +514,12 @@ LUT export pixel comparison: frames 1229760 bytes, mean abs diff 73.378/255, cha
 device: default output stream opened (stream opened only; audibility not ear-verified)
 
 ## screenshots
--rw-r--r--@ 1 sqb  staff  668809 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/01_settings_panel.png
--rw-r--r--@ 1 sqb  staff  798654 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/02_magic_provider.png
--rw-r--r--@ 1 sqb  staff  691443 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/03_text_style.png
--rw-r--r--@ 1 sqb  staff  411556 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/04_transform.png
--rw-r--r--@ 1 sqb  staff  442324 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/05_lut.png
--rw-r--r--@ 1 sqb  staff  806790 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/06_cut_to_beat.png
--rw-r--r--@ 1 sqb  staff  607503 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/07_second_tab.png
--rw-r--r--@ 1 sqb  staff  813113 12月 20 00:31 /Volumes/DataExt/tmp/wave4-regression/w3/shots/08_two_tabs.png
+-rw-r--r--@ 1 sqb  staff  668809 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/01_settings_panel.png
+-rw-r--r--@ 1 sqb  staff  797531 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/02_magic_provider.png
+-rw-r--r--@ 1 sqb  staff  691443 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/03_text_style.png
+-rw-r--r--@ 1 sqb  staff  411556 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/04_transform.png
+-rw-r--r--@ 1 sqb  staff  442324 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/05_lut.png
+-rw-r--r--@ 1 sqb  staff  806790 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/06_cut_to_beat.png
+-rw-r--r--@ 1 sqb  staff  607145 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/07_second_tab.png
+-rw-r--r--@ 1 sqb  staff  813113 12月 20 00:32 /Volumes/DataExt/tmp/wave4-regression/w3b/shots/08_two_tabs.png
 shot_count=8
