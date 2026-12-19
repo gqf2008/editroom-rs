@@ -1,0 +1,4 @@
+label large-v3-turbo-q5_0 clip speech_zh_noisy lang zh model /Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo-q5_0.bin
+duration_s 15.087 wall_s 3.130 rtf_wall 0.2075
+whisper_timings_s load 0.300 encode 1.751 decode 0.000 batchd 0.668 total 3.003
+max_rss_bytes 881934336

@@ -1,0 +1,4 @@
+label base.en clip speech_en lang en model /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin
+duration_s 16.454 wall_s 0.570 rtf_wall 0.0346
+whisper_timings_s load 0.076 encode 0.102 decode 0.009 batchd 0.212 total 0.485
+max_rss_bytes 395476992

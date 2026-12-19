@@ -177,7 +177,7 @@ with open(base + ".metrics.txt", "w", encoding="utf-8") as handle:
     handle.write(f"duration_s {duration:.3f} wall_s {wall:.3f} rtf_wall {wall / duration if duration else float('nan'):.4f}\n")
     timing_text = " ".join(
         f"{name.strip().replace(' ', '_')} {float(timings.get(name, 'nan')) / 1000.0:.3f}"
-        for name in ("load", "encode", "decode", "total"))
+        for name in ("load", "encode", "decode", "batchd", "total"))
     handle.write("whisper_timings_s " + timing_text + "\n")
     handle.write(f"max_rss_bytes {rss.group(1) if rss else 'n/a'}\n")
 print("\t".join([

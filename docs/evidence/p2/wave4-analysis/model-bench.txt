@@ -1,0 +1,83 @@
+# Wave 4 whisper model / flavour benchmark
+date: 2026-12-19 23:09:39 +0800
+head: 63da05c526772000e6f6d7979a916822bfd4bf9c
+host: Darwin 27.2.0 arm64 · Apple M4 · ncpu 10 · mem 17179869184 bytes
+load: 23:09  up 19 days, 12:56, 1 user, load averages: 12.04 11.57 9.85
+runs per provider case: 3; whisper.cpp threads: default (4); CT2 threads: default
+whisper-cli: 89fb23abde21695528f68d6f8140747386e14357fb357217af3ffcfcde5385eb  /Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli  (whisper.cpp version: 1.9.6-dev)
+ct2-bin: /Volumes/DataExt/tmp/analysis-bench/fw-venv/bin/whisper-ctranslate2 (whisper-ctranslate2 0.5.9)
+model base.en: a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002  /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin  (147964211 bytes)
+model small: 1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b  /Volumes/DataExt/tmp/models/whisper/ggml-small.bin  (487601967 bytes)
+model large-v3-turbo-q5_0: 394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2  /Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo-q5_0.bin  (574041195 bytes)
+model large-v3-turbo: 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69  /Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo.bin  (1624555275 bytes)
+model small: dir /Volumes/DataExt/tmp/analysis-bench/models-ct2/small  (477828 KiB)  sha256(config.json model.bin tokenizer.json vocabulary.txt ): dad81d5a5a3e2dcfe23d47db4ac48f04589ac9065c03090ec9d6cec07ce513a7
+clip fixtures:
+speech_en_long.wav duration_s=61.915750 bytes=1981382 sha256=43fc7a3742188d7a02d43740f23535832035a8595fbda5d709950929b5bfea59
+speech_en_noisy.wav duration_s=16.454188 bytes=526612 sha256=2fedf08f3743dd281469e27a2e339af3829924c4b3a0d3b2abcd93ab0ce25a80
+speech_en.wav duration_s=16.454188 bytes=526612 sha256=86531c7912cee9d6164d051e5799f1e294ac9cc1972dcd14c02af132107cb4c7
+speech_mixed.wav duration_s=15.049500 bytes=481662 sha256=1fa822d7c523a8eca4c121551af6f3206b7e178a9b838030ae8a7e25d041d696
+speech_zh_noisy.wav duration_s=15.086563 bytes=482848 sha256=cd47717a7046b067a6230fb8cfff92bdf429225f14d44b9747dddccdea44f7a9
+speech_zh.wav duration_s=15.086563 bytes=482848 sha256=35937bb6de298c5b3091987be0ae6a88e6ff6156b606734ff5cf7724ed96fbbd
+speech_video.mp4 duration_s=18.520000 bytes=318502 sha256=914af2e3a06598460a1736debcc947a9c690f86c8a6db47b798a8e1882e62d1a
+
+provider path (real_models, cold per run: cache entry removed first):
+| flavour | model | clip | lang | runs | cold ms (min/med/max) | RTF (min/med/max) | accuracy | counts | peak RSS MiB (min/max) | model bytes |
+| --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | ---: |
+| whisper-cpp | base.en | speech_en | en | 3 | 604.1 / 624.0 / 957.8 | 0.0367 / 0.0379 / 0.0582 | wer 0.0444 (S=1 D=1 I=0) | | 376.9 / 380.9 | 147964211 |
+| whisper-cpp | base.en | speech_en_long | en | 3 | 2197.4 / 2289.3 / 2323.9 | 0.0355 / 0.0370 / 0.0375 | wer 0.0203 (S=2 D=1 I=1) | | 411.7 / 413.9 | 147964211 |
+| whisper-cpp | base.en | speech_en_noisy | en | 3 | 749.3 / 784.4 / 864.5 | 0.0455 / 0.0477 / 0.0525 | wer 0.0444 (S=1 D=1 I=0) | | 376.8 / 378.5 | 147964211 |
+| whisper-cpp | base.en | speech_zh | zh | 3 | 1117.6 / 1173.7 / 1196.6 | 0.0741 / 0.0778 / 0.0793 | cer 4.1356 (S=59 D=0 I=185) | | 375.5 / 376.8 | 147964211 |
+| whisper-cpp | base.en | speech_zh_noisy | zh | 3 | 2123.8 / 2280.0 / 2327.2 | 0.1408 / 0.1511 / 0.1543 | cer 2.6610 (S=59 D=0 I=98) | | 381.2 / 382.2 | 147964211 |
+| whisper-cpp | base.en | speech_mixed | auto | 3 | 523.8 / 579.8 / 629.6 | 0.0348 / 0.0385 / 0.0418 | cer 0.2276 (S=0 D=28 I=0) | | 375.5 / 378.0 | 147964211 |
+| whisper-cpp | small | speech_en | en | 3 | 1529.5 / 1562.7 / 2661.5 | 0.0930 / 0.0950 / 0.1618 | wer 0.0222 (S=0 D=1 I=0) | | 812.0 / 849.8 | 487601967 |
+| whisper-cpp | small | speech_en_long | en | 3 | 4605.6 / 4934.6 / 5291.8 | 0.0744 / 0.0797 / 0.0855 | wer 0.0203 (S=3 D=0 I=1) | | 884.3 / 886.8 | 487601967 |
+| whisper-cpp | small | speech_en_noisy | en | 3 | 1528.7 / 1691.0 / 1827.1 | 0.0929 / 0.1028 / 0.1110 | wer 0.0222 (S=0 D=1 I=0) | | 810.2 / 850.7 | 487601967 |
+| whisper-cpp | small | speech_zh | zh | 3 | 1681.1 / 1854.3 / 2271.4 | 0.1114 / 0.1229 / 0.1506 | cer 0.0000 (S=0 D=0 I=0) | | 806.0 / 851.5 | 487601967 |
+| whisper-cpp | small | speech_zh_noisy | zh | 3 | 1518.8 / 1525.0 / 1733.3 | 0.1007 / 0.1011 / 0.1149 | cer 0.0000 (S=0 D=0 I=0) | | 850.7 / 853.8 | 487601967 |
+| whisper-cpp | small | speech_mixed | auto | 3 | 1376.9 / 1459.2 / 1522.2 | 0.0915 / 0.0970 / 0.1011 | cer 0.5772 (S=0 D=71 I=0) | | 851.0 / 851.9 | 487601967 |
+| whisper-cpp | large-v3-turbo-q5_0 | speech_en | en | 3 | 3014.6 / 3110.2 / 3459.2 | 0.1832 / 0.1890 / 0.2102 | wer 0.0000 (S=0 D=0 I=0) | | 844.9 / 846.3 | 574041195 |
+| whisper-cpp | large-v3-turbo-q5_0 | speech_en_long | en | 3 | 9823.0 / 9937.7 / 10216.9 | 0.1587 / 0.1605 / 0.1650 | wer 0.0152 (S=2 D=0 I=1) | | 878.8 / 879.9 | 574041195 |
+| whisper-cpp | large-v3-turbo-q5_0 | speech_en_noisy | en | 3 | 3852.7 / 3888.3 / 4732.8 | 0.2341 / 0.2363 / 0.2876 | wer 0.0000 (S=0 D=0 I=0) | | 774.7 / 846.8 | 574041195 |
+| whisper-cpp | large-v3-turbo-q5_0 | speech_zh | zh | 3 | 3055.4 / 4399.0 / 8256.4 | 0.2025 / 0.2916 / 0.5473 | cer 0.0000 (S=0 D=0 I=0) | | 777.2 / 845.8 | 574041195 |
+| whisper-cpp | large-v3-turbo-q5_0 | speech_zh_noisy | zh | 3 | 3644.2 / 3662.1 / 3732.4 | 0.2416 / 0.2427 / 0.2474 | cer 0.0000 (S=0 D=0 I=0) | | 840.0 / 847.1 | 574041195 |
+| whisper-cpp | large-v3-turbo-q5_0 | speech_mixed | auto | 3 | 4372.6 / 5130.0 / 6067.6 | 0.2905 / 0.3409 / 0.4032 | cer 0.0000 (S=0 D=0 I=0) | | 844.5 / 846.8 | 574041195 |
+| whisper-cpp | large-v3-turbo | speech_en | en | 3 | 4866.1 / 6377.5 / 6674.7 | 0.2957 / 0.3876 / 0.4057 | wer 0.0000 (S=0 D=0 I=0) | | 1808.9 / 1868.6 | 1624555275 |
+| whisper-cpp | large-v3-turbo | speech_en_long | en | 3 | 11439.7 / 13397.9 / 13424.2 | 0.1848 / 0.2164 / 0.2168 | wer 0.0152 (S=2 D=0 I=1) | | 1878.5 / 1891.5 | 1624555275 |
+| whisper-cpp | large-v3-turbo | speech_en_noisy | en | 3 | 4359.6 / 4426.7 / 4804.2 | 0.2650 / 0.2690 / 0.2920 | wer 0.0000 (S=0 D=0 I=0) | | 1866.0 / 1872.0 | 1624555275 |
+| whisper-cpp | large-v3-turbo | speech_zh | zh | 3 | 4760.2 / 4988.3 / 5371.9 | 0.3155 / 0.3306 / 0.3561 | cer 0.0000 (S=0 D=0 I=0) | | 1814.5 / 1874.3 | 1624555275 |
+| whisper-cpp | large-v3-turbo | speech_zh_noisy | zh | 3 | 5613.5 / 5852.6 / 5937.2 | 0.3721 / 0.3879 / 0.3935 | cer 0.0000 (S=0 D=0 I=0) | | 1835.4 / 1865.1 | 1624555275 |
+| whisper-cpp | large-v3-turbo | speech_mixed | auto | 3 | 6012.7 / 7049.1 / 9390.9 | 0.3995 / 0.4684 / 0.6240 | cer 0.0000 (S=0 D=0 I=0) | | 1819.0 / 1866.6 | 1624555275 |
+| ctranslate2 | small | speech_en | en | 3 | 4473.3 / 5191.2 / 9060.8 | 0.2719 / 0.3155 / 0.5507 | wer 0.0222 (S=1 D=0 I=0) | | 814.0 / 925.3 | 486213701 |
+| ctranslate2 | small | speech_en_long | en | 3 | 16067.7 / 17792.6 / 20179.2 | 0.2595 / 0.2874 / 0.3259 | wer 0.0152 (S=2 D=0 I=1) | | 933.3 / 1017.1 | 486213701 |
+| ctranslate2 | small | speech_en_noisy | en | 3 | 4243.6 / 4321.7 / 5434.1 | 0.2579 / 0.2627 / 0.3303 | wer 0.0222 (S=1 D=0 I=0) | | 905.1 / 921.3 | 486213701 |
+| ctranslate2 | small | speech_zh | zh | 3 | 4659.9 / 4957.4 / 5028.5 | 0.3089 / 0.3286 / 0.3333 | cer 0.3220 (S=19 D=0 I=0) | | 900.8 / 911.3 | 486213701 |
+| ctranslate2 | small | speech_zh_noisy | zh | 3 | 4526.6 / 5168.1 / 5512.9 | 0.3000 / 0.3426 / 0.3654 | cer 0.0000 (S=0 D=0 I=0) | | 853.1 / 931.3 | 486213701 |
+| ctranslate2 | small | speech_mixed | auto | 3 | 4700.1 / 4895.4 / 4996.9 | 0.3123 / 0.3253 / 0.3320 | cer 0.5772 (S=0 D=71 I=0) | | 905.9 / 932.9 | 486213701 |
+
+direct whisper-cli runs (CLI-only wall/RSS and whisper's internal timings):
+| model | clip | lang | duration s | wall s | RTF | max RSS MiB | load / encode / decode / total s |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| base.en | speech_en | en | 16.454 | 0.570 | 0.0346 | 377.2 | load 0.076 encode 0.102 decode 0.009 batchd 0.212 total 0.485 |
+| base.en | speech_en_long | en | 61.916 | 2.250 | 0.0363 | 411.8 | load 0.094 encode 0.327 decode 0.008 batchd 1.190 total 2.136 |
+| base.en | speech_en_noisy | en | 16.454 | 0.860 | 0.0523 | 378.2 | load 0.107 encode 0.133 decode 0.005 batchd 0.287 total 0.702 |
+| base.en | speech_zh | zh | 15.087 | 1.030 | 0.0683 | 378.0 | load 0.095 encode 0.102 decode 0.015 batchd 0.553 total 0.919 |
+| base.en | speech_zh_noisy | zh | 15.087 | 2.360 | 0.1564 | 380.3 | load 0.087 encode 0.090 decode 0.035 batchd 1.653 total 2.238 |
+| base.en | speech_mixed | auto | 15.050 | 0.730 | 0.0485 | 374.7 | load 0.092 encode 0.160 decode 0.012 batchd 0.182 total 0.599 |
+| small | speech_en | en | 16.454 | 1.530 | 0.0930 | 848.5 | load 0.271 encode 0.316 decode 0.008 batchd 0.600 total 1.400 |
+| small | speech_en_long | en | 61.916 | 4.680 | 0.0756 | 888.3 | load 0.245 encode 0.917 decode 0.000 batchd 2.743 total 4.550 |
+| small | speech_en_noisy | en | 16.454 | 1.550 | 0.0942 | 850.8 | load 0.244 encode 0.308 decode 0.000 batchd 0.664 total 1.424 |
+| small | speech_zh | zh | 15.087 | 1.670 | 0.1107 | 850.7 | load 0.255 encode 0.344 decode 0.013 batchd 0.722 total 1.544 |
+| small | speech_zh_noisy | zh | 15.087 | 1.430 | 0.0948 | 852.9 | load 0.204 encode 0.313 decode 0.013 batchd 0.657 total 1.333 |
+| small | speech_mixed | auto | 15.050 | 1.410 | 0.0937 | 850.6 | load 0.209 encode 0.632 decode 0.007 batchd 0.377 total 1.315 |
+| large-v3-turbo-q5_0 | speech_en | en | 16.454 | 3.080 | 0.1872 | 846.5 | load 0.217 encode 2.210 decode 0.000 batchd 0.416 total 2.994 |
+| large-v3-turbo-q5_0 | speech_en_long | en | 61.916 | 10.720 | 0.1731 | 846.4 | load 0.464 encode 7.138 decode 0.017 batchd 2.000 total 10.524 |
+| large-v3-turbo-q5_0 | speech_en_noisy | en | 16.454 | 3.320 | 0.2018 | 846.4 | load 0.325 encode 1.908 decode 0.000 batchd 0.588 total 3.142 |
+| large-v3-turbo-q5_0 | speech_zh | zh | 15.087 | 3.380 | 0.2240 | 844.9 | load 0.389 encode 2.087 decode 0.009 batchd 0.557 total 3.265 |
+| large-v3-turbo-q5_0 | speech_zh_noisy | zh | 15.087 | 3.130 | 0.2075 | 841.1 | load 0.300 encode 1.751 decode 0.000 batchd 0.668 total 3.003 |
+| large-v3-turbo-q5_0 | speech_mixed | auto | 15.050 | 4.580 | 0.3043 | 845.3 | load 0.288 encode 3.668 decode 0.005 batchd 0.342 total 4.456 |
+| large-v3-turbo | speech_en | en | 16.454 | 6.160 | 0.3744 | 1813.9 | load 2.065 encode 2.812 decode 0.000 batchd 0.709 total 5.926 |
+| large-v3-turbo | speech_en_long | en | 61.916 | 11.140 | 0.1799 | 1882.8 | load 2.241 encode 5.654 decode 0.008 batchd 2.153 total 10.946 |
+| large-v3-turbo | speech_en_noisy | en | 16.454 | 4.820 | 0.2929 | 1864.7 | load 2.225 encode 1.500 decode 0.008 batchd 0.595 total 4.658 |
+| large-v3-turbo | speech_zh | zh | 15.087 | 4.780 | 0.3168 | 1865.6 | load 2.125 encode 1.474 decode 0.000 batchd 0.709 total 4.613 |
+| large-v3-turbo | speech_zh_noisy | zh | 15.087 | 5.290 | 0.3506 | 1855.7 | load 1.951 encode 2.234 decode 0.000 batchd 0.600 total 5.008 |
+| large-v3-turbo | speech_mixed | auto | 15.050 | 6.460 | 0.4293 | 1858.2 | load 2.139 encode 3.056 decode 0.009 batchd 0.601 total 6.244 |

@@ -1,0 +1,17 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/base.en
+REAL_ANALYSIS transcript file=speech_mixed.wav dur=15.050s cold_ms=523.8 lang=en segments=3 words=21 rtf=0.0348 text="This meeting is about the quarterly report. The numbers look better than last quarter. Let's move on to the next slide."
+REAL_ANALYSIS words file=speech_mixed.wav "This" start=0.020s end=0.590s
+REAL_ANALYSIS words file=speech_mixed.wav "meeting" start=0.590s end=1.630s
+REAL_ANALYSIS words file=speech_mixed.wav "is" start=1.630s end=1.930s
+REAL_ANALYSIS accuracy file=speech_mixed.wav metric=cer 0.2276 (S=0 D=28 I=0 / 123)
+REAL_ANALYSIS cache-hit file=speech_mixed.wav transcript warm_ms=0.117
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="snow" degraded=true hits=0 
+REAL_ANALYSIS search query="beach" degraded=true hits=0 
+REAL_ANALYSIS search query="city" degraded=true hits=0 
+REAL_ANALYSIS search query="people" degraded=true hits=0 
+REAL_ANALYSIS search query="red" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-model/base.en-speech_mixed-r3.json
