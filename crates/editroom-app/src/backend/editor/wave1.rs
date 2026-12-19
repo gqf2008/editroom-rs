@@ -1977,6 +1977,13 @@ mod tests {
     /// Each call gets its own candidates: the two probe tests run side by
     /// side, and one test's connect must never land inside the other's
     /// verification bind on the same port.
+    ///
+    /// A candidate must both accept a bind on 127.0.0.1 AND refuse a connect
+    /// once that probe listener is dropped: a bind alone is not proof the
+    /// port is closed — macOS ControlCenter (AirPlay Receiver) listens on
+    /// `*:7000` while `bind(127.0.0.1:7000)` still succeeds, so the old
+    /// bind-only probe picked 7000 and the "closed" endpoint answered
+    /// ("reachable in 0 ms", 2 of ~250 flake-hunt runs).
     fn closed_loopback_addr() -> std::net::SocketAddr {
         use std::sync::atomic::{AtomicU32, Ordering};
         static CALLS: AtomicU32 = AtomicU32::new(0);
@@ -1991,8 +1998,29 @@ mod tests {
                 let port = LOWEST + pid.wrapping_add(step) % SPAN;
                 std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port as u16))
             })
-            .find(|addr| TcpListener::bind(addr).is_ok())
+            .find(|addr| {
+                // The listener is dropped at the end of this statement, before
+                // the connect below sees the port.
+                let bound = TcpListener::bind(addr).is_ok();
+                bound
+                    && std::net::TcpStream::connect_timeout(addr, Duration::from_millis(50))
+                        .is_err()
+            })
             .expect("a free loopback port below the ephemeral range")
+    }
+
+    #[test]
+    fn closed_loopback_addr_is_really_closed_and_distinct_per_call() {
+        let a = closed_loopback_addr();
+        let b = closed_loopback_addr();
+        assert_ne!(a, b, "each call gets its own candidate set");
+        for addr in [a, b] {
+            assert_eq!(addr.ip(), std::net::Ipv4Addr::LOCALHOST);
+            assert!(
+                std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_err(),
+                "{addr} answers a connect: not a closed port"
+            );
+        }
     }
 
     #[test]
