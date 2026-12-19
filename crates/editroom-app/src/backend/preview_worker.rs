@@ -176,9 +176,17 @@ struct CachedRender {
     static_notes: Vec<String>,
 }
 
+// Builds of the per-revision cached render, on the calling thread (test
+// instrumentation only). Thread-local on purpose: a test reads the delta its
+// own `compose` calls produce, and the worker threads other tests start (any
+// `EditorBackend` whose project needs compositing starts one on `refresh`)
+// count on their own thread. A process-wide counter made the cache test read
+// those builds too and fail at random. (Plain comment: rustdoc cannot attach
+// a doc comment to a macro invocation.)
 #[cfg(test)]
-static CACHED_RENDER_BUILDS: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static CACHED_RENDER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Builds (or reuses, when `revision` is unchanged) the preview compositor
 /// for `project`: probes each media file's source colour once per revision
@@ -194,7 +202,7 @@ fn compose(
 ) -> Result<Frame, String> {
     if cached.as_ref().map(|entry| entry.revision) != Some(revision) {
         #[cfg(test)]
-        CACHED_RENDER_BUILDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        CACHED_RENDER_BUILDS.with(|builds| builds.set(builds.get() + 1));
         let mut spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
         let mut notes = Vec::new();
         if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
@@ -414,24 +422,22 @@ mod tests {
 
     #[test]
     fn compose_reuses_the_cached_render_for_one_revision_and_rebuilds_on_a_new_one() {
-        use std::sync::atomic::Ordering;
+        // This thread's builds only: worker threads other tests start in
+        // parallel compose on their own thread and must not count here.
+        let builds = || CACHED_RENDER_BUILDS.with(|builds| builds.get());
         let project = Project::new(320, 180, 30.0);
         let mut cached = None;
         let mut notes = Vec::new();
-        let before = CACHED_RENDER_BUILDS.load(Ordering::SeqCst);
+        let before = builds();
         let a = compose(&mut cached, &mut notes, &project, 7, 0.0).expect("frame a");
         let b = compose(&mut cached, &mut notes, &project, 7, 0.1).expect("frame b");
         assert_eq!((a.width, a.height), (b.width, b.height));
         assert_eq!(
-            CACHED_RENDER_BUILDS.load(Ordering::SeqCst) - before,
+            builds() - before,
             1,
             "one compositor/probe build for two frames of the same revision"
         );
         let _ = compose(&mut cached, &mut notes, &project, 8, 0.0).expect("frame c");
-        assert_eq!(
-            CACHED_RENDER_BUILDS.load(Ordering::SeqCst) - before,
-            2,
-            "a new revision rebuilds once"
-        );
+        assert_eq!(builds() - before, 2, "a new revision rebuilds once");
     }
 }
