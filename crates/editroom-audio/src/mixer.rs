@@ -759,6 +759,12 @@ impl<'a, S: ClipPcmSource + ?Sized> StreamMixer<'a, S> {
         self.total_frames
     }
 
+    /// The PCM source, for a source that records errors or statistics while
+    /// the mix runs.
+    pub fn source_mut(&mut self) -> &mut S {
+        self.source
+    }
+
     /// Mixes the next `frames` timeline frames (at most what is left).
     pub fn next_chunk(&mut self, frames: usize) -> Vec<f32> {
         let n = frames.min(self.total_frames - self.produced);

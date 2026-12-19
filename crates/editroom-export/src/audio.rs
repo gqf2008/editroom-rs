@@ -9,6 +9,16 @@
 //! peak limiter, and written as a 32-bit float WAV for ffmpeg to encode
 //! alongside the video.
 //!
+//! The render is a stream ([`render_audio_to`] / [`render_audio_wav`]):
+//! clips are decoded a window at a time (uncompressed PCM sources; a
+//! compressed clip or a voice-isolated one is decoded whole), mixed chunk by
+//! chunk, and the interim mix between the measurement and the gain/limiter
+//! pass lives in memory only up to [`MIX_MEMORY_CAP_BYTES`] and then in a
+//! scratch file — so the peak memory of an export does not grow with the
+//! timeline's length (issue 9: 1 h x 2 tracks used to take ~7.8 GiB).
+//! [`render_audio`] is the same render collected into one buffer, kept as
+//! the whole-buffer reference.
+//!
 //! Speed: a clip at `speed != 1` is resampled by linear interpolation, so
 //! its pitch follows its speed ("tape" mode); the original preserves pitch
 //! for retimed clips. This is noted in the export plan's `notes`.
@@ -20,13 +30,22 @@ use std::time::Duration;
 
 use editroom_audio::fade::FadeCurve;
 use editroom_audio::loudness::CEILING_LOSSY_DBTP;
-use editroom_audio::{
-    Equalizer, LoudnessResult, MixClip, MixTimeline, MixTrack, apply_normalization, limit_aligned,
-    measure, mix, normalize_plan,
-};
+use editroom_audio::{Equalizer, LoudnessResult, MixTimeline};
 use serde_json::Value;
 
 use crate::error::{ExportError, Result};
+
+/// The default true-peak ceiling for lossy containers (dBTP).
+pub const DEFAULT_TRUE_PEAK_DBTP: f64 = CEILING_LOSSY_DBTP;
+
+/// The stand-in argument in an `ExportPlan::command` for the rendered audio
+/// WAV; `export` writes the file next to the output and substitutes its path.
+pub const AUDIO_INPUT_PLACEHOLDER: &str = "@@EDITROOM_AUDIO_WAV@@";
+
+/// The encoder label an audio-only (WAV) export reports in
+/// `ExportReport::strategy` (`Strategy::Reencode { video_encoder }`): there
+/// are no video frames; the file is the DSP audio mix.
+pub const AUDIO_MIX_ENCODER: &str = "audio_mix";
 
 /// One audio clip's contribution to the export mix.
 #[derive(Clone, Debug, PartialEq)]
@@ -154,199 +173,139 @@ pub(crate) fn parse_voice_isolation(value: &Value) -> Option<f64> {
     Some(amount.clamp(0.0, 100.0))
 }
 
-/// Decodes every clip of the plan (48 kHz stereo via `editroom-media`),
-/// mixes the tracks, applies the loudness target and/or limiter, and returns
-/// the final interleaved samples with a report of what was measured.
-pub fn render_audio(
-    plan: &AudioRenderPlan,
-    cancel: &AtomicBool,
-) -> Result<(Vec<f32>, AudioRenderReport)> {
-    if plan.sample_rate != 48_000 || plan.channels != 2 {
-        return Err(ExportError::Unsupported(format!(
-            "the DSP audio mix renders only 48 kHz stereo; the plan asked for {} Hz / {} channel(s)",
-            plan.sample_rate, plan.channels
-        )));
+/// Decoded frames a windowed clip decoder keeps from one decode (30 s at
+/// 48 kHz): the memory a long PCM clip costs is one window, whatever the
+/// clip's length.
+const DECODE_WINDOW_FRAMES: usize = 30 * 48_000;
+/// Lead-in / lead-out decoded around a window so the decoder, resampler and
+/// sample trimming settle before the window proper: with them a windowed
+/// decode of an uncompressed PCM source is bit-identical to decoding the
+/// whole span in one call (50 ms). (Lossy codecs also want a frame of
+/// history, but their mid-stream seeks are not sample-exact; they are
+/// decoded whole — see [`ClipDecoders::new`].)
+const WINDOW_ROLL_FRAMES: usize = 2_400;
+/// Windowed decoders keep their current window cached; the least recently
+/// used windows are dropped once the cache holds more than this.
+const MAX_CACHED_PCM_BYTES: usize = 48 * 1024 * 1024;
+/// The interim mix is kept in memory up to this size while it is normalised;
+/// a longer mix spills to a scratch file and is replayed from there, so an
+/// export of any length has the same peak memory.
+const MIX_MEMORY_CAP_BYTES: usize = 32 * 1024 * 1024;
+/// The in-memory part of the interim mix grows in steps of this many
+/// samples (8 MiB): a doubling `Vec` would briefly hold its next size on
+/// top of its current one.
+const MIX_MEMORY_STEP_SAMPLES: usize = 2 * 1024 * 1024;
+/// Timeline frames mixed per step.
+const MIX_CHUNK_FRAMES: usize = 48_000;
+
+/// The length in stereo frames [`render_audio`] / [`render_audio_to`]
+/// produce for a plan: its length rounded to the nearest frame at 48 kHz.
+pub fn render_frames(plan: &AudioRenderPlan) -> usize {
+    if plan.total.is_finite() && plan.total > 0.0 {
+        (plan.total * f64::from(plan.sample_rate)).round() as usize
+    } else {
+        0
     }
-    let rate = plan.sample_rate;
-    let mut mix_tracks: Vec<MixTrack> = Vec::with_capacity(plan.tracks.len());
-    for track in &plan.tracks {
-        let mut mix_track = MixTrack {
-            gain_db: track.gain_db,
-            muted: track.muted,
-            solo: track.solo,
-            duck_under: track.duck_under,
-            duck_db: track.duck_db,
-            clips: Vec::with_capacity(track.clips.len()),
-        };
-        for clip in &track.clips {
-            if cancel.load(Ordering::SeqCst) {
-                return Err(ExportError::Cancelled);
-            }
-            let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
-                clip.speed
-            } else {
-                1.0
-            };
-            let source_span = (clip.duration * speed).max(0.0);
-            let from = Duration::from_secs_f64(clip.source_start.max(0.0));
-            let to = Duration::from_secs_f64((clip.source_start.max(0.0) + source_span).max(0.0));
-            let pcm = editroom_media::decode_audio_stereo(Path::new(&clip.path), from, to, rate)
-                .map_err(|error| ExportError::Audio(format!("decoding {}: {error}", clip.path)))?;
-            let mut samples = pcm.samples;
-            let want_frames = (source_span * f64::from(rate)).round() as usize;
-            // Line up a decode that starts later than requested with silence,
-            // and one that starts early by dropping its lead.
-            let delta = pcm.start.as_secs_f64() - from.as_secs_f64();
-            let shift = (delta * f64::from(rate)).round() as i64;
-            if shift > 0 {
-                let mut padded = vec![0.0_f32; shift as usize * 2];
-                padded.extend_from_slice(&samples);
-                samples = padded;
-            } else if shift < 0 {
-                let skip = (-shift) as usize * 2;
-                samples = samples.into_iter().skip(skip).collect();
-            }
-            samples.resize(want_frames * 2, 0.0);
-            if let Some(amount) = clip.voice_isolation {
-                samples = editroom_audio::enhance::mix_voice_isolation(&samples, amount);
-            }
-            mix_track.clips.push(MixClip {
-                start: clip.timeline_start,
-                duration: clip.duration,
-                clip_start: clip.clip_start,
-                clip_duration: clip.clip_duration,
-                pcm: samples,
-                gain_db: clip.gain_db,
-                fade_in: clip.fade_in,
-                fade_out: clip.fade_out,
-                fade_in_curve: clip.fade_in_curve,
-                fade_out_curve: clip.fade_out_curve,
-                speed,
-                eq: clip.eq,
-            });
-        }
-        mix_tracks.push(mix_track);
-    }
-    if cancel.load(Ordering::SeqCst) {
-        return Err(ExportError::Cancelled);
-    }
-    let timeline = MixTimeline {
-        tracks: mix_tracks,
-        master_gain_db: 0.0,
-        limiter_ceiling_db: None,
-    };
-    let mixed = mix(&timeline, plan.total);
-    let frames = mixed.len() / 2;
-    if mixed.is_empty() {
-        return Ok((
-            mixed,
-            AudioRenderReport {
-                frames,
-                before: None,
-                after: None,
-                gain_db: 0.0,
-                limit_db: None,
-                normalized: false,
-            },
-        ));
-    }
-    let ceiling = plan.true_peak_db;
-    let (processed, report) = match plan.target_lufs {
-        Some(target) => match normalize_plan(&mixed, 2, target, ceiling, plan.force_limit) {
-            Some(norm) => {
-                let processed = apply_normalization(&mixed, 2, &norm);
-                let after = measure(&processed, 2, rate);
-                (
-                    processed,
-                    AudioRenderReport {
-                        frames,
-                        before: Some(norm.before),
-                        after,
-                        gain_db: norm.gain_db,
-                        limit_db: norm.limit_db,
-                        normalized: true,
-                    },
-                )
-            }
-            None => {
-                // Too short or too quiet to measure (e.g. near-silence):
-                // like the original Exporter, leave the gain at 0 and still
-                // export; an equalizer in the chain keeps the limiter on.
-                let (processed, limit_db) = if plan.force_limit {
-                    (limit_aligned(ceiling, &mixed), Some(ceiling))
-                } else {
-                    (mixed, None)
-                };
-                let before = measure(&processed, 2, rate);
-                (
-                    processed,
-                    AudioRenderReport {
-                        frames,
-                        before,
-                        after: None,
-                        gain_db: 0.0,
-                        limit_db,
-                        normalized: false,
-                    },
-                )
-            }
-        },
-        None => {
-            let (processed, limit_db) = if plan.force_limit {
-                (limit_aligned(ceiling, &mixed), Some(ceiling))
-            } else {
-                (mixed, None)
-            };
-            let before = measure(&processed, 2, rate);
-            (
-                processed,
-                AudioRenderReport {
-                    frames,
-                    before,
-                    after: None,
-                    gain_db: 0.0,
-                    limit_db,
-                    normalized: false,
-                },
-            )
-        }
-    };
-    let mut processed = processed;
-    processed.resize(frames * 2, 0.0);
-    Ok((processed, report))
 }
 
-/// The default true-peak ceiling for lossy containers (dBTP).
-pub const DEFAULT_TRUE_PEAK_DBTP: f64 = CEILING_LOSSY_DBTP;
+/// Where a streaming render puts its samples: interleaved f32 chunks in
+/// timeline order, `plan.channels` samples per frame.
+pub trait AudioSink {
+    fn write(&mut self, samples: &[f32]) -> std::io::Result<()>;
+}
 
-/// The stand-in argument in an `ExportPlan::command` for the rendered audio
-/// WAV; `export` writes the file next to the output and substitutes its path.
-pub const AUDIO_INPUT_PLACEHOLDER: &str = "@@EDITROOM_AUDIO_WAV@@";
+impl AudioSink for Vec<f32> {
+    fn write(&mut self, samples: &[f32]) -> std::io::Result<()> {
+        self.extend_from_slice(samples);
+        Ok(())
+    }
+}
 
-/// Writes interleaved f32 samples as a 32-bit float WAV (format tag 3) with
-/// a `fact` chunk — the interim mix handed to ffmpeg for AAC/Opus encoding.
-pub fn write_wav_f32(
-    path: &Path,
-    samples: &[f32],
-    sample_rate: u32,
+/// A 32-bit float WAV written chunk by chunk: the header (with the final
+/// lengths) is written up front, then each [`AudioSink::write`] appends its
+/// samples. The bytes are identical to [`write_wav_f32`] over the same
+/// samples.
+pub struct WavFileWriter {
+    file: std::io::BufWriter<std::fs::File>,
     channels: u16,
-) -> std::io::Result<()> {
-    let channels = channels.max(1);
-    // RIFF/data sizes are 32-bit: refuse mixes that would overflow the
-    // 4 GiB WAV limit instead of silently truncating the header.
-    let data_bytes_u64 = (samples.len() as u64).checked_mul(4).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "WAV size overflow")
-    })?;
-    if data_bytes_u64 > u64::from(u32::MAX) - 48 {
+    frames_written: usize,
+    total_frames: usize,
+}
+
+impl WavFileWriter {
+    /// Creates `path` and writes the WAV header for `total_frames` frames
+    /// (refusing mixes over the 4 GiB RIFF limit before writing anything).
+    pub fn create(
+        path: &Path,
+        sample_rate: u32,
+        channels: u16,
+        total_frames: usize,
+    ) -> std::io::Result<WavFileWriter> {
+        let channels = channels.max(1);
+        let bytes = wav_data_bytes(total_frames, channels)?;
+        let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        write_wav_header(&mut file, bytes, sample_rate, channels, total_frames)?;
+        Ok(WavFileWriter {
+            file,
+            channels,
+            frames_written: 0,
+            total_frames,
+        })
+    }
+
+    /// Flushes the file; refuses a render that wrote a different number of
+    /// frames than the header announced.
+    pub fn finish(self) -> std::io::Result<()> {
+        let mut file = self.file;
+        file.flush()?;
+        if self.frames_written != self.total_frames {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "rendered {} audio frames but the WAV header announced {}",
+                    self.frames_written, self.total_frames
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl AudioSink for WavFileWriter {
+    fn write(&mut self, samples: &[f32]) -> std::io::Result<()> {
+        for sample in samples {
+            self.file.write_all(&sample.to_le_bytes())?;
+        }
+        self.frames_written += samples.len() / usize::from(self.channels);
+        Ok(())
+    }
+}
+
+fn wav_data_bytes(frames: usize, channels: u16) -> std::io::Result<u32> {
+    let bytes = (frames as u64)
+        .checked_mul(u64::from(channels.max(1)))
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "WAV size overflow")
+        })?;
+    if bytes > u64::from(u32::MAX) - 48 {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "rendered audio exceeds the 4 GiB WAV size limit",
         ));
     }
-    let data_bytes = data_bytes_u64 as u32;
+    Ok(bytes as u32)
+}
+
+fn write_wav_header(
+    file: &mut impl Write,
+    data_bytes: u32,
+    sample_rate: u32,
+    channels: u16,
+    frames: usize,
+) -> std::io::Result<()> {
     let block_align = channels * 4;
     let byte_rate = sample_rate * u32::from(block_align);
-    let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
     file.write_all(b"RIFF")?;
     file.write_all(&(48u32 + data_bytes).to_le_bytes())?;
     file.write_all(b"WAVE")?;
@@ -360,13 +319,797 @@ pub fn write_wav_f32(
     file.write_all(&32u16.to_le_bytes())?;
     file.write_all(b"fact")?;
     file.write_all(&4u32.to_le_bytes())?;
-    file.write_all(&((samples.len() / usize::from(channels)) as u32).to_le_bytes())?;
+    file.write_all(&(frames as u32).to_le_bytes())?;
     file.write_all(b"data")?;
-    file.write_all(&data_bytes.to_le_bytes())?;
-    for sample in samples {
-        file.write_all(&sample.to_le_bytes())?;
+    file.write_all(&data_bytes.to_le_bytes())
+}
+
+/// Writes interleaved f32 samples as a 32-bit float WAV (format tag 3) with
+/// a `fact` chunk — the interim mix handed to ffmpeg for AAC/Opus encoding.
+pub fn write_wav_f32(
+    path: &Path,
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> std::io::Result<()> {
+    let channels = channels.max(1);
+    let frames = samples.len() / usize::from(channels);
+    let mut writer = WavFileWriter::create(path, sample_rate, channels, frames)?;
+    writer.write(samples)?;
+    writer.finish()
+}
+
+/// One clip's PCM source as the streaming mixer reads it: where its audio is
+/// and how it is aligned, without the decoded samples.
+struct ClipSource {
+    path: String,
+    /// `source_start.max(0.0)`, the source second clip-local frame 0 is at.
+    start: f64,
+    /// Source seconds the clip's PCM spans (`duration x speed`).
+    span: f64,
+    /// The clip's PCM length in frames.
+    want_frames: usize,
+    /// Voice-isolation substitute amount, when the clip has one.
+    voice_isolation: Option<f64>,
+}
+
+impl ClipSource {
+    fn new(clip: &AudioClipPlan) -> ClipSource {
+        let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
+            clip.speed
+        } else {
+            1.0
+        };
+        let span = (clip.duration * speed).max(0.0);
+        ClipSource {
+            path: clip.path.clone(),
+            start: clip.source_start.max(0.0),
+            span,
+            want_frames: (span * 48_000.0).round() as usize,
+            voice_isolation: clip.voice_isolation,
+        }
     }
-    file.flush()
+
+    /// Source time of clip-local frame `frame`.
+    fn time_of(&self, frame: usize) -> f64 {
+        self.start + frame as f64 / 48_000.0
+    }
+
+    /// The whole clip decoded in one call — the original `render_audio`
+    /// path: decode `[source_start, source_start + span)`, align to the
+    /// requested start, trim/pad to the clip's frame count, then voice
+    /// isolation if the clip has it.
+    fn decode_whole(&self) -> Result<Vec<f32>> {
+        let from = Duration::from_secs_f64(self.start);
+        let to = Duration::from_secs_f64((self.start + self.span).max(0.0));
+        let pcm = editroom_media::decode_audio_stereo(Path::new(&self.path), from, to, 48_000)
+            .map_err(|error| ExportError::Audio(format!("decoding {}: {error}", self.path)))?;
+        let mut samples = align_and_trim(pcm.samples, pcm.start, from, self.want_frames);
+        if let Some(amount) = self.voice_isolation {
+            samples = editroom_audio::enhance::mix_voice_isolation(&samples, amount);
+        }
+        Ok(samples)
+    }
+
+    /// Decodes clip-local frames `[w_from, w_from + w_frames)` with a
+    /// lead-in (unless the window starts the clip) and a lead-out (unless
+    /// it ends it), aligned and trimmed to exactly `w_frames` frames.
+    /// Bit-identical to [`ClipSource::decode_whole`] on PCM sources.
+    fn decode_window(&self, w_from: usize, w_frames: usize) -> Result<Vec<f32>> {
+        let pre = if w_from > 0 { WINDOW_ROLL_FRAMES } else { 0 };
+        let decode_from = w_from - pre;
+        let from = Duration::from_secs_f64(self.time_of(decode_from));
+        // The last window decodes to the same end the whole-clip decode
+        // uses, so its tail frames are the same too.
+        let to_secs = if w_from + w_frames >= self.want_frames {
+            (self.start + self.span).max(0.0)
+        } else {
+            self.time_of(w_from + w_frames + WINDOW_ROLL_FRAMES)
+        };
+        let to = Duration::from_secs_f64(to_secs);
+        let pcm = editroom_media::decode_audio_stereo(Path::new(&self.path), from, to, 48_000)
+            .map_err(|error| ExportError::Audio(format!("decoding {}: {error}", self.path)))?;
+        let mut aligned = align_and_trim(pcm.samples, pcm.start, from, pre + w_frames);
+        // Drop the lead-in in place (no second copy of the window).
+        aligned.drain(..pre * 2);
+        Ok(aligned)
+    }
+}
+
+/// Aligns a decode that started at `from` to clip-local frame 0 (reporting
+/// where its first sample really sits) and trims or pads it to `frames`.
+fn align_and_trim(
+    mut samples: Vec<f32>,
+    started: Duration,
+    from: Duration,
+    frames: usize,
+) -> Vec<f32> {
+    let delta = started.as_secs_f64() - from.as_secs_f64();
+    let shift = (delta * 48_000.0).round() as i64;
+    if shift > 0 {
+        let mut padded = vec![0.0_f32; shift as usize * 2];
+        padded.extend_from_slice(&samples);
+        samples = padded;
+    } else if shift < 0 {
+        let skip = ((-shift) as usize * 2).min(samples.len());
+        samples.drain(..skip);
+    }
+    samples.resize(frames * 2, 0.0);
+    samples
+}
+
+/// One clip's PCM as the streaming mixer reads it.
+enum DecodeKind {
+    /// The whole clip decoded up front: compressed sources, whose mid-stream
+    /// seeks are not sample-exact, and voice-isolated clips, whose spectral
+    /// enhancement runs over the whole clip.
+    Whole { pcm: Vec<f32> },
+    /// An uncompressed PCM source decoded a window at a time, the window
+    /// cached until the mixer moves past it.
+    Windowed {
+        cache: Vec<f32>,
+        cache_start: usize,
+        cache_frames: usize,
+        touch: u64,
+    },
+}
+
+/// The [`editroom_audio::ClipPcmSource`] over the plan's clips: windowed
+/// decoders for uncompressed PCM clips, whole-clip decodes for the rest,
+/// with the cached windows bounded by [`MAX_CACHED_PCM_BYTES`]. A decode
+/// error is stored in `error` (the trait's read cannot fail) and checked by
+/// the render loop right after the chunk that hit it.
+struct ClipDecoders {
+    sources: Vec<Vec<ClipSource>>,
+    clips: Vec<Vec<ClipDecoder>>,
+    tick: u64,
+    cache_bytes: usize,
+    error: Option<ExportError>,
+}
+
+struct ClipDecoder {
+    frames: usize,
+    kind: DecodeKind,
+}
+
+/// Whether a source's audio decoder is uncompressed PCM: windowed decodes
+/// of PCM are bit-identical to one whole decode (`tests/streaming_audio.rs`
+/// checks 48 kHz, 44.1 kHz and 8 kHz WAV). Anything else — AAC, MP3, FLAC,
+/// a probe failure — is decoded whole, exactly as before.
+fn is_pcm_source(path: &str) -> bool {
+    editroom_media::probe(Path::new(path))
+        .ok()
+        .and_then(|info| info.audio)
+        .is_some_and(|audio| audio.codec.starts_with("pcm_"))
+}
+
+impl ClipDecoders {
+    fn new(plan: &AudioRenderPlan, cancel: &AtomicBool) -> Result<ClipDecoders> {
+        let mut sources = Vec::with_capacity(plan.tracks.len());
+        let mut clips = Vec::with_capacity(plan.tracks.len());
+        for track in &plan.tracks {
+            let mut track_sources = Vec::with_capacity(track.clips.len());
+            let mut track_clips = Vec::with_capacity(track.clips.len());
+            for clip in &track.clips {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(ExportError::Cancelled);
+                }
+                let source = ClipSource::new(clip);
+                let kind = if source.voice_isolation.is_none() && is_pcm_source(&source.path) {
+                    DecodeKind::Windowed {
+                        cache: Vec::new(),
+                        cache_start: 0,
+                        cache_frames: 0,
+                        touch: 0,
+                    }
+                } else {
+                    DecodeKind::Whole {
+                        pcm: source.decode_whole()?,
+                    }
+                };
+                track_clips.push(ClipDecoder {
+                    frames: source.want_frames,
+                    kind,
+                });
+                track_sources.push(source);
+            }
+            sources.push(track_sources);
+            clips.push(track_clips);
+        }
+        Ok(ClipDecoders {
+            sources,
+            clips,
+            tick: 0,
+            cache_bytes: 0,
+            error: None,
+        })
+    }
+
+    /// Reads clip-local frames `[from, from + frames)` into `out`.
+    fn read(&mut self, track: usize, clip: usize, from: usize, out: &mut [f32]) -> Result<()> {
+        let want = out.len() / 2;
+        out.fill(0.0);
+        let frames = self.clips[track][clip].frames;
+        if from >= frames || want == 0 {
+            return Ok(());
+        }
+        let need_end = from.saturating_add(want).min(frames);
+        if let DecodeKind::Whole { pcm } = &self.clips[track][clip].kind {
+            out[..(need_end - from) * 2].copy_from_slice(&pcm[from * 2..need_end * 2]);
+            return Ok(());
+        }
+        let (covers, cache_start, cache_frames) = match &self.clips[track][clip].kind {
+            DecodeKind::Windowed {
+                cache_start,
+                cache_frames,
+                ..
+            } => (
+                *cache_frames > 0
+                    && from >= *cache_start
+                    && need_end <= *cache_start + *cache_frames,
+                *cache_start,
+                *cache_frames,
+            ),
+            DecodeKind::Whole { .. } => unreachable!("handled above"),
+        };
+        let (start, count) = if covers {
+            self.tick += 1;
+            if let DecodeKind::Windowed { touch, .. } = &mut self.clips[track][clip].kind {
+                *touch = self.tick;
+            }
+            (cache_start, cache_frames)
+        } else {
+            let w_from = from;
+            let w_frames = DECODE_WINDOW_FRAMES.min(frames - w_from);
+            let decoded = self.sources[track][clip].decode_window(w_from, w_frames)?;
+            self.tick += 1;
+            if let DecodeKind::Windowed {
+                cache,
+                cache_start,
+                cache_frames,
+                touch,
+            } = &mut self.clips[track][clip].kind
+            {
+                self.cache_bytes = self.cache_bytes + decoded.capacity() * 4 - cache.capacity() * 4;
+                *cache = decoded;
+                *cache_start = w_from;
+                *cache_frames = w_frames;
+                *touch = self.tick;
+            }
+            self.evict();
+            (w_from, w_frames)
+        };
+        let copy_from = from.max(start);
+        let copy_to = need_end.min(start + count);
+        if copy_to > copy_from
+            && let DecodeKind::Windowed { cache, .. } = &self.clips[track][clip].kind
+        {
+            let src = (copy_from - start) * 2;
+            let len = (copy_to - copy_from) * 2;
+            let dst = (copy_from - from) * 2;
+            out[dst..dst + len].copy_from_slice(&cache[src..src + len]);
+        }
+        Ok(())
+    }
+
+    /// Drops the least recently used window caches while they hold more
+    /// than [`MAX_CACHED_PCM_BYTES`].
+    fn evict(&mut self) {
+        while self.cache_bytes > MAX_CACHED_PCM_BYTES {
+            let mut oldest: Option<(u64, usize, usize)> = None;
+            for (t, track) in self.clips.iter().enumerate() {
+                for (c, clip) in track.iter().enumerate() {
+                    if let DecodeKind::Windowed {
+                        touch,
+                        cache_frames,
+                        ..
+                    } = &clip.kind
+                        && *cache_frames > 0
+                        && oldest.is_none_or(|(t0, _, _)| *touch < t0)
+                    {
+                        oldest = Some((*touch, t, c));
+                    }
+                }
+            }
+            let Some((_, t, c)) = oldest else {
+                break;
+            };
+            if let DecodeKind::Windowed {
+                cache,
+                cache_frames,
+                ..
+            } = &mut self.clips[t][c].kind
+            {
+                self.cache_bytes -= cache.capacity() * 4;
+                *cache = Vec::new();
+                *cache_frames = 0;
+            }
+        }
+    }
+}
+
+impl editroom_audio::ClipPcmSource for ClipDecoders {
+    fn clip_frames(&mut self, track: usize, clip: usize) -> usize {
+        self.clips[track][clip].frames
+    }
+
+    fn read_clip(&mut self, track: usize, clip: usize, from: usize, out: &mut [f32]) {
+        if self.error.is_some() {
+            out.fill(0.0);
+            return;
+        }
+        if let Err(error) = self.read(track, clip, from, out) {
+            out.fill(0.0);
+            self.error = Some(error);
+        }
+    }
+}
+
+/// The interim mix while it is normalised: an in-memory buffer up to
+/// [`MIX_MEMORY_CAP_BYTES`], a scratch file beyond that. Replaying it is how
+/// the two-pass loudness normalisation (measure, plan the gain, apply it,
+/// re-measure the limiter's effect) works without holding the mix in memory.
+struct MixStore {
+    memory: Vec<f32>,
+    spill: Option<SpillFile>,
+    frames: usize,
+}
+
+struct SpillFile {
+    file: std::fs::File,
+    path: std::path::PathBuf,
+}
+
+impl Drop for SpillFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+static SPILL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+impl MixStore {
+    fn frames(&self) -> usize {
+        self.frames
+    }
+
+    fn new() -> MixStore {
+        MixStore {
+            memory: Vec::new(),
+            spill: None,
+            frames: 0,
+        }
+    }
+
+    /// Appends samples; spills to a scratch file in `scratch_dir` (or the
+    /// system temp dir) once the in-memory part is full.
+    fn push(&mut self, samples: &[f32], scratch_dir: Option<&Path>) -> std::io::Result<()> {
+        self.frames += samples.len() / 2;
+        if let Some(spill) = self.spill.as_mut() {
+            return write_f32_le(&mut spill.file, samples);
+        }
+        let new_bytes = (self.memory.len() + samples.len()) * 4;
+        if new_bytes <= MIX_MEMORY_CAP_BYTES {
+            let needed = self.memory.len() + samples.len();
+            if needed > self.memory.capacity() {
+                let cap = MIX_MEMORY_CAP_BYTES / 4;
+                let step = MIX_MEMORY_STEP_SAMPLES;
+                let target = needed.div_ceil(step) * step;
+                self.memory
+                    .reserve_exact(target.min(cap) - self.memory.len());
+            }
+            self.memory.extend_from_slice(samples);
+            return Ok(());
+        }
+        let dir = scratch_dir
+            .map(Path::to_path_buf)
+            .unwrap_or_else(std::env::temp_dir);
+        let n = SPILL_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let path = dir.join(format!(".editroom-mix-{}-{n}.f32", std::process::id()));
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .read(true)
+            .write(true)
+            .open(&path)?;
+        write_f32_le(&mut file, &self.memory)?;
+        write_f32_le(&mut file, samples)?;
+        self.memory = Vec::new();
+        self.memory.shrink_to_fit();
+        self.spill = Some(SpillFile { file, path });
+        Ok(())
+    }
+
+    /// Replays the whole mix in chunks of at most `chunk_frames` frames.
+    fn replay(
+        &mut self,
+        chunk_frames: usize,
+        mut on_chunk: impl FnMut(&[f32]) -> Result<()>,
+    ) -> Result<()> {
+        if let Some(spill) = self.spill.as_mut() {
+            use std::io::{Read, Seek, SeekFrom};
+            spill
+                .file
+                .seek(SeekFrom::Start(0))
+                .map_err(ExportError::Io)?;
+            let mut bytes = vec![0u8; chunk_frames * 2 * 4];
+            let mut samples: Vec<f32> = Vec::with_capacity(chunk_frames * 2);
+            loop {
+                let mut filled = 0usize;
+                while filled < bytes.len() {
+                    let n = spill
+                        .file
+                        .read(&mut bytes[filled..])
+                        .map_err(ExportError::Io)?;
+                    if n == 0 {
+                        break;
+                    }
+                    filled += n;
+                }
+                if filled == 0 {
+                    break;
+                }
+                samples.clear();
+                samples.extend(
+                    bytes[..filled]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from_le_bytes(*b)),
+                );
+                on_chunk(&samples)?;
+                if filled < bytes.len() {
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        let chunk = chunk_frames * 2;
+        let mut offset = 0usize;
+        while offset < self.memory.len() {
+            let end = (offset + chunk).min(self.memory.len());
+            on_chunk(&self.memory[offset..end])?;
+            offset = end;
+        }
+        Ok(())
+    }
+}
+
+/// Writes samples as little-endian f32 through a fixed-size buffer (a whole
+/// spill of the in-memory mix must not need a second copy of itself).
+fn write_f32_le(file: &mut std::fs::File, samples: &[f32]) -> std::io::Result<()> {
+    const BLOCK: usize = 8192;
+    let mut bytes = Vec::with_capacity(BLOCK * 4);
+    for block in samples.chunks(BLOCK) {
+        bytes.clear();
+        for sample in block {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        file.write_all(&bytes)?;
+    }
+    Ok(())
+}
+
+/// Gain and optional true-peak limiter over a stream: the streaming form of
+/// `editroom_audio`'s `process_with`, bit-identical to it.
+struct ProcessStream {
+    gain: f32,
+    limiter: Option<editroom_audio::AlignedLimiter>,
+}
+
+impl ProcessStream {
+    fn new(gain_db: f64, limit_db: Option<f64>) -> ProcessStream {
+        ProcessStream {
+            gain: 10.0_f64.powf(gain_db / 20.0) as f32,
+            limiter: limit_db.map(editroom_audio::AlignedLimiter::new),
+        }
+    }
+
+    /// Feeds a chunk; returns the processed samples available now.
+    fn push(&mut self, samples: &[f32]) -> Vec<f32> {
+        match self.limiter.as_mut() {
+            Some(limiter) => {
+                let scaled: Vec<f32> = samples.iter().map(|v| *v * self.gain).collect();
+                limiter.push(&scaled)
+            }
+            None => samples.iter().map(|v| *v * self.gain).collect(),
+        }
+    }
+
+    fn finish(&mut self) -> Vec<f32> {
+        match self.limiter.as_mut() {
+            Some(limiter) => limiter.finish(),
+            None => Vec::new(),
+        }
+    }
+}
+
+/// Replays the stored mix through `gain_db` and an optional limiter ceiling.
+/// With `measure`, the replayed output is measured (the planner's rounds);
+/// the caller's sink measures the final pass itself.
+fn replay_through(
+    store: &mut MixStore,
+    gain_db: f64,
+    limit_db: Option<f64>,
+    cancel: &AtomicBool,
+    measure_output: bool,
+    mut on_output: impl FnMut(&[f32]) -> Result<()>,
+) -> Result<Option<LoudnessResult>> {
+    let mut meter = if measure_output {
+        editroom_audio::LoudnessMeter::new(2, 48_000)
+    } else {
+        None
+    };
+    let mut process = ProcessStream::new(gain_db, limit_db);
+    store.replay(MIX_CHUNK_FRAMES, |chunk| {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ExportError::Cancelled);
+        }
+        let out = process.push(chunk);
+        if !out.is_empty() {
+            if let Some(meter) = meter.as_mut() {
+                meter.push(&out);
+            }
+            on_output(&out)?;
+        }
+        Ok(())
+    })?;
+    let tail = process.finish();
+    if !tail.is_empty() {
+        if let Some(meter) = meter.as_mut() {
+            meter.push(&tail);
+        }
+        on_output(&tail)?;
+    }
+    Ok(meter.and_then(|m| m.finish()))
+}
+
+/// The final-pass sink: measures every emitted chunk and writes it on.
+struct OutputSink<'a> {
+    sink: &'a mut dyn AudioSink,
+    meter: Option<editroom_audio::LoudnessMeter>,
+}
+
+impl OutputSink<'_> {
+    fn write(&mut self, samples: &[f32]) -> Result<()> {
+        if let Some(meter) = self.meter.as_mut() {
+            meter.push(samples);
+        }
+        self.sink.write(samples).map_err(ExportError::Io)
+    }
+
+    fn finish(mut self) -> Option<LoudnessResult> {
+        self.meter.take().and_then(|meter| meter.finish())
+    }
+}
+
+/// Renders the plan as a stream: decodes and mixes chunk by chunk (bounded
+/// memory, see [`editroom_audio::StreamMixer`]), normalises to the loudness
+/// target through the same two-pass gain + true-peak limiter as
+/// [`render_audio`], and hands the final samples to `sink` chunk by chunk.
+///
+/// The output is bit-identical to [`render_audio`] on the same plan: the
+/// mix, the loudness measurement, the gain/limiter choices and the limiter
+/// output run the same arithmetic. Nothing is held in memory except one
+/// window of each active clip's PCM, the chunk buffers and the interim mix
+/// up to [`MIX_MEMORY_CAP_BYTES`] (a longer mix spills to a scratch file in
+/// `scratch_dir`, or the system temp dir, removed on drop).
+///
+/// `on_progress` receives a fraction 0.0..=1.0 as the render advances.
+pub fn render_audio_to(
+    plan: &AudioRenderPlan,
+    cancel: &AtomicBool,
+    scratch_dir: Option<&Path>,
+    on_progress: &mut dyn FnMut(f64),
+    sink: &mut dyn AudioSink,
+) -> Result<AudioRenderReport> {
+    if plan.sample_rate != 48_000 || plan.channels != 2 {
+        return Err(ExportError::Unsupported(format!(
+            "the DSP audio mix renders only 48 kHz stereo; the plan asked for {} Hz / {} channel(s)",
+            plan.sample_rate, plan.channels
+        )));
+    }
+    let rate = plan.sample_rate;
+    let frames = render_frames(plan);
+    if frames == 0 {
+        return Ok(AudioRenderReport {
+            frames: 0,
+            before: None,
+            after: None,
+            gain_db: 0.0,
+            limit_db: None,
+            normalized: false,
+        });
+    }
+    let mut source = ClipDecoders::new(plan, cancel)?;
+    let mut timeline_tracks = Vec::with_capacity(plan.tracks.len());
+    for track in &plan.tracks {
+        let clips = track
+            .clips
+            .iter()
+            .map(|clip| {
+                let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
+                    clip.speed
+                } else {
+                    1.0
+                };
+                editroom_audio::StreamClip {
+                    start: clip.timeline_start,
+                    duration: clip.duration,
+                    clip_start: clip.clip_start,
+                    clip_duration: clip.clip_duration,
+                    gain_db: clip.gain_db,
+                    fade_in: clip.fade_in,
+                    fade_out: clip.fade_out,
+                    fade_in_curve: clip.fade_in_curve,
+                    fade_out_curve: clip.fade_out_curve,
+                    speed,
+                    eq: clip.eq.filter(|eq| eq.active()),
+                }
+            })
+            .collect();
+        timeline_tracks.push(editroom_audio::StreamTrack {
+            gain_db: track.gain_db,
+            muted: track.muted,
+            solo: track.solo,
+            duck_under: track.duck_under,
+            duck_db: track.duck_db,
+            clips,
+        });
+    }
+    let timeline = MixTimeline {
+        tracks: Vec::new(),
+        master_gain_db: 0.0,
+        limiter_ceiling_db: None,
+    };
+    // Pass 1: mix into the interim store and measure the mix.
+    let mut meter = editroom_audio::LoudnessMeter::new(2, rate)
+        .ok_or_else(|| ExportError::Unsupported("loudness meter needs 48 kHz stereo".into()))?;
+    let mut store = MixStore::new();
+    {
+        let mut mixer =
+            editroom_audio::StreamMixer::new(&timeline, timeline_tracks, frames, &mut source);
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(ExportError::Cancelled);
+            }
+            let chunk = mixer.next_chunk(MIX_CHUNK_FRAMES);
+            if let Some(error) = mixer.source_mut().error.take() {
+                return Err(error);
+            }
+            if chunk.is_empty() {
+                break;
+            }
+            store.push(&chunk, scratch_dir).map_err(ExportError::Io)?;
+            meter.push(&chunk);
+            on_progress((mixer.produced() as f64 / frames as f64 * 0.5).min(0.5));
+        }
+        mixer.finish();
+    }
+    let first = meter.finish();
+    let ceiling = plan.true_peak_db;
+
+    // Plan the gain (replaying the stored mix for each limiter round), then
+    // do the final pass straight into the sink, measuring the output.
+    let mut output = OutputSink {
+        sink,
+        meter: editroom_audio::LoudnessMeter::new(2, rate),
+    };
+    let (gain_db, limit_db, normalized, before, after) = match plan.target_lufs {
+        Some(target) if first.is_some() => {
+            let first = first.expect("checked above");
+            let mut replay_error: Option<ExportError> = None;
+            let norm = editroom_audio::normalize_plan_with(
+                |gain_db, limit_db| {
+                    if replay_error.is_some() || cancel.load(Ordering::SeqCst) {
+                        return None;
+                    }
+                    match replay_through(&mut store, gain_db, limit_db, cancel, true, |_| Ok(())) {
+                        Ok(result) => result,
+                        Err(error) => {
+                            replay_error = Some(error);
+                            None
+                        }
+                    }
+                },
+                first.clone(),
+                target,
+                ceiling,
+                plan.force_limit,
+            );
+            if let Some(error) = replay_error {
+                return Err(error);
+            }
+            match norm {
+                Some(norm) => {
+                    replay_through(
+                        &mut store,
+                        norm.gain_db,
+                        norm.limit_db,
+                        cancel,
+                        false,
+                        |chunk| output.write(chunk),
+                    )?;
+                    on_progress(1.0);
+                    let after = output.finish();
+                    (norm.gain_db, norm.limit_db, true, Some(norm.before), after)
+                }
+                None => {
+                    // Too short or too quiet to measure (e.g. near-silence):
+                    // like the original Exporter, leave the gain at 0 and
+                    // still export; an equalizer in the chain keeps the
+                    // limiter on.
+                    let limit_db = if plan.force_limit {
+                        Some(ceiling)
+                    } else {
+                        None
+                    };
+                    replay_through(&mut store, 0.0, limit_db, cancel, false, |chunk| {
+                        output.write(chunk)
+                    })?;
+                    on_progress(1.0);
+                    let processed = output.finish();
+                    (0.0, limit_db, false, processed, None)
+                }
+            }
+        }
+        _ => {
+            let limit_db = if plan.force_limit {
+                Some(ceiling)
+            } else {
+                None
+            };
+            replay_through(&mut store, 0.0, limit_db, cancel, false, |chunk| {
+                output.write(chunk)
+            })?;
+            on_progress(1.0);
+            let processed = output.finish();
+            (0.0, limit_db, false, processed, None)
+        }
+    };
+    Ok(AudioRenderReport {
+        frames: store.frames(),
+        before,
+        after,
+        gain_db,
+        limit_db,
+        normalized,
+    })
+}
+
+/// Renders the plan straight into a 32-bit float WAV at `path` (see
+/// [`render_audio_to`]): the file is created with its final header and the
+/// samples stream into it, so a long export never holds the mix in memory.
+pub fn render_audio_wav(
+    plan: &AudioRenderPlan,
+    cancel: &AtomicBool,
+    path: &Path,
+    scratch_dir: Option<&Path>,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<AudioRenderReport> {
+    let frames = render_frames(plan);
+    let mut writer = WavFileWriter::create(path, plan.sample_rate, plan.channels, frames)
+        .map_err(ExportError::Io)?;
+    let report = render_audio_to(plan, cancel, scratch_dir, on_progress, &mut writer)?;
+    writer.finish().map_err(ExportError::Io)?;
+    Ok(report)
+}
+
+/// Decodes every clip of the plan (48 kHz stereo via `editroom-media`),
+/// mixes the tracks, applies the loudness target and/or limiter, and returns
+/// the final interleaved samples with a report of what was measured.
+///
+/// This is [`render_audio_to`] collected into one buffer; it is the
+/// whole-buffer reference the streaming path is tested against, and callers
+/// that can stream should use [`render_audio_to`] / [`render_audio_wav`]
+/// instead (a 1 h stereo mix is 1.29 GiB).
+pub fn render_audio(
+    plan: &AudioRenderPlan,
+    cancel: &AtomicBool,
+) -> Result<(Vec<f32>, AudioRenderReport)> {
+    let mut samples = Vec::new();
+    let report = render_audio_to(plan, cancel, None, &mut |_| {}, &mut samples)?;
+    Ok((samples, report))
 }
 
 #[cfg(test)]
