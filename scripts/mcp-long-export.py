@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Long-project export memory benchmark for editroom-mcp (Wave 3 C).
+"""Long-project export memory benchmark for editroom-mcp (Wave 3 C scaling cases + Wave 4 X 1 h cases).
 
 Runs a real `editroom-mcp --http <project.room> --port 0` server and calls
 `export` (the composed export / WAV audio export) over MCP Streamable HTTP
@@ -389,7 +389,7 @@ def main() -> int:
         print(line)
         lines.append(line)
 
-    emit("# editroom-mcp long-project export memory benchmark (Wave 3 C)")
+    emit("# editroom-mcp long-project export memory benchmark (Wave 4 X; the 60/300 s audio cases are the Wave 3 C scaling controls)")
     emit(f"# machine: {platform.platform()} / {os.cpu_count()} cpus / "
          f"{platform.machine()}")
     emit(f"# python {platform.python_version()}, ffmpeg {ffmpeg}")
