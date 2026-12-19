@@ -2032,6 +2032,7 @@ pub(crate) fn new_clip(
  pub fn apply_frame(&self, frame: &mut Frame)
  pub fn apply_rgb(&self, rgb: [f32; 3], cube_look: Option<&CubeLut>) -> [f32; 3]
  pub fn apply(self, x: f32) -> f32
+ pub fn bake_with_camera(self, camera: LogCamera) -> Option<BakedGrade>
  pub fn bake(params: &GradeParams, cube_look: Option<&CubeLut>) -> Option<BakedGrade>
  pub fn bake(self) -> Option<BakedGrade>
  pub fn blend_channel(self, base: f32, top: f32) -> f32
@@ -2039,6 +2040,7 @@ pub(crate) fn new_clip(
  pub fn build(
  pub fn changes_pixels(&self) -> bool
  pub fn composite_over(&mut self, src: &Frame, opacity: f32, mode: BlendMode)
+ pub fn convert_rgb_with_camera(
  pub fn convert_rgb(self, r: f64, g: f64, b: f64) -> (f64, f64, f64)
  pub fn crop(&self, x: u32, y: u32, width: u32, height: u32) -> Frame
  pub fn dimension(&self) -> usize
@@ -2056,6 +2058,7 @@ pub(crate) fn new_clip(
  pub fn frame_count(&self) -> usize
  pub fn from_bgra(width: u32, height: u32, data: Vec<u8>) -> Option<Frame>
  pub fn from_cube(dimension: usize, values: Vec<f32>) -> Option<BakedGrade>
+ pub fn from_grade(grade: &crate::color::GradeParams) -> LogCamera
  pub fn from_key(key: &str) -> Option<BlendMode>
  pub fn from_key(key: &str) -> Option<FadeCurve>
  pub fn from_key(key: &str) -> Option<FitMode>
@@ -2093,7 +2096,9 @@ pub(crate) fn new_clip(
  pub fn offset(&self) -> [f32; 3]
  pub fn parse(text: &str) -> Result<CubeLut, LutError>
  pub fn pixels(&self) -> usize
+ pub fn preview() -> ReverseBufferConfig
  pub fn render_frame(&mut self, t: f64, provider: &mut dyn FrameProvider) -> Result<Frame>
+ pub fn reverse_builds(&self) -> u64
  pub fn reverse_config(&self) -> &ReverseBufferConfig
  pub fn sample_bilinear(&self, x: f32, y: f32) -> Rgba
  pub fn sample(&self, rgb: [f32; 3]) -> [f32; 3]
@@ -2131,6 +2136,7 @@ pub const MAX_CUBE_BYTES: u64
 pub const MAX_DIMENSION: u32
 pub const MAX_PIXELS: usize
 pub const MAX_REVERSE_FRAMES: usize
+pub const PREVIEW_REVERSE_MEMORY_BYTES: usize
 pub const SUPPORTED_EFFECTS: &[&str]
 pub enum BlendMode
 pub enum Container
@@ -2166,6 +2172,7 @@ pub fn container_extension(container: Container) -> &'static str
 pub fn cover_canvas(
 pub fn decode_frame_with_alpha(path: &Path, time: f64, ffmpeg: &Path) -> Result<DecodedAlphaFrame>
 pub fn decode_single_frame(
+pub fn decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> Result<String>
 pub fn export_composed(
 pub fn fade_frame(frame: &Frame, amount: f32, color: Rgba) -> Frame
 pub fn fade_from_black(frame: &Frame, amount: f32) -> Frame
@@ -2236,6 +2243,7 @@ pub struct ExportProgress
 pub struct ExportReport
 pub struct Frame
 pub struct GradeParams
+pub struct LogCamera
 pub struct MediaProvider
 pub struct NoFrames;
 pub struct PictureRect

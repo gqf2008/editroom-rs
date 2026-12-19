@@ -1,0 +1,19 @@
+# Rust (swash 0.2.11 via editroom-render text::shape_line) shaping output, font size 100 px, face 0.
+# Captured from: cargo test -p editroom-render --lib text::tests:: -- --nocapture
+SHAPING_REF {"label":"khmer_suesdey","text":"សួស្តី","font":"/System/Library/Fonts/Supplemental/Khmer MN.ttc","glyphs":[144, 583, 144, 240, 578],"x":[0.0, 90.52734, 90.52734, 181.05469, 181.05469]}
+SHAPING_REF {"label":"devanagari_namaste","text":"नमस्ते","font":"/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc","glyphs":[155, 161, 1077, 1283],"x":[0.0, 58.05664, 116.11328, 198.63281]}
+SHAPING_REF {"label":"gujarati_namaste","text":"નમસ્તે","font":"/System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc","glyphs":[151, 156, 409, 147, 176],"x":[0.0, 66.32653, 127.61104, 178.21127, 242.97717]}
+SHAPING_REF {"label":"gujarati_ki_reorder","text":"કિ","font":"/System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc","glyphs":[748, 132],"x":[0.0, 21.908764]}
+SHAPING_REF {"label":"devanagari_ki_reorder","text":"कि","font":"/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc","glyphs":[1292, 136],"x":[0.0, 25.683594]}
+SHAPING_REF {"label":"myanmar_mingalaba","text":"မင်္ဂလာပါ","font":"/System/Library/Fonts/Supplemental/Myanmar Sangam MN.ttc","glyphs":[139, 116, 251, 142, 231, 135, 230],"x":[0.0, 62.01172, 124.02344, 124.02344, 232.03125, 277.14844, 339.16016]}
+SHAPING_REF {"label":"gujarati_ksha","text":"ક્ષ","font":"/System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc","glyphs":[213],"x":[0.0]}
+SHAPING_REF {"label":"devanagari_ksha","text":"क्ष","font":"/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc","glyphs":[391],"x":[0.0]}
+SHAPING_REF {"label":"myanmar_kya","text":"ကျ","font":"/System/Library/Fonts/Supplemental/Myanmar Sangam MN.ttc","glyphs":[114, 242],"x":[0.0, 108.00781]}
+SHAPING_REF {"label":"gurmukhi_namasate","text":"ਨਮਸਤੇ","font":"/System/Library/Fonts/Supplemental/Gurmukhi Sangam MN.ttc","glyphs":[149, 154, 161, 145, 217],"x":[0.0, 62.01172, 121.33789, 181.20117, 236.71875],"advance_total":236.72}
+SHAPING_REF {"label":"devanagari_rka_reph","text":"र्क","font":"/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc","glyphs":[136, 1257],"x":[0.0, 35.791016]}
+SHAPING_REF {"label":"gurmukhi_ki_reorder","text":"ਕਿ","font":"/System/Library/Fonts/Supplemental/Gurmukhi Sangam MN.ttc","glyphs":[165, 130],"x":[0.0, 24.21875]}
+SHAPING_REF {"label":"devanagari_hindi","text":"हिन्दी","font":"/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc","glyphs":[1292, 172, 957, 1221],"x":[0.0, 25.683594, 72.94922, 160.40039]}
+SHAPING_REF {"label":"kannada_namaskara","text":"ನಮಸ್ಕಾರ","font":"/System/Library/Fonts/Supplemental/Kannada Sangam MN.ttc","glyphs":[154, 159, 316, 246, 528, 161],"x":[0.0, 73.046875, 179.6875, 253.32031, 267.96875, 314.11133],"advance_total":380.37}
+SHAPING_REF {"label":"tamil_vanakkam","text":"வணக்கம்","font":"/System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc","glyphs":[463, 451, 488, 445, 476],"x":[0.0, 73.19336, 190.23438, 261.4746, 332.71484]}
+SHAPING_REF {"label":"tamil_ki","text":"கி","font":"/System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc","glyphs":[495],"x":[0.0]}
+SHAPING_REF {"label":"tamil_ko_reorder","text":"கொ","font":"/System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc","glyphs":[1229, 445, 1225],"x":[0.0, 74.41406, 145.6543]}

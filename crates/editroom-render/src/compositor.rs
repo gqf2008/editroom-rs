@@ -48,6 +48,22 @@ pub trait FrameProvider {
     fn frame_at(&mut self, layer: &RenderLayer, source_time: f64) -> Option<Frame>;
 }
 
+/// The original `MediaStore.color(for:)`: an Apple Log clip whose grade
+/// keeps Log (`look_is_log` with a `.cube` look, not switched off) skips the
+/// source conversion — the Log `.cube` look receives the raw Log pixels and
+/// Exposure/Temperature stay in the grade (the original passes `log: false`
+/// to `ColorGrade.cube(for:log:)` for those clips).
+fn layer_keeps_log(layer: &RenderLayer) -> bool {
+    !layer.grade.off
+        && layer.grade.look_is_log
+        && layer
+            .grade
+            .look
+            .as_deref()
+            .is_some_and(|look| !is_builtin_look(look))
+        && layer.source_color.is_some_and(|color| color.is_log())
+}
+
 /// A provider that has no frames (solid and text layers still render).
 pub struct NoFrames;
 
@@ -219,7 +235,18 @@ impl Compositor {
                     .as_deref()
                     .filter(|look| !is_builtin_look(look))
                     .and_then(|look| cubes.get(look));
-                if let Some(baked) = BakedGrade::bake(&layer.grade, cube) {
+                // The original `ColorGrade.cube(for:log:)`: for Log clips the
+                // grade leaves Exposure and Temperature out because the
+                // source conversion applies them to the camera's full range
+                // (SourceColor.Camera); everything else stays in the grade.
+                let log_layer = layer.source_color.is_some_and(|color| color.is_log())
+                    && !layer_keeps_log(layer);
+                let mut grade = layer.grade.clone();
+                if log_layer {
+                    grade.exposure = 0.0;
+                    grade.temperature = 0.0;
+                }
+                if let Some(baked) = BakedGrade::bake(&grade, cube) {
                     grades.insert(layer.id.clone(), baked);
                 }
             }
@@ -234,18 +261,26 @@ impl Compositor {
                 adjusts.insert(layer.id.clone(), adjust);
             }
         }
-        // HDR source conversions (HLG/PQ → SDR Rec.709). An unsupported
-        // source colour (Apple Log) is recorded and left unconverted.
+        // HDR / Log source conversions (HLG/PQ and Apple Log → SDR Rec.709).
+        // Log clips fold the grade's Exposure / Temperature / Highlights
+        // recovery into the conversion (the original SourceColor.Camera).
         let mut colour = HashMap::new();
         for layer in &spec.layers {
             if !matches!(layer.source, LayerSource::Media { .. }) {
                 continue;
             }
             let source = layer.source_color.unwrap_or(SourceColor::Standard);
-            if source == SourceColor::Standard {
+            // A Log clip whose grade keeps Log feeds the raw Log pixels to
+            // its Log `.cube` look: no source conversion and no camera.
+            if source == SourceColor::Standard || layer_keeps_log(layer) {
                 continue;
             }
-            if let Some(baked) = source.bake() {
+            let camera = if source.is_log() {
+                crate::source_color::LogCamera::from_grade(&layer.grade)
+            } else {
+                crate::source_color::LogCamera::default()
+            };
+            if let Some(baked) = source.bake_with_camera(camera) {
                 colour.insert(layer.id.clone(), baked);
             } else {
                 let reason = source
@@ -1759,8 +1794,9 @@ mod tests {
     }
 
     #[test]
-    fn hdr_source_colour_converts_before_grade_and_apple_log_records_a_note() {
-        // Same mid-grey frame: HLG is tone-mapped, standard is untouched.
+    fn hdr_and_apple_log_source_colours_convert_before_grade() {
+        // Same mid-grey frame: HLG/PQ are tone-mapped, Apple Log uses its
+        // published curve, standard is untouched.
         let grey = Frame::filled(4, 4, Rgba::new(0.5, 0.5, 0.5, 1.0));
         let mut provider = |_layer: &RenderLayer, _t: f64| Some(grey.clone());
         let mut render = |color: crate::source_color::SourceColor| {
@@ -1788,14 +1824,106 @@ mod tests {
             (f64::from(pq.r) - expected_pq.0).abs() < 0.02,
             "PQ grey converted: {pq:?} vs {expected_pq:?}"
         );
-        // Apple Log: unchanged pixels and a note explaining the pass-through.
+        // Apple Log: converted (0.5 encoded log -> Rec.709 0.4324), no
+        // pass-through note any more.
         let (log, notes) = render(crate::source_color::SourceColor::AppleLog);
-        assert!(close(log.r, 0.5), "Apple Log passes through: {log:?}");
+        let expected_log = crate::source_color::SourceColor::AppleLog.convert_rgb(0.5, 0.5, 0.5);
         assert!(
-            notes
-                .iter()
-                .any(|n| n.contains("Apple Log") && n.contains("not supported")),
-            "note recorded: {notes:?}"
+            (f64::from(log.r) - expected_log.0).abs() < 0.02 && (log.r - standard.r).abs() > 0.05,
+            "Apple Log grey converted: {log:?} vs {expected_log:?}"
         );
+        assert!(
+            !notes.iter().any(|n| n.contains("Apple Log")),
+            "converted Apple Log records no unsupported note: {notes:?}"
+        );
+        // Log clip with an Exposure / Temperature grade: the camera step
+        // applies them before the conversion and the grade cube does not
+        // apply Exposure again (the original ColorGrade.cube(for:log:)).
+        let mut provider = |_layer: &RenderLayer, _t: f64| Some(grey.clone());
+        let mut spec = RenderSpec::new(4, 4, 30.0);
+        let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
+        layer.source_color = Some(crate::source_color::SourceColor::AppleLog);
+        layer.grade = GradeParams {
+            exposure: 1.0,
+            temperature: 25.0,
+            ..GradeParams::default()
+        };
+        spec.layers.push(layer);
+        let mut comp = Compositor::new(spec).expect("comp");
+        let frame = comp.render_frame(0.1, &mut provider).expect("frame");
+        let camera = crate::source_color::LogCamera {
+            exposure: 1.0,
+            temperature: 25.0,
+            recover: 0.0,
+        };
+        let expected_camera = crate::source_color::SourceColor::AppleLog
+            .convert_rgb_with_camera(0.5, 0.5, 0.5, camera);
+        assert!(
+            (f64::from(frame.get(1, 1).r) - expected_camera.0).abs() < 0.02
+                && (f64::from(frame.get(1, 1).b) - expected_camera.2).abs() < 0.02,
+            "graded Apple Log uses the Log camera: {:?} vs {expected_camera:?}",
+            frame.get(1, 1)
+        );
+    }
+
+    #[test]
+    fn keeps_log_cube_look_skips_source_conversion_and_keeps_grade_exposure() {
+        let dir = std::env::temp_dir().join(format!("editroom-keeps-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let cube = dir.join("log_look.cube");
+        // Swap R and B (the LUT used by the cube-look test above).
+        std::fs::write(
+            &cube,
+            "LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n",
+        )
+        .expect("write cube");
+        let cube_path = cube.to_string_lossy().into_owned();
+        let raw = Rgba::new(0.2, 0.4, 0.8, 1.0);
+        let render = |source: crate::source_color::SourceColor, look_is_log: bool| {
+            let mut spec = RenderSpec::new(4, 4, 30.0);
+            let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
+            layer.source_color = Some(source);
+            layer.grade = GradeParams {
+                look: Some(cube_path.clone()),
+                look_is_log,
+                exposure: 1.0,
+                ..GradeParams::default()
+            };
+            spec.layers.push(layer);
+            let mut comp = Compositor::new(spec).expect("comp");
+            let mut provider = |_layer: &RenderLayer, _t: f64| Some(Frame::filled(4, 4, raw));
+            comp.render_frame(0.1, &mut provider)
+                .expect("frame")
+                .get(1, 1)
+        };
+        // keepsLog (Apple Log + look_is_log cube look): the Log pixels go
+        // straight into the LUT with the grade's exposure +1 — identical to
+        // the same grade on a standard source.
+        let kept = render(crate::source_color::SourceColor::AppleLog, true);
+        let standard = render(crate::source_color::SourceColor::Standard, true);
+        assert!(
+            close(kept.r, standard.r) && close(kept.g, standard.g) && close(kept.b, standard.b),
+            "keepsLog skips the conversion and keeps grade exposure: {kept:?} vs {standard:?}"
+        );
+        // Without look_is_log the Apple Log source is converted (and the
+        // camera folds exposure in), so the picture differs.
+        let converted = render(crate::source_color::SourceColor::AppleLog, false);
+        assert!(
+            (kept.r - converted.r).abs()
+                + (kept.g - converted.g).abs()
+                + (kept.b - converted.b).abs()
+                > 0.05,
+            "converted Apple Log differs from keepsLog: {kept:?} vs {converted:?}"
+        );
+        // A built-in look never keeps Log.
+        let mut layer = RenderLayer::media("m", "/tmp/x.mp4", 0.0, 1.0);
+        layer.source_color = Some(crate::source_color::SourceColor::AppleLog);
+        layer.grade = GradeParams {
+            look: Some(crate::color::builtin_look_names()[0].to_string()),
+            look_is_log: true,
+            ..GradeParams::default()
+        };
+        assert!(!layer_keeps_log(&layer), "built-in looks never keep Log");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

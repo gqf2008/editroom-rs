@@ -1,0 +1,40 @@
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc | नमस्ते
+{"text":"नमस्ते","runs":[{"x":[0,58.056640625,116.11328125,198.6328125],"y":[0,0,0,0],"glyphs":[155,161,1077,1283],"advance":[58.056640625,58.056640625,82.51953125,14.404296875],"font":"DevanagariSangamMN","indices":[0,1,2,5]}],"width":213.037109375}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc | कि
+{"width":101.66015625,"runs":[{"advance":[25.68359375,75.9765625],"font":"DevanagariSangamMN","indices":[1,0],"x":[0,25.68359375],"y":[0,0],"glyphs":[1292,136]}],"text":"कि"}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc | क्ष
+{"text":"क्ष","width":74.267578125,"runs":[{"font":"DevanagariSangamMN","glyphs":[391],"y":[0],"x":[0],"indices":[0],"advance":[74.267578125]}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc | र्क
+{"text":"र्क","width":75.9765625,"runs":[{"x":[0,35.791015625],"y":[0,0],"indices":[2,0],"advance":[35.791015625,40.185546875],"glyphs":[136,1257],"font":"DevanagariSangamMN"}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc | हिन्दी
+{"width":185.400390625,"text":"हिन्दी","runs":[{"glyphs":[1292,172,957,1221],"font":"DevanagariSangamMN","advance":[25.68359375,47.265625,87.451171875,25],"y":[0,0,0,0],"x":[0,25.68359375,72.94921875,160.400390625],"indices":[1,0,2,5]}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc | क्‍ष
+{"text":"क्‍ष","width":108.7890625,"runs":[{"glyphs":[238,95,170],"font":"DevanagariSangamMN","x":[0,56.54296875,56.54296875],"y":[0,0,0],"advance":[56.54296875,0,52.24609375],"indices":[0,2,3]}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc | क्‌ष
+{"text":"क्‌ष","runs":[{"glyphs":[136,1354,95,170],"x":[0,35.791015625,75.9765625,75.9765625],"advance":[35.791015625,40.185546875,0,52.24609375],"indices":[0,1,2,3],"font":"DevanagariSangamMN","y":[0,0.537109375,0,0]}],"width":128.22265625}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc | નમસ્તે
+{"runs":[{"indices":[0,1,2,4,5],"glyphs":[151,156,409,147,176],"x":[0,66.326530612244895,127.6110444177671,178.21128451380551,242.97719087635051],"font":"GujaratiSangamMN","advance":[66.326530612244895,61.284513805522209,50.600240096038412,64.76590636254501,0],"y":[0,0,0,0,0]}],"text":"નમસ્તે","width":242.97719087635053}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc | કિ
+{"text":"કિ","width":78.991596638655466,"runs":[{"x":[0,21.90876350540216],"font":"GujaratiSangamMN","y":[0,0],"advance":[21.90876350540216,57.082833133253303],"indices":[1,0],"glyphs":[748,132]}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc | ક્ષ
+{"text":"ક્ષ","width":66.626650660264104,"runs":[{"x":[0],"indices":[0],"font":"GujaratiSangamMN","glyphs":[213],"y":[0],"advance":[66.626650660264104]}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Gurmukhi Sangam MN.ttc | ਨਮਸਤੇ
+{"runs":[{"y":[0,0,0,0],"advance":[62.01171875,59.326171875,59.86328125,55.517578125],"indices":[0,1,2,3],"font":"GurmukhiSangamMN","glyphs":[149,154,161,206],"x":[0,62.01171875,121.337890625,181.201171875]}],"width":236.71875,"text":"ਨਮਸਤੇ"}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Gurmukhi Sangam MN.ttc | ਕਿ
+{"width":86.9140625,"runs":[{"font":"GurmukhiSangamMN","indices":[1,0],"glyphs":[165,130],"y":[0,0],"x":[0,24.21875],"advance":[24.21875,62.6953125]}],"text":"ਕਿ"}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Kannada Sangam MN.ttc | ನಮಸ್ಕಾರ
+{"text":"ನಮಸ್ಕಾರ","runs":[{"advance":[73.046875,106.640625,73.6328125,46.142578125,14.6484375,66.259765625],"indices":[0,1,2,5,3,6],"glyphs":[154,159,316,528,246,161],"font":"KannadaSangamMN","x":[0,73.046875,179.6875,253.3203125,299.462890625,314.111328125],"y":[0,0,0,0,0,0]}],"width":380.37109375}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Kannada Sangam MN.ttc | ಕಿ
+{"text":"ಕಿ","width":61.865234375,"runs":[{"y":[0,0],"advance":[61.865234375,0],"indices":[0,1],"glyphs":[321,561],"font":"KannadaSangamMN","x":[0,61.865234375]}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc | வணக்கம்
+{"runs":[{"font":"TamilSangamMN","glyphs":[463,451,488,445,476],"advance":[73.193359375,117.041015625,71.240234375,71.240234375,66.845703125],"indices":[0,1,2,4,5],"y":[0,0,0,0,0],"x":[0,73.193359375,190.234375,261.474609375,332.71484375]}],"width":399.560546875,"text":"வணக்கம்"}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc | கி
+{"width":85.64453125,"text":"கி","runs":[{"glyphs":[495],"x":[0],"y":[0],"advance":[85.64453125],"indices":[0],"font":"TamilSangamMN"}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc | கொ
+{"width":195.8984375,"text":"கொ","runs":[{"advance":[74.4140625,71.240234375,50.244140625],"indices":[1,0,1],"y":[0,0,0],"font":"TamilSangamMN","glyphs":[1229,445,1225],"x":[0,74.4140625,145.654296875]}]}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Khmer MN.ttc | សួស្តី
+{"runs":[{"glyphs":[144,583,144,240,578],"y":[0,0,0,0,0],"font":"KhmerMN","x":[0,90.52734375,90.52734375,181.0546875,181.0546875],"indices":[0,1,2,3,5],"advance":[90.52734375,0,90.52734375,0,0]}],"width":181.0546875,"text":"សួស្តី"}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Myanmar Sangam MN.ttc | မင်္ဂလာပါ
+{"text":"မင်္ဂလာပါ","runs":[{"font":"MyanmarSangamMN","x":[0,62.01171875,124.0234375,124.0234375,232.03125,277.1484375,339.16015625],"y":[0,0,0,0,0,0,0],"glyphs":[139,116,251,142,231,135,230],"advance":[62.01171875,62.01171875,0,108.0078125,45.1171875,62.01171875,19.3359375],"indices":[0,4,1,5,6,7,8]}],"width":358.49609375}
+# CoreText CTLine/CTRun reference, face 0, 100 px: /System/Library/Fonts/Supplemental/Myanmar Sangam MN.ttc | ကျ
+{"text":"ကျ","width":123.33984375,"runs":[{"font":"MyanmarSangamMN","y":[0,0],"advance":[108.0078125,15.33203125],"x":[0,108.0078125],"indices":[0,1],"glyphs":[114,242]}]}

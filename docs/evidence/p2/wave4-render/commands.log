@@ -1,0 +1,51 @@
+# Wave 4 route R — gate / self-check commands (worktree .worktrees/render4, branch team/render-parity4, after review fixes)
+# Target dir: /Volumes/DataExt/tmp/cargo-targets/render4-81b83e3c (not exported/overridden); cargo -j 2.
+
+$ git merge main --no-edit                       # main f951810 (D/A/U routes), clean merge
+rc=0
+
+$ cargo fmt --all -- --check
+rc=0
+
+$ cargo clippy -p editroom-render --all-targets -j 2 -- -D warnings
+rc=0   (Finished dev profile)
+
+$ cargo clippy -p editroom-editor --all-targets -j 2 -- -D warnings
+rc=0   (Finished dev profile)
+
+$ cargo clippy -p editroom-app --all-targets -j 2 -- -D warnings
+rc=0   (4.23s incremental)
+
+$ cargo clippy -p editroom-app --all-targets --features evidence -j 2 -- -D warnings
+rc=0   (3.65s incremental)
+
+$ cargo test -p editroom-render --lib -j 2
+rc=0   test result: ok. 174 passed; 0 failed; 0 ignored (2.53s)
+
+$ scripts/test-flake-hunt.sh --runs 100 -p editroom-render --lib \
+      --log /Volumes/DataExt/tmp/wave4-render/flake_render_final2.log
+rc=0   tests=174 runs=100 failed_runs=0; verdict: stable (exit 0); started 00:51:41, finished 00:55:34
+       (log: /Volumes/DataExt/tmp/wave4-render/flake_render_final2.log)
+
+$ cargo test -p editroom-app --bin editroom-app -j 2 preview_worker
+rc=0   test result: ok. 7 passed; 0 failed; 0 ignored; 91 filtered out (0.47s; test build 25.26s)
+
+$ scripts/api-snapshot.sh --check
+rc=0   public API snapshot is up to date (docs/api/PUBLIC-API.md regenerated: decoder_output_pix_fmt, MediaProvider::reverse_builds, LogCamera, bake_with_camera, convert_rgb_with_camera, ReverseBufferConfig::preview, PREVIEW_REVERSE_MEMORY_BYTES)
+
+$ python3 scripts/dup-ledger.py --check
+rc=0   no unlisted duplicates, 1 ledger row(s) valid
+
+$ cargo build --release -p editroom-render --example reverse_bench --example wave4_evidence -j 2
+rc=0   (8.22s incremental)
+
+$ <target>/release/examples/reverse_bench --work-dir /Volumes/DataExt/tmp/wave4-render/bench \
+      --spill-dir /Volumes/DataExt/tmp/wave4-render/spill
+rc=0   output in reverse_bench.log (4 fixtures x 3 cases; all pixel_matches_baseline == lookups; load 5.3/8.9/13.6)
+
+$ <target>/release/examples/wave4_evidence --out-dir docs/evidence/p2/wave4-render \
+      --apple-clips /Volumes/DataExt/tmp/wave4-render/clips
+rc=0   output in apple_log_evidence.log (6 patches, max_diff 11.76/255 on the 8-bit decode path)
+
+$ cargo test -p editroom-render --lib text::tests:: -- --nocapture
+rc=0   test result: ok. 18 passed; 0 failed (shaping reference output in shaping_rust.log)

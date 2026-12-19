@@ -4,20 +4,27 @@
 //!
 //! Layout is shaped, not per-character placed: `unicode-bidi` resolves the
 //! Unicode Bidirectional Algorithm for mixed-direction lines (visual run
-//! order) and `swash` shapes each same-font, same-script run with the font's
-//! OpenType GSUB/GPOS tables. What is covered by tests here: the "fi"
-//! ligature, "AV" kerning, Arabic joining (contextual forms) and Hebrew /
-//! mixed-direction visual order. Swash also implements mark attachment and
-//! complex-script (Indic, …) reordering for fonts that have those tables,
-//! but this crate has no test fixture for them (they are not claimed as
-//! verified). Runs in an RTL direction have their shaped clusters reversed
-//! for visual placement (intra-cluster glyph order stays logical, as marks
-//! need).
+//! order) and `swash` shapes each same-script, same-font run with the font's
+//! OpenType GSUB/GPOS tables. Script and font are resolved per character
+//! (Common/Inherited characters join the surrounding script; marks, joiners,
+//! variation selectors and format controls stay in the base's font) and the
+//! pen advances by each glyph's own advance inside a cluster. Covered by
+//! tests: the "fi" ligature, "AV" kerning, Arabic joining (contextual
+//! forms), Hebrew / mixed-direction visual order, and complex-script shaping
+//! compared against CoreText (`CTLine`/`CTRun`, face 0 of the system font)
+//! for Devanagari, Gujarati, Gurmukhi, Khmer, Kannada, Tamil and Myanmar.
+//! Two documented swash 0.2.11 differences remain (Gurmukhi `ਤ + ੇ` stays
+//! two glyphs instead of the precomposed glyph; Kannada `ನಮಸ್ಕಾರ` swaps
+//! matra and vattu order). See `docs/evidence/p2/wave4-render/REPORT.md`.
+//! Runs in an RTL direction have their shaped clusters reversed for visual
+//! placement (intra-cluster glyph order stays logical, as marks need).
 //!
 //! Glyph outlines are rasterised with `ab_glyph` (pure Rust, Apache-2.0, no
 //! unsafe); the glyph ids and advances come from the shaper. Fonts are loaded
 //! from system files: an explicit `font_path` wins, then the family name
-//! (mapped to well-known system files), then a fallback chain that includes
+//! (mapped to well-known system files), then script-specific faces for the
+//! complex scripts present in the text (Devanagari/Gujarati/Gurmukhi/Khmer/
+//! Kannada/Tamil/Myanmar, …), then a fallback chain that includes
 //! CJK-capable fonts (Arial Unicode, Hiragino Sans GB, STHeiti on macOS; Noto
 //! CJK / WenQuanYi on Linux; Arial / Microsoft YaHei on Windows). A character
 //! missing from the primary font falls back to the next font that has a glyph,
@@ -260,6 +267,110 @@ pub fn available_font_paths() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Complex-script system fonts for the scripts present in `text`, tried
+/// before the broad-coverage fallbacks (Arial Unicode) because those carry
+/// little or no OpenType reordering for Indic/Khmer/Myanmar text. macOS
+/// paths first (verified against CoreText, see the tests and
+/// `docs/evidence/p2/wave4-render/`), then common Linux font paths; missing
+/// files are skipped by the loader.
+fn script_font_paths(text: &str) -> Vec<PathBuf> {
+    let mut scripts: Vec<Script> = Vec::new();
+    for ch in text.chars() {
+        let script = ch.script();
+        if script != Script::Common
+            && script != Script::Inherited
+            && script != Script::Unknown
+            && !scripts.contains(&script)
+        {
+            scripts.push(script);
+        }
+    }
+    let mut out = Vec::new();
+    for script in scripts {
+        for path in script_font_candidates(script) {
+            out.push(PathBuf::from(*path));
+        }
+    }
+    out
+}
+
+fn script_font_candidates(script: Script) -> &'static [&'static str] {
+    match script {
+        Script::Devanagari => &[
+            "/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc",
+            "/System/Library/Fonts/Kohinoor.ttc",
+            "/System/Library/Fonts/Supplemental/DevanagariMT.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+            "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+        ],
+        Script::Gujarati => &[
+            "/System/Library/Fonts/Supplemental/Gujarati Sangam MN.ttc",
+            "/System/Library/Fonts/KohinoorGujarati.ttc",
+            "/System/Library/Fonts/Supplemental/GujaratiMT.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansGujarati-Regular.ttf",
+        ],
+        Script::Gurmukhi => &[
+            "/System/Library/Fonts/Supplemental/Gurmukhi Sangam MN.ttc",
+            "/System/Library/Fonts/Supplemental/Gurmukhi.ttf",
+            "/System/Library/Fonts/Supplemental/Gurmukhi MN.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansGurmukhi-Regular.ttf",
+        ],
+        Script::Khmer => &[
+            "/System/Library/Fonts/Supplemental/Khmer MN.ttc",
+            "/System/Library/Fonts/Supplemental/Khmer Sangam MN.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansKhmer-Regular.ttf",
+        ],
+        Script::Kannada => &[
+            "/System/Library/Fonts/Supplemental/Kannada Sangam MN.ttc",
+            "/System/Library/Fonts/NotoSansKannada.ttc",
+            "/System/Library/Fonts/Supplemental/Kannada MN.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf",
+        ],
+        Script::Tamil => &[
+            "/System/Library/Fonts/Supplemental/Tamil Sangam MN.ttc",
+            "/System/Library/Fonts/Supplemental/Tamil MN.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf",
+        ],
+        Script::Myanmar => &[
+            "/System/Library/Fonts/Supplemental/Myanmar Sangam MN.ttc",
+            "/System/Library/Fonts/Supplemental/Myanmar MN.ttc",
+            "/System/Library/Fonts/NotoSansMyanmar.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+        ],
+        Script::Telugu => &[
+            "/System/Library/Fonts/Supplemental/Telugu Sangam MN.ttc",
+            "/System/Library/Fonts/KohinoorTelugu.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf",
+        ],
+        Script::Malayalam => &[
+            "/System/Library/Fonts/Supplemental/Malayalam Sangam MN.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansMalayalam-Regular.ttf",
+        ],
+        Script::Bengali => &[
+            "/System/Library/Fonts/Supplemental/Bangla Sangam MN.ttc",
+            "/System/Library/Fonts/KohinoorBangla.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
+        ],
+        Script::Sinhala => &[
+            "/System/Library/Fonts/Supplemental/Sinhala Sangam MN.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansSinhala-Regular.ttf",
+        ],
+        Script::Oriya => &[
+            "/System/Library/Fonts/Supplemental/Oriya Sangam MN.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansOriya-Regular.ttf",
+        ],
+        Script::Tibetan => &[
+            "/System/Library/Fonts/Supplemental/Kailasa.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansTibetan-Regular.ttf",
+        ],
+        Script::Thai => &[
+            "/System/Library/Fonts/Supplemental/Thonburi.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf",
+        ],
+        _ => &[],
+    }
+}
+
 /// Bold variant hints for a given family / file (best effort).
 fn bold_variants(spec: &TextSpec) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -333,10 +444,18 @@ impl FontChain {
                 .into_iter()
                 .filter(|p| p.is_file()),
         );
+        // Script-specific faces for complex scripts present in the text,
+        // before the broad-coverage fallbacks whose shaping tables are
+        // incomplete for them.
+        paths.extend(
+            script_font_paths(&spec.text)
+                .into_iter()
+                .filter(|p| p.is_file()),
+        );
         paths.extend(fallback_paths().into_iter().filter(|p| p.is_file()));
         let mut seen = std::collections::HashSet::new();
         paths.retain(|p| seen.insert(p.clone()));
-        paths.truncate(10);
+        paths.truncate(16);
 
         let mut fonts = Vec::new();
         let mut primary_is_bold = false;
@@ -383,32 +502,73 @@ impl FontChain {
 /// One positioned, shaped glyph ready for rasterisation. `x` is the offset
 /// from the glyph's pen position, `y` the vertical offset upward (the shaper's
 /// positive y), converted to the canvas' y-down coordinates when drawn.
+/// `advance` is the pen advance after this glyph: swash positions each glyph
+/// in a cluster relative to the pen at that glyph, so the pen moves by each
+/// glyph's own advance (marks carry 0) rather than once per cluster — a
+/// multi-glyph Indic/Khmer cluster's second glyph would otherwise be placed
+/// at the cluster's first glyph's x (CoreText places it after the first
+/// glyph's advance).
 struct ShapedGlyph {
     font: usize,
     id: GlyphId,
     x: f32,
     y: f32,
+    advance: f32,
     char_index: usize,
 }
 
 /// A shaped cluster (a character, or a ligature / base+marks): its glyphs in
-/// logical order and the advance the pen moves after it.
+/// logical order. The pen advance is the sum of the glyphs' own `advance`
+/// values (see [`ShapedGlyph`]).
 struct ShapedCluster {
     glyphs: Vec<ShapedGlyph>,
-    advance: f32,
 }
 
-/// The script to shape a run with: the first character's script that is not
-/// Common, Inherited or Unknown (punctuation/digits inside Arabic runs for
-/// example are shaped with the run's script); Latin when there is none.
-fn run_script(text: &str) -> Script {
-    for ch in text.chars() {
-        let script = ch.script();
-        if script != Script::Common && script != Script::Inherited && script != Script::Unknown {
-            return script;
-        }
-    }
-    Script::Latin
+/// Whether `ch` belongs to the preceding base character's cluster (a
+/// combining or spacing mark, a joiner, a variation selector or another
+/// format control). Such characters stay in the base's font and script
+/// segment instead of being looked up on their own: a ZWJ/ZWNJ or an Indic
+/// vowel sign (combining class 0, spacing mark) falling into another font
+/// would split the syllable and break shaping.
+fn follows_previous_font(ch: char) -> bool {
+    use swash::text::Category;
+    matches!(
+        ch.category(),
+        Category::Mark
+            | Category::NonspacingMark
+            | Category::SpacingMark
+            | Category::EnclosingMark
+            | Category::Format
+    ) || ch.combining_class() != 0
+        || ('\u{FE00}'..='\u{FE0F}').contains(&ch)
+        || ('\u{E0100}'..='\u{E01EF}').contains(&ch)
+}
+
+/// Resolves the shaping script of every character in `text`: explicit
+/// scripts keep their own; Common / Inherited / Unknown characters (digits,
+/// punctuation, combining marks, joiners) take the current explicit script,
+/// and leading ones borrow the text's first explicit script (Latin when
+/// there is none). A font that covers several scripts is then split at every
+/// change here instead of being shaped with the first character's script.
+fn effective_scripts(text: &str) -> Vec<Script> {
+    let is_neutral = |script: Script| {
+        script == Script::Common || script == Script::Inherited || script == Script::Unknown
+    };
+    let first_explicit = text
+        .chars()
+        .map(|ch| ch.script())
+        .find(|script| !is_neutral(*script))
+        .unwrap_or(Script::Latin);
+    let mut current = first_explicit;
+    text.chars()
+        .map(|ch| {
+            let script = ch.script();
+            if !is_neutral(script) {
+                current = script;
+            }
+            current
+        })
+        .collect()
 }
 
 /// Shapes one same-font run of a line: `segment` starts at `segment_char`
@@ -451,13 +611,11 @@ fn shape_segment(
                     id: GlyphId(g.id),
                     x: g.x,
                     y: g.y,
+                    advance: g.advance,
                     char_index: segment_char + local_char,
                 })
                 .collect();
-            clusters.push(ShapedCluster {
-                glyphs,
-                advance: cluster.advance(),
-            });
+            clusters.push(ShapedCluster { glyphs });
         });
         return clusters;
     }
@@ -472,16 +630,24 @@ fn shape_segment(
                 id,
                 x: 0.0,
                 y: 0.0,
+                advance,
                 char_index: segment_char + offset,
             }],
-            advance,
         });
     }
     clusters
 }
 
 /// Shapes one line (no newline): splits it into visual bidi runs, then into
-/// same-font segments, and shapes each. Returns the clusters in visual order.
+/// same-script, same-font segments, and shapes each. Returns the clusters in
+/// visual order.
+///
+/// Script is resolved per character: Common / Inherited / Unknown characters
+/// (digits, punctuation, combining marks) join the surrounding explicit
+/// script, and every change of explicit script starts a new shaping run — a
+/// font that covers several scripts (Arial Unicode) must not have the whole
+/// segment shaped with the first character's script. Marks, joiners and
+/// variation selectors stay in the previous character's font.
 fn shape_line(chain: &FontChain, line: &str, px_size: f32) -> Vec<ShapedCluster> {
     if line.is_empty() {
         return Vec::new();
@@ -503,38 +669,46 @@ fn shape_line(chain: &FontChain, line: &str, px_size: f32) -> Vec<ShapedCluster>
         let rtl = level.is_rtl();
         let run_text = &line[run.clone()];
         let run_char_start = line[..run.start].chars().count();
-        // Split the run into same-font segments. A combining mark stays with
-        // the previous character's font so it is shaped on its base.
-        let mut segments: Vec<(usize, usize, usize)> = Vec::new(); // (byte start, byte end, font)
-        let mut current: Option<(usize, usize)> = None; // (font, byte start)
+        let chars: Vec<(usize, char)> = run_text.char_indices().collect();
+        // Resolve each character's shaping script: the current explicit
+        // script; leading Common/Inherited characters borrow the run's first
+        // explicit script, a run without one is Latin.
+        let effective = effective_scripts(run_text);
+        // Split the run into segments of one resolved script and one font.
+        // A connecting/format character stays with the previous character's
+        // font so it is shaped on its base.
+        let mut segments: Vec<(usize, usize, usize, Script)> = Vec::new();
+        let mut current: Option<(usize, usize, Script)> = None; // (byte start, font, script)
         let mut previous_font = 0usize;
-        for (byte, ch) in run_text.char_indices() {
-            let font = if ch.combining_class() != 0 {
+        for (i, &(byte, ch)) in chars.iter().enumerate() {
+            let font = if ch.is_whitespace() {
+                0
+            } else if i > 0 && follows_previous_font(ch) {
                 previous_font
             } else {
                 chain.pick_font(ch)
             };
-            previous_font = font;
+            let script = effective[i];
             match current {
-                Some((f, _)) if f == font => {}
-                Some((f, start)) => {
-                    segments.push((start, byte, f));
-                    current = Some((font, byte));
+                Some((_, f, s)) if f == font && s == script => {}
+                Some((start, f, s)) => {
+                    segments.push((start, byte, f, s));
+                    current = Some((byte, font, script));
                 }
-                None => current = Some((font, byte)),
+                None => current = Some((byte, font, script)),
             }
+            previous_font = font;
         }
-        if let Some((f, start)) = current {
-            segments.push((start, run_text.len(), f));
+        if let Some((start, font, script)) = current {
+            segments.push((start, run_text.len(), font, script));
         }
         let mut run_clusters: Vec<ShapedCluster> = Vec::new();
-        for (start, end, font) in segments {
+        for (start, end, font, script) in segments {
             if start >= end {
                 continue;
             }
             let segment = &run_text[start..end];
             let segment_char = run_char_start + run_text[..start].chars().count();
-            let script = run_script(segment);
             run_clusters.extend(shape_segment(
                 chain,
                 segment,
@@ -613,8 +787,9 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
                     y: glyph.y,
                     char_index: char_cursor + glyph.char_index,
                 });
+                x += glyph.advance;
             }
-            x += cluster.advance + tracking_px;
+            x += tracking_px;
         }
         char_cursor += line_chars + 1;
         let width = if any_glyph {
@@ -1366,7 +1541,7 @@ mod tests {
         let advance_sum = |chain: &FontChain, text: &str| -> f32 {
             shape_line(chain, text, 100.0)
                 .iter()
-                .map(|cluster| cluster.advance)
+                .map(|cluster| cluster.glyphs.iter().map(|g| g.advance).sum::<f32>())
                 .sum()
         };
         let shaped = advance_sum(&chain, "AV");
@@ -1524,6 +1699,400 @@ mod tests {
         assert!(
             checked,
             "no system font with an fi ligature found on this machine"
+        );
+    }
+
+    /// (glyph id, x, y, char index, font index) of one shaped glyph.
+    type ShapedSample = (u16, f32, f32, usize, usize);
+
+    /// Shapes `text` with an explicit font file (face 0, as `FontChain`
+    /// loads it); returns the glyphs and the total pen advance.
+    fn shape_detail(path: &Path, text: &str) -> (Vec<ShapedSample>, f32) {
+        let mut spec = TextSpec::new(text);
+        spec.font_path = Some(path.to_path_buf());
+        spec.bold = false;
+        let chain = FontChain::load(&spec).expect("load explicit font");
+        let clusters = shape_line(&chain, text, 100.0);
+        let mut out = Vec::new();
+        let mut pen = 0.0f32;
+        for cluster in &clusters {
+            for g in &cluster.glyphs {
+                out.push((g.id.0, pen + g.x, g.y, g.char_index, g.font));
+                pen += g.advance;
+            }
+        }
+        (out, pen)
+    }
+
+    fn shape_with_font(path: &Path, text: &str) -> Vec<ShapedSample> {
+        shape_detail(path, text).0
+    }
+
+    /// Compares a shaped sample with the CoreText reference (`CTLine` +
+    /// `CTFontCreateWithGraphicsFont` on face 0 of the same font file at
+    /// 100 px; the Swift helper and its raw output are in
+    /// `docs/evidence/p2/wave4-render/`). Glyph ids are the font's own
+    /// OpenType glyph indices, so they are directly comparable for the same
+    /// face; x positions are compared with a small tolerance.
+    /// First existing candidate font for `script` (macOS paths first, then
+    /// common Linux paths; `None` lets a test skip on a machine without it).
+    fn script_font(script: Script) -> Option<PathBuf> {
+        script_font_candidates(script)
+            .iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+    }
+
+    fn assert_coretext_match(
+        label: &str,
+        path: &Path,
+        text: &str,
+        expected_ids: &[u16],
+        expected_x: &[f32],
+    ) {
+        if !path.is_file() {
+            eprintln!(
+                "{label}: reference font {} missing on this machine; skipping",
+                path.display()
+            );
+            return;
+        }
+        let font = path;
+        let got = shape_with_font(font, text);
+        let ids: Vec<u16> = got.iter().map(|g| g.0).collect();
+        let xs: Vec<f32> = got.iter().map(|g| g.1).collect();
+        println!(
+            "SHAPING_REF {{\"label\":\"{label}\",\"text\":\"{text}\",\"font\":\"{}\",\"glyphs\":{ids:?},\"x\":{xs:?}}}",
+            path.display()
+        );
+        assert_eq!(ids, expected_ids, "{label}: glyph ids differ from CoreText");
+        assert_eq!(got.len(), expected_x.len(), "{label}: glyph count");
+        for (i, expected) in expected_x.iter().enumerate() {
+            assert!(
+                (got[i].1 - expected).abs() < 0.6,
+                "{label}: glyph {i} x = {}, CoreText {expected}",
+                got[i].1
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn devanagari_shaping_matches_coretext() {
+        let Some(font) = script_font(Script::Devanagari) else {
+            eprintln!("devanagari: no Devanagari font on this machine; skipping");
+            return;
+        };
+        // "नमस्ते" (namaste): nominal shaping.
+        assert_coretext_match(
+            "devanagari_namaste",
+            &font,
+            "नमस्ते",
+            &[155, 161, 1077, 1283],
+            &[0.0, 58.0566, 116.1133, 198.6328],
+        );
+        // "कि" (ki): the i-vowel sign is reordered before the consonant.
+        assert_coretext_match(
+            "devanagari_ki_reorder",
+            &font,
+            "कि",
+            &[1292, 136],
+            &[0.0, 25.6836],
+        );
+        // "क्ष" (ksha): conjunct ligature, one glyph.
+        assert_coretext_match("devanagari_ksha", &font, "क्ष", &[391], &[0.0]);
+        // "र्क" (rka): reph (RA + virama) moves after the consonant.
+        assert_coretext_match(
+            "devanagari_rka_reph",
+            &font,
+            "र्क",
+            &[136, 1257],
+            &[0.0, 35.7910],
+        );
+        // "हिन्दी" (hindi): reordering in a longer word with a nukta form.
+        assert_coretext_match(
+            "devanagari_hindi",
+            &font,
+            "हिन्दी",
+            &[1292, 172, 957, 1221],
+            &[0.0, 25.6836, 72.9492, 160.4004],
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn gujarati_gurmukhi_kannada_and_tamil_shaping_match_coretext() {
+        let Some(gujarati) = script_font(Script::Gujarati) else {
+            eprintln!("gujarati/gurmukhi/kannada/tamil: no script fonts; skipping");
+            return;
+        };
+        assert_coretext_match(
+            "gujarati_namaste",
+            &gujarati,
+            "નમસ્તે",
+            &[151, 156, 409, 147, 176],
+            &[0.0, 66.3265, 127.611, 178.2113, 242.9772],
+        );
+        assert_coretext_match(
+            "gujarati_ki_reorder",
+            &gujarati,
+            "કિ",
+            &[748, 132],
+            &[0.0, 21.9088],
+        );
+        assert_coretext_match("gujarati_ksha", &gujarati, "ક્ષ", &[213], &[0.0]);
+
+        let Some(gurmukhi) = script_font(Script::Gurmukhi) else {
+            eprintln!("gurmukhi font missing; skipping");
+            return;
+        };
+        // "ਨਮਸਤੇ": CoreText (and HarfBuzz) merge ਤ + ੇ into the precomposed
+        // glyph 206 (`gur_ta.ee`) at x = 181.20. Swash leaves them as two
+        // glyphs (145, 217) at the same pen (181.20 / 236.72) and the same
+        // total advance (236.71875 each) — a known shaping difference, not a
+        // placement bug: the three leading glyphs, the last cluster's start
+        // and the line width match CoreText exactly. Compare those parts.
+        let (got, total) = shape_detail(&gurmukhi, "ਨਮਸਤੇ");
+        let ids: Vec<u16> = got.iter().map(|g| g.0).collect();
+        let xs: Vec<f32> = got.iter().map(|g| g.1).collect();
+        println!(
+            "SHAPING_REF {{\"label\":\"gurmukhi_namasate\",\"text\":\"ਨਮਸਤੇ\",\"font\":\"{}\",\"glyphs\":{ids:?},\"x\":{xs:?},\"advance_total\":{total:.2}}}",
+            gurmukhi.display()
+        );
+        assert_eq!(&ids[..3], &[149, 154, 161], "leading glyphs match CoreText");
+        assert!((xs[0] - 0.0).abs() < 0.6 && (xs[1] - 62.0117).abs() < 0.6);
+        assert!((xs[2] - 121.3379).abs() < 0.6);
+        assert!(
+            (xs[3] - 181.2012).abs() < 0.6,
+            "the last cluster starts at the CoreText pen: {}",
+            xs[3]
+        );
+        assert_eq!(
+            ids[3..],
+            [145, 217],
+            "documented swash difference: ta + ee stay two glyphs, not 206"
+        );
+        assert!(
+            (total - 236.71875).abs() < 0.6,
+            "line advance matches CoreText 236.71875: {total}"
+        );
+        assert_coretext_match(
+            "gurmukhi_ki_reorder",
+            &gurmukhi,
+            "ਕਿ",
+            &[165, 130],
+            &[0.0, 24.2188],
+        );
+
+        let Some(kannada) = script_font(Script::Kannada) else {
+            eprintln!("kannada font missing; skipping");
+            return;
+        };
+        // "ನಮಸ್ಕಾರ": CoreText and HarfBuzz both give
+        // [154, 159, 316, 528, 246, 161] at x
+        // [0, 73.05, 179.69, 253.32, 299.46, 314.11] (width 380.37). Swash
+        // 0.2.11 produces the same glyphs and total advance but reorders the
+        // cluster's vattu and matra: [.., 246, 528, ..] at 253.32 / 267.97.
+        // Known swash limitation; the leading glyphs, glyph set and width
+        // are verified below, the order difference is documented in the
+        // report.
+        let (got, total) = shape_detail(&kannada, "ನಮಸ್ಕಾರ");
+        let ids: Vec<u16> = got.iter().map(|g| g.0).collect();
+        let xs: Vec<f32> = got.iter().map(|g| g.1).collect();
+        println!(
+            "SHAPING_REF {{\"label\":\"kannada_namaskara\",\"text\":\"ನಮಸ್ಕಾರ\",\"font\":\"{}\",\"glyphs\":{ids:?},\"x\":{xs:?},\"advance_total\":{total:.2}}}",
+            kannada.display()
+        );
+        assert_eq!(&ids[..3], &[154, 159, 316], "leading glyphs match CoreText");
+        assert!((xs[0] - 0.0).abs() < 0.6 && (xs[1] - 73.0469).abs() < 0.6);
+        assert!((xs[2] - 179.6875).abs() < 0.6);
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, vec![154, 159, 161, 246, 316, 528]);
+        assert!(
+            (total - 380.3711).abs() < 0.6,
+            "line advance matches CoreText 380.37: {total}"
+        );
+        // "ಕಿ": CoreText [321, 561] where 561 is a zero-advance blank; swash
+        // emits only the visible glyph 321 (same advance 61.87).
+        let (got, total) = shape_detail(&kannada, "ಕಿ");
+        assert_eq!(
+            got.iter().map(|g| g.0).collect::<Vec<u16>>(),
+            vec![321],
+            "visible glyph matches CoreText (the zero-advance blank is omitted)"
+        );
+        assert!((total - 61.8652).abs() < 0.6, "advance {total}");
+
+        let Some(tamil) = script_font(Script::Tamil) else {
+            eprintln!("tamil font missing; skipping");
+            return;
+        };
+        assert_coretext_match(
+            "tamil_vanakkam",
+            &tamil,
+            "வணக்கம்",
+            &[463, 451, 488, 445, 476],
+            &[0.0, 73.1934, 190.2344, 261.4746, 332.7148],
+        );
+        assert_coretext_match("tamil_ki", &tamil, "கி", &[495], &[0.0]);
+        // "கொ" (ko): the e-vowel sign splits around the consonant (two-part
+        // vowel sign), CoreText order [1229, 445, 1225] with the second part
+        // after the consonant.
+        assert_coretext_match(
+            "tamil_ko_reorder",
+            &tamil,
+            "கொ",
+            &[1229, 445, 1225],
+            &[0.0, 74.4141, 145.6543],
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn khmer_and_myanmar_shaping_match_coretext() {
+        let Some(khmer) = script_font(Script::Khmer) else {
+            eprintln!("khmer font missing; skipping");
+            return;
+        };
+        // Khmer coeng (subscript) reordering in "សួស្តី".
+        assert_coretext_match(
+            "khmer_suesdey",
+            &khmer,
+            "សួស្តី",
+            &[144, 583, 144, 240, 578],
+            &[0.0, 90.5273, 90.5273, 181.0547, 181.0547],
+        );
+        let Some(myanmar) = script_font(Script::Myanmar) else {
+            eprintln!("myanmar font missing; skipping");
+            return;
+        };
+        // Myanmar reorders the medial/kinzi clusters.
+        assert_coretext_match(
+            "myanmar_mingalaba",
+            &myanmar,
+            "မင်္ဂလာပါ",
+            &[139, 116, 251, 142, 231, 135, 230],
+            &[
+                0.0, 62.0117, 124.0234, 124.0234, 232.0312, 277.1484, 339.1602,
+            ],
+        );
+        assert_coretext_match("myanmar_kya", &myanmar, "ကျ", &[114, 242], &[0.0, 108.0078]);
+    }
+
+    #[test]
+    fn joiners_and_spacing_marks_stay_in_the_base_font_segment() {
+        let Some(devanagari) = script_font(Script::Devanagari) else {
+            eprintln!("no Devanagari font on this machine; skipping joiner test");
+            return;
+        };
+        // Find a primary face without Devanagari glyphs (Helvetica on macOS,
+        // DejaVu/Liberation on Linux): the Devanagari fallback face then sits
+        // further down the chain. A joiner (ZWJ/ZWNJ, script Inherited) must
+        // not fall back to the primary face and split the syllable.
+        let mut chosen = None;
+        for path in available_font_paths() {
+            let mut spec = TextSpec::new("क्ष");
+            spec.font_path = Some(path.clone());
+            spec.bold = false;
+            if let Ok(chain) = FontChain::load(&spec)
+                && !chain.fonts.is_empty()
+                && chain.fonts[0].font.glyph_id('क') == GlyphId(0)
+            {
+                chosen = Some((path, chain));
+                break;
+            }
+        }
+        let Some((primary, default_chain)) = chosen else {
+            eprintln!("no primary font without Devanagari glyphs; skipping joiner test");
+            return;
+        };
+        assert!(
+            default_chain.fonts.len() >= 2,
+            "the Devanagari fallback face is in the chain"
+        );
+        let base = shape_with_font(&devanagari, "क्ष");
+        let clusters = shape_line(&default_chain, "क्ष", 100.0);
+        let glyphs: Vec<&ShapedGlyph> = clusters.iter().flat_map(|c| c.glyphs.iter()).collect();
+        assert_eq!(
+            glyphs.iter().map(|g| g.id.0).collect::<Vec<u16>>(),
+            base.iter().map(|g| g.0).collect::<Vec<u16>>(),
+            "fallback chain shapes the conjunct like the explicit Devanagari font"
+        );
+        assert!(
+            glyphs.iter().all(|g| g.font == glyphs[0].font) && glyphs[0].font != 0,
+            "every glyph of the syllable comes from the Devanagari fallback face"
+        );
+        for joiner in ['\u{200D}', '\u{200C}'] {
+            let text = format!("क्{joiner}ष");
+            let got = {
+                let mut spec = TextSpec::new(&text);
+                spec.font_path = Some(primary.clone());
+                spec.bold = false;
+                let chain = FontChain::load(&spec).expect("chain");
+                let clusters = shape_line(&chain, &text, 100.0);
+                let mut out = Vec::new();
+                for c in &clusters {
+                    for g in &c.glyphs {
+                        out.push((g.id.0, g.font));
+                    }
+                }
+                out
+            };
+            assert!(got.len() >= 2, "joiner form has glyphs: {got:?}");
+            assert!(
+                got.iter().all(|(_, font)| *font == got[0].1) && got[0].1 != 0,
+                "ZWJ/ZWNJ stay in the base font segment: {got:?}"
+            );
+            let with_explicit = shape_with_font(&devanagari, &text);
+            assert_eq!(
+                got.iter().map(|(id, _)| *id).collect::<Vec<u16>>(),
+                with_explicit.iter().map(|g| g.0).collect::<Vec<u16>>(),
+                "joiner form shapes the same as with the explicit face"
+            );
+            assert_ne!(
+                got.iter().map(|(id, _)| *id).collect::<Vec<u16>>(),
+                base.iter().map(|g| g.0).collect::<Vec<u16>>(),
+                "{joiner:?} changes the conjunct shaping"
+            );
+        }
+    }
+
+    #[test]
+    fn scripts_are_resolved_per_character_before_splitting_runs() {
+        // Common digits/punctuation/marks take the surrounding script,
+        // leading Common text takes the first explicit script, and a change
+        // of explicit script is visible (so the shaper segments split there).
+        let dev = effective_scripts("कि 123!");
+        assert!(dev.iter().all(|s| *s == Script::Devanagari), "{dev:?}");
+        let leading = effective_scripts("123 कि");
+        assert!(
+            leading.iter().all(|s| *s == Script::Devanagari),
+            "{leading:?}"
+        );
+        // Mixed Devanagari + Kannada: each keeps its script, the space
+        // between them takes the preceding script at that point.
+        let mixed = effective_scripts("क ಕ");
+        assert_eq!(
+            mixed,
+            vec![Script::Devanagari, Script::Devanagari, Script::Kannada]
+        );
+        // Arabic with Latin digits and punctuation stays one Arabic run.
+        let arabic = effective_scripts("مرحبا 123");
+        assert!(arabic.iter().all(|s| *s == Script::Arabic), "{arabic:?}");
+        // Pure Common text (no explicit script) resolves to Latin.
+        assert!(
+            effective_scripts("123 !?")
+                .iter()
+                .all(|s| *s == Script::Latin)
+        );
+        // A combining mark (Inherited) after a Kannada base stays Kannada.
+        let mark = effective_scripts("ನ\u{0CBF}");
+        assert_eq!(mark, vec![Script::Kannada, Script::Kannada]);
+        // Joiner characters follow the base's script too.
+        let joiners = effective_scripts("क्\u{200D}ष");
+        assert!(
+            joiners.iter().all(|s| *s == Script::Devanagari),
+            "{joiners:?}"
         );
     }
 }
