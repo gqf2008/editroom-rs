@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | D 下载加固 + 工具/文档 | `team/tools-parity4` | ACCEPT WITH CHANGES（无 P0/P1，P2×4） | ACCEPT | `76698eb` |
 | A 分析 | `team/analysis-parity4` | ACCEPT WITH CHANGES（P1×2 + P2） | ACCEPT | `67b585f` |
-| U 界面 | `team/ui-parity4` | 评审中 | — | — |
+| U 界面 | `team/ui-parity4` | ACCEPT WITH CHANGES（P1×1 + P2×7） | ACCEPT WITH CHANGES（仅 2 条文档行，已在 main 上更正） | `ad70e4f` |
 | X 导出 | `team/export-parity4` | 进行中 | — | — |
 | P 平台 | `team/platform-parity4` | 进行中 | — | — |
 | R 渲染 | `team/render-parity4` | 22:38 被 429 限流终止（无改动），名额空出后重派 | — | — |
@@ -43,3 +43,15 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P2（已修复）**：POST 计数 7+1、噪声片段 WER 矛盾句、负载口径与每批 load 落盘、22 标签、abstract P 0.615、30 min 日志入库、`clip-eval` 命令重定向、README 去 `medium/`、ground-truth 版本 `wave4.2`、3.8/7.7 MB 注释、`90 provider + 24 direct`；`analysis-model-bench.sh` 的 CT2 标签加 `ct2-` 前缀并重跑；超时预算测试改为更稳的 0.25 s/2 s（高负载 100 轮 0 失败）。
 - **残留 P3（不阻塞）**：每 60 s 窗口 seek 后 AAC 首帧（≤1024 样本）有解码器重启衰减，已在 REPORT/README 写明；AAC 新测试无 ffmpeg 时静默跳过；`model-bench.txt` 一处快照旧前缀；`decode_audio` 预留容量对损坏容器无硬上限；`docs/SETTINGS.md` 建议文本已由 Leader 在合并时落。
 - **未验证**：medium 模型、openai-whisper flavor、CLIP 物体类/准确率（仅 30 图小集）、`::1` 实际绑定（仅代码审阅）、真实外网/WAL 端到端。
+
+## U — 界面（合并 `ad70e4f`，分支 HEAD `6703106`）
+
+评审结论：**ACCEPT WITH CHANGES → 修复后仅余 2 条文档行（已在 main 上更正）**。
+
+已核对通过：四套调色板 33×4 字段与原版 `Theme.swift` 逐值相等；导出裁剪预览几何与 `cover_canvas` 窗口比例一致、E2E 像素证据属实；搜索后台线程不阻塞 UI、旧结果不覆盖新结果、`taggerUrl` 仍只允许回环；skimmer 符合原版主干且 `--script` 只影响脚本会话；`onscreen-capture.sh` 窗口选择/双抓稳定/隔离设置正确；issue 8 四项与代码吻合；无新键、无 env 行为开关。
+
+- **P1-1（已修复）**：`app.theme` 键表缺省 `system` → 本机默认浅色，与原版 `?? .dark` 相反。改为缺省 `"dark"`（`editroom-settings` keys + 测试、`Choice` 回退 `Dark`、SETTINGS/E2E 断言同步），默认镜头重拍为深色。
+- **P2-1..7（已修复）**：搜索进度 Index 前显示 0/N；重建只看库签名或 `AnalysisConfig` 摘要（无关设置不重启分析）；`shutdown()` 清 `search_job`（在途子进程不可立即取消 → issue 15）；Space 从 skimmer 起播 + `duration>0` + 帧对齐 + UI 层 Probe 单测（hover 只 `set_skim` 不 `seek`）；REPORT 的 `stable=yes` 口径改为静态 12/14、复跑 32/48（播放镜头 `shot_once`）；`crops` 容差 0.001 与 `cover_canvas` 对齐；复跑证据去重 48→27 张（44→32 MB）；P3（`Choice::parse` 拼写、trap 清进程、`cd || exit`）。
+- **评审修复轮发现的既有 flake（已修）**：`closed_loopback_addr()` 只靠 `bind(127.0.0.1:port)` 验证候选，macOS ControlCenter（AirPlay Receiver）通配监听 `*:7000` 时该 bind 仍成功而端口可达（`reachable in 0 ms`）。修法：临时 listener 释放后再 `connect_timeout(50ms)` 必须失败；新单测。注意：门禁里最早那次失败是端口 `57811`，该次触发源仍未解释（不归因到这个修复）。
+- **文档更正（Leader 在 main 上）**：REPORT 测试数 94→95（77→+18）；旧套件回归日志按 main 重跑结果更新（见下）。
+- **未验证/限制**：系统外观运行中切换未测；`taggerUrl` 未在 app 内实跑；裁剪中心仅 16:9→9:16 红蓝分片像素证据；真窗口复跑期间机器有其它负载；见 issue 15/16。

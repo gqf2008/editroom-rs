@@ -160,8 +160,8 @@
 
 - `e2e/`：`scripts/e2e-wave4.sh`（评审修复后重跑：HEAD `27d74ba`，日志头 `uncommitted files: 0`）—— **exit 0**，
   104 步，13 张 2940×1846 离屏 PNG；导出像素校验 rc=0；缺省主题断言 dark、`system` 断言系统外观、reset 回 dark。
-- 旧套件回归（同一 HEAD，scratch 输出，日志 `e2e/regression/`）：`scripts/e2e-wave3.sh` → **exit 0**（206 步，
-  8 张图）；`scripts/e2e-p2.sh` → **exit 0**（89 步，导出 517657 B，8 张图）。
+- 旧套件回归（在 main `ad70e4f` 合并后重跑，日志 `e2e/regression/`）：`scripts/e2e-p2.sh` → **exit 0**（89 步、
+  8 张图，`uncommitted files: 0`）；`scripts/e2e-wave3.sh` → **exit 0**（206 步、8 张图）。
 - `onscreen/`（真窗口 `screencapture -l`，2940×1846，评审修复后重拍，HEAD `f44a50a` uncommitted=0）：`01_editor_paused`、
   `02_playing`、`02b_playing_later`、`03_export_panel`、`04_magic_panel`、`05_graded`、`06_export_crop`、
   `07..11_theme_{system,dark,grey,amber,light}`、`12_search_tags`、`13_search_transcript`（14 张）＋ `capture.log`。
@@ -176,8 +176,8 @@
 | `cargo fmt --all -- --check` | 0 | |
 | `cargo clippy -p editroom-app --all-targets -j 2 -- -D warnings` | 0 | |
 | `cargo clippy -p editroom-app --all-targets --features evidence -j 2 -- -D warnings` | 0 | |
-| `cargo test -p editroom-app -p editroom-settings -j 2` | 0 | app 94 passed（基线 77 → +17）、settings 各测试二进制 13/3/19/4/1 passed |
-| `cargo test -p editroom-app --features evidence -j 2` | 0 | 94 passed |
+| `cargo test -p editroom-app -p editroom-settings -j 2` | 0 | app 95 passed（基线 77 → +18）、settings 各测试二进制 13/3/19/4/1 passed |
+| `cargo test -p editroom-app --features evidence -j 2` | 0 | 95 passed |
 | `cargo clippy -p editroom-settings --all-targets -j 2 -- -D warnings` | 0 | |
 | `scripts/test-flake-hunt.sh --runs 100 -p editroom-app --bin editroom-app --log docs/evidence/p2/wave4-ui/flake-hunt.log --log-dir …` | 0 | 95 tests × **100 runs，failed_runs=0**，`verdict: stable`（00:17:48–00:25:23，7m35s；日志 `flake-hunt.log`）；首轮 91 tests ×100 曾 1 次 `run_provider_check…` 失败 → 见 §4 的 `9d47e8a` 修复 |
 | `scripts/api-snapshot.sh --check` | 0 | 重新生成并提交 `docs/api/PUBLIC-API.md`（评审修复后 +3 行） |
