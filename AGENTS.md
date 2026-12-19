@@ -10,7 +10,7 @@
 | --- | --- |
 | 项目名 `<PROJECT>` | editroom-rs（Rust + GPUI 复刻 Editroom 的跨平台视频编辑器） |
 | 仓库根 `<REPO_ROOT>` | `/Volumes/DataExt/GitHub/editroom-rs` |
-| 主分支 `<MAIN_BRANCH>` | `main`（远端 `origin` = 本机 walgit default 实例 `http://127.0.0.1:8081/gqf2008/editroom-rs.git`，后端为对象存储桶；Owner 于 2026-12-19 授权推送 `main`，见 §1 授权表与 `docs/decisions.md` D-017） |
+| 主分支 `<MAIN_BRANCH>` | `main`（远端 `origin` = 本机 walgit default 实例 `http://127.0.0.1:8081/gqf2008/editroom-rs.git`，后端为对象存储桶；Owner 于 2026-12-19 授权并确认为常态：合并、门禁通过后推送 `main`，见 §1 授权表与 `docs/decisions.md` D-017） |
 | 成员 worktree 根 `<WORKTREE_ROOT>` | `<REPO_ROOT>/.worktrees`（每个成员一个子目录，建在仓库内） |
 | 成员分支前缀 `<BRANCH_PREFIX>` | `team/`（一次性专题可用 `feat/`、`fix/`、`spike/`） |
 | 构建命令 `<BUILD_CMD>` | `cargo build --workspace -j 8` |
@@ -74,7 +74,7 @@
 | 操作 | 决策人 | 说明 |
 | --- | --- | --- |
 | 本地合并成员分支到 `main`（`--no-ff`） | Leader | 常态，直接执行，合并提交里写验收结果 |
-| 建远端、推送到 GitHub/GitLab/walgit | Owner | Owner 的硬约束：默认不建远端、不推送；要改先由 Owner 明确授权。**已授权范围（2026-12-19）**：仅 `main` → 本机 walgit 8081 default 实例（`origin`）；GitHub/GitLab 等其他托管仍未授权 |
+| 建远端、推送到 GitHub/GitLab/walgit | Owner | Owner 的硬约束：默认不建远端、不推送；要改先由 Owner 明确授权。**常设授权（2026-12-19）**：`main` → 本机 walgit 8081 default 实例（`origin`）——Leader 在合并、干净树门禁通过后直接推送，不需逐次请示；只推 `main`（成员分支合并后即删除，不推）；强推/改写历史仍按本表逐次确认；GitHub/GitLab 等其他托管仍未授权 |
 | 对外发版、打 tag | Owner 逐次确认 | 公开且不可逆 |
 | 删除数据 / 改写历史 / 强推 / 重置别人的分支 | Owner 逐次确认 | 不可逆 |
 | 安装或升级系统级工具链、下载系统组件 | Leader（先留痕） | 只在本机；优先零安装的解法，见 §11 |
@@ -115,7 +115,7 @@ Owner 明确要求时，Leader 可以直接处理非代码文件（如本文件�
 2. Leader 拆解任务并创建 worktree/分支派工；任务边界必须互不重叠。
 3. 成员在各自 worktree 内实现、自测、提交。
 4. Leader 审查 diff 与设计，按验收标准逐项验证。
-5. 通过后由 Leader 合并；未通过则附具体失败信息退回返工。
+5. 通过后由 Leader 合并，并在干净 `main` 门禁通过后推送到 `origin`（常设授权，见 §1）；未通过则附具体失败信息退回返工。
 6. 以**可交付**为目标：文档、测试、示例配置与实现同等重要。
 
 ## 3. 验收标准
@@ -323,7 +323,7 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets -j 8 -- -D 
   测试片源可以由带 `libx264/libx265` 的 `ffmpeg` 命令行**生成**（生成的文件是测试数据，不是链接代码）。
 - 不调用付费 AI 服务。
 - 远端：只有 `origin`（本机 walgit default 实例 `127.0.0.1:8081`，命名空间 `gqf2008`）。它的数据落对象存储桶——推送即离开本机，
-  入库内容照旧不得含凭据/个人信息。Owner 于 2026-12-19 授权把 `main` 推送到该实例；GitHub/GitLab 等其他托管未授权。
+  入库内容照旧不得含凭据/个人信息。Owner 于 2026-12-19 授权并确认为常态：`main` 合并、门禁通过后推送到该实例（不需逐次请示）；GitHub/GitLab 等其他托管未授权。
 - **行为开关禁止用环境变量**（Owner 铁律，2026-12-18）：凡改变程序行为的开关/模式（远端调用、下载、不安全传输、功能启停等）
   一律做成**文件式设置**——写进应用设置文件（`editroom-settings`，见 `docs/SETTINGS.md`），由 Settings 面板的开关控制，
   读取时热加载、界面上可见。凭据类（API key）不在此列，但仍不得入库、不得打印；纯路径/命令类配置以设置文件为主。
