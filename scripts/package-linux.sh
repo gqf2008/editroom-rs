@@ -40,6 +40,10 @@
 #   (e.g. a non-system FFmpeg) are copied into usr/lib and AppRun adds
 #   usr/lib to LD_LIBRARY_PATH. For redistribution that FFmpeg must be an
 #   LGPL build (ARCHITECTURE.md §8); a GPL build must not be bundled.
+#   The GPL/nonfree guard below covers the bundled ffmpeg CLI (by its
+#   `-version` configuration line, failing closed when the line is
+#   missing); the shared libraries copied from the FFmpeg prefix by ldd
+#   are NOT license-checked here — build against an LGPL-only prefix.
 # - Verification (step 6, skipped with SKIP_VERIFY=1):
 #     1. no unresolved shared library in the bundled binary or CLI
 #        (`ldd` with the AppDir's usr/lib, no "not found");
@@ -137,24 +141,34 @@ if [ -z "$cli_prefix" ] && [ -n "$ffmpeg_lib_dir" ]; then
 fi
 if [ -n "$cli_prefix" ] && [ -x "$cli_prefix/bin/ffmpeg" ]; then
   cli_config="$("$cli_prefix/bin/ffmpeg" -hide_banner -version 2>/dev/null | sed -n 's/^ *configuration: //p')"
-  case "$cli_config" in
-    *--enable-gpl* | *--enable-nonfree*)
-      echo "package-linux: warning: $cli_prefix/bin/ffmpeg is a GPL/nonfree build; ffmpeg/ffprobe NOT bundled" >&2
-      ;;
-    *)
-      cp "$cli_prefix/bin/ffmpeg" "$appdir/usr/bin/ffmpeg"
-      chmod 755 "$appdir/usr/bin/ffmpeg"
-      cp "$cli_prefix/bin/ffprobe" "$appdir/usr/bin/ffprobe" 2> /dev/null || true
-      chmod 755 "$appdir/usr/bin/ffprobe" 2> /dev/null || true
-      # The CLI links more of FFmpeg than the app (libavfilter, libavdevice):
-      # bundle its non-system libraries into the same usr/lib.
-      ldd "$appdir/usr/bin/ffmpeg" > "$dist/ldd-cli-$arch.txt" 2>&1 || true
-      if grep -q 'libavcodec' "$dist/ldd-cli-$arch.txt" 2> /dev/null; then
-        bundle_libs "$dist/ldd-cli-$arch.txt" > /dev/null
-      fi
-      echo "package-linux: bundled ffmpeg CLI from $cli_prefix/bin (LGPL)"
-      ;;
-  esac
+  if [ -z "$cli_config" ]; then
+    # Fail closed: an ffmpeg that does not run (missing libs, wrong arch)
+    # or prints no configuration line is not proven LGPL — do not bundle it.
+    echo "package-linux: warning: cannot read the configuration line of $cli_prefix/bin/ffmpeg (not runnable?); ffmpeg/ffprobe NOT bundled (GPL check fails closed)" >&2
+  else
+    case "$cli_config" in
+      *--enable-gpl* | *--enable-nonfree*)
+        echo "package-linux: warning: $cli_prefix/bin/ffmpeg is a GPL/nonfree build; ffmpeg/ffprobe NOT bundled" >&2
+        ;;
+      *)
+        cp "$cli_prefix/bin/ffmpeg" "$appdir/usr/bin/ffmpeg"
+        chmod 755 "$appdir/usr/bin/ffmpeg"
+        if [ -x "$cli_prefix/bin/ffprobe" ]; then
+          cp "$cli_prefix/bin/ffprobe" "$appdir/usr/bin/ffprobe"
+          chmod 755 "$appdir/usr/bin/ffprobe"
+        else
+          echo "package-linux: warning: $cli_prefix/bin/ffprobe is missing; the package has ffmpeg but no ffprobe (probing and export need one next to ffmpeg or on PATH)" >&2
+        fi
+        # The CLI links more of FFmpeg than the app (libavfilter, libavdevice):
+        # bundle its non-system libraries into the same usr/lib.
+        ldd "$appdir/usr/bin/ffmpeg" > "$dist/ldd-cli-$arch.txt" 2>&1 || true
+        if grep -q 'libavcodec' "$dist/ldd-cli-$arch.txt" 2> /dev/null; then
+          bundle_libs "$dist/ldd-cli-$arch.txt" > /dev/null
+        fi
+        echo "package-linux: bundled ffmpeg CLI from $cli_prefix/bin (LGPL)"
+        ;;
+    esac
+  fi
 elif [ -n "$cli_prefix" ]; then
   echo "package-linux: warning: no ffmpeg CLI at $cli_prefix/bin/ffmpeg; the package has none" >&2
 fi
@@ -279,6 +293,16 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
 
   # 6b. Headless export through AppRun (no display needed).
   verify_ffmpeg="$(command -v ffmpeg || true)"
+  # ffprobe from the same folder as the ffmpeg CLI, else the AppDir's own,
+  # else PATH (not the host's unrelated ffprobe when the fixture CLI has one).
+  verify_ffprobe=""
+  if [ -n "$verify_ffmpeg" ] && [ -x "$(dirname "$verify_ffmpeg")/ffprobe" ]; then
+    verify_ffprobe="$(dirname "$verify_ffmpeg")/ffprobe"
+  elif [ -x "$appdir/usr/bin/ffprobe" ]; then
+    verify_ffprobe="$appdir/usr/bin/ffprobe"
+  elif command -v ffprobe > /dev/null 2>&1; then
+    verify_ffprobe="$(command -v ffprobe)"
+  fi
   if [ -z "$verify_ffmpeg" ]; then
     echo "package-linux: verify: SKIPPED headless export (no ffmpeg CLI on PATH to build the fixture)"
   else
@@ -298,9 +322,12 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
         echo "package-linux: verify FAILED: headless export through AppRun (exit $export_rc)" >&2
         tail -5 "$verify_dir/export.log" >&2
         verify_fail=1
+      elif [ -z "$verify_ffprobe" ]; then
+        echo "package-linux: verify FAILED: no ffprobe to check the exported file (not next to $verify_ffmpeg, not in the AppDir, not on PATH)" >&2
+        verify_fail=1
       else
-        probe_out="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$out_mp4" 2> /dev/null || true)"
-        echo "package-linux: verify: exported video stream ${probe_out:-<none>} ($(stat -c %s "$out_mp4" 2> /dev/null || echo 0) bytes)"
+        probe_out="$("$verify_ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$out_mp4" 2> /dev/null || true)"
+        echo "package-linux: verify: exported video stream ${probe_out:-<none>} ($(stat -c %s "$out_mp4" 2> /dev/null || echo 0) bytes, ffprobe $verify_ffprobe)"
         if [ -z "$probe_out" ]; then
           echo "package-linux: verify FAILED: the exported file has no video stream" >&2
           verify_fail=1

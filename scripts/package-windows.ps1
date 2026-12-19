@@ -12,7 +12,9 @@
 #   - An LGPL-only FFmpeg shared build (no --enable-gpl / --enable-nonfree):
 #     bin/avcodec-*.dll, avformat-*.dll, avutil-*.dll, swscale-*.dll,
 #     swresample-*.dll, bin/ffmpeg.exe, bin/ffprobe.exe plus the import
-#     libraries and headers. Point
+#     libraries and headers. The script checks the CLI's configuration line
+#     (fails closed) but does not license-check the DLLs: FFMPEG_DIR must be
+#     an LGPL-only build. Point
 #     FFMPEG_DIR at the prefix and make pkg-config (or FFMPEG_DIR) visible to
 #     ffmpeg-sys-next; e.g. use a vcpkg/msys2 pkg-config with PKG_CONFIG_PATH.
 #
@@ -94,12 +96,20 @@ if ([string]::IsNullOrWhiteSpace($FfmpegDir)) {
     }
     # A GPL FFmpeg CLI must not ship with the package (ARCHITECTURE.md §8):
     # check the build's own configuration line before bundling the tools.
+    # Fail closed: an unreadable line (the exe does not run, or is not
+    # ffmpeg) refuses the CLI too. The DLLs copied above from bin\ are NOT
+    # license-checked here — point FFMPEG_DIR at an LGPL-only build.
     $ffmpegExe = Join-Path (Join-Path $FfmpegDir "bin") "ffmpeg.exe"
     if (Test-Path $ffmpegExe) {
-        $config = (& $ffmpegExe -hide_banner -version 2>$null | Select-String -Pattern '^configuration:').ToString()
-        if ($config -match '--enable-gpl|--enable-nonfree') {
+        $config = @(& $ffmpegExe -hide_banner -version 2>$null |
+            Select-String -Pattern '^configuration:') -join "`n"
+        if ([string]::IsNullOrWhiteSpace($config) -or $config -match '--enable-gpl|--enable-nonfree') {
             Remove-Item (Join-Path $stage "ffmpeg.exe"), (Join-Path $stage "ffprobe.exe") -ErrorAction SilentlyContinue
-            Write-Warning "package-windows: $FfmpegDir is a GPL/nonfree FFmpeg build; ffmpeg.exe/ffprobe.exe were NOT bundled (build an LGPL-only CLI)"
+            if ([string]::IsNullOrWhiteSpace($config)) {
+                Write-Warning "package-windows: cannot read the configuration line of $ffmpegExe (does it run?); ffmpeg.exe/ffprobe.exe were NOT bundled (GPL check fails closed)"
+            } else {
+                Write-Warning "package-windows: $FfmpegDir is a GPL/nonfree FFmpeg build; ffmpeg.exe/ffprobe.exe were NOT bundled (build an LGPL-only CLI)"
+            }
         }
     }
     foreach ($doc in @("LICENSE", "COPYING.LGPLv2.1", "COPYING.LGPLv3")) {
