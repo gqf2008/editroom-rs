@@ -131,9 +131,9 @@ The extraction is **streamed**: the source is decoded 60 s at a time
 (`editroom_media::decode_audio` per window) and appended to the WAV as it
 goes; the RIFF/data sizes are patched when the last window is written. Peak
 memory is one window (about 8 MB mono / 15 MB stereo) no matter how long the
-recording is — a 60-minute 32 kbps source extracts in ~38 MB peak RSS and
-under 2 s, where decoding it whole took ~370 MB (measured; see
-`docs/evidence/p2/wave4-analysis/extract-bench.txt`). Gaps between windows
+recording is — a 60-minute 32 kbps source extracts in ~36 MiB peak RSS and
+~1.3–1.8 s (loaded machine), where decoding it whole took ~351 MiB
+(measured; see `docs/evidence/p2/wave4-analysis/extract-bench.txt`). Gaps between windows
 (a stream that starts late or has missing packets) are filled with silence
 so timestamps stay aligned. Extraction is still capped at 4 hours (longer
 sources are rejected with an `invalid input` error and a stderr line; the

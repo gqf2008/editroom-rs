@@ -14,7 +14,7 @@ Old row:
 
 Suggested replacement:
 
-> | 真实模型覆盖 | 部分（Wave 4 A 已补四项，App 搜索面板接线归 U） | whisper.cpp 4 个模型（base.en、small、large-v3-turbo-q5_0、large-v3-turbo）与第二种 flavor `ctranslate2`（whisper-ctranslate2 0.5.9 + CT2 small，实跑；`--model_directory` 修正）；英文/中文/中英混说/10 dB 噪声片段 ×3 次运行（WER/CER、RTF、RSS 波动，见 `p2/wave4-analysis/model-bench.txt`）；抽音频改为 60 s 窗口流式 WAV（60 min 峰值 RSS 38 MB vs 旧 367 MB）且 `analysis.whisperTimeoutSecs` 成为整次调用墙钟预算；CLIP 标签 38→87、分组 softmax（内容内容/颜色光线分开评分）+ 30 图标注集评估（micro F1 0.68、top-1 0.80；阈值 content 0.20 / attribute 0.40）；`analysis.taggerUrl` 用真实本地回环 CLIP 服务实跑（7 素材、关服降级连接拒绝）；**未做**：人脸/美学（原版 Vision）、App 搜索面板 tagger 接线（U）、Windows 实机 |
+> | 真实模型覆盖 | 部分（Wave 4 A 已补四项，App 搜索面板接线归 U） | whisper.cpp 4 个模型（base.en、small、large-v3-turbo-q5_0、large-v3-turbo）与第二种 flavor `ctranslate2`（whisper-ctranslate2 0.5.9 + CT2 small，实跑；`--model_directory` 修正）；英文/中文/中英混说/10 dB 噪声片段 ×3 次运行（WER/CER、RTF、RSS 波动，见 `p2/wave4-analysis/model-bench.txt`）；抽音频改为 60 s 窗口流式 WAV（60 min 峰值 RSS 36.4 MiB vs 旧 351.4 MiB）且 `analysis.whisperTimeoutSecs` 成为整次调用墙钟预算；CLIP 标签 38→87、分组 softmax（内容内容/颜色光线分开评分）+ 30 图标注集评估（micro F1 0.68、top-1 0.80；阈值 content 0.20 / attribute 0.40）；`analysis.taggerUrl` 用真实本地回环 CLIP 服务实跑（7 素材、关服降级连接拒绝）；**未做**：人脸/美学（原版 Vision）、App 搜索面板 tagger 接线（U）、Windows 实机 |
 
 ## 2. `docs/SETTINGS.md` — suggested text changes (Route U owns the file)
 
