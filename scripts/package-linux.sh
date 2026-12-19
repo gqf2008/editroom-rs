@@ -331,8 +331,11 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
         done
         sleep 8
         import -window root "$3" 2>/dev/null
+        import_rc=$?
         kill "$app" 2>/dev/null
+        # The app was killed on purpose: its 143 is not the check result.
         wait "$app" 2>/dev/null
+        exit "$import_rc"
       ' "$appdir/AppRun" "$verify_dir/clip.mp4" "$gui_log" "$gui_png"
     )
     gui_rc=$?
@@ -340,7 +343,7 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
     if [ "$gui_rc" -eq 0 ] && [ -s "$gui_png" ] && x11_nonblank "${ymax:-}"; then
       echo "package-linux: verify: packaged window opened and painted under Xvfb (X root grab YMAX=$ymax)"
     else
-      echo "package-linux: verify FAILED: packaged window did not paint under Xvfb (rc=$gui_rc YMAX=${ymax:-?}; log $gui_log)" >&2
+      echo "package-linux: verify FAILED: packaged window did not paint under Xvfb (import rc=$gui_rc YMAX=${ymax:-?}; log $gui_log)" >&2
       verify_fail=1
     fi
   else
