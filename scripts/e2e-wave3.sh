@@ -464,11 +464,20 @@ fi
 # Linux: finish the compare-shot steps the driver could not run (it compares
 # the current frame with the earlier shot; here both are X root grabs).
 compare_fail=0
+shots_fail=0
 if [ "$linux_x11" = "1" ]; then
   x11_e2e_compare_shots "$shots_plan" "$shots" "$work" "$log" || compare_fail=1
+  # The driver's own per-shot check (distinct_colors >= 12) does not run on
+  # the translated script; the watcher recorded each grab's verdict instead
+  # (YMAX >= 32). Fail on any BLANK / skipped / missed row, or when not
+  # every planned capture has a nonblank record.
+  x11_e2e_check_shots "$shots_plan" "$work/shots-watch.log" || shots_fail=1
 fi
 
 fail=$compare_fail
+if [ "$shots_fail" -ne 0 ]; then
+  fail=1
+fi
 if [ "$app_rc" -ne 0 ]; then
   echo "e2e-wave3 FAIL: app exit $app_rc"
   fail=1
@@ -597,6 +606,9 @@ fi
 
 if [ "$compare_fail" -ne 0 ]; then
   echo "e2e-wave3 FAIL: a compare-shot minimum was not reached on Linux (see $log)"
+fi
+if [ "$shots_fail" -ne 0 ]; then
+  echo "e2e-wave3 FAIL: a Linux capture is blank, skipped or missed (see $log)"
 fi
 if [ "$fail" -ne 0 ]; then
   echo "e2e-wave3 FAIL (see $log)"

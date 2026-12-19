@@ -43,23 +43,51 @@ x11_require_display() {
   fi
 }
 
-# x11_wait_window <title-substring> <attempts> <pause-seconds> — returns 0
-# once `xwininfo -root -tree` lists a window whose name contains the
-# substring, 1 after <attempts> polls.
-x11_wait_window() {
-  local title="$1" attempts="$2" pause="$3" i
+# x11_window_list — the X window tree, one line per window (empty on error).
+x11_window_list() {
+  xwininfo -root -tree 2> /dev/null
+}
+
+# x11_window_ids <title> — the ids (`0x…`) of the windows whose name is
+# exactly <title>, one per line. xwininfo prints them as
+# `     0x200001 "editroom-rs": ()  1480x940+62+30  +62+30`; matching the
+# quoted name exactly avoids a window that merely contains the title.
+x11_window_ids() {
+  local title="$1"
+  x11_window_list | awk -v name="\"$title\":" '$2 == name { print $1 }'
+}
+
+# x11_wait_window_id <title> <attempts> <pause-seconds> [ignored-id...] —
+# prints the id of a window named <title> (skipping the ignored ids: windows
+# that existed before the app under test started) and returns 0; returns 1
+# after <attempts> polls.
+x11_wait_window_id() {
+  local title="$1" attempts="$2" pause="$3"
+  shift 3
+  local ignored=" $* " i id
   for ((i = 0; i < attempts; i++)); do
-    if x11_window_list | grep -F -- "$title" > /dev/null; then
+    for id in $(x11_window_ids "$title"); do
+      case "$ignored" in
+        *" $id "*) continue ;;
+      esac
+      printf '%s\n' "$id"
       return 0
-    fi
+    done
     sleep "$pause"
   done
   return 1
 }
 
-# x11_window_list — the X window tree, one line per window (empty on error).
-x11_window_list() {
-  xwininfo -root -tree 2> /dev/null
+# x11_wait_window <title> <attempts> <pause-seconds> [ignored-id...] — the
+# silent predicate form of x11_wait_window_id.
+x11_wait_window() {
+  x11_wait_window_id "$@" > /dev/null
+}
+
+# x11_grab_window <id> <png> — one window's pixels (no desktop wallpaper or
+# other windows around it). `import`'s exit code is returned.
+x11_grab_window() {
+  import -window "$1" "$2" 2> /dev/null
 }
 
 # x11_grab_root <png> — the whole screen: the app window and what surrounds
@@ -99,13 +127,23 @@ x11_file_md5() {
 }
 
 # x11_mean_abs_diff <a.png> <b.png> — mean absolute difference of the two
-# images over their RGB channels, on the 0..255 scale the script driver's
-# `compare-shot` uses (`mean_abs_diff` in crates/editroom-app/src/script.rs).
-# Prints the number; returns 1 when the images differ in size (the driver
-# uses 255.0 there) or the comparison cannot run.
+# images on the 0..255 scale the script driver's `compare-shot` uses
+# (`mean_abs_diff` in crates/editroom-app/src/script.rs): the driver sums
+# |ΔR|+|ΔG|+|ΔB| over every pixel (alpha ignored) and divides by 3·pixels,
+# and returns 255.0 when the sizes differ. ImageMagick's `compare -metric
+# MAE` averages the channel errors; our grabs are 24-bit RGB (no alpha), so
+# the numbers agree — an RGBA input would count alpha in the average too.
+# Prints the number (empty when it cannot be measured); returns 0.
 x11_mean_abs_diff() {
-  local metric
-  metric="$(compare -metric MAE "$1" "$2" null: 2>&1 >/dev/null)"
+  local metric dims_a dims_b
+  dims_a="$(identify -format '%wx%h' "$1" 2> /dev/null || true)"
+  dims_b="$(identify -format '%wx%h' "$2" 2> /dev/null || true)"
+  if [ -n "$dims_a" ] && [ -n "$dims_b" ] && [ "$dims_a" != "$dims_b" ]; then
+    printf '255.000\n'
+    return 0
+  fi
+  # `compare` exits 1 whenever the images differ, so ignore its status here.
+  metric="$(compare -metric MAE "$1" "$2" null: 2>&1 >/dev/null || true)"
   # ImageMagick prints `<abs> (<normalised>)`, e.g. `1234.5 (0.0484)`.
   printf '%s\n' "$metric" | awk -v w=255 '
     {
@@ -209,6 +247,17 @@ x11_e2e_watch_shots() {
         "${plan_kind[$next]}" "${plan_arg[$next]}" >> "$work_dir/shots-watch.log"
       break
     fi
+    if [ "${ok_count:-0}" -gt "${plan_idx[$next]}" ]; then
+      # The watcher fell behind the driver: the step this capture belongs to
+      # has already finished, so the window shows a later state. Record it
+      # as missed (x11_e2e_check_shots fails the script) instead of writing
+      # a stale frame under this step's name.
+      printf '%s\t%s\t%s\tmissed\tlate by %s step(s)\n' "${plan_idx[$next]}" \
+        "${plan_kind[$next]}" "${plan_arg[$next]}" "$((ok_count - plan_idx[next]))" \
+        >> "$work_dir/shots-watch.log"
+      next=$((next + 1))
+      continue
+    fi
     # The driver draws the frame right after the previous step's ok line;
     # half the hold leaves room for the draw and the grab.
     sleep "$(awk -v ms="$X11_E2E_HOLD_MS" 'BEGIN { printf "%.1f", ms / 2000 }')"
@@ -254,4 +303,32 @@ x11_e2e_compare_shots() {
     fi
   done < "$plan"
   return "$fails"
+}
+
+# x11_e2e_check_shots <plan_tsv> <watch_log> — the Linux counterpart of the
+# driver's per-shot "not blank" assertion (`distinct_colors >= 12` in
+# script.rs): every planned capture (shots and compare frames) must have a
+# `nonblank` record in the watcher's log, and no record may be BLANK,
+# skipped or missed. Prints the offending rows to stderr; returns 1 when the
+# captures do not all hold.
+x11_e2e_check_shots() {
+  local plan="$1" watch="$2" plan_count completed nonblank bad failed=0
+  plan_count="$(grep -c . "$plan" || true)"
+  if [ ! -s "$watch" ]; then
+    echo "e2e capture check: no capture records in $watch" >&2
+    return 1
+  fi
+  bad="$(awk -F'\t' '$5 != "nonblank" { print }' "$watch")"
+  if [ -n "$bad" ]; then
+    echo "e2e capture check: these captures are not nonblank (BLANK/skipped/missed):" >&2
+    printf '%s\n' "$bad" >&2
+    failed=1
+  fi
+  completed="$(grep -c . "$watch" || true)"
+  nonblank="$(awk -F'\t' '$5 == "nonblank"' "$watch" | grep -c . || true)"
+  if [ "${nonblank:-0}" -ne "${plan_count:-0}" ]; then
+    echo "e2e capture check: $nonblank of $plan_count planned captures are nonblank ($completed record(s))" >&2
+    failed=1
+  fi
+  return "$failed"
 }
