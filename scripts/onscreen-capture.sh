@@ -80,6 +80,10 @@ whisper_model="${WHISPER_MODEL:-/Volumes/DataExt/tmp/models/whisper/ggml-base.en
 
 log() { printf '%s\n' "$*" | tee -a "$out_dir/capture.log"; }
 
+# Computed before the first log line writes capture.log, so the header's
+# `uncommitted` count is about the source tree, not this run's own log.
+uncommitted="$(git status --porcelain 2>/dev/null | awk '$2 != ".media"' | wc -l | tr -d ' ')"
+
 # Any app still running when the script exits (Ctrl-C, a failed shot, an exit
 # path added later) is killed here, so a capture run never leaves an
 # editroom-app window behind.
@@ -285,7 +289,7 @@ if [ "$state" != "unlocked" ]; then
   log "FAIL: the session is locked; screencapture -l cannot read a window (AGENTS.md §11)"
   exit 1
 fi
-log "HEAD $(git rev-parse --short HEAD) uncommitted=$(git status --porcelain | awk '$2 != ".media"' | wc -l | tr -d ' ') host=$(sysctl -n hw.model) $(sw_vers -productVersion) display=$(system_profiler SPDisplaysDataType 2>/dev/null | awk '/Resolution/ {print $2 "x" $4 " " $6 " " $7; exit}') system_look=$(system_look)"
+log "HEAD $(git rev-parse --short HEAD) uncommitted=$uncommitted host=$(sysctl -n hw.model) $(sw_vers -productVersion) display=$(system_profiler SPDisplaysDataType 2>/dev/null | awk '/Resolution/ {print $2 "x" $4 " " $6 " " $7; exit}') system_look=$(system_look)"
 
 if [ -z "${EDITROOM_APP:-}" ]; then
   cargo build -p editroom-app --features evidence -j "$jobs" > "$out_dir/build.log" 2>&1
