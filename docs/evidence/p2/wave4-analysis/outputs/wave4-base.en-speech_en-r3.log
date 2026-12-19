@@ -2,12 +2,12 @@ REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
 REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/base.en
-REAL_ANALYSIS transcript file=speech_en.wav dur=16.454s cold_ms=624.0 lang=en segments=3 words=44 rtf=0.0379 text="quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cashed so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS transcript file=speech_en.wav dur=16.454s cold_ms=705.5 lang=en segments=3 words=44 rtf=0.0429 text="quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cashed so a second search costs almost nothing. We measure speed and accuracy on real audio."
 REAL_ANALYSIS words file=speech_en.wav "quick" start=0.010s end=0.290s
 REAL_ANALYSIS words file=speech_en.wav "brown" start=0.400s end=0.780s
 REAL_ANALYSIS words file=speech_en.wav "fox" start=0.780s end=1.010s
 REAL_ANALYSIS accuracy file=speech_en.wav metric=wer 0.0444 (S=1 D=1 I=0 / 45)
-REAL_ANALYSIS cache-hit file=speech_en.wav transcript warm_ms=0.066
+REAL_ANALYSIS cache-hit file=speech_en.wav transcript warm_ms=0.103
 REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS search query="snow" degraded=true hits=0 
 REAL_ANALYSIS search query="beach" degraded=true hits=0 

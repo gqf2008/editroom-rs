@@ -1,115 +1,115 @@
 flavor	model	clip	lang	run	duration_s	cold_ms	rtf	metric	value	counts	warm_ms	wall_s	peak_rss_bytes	model_bytes	outcome	reason
-whisper-cpp	base.en	speech_en	en	1	16.454	957.8	0.0582	wer	0.0444	S=1 D=1 I=0	0.1	0.99	396230656	147964211	ready	
-whisper-cpp	base.en	speech_en	en	2	16.454	604.1	0.0367	wer	0.0444	S=1 D=1 I=0	0.1	0.63	395214848	147964211	ready	
-whisper-cpp	base.en	speech_en	en	3	16.454	624.0	0.0379	wer	0.0444	S=1 D=1 I=0	0.1	0.65	399441920	147964211	ready	
-direct	base.en	speech_en	en	1	16.454		0.0346					0.570	395476992	147964211	ready	load 0.076 encode 0.102 decode 0.009 batchd 0.212 total 0.485
-whisper-cpp	base.en	speech_en_long	en	1	61.916	2289.3	0.0370	wer	0.0203	S=2 D=1 I=1	0.1	2.33	434028544	147964211	ready	
-whisper-cpp	base.en	speech_en_long	en	2	61.916	2197.4	0.0355	wer	0.0203	S=2 D=1 I=1	0.1	2.24	433438720	147964211	ready	
-whisper-cpp	base.en	speech_en_long	en	3	61.916	2323.9	0.0375	wer	0.0203	S=2 D=1 I=1	0.2	2.37	431702016	147964211	ready	
-direct	base.en	speech_en_long	en	1	61.916		0.0363					2.250	431751168	147964211	ready	load 0.094 encode 0.327 decode 0.008 batchd 1.190 total 2.136
-whisper-cpp	base.en	speech_en_noisy	en	1	16.454	749.3	0.0455	wer	0.0444	S=1 D=1 I=0	0.1	0.79	396886016	147964211	ready	
-whisper-cpp	base.en	speech_en_noisy	en	2	16.454	784.4	0.0477	wer	0.0444	S=1 D=1 I=0	0.4	0.85	396853248	147964211	ready	
-whisper-cpp	base.en	speech_en_noisy	en	3	16.454	864.5	0.0525	wer	0.0444	S=1 D=1 I=0	0.1	0.91	395132928	147964211	ready	
-direct	base.en	speech_en_noisy	en	1	16.454		0.0523					0.860	396591104	147964211	ready	load 0.107 encode 0.133 decode 0.005 batchd 0.287 total 0.702
-whisper-cpp	base.en	speech_zh	zh	1	15.087	1196.6	0.0793	cer	4.1356	S=59 D=0 I=185	0.1	1.24	394067968	147964211	ready	
-whisper-cpp	base.en	speech_zh	zh	2	15.087	1173.7	0.0778	cer	4.1356	S=59 D=0 I=185	0.1	1.22	393691136	147964211	ready	
-whisper-cpp	base.en	speech_zh	zh	3	15.087	1117.6	0.0741	cer	4.1356	S=59 D=0 I=185	0.1	1.16	395083776	147964211	ready	
-direct	base.en	speech_zh	zh	1	15.087		0.0683					1.030	396394496	147964211	ready	load 0.095 encode 0.102 decode 0.015 batchd 0.553 total 0.919
-whisper-cpp	base.en	speech_zh_noisy	zh	1	15.087	2280.0	0.1511	cer	2.6610	S=59 D=0 I=98	0.2	2.33	399769600	147964211	ready	
-whisper-cpp	base.en	speech_zh_noisy	zh	2	15.087	2123.8	0.1408	cer	2.6610	S=59 D=0 I=98	0.1	2.17	400244736	147964211	ready	
-whisper-cpp	base.en	speech_zh_noisy	zh	3	15.087	2327.2	0.1543	cer	2.6610	S=59 D=0 I=98	0.1	2.36	400769024	147964211	ready	
-direct	base.en	speech_zh_noisy	zh	1	15.087		0.1564					2.360	398819328	147964211	ready	load 0.087 encode 0.090 decode 0.035 batchd 1.653 total 2.238
-whisper-cpp	base.en	speech_mixed	auto	1	15.050	629.6	0.0418	cer	0.2276	S=0 D=28 I=0	0.6	0.68	396361728	147964211	ready	
-whisper-cpp	base.en	speech_mixed	auto	2	15.050	579.8	0.0385	cer	0.2276	S=0 D=28 I=0	0.1	0.63	393707520	147964211	ready	
-whisper-cpp	base.en	speech_mixed	auto	3	15.050	523.8	0.0348	cer	0.2276	S=0 D=28 I=0	0.1	0.57	394788864	147964211	ready	
-direct	base.en	speech_mixed	auto	1	15.050		0.0485					0.730	392937472	147964211	ready	load 0.092 encode 0.160 decode 0.012 batchd 0.182 total 0.599
-whisper-cpp	small	speech_en	en	1	16.454	2661.5	0.1618	wer	0.0222	S=0 D=1 I=0	0.2	2.71	851410944	487601967	ready	
-whisper-cpp	small	speech_en	en	2	16.454	1529.5	0.0930	wer	0.0222	S=0 D=1 I=0	0.1	1.57	891060224	487601967	ready	
-whisper-cpp	small	speech_en	en	3	16.454	1562.7	0.0950	wer	0.0222	S=0 D=1 I=0	0.1	1.61	889749504	487601967	ready	
-direct	small	speech_en	en	1	16.454		0.0930					1.530	889700352	487601967	ready	load 0.271 encode 0.316 decode 0.008 batchd 0.600 total 1.400
-whisper-cpp	small	speech_en_long	en	1	61.916	5291.8	0.0855	wer	0.0203	S=3 D=0 I=1	0.3	5.36	927399936	487601967	ready	
-whisper-cpp	small	speech_en_long	en	2	61.916	4934.6	0.0797	wer	0.0203	S=3 D=0 I=1	0.2	5.11	929873920	487601967	ready	
-whisper-cpp	small	speech_en_long	en	3	61.916	4605.6	0.0744	wer	0.0203	S=3 D=0 I=1	0.2	4.68	927268864	487601967	ready	
-direct	small	speech_en_long	en	1	61.916		0.0756					4.680	931430400	487601967	ready	load 0.245 encode 0.917 decode 0.000 batchd 2.743 total 4.550
-whisper-cpp	small	speech_en_noisy	en	1	16.454	1691.0	0.1028	wer	0.0222	S=0 D=1 I=0	2.3	1.74	892059648	487601967	ready	
-whisper-cpp	small	speech_en_noisy	en	2	16.454	1827.1	0.1110	wer	0.0222	S=0 D=1 I=0	0.1	1.89	849510400	487601967	ready	
-whisper-cpp	small	speech_en_noisy	en	3	16.454	1528.7	0.0929	wer	0.0222	S=0 D=1 I=0	0.1	1.63	891846656	487601967	ready	
-direct	small	speech_en_noisy	en	1	16.454		0.0942					1.550	892157952	487601967	ready	load 0.244 encode 0.308 decode 0.000 batchd 0.664 total 1.424
-whisper-cpp	small	speech_zh	zh	1	15.087	1681.1	0.1114	cer	0.0000	S=0 D=0 I=0	0.1	1.73	892862464	487601967	ready	
-whisper-cpp	small	speech_zh	zh	2	15.087	2271.4	0.1506	cer	0.0000	S=0 D=0 I=0	0.2	2.34	845168640	487601967	ready	
-whisper-cpp	small	speech_zh	zh	3	15.087	1854.3	0.1229	cer	0.0000	S=0 D=0 I=0	0.1	1.91	891813888	487601967	ready	
-direct	small	speech_zh	zh	1	15.087		0.1107					1.670	892043264	487601967	ready	load 0.255 encode 0.344 decode 0.013 batchd 0.722 total 1.544
-whisper-cpp	small	speech_zh_noisy	zh	1	15.087	1733.3	0.1149	cer	0.0000	S=0 D=0 I=0	0.1	1.80	895287296	487601967	ready	
-whisper-cpp	small	speech_zh_noisy	zh	2	15.087	1525.0	0.1011	cer	0.0000	S=0 D=0 I=0	1.8	1.57	892059648	487601967	ready	
-whisper-cpp	small	speech_zh_noisy	zh	3	15.087	1518.8	0.1007	cer	0.0000	S=0 D=0 I=0	0.1	1.57	894418944	487601967	ready	
-direct	small	speech_zh_noisy	zh	1	15.087		0.0948					1.430	894337024	487601967	ready	load 0.204 encode 0.313 decode 0.013 batchd 0.657 total 1.333
-whisper-cpp	small	speech_mixed	auto	1	15.050	1522.2	0.1011	cer	0.5772	S=0 D=71 I=0	0.1	1.56	892370944	487601967	ready	
-whisper-cpp	small	speech_mixed	auto	2	15.050	1459.2	0.0970	cer	0.5772	S=0 D=71 I=0	0.1	1.50	892633088	487601967	ready	
-whisper-cpp	small	speech_mixed	auto	3	15.050	1376.9	0.0915	cer	0.5772	S=0 D=71 I=0	0.1	1.41	893272064	487601967	ready	
-direct	small	speech_mixed	auto	1	15.050		0.0937					1.410	891944960	487601967	ready	load 0.209 encode 0.632 decode 0.007 batchd 0.377 total 1.315
-whisper-cpp	large-v3-turbo-q5_0	speech_en	en	1	16.454	3459.2	0.2102	wer	0.0000	S=0 D=0 I=0	0.1	3.51	886734848	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_en	en	2	16.454	3014.6	0.1832	wer	0.0000	S=0 D=0 I=0	0.1	3.06	885964800	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_en	en	3	16.454	3110.2	0.1890	wer	0.0000	S=0 D=0 I=0	0.1	3.15	887439360	574041195	ready	
-direct	large-v3-turbo-q5_0	speech_en	en	1	16.454		0.1872					3.080	887586816	574041195	ready	load 0.217 encode 2.210 decode 0.000 batchd 0.416 total 2.994
-whisper-cpp	large-v3-turbo-q5_0	speech_en_long	en	1	61.916	9823.0	0.1587	wer	0.0152	S=2 D=0 I=1	0.3	9.85	922632192	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_en_long	en	2	61.916	9937.7	0.1605	wer	0.0152	S=2 D=0 I=1	0.2	9.99	922353664	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_en_long	en	3	61.916	10216.9	0.1650	wer	0.0152	S=2 D=0 I=1	0.1	10.27	921501696	574041195	ready	
-direct	large-v3-turbo-q5_0	speech_en_long	en	1	61.916		0.1731					10.720	887488512	574041195	ready	load 0.464 encode 7.138 decode 0.017 batchd 2.000 total 10.524
-whisper-cpp	large-v3-turbo-q5_0	speech_en_noisy	en	1	16.454	3852.7	0.2341	wer	0.0000	S=0 D=0 I=0	0.1	3.92	812367872	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_en_noisy	en	2	16.454	4732.8	0.2876	wer	0.0000	S=0 D=0 I=0	0.1	4.81	814596096	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_en_noisy	en	3	16.454	3888.3	0.2363	wer	0.0000	S=0 D=0 I=0	0.1	3.95	887930880	574041195	ready	
-direct	large-v3-turbo-q5_0	speech_en_noisy	en	1	16.454		0.2018					3.320	887472128	574041195	ready	load 0.325 encode 1.908 decode 0.000 batchd 0.588 total 3.142
-whisper-cpp	large-v3-turbo-q5_0	speech_zh	zh	1	15.087	3055.4	0.2025	cer	0.0000	S=0 D=0 I=0	0.1	3.11	883802112	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_zh	zh	2	15.087	4399.0	0.2916	cer	0.0000	S=0 D=0 I=0	0.3	4.46	886833152	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_zh	zh	3	15.087	8256.4	0.5473	cer	0.0000	S=0 D=0 I=0	0.2	8.31	814940160	574041195	ready	
-direct	large-v3-turbo-q5_0	speech_zh	zh	1	15.087		0.2240					3.380	885915648	574041195	ready	load 0.389 encode 2.087 decode 0.009 batchd 0.557 total 3.265
-whisper-cpp	large-v3-turbo-q5_0	speech_zh_noisy	zh	1	15.087	3662.1	0.2427	cer	0.0000	S=0 D=0 I=0	0.2	3.73	888209408	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_zh_noisy	zh	2	15.087	3732.4	0.2474	cer	0.0000	S=0 D=0 I=0	0.2	3.81	880820224	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_zh_noisy	zh	3	15.087	3644.2	0.2416	cer	0.0000	S=0 D=0 I=0	0.1	3.69	885735424	574041195	ready	
-direct	large-v3-turbo-q5_0	speech_zh_noisy	zh	1	15.087		0.2075					3.130	881934336	574041195	ready	load 0.300 encode 1.751 decode 0.000 batchd 0.668 total 3.003
-whisper-cpp	large-v3-turbo-q5_0	speech_mixed	auto	1	15.050	6067.6	0.4032	cer	0.0000	S=0 D=0 I=0	0.1	6.12	887914496	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_mixed	auto	2	15.050	4372.6	0.2905	cer	0.0000	S=0 D=0 I=0	0.1	4.43	885473280	574041195	ready	
-whisper-cpp	large-v3-turbo-q5_0	speech_mixed	auto	3	15.050	5130.0	0.3409	cer	0.0000	S=0 D=0 I=0	0.1	5.18	887357440	574041195	ready	
-direct	large-v3-turbo-q5_0	speech_mixed	auto	1	15.050		0.3043					4.580	886341632	574041195	ready	load 0.288 encode 3.668 decode 0.005 batchd 0.342 total 4.456
-whisper-cpp	large-v3-turbo	speech_en	en	1	16.454	6674.7	0.4057	wer	0.0000	S=0 D=0 I=0	0.1	6.71	1896726528	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_en	en	2	16.454	4866.1	0.2957	wer	0.0000	S=0 D=0 I=0	0.1	4.91	1959362560	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_en	en	3	16.454	6377.5	0.3876	wer	0.0000	S=0 D=0 I=0	0.2	6.45	1913241600	1624555275	ready	
-direct	large-v3-turbo	speech_en	en	1	16.454		0.3744					6.160	1901969408	1624555275	ready	load 2.065 encode 2.812 decode 0.000 batchd 0.709 total 5.926
-whisper-cpp	large-v3-turbo	speech_en_long	en	1	61.916	13424.2	0.2168	wer	0.0152	S=2 D=0 I=1	0.2	13.49	1969733632	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_en_long	en	2	61.916	11439.7	0.1848	wer	0.0152	S=2 D=0 I=1	0.1	11.50	1983348736	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_en_long	en	3	61.916	13397.9	0.2164	wer	0.0152	S=2 D=0 I=1	0.2	13.45	1975533568	1624555275	ready	
-direct	large-v3-turbo	speech_en_long	en	1	61.916		0.1799					11.140	1974304768	1624555275	ready	load 2.241 encode 5.654 decode 0.008 batchd 2.153 total 10.946
-whisper-cpp	large-v3-turbo	speech_en_noisy	en	1	16.454	4804.2	0.2920	wer	0.0000	S=0 D=0 I=0	0.2	4.87	1962885120	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_en_noisy	en	2	16.454	4359.6	0.2650	wer	0.0000	S=0 D=0 I=0	0.1	4.42	1961639936	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_en_noisy	en	3	16.454	4426.7	0.2690	wer	0.0000	S=0 D=0 I=0	0.1	4.47	1956675584	1624555275	ready	
-direct	large-v3-turbo	speech_en_noisy	en	1	16.454		0.2929					4.820	1955299328	1624555275	ready	load 2.225 encode 1.500 decode 0.008 batchd 0.595 total 4.658
-whisper-cpp	large-v3-turbo	speech_zh	zh	1	15.087	5371.9	0.3561	cer	0.0000	S=0 D=0 I=0	0.3	5.43	1902673920	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_zh	zh	2	15.087	4988.3	0.3306	cer	0.0000	S=0 D=0 I=0	0.3	5.05	1960722432	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_zh	zh	3	15.087	4760.2	0.3155	cer	0.0000	S=0 D=0 I=0	0.2	4.81	1965326336	1624555275	ready	
-direct	large-v3-turbo	speech_zh	zh	1	15.087		0.3168					4.780	1956265984	1624555275	ready	load 2.125 encode 1.474 decode 0.000 batchd 0.709 total 4.613
-whisper-cpp	large-v3-turbo	speech_zh_noisy	zh	1	15.087	5613.5	0.3721	cer	0.0000	S=0 D=0 I=0	2.4	5.68	1955741696	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_zh_noisy	zh	2	15.087	5937.2	0.3935	cer	0.0000	S=0 D=0 I=0	0.1	6.00	1924579328	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_zh_noisy	zh	3	15.087	5852.6	0.3879	cer	0.0000	S=0 D=0 I=0	0.1	5.91	1935097856	1624555275	ready	
-direct	large-v3-turbo	speech_zh_noisy	zh	1	15.087		0.3506					5.290	1945845760	1624555275	ready	load 1.951 encode 2.234 decode 0.000 batchd 0.600 total 5.008
-whisper-cpp	large-v3-turbo	speech_mixed	auto	1	15.050	6012.7	0.3995	cer	0.0000	S=0 D=0 I=0	0.1	6.06	1952645120	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_mixed	auto	2	15.050	9390.9	0.6240	cer	0.0000	S=0 D=0 I=0	0.3	9.44	1907310592	1624555275	ready	
-whisper-cpp	large-v3-turbo	speech_mixed	auto	3	15.050	7049.1	0.4684	cer	0.0000	S=0 D=0 I=0	0.1	7.11	1957265408	1624555275	ready	
-direct	large-v3-turbo	speech_mixed	auto	1	15.050		0.4293					6.460	1948499968	1624555275	ready	load 2.139 encode 3.056 decode 0.009 batchd 0.601 total 6.244
-ctranslate2	small	speech_en	en	1	16.454	9060.8	0.5507	wer	0.0222	S=1 D=0 I=0	0.1	9.15	944930816	486213701	ready	
-ctranslate2	small	speech_en	en	2	16.454	5191.2	0.3155	wer	0.0222	S=1 D=0 I=0	0.1	5.26	970293248	486213701	ready	
-ctranslate2	small	speech_en	en	3	16.454	4473.3	0.2719	wer	0.0222	S=1 D=0 I=0	0.1	4.51	853508096	486213701	ready	
-ctranslate2	small	speech_en_long	en	1	61.916	16067.7	0.2595	wer	0.0152	S=2 D=0 I=1	18.1	16.24	978649088	486213701	ready	
-ctranslate2	small	speech_en_long	en	2	61.916	17792.6	0.2874	wer	0.0152	S=2 D=0 I=1	0.1	17.83	986431488	486213701	ready	
-ctranslate2	small	speech_en_long	en	3	61.916	20179.2	0.3259	wer	0.0152	S=2 D=0 I=1	0.1	20.22	1066549248	486213701	ready	
-ctranslate2	small	speech_en_noisy	en	1	16.454	5434.1	0.3303	wer	0.0222	S=1 D=0 I=0	0.1	5.47	949043200	486213701	ready	
-ctranslate2	small	speech_en_noisy	en	2	16.454	4243.6	0.2579	wer	0.0222	S=1 D=0 I=0	0.1	4.28	966033408	486213701	ready	
-ctranslate2	small	speech_en_noisy	en	3	16.454	4321.7	0.2627	wer	0.0222	S=1 D=0 I=0	0.1	4.35	960954368	486213701	ready	
-ctranslate2	small	speech_zh	zh	1	15.087	4659.9	0.3089	cer	0.3220	S=19 D=0 I=0	0.3	4.70	955580416	486213701	ready	
-ctranslate2	small	speech_zh	zh	2	15.087	5028.5	0.3333	cer	0.3220	S=19 D=0 I=0	0.1	5.06	944553984	486213701	ready	
-ctranslate2	small	speech_zh	zh	3	15.087	4957.4	0.3286	cer	0.3220	S=19 D=0 I=0	0.1	5.00	953155584	486213701	ready	
-ctranslate2	small	speech_zh_noisy	zh	1	15.087	5512.9	0.3654	cer	0.0000	S=0 D=0 I=0	0.1	5.56	976584704	486213701	ready	
-ctranslate2	small	speech_zh_noisy	zh	2	15.087	5168.1	0.3426	cer	0.0000	S=0 D=0 I=0	0.1	5.21	894566400	486213701	ready	
-ctranslate2	small	speech_zh_noisy	zh	3	15.087	4526.6	0.3000	cer	0.0000	S=0 D=0 I=0	3.1	4.57	968048640	486213701	ready	
-ctranslate2	small	speech_mixed	auto	1	15.050	4895.4	0.3253	cer	0.5772	S=0 D=71 I=0	0.1	4.93	978206720	486213701	ready	
-ctranslate2	small	speech_mixed	auto	2	15.050	4700.1	0.3123	cer	0.5772	S=0 D=71 I=0	0.1	4.73	949862400	486213701	ready	
-ctranslate2	small	speech_mixed	auto	3	15.050	4996.9	0.3320	cer	0.5772	S=0 D=71 I=0	0.1	5.04	952401920	486213701	ready	
+whisper-cpp	base.en	speech_en	en	1	16.454	996.2	0.0605	wer	0.0444	S=1 D=1 I=0	0.2	1.06	387268608	147964211	ready	
+whisper-cpp	base.en	speech_en	en	2	16.454	765.5	0.0465	wer	0.0444	S=1 D=1 I=0	0.1	0.81	392757248	147964211	ready	
+whisper-cpp	base.en	speech_en	en	3	16.454	705.5	0.0429	wer	0.0444	S=1 D=1 I=0	0.1	0.75	396247040	147964211	ready	
+direct	base.en	speech_en	en	1	16.454		0.0456					0.750	394067968	147964211	ready	load 0.095 encode 0.094 decode 0.009 batchd 0.266 total 0.626
+whisper-cpp	base.en	speech_en_long	en	1	61.916	2581.2	0.0417	wer	0.0203	S=2 D=1 I=1	0.2	2.65	402079744	147964211	ready	
+whisper-cpp	base.en	speech_en_long	en	2	61.916	2468.3	0.0399	wer	0.0203	S=2 D=1 I=1	0.1	2.53	400162816	147964211	ready	
+whisper-cpp	base.en	speech_en_long	en	3	61.916	2401.4	0.0388	wer	0.0203	S=2 D=1 I=1	0.2	2.45	423952384	147964211	ready	
+direct	base.en	speech_en_long	en	1	61.916		0.0415					2.570	424296448	147964211	ready	load 0.114 encode 0.315 decode 0.017 batchd 1.270 total 2.412
+whisper-cpp	base.en	speech_en_noisy	en	1	16.454	1041.5	0.0633	wer	0.0444	S=1 D=1 I=0	3.3	1.11	396574720	147964211	ready	
+whisper-cpp	base.en	speech_en_noisy	en	2	16.454	1029.6	0.0626	wer	0.0444	S=1 D=1 I=0	0.1	1.09	336920576	147964211	ready	
+whisper-cpp	base.en	speech_en_noisy	en	3	16.454	760.4	0.0462	wer	0.0444	S=1 D=1 I=0	0.1	0.81	395231232	147964211	ready	
+direct	base.en	speech_en_noisy	en	1	16.454		0.0450					0.740	398000128	147964211	ready	load 0.123 encode 0.102 decode 0.005 batchd 0.238 total 0.626
+whisper-cpp	base.en	speech_zh	zh	1	15.087	1137.7	0.0754	cer	4.1356	S=59 D=0 I=185	0.1	1.20	392904704	147964211	ready	
+whisper-cpp	base.en	speech_zh	zh	2	15.087	1039.3	0.0689	cer	4.1356	S=59 D=0 I=185	0.1	1.10	391577600	147964211	ready	
+whisper-cpp	base.en	speech_zh	zh	3	15.087	1107.8	0.0734	cer	4.1356	S=59 D=0 I=185	0.1	1.15	371064832	147964211	ready	
+direct	base.en	speech_zh	zh	1	15.087		0.0676					1.020	386973696	147964211	ready	load 0.103 encode 0.099 decode 0.023 batchd 0.437 total 0.893
+whisper-cpp	base.en	speech_zh_noisy	zh	1	15.087	1883.3	0.1248	cer	2.6610	S=59 D=0 I=98	0.1	1.94	393068544	147964211	ready	
+whisper-cpp	base.en	speech_zh_noisy	zh	2	15.087	1918.7	0.1272	cer	2.6610	S=59 D=0 I=98	0.1	1.96	398245888	147964211	ready	
+whisper-cpp	base.en	speech_zh_noisy	zh	3	15.087	1852.9	0.1228	cer	2.6610	S=59 D=0 I=98	0.1	1.90	394690560	147964211	ready	
+direct	base.en	speech_zh_noisy	zh	1	15.087		0.1233					1.860	395722752	147964211	ready	load 0.113 encode 0.091 decode 0.028 batchd 1.075 total 1.729
+whisper-cpp	base.en	speech_mixed	auto	1	15.050	550.5	0.0366	cer	0.2276	S=0 D=28 I=0	0.1	0.60	390316032	147964211	ready	
+whisper-cpp	base.en	speech_mixed	auto	2	15.050	577.2	0.0384	cer	0.2276	S=0 D=28 I=0	0.1	0.64	391577600	147964211	ready	
+whisper-cpp	base.en	speech_mixed	auto	3	15.050	577.4	0.0384	cer	0.2276	S=0 D=28 I=0	0.1	0.62	397148160	147964211	ready	
+direct	base.en	speech_mixed	auto	1	15.050		0.0339					0.510	393789440	147964211	ready	load 0.089 encode 0.097 decode 0.004 batchd 0.117 total 0.395
+whisper-cpp	small	speech_en	en	1	16.454	1956.8	0.1189	wer	0.0222	S=0 D=1 I=0	0.1	2.00	841302016	487601967	ready	
+whisper-cpp	small	speech_en	en	2	16.454	1459.4	0.0887	wer	0.0222	S=0 D=1 I=0	0.1	1.51	890568704	487601967	ready	
+whisper-cpp	small	speech_en	en	3	16.454	1594.6	0.0969	wer	0.0222	S=0 D=1 I=0	0.1	1.66	894730240	487601967	ready	
+direct	small	speech_en	en	1	16.454		0.0881					1.450	888946688	487601967	ready	load 0.265 encode 0.266 decode 0.008 batchd 0.536 total 1.311
+whisper-cpp	small	speech_en_long	en	1	61.916	5126.0	0.0828	wer	0.0203	S=3 D=0 I=1	0.2	5.20	821395456	487601967	ready	
+whisper-cpp	small	speech_en_long	en	2	61.916	4961.7	0.0801	wer	0.0203	S=3 D=0 I=1	1.9	5.03	929841152	487601967	ready	
+whisper-cpp	small	speech_en_long	en	3	61.916	5375.5	0.0868	wer	0.0203	S=3 D=0 I=1	0.2	5.43	898154496	487601967	ready	
+direct	small	speech_en_long	en	1	61.916		0.0825					5.110	864321536	487601967	ready	load 0.293 encode 0.880 decode 0.000 batchd 2.767 total 4.945
+whisper-cpp	small	speech_en_noisy	en	1	16.454	1550.7	0.0942	wer	0.0222	S=0 D=1 I=0	0.1	1.63	891551744	487601967	ready	
+whisper-cpp	small	speech_en_noisy	en	2	16.454	1468.4	0.0892	wer	0.0222	S=0 D=1 I=0	0.1	1.53	895303680	487601967	ready	
+whisper-cpp	small	speech_en_noisy	en	3	16.454	1521.4	0.0925	wer	0.0222	S=0 D=1 I=0	0.1	1.57	888242176	487601967	ready	
+direct	small	speech_en_noisy	en	1	16.454		0.0887					1.460	892682240	487601967	ready	load 0.263 encode 0.256 decode 0.000 batchd 0.588 total 1.330
+whisper-cpp	small	speech_zh	zh	1	15.087	1591.4	0.1055	cer	0.0000	S=0 D=0 I=0	0.1	1.65	892239872	487601967	ready	
+whisper-cpp	small	speech_zh	zh	2	15.087	1729.0	0.1146	cer	0.0000	S=0 D=0 I=0	0.3	1.79	889438208	487601967	ready	
+whisper-cpp	small	speech_zh	zh	3	15.087	1654.5	0.1097	cer	0.0000	S=0 D=0 I=0	0.1	1.71	777945088	487601967	ready	
+direct	small	speech_zh	zh	1	15.087		0.1080					1.630	888717312	487601967	ready	load 0.256 encode 0.277 decode 0.008 batchd 0.679 total 1.484
+whisper-cpp	small	speech_zh_noisy	zh	1	15.087	1926.1	0.1277	cer	0.0000	S=0 D=0 I=0	0.1	1.98	880443392	487601967	ready	
+whisper-cpp	small	speech_zh_noisy	zh	2	15.087	1709.4	0.1133	cer	0.0000	S=0 D=0 I=0	0.1	1.77	780713984	487601967	ready	
+whisper-cpp	small	speech_zh_noisy	zh	3	15.087	1628.3	0.1079	cer	0.0000	S=0 D=0 I=0	0.1	1.68	887816192	487601967	ready	
+direct	small	speech_zh_noisy	zh	1	15.087		0.1114					1.680	894468096	487601967	ready	load 0.267 encode 0.262 decode 0.015 batchd 0.726 total 1.536
+whisper-cpp	small	speech_mixed	auto	1	15.050	1620.4	0.1077	cer	0.5772	S=0 D=71 I=0	0.1	1.68	888291328	487601967	ready	
+whisper-cpp	small	speech_mixed	auto	2	15.050	1683.1	0.1118	cer	0.5772	S=0 D=71 I=0	0.1	1.74	892616704	487601967	ready	
+whisper-cpp	small	speech_mixed	auto	3	15.050	1442.9	0.0959	cer	0.5772	S=0 D=71 I=0	0.2	1.49	890175488	487601967	ready	
+direct	small	speech_mixed	auto	1	15.050		0.1017					1.530	890847232	487601967	ready	load 0.249 encode 0.537 decode 0.012 batchd 0.415 total 1.393
+whisper-cpp	large-v3-turbo-q5_0	speech_en	en	1	16.454	3229.3	0.1963	wer	0.0000	S=0 D=0 I=0	0.1	3.27	834781184	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_en	en	2	16.454	2712.3	0.1648	wer	0.0000	S=0 D=0 I=0	0.1	2.76	866304000	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_en	en	3	16.454	2744.9	0.1668	wer	0.0000	S=0 D=0 I=0	0.1	2.80	814366720	574041195	ready	
+direct	large-v3-turbo-q5_0	speech_en	en	1	16.454		0.1878					3.090	813662208	574041195	ready	load 0.323 encode 1.683 decode 0.000 batchd 0.500 total 2.945
+whisper-cpp	large-v3-turbo-q5_0	speech_en_long	en	1	61.916	8338.2	0.1347	wer	0.0152	S=2 D=0 I=1	0.1	8.39	825982976	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_en_long	en	2	61.916	8657.0	0.1398	wer	0.0152	S=2 D=0 I=1	35.2	8.75	887914496	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_en_long	en	3	61.916	8203.4	0.1325	wer	0.0152	S=2 D=0 I=1	0.1	8.25	818118656	574041195	ready	
+direct	large-v3-turbo-q5_0	speech_en_long	en	1	61.916		0.1394					8.630	816627712	574041195	ready	load 0.306 encode 5.277 decode 0.021 batchd 1.911 total 8.486
+whisper-cpp	large-v3-turbo-q5_0	speech_en_noisy	en	1	16.454	2962.7	0.1801	wer	0.0000	S=0 D=0 I=0	0.1	3.02	813907968	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_en_noisy	en	2	16.454	2714.5	0.1650	wer	0.0000	S=0 D=0 I=0	1.8	2.76	814071808	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_en_noisy	en	3	16.454	3565.6	0.2167	wer	0.0000	S=0 D=0 I=0	0.1	3.62	813563904	574041195	ready	
+direct	large-v3-turbo-q5_0	speech_en_noisy	en	1	16.454		0.1756					2.890	846495744	574041195	ready	load 0.337 encode 1.735 decode 0.000 batchd 0.441 total 2.746
+whisper-cpp	large-v3-turbo-q5_0	speech_zh	zh	1	15.087	2910.1	0.1929	cer	0.0000	S=0 D=0 I=0	0.1	2.97	881737728	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_zh	zh	2	15.087	2837.7	0.1881	cer	0.0000	S=0 D=0 I=0	0.1	2.89	814727168	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_zh	zh	3	15.087	2941.0	0.1949	cer	0.0000	S=0 D=0 I=0	0.1	2.99	815513600	574041195	ready	
+direct	large-v3-turbo-q5_0	speech_zh	zh	1	15.087		0.1902					2.870	884113408	574041195	ready	load 0.302 encode 1.642 decode 0.008 batchd 0.499 total 2.726
+whisper-cpp	large-v3-turbo-q5_0	speech_zh_noisy	zh	1	15.087	2889.0	0.1915	cer	0.0000	S=0 D=0 I=0	0.1	2.95	814071808	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_zh_noisy	zh	2	15.087	2857.0	0.1894	cer	0.0000	S=0 D=0 I=0	0.1	2.91	810024960	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_zh_noisy	zh	3	15.087	2861.6	0.1897	cer	0.0000	S=0 D=0 I=0	0.1	2.92	880836608	574041195	ready	
+direct	large-v3-turbo-q5_0	speech_zh_noisy	zh	1	15.087		0.1929					2.910	885784576	574041195	ready	load 0.292 encode 1.611 decode 0.000 batchd 0.591 total 2.777
+whisper-cpp	large-v3-turbo-q5_0	speech_mixed	auto	1	15.050	4539.9	0.3017	cer	0.0000	S=0 D=0 I=0	0.1	4.59	808812544	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_mixed	auto	2	15.050	4792.3	0.3184	cer	0.0000	S=0 D=0 I=0	0.1	4.84	812318720	574041195	ready	
+whisper-cpp	large-v3-turbo-q5_0	speech_mixed	auto	3	15.050	4512.0	0.2998	cer	0.0000	S=0 D=0 I=0	0.1	4.57	813596672	574041195	ready	
+direct	large-v3-turbo-q5_0	speech_mixed	auto	1	15.050		0.3070					4.620	813334528	574041195	ready	load 0.290 encode 3.424 decode 0.007 batchd 0.470 total 4.475
+whisper-cpp	large-v3-turbo	speech_en	en	1	16.454	5042.0	0.3064	wer	0.0000	S=0 D=0 I=0	0.1	5.12	1957658624	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_en	en	2	16.454	4660.3	0.2832	wer	0.0000	S=0 D=0 I=0	0.1	4.72	1947287552	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_en	en	3	16.454	4747.5	0.2885	wer	0.0000	S=0 D=0 I=0	0.1	4.83	1901674496	1624555275	ready	
+direct	large-v3-turbo	speech_en	en	1	16.454		0.2747					4.520	1960083456	1624555275	ready	load 2.015 encode 1.502 decode 0.000 batchd 0.534 total 4.334
+whisper-cpp	large-v3-turbo	speech_en_long	en	1	61.916	10906.8	0.1762	wer	0.0152	S=2 D=0 I=1	0.2	10.98	1962196992	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_en_long	en	2	61.916	10701.0	0.1728	wer	0.0152	S=2 D=0 I=1	0.2	10.77	1964244992	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_en_long	en	3	61.916	10598.9	0.1712	wer	0.0152	S=2 D=0 I=1	0.4	10.69	1972600832	1624555275	ready	
+direct	large-v3-turbo	speech_en_long	en	1	61.916		0.1683					10.420	1913438208	1624555275	ready	load 2.086 encode 4.540 decode 0.008 batchd 2.495 total 10.211
+whisper-cpp	large-v3-turbo	speech_en_noisy	en	1	16.454	4738.5	0.2880	wer	0.0000	S=0 D=0 I=0	0.1	4.83	1959133184	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_en_noisy	en	2	16.454	4641.8	0.2821	wer	0.0000	S=0 D=0 I=0	0.1	4.71	1955217408	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_en_noisy	en	3	16.454	4628.5	0.2813	wer	0.0000	S=0 D=0 I=0	0.1	4.69	1935753216	1624555275	ready	
+direct	large-v3-turbo	speech_en_noisy	en	1	16.454		0.2875					4.730	1964376064	1624555275	ready	load 2.034 encode 1.545 decode 0.008 batchd 0.609 total 4.543
+whisper-cpp	large-v3-turbo	speech_zh	zh	1	15.087	7012.3	0.4648	cer	0.0000	S=0 D=0 I=0	0.3	7.11	1935261696	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_zh	zh	2	15.087	5259.2	0.3486	cer	0.0000	S=0 D=0 I=0	0.1	5.33	1964752896	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_zh	zh	3	15.087	5097.9	0.3379	cer	0.0000	S=0 D=0 I=0	0.1	5.16	1957822464	1624555275	ready	
+direct	large-v3-turbo	speech_zh	zh	1	15.087		0.3586					5.410	1944928256	1624555275	ready	load 2.292 encode 1.720 decode 0.000 batchd 0.831 total 5.225
+whisper-cpp	large-v3-turbo	speech_zh_noisy	zh	1	15.087	5052.4	0.3349	cer	0.0000	S=0 D=0 I=0	0.1	5.13	1945288704	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_zh_noisy	zh	2	15.087	5310.0	0.3520	cer	0.0000	S=0 D=0 I=0	0.1	5.36	1903640576	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_zh_noisy	zh	3	15.087	6751.8	0.4475	cer	0.0000	S=0 D=0 I=0	0.1	6.83	1883766784	1624555275	ready	
+direct	large-v3-turbo	speech_zh_noisy	zh	1	15.087		0.3997					6.030	1961164800	1624555275	ready	load 2.403 encode 2.000 decode 0.000 batchd 0.910 total 5.808
+whisper-cpp	large-v3-turbo	speech_mixed	auto	1	15.050	8332.9	0.5537	cer	0.0000	S=0 D=0 I=0	0.1	8.42	1898528768	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_mixed	auto	2	15.050	10371.0	0.6891	cer	0.0000	S=0 D=0 I=0	0.2	10.48	1858797568	1624555275	ready	
+whisper-cpp	large-v3-turbo	speech_mixed	auto	3	15.050	10263.7	0.6820	cer	0.0000	S=0 D=0 I=0	0.3	10.33	1824784384	1624555275	ready	
+direct	large-v3-turbo	speech_mixed	auto	1	15.050		0.5847					8.800	1899495424	1624555275	ready	load 3.582 encode 3.354 decode 0.012 batchd 0.935 total 8.491
+ctranslate2	ct2-small	speech_en	en	1	16.454	31098.9	1.8900	wer	0.0222	S=1 D=0 I=0	0.1	31.22	869498880	486213825	ready	
+ctranslate2	ct2-small	speech_en	en	2	16.454	38620.5	2.3472	wer	0.0222	S=1 D=0 I=0	0.1	38.70	644251648	486213825	ready	
+ctranslate2	ct2-small	speech_en	en	3	16.454	35267.6	2.1434	wer	0.0222	S=1 D=0 I=0	0.9	35.44	791429120	486213825	ready	
+ctranslate2	ct2-small	speech_en_long	en	1	61.916	130472.8	2.1073	wer	0.0152	S=2 D=0 I=1	0.1	130.54	790577152	486213825	ready	
+ctranslate2	ct2-small	speech_en_long	en	2	61.916	26041.9	0.4206	wer	0.0152	S=2 D=0 I=1	0.2	26.08	1197539328	486213825	ready	
+ctranslate2	ct2-small	speech_en_long	en	3	61.916	37892.5	0.6120	wer	0.0152	S=2 D=0 I=1	0.2	37.96	1004748800	486213825	ready	
+ctranslate2	ct2-small	speech_en_noisy	en	1	16.454	14800.8	0.8995	wer	0.0222	S=1 D=0 I=0	0.1	14.86	976125952	486213825	ready	
+ctranslate2	ct2-small	speech_en_noisy	en	2	16.454	12799.2	0.7779	wer	0.0222	S=1 D=0 I=0	0.1	12.84	1006616576	486213825	ready	
+ctranslate2	ct2-small	speech_en_noisy	en	3	16.454	14062.6	0.8546	wer	0.0222	S=1 D=0 I=0	0.1	14.14	992329728	486213825	ready	
+ctranslate2	ct2-small	speech_zh	zh	1	15.087	13803.4	0.9149	cer	0.3220	S=19 D=0 I=0	0.2	13.86	964444160	486213825	ready	
+ctranslate2	ct2-small	speech_zh	zh	2	15.087	10079.1	0.6681	cer	0.3220	S=19 D=0 I=0	0.1	10.14	1032585216	486213825	ready	
+ctranslate2	ct2-small	speech_zh	zh	3	15.087	8320.2	0.5515	cer	0.3220	S=19 D=0 I=0	0.1	8.36	970211328	486213825	ready	
+ctranslate2	ct2-small	speech_zh_noisy	zh	1	15.087	10590.4	0.7020	cer	0.0000	S=0 D=0 I=0	0.1	10.65	957874176	486213825	ready	
+ctranslate2	ct2-small	speech_zh_noisy	zh	2	15.087	10845.4	0.7189	cer	0.0000	S=0 D=0 I=0	0.1	10.94	964296704	486213825	ready	
+ctranslate2	ct2-small	speech_zh_noisy	zh	3	15.087	7970.9	0.5283	cer	0.0000	S=0 D=0 I=0	0.1	8.03	979337216	486213825	ready	
+ctranslate2	ct2-small	speech_mixed	auto	1	15.050	8049.4	0.5349	cer	0.5772	S=0 D=71 I=0	0.1	8.15	977584128	486213825	ready	
+ctranslate2	ct2-small	speech_mixed	auto	2	15.050	9999.1	0.6644	cer	0.5772	S=0 D=71 I=0	0.4	10.05	886702080	486213825	ready	
+ctranslate2	ct2-small	speech_mixed	auto	3	15.050	8613.8	0.5724	cer	0.5772	S=0 D=71 I=0	0.1	8.67	949174272	486213825	ready	

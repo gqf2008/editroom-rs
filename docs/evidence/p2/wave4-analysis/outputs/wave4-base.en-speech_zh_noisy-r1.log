@@ -2,12 +2,12 @@ REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin") reason=None
 REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/base.en
-REAL_ANALYSIS transcript file=speech_zh_noisy.wav dur=15.087s cold_ms=2280.0 lang=en segments=1 words=48 rtf=0.1511 text="The first time I've been doing this video, I'm going to show you how to make a video. I'm going to show you how to make a video. I'm going to show you how to make a video. I'm going to show you how to make a video."
+REAL_ANALYSIS transcript file=speech_zh_noisy.wav dur=15.087s cold_ms=1883.3 lang=en segments=1 words=48 rtf=0.1248 text="The first time I've been doing this video, I'm going to show you how to make a video. I'm going to show you how to make a video. I'm going to show you how to make a video. I'm going to show you how to make a video."
 REAL_ANALYSIS words file=speech_zh_noisy.wav "The" start=0.060s end=0.210s
 REAL_ANALYSIS words file=speech_zh_noisy.wav "first" start=0.310s end=0.780s
 REAL_ANALYSIS words file=speech_zh_noisy.wav "time" start=0.840s end=1.250s
 REAL_ANALYSIS accuracy file=speech_zh_noisy.wav metric=cer 2.6610 (S=59 D=0 I=98 / 59)
-REAL_ANALYSIS cache-hit file=speech_zh_noisy.wav transcript warm_ms=0.205
+REAL_ANALYSIS cache-hit file=speech_zh_noisy.wav transcript warm_ms=0.101
 REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS search query="snow" degraded=true hits=0 
 REAL_ANALYSIS search query="beach" degraded=true hits=0 

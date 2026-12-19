@@ -2,12 +2,12 @@ REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo-q5_0.bin") reason=None
 REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/large-v3-turbo-q5_0
-REAL_ANALYSIS transcript file=speech_mixed.wav dur=15.050s cold_ms=5130.0 lang=en segments=5 words=49 rtf=0.3409 text="This meeting is about the quarterly report. 我们先看一下销售额的数据。 The numbers look better than last quarter. 但是成本也增加了不少,我们需要小心。 Let's move on to the next slide."
+REAL_ANALYSIS transcript file=speech_mixed.wav dur=15.050s cold_ms=4512.0 lang=en segments=5 words=49 rtf=0.2998 text="This meeting is about the quarterly report. 我们先看一下销售额的数据。 The numbers look better than last quarter. 但是成本也增加了不少,我们需要小心。 Let's move on to the next slide."
 REAL_ANALYSIS words file=speech_mixed.wav "This" start=0.020s end=0.130s
 REAL_ANALYSIS words file=speech_mixed.wav "meeting" start=0.220s end=0.580s
 REAL_ANALYSIS words file=speech_mixed.wav "is" start=0.580s end=0.640s
 REAL_ANALYSIS accuracy file=speech_mixed.wav metric=cer 0.0000 (S=0 D=0 I=0 / 123)
-REAL_ANALYSIS cache-hit file=speech_mixed.wav transcript warm_ms=0.076
+REAL_ANALYSIS cache-hit file=speech_mixed.wav transcript warm_ms=0.100
 REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS search query="snow" degraded=true hits=0 
 REAL_ANALYSIS search query="beach" degraded=true hits=0 

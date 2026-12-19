@@ -2,12 +2,12 @@ REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli") model=Some("/Volumes/DataExt/tmp/models/whisper/ggml-large-v3-turbo-q5_0.bin") reason=None
 REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/large-v3-turbo-q5_0
-REAL_ANALYSIS transcript file=speech_en_noisy.wav dur=16.454s cold_ms=3852.7 lang=en segments=6 words=45 rtf=0.2341 text="the quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
+REAL_ANALYSIS transcript file=speech_en_noisy.wav dur=16.454s cold_ms=2962.7 lang=en segments=6 words=45 rtf=0.1801 text="the quick brown fox jumps over the lazy dog. Editing video should be simple, fast, and predictable. Local transcription keeps every recording on this machine, and the transcript is cached so a second search costs almost nothing. We measure speed and accuracy on real audio."
 REAL_ANALYSIS words file=speech_en_noisy.wav "the" start=0.010s end=0.220s
 REAL_ANALYSIS words file=speech_en_noisy.wav "quick" start=0.220s end=0.600s
 REAL_ANALYSIS words file=speech_en_noisy.wav "brown" start=0.600s end=0.920s
 REAL_ANALYSIS accuracy file=speech_en_noisy.wav metric=wer 0.0000 (S=0 D=0 I=0 / 45)
-REAL_ANALYSIS cache-hit file=speech_en_noisy.wav transcript warm_ms=0.074
+REAL_ANALYSIS cache-hit file=speech_en_noisy.wav transcript warm_ms=0.067
 REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
 REAL_ANALYSIS search query="snow" degraded=true hits=0 
 REAL_ANALYSIS search query="beach" degraded=true hits=0 

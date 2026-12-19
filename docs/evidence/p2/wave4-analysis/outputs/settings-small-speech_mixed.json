@@ -1,8 +1,8 @@
 {
   "analysis.whisperEnabled": true,
-  "analysis.whisperBin": "/Volumes/DataExt/tmp/analysis-bench/fw-venv/bin/whisper-ctranslate2",
-  "analysis.whisperModel": "/Volumes/DataExt/tmp/analysis-bench/models-ct2/small",
-  "analysis.whisperFlavor": "ctranslate2",
+  "analysis.whisperBin": "/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whisper-cli",
+  "analysis.whisperModel": "/Volumes/DataExt/tmp/models/whisper/ggml-small.bin",
+  "analysis.whisperFlavor": "whisper-cpp",
   "analysis.whisperTimeoutSecs": 600,
   "analysis.taggerEnabled": false,
   "analysis.cacheDir": "/Volumes/DataExt/tmp/analysis-bench/cache/wave4-model/small"

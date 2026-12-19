@@ -1,4 +1,4 @@
 label base.en clip speech_zh_noisy lang zh model /Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin
-duration_s 15.087 wall_s 2.360 rtf_wall 0.1564
-whisper_timings_s load 0.087 encode 0.090 decode 0.035 batchd 1.653 total 2.238
-max_rss_bytes 398819328
+duration_s 15.087 wall_s 1.860 rtf_wall 0.1233
+whisper_timings_s load 0.113 encode 0.091 decode 0.028 batchd 1.075 total 1.729
+max_rss_bytes 395722752

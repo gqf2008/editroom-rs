@@ -1,4 +1,4 @@
 label small clip speech_en_noisy lang en model /Volumes/DataExt/tmp/models/whisper/ggml-small.bin
-duration_s 16.454 wall_s 1.550 rtf_wall 0.0942
-whisper_timings_s load 0.244 encode 0.308 decode 0.000 batchd 0.664 total 1.424
-max_rss_bytes 892157952
+duration_s 16.454 wall_s 1.460 rtf_wall 0.0887
+whisper_timings_s load 0.263 encode 0.256 decode 0.000 batchd 0.588 total 1.330
+max_rss_bytes 892682240
