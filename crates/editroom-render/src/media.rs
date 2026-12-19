@@ -17,9 +17,11 @@
 //! whose first decoded frame really carries alpha) stay on the per-frame
 //! FFmpeg pipe path, because `VideoDecoder` returns an opaque BGRA picture
 //! and would silently drop their transparency. An opaque HEVC stream is
-//! told apart from an alpha one by decoding its first frame once through
-//! the alpha probe (FFmpeg 8.1's `hevc` decoder outputs `yuva420p` for
-//! Apple's HEVC-with-alpha and an opaque format otherwise).
+//! told apart from an alpha one by the pixel format FFmpeg's decoder outputs
+//! (`yuva420p` for Apple's HEVC-with-alpha, `yuv420p` for ordinary HEVC),
+//! never by pixel values: an alpha stream's first frame may be fully opaque.
+//! The probe result is cached process-wide per (path, size, mtime) so
+//! preview revisions do not spawn ffmpeg again for the same file.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -109,6 +111,13 @@ impl MediaProvider {
         &self.reverse_config
     }
 
+    /// How many reversed-clip prefetch stores this provider has built (or
+    /// attempted to build) so far: zero when the config is disabled, one per
+    /// reversed layer once built. Diagnostics/tests.
+    pub fn reverse_builds(&self) -> u64 {
+        self.reverse_builds
+    }
+
     /// Fallback / capability notes recorded while decoding (e.g. HEVC alpha
     /// decoded opaque, an empty media path, notes truncation), in order of
     /// discovery.
@@ -162,27 +171,22 @@ impl MediaProvider {
                     let mut hevc_support = None;
                     if probe.codec == "hevc" && !alpha_layer {
                         // A plain HEVC stream may still carry Apple's alpha
-                        // plane. Decode the first frame once through the
-                        // alpha pipe: alpha really used -> keep the pipe
-                        // path; fully opaque -> ordinary HEVC, which can use
-                        // the regular decoder (and the reversed-clip
-                        // prefetch buffer). A failed check stays on the
-                        // conservative alpha path.
-                        hevc_support = self.hevc_support_for(&probe);
-                        match decode_frame_with_probe(
-                            Path::new(path),
-                            0.0,
-                            ffmpeg_path,
-                            &probe,
-                            hevc_support.as_ref(),
-                        ) {
-                            Ok(decoded) if decoded.alpha_used => {
+                        // plane (ffprobe reports yuv420p, no side data).
+                        // Decide by the decoder's output pixel format: an
+                        // alpha plane (yuva420p) keeps the alpha pipe path;
+                        // an opaque decoder output uses the regular decoder
+                        // (and the reversed-clip prefetch buffer). Pixel
+                        // values are not trustworthy (the first frame may be
+                        // fully opaque). A failed probe stays conservative.
+                        match hevc_decoder_output_pix_fmt(Path::new(path), ffmpeg_path) {
+                            Ok(output_fmt) if crate::alpha::pix_fmt_has_alpha(&output_fmt) => {
                                 alpha_layer = true;
+                                hevc_support = self.hevc_support_for(&probe);
                                 self.record_note(format!(
-                                    "{key}: HEVC stream carries alpha (first frame decoded with transparency); using the alpha pipe path"
+                                    "{key}: HEVC decoder output has an alpha plane ({output_fmt}); using the alpha pipe path"
                                 ));
                             }
-                            Ok(_) => {
+                            Ok(output_fmt) => {
                                 let target = if layer.reversed && !self.reverse_config.is_disabled()
                                 {
                                     "the reversed-clip prefetch buffer"
@@ -190,13 +194,14 @@ impl MediaProvider {
                                     "the regular decoder"
                                 };
                                 self.record_note(format!(
-                                    "{key}: HEVC stream decoded opaque (no alpha in the first frame); using {target}"
+                                    "{key}: HEVC stream decoded opaque ({output_fmt} decoder output, no alpha plane); using {target}"
                                 ));
                             }
                             Err(error) => {
                                 alpha_layer = true;
+                                hevc_support = self.hevc_support_for(&probe);
                                 self.record_note(format!(
-                                    "{key}: HEVC first-frame alpha check failed ({error}); keeping the alpha pipe path"
+                                    "{key}: HEVC decoder output format probe failed ({error}); keeping the alpha pipe path"
                                 ));
                             }
                         }
@@ -290,6 +295,43 @@ impl MediaProvider {
             }
         }
     }
+}
+
+/// Process-wide cache of HEVC decoder-output pixel formats, keyed by
+/// (absolute path, file size, mtime nanos): probing spawns ffmpeg once per
+/// file rather than once per provider (every preview revision creates a
+/// provider). Bounded: cleared past 128 entries.
+fn hevc_decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> std::result::Result<String, String> {
+    use std::sync::{Mutex, OnceLock};
+    type Cache = Mutex<HashMap<(PathBuf, u64, u128), std::result::Result<String, String>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let meta = std::fs::metadata(path).ok();
+    let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let mtime = meta
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let key = (
+        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
+        size,
+        mtime,
+    );
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(hit) = guard.get(&key)
+    {
+        return hit.clone();
+    }
+    let result = crate::alpha::decoder_output_pix_fmt(path, ffmpeg).map_err(|e| e.to_string());
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 128 {
+            guard.clear();
+        }
+        guard.insert(key, result.clone());
+    }
+    result
 }
 
 /// The source-time window a reversed layer needs from its file: the
@@ -867,6 +909,91 @@ mod tests {
         assert_eq!(
             provider.reverse_builds, 0,
             "an HEVC alpha layer never builds a prefetch store"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hevc_alpha_with_an_opaque_first_frame_stays_on_the_alpha_pipe_path() {
+        use std::process::Command;
+        // Regression for the first-frame pixel heuristic: frame 0 is fully
+        // opaque (alpha 255) while later frames carry alpha 128. ffprobe
+        // reports yuv420p with no side data; only the decoder's output pixel
+        // format (yuva420p) shows the alpha plane.
+        let ffmpeg = editroom_export::locate_ffmpeg().expect("ffmpeg required");
+        let dir =
+            std::env::temp_dir().join(format!("editroom-hevc-late-alpha-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let clip = dir.join("late_alpha.mov");
+        let status = Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:s=64x64:d=0.5:r=10,format=rgba,geq=r='255':g=0:b=0:a='if(gt(T,0.15),128,255)'",
+                "-c:v",
+                "hevc_videotoolbox",
+                "-alpha_quality",
+                "0.75",
+                "-pix_fmt",
+                "ayuv",
+                "-tag:v",
+                "hvc1",
+            ])
+            .arg(&clip)
+            .status();
+        let encoded = status.map(|s| s.success()).unwrap_or(false)
+            && std::fs::metadata(&clip)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false);
+        if !encoded {
+            eprintln!("hevc_videotoolbox alpha unavailable; skipping late-alpha test");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let output_fmt =
+            crate::alpha::decoder_output_pix_fmt(&clip, &ffmpeg).expect("decoder output format");
+        assert!(
+            crate::alpha::pix_fmt_has_alpha(&output_fmt),
+            "decoder output format has an alpha plane: {output_fmt}"
+        );
+        let mut layer =
+            RenderLayer::media("late-alpha", clip.to_string_lossy().into_owned(), 0.0, 0.5);
+        layer.reversed = true;
+        layer.source_length = Some(0.5);
+        let mut provider = MediaProvider::with_reverse_config(
+            Some(ffmpeg),
+            ReverseBufferConfig {
+                max_memory_bytes: 64 * 1024 * 1024,
+                spill_dir: None,
+            },
+        );
+        // First frame: opaque, as the fixture encodes it.
+        let first = provider.frame_at(&layer, 0.0).expect("first frame");
+        assert!(
+            first.get(32, 32).a > 0.9,
+            "fixture frame 0 is fully opaque: {:?}",
+            first.get(32, 32)
+        );
+        // Later frame: the alpha plane must still reach the compositor.
+        let later = provider.frame_at(&layer, 0.3).expect("later frame");
+        assert!(
+            later.get(32, 32).a < 0.9,
+            "alpha plane kept even though frame 0 was opaque: {:?}",
+            later.get(32, 32)
+        );
+        assert_eq!(
+            provider.reverse_builds, 0,
+            "an HEVC stream with an alpha plane never enters the prefetch buffer"
+        );
+        assert!(
+            provider.notes().iter().any(|n| n.contains("alpha plane")),
+            "note names the decoder-output alpha plane: {:?}",
+            provider.notes()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

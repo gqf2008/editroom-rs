@@ -79,6 +79,57 @@ pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool {
         || pf.starts_with("pal8")
 }
 
+/// The pixel format FFmpeg's decoder actually outputs for `path`, read from
+/// the `-f null -` output stream description (e.g. `yuva420p` for HEVC with
+/// an alpha plane, `yuv420p` for ordinary HEVC). ffprobe reports the encoded
+/// stream's `yuv420p` for Apple HEVC-with-alpha, and pixel values cannot
+/// decide: an alpha stream's first frame may be fully opaque. The decoder
+/// output format is what shows whether an alpha plane exists.
+pub fn decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> Result<String> {
+    let abs = std::path::absolute(path)
+        .map_err(|e| RenderError::Decode(format!("resolving {}: {e}", path.display())))?;
+    let output = Command::new(ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-i"])
+        .arg(&abs)
+        .args(["-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"])
+        .output()
+        .map_err(|e| RenderError::Decode(format!("running {}: {e}", ffmpeg.display())))?;
+    if !output.status.success() {
+        return Err(RenderError::Decode(format!(
+            "ffmpeg decode probe of {} failed: {}",
+            abs.display(),
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        )));
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut in_output = false;
+    for line in stderr.lines() {
+        if line.starts_with("Output #") {
+            in_output = true;
+            continue;
+        }
+        if in_output
+            && line.trim_start().starts_with("Stream #")
+            && let Some((_, after)) = line.split_once("Video:")
+            && let Some((_, format_part)) = after.trim().split_once(',')
+        {
+            let format = format_part
+                .trim()
+                .split(['(', ','])
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !format.is_empty() {
+                return Ok(format.to_string());
+            }
+        }
+    }
+    Err(RenderError::Decode(format!(
+        "could not read the decoder output pixel format for {}",
+        abs.display()
+    )))
+}
+
 /// Reads the first video stream's codec, pixel format, size and any
 /// alpha_mode side data with `ffprobe`.
 pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe> {
