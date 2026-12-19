@@ -1,3 +1,5 @@
+> Leader 注（合并 `00f1692`）：本文写于 `38a3a87`/run2；评审修复后最终 HEAD `faf8d16` 重跑 run4 为 **1034 passed / 0 failed**（8 门禁全 0），tar 74,607,580 B；以 `REPORT.md` §11 与 `linux-colima.log` 为准。
+
 # Wave 4 路线 P — 给 Leader 的回填建议（未改 issues README / FULL-PARITY）
 
 ## issue 4（Windows 与 Linux 机器上跑通门禁与 Spike A，含 Linux 的 x11/wayland 特性）

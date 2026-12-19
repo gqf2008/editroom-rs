@@ -12,7 +12,7 @@
 | A 分析 | `team/analysis-parity4` | ACCEPT WITH CHANGES（P1×2 + P2） | ACCEPT | `67b585f` |
 | U 界面 | `team/ui-parity4` | ACCEPT WITH CHANGES（P1×1 + P2×7） | ACCEPT WITH CHANGES（仅 2 条文档行，已在 main 上更正） | `ad70e4f` |
 | X 导出 | `team/export-parity4` | 进行中 | — | — |
-| P 平台 | `team/platform-parity4` | 进行中 | — | — |
+| P 平台 | `team/platform-parity4` | ACCEPT WITH CHANGES（P1×1 + P2×8） | ACCEPT | `00f1692` |
 | R 渲染 | `team/render-parity4` | ACCEPT WITH CHANGES（P1×2 + P2×9） | ACCEPT | `5dbb600` |
 
 ## D — 下载加固、测试工具、播放器 issue 6、上屏文档回填（合并 `76698eb`，分支 HEAD `c703645`）
@@ -67,3 +67,13 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P2（已修复）**：探测结果按（路径,size,mtime）有界缓存；候选按序可写性探测顺延；baked cube 缓存上限 40（对齐原版）；`keeps_log` 实现（Log 源 + `look_is_log` 非内置 `.cube` look 时跳过源转换并保留 exposure/temperature）；shaping 测试可移植（CoreText 金值仅 macOS、字体缺失 skip）；去掉 1 s reorder guard 与「decode order」错误口径；Kannada/Apple Log 措辞按日志更正；预览倒放行为测试（同 revision build 1 次、换 revision 重建、超预算 note 回退）；REPORT 写明 128 MiB 为每层预算。
 - **残留（非阻塞，记 issue 18）**：cube 缓存测试并行窄竞态；探测缓存也缓存瞬时 `Err`；解析 ffmpeg 默认 stderr 文本。**转交 issue 17**：默认 open-GOP HEVC 下 `editroom-media::VideoDecoder` seek 返回 CRA 帧（缓冲路径正确）。
 - **未验证**：Linux/Windows spill 与复杂字体仅纯逻辑/可移植测试；Apple Log 自动检测仍不支持；HDR 工程输出未实现；Apple Log 端到端受 10-bit→8-bit BGRA 解码限制（max diff 11.76/255，数学 1e-5）。
+
+## P — 平台（合并 `00f1692`，分支 HEAD `1982325`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（无 P0）。
+
+已核对通过：macOS smoke 路径逐字未变；`x11-capture.sh` 只写 stderr、stdout 干净；E2E 步骤号与驱动 `ok:` 行 1:1；`e2e-wave3.sh` 分支里未放宽断言；卷属性探测仅在大小写折叠卷跳过、ext4 上仍断言；`locate_ffmpeg` 原有候选顺序不变；`home_dir()` 语义与调用方；Windows FFI/taskkill 的 cfg 正确；证据与报告数字一致（run4 1034 passed、tar 大小、e2e-p2 1.780/1660346 B、cage YMAX=235、weston panic）；无凭据/大文件/新依赖/行为开关。
+
+- **P1-1（已修复）**：Linux E2E 不因空白/跳过截图失败。新增 `x11_e2e_check_shots`（任一行非 `nonblank` 或 `nonblank` 数 ≠ plan 行数即失败；watcher 越过记 `missed`），`e2e-p2.sh`/`e2e-wave3.sh` 折进 `fail`；5 夹具自测 + 重跑 e2e-p2 通过。
+- **P2（已修复）**：Linux smoke 只抓新出现的 `editroom-rs` 窗口 id（不再抓根窗口）；`x11_mean_abs_diff` 尺寸不同 255.000/`|| true`/alpha 说明；打包 GPL 守卫 fail-closed（空 `configuration:` 拒绝，PS `$null.ToString()` 修）；缺 ffprobe 告警、verify probe 用同目录/AppDir；`split_search_path` 仅绝对项（含 Windows 拼写）；`taskkill` 走 `%SystemRoot%\System32`；合并 main 保留「先 cd 再 source」；run4 最终 HEAD 8 门禁全 0。
+- **残留（已记 issue 19/20 并修文档）**：`editroom-media` scaler 测试依赖 ffmpeg ≥7 `-colorspace` 行为；`tagger_provider` 假 CLI 脚本 virtiofs 上偶发 `Text file busy`；E2E 仍抓根窗口（Xvfb 下无问题）；AppImage 未产出；Wayland 仅 headless cage；Windows 实机未验证。
