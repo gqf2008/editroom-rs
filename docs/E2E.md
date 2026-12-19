@@ -44,6 +44,8 @@ cargo build -p editroom-app --features evidence -j 4
   指定初始裁剪中心（0..1，越界拒绝）。
 - 退出码：0 全部步骤成功；1 某步失败/窗口打不开；2 脚本解析错误或参数错误。
   失败时 stderr 打 `editroom-app: script [NN] FAIL: <原因>` 并停在失败步骤。
+- `--script` 模式下窗口忽略真实的 OS 鼠标事件（拖动/悬停/点击都只走脚本动词）：真实窗口开在桌面上时，
+  指针经过窗口会改掉脚本设好的 skim/选中状态（Wave 4 的 `hover` 断言曾因此偶发失败），脚本会话只由脚本驱动。
 
 `scripts/e2e-p2.sh` 封装了上述流程（生成 320×180 测试片源 → 构建 evidence 版 →
 跑 89 步脚本 → ffprobe/ebur128 校验导出 → 截图数量校验）：

@@ -1662,6 +1662,9 @@ impl Workspace {
     }
 
     pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.ui.script_mode {
+            return;
+        }
         let px_x = f32::from(event.position.x);
         let px_y = f32::from(event.position.y);
         // Leaving the lanes ends skimming (the original `mouseExited`).
@@ -1700,6 +1703,9 @@ impl Workspace {
     }
 
     pub(crate) fn on_root_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if self.ui.script_mode {
+            return;
+        }
         let px_x = f32::from(event.position.x);
         let px_y = f32::from(event.position.y);
         match std::mem::replace(&mut self.drag, DragState::None) {
@@ -1761,7 +1767,7 @@ impl Workspace {
     /// drag starts only inside the window, as in the original (the drag
     /// gesture sits on the frame, not the whole preview).
     pub(crate) fn on_reframe_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        if event.button != MouseButton::Left {
+        if event.button != MouseButton::Left || self.ui.script_mode {
             return;
         }
         if self.reframe_down_core(f32::from(event.position.x), f32::from(event.position.y)) {
@@ -1874,7 +1880,7 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button != MouseButton::Left {
+        if event.button != MouseButton::Left || self.ui.script_mode {
             return;
         }
         self.lanes_down_core(
@@ -1995,6 +2001,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         self.lanes_move_core(
             event.position.x,
             event.position.y,
@@ -2077,6 +2086,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         self.lanes_up_core(event.position.x, event.position.y);
         cx.notify();
     }
@@ -2087,6 +2099,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         self.lanes_up_core(event.position.x, event.position.y);
         cx.notify();
     }
@@ -2206,7 +2221,7 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button != MouseButton::Left {
+        if event.button != MouseButton::Left || self.ui.script_mode {
             return;
         }
         self.ruler_down_core(event.position.x, event.position.y, event.modifiers.platform);
@@ -2271,7 +2286,7 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.drag, DragState::Scrub) {
+        if !matches!(self.drag, DragState::Scrub) || self.ui.script_mode {
             return;
         }
         self.ruler_move_core(event.position.x, event.modifiers.platform);
@@ -2297,6 +2312,9 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.script_mode {
+            return;
+        }
         if matches!(self.drag, DragState::Scrub) {
             self.drag = DragState::None;
             self.backend.with(|backend| backend.stop_scrub());

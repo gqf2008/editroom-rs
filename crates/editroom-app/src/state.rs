@@ -377,6 +377,11 @@ pub struct UiState {
     /// The export sheet's crop preview box, as laid out by the last paint
     /// (window coordinates), so crop drags map pointer positions to the box.
     pub reframe_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// `--script` mode: the script driver owns the session, so real OS
+    /// pointer events over the window are ignored — a stray pointer moving
+    /// over the window used to clear the scripted skimmer/selection between
+    /// two script steps.
+    pub script_mode: bool,
     /// `--export-vertical` (the original CLI flag): the export sheet opens on
     /// the vertical shape with the crop centred at (0.3, 0.5).
     pub export_vertical: bool,
@@ -437,6 +442,7 @@ impl UiState {
             settings_scroll: 0.0,
             settings_metrics: Arc::new(Mutex::new((0.0, 0.0))),
             reframe_bounds: Arc::new(Mutex::new(None)),
+            script_mode: false,
             export_vertical: false,
             export_reframe: None,
         }
