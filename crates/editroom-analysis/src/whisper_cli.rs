@@ -730,10 +730,13 @@ fn extract_audio_input(
     }
     check_extract_duration(asset_path, info.duration)?;
     let known_duration = !info.duration.is_zero();
+    let max_extract = Duration::from_secs_f64(MAX_EXTRACT_SECONDS);
     let total = if known_duration {
-        info.duration + Duration::from_millis(250)
+        // The small tail covers a duration that rounds down; clamp it so a
+        // source of exactly 4 hours is not rejected by the frame cap below.
+        (info.duration + Duration::from_millis(250)).min(max_extract)
     } else {
-        Duration::from_secs_f64(MAX_EXTRACT_SECONDS)
+        max_extract
     };
     let window = window.max(Duration::from_millis(100));
     let rate = f64::from(EXTRACT_SAMPLE_RATE);
