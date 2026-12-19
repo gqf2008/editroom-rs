@@ -17,8 +17,8 @@
       "name": "coast.jpg",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
       "tags": {
-        "cold_ms": 1557.1956249999998,
-        "count": 2,
+        "cold_ms": 1930.96775,
+        "count": 1,
         "outcome": "ready",
         "reason": null,
         "top": [
@@ -30,18 +30,9 @@
             "times": [
               0.0
             ]
-          },
-          {
-            "confidence": 0.3072,
-            "kind": "other",
-            "name": "colorful",
-            "source": "clip-vit-base-patch32-q8",
-            "times": [
-              0.0
-            ]
           }
         ],
-        "warm_ms": 0.0475,
+        "warm_ms": 0.087,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -60,7 +51,7 @@
       "name": "mountain.jpg",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/mountain.jpg",
       "tags": {
-        "cold_ms": 1273.324167,
+        "cold_ms": 1793.612875,
         "count": 1,
         "outcome": "ready",
         "reason": null,
@@ -75,7 +66,7 @@
             ]
           }
         ],
-        "warm_ms": 0.046125000000000006,
+        "warm_ms": 0.05525,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -94,7 +85,7 @@
       "name": "night.jpg",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/night.jpg",
       "tags": {
-        "cold_ms": 1272.643625,
+        "cold_ms": 2090.0254170000003,
         "count": 2,
         "outcome": "ready",
         "reason": null,
@@ -118,7 +109,7 @@
             ]
           }
         ],
-        "warm_ms": 0.03975,
+        "warm_ms": 0.09641699999999999,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -137,20 +128,11 @@
       "name": "sunset.jpg",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/sunset.jpg",
       "tags": {
-        "cold_ms": 1202.561291,
-        "count": 2,
+        "cold_ms": 2170.5705000000003,
+        "count": 1,
         "outcome": "ready",
         "reason": null,
         "top": [
-          {
-            "confidence": 0.3942,
-            "kind": "other",
-            "name": "dark",
-            "source": "clip-vit-base-patch32-q8",
-            "times": [
-              0.0
-            ]
-          },
           {
             "confidence": 0.3665,
             "kind": "scene",
@@ -161,7 +143,7 @@
             ]
           }
         ],
-        "warm_ms": 0.041291999999999995,
+        "warm_ms": 0.08887500000000001,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -185,8 +167,8 @@
       "name": "slideshow.mp4",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
       "tags": {
-        "cold_ms": 7287.495667,
-        "count": 5,
+        "cold_ms": 9690.671083,
+        "count": 2,
         "outcome": "ready",
         "reason": null,
         "top": [
@@ -211,39 +193,9 @@
               4.5,
               5.5
             ]
-          },
-          {
-            "confidence": 0.3548,
-            "kind": "other",
-            "name": "dark",
-            "source": "clip-vit-base-patch32-q8",
-            "times": [
-              4.5,
-              5.5
-            ]
-          },
-          {
-            "confidence": 0.2181,
-            "kind": "other",
-            "name": "grey",
-            "source": "clip-vit-base-patch32-q8",
-            "times": [
-              2.5,
-              3.5,
-              4.5
-            ]
-          },
-          {
-            "confidence": 0.2104,
-            "kind": "other",
-            "name": "blue",
-            "source": "clip-vit-base-patch32-q8",
-            "times": [
-              5.5
-            ]
           }
         ],
-        "warm_ms": 0.05475,
+        "warm_ms": 0.089417,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -268,7 +220,7 @@
       "name": "speech_video.mp4",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_video.mp4",
       "tags": {
-        "cold_ms": 7527.321416999999,
+        "cold_ms": 9014.074833,
         "count": 1,
         "outcome": "ready",
         "reason": null,
@@ -283,7 +235,7 @@
             ]
           }
         ],
-        "warm_ms": 0.077375,
+        "warm_ms": 0.100791,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -302,12 +254,12 @@
       "name": "speech_en.wav",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/speech_en.wav",
       "tags": {
-        "cold_ms": 64.639125,
+        "cold_ms": 62.142,
         "count": 0,
         "outcome": "ready",
         "reason": null,
         "top": [],
-        "warm_ms": 0.072041,
+        "warm_ms": 3.332417,
         "warm_outcome": "ready",
         "warm_same_tags": true
       },
@@ -518,27 +470,6 @@
               }
             ],
             "transcript_hits": []
-          },
-          {
-            "degraded": false,
-            "filename_match": false,
-            "metadata_match": false,
-            "name": "slideshow.mp4",
-            "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
-            "score": 102.104,
-            "sources": [
-              "tags"
-            ],
-            "tag_matches": [
-              {
-                "confidence": 0.2104,
-                "name": "blue",
-                "times": [
-                  5.5
-                ]
-              }
-            ],
-            "transcript_hits": []
           }
         ],
         "searched_metadata": true,
@@ -549,51 +480,7 @@
         "degraded": false,
         "query": "dark",
         "reason": null,
-        "results": [
-          {
-            "degraded": false,
-            "filename_match": false,
-            "metadata_match": false,
-            "name": "sunset.jpg",
-            "path": "/Volumes/DataExt/tmp/analysis-bench/media/sunset.jpg",
-            "score": 103.94200000000001,
-            "sources": [
-              "tags"
-            ],
-            "tag_matches": [
-              {
-                "confidence": 0.3942,
-                "name": "dark",
-                "times": [
-                  0.0
-                ]
-              }
-            ],
-            "transcript_hits": []
-          },
-          {
-            "degraded": false,
-            "filename_match": false,
-            "metadata_match": false,
-            "name": "slideshow.mp4",
-            "path": "/Volumes/DataExt/tmp/analysis-bench/media/slideshow.mp4",
-            "score": 103.548,
-            "sources": [
-              "tags"
-            ],
-            "tag_matches": [
-              {
-                "confidence": 0.3548,
-                "name": "dark",
-                "times": [
-                  4.5,
-                  5.5
-                ]
-              }
-            ],
-            "transcript_hits": []
-          }
-        ],
+        "results": [],
         "searched_metadata": true,
         "searched_tags": true,
         "searched_transcript": true
@@ -602,17 +489,17 @@
     "reason": null,
     "tagger_status": {
       "available": true,
-      "provider": "http-tagger(http://127.0.0.1:54311/tag)",
-      "version": "external-cmd-tagger/v2/6056d135715357a1"
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
     }
   },
-  "started": "2026-12-19T14:56:40Z",
+  "started": "2026-12-19T15:33:24Z",
   "tagger": {
-    "backend": "Some(Http { url: \"http://127.0.0.1:54311/tag\", timeout: 120s })",
+    "backend": "Some(Http { url: \"http://127.0.0.1:58905/tag\", timeout: 120s })",
     "status": {
       "available": true,
-      "provider": "http-tagger(http://127.0.0.1:54311/tag)",
-      "version": "external-cmd-tagger/v2/6056d135715357a1"
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
     }
   },
   "whisper": {

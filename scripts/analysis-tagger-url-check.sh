@@ -107,6 +107,12 @@ rc=$?
 printf 'TAGGER_URL live exit=%s\n' "$rc"
 [ "$rc" -eq 0 ] || rc_all=1
 
+# Health document (label set + thresholds the server actually applies).
+if ! curl -sS --max-time 10 "http://127.0.0.1:$port/" > "$OUT/health.json"; then
+  echo "health request failed" >&2
+  rc_all=1
+fi
+
 # 2. Server stopped: the same settings file must degrade with a readable
 #    reason (connection refused) and real_models still exits 0.
 cleanup
@@ -118,9 +124,13 @@ rc=$?
 printf 'TAGGER_URL down exit=%s\n' "$rc"
 [ "$rc" -eq 0 ] || rc_all=1
 
-python3 - "$OUT/live.json" "$OUT/down.json" "$OUT/live.log" <<'PY' || rc_all=1
-import json, sys
-live, down, live_log = sys.argv[1:4]
+verify_rc=0
+python3 - "$OUT/live.json" "$OUT/down.json" "$OUT/live.log" "$OUT/health.json" \
+    "$CLIP_PYTHON" "$repo/scripts/analysis-clip-tagger.py" "$CLIP_MODEL_DIR" "$MEDIA" \
+    > "$OUT/verify.txt" 2>&1 <<'PY'
+import json, subprocess, sys
+live, down, live_log, health = sys.argv[1:5]
+clip_python, clip_script, clip_model_dir, media = sys.argv[5:9]
 doc = json.load(open(live, encoding="utf-8"))
 tagger = doc["tagger"]
 items = {item["name"]: item for item in doc["items"]}
@@ -129,15 +139,35 @@ if "backend" not in tagger or "Http" not in tagger["backend"]:
     problems.append(f"backend is not Http: {tagger.get('backend')}")
 if not tagger["status"].get("available"):
     problems.append(f"tagger not available: {tagger['status']}")
+health_doc = json.load(open(health, encoding="utf-8"))
+attribute_labels = set(health_doc.get("attribute_labels") or [])
+threshold = float(health_doc.get("threshold", 0.0))
+attribute_threshold = float(health_doc.get("attribute_threshold", threshold))
+if not attribute_labels:
+    problems.append(f"health document lists no attribute labels: {health_doc}")
+if abs(threshold - 0.20) > 1e-9 or abs(attribute_threshold - 0.40) > 1e-9:
+    problems.append(
+        f"server thresholds are {threshold}/{attribute_threshold}, expected 0.20/0.40"
+    )
 tag_counts = {}
 for name, item in items.items():
     tags = item.get("tags") or {}
-    tag_counts[name] = (tags.get("outcome"), len(tags.get("top") or []))
+    top = tags.get("top") or []
+    tag_counts[name] = (tags.get("outcome"), len(top))
     if name.endswith(".wav"):
-        if tags.get("outcome") != "ready" or tag_counts[name][1] != 0:
+        if tags.get("outcome") != "ready" or len(top) != 0:
             problems.append(f"audio-only {name}: {tag_counts[name]}")
-    elif tags.get("outcome") != "ready" or tag_counts[name][1] == 0:
+        continue
+    if tags.get("outcome") != "ready" or not top:
         problems.append(f"{name}: {tag_counts[name]}")
+        continue
+    for tag in top:
+        limit = attribute_threshold if tag["name"] in attribute_labels else threshold
+        if tag["confidence"] + 1e-9 < limit:
+            problems.append(
+                f"{name}: tag {tag['name']} at {tag['confidence']} is below its "
+                f"threshold {limit} ({'attribute' if tag['name'] in attribute_labels else 'content'})"
+            )
 for query in ("ocean", "mountain", "blue"):
     hits = [q for q in doc["search"]["queries"] if q["query"] == query]
     if not hits or hits[0]["degraded"]:
@@ -146,6 +176,24 @@ for query in ("ocean", "mountain", "blue"):
     tag_hits = [hit for hit in hits[0]["results"] if "tags" in (hit.get("sources") or [])]
     if not tag_hits:
         problems.append(f"search {query} has no tag match: {hits[0]['results']}")
+# The HTTP server must agree with the command tagger on still images.
+for name in ("coast.jpg", "mountain.jpg", "night.jpg", "sunset.jpg"):
+    if name not in items:
+        continue
+    http_tags = sorted(tag["name"] for tag in (items[name].get("tags") or {}).get("top") or [])
+    result = subprocess.run(
+        [
+            clip_python, clip_script, "--model-dir", clip_model_dir,
+            "--input", f"{media}/{name}", "--duration", "0", "--times", "", "--frames", "1",
+        ],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        problems.append(f"CLI tagger failed for {name}: {result.stderr.strip()[:200]}")
+        continue
+    cli_tags = sorted(tag["name"] for tag in json.loads(result.stdout)["tags"])
+    if cli_tags != http_tags:
+        problems.append(f"{name}: CLI tags {cli_tags} != HTTP tags {http_tags}")
 log = open(live_log, encoding="utf-8", errors="replace").read()
 for line in log.splitlines():
     if line.startswith("REAL_ANALYSIS tagger") or line.startswith("REAL_ANALYSIS tags") or line.startswith("REAL_ANALYSIS search"):
@@ -163,10 +211,16 @@ if problems:
     for problem in problems:
         print(" -", problem)
     sys.exit(1)
-print(f"OK items={len(items)} tag_counts={tag_counts}")
+print(
+    f"OK items={len(items)} tag_counts={tag_counts} "
+    f"thresholds={threshold}/{attribute_threshold} attribute_labels={len(attribute_labels)}"
+)
 PY
 check_rc=$?
-[ "$check_rc" -eq 0 ] || rc_all=1
+cat "$OUT/verify.txt"
+if [ "$check_rc" -ne 0 ]; then
+  rc_all=1
+fi
 
 {
   echo "# analysis.taggerUrl loopback contract check (real CLIP server)"
@@ -186,10 +240,24 @@ check_rc=$?
   grep -E "^REAL_ANALYSIS" "$OUT/down.log" | cut -c 1-400
   echo "down stderr:"
   cut -c 1-300 "$OUT/down.err"
+  echo "health:"
+  cat "$OUT/health.json"
+  echo
+  echo "verifier:"
+  cat "$OUT/verify.txt"
   echo "check exit=$check_rc"
-} > "$EVIDENCE_DIR/tagger-url.txt"
-cp "$OUT/live.json" "$OUT/down.json" "$OUT/live.log" "$OUT/down.log" "$OUT/server.err" "$EVIDENCE_DIR/outputs/" 2>/dev/null || true
-cp "$SETTINGS"/*.json "$EVIDENCE_DIR/outputs/" 2>/dev/null || true
+} > "$EVIDENCE_DIR/tagger-url.txt" || rc_all=1
+for file in "$OUT/live.json" "$OUT/down.json" "$OUT/live.log" "$OUT/down.log" "$OUT/server.err" "$OUT/live.err" "$OUT/down.err" "$OUT/health.json" "$OUT/verify.txt"; do
+  if [ -f "$file" ]; then
+    cp "$file" "$EVIDENCE_DIR/outputs/" || { echo "could not copy $file" >&2; rc_all=1; }
+  else
+    echo "missing evidence file $file" >&2
+    rc_all=1
+  fi
+done
+for file in "$SETTINGS"/*.json; do
+  cp "$file" "$EVIDENCE_DIR/outputs/" || { echo "could not copy $file" >&2; rc_all=1; }
+done
 echo "evidence written to $EVIDENCE_DIR"
 printf 'analysis-tagger-url-check exit=%s\n' "$rc_all"
 exit "$rc_all"

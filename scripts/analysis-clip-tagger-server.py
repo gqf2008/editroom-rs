@@ -22,6 +22,7 @@ import argparse
 import importlib.util
 import json
 import os
+import socket
 import sys
 
 sys.dont_write_bytecode = True  # do not leave scripts/__pycache__ in the repo
@@ -46,19 +47,28 @@ def load_tagger_module():
     return module
 
 
+class IPv6ThreadingHTTPServer(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Loopback HTTP tagger server")
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=18080)
     parser.add_argument("--top", type=int, default=8)
-    parser.add_argument("--threshold", type=float, default=None)
+    parser.add_argument("--threshold", type=float, default=None,
+                        help="content-label threshold (default: the tagger's DEFAULT_THRESHOLD)")
+    parser.add_argument("--attribute-threshold", type=float, default=None,
+                        help="colour/light threshold (default: the tagger's DEFAULT_ATTRIBUTE_THRESHOLD)")
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--ffprobe", default="ffprobe")
     return parser.parse_args(argv)
 
 
-def parse_request(body, model, tagger, default_threshold, top, ffmpeg, ffprobe):
+def parse_request(
+    body, model, tagger, default_threshold, default_attribute_threshold, top, ffmpeg, ffprobe
+):
     """Validates the POST body and returns the tag document."""
     if not isinstance(body, dict):
         raise ValueError("request body must be a JSON object")
@@ -85,18 +95,26 @@ def parse_request(body, model, tagger, default_threshold, top, ffmpeg, ffprobe):
         threshold = default_threshold
     if not isinstance(threshold, (int, float)):
         raise ValueError("`threshold` must be a number")
+    attribute_threshold = body.get("attribute_threshold")
+    if attribute_threshold is None:
+        attribute_threshold = default_attribute_threshold
+    if not isinstance(attribute_threshold, (int, float)):
+        raise ValueError("`attribute_threshold` must be a number")
     loaded = tagger.load_frames(
         path, duration, times_text, min(frames, 20), ffmpeg, ffprobe
     )
     if not loaded:
         return {"tags": []}, 0
+    # Same two thresholds as the command tagger: colour/light labels use
+    # `attribute_threshold`, content labels `threshold`.
     tags, _probabilities = tagger.tag_frames(
-        model, loaded, duration, float(threshold), top
+        model, loaded, duration, float(threshold), top,
+        attribute_threshold=float(attribute_threshold),
     )
     return {"tags": tags}, len(loaded)
 
 
-def make_handler(tagger, model, args, default_threshold):
+def make_handler(tagger, model, args, default_threshold, default_attribute_threshold):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -115,7 +133,17 @@ def make_handler(tagger, model, args, default_threshold):
 
         def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler hook
             self.send_json(
-                200, {"ok": True, "label_set": tagger.LABEL_SET_VERSION, "labels": len(tagger.LABELS)}
+                200,
+                {
+                    "ok": True,
+                    "label_set": tagger.LABEL_SET_VERSION,
+                    "labels": len(tagger.LABELS),
+                    "attribute_labels": [
+                        name for name, kind, _ in tagger.LABELS if kind in tagger.ATTRIBUTE_KINDS
+                    ],
+                    "threshold": default_threshold,
+                    "attribute_threshold": default_attribute_threshold,
+                },
             )
 
         def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler hook
@@ -136,6 +164,7 @@ def make_handler(tagger, model, args, default_threshold):
                     model,
                     tagger,
                     default_threshold,
+                    default_attribute_threshold,
                     args.top,
                     args.ffmpeg,
                     args.ffprobe,
@@ -162,6 +191,8 @@ def main(argv=None):
     if host not in LOOPBACK_HOSTS:
         log(f"refusing to bind non-loopback host {args.host!r} (use 127.0.0.1 or ::1)")
         return 2
+    # ThreadingHTTPServer is AF_INET by default; ::1 needs the IPv6 family.
+    server_class = IPv6ThreadingHTTPServer if host == "::1" else ThreadingHTTPServer
     try:
         tagger = load_tagger_module()
     except Exception as error:  # noqa: BLE001 - reported before listening
@@ -175,6 +206,11 @@ def main(argv=None):
     default_threshold = (
         args.threshold if args.threshold is not None else tagger.DEFAULT_THRESHOLD
     )
+    default_attribute_threshold = (
+        args.attribute_threshold
+        if args.attribute_threshold is not None
+        else tagger.DEFAULT_ATTRIBUTE_THRESHOLD
+    )
     try:
         model.load()
     except tagger.RuntimeMissing as error:
@@ -185,11 +221,14 @@ def main(argv=None):
         return 1
     log(
         f"model loaded: {model.model_path} labels={len(tagger.LABELS)} label_set={tagger.LABEL_SET_VERSION} "
-        f"threshold={default_threshold}"
+        f"threshold={default_threshold} attribute_threshold={default_attribute_threshold}"
     )
     address = (host, args.port)
     try:
-        server = ThreadingHTTPServer(address, make_handler(tagger, model, args, default_threshold))
+        server = server_class(
+            address,
+            make_handler(tagger, model, args, default_threshold, default_attribute_threshold),
+        )
     except OSError as error:
         log(f"could not bind {host}:{args.port}: {error}")
         return 1

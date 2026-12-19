@@ -1,6 +1,6 @@
 REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=false flavor=None program=None model=None reason=Some("no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp")
-REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:54311/tag) reason=None
+REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:58905/tag) reason=None
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-tagger-url/settings-live.json
 REAL_ANALYSIS search index entries=1 degraded=false reason=None
 REAL_ANALYSIS search query="ocean" degraded=false hits=0 

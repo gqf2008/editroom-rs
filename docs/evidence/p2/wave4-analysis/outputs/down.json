@@ -17,10 +17,10 @@
       "name": "coast.jpg",
       "path": "/Volumes/DataExt/tmp/analysis-bench/media/coast.jpg",
       "tags": {
-        "cold_ms": 0.161875,
+        "cold_ms": 0.177292,
         "outcome": "failed",
-        "reason": "io error: connect 127.0.0.1:54311: Connection refused (os error 61)",
-        "warm_ms": 0.13020800000000002,
+        "reason": "io error: connect 127.0.0.1:58905: Connection refused (os error 61)",
+        "warm_ms": 0.170542,
         "warm_outcome": "failed",
         "warm_same_tags": false
       },
@@ -47,17 +47,17 @@
     "reason": null,
     "tagger_status": {
       "available": true,
-      "provider": "http-tagger(http://127.0.0.1:54311/tag)",
-      "version": "external-cmd-tagger/v2/6056d135715357a1"
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
     }
   },
-  "started": "2026-12-19T14:57:00Z",
+  "started": "2026-12-19T15:33:51Z",
   "tagger": {
-    "backend": "Some(Http { url: \"http://127.0.0.1:54311/tag\", timeout: 120s })",
+    "backend": "Some(Http { url: \"http://127.0.0.1:58905/tag\", timeout: 120s })",
     "status": {
       "available": true,
-      "provider": "http-tagger(http://127.0.0.1:54311/tag)",
-      "version": "external-cmd-tagger/v2/6056d135715357a1"
+      "provider": "http-tagger(http://127.0.0.1:58905/tag)",
+      "version": "external-cmd-tagger/v2/fbcd1dc3907c0c2a"
     }
   },
   "whisper": {

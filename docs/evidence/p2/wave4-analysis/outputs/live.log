@@ -1,17 +1,17 @@
 REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=false flavor=None program=None model=None reason=Some("no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp")
-REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:54311/tag) reason=None
+REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:58905/tag) reason=None
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-tagger-url/settings-live.json
-REAL_ANALYSIS tags file=coast.jpg cold_ms=1557.2 warm_ms=0.048 count=2 top=[ocean 0.31@0.00; colorful 0.31@0.00]
-REAL_ANALYSIS tags file=mountain.jpg cold_ms=1273.3 warm_ms=0.046 count=1 top=[mountain 0.73@0.00]
-REAL_ANALYSIS tags file=night.jpg cold_ms=1272.6 warm_ms=0.040 count=2 top=[blue 0.81@0.00; ocean 0.29@0.00]
-REAL_ANALYSIS tags file=sunset.jpg cold_ms=1202.6 warm_ms=0.041 count=2 top=[dark 0.39@0.00; ocean 0.37@0.00]
-REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=7287.5 warm_ms=0.055 count=5 top=[mountain 0.54@2.50/3.50; ocean 0.36@0.50/1.50/4.50/5.50; dark 0.35@4.50/5.50; grey 0.22@2.50/3.50/4.50; blue 0.21@5.50]
-REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=7527.3 warm_ms=0.077 count=1 top=[ocean 0.22@13.89]
-REAL_ANALYSIS tags file=speech_en.wav cold_ms=64.6 warm_ms=0.072 count=0 top=[]
+REAL_ANALYSIS tags file=coast.jpg cold_ms=1931.0 warm_ms=0.087 count=1 top=[ocean 0.31@0.00]
+REAL_ANALYSIS tags file=mountain.jpg cold_ms=1793.6 warm_ms=0.055 count=1 top=[mountain 0.73@0.00]
+REAL_ANALYSIS tags file=night.jpg cold_ms=2090.0 warm_ms=0.096 count=2 top=[blue 0.81@0.00; ocean 0.29@0.00]
+REAL_ANALYSIS tags file=sunset.jpg cold_ms=2170.6 warm_ms=0.089 count=1 top=[ocean 0.37@0.00]
+REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=9690.7 warm_ms=0.089 count=2 top=[mountain 0.54@2.50/3.50; ocean 0.36@0.50/1.50/4.50/5.50]
+REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=9014.1 warm_ms=0.101 count=1 top=[ocean 0.22@13.89]
+REAL_ANALYSIS tags file=speech_en.wav cold_ms=62.1 warm_ms=3.332 count=0 top=[]
 REAL_ANALYSIS search index entries=7 degraded=false reason=None
 REAL_ANALYSIS search query="ocean" degraded=false hits=5 sunset.jpg [103.7 tags:ocean(0.37)] | slideshow.mp4 [103.6 tags:ocean(0.36)] | coast.jpg [103.1 tags:ocean(0.31)] | night.jpg [102.9 tags:ocean(0.29)] | speech_video.mp4 [102.2 tags:ocean(0.22)]
 REAL_ANALYSIS search query="mountain" degraded=false hits=2 mountain.jpg [137.3 tags:mountain(0.73) filename] | slideshow.mp4 [105.4 tags:mountain(0.54)]
-REAL_ANALYSIS search query="blue" degraded=false hits=2 night.jpg [108.1 tags:blue(0.81)] | slideshow.mp4 [102.1 tags:blue(0.21)]
-REAL_ANALYSIS search query="dark" degraded=false hits=2 sunset.jpg [103.9 tags:dark(0.39)] | slideshow.mp4 [103.5 tags:dark(0.35)]
+REAL_ANALYSIS search query="blue" degraded=false hits=1 night.jpg [108.1 tags:blue(0.81)]
+REAL_ANALYSIS search query="dark" degraded=false hits=0 
 REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-tagger-url/live.json

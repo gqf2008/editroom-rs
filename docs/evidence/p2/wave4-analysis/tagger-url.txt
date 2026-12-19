@@ -1,54 +1,73 @@
 # analysis.taggerUrl loopback contract check (real CLIP server)
-date: 2026-12-19 22:57:00 +0800
-head: 8851f39adc76171ea257ee4e0c56d8ea6eb593d6
+date: 2026-12-19 23:34:01 +0800
+head: ba576db41aadcc51b7247d4751482da4387ec3f1
 server: /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python /Volumes/DataExt/GitHub/editroom-rs/.worktrees/analysis4/scripts/analysis-clip-tagger-server.py --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 --port 0
-url: http://127.0.0.1:54311/tag
+url: http://127.0.0.1:58905/tag
 settings: /Volumes/DataExt/tmp/analysis-bench/settings/wave4-tagger-url/settings-live.json
 server stderr:
-clip-tagger-server: model loaded: /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32/onnx/model_quantized.onnx labels=87 label_set=wave4.2 threshold=0.2
-clip-tagger-server: listening on http://127.0.0.1:54311/tag (POST JSON, GET = health)
-clip-tagger-server: POST /tag frames=1 tags=2 in 1554 ms
+clip-tagger-server: model loaded: /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32/onnx/model_quantized.onnx labels=87 label_set=wave4.2 threshold=0.2 attribute_threshold=0.4
+clip-tagger-server: listening on http://127.0.0.1:58905/tag (POST JSON, GET = health)
+clip-tagger-server: POST /tag frames=1 tags=1 in 1929 ms
 clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
-clip-tagger-server: POST /tag frames=1 tags=1 in 1272 ms
+clip-tagger-server: POST /tag frames=1 tags=1 in 1792 ms
 clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
-clip-tagger-server: POST /tag frames=1 tags=2 in 1269 ms
+clip-tagger-server: POST /tag frames=1 tags=2 in 2088 ms
 clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
-clip-tagger-server: POST /tag frames=1 tags=2 in 1202 ms
+clip-tagger-server: POST /tag frames=1 tags=1 in 2169 ms
 clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
-clip-tagger-server: POST /tag frames=6 tags=5 in 7284 ms
+clip-tagger-server: POST /tag frames=6 tags=2 in 9689 ms
 clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
-clip-tagger-server: POST /tag frames=6 tags=1 in 7525 ms
+clip-tagger-server: POST /tag frames=6 tags=1 in 9012 ms
 clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
-clip-tagger-server: POST /tag frames=0 tags=0 in 63 ms
+clip-tagger-server: POST /tag frames=0 tags=0 in 61 ms
 clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: http: "GET / HTTP/1.1" 200 -
 server stdout bytes: 0
 live (real_models stdout):
 REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=false flavor=None program=None model=None reason=Some("no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp")
-REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:54311/tag) reason=None
+REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:58905/tag) reason=None
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-tagger-url/settings-live.json
-REAL_ANALYSIS tags file=coast.jpg cold_ms=1557.2 warm_ms=0.048 count=2 top=[ocean 0.31@0.00; colorful 0.31@0.00]
-REAL_ANALYSIS tags file=mountain.jpg cold_ms=1273.3 warm_ms=0.046 count=1 top=[mountain 0.73@0.00]
-REAL_ANALYSIS tags file=night.jpg cold_ms=1272.6 warm_ms=0.040 count=2 top=[blue 0.81@0.00; ocean 0.29@0.00]
-REAL_ANALYSIS tags file=sunset.jpg cold_ms=1202.6 warm_ms=0.041 count=2 top=[dark 0.39@0.00; ocean 0.37@0.00]
-REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=7287.5 warm_ms=0.055 count=5 top=[mountain 0.54@2.50/3.50; ocean 0.36@0.50/1.50/4.50/5.50; dark 0.35@4.50/5.50; grey 0.22@2.50/3.50/4.50; blue 0.21@5.50]
-REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=7527.3 warm_ms=0.077 count=1 top=[ocean 0.22@13.89]
-REAL_ANALYSIS tags file=speech_en.wav cold_ms=64.6 warm_ms=0.072 count=0 top=[]
+REAL_ANALYSIS tags file=coast.jpg cold_ms=1931.0 warm_ms=0.087 count=1 top=[ocean 0.31@0.00]
+REAL_ANALYSIS tags file=mountain.jpg cold_ms=1793.6 warm_ms=0.055 count=1 top=[mountain 0.73@0.00]
+REAL_ANALYSIS tags file=night.jpg cold_ms=2090.0 warm_ms=0.096 count=2 top=[blue 0.81@0.00; ocean 0.29@0.00]
+REAL_ANALYSIS tags file=sunset.jpg cold_ms=2170.6 warm_ms=0.089 count=1 top=[ocean 0.37@0.00]
+REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=9690.7 warm_ms=0.089 count=2 top=[mountain 0.54@2.50/3.50; ocean 0.36@0.50/1.50/4.50/5.50]
+REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=9014.1 warm_ms=0.101 count=1 top=[ocean 0.22@13.89]
+REAL_ANALYSIS tags file=speech_en.wav cold_ms=62.1 warm_ms=3.332 count=0 top=[]
 REAL_ANALYSIS search index entries=7 degraded=false reason=None
 REAL_ANALYSIS search query="ocean" degraded=false hits=5 sunset.jpg [103.7 tags:ocean(0.37)] | slideshow.mp4 [103.6 tags:ocean(0.36)] | coast.jpg [103.1 tags:ocean(0.31)] | night.jpg [102.9 tags:ocean(0.29)] | speech_video.mp4 [102.2 tags:ocean(0.22)]
 REAL_ANALYSIS search query="mountain" degraded=false hits=2 mountain.jpg [137.3 tags:mountain(0.73) filename] | slideshow.mp4 [105.4 tags:mountain(0.54)]
-REAL_ANALYSIS search query="blue" degraded=false hits=2 night.jpg [108.1 tags:blue(0.81)] | slideshow.mp4 [102.1 tags:blue(0.21)]
-REAL_ANALYSIS search query="dark" degraded=false hits=2 sunset.jpg [103.9 tags:dark(0.39)] | slideshow.mp4 [103.5 tags:dark(0.35)]
+REAL_ANALYSIS search query="blue" degraded=false hits=1 night.jpg [108.1 tags:blue(0.81)]
+REAL_ANALYSIS search query="dark" degraded=false hits=0 
 REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-tagger-url/live.json
 live stderr:
 down (server stopped) stdout:
 REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
 REAL_ANALYSIS whisper available=false flavor=None program=None model=None reason=Some("no whisper-compatible CLI found (set analysis.whisperBin in the settings file or EDITROOM_WHISPER_BIN; looked on PATH for whisper-cli, whisper-ctranslate2, main, whisper); install whisper.cpp")
-REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:54311/tag) reason=None
+REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:58905/tag) reason=None
 REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-tagger-url/settings-live.json
 REAL_ANALYSIS search index entries=1 degraded=false reason=None
 REAL_ANALYSIS search query="ocean" degraded=false hits=0 
 REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-tagger-url/down.json
 down stderr:
-real_models: tagging failed for coast.jpg: Some("io error: connect 127.0.0.1:54311: Connection refused (os error 61)")
+real_models: tagging failed for coast.jpg: Some("io error: connect 127.0.0.1:58905: Connection refused (os error 61)")
+health:
+{"ok": true, "label_set": "wave4.2", "labels": 87, "attribute_labels": ["dark", "bright", "colorful", "black and white", "red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "grey"], "threshold": 0.2, "attribute_threshold": 0.4}
+verifier:
+LIVE REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:58905/tag) reason=None
+LIVE REAL_ANALYSIS tags file=coast.jpg cold_ms=1931.0 warm_ms=0.087 count=1 top=[ocean 0.31@0.00]
+LIVE REAL_ANALYSIS tags file=mountain.jpg cold_ms=1793.6 warm_ms=0.055 count=1 top=[mountain 0.73@0.00]
+LIVE REAL_ANALYSIS tags file=night.jpg cold_ms=2090.0 warm_ms=0.096 count=2 top=[blue 0.81@0.00; ocean 0.29@0.00]
+LIVE REAL_ANALYSIS tags file=sunset.jpg cold_ms=2170.6 warm_ms=0.089 count=1 top=[ocean 0.37@0.00]
+LIVE REAL_ANALYSIS tags file=slideshow.mp4 cold_ms=9690.7 warm_ms=0.089 count=2 top=[mountain 0.54@2.50/3.50; ocean 0.36@0.50/1.50/4.50/5.50]
+LIVE REAL_ANALYSIS tags file=speech_video.mp4 cold_ms=9014.1 warm_ms=0.101 count=1 top=[ocean 0.22@13.89]
+LIVE REAL_ANALYSIS tags file=speech_en.wav cold_ms=62.1 warm_ms=3.332 count=0 top=[]
+LIVE REAL_ANALYSIS search index entries=7 degraded=false reason=None
+LIVE REAL_ANALYSIS search query="ocean" degraded=false hits=5 sunset.jpg [103.7 tags:ocean(0.37)] | slideshow.mp4 [103.6 tags:ocean(0.36)] | coast.jpg [103.1 tags:ocean(0.31)] | night.jpg [102.9 tags:ocean(0.29)] | speech_video.mp4 [102.2 tags:o
+LIVE REAL_ANALYSIS search query="mountain" degraded=false hits=2 mountain.jpg [137.3 tags:mountain(0.73) filename] | slideshow.mp4 [105.4 tags:mountain(0.54)]
+LIVE REAL_ANALYSIS search query="blue" degraded=false hits=1 night.jpg [108.1 tags:blue(0.81)]
+LIVE REAL_ANALYSIS search query="dark" degraded=false hits=0 
+DOWN {"outcome": "failed", "reason": "io error: connect 127.0.0.1:58905: Connection refused (os error 61)"}
+OK items=7 tag_counts={'coast.jpg': ('ready', 1), 'mountain.jpg': ('ready', 1), 'night.jpg': ('ready', 2), 'sunset.jpg': ('ready', 1), 'slideshow.mp4': ('ready', 2), 'speech_video.mp4': ('ready', 1), 'speech_en.wav': ('ready', 0)} thresholds=0.2/0.4 attribute_labels=14
 check exit=0
