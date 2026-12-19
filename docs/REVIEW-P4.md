@@ -9,7 +9,7 @@
 | 路 | 分支 | 评审结论 | 修复后复核 | 合并提交 |
 | --- | --- | --- | --- | --- |
 | D 下载加固 + 工具/文档 | `team/tools-parity4` | ACCEPT WITH CHANGES（无 P0/P1，P2×4） | ACCEPT | `76698eb` |
-| A 分析 | `team/analysis-parity4` | ACCEPT WITH CHANGES（P1×2 + P2） | 修复中 | — |
+| A 分析 | `team/analysis-parity4` | ACCEPT WITH CHANGES（P1×2 + P2） | ACCEPT | `67b585f` |
 | U 界面 | `team/ui-parity4` | 评审中 | — | — |
 | X 导出 | `team/export-parity4` | 进行中 | — | — |
 | P 平台 | `team/platform-parity4` | 进行中 | — | — |
@@ -31,3 +31,15 @@
 ## A — 分析（评审 ACCEPT WITH CHANGES，修复中）
 
 P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复（或截断）最多 64 ms（实测 AAC 32 ms）；根因在 `editroom-media/src/audio.rs` 的 `next_chunk` 钳位与 `keep_within` 偏移。P1-2：`analysis-clip-tagger-server.py` 漏传属性阈值（颜色/光照用 0.20 而非 0.40），证据与报告命中数不符。另有报告数字/措辞与日志不一致的 P2 若干。已授权作者修改 `editroom-media/src/audio.rs` 并重跑受影响的基准。
+
+## A — 分析收尾（合并 `67b585f`，分支 HEAD `397fe73`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**。
+
+已核对通过：流式 WAV 与整段解码同长（`long_30m.mp4` 28 800 000 帧 diff 0，逐窗口 lag 全 0；`in125.m4a` 窗口 0/1/2 lag 全 0）；抽音频 60 min 峰值 RSS 32.7 MiB（旧 355.1 MiB）、0.6 s 预算能停；2 h/30 min 端到端日志入库（RTF、RSS、段数）；CT2 `--model_directory` 修正且实跑；CLIP 阈值 0.20/0.40、HTTP 与 CLI 标签集相同；报告数字与日志逐项一致（POST 7+GET 1、负载口径、22 个标签、abstract P 0.615）；media+analysis 175 passed；泄漏与凭证检查通过。
+
+- **P1-1（已修复）**：`AudioStream::next_chunk` 增加 `has_pts`/`preroll_pending`（seek 后首个带真实 pts 的块保留真实起点，其余与 flush 块钳到 cursor）；`keep_within`/`Buckets::push_chunk` 用有符号 offset 丢弃 from 之前的样本；`decode_audio` 预留容量修掉 realloc/RSS 回归。新增 media 125 s AAC 跨帧边界测试（lag ≤1、总量差 ≤1 解码帧）、`ClipAudioReader` pre-roll 裁剪测试、analysis 5 s AAC 2 s 窗口测试。REPORT/README 的「每窗口 ≤1 帧×60」错误解释已改。
+- **P1-2（已修复）**：`analysis-clip-tagger-server.py` 显式传 `attribute_threshold`（默认 0.40），health 报阈值与 14 个属性标签，`--host ::1` 用 AF_INET6；`tagger-url-check.sh` 断言 confidence ≥ 分组阈值且 HTTP 与 CLI 标签集一致、`check_rc` 先捕获；证据已重跑（`blue` 只命中 `night.jpg 0.81`，`dark` 0 命中）。
+- **P2（已修复）**：POST 计数 7+1、噪声片段 WER 矛盾句、负载口径与每批 load 落盘、22 标签、abstract P 0.615、30 min 日志入库、`clip-eval` 命令重定向、README 去 `medium/`、ground-truth 版本 `wave4.2`、3.8/7.7 MB 注释、`90 provider + 24 direct`；`analysis-model-bench.sh` 的 CT2 标签加 `ct2-` 前缀并重跑；超时预算测试改为更稳的 0.25 s/2 s（高负载 100 轮 0 失败）。
+- **残留 P3（不阻塞）**：每 60 s 窗口 seek 后 AAC 首帧（≤1024 样本）有解码器重启衰减，已在 REPORT/README 写明；AAC 新测试无 ffmpeg 时静默跳过；`model-bench.txt` 一处快照旧前缀；`decode_audio` 预留容量对损坏容器无硬上限；`docs/SETTINGS.md` 建议文本已由 Leader 在合并时落。
+- **未验证**：medium 模型、openai-whisper flavor、CLIP 物体类/准确率（仅 30 图小集）、`::1` 实际绑定（仅代码审阅）、真实外网/WAL 端到端。
