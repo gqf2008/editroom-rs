@@ -13,8 +13,10 @@
 //! `words` for ctranslate2 / `--word_timestamps True` for openai-whisper),
 //! falling back to SRT then VTT when only subtitles were written.
 
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -27,7 +29,8 @@ use crate::error::{AnalysisError, Result};
 use crate::provider::{Provider, ProviderStatus, TranscriptRequest};
 use crate::tags::{
     CommandOutput, WHISPER_PLACEHOLDERS, contains_placeholder, executable_name,
-    expand_placeholders, is_executable, path_dirs, run_command, run_command_status, tail_of,
+    expand_placeholders, is_executable, path_dirs, run_command, run_command_status,
+    static_path_identity, tail_of,
 };
 
 pub use crate::config::WHISPER_ENV_VARS;
@@ -297,9 +300,13 @@ fn preset_args(flavor: CliFlavor, word_timestamps: bool) -> Vec<String> {
             ]
         }
         CliFlavor::CTranslate2 => {
+            // whisper-ctranslate2's `--model` is an argparse choice of model
+            // *names*; a local CTranslate2 model directory is passed with
+            // `--model_directory` (verified with whisper-ctranslate2 0.5.9:
+            // `--model <path>` fails with "invalid choice").
             let mut args = vec![
                 "{input}",
-                "--model",
+                "--model_directory",
                 "{model}",
                 "--output_dir",
                 "{output_dir}",
@@ -363,10 +370,18 @@ impl Provider for WhisperCli {
                 ),
             );
         };
-        if !model.is_file() {
+        let model_ok =
+            model.is_file() || (resolved.flavor == CliFlavor::CTranslate2 && model.is_dir());
+        if !model_ok {
             return ProviderStatus::unavailable(
                 self.name(),
-                format!("whisper model file not found: {}", model.display()),
+                match resolved.flavor {
+                    CliFlavor::CTranslate2 => format!(
+                        "whisper model file not found: {} (for the CTranslate2 flavour pass the model directory holding model.bin)",
+                        model.display()
+                    ),
+                    _ => format!("whisper model file not found: {}", model.display()),
+                },
             );
         }
         if !is_executable(&resolved.program) {
@@ -400,6 +415,11 @@ impl Provider for WhisperCli {
                 request.asset_path.display()
             )));
         }
+        // The timeout is a wall-clock budget for the whole call: audio
+        // extraction (below) and the CLI share it, so a transcription never
+        // runs longer than `analysis.whisperTimeoutSecs`.
+        let started = Instant::now();
+        let deadline = deadline_after(started, self.config.timeout);
         let work_root = default_cache_dir().join("work");
         cleanup_stale_work(&work_root);
         let work_dir = work_root.join(unique_stamp());
@@ -419,10 +439,37 @@ impl Provider for WhisperCli {
         // themselves, so the original path is passed through.
         let mut cli_request = request.clone();
         if resolved.flavor == CliFlavor::WhisperCpp && !is_whisper_cpp_audio(&request.asset_path) {
-            cli_request.asset_path = extract_audio_input(&request.asset_path, &work_dir)?;
+            cli_request.asset_path = extract_audio_input(
+                &request.asset_path,
+                &work_dir,
+                deadline,
+                self.config.timeout,
+                EXTRACT_WINDOW,
+            )?;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            eprintln!(
+                "editroom-analysis: {} used up the {:.0} s timeout (analysis.whisperTimeoutSecs) before the whisper CLI could start",
+                request.asset_path.display(),
+                self.config.timeout.as_secs_f64()
+            );
+            return Err(AnalysisError::Timeout {
+                provider: self.name().to_owned(),
+                after_secs: self.config.timeout.as_secs_f64(),
+            });
         }
         let args = self.build_args(&cli_request, &work_dir, &output_base);
-        let output = run_command(&resolved.program, &args, self.config.timeout, self.name())?;
+        let output = match run_command(&resolved.program, &args, remaining, self.name()) {
+            Err(AnalysisError::Timeout { provider, .. }) => {
+                // Report the configured budget, not the remainder the CLI got.
+                return Err(AnalysisError::Timeout {
+                    provider,
+                    after_secs: self.config.timeout.as_secs_f64(),
+                });
+            }
+            other => other?,
+        };
         let mut transcript = parse_outputs(&work_dir, &stem, &output)?;
         if transcript.language.is_empty() {
             transcript.language = request
@@ -451,13 +498,113 @@ const WHISPER_CPP_AUDIO_EXTENSIONS: &[&str] = &["wav", "flac", "mp3", "ogg"];
 /// Sample rate of the WAV extracted for whisper.cpp (its native rate).
 const EXTRACT_SAMPLE_RATE: u32 = 16_000;
 /// Longest source duration the whisper.cpp WAV extraction accepts (4 hours).
-/// Extraction decodes the whole audio into memory and writes a 16-bit WAV;
-/// longer inputs are rejected with a clear error instead of risking memory
-/// exhaustion.
+/// The extraction streams one window at a time, so memory no longer grows
+/// with the source; the cap still bounds the work-dir WAV (4 h x 32 kB/s =
+/// 460 MB) and the decoding time.
 const MAX_EXTRACT_SECONDS: f64 = 4.0 * 3600.0;
+/// Source seconds decoded per window when extracting a WAV. Peak memory per
+/// window is `window x 16 kHz x channels x 4 bytes` (7.7 MB mono, 15.4 MB
+/// stereo), independent of the source length.
+const EXTRACT_WINDOW: Duration = Duration::from_secs(60);
+/// Size of the canonical RIFF/WAVE header written before the PCM data.
+const WAV_HEADER_BYTES: usize = 44;
 /// Work directories older than this are removed when a transcription starts
 /// (a run killed before its guard could clean up leaves one behind).
 const WORK_DIR_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// Upper bound of `Instant + timeout` arithmetic (30 days); a configured
+/// timeout is capped to the same value in `AnalysisConfig::from_sources`.
+const MAX_TIMEOUT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+fn deadline_after(start: Instant, timeout: Duration) -> Instant {
+    start
+        .checked_add(timeout)
+        .unwrap_or_else(|| start + MAX_TIMEOUT)
+}
+
+/// Streams 16 kHz mono 16-bit PCM into a WAV file: the header is written
+/// first with zero sizes and patched when [`StreamingWav::finish`] runs, so
+/// the audio never has to be held in memory as a whole.
+struct StreamingWav {
+    file: File,
+    data_bytes: u64,
+}
+
+impl StreamingWav {
+    fn create(path: &Path) -> Result<Self> {
+        let mut file = File::create(path)
+            .map_err(|error| AnalysisError::Io(format!("{}: {error}", path.display())))?;
+        let mut header = [0_u8; WAV_HEADER_BYTES];
+        header[0..4].copy_from_slice(b"RIFF");
+        header[8..12].copy_from_slice(b"WAVE");
+        header[12..16].copy_from_slice(b"fmt ");
+        header[16..20].copy_from_slice(&16u32.to_le_bytes());
+        header[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
+        header[22..24].copy_from_slice(&1u16.to_le_bytes()); // mono
+        header[24..28].copy_from_slice(&EXTRACT_SAMPLE_RATE.to_le_bytes());
+        header[28..32].copy_from_slice(&(EXTRACT_SAMPLE_RATE * 2).to_le_bytes());
+        header[32..34].copy_from_slice(&2u16.to_le_bytes()); // block align
+        header[34..36].copy_from_slice(&16u16.to_le_bytes()); // bits per sample
+        header[36..40].copy_from_slice(b"data");
+        file.write_all(&header)
+            .map_err(|error| AnalysisError::Io(format!("{}: {error}", path.display())))?;
+        Ok(StreamingWav {
+            file,
+            data_bytes: 0,
+        })
+    }
+
+    fn max_data_bytes() -> u64 {
+        (u32::MAX as u64) - 36
+    }
+
+    fn write_samples(&mut self, samples: &[u8], path: &Path) -> Result<()> {
+        if self.data_bytes + samples.len() as u64 > Self::max_data_bytes() {
+            return Err(AnalysisError::Media(
+                "audio is too long to extract".to_owned(),
+            ));
+        }
+        self.file
+            .write_all(samples)
+            .map_err(|error| AnalysisError::Io(format!("{}: {error}", path.display())))?;
+        self.data_bytes += samples.len() as u64;
+        Ok(())
+    }
+
+    /// Appends `frames` frames of silence (zero samples).
+    fn write_silence(&mut self, frames: u64, path: &Path) -> Result<()> {
+        let bytes = frames.saturating_mul(2);
+        if self.data_bytes + bytes > Self::max_data_bytes() {
+            return Err(AnalysisError::Media(
+                "audio is too long to extract".to_owned(),
+            ));
+        }
+        let zeros = [0_u8; 8192];
+        let mut left = bytes;
+        while left > 0 {
+            let take = left.min(zeros.len() as u64) as usize;
+            self.file
+                .write_all(&zeros[..take])
+                .map_err(|error| AnalysisError::Io(format!("{}: {error}", path.display())))?;
+            left -= take as u64;
+        }
+        self.data_bytes += bytes;
+        Ok(())
+    }
+
+    /// Patches the RIFF and data sizes and flushes the file.
+    fn finish(mut self, path: &Path) -> Result<()> {
+        let data = u32::try_from(self.data_bytes)
+            .map_err(|_| AnalysisError::Media("audio is too long to extract".to_owned()))?;
+        let riff = data + 36;
+        let io = |error: std::io::Error| AnalysisError::Io(format!("{}: {error}", path.display()));
+        self.file.seek(SeekFrom::Start(4)).map_err(io)?;
+        self.file.write_all(&riff.to_le_bytes()).map_err(io)?;
+        self.file.seek(SeekFrom::Start(40)).map_err(io)?;
+        self.file.write_all(&data.to_le_bytes()).map_err(io)?;
+        self.file.flush().map_err(io)?;
+        Ok(())
+    }
+}
 
 /// Refuses a source longer than [`MAX_EXTRACT_SECONDS`], saying why.
 fn check_extract_duration(asset_path: &Path, duration: Duration) -> Result<()> {
@@ -547,9 +694,23 @@ fn is_whisper_cpp_audio(path: &Path) -> bool {
 /// Returns the file path to hand to whisper.cpp: `asset_path` when it is an
 /// audio container the CLI reads itself (or when FFmpeg cannot probe it at
 /// all and the CLI should have its say), else a 16 kHz mono 16-bit WAV
-/// decoded into `work_dir`. A file with no audio stream is a clear
+/// streamed into `work_dir`. A file with no audio stream is a clear
 /// `InvalidInput` error instead of a confusing CLI failure.
-fn extract_audio_input(asset_path: &Path, work_dir: &Path) -> Result<PathBuf> {
+///
+/// The source is decoded in windows of `window` source seconds through
+/// `editroom_media::decode_audio` (the shared FFmpeg decoder) and appended to
+/// the WAV as it goes, so memory is bounded by one window instead of the
+/// whole recording. Gaps between windows (a stream that starts late or has
+/// missing packets) are filled with silence so timestamps stay aligned with
+/// the source; `deadline` is checked before every window and exceeded with
+/// `AnalysisError::Timeout` (the provider name says "audio extraction").
+fn extract_audio_input(
+    asset_path: &Path,
+    work_dir: &Path,
+    deadline: Instant,
+    timeout: Duration,
+    window: Duration,
+) -> Result<PathBuf> {
     let info = match editroom_media::probe(asset_path) {
         Ok(info) => info,
         Err(_) => return Ok(asset_path.to_path_buf()),
@@ -568,67 +729,95 @@ fn extract_audio_input(asset_path: &Path, work_dir: &Path) -> Result<PathBuf> {
         );
     }
     check_extract_duration(asset_path, info.duration)?;
-    let to = if info.duration.is_zero() {
-        Duration::from_secs_f64(MAX_EXTRACT_SECONDS)
-    } else {
+    let known_duration = !info.duration.is_zero();
+    let total = if known_duration {
         info.duration + Duration::from_millis(250)
+    } else {
+        Duration::from_secs_f64(MAX_EXTRACT_SECONDS)
     };
-    let pcm = editroom_media::decode_audio(asset_path, Duration::ZERO, to, EXTRACT_SAMPLE_RATE)
-        .map_err(|error| {
-            AnalysisError::Media(format!(
-                "could not extract audio from {}: {error}",
-                asset_path.display()
-            ))
-        })?;
-    let channels = usize::from(pcm.channels.max(1));
-    let frames = pcm.samples.len() / channels;
-    let limit_frames = (MAX_EXTRACT_SECONDS * f64::from(EXTRACT_SAMPLE_RATE)) as usize;
-    if frames > limit_frames {
-        let message = format!(
-            "{} extracted {frames} frames; whisper.cpp audio extraction is limited to {:.0} minutes",
-            asset_path.display(),
-            MAX_EXTRACT_SECONDS / 60.0
-        );
-        eprintln!("editroom-analysis: {message}");
-        return Err(AnalysisError::InvalidInput(message));
-    }
-    let lead = (pcm.start.as_secs_f64() * f64::from(EXTRACT_SAMPLE_RATE))
-        .round()
-        .max(0.0) as usize;
-    let data_bytes = (lead + frames)
-        .checked_mul(2)
-        .filter(|bytes| *bytes <= u32::MAX as usize - 64)
-        .ok_or_else(|| AnalysisError::Media("audio is too long to extract".to_owned()))?;
-    let mut bytes = Vec::with_capacity(44 + data_bytes);
-    bytes.extend_from_slice(b"RIFF");
-    bytes.extend_from_slice(&((36 + data_bytes) as u32).to_le_bytes());
-    bytes.extend_from_slice(b"WAVEfmt ");
-    bytes.extend_from_slice(&16u32.to_le_bytes());
-    bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    bytes.extend_from_slice(&1u16.to_le_bytes()); // mono
-    bytes.extend_from_slice(&EXTRACT_SAMPLE_RATE.to_le_bytes());
-    bytes.extend_from_slice(&(EXTRACT_SAMPLE_RATE * 2).to_le_bytes());
-    bytes.extend_from_slice(&2u16.to_le_bytes()); // block align
-    bytes.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
-    bytes.extend_from_slice(b"data");
-    bytes.extend_from_slice(&(data_bytes as u32).to_le_bytes());
-    bytes.resize(bytes.len() + lead * 2, 0);
-    for frame in 0..frames {
-        let mut sum = 0.0_f32;
-        for channel in 0..channels {
-            sum += pcm
-                .samples
-                .get(frame * channels + channel)
-                .copied()
-                .unwrap_or(0.0);
-        }
-        let value = (sum / channels as f32).clamp(-1.0, 1.0);
-        let sample = (value * 32_767.0).round() as i16;
-        bytes.extend_from_slice(&sample.to_le_bytes());
-    }
+    let window = window.max(Duration::from_millis(100));
+    let rate = f64::from(EXTRACT_SAMPLE_RATE);
+    let limit_frames = (MAX_EXTRACT_SECONDS * rate) as u64;
     let extracted = work_dir.join("audio.wav");
-    std::fs::write(&extracted, bytes)
-        .map_err(|error| AnalysisError::Io(format!("{}: {error}", extracted.display())))?;
+    let mut wav = StreamingWav::create(&extracted)?;
+    let mut window_start = Duration::ZERO;
+    // Absolute position (in 16 kHz frames) the next written frame lands on.
+    let mut next_frame: u64 = 0;
+    let mut first = true;
+    let mut scratch: Vec<u8> = Vec::new();
+    while window_start < total {
+        if Instant::now() >= deadline {
+            let message = format!(
+                "audio extraction of {} exceeded the {} s wall-clock limit (analysis.whisperTimeoutSecs) at {:.0} s of source",
+                asset_path.display(),
+                timeout.as_secs_f64(),
+                window_start.as_secs_f64()
+            );
+            eprintln!("editroom-analysis: {message}");
+            return Err(AnalysisError::Timeout {
+                provider: "whisper-cli audio extraction".to_owned(),
+                after_secs: timeout.as_secs_f64(),
+            });
+        }
+        let window_end = (window_start + window).min(total);
+        let pcm =
+            editroom_media::decode_audio(asset_path, window_start, window_end, EXTRACT_SAMPLE_RATE)
+                .map_err(|error| {
+                    AnalysisError::Media(format!(
+                        "could not extract audio from {}: {error}",
+                        asset_path.display()
+                    ))
+                })?;
+        let channels = usize::from(pcm.channels.max(1));
+        let frames = (pcm.samples.len() / channels) as u64;
+        let start_frame = if first {
+            first = false;
+            (pcm.start.as_secs_f64() * rate).round().max(0.0) as u64
+        } else {
+            (window_start.as_secs_f64() * rate).round() as u64
+        };
+        if start_frame > next_frame {
+            let pad = (start_frame - next_frame).min(limit_frames.saturating_sub(next_frame));
+            wav.write_silence(pad, &extracted)?;
+            next_frame += pad;
+        }
+        let room = limit_frames.saturating_sub(next_frame.max(start_frame));
+        if frames > room {
+            let message = format!(
+                "{} extracted at least {} frames; whisper.cpp audio extraction is limited to {:.0} minutes",
+                asset_path.display(),
+                start_frame + frames,
+                MAX_EXTRACT_SECONDS / 60.0
+            );
+            eprintln!("editroom-analysis: {message}");
+            return Err(AnalysisError::InvalidInput(message));
+        }
+        if frames > 0 {
+            scratch.clear();
+            scratch.reserve(frames as usize * 2);
+            for frame in 0..frames as usize {
+                let mut sum = 0.0_f32;
+                for channel in 0..channels {
+                    sum += pcm
+                        .samples
+                        .get(frame * channels + channel)
+                        .copied()
+                        .unwrap_or(0.0);
+                }
+                let value = (sum / channels as f32).clamp(-1.0, 1.0);
+                let sample = (value * 32_767.0).round() as i16;
+                scratch.extend_from_slice(&sample.to_le_bytes());
+            }
+            wav.write_samples(&scratch, &extracted)?;
+            next_frame = start_frame + frames;
+        }
+        window_start = window_end;
+        if frames == 0 && !known_duration {
+            // Unknown length: an empty window means the stream ended.
+            break;
+        }
+    }
+    wav.finish(&extracted)?;
     Ok(extracted)
 }
 
@@ -705,7 +894,7 @@ fn compute_version(config: &WhisperCliConfig, resolved: Option<&Resolved>) -> St
     }
     input.push('\n');
     match &config.model {
-        Some(model) => input.push_str(&file_identity(model)),
+        Some(model) => input.push_str(&model_identity(model)),
         None => input.push_str("no-model"),
     }
     input.push('\n');
@@ -719,6 +908,18 @@ fn compute_version(config: &WhisperCliConfig, resolved: Option<&Resolved>) -> St
         config.word_timestamps
     ));
     format!("whisper-cli/v3/{:016x}", fnv1a64(input.as_bytes()))
+}
+
+/// Model identity for cache keys: a file (path, size, mtime) or, for the
+/// CTranslate2 flavour's model directory, its entries (reusing the tagger's
+/// directory identity: up to two levels, sorted, capped at 64 entries).
+fn model_identity(path: &Path) -> String {
+    if path.is_dir()
+        && let Some(identity) = static_path_identity(path)
+    {
+        return identity;
+    }
+    file_identity(path)
 }
 
 fn file_identity(path: &Path) -> String {
@@ -1660,6 +1861,361 @@ mod tests {
             }
             other => panic!("expected InvalidInput, got {other:?}"),
         }
+    }
+
+    /// Writes a 16-bit PCM WAV fixture (the tests rename it to `.mov` to
+    /// exercise the extraction path; FFmpeg sniffs the content).
+    fn write_pcm_wav(path: &Path, sample_rate: u32, channels: u16, samples: &[i16]) {
+        let data_bytes = (samples.len() * 2) as u32;
+        let mut bytes = Vec::with_capacity(44 + data_bytes as usize);
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate.to_le_bytes());
+        bytes.extend_from_slice(&(sample_rate * u32::from(channels) * 2).to_le_bytes());
+        bytes.extend_from_slice(&(channels * 2).to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_bytes.to_le_bytes());
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        std::fs::write(path, bytes).expect("write wav fixture");
+    }
+
+    fn read_wav_i16(path: &Path) -> (u32, u16, u32, Vec<i16>) {
+        let bytes = std::fs::read(path).expect("read extracted wav");
+        assert!(bytes.len() >= 44, "wav too short: {}", bytes.len());
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(&bytes[36..40], b"data");
+        let riff = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        let sample_rate = u32::from_le_bytes(bytes[24..28].try_into().unwrap());
+        let channels = u16::from_le_bytes(bytes[22..24].try_into().unwrap());
+        let data = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
+        assert_eq!(riff as usize, bytes.len() - 8, "RIFF size patched");
+        assert_eq!(data as usize, bytes.len() - 44, "data size patched");
+        let samples: Vec<i16> = bytes[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| i16::from_le_bytes(*pair))
+            .collect();
+        (sample_rate, channels, data, samples)
+    }
+
+    fn mean(samples: &[i16], from: usize, to: usize) -> f64 {
+        let slice = &samples[from.min(samples.len())..to.min(samples.len())];
+        if slice.is_empty() {
+            return 0.0;
+        }
+        slice.iter().map(|value| f64::from(*value)).sum::<f64>() / slice.len() as f64
+    }
+
+    #[test]
+    fn streaming_extraction_patches_the_wav_header_and_keeps_window_boundaries() {
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-tests"))
+            .join("editroom-analysis-tests")
+            .join(format!("stream-extract-{}", crate::cache::unique_stamp()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        // 3 s at 8 kHz: +0.5, -0.5, +0.5 per second.
+        let mut samples = Vec::with_capacity(24_000);
+        for second in 0..3 {
+            let value: i16 = if second == 1 { -16384 } else { 16384 };
+            samples.extend(std::iter::repeat_n(value, 8000));
+        }
+        let media = dir.join("clip.mov");
+        write_pcm_wav(&media, 8000, 1, &samples);
+        let extracted = extract_audio_input(
+            &media,
+            &dir,
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_secs(60),
+            Duration::from_secs(1),
+        )
+        .expect("extraction succeeds");
+        assert_eq!(extracted, dir.join("audio.wav"));
+        let (rate, channels, data, out) = read_wav_i16(&extracted);
+        assert_eq!(rate, 16_000);
+        assert_eq!(channels, 1);
+        let frames = data as usize / 2;
+        assert!(
+            (frames as i64 - 48_000).abs() < 400,
+            "3 s at 16 kHz = 48000 frames, got {frames}"
+        );
+        // The middle of each second keeps its level: no shift or duplication
+        // at the 1 s window boundaries.
+        assert!(mean(&out, 12_000, 14_000) > 12_000.0, "first second");
+        assert!(mean(&out, 28_000, 30_000) < -12_000.0, "second second");
+        assert!(mean(&out, 44_000, 46_000) > 12_000.0, "third second");
+        // Either side of the first boundary has the right sign (the first
+        // window ends positive, the second starts negative).
+        assert!(mean(&out, 15_200, 15_900) > 4_000.0);
+        assert!(mean(&out, 16_100, 16_800) < -4_000.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn streaming_extraction_downmixes_stereo_to_mono() {
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-tests"))
+            .join("editroom-analysis-tests")
+            .join(format!("stream-stereo-{}", crate::cache::unique_stamp()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        // 2 s stereo at 8 kHz: first second inverted channels (cancel to 0),
+        // second second both channels +0.5 (stay +0.5).
+        let mut samples = Vec::with_capacity(32_000);
+        for _ in 0..8000 {
+            samples.push(16384);
+            samples.push(-16384);
+        }
+        for _ in 0..8000 {
+            samples.push(16384);
+            samples.push(16384);
+        }
+        let media = dir.join("stereo.mov");
+        write_pcm_wav(&media, 8000, 2, &samples);
+        let extracted = extract_audio_input(
+            &media,
+            &dir,
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_secs(60),
+            Duration::from_millis(500),
+        )
+        .expect("extraction succeeds");
+        let (_rate, channels, _data, out) = read_wav_i16(&extracted);
+        assert_eq!(channels, 1);
+        assert!(
+            mean(&out, 4_000, 12_000).abs() < 600.0,
+            "inverted stereo cancels: {}",
+            mean(&out, 4_000, 12_000)
+        );
+        assert!(
+            mean(&out, 20_000, 28_000) > 12_000.0,
+            "identical channels stay: {}",
+            mean(&out, 20_000, 28_000)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extraction_timeout_is_reported_and_no_cli_starts() {
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-tests"))
+            .join("editroom-analysis-tests")
+            .join(format!("stream-timeout-{}", crate::cache::unique_stamp()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let media = dir.join("clip.mov");
+        write_pcm_wav(&media, 8000, 1, &vec![16384_i16; 8000]);
+
+        // A deadline that has already passed stops before the first window.
+        let error = extract_audio_input(
+            &media,
+            &dir,
+            Instant::now(),
+            Duration::from_secs(300),
+            Duration::from_secs(1),
+        )
+        .expect_err("expired deadline must time out");
+        match &error {
+            AnalysisError::Timeout {
+                provider,
+                after_secs,
+            } => {
+                assert_eq!(provider, "whisper-cli audio extraction");
+                assert_eq!(*after_secs, 300.0);
+            }
+            other => panic!("expected Timeout, got {other:?}"),
+        }
+        assert!(error.to_string().contains("audio extraction"), "{error}");
+
+        // Through the provider: a zero timeout never spawns the fake CLI.
+        let counter = dir.join("calls.txt");
+        let script = dir.join("fake-whisper-cli");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\nexit 0\n",
+                counter.display()
+            ),
+        )
+        .expect("script");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&script, permissions).unwrap();
+        }
+        let model = dir.join("model.bin");
+        std::fs::write(&model, b"model").expect("model");
+        let provider = WhisperCli::new(WhisperCliConfig {
+            program: Some(script),
+            model: Some(model),
+            flavor: Some(CliFlavor::WhisperCpp),
+            args: None,
+            language: None,
+            timeout: Duration::ZERO,
+            word_timestamps: true,
+        });
+        let error = provider
+            .transcribe(&TranscriptRequest::new(&media))
+            .expect_err("zero timeout must fail");
+        assert!(
+            matches!(&error, AnalysisError::Timeout { provider, .. } if provider == "whisper-cli audio extraction"),
+            "{error:?}"
+        );
+        assert!(
+            !counter.exists() || std::fs::read_to_string(&counter).unwrap().is_empty(),
+            "the CLI must not be started after the budget is spent"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_timeout_budget_is_shared_between_extraction_and_the_cli() {
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-tests"))
+            .join("editroom-analysis-tests")
+            .join(format!("stream-budget-{}", crate::cache::unique_stamp()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let media = dir.join("clip.mov");
+        write_pcm_wav(&media, 8000, 1, &vec![16384_i16; 4000]);
+        let counter = dir.join("calls.txt");
+        let script = dir.join("slow-whisper-cli");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"started\" >> \"{}\"\nsleep 10\n",
+                counter.display()
+            ),
+        )
+        .expect("script");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&script, permissions).unwrap();
+        }
+        let model = dir.join("model.bin");
+        std::fs::write(&model, b"model").expect("model");
+        let provider = WhisperCli::new(WhisperCliConfig {
+            program: Some(script),
+            model: Some(model),
+            flavor: Some(CliFlavor::WhisperCpp),
+            args: None,
+            language: None,
+            timeout: Duration::from_millis(600),
+            word_timestamps: true,
+        });
+        let started = Instant::now();
+        let error = provider
+            .transcribe(&TranscriptRequest::new(&media))
+            .expect_err("must time out");
+        let elapsed = started.elapsed();
+        match &error {
+            AnalysisError::Timeout {
+                provider,
+                after_secs,
+            } => {
+                assert_eq!(provider, "whisper-cli", "the CLI phase ran: {error:?}");
+                assert_eq!(*after_secs, 0.6);
+            }
+            other => panic!("expected Timeout, got {other:?}"),
+        }
+        assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
+        assert!(
+            std::fs::read_to_string(&counter)
+                .map(|text| text.contains("started"))
+                .unwrap_or(false),
+            "the CLI started after the extraction finished"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ctranslate2_preset_passes_the_model_directory() {
+        let cli = WhisperCli::new(WhisperCliConfig {
+            program: None,
+            model: Some(PathBuf::from("/models/ct2-small")),
+            flavor: Some(CliFlavor::CTranslate2),
+            args: None,
+            language: Some("en".to_owned()),
+            timeout: Duration::from_secs(5),
+            word_timestamps: true,
+        });
+        let args = cli.build_args(
+            &TranscriptRequest::new("/x/clip.wav"),
+            Path::new("/w"),
+            Path::new("/w/clip"),
+        );
+        let at = args
+            .iter()
+            .position(|arg| arg == "--model_directory")
+            .expect("--model_directory");
+        assert_eq!(args[at + 1], "/models/ct2-small");
+        assert!(!args.contains(&"--model".to_owned()), "{args:?}");
+        assert!(args.contains(&"--word_timestamps".to_owned()));
+        assert!(args.contains(&"True".to_owned()));
+    }
+
+    #[test]
+    fn ctranslate2_model_directory_is_accepted_and_identified() {
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-analysis-tests"))
+            .join("editroom-analysis-tests")
+            .join(format!("ct2-model-{}", crate::cache::unique_stamp()));
+        let model_dir = dir.join("ct2-small");
+        std::fs::create_dir_all(&model_dir).expect("model dir");
+        std::fs::write(model_dir.join("model.bin"), b"weights-v1").expect("model");
+        let program = dir.join("whisper-ctranslate2");
+        std::fs::write(&program, b"#!/bin/sh\nexit 0\n").expect("program");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&program).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&program, permissions).unwrap();
+        }
+        let config = |flavor, model: PathBuf| WhisperCliConfig {
+            program: Some(program.clone()),
+            model: Some(model),
+            flavor: Some(flavor),
+            args: None,
+            language: None,
+            timeout: Duration::from_secs(5),
+            word_timestamps: true,
+        };
+        let ct2 = WhisperCli::new(config(CliFlavor::CTranslate2, model_dir.clone()));
+        assert!(ct2.available(), "{:?}", ct2.status());
+        // whisper.cpp needs a model file, not a directory.
+        let cpp = WhisperCli::new(config(CliFlavor::WhisperCpp, model_dir.clone()));
+        assert!(!cpp.available());
+        assert!(
+            cpp.status()
+                .reason
+                .unwrap()
+                .contains("model file not found")
+        );
+        // A changed file inside the model directory changes the cache key.
+        let before = ct2.version().to_owned();
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(model_dir.join("model.bin"), b"weights-v2-longer").expect("model");
+        let after = WhisperCli::new(config(CliFlavor::CTranslate2, model_dir))
+            .version()
+            .to_owned();
+        assert_ne!(before, after);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

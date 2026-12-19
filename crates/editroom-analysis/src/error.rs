@@ -34,10 +34,19 @@ impl fmt::Display for AnalysisError {
             AnalysisError::Timeout {
                 provider,
                 after_secs,
-            } => write!(
-                f,
-                "provider {provider} timed out after {after_secs:.1} s and was killed"
-            ),
+            } => {
+                // Sub-second limits (e.g. a misconfigured 0.01 s) printed as
+                // "0.0 s" before; two decimals keep them readable.
+                let secs = if *after_secs < 10.0 {
+                    format!("{after_secs:.2}")
+                } else {
+                    format!("{after_secs:.1}")
+                };
+                write!(
+                    f,
+                    "provider {provider} timed out after {secs} s and was stopped"
+                )
+            }
             AnalysisError::Io(message) => write!(f, "io error: {message}"),
             AnalysisError::Media(message) => write!(f, "media error: {message}"),
         }

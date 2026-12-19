@@ -758,7 +758,7 @@ fn collect_dir_identity(dir: &Path, prefix: &str, depth: u8, out: &mut Vec<Strin
 /// Identity of a static path argument in a command tagger's template: a file
 /// (path, size, mtime) or a directory (its entries up to two levels, sorted,
 /// capped at 64 entries). `None` for tokens that are not existing paths.
-fn static_path_identity(path: &Path) -> Option<String> {
+pub(crate) fn static_path_identity(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if meta.is_file() {
         return Some(format!(
