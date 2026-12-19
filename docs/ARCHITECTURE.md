@@ -357,7 +357,7 @@ UI 线程在 4K60 下每 16.7 ms 里忙约 4.0–4.2 ms，余量很大；
 
 ### 上屏（2026-12-19 解锁会话补测）
 
-同一台机器、同一天、**会话已解锁**（`ioreg … IOConsoleUsers` 的 `CGSSessionScreenIsLocked` 不存在，测量前后都查过），
+同一台机器、2026-12-19 凌晨的解锁会话（与 Spike B 同一轮；上表是 2026-12-18 的锁屏轮次）、**会话已解锁**（`ioreg … IOConsoleUsers` 的 `CGSSessionScreenIsLocked` 不存在，测量前后都查过），
 显示器 60 Hz（`refresh_hz=60.0`），`window_active_ratio=1.0`，每个运行 1 次；测量期间本路不编译，但机器非空载（别的会话进程）。
 证据：`docs/evidence/p2/wave3-onscreen/REPORT.md` §2–§3、原始日志 `docs/evidence/p2/wave3-onscreen/logs/spike-a/`、`…/logs/spike-b/`；
 两个 spike README 的「解锁会话补测」一节；表里每一格由 `docs/evidence/p2/wave4-tools/check-spike-tables.py` 对日志核对。

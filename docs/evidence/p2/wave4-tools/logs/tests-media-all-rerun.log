@@ -144,3 +144,151 @@ running 0 tests
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 build.sh: rc=0 23:17:43 cmd=test -p editroom-media -j 2
+build.sh: lock acquired 23:35:27 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-media -j 2
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+    Finished `test` profile [optimized + debuginfo] target(s) in 7.30s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/7ce5b542cc9d680f/out/editroom_media-7ce5b542cc9d680f)
+
+running 38 tests
+test audio::stereo_tests::convert_channels_spreads_mono_and_keeps_stereo ... ok
+test error::tests::only_eagain_and_eof_are_retryable ... ok
+test frame::tests::rotation_90_swaps_dimensions_and_maps_pixels ... ok
+test frame::tests::rotation_180_mirrors ... ok
+test frame::tests::scaled_of_uniform_is_uniform ... ok
+test frame::tests::zero_rotation_of_a_tight_buffer_is_a_copy ... ok
+test frame::tests::padded_stride_is_packed_row_by_row ... ok
+test hw::tests::format_callback_prefers_videotoolbox ... ok
+test hw::tests::device_creation_is_reported_honestly ... ok
+test mix::tests::off_speed_clips_are_silent_and_reported ... ok
+test frame::tests::scaled_keeps_ratio_and_never_upscales ... ok
+test mix::tests::overlap_sums_like_a_crossfade_with_exact_edges ... ok
+test mix::tests::windows_clamp_to_the_clip_span ... ok
+test mix::tests::impulse_lands_at_the_sample_exact_position ... ok
+test player::tests::player_options_defaults ... ok
+test pool::tests::buckets_hold_at_most_the_budget ... ok
+test mix::tests::overlapping_clips_sum_with_gains_and_mute ... ok
+test pool::tests::take_and_put_round_trips_the_buffer ... ok
+test pool::tests::wrongly_sized_buffers_are_not_stored ... ok
+test probe::tests::color_and_range_names_cover_the_common_cases ... ok
+test probe::tests::probe_of_a_missing_file_is_not_found ... ok
+test probe::tests::rational_as_f64_and_zero_den ... ok
+test ring::tests::clear_drops_pending_samples ... ok
+test ring::tests::write_and_read_wrap_correctly ... ok
+test timeline::tests::timeline_duration_is_the_last_clip_end ... ok
+test video::tests::a_mid_stream_colour_change_rebuilds_the_scaler ... ok
+test video::tests::a_mid_stream_size_change_rebuilds_the_scaler ... ok
+test video::tests::filmstrip_targets_are_even_and_inclusive ... ok
+test video::tests::filmstrip_targets_of_a_reversed_window ... ok
+test audio::stereo_tests::decode_audio_stereo_centres_mono_and_resamples_to_48k ... ok
+test ring::tests::spsc_threads_transfer_in_order ... ok
+test clock::tests::transport_clock_audio_mode_freezes_and_jumps ... ok
+test player::tests::callback_is_silent_while_paused ... ok
+test player::tests::callback_counts_underruns_on_an_empty_ring ... ok
+test player::tests::a_failed_open_spawns_no_worker_threads ... ok
+test player::tests::dropping_the_last_handle_joins_the_workers ... ok
+test pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames ... ok
+test pool::tests::steady_playback_allocates_no_frame_buffers ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.86s
+
+     Running tests/audio.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/dbde0a97e1d8ebfc/out/audio-dbde0a97e1d8ebfc)
+
+running 13 tests
+gen   clip-a.mp4
+test default_output_format_matches_a_sane_device ... ok
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+done: /Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/editroom-media-tests/.gen-80660-1-1797694538920568000
+test decode_audio_of_a_video_file_seeks_its_audio_stream ... ok
+test decode_audio_keeps_the_source_channels ... ok
+test waveform_rejects_zero_buckets_per_second ... ok
+test decode_audio_resamples_to_the_requested_rate ... ok
+test waveform_of_a_video_file_uses_its_audio_track ... ok
+test decode_audio_from_lands_on_the_requested_time ... ok
+test filmstrip_is_one_decode_pass ... ok
+test waveform_buckets_cover_the_window ... ok
+test decode_audio_full_length_matches_duration ... ok
+test decode_audio_window_start_is_energy_verified ... ok
+test filmstrip_of_a_tiny_window_returns_fewer_frames ... ok
+test filmstrip_takes_evenly_spaced_frames ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.67s
+
+     Running tests/decode.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/abf8f5df1efcd745/out/decode-abf8f5df1efcd745)
+
+running 10 tests
+test ten_bit_source_decodes_to_bgra ... ok
+test rotated_metadata_swaps_dimensions ... ok
+gen   clip-a.mp4
+[mpeg4 @ 0x748f438a80] Failed setup for format videotoolbox_vld: hwaccel initialisation returned error.
+test videotoolbox_falls_back_for_unsupported_input ... ok
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+done: /Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/editroom-media-tests/.gen-81018-1-1797694548933367000
+test next_frame_after_seek_stays_on_grid ... ok
+test thumbnail_is_sized_and_not_blank ... ok
+test frame_at_hits_the_expected_frames ... ok
+test videotoolbox_engages_for_h264_and_matches_software ... ok
+test next_frame_counts_every_frame_of_the_hevc_clip ... ok
+test next_frame_counts_every_frame_of_clip_a ... ok
+test seek_reproduces_the_sequential_decode ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.47s
+
+     Running tests/perf.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/4396818549755887/out/perf-4396818549755887)
+
+running 4 tests
+test filmstrip_one_pass ... ignored, performance measurement; run with --ignored
+test seek_latency_1080p ... ignored, performance measurement; run with --ignored
+test sequential_decode_fps_1080p ... ignored, performance measurement; run with --ignored
+test sequential_decode_fps_4k ... ignored, performance measurement; run with --ignored
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/player.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/3714faa2e21af3e1/out/player-3714faa2e21af3e1)
+
+running 7 tests
+gen   clip-a.mp4
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+done: /Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/editroom-media-tests/.gen-81404-1-1797694563069990000
+test paused_seek_lands_in_the_second_segment ... ok
+test dropping_the_player_releases_everything ... ok
+test off_speed_clips_are_counted_and_skipped ... ok
+test playing_across_a_boundary_does_not_gap ... ok
+test swapping_the_timeline_mid_play_does_not_interrupt ... ok
+test playing_two_seconds_tracks_the_wall_clock ... ok
+test reaching_the_end_stops_at_the_end ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.83s
+
+     Running tests/probe.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/88b4b5d499033f5a/out/probe-88b4b5d499033f5a)
+
+running 5 tests
+test probe_of_a_missing_file_is_not_found ... ok
+gen   clip-a.mp4
+gen   clip-b.mp4
+gen   clip-c.mov
+gen   music.m4a
+gen   voice.wav
+done: /Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/editroom-media-tests/.gen-82086-1-1797694573237244000
+test probe_reports_clip_a_facts ... ok
+test probe_reports_clip_b_and_clip_c ... ok
+test probe_reports_audio_only_files ... ok
+test audio_only_refuses_video_operations ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.65s
+
+   Doc-tests editroom_media
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+build.sh: rc=0 23:36:20 cmd=test -p editroom-media -j 2

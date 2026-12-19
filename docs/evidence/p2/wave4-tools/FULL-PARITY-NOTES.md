@@ -42,6 +42,9 @@
      放映过的帧的缓冲从不回池 → 每帧 `pool.take` 都新分配一块 BGRA（720p 3.5 MiB，4K 33 MiB）。改为按值接管 `Arc` 再 `try_unwrap`。
    - `video.rs::VideoDecoder::next_frame_into` 每帧 `converted.clone()` 深拷贝一整帧存进 `shown` 缓存
      （播放路径上每帧多一次整帧分配 + 拷贝）。`shown` 改存 `Arc<BgraFrame>`、与播放器共享同一分配。
+   - seek 跳过帧与 `rebuild()` 的回收（独立评审 P2-1）：`shown` 持有刚解出的帧时，跳过分支的 `try_unwrap` 永远失败；
+     修法为跳过前 `forget_shown()`、`rebuild()` 先丢解码器再 `flush_queue()`；单测 `seeking_past_a_long_gop_recycles_the_skipped_frames`
+     实测修前 109 次 ≥1 MiB 分配、修后 4 次（阈值 ≤ 8）。
    - 证据：`pool.rs` 单测 `steady_playback_allocates_no_frame_buffers`（计数分配器；预热 1.5 s 后 1 s 稳定播放内
      `>= 1 MiB` 的分配必须为 0，且预热期计数 ≥ 1、窗口内显示 ≥ 25 帧）。修前红灯、修后绿灯的数字见本目录 `REPORT.md`。
 2. **流中途色域 / 尺寸变化时重建 swscale**：**已存在**。`video.rs::convert` 用 `ScalerKey { format, width, height, space,

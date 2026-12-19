@@ -5,3 +5,7 @@ build.sh: lock acquired 23:15:05 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-tar
     Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
     Finished `dev` profile [optimized + debuginfo] target(s) in 27.12s
 build.sh: rc=0 23:15:32 cmd=clippy -p editroom-media --all-targets -j 2 -- -D warnings
+build.sh: lock acquired 23:35:02 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=clippy -p editroom-media --all-targets -j 2 -- -D warnings
+    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 2.09s
+build.sh: rc=0 23:35:05 cmd=clippy -p editroom-media --all-targets -j 2 -- -D warnings

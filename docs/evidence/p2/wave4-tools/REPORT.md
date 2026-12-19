@@ -90,7 +90,7 @@ DNS 解析本身没有超时（与改动前一样，ureq 对解析没有截止�
    已放映帧的缓冲从不回池 → 每帧 `pool.take` 都新分配一块 BGRA（720p 3.5 MiB、4K 33 MiB）。改为 `retire_buffer(frame: Arc<BgraFrame>)` 按值接管再 `try_unwrap`。
 2. `video.rs::VideoDecoder::next_frame_into`：每帧 `shown = Some(converted.clone())` 深拷贝一整帧（播放路径上每帧一次整帧分配 + 拷贝）。`shown` 改存
    `Arc<BgraFrame>`，`next_frame_into` 返回 `Arc<BgraFrame>`（引擎本来就把它包进 `Arc` 推进队列），`shown` 与播放器共享同一分配。
-   `decode_ahead` 里「跳过已过时帧」的分支相应改为 `Arc::try_unwrap` 成功才回池（`shown` 可能仍持有它）。公开 API（`VideoDecoder::next_frame` / `frame_at`、`Player`、`PlayerStats`）不变。
+   `decode_ahead` 里「跳过已过时帧」的分支与 `rebuild()` 的回收见 §10（评审 P2-1）：第一版这里写「`shown` 可能仍持有它」不准确——`shown` 总是持有刚解出的那一帧，跳过与 `rebuild` 时缓冲其实回不了池，已在评审修复里改掉。公开 API（`VideoDecoder::next_frame` / `frame_at`、`Player`、`PlayerStats`）不变。
 - **断言/证明**：`pool.rs` 单测 `steady_playback_allocates_no_frame_buffers`：测试二进制装计数式 `#[global_allocator]`，统计 `>= 1 MiB` 的 Rust 堆分配；
   1280×720@30 片源自带（1280×720 的 BGRA 帧 3.5 MiB）播放：预热 1.5 s 后计数 ≥ 1（证明计数看得到帧缓冲），随后 1 s 窗口内显示 ≥ 25 帧，
   且大分配必须为 **0**。
@@ -126,13 +126,13 @@ cargo 一律 `-j 2`；第一次构建与 `cargo test` / clippy 都先取 `/Volum
 | 命令 | 退出码 | 日志 |
 | --- | ---: | --- |
 | `cargo fmt --all -- --check` | 0 | `logs/selfcheck-index.log` |
-| `scripts/api-snapshot.sh --check` | 0（`public API snapshot is up to date`——没有新增/改动公开项） | `logs/selfcheck-index.log` |
+| `scripts/api-snapshot.sh --check` | 0（评审 P2-1 之后快照多一行 `pub(crate) fn forget_shown(&mut self)`，已用 `scripts/api-snapshot.sh` 重新生成并提交；此前没有新增/改动公开项） | `logs/selfcheck-index.log` |
 | `python3 scripts/dup-ledger.py --check` | 0（`no unlisted duplicates, 1 ledger row(s) valid`） | `logs/selfcheck-index.log` |
 | `python3 scripts/dup-ledger.py --selftest` | 0（`selftest ok`） | `logs/selfcheck-index.log` |
 | `cargo clippy -p editroom-mcp --all-targets -j 2 -- -D warnings` | 0 | `logs/clippy-mcp.log` |
 | `cargo clippy -p editroom-media --all-targets -j 2 -- -D warnings` | 0 | `logs/clippy-media.log` |
 | `cargo test -p editroom-mcp -j 2` | 0（70 lib + 1 flow + 9 http + 4 stdio 通过） | `logs/tests-mcp-all.log` |
-| `cargo test -p editroom-media -j 2` | 0（37 lib + 13 audio + 10 decode + 7 player + 5 probe 通过；perf 4 ignored） | `logs/tests-media-all-rerun.log` |
+| `cargo test -p editroom-media -j 2` | 0（38 lib + 13 audio + 10 decode + 7 player + 5 probe 通过；perf 4 ignored；评审修复后重跑） | `logs/tests-media-all-rerun.log` |
 | `MCP_SMOKE_LOG=docs/evidence/p2/wave4-tools/logs/mcp-smoke.log scripts/mcp-smoke.sh` | 0（`MCP SMOKE OK: 341 checks passed`；main 的 `docs/evidence/p2/mcp/mcp.log` 是 336 条，新增 5 条） | `logs/mcp-smoke.log` |
 | `scripts/test-flake-hunt.sh` 各负向/正向/看门狗用例 + `target-dir.sh` 顺序 + shellcheck | 见日志 | `logs/script-checks.txt` |
 | `python3 docs/evidence/p2/wave4-tools/check-spike-tables.py` | 0（`spike tables: all rows match the logs`） | `logs/check-spike-tables.txt` |
@@ -154,8 +154,8 @@ cargo 一律 `-j 2`；第一次构建与 `cargo test` / clippy 都先取 `/Volum
 
 | 二进制 | 次数 | 失败运行 | 日志 |
 | --- | ---: | ---: | --- |
-| `editroom-media` 单测二进制（37 个测试，含 `pool::tests::steady_playback_allocates_no_frame_buffers`、两个 scaler 重建测试） | 100 | **0** | `logs/flake-hunt-media-lib-x100.log` |
-| `editroom-mcp` 单测二进制（70 个测试，含 11 个新的/改动的 download 测试） | 100 | **0** | `logs/flake-hunt-mcp-lib-x100.log` |
+| `editroom-media` 单测二进制（评审修复后重跑：38 个测试，含 `pool::tests::steady_playback_allocates_no_frame_buffers`、`pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames`、两个 scaler 重建测试） | 100 | **0** | `logs/flake-hunt-media-lib-x100.log` |
+| `editroom-mcp` 单测二进制（70 个测试，含 11 个新的/改动的 download 测试；评审修复前的代码，之后 download.rs 未变、`cargo test -p editroom-mcp` 重跑 70 项通过） | 100 | **0** | `logs/flake-hunt-mcp-lib-x100.log` |
 
 （跑的时候机器 load 12–15，别的路线在编译；两个新测试都不读进程级可变状态（分配计数只在 `editroom-media` 单测二进制里，其它单测不分配 ≥ 1 MiB），
 不依赖「刚释放的端口保持关闭」（测试服务器 listener 整个测试期间持有），夹具目录按 pid+时间唯一或按名字原子发布。）
@@ -166,7 +166,7 @@ cargo 一律 `-j 2`；第一次构建与 `cargo test` / clippy 都先取 `/Volum
 - **真实公网 https 下载未测**（与之前一样，本机只有回环测试服务器）；TLS 的 SNI/证书校验走 ureq 未改的路径，没有 TLS 测试服务器。
 - **DNS 解析没有超时**（改动前也如此；ureq 对解析不做截止）。
 - **issue 6 余项**：暂停拖动（`decode_exact_frame` → `frame_at`）仍是每步一次整帧分配，不在「稳定播放」验收内；每帧仍有 `Arc::new` 小分配；
-  `decode_exact_frame` 每次暂停 seek 都会重新 `VideoDecoder::open`（既有行为，性能点，未改）。
+  `decode_exact_frame` 每次暂停 seek 都会重新 `VideoDecoder::open`（既有行为，性能点，未改）。播放中 seek 的跳过帧与 `rebuild()` 已回收（§10 P2-1）。
 - **issue 14 的另一项**（`probe_addresses` 做成可注入）不在路线 D 任务内，仍待办。
 - **`playing_across_a_boundary_does_not_gap` 在高负载下偶发**（§6）：既有测试，未改。
 - 没有跑 workspace 级 `scripts/gates.sh` / `scripts/smoke.sh`（按任务分工由 Leader 合并前在 `main` 上跑；本路线只改了 `editroom-mcp`、`editroom-media` 与脚本/文档，两包的 clippy 与测试已全绿）。
@@ -178,3 +178,21 @@ cargo 一律 `-j 2`；第一次构建与 `cargo test` / clippy 都先取 `/Volum
 - 脚本：`scripts/test-flake-hunt.sh`、`scripts/lib/target-dir.sh`、`scripts/mcp-smoke.py`（download 用例）、`scripts/mcp-smoke.sh` 与另外 15 个脚本（只改 `cd` 与 source 的顺序）。
 - 文档：`spikes/a-video-to-gpui/README.md`、`spikes/b-audio-sync/README.md`、`docs/ARCHITECTURE.md`（§5/§9）。
 - 证据：`docs/evidence/p2/wave4-tools/`（`REPORT.md`、`FULL-PARITY-NOTES.md`、`check-spike-tables.py`、`logs/`）。
+
+## 10. 独立评审（ACCEPT WITH CHANGES）的修复（2026-12-19 追加）
+
+评审结论 ACCEPT WITH CHANGES，无 P0/P1，4 条 P2（完整评审 `/Volumes/DataExt/tmp/review-wave4-tools4.md`）。逐条：
+
+- **P2-1（seek 跳过帧的缓冲回不了池 —— 本次修复引入的小回退）**：
+  - 原因：`next_frame_into` 总把刚解出的帧同时放进 `shown`，所以 `decode_ahead` 跳过分支里 `Arc::try_unwrap` **永远失败**（长 GOP 上每次 seek 到非关键帧，从关键帧到目标之间每帧都新分配一块整帧缓冲）；`rebuild()` 又先 `flush_queue()` 再丢解码器，队列里最新那一帧同样因 `shown` 回不了池。
+  - 修法：`video.rs` 加 `pub(crate) fn forget_shown(&mut self)`；`engine.rs` 跳过分支在 `try_unwrap` 前调用它；`rebuild()` 改为先 `self.current = None; self.upcoming = None;` 再 `flush_queue()`。
+  - 断言：新单测 `seeking_past_a_long_gop_recycles_the_skipped_frames`（单关键帧的 5 s、1280×720@30 片源，播放中 seek 到 3.5 s → 解码器从第 0 帧解起、跳过约 105 帧；预热 0.8 s 后 1.2 s 窗口内统计 `>= 1 MiB` 的 Rust 分配，断言 `<= 8`，并断言位置与已发布帧到了目标附近）。
+    **修前（临时还原两处）109 次 → FAILED**（`logs/tests-media-lib-seek-before-fix.log`）；**修后 4 次**（只是 seek 后队列补满的常量；与 GOP 长度无关）。
+  - 措辞：`REPORT.md` §4 与 `FULL-PARITY-NOTES.md` 改为如实描述（见上面 §4 的更正句，以及 `FULL-PARITY-NOTES.md` issue 6 第 1 条的补充）。
+- **P2-2（`steady_playback_allocates_no_frame_buffers` 静默跳过 + 时序断言）**：`pool.rs` 的夹具改为 `clip_with_gop`：缺 `CARGO_TARGET_DIR`、`create_dir_all` 失败、编码失败都会 `eprintln!("skipping: ...")`（不再静默 return，与 `video.rs::ffmpeg_and_dir` 一致）；帧数下限改为按窗口实际经过时间折算（30 fps 的 60% ≈ 1 s 窗口 18 帧）。
+- **P2-3（`docs/ARCHITECTURE.md` §5「同一天」）**：改为「同一台机器、2026-12-19 凌晨的解锁会话（与 Spike B 同一轮；上表是 2026-12-18 的锁屏轮次）」。
+- **P2-4（`scripts/test-flake-hunt.sh` 缺值参数与 `--timeout` 溢出）**：所有带值的选项缺值时打印 `… needs a value` 并走 `usage`（rc=2，不再 `$2: unbound variable` rc=1）；`--timeout` 上限 604800 s，且先按长度判断再进算术（`--timeout 99999999999999999999` → rc=2，不再溢出回绕）。用例见 `logs/script-checks.txt`。
+
+评审修复后的复跑（命令与退出码）：`cargo fmt --all -- --check` 0（`docs/api/PUBLIC-API.md` 因新增的 `pub(crate) fn forget_shown` 重新生成并提交）；`cargo clippy -p editroom-media --all-targets -j 2 -- -D warnings` 0；`cargo clippy -p editroom-mcp --all-targets -j 2 -- -D warnings` 0；
+`cargo test -p editroom-media -j 2` 0（38 lib + 13 + 10 + 7 + 5）；`cargo test -p editroom-mcp -j 2` 0（70 + 1 + 9 + 4）；`scripts/api-snapshot.sh --check` 0；`python3 scripts/dup-ledger.py --check` 0；
+`python3 docs/evidence/p2/wave4-tools/check-spike-tables.py` 0；`scripts/mcp-smoke.sh` 0（341 checks）；`scripts/test-flake-hunt.sh --runs 100` 对 `editroom-media` 单测二进制 ****0 失败**（100 轮 × 38 个测试）**（日志 `logs/flake-hunt-media-lib-x100.log`）。

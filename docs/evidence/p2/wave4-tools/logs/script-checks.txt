@@ -1,4 +1,4 @@
-# scripts/test-flake-hunt.sh and target-dir.sh checks (2026-12-19, worktree tools4)
+# scripts/test-flake-hunt.sh and target-dir.sh checks (2026-12-19, worktree tools4; re-recorded after the review P2-4 fixes)
 ## --runs 0
 test-flake-hunt.sh: --runs must be at least 1, got 0 (zero rounds prove nothing)
 rc=2
@@ -8,25 +8,37 @@ rc=2
 rc=2
 ## --timeout 0
 rc=2
+## missing values (P2-4): --runs / --timeout / --bin at the end of the line -> message + usage, rc=2
+test-flake-hunt.sh: --runs needs a value
+rc=2
+test-flake-hunt.sh: --timeout needs a value
+rc=2
+test-flake-hunt.sh: --bin needs a value
+rc=2
+## --timeout overflow / cap (P2-4)
+test-flake-hunt.sh: --timeout is at most 604800 seconds (7 days), got 99999999999999999999
+rc=2
+test-flake-hunt.sh: --timeout is at most 604800 seconds (7 days), got 604801
+rc=2
 ## --runs 08 --exe /usr/bin/true (leading zero = 8)
 rc=0
-flake-hunt: runs=8 tests=0 started=2026-12-19 23:20:04 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+flake-hunt: runs=8 tests=0 started=2026-12-19 23:37:07 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
 summary: runs=8 failed_runs=0
 verdict: stable (exit 0)
 ## --runs 2 --exe /usr/bin/true
 flake-hunt: exe=/usr/bin/true
-flake-hunt: runs=2 tests=0 started=2026-12-19 23:20:06 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+flake-hunt: runs=2 tests=0 started=2026-12-19 23:37:09 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
 run    1: ok
 run    2: ok
-flake-hunt: finished=2026-12-19 23:20:06 +0800
+flake-hunt: finished=2026-12-19 23:37:09 +0800
 summary: runs=2 failed_runs=0
 verdict: stable (exit 0)
 rc=0
 ## --runs 1 --exe /usr/bin/false
 flake-hunt: exe=/usr/bin/false
-flake-hunt: runs=1 tests=0 started=2026-12-19 23:20:07 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+flake-hunt: runs=1 tests=0 started=2026-12-19 23:37:09 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
 run 1: FAILED exit=1  failed=[]
-flake-hunt: finished=2026-12-19 23:20:07 +0800
+flake-hunt: finished=2026-12-19 23:37:10 +0800
 summary: runs=1 failed_runs=1
 failing tests (count = runs in which the test failed):
 verdict: FLAKY (exit 1)
@@ -36,11 +48,11 @@ test-flake-hunt.sh: /Volumes/DataExt/tmp/tools4-work/hang.sh did not answer --li
 rc=1 elapsed=1s
 ## --exe that answers --list and hangs in the rounds (per-round watchdog)
 flake-hunt: exe=/Volumes/DataExt/tmp/tools4-work/hang-rounds.sh
-flake-hunt: runs=2 tests=1 started=2026-12-19 23:20:08 +0800 host=Darwin 27.2.0 arm64 timeout=1s extra-args=[]
+flake-hunt: runs=2 tests=1 started=2026-12-19 23:37:11 +0800 host=Darwin 27.2.0 arm64 timeout=1s extra-args=[]
 flake-hunt: failing runs' output kept in /Volumes/DataExt/tmp/tools4-work/hang-failures
 run 1: FAILED exit=timeout (watchdog 1s) failed=[watchdog-timeout]
 run 2: FAILED exit=timeout (watchdog 1s) failed=[watchdog-timeout]
-flake-hunt: finished=2026-12-19 23:20:11 +0800
+flake-hunt: finished=2026-12-19 23:37:14 +0800
 summary: runs=2 failed_runs=2
 failing tests (count = runs in which the test failed):
   2  watchdog-timeout
@@ -49,9 +61,10 @@ rc=1 elapsed=3s
 ## saved partial output of the timed-out rounds
 --- /Volumes/DataExt/tmp/tools4-work/hang-failures/run-00001.log
 started then hanging
+/Volumes/DataExt/tmp/tools4-work/hang-rounds.sh: line 7: 87297 Terminated: 15          sleep 30
 --- /Volumes/DataExt/tmp/tools4-work/hang-failures/run-00002.log
 started then hanging
-/Volumes/DataExt/tmp/tools4-work/hang-rounds.sh: line 7: 26975 Terminated: 15          sleep 30
+/Volumes/DataExt/tmp/tools4-work/hang-rounds.sh: line 7: 87402 Terminated: 15          sleep 30
 ## target-dir.sh order
 new order from main checkout -> /Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8
 old order from main checkout -> /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
@@ -59,24 +72,5 @@ new order from /Volumes/DataExt -> /Volumes/DataExt/tmp/cargo-targets/tools4-809
 from the repo root -> /Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8
 ## static check: cd before source
 all 19 sourcing scripts: cd before source
-## shellcheck -e SC1091 on every changed/owned script, HEAD vs now (findings count; the remaining ones are pre-existing style/info findings in code this route did not touch)
-scripts/analysis-format-matrix.sh: head=1 now=0
-scripts/analysis-real-bench.sh: head=1 now=0
-scripts/analysis-stress.sh: head=1 now=0
-scripts/e2e-p2.sh: head=1 now=1
-scripts/e2e-wave3.sh: head=2 now=1
-scripts/gates.sh: head=1 now=0
-scripts/lib/target-dir.sh: head=1 now=1
-scripts/magic-evidence.sh: head=1 now=0
-scripts/mcp-smoke.sh: head=1 now=0
-scripts/p1-evidence.sh: head=0 now=0
-scripts/p2-audio-evidence.sh: head=1 now=0
-scripts/p2-integration-evidence.sh: head=1 now=0
-scripts/package-macos.sh: head=1 now=0
-scripts/playback-metrics.sh: head=5 now=4
-scripts/smoke.sh: head=1 now=0
-scripts/test-flake-hunt.sh: head=0 now=0
-scripts/ui-align.sh: head=0 now=0
-## shellcheck on the files that are clean now (rc=0): test-flake-hunt.sh, mcp-smoke.sh, gates.sh, smoke.sh, package-macos.sh, ui-align.sh, p1-evidence.sh, analysis-*.sh
-shellcheck -e SC1091 scripts/test-flake-hunt.sh scripts/mcp-smoke.sh scripts/gates.sh scripts/smoke.sh scripts/package-macos.sh scripts/ui-align.sh scripts/p1-evidence.sh scripts/analysis-format-matrix.sh scripts/analysis-real-bench.sh scripts/analysis-stress.sh scripts/p2-audio-evidence.sh scripts/p2-integration-evidence.sh scripts/magic-evidence.sh; echo "shellcheck rc=$?"
+## shellcheck -e SC1091 on the scripts that are clean (rc=0)
 shellcheck rc=0

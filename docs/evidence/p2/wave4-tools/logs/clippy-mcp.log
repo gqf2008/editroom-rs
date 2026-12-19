@@ -110,3 +110,13 @@ build.sh: lock acquired 23:14:00 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-tar
     Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-mcp)
     Finished `dev` profile [optimized + debuginfo] target(s) in 1m 04s
 build.sh: rc=0 23:15:05 cmd=clippy -p editroom-mcp --all-targets -j 2 -- -D warnings
+build.sh: lock acquired 23:35:05 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=clippy -p editroom-mcp --all-targets -j 2 -- -D warnings
+    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-export)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-analysis)
+    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-render)
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-editor)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-magic)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-mcp)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 7.34s
+build.sh: rc=0 23:35:12 cmd=clippy -p editroom-mcp --all-targets -j 2 -- -D warnings
