@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Checks (or prints) the spike tables in the two spike READMEs against the
+logs they come from — nothing in the READMEs' tables is typed by hand.
+
+Sources
+  locked session (2026-12-18): docs/evidence/spike-a-run.log,
+      docs/evidence/spike-b-run.log           (run_all.sh stdout + full reports)
+  unlocked session (2026-12-19, wave3-onscreen):
+      docs/evidence/p2/wave3-onscreen/logs/spike-a/{run_all.out.txt,spike-a-*.log}
+      docs/evidence/p2/wave3-onscreen/logs/spike-b/{run_all.out.txt,spike-b-*.log}
+
+    python3 docs/evidence/p2/wave4-tools/check-spike-tables.py          # verify, exit 0/1
+    python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --print  # print the generated rows
+"""
+from __future__ import annotations
+
+import glob
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[4]
+
+
+def table_rows(path: Path) -> list[list[str]]:
+    """The `RESULT_ROW a|b|c` lines of a run_all output (first block only)."""
+    rows = []
+    for line in path.read_text().splitlines():
+        if line.startswith("===== full reports"):
+            break
+        if line.startswith("RESULT_ROW "):
+            rows.append(line[len("RESULT_ROW "):].split("|"))
+    return rows
+
+
+def json_rows(path: Path) -> dict[tuple[str, str], dict]:
+    out = {}
+    for line in path.read_text().splitlines():
+        if line.startswith("RESULT_JSON "):
+            item = json.loads(line[len("RESULT_JSON "):])
+            out[(item["label"], item["mode"])] = item
+    return out
+
+
+def code_blocks(readme: Path) -> list[list[str]]:
+    text = readme.read_text()
+    blocks = re.findall(r"```text\n(.*?)\n```", text, flags=re.S)
+    return [block.splitlines() for block in blocks]
+
+
+def markdown_tables(readme: Path) -> list[list[list[str]]]:
+    """Pipe tables in the README: header cells, then one list of cells per
+    data row (the `| --- |` separator is dropped)."""
+    tables, current = [], []
+    for line in readme.read_text().splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|") and stripped.endswith("|"):
+            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+            if all(set(cell) <= set("-: ") for cell in cells):
+                continue
+            current.append(cells)
+        else:
+            if current:
+                tables.append(current)
+            current = []
+    if current:
+        tables.append(current)
+    return tables
+
+
+def tokens(line: str) -> list[str]:
+    """Whitespace-separated cells of a run_all line; `exit 2` stays one cell."""
+    return line.replace("exit 2", "exit_2").split()
+
+
+def check_table(label: str, readme: Path, header: list[str], rows: list[list[str]],
+                expected: list[list[str]], problems: list[str]) -> list[str]:
+    """Finds a table whose header matches `header` — a ```text block copied
+    from run_all (header cells are just words) or a markdown pipe table — and
+    compares its data rows with `expected` cell by cell. Several tables in a
+    README can share a header (locked and unlocked rounds); any one of them
+    holding exactly the expected rows counts."""
+    want = [[cell.replace("exit 2", "exit_2") for cell in row] for row in expected]
+    candidates: list[list[list[str]]] = []
+    if len(header) > 3:
+        for block in code_blocks(readme):
+            if block and tokens(block[0]) == header:
+                candidates.append([tokens(line) for line in block[1:]])
+    for table in markdown_tables(readme):
+        if table[0] == header:
+            candidates.append(table[1:])
+    if not candidates:
+        problems.append(f"{label}: no table with header {header!r} in {readme}")
+        return []
+    if any(got == want for got in candidates):
+        return rows
+    # Report the candidate with the most rows in common against the log.
+    got = max(candidates, key=lambda c: sum(1 for a, b in zip(c, want) if a == b))
+    problems.append(f"{label}: table rows in {readme} differ from the log")
+    for a, b in zip(got, want):
+        if a != b:
+            problems.append(f"  readme: {a}\n  log:    {b}")
+    if len(got) != len(want):
+        problems.append(f"  readme has {len(got)} rows, the log {len(want)}")
+    return []
+
+
+def fixed(value: str, width: int, decimals: bool = False) -> str:
+    return value
+
+
+def spike_a(problems: list[str], show: bool) -> None:
+    readme = ROOT / "spikes/a-video-to-gpui/README.md"
+    locked = table_rows(ROOT / "docs/evidence/spike-a-run.log")
+    base = ROOT / "docs/evidence/p2/wave3-onscreen/logs/spike-a"
+    unlocked = table_rows(base / "run_all.out.txt")
+    details = json_rows(next(base.glob("spike-a-*.log")))
+    header = "clip mode pace fps cpu% dec-thr% cpu/f ms sws pack paint frame render".split()
+
+    def fmt(row: list[str]) -> list[str]:
+        # The README tables are the run_all output columns, verbatim.
+        return row
+
+    if show:
+        print("== spike A locked (RESULT_ROW order) ==")
+        for row in locked:
+            print("| " + " | ".join(row) + " |")
+        print("== spike A unlocked live ==")
+        for row in [r for r in unlocked if r[1] in ("realtime", "max", "upload")]:
+            print("| " + " | ".join(row) + " |")
+    # Locked table: the README's locked block holds exactly the RESULT_ROW rows.
+    check_table("spike-a locked", readme, header, [], [fmt(r) for r in locked], problems)
+    live = [r for r in unlocked if r[1] in ("realtime", "max", "upload")]
+    check_table("spike-a unlocked live", readme, header, [], [fmt(r) for r in live], problems)
+
+    # Detail table for the live rows (columns the run_all table does not show).
+    detail_header = ["片源", "模式", "shown", "received", "dropped",
+                     "lateness p50 / p95 / max (ms)", "首帧 ms"]
+    want = []
+    for row in live:
+        j = details[(row[0], row[1])]
+        late = j["lateness_ms"]
+        # Every live run must have been on screen: active ratio 1 and 60 Hz.
+        assert j["window_active_ratio"] == 1.0 and j["refresh_hz"] == 60.0, row[:2]
+        lateness = (f"{late['p50']:.1f} / {late['p95']:.1f} / {late['max']:.1f}"
+                    if row[1] == "realtime" else "–")
+        want.append([row[0], row[1], str(j["shown"]), str(j["received"]), str(j["dropped"]),
+                     lateness, f"{j['first_frame_ms']:.1f}"])
+    if show:
+        print("== spike A live detail ==")
+        for row in want:
+            print("| " + " | ".join(row) + " |")
+    check_table("spike-a live detail", readme, detail_header, [], want, problems)
+
+
+def spike_b(problems: list[str], show: bool) -> None:
+    readme = ROOT / "spikes/b-audio-sync/README.md"
+    locked = table_rows(ROOT / "docs/evidence/spike-b-run.log")
+    base = ROOT / "docs/evidence/p2/wave3-onscreen/logs/spike-b"
+    unlocked = table_rows(base / "run_all.out.txt")
+    details = json_rows(next(base.glob("spike-b-*.log")))
+    header = "input mode frames mean p50 p95 p99 max drift latency cb draw render interval offset".split()
+    if show:
+        print("== spike B locked ==")
+        for row in locked:
+            print("| " + " | ".join(row) + " |")
+        print("== spike B unlocked ==")
+        for row in unlocked:
+            print("| " + " | ".join(row) + " |")
+    check_table("spike-b locked", readme, header, [], locked, problems)
+    live = [r for r in unlocked if r[1] == "live"]
+    check_table("spike-b unlocked live", readme, header, [], live, problems)
+    # The RESULT_JSON of the live row carries the same statistics.
+    j = details[("beeps-wav", "live")]
+    e = j["sync_error_ms"]
+    # run_all prints the raw statistics rounded to two decimals; RESULT_JSON
+    # holds them unrounded, so compare with the rounding half-step.
+    numeric = {
+        "mean": e["mean"],
+        "p50": e["abs_p50"],
+        "p95": e["abs_p95"],
+        "p99": e["abs_p99"],
+        "max": e["abs_max"],
+        "drift": j["drift_ms"],
+        "latency": j["latency_ms"],
+        "interval": j["interval_ms"]["p50"],
+    }
+    row = live[0]
+    fields = ["input", "mode", "frames", "mean", "p50", "p95", "p99", "max", "drift",
+              "latency", "cb", "draw", "render", "interval", "offset"]
+    got = dict(zip(fields, row))
+    if got["frames"] != str(j["frames"]):
+        problems.append(f"spike-b live RESULT_JSON: frames {got['frames']!r} vs {j['frames']}")
+    if got["cb"] != str(j["buffer_frames"]):
+        problems.append(f"spike-b live RESULT_JSON: cb {got['cb']!r} vs {j['buffer_frames']}")
+    for key, value in numeric.items():
+        if abs(float(got[key]) - value) > 0.006:
+            problems.append(f"spike-b live RESULT_JSON: {key} table {got[key]} vs json {value}")
+
+
+def architecture(problems: list[str]) -> None:
+    """The on-screen summary table in docs/ARCHITECTURE.md §5, checked cell
+    by cell against the unlocked Spike A RESULT_JSON rows."""
+    doc = ROOT / "docs/ARCHITECTURE.md"
+    base = ROOT / "docs/evidence/p2/wave3-onscreen/logs/spike-a"
+    details = json_rows(next(base.glob("spike-a-*.log")))
+    labels = {
+        "H.264 1080p30": "h264-1080p30",
+        "HEVC 1080p30": "hevc-1080p30",
+        "H.264 4K30": "h264-4kp30",
+        "HEVC 4K30": "hevc-4kp30",
+        "合成帧 1080p": "synthetic-1080p",
+        "合成帧 4K": "synthetic-4k",
+    }
+    header = ["Spike A：片源", "模式", "显示帧率", "进程 CPU%", "每帧进程 CPU ms",
+              "shown / received / dropped", "lateness p50 / p95 / max ms"]
+    row = None
+    for table in markdown_tables(doc):
+        if table[0] == header:
+            rows = table[1:]
+            break
+    else:
+        problems.append("architecture: no on-screen table found in docs/ARCHITECTURE.md")
+        return
+    seen = set()
+    for row in rows:
+        label = labels.get(row[0])
+        if label is None:
+            problems.append(f"architecture: unknown row label {row[0]!r}")
+            continue
+        mode = row[1]
+        seen.add((label, mode))
+        j = details.get((label, mode))
+        if j is None:
+            problems.append(f"architecture: no RESULT_JSON for {label} {mode}")
+            continue
+        late = j["lateness_ms"]
+        want = [
+            f"{j['display_fps']:.1f}",
+            f"{j['cpu_process_pct']:.0f}",
+            f"{j['cpu_ms_per_frame']:.1f}",
+            f"{j['shown']} / {j['received']} / {j['dropped']}",
+            (f"{late['p50']:.1f} / {late['p95']:.1f} / {late['max']:.1f}"
+             if mode == "realtime" else "—"),
+        ]
+        got = row[2:]
+        # run_all rounds `28` from 27.52 and `9.2` from 9.172 exactly the same way.
+        for column, (a, b) in zip(header[2:], zip(got, want)):
+            if a.replace("**", "") != b:
+                problems.append(f"architecture: {label} {mode} {column}: {a!r} vs {b!r}")
+    live = {(k[0], k[1]) for k in details if k[1] in ("realtime", "max", "upload")}
+    if seen != live:
+        problems.append(f"architecture: table rows {sorted(seen)} != log rows {sorted(live)}")
+
+
+def main() -> int:
+    show = "--print" in sys.argv
+    problems: list[str] = []
+    spike_a(problems, show)
+    spike_b(problems, show)
+    architecture(problems)
+    if show:
+        return 0
+    if problems:
+        print("\n".join(problems))
+        print("spike tables: MISMATCH")
+        return 1
+    print("spike tables: all rows match the logs")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

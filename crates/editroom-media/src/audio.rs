@@ -50,7 +50,22 @@ pub fn decode_audio(path: &Path, from: Duration, to: Duration, sample_rate: u32)
     let mut decoder = AudioStream::open(path)?;
     decoder.seek(from)?;
     let channels = usize::from(decoder.channels);
-    let mut samples: Vec<f32> = Vec::new();
+    // One allocation for the window: without it `extend_from_slice` grows
+    // and reallocates through 0.5-6 MB chunks, and macOS's malloc keeps the
+    // freed large regions resident (measured: ~4 MB of RSS per window in a
+    // loop of 60 s windows). The container duration caps the reservation
+    // when `to` reaches past the end of the file.
+    let mut expected_secs = to.saturating_sub(from).as_secs_f64();
+    let container_us = decoder.input.duration();
+    if container_us > 0 {
+        let remaining = (container_us as f64 / 1_000_000.0 - from.as_secs_f64()).max(0.0);
+        expected_secs = expected_secs.min(remaining);
+    }
+    let expected_frames = expected_secs * f64::from(sample_rate);
+    let slack_frames = (sample_rate as usize / 8).max(4096);
+    let capacity =
+        ((expected_frames.ceil().max(0.0) as usize) + slack_frames).saturating_mul(channels.max(1));
+    let mut samples: Vec<f32> = Vec::with_capacity(capacity);
     let mut start: Option<Duration> = None;
     while let Some(chunk) = decoder.next_chunk(sample_rate)? {
         if chunk.start >= to {
@@ -107,6 +122,9 @@ pub(crate) struct Chunk {
     pub(crate) start: Duration,
     pub(crate) rate: u32,
     pub(crate) samples: Vec<f32>,
+    /// Whether `start` is a real timestamp from the decoded frame (false
+    /// for the resampler's flush output, which has no pts of its own).
+    pub(crate) has_pts: bool,
 }
 
 /// Clips a chunk to `[from, to]`, returning the kept samples and the source
@@ -123,7 +141,11 @@ fn keep_within(
     let window_end = to.saturating_sub(from).as_secs_f64();
     let mut first_time: Option<f64> = None;
     let mut kept: Vec<f32> = Vec::new();
-    let offset = chunk.start.saturating_sub(from).as_secs_f64();
+    // Signed: a seek to `from` lands on the codec frame that covers it, so
+    // the first chunk can start *before* `from`; its pre-roll samples have
+    // t < 0 and are dropped below, and `first` reports where the kept
+    // samples really start.
+    let offset = chunk.start.as_secs_f64() - from.as_secs_f64();
     for frame_index in 0..chunk.samples.len().div_ceil(channels) {
         let t = offset + frame_index as f64 / rate;
         if t >= window_end {
@@ -231,14 +253,19 @@ impl Buckets {
     fn push_chunk(&mut self, chunk: &Chunk, from: Duration, to: Duration) {
         let rate = f64::from(chunk.rate);
         let window_end = to.saturating_sub(from).as_secs_f64();
-        // Samples before `from` are skipped; everything after is bucketed by
-        // its offset from `from` (plain arithmetic: no per-sample Duration).
-        let offset = chunk.start.saturating_sub(from).as_secs_f64();
+        // Samples before `from` are skipped (a seek lands on the codec frame
+        // covering it, so the first chunk starts before `from`); everything
+        // after is bucketed by its offset from `from` (plain arithmetic: no
+        // per-sample Duration).
+        let offset = chunk.start.as_secs_f64() - from.as_secs_f64();
         let pps = f64::from(self.peaks_per_second);
         for (i, value) in chunk.samples.iter().enumerate() {
             let t = offset + i as f64 / rate;
             if t >= window_end {
                 break;
+            }
+            if t < 0.0 {
+                continue;
             }
             let index = (t * pps) as usize;
             if self.min.len() <= index {
@@ -306,6 +333,9 @@ pub(crate) struct AudioStream {
     /// flush output has no pts of its own).
     cursor: Duration,
     flushed: bool,
+    /// Set by `seek`: the next chunk with a real pts may start before the
+    /// seek target (the codec frame covering it) and keeps its start.
+    preroll_pending: bool,
 }
 
 impl AudioStream {
@@ -357,6 +387,7 @@ impl AudioStream {
             resampler_key: None,
             cursor: Duration::ZERO,
             flushed: false,
+            preroll_pending: false,
         })
     }
 
@@ -395,19 +426,28 @@ impl AudioStream {
         self.decoder.flush();
         self.flushed = false;
         self.cursor = to;
+        self.preroll_pending = true;
         Ok(())
     }
 
     /// Next decoded span, resampled to `out_rate`, with its source start
     /// time. `None` at end of stream.
+    ///
+    /// The first frame with a real pts after an [`AudioStream::seek`] keeps
+    /// its own start even when that is before the seek target: lossy
+    /// codecs work in fixed frames (AAC 1024 samples = 64 ms at 16 kHz,
+    /// mp3 1152) and the demuxer lands on the frame covering `from`, so
+    /// callers trim that pre-roll against `from`. Every later chunk, and
+    /// the resampler's flush output (which has no pts at all), is kept
+    /// monotonic from the cursor.
     pub(crate) fn next_chunk(&mut self, out_rate: u32) -> Result<Option<Chunk>> {
         let mut chunk = match self.pull(out_rate)? {
             Some(chunk) => chunk,
             None => return Ok(None),
         };
-        // The resampler's flush output has no pts of its own; keep chunk
-        // starts monotonic from the seek position instead.
-        if chunk.start < self.cursor {
+        if chunk.has_pts && self.preroll_pending {
+            self.preroll_pending = false;
+        } else if chunk.start < self.cursor {
             chunk.start = self.cursor;
         }
         let frames = chunk.samples.len() / usize::from(self.channels).max(1);
@@ -540,6 +580,7 @@ impl AudioStream {
             start,
             rate: out_rate,
             samples: converted,
+            has_pts: first_pts.is_some(),
         }))
     }
 
@@ -553,6 +594,7 @@ impl AudioStream {
             start: Duration::ZERO,
             rate: frame.rate(),
             samples: values.to_vec(),
+            has_pts: false,
         }
     }
 
@@ -715,6 +757,159 @@ fn convert_channels(samples: &[f32], from: usize, to: usize) -> Vec<f32> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    fn ffmpeg_bin() -> Option<PathBuf> {
+        if let Some(path) = std::env::var_os("FFMPEG_BIN") {
+            let path = PathBuf::from(path);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        for candidate in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        let output = Command::new("which").arg("ffmpeg").output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        path.is_file().then_some(path)
+    }
+
+    /// A 4 s 16 kHz mono AAC file (1024-sample frames = 64 ms; 1.5 s is
+    /// 23.4 frames in, so a window starting there begins inside a frame).
+    fn aac_clip() -> Option<PathBuf> {
+        let ffmpeg = ffmpeg_bin()?;
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .or_else(|| std::env::var_os("CARGO_TARGET_TMPDIR"))?;
+        let dir = PathBuf::from(base).join("editroom-media-tests");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join("reader-aac-4s.m4a");
+        if path.is_file() {
+            return Some(path);
+        }
+        let temp = dir.join(format!("reader-aac-{}.m4a", std::process::id()));
+        let status = Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=d=4:r=16000:c=pink:a=0.3:s=11",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+            ])
+            .arg(&temp)
+            .status()
+            .ok()?;
+        if !status.success() {
+            let _ = std::fs::remove_file(&temp);
+            return None;
+        }
+        match std::fs::rename(&temp, &path) {
+            Ok(()) => Some(path),
+            Err(_) => {
+                let _ = std::fs::remove_file(&temp);
+                path.is_file().then_some(path)
+            }
+        }
+    }
+
+    /// A chunk that starts before `from` (the codec frame covering a seek
+    /// target) has its pre-roll dropped, not bucketed as if it began at
+    /// `from`: 1 kHz samples, 10 ms buckets, the chunk begins 32 ms early.
+    #[test]
+    fn buckets_drop_samples_before_from() {
+        let from = Duration::from_millis(500);
+        let to = Duration::from_millis(600);
+        let mut samples = vec![9.0_f32; 32]; // pre-roll, must not be counted
+        samples.extend(std::iter::repeat_n(0.5_f32, 40)); // 40 ms after `from`
+        let chunk = Chunk {
+            start: Duration::from_millis(468),
+            rate: 1000,
+            samples,
+            has_pts: true,
+        };
+        let mut buckets = Buckets::new(100);
+        buckets.push_chunk(&chunk, from, to);
+        // 40 ms of kept samples → four 10 ms buckets, all from the 0.5 part.
+        assert_eq!(buckets.max.len(), 4);
+        assert!(
+            buckets.max.iter().all(|value| *value == 0.5),
+            "pre-roll leaked into buckets: {:?}",
+            buckets.max
+        );
+        let waveform = buckets.finish().expect("finish");
+        assert!(waveform.rms.iter().all(|rms| (rms - 0.5).abs() < 1e-6));
+    }
+
+    /// `ClipAudioReader` seeks to an AAC frame boundary and must trim the
+    /// pre-roll of the frame covering `from` before slicing the window: a
+    /// window starting at 1.5 s (inside a frame) has to match the whole-file
+    /// decode at 1.5 s, not at 1.5 s minus the 512 pre-roll samples.
+    #[test]
+    fn clip_audio_reader_trims_the_aac_pre_roll_after_a_seek() {
+        let Some(path) = aac_clip() else {
+            return;
+        };
+        let rate = 16_000u32;
+        let whole = decode_audio(&path, Duration::ZERO, Duration::from_secs(4), rate)
+            .expect("whole decode");
+        let mut reader = ClipAudioReader::open(&path, rate, 1).expect("open reader");
+        // Sequential read first (buffers the tail), then a jump to 1.5 s.
+        let first = reader.read_window(Duration::ZERO, Duration::from_millis(500));
+        assert_eq!(first.len(), 8_000);
+        let from = Duration::from_millis(1_500);
+        let to = Duration::from_millis(3_500);
+        let window = reader.read_window(from, to);
+        assert_eq!(window.len(), 2 * 16_000);
+        // Skip the restarted decoder's first AAC frame (64 ms): afterwards
+        // the window equals the whole decode at the same source time.
+        let skip = 1024usize;
+        let base = 24_000usize; // 1.5 s at 16 kHz
+        let mut best = (0isize, f32::INFINITY);
+        for lag in -600isize..=600 {
+            let mut sum = 0.0_f64;
+            let mut count = 0usize;
+            for (i, value) in window.iter().enumerate().skip(skip).take(4096) {
+                let at = base as isize + i as isize + lag;
+                if at < 0 || at as usize >= whole.samples.len() {
+                    continue;
+                }
+                sum += f64::from((*value - whole.samples[at as usize]).abs());
+                count += 1;
+            }
+            let error = (sum / count.max(1) as f64) as f32;
+            if error < best.1 {
+                best = (lag, error);
+            }
+        }
+        assert!(
+            best.0.abs() <= 1,
+            "ClipAudioReader window is shifted by {} samples (mean error {:.5})",
+            best.0,
+            best.1
+        );
+        assert!(best.1 < 0.01, "mean error {:.5}", best.1);
+    }
 }
 
 #[cfg(test)]

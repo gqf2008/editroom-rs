@@ -1,0 +1,12 @@
+REAL_ANALYSIS host Darwin 27.2.0 arm64 · Apple M4 · 10 cpus
+REAL_ANALYSIS whisper available=true flavor=Some(WhisperCpp) program=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/fake-whisper-cli") model=Some("/Volumes/DataExt/tmp/analysis-bench/fixtures-wave4/extract-model.bin") reason=None
+REAL_ANALYSIS tagger available=false provider=external-cmd-tagger reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS cache dir=/Volumes/DataExt/tmp/analysis-bench/cache/wave4-extract/settings-new-60m-timeout.json
+REAL_ANALYSIS warm-transcript file=long_60m.mp4 outcome=failed warm_ms=638.188 reason=Some("provider whisper-cli audio extraction timed out after 0.60 s and was stopped")
+REAL_ANALYSIS search index entries=1 degraded=true reason=Some("content tagging is disabled in the settings file (analysis.taggerEnabled = false); searching metadata, file names and transcripts only")
+REAL_ANALYSIS search query="snow" degraded=true hits=0 
+REAL_ANALYSIS search query="beach" degraded=true hits=0 
+REAL_ANALYSIS search query="city" degraded=true hits=0 
+REAL_ANALYSIS search query="people" degraded=true hits=0 
+REAL_ANALYSIS search query="red" degraded=true hits=0 
+REAL_ANALYSIS summary json=/Volumes/DataExt/tmp/analysis-bench/out/wave4-extract/new-60m-timeout.json

@@ -1,0 +1,1 @@
+{"ok": true, "label_set": "wave4.2", "labels": 87, "attribute_labels": ["dark", "bright", "colorful", "black and white", "red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "grey"], "threshold": 0.2, "attribute_threshold": 0.4}

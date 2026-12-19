@@ -1,0 +1,17 @@
+clip-tagger-server: model loaded: /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32/onnx/model_quantized.onnx labels=87 label_set=wave4.2 threshold=0.2 attribute_threshold=0.4
+clip-tagger-server: listening on http://127.0.0.1:58905/tag (POST JSON, GET = health)
+clip-tagger-server: POST /tag frames=1 tags=1 in 1929 ms
+clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: POST /tag frames=1 tags=1 in 1792 ms
+clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: POST /tag frames=1 tags=2 in 2088 ms
+clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: POST /tag frames=1 tags=1 in 2169 ms
+clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: POST /tag frames=6 tags=2 in 9689 ms
+clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: POST /tag frames=6 tags=1 in 9012 ms
+clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: POST /tag frames=0 tags=0 in 61 ms
+clip-tagger-server: http: "POST /tag HTTP/1.1" 200 -
+clip-tagger-server: http: "GET / HTTP/1.1" 200 -

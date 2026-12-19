@@ -1,0 +1,7 @@
+fmt rc=0
+public API snapshot is up to date
+api-snapshot rc=0
+no unlisted duplicates, 1 ledger row(s) valid (1 pair(s) above 0.8)
+dup-ledger rc=0
+spike tables: all rows match the logs
+check-spike-tables rc=0

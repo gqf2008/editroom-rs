@@ -299,9 +299,12 @@ impl VideoCursor {
 
     /// Drops decoders and the queue (epoch change or seek reposition).
     fn rebuild(&mut self) {
-        self.flush_queue();
+        // Drop the decoders first: a decoder's `shown` cache holds the
+        // newest decoded frame, so the queue can only return that frame's
+        // buffer to the pool once nothing else references it.
         self.current = None;
         self.upcoming = None;
+        self.flush_queue();
     }
 
     /// Processes one iteration: seeks, timeline swaps, presentation,
@@ -504,16 +507,27 @@ impl VideoCursor {
                                         // The seek landed on a keyframe before
                                         // the decode time; skip frames already
                                         // behind the frontier (bounded by the
-                                        // loop guard). The buffer returns to
-                                        // the pool for the next frame.
-                                        self.pool.put(frame.width, frame.height, frame.data);
+                                        // loop guard). The decoder's `shown`
+                                        // cache holds this very frame, so let
+                                        // it go first: the buffer then returns
+                                        // to the pool for the next frame
+                                        // instead of a fresh one being
+                                        // allocated for every skipped frame.
+                                        self.current
+                                            .as_mut()
+                                            .expect("decoder")
+                                            .decoder
+                                            .forget_shown();
+                                        if let Ok(frame) = Arc::try_unwrap(frame) {
+                                            self.pool.put(frame.width, frame.height, frame.data);
+                                        }
                                         continue;
                                     }
                                     self.pool_dims = (frame.width, frame.height);
                                     let bytes = frame.data.len();
                                     self.queue.push_back(QueueEntry {
                                         pts_us,
-                                        frame: Some(Arc::new(frame)),
+                                        frame: Some(frame),
                                         bytes,
                                     });
                                     self.queue_bytes += bytes;
@@ -552,10 +566,12 @@ impl VideoCursor {
         }
     }
 
-    /// Returns a frame's buffer to the pool when the UI has dropped it;
-    /// otherwise drops our handle entirely (the UI owns it now).
-    fn retire_buffer(&mut self, frame: &Arc<BgraFrame>) {
-        if let Ok(frame) = Arc::try_unwrap(Arc::clone(frame)) {
+    /// Returns a frame's buffer to the pool when nothing else holds the
+    /// frame; otherwise drops our handle entirely (the UI owns it now).
+    /// Takes the handle by value: `try_unwrap` only succeeds on the last
+    /// reference, so the handle itself must be the one unwrapped.
+    fn retire_buffer(&mut self, frame: Arc<BgraFrame>) {
+        if let Ok(frame) = Arc::try_unwrap(frame) {
             self.pool.put(frame.width, frame.height, frame.data);
         }
     }
@@ -566,7 +582,7 @@ impl VideoCursor {
         self.retired.push(Arc::clone(frame));
         while self.retired.len() > 3 {
             let old = self.retired.remove(0);
-            self.retire_buffer(&old);
+            self.retire_buffer(old);
         }
     }
 

@@ -68,6 +68,16 @@ your own and stays outside the repository.
    export EDITROOM_WHISPER_TIMEOUT_SECS=300                       # optional
    ```
 
+   For the `ctranslate2` flavour (`whisper-ctranslate2`) the model is a
+   CTranslate2 model **directory** (holding `model.bin`, `config.json`,
+   `tokenizer.json`, `vocabulary.txt`), passed to the CLI as
+   `--model_directory`; `available` and the cache key accept and hash the
+   directory for that flavour (a directory is still rejected for
+   whisper.cpp, which needs a model file). The openai-whisper CLI only
+   takes model names, so point `analysis.whisperModel` at the cached
+   `.pt` file for the identity check and pass the name in a
+   `analysis.whisperArgs` template.
+
    Or build `WhisperCli::new(WhisperCliConfig { program, model, flavor, args, language, timeout, word_timestamps })`
    in code. `EDITROOM_WHISPER_FLAVOR` (`whisper-cpp`, `ctranslate2`,
    `openai-whisper`) overrides flavour detection and `EDITROOM_WHISPER_ARGS`
@@ -115,13 +125,40 @@ whisper.cpp's CLI decodes only `wav`, `flac`, `mp3` and `ogg` itself
 recording, ...) the provider first decodes the audio through `editroom-media`
 (FFmpeg) into a 16 kHz mono 16-bit WAV inside the private per-call work
 directory and hands that WAV to the CLI, so timestamps still line up with the
-source audio. Extraction is capped at 4 hours (longer sources are rejected
-with an `invalid input` error and a stderr line); stale `work/` directories
-older than 24 hours are removed when a transcription starts. A file with no
-audio stream fails with a clear `invalid input: <path> has no audio stream to
-transcribe` error; a file FFmpeg cannot probe is passed to the CLI unchanged.
+source audio.
+
+The extraction is **streamed**: the source is decoded 60 s at a time
+(`editroom_media::decode_audio` per window) and appended to the WAV as it
+goes; the RIFF/data sizes are patched when the last window is written. Peak
+memory is one window (about 3.8 MB of f32 samples for 60 s mono, 7.7 MB
+stereo, plus the WAV write buffer) no matter how long the recording is — a
+60-minute 32 kbps source extracts in ~33 MiB peak RSS and ~1.4–1.7 s (loaded
+machine), where decoding it whole took ~355 MiB (measured; see
+`docs/evidence/p2/wave4-analysis/extract-bench.txt`). A seek to a window
+start lands on the codec frame that covers it (AAC: 1024 samples = 64 ms at
+16 kHz); the frame's pre-roll before the window start is trimmed (the
+decoder's first frame is used only from the boundary on) so a windowed
+extraction has the same samples and length as one whole decode (within one
+sample at each boundary, the restarted decoder's first frame excepted); a
+window whose audio starts late is filled with silence so timestamps stay
+aligned. Extraction is still capped at 4 hours (longer sources are rejected
+with an `invalid input` error and a stderr line; the work-dir WAV is at most
+460 MB); stale `work/` directories older than 24 hours are removed when a
+transcription starts. A file with no audio stream fails with a clear
+`invalid input: <path> has no audio stream to transcribe` error; a file
+FFmpeg cannot probe is passed to the CLI unchanged.
 The ctranslate2 and openai-whisper flavours decode video themselves and
 receive the original path.
+
+**Wall-clock timeout.** `analysis.whisperTimeoutSecs` (default 300 s) is the
+budget for the whole `transcribe` call: the extraction checks it before every
+window and fails with `AnalysisError::Timeout` (provider
+`"whisper-cli audio extraction"`, error text
+`provider whisper-cli audio extraction timed out after N s and was stopped`)
+without starting the CLI, and the CLI then gets whatever remains of the
+budget (`provider whisper-cli timed out ...`). A transcription therefore never
+runs longer than the configured limit. Values that are not a finite positive
+number of seconds up to 30 days fall back to the default instead of panicking.
 
 ### Output parsing and fallbacks
 
@@ -143,7 +180,12 @@ asset's path, size and modification time (seconds + nanoseconds), the
 provider name and version (`WhisperCli`'s version hashes flavour, program
 identity, model identity, argument template and word-timestamp setting) and
 the request options (language, word timestamps). A changed file, model,
-template or language is a cache miss, so stale results are never served.
+template or language is a cache miss, so stale results are never served. For
+the ctranslate2 flavour the model identity is the directory's (up to two
+levels of entries, sorted, capped at 64): replacing or adding a file inside
+the model directory changes the key. The streaming extraction keeps the
+provider version (`whisper-cli/v3/...`) because the transcript shape and the
+timeline did not change; cached transcripts stay valid.
 Entries are written atomically (temp file + rename); a corrupt entry is
 logged on stderr and treated as a miss. The cache directory defaults to
 `$EDITROOM_ANALYSIS_CACHE`, else `$XDG_CACHE_HOME/editroom-analysis`, else
@@ -161,7 +203,8 @@ created with mode `0700` on Unix and removed after the call.
 | CLI found, no model configured | `available: false`, reason names `EDITROOM_WHISPER_MODEL` | `Outcome::Unavailable { provider, reason }` |
 | Model path does not exist | `available: false`, reason includes the path | `Outcome::Unavailable { provider, reason }` |
 | CLI exits non-zero | `available: true` | `Outcome::Failed { provider, error }` (last 2 KB of stderr) |
-| CLI exceeds timeout | `available: true` | `Outcome::Failed` (the child runs in its own process group and is killed with `kill -KILL -<pid>`, so shell wrappers cannot leave grandchildren behind; `AnalysisError::Timeout` from `provider.transcribe`) |
+| Extraction exceeds the timeout / a 4 h source | `available: true` | `Outcome::Failed` (`invalid input: ... is ... s long; whisper.cpp audio extraction is limited to 240 minutes`, or `provider whisper-cli audio extraction timed out after N s and was stopped`) |
+| CLI exceeds timeout | `available: true` | `Outcome::Failed` (`provider whisper-cli timed out after N s and was stopped`; the child runs in its own process group and is killed with `kill -KILL -<pid>`, so shell wrappers cannot leave grandchildren behind; `AnalysisError::Timeout` from `provider.transcribe`) |
 | CLI writes no usable output | `available: true` | `Outcome::Failed` naming the files looked for |
 | Cache hit | — | `Outcome::Ready` without starting the CLI |
 
@@ -219,9 +262,29 @@ or a bare array. Each item may use `name`/`label`, `confidence`/`score`/
 small ONNX/CLIP wrapper script; the wrapper and its model are the user's.
 
 The repository ships one such wrapper, `scripts/analysis-clip-tagger.py`: a
-CLIP ViT-B/32 zero-shot tagger over a fixed label set (scenes, objects,
-people, dominant colours), configured through the settings file. The model
-weights (Xenova `clip-vit-base-patch32` ONNX) and the Python runtime
+CLIP ViT-B/32 zero-shot tagger over an 87-label set (places, people and
+events, animals, vehicles, objects, text/logo, colour and light). Label names
+follow the alias table above (the original Vision vocabulary's keys) plus
+video-search staples, so everyday queries still match through aliases. Scoring
+is a two-group softmax over the CLIP logits — content labels compete with
+content labels and colour/light labels with colour/light — so a strong content
+tag cannot squeeze `blue` or `dark` out of the list; a tag is kept when its
+best frame reaches `--threshold` (content, default 0.20) or
+`--attribute-threshold` (colour/light, default 0.40). Images are scored one
+per ONNX call: the quantized graph quantizes activations over the whole batch
+tensor, so batched scores drifted slightly with batch composition. Thresholds
+and accuracy come from a 30-image labelled set (20 macOS Desktop Pictures
+thumbnails + 10 synthetic images; ground truth committed under
+`docs/evidence/p2/wave4-analysis/clip-labels/`, images never committed):
+micro F1 0.68, macro F1 0.49, 1.57 tags per image, top-1 accuracy 0.80 at
+the defaults; the full threshold sweep and per-label table are in
+`docs/evidence/p2/wave4-analysis/clip-eval.txt`
+(`scripts/analysis-clip-eval.py` reproduces it; `--dump-scores` prints every
+label's score per frame). `scripts/analysis-clip-tagger-server.py` serves the
+same model and label set over loopback HTTP for `analysis.taggerUrl`
+(`POST {"path","duration","times","frames"}` → `{"tags":[...]}`, model loaded
+once; `scripts/analysis-tagger-url-check.sh` runs the contract end to end).
+The model weights (Xenova `clip-vit-base-patch32` ONNX) and the Python runtime
 (`onnxruntime`, `tokenizers`, `numpy`, `Pillow`) stay outside the repository:
 
 ```json
@@ -288,6 +351,30 @@ to fit the original's 768 px box. The result carries `jpeg`, `times`,
 
 ## Verification harnesses
 
+- `scripts/analysis-bench-fixtures.sh` generates the Wave 4 speech fixtures
+  outside the repo: clean English/Chinese `say` clips with reference text,
+  a long English clip, an English/Chinese code-switched clip, the clean clips
+  mixed with pink noise 10 dB under the speech level, and 30/60-minute
+  160x90 videos with looped speech as 32 kbps mono AAC.
+- `scripts/analysis-extract-bench.sh` measures the long-source extraction
+  (peak RSS and wall time of `real_models` with a fake whisper CLI that
+  records the WAV it is handed) for 30 and 60 minutes, the wall-clock timeout
+  stopping a 60-minute extraction, and — when the pre-streaming Wave 3 binary
+  is still on the external disk — the same run for the "before" numbers, plus
+  the `ffmpeg` CLI decode time as a reference.
+- `scripts/analysis-model-bench.sh` runs whisper.cpp models (base.en, small,
+  large-v3-turbo q5_0 and f16) and the `ctranslate2` flavour
+  (`whisper-ctranslate2`) over the clips through the provider path, three
+  runs each: cold wall time, RTF, WER/CER, peak RSS, plus one direct
+  `whisper-cli` run per model/clip for whisper's internal timings and CLI-only
+  RSS. TSV and summary table in `docs/evidence/p2/wave4-analysis/`.
+- `scripts/analysis-tagger-url-check.sh` starts the CLIP loopback server on
+  an ephemeral port and runs `real_models` through `analysis.taggerUrl`
+  against it (tags, cache, search), then with the server stopped for the
+  degraded outcome.
+- `scripts/analysis-clip-eval.py` scores the labelled image set and sweeps
+  the softmax / cosine / grouped thresholds; `scripts/analysis-clip-tagger-server.py`
+  is the loopback HTTP tagger itself.
 - `scripts/analysis-format-matrix.sh` (logs the tested commit's
   `git rev-parse HEAD`) runs `tests/format_matrix.rs`: creates
   MXF (MPEG-2 video and DNxHD), MKV (H.264 and HEVC), WebM (VP9/Opus), AVI

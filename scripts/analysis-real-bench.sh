@@ -33,9 +33,11 @@
 # Run it when the machine is otherwise idle (no concurrent cargo builds).
 set -uo pipefail
 
-. "$(cd "$(dirname "$0")" && pwd)/lib/target-dir.sh"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo"
+cd "$repo" || exit 1
+# Sourced after the cd: target-dir.sh picks the target directory
+# from the repository it is run in (scripts/lib/target-dir.sh).
+. "$repo/scripts/lib/target-dir.sh"
 
 WORK_DIR=/Volumes/DataExt/tmp/analysis-bench
 EVIDENCE_DIR="$repo/docs/evidence/p2/wave3-analysis"

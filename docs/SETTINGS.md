@@ -33,15 +33,15 @@
 | `mcp.port` | u64 | 47920 | 数字 | MCP 服务器监听端口（原版 `MCPServer.port`） |
 | `analysis.whisperEnabled` | bool | true | 开关「使用本地转写」 | 关闭后转写不可用并标原因 |
 | `analysis.whisperBin` | string | `""` | 文本 | whisper 兼容程序路径；空=在 PATH 探测 |
-| `analysis.whisperModel` | string | `""` | 文本 | 模型路径；空=程序默认；模型不入库 |
+| `analysis.whisperModel` | string | `""` | 文本 | 模型路径；`whisperFlavor=ctranslate2` 时填 CTranslate2 模型目录（含 `model.bin`，经 `--model_directory` 传入，目录内容参与缓存键）；空=程序默认；模型不入库 |
 | `analysis.whisperArgs` | string | `""` | 文本 | 额外参数（按空白切分，追加在 flavor 预设之后）；含 `{input}`/`{model}`/`{language}`/`{output_dir}`/`{output_base}` 占位符时作为完整模板替换预设（兼容旧 `EDITROOM_WHISPER_ARGS`） |
 | `analysis.taggerCmd` | string | `""` | 文本 | 本地标签器程序；空=未配置 |
-| `analysis.taggerArgs` | string | `""` | 文本 | 标签器额外参数（追加在默认模板之后）；含 `{input}`/`{duration}`/`{times}`/`{frames}` 占位符时作为完整模板替换默认模板 |
+| `analysis.taggerArgs` | string | `""` | 文本 | 标签器额外参数（追加在默认模板之后）；含 `{input}`/`{duration}`/`{times}`/`{frames}` 占位符时作为完整模板替换默认模板。CLIP wrapper 支持 `--threshold`（内容，默认 0.20）与 `--attribute-threshold`（颜色/光线，默认 0.40）；`analysis.taggerUrl` 可指向 `scripts/analysis-clip-tagger-server.py`（仅回环） |
 | `analysis.taggerUrl` | string | `""` | 文本 | 本地标签器 HTTP 端点（仅 loopback） |
 | `analysis.taggerEnabled` | bool | true | 开关「使用本地标签器」 | 关闭后内容搜索降级为名称/转写并标原因 |
-| `analysis.whisperFlavor` | string | `""` | 文本 | CLI 家族覆盖：`whisper-cpp`/`ctranslate2`/`openai`；空=按 `--help` 判定 |
+| `analysis.whisperFlavor` | string | `""` | 文本 | CLI 家族覆盖：`whisper-cpp`/`ctranslate2`/`openai`；空=按 `--help` 判定。`ctranslate2` 预设传 `--model_directory {model}`（whisper-ctranslate2 0.5.9 的 `--model` 只收模型名）；`openai` 预设传 `--model {model}`（只收名称，需在 `analysis.whisperArgs` 写完整模板） |
 | `analysis.whisperLanguage` | string | `""` | 文本 | 默认语言码；空=自动检测（`-l auto`）；改语言会换缓存键 |
-| `analysis.whisperTimeoutSecs` | f64 | 300 | 数字 | whisper 单次调用超时（秒） |
+| `analysis.whisperTimeoutSecs` | f64 | 300 | 数字 | whisper 单次转写墙钟预算（秒）：含视频/容器抽音频（每 60 s 窗口前检查，超限报 "audio extraction timed out"）与 CLI 运行（拿剩余预算）；非有限正数或 >30 天回退默认 300 |
 | `analysis.cacheDir` | string | `""` | 文本 | 转写/标签缓存目录；空=平台缓存目录 |
 | `app.theme` | string | `system` | 文本（可编辑） | `system` / `light` / `dark` / `grey` / `amber`（主题切换未实现，本构建仅一套调色板；值可读可写） |
 | `app.audioScrubbing` | bool | false | 开关（工具栏 Audio + Settings） | 拖动播放头时出声（`editroom-audio::scrub` 80 ms 片段经默认输出设备；无设备时静默降级并记录） |

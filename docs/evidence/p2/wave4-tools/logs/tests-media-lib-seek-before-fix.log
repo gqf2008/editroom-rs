@@ -1,0 +1,36 @@
+build.sh: lock acquired 23:34:20 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-media --lib -j 2 pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+warning: method `forget_shown` is never used
+   --> crates/editroom-media/src/video.rs:302:19
+    |
+100 | impl VideoDecoder {
+    | ----------------- method in this implementation
+...
+302 |     pub(crate) fn forget_shown(&mut self) {
+    |                   ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `editroom-media` (lib test) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 1.66s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/7ce5b542cc9d680f/out/editroom_media-7ce5b542cc9d680f)
+
+running 1 test
+test pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames ... FAILED
+
+failures:
+
+---- pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames stdout ----
+
+thread 'pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames' (131401725) panicked at crates/editroom-media/src/pool.rs:341:9:
+109 allocations >= 1 MiB while seeking across a 105-frame GOP
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 2.20s
+
+error: test failed, to rerun pass `-p editroom-media --lib`
+build.sh: rc=101 23:34:25 cmd=test -p editroom-media --lib -j 2 pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames

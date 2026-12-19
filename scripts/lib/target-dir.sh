@@ -6,6 +6,14 @@
 # the shared `.../_direct` fallback. Re-derive the per-repository directory
 # with the same rule (<repo>-<sha1 of the repo root, first 8 hex digits>).
 # An explicitly chosen CARGO_TARGET_DIR is left alone.
+#
+# Convention (issue 14): source this only AFTER the script has cd'd to its
+# own repository root (`repo="$(cd "$(dirname "$0")/.." && pwd)"; cd "$repo"`).
+# The directory is derived from `git rev-parse --show-toplevel` of the
+# *current* directory, so a script sourced before its own cd would pick the
+# target of whatever checkout the caller happened to be in (or none at all
+# outside a repository, leaving the shared fallback directory). The scripts
+# run the same from the repository root either way.
 
 _target_dir_script_set() {
   local root

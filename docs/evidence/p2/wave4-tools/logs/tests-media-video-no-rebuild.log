@@ -1,0 +1,26 @@
+build.sh: lock acquired 23:12:10 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8 cmd=test -p editroom-media --lib video::tests::a_mid_stream_colour_change_rebuilds_the_scaler
+   Compiling editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/tools4/crates/editroom-media)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.83s
+     Running unittests src/lib.rs (/Volumes/DataExt/tmp/cargo-targets/tools4-8097dde8/debug/build/editroom-media/7ce5b542cc9d680f/out/editroom_media-7ce5b542cc9d680f)
+
+running 1 test
+test video::tests::a_mid_stream_colour_change_rebuilds_the_scaler ... FAILED
+
+failures:
+
+---- video::tests::a_mid_stream_colour_change_rebuilds_the_scaler stdout ----
+
+thread 'video::tests::a_mid_stream_colour_change_rebuilds_the_scaler' (130846722) panicked at crates/editroom-media/src/video.rs:893:9:
+assertion `left == right` failed: rebuilt for the second segment's matrix
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    video::tests::a_mid_stream_colour_change_rebuilds_the_scaler
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p editroom-media --lib`
+build.sh: rc=101 23:12:11 cmd=test -p editroom-media --lib video::tests::a_mid_stream_colour_change_rebuilds_the_scaler
