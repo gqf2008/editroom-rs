@@ -700,6 +700,7 @@ pub const DUCK_RELEASE_SECS: f64
 pub const FLOOR_DB: f64
 pub const LIMITER_AHEAD: usize
 pub const LOUDNESS_RATE: u32
+pub const MAX_PCM_READ_FRAMES: usize
 pub const SAMPLE_RATE: u32
 pub const SCRUB_FADE_IN_FRAMES: u32
 pub const SCRUB_FADE_OUT_FRAMES: u32
@@ -1138,11 +1139,14 @@ pub enum Container
 pub enum ExportError
 pub enum Shape
 pub enum Strategy
+pub fn aac_bitrate_kbps(quality: ExportQuality) -> u32
 pub fn audio_render_plan(
 pub fn encoders(ffmpeg: &Path) -> Result<BTreeMap<String, ()>>
 pub fn export(
 pub fn exporter_capability() -> String
 pub fn ffprobe(file: &Path, ffmpeg: &Path) -> Result<MediaSummary>
+pub fn hevc_sample_entry_tag(container: Container) -> Option<&'static str>
+pub fn keyframe_interval(fps: f64) -> u64
 pub fn locate_ffmpeg() -> Option<PathBuf>
 pub fn paths_same(a: &Path, b: &Path) -> bool
 pub fn plan_with(project: &Project, ffmpeg: &Path, options: &ExportOptions) -> Result<ExportPlan>
@@ -1151,6 +1155,8 @@ pub fn render_audio_to(
 pub fn render_audio_wav(
 pub fn render_audio(
 pub fn render_frames(plan: &AudioRenderPlan) -> usize
+pub fn videotoolbox_quality(codec: ExportCodec, quality: ExportQuality) -> u32
+pub fn vp9_crf(quality: ExportQuality) -> u32
 pub fn write_wav_f32(
 pub struct AudioClipPlan
 pub struct AudioRenderPlan
