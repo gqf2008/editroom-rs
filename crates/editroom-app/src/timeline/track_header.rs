@@ -18,9 +18,9 @@ fn rgb(hex: u32) -> gpui::Hsla {
 fn corner() -> impl IntoElement {
     div()
         .h(px(theme::RULER_HEIGHT))
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .border_b_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
 }
 
 /// A "+ Video" / "+ Audio" drop zone: 26pt, faint label, hairline under.
@@ -32,9 +32,9 @@ fn add_zone(label: &'static str) -> impl IntoElement {
         .gap(px(6.0))
         .pl(px(14.0))
         .border_b_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
         .text_size(px(10.5))
-        .text_color(rgb(theme::DARK.text_faint))
+        .text_color(rgb(theme::p().text_faint))
         .child("+")
         .child(label)
 }
@@ -50,9 +50,9 @@ fn track_header(track: &TrackView) -> impl IntoElement {
         .gap(px(3.0))
         .pl(px(14.0))
         .pr(px(6.0))
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .border_b_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
         .child(
             div()
                 .w(px(24.0))
@@ -60,9 +60,9 @@ fn track_header(track: &TrackView) -> impl IntoElement {
                 .font_family(theme::MONO)
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(if off {
-                    rgb(theme::DARK.text_faint)
+                    rgb(theme::p().text_faint)
                 } else {
-                    rgb(theme::DARK.text)
+                    rgb(theme::p().text)
                 })
                 .child(SharedString::from(track.label.clone())),
         );
@@ -70,7 +70,7 @@ fn track_header(track: &TrackView) -> impl IntoElement {
         row = row.child(crate::icons::icon(
             Icon::ArrowDown,
             9.0,
-            rgb(theme::DARK.accent),
+            rgb(theme::p().accent),
         ));
     }
     if is_audio {
@@ -108,9 +108,9 @@ fn track_header(track: &TrackView) -> impl IntoElement {
 fn divider_band() -> impl IntoElement {
     div()
         .h(px(theme::TRACK_DIVIDER + 1.0))
-        .bg(rgb(theme::DARK.lane))
+        .bg(rgb(theme::p().lane))
         .border_b_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
 }
 
 /// The whole column, stacked in the same order the lanes canvas draws its
@@ -120,9 +120,9 @@ pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div {
         .w(px(theme::TRACK_HEADER_WIDTH))
         .flex_none()
         .h_full()
-        .bg(rgb(theme::DARK.bg))
+        .bg(rgb(theme::p().bg))
         .border_r_1()
-        .border_color(theme::ink(theme::DARK.stroke_alpha))
+        .border_color(theme::ink(theme::p().stroke_alpha))
         .flex()
         .flex_col()
         .overflow_hidden()

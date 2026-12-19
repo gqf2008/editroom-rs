@@ -221,7 +221,7 @@ fn slider_ratio(action: SliderAction, detail: &InspectorDetail) -> f64 {
                 ((t.size - TEXT_SIZE_SLIDER.0) / (TEXT_SIZE_SLIDER.1 - TEXT_SIZE_SLIDER.0))
                     .clamp(0.0, 1.0)
             })
-            .unwrap_or(0.17),
+            .unwrap_or(TEXT_SIZE_DEFAULT_RATIO),
         SliderAction::TextX => detail
             .text
             .as_ref()
@@ -305,10 +305,17 @@ fn slider_value_text(action: SliderAction, ratio: f64, detail: &InspectorDetail)
     }
 }
 
-/// The title size slider's range in points (the original Inspector's
-/// `textSection` Size row: 12…600); the shared constant keeps the slider
-/// position, the action value and the value text in sync.
-pub const TEXT_SIZE_SLIDER: (f64, f64) = (12.0, 600.0);
+/// The title size slider's range in points: the editor's own
+/// `TEXT_SIZE_RANGE` (1…4096), so every size the editor accepts is reachable
+/// on the slider and the action, ratio and value text can never disagree
+/// with `Editor::set_text_style`'s bounds. (The original inspector's row runs
+/// 12…600, but its model accepts any size a project holds.)
+pub const TEXT_SIZE_SLIDER: (f64, f64) = editroom_editor::document::TEXT_SIZE_RANGE;
+
+/// The default title size's position on the size slider (the default text
+/// style is 110 pt; see `editroom_project::TextStyle`).
+pub const TEXT_SIZE_DEFAULT_RATIO: f64 =
+    (110.0 - TEXT_SIZE_SLIDER.0) / (TEXT_SIZE_SLIDER.1 - TEXT_SIZE_SLIDER.0);
 
 /// `#RRGGBB` for a text colour (alpha shown separately when not opaque).
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String {
@@ -355,7 +362,7 @@ pub fn inspector_panel(
         .w(px(theme::INSPECTOR_WIDTH))
         .flex_shrink_0()
         .h_full()
-        .bg(rgb(theme::DARK.panel))
+        .bg(rgb(theme::p().panel))
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -367,7 +374,7 @@ pub fn inspector_panel(
                 .px(px(16.0))
                 .pt(px(8.0))
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child("Nothing selected"),
         );
     } else if let Some(detail) = &state.detail {
@@ -597,7 +604,7 @@ fn interactive_body(
             d.grade
                 .look
                 .clone()
-                .filter(|l| l.to_ascii_lowercase().ends_with(".cube"))
+                .filter(|l| crate::actions::look_is_lut(l))
                 .unwrap_or_default()
         };
         let lut_shown = if lut_focused {
@@ -619,17 +626,17 @@ fn interactive_body(
                         .h(px(24.0))
                         .px(px(8.0))
                         .rounded(px(6.0))
-                        .bg(rgb(theme::DARK.field))
+                        .bg(rgb(theme::p().field))
                         .border_1()
                         .border_color(if lut_focused {
-                            rgb(theme::DARK.accent)
+                            rgb(theme::p().accent)
                         } else {
-                            theme::ink(theme::DARK.stroke_alpha)
+                            theme::ink(theme::p().stroke_alpha)
                         })
                         .flex()
                         .items_center()
                         .text_size(px(10.5))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .truncate()
                         .child(SharedString::from(lut_shown))
                         .on_click(action_listener(cx, UiAction::Focus(TextFocus::LutPath))),
@@ -667,7 +674,7 @@ fn interactive_body(
                 div()
                     .text_size(px(9.5))
                     .text_color(rgb(if lut.ok {
-                        theme::DARK.text_dim
+                        theme::p().text_dim
                     } else {
                         theme::ALERT
                     }))
@@ -961,7 +968,7 @@ fn interactive_body(
                             .rounded(px(3.0))
                             .bg(rgb(color_swatch))
                             .border_1()
-                            .border_color(theme::ink(theme::DARK.stroke_alpha)),
+                            .border_color(theme::ink(theme::p().stroke_alpha)),
                     )
                     .child(text_field_box(
                         "text-color-field",
@@ -1178,7 +1185,7 @@ fn interactive_body(
             div()
                 .pt(px(4.0))
                 .text_size(px(9.5))
-                .text_color(rgb(theme::DARK.text_faint))
+                .text_color(rgb(theme::p().text_faint))
                 .child(SharedString::from(note.clone())),
         );
     }
@@ -1249,17 +1256,17 @@ fn text_field_box(
         .h(px(22.0))
         .px(px(7.0))
         .rounded(px(6.0))
-        .bg(rgb(theme::DARK.field))
+        .bg(rgb(theme::p().field))
         .border_1()
         .border_color(if focused {
-            rgb(theme::DARK.accent)
+            rgb(theme::p().accent)
         } else {
-            theme::ink(theme::DARK.stroke_alpha)
+            theme::ink(theme::p().stroke_alpha)
         })
         .flex()
         .items_center()
         .text_size(px(10.5))
-        .text_color(rgb(theme::DARK.text))
+        .text_color(rgb(theme::p().text))
         .truncate()
         .child(SharedString::from(shown))
         .on_click(action_listener(cx, UiAction::Focus(focus)))
@@ -1268,7 +1275,7 @@ fn text_field_box(
 fn read_only_line(text: &str) -> gpui::Div {
     div()
         .text_size(px(10.5))
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child(SharedString::from(text.to_string()))
 }
 
@@ -1284,16 +1291,16 @@ fn small_button(
         .px(px(9.0))
         .rounded(px(6.0))
         .bg(if active {
-            rgb(theme::DARK.text)
+            rgb(theme::p().text)
         } else {
-            rgb(theme::DARK.field)
+            rgb(theme::p().field)
         })
         .text_size(px(10.5))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(if active {
-            rgb(theme::DARK.on_text)
+            rgb(theme::p().on_text)
         } else {
-            rgb(theme::DARK.text)
+            rgb(theme::p().text)
         })
         .flex()
         .items_center()
@@ -1310,9 +1317,9 @@ fn section(title: &'static str, _expanded: bool) -> impl IntoElement {
         .child(crate::icons::icon(
             Icon::ChevronDown,
             9.0,
-            rgb(theme::DARK.text_faint),
+            rgb(theme::p().text_faint),
         ))
-        .child(widgets::section_label(title, rgb(theme::DARK.text_dim)))
+        .child(widgets::section_label(title, rgb(theme::p().text_dim)))
 }
 
 fn level_slider_row(
@@ -1380,7 +1387,7 @@ fn slider_row_with(
             div()
                 .w(px(54.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .truncate()
                 .child(label),
         )
@@ -1473,12 +1480,12 @@ fn fade_slider_row(
         .flex()
         .items_center()
         .gap(px(8.0))
-        .child(crate::icons::icon(icon, 13.0, rgb(theme::DARK.text_dim)))
+        .child(crate::icons::icon(icon, 13.0, rgb(theme::p().text_dim)))
         .child(
             div()
                 .w(px(46.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child(label),
         )
         .child(track)
@@ -1526,7 +1533,7 @@ fn cycle_row(
         div()
             .w(px(54.0))
             .text_size(px(11.0))
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .child(label),
     );
     if let Some(prev) = prev {
@@ -1538,12 +1545,12 @@ fn cycle_row(
             .flex_1()
             .h(px(24.0))
             .rounded(px(6.0))
-            .bg(rgb(theme::DARK.field))
+            .bg(rgb(theme::p().field))
             .flex()
             .items_center()
             .justify_center()
             .text_size(px(10.5))
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .truncate()
             .child(SharedString::from(value.to_string())),
     );
@@ -1626,7 +1633,7 @@ fn eq_row(d: &InspectorDetail, cx: &mut Context<Workspace>) -> gpui::Div {
             div()
                 .w(px(54.0))
                 .text_size(px(11.0))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child("EQ"),
         )
         .child(
@@ -1663,14 +1670,14 @@ fn header(state: &InspectorState, empty: bool) -> gpui::Div {
                 .child(crate::icons::icon(
                     header_glyph(state, empty),
                     15.0,
-                    rgb(theme::DARK.text_dim),
+                    rgb(theme::p().text_dim),
                 )),
         )
         .child(
             div()
                 .text_size(px(13.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .truncate()
                 .child(SharedString::from(name.to_string())),
         )
@@ -1731,7 +1738,7 @@ fn wheel(label: &'static str, knob: (f32, f32)) -> impl IntoElement {
         .child(
             div()
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text_dim))
+                .text_color(rgb(theme::p().text_dim))
                 .child(label),
         )
 }
@@ -1793,7 +1800,7 @@ fn grade_wheels_interactive(
                 .child(
                     div()
                         .text_size(px(11.0))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(label),
                 ),
         );
@@ -1932,9 +1939,17 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         match slider_action_value(SliderAction::TextSize, 0.0) {
-            InspectorAction::SetTextSize(size) => assert!((size - 12.0).abs() < 1e-9),
+            InspectorAction::SetTextSize(size) => {
+                assert!((size - editroom_editor::document::TEXT_SIZE_RANGE.0).abs() < 1e-9)
+            }
             other => panic!("unexpected {other:?}"),
         }
+        // The slider spans the editor's whole TEXT_SIZE_RANGE (1..4096), so
+        // the ends match the bounds `Editor::set_text_style` enforces.
+        assert_eq!(TEXT_SIZE_SLIDER, editroom_editor::document::TEXT_SIZE_RANGE);
+        assert!(
+            (TEXT_SIZE_SLIDER.0 - 1.0).abs() < 1e-9 && (TEXT_SIZE_SLIDER.1 - 4096.0).abs() < 1e-9
+        );
         assert_eq!(
             slider_value_text(SliderAction::TransformRotation, 0.5, &d),
             "+0°"
@@ -1942,7 +1957,7 @@ mod tests {
         assert_eq!(slider_value_text(SliderAction::Opacity, 1.0, &d), "100%");
         // The new sliders invert exactly: the value from the action fed
         // back into the detail recovers the same ratio (including the title
-        // size range 12..600 shared by the action, ratio and value text).
+        // size range shared by the action, ratio and value text).
         let mut edited = detail();
         edited.text = Some(crate::view_model::TextDetail {
             string: String::new(),

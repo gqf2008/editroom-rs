@@ -1,0 +1,11 @@
+=== onscreen-capture 2026-12-20T00:05:34+0800 session=unlocked shots=core
+HEAD 5ce8fb4 uncommitted=81 host=Mac16,12 27.2.1 display=2560x1664   system_look=light
+app /Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+SHOT OK 01_editor_paused: window 69539 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-08/01_editor_paused.png 2940x1846px 560838 bytes sha256=3b0b64f2452942e2fc93bcf7db9939c7f0fb3a5b36a929550d94f5ef48ac6176 stable=yes (captures=2)
+SHOT OK 02_playing: window 69548 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-08/02_playing.png 2940x1846px 571023 bytes sha256=db97a351d41d7c6baf6c686013cc76bfe66227ba3d7f86ca2516a3b3b183eecd
+SHOT OK 02b_playing_later: window 69548 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-08/02b_playing_later.png 2940x1846px 571747 bytes sha256=4c87e182681b6fa9c319dec86cccbfa37cb1cbb9c403f565d4ce4b7afbeda5e2
+02 script exit: editroom-app: script [02] ok: "mark"
+SHOT OK 03_export_panel: window 69557 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-08/03_export_panel.png 2940x1846px 596483 bytes sha256=54512d182941b6e8a13a89e5b5812ff05b22ab8e02c932b6e1346783c25b763b stable=yes (captures=2)
+SHOT OK 04_magic_panel: window 69566 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-08/04_magic_panel.png 2940x1846px 637060 bytes sha256=93d4719b40af027db27384c34fd3c00935542728a0540f4971256f69ac70882e stable=yes (captures=2)
+SHOT OK 05_graded: window 69575 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-08/05_graded.png 2940x1846px 594192 bytes sha256=a97ab51f53fb76665ceac7f82166d930d36482f7d8ff8473d9f11188d27e8e47 stable=yes (captures=2)
+ONSCREEN-CAPTURE OK: 6 shots in /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui4/docs/evidence/p2/wave4-ui/onscreen-reruns/run-08

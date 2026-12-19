@@ -1,0 +1,6 @@
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/ui4-31d0a49d/debug/build/editroom-app/6f4c1d076c65f0ce/out/editroom_app-6f4c1d076c65f0ce
+flake-hunt: runs=100 tests=95 started=2026-12-20 00:17:48 +0800 host=Darwin 27.2.0 arm64 extra-args=[]
+flake-hunt: failing runs' output kept in /Volumes/DataExt/tmp/wave4-ui-logs/flake-logs-final
+flake-hunt: finished=2026-12-20 00:25:23 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)

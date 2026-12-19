@@ -25,10 +25,14 @@
 //! magic-apply                     Confirm Apply the planned Magic steps
 //! magic-check <provider>          check one Magic provider (config/connectivity)
 //! seek <seconds>                  move the playhead
+//! hover <seconds>                 skim the timeline there (preview, no playhead move)
+//! mark <label>                    print a checkpoint line (script MARK <label>)
 //! scrub <seconds>                 playhead drag with audio scrubbing (when on)
 //! search <query>                  type a Media search query (SearchIndex)
-//! export-set <field> <value>      export sheet option
-//!                                 (container/shape/height/quality/loudness/range/audio)
+//! export-set <field> <value>      export sheet option (container/shape/height/
+//!                                 quality/loudness/range/audio/reframex/reframey/
+//!                                 reframe "X,Y")
+//! reframe-drag <dx> <dy>          drag the export crop window by pixels
 //! export <path> [--overwrite]     composed export with the sheet options
 //!                                 (existing targets are refused unless --overwrite)
 //! save <path>                     Editor::save (worker thread)
@@ -48,6 +52,7 @@
 //! wait <ms>                       sleep (frames still drawn)
 //! panel <settings|magic|search|mcp|none>  open a side panel
 //! inspector-scroll <px>           scroll the inspector (for section screenshots)
+//! settings-scroll <px>            scroll the Settings panel's key list
 //! shot <name>                     capture <capture-dir>/<name>.png
 //! compare-shot <name> <min>       current frame vs <name>.png mean abs diff
 //! assert <dotted.path=value>      assert the session JSON snapshot
@@ -82,9 +87,12 @@ pub enum ScriptStep {
     MagicApply,
     MagicCheck(String),
     Seek(f64),
+    Hover(f64),
+    Mark(String),
     Scrub(f64),
     Search(String),
     ExportSet { field: String, value: String },
+    ReframeDrag(f32, f32),
     Export { path: PathBuf, overwrite: bool },
     Save(PathBuf),
     Open(PathBuf),
@@ -103,6 +111,7 @@ pub enum ScriptStep {
     Wait(u64),
     Panel(String),
     InspectorScroll(f64),
+    SettingsScroll(f32),
     Shot(String),
     CompareShot { name: String, min: f64 },
     Assert { path: String, expected: String },
@@ -316,6 +325,18 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 need(2)?;
                 ScriptStep::Seek(parse_num(&tokens[1], "seconds", line_no)?)
             }
+            "hover" => {
+                need(2)?;
+                ScriptStep::Hover(parse_num(&tokens[1], "seconds", line_no)?)
+            }
+            "mark" => {
+                need(2)?;
+                let text = rest_raw.trim().trim_matches('"').to_string();
+                if text.is_empty() {
+                    return Err(format!("line {line_no}: mark needs a label"));
+                }
+                ScriptStep::Mark(text)
+            }
             "scrub" => {
                 need(2)?;
                 ScriptStep::Scrub(parse_num(&tokens[1], "seconds", line_no)?)
@@ -326,6 +347,13 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                     field: tokens[1].clone(),
                     value: tokens[2].clone(),
                 }
+            }
+            "reframe-drag" => {
+                need(3)?;
+                ScriptStep::ReframeDrag(
+                    parse_num::<f64>(&tokens[1], "dx", line_no)? as f32,
+                    parse_num::<f64>(&tokens[2], "dy", line_no)? as f32,
+                )
             }
             "export" => {
                 need(2)?;
@@ -432,6 +460,10 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
             "inspector-scroll" => {
                 need(2)?;
                 ScriptStep::InspectorScroll(parse_num(&tokens[1], "px", line_no)?)
+            }
+            "settings-scroll" => {
+                need(2)?;
+                ScriptStep::SettingsScroll(parse_num::<f64>(&tokens[1], "px", line_no)? as f32)
             }
             "shot" => {
                 need(2)?;
@@ -709,7 +741,10 @@ pub mod runner {
                                             .downcast::<crate::content::Workspace>()
                                             .ok()
                                             .map(|entity| {
-                                                entity.update(cx, |ws, _cx| ws.script_ui_state())
+                                                entity.update(cx, |ws, _cx| {
+                                                    ws.sync_settings_from_file();
+                                                    ws.script_ui_state()
+                                                })
                                             })
                                             .unwrap_or(serde_json::Value::Null)
                                     })
@@ -747,7 +782,10 @@ pub mod runner {
                                             .downcast::<crate::content::Workspace>()
                                             .ok()
                                             .map(|entity| {
-                                                entity.update(cx, |ws, _cx| ws.script_ui_state())
+                                                entity.update(cx, |ws, _cx| {
+                                                    ws.sync_settings_from_file();
+                                                    ws.script_ui_state()
+                                                })
                                             })
                                             .unwrap_or(serde_json::Value::Null)
                                     })
@@ -899,9 +937,12 @@ pub mod runner {
             ScriptStep::MagicApply => "magic-apply",
             ScriptStep::MagicCheck(_) => "magic-check",
             ScriptStep::Seek(_) => "seek",
+            ScriptStep::Hover(_) => "hover",
+            ScriptStep::Mark(_) => "mark",
             ScriptStep::Scrub(_) => "scrub",
             ScriptStep::Search(_) => "search",
             ScriptStep::ExportSet { .. } => "export-set",
+            ScriptStep::ReframeDrag(..) => "reframe-drag",
             ScriptStep::Export { .. } => "export",
             ScriptStep::Save(_) => "save",
             ScriptStep::Open(_) => "open",
@@ -920,6 +961,7 @@ pub mod runner {
             ScriptStep::Wait(_) => "wait",
             ScriptStep::Panel(_) => "panel",
             ScriptStep::InspectorScroll(_) => "inspector-scroll",
+            ScriptStep::SettingsScroll(_) => "settings-scroll",
             ScriptStep::Shot(_) => "shot",
             ScriptStep::CompareShot { .. } => "compare-shot",
             ScriptStep::Assert { .. } => "assert",
@@ -976,6 +1018,13 @@ pub mod runner {
                     ws.script_seek(*t);
                     Ok(())
                 }
+                ScriptStep::Hover(t) => ws.script_hover(*t),
+                ScriptStep::Mark(text) => {
+                    // A named checkpoint the shell can wait for before it
+                    // captures the on-screen window (state, not a sleep).
+                    eprintln!("editroom-app: script MARK {text}");
+                    Ok(())
+                }
                 ScriptStep::Scrub(t) => {
                     ws.script_scrub(*t);
                     Ok(())
@@ -985,6 +1034,7 @@ pub mod runner {
                     Ok(())
                 }
                 ScriptStep::ExportSet { field, value } => ws.script_export_set(field, value),
+                ScriptStep::ReframeDrag(dx, dy) => ws.script_reframe_drag(*dx, *dy),
                 ScriptStep::Export { path, overwrite } => {
                     ws.script_export(path.clone(), *overwrite)
                 }
@@ -1014,6 +1064,10 @@ pub mod runner {
                 ScriptStep::Panel(name) => ws.script_panel(name),
                 ScriptStep::InspectorScroll(px) => {
                     ws.script_inspector_scroll(*px);
+                    Ok(())
+                }
+                ScriptStep::SettingsScroll(px) => {
+                    ws.script_settings_scroll(*px);
                     Ok(())
                 }
                 _ => Ok(()),

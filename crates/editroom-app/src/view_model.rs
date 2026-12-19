@@ -436,6 +436,16 @@ pub struct SearchView {
     /// The whisper provider status line (available or why not).
     pub transcript_status: String,
     pub transcript_available: bool,
+    /// The local tagger provider status line (available or why not).
+    pub tagger_status: String,
+    pub tagger_available: bool,
+    /// Whether the background analysis worker is still running, and how many
+    /// of the library's assets have been analysed (`analyzed` of `total`).
+    pub analyzing: bool,
+    pub analyzed: usize,
+    pub total: usize,
+    /// Per-asset analysis failures (e.g. a corrupt model), shown in the panel.
+    pub notes: Vec<String>,
 }
 
 /// The Magic panel's preview/status.
@@ -502,6 +512,10 @@ pub struct WorkspaceView {
     /// True when the snapshot is an editable `Editor` session.
     pub editable: bool,
     pub empty: bool,
+    /// The sequence's pixel size (the export sheet's crop preview fits the
+    /// picture by this aspect and derives the output size from it).
+    pub project_width: u32,
+    pub project_height: u32,
     /// True once the background decodes have landed and the viewer frame
     /// for the current playhead is in place (capture waits for it).
     pub ready: bool,

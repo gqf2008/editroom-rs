@@ -44,6 +44,8 @@ pub struct LanesContent {
     pub move_preview: Option<crate::state::MovePreview>,
     /// The ripple trim preview span (accent band).
     pub ripple_preview: Option<(f64, f64)>,
+    /// The skimmer time while skimming (`None` when not skimming).
+    pub skim: Option<f64>,
 }
 
 /// Draw everything; called from a canvas element (see `lanes_canvas`).
@@ -59,7 +61,7 @@ pub fn paint_lanes(
     let height = f32::from(bounds.size.height);
 
     // The whole area sits on the bg first (gaps and zones show through).
-    window.paint_quad(gpui::fill(bounds, rgb(theme::DARK.bg)));
+    window.paint_quad(gpui::fill(bounds, rgb(theme::p().bg)));
 
     let scroll_y = content.scroll_y;
     let lane_top = |track: usize| top + content.layout.track_top(track) - scroll_y;
@@ -70,7 +72,7 @@ pub fn paint_lanes(
         let y = lane_top(i);
         window.paint_quad(gpui::fill(
             quad_bounds(left, y, width, row_h),
-            rgb(theme::DARK.bg),
+            rgb(theme::p().bg),
         ));
     }
 
@@ -78,11 +80,11 @@ pub fn paint_lanes(
     let dy = top + content.layout.divider_y - scroll_y;
     window.paint_quad(gpui::fill(
         quad_bounds(left, dy, width, theme::TRACK_DIVIDER),
-        rgb(theme::DARK.lane),
+        rgb(theme::p().lane),
     ));
     window.paint_quad(gpui::fill(
         quad_bounds(left, dy + theme::TRACK_DIVIDER - 1.0, width, 1.0),
-        theme::ink(theme::DARK.stroke_alpha),
+        theme::ink(theme::p().stroke_alpha),
     ));
 
     // Hairline under each lane (the 1pt gaps already read as separators; the
@@ -91,7 +93,7 @@ pub fn paint_lanes(
         let y = lane_top(i) + row_h;
         window.paint_quad(gpui::fill(
             quad_bounds(left, y, width, 1.0),
-            theme::ink(theme::DARK.stroke_alpha),
+            theme::ink(theme::p().stroke_alpha),
         ));
     }
 
@@ -106,7 +108,7 @@ pub fn paint_lanes(
             11.5,
             false,
             gpui::FontWeight::NORMAL,
-            rgb(theme::DARK.hint),
+            rgb(theme::p().hint),
         );
     }
 
@@ -174,9 +176,9 @@ pub fn paint_lanes(
             window.paint_quad(gpui::quad(
                 quad_bounds(x, y, w, h),
                 corners(5.0),
-                rgb(theme::DARK.accent).opacity(0.25),
+                rgb(theme::p().accent).opacity(0.25),
                 gpui::Edges::all(px(1.5)),
-                rgb(theme::DARK.accent),
+                rgb(theme::p().accent),
                 gpui::BorderStyle::default(),
             ));
         }
@@ -275,7 +277,16 @@ pub fn paint_lanes(
         }
     }
 
-    // The playhead's stem, over everything.
+    // The playhead's stem, over everything; the skimmer's line under it.
+    if let Some(skim) = content.skim {
+        let skim_x = left + content.map.x(skim);
+        crate::timeline::playhead::paint_skim_line(
+            window,
+            px(skim_x),
+            bounds.top(),
+            bounds.bottom(),
+        );
+    }
     let ph_x = left + content.map.x(content.playhead);
     crate::timeline::playhead::paint_line(window, px(ph_x), bounds.top(), bounds.bottom());
 }
@@ -308,9 +319,9 @@ fn draw_clip(
     let r = (x, y + 3.0, w, row_h - 6.0);
     let radius = 6.0_f32.min(r.2 / 2.0).max(0.0);
     let fill = match c.kind {
-        ClipKind::Video => theme::DARK.video,
-        ClipKind::Audio => theme::DARK.audio,
-        ClipKind::Text => theme::DARK.text_clip,
+        ClipKind::Video => theme::p().video,
+        ClipKind::Audio => theme::p().audio,
+        ClipKind::Text => theme::p().text_clip,
     };
 
     // The fill goes down first; pictures and waves paint over it. An offline
@@ -434,7 +445,7 @@ fn draw_clip(
                 10.5,
                 false,
                 gpui::FontWeight::MEDIUM,
-                rgb(theme::DARK.text_dim),
+                rgb(theme::p().text_dim),
             );
         }
     }
@@ -444,11 +455,11 @@ fn draw_clip(
 
     // Borders: white 1.5 for the picked clip, clipStroke otherwise.
     let border = if c.selected {
-        rgb(theme::DARK.text)
+        rgb(theme::p().text)
     } else if c.linked_selected {
-        rgb(theme::DARK.accent)
+        rgb(theme::p().accent)
     } else {
-        rgb(theme::DARK.clip_stroke)
+        rgb(theme::p().clip_stroke)
     };
     let border_w = if c.selected || c.linked_selected {
         1.5
@@ -651,7 +662,7 @@ fn draw_waveform(
     // fill the lane (drawWaveform's `lift`, normalised per clip window).
     let window_max = wave.peaks.iter().cloned().fold(0.0_f32, f32::max).max(0.02);
     let gain = 10.0_f32.powf(gain_db / 20.0);
-    let bar_color = rgb(0xB4B4B0).opacity(0.75);
+    let bar_color = rgb(theme::p().meter_low).opacity(0.75);
     // Skip bars outside the canvas: a zoomed-in clip is far wider than the
     // window and used to paint all ~22k of its bars every frame.
     let (start_x, end_x) = visible_bar_range(x0, x0 + w, visible_left, visible_right);
@@ -746,6 +757,7 @@ pub fn lanes_content(
         trim_preview: state.trim_preview,
         move_preview: state.move_preview.clone(),
         ripple_preview: state.ripple_preview,
+        skim: state.skim_time,
     }
 }
 

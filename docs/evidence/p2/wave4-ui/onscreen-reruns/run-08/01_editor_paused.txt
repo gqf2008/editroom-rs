@@ -1,0 +1,5 @@
+assert playhead=2
+assert ui.panel=none
+assert ui.export.open=false
+mark 01_ready
+wait 60000

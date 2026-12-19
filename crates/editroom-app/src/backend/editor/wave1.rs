@@ -14,18 +14,13 @@ use std::time::Duration;
 
 use gpui::RenderImage;
 
-use editroom_analysis::provider::ProviderStatus;
-use editroom_analysis::{
-    MatchSource, SearchEntry, SearchIndex, SearchOptions, TranscriptRequest, TranscriptStore,
-    WhisperCli, search::SearchResponse,
-};
 use editroom_editor::commands;
 use editroom_editor::{CommandContext, Editor, TimelineSnapshot};
 use editroom_magic::{LocalRules, MagicContext, ProviderSettings, describe_edit};
 use editroom_project::{
     BlendMode, Clip, ClipId as ProjectClipId, ClipKind as ProjectClipKind, Equalizer,
-    EqualizerPreset, FadeCurve, MediaKind, Rgba, TextOutline, TextShadow, TextStyle, TrackKind,
-    Transition, TransitionKind, WheelPoint,
+    EqualizerPreset, FadeCurve, Rgba, TextOutline, TextShadow, TextStyle, TrackKind, Transition,
+    TransitionKind, WheelPoint,
 };
 
 use super::EditorBackend;
@@ -36,8 +31,7 @@ use crate::backend::export_composed::start as start_composed_export;
 use crate::backend::preview_worker::{PreviewRequest, PreviewWorker, project_needs_compositing};
 use crate::view_model::{
     ClipView, FadeEditView, GradeView, InspectorDetail, LutView, PlayerStatsView, ProviderRowView,
-    RampDetail, SearchHitView, SearchView, TextDetail, TrackView, TransformDetail,
-    TransitionDetail, WorkspaceView,
+    RampDetail, TextDetail, TrackView, TransformDetail, TransitionDetail, WorkspaceView,
 };
 
 fn view_clip_id(ids: &super::IdTable, id: ProjectClipId) -> u64 {
@@ -156,11 +150,6 @@ fn set_wipe_field(transition: &mut Transition, direction: Option<&str>, softness
         wipe["softness"] = serde_json::json!(soft.clamp(0.0, 0.95));
     }
     transition.other.insert("wipe".into(), wipe);
-}
-
-/// Whether a grade look names a `.cube` file rather than a built-in look.
-pub(super) fn is_cube_path(look: &str) -> bool {
-    look.trim().to_ascii_lowercase().ends_with(".cube")
 }
 
 type LutCache =
@@ -332,7 +321,7 @@ pub(super) fn inspector_detail(
     let lut = grade
         .look
         .as_ref()
-        .filter(|look| is_cube_path(look))
+        .filter(|look| crate::actions::look_is_lut(look))
         .map(|path| match lut_summary(path) {
             Ok(summary) => LutView {
                 path: path.clone(),
@@ -744,7 +733,7 @@ pub(super) fn inspector_apply(
                 .unwrap_or_default();
             let look = look.clone().filter(|l| !l.trim().is_empty());
             let done = match &look {
-                Some(name) if is_cube_path(name) => {
+                Some(name) if crate::actions::look_is_lut(name) => {
                     let summary =
                         lut_summary(name).map_err(|error| format!("LUT {name}: {error}"))?;
                     grade.look = Some(name.clone());
@@ -1298,152 +1287,6 @@ fn clamp_disc(x: f64, y: f64) -> (f64, f64) {
     }
 }
 
-// ---- content search & transcripts -----------------------------------------
-
-/// Rebuilds the search view for `backend.search_query`. The SearchIndex and
-/// its cached transcripts are built only when the library's asset signature
-/// changes (not on every edit revision); queries always reuse that index.
-pub(super) fn refresh_search(
-    backend: &mut EditorBackend,
-    items: &[(ProjectClipId, String, String, MediaKind, f64)],
-    _revision: u64,
-) {
-    let query = backend.search_query.clone();
-    let key: Vec<(ProjectClipId, String, String, String, u64)> = items
-        .iter()
-        .map(|(id, name, url, kind, duration)| {
-            (
-                *id,
-                name.clone(),
-                url.clone(),
-                format!("{kind:?}"),
-                duration.to_bits(),
-            )
-        })
-        .collect();
-    let library_changed = backend.search_library_key != key || backend.search_index.is_none();
-    if library_changed {
-        let provider = WhisperCli::discover();
-        let status = editroom_analysis::Provider::status(&provider);
-        let transcript_status = if status.available {
-            "whisper CLI available; cached transcripts are searched".to_string()
-        } else {
-            status
-                .reason
-                .clone()
-                .unwrap_or_else(|| "whisper CLI unavailable".to_string())
-        };
-        backend.search_transcript = Some((transcript_status, status.available));
-        let tagger = ProviderStatus::unavailable(
-            "local-tagger",
-            "no local tag model configured (models are not bundled); searching names, metadata and cached transcripts (degraded)",
-        );
-        let store = TranscriptStore::with_default_dir();
-        let mut meta: Vec<(String, u64, String)> = Vec::with_capacity(items.len());
-        let mut entries = Vec::with_capacity(items.len());
-        for (asset_id, name, url, kind, duration) in items {
-            let path = std::path::PathBuf::from(url);
-            let request = TranscriptRequest::new(&path);
-            let transcript = store.cached(&provider, &request);
-            let view_id = backend.ids.asset_view_id(*asset_id);
-            let id_string = asset_id.to_string();
-            meta.push((id_string.clone(), view_id, name.clone()));
-            entries.push(SearchEntry {
-                asset_id: id_string,
-                path,
-                name: name.clone(),
-                duration: *duration,
-                tags: None,
-                transcript,
-                metadata_keywords: vec![format!("{kind:?}").to_lowercase()],
-            });
-        }
-        backend.search_index = Some(SearchIndex::new(entries, tagger));
-        backend.search_meta = meta;
-        backend.search_library_key = key;
-    } else if backend.search.query == query {
-        return;
-    }
-    let (transcript_status, transcript_available) = backend
-        .search_transcript
-        .clone()
-        .unwrap_or_else(|| ("whisper CLI status unknown".to_string(), false));
-    let response: SearchResponse = match &backend.search_index {
-        Some(index) => index.query(
-            &query,
-            &SearchOptions {
-                typing: true,
-                range: None,
-                limit: Some(50),
-            },
-        ),
-        None => SearchResponse {
-            query: query.clone(),
-            results: Vec::new(),
-            degraded: true,
-            reason: Some("no search index".to_string()),
-            searched_tags: false,
-            searched_transcript: false,
-            searched_metadata: false,
-        },
-    };
-    let meta: HashMap<&str, &(String, u64, String)> = backend
-        .search_meta
-        .iter()
-        .map(|entry| (entry.0.as_str(), entry))
-        .collect();
-    let hits: Vec<SearchHitView> = response
-        .results
-        .into_iter()
-        .map(|hit| {
-            let snippet = hit
-                .transcript_hits
-                .first()
-                .map(|h| h.context.clone())
-                .or_else(|| hit.tag_matches.first().map(|t| t.name.clone()));
-            let sources = hit
-                .sources
-                .into_iter()
-                .map(|source| match source {
-                    MatchSource::Tags => "tags",
-                    MatchSource::Transcript => "transcript",
-                    MatchSource::Filename => "filename",
-                    MatchSource::Metadata => "metadata",
-                })
-                .collect();
-            let (asset_view_id, display_name) = meta
-                .get(hit.asset_id.as_str())
-                .map(|(_, view_id, name)| (Some(*view_id), name.clone()))
-                .unwrap_or_else(|| {
-                    (
-                        None,
-                        hit.path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default(),
-                    )
-                });
-            SearchHitView {
-                asset_id: asset_view_id,
-                name: display_name,
-                score: hit.score,
-                sources,
-                snippet,
-            }
-        })
-        .collect();
-    backend.search = SearchView {
-        query,
-        hits,
-        degraded: response.degraded,
-        reason: response.reason,
-        searched_tags: response.searched_tags,
-        searched_transcript: response.searched_transcript,
-        transcript_status,
-        transcript_available,
-    };
-}
-
 // ---- Magic -----------------------------------------------------------------
 
 /// Plans a prompt with the local rule planner and stores the plan for
@@ -1843,7 +1686,7 @@ pub(super) fn cancel_export(backend: &EditorBackend) {
 
 /// Whether background work has settled for the E2E script.
 pub(super) fn script_is_idle(backend: &EditorBackend) -> bool {
-    if backend.io.is_some() || backend.magic_check.is_some() {
+    if backend.io.is_some() || backend.magic_check.is_some() || backend.search_job.is_some() {
         return false;
     }
     if export_running(backend) {
@@ -2064,6 +1907,15 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             "degraded": view.search.degraded,
             "reason": view.search.reason,
             "transcript_status": view.search.transcript_status,
+            "transcript_available": view.search.transcript_available,
+            "tagger_status": view.search.tagger_status,
+            "tagger_available": view.search.tagger_available,
+            "searched_tags": view.search.searched_tags,
+            "searched_transcript": view.search.searched_transcript,
+            "analyzing": view.search.analyzing,
+            "analyzed": view.search.analyzed,
+            "total": view.search.total,
+            "note_count": view.search.notes.len(),
         },
         "audio_scrub": super::scrub::scrub_state(backend),
         "magic": {
@@ -2125,6 +1977,13 @@ mod tests {
     /// Each call gets its own candidates: the two probe tests run side by
     /// side, and one test's connect must never land inside the other's
     /// verification bind on the same port.
+    ///
+    /// A candidate must both accept a bind on 127.0.0.1 AND refuse a connect
+    /// once that probe listener is dropped: a bind alone is not proof the
+    /// port is closed — macOS ControlCenter (AirPlay Receiver) listens on
+    /// `*:7000` while `bind(127.0.0.1:7000)` still succeeds, so the old
+    /// bind-only probe picked 7000 and the "closed" endpoint answered
+    /// ("reachable in 0 ms", 2 of ~250 flake-hunt runs).
     fn closed_loopback_addr() -> std::net::SocketAddr {
         use std::sync::atomic::{AtomicU32, Ordering};
         static CALLS: AtomicU32 = AtomicU32::new(0);
@@ -2139,8 +1998,29 @@ mod tests {
                 let port = LOWEST + pid.wrapping_add(step) % SPAN;
                 std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port as u16))
             })
-            .find(|addr| TcpListener::bind(addr).is_ok())
+            .find(|addr| {
+                // The listener is dropped at the end of this statement, before
+                // the connect below sees the port.
+                let bound = TcpListener::bind(addr).is_ok();
+                bound
+                    && std::net::TcpStream::connect_timeout(addr, Duration::from_millis(50))
+                        .is_err()
+            })
             .expect("a free loopback port below the ephemeral range")
+    }
+
+    #[test]
+    fn closed_loopback_addr_is_really_closed_and_distinct_per_call() {
+        let a = closed_loopback_addr();
+        let b = closed_loopback_addr();
+        assert_ne!(a, b, "each call gets its own candidate set");
+        for addr in [a, b] {
+            assert_eq!(addr.ip(), std::net::Ipv4Addr::LOCALHOST);
+            assert!(
+                std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_err(),
+                "{addr} answers a connect: not a closed port"
+            );
+        }
     }
 
     #[test]

@@ -42,6 +42,48 @@ use super::EditorBackend;
 /// coalesce: ~25 snippets per second at most, even for rapid pointer moves).
 pub const MIN_SCRUB_INTERVAL: Duration = Duration::from_millis(40);
 
+/// How often the output stream's error callback may print to stderr after the
+/// first error. cpal calls the callback at the device rate when a device
+/// starts failing, so an un-throttled `eprintln!` there floods stderr.
+pub const ERROR_LOG_INTERVAL: Duration = Duration::from_secs(10);
+
+/// Rate limiter for the cpal error callback: the first error is reported at
+/// once, then at most one line per [`ERROR_LOG_INTERVAL`] carrying how many
+/// errors were suppressed in between.
+#[derive(Debug, Default)]
+pub struct ErrorLog {
+    last: Option<std::time::Instant>,
+    suppressed: u64,
+}
+
+impl ErrorLog {
+    /// Records one callback error at `now`; returns the stderr line to print
+    /// (or `None` when it is throttled away).
+    pub fn on_error(
+        &mut self,
+        now: std::time::Instant,
+        error: &dyn std::fmt::Display,
+    ) -> Option<String> {
+        match self.last {
+            None => {
+                self.last = Some(now);
+                Some(format!("editroom-app: audio scrub output error: {error}"))
+            }
+            Some(last) if now.saturating_duration_since(last) >= ERROR_LOG_INTERVAL => {
+                let suppressed = std::mem::take(&mut self.suppressed);
+                self.last = Some(now);
+                Some(format!(
+                    "editroom-app: audio scrub output error: {error} ({suppressed} more since the last report)"
+                ))
+            }
+            Some(_) => {
+                self.suppressed += 1;
+                None
+            }
+        }
+    }
+}
+
 /// State the cpal callback touches: the snippet to play and where in it the
 /// player is. The callback only holds this lock for the copy/process.
 struct Shared {
@@ -83,13 +125,22 @@ impl ScrubAudio {
             player: ScrubPlayer::default(),
         }));
         let cb_shared = Arc::clone(&shared);
+        let errors = Arc::new(Mutex::new(ErrorLog::default()));
         let stream = device
             .build_output_stream(
                 config,
                 move |data: &mut [f32], _info: &cpal::OutputCallbackInfo| {
                     fill_scrub_output(data, channels, device_rate, &cb_shared);
                 },
-                |error| eprintln!("editroom-app: audio scrub output error: {error}"),
+                move |error| {
+                    let line = errors
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .on_error(std::time::Instant::now(), &error);
+                    if let Some(line) = line {
+                        eprintln!("{line}");
+                    }
+                },
                 None,
             )
             .map_err(|error| format!("cannot build audio output stream: {error}"))?;
@@ -352,6 +403,37 @@ mod tests {
         let mut data = vec![0.0_f32; 4096 * 2];
         fill_scrub_output(&mut data, 2, 48_000.0, &shared);
         assert!(data.iter().any(|s| s.abs() > 0.0));
+    }
+
+    #[test]
+    fn output_errors_are_logged_once_then_rate_limited() {
+        use std::time::Instant;
+        let mut log = ErrorLog::default();
+        let t0 = Instant::now();
+        // The first error is printed at once.
+        let first = log.on_error(t0, &"device unplugged").expect("first line");
+        assert!(first.contains("device unplugged"), "{first}");
+        // A burst of errors inside the interval prints nothing.
+        for ms in [1u64, 50, 500, 9_999] {
+            assert!(
+                log.on_error(t0 + Duration::from_millis(ms), &"device unplugged")
+                    .is_none(),
+                "error at +{ms} ms must be suppressed"
+            );
+        }
+        // Once the interval has passed, one line reports the suppressed count.
+        let later = log
+            .on_error(t0 + ERROR_LOG_INTERVAL, &"device unplugged")
+            .expect("rate-limited line");
+        assert!(later.contains("4 more"), "{later}");
+        // And the limiter starts a new window.
+        assert!(
+            log.on_error(
+                t0 + ERROR_LOG_INTERVAL + Duration::from_millis(1),
+                &"device unplugged"
+            )
+            .is_none()
+        );
     }
 
     #[test]

@@ -1,0 +1,10 @@
+panel search
+search "quick brown"
+assert search.tagger_available=true
+assert search.transcript_available=true
+assert search.degraded=false
+assert search.searched_transcript=true
+assert search.hit_count=1
+assert search.analyzing=false
+mark 13_ready
+wait 60000

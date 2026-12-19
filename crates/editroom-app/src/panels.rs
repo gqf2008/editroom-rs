@@ -40,9 +40,9 @@ pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Worksp
                 .max_h(px(620.0))
                 .p(px(18.0))
                 .rounded(px(12.0))
-                .bg(rgb(theme::DARK.panel))
+                .bg(rgb(theme::p().panel))
                 .border_1()
-                .border_color(theme::ink(theme::DARK.stroke_alpha))
+                .border_color(theme::ink(theme::p().stroke_alpha))
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -63,9 +63,9 @@ pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Worksp
                                 .h(px(26.0))
                                 .px(px(12.0))
                                 .rounded(px(6.0))
-                                .bg(rgb(theme::DARK.button))
+                                .bg(rgb(theme::p().button))
                                 .text_size(px(11.0))
-                                .text_color(rgb(theme::DARK.text))
+                                .text_color(rgb(theme::p().text))
                                 .flex()
                                 .items_center()
                                 .child("Close")
@@ -80,7 +80,7 @@ fn label(text: &str) -> gpui::Div {
     div()
         .text_size(px(10.0))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::DARK.text_dim))
+        .text_color(rgb(theme::p().text_dim))
         .child(SharedString::from(text.to_string()))
 }
 
@@ -88,9 +88,9 @@ fn text_line(text: &str, dim: bool) -> gpui::Div {
     div()
         .text_size(px(11.0))
         .text_color(rgb(if dim {
-            theme::DARK.text_dim
+            theme::p().text_dim
         } else {
-            theme::DARK.text
+            theme::p().text
         }))
         .child(SharedString::from(text.to_string()))
 }
@@ -106,9 +106,9 @@ fn button(
         .h(px(26.0))
         .px(px(12.0))
         .rounded(px(6.0))
-        .bg(rgb(theme::DARK.button))
+        .bg(rgb(theme::p().button))
         .text_size(px(11.0))
-        .text_color(rgb(theme::DARK.text))
+        .text_color(rgb(theme::p().text))
         .flex()
         .items_center()
         .child(label)
@@ -135,11 +135,11 @@ fn search_panel(
             .h(px(28.0))
             .px(px(8.0))
             .rounded(px(6.0))
-            .bg(rgb(theme::DARK.field))
+            .bg(rgb(theme::p().field))
             .flex()
             .items_center()
             .text_size(px(11.5))
-            .text_color(rgb(theme::DARK.text))
+            .text_color(rgb(theme::p().text))
             .child(SharedString::from(if ui.search.is_empty() {
                 "Search media…".to_string()
             } else if ui.text_focus == TextFocus::Search {
@@ -155,7 +155,7 @@ fn search_panel(
             .text_color(rgb(if s.degraded {
                 theme::SNAP
             } else {
-                theme::DARK.text_dim
+                theme::p().text_dim
             }))
             .child(SharedString::from(format!(
                 "Search: {} · tags searched: {} · transcript searched: {} · {}",
@@ -169,9 +169,32 @@ fn search_panel(
         &format!("Transcription: {}", s.transcript_status),
         true,
     ));
+    list = list.child(text_line(&format!("Tagging: {}", s.tagger_status), true));
+    if s.total > 0 {
+        let progress = if s.analyzing {
+            format!(
+                "Analysis running: {} of {} asset(s) done (transcribe + tag run in the background)",
+                s.analyzed, s.total
+            )
+        } else {
+            format!(
+                "Analysis complete: {} of {} asset(s) analysed",
+                s.analyzed, s.total
+            )
+        };
+        list = list.child(text_line(&progress, true));
+    }
+    for note in &s.notes {
+        list = list.child(
+            div()
+                .text_size(px(10.0))
+                .text_color(rgb(theme::ALERT))
+                .child(SharedString::from(format!("Analysis note: {note}"))),
+        );
+    }
     if s.query.is_empty() {
         list = list.child(text_line(
-            "Type in the Media panel's search box: names, metadata and cached transcripts are searched (content tags need a local tag model, which is not bundled).",
+            "Type in the Media panel's search box: names, metadata, content tags and transcripts are searched. Tags need a local tagger (analysis.taggerCmd or analysis.taggerUrl in the settings file); transcripts need a whisper-compatible CLI (analysis.whisperBin/model). Without them the search degrades and says why above.",
             true,
         ));
     } else if s.hits.is_empty() {
@@ -185,17 +208,17 @@ fn search_panel(
                 .gap(px(2.0))
                 .p(px(6.0))
                 .rounded(px(6.0))
-                .bg(rgb(theme::DARK.field))
+                .bg(rgb(theme::p().field))
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::DARK.text))
+                        .text_color(rgb(theme::p().text))
                         .child(SharedString::from(hit.name.clone())),
                 )
                 .child(
                     div()
                         .text_size(px(10.0))
-                        .text_color(rgb(theme::DARK.text_dim))
+                        .text_color(rgb(theme::p().text_dim))
                         .child(SharedString::from(format!(
                             "sources: {} · score {:.2}{}",
                             hit.sources.join("+"),
@@ -235,17 +258,17 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
                 .h(px(34.0))
                 .px(px(10.0))
                 .rounded(px(7.0))
-                .bg(rgb(theme::DARK.field))
+                .bg(rgb(theme::p().field))
                 .border_1()
                 .border_color(if ui.text_focus == TextFocus::MagicPrompt {
-                    rgb(theme::DARK.accent)
+                    rgb(theme::p().accent)
                 } else {
-                    theme::ink(theme::DARK.stroke_alpha)
+                    theme::ink(theme::p().stroke_alpha)
                 })
                 .flex()
                 .items_center()
                 .text_size(px(11.5))
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .child(SharedString::from(prompt_text))
                 .on_click(action_listener(cx, UiAction::Focus(TextFocus::MagicPrompt))),
         )
@@ -339,9 +362,9 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
                         div()
                             .text_size(px(10.5))
                             .text_color(rgb(if provider.available {
-                                theme::DARK.text
+                                theme::p().text
                             } else {
-                                theme::DARK.text_dim
+                                theme::p().text_dim
                             }))
                             .truncate()
                             .child(SharedString::from(header)),
@@ -349,7 +372,7 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
                     .child(
                         div()
                             .text_size(px(9.0))
-                            .text_color(rgb(theme::DARK.text_faint))
+                            .text_color(rgb(theme::p().text_faint))
                             .child(SharedString::from(provider.status.clone())),
                     ),
             )
@@ -360,9 +383,9 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
                         .h(px(22.0))
                         .px(px(10.0))
                         .rounded(px(6.0))
-                        .bg(rgb(theme::DARK.button))
+                        .bg(rgb(theme::p().button))
                         .text_size(px(10.0))
-                        .text_color(rgb(theme::DARK.text))
+                        .text_color(rgb(theme::p().text))
                         .flex()
                         .items_center()
                         .child("Check")
@@ -381,7 +404,7 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
         panel = panel.child(
             div()
                 .text_size(px(10.5))
-                .text_color(rgb(if *ok { theme::DARK.text } else { theme::ALERT }))
+                .text_color(rgb(if *ok { theme::p().text } else { theme::ALERT }))
                 .child(SharedString::from(format!(
                     "Check {name}: {} — {message}",
                     if *ok { "ok" } else { "error" }
@@ -480,7 +503,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                     .pt(px(4.0))
                     .text_size(px(9.5))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::DARK.text_faint))
+                    .text_color(rgb(theme::p().text_faint))
                     .child(SharedString::from(area)),
             );
         }
@@ -498,17 +521,74 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                 .px(px(10.0))
                 .rounded(px(6.0))
                 .bg(rgb(if on {
-                    theme::DARK.accent
+                    theme::p().accent
                 } else {
-                    theme::DARK.button
+                    theme::p().button
                 }))
                 .text_size(px(10.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::DARK.text))
+                .text_color(rgb(theme::p().text))
                 .flex()
                 .items_center()
                 .child(SharedString::from(if on { "ON" } else { "OFF" }))
                 .on_click(action_listener(cx, UiAction::SettingToggle(key.name)))
+                .into_any_element()
+        } else if key.name == editroom_settings::keys::app::THEME {
+            // The Appearance picker: a `‹ value ›` stepper over the five theme
+            // choices, writing through the same `Settings::set` path. The
+            // resolved look sits next to the value (`system` follows the OS
+            // appearance), so the effect is visible right in the panel.
+            let value_text = crate::settings_ui::value_text(&value);
+            let resolved = crate::theme::resolved().as_str();
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .id("setting-theme-prev")
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::p().button))
+                        .text_size(px(10.5))
+                        .text_color(rgb(theme::p().text))
+                        .flex()
+                        .items_center()
+                        .child("‹")
+                        .on_click(action_listener(cx, UiAction::SettingCycle(key.name, -1))),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("setting-field-{}", key.name)))
+                        .h(px(22.0))
+                        .w(px(170.0))
+                        .px(px(7.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::p().field))
+                        .border_1()
+                        .border_color(theme::ink(theme::p().stroke_alpha))
+                        .flex()
+                        .items_center()
+                        .text_size(px(10.5))
+                        .text_color(rgb(theme::p().text))
+                        .truncate()
+                        .child(SharedString::from(format!("{value_text} ({resolved})"))),
+                )
+                .child(
+                    div()
+                        .id("setting-theme-next")
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::p().button))
+                        .text_size(px(10.5))
+                        .text_color(rgb(theme::p().text))
+                        .flex()
+                        .items_center()
+                        .child("›")
+                        .on_click(action_listener(cx, UiAction::SettingCycle(key.name, 1))),
+                )
                 .into_any_element()
         } else {
             let shown = match editing {
@@ -533,17 +613,17 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                         .w(px(220.0))
                         .px(px(7.0))
                         .rounded(px(6.0))
-                        .bg(rgb(theme::DARK.field))
+                        .bg(rgb(theme::p().field))
                         .border_1()
                         .border_color(if editing.is_some() {
-                            rgb(theme::DARK.accent)
+                            rgb(theme::p().accent)
                         } else {
-                            theme::ink(theme::DARK.stroke_alpha)
+                            theme::ink(theme::p().stroke_alpha)
                         })
                         .flex()
                         .items_center()
                         .text_size(px(10.5))
-                        .text_color(rgb(theme::DARK.text))
+                        .text_color(rgb(theme::p().text))
                         .truncate()
                         .child(SharedString::from(shown))
                         .on_click(action_listener(cx, UiAction::SettingFocus(key.name))),
@@ -555,9 +635,9 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                             .h(px(22.0))
                             .px(px(8.0))
                             .rounded(px(6.0))
-                            .bg(rgb(theme::DARK.button))
+                            .bg(rgb(theme::p().button))
                             .text_size(px(10.0))
-                            .text_color(rgb(theme::DARK.text))
+                            .text_color(rgb(theme::p().text))
                             .flex()
                             .items_center()
                             .child("Save")
@@ -580,7 +660,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                             div()
                                 .w(px(170.0))
                                 .text_size(px(10.5))
-                                .text_color(rgb(theme::DARK.text))
+                                .text_color(rgb(theme::p().text))
                                 .truncate()
                                 .child(SharedString::from(key.name)),
                         )
@@ -588,7 +668,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                         .child(
                             div()
                                 .text_size(px(9.5))
-                                .text_color(rgb(theme::DARK.text_faint))
+                                .text_color(rgb(theme::p().text_faint))
                                 .child(SharedString::from(format!("[{origin}]"))),
                         )
                         .child(div().flex_1())
@@ -598,9 +678,9 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                                 .h(px(20.0))
                                 .px(px(6.0))
                                 .rounded(px(5.0))
-                                .bg(rgb(theme::DARK.button))
+                                .bg(rgb(theme::p().button))
                                 .text_size(px(9.0))
-                                .text_color(rgb(theme::DARK.text_dim))
+                                .text_color(rgb(theme::p().text_dim))
                                 .flex()
                                 .items_center()
                                 .child("Reset")
@@ -610,7 +690,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                 .child(
                     div()
                         .text_size(px(9.0))
-                        .text_color(rgb(theme::DARK.text_faint))
+                        .text_color(rgb(theme::p().text_faint))
                         .truncate()
                         .child(SharedString::from(key.doc)),
                 ),
