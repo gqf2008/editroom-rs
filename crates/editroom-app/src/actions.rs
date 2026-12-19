@@ -238,13 +238,15 @@ impl ExportRequest {
         export_output_size(project_width, project_height, self)
     }
 
-    /// Whether the output crops the sequence's picture (the aspect differs by
-    /// more than the original's 1 % tolerance).
+    /// Whether the output crops the sequence's picture: the aspect differs by
+    /// more than `editroom_render::reframe::cover_canvas`'s own tolerance
+    /// (0.001), so the export sheet's crop frame appears exactly when the
+    /// compositor really crops around the centre.
     pub fn crops(&self, project_width: u32, project_height: u32) -> bool {
         let (out_w, out_h) = self.output_size(project_width, project_height);
         let project_aspect = project_width as f64 / project_height.max(1) as f64;
         let out_aspect = out_w as f64 / out_h.max(1) as f64;
-        (out_aspect - project_aspect).abs() > 0.01
+        (out_aspect - project_aspect).abs() > 0.001
     }
 }
 

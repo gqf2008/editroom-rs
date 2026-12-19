@@ -570,6 +570,19 @@ mod tests {
         original.height = Some(1080);
         assert_eq!(original.output_size(1920, 1080), (1080, 1080));
         assert!(original.crops(1920, 1080));
+        // The crop tolerance is cover_canvas's 0.001, not a looser 1 %: an
+        // output 2 px taller than the sequence (1920x1082 vs 1920x1080, aspect
+        // difference ~0.0033) still counts as a crop, so the sheet shows the
+        // crop frame the compositor's cover canvas really applies.
+        let near = ExportUiOptions {
+            shape: 3,
+            custom_width: 1920,
+            custom_height: 1082,
+            ..ExportUiOptions::default()
+        };
+        let req = near.to_request(std::path::PathBuf::from("out.mp4"), false);
+        assert_eq!(req.output_size(1920, 1080), (1920, 1082));
+        assert!(req.crops(1920, 1080));
     }
 
     #[test]

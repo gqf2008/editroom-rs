@@ -776,6 +776,14 @@ impl EditorBackend {
     }
 
     fn start_playback(&mut self) {
+        // Playing while skimming starts from the skimmer and clears it: the
+        // original's `playFromSkimmer` default (`EditorModel.play`: "Space
+        // while skimming plays from where the skimmer is, the default, as in
+        // Final Cut").
+        if let Some(skim) = self.skim_time.take() {
+            self.playhead = skim;
+            self.frame_key = None;
+        }
         let Some(editor) = self.editor.as_ref() else {
             return;
         };
@@ -1362,7 +1370,7 @@ impl Backend for EditorBackend {
     }
 
     fn start_playback(&mut self) {
-        self.skim_time = None;
+        // The inherent `start_playback` reads and clears the skimmer itself.
         self.start_playback();
     }
 
@@ -2916,13 +2924,28 @@ mod tests {
         assert_eq!(f.backend.skim_time, Some(6.0));
         f.backend.set_skim(None);
         assert_eq!(f.backend.skim_time, None);
-        // A seek or starting playback ends skimming.
+        // A seek ends skimming.
         f.backend.set_skim(Some(2.5));
         f.backend.seek(0.5);
         assert_eq!(f.backend.skim_time, None);
+        // Space while skimming plays from the skimmer (the original's default
+        // `playFromSkimmer = true`) and clears it.
+        f.backend.seek(0.5);
         f.backend.set_skim(Some(2.5));
+        Backend::toggle_play(&mut f.backend);
+        assert_eq!(f.backend.skim_time, None);
+        assert!(
+            (f.backend.playhead - 2.5).abs() < 1e-9,
+            "playback starts from the skimmer, playhead = {}",
+            f.backend.playhead
+        );
+        Backend::pause(&mut f.backend);
+        // `--play` without a skimmer plays from the playhead as before.
+        f.backend.seek(1.0);
         Backend::start_playback(&mut f.backend);
         assert_eq!(f.backend.skim_time, None);
+        assert!((f.backend.playhead - 1.0).abs() < 1e-9);
+        Backend::pause(&mut f.backend);
         f.backend.shutdown();
     }
 }

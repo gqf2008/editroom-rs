@@ -2061,21 +2061,17 @@ impl Workspace {
             }
             DragState::Slider { .. } | DragState::Wheel { .. } => {}
             DragState::None => {
-                if self.ui.skimming && !self.backend.with(|backend| backend.is_playing()) {
-                    let t = pointer_time.clamp(0.0, snapshot.duration.max(0.0));
-                    // Skimming previews the frame under the pointer on its own
-                    // skimmer line; the playhead stays put (the original
-                    // `EditorModel.skim`). Seeking the playhead here made a
-                    // stray hover move it (the `onscreen-capture.sh` issue-12
-                    // frames).
-                    if self.ui.skim_time != Some(t) {
-                        self.ui.skim_time = Some(t);
-                        self.backend.with(|backend| backend.set_skim(Some(t)));
-                    }
-                } else if self.ui.skim_time.is_some() {
-                    self.ui.skim_time = None;
-                    self.backend.with(|backend| backend.set_skim(None));
-                }
+                // Skimming previews the frame under the pointer on its own
+                // skimmer line; the playhead stays put (the original
+                // `EditorModel.skim`). Seeking the playhead here made a stray
+                // hover move it (the `onscreen-capture.sh` issue-12 frames).
+                hover_lanes_skim(
+                    &mut self.ui,
+                    &self.backend,
+                    snapshot.duration,
+                    snapshot.fps,
+                    pointer_time,
+                );
             }
         }
     }
@@ -3627,6 +3623,48 @@ fn option_row(
 #[allow(dead_code)]
 fn _uses(_: Bounds<Pixels>) {}
 
+/// The skimmer time for a hover over the lanes at `pointer_time`: the
+/// original `EditorModel.skim` guards (`skimming`, paused, a non-empty
+/// timeline) and its `snapFrame` (rounded to the frame grid), clamped to the
+/// timeline. `None` means "no skimmer".
+pub(crate) fn hover_skim_time(
+    skimming: bool,
+    playing: bool,
+    duration: f64,
+    fps: f64,
+    pointer_time: f64,
+) -> Option<f64> {
+    if !(skimming && !playing && duration > 0.0) {
+        return None;
+    }
+    let snapped = if fps.is_finite() && fps > 0.0 {
+        (pointer_time * fps).round() / fps
+    } else {
+        pointer_time
+    };
+    Some(snapped.clamp(0.0, duration))
+}
+
+/// The hover arm of the lanes pointer move (no drag active): applies the
+/// skimmer through `Backend::set_skim` only — it can never seek or move the
+/// playhead. Returns true when the skimmer changed.
+pub(crate) fn hover_lanes_skim(
+    ui: &mut UiState,
+    backend: &BackendHandle,
+    duration: f64,
+    fps: f64,
+    pointer_time: f64,
+) -> bool {
+    let playing = backend.with(|backend| backend.is_playing());
+    let next = hover_skim_time(ui.skimming, playing, duration, fps, pointer_time);
+    if ui.skim_time == next {
+        return false;
+    }
+    ui.skim_time = next;
+    backend.with(|backend| backend.set_skim(next));
+    true
+}
+
 /// The distance a sticky trim applies: the previewed edge minus the edge's
 /// position before the drag.
 fn sticky_delta(preview: f64, edge_time: f64) -> f64 {
@@ -4559,6 +4597,59 @@ mod tests {
         suspend_backend(&handle);
         assert_eq!(paused.load(Ordering::SeqCst), 1);
         assert_eq!(stopped.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn hovering_the_lanes_sets_only_the_skimmer_and_never_seeks() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            playing: bool,
+            seeks: Arc<AtomicUsize>,
+            skims: Arc<std::sync::Mutex<Vec<Option<f64>>>>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn is_playing(&self) -> bool {
+                self.playing
+            }
+            fn seek(&mut self, _to: f64) {
+                self.seeks.fetch_add(1, Ordering::SeqCst);
+            }
+            fn set_skim(&mut self, to: Option<f64>) {
+                self.skims.lock().unwrap().push(to);
+            }
+        }
+        let seeks = Arc::new(AtomicUsize::new(0));
+        let skims = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let handle = BackendHandle::new(Box::new(Probe {
+            playing: false,
+            seeks: Arc::clone(&seeks),
+            skims: Arc::clone(&skims),
+        }));
+        let mut ui = UiState::new();
+        // Hovering at 3.01 s on a 30 fps, 10 s timeline: snapped to 3.0 s.
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.01));
+        assert_eq!(ui.skim_time, Some(3.0));
+        // Hovering again at the same frame is a no-op.
+        assert!(!hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.0));
+        // Leaving the valid range / skimming off / playing clears the skimmer.
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 99.0));
+        assert_eq!(ui.skim_time, Some(10.0), "clamped to the timeline");
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 4.0));
+        assert_eq!(ui.skim_time, None, "skimming off clears the skimmer");
+        ui.skimming = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 4.0));
+        ui.skim_time = None;
+        assert!(!hover_lanes_skim(&mut ui, &handle, 0.0, 30.0, 4.0));
+        assert_eq!(ui.skim_time, None, "an empty timeline has no skimmer");
+        // The hover path only ever calls set_skim: the playhead never moves.
+        assert_eq!(seeks.load(Ordering::SeqCst), 0, "hover must not seek");
+        let calls = skims.lock().unwrap();
+        assert_eq!(calls.as_slice(), &[Some(3.0), Some(10.0), None, Some(4.0)]);
     }
 
     #[test]
