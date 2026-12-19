@@ -1,0 +1,9 @@
+7	shot	01_initial	235	nonblank
+13	shot	02_after_trim	235	nonblank
+34	shot	03_before_grade	235	nonblank
+39	compare	03_before_grade	235	nonblank
+40	shot	04_after_grade	235	nonblank
+54	shot	05_transition_text	235	nonblank
+58	shot	06_magic_preview	235	nonblank
+66	shot	07_export_sheet	235	nonblank
+80	shot	08_final	235	nonblank

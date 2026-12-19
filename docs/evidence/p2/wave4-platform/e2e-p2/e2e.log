@@ -1,0 +1,357 @@
+# P2 UI E2E — 2026-12-19 15:59:26 +0000
+cwd: /Volumes/DataExt/tmp/editroom-linux/vm/src
+git HEAD: unknown
+uncommitted files: 0
+E2E_OUT_DIR: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2
+app: /Volumes/DataExt/tmp/editroom-linux/vm/target/debug/editroom-app
+script: /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/e2e.txt
+settings file (isolated): /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/settings.json
+shots: /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots
+lock state: unknown
+
+## script
+# initial project: clip1 (4s V1), clip2 (2s V1), tone (3s A1)
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/base.room
+assert clip_count=3
+search clip1
+assert search.query=clip1
+assert search.degraded=true
+assert search.hit_count=1
+search ""
+shot 01_initial
+select 0
+command snapping
+drag-edge 0 tail 2.5
+assert clips.0.duration=2.5
+assert clips.0.start=0
+shot 02_after_trim
+drag-clip 1 0.5
+assert clips.1.start=4.5
+click-clip 1
+seek 5
+key cmd-k
+assert clip_count=4
+key cmd-z
+assert clip_count=3
+key shift-cmd-z
+assert clip_count=4
+# sticky trim: dragging clip 1's tail 0.2 s left (5.0 -> 4.8) carries the
+# touching following clip (clip 3, v2b) to 4.8; undo restores both.
+command sticky
+drag-edge 1 tail 4.8
+assert clips.1.duration=0.3
+assert clips.3.start=4.8
+key cmd-z
+assert clips.1.duration=0.5
+assert clips.3.start=5
+command sticky
+select 0
+seek 1
+shot 03_before_grade
+grade exposure 0.8
+assert grade.exposure=0.8
+look "Golden hour"
+assert grade.look=Golden hour
+compare-shot 03_before_grade 0.2
+shot 04_after_grade
+select 1
+seek 5
+command addDissolve
+assert clips.3.transition=dissolve
+seek 0
+command addText
+assert clip_count=5
+assert clips.4.kind=text
+assert clips.4.start=0
+assert clips.4.duration=5
+drag-edge 4 tail 7.5
+assert clips.4.duration=7.5
+seek 1.5
+shot 05_transition_text
+prompt add a marker at 0:02 Intro
+assert magic.planned=true
+assert magic.steps=1
+shot 06_magic_preview
+magic-apply
+assert marker_count=1
+assert markers.0.time=2
+assert magic.planned=false
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/final.room
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/final.room
+command export
+shot 07_export_sheet
+key escape
+export-set shape vertical
+export-set loudness -14
+export-set container mp4
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_vertical.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_vertical.mp4
+open /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/final.room
+assert clip_count=5
+select 0
+assert grade.exposure=0.8
+assert clips.3.transition=dissolve
+assert marker_count=1
+shot 08_final
+# in/out range export (1..3 s): the range path must re-encode (not copy).
+seek 1
+command setIn
+seek 3
+command setOut
+export-set range inout
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
+
+## run
+exit=0
+--- stderr ---
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+editroom-app: script /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/e2e-linux.txt: 89 step(s), captures -> /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots
+editroom-app: script [00] ok: "save"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "search"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "search"
+editroom-app: script [07] ok: "wait"
+editroom-app: script [08] ok: "select"
+editroom-app: script [09] ok: "command"
+editroom-app: script [10] ok: "drag-edge"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert"
+editroom-app: script [13] ok: "wait"
+editroom-app: script [14] ok: "drag-clip"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "click-clip"
+editroom-app: script [17] ok: "seek"
+editroom-app: script [18] ok: "key"
+editroom-app: script [19] ok: "assert"
+editroom-app: script [20] ok: "key"
+editroom-app: script [21] ok: "assert"
+editroom-app: script [22] ok: "key"
+editroom-app: script [23] ok: "assert"
+editroom-app: script [24] ok: "command"
+editroom-app: script [25] ok: "drag-edge"
+editroom-app: script [26] ok: "assert"
+editroom-app: script [27] ok: "assert"
+editroom-app: script [28] ok: "key"
+editroom-app: script [29] ok: "assert"
+editroom-app: script [30] ok: "assert"
+editroom-app: script [31] ok: "command"
+editroom-app: script [32] ok: "select"
+editroom-app: script [33] ok: "seek"
+editroom-app: script [34] ok: "wait"
+editroom-app: script [35] ok: "grade"
+editroom-app: script [36] ok: "assert"
+editroom-app: script [37] ok: "look"
+editroom-app: script [38] ok: "assert"
+editroom-app: script [39] ok: "wait"
+editroom-app: script [40] ok: "wait"
+editroom-app: script [41] ok: "select"
+editroom-app: script [42] ok: "seek"
+editroom-app: script [43] ok: "command"
+editroom-app: script [44] ok: "assert"
+editroom-app: script [45] ok: "seek"
+editroom-app: script [46] ok: "command"
+editroom-app: script [47] ok: "assert"
+editroom-app: script [48] ok: "assert"
+editroom-app: script [49] ok: "assert"
+editroom-app: script [50] ok: "assert"
+editroom-app: script [51] ok: "drag-edge"
+editroom-app: script [52] ok: "assert"
+editroom-app: script [53] ok: "seek"
+editroom-app: script [54] ok: "wait"
+editroom-app: script [55] ok: "prompt"
+editroom-app: script [56] ok: "assert"
+editroom-app: script [57] ok: "assert"
+editroom-app: script [58] ok: "wait"
+editroom-app: script [59] ok: "magic-apply"
+editroom-app: script [60] ok: "assert"
+editroom-app: script [61] ok: "assert"
+editroom-app: script [62] ok: "assert"
+editroom-app: script [63] ok: "save"
+editroom-app: script [64] ok: "assert-exists"
+editroom-app: script [65] ok: "command"
+editroom-app: script [66] ok: "wait"
+editroom-app: script [67] ok: "key"
+editroom-app: script [68] ok: "export-set"
+editroom-app: script [69] ok: "export-set"
+editroom-app: script [70] ok: "export-set"
+editroom-app: script [71] ok: "export"
+editroom-app: script [72] ok: "assert"
+editroom-app: script [73] ok: "assert-exists"
+editroom-app: script [74] ok: "open"
+editroom-app: script [75] ok: "assert"
+editroom-app: script [76] ok: "select"
+editroom-app: script [77] ok: "assert"
+editroom-app: script [78] ok: "assert"
+editroom-app: script [79] ok: "assert"
+editroom-app: script [80] ok: "wait"
+editroom-app: script [81] ok: "seek"
+editroom-app: script [82] ok: "command"
+editroom-app: script [83] ok: "seek"
+editroom-app: script [84] ok: "command"
+editroom-app: script [85] ok: "export-set"
+editroom-app: script [86] ok: "export"
+editroom-app: script [87] ok: "assert"
+editroom-app: script [88] ok: "assert-exists"
+editroom-app: stats: no player open
+editroom-app: script OK (89 step(s))
+--- end stderr ---
+stdout bytes: 0
+linux capture: script translated (shot -> wait + X root grab), see below
+--- translated script (/Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/e2e-linux.txt) ---
+# initial project: clip1 (4s V1), clip2 (2s V1), tone (3s A1)
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/base.room
+assert clip_count=3
+search clip1
+assert search.query=clip1
+assert search.degraded=true
+assert search.hit_count=1
+search ""
+wait 2500
+select 0
+command snapping
+drag-edge 0 tail 2.5
+assert clips.0.duration=2.5
+assert clips.0.start=0
+wait 2500
+drag-clip 1 0.5
+assert clips.1.start=4.5
+click-clip 1
+seek 5
+key ctrl-k
+assert clip_count=4
+key ctrl-z
+assert clip_count=3
+key shift-ctrl-z
+assert clip_count=4
+# sticky trim: dragging clip 1's tail 0.2 s left (5.0 -> 4.8) carries the
+# touching following clip (clip 3, v2b) to 4.8; undo restores both.
+command sticky
+drag-edge 1 tail 4.8
+assert clips.1.duration=0.3
+assert clips.3.start=4.8
+key ctrl-z
+assert clips.1.duration=0.5
+assert clips.3.start=5
+command sticky
+select 0
+seek 1
+wait 2500
+grade exposure 0.8
+assert grade.exposure=0.8
+look "Golden hour"
+assert grade.look=Golden hour
+wait 2500
+wait 2500
+select 1
+seek 5
+command addDissolve
+assert clips.3.transition=dissolve
+seek 0
+command addText
+assert clip_count=5
+assert clips.4.kind=text
+assert clips.4.start=0
+assert clips.4.duration=5
+drag-edge 4 tail 7.5
+assert clips.4.duration=7.5
+seek 1.5
+wait 2500
+prompt add a marker at 0:02 Intro
+assert magic.planned=true
+assert magic.steps=1
+wait 2500
+magic-apply
+assert marker_count=1
+assert markers.0.time=2
+assert magic.planned=false
+save /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/final.room
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/final.room
+command export
+wait 2500
+key escape
+export-set shape vertical
+export-set loudness -14
+export-set container mp4
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_vertical.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_vertical.mp4
+open /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/final.room
+assert clip_count=5
+select 0
+assert grade.exposure=0.8
+assert clips.3.transition=dissolve
+assert marker_count=1
+wait 2500
+# in/out range export (1..3 s): the range path must re-encode (not copy).
+seek 1
+command setIn
+seek 3
+command setOut
+export-set range inout
+export /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
+--- end translated script ---
+--- X root grabs (step kind name YMAX verdict) ---
+7	shot	01_initial	235	nonblank
+13	shot	02_after_trim	235	nonblank
+34	shot	03_before_grade	235	nonblank
+39	compare	03_before_grade	235	nonblank
+40	shot	04_after_grade	235	nonblank
+54	shot	05_transition_text	235	nonblank
+58	shot	06_magic_preview	235	nonblank
+66	shot	07_export_sheet	235	nonblank
+80	shot	08_final	235	nonblank
+--- end X root grabs ---
+
+
+## compare-shot (Linux: shell comparison of the X root grabs)
+compare-shot 03_before_grade: mean abs diff 1.776 (min 0.2)
+## exported file
+-rw-r--r-- 1 builder builder 1660346 Dec 19 16:01 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_vertical.mp4
+index=0
+codec_name=h264
+codec_type=video
+width=1080
+height=1920
+index=1
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+format_name=mov,mp4,m4a,3gp,3g2,mj2
+duration=7.500000
+size=1660346
+measured integrated loudness: -14.0 LUFS (target -14)
+
+## range export (in=1s out=3s)
+-rw-r--r-- 1 builder builder 1030605 Dec 19 16:04 /Volumes/DataExt/tmp/editroom-linux/vm/target/e2e-p2/out_range.mp4
+index=0
+codec_name=h264
+codec_type=video
+width=1080
+height=1920
+index=1
+codec_name=aac
+codec_type=audio
+duration=2.000000
+size=1030605
+range export: duration=2.000000 dims=1080,1920 audio=aac
+
+## screenshots
+-rw-r--r-- 1 builder builder 161556 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/01_initial.png
+-rw-r--r-- 1 builder builder 174944 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/02_after_trim.png
+-rw-r--r-- 1 builder builder 168441 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/03_before_grade.png
+-rw-r--r-- 1 builder builder 159118 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/04_after_grade.png
+-rw-r--r-- 1 builder builder 164729 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/05_transition_text.png
+-rw-r--r-- 1 builder builder 192161 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/06_magic_preview.png
+-rw-r--r-- 1 builder builder 173119 Dec 19 15:59 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/07_export_sheet.png
+-rw-r--r-- 1 builder builder 173852 Dec 19 16:01 /Volumes/DataExt/tmp/editroom-linux/vm/e2e-out-p2/shots/08_final.png
+shot_count=8

@@ -124,6 +124,12 @@ x11_mean_abs_diff() {
 #   - `compare-shot <name> <min>` becomes the same `wait`, the watcher grabs
 #     into <work>/compare-<step>-<name>.png, and x11_e2e_compare_shots does
 #     the mean-abs-diff comparison in the shell once the app has exited;
+#   - `key cmd-...` is sent as `key ctrl-...`: the app's shortcut table
+#     writes `cmd-...` and command_for_keystroke (content.rs) maps the
+#     platform modifier to control on non-macOS, so a real X11 key press
+#     carries control — but the driver parses the script's stroke literally
+#     (`cmd` is the platform modifier on every OS), so `key cmd-k` matched
+#     nothing on Linux (e2e-p2 stopped at `assert clip_count=4: actual 3`);
 #   - every other line is kept as is, so the step indices (and the driver's
 #     `script [NN] ok:` lines) stay aligned with the original script.
 # The watcher triggers when the step *before* a capture reports `ok` (the
@@ -152,6 +158,15 @@ x11_e2e_prepare_script() {
       } else if (tok[1] == "compare-shot" && n == 3) {
         printf "%d\tcompare\t%s\t%s\n", step, tok[2], tok[3] >> plan
         printf "wait %s\n", hold
+      } else if (tok[1] == "key" && n == 2) {
+        m = split(tok[2], parts, "-")
+        stroke = ""
+        for (j = 1; j <= m; j++) {
+          part = parts[j]
+          if (j < m && tolower(part) == "cmd") part = "ctrl"
+          stroke = (j == 1) ? part : stroke "-" part
+        }
+        print "key " stroke
       } else {
         print $0
       }
@@ -178,11 +193,22 @@ x11_e2e_watch_shots() {
   next=0
   n=${#plan_idx[@]}
   while [ "$next" -lt "$n" ]; do
-    while kill -0 "$app_pid" 2> /dev/null; do
+    ok_count=0
+    while :; do
       ok_count="$(grep -c 'editroom-app: script \[[0-9][0-9]*\] ok:' "$stderr_file" 2> /dev/null || true)"
       [ "${ok_count:-0}" -ge "${plan_idx[$next]}" ] && break
+      if ! kill -0 "$app_pid" 2> /dev/null; then
+        break
+      fi
       sleep 0.1
     done
+    if [ "${ok_count:-0}" -lt "${plan_idx[$next]}" ]; then
+      # The app exited before reaching this step (the script failed or
+      # stopped): do not grab a black root window for it.
+      printf '%s\t%s\t%s\tskipped\tapp exited before this step\n' "${plan_idx[$next]}" \
+        "${plan_kind[$next]}" "${plan_arg[$next]}" >> "$work_dir/shots-watch.log"
+      break
+    fi
     # The driver draws the frame right after the previous step's ok line;
     # half the hold leaves room for the draw and the grab.
     sleep "$(awk -v ms="$X11_E2E_HOLD_MS" 'BEGIN { printf "%.1f", ms / 2000 }')"
