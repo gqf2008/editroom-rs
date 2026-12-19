@@ -38,7 +38,8 @@
 #   04_magic_panel        `prompt …` opens the Magic panel with a plan
 #   05_graded             inspector grade applied (exposure + look), paused
 #   06_export_crop        export sheet, vertical shape, crop centre (0.3, 0.5)
-#   07_theme_system       app.theme = system (resolved by the OS appearance)
+#   07_theme_system       app.theme = system (resolved by the OS appearance;
+#                         the default when no setting is written is dark)
 #   08_theme_dark         app.theme = dark
 #   09_theme_grey         app.theme = grey
 #   10_theme_amber        app.theme = amber
@@ -59,7 +60,7 @@
 set -uo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo"
+cd "$repo" || exit 1
 out_dir="${1:?usage: scripts/onscreen-capture.sh <out-dir> [project.room]}"
 out_dir="$(cd "$out_dir" 2>/dev/null && pwd)" || mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd)"
@@ -78,6 +79,19 @@ whisper_bin="${WHISPER_BIN:-/Volumes/DataExt/tmp/tools/whisper.cpp/build/bin/whi
 whisper_model="${WHISPER_MODEL:-/Volumes/DataExt/tmp/models/whisper/ggml-base.en.bin}"
 
 log() { printf '%s\n' "$*" | tee -a "$out_dir/capture.log"; }
+
+# Any app still running when the script exits (Ctrl-C, a failed shot, an exit
+# path added later) is killed here, so a capture run never leaves an
+# editroom-app window behind.
+APP_PID=""
+cleanup_app() {
+  if [ -n "${APP_PID:-}" ] && kill -0 "$APP_PID" 2>/dev/null; then
+    kill "$APP_PID" 2>/dev/null
+    wait "$APP_PID" 2>/dev/null
+  fi
+  APP_PID=""
+}
+trap cleanup_app EXIT INT TERM
 
 lock_state() {
   if ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - - \
