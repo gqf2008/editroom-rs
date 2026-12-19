@@ -1,6 +1,6 @@
 {
-  "version": "wave4.1",
-  "description": "Labelled evaluation set for scripts/analysis-clip-tagger.py. Images are materialised into an external media dir by scripts/analysis-clip-eval.py (macOS Desktop Pictures thumbnails via sips, synthetic images via Pillow) and never committed. Labels are from the tagger's own label set; one annotator (the route-A agent), labels a reasonable viewer would agree are depicted.",
+  "version": "wave4.2",
+  "description": "Labelled evaluation set for scripts/analysis-clip-tagger.py (label set wave4.2: 87 labels, grouped scoring, thresholds content 0.20 / attribute 0.40). Images are materialised into an external media dir by scripts/analysis-clip-eval.py (macOS Desktop Pictures thumbnails via sips, synthetic images via Pillow) and never committed. Labels are from the tagger's own label set; one annotator (the route-A agent), labels a reasonable viewer would agree are depicted.",
   "images": [
     {
       "id": "bigsur_coastline",

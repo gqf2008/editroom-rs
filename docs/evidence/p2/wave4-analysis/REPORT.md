@@ -15,18 +15,20 @@
 
 | 任务 | 状态 | 关键证据 |
 | --- | --- | --- |
-| 1 流式抽音频 + 墙钟超时 | ✅ 60 s 窗口流式 WAV（内存与时长无关），`analysis.whisperTimeoutSecs` 成为整次调用（抽音频 + CLI）的墙钟预算；60 min 峰值 RSS 38 MB（旧 367 MB） | `extract-bench.txt`、`src/whisper_cli.rs`、新增单测 7 个 |
-| 2 更多模型 + 第二种 flavor | ✅ whisper.cpp base.en/small/large-v3-turbo-q5_0/large-v3-turbo，第二种 flavor `ctranslate2` 实跑（whisper-ctranslate2 0.5.9 + CT2 small；**预设 `--model` 改为 `--model_directory`**）；6 个片段（英/中/英长/中英混说/噪声）× 3 次运行 | `model-bench.txt`、`model-bench.tsv` |
-| 3 CLIP 标签集与评估 | ✅ 标签 38 → 87（对照原版 Vision 别名表 + 视频检索词），分组 softmax + 阈值 content 0.20 / attribute 0.40；30 图标注集：micro F1 0.68 / macro 0.49 / top-1 0.80；`analysis.taggerUrl` 用真实回环 CLIP 服务实跑（含关服降级） | `clip-eval.json/.txt`、`clip-labels/ground-truth.json`、`tagger-url.txt` |
+| 1 流式抽音频 + 墙钟超时 | ✅ 60 s 窗口流式 WAV（内存与时长无关），`analysis.whisperTimeoutSecs` 成为整次调用（抽音频 + CLI）的墙钟预算；60 min 峰值 RSS 32.7 MiB（旧 355.1 MiB）；跨 AAC 帧的窗口边界不再重复/截断（评审 P1-1，`editroom-media/src/audio.rs` 根因修复），WAV 与整段解码同长 | `extract-bench.txt`、`src/whisper_cli.rs`、`src/audio.rs`、新增单测/测试 8+3 个 |
+| 2 更多模型 + 第二种 flavor | ✅ whisper.cpp base.en/small/large-v3-turbo-q5_0/large-v3-turbo + `ctranslate2`（whisper-ctranslate2 0.5.9 + CT2 small；**预设 `--model` 改为 `--model_directory`**）；6 个片段（英/中/英长/中英混说/噪声），**90 次 provider 运行（5 模型 × 6 片段 × 3 次）+ 24 次 direct 运行**（4 个 whisper.cpp 模型 × 6 片段 × 1 次） | `model-bench.txt`、`model-bench.tsv` |
+| 3 CLIP 标签集与评估 | ✅ 标签 38 → 87（对照原版 Vision 别名表 + 视频检索词），分组 softmax + 阈值 content 0.20 / attribute 0.40；30 图标注集：micro F1 0.68 / macro 0.49 / top-1 0.80；`analysis.taggerUrl` 用真实回环 CLIP 服务实跑（阈值与 CLI 一致，评审 P1-2 修复；含关服降级） | `clip-eval.json/.txt`、`clip-labels/ground-truth.json`、`tagger-url.txt` |
 | 4 降级体验复查 + README | ✅ 新路径的错误信息/缓存/降级补测试；README 更新；flake 循环与门禁见 §7 | §5、§7 |
 
 ## 1. 机器、会话与外部资产
 
 - 机器：Darwin 27.2.0 arm64，Apple M4，10 核，16 GiB；会话**锁屏**（CLI/ML 基准不需要屏幕）。
-- 运行期负载：本轮其他路线（ui4/export4/render4…）在同一台机器上并行构建与跑测试，
-  `uptime` 的 load average 在 4.9–15.7 之间波动；每个基准批次的起始负载记在
-  `model-bench.txt` / `extract-bench.txt` 里。**RTF/冷启动时间是带并发负载的数字**
-  （取 3 次的最小/中位/最大，最小值为最接近空闲的观测）；RSS 与 WER/CER 不受负载影响。
+- 运行期负载：本轮其他路线（ui4/export4/tools4 与一个 colima/虚拟化 VM）在同一台机器上
+  并行构建与跑测试，`uptime` 的 load average 在 4.9–29.8 之间波动。**每个基准批次开始时的
+  load 都落盘在 `model-bench.txt`（per-batch load average）与 `extract-bench.txt`（load 行）**：
+  模型基准重跑时为 12.6–17.8（whisper.cpp 批次）、26.6（ctranslate2 批次）；抽取基准为 12.9。
+  **RTF/冷启动时间是带并发负载的数字**（取 3 次的最小/中位/最大）；RSS 与 WER/CER 不受负载
+  影响。
 - 基准运行 HEAD：见各 `*.txt` 的 `head:` 行（代码提交 `8c6bfd0`…`63da05c` 之后）。
 
 | 外部资产 | 路径 | 体积 | sha256 | 许可 |
@@ -57,9 +59,24 @@ CIFAR-10 外部数据集尝试过（`cs.toronto.edu`），实测 ~7 KB/s，放�
 - 新：按 **60 s 源时长窗口** 循环 `editroom_media::decode_audio(path, from, to, 16000)`，
   逐窗口把多声道平均成单声道 i16 写入 `work_dir/audio.wav`（`StreamingWav`）：
   开头写 44 字节头，结束时 seek 回 4 / 40 改写 RIFF 与 data 大小。每个窗口前检查
-  墙钟截止时间；窗口首样本时间取自 `Pcm::start`（有损 seek 会早/晚一帧），比已写位置
-  晚则补零静音、早则不回退（时间轴不漂移）；超过 4 小时上限在第 N 个窗口上按真实帧数
-  报 `invalid input`（与旧行为一致）。未知时长（probe 报 0）最多解到 4 小时，遇空窗口即停。
+  墙钟截止时间；窗口首样本时间取自 `Pcm::start`，比已写位置晚则补零静音、早则不回退；
+  超过 4 小时上限在第 N 个窗口上按真实帧数报 `invalid input`（与旧行为一致）。未知时长
+  （probe 报 0）最多解到 4 小时，连续两个空窗口即停（留出一个空洞/晚起音轨的余量）。
+- **评审 P1-1 根因修复（`crates/editroom-media/src/audio.rs`，经 Leader 扩权）**：评审实测
+  旧实现每个落在 AAC 帧中间的 60 s 边界重复 512 samples（32 ms）。根因：`AudioStream::next_chunk`
+  把 seek 后首块的真实 pts 钳到 seek 目标 `from`（`cursor`），而 seek 落在编解码帧中间时首块
+  从 `from` 之前就开始了（AAC 1024 samples=64 ms @16 kHz，mp3 1152），`keep_within` 又把
+  `from` 之前的样本当 t≥0 保留。修法：
+  - `Chunk` 带 `has_pts`；`seek()` 置 `preroll_pending`，之后**第一块有真实 pts 的块保留其真实
+    起点**（pre-roll），其余块与 resampler flush 块（无 pts）仍单调钳到 `cursor`；
+  - `keep_within` 与 `Buckets::push_chunk` 的 offset 改为有符号 `chunk.start - from`，`t < 0`
+    的样本丢弃，`Pcm::start` 报告保留样本的真实起点（`ClipAudioReader` 原本就按此假设切片）；
+  - `decode_audio` 的输出 `Vec` 按窗口长度一次 `with_capacity`（受容器时长钳制）：原来
+    `extend_from_slice` 递增 realloc 穿过 0.5–6 MB 若干档，macOS malloc 把释放的大块留在
+    `Malloc Large (empty)` 区，60 s 窗口循环时 RSS 每窗口涨 ~4 MB（实测 6 次 21→44 MB，
+    修复前旧代码稳定在 25 MB）；预分配后 60 次循环峰值 23 MB。
+  - 修复后 60 min 抽取的 WAV 与旧整段解码**逐字节同长**（115 200 044 B = 57 600 000 帧），
+    30 min 同样是 57 600 044 B。
 - 超时：`transcribe` 入口 `deadline = started + timeout`，抽音频用同一个 deadline（超时返回
   `AnalysisError::Timeout { provider: "whisper-cli audio extraction", after_secs: 配置值 }`，
   不启 CLI），之后 CLI 只拿到 `deadline - now` 的剩余预算；CLI 超时错误里报告的秒数改回
@@ -88,34 +105,48 @@ CIFAR-10 外部数据集尝试过（`cs.toronto.edu`），实测 ~7 KB/s，放�
 
 | 运行 | 源 | 峰值 RSS | wall（time -p） | provider cold_ms | 结果 |
 | --- | --- | ---: | ---: | ---: | --- |
-| 新 `new-30m` | 30 min | 27 852 800 B（26.6 MiB） | 0.95 s | 619.6 | ready，WAV 57 602 092 B |
-| 旧 `old-30m` | 30 min | 193 970 176 B（185.0 MiB） | 0.64 s | 607.8 | ready，WAV 57 600 044 B |
-| 新 `new-60m` | 60 min | 38 141 952 B（36.4 MiB） | 1.29 s | 1 254.1 | ready，WAV 115 202 092 B |
-| 旧 `old-60m` | 60 min | 368 443 392 B（351.4 MiB） | 1.30 s | 1 267.7 | ready，WAV 115 200 044 B |
-| 新 `new-60m-timeout`（timeout 0.6 s） | 60 min | 35 700 736 B（34.0 MiB） | 1.28 s | — | **failed**：`provider whisper-cli audio extraction timed out after 0.60 s and was stopped` |
-| `ffmpeg` CLI 参照（60 min → 16 kHz 单声道 WAV → /dev/null） | 60 min | — | 0.68 s | — | exit 0 |
+| 新 `new-30m` | 30 min | 27 967 488 B（26.7 MiB） | 0.99 s | 642.2 | ready，WAV 57 600 044 B |
+| 旧 `old-30m` | 30 min | 193 003 520 B（184.1 MiB） | 0.73 s | 688.0 | ready，WAV 57 600 044 B |
+| 新 `new-60m` | 60 min | 34 258 944 B（32.7 MiB） | 1.40 s | 1 282.9 | ready，WAV 115 200 044 B |
+| 旧 `old-60m` | 60 min | 372 310 016 B（355.1 MiB） | 1.48 s | 1 444.0 | ready，WAV 115 200 044 B |
+| 新 `new-60m-timeout`（timeout 0.6 s） | 60 min | 38 486 016 B（36.7 MiB） | 1.31 s | — | **failed**：`provider whisper-cli audio extraction timed out after 0.60 s and was stopped` |
+| `ffmpeg` CLI 参照（60 min → 16 kHz 单声道 WAV → /dev/null） | 60 min | — | 0.77 s | — | exit 0 |
 
-（`extract-bench.txt` 为最终代码 `63da05c` 之后的二进制重跑，负载 load 11.7；首轮测量
-load 12–15 时 RSS 32/38 MB、wall 0.93/1.84 s，结论一致。）
+（`extract-bench.txt` 为 P1-1 修复后（`ba576db` 之后）的重跑，load 12.9；更早一轮 load 12–15
+测到新 26.6–36.4 MiB、旧 184–355 MiB，结论一致。P1-1 修复中间版本曾在 60 min 上出现
+144.8 MiB 的 RSS 回归，已由预分配消除，见 §2.1。）
 
-- 内存与时长无关：30 min → 60 min 旧路径 +175 MB（线性），新路径 +6 MB（窗口恒定 60 s，
-  多出的部分是进程/缓存噪声；每窗口 16 kHz×1 ch×4 B×60 s = 3.8 MB 级）。60 min 从 350 MiB
-  降到 36 MiB（约 1/10）。
-- 耗时与旧路径持平（新 cold 1 254 ms vs 旧 1 268 ms，60 窗口的 open+seek 开销在噪声内）；
-  比 `ffmpeg` CLI 全量解一次（0.68 s）慢 ~0.6 s，属于每 60 s 重开容器的代价，换来内存有界。
-- WAV 帧数：新 60 min = 115 202 092 B − 44 = 57 601 024 帧（3600.064 s），旧 = 57 600 000 帧
-  （3600.000 s）：每窗口重采样收尾多 ≤1 帧×60 窗口 = 0.064 s/h，对 10 ms 级时间戳无影响。
+- 内存与时长无关：30 min → 60 min 旧路径 +171 MiB（线性），新路径 +6 MiB（窗口恒定 60 s；
+  每窗口 f32 样本 3.8 MB + `keep_within` 副本 + WAV 写出缓冲）。60 min 从 355 MiB 降到 33 MiB
+  （约 1/11）。
+- 耗时与旧路径持平（新 cold 1 283 ms vs 旧 1 444 ms；60 次 open+seek 的开销在噪声内）；
+  比 `ffmpeg` CLI 全量解一次（0.77 s）慢 ~0.5–0.6 s，属于每 60 s 重开容器的代价，换来内存有界。
+- WAV 长度与旧整段路径**完全相同**（60 min 115 200 044 B / 57 600 000 帧，30 min 57 600 044 B），
+  没有"每窗口多 ≤1 帧"的累积；窗口边界上的样本对齐由 `decode_audio` 窗口测试与
+  `streaming_extraction_trims_aac_pre_roll_at_window_boundaries` 锁住（边界 ±1 样本内）。
 - `new-60m-timeout` 的 `cold_ms` 缺失是因为 real_models 输出 `failed`；两次（cold+warm）
-  各被 0.6 s 预算停住，wall 1.28 s 与预算相符。
-- 负载提示：测量时 load average 4.9–15.7（其他路线并行），wall 数值偏保守；RSS 不受影响。
+  各被 0.6 s 预算停住，wall 1.31 s 与预算相符。
+- 负载提示：测量时 load average 12–15（其他路线并行），wall 数值偏保守；RSS 不受影响。
 - 端到端：`long_30m.mp4` 经真 whisper.cpp base.en 转写（`real_models`，走流式抽取 + 默认 300 s
-  预算）→ `cold_ms 46 141`（RTF 0.0256）、329 段 / 4 924 词、`warm_ms 1.5`、峰值 RSS 682 MB
-  （whisper-cli 在 30 min 音频上的水位），文本为循环的英文参考句，证明抽取出的 30 min WAV 可被
-  whisper.cpp 正常读取。
+  预算；`outputs/long30-cold.log/.time.txt`、`settings-long30.json`）→ `cold_ms 71 821`
+  （RTF 0.0399，load 14 下）、437 段 / 4 922 词、`warm_ms 1.8`、峰值 RSS 630 063 104 B（601 MiB，
+  whisper-cli 在 30 min 音频上的水位），文本为循环的英文参考句，证明抽取出的 30 min WAV 可被
+  whisper.cpp 正常读取（P1-1 修复前同一夹具 load 8 时 cold 46 141 ms / 329 段 / 4 924 词）。
 
 ### 2.3 测试（`crates/editroom-analysis/src/whisper_cli.rs`、`src/config.rs`）
 
-新增 7 个单测（`cargo test -p editroom-analysis`：lib 64 passed）：
+新增 8 个 analysis 单测（`cargo test -p editroom-analysis`：lib 65 passed）+ 3 个 media 测试
+（`cargo test -p editroom-media`：lib 36、`tests/audio.rs` 14 等全部通过）：
+- `streaming_extraction_trims_aac_pre_roll_at_window_boundaries`（analysis）：5 s AAC 16 kHz m4a
+  （2 s 边界落在第 31.25 个 AAC 帧中间）用 2 s 窗口抽取 vs 单窗口抽取 → 跳过重启解码器首帧后
+  样本在 lag 0±1 内逐样本一致、总长差 ≤1 AAC 帧（P1-1 修复前 lag = ±512）。
+- `decode_audio_windows_match_a_whole_decode_across_aac_frame_boundaries`（media，`tests/audio.rs`）：
+  125 s AAC m4a 按 60 s 窗口解码 vs 整段解码：`Pcm::start` ±1 样本、长度 ±1024、head/middle/tail
+  三段最优 lag ∈ [-1,1] 且平均误差 < 0.01（修复前 lag = −512，误差 0.00000）。
+- `clip_audio_reader_trims_the_aac_pre_roll_after_a_seek`（media 单测）：`ClipAudioReader::read_window`
+  跳转后与整段解码对齐（lag ≤1）；`buckets_drop_samples_before_from`（media 单测）：`Buckets`
+  丢弃 `from` 之前的 pre-roll。
+
 - `streaming_extraction_patches_the_wav_header_and_keeps_window_boundaries`：3 s 8 kHz WAV 存成
   `.mov`，1 s 窗口抽取 → RIFF/data 大小回填、帧数 48000±400、每秒中段电平符号正确（三秒
   +/−/+），窗口边界两侧符号正确（无错位/重复）。
@@ -172,44 +203,52 @@ ctranslate2 4.9.4、PyAV 18.1.1、tokenizers 0.23.3、onnxruntime 1.32.0、numpy
 | `speech_zh_noisy.wav` | 15.087 s | `speech_zh` + 粉噪 10 dB SNR | 带噪声 |
 | `speech_mixed.wav` | 15.050 s | **中英混说**：Samantha/Tingting 交替 5 句（英-中-英-中-英，句间 0.4 s 静音） | 参考：`This meeting is about the quarterly report. 我们先看一下销售额的数据。 The numbers look better than last quarter. 但是成本也增加了不少，我们需要小心。 Let's move on to the next slide.` |
 
-### 3.4 结果（3 次运行；provider 路径 `real_models` 冷启动，含进程启动/模型加载/推理/解析；load 7.4–9.6）
+### 3.4 结果（3 次运行；provider 路径 `real_models` 冷启动，含进程启动/模型加载/推理/解析）
+
+负载：重跑时其他路线仍在并行构建/测试，每个模型批次开始时的 load average 记在
+`model-bench.txt` 的 `per-batch load average` 段：base.en 13.7、small 12.6、turbo-q5_0 14.3、
+turbo f16 17.8、ctranslate2 26.6（CT2 批次撞上负载高峰，冷启动数字明显偏大；见下）。
+**RTF 与冷启动时间受并发负载影响**；RSS 与 WER/CER 不受影响。
 
 | flavor / 模型 | RTF（全部片段，min–max） | en 16 s WER | en 长段 WER | en 噪声 WER | zh CER | zh 噪声 CER | 中英混说 CER | 峰值 RSS（MiB） |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| whisper.cpp base.en | 0.035–0.154 | 0.0444 | 0.0203 | 0.0444 | 4.136（英文专模型，无意义） | 2.661 | 0.2276 | 375–414 |
-| whisper.cpp small | 0.074–0.162 | 0.0222 | 0.0203 | 0.0222 | 0.0000 | 0.0000 | 0.5772 | 806–887 |
-| whisper.cpp large-v3-turbo-q5_0 | 0.159–0.547 | **0.0000** | 0.0152 | **0.0000** | **0.0000** | **0.0000** | **0.0000** | 775–880 |
-| whisper.cpp large-v3-turbo（f16） | 0.185–0.624 | **0.0000** | 0.0152 | **0.0000** | **0.0000** | **0.0000** | **0.0000** | 1809–1891 |
-| ctranslate2 small（whisper-ctranslate2） | 0.258–0.551 | 0.0222 | 0.0152 | 0.0222 | 0.3220* | 0.0000 | 0.5772 | 814–1017 |
+| whisper.cpp base.en | 0.037–0.127 | 0.0444 | 0.0203 | 0.0444 | 4.136（英文专模型，无意义） | 2.661 | 0.2276 | 321–404 |
+| whisper.cpp small | 0.080–0.128 | 0.0222 | 0.0203 | 0.0222 | 0.0000 | 0.0000 | 0.5772 | 742–887 |
+| whisper.cpp large-v3-turbo-q5_0 | 0.133–0.318 | **0.0000** | 0.0152 | **0.0000** | **0.0000** | **0.0000** | **0.0000** | 771–847 |
+| whisper.cpp large-v3-turbo（f16） | 0.171–0.689 | **0.0000** | 0.0152 | **0.0000** | **0.0000** | **0.0000** | **0.0000** | 1740–1881 |
+| ctranslate2 small（whisper-ctranslate2） | 0.421–2.347* | 0.0222 | 0.0152 | 0.0222 | 0.3220** | 0.0000 | 0.5772 | 614–1142 |
 
 每格是 3 次运行中一致的值（误差计数在 `model-bench.tsv` 的 `counts` 列；例如 small/en
-`S=0 D=1 I=0`，turbo 长段 `S=2 D=0 I=1`）。冷启动（cold_ms）范围：base.en 524–2 327 ms、
-small 1 377–5 292 ms、turbo-q5_0 3 015–10 217 ms、turbo f16 4 360–13 424 ms、
-ctranslate2 small 4 244–20 179 ms（同一模型内差异来自片段时长与并发负载；逐项 min/中位/max
-见 `model-bench.txt`，每个批次的 load 也记录在案）。
+`S=0 D=1 I=0`，turbo 长段 `S=2 D=0 I=1`）。冷启动（cold_ms）范围：base.en 550–2 581 ms、
+small 1 443–5 376 ms、turbo-q5_0 2 712–8 657 ms、turbo f16 4 628–10 907 ms、
+ctranslate2 small 7 971–130 473 ms（*CT2 批次在 load 26.6 下运行：en 单句 RTF 1.89–2.35，
+en_long 0.42–2.11、其余 0.53–0.90；前一轮 load 7.4–9.6 时 CT2 全片段 RTF 0.258–0.551、
+cold 4.2–20.2 s，whisper.cpp 各模型两轮数字也在 ±15% 内——冷启动/RTF 取 3 次 min/中位/max，
+逐项见 `model-bench.txt`）。
 
-- **量化 vs f16**：`large-v3-turbo-q5_0` 与 f16 的 WER/CER 逐片段完全相同，RSS 845 MiB → 1.87 GiB
-  （约 2.2×），冷启动更快（load 0.2–0.5 s vs 2.0–2.2 s），encode 也快（turbo q5 的 encode 在
-  并发负载下 1.8–7.1 s，f16 1.5–5.7 s；q5 权重更小、内存带宽更省）。本机 16 GB 推荐 q5_0。
-- **噪声**：10 dB SNR 粉噪对 small 及以上基本无影响（small en 0.0444→0.0222 反而少一个错；
-  zh CER 0.0000；turbo 全部 0.0000）；base.en 的 zh 噪声 CER 2.66 是英文专模型输出英文词句。
+- **量化 vs f16**：`large-v3-turbo-q5_0` 与 f16 的 WER/CER 逐片段完全相同；RSS 771–847 MiB vs
+  1 740–1 881 MiB（约 2.3×）；f16 每句多 ~2 s 的模型 load 时间（direct 计时 load 2.0–3.6 s vs
+  q5 0.29–0.34 s），冷启动 4.6–10.9 s vs 2.7–8.7 s。本机 16 GB 推荐 q5_0。
+- **噪声**：10 dB SNR 粉噪下每个模型的 WER/CER 与干净片段**相同**（base.en 0.0444/0.0444、
+  small 0.0222/0.0222、turbo 两种 0.0000/0.0000、CT2 0.0222/0.0222；zh 噪声 CER：small 与
+  turbo 0.0000，CT2 0.0000）；base.en 的 zh / zh 噪声 CER 4.14 / 2.66 是英文专模型输出英文词句。
 - **中英混说**：`-l auto` 下 small/base.en/CT2 都判成 `zh`，**只转写中文句子、整句丢掉英文**
   （参考 123 字符，删 71 → CER 0.5772/0.2276）；turbo-q5_0 与 turbo f16 两种都完整转出 5 句
   （CER 0.0000）。这是 whisper 单语言解码的固有限制（按段切语言或分次转写才能让 small 级模型
   处理混说，本路未改产品行为，只记录）。
-- ***CT2 small 的 zh CER 0.3220 = 19 个繁体/简体字形差异**（输出“今天天氣很好，我們一起去公園…
+- **CT2 small 的 zh CER 0.3220 = 19 个繁体/简体字形差异**（输出“今天天氣很好，我們一起去公園…
   轉寫結果”，与参考同词不同字形），噪声 zh 那次又输出简体（CER 0.0000）；识别本身与
   whisper.cpp small 等价。en 侧 `cashed`（S=1）与 Wave 3 记录一致。
 - **第二种 flavor 的本机代价**：ctranslate2 在 macOS 上只有 CPU 后端（无 Metal），small 的
-  RTF 0.26–0.55 vs whisper.cpp small（Metal）0.07–0.16，RSS 814–1017 MiB vs 806–887 MiB；
-  冷启动含 Python 解释器 + 模型加载（4.2–20 s）。结论：本机优先 whisper.cpp/Metal；
-  ctranslate2 作为可选 flavor 可用（预设已修好），在无 Metal 的 Linux/Windows 上意义更大。
-- 直接 `whisper-cli` 运行的内部计时（`model-bench.txt` 下半表）：turbo 的 `decode` 恒为 0，
-  解码时间在 `batchd`（batched decoder），en_long 上 turbo-q5 `encode 7.1 s / batchd 2.0 s`，
-  small `encode 0.9 s / batchd 2.7 s`；load 时间 q5 0.2–0.5 s、f16 2.0–2.2 s、small 0.2–0.27 s。
+  RTF 明显高于 whisper.cpp small（Metal）；冷启动含 Python 解释器 + 模型加载。结论：本机优先
+  whisper.cpp/Metal；ctranslate2 作为可选 flavor 可用（预设已修好：`--model_directory`），
+  在无 Metal 的 Linux/Windows 上意义更大。
+- 直接 `whisper-cli` 运行的内部计时（`model-bench.txt` 下半表）：turbo 的 `decode` 几乎为 0，
+  解码时间在 `batchd`（batched decoder），en_long 上 turbo-q5 `encode 5.3 s / batchd 1.9 s`，
+  small `encode 0.88 s / batchd 2.8 s`，base.en `encode 0.32 s / batchd 1.3 s`；load 时间
+  q5 0.29–0.34 s、f16 2.0–3.6 s、small 0.25–0.29 s。
 - whisper.cpp 版本 1.9.6-dev（`89fb23ab…`），Metal（`use gpu = 1`，`ggml_metal_library_init`），
-  默认 4 线程；所有运行均在并发负载 load 7.4–9.6 下完成（ui4 的 app 渲染 + export4 的测试），
-  RTF 偏保守。
+  默认 4 线程。
 
 ## 4. 任务 3 — CLIP 标签集、评估与 `analysis.taggerUrl` 实跑
 
@@ -270,9 +309,10 @@ ctranslate2 small 4 244–20 179 ms（同一模型内差异来自片段时长与
   （旧 38 标签 0.04 的 3.17 标签/图是另一标签集，不可直接相减）；采用分组后 micro F1 0.680、
   每图 1.57 个标签、命中率 0.833（0.9667 → 0.8333 是因为 `solid_black`/`solid_white` 两张纯色图
   的分组颜色分仍未过 0.40，见下）。
-- 逐标签（grouped 0.20/0.40，TP/FP/FN）：`abstract` 8/5/0（P 0.62 R 1.0）、`ocean` 6/1/3
-  （P 0.86 R 0.67）、`blue` 5/0/0、`mountain` 3/1/0、`dark` 2/1/4、`green`/`yellow` 各 2/0/0、
-  `text` 1/1/0、`colorful` 1/0/1、`orange`/`purple`/`red`/`street` 各 1/0/0 或 1/0/1；
+- 逐标签（grouped 0.20/0.40，TP/FP/FN，共 22 个有非零计数的标签）：`abstract` 8/5/0（P 0.615 R 1.0）、`ocean` 6/1/3
+  （P 0.857 R 0.667）、`blue` 5/0/0、`mountain` 3/1/0、`dark` 2/1/4、`green`/`yellow` 各 2/0/0、
+  `text` 1/1/0、`colorful` 1/0/1、`orange`/`purple`/`red`/`street` 各 1/0/0 或 1/0/1，及 3 个纯误报
+  （`logo` FP 2、`desert` FP 1、`swimming pool` FP 1）；
   漏检（FN>0 且 TP=0）：`white`（2）、`bright`（3）、`sunset sunrise`（2）、`forest`、`snow`、`black` 各 1。
   颜色/光线类靠分组 softmax 才召回（`blue` 从全局 0.40 → 1.00）；`dark`/`bright`/`white`/
   `sunset sunrise` 仍是弱项（光照与日落与强场景标签共存，CLIP prompt 难分开）。
@@ -282,24 +322,36 @@ ctranslate2 small 4 244–20 179 ms（同一模型内差异来自片段时长与
 ### 4.3 `analysis.taggerUrl` 真实回环服务契约测试（`scripts/analysis-tagger-url-check.sh` → `tagger-url.txt`）
 
 - 新脚本 `scripts/analysis-clip-tagger-server.py`：`ThreadingHTTPServer`，仅接受回环绑定
-  （`127.0.0.1`/`localhost`/`::1`，其他 host 启动即拒绝 exit 2），模型与 87 条文本嵌入启动时
-  加载一次；`POST` 任意路径按既有 `ExternalCmdTagger::http` 契约读
+  （`127.0.0.1`/`localhost`/`::1`，其他 host 启动即拒绝 exit 2；`::1` 用 AF_INET6 子类绑定），
+  模型与 87 条文本嵌入启动时加载一次；`POST` 任意路径按既有 `ExternalCmdTagger::http` 契约读
   `{"path","duration","times","frames"}` 回 `{"tags":[...]}`（`Content-Length` + `Connection: close`），
-  `GET` 为健康检查；请求体上限 64 KB；stdout 为空、诊断只写 stderr；`--port 0` 自动选端口
-  （脚本从 stderr 的 ready 行读端口，避免“刚释放端口保持关闭”竞态）。
-- 实跑（`--port 0` 起服务 → 设置文件 `analysis.taggerUrl` → `real_models --no-transcripts`
-  7 个素材：4 张图 + `slideshow.mp4` + `speech_video.mp4` + `speech_en.wav`）：
-  - `REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:54116/tag)`；
-  - 4 张图各 1–2 个标签（`coast.jpg` ocean 0.31 / colorful 0.31；`mountain.jpg` mountain 0.73；
-    `night.jpg` blue 0.81 / ocean 0.29；`sunset.jpg` dark 0.39 / ocean 0.37）；`slideshow.mp4`
-    6 帧 5 标签（mountain 0.54@2.50/3.50 …）；`speech_video.mp4` 1 标签；`speech_en.wav`（纯音频）
-    0 标签、exit 0；每素材 cold 0.9–8.9 s（负载 8 下 6 帧视频；模型已常驻，单帧 ~1 s 仍偏慢，
-    见 §6）、warm 命中缓存 0.05–0.10 ms；
+  `GET` 为健康检查（`label_set`、`labels`、`attribute_labels`、两阈值）；请求体上限 64 KB；stdout
+  为空、诊断只写 stderr；`--port 0` 自动选端口（脚本从 stderr 的 ready 行读端口，避免“刚释放端口
+  保持关闭”竞态）。
+- **评审 P1-2 修复**：server 之前调 `tag_frames` 漏传属性阈值，颜色/光线标签按 0.20 而不是 0.40
+  过滤（旧证据里的 `dark 0.39`、`grey 0.22`、`blue 0.21` 与 `blue` 搜索第 2 条命中都是该 bug）。
+  现加 `--attribute-threshold`（默认 `DEFAULT_ATTRIBUTE_THRESHOLD = 0.40`）并在 `parse_request`
+  显式传给 `tag_frames(..., attribute_threshold=...)`；`tagger-url-check.sh` 的校验器从 health
+  文档取阈值与 14 个属性标签名，逐标签断言 `confidence ≥ 分组阈值`（0.20/0.40）、断言 health
+  阈值就是 0.20/0.40，并把 4 张静图的服务输出标签集合与 CLI `analysis-clip-tagger.py` 同一
+  模型的输出逐图比对相等。
+- 重跑（`tagger-url.txt`，load ~15）：`--port 0` 起服务 → 设置文件 `analysis.taggerUrl` →
+  `real_models --no-transcripts` 7 个素材（4 张图 + `slideshow.mp4` + `speech_video.mp4` +
+  `speech_en.wav`）：
+  - `REAL_ANALYSIS tagger available=true provider=http-tagger(http://127.0.0.1:58905/tag)`；
+  - `coast.jpg` 1 标签（ocean 0.31）；`mountain.jpg` 1 标签（mountain 0.73）；`night.jpg` 2 标签
+    （blue 0.81 / ocean 0.29）；`sunset.jpg` 1 标签（ocean 0.37）；`slideshow.mp4` 6 帧 2 标签
+    （mountain 0.54@2.50/3.50、ocean 0.36@0.50/1.50/4.50/5.50）；`speech_video.mp4` 1 标签
+    （ocean 0.22@13.89）；`speech_en.wav`（纯音频）0 标签、exit 0；每素材 cold 1.8–2.2 s
+    （静图）/ 9.0–9.7 s（6 帧视频）/ 62 ms（纯音频），warm 命中缓存 0.06–0.10 ms（纯音频 3.3 ms）；
   - 搜索：`ocean` 命中 5（全为 tags:ocean）、`mountain` 命中 2（tags:mountain 0.73 + 文件名）、
-    `blue` 命中 2（tags:blue 0.81 / 0.21）；`degraded=false`；
-  - 关服后同一设置：`Outcome::Failed`，`io error: connect 127.0.0.1:54116: Connection refused (os error 61)`，
-    搜索不崩，`real_models` 仍 exit 0；`tagger-url-check` 最终 exit 0。
-- server 日志：13 次 POST 均 200，0 次 4xx/5xx；stdout 0 字节。
+    `blue` 命中 1（`night.jpg` tags:blue 0.81）、`dark` 命中 0；`degraded=false`；
+  - 关服后同一设置：`Outcome::Failed`，`io error: connect 127.0.0.1:58905: Connection refused (os error 61)`，
+    搜索不崩，`real_models` 仍 exit 0；`tagger-url-check` 最终 exit 0（`check exit=0` 取自校验器
+    真实退出码，P2-3 修复前恒为 0）；
+  - 校验器输出：`OK items=7 tag_counts={coast.jpg: 1, mountain.jpg: 1, night.jpg: 2, sunset.jpg: 1,
+    slideshow.mp4: 2, speech_video.mp4: 1, speech_en.wav: 0} thresholds=0.2/0.4 attribute_labels=14`。
+- server 日志：7 次 POST 均 200（外加 1 次 GET 健康检查 200），0 次 4xx/5xx；stdout 0 字节。
 
 ## 5. 任务 4 — 降级体验复查
 
@@ -309,6 +361,8 @@ ctranslate2 small 4 244–20 179 ms（同一模型内差异来自片段时长与
 | 情形 | 观察 | 覆盖 |
 | --- | --- | --- |
 | 抽音频超预算 | `Outcome::Failed`；`provider whisper-cli audio extraction timed out after 0.60 s and was stopped`；stderr 另有 `audio extraction of <path> exceeded the 0.6 s wall-clock limit (analysis.whisperTimeoutSecs) at <N> s of source`；不启 CLI；未写缓存 | 单测 + `extract-bench.txt`（`new-60m-timeout`） |
+| 未知时长源 | probe 报 0 时最多解到 4 h，连续两个空窗口（2 min）才停（一个空窗口可能是晚起音轨/空洞） | `extract_audio_input` 注释与代码 |
+| 跨 AAC 帧的窗口边界 | 窗口起点（seek 落在帧中间）的 pre-roll 被裁掉，窗口 WAV 与整段解码同长、边界 ±1 样本内一致；窗口解码器重启后的首帧（64 ms）是 AAC 固有失真，未做跨窗口解码器状态复用 | media + analysis 回归测试（§2.3） |
 | 预算在抽音频后耗尽 | `provider whisper-cli timed out after <配置预算> s and was stopped`（报告配置值而非剩余值） | 单测 `the_timeout_budget_...` |
 | 超 4 小时源 | `invalid input: <path> is ... s long; whisper.cpp audio extraction is limited to 240 minutes`（未知时长在第 N 窗口按真实帧数报同样措辞） | 既有 `extraction_duration_limit_is_reported_clearly` |
 | 无音轨 | `invalid input: <path> has no audio stream to transcribe`（不变） | 既有 + Wave 3 证据 |
@@ -330,7 +384,7 @@ CLIP 标签集/分组评分/阈值/评估/HTTP 服务、Verification harnesses�
 
 1. **medium 系列未测**：`ggml-medium-q5_0.bin` 试下但 hf 镜像限速到 ~20–100 KB/s（114 MB 后放弃）；
    更大模型只有 `large-v3-turbo-q5_0` 与 `large-v3-turbo`（f16）两个（满足“至少 2 个更大的模型”）。
-   16 GB 机器上 turbo f16 峰值 RSS 1.9 GB，可用但不如 q5_0（同准确率、845 MiB）。
+   16 GB 机器上 turbo f16 峰值 RSS 1.74–1.88 GiB，可用但不如 q5_0（同准确率、771–847 MiB）。
 2. **openai-whisper flavor 未实跑**：需拉 torch；该 CLI 的 `--model` 同样只收模型名，预设
    `--model {model}` 对“路径型 `analysis.whisperModel`”同样会被 argparse 拒绝——用法限制写进了
    README（用 `analysis.whisperArgs` 模板 + `.pt` 路径作身份），但**没有真跑验证**。
@@ -338,18 +392,18 @@ CLIP 标签集/分组评分/阈值/评估/HTTP 服务、Verification harnesses�
    只有 large-v3-turbo 系列完整转出（CER 0.0000）。产品层未做分段/多次转写，只在报告中记录。
 4. **CLIP 标注集小且单标注者**（30 图：20 张 macOS 壁纸 + 10 张合成）：壁纸偏风景/抽象，
    没有人物、动物、车辆、食物、动作类样本，因此 87 标签里那 60 多个**没有评估数据**；
-   per-label 数字只覆盖出现过的 23 个标签。CIFAR-10 外部数据集尝试下载 ~7 KB/s 放弃，
+   per-label 数字只覆盖有非零计数的 22 个标签。CIFAR-10 外部数据集尝试下载 ~7 KB/s 放弃，
    物体类召回未评。阈值推荐（0.20/0.40）是在这 30 图上的 micro F1 最优，**换域（人物/物体视频）
    可能偏离**；标注文本与生成脚本入库，图片可按 `ground-truth.json` 的 `source` 复现
    （macOS Desktop Pictures 名称随系统版本可能变化，缺失项会被脚本跳过并列为 skipped）。
 5. **CLIP 弱项**：`dark`（R 0.33）、`bright`（0，3 个真值全漏）、`white`（0，纯白图 top 颜色是
    grey）、`black`、`sunset sunrise`（0，被 ocean 压住）、`forest`、`snow` 在 0.20/0.40 下漏检
-   多；`abstract` 精确率 0.62（5 个误报，含纯色图）。光照/日落这类“与场景共存”的标签在单组
+   多；`abstract` 精确率 0.615（5 个误报，含纯色图）。光照/日落这类“与场景共存”的标签在单组
    softmax 里仍天然竞争，彻底解决需要多标签独立阈值（cosine 阈值实测 F1 0.56，更差）或
    训练过的多标签头。
-6. **CLIP HTTP 服务单帧延迟**：模型常驻后 4 张单图 ~0.9–1.2 s/请求、6 帧视频 ~8.6–8.9 s/请求，
-   均在 load 8 左右的并发负载下测得（每帧一次 ONNX run）；空闲时单图流程冷启动 1.9–2.8 s
-   （Wave 3 记录）。没有做常驻服务的批量/线程调优；`ThreadingHTTPServer` 并发请求时
+6. **CLIP HTTP 服务单帧延迟**：模型常驻后 4 张单图 1.8–2.2 s/请求、6 帧视频 9.0–9.7 s/请求，
+   均在 load ~15 的并发负载下测得（每帧一次 ONNX run；首轮 load 8 时曾测 0.9–1.2 s / 8.6–8.9 s）；
+   空闲时单图流程冷启动 1.9–2.8 s（Wave 3 记录）。没有做常驻服务的批量/线程调优；`ThreadingHTTPServer` 并发请求时
    onnxruntime 线程池会争用，未压测。
 7. **`analysis.whisperTimeoutSecs` 语义变化**：从“CLI 运行超时”变为“整次调用墙钟预算”，
    长片源用户若原来卡着 CLI 时间设的预算，现在要加上抽音频时间（60 min 约 1.3 s，4 h 约
@@ -358,10 +412,11 @@ CLIP 标签集/分组评分/阈值/评估/HTTP 服务、Verification harnesses�
 8. **App 搜索面板接线、MCP 端到端**：`crates/editroom-app` 搜索面板的 tagger 状态仍硬编码
    unavailable（路线 U 负责），MCP `search_media` 的真实标签搜索未在本路重跑；本路的 HTTP
    实跑走的是 `real_models` + `ExternalCmdTagger::http` 代码路径。
-9. **性能数字带并发负载**：模型基准与抽取基准运行期间同一台机器在跑 ui4/export4 的构建与
-   测试（load 4.9–15.7）。RTF/冷启动取 3 次 min/中位/max；RSS 与 WER/CER 不受影响。若要作为
-   空闲基线引用，需在机器空闲时用 `scripts/analysis-model-bench.sh` 重跑（脚本开箱即用，
-   命令见 §3/§7）。
+9. **性能数字带并发负载**：模型基准与抽取基准运行期间同一台机器在跑 ui4/export4/tools4 的
+   构建与测试以及一个虚拟化 VM（load 4.9–29.8，见 §1 与各 `.txt` 的负载行）；模型基准重跑的
+   每批起始 load 为 12.6–17.8（whisper.cpp）/ 26.6（ctranslate2）。RTF/冷启动取 3 次
+   min/中位/max；RSS 与 WER/CER 不受影响。若要作为空闲基线引用，需在机器空闲时用
+   `scripts/analysis-model-bench.sh` 重跑（脚本开箱即用，命令见 §3/§7）。
 10. **锁屏会话**：本路全是 CLI/ML 基准，不依赖屏幕刷新；没有涉及 GUI 截图。
 11. **`extract-bench` 的“旧二进制”** 是 Wave 3 的 `9862841` 构建，比 main 少的只是 `1022285`
     （标点 token 并入前词）与 `15717f0`（kill argv 纯函数化），提取代码与 main 相同。
@@ -369,32 +424,36 @@ CLIP 标签集/分组评分/阈值/评估/HTTP 服务、Verification harnesses�
 ## 7. 命令与门禁（本路执行）
 
 ```sh
-# 自检门禁（worktree 外盘 target，-j 2）
+# 自检门禁（worktree 外盘 target，-j 2）——评审修复后重跑（EDITROOM 扩权后含 editroom-media）
 cargo fmt --all -- --check                                             # rc=0
-cargo clippy -p editroom-analysis -p editroom-settings --all-targets -j 2 -- -D warnings   # rc=0
-cargo test -p editroom-analysis -j 2                                   # rc=0；102 passed（lib 64 + clip_tagger 3 + config_sources 7
-                                                                       #  + contact_sheet 7 + format_matrix 1 + tagger_provider 10 + transcript_provider 10）
+cargo clippy -p editroom-media -p editroom-analysis -p editroom-settings --all-targets -j 2 -- -D warnings   # rc=0
+cargo test -p editroom-analysis -p editroom-media -j 2                # rc=0；175 passed（analysis 103：lib 65 + clip_tagger 3
+                                                                       #  + config_sources 7 + contact_sheet 7 + format_matrix 1
+                                                                       #  + tagger_provider 10 + transcript_provider 10；
+                                                                       #  media 72：lib 36 + audio 14 + decode 10 + player 7 + probe 5；perf 4 ignored）
 scripts/api-snapshot.sh --check                                        # rc=0（新 pub const MAX_WHISPER_TIMEOUT_SECS、pub(crate) static_path_identity 已重生成）
 python3 scripts/dup-ledger.py --check                                  # rc=0（no unlisted duplicates）
 
 # flake 循环（scripts/test-flake-hunt.sh，--runs 100）
-#   editroom_analysis lib 二进制（64 tests）：runs=100 failed_runs=0 verdict stable（64 s）
-#   clip_tagger（3 tests）：runs=100 failed_runs=0 verdict stable（22 s）
-#   config_sources（7 tests）：runs=100 failed_runs=0 verdict stable
-# 日志：/Volumes/DataExt/tmp/analysis-bench/wave4/flake-hunt.log（外盘）
+#   editroom_analysis lib 二进制（65 tests，含 AAC 窗口回归）：runs=100 failed_runs=0 verdict stable
+#   editroom_media lib 二进制（36 tests，含 ClipAudioReader/Buckets 回归）：runs=100 failed_runs=0 verdict stable
+#   editroom-media audio 集成二进制（14 tests，含 125 s AAC 整段/窗口对照）：runs=100 failed_runs=0 verdict stable
+#   clip_tagger（3 tests）：runs=100 failed_runs=0 verdict stable（修复前一轮）
+#   config_sources（7 tests）：runs=100 failed_runs=0 verdict stable（修复前一轮）
+# 日志：/Volumes/DataExt/tmp/analysis-bench/wave4/flake-hunt{,2,3}.log（外盘）
 
 # 基准/实跑（均从外盘夹具与设置文件出发；每个脚本自带退出码，见各自 *.txt/log）
 scripts/analysis-bench-fixtures.sh                                     # exit 0
 scripts/analysis-extract-bench.sh                                      # exit 0（extract-bench.txt）
 scripts/analysis-model-bench.sh --no-build --runs 3 --model base.en=… --model small=… \
     --model large-v3-turbo-q5_0=… --model large-v3-turbo=… \
-    --ct2 small=/Volumes/DataExt/tmp/analysis-bench/models-ct2/small   # exit 0（114 次运行）
+    --ct2 small=/Volumes/DataExt/tmp/analysis-bench/models-ct2/small   # exit 0（90 provider + 24 direct 次运行；CT2 标签 ct2-small）
 scripts/analysis-tagger-url-check.sh --no-build                        # exit 0（tagger-url.txt）
 /Volumes/DataExt/tmp/analysis-bench/clip-venv/bin/python scripts/analysis-clip-eval.py \
     --model-dir /Volumes/DataExt/tmp/models/clip/clip-vit-base-patch32 \
     --ground-truth docs/evidence/p2/wave4-analysis/clip-labels/ground-truth.json \
     --media-dir /Volumes/DataExt/tmp/analysis-bench/clip-eval \
-    --out docs/evidence/p2/wave4-analysis/clip-eval.json               # exit 0（clip-eval.txt）
+    --out docs/evidence/p2/wave4-analysis/clip-eval.json > docs/evidence/p2/wave4-analysis/clip-eval.txt   # exit 0
 ```
 
 未在本路运行 workspace 级 `scripts/gates.sh`（按派工：workspace 构建/测试前需抢
@@ -404,3 +463,24 @@ scripts/analysis-tagger-url-check.sh --no-build                        # exit 0�
 外盘占用（本轮新增）：ggml large-v3-turbo-q5_0 574 MB + large-v3-turbo 1.62 GB +
 CT2 small 486 MB + fw-venv、夹具（`long_30m/60m` 共 23 MB、speech 片段 ~4 MB）、
 CLIP 评估图 2.6 MB、缓存与输出 < 1 GB；仓库内新增证据文件约 0.6 MB（文本/JSON）。
+
+## 8. 独立评审（ACCEPT WITH CHANGES）修复记录
+
+评审全文：`/Volumes/DataExt/tmp/review-wave4-analysis4.md`。修复提交：`bf52dea`（P1-1 media）、
+`ba576db`（P1-1 analysis 回归测试）、`6144b1b`（P1-2）、`19abb33`（P1-1 抽取证据 + 30 min
+端到端日志）、以及本节的证据/文档/脚本提交。
+
+| 编号 | 修法 | 验证 |
+| --- | --- | --- |
+| P1-1 窗口边界重复/截断 | `editroom-media/src/audio.rs`：`Chunk.has_pts` + `preroll_pending`（seek 后首块有 pts 的块保留真实起点，其余与 flush 块仍单调钳制）；`keep_within`/`Buckets::push_chunk` 有符号 offset 丢 `t<0`；`decode_audio` 按窗口一次预留（消除 realloc 导致的 malloc large-zone RSS 回归：预分配前 60 窗口循环 21→145 MB，预分配后 23 MB）。`whisper_cli.rs`：无改动逻辑（`Pcm::start` 语义变正确）；未知时长改连续两个空窗才停 | 新增 media 测试 3 个（125 s AAC 60 s 窗口 vs 整段 lag∈[-1,1]/误差<0.01；ClipAudioReader seek 后 trim；Buckets 丢 pre-roll）+ analysis 测试 1 个（2 s 窗口 5 s AAC vs 单窗）；修复前复现：`window 1 head … lag -512 (mean error 0.00000)`；修复后全绿；`extract-bench` 重跑 WAV 与旧整段同长（115 200 044 B） |
+| P1-2 server 未传属性阈值 | `analysis-clip-tagger-server.py`：`--attribute-threshold`（默认 0.40）显式传给 `tag_frames`；health GET 带阈值与 14 个属性标签名 | 重跑 `tagger-url-check`：`dark 0.39`/`grey 0.22`/`blue 0.21` 消失，`blue` 搜索仅 `night.jpg` 0.81，`dark` 0 命中；校验器逐标签断言 confidence ≥ 分组阈值、health 阈值为 0.20/0.40、4 张静图 HTTP 标签集合 == CLI 输出 |
+| P2-1 证据/报告数字 | 7 次 POST（+1 GET）；删掉「small 噪声反而少一个错」等与 TSV 矛盾的句子；每批 load 落盘到 `model-bench.txt`（`per-batch load average`，脚本 `record_load`）；负载口径统一（§1、§3.4、§6.9）；逐标签 22 个；abstract P 0.615；30 min 端到端日志入库 `outputs/long30-cold.*` 并用修复后二进制重跑；§7 clip-eval 命令加 `> clip-eval.txt`；README 去掉 `medium/`；ground-truth `version` → `wave4.2`；注释 3.8/7.7 MB；「90 provider + 24 direct」 | 逐项核对 `model-bench.txt`/`model-bench.tsv`/`clip-eval.txt`/`extract-bench.txt` |
+| P2-2 CT2 标签撞名 | `analysis-model-bench.sh` 对 `--ct2` 标签加前缀 `ct2-`（settings/cache/log 路径都含 flavor）；重跑全量基准，`outputs/settings-small-*.json` 与 `wave4-small-*` 现在是 whisper.cpp small，CT2 为 `settings-ct2-small-*`/`wave4-ct2-small-*` | 重跑 exit 0；`outputs` 268 个文件；`grep ct2 outputs/settings-small-speech_en.json` 无 |
+| P2-3 `check_rc` 恒 0 | `check_rc=$?` 在 `if` 之前取；证据拷贝失败 `rc_all=1` | `tagger-url.txt` 的 `check exit=0` 来自校验器真实退出码 |
+| P3 `::1` 绑定 | `IPv6ThreadingHTTPServer(address_family = AF_INET6)` 用于 `--host ::1` | 代码（未单独起 `::1` 服务；`127.0.0.1` 路径实跑） |
+| P3 error.rs 注释 | "was killed" → "was stopped" | 注释 |
+| P3 未知时长空窗 | 连续两个空窗口（2 min）才停，注释说明 | 代码 |
+| P3 MiB/MB、845→771–847 MiB 等 | 统一 MiB 并在 §1 注明；1.87 GiB → 1.74–1.88 GiB | 报告 |
+| P3 notes 措辞/未做项 | 「内容内容」修正；§10 建议行的未做项补「medium 未测、openai-whisper 未实跑」等 | `FULL-PARITY-NOTES.md` |
+| P3 eval 透传/抽取脚本校验 | 删 `attribute_kinds_labels` 透传；`analysis-extract-bench.sh` 校验 `--work-dir` 在 repo 外 | 重跑 clip-eval 输出逐字节相同；脚本 `bash -n` |
+| 评审过程发现的新 flake | `the_timeout_budget_is_shared_between_extraction_and_the_cli` 在 load 25+ 下 100 轮里失败 1 次（0.6 s 预算被抽音频吃掉 → provider 变成 audio extraction）：改为 0.25 s 音频 + 2 s 预算（余量 ~400×），重跑 100 轮 0 失败 | flake-hunt3.log |

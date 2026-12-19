@@ -130,17 +130,23 @@ source audio.
 The extraction is **streamed**: the source is decoded 60 s at a time
 (`editroom_media::decode_audio` per window) and appended to the WAV as it
 goes; the RIFF/data sizes are patched when the last window is written. Peak
-memory is one window (about 8 MB mono / 15 MB stereo) no matter how long the
-recording is — a 60-minute 32 kbps source extracts in ~36 MiB peak RSS and
-~1.3–1.8 s (loaded machine), where decoding it whole took ~351 MiB
-(measured; see `docs/evidence/p2/wave4-analysis/extract-bench.txt`). Gaps between windows
-(a stream that starts late or has missing packets) are filled with silence
-so timestamps stay aligned. Extraction is still capped at 4 hours (longer
-sources are rejected with an `invalid input` error and a stderr line; the
-work-dir WAV is at most 460 MB); stale `work/` directories older than 24
-hours are removed when a transcription starts. A file with no audio stream
-fails with a clear `invalid input: <path> has no audio stream to transcribe`
-error; a file FFmpeg cannot probe is passed to the CLI unchanged.
+memory is one window (about 3.8 MB of f32 samples for 60 s mono, 7.7 MB
+stereo, plus the WAV write buffer) no matter how long the recording is — a
+60-minute 32 kbps source extracts in ~33 MiB peak RSS and ~1.4–1.7 s (loaded
+machine), where decoding it whole took ~355 MiB (measured; see
+`docs/evidence/p2/wave4-analysis/extract-bench.txt`). A seek to a window
+start lands on the codec frame that covers it (AAC: 1024 samples = 64 ms at
+16 kHz); the frame's pre-roll before the window start is trimmed (the
+decoder's first frame is used only from the boundary on) so a windowed
+extraction has the same samples and length as one whole decode (within one
+sample at each boundary, the restarted decoder's first frame excepted); a
+window whose audio starts late is filled with silence so timestamps stay
+aligned. Extraction is still capped at 4 hours (longer sources are rejected
+with an `invalid input` error and a stderr line; the work-dir WAV is at most
+460 MB); stale `work/` directories older than 24 hours are removed when a
+transcription starts. A file with no audio stream fails with a clear
+`invalid input: <path> has no audio stream to transcribe` error; a file
+FFmpeg cannot probe is passed to the CLI unchanged.
 The ctranslate2 and openai-whisper flavours decode video themselves and
 receive the original path.
 
@@ -357,7 +363,7 @@ to fit the original's 768 px box. The result carries `jpeg`, `times`,
   is still on the external disk — the same run for the "before" numbers, plus
   the `ffmpeg` CLI decode time as a reference.
 - `scripts/analysis-model-bench.sh` runs whisper.cpp models (base.en, small,
-  medium/large-v3-turbo quantized and f16) and the `ctranslate2` flavour
+  large-v3-turbo q5_0 and f16) and the `ctranslate2` flavour
   (`whisper-ctranslate2`) over the clips through the provider path, three
   runs each: cold wall time, RTF, WER/CER, peak RSS, plus one direct
   `whisper-cli` run per model/clip for whisper's internal timings and CLI-only
