@@ -5661,6 +5661,170 @@ impl Workspace {
 
     /// Applies one geometry/blend field (`scale`, `x`, `y`, `rotation`,
     /// `opacity`, `blend`, `reset`).
+    /// Applies one caption style field (the inspector's caption panel /
+    /// E2E script): reads the current style from the snapshot, changes the
+    /// one field and sends the whole style through the backend (one undo
+    /// step). `reset` restores the defaults.
+    pub(crate) fn script_caption_style(&mut self, field: &str, value: &str) -> Result<(), String> {
+        let view = self.backend.snapshot();
+        if !view.captions.present {
+            return Err("no caption track (add captions first)".to_string());
+        }
+        let mut style = view.captions.style.clone();
+        let parse_f = |what: &str| -> Result<f64, String> {
+            value
+                .parse::<f64>()
+                .map_err(|_| format!("bad {what} {value:?}"))
+        };
+        let parse_color = |text: &str| -> Result<editroom_project::Rgba, String> {
+            let hex = text.trim().trim_start_matches('#');
+            if !hex.is_ascii() {
+                return Err(format!("bad colour {text:?} (use #RRGGBB or #RRGGBBAA)"));
+            }
+            let byte = |part: &str| -> Result<f64, String> {
+                u8::from_str_radix(part, 16)
+                    .map(|v| f64::from(v) / 255.0)
+                    .map_err(|_| format!("bad colour {text:?}"))
+            };
+            match hex.len() {
+                6 => Ok(editroom_project::Rgba {
+                    r: byte(&hex[0..2])?,
+                    g: byte(&hex[2..4])?,
+                    b: byte(&hex[4..6])?,
+                    a: 1.0,
+                }),
+                8 => Ok(editroom_project::Rgba {
+                    r: byte(&hex[0..2])?,
+                    g: byte(&hex[2..4])?,
+                    b: byte(&hex[4..6])?,
+                    a: byte(&hex[6..8])?,
+                }),
+                _ => Err(format!("bad colour {text:?} (use #RRGGBB or #RRGGBBAA)")),
+            }
+        };
+        match field {
+            "size" => style.size = parse_f("size")?,
+            "y" | "position" => style.y = parse_f("y")?,
+            "x" => {
+                style.x =
+                    if value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("auto") {
+                        None
+                    } else {
+                        Some(parse_f("x")?)
+                    };
+            }
+            "highlight" => {
+                style.highlight = crate::settings_ui::parse_bool(value)?;
+            }
+            "color" | "text_color" => style.text_color = parse_color(value)?,
+            "highlight_color" => style.highlight_color = parse_color(value)?,
+            "outline" => style.outline = crate::settings_ui::parse_bool(value)?,
+            "outline_color" => style.outline_color = parse_color(value)?,
+            "font" => {
+                let trimmed = value.trim();
+                style.font_name = if trimmed.is_empty()
+                    || trimmed.eq_ignore_ascii_case("none")
+                    || trimmed.eq_ignore_ascii_case("system")
+                {
+                    None
+                } else {
+                    Some(trimmed.to_owned())
+                };
+            }
+            "bold" => {
+                style.bold = if crate::settings_ui::parse_bool(value)? {
+                    None
+                } else {
+                    Some(false)
+                };
+            }
+            "tracking" => {
+                let tracking = parse_f("tracking")?;
+                style.tracking = if tracking.abs() < 1e-9 {
+                    None
+                } else {
+                    Some(tracking)
+                };
+            }
+            "shadow" => {
+                let on = crate::settings_ui::parse_bool(value)?;
+                style.shadow.get_or_insert_with(Default::default).on = on;
+            }
+            "shadow_color" => {
+                style.shadow.get_or_insert_with(Default::default).color = parse_color(value)?;
+            }
+            "shadow_opacity" => {
+                style.shadow.get_or_insert_with(Default::default).opacity =
+                    parse_f("shadow opacity")?;
+            }
+            "shadow_blur" => {
+                style.shadow.get_or_insert_with(Default::default).blur = parse_f("shadow blur")?;
+            }
+            "shadow_distance" => {
+                style.shadow.get_or_insert_with(Default::default).distance =
+                    parse_f("shadow distance")?;
+            }
+            "shadow_angle" => {
+                let shadow = style.shadow.get_or_insert_with(Default::default);
+                shadow.angle =
+                    if value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("auto") {
+                        None
+                    } else {
+                        Some(parse_f("shadow angle")?)
+                    };
+            }
+            "align" => {
+                style.align = match value.trim().to_ascii_lowercase().as_str() {
+                    "left" => Some(editroom_project::captions::CaptionAlign::Left),
+                    "center" => None,
+                    "right" => Some(editroom_project::captions::CaptionAlign::Right),
+                    other => return Err(format!("align must be left/center/right, got {other:?}")),
+                };
+            }
+            "reveal" => {
+                style.reveal = crate::settings_ui::parse_bool(value)?.then_some(true);
+            }
+            other => return Err(format!("unknown caption style field {other:?}")),
+        }
+        self.backend
+            .with(|backend| backend.set_caption_style(style))
+    }
+
+    pub(crate) fn script_caption_reset_style(&mut self) -> Result<(), String> {
+        self.backend.with(|backend| backend.reset_caption_style())
+    }
+
+    pub(crate) fn script_caption_hidden(&mut self, hidden: bool) -> Result<(), String> {
+        self.backend
+            .with(|backend| backend.set_captions_hidden(hidden))
+    }
+
+    /// Replaces one caption block's text; `block` is a snapshot block index
+    /// or a block id (`CaptionBlockView::id`).
+    pub(crate) fn script_caption_text(&mut self, block: &str, text: &str) -> Result<(), String> {
+        let view = self.backend.snapshot();
+        let id = match block.parse::<usize>() {
+            Ok(index) => view
+                .captions
+                .blocks
+                .get(index)
+                .map(|found| found.id.clone())
+                .ok_or_else(|| {
+                    format!(
+                        "caption block index {index} out of range ({})",
+                        view.captions.blocks.len()
+                    )
+                })?,
+            Err(_) => block.to_string(),
+        };
+        self.backend
+            .with(|backend| backend.set_caption_text(&id, text))
+    }
+
+    pub(crate) fn script_caption_remove_track(&mut self) -> Result<(), String> {
+        self.backend.with(|backend| backend.remove_caption_track())
+    }
+
     pub(crate) fn script_transform_set(&mut self, field: &str, value: &str) -> Result<(), String> {
         if self.backend.with(|backend| backend.selection()).is_empty() {
             self.script_select(0)?;
@@ -6300,6 +6464,86 @@ mod tests {
             size: gpui::size(px(800.0), px(800.0)),
         });
         ws
+    }
+
+    #[test]
+    fn script_caption_verbs_edit_style_visibility_and_track_through_the_backend() {
+        use editroom_project::Project;
+        use editroom_project::captions::{CaptionAlign, CaptionStyle, CaptionTrack};
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = base.join(format!(
+            "editroom-app-caption-script-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let room = dir.join("captions.room");
+        let mut project = Project::new(1920, 1080, 30.0);
+        project.captions = Some(CaptionTrack::default());
+        project.save(&room).expect("save fixture");
+        let editor = editroom_editor::Editor::open(&room).expect("open fixture");
+        let mut backend = EditorBackend::new(editor);
+        let _ = backend.snapshot();
+        let mut ws = editor_workspace(backend);
+        assert!(ws.backend.snapshot().captions.present);
+        ws.script_caption_style("size", "80").expect("size");
+        assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
+        ws.script_caption_style("color", "#00FF00").expect("color");
+        ws.script_caption_style("align", "left").expect("align");
+        ws.script_caption_style("shadow", "true").expect("shadow");
+        ws.script_caption_style("shadow_distance", "8")
+            .expect("shadow distance");
+        ws.script_caption_style("font", "Helvetica Neue")
+            .expect("font");
+        ws.script_caption_style("x", "none").expect("x none");
+        ws.script_caption_style("reveal", "true").expect("reveal");
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.style.size, 80.0);
+        assert_eq!(view.captions.style.text_color.g, 1.0);
+        assert_eq!(view.captions.style.text_color.r, 0.0);
+        assert_eq!(view.captions.style.align, Some(CaptionAlign::Left));
+        assert_eq!(
+            view.captions
+                .style
+                .shadow
+                .as_ref()
+                .expect("shadow")
+                .distance,
+            8.0
+        );
+        assert_eq!(
+            view.captions.style.font_name.as_deref(),
+            Some("Helvetica Neue")
+        );
+        assert_eq!(view.captions.style.x, None);
+        assert!(view.captions.style.reveals());
+        // Out-of-range values are refused and leave the style unchanged.
+        assert!(ws.script_caption_style("size", "9999").is_err());
+        assert!(ws.script_caption_style("color", "not-a-colour").is_err());
+        assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
+        ws.script_caption_hidden(true).expect("hide");
+        assert!(ws.backend.snapshot().captions.hidden);
+        // Reset restores the defaults (one undo step); Undo brings the style back.
+        ws.script_caption_reset_style().expect("reset");
+        assert_eq!(
+            ws.backend.snapshot().captions.style,
+            CaptionStyle::default()
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
+        // Removing the track turns captions off entirely.
+        ws.script_caption_remove_track().expect("remove track");
+        let gone = ws.backend.snapshot();
+        assert!(!gone.captions.present);
+        assert_eq!(
+            gone.captions.status,
+            crate::view_model::CaptionStatusView::Off
+        );
+        assert!(ws.script_caption_text("0", "hi").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn timeline_of(ws: &Workspace) -> editroom_editor::TimelineSnapshot {
