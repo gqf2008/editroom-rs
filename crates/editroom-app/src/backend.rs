@@ -335,9 +335,21 @@ pub trait Backend: Send {
     /// Puts the caption look back as captions first had it (the original
     /// Style › Reset: defaults keeping the track's shadow, x and y). One
     /// Editor undo step; for a full reset pass `CaptionStyle::default()` to
-    /// [`Backend::set_caption_style`].
+    /// [`Backend::set_caption_style`]. The default (demo) implementation has
+    /// no caption track and reports the usual unsupported error.
     fn reset_caption_style(&mut self) -> Result<(), String> {
-        self.set_caption_style(editroom_project::CaptionStyle::default())
+        let view = self.snapshot();
+        if !view.captions.present {
+            return Err("caption edits need an open project (New ⌘N or Open ⌘O)".into());
+        }
+        let current = view.captions.style;
+        let plain = editroom_project::CaptionStyle {
+            shadow: current.shadow,
+            x: current.x,
+            y: current.y,
+            ..editroom_project::CaptionStyle::default()
+        };
+        self.set_caption_style(plain)
     }
     /// Shows or hides the caption track (one Editor undo step).
     fn set_captions_hidden(&mut self, _hidden: bool) -> Result<(), String> {

@@ -34,6 +34,10 @@ use editroom_render::CaptionOverlay;
 use super::EditorBackend;
 use crate::view_model::{CaptionBlockView, CaptionStatusView, CaptionWordView, CaptionsView};
 
+/// Cheap project captioned-asset signature: each captioned asset's id, url
+/// and has_audio flag (no file stat).
+type RawAssetList = Vec<(AssetId, String, bool)>;
+
 /// One captioned clip's asset with an existing file on disk.
 #[derive(Clone, Debug)]
 struct CaptionAsset {
@@ -101,8 +105,15 @@ pub(super) struct CaptionState {
     total: usize,
     /// Fresh-transcription failures (one line per asset).
     failures: Vec<String>,
-    /// Offline-asset notes and worker failures, shown to the UI as notes.
+    /// Offline/no-audio asset notes from the last asset scan (replaced on
+    /// each scan).
+    asset_notes: Vec<String>,
+    /// Asset-scan notes plus worker failures, shown to the UI as notes.
     notes: Vec<String>,
+    /// Whether an asset was skipped because its file is missing: while true
+    /// every refresh re-runs the asset scan so a file that appears (mounted
+    /// volume, restored media) is picked up without a project edit.
+    offline_watch: bool,
     /// The laid-out blocks copied from `blocks_key`.
     blocks: Vec<CaptionBlock>,
     /// `(project revision, transcripts generation)` the blocks were laid
@@ -112,10 +123,10 @@ pub(super) struct CaptionState {
     transcripts_generation: u64,
     /// The published structured status.
     status: CaptionStatusView,
-    /// Cheap signature of the project's captioned assets (id, url) and the
-    /// analysis config digest: when unchanged the asset file-stat scan is
-    /// skipped (only the captioned set or the analysis settings move it).
-    raw_key: Option<(Vec<(AssetId, String)>, u64)>,
+    /// Cheap signature of the project's captioned assets (id, url,
+    /// has_audio) and the analysis config digest: when unchanged (and no
+    /// offline asset is being watched) the asset file-stat scan is skipped.
+    raw_key: Option<(RawAssetList, u64)>,
     /// The current caption overlay and its fingerprint (the preview worker's
     /// cache key), rebuilt only when the revision or transcripts move.
     overlay: Option<CaptionOverlay>,
@@ -125,10 +136,11 @@ pub(super) struct CaptionState {
 
 /// The captioned clips' assets that exist on disk, each asset once in
 /// captioned-clip order, plus notes for the assets skipped as offline.
-fn caption_assets(project: &Project) -> (Vec<CaptionAsset>, Vec<String>) {
+fn caption_assets(project: &Project) -> (Vec<CaptionAsset>, Vec<String>, bool) {
     let mut seen: HashSet<AssetId> = HashSet::new();
     let mut assets = Vec::new();
     let mut notes = Vec::new();
+    let mut offline_watch = false;
     for clip in project.captioned_clips() {
         let Some(asset_id) = clip.asset_id else {
             continue;
@@ -148,6 +160,7 @@ fn caption_assets(project: &Project) -> (Vec<CaptionAsset>, Vec<String>) {
         }
         let path = PathBuf::from(asset.url());
         if !path.is_file() {
+            offline_watch = true;
             notes.push(format!(
                 "{}: media file is offline; its captions are skipped",
                 asset.name
@@ -160,13 +173,13 @@ fn caption_assets(project: &Project) -> (Vec<CaptionAsset>, Vec<String>) {
             path,
         });
     }
-    (assets, notes)
+    (assets, notes, offline_watch)
 }
 
 /// The captioned clips' assets as a cheap `(id, url)` signature (no file
 /// stat): when this and the config digest are unchanged the on-disk asset
 /// scan/filter can be skipped.
-fn raw_caption_assets(project: &Project) -> Vec<(AssetId, String)> {
+fn raw_caption_assets(project: &Project) -> RawAssetList {
     let mut seen: HashSet<AssetId> = HashSet::new();
     let mut out = Vec::new();
     for clip in project.captioned_clips() {
@@ -179,7 +192,7 @@ fn raw_caption_assets(project: &Project) -> Vec<(AssetId, String)> {
         let Some(asset) = project.asset(asset_id) else {
             continue;
         };
-        out.push((asset_id, asset.url().to_owned()));
+        out.push((asset_id, asset.url().to_owned(), asset.has_audio));
     }
     out
 }
@@ -327,10 +340,13 @@ pub(super) fn refresh_captions_with_config(
     };
     let digest = super::search::config_digest(&config);
     let raw_key = (raw_list, digest);
-    if backend.captions.raw_key.as_ref() != Some(&raw_key) {
-        let (assets, filtered_notes) = match backend.editor.as_ref() {
+    // Re-scan when the cheap signature moved, and while an offline asset is
+    // being watched so a file that appears (mounted volume, restored media)
+    // is picked up without a project edit.
+    if backend.captions.raw_key.as_ref() != Some(&raw_key) || backend.captions.offline_watch {
+        let (assets, filtered_notes, offline_watch) = match backend.editor.as_ref() {
             Some(editor) => caption_assets(editor.project()),
-            None => (Vec::new(), Vec::new()),
+            None => (Vec::new(), Vec::new(), false),
         };
         let key = caption_key(&assets, &config);
         if backend.captions.key.as_ref() != Some(&key) {
@@ -341,6 +357,8 @@ pub(super) fn refresh_captions_with_config(
                 total: assets.len(),
                 pending: assets.len(),
                 transcripts_generation: generation,
+                offline_watch,
+                asset_notes: filtered_notes.clone(),
                 notes: filtered_notes,
                 ..CaptionState::default()
             };
@@ -364,19 +382,36 @@ pub(super) fn refresh_captions_with_config(
             backend.captions = state;
         } else {
             // The filtered asset set (and so the job) is unchanged: only the
-            // cheap signature moved (e.g. an offline asset went away).
+            // notes/signature moved (an offline asset is still missing, or a
+            // no-audio note changed). Replace the asset notes, keeping the
+            // worker's own error notes.
             backend.captions.raw_key = Some(raw_key);
-            for note in filtered_notes {
-                if !backend.captions.notes.contains(&note) {
-                    backend.captions.notes.push(note);
-                }
-            }
+            backend.captions.offline_watch = offline_watch;
+            replace_asset_notes(&mut backend.captions, filtered_notes);
         }
     }
     poll_job(backend);
     recompute_blocks(backend, revision);
     refresh_overlay(backend, revision);
     backend.captions.status = compute_status(&backend.captions);
+}
+
+/// Replaces the asset-scan notes (offline / no-audio) while keeping the
+/// worker's own error notes.
+fn replace_asset_notes(state: &mut CaptionState, new_notes: Vec<String>) {
+    let worker_notes: Vec<String> = state
+        .notes
+        .iter()
+        .filter(|note| !state.asset_notes.contains(note))
+        .cloned()
+        .collect();
+    state.asset_notes = new_notes;
+    state.notes = state.asset_notes.clone();
+    for note in worker_notes {
+        if !state.notes.contains(&note) {
+            state.notes.push(note);
+        }
+    }
 }
 
 /// Folds the worker's messages into the caption state (non-blocking).
@@ -746,8 +781,9 @@ mod tests {
     #[test]
     fn caption_assets_skip_offline_files_and_keep_one_entry_per_asset() {
         let project = project_with_captioned_audio(std::path::Path::new("/nonexistent/a.wav"));
-        let (assets, notes) = caption_assets(&project);
+        let (assets, notes, offline_watch) = caption_assets(&project);
         assert!(assets.is_empty());
+        assert!(offline_watch, "a missing file is watched for recovery");
         assert_eq!(notes.len(), 1);
         assert!(notes[0].contains("offline"), "{:?}", notes);
 
@@ -771,14 +807,16 @@ mod tests {
             ..Clip::default()
         };
         project.clips.push(second);
-        let (assets, notes) = caption_assets(&project);
+        let (assets, notes, offline_watch) = caption_assets(&project);
+        assert!(!offline_watch);
         assert_eq!(assets.len(), 1);
         assert_eq!(assets[0].asset_id, asset_id);
         assert!(notes.is_empty());
         // A captioned asset without an audio track is skipped with a note.
         project.assets[0].has_audio = false;
-        let (assets, notes) = caption_assets(&project);
+        let (assets, notes, offline_watch) = caption_assets(&project);
         assert!(assets.is_empty());
+        assert!(!offline_watch, "a no-audio asset is not an offline file");
         assert!(
             notes.iter().any(|note| note.contains("no audio")),
             "{notes:?}"
@@ -1145,7 +1183,7 @@ mod tests {
             ..AnalysisConfig::default()
         };
         let assets = {
-            let (assets, _) = caption_assets(backend.editor.as_ref().expect("editor").project());
+            let (assets, _, _) = caption_assets(backend.editor.as_ref().expect("editor").project());
             assets
         };
         assert_eq!(assets.len(), 1);
@@ -1296,5 +1334,83 @@ mod tests {
                 reason: "voice.wav: transcription: model crashed".into()
             }
         );
+    }
+    #[test]
+    fn offline_caption_asset_is_picked_up_when_its_file_appears() {
+        let dir = scratch("offline-recovery");
+        let media = dir.join("voice.wav");
+        let project = project_with_captioned_audio(&media);
+        let room = dir.join("captions.room");
+        project.save(&room).expect("save project");
+        let editor = editroom_editor::Editor::open(&room).expect("open project");
+        let mut backend = EditorBackend::new(editor);
+        let config = AnalysisConfig {
+            whisper_bin: Some(PathBuf::from("/nonexistent/whisper-cli")),
+            cache_dir: Some(dir.join("cache")),
+            ..AnalysisConfig::default()
+        };
+        let revision = backend.editor.as_ref().expect("editor").revision();
+        refresh_captions_with_config(&mut backend, revision, config.clone());
+        let view = captions_view(&backend);
+        assert!(
+            view.notes.iter().any(|note| note.contains("offline")),
+            "offline asset note: {:?}",
+            view.notes
+        );
+        assert_eq!(view.status, CaptionStatusView::NoSpeech);
+        assert!(backend.captions.offline_watch);
+
+        // The file appears (mounted volume): the next refresh re-scans,
+        // restarts with the asset and clears the offline note — no project
+        // edit/revision change needed.
+        std::fs::write(&media, b"wav").expect("media appears");
+        refresh_captions_with_config(&mut backend, revision, config.clone());
+        assert_eq!(backend.captions.total, 1, "the asset was picked up");
+        assert!(!backend.captions.offline_watch);
+        let view = captions_view(&backend);
+        assert!(
+            !view.notes.iter().any(|note| note.contains("offline")),
+            "offline note cleared: {:?}",
+            view.notes
+        );
+        for _ in 0..2000 {
+            if !job_running(&backend) {
+                break;
+            }
+            refresh_captions_with_config(&mut backend, revision, config.clone());
+            std::thread::yield_now();
+        }
+        let view = captions_view(&backend);
+        assert!(
+            matches!(view.status, CaptionStatusView::Unavailable { .. }),
+            "worker ran and reported the missing provider: {:?}",
+            view.status
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_asset_notes_keeps_worker_error_notes() {
+        let mut state = CaptionState {
+            asset_notes: vec!["voice.wav: media file is offline; its captions are skipped".into()],
+            notes: vec![
+                "voice.wav: media file is offline; its captions are skipped".into(),
+                "voice.wav: transcription: model crashed".into(),
+            ],
+            ..CaptionState::default()
+        };
+        replace_asset_notes(&mut state, Vec::new());
+        assert_eq!(
+            state.notes,
+            vec!["voice.wav: transcription: model crashed".to_string()],
+            "the asset note is replaced while the worker error stays"
+        );
+        replace_asset_notes(
+            &mut state,
+            vec!["clip.mp4: has no audio to transcribe; captions skipped".into()],
+        );
+        assert_eq!(state.notes.len(), 2);
+        assert!(state.notes[0].contains("no audio"));
+        assert!(state.notes[1].contains("model crashed"));
     }
 }
