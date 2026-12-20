@@ -170,13 +170,17 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ExportFormatWav => "WAV 音訊",
         Key::ExportFormatFcpxml => "FCPXML 時間軸",
         Key::ExportWavSummary => "48 kHz · 24-bit",
-        Key::ExportXmlNote => "用於 Final Cut Pro 與 DaVinci Resolve。直接參照磁碟上的原始媒體檔案，不進行算圖。",
+        Key::ExportXmlNote => {
+            "用於 Final Cut Pro 與 DaVinci Resolve。直接參照磁碟上的原始媒體檔案，不進行算圖。"
+        }
         Key::ExportXmlSummaryTitle => "FCPXML 1.10 時間軸",
         Key::ExportXmlSummaryVideo => "{} 條視訊軌 · {} 個片段",
         Key::ExportXmlSummaryAudio => "{} 條音訊軌 · {} 個片段",
         Key::ExportXmlSummaryEdits => "剪輯、變換、變速、疊化、音訊電平",
         Key::ExportXmlSummaryEditsMarkers => "剪輯、變換、變速、疊化、音訊電平、{} 個標記",
-        Key::ExportXmlSummaryNote => "僅限 Editroom 的效果（調色、人聲隔離、等化器、變速曲線）不會透過 XML 傳遞。",
+        Key::ExportXmlSummaryNote => {
+            "僅限 Editroom 的效果（調色、人聲隔離、等化器、變速曲線）不會透過 XML 傳遞。"
+        }
         Key::ExportXmlVersion => "FCPXML 1.10",
         Key::ExportXmlClips => "{} 個片段",
         Key::ExportNoAudio => "時間軸上沒有音訊。",
