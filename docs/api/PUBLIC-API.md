@@ -301,6 +301,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn open_path_core(&mut self, path: &Path)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn request_quit(&mut self, cx: &mut Context<Self>)
  pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool)
  pub(crate) fn ruler_move_core(&mut self, x: Pixels, platform: bool)
  pub(crate) fn run_command_core(&mut self, id: &'static str, window: Option<&mut Window>)
@@ -414,6 +415,7 @@ pub enum BackendEvent
 pub enum Choice
 pub enum ClipKind
 pub enum DialogKind
+pub enum ExitStep
 pub enum ExportPhase
 pub enum FadeTarget
 pub enum FlowStep
@@ -496,6 +498,7 @@ pub fn parse_bool(text: &str) -> Result<bool, String>
 pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String>
 pub fn parse_value(key: &str, text: &str) -> Result<Value, String>
 pub fn pill_prominent(text: impl Into<SharedString>) -> gpui::Div
+pub fn plan_exit(dirty_tabs: &[usize], active_tab: usize) -> ExitStep
 pub fn preview_panel(
 pub fn preview_spec(mut spec: RenderSpec) -> RenderSpec
 pub fn project_needs_compositing(project: &Project) -> bool
@@ -622,6 +625,7 @@ pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
 pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
+pub(crate) fn quit_app(cx: &mut App)
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
 pub(crate) fn visible_bar_range(
 pub(super) const PROBE_ADDR_TIMEOUT: Duration
