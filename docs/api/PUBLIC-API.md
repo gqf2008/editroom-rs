@@ -221,7 +221,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn crops(&self, project_width: u32, project_height: u32) -> bool
  pub fn discard(&mut self) -> Option<PendingAction>
  pub fn effective_format(&self, fcpxml_enabled: bool) -> usize
- pub fn format_key(&self) -> &'static str
+ pub fn format_key(&self, fcpxml_enabled: bool) -> &'static str
  pub fn from_locale(locale: &str) -> Option<Lang>
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
  pub fn is_audio(self) -> bool
@@ -244,7 +244,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self
  pub fn on_error(
  pub fn open() -> Result<ScrubAudio, String>
- pub fn output_extension(&self) -> &'static str
+ pub fn output_extension(&self, fcpxml_enabled: bool) -> &'static str
  pub fn output_size(&self, project_width: u32, project_height: u32) -> (u32, u32)
  pub fn output(&self) -> &Path
  pub fn palette(self) -> &'static Palette

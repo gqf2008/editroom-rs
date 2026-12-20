@@ -66,10 +66,6 @@ impl Default for ExportUiOptions {
 }
 
 impl ExportUiOptions {
-    pub fn format_key(&self) -> &'static str {
-        ["video", "wav", "fcpxml"][self.format.min(2)]
-    }
-
     /// The format index that is actually offered: FCPXML only exists while
     /// `export.fcpxmlEnabled` is on (the original's `fcpxmlExportEnabled`).
     pub fn effective_format(&self, fcpxml_enabled: bool) -> usize {
@@ -85,11 +81,18 @@ impl ExportUiOptions {
         self.format = self.effective_format(fcpxml_enabled);
     }
 
-    /// The file extension for the chosen format (the original
+    /// The format the export will actually run, after the
+    /// `export.fcpxmlEnabled` gate is applied.
+    pub fn format_key(&self, fcpxml_enabled: bool) -> &'static str {
+        ["video", "wav", "fcpxml"][self.effective_format(fcpxml_enabled)]
+    }
+
+    /// The file extension for the effective format (the original
     /// `settings.fileExtension`: WAV audio, FCPXML timeline, or the video
-    /// container).
-    pub fn output_extension(&self) -> &'static str {
-        match self.format.min(2) {
+    /// container). A stale FCPXML selection with the switch off resolves to
+    /// the video container, never `.fcpxml`.
+    pub fn output_extension(&self, fcpxml_enabled: bool) -> &'static str {
+        match self.effective_format(fcpxml_enabled) {
             1 => "wav",
             2 => "fcpxml",
             _ => self.container_key(),
@@ -125,11 +128,12 @@ impl ExportUiOptions {
         &self,
         output: std::path::PathBuf,
         overwrite: bool,
+        fcpxml_enabled: bool,
     ) -> crate::actions::ExportRequest {
         crate::actions::ExportRequest {
             output,
             overwrite,
-            format: self.format_key().to_string(),
+            format: self.format_key(fcpxml_enabled).to_string(),
             container: self.container_key().to_string(),
             shape: self.shape_key().to_string(),
             height: self.height,
@@ -610,7 +614,7 @@ mod tests {
     #[test]
     fn export_options_map_to_the_request() {
         let mut o = ExportUiOptions::default();
-        let req = o.to_request(std::path::PathBuf::from("out.mp4"), false);
+        let req = o.to_request(std::path::PathBuf::from("out.mp4"), false, true);
         assert_eq!(req.format, "video");
         assert_eq!(req.container, "mp4");
         assert_eq!(req.shape, "original");
@@ -627,7 +631,7 @@ mod tests {
         o.loudness = 1;
         o.true_peak = Some(-1.5);
         o.range_only = true;
-        let req = o.to_request(std::path::PathBuf::from("out.webm"), true);
+        let req = o.to_request(std::path::PathBuf::from("out.webm"), true, true);
         assert_eq!(req.container, "webm");
         assert_eq!(req.shape, "custom");
         assert_eq!(req.custom, Some((720, 1280)));
@@ -647,38 +651,46 @@ mod tests {
     #[test]
     fn export_format_selects_wav_and_fcpxml_and_their_extensions() {
         let mut o = ExportUiOptions::default();
-        assert_eq!(o.format_key(), "video");
-        assert_eq!(o.output_extension(), "mp4");
+        assert_eq!(o.format_key(true), "video");
+        assert_eq!(o.output_extension(true), "mp4");
         assert_eq!(o.effective_format(true), 0);
         o.container = 3;
-        assert_eq!(o.output_extension(), "webm");
+        assert_eq!(o.output_extension(true), "webm");
         o.format = 1;
-        assert_eq!(o.format_key(), "wav");
-        assert_eq!(o.output_extension(), "wav");
-        let wav_req = o.to_request(std::path::PathBuf::from("out.wav"), false);
+        assert_eq!(o.format_key(true), "wav");
+        assert_eq!(o.output_extension(true), "wav");
+        let wav_req = o.to_request(std::path::PathBuf::from("out.wav"), false, true);
         assert_eq!(wav_req.format, "wav");
         assert!(!wav_req.crops(1920, 1080), "WAV has no picture crop");
         assert_eq!(o.effective_format(false), 1, "WAV is not gated");
         o.format = 2;
-        assert_eq!(o.format_key(), "fcpxml");
-        assert_eq!(o.output_extension(), "fcpxml");
+        assert_eq!(o.format_key(true), "fcpxml");
+        assert_eq!(o.output_extension(true), "fcpxml");
         assert_eq!(o.effective_format(true), 2);
         assert!(
-            !o.to_request(std::path::PathBuf::from("out.fcpxml"), false)
+            !o.to_request(std::path::PathBuf::from("out.fcpxml"), false, true)
                 .crops(1920, 1080),
             "FCPXML has no picture crop"
         );
         // FCPXML is only offered while export.fcpxmlEnabled is on; when it is
-        // off the sheet falls back to video (the original's setUp).
+        // off the sheet falls back to video (the original's setUp). A stale
+        // FCPXML selection must never yield a `.fcpxml` extension or format.
         assert_eq!(o.effective_format(false), 0);
+        assert_eq!(o.format_key(false), "video");
+        assert_eq!(o.output_extension(false), "webm", "the video container");
+        assert_eq!(
+            o.to_request(std::path::PathBuf::from("out.webm"), false, false)
+                .format,
+            "video"
+        );
         o.clamp_to_available_formats(false);
         assert_eq!(o.format, 0);
-        assert_eq!(o.format_key(), "video");
-        assert_eq!(o.output_extension(), "webm", "the container was kept");
+        assert_eq!(o.format_key(true), "video");
+        assert_eq!(o.output_extension(true), "webm", "the container was kept");
         // Out-of-range format indices clamp.
         o.format = 99;
-        assert_eq!(o.format_key(), "fcpxml");
-        assert_eq!(o.output_extension(), "fcpxml");
+        assert_eq!(o.format_key(true), "fcpxml");
+        assert_eq!(o.output_extension(true), "fcpxml");
     }
 
     #[test]
@@ -707,13 +719,13 @@ mod tests {
         let mut o = ExportUiOptions::default();
         assert_eq!(o.reframe, (0.5, 0.5));
         assert_eq!(
-            o.to_request(std::path::PathBuf::from("out.mp4"), false)
+            o.to_request(std::path::PathBuf::from("out.mp4"), false, true)
                 .reframe,
             (0.5, 0.5)
         );
         o.reframe = (0.3, 0.6);
         assert_eq!(
-            o.to_request(std::path::PathBuf::from("out.mp4"), false)
+            o.to_request(std::path::PathBuf::from("out.mp4"), false, true)
                 .reframe,
             (0.3, 0.6)
         );
@@ -724,7 +736,7 @@ mod tests {
         assert_eq!(o.shape, 1);
         assert_eq!(o.reframe, (0.5, 0.5));
         // The request's output size / crop predicate match the export math.
-        let req = o.to_request(std::path::PathBuf::from("out.mp4"), false);
+        let req = o.to_request(std::path::PathBuf::from("out.mp4"), false, true);
         assert_eq!(req.output_size(1920, 1080), (1080, 1920));
         assert!(req.crops(1920, 1080));
         let mut original = req.clone();
@@ -748,7 +760,7 @@ mod tests {
             custom_height: 1082,
             ..ExportUiOptions::default()
         };
-        let req = near.to_request(std::path::PathBuf::from("out.mp4"), false);
+        let req = near.to_request(std::path::PathBuf::from("out.mp4"), false, true);
         assert_eq!(req.output_size(1920, 1080), (1920, 1082));
         assert!(req.crops(1920, 1080));
     }

@@ -255,6 +255,8 @@ fn build_view(
         // The demo cut is a 16:9 alignment shell.
         project_width: 1920,
         project_height: 1080,
+        in_point: None,
+        out_point: None,
         ready,
         decode_failures,
         library,

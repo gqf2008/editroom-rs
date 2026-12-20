@@ -951,9 +951,14 @@ impl EditorBackend {
 
         let timeline = editor.timeline_snapshot();
         let duration = timeline.duration;
-        let (project_width, project_height) = {
+        let (project_width, project_height, in_point, out_point) = {
             let project = editor.project();
-            (project.width, project.height)
+            (
+                project.width,
+                project.height,
+                project.in_point,
+                project.out_point,
+            )
         };
         retain_existing(&timeline, &mut self.selection);
 
@@ -1337,6 +1342,8 @@ impl EditorBackend {
             empty: is_empty,
             project_width,
             project_height,
+            in_point,
+            out_point,
             ready,
             decode_failures: self.failures,
             library,
@@ -2213,6 +2220,8 @@ fn empty_view() -> WorkspaceView {
         // finite (an empty timeline cannot export anyway).
         project_width: 1920,
         project_height: 1080,
+        in_point: None,
+        out_point: None,
         ready: false,
         decode_failures: 0,
         library: Vec::new(),
