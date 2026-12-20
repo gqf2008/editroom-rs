@@ -45,6 +45,9 @@ pub struct LanesContent {
     pub move_preview: Option<crate::state::MovePreview>,
     /// The clip gain-line drag's preview (its line is drawn brighter).
     pub gain_preview: Option<crate::state::GainPreview>,
+    /// The audio clip (view id) whose gain line the pointer is over while
+    /// idle: its line is drawn brighter and 2pt, like the drag preview.
+    pub hover_gain: Option<u64>,
     /// The ripple trim preview span (accent band).
     pub ripple_preview: Option<(f64, f64)>,
     /// The skimmer time while skimming (`None` when not skimming).
@@ -463,10 +466,11 @@ fn draw_clip(
         let gy = (y + editroom_editor::interaction::gain_norm(c.gain_db as f64) as f32 * row_h)
             .round()
             + 0.5;
-        let hot = content
-            .gain_preview
-            .as_ref()
-            .is_some_and(|preview| preview.clip == c.id);
+        let hot = content.hover_gain == Some(c.id)
+            || content
+                .gain_preview
+                .as_ref()
+                .is_some_and(|preview| preview.clip == c.id);
         widgets::paint_line(
             window,
             gpui::point(px(x), px(gy)),
@@ -791,6 +795,7 @@ pub fn lanes_content(
         trim_preview: state.trim_preview,
         move_preview: state.move_preview.clone(),
         gain_preview: state.gain_preview.clone(),
+        hover_gain: state.hover_gain,
         ripple_preview: state.ripple_preview,
         skim: state.skim_time,
     }

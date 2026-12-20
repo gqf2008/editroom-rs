@@ -2085,6 +2085,19 @@ impl Workspace {
 
     // ---- track header keys, gain pill and splitters -----------------------
 
+    /// Double-click on an audio clip's gain line: resets its gain to 0 dB
+    /// (original `TimelineCanvas.swift:626-631`), one undo step. The
+    /// selection is left alone and no drag starts.
+    pub(crate) fn reset_clip_gain_core(&mut self, clip: editroom_editor::ClipId) {
+        match self.backend.with(|backend| backend.set_clip_gain(clip, 0.0)) {
+            Ok(()) => self.clear_toast_after_edit(),
+            Err(error) => {
+                eprintln!("editroom-app: reset clip gain failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusGainFailed), error));
+            }
+        }
+    }
+
     /// Runs one track switch from a track-header key (M / S / eye / lock) on
     /// the backend (`Editor::set_track_switch`, one undo step). A refusal is
     /// logged to stderr and shown as a toast.
@@ -2223,8 +2236,11 @@ impl Workspace {
         }
         let px_x = f32::from(event.position.x);
         let px_y = f32::from(event.position.y);
-        // Leaving the lanes ends skimming (the original `mouseExited`).
-        if self.ui.skim_time.is_some() && matches!(self.drag, DragState::None) {
+        // Leaving the lanes ends skimming (the original `mouseExited`) and
+        // clears the gain line's hover highlight.
+        if matches!(self.drag, DragState::None)
+            && (self.ui.skim_time.is_some() || self.ui.hover_gain.is_some())
+        {
             let inside = self
                 .ui
                 .lane_bounds
@@ -2234,6 +2250,7 @@ impl Workspace {
                 .is_some_and(|bounds| point_in(bounds, px(px_x), px(px_y)));
             if !inside {
                 self.clear_skim();
+                self.ui.hover_gain = None;
                 cx.notify();
             }
         }
@@ -2779,19 +2796,35 @@ impl Workspace {
         if event.button != MouseButton::Left || self.ui.script_mode {
             return;
         }
-        self.lanes_down_core(
+        self.lanes_down_clicks_core(
             event.position.x,
             event.position.y,
             event.modifiers.shift,
             event.modifiers.platform,
+            event.click_count,
         );
         cx.notify();
     }
 
     pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool) {
+        self.lanes_down_clicks_core(x, y, shift, platform, 1);
+    }
+
+    /// [`Workspace::lanes_down_core`] plus the mouse-down's click count: a
+    /// second click on an audio clip's gain line resets its gain to 0 dB
+    /// instead of starting a drag (original `TimelineCanvas.swift:626-631`).
+    pub(crate) fn lanes_down_clicks_core(
+        &mut self,
+        x: Pixels,
+        y: Pixels,
+        shift: bool,
+        platform: bool,
+        click_count: usize,
+    ) {
         self.close_marker_panel_core();
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
+        self.ui.hover_gain = None;
         self.ui.ripple_preview = None;
         self.ui.fade_preview = None;
         self.ui.gain_preview = None;
@@ -2859,6 +2892,13 @@ impl Workspace {
                 }
             }
             HitTarget::GainLine { clip } => {
+                // A double-click resets the clip's gain to 0 dB (original
+                // `TimelineCanvas.swift:626-631`), one undo step, no drag
+                // and no selection change.
+                if click_count >= 2 {
+                    self.reset_clip_gain_core(clip);
+                    return;
+                }
                 // Like the original (TimelineCanvas.swift:628-635), grabbing
                 // the gain line does not change the selection.
                 if let Some(row) = snapshot.clips.iter().find(|row| row.id == clip)
@@ -2981,6 +3021,18 @@ impl Workspace {
         let pointer_time = geometry.time(lx);
         self.ui.pointer = Some((pointer_time, ly));
         let snapping = self.ui.snapping && !platform;
+        // Hovering an audio clip's gain line brightens it (original
+        // `TimelineCanvas.swift:2020-2024`); any drag ends the hover.
+        self.ui.hover_gain = None;
+        if matches!(self.drag, DragState::None) {
+            let playhead = self.playhead_for();
+            self.ui.hover_gain = match hit_test(&geometry, &snapshot, (lx, ly), playhead) {
+                HitTarget::GainLine { clip } => {
+                    self.backend.with(|backend| backend.clip_view_id(clip))
+                }
+                _ => None,
+            };
+        }
         match &mut self.drag {
             DragState::Trim { drag, preview } => {
                 let playhead = self.backend.snapshot().transport.position;
@@ -7241,6 +7293,109 @@ mod tests {
         assert_eq!(timeline_of(&ws), before, "one undo step for the drag");
         ws.backend.with(|backend| backend.undo());
         assert_eq!(timeline_of(&ws), before);
+    }
+
+    #[test]
+    fn hovering_the_gain_line_highlights_it_and_double_click_resets_to_zero() {
+        let mut ws = timeline_workspace("gain-hover");
+        let before = timeline_of(&ws);
+        let geometry = ws.geometry_for(&before, 800.0);
+        let audio = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Audio)
+            .expect("audio clip")
+            .clone();
+        let video = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Video)
+            .expect("video clip")
+            .clone();
+        let rect = geometry.clip_rect(&audio).expect("audio rect");
+        let x = (rect.x + rect.width / 2.0) as f32;
+        let y_off = |norm: f64| -> f32 {
+            (rect.y + norm * rect.height - INTERACTION_RULER_HEIGHT) as f32
+        };
+        let audio_view = ws
+            .backend
+            .with(|backend| backend.clip_view_id(audio.id))
+            .expect("audio view id");
+        let line = editroom_editor::interaction::gain_norm(audio.gain_db);
+
+        // Idle hover over the gain line highlights that clip; the clip body
+        // elsewhere does not.
+        ws.lanes_move_core(px(x), px(y_off(line)), false, false);
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        ws.lanes_move_core(px(x), px(y_off(0.8)), false, false);
+        assert_eq!(ws.ui.hover_gain, None);
+        // Moving off the line onto the video clip clears it as well.
+        ws.lanes_move_core(px(x), px(y_off(line)), false, false);
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        let vrect = geometry.clip_rect(&video).expect("video rect");
+        ws.lanes_move_core(
+            px((vrect.x + vrect.width / 2.0) as f32),
+            px((vrect.y + vrect.height / 2.0 - INTERACTION_RULER_HEIGHT) as f32),
+            false,
+            false,
+        );
+        assert_eq!(ws.ui.hover_gain, None);
+        // While a drag is active there is no hover highlight.
+        ws.drag = DragState::Marquee {
+            start: (0.0, 0.0),
+            base: Vec::new(),
+            extend: false,
+        };
+        ws.lanes_move_core(px(x), px(y_off(line)), false, false);
+        assert_eq!(ws.ui.hover_gain, None);
+        ws.drag = DragState::None;
+
+        // Set -6 dB, select the video clip, then double-click the gain line:
+        // the gain resets to 0 dB in one undo step and the selection stays.
+        ws.backend
+            .with(|backend| backend.set_clip_gain(audio.id, -6.0))
+            .expect("set gain");
+        ws.backend.with(|backend| backend.set_selection(vec![video.id]));
+        let y_neg = y_off(editroom_editor::interaction::gain_norm(-6.0));
+        ws.lanes_down_clicks_core(px(x), px(y_neg), true, false, 2);
+        assert!(
+            matches!(ws.drag, DragState::None),
+            "a double-click does not start a drag"
+        );
+        assert_eq!(
+            ws.backend.with(|backend| backend.selection()),
+            vec![video.id],
+            "a double-click leaves the selection alone"
+        );
+        let after = timeline_of(&ws);
+        assert_eq!(
+            after
+                .clips
+                .iter()
+                .find(|c| c.id == audio.id)
+                .unwrap()
+                .gain_db,
+            0.0
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert!(
+            (timeline_of(&ws)
+                .clips
+                .iter()
+                .find(|c| c.id == audio.id)
+                .unwrap()
+                .gain_db
+                + 6.0)
+                .abs()
+                < 1e-9,
+            "one undo step restores -6 dB"
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "the reset is a single step");
+        // A single click still starts a gain drag (no reset).
+        ws.lanes_down_core(px(x), px(y_neg), false, false);
+        assert!(matches!(ws.drag, DragState::Gain { .. }));
+        ws.lanes_up_core(px(x), px(y_neg));
     }
 
     #[test]

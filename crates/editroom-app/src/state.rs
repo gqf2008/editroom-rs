@@ -353,6 +353,10 @@ pub struct UiState {
     pub filmstrips: bool,
     /// The pointer over the timeline, as (seconds, view-y pixels).
     pub pointer: Option<(f64, f64)>,
+    /// The audio clip (view id) whose gain line is under the pointer while
+    /// no drag is active: the lanes draw its line brighter and 2pt (original
+    /// `TimelineCanvas.swift:2020-2024`, `zone == .gain`).
+    pub hover_gain: Option<u64>,
     /// The skimmer: the time under the pointer while skimming (the original
     /// `EditorModel.skimTime`). Skimming previews that frame on its own line;
     /// it never moves the playhead.
@@ -461,6 +465,7 @@ impl UiState {
             audio_scrubbing: false,
             filmstrips: true,
             pointer: None,
+            hover_gain: None,
             skim_time: None,
             trim_preview: None,
             lane_bounds: Arc::new(Mutex::new(None)),
