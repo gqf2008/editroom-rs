@@ -1,0 +1,12 @@
+=== onscreen-capture 2026-12-20T17:08:56+0800 session=unlocked shots=core lang=zh-Hant
+HEAD 8839c23 uncommitted=0 host=Mac16,12 27.2.1 display=2560x1664   system_look=light
+app /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+build project: exit 0 -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/real-media.room (4 media refs)
+SHOT OK 01_editor_paused: window 70699 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/01_editor_paused.png 2940x1846px 570227 bytes sha256=2d22bb1f5c453a9ea1ec494edd43318267a8bf62c5de8630baec68ab4fe87df2 stable=yes (captures=2)
+SHOT OK 02_playing: window 70708 bounds 1448x909+11+40 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/02_playing.png 2940x1846px 576135 bytes sha256=93e325be3b6bacb2323b69112dfb2f991365754a7adace42dfa2b37d52dec6e5
+SHOT OK 02b_playing_later: window 70708 bounds 1448x909+11+40 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/02b_playing_later.png 2940x1846px 584422 bytes sha256=f4a5fe6a3b236aa09c5c991a6537278e5fe0f2e9bfcfb6603ab5c2b92074dc18
+02 script exit: editroom-app: script [02] ok: "mark"
+SHOT OK 03_export_panel: window 70717 bounds 1472x923+-1+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/03_export_panel.png 2940x1846px 604985 bytes sha256=083ebba0bb8873ce18d661dc3826ead9d5f6ceaf0f7961f87088f7cee907bbaa stable=yes (captures=2)
+SHOT OK 04_magic_panel: window 70726 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/04_magic_panel.png 2940x1846px 672934 bytes sha256=75920057e4fd33192aa5f552e0657af87122e72e0c5b11c02537f308226404e7 stable=yes (captures=2)
+SHOT OK 05_graded: window 70735 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/05_graded.png 2940x1846px 601882 bytes sha256=df7d1df8fb206b4cac3740e419254a0d569d12466b7378fa69e08ef168827092 stable=yes (captures=2)
+ONSCREEN-CAPTURE OK: 6 shots in /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant

@@ -206,7 +206,10 @@ pub(crate) struct LocalHttpEndpoint
 ## editroom-app
 
  pub const ALL: [Choice; 5]
+ pub const ALL: [Lang; 4]
+ pub const ALL: &'static [Key]
  pub const DEFAULT: Choice
+ pub enum Key
  pub fn arm(&mut self, action: PendingAction, binding: TabBinding)
  pub fn as_str(self) -> &'static str
  pub fn backend_choice(&self) -> BackendChoice
@@ -216,6 +219,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn container_key(&self) -> &'static str
  pub fn crops(&self, project_width: u32, project_height: u32) -> bool
  pub fn discard(&mut self) -> Option<PendingAction>
+ pub fn from_locale(locale: &str) -> Option<Lang>
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
  pub fn is_audio(self) -> bool
  pub fn is_cancelled(&self) -> bool
@@ -227,6 +231,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn label(self) -> &'static str
  pub fn loudness_value(&self) -> Option<f64>
  pub fn message(&self) -> String
+ pub fn native_name(self) -> &'static str
  pub fn new() -> Result<Self, String>
  pub fn new() -> Self
  pub fn new(backend: BackendHandle, ui: UiState, cx: &mut Context<Self>) -> Self
@@ -239,6 +244,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn output_size(&self, project_width: u32, project_height: u32) -> (u32, u32)
  pub fn output(&self) -> &Path
  pub fn palette(self) -> &'static Palette
+ pub fn parse_choice(text: &str) -> Option<Lang>
  pub fn parse(text: &str) -> Option<Choice>
  pub fn pending(&self) -> Option<&PendingAction>
  pub fn play(&self, samples: Vec<f32>)
@@ -248,6 +254,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn quality_key(&self) -> &'static str
  pub fn range(self) -> (f64, f64)
  pub fn request(&mut self, action: PendingAction, dirty: bool) -> FlowStep
+ pub fn resolve(choice: &str, system_locales: &[String]) -> Lang
  pub fn resolve(self, system_dark: bool) -> Resolved
  pub fn result(&self) -> Option<&Result<ExportSummary, String>>
  pub fn save(&mut self) -> Option<PendingAction>
@@ -373,6 +380,7 @@ pub const GRID_TILE_WIDTH: f32
 pub const HAIRLINE_SOLID: u32
 pub const ICON_BUTTON_SIZE: f32
 pub const INSPECTOR_WIDTH: f32
+pub const LANGUAGE_CHOICES: [&str; 5]
 pub const LIBRARY_MAX: f32
 pub const LIBRARY_MIN: f32
 pub const LIBRARY_WIDTH: f32
@@ -423,6 +431,7 @@ pub enum GradeField
 pub enum Hit
 pub enum Icon
 pub enum InspectorAction
+pub enum Lang
 pub enum MiniKeyContent
 pub enum Panel
 pub enum PendingAction
@@ -435,6 +444,7 @@ pub enum TrackKind
 pub enum TrackSwitchView
 pub enum TrimSide
 pub enum UiAction
+pub enum Val
 pub enum WheelKind
 pub fn a1_gain_db(index: usize) -> f32
 pub fn action_listener(
@@ -447,15 +457,24 @@ pub fn c(hex: u32) -> Hsla
 pub fn canvas_of(
 pub fn choice() -> Choice
 pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement
+pub fn command_key(id: &str) -> Option<Key>
+pub fn command_title(lang: Lang, id: &str, removing_captions: bool) -> String
 pub fn commit_text(settings: &Settings, key: &str, text: &str) -> Result<(), String>
 pub fn credential_status() -> Vec<(&'static str, bool)>
+pub fn current() -> Lang
 pub fn curve_box(accent: bool, rising: bool) -> impl IntoElement
+pub fn cycle_language(current: &str, delta: i32) -> &'static str
+pub fn cycle_language(settings: &Settings, delta: i32) -> Result<String, String>
 pub fn cycle_theme(settings: &Settings, delta: i32) -> Result<String, String>
 pub fn default_export_path(project_path: Option<&Path>, title: &str) -> PathBuf
 pub fn demo_dir() -> PathBuf
 pub fn drag_reframe_center(
+pub fn export_label_width(base: f32) -> f32
 pub fn export_output_size(width: u32, height: u32, request: &ExportRequest) -> (u32, u32)
+pub fn fade_label_width(base: f32) -> f32
 pub fn fade_row(
+pub fn fallback_families(lang: Lang) -> &'static [&'static str]
+pub fn fmt_text(template: &str, args: &[Val]) -> String
 pub fn gain_pill(text: &str) -> gpui::Div
 pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> impl IntoElement
 pub fn grid_tile(
@@ -467,16 +486,21 @@ pub fn hit_clip(id: u64, rect: (f32, f32, f32, f32), p: LanePoint) -> Option<Hit
 pub fn hit_clips(timeline: &TimelineView, rects: &[ClipRect], p: LanePoint) -> Hit
 pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> gpui::Div
 pub fn icon(name: Icon, size: f32, color: gpui::Hsla) -> impl IntoElement
+pub fn init_from_settings()
 pub fn ink(alpha: f32) -> Hsla
 pub fn inspector_panel(
 pub fn is_audio(kind: ClipKind) -> bool
+pub fn is_language_choice(text: &str) -> bool
 pub fn json_path<'a>(value: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value>
 pub fn label_tracked(text: &str) -> String
+pub fn label_width(base: f32) -> f32
 pub fn lanes_content(
+pub fn language_from_settings() -> Lang
 pub fn level_meter(left_on: usize, right_on: usize, total: usize) -> impl IntoElement
 pub fn level_slider_action(field: GradeField) -> SliderAction
 pub fn library_panel(
 pub fn look_is_lut(look: &str) -> bool
+pub fn look_name(look: &str) -> Option<&'static str>
 pub fn mini_key(content: MiniKeyContent) -> gpui::Div
 pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks>
 pub fn needle(t: f64, range: (f64, f64), logarithmic: bool) -> f32
@@ -502,6 +526,8 @@ pub fn plan_exit(dirty_tabs: &[usize], active_tab: usize) -> ExitStep
 pub fn preview_panel(
 pub fn preview_spec(mut spec: RenderSpec) -> RenderSpec
 pub fn project_needs_compositing(project: &Project) -> bool
+pub fn project_title_in(lang: Lang, name: &str) -> String
+pub fn project_title(name: &str) -> String
 pub fn reframe_geometry(
 pub fn reframe_limits(
 pub fn render_single(project: &Project, t: f64) -> Result<editroom_render::Frame, String>
@@ -513,6 +539,8 @@ pub fn run_headless(args: &Args) -> i32
 pub fn search_field(text: &str) -> gpui::Div
 pub fn secs(s: f64) -> Duration
 pub fn section_label(text: &'static str, color: Hsla) -> impl IntoElement
+pub fn set_current(lang: Lang)
+pub fn settings_doc_key(name: &str) -> Option<Key>
 pub fn short_time(t: f64) -> String
 pub fn slider_action_value(action: SliderAction, ratio: f64) -> InspectorAction
 pub fn slider(needle: f32) -> impl IntoElement
@@ -521,16 +549,24 @@ pub fn status_label(status: Status) -> &'static str
 pub fn sync_from_settings(system_dark: bool) -> Resolved
 pub fn sync(choice: Choice, system_dark: bool) -> bool
 pub fn system_is_dark() -> bool
+pub fn system_locales() -> Vec<String>
+pub fn t_plural(one: Key, other: Key, n: usize) -> &'static str
+pub fn t(key: Key) -> &'static str
 pub fn text_action(text: &'static str) -> gpui::Div
 pub fn text_run_len(text: &str) -> usize
 pub fn timecode(t: f64, fps: f64) -> String
 pub fn timeline_panel(
+pub fn to_val<T: ToVal + ?Sized>(value: &T) -> Val
 pub fn toggle_bool(settings: &Settings, key: &str) -> Result<bool, String>
-pub fn toggle_chip(text: &'static str, on: bool) -> gpui::Div
+pub fn toggle_chip(text: &'static str, on: bool, is_audio: bool) -> gpui::Div
 pub fn tool_key(icon: Icon, on: bool) -> gpui::Div
+pub fn tr_plural(lang: Lang, one: Key, other: Key, n: usize) -> &'static str
+pub fn tr(lang: Lang, key: Key) -> &'static str
 pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div
 pub fn tracked(text: &str, sep: char) -> String
 pub fn transport_bar(
+pub fn ui_fallbacks() -> Option<FontFallbacks>
+pub fn ui_font() -> Font
 pub fn v_scroll_canvas(visible: f32, content: f32, scroll: f32) -> impl IntoElement
 pub fn validate_range(key: &str, value: &Value) -> Result<(), String>
 pub fn value_box(text: &str, width: f32) -> impl IntoElement
@@ -541,6 +577,7 @@ pub mod editor;
 pub mod export_composed;
 pub mod geometry;
 pub mod handle;
+pub mod key;
 pub mod lanes;
 pub mod playhead;
 pub mod preview_worker;
@@ -607,6 +644,7 @@ pub struct WorkspaceView
 pub struct XMap
 pub struct YLayout
 pub trait Backend: Send
+pub trait ToVal
 pub type ClipId
 pub type ClipRect
 pub type LanePoint
@@ -616,6 +654,7 @@ pub type Seconds
 pub type TrackId
 pub use editor::EditorBackend;
 pub use handle::BackendHandle;
+pub use key::Key;
 pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
@@ -658,6 +697,7 @@ pub(super) fn scrub_audio(backend: &mut EditorBackend, at: f64)
 pub(super) fn scrub_state(backend: &EditorBackend) -> serde_json::Value
 pub(super) fn start_export_request(
 pub(super) fn stop_scrub(backend: &mut EditorBackend)
+pub(super) fn tr(key: Key) -> &'static str
 pub(super) struct SearchJob
 
 ## editroom-audio
@@ -2345,6 +2385,7 @@ pub(crate) struct TextCache
  pub const CACHE_DIR: &str
  pub const FILMSTRIPS: &str
  pub const HISTORY_ENABLED: &str
+ pub const LANGUAGE: &str
  pub const MODEL: &str
  pub const PORT: &str
  pub const REMOTE_ENABLED: &str

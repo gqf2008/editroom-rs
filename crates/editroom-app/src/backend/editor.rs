@@ -1795,6 +1795,12 @@ impl Backend for EditorBackend {
         }
     }
 
+    fn captions_removing(&self, context: &CommandContext) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|editor| editor.all_captioned(&context.selection))
+    }
+
     fn inspector_apply(
         &mut self,
         action: &crate::actions::InspectorAction,

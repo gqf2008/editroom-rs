@@ -93,6 +93,11 @@ fi
 # 3. The script (paths substituted into the work dir).
 script="$work/e2e.txt"
 cat > "$script" <<SCRIPT
+
+# i18n: pin the interface language so status/snapshot checks stay English on
+# any host OS language (app.language is a settings file key).
+setting-set app.language en
+assert ui.i18n.language=en
 # initial project: clip1 (4s V1), clip2 (2s V1), tone (3s A1)
 save $work/base.room
 assert clip_count=3

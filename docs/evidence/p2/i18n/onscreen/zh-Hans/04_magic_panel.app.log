@@ -1,0 +1,6 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hans/04_magic_panel.txt: 5 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hans/captures
+editroom-app: script [00] ok: "prompt"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script MARK 04_ready
+editroom-app: script [03] ok: "mark"

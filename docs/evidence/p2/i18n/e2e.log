@@ -1,0 +1,506 @@
+# i18n E2E — 2026-12-20 17:06:28 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n
+git HEAD: 71f5907d6344e8693cc60718dff0affb8afaf610
+uncommitted files: 0
+E2E_OUT_DIR: docs/evidence/p2/i18n
+app: /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/debug/editroom-app
+settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/settings.json
+shots: docs/evidence/p2/i18n/shots
+lock state: unlocked
+
+## language en
+# i18n: en — switch app.language through the settings file and check the
+# localized snapshot strings, then capture the main surfaces offscreen.
+setting-set app.language en
+assert ui.i18n.language=en
+assert ui.i18n.title_settings=Settings
+assert ui.i18n.title_export=Export
+assert ui.i18n.menu_file=File
+assert ui.i18n.command_import_media=Import Media…
+assert ui.i18n.inspector_exposure=Exposure
+assert ui.i18n.inspector_grade_section=GRADE
+assert ui.i18n.timeline_split=Split
+assert ui.i18n.library_media=MEDIA
+assert ui.i18n.dialog_unsaved_title=Unsaved Changes
+assert ui.i18n.search_title=Search & Transcripts
+assert ui.i18n.settings_file_label=SETTINGS FILE (hot reload)
+assert ui.i18n.settings_doc_language=The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja.
+assert ui.i18n.export_quality_high=High
+assert ui.i18n.magic_confirm_apply=Confirm Apply
+assert ui.i18n.mcp_start_label=START THE LOCAL MCP SERVER
+assert ui.i18n.dialog_unsaved_body={} has unsaved changes. Save them before {}?
+assert ui.i18n.project_title=Untitled
+assert ui.i18n.search_bool_yes=yes
+assert ui.i18n.search_bool_no=no
+shot en_01_main
+select 0
+shot en_02_inspector
+command export
+assert ui.export.open=true
+shot en_03_export
+key escape
+panel settings
+assert ui.panel=settings
+shot en_04_settings
+settings-scroll 100000
+shot en_04b_settings_language
+panel search
+assert ui.panel=search
+shot en_05_search
+panel magic
+assert ui.panel=magic
+shot en_06_magic
+panel mcp
+assert ui.panel=mcp
+shot en_07_mcp
+panel none
+# Unsaved-changes panel: a new-project request on the dirty project asks first.
+command new
+shot en_08_unsaved
+assert ui.i18n.md_trimmed_to=Trimmed to {:.2}s
+
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-en.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/en
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "assert"
+editroom-app: script [09] ok: "assert"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "assert"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "assert"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "assert"
+editroom-app: script [19] ok: "assert"
+editroom-app: script [20] ok: "assert"
+editroom-app: script shot en_01_main: 2940x1846 px, 1964 colours -> docs/evidence/p2/i18n/shots/en/en_01_main.png
+editroom-app: script [21] ok: "shot"
+editroom-app: script [22] ok: "select"
+editroom-app: script shot en_02_inspector: 2940x1846 px, 2497 colours -> docs/evidence/p2/i18n/shots/en/en_02_inspector.png
+editroom-app: script [23] ok: "shot"
+editroom-app: script [24] ok: "command"
+editroom-app: script [25] ok: "assert"
+editroom-app: script shot en_03_export: 2940x1846 px, 1967 colours -> docs/evidence/p2/i18n/shots/en/en_03_export.png
+editroom-app: script [26] ok: "shot"
+editroom-app: script [27] ok: "key"
+editroom-app: script [28] ok: "panel"
+editroom-app: script [29] ok: "assert"
+editroom-app: script shot en_04_settings: 2940x1846 px, 1859 colours -> docs/evidence/p2/i18n/shots/en/en_04_settings.png
+editroom-app: script [30] ok: "shot"
+editroom-app: script [31] ok: "settings-scroll"
+editroom-app: script shot en_04b_settings_language: 2940x1846 px, 1857 colours -> docs/evidence/p2/i18n/shots/en/en_04b_settings_language.png
+editroom-app: script [32] ok: "shot"
+editroom-app: script [33] ok: "panel"
+editroom-app: script [34] ok: "assert"
+editroom-app: script shot en_05_search: 2940x1846 px, 2133 colours -> docs/evidence/p2/i18n/shots/en/en_05_search.png
+editroom-app: script [35] ok: "shot"
+editroom-app: script [36] ok: "panel"
+editroom-app: script [37] ok: "assert"
+editroom-app: script shot en_06_magic: 2940x1846 px, 1909 colours -> docs/evidence/p2/i18n/shots/en/en_06_magic.png
+editroom-app: script [38] ok: "shot"
+editroom-app: script [39] ok: "panel"
+editroom-app: script [40] ok: "assert"
+editroom-app: script shot en_07_mcp: 2940x1846 px, 1887 colours -> docs/evidence/p2/i18n/shots/en/en_07_mcp.png
+editroom-app: script [41] ok: "shot"
+editroom-app: script [42] ok: "panel"
+editroom-app: script [43] ok: "command"
+editroom-app: script shot en_08_unsaved: 2940x1846 px, 2285 colours -> docs/evidence/p2/i18n/shots/en/en_08_unsaved.png
+editroom-app: script [44] ok: "shot"
+editroom-app: script [45] ok: "assert"
+editroom-app: script OK (46 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## language zh-Hans
+# i18n: zh-Hans — switch app.language through the settings file and check the
+# localized snapshot strings, then capture the main surfaces offscreen.
+setting-set app.language zh-Hans
+assert ui.i18n.language=zh-Hans
+assert ui.i18n.title_settings=设置
+assert ui.i18n.title_export=导出
+assert ui.i18n.menu_file=文件
+assert ui.i18n.command_import_media=导入媒体…
+assert ui.i18n.inspector_exposure=曝光
+assert ui.i18n.inspector_grade_section=调色
+assert ui.i18n.timeline_split=分割
+assert ui.i18n.library_media=媒体
+assert ui.i18n.dialog_unsaved_title=未保存的更改
+assert ui.i18n.search_title=搜索与转录
+assert ui.i18n.settings_file_label=设置文件（热加载）
+assert ui.i18n.settings_doc_language=界面语言：system（跟随系统）、en、zh-Hans、zh-Hant 或 ja。
+assert ui.i18n.export_quality_high=高
+assert ui.i18n.magic_confirm_apply=确认应用
+assert ui.i18n.mcp_start_label=启动本地 MCP 服务器
+assert ui.i18n.dialog_unsaved_body={} 有未保存的更改。要在{}之前保存吗？
+assert ui.i18n.project_title=未命名
+assert ui.i18n.search_bool_yes=是
+assert ui.i18n.search_bool_no=否
+shot zh-Hans_01_main
+select 0
+shot zh-Hans_02_inspector
+command export
+assert ui.export.open=true
+shot zh-Hans_03_export
+key escape
+panel settings
+assert ui.panel=settings
+shot zh-Hans_04_settings
+settings-scroll 100000
+shot zh-Hans_04b_settings_language
+panel search
+assert ui.panel=search
+shot zh-Hans_05_search
+panel magic
+assert ui.panel=magic
+shot zh-Hans_06_magic
+panel mcp
+assert ui.panel=mcp
+shot zh-Hans_07_mcp
+panel none
+# Unsaved-changes panel: a new-project request on the dirty project asks first.
+command new
+shot zh-Hans_08_unsaved
+assert ui.i18n.md_trimmed_to=已修剪到 {:.2}s
+
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-zh-Hans.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/zh-Hans
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "assert"
+editroom-app: script [09] ok: "assert"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "assert"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "assert"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "assert"
+editroom-app: script [19] ok: "assert"
+editroom-app: script [20] ok: "assert"
+editroom-app: script shot zh-Hans_01_main: 2940x1846 px, 1983 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_01_main.png
+editroom-app: script [21] ok: "shot"
+editroom-app: script [22] ok: "select"
+editroom-app: script shot zh-Hans_02_inspector: 2940x1846 px, 2507 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_02_inspector.png
+editroom-app: script [23] ok: "shot"
+editroom-app: script [24] ok: "command"
+editroom-app: script [25] ok: "assert"
+editroom-app: script shot zh-Hans_03_export: 2940x1846 px, 1968 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_03_export.png
+editroom-app: script [26] ok: "shot"
+editroom-app: script [27] ok: "key"
+editroom-app: script [28] ok: "panel"
+editroom-app: script [29] ok: "assert"
+editroom-app: script shot zh-Hans_04_settings: 2940x1846 px, 1861 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_04_settings.png
+editroom-app: script [30] ok: "shot"
+editroom-app: script [31] ok: "settings-scroll"
+editroom-app: script shot zh-Hans_04b_settings_language: 2940x1846 px, 1861 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_04b_settings_language.png
+editroom-app: script [32] ok: "shot"
+editroom-app: script [33] ok: "panel"
+editroom-app: script [34] ok: "assert"
+editroom-app: script shot zh-Hans_05_search: 2940x1846 px, 2137 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_05_search.png
+editroom-app: script [35] ok: "shot"
+editroom-app: script [36] ok: "panel"
+editroom-app: script [37] ok: "assert"
+editroom-app: script shot zh-Hans_06_magic: 2940x1846 px, 1922 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_06_magic.png
+editroom-app: script [38] ok: "shot"
+editroom-app: script [39] ok: "panel"
+editroom-app: script [40] ok: "assert"
+editroom-app: script shot zh-Hans_07_mcp: 2940x1846 px, 1886 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_07_mcp.png
+editroom-app: script [41] ok: "shot"
+editroom-app: script [42] ok: "panel"
+editroom-app: script [43] ok: "command"
+editroom-app: script shot zh-Hans_08_unsaved: 2940x1846 px, 2292 colours -> docs/evidence/p2/i18n/shots/zh-Hans/zh-Hans_08_unsaved.png
+editroom-app: script [44] ok: "shot"
+editroom-app: script [45] ok: "assert"
+editroom-app: script OK (46 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## language zh-Hant
+# i18n: zh-Hant — switch app.language through the settings file and check the
+# localized snapshot strings, then capture the main surfaces offscreen.
+setting-set app.language zh-Hant
+assert ui.i18n.language=zh-Hant
+assert ui.i18n.title_settings=設定
+assert ui.i18n.title_export=匯出
+assert ui.i18n.menu_file=檔案
+assert ui.i18n.command_import_media=匯入媒體…
+assert ui.i18n.inspector_exposure=曝光
+assert ui.i18n.inspector_grade_section=調色
+assert ui.i18n.timeline_split=分割
+assert ui.i18n.library_media=媒體
+assert ui.i18n.dialog_unsaved_title=未儲存的變更
+assert ui.i18n.search_title=搜尋與轉錄
+assert ui.i18n.settings_file_label=設定檔案（熱載入）
+assert ui.i18n.settings_doc_language=介面語言：system（跟隨系統）、en、zh-Hans、zh-Hant 或 ja。
+assert ui.i18n.export_quality_high=高
+assert ui.i18n.magic_confirm_apply=確認套用
+assert ui.i18n.mcp_start_label=啟動本機 MCP 伺服器
+assert ui.i18n.dialog_unsaved_body={} 有未儲存的變更。要在{}之前儲存嗎？
+assert ui.i18n.project_title=未命名
+assert ui.i18n.search_bool_yes=是
+assert ui.i18n.search_bool_no=否
+shot zh-Hant_01_main
+select 0
+shot zh-Hant_02_inspector
+command export
+assert ui.export.open=true
+shot zh-Hant_03_export
+key escape
+panel settings
+assert ui.panel=settings
+shot zh-Hant_04_settings
+settings-scroll 100000
+shot zh-Hant_04b_settings_language
+panel search
+assert ui.panel=search
+shot zh-Hant_05_search
+panel magic
+assert ui.panel=magic
+shot zh-Hant_06_magic
+panel mcp
+assert ui.panel=mcp
+shot zh-Hant_07_mcp
+panel none
+# Unsaved-changes panel: a new-project request on the dirty project asks first.
+command new
+shot zh-Hant_08_unsaved
+assert ui.i18n.md_trimmed_to=已修剪到 {:.2}s
+
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-zh-Hant.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/zh-Hant
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "assert"
+editroom-app: script [09] ok: "assert"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "assert"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "assert"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "assert"
+editroom-app: script [19] ok: "assert"
+editroom-app: script [20] ok: "assert"
+editroom-app: script shot zh-Hant_01_main: 2940x1846 px, 1988 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_01_main.png
+editroom-app: script [21] ok: "shot"
+editroom-app: script [22] ok: "select"
+editroom-app: script shot zh-Hant_02_inspector: 2940x1846 px, 2510 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_02_inspector.png
+editroom-app: script [23] ok: "shot"
+editroom-app: script [24] ok: "command"
+editroom-app: script [25] ok: "assert"
+editroom-app: script shot zh-Hant_03_export: 2940x1846 px, 1975 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_03_export.png
+editroom-app: script [26] ok: "shot"
+editroom-app: script [27] ok: "key"
+editroom-app: script [28] ok: "panel"
+editroom-app: script [29] ok: "assert"
+editroom-app: script shot zh-Hant_04_settings: 2940x1846 px, 1868 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_04_settings.png
+editroom-app: script [30] ok: "shot"
+editroom-app: script [31] ok: "settings-scroll"
+editroom-app: script shot zh-Hant_04b_settings_language: 2940x1846 px, 1867 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_04b_settings_language.png
+editroom-app: script [32] ok: "shot"
+editroom-app: script [33] ok: "panel"
+editroom-app: script [34] ok: "assert"
+editroom-app: script shot zh-Hant_05_search: 2940x1846 px, 2138 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_05_search.png
+editroom-app: script [35] ok: "shot"
+editroom-app: script [36] ok: "panel"
+editroom-app: script [37] ok: "assert"
+editroom-app: script shot zh-Hant_06_magic: 2940x1846 px, 1920 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_06_magic.png
+editroom-app: script [38] ok: "shot"
+editroom-app: script [39] ok: "panel"
+editroom-app: script [40] ok: "assert"
+editroom-app: script shot zh-Hant_07_mcp: 2940x1846 px, 1891 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_07_mcp.png
+editroom-app: script [41] ok: "shot"
+editroom-app: script [42] ok: "panel"
+editroom-app: script [43] ok: "command"
+editroom-app: script shot zh-Hant_08_unsaved: 2940x1846 px, 2292 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_08_unsaved.png
+editroom-app: script [44] ok: "shot"
+editroom-app: script [45] ok: "assert"
+editroom-app: script OK (46 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## language ja
+# i18n: ja — switch app.language through the settings file and check the
+# localized snapshot strings, then capture the main surfaces offscreen.
+setting-set app.language ja
+assert ui.i18n.language=ja
+assert ui.i18n.title_settings=設定
+assert ui.i18n.title_export=書き出し
+assert ui.i18n.menu_file=ファイル
+assert ui.i18n.command_import_media=メディアをインポート…
+assert ui.i18n.inspector_exposure=露出
+assert ui.i18n.inspector_grade_section=カラーグレーディング
+assert ui.i18n.timeline_split=分割
+assert ui.i18n.library_media=メディア
+assert ui.i18n.dialog_unsaved_title=未保存の変更
+assert ui.i18n.search_title=検索とトランスクリプト
+assert ui.i18n.settings_file_label=設定ファイル（ホットリロード）
+assert ui.i18n.settings_doc_language=インターフェース言語：system（OS に追従）、en、zh-Hans、zh-Hant、ja。
+assert ui.i18n.export_quality_high=高画質
+assert ui.i18n.magic_confirm_apply=適用を確認
+assert ui.i18n.mcp_start_label=ローカル MCP サーバーを起動
+assert ui.i18n.dialog_unsaved_body={} に未保存の変更があります。{}前に保存しますか？
+assert ui.i18n.project_title=名称未設定
+assert ui.i18n.search_bool_yes=はい
+assert ui.i18n.search_bool_no=いいえ
+shot ja_01_main
+select 0
+shot ja_02_inspector
+command export
+assert ui.export.open=true
+shot ja_03_export
+key escape
+panel settings
+assert ui.panel=settings
+shot ja_04_settings
+settings-scroll 100000
+shot ja_04b_settings_language
+panel search
+assert ui.panel=search
+shot ja_05_search
+panel magic
+assert ui.panel=magic
+shot ja_06_magic
+panel mcp
+assert ui.panel=mcp
+shot ja_07_mcp
+panel none
+# Unsaved-changes panel: a new-project request on the dirty project asks first.
+command new
+shot ja_08_unsaved
+assert ui.i18n.md_trimmed_to={:.2}s にトリムしました
+
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-ja.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/ja
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "assert"
+editroom-app: script [09] ok: "assert"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "assert"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "assert"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "assert"
+editroom-app: script [19] ok: "assert"
+editroom-app: script [20] ok: "assert"
+editroom-app: script shot ja_01_main: 2940x1846 px, 2005 colours -> docs/evidence/p2/i18n/shots/ja/ja_01_main.png
+editroom-app: script [21] ok: "shot"
+editroom-app: script [22] ok: "select"
+editroom-app: script shot ja_02_inspector: 2940x1846 px, 2520 colours -> docs/evidence/p2/i18n/shots/ja/ja_02_inspector.png
+editroom-app: script [23] ok: "shot"
+editroom-app: script [24] ok: "command"
+editroom-app: script [25] ok: "assert"
+editroom-app: script shot ja_03_export: 2940x1846 px, 1982 colours -> docs/evidence/p2/i18n/shots/ja/ja_03_export.png
+editroom-app: script [26] ok: "shot"
+editroom-app: script [27] ok: "key"
+editroom-app: script [28] ok: "panel"
+editroom-app: script [29] ok: "assert"
+editroom-app: script shot ja_04_settings: 2940x1846 px, 1878 colours -> docs/evidence/p2/i18n/shots/ja/ja_04_settings.png
+editroom-app: script [30] ok: "shot"
+editroom-app: script [31] ok: "settings-scroll"
+editroom-app: script shot ja_04b_settings_language: 2940x1846 px, 1880 colours -> docs/evidence/p2/i18n/shots/ja/ja_04b_settings_language.png
+editroom-app: script [32] ok: "shot"
+editroom-app: script [33] ok: "panel"
+editroom-app: script [34] ok: "assert"
+editroom-app: script shot ja_05_search: 2940x1846 px, 2145 colours -> docs/evidence/p2/i18n/shots/ja/ja_05_search.png
+editroom-app: script [35] ok: "shot"
+editroom-app: script [36] ok: "panel"
+editroom-app: script [37] ok: "assert"
+editroom-app: script shot ja_06_magic: 2940x1846 px, 1925 colours -> docs/evidence/p2/i18n/shots/ja/ja_06_magic.png
+editroom-app: script [38] ok: "shot"
+editroom-app: script [39] ok: "panel"
+editroom-app: script [40] ok: "assert"
+editroom-app: script shot ja_07_mcp: 2940x1846 px, 1903 colours -> docs/evidence/p2/i18n/shots/ja/ja_07_mcp.png
+editroom-app: script [41] ok: "shot"
+editroom-app: script [42] ok: "panel"
+editroom-app: script [43] ok: "command"
+editroom-app: script shot ja_08_unsaved: 2940x1846 px, 2159 colours -> docs/evidence/p2/i18n/shots/ja/ja_08_unsaved.png
+editroom-app: script [44] ok: "shot"
+editroom-app: script [45] ok: "assert"
+editroom-app: script OK (46 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## hot reload (setting-external app.language)
+setting-set app.language en
+assert ui.i18n.language=en
+assert ui.i18n.title_settings=Settings
+setting-external app.language zh-Hant
+wait 200
+assert ui.i18n.language=zh-Hant
+assert ui.i18n.title_settings=設定
+assert ui.i18n.menu_file=檔案
+setting-external app.language ja
+wait 200
+assert ui.i18n.language=ja
+assert ui.i18n.title_export=書き出し
+setting-external app.language zh-Hans
+wait 200
+assert ui.i18n.language=zh-Hans
+assert ui.i18n.title_settings=设置
+shot hot_reload_zh_hans
+
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-hot.txt: 17 step(s), captures -> docs/evidence/p2/i18n/shots
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "setting-external"
+editroom-app: script [04] ok: "wait"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "setting-external"
+editroom-app: script [09] ok: "wait"
+editroom-app: script [10] ok: "assert"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "setting-external"
+editroom-app: script [13] ok: "wait"
+editroom-app: script [14] ok: "assert"
+editroom-app: script [15] ok: "assert"
+editroom-app: script shot hot_reload_zh_hans: 2940x1846 px, 535 colours -> docs/evidence/p2/i18n/shots/hot_reload_zh_hans.png
+editroom-app: script [16] ok: "shot"
+editroom-app: script OK (17 step(s))
+--- end stderr ---
+stdout bytes: 0
+

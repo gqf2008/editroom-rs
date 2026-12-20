@@ -136,9 +136,9 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
 - `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）
 
-## 3. `scripts/e2e-p2.sh` 覆盖表（89 步）
+## 3. `scripts/e2e-p2.sh` 覆盖表（91 步）
 
-89 步的动词分布：`assert` 33、`shot` 8、`command` 8、`seek` 7、`key` 5、`select` 4、
+91 步的动词分布：`assert` 34、`setting-set` 1、`shot` 8、`command` 8、`seek` 7、`key` 5、`select` 4、
 `export-set` 4、`drag-edge` 3、`assert-exists` 3、`save` 2、`search` 2、`export` 2、
 `drag-clip`/`click-clip`/`grade`/`look`/`compare-shot`/`prompt`/`magic-apply`/`open` 各 1。
 
@@ -188,15 +188,40 @@ CARGO_JOBS=2 E2E_OUT_DIR=docs/evidence/p2/wave4-ui/e2e scripts/e2e-wave4.sh
 
 13 张离屏 PNG 在 `<E2E_OUT_DIR>/shots/`；日志与脚本原文在 `e2e.log`。
 
+### 3.1.1 `scripts/e2e-i18n.sh`（四语言界面 E2E）
+
+`scripts/e2e-i18n.sh` 用 evidence 构建 + `--script` 对 `en` / `zh-Hans` / `zh-Hant` / `ja` 各跑一次：
+先 `setting-set app.language <lang>`（设置文件路径，隔离在
+`EDITROOM_SETTINGS_PATH=<target>/e2e-i18n/settings.json`），断言 `ui.i18n.*` 快照里的本地化字符串
+（标题栏 pills、菜单/命令标题、检查器、时间线、未保存面板、各面板标题、设置 key 说明、导出选项等），
+并依次离屏截图：主界面 / 检查器 / 导出面板 / Settings / Search / Magic / MCP / 未保存面板，存到
+`<E2E_OUT_DIR>/shots/<lang>/`（默认 `docs/evidence/p2/i18n/shots`）。另用 `setting-external app.language`
+验证外部改设置文件的热加载（en → zh-Hant → ja → zh-Hans）。退出码 0 表示全部断言通过、截图存在、
+stdout 干净。结果与截图见 `docs/evidence/p2/i18n/REPORT.md`。
+
+已有的 `e2e-wave3.sh` / `e2e-wave4.sh` / `e2e-p2.sh` 在各自隔离设置文件里固定
+`setting-set app.language en`，使它们对英文状态文本的断言不受宿主系统语言影响（本机系统语言为
+`zh-Hans-CN`，默认 `app.language=system` 会解析为简体中文）。菜单标题（中/日/繁体）由单元测试
+`main.rs` 的 `menus_are_localized_for_every_language` 覆盖。
+
 ### 3.2 `scripts/onscreen-capture.sh`（真窗口 `screencapture`）
 
 ```bash
 scripts/onscreen-capture.sh docs/evidence/p2/wave4-ui/onscreen
-ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <dir>   # 只拍 01..05（issue 12 复跑）
+ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <dir>   # 只拍 01..05 + 02b（issue 12 复跑）
+# 界面语言：ONSCREEN_LANG 默认 en，可设 en | zh-Hans | zh-Hant | ja；
+# 四语真窗口截图见 docs/evidence/p2/i18n/onscreen/<lang>/（每语 6 张核心镜头）。
+ONSCREEN_LANG=ja ONSCREEN_SHOTS=core scripts/onscreen-capture.sh docs/evidence/p2/i18n/onscreen/ja
 ```
 
 解锁会话里对真实窗口 `screencapture -l <windowid>` 抓图。每次启动都用 `EDITROOM_SETTINGS_PATH`
-指到 `<out-dir>` 下的独立设置文件（不读、不写用户的真实设置）。**状态同步（issue 12 守卫）**：
+指到 `<out-dir>` 下的独立设置文件（不读、不写用户的真实设置），并在其中写入 `app.language`
+（`onscreen-settings.json`、`theme-*-settings.json`、`analysis-settings.json`；默认 `ONSCREEN_LANG=en`，
+可设 `en|zh-Hans|zh-Hant|ja`，非法值退出码 2），使上屏证据界面语言可复现，不受宿主系统语言影响
+（`app.language` 是设置文件键，不是环境变量；见 `docs/I18N.md`）。`ONSCREEN_SHOTS=core` 拍
+`01_editor_paused`、`02_playing`、`02b_playing_later`、`03_export_panel`、`04_magic_panel`、
+`05_graded` 六张；四语真窗口截图在 `docs/evidence/p2/i18n/onscreen/<lang>/`。
+**状态同步（issue 12 守卫）**：
 每个脚本化镜头先在 `--script` 里断言期望状态（`playhead`、面板、导出面板、裁剪中心、主题、搜索命中等），
 最后 `mark <label>`；shell 等 app 日志出现 `script MARK <label>`（不是固定 sleep）再抓屏，并且连续两次
 （间隔 0.4 s）抓图的 PNG 必须**逐字节相同**才算稳定，否则重抓（最多 6 次）；app 提前退出或任一步

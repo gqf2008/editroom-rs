@@ -8,6 +8,7 @@ use gpui::{
     TextAlign, Window, div, prelude::*, px, relative,
 };
 
+use crate::i18n;
 use crate::{icons::Icon, theme};
 
 // ---- text painting (for canvas callbacks) -----------------------------------
@@ -28,7 +29,7 @@ pub fn paint_text(
 ) {
     let font = Font {
         family: SharedString::from(if mono { theme::MONO } else { theme::SANS }),
-        fallbacks: mono_fallbacks(mono),
+        fallbacks: mono_fallbacks(mono).or_else(ui_fallbacks),
         weight,
         ..Default::default()
     };
@@ -73,7 +74,32 @@ pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks> {
                 .collect(),
         ))
     } else {
+        ui_fallbacks()
+    }
+}
+
+/// CJK font fallbacks for the active language (`i18n::fallback_families`):
+/// PingFang SC/TC or Hiragino Sans first, so a Japanese/Traditional UI uses
+/// the region's glyph forms even when the OS preferred language differs.
+pub fn ui_fallbacks() -> Option<FontFallbacks> {
+    let families = i18n::fallback_families(i18n::current());
+    if families.is_empty() {
         None
+    } else {
+        Some(FontFallbacks::from_fonts(
+            families.iter().map(|name| (*name).to_string()).collect(),
+        ))
+    }
+}
+
+/// The root UI font: the system UI family with the active language's CJK
+/// fallbacks attached (GPUI's styled Div API has no fallback setter, so the
+/// root sets the whole `Font`).
+pub fn ui_font() -> Font {
+    Font {
+        family: SharedString::from(theme::SANS),
+        fallbacks: ui_fallbacks(),
+        ..Default::default()
     }
 }
 
@@ -176,8 +202,10 @@ pub fn text_action(text: &'static str) -> gpui::Div {
 }
 
 /// Labelled on/off chip ("Strip", "Snap", "Sticky", "Skin", "Audio"): on is
-/// bright type, off faint — no dots in the real app (ToggleChip).
-pub fn toggle_chip(text: &'static str, on: bool) -> gpui::Div {
+/// bright type, off faint — no dots in the real app (ToggleChip). `is_audio`
+/// is the audio chip's semantic flag (its off state is dimmer); the display
+/// text is localized and never compared against English.
+pub fn toggle_chip(text: &'static str, on: bool, is_audio: bool) -> gpui::Div {
     div()
         .h(px(24.0))
         .px(px(10.0))
@@ -188,7 +216,7 @@ pub fn toggle_chip(text: &'static str, on: bool) -> gpui::Div {
         .font_weight(FontWeight::MEDIUM)
         .text_color(if on {
             rgb(theme::p().text)
-        } else if text == "Audio" {
+        } else if is_audio {
             rgb(theme::p().text_faint).opacity(0.55)
         } else {
             rgb(theme::p().text_faint)
@@ -540,7 +568,7 @@ pub fn fade_row(
         .child(crate::icons::icon(icon, 13.0, rgb(theme::p().text_dim)))
         .child(
             div()
-                .w(px(52.0))
+                .w(px(i18n::fade_label_width(52.0)))
                 .text_size(px(11.5))
                 .text_color(rgb(theme::p().text))
                 .child(label),
@@ -560,7 +588,7 @@ pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> i
         .child(crate::icons::icon(icon, 13.0, rgb(theme::p().text_dim)))
         .child(
             div()
-                .w(px(52.0))
+                .w(px(i18n::label_width(52.0)))
                 .text_size(px(11.5))
                 .text_color(rgb(theme::p().text))
                 .child(label),

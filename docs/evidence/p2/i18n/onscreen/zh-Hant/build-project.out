@@ -1,0 +1,4 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/build-project.txt: 2 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/zh-Hant/captures
+editroom-app: script [00] ok: "save"
+editroom-app: script [01] ok: "assert-exists"
+editroom-app: script OK (2 step(s))

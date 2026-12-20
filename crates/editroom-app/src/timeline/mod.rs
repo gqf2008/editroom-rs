@@ -17,6 +17,7 @@ use gpui::{
 };
 
 use crate::content::{UiAction, Workspace, action_listener};
+use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::UiState;
 use crate::theme;
@@ -97,40 +98,40 @@ fn toolbar(
                 ),
         )
         .child(
-            text_action("Split")
+            text_action(i18n::t(Key::TimelineSplit))
                 .id("toolbar-split")
                 .when(!command_on(enabled, "split"), |d| d.opacity(0.4))
                 .on_click(action_listener(cx, UiAction::Command("split"))),
         )
         .child(
-            text_action("Delete")
+            text_action(i18n::t(Key::TimelineDelete))
                 .id("toolbar-delete")
                 .when(!command_on(enabled, "delete"), |d| d.opacity(0.4))
                 .on_click(action_listener(cx, UiAction::Command("delete"))),
         )
         .child(div().flex_1())
         .child(
-            toggle_chip("Strip", state.filmstrips)
+            toggle_chip(i18n::t(Key::TimelineStrip), state.filmstrips, false)
                 .id("toggle-strip")
                 .on_click(action_listener(cx, UiAction::Command("thumbnails"))),
         )
         .child(
-            toggle_chip("Snap", state.snapping)
+            toggle_chip(i18n::t(Key::TimelineSnap), state.snapping, false)
                 .id("toggle-snap")
                 .on_click(action_listener(cx, UiAction::Command("snapping"))),
         )
         .child(
-            toggle_chip("Sticky", state.sticky)
+            toggle_chip(i18n::t(Key::TimelineSticky), state.sticky, false)
                 .id("toggle-sticky")
                 .on_click(action_listener(cx, UiAction::Command("sticky"))),
         )
         .child(
-            toggle_chip("Skim", state.skimming)
+            toggle_chip(i18n::t(Key::TimelineSkim), state.skimming, false)
                 .id("toggle-skim")
                 .on_click(action_listener(cx, UiAction::Command("skimming"))),
         )
         .child(
-            toggle_chip("Audio", state.audio_scrubbing)
+            toggle_chip(i18n::t(Key::TimelineAudio), state.audio_scrubbing, true)
                 .id("toggle-audio")
                 .on_click(action_listener(cx, UiAction::Command("audioScrubbing"))),
         )

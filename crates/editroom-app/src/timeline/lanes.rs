@@ -5,6 +5,7 @@
 
 use gpui::{Bounds, Corners, Edges, Window, px};
 
+use crate::i18n::{self, Key};
 use crate::state::UiState;
 use crate::theme;
 use crate::timeline::geometry::{XMap, YLayout};
@@ -103,7 +104,7 @@ pub fn paint_lanes(
         widgets::paint_text(
             window,
             cx,
-            "Drag media here, or double-click it in the library",
+            i18n::t(Key::TimelineEmptyHint),
             gpui::point(px(left + (width - 280.0) / 2.0), px(hint_y)),
             11.5,
             false,
@@ -399,13 +400,13 @@ fn draw_clip(
             label.push_str(&format!(" · {speed}%"));
         }
         if c.freeze {
-            label.push_str(" · FREEZE");
+            label.push_str(i18n::t(Key::TimelineBadgeFreeze));
         }
         if c.reversed {
-            label.push_str(" · REV");
+            label.push_str(i18n::t(Key::TimelineBadgeRev));
         }
         if c.ramp {
-            label.push_str(" · RAMP");
+            label.push_str(i18n::t(Key::TimelineBadgeRamp));
         }
         let label_w = text_width(window, &label, 10.5, gpui::FontWeight::SEMIBOLD);
         let label_origin = gpui::point(px(r.0 + 8.0), px(r.1 + 2.5));
@@ -706,11 +707,8 @@ fn draw_waveform(
 
 /// Measured width of one line of text, so labels position their tails.
 fn text_width(window: &mut Window, text: &str, size: f32, weight: gpui::FontWeight) -> f32 {
-    let font = gpui::Font {
-        family: theme::SANS.into(),
-        weight,
-        ..Default::default()
-    };
+    let font = widgets::ui_font();
+    let font = gpui::Font { weight, ..font };
     let run = gpui::TextRun {
         len: widgets::text_run_len(text),
         font,

@@ -235,12 +235,20 @@ pub trait Backend: Send {
     fn command_enabled(&self, _id: &'static str, _context: &CommandContext) -> bool {
         true
     }
-    /// The command's menu title right now (dynamic titles: Add/Remove
-    /// Captions).
+    /// The command's English title from the shared table (the demo backend
+    /// never toggles captions). The menu and status text are localized by the
+    /// app through `i18n::command_title`; this stays as the GUI-free
+    /// fallback.
     fn command_title(&self, id: &'static str, _context: &CommandContext) -> String {
         editroom_editor::commands::find(editroom_editor::CommandId(id))
             .map(|spec| spec.title.to_string())
             .unwrap_or_else(|| id.to_string())
+    }
+    /// Whether the `captions` command is currently in its "Remove Captions"
+    /// state for this selection. Structured state (not the English title
+    /// string) so the menu can localize Add/Remove Captions.
+    fn captions_removing(&self, _context: &CommandContext) -> bool {
+        false
     }
     /// Applies one inspector edit (one Editor undo step where the editor has
     /// an API). Returns a short status message, or why it was refused.

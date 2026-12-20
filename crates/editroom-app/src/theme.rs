@@ -471,6 +471,12 @@ pub const MONO_FALLBACKS: [&str; 5] = [
 /// Small spaced-out section labels (`Theme.label()`, 10pt semibold + 1.6px
 /// tracking, drawn here with hair spaces because GPUI has no letter-spacing).
 pub fn label_tracked(text: &str) -> String {
+    // CJK words are not letter-spaced: a hair space between every kanji or
+    // kana reads far too wide (and breaks Japanese/Chinese typography). Keep
+    // the tracking for Latin labels only (English, and codes like "MCP").
+    if !text.is_ascii() {
+        return text.to_string();
+    }
     tracked(text, '\u{200A}')
 }
 

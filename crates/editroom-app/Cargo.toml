@@ -45,6 +45,13 @@ cpal.workspace = true
 # this exact version through editroom-project/-export/-magic; MIT OR
 # Apache-2.0; no new download).
 serde_json = "=1.0.157"
+# `app.language = system` reads the OS preferred languages (macOS
+# CFLocaleCopyPreferredLanguages, Linux LC_* vars, Windows
+# GetUserPreferredUILanguages). Already in Cargo.lock at this exact version
+# through editroom-render/swash; MIT OR Apache-2.0; no new download. The
+# platform calls are encapsulated inside the crate, so this binary keeps
+# `#![forbid(unsafe_code)]`; tests inject locale strings into the pure parser.
+sys-locale = "=0.3.2"
 gpui.workspace = true
 gpui_platform.workspace = true
 # The stub backend generates its pictures (thumbnails, filmstrip tiles, the

@@ -1,0 +1,12 @@
+=== onscreen-capture 2026-12-20T17:08:00+0800 session=unlocked shots=core lang=en
+HEAD 447ff79 uncommitted=0 host=Mac16,12 27.2.1 display=2560x1664   system_look=light
+app /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/debug/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+build project: exit 0 -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en/real-media.room (4 media refs)
+SHOT OK 01_editor_paused: window 70593 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en/01_editor_paused.png 2940x1846px 569711 bytes sha256=d39d5956876770a9426f4ab41f880732e876fde7ffcf2aa4a7311132a895c485 stable=yes (captures=2)
+SHOT OK 02_playing: window 70602 bounds 1460x917+5+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en/02_playing.png 2940x1846px 576371 bytes sha256=a379a1e0ac5dd8fd8ffbdd8ea876277f8029b3bc4189b20cfd6b15c06d3b2c30
+SHOT OK 02b_playing_later: window 70602 bounds 1460x917+5+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en/02b_playing_later.png 2940x1846px 583669 bytes sha256=4fcd7b27497fcc2d73f8a7ad55d3b351b64ec000628a078b4bf1350cce57b7f0
+02 script exit: editroom-app: script [02] ok: "mark"
+SHOT OK 03_export_panel: window 70611 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en/03_export_panel.png 2940x1846px 601270 bytes sha256=aea204b21f60e0e2cfc7c6c10139161ab32350f229f89341fdf312e5525d2946 stable=yes (captures=2)
+SHOT OK 04_magic_panel: window 70620 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en/04_magic_panel.png 2940x1846px 641553 bytes sha256=7e46752fae22ac028263ef0f71bccb1da3fec67b2c41d2375b8e97b09ce73666 stable=yes (captures=2)
+SHOT OK 05_graded: window 70629 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en/05_graded.png 2940x1846px 602805 bytes sha256=c14c6db94e3d3de75ae89043c23038f2be1cfd2ce023b6d2e34862f7b9b927e3 stable=yes (captures=2)
+ONSCREEN-CAPTURE OK: 6 shots in /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n/docs/evidence/p2/i18n/onscreen/en

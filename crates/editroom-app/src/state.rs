@@ -310,6 +310,10 @@ pub struct UiState {
     pub export_overwrite: Option<std::path::PathBuf>,
     /// A short message for the status toast (errors and confirmations).
     pub status: Option<String>,
+    /// Whether the current status toast survives a following pure command
+    /// edit (set for the Sticky trim confirmation; replaces the old
+    /// English-prefix check, which broke once the text was translated).
+    pub status_hold: bool,
     /// The open project's name, shown in the unsaved-changes confirmation.
     pub project_name: String,
     /// The timeline toolbar toggles: the original's defaults are snapping,
@@ -409,6 +413,7 @@ impl UiState {
             export_path: String::new(),
             export_overwrite: None,
             status: None,
+            status_hold: false,
             project_name: String::new(),
             snapping: true,
             sticky: false,

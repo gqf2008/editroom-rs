@@ -8,6 +8,8 @@
 
 use editroom_settings::{Kind, Origin, Settings, Status, Value, keys};
 
+use crate::i18n::{self, Key};
+
 /// Credential environment variables: shown only as "provided via environment
 /// variable" — the value is never read into the UI, stored or printed.
 pub const CREDENTIAL_ENV: [&str; 3] = [
@@ -19,7 +21,7 @@ pub const CREDENTIAL_ENV: [&str; 3] = [
 /// The panel's one-line text for a value.
 pub fn value_text(value: &Value) -> String {
     match value {
-        Value::Null => "(not set)".to_string(),
+        Value::Null => i18n::t(Key::SettingsValueNotSet).to_string(),
         Value::Bool(true) => "true".to_string(),
         Value::Bool(false) => "false".to_string(),
         Value::U64(number) => number.to_string(),
@@ -77,6 +79,21 @@ pub fn parse_value(key: &str, text: &str) -> Result<Value, String> {
                 return Err(format!(
                     "{key}: expected system, light, dark, grey or amber, got {value:?}"
                 ));
+            }
+            if declared.name == keys::app::LANGUAGE && !crate::i18n::is_language_choice(&value) {
+                return Err(format!(
+                    "{key}: expected system, en, zh-Hans, zh-Hant or ja, got {value:?}"
+                ));
+            }
+            // Store the canonical spelling of the language choice (`EN` typed
+            // in the panel becomes `en`).
+            if declared.name == keys::app::LANGUAGE {
+                let canonical = crate::i18n::LANGUAGE_CHOICES
+                    .iter()
+                    .find(|choice| choice.eq_ignore_ascii_case(value.trim()))
+                    .copied()
+                    .unwrap_or("system");
+                return Ok(Value::String(canonical.to_string()));
             }
             Ok(Value::String(value))
         }
@@ -136,21 +153,32 @@ pub fn cycle_theme(settings: &Settings, delta: i32) -> Result<String, String> {
     Ok(next.as_str().to_string())
 }
 
-/// The human label for the file status.
+/// Steps `app.language` through `system` → `en` → `zh-Hans` → `zh-Hant` →
+/// `ja` (the Settings panel's `‹ ›` control) and writes it through the same
+/// [`commit_text`] path. Returns the new value; the caller syncs the language.
+pub fn cycle_language(settings: &Settings, delta: i32) -> Result<String, String> {
+    let current = settings.string(keys::app::LANGUAGE);
+    let next = crate::i18n::cycle_language(&current, delta);
+    commit_text(settings, keys::app::LANGUAGE, next)?;
+    Ok(next.to_string())
+}
+
+/// The human label for the file status, in the active language.
 pub fn status_label(status: Status) -> &'static str {
     match status {
-        Status::Missing => "missing (defaults in use)",
-        Status::Loaded => "loaded",
-        Status::Corrupt => "corrupt (defaults in use; file left untouched)",
-        Status::Unreadable => "unreadable",
+        Status::Missing => i18n::t(Key::SettingsStatusMissing),
+        Status::Loaded => i18n::t(Key::SettingsStatusLoaded),
+        Status::Corrupt => i18n::t(Key::SettingsStatusCorrupt),
+        Status::Unreadable => i18n::t(Key::SettingsStatusUnreadable),
     }
 }
 
-/// The human label for where a value in effect came from.
+/// The human label for where a value in effect came from, in the active
+/// language.
 pub fn origin_label(origin: Origin) -> &'static str {
     match origin {
-        Origin::Default => "default",
-        Origin::File => "file",
+        Origin::Default => i18n::t(Key::SettingsOriginDefault),
+        Origin::File => i18n::t(Key::SettingsOriginFile),
     }
 }
 
@@ -169,14 +197,15 @@ pub fn credential_status() -> Vec<(&'static str, bool)> {
         .collect()
 }
 
-/// The panel's section title for a key's area (`magic.*` → "MAGIC").
+/// The panel's section title for a key's area (`magic.*` → "MAGIC"), in
+/// the active language.
 pub fn area_label(key: &str) -> &'static str {
     match key.split('.').next().unwrap_or("") {
-        "magic" => "MAGIC",
-        "mcp" => "MCP",
-        "analysis" => "ANALYSIS",
-        "app" => "APP",
-        _ => "OTHER",
+        "magic" => i18n::t(Key::SettingsAreaMagic),
+        "mcp" => i18n::t(Key::SettingsAreaMcp),
+        "analysis" => i18n::t(Key::SettingsAreaAnalysis),
+        "app" => i18n::t(Key::SettingsAreaApp),
+        _ => i18n::t(Key::SettingsAreaOther),
     }
 }
 
@@ -323,6 +352,48 @@ mod tests {
             .set(keys::app::THEME, Value::String("purple".into()))
             .unwrap();
         assert_eq!(cycle_theme(&settings, 1).unwrap(), "grey");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn language_key_defaults_validates_and_hot_reloads() {
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-settings-language-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let settings = Settings::load_from(&path);
+        // Default: follows the system locale.
+        assert_eq!(settings.string(keys::app::LANGUAGE), "system");
+        for bad in ["", "zh", "zh-Hans-TW", "fr", "japanese"] {
+            assert!(
+                commit_text(&settings, keys::app::LANGUAGE, bad).is_err(),
+                "app.language={bad:?} must be refused"
+            );
+        }
+        for good in ["system", "en", "zh-Hans", "zh-Hant", "ja"] {
+            commit_text(&settings, keys::app::LANGUAGE, good).unwrap();
+            assert_eq!(settings.string(keys::app::LANGUAGE), good);
+        }
+        // Case is accepted and stored in the canonical spelling.
+        commit_text(&settings, keys::app::LANGUAGE, "ZH-hant").unwrap();
+        assert_eq!(settings.string(keys::app::LANGUAGE), "zh-Hant");
+        // The stepper walks all five choices and writes the file.
+        assert_eq!(cycle_language(&settings, 1).unwrap(), "ja");
+        assert_eq!(cycle_language(&settings, 1).unwrap(), "system");
+        assert_eq!(cycle_language(&settings, 1).unwrap(), "en");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"app.language\": \"en\""), "{text}");
+        // A hand-edited file hot-reloads through the next read.
+        std::fs::write(&path, "{\"app.language\": \"ja\"}").unwrap();
+        assert_eq!(settings.string(keys::app::LANGUAGE), "ja");
+        // The language is not a bool key.
+        assert!(toggle_bool(&settings, keys::app::LANGUAGE).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -10,6 +10,7 @@
 use gpui::{Context, SharedString, div, prelude::*, px};
 
 use crate::content::{UiAction, Workspace, action_listener};
+use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::TextFocus;
 use crate::theme;
@@ -44,7 +45,7 @@ pub fn library_panel(
     let search_text = if searching {
         format!("{search}|")
     } else if search.is_empty() {
-        "Search".to_string()
+        i18n::t(Key::LibrarySearch).to_string()
     } else {
         search.to_string()
     };
@@ -71,7 +72,10 @@ pub fn library_panel(
                         .text_size(px(10.5))
                         .text_color(rgb(crate::theme::ALERT))
                         .truncate()
-                        .child(SharedString::from(format!("Offline: {}", offline.name))),
+                        .child(SharedString::from(crate::tf!(
+                            i18n::t(Key::LibraryOfflineNamed),
+                            offline.name
+                        ))),
                 )
                 .child(
                     div()
@@ -84,7 +88,7 @@ pub fn library_panel(
                         .items_center()
                         .text_size(px(10.5))
                         .text_color(rgb(crate::theme::p().text))
-                        .child("Relink…")
+                        .child(i18n::t(Key::LibraryRelink))
                         .on_click(action_listener(cx, UiAction::RelinkStart(id))),
                 ),
         );
@@ -111,7 +115,7 @@ pub fn library_panel(
             },
         );
         let dimensions = if item.offline {
-            Some("Offline".to_string())
+            Some(i18n::t(Key::LibraryOffline).to_string())
         } else if !item.audio_only && item.width > 0 && item.height > 0 {
             Some(format!("{}×{}", item.width, item.height))
         } else {
@@ -135,7 +139,7 @@ pub fn library_panel(
                 .mt(px(16.0))
                 .text_size(px(11.5))
                 .text_color(rgb(theme::p().text_faint))
-                .child("Imported media\nappears here"),
+                .child(i18n::t(Key::LibraryEmpty)),
         );
     }
     panel.child(grid)
@@ -168,5 +172,7 @@ fn section_label() -> impl IntoElement {
         .text_size(px(10.0))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(theme::p().text_dim))
-        .child(SharedString::from(theme::label_tracked("MEDIA")))
+        .child(SharedString::from(theme::label_tracked(i18n::t(
+            Key::LibraryMedia,
+        ))))
 }

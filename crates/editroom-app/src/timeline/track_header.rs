@@ -5,6 +5,7 @@
 
 use gpui::{SharedString, div, prelude::*, px};
 
+use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::theme;
 use crate::view_model::{TrackKind, TrackView};
@@ -127,7 +128,7 @@ pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div {
         .flex_col()
         .overflow_hidden()
         .child(corner())
-        .child(add_zone("Video"));
+        .child(add_zone(i18n::t(Key::TimelineAddVideo)));
     let mut divider_drawn = false;
     for track in tracks {
         if track.kind == TrackKind::Audio && !divider_drawn {
@@ -139,5 +140,5 @@ pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div {
     if !divider_drawn {
         col = col.child(divider_band());
     }
-    col.child(add_zone("Audio"))
+    col.child(add_zone(i18n::t(Key::TimelineAddAudio)))
 }
