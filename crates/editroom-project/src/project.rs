@@ -330,7 +330,7 @@ impl Project {
     /// Everything at `old` (a file or folder) is now at `new`: library items,
     /// folders and hidden files under it are pointed there
     /// (original `Project.movePaths(from:to:)`, `MediaFolders.swift:92`).
-    pub fn move_paths(&mut self, old: &str, new: &str) {
+    pub(crate) fn move_paths(&mut self, old: &str, new: &str) {
         if old == new {
             return;
         }
@@ -373,7 +373,7 @@ impl Project {
 
     /// The folder brought in whole that holds `path`, if any (the innermost
     /// when they are nested) (original `Project.linkedFolder(holding:)`).
-    pub fn linked_folder(&self, path: &str) -> Option<&Folder> {
+    pub(crate) fn linked_folder(&self, path: &str) -> Option<&Folder> {
         self.folders
             .as_ref()?
             .iter()
@@ -382,8 +382,10 @@ impl Project {
     }
 
     /// Whether a file in a linked folder was taken out of the project
-    /// (original `Project.isHidden(_:)`).
-    pub fn is_hidden(&self, path: &str) -> bool {
+    /// (original `Project.isHidden(_:)`). Used by the folder tree's tests and
+    /// kept for the folder disk scan (issue 39).
+    #[allow(dead_code)]
+    pub(crate) fn is_hidden(&self, path: &str) -> bool {
         self.hidden_media
             .as_ref()
             .is_some_and(|hidden| hidden.iter().any(|h| Folder::contains(h, path)))
@@ -393,7 +395,7 @@ impl Project {
     /// (original `Project.pruneFolders`). Hidden files outside every
     /// remaining folder don't matter any more and are dropped too; an empty
     /// list is stored as none.
-    pub fn prune_folders(&mut self) {
+    pub(crate) fn prune_folders(&mut self) {
         let Some(folders) = self.folders.take() else {
             return;
         };

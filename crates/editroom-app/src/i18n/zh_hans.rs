@@ -551,8 +551,6 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::LibraryFolderItemOther => "{} 项",
         Key::LibraryFolderMissing => "缺失",
         Key::LibraryFolderMissingNamed => "找不到“{}”",
-        Key::LibraryBackToMedia => "返回媒体库",
-        Key::LibraryBackTo => "返回 {}",
         Key::LibrarySearchFolder => "搜索文件夹",
         Key::LibraryNoMatch => "没有匹配“{}”的媒体",
         Key::DialogDeleteAssetTitle => "删除“{}”？",

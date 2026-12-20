@@ -199,9 +199,11 @@ fn track_header(
                 .child(SharedString::from(track.label.clone())),
         )
         .on_click(cx.listener(
-            move |this: &mut Workspace, event: &ClickEvent, window, cx| {
+            move |this: &mut Workspace, event: &ClickEvent, _window, cx| {
                 if event.click_count() >= 2 {
-                    this.handle_action(UiAction::StartRenameTrack(track_id), window, cx);
+                    // Double-clicking the inline editor itself keeps the
+                    // draft; another track starts its own edit.
+                    this.track_label_double_click_core(track_id);
                     cx.notify();
                 }
             },

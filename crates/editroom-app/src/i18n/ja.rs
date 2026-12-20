@@ -625,8 +625,6 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::LibraryFolderItemOther => "{} 項目",
         Key::LibraryFolderMissing => "見つかりません",
         Key::LibraryFolderMissingNamed => "「{}」が見つかりません",
-        Key::LibraryBackToMedia => "メディアに戻る",
-        Key::LibraryBackTo => "{} に戻る",
         Key::LibrarySearchFolder => "フォルダを検索",
         Key::LibraryNoMatch => "「{}」に一致するメディアはありません",
         Key::DialogDeleteAssetTitle => "「{}」を削除しますか？",

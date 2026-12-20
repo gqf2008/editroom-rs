@@ -556,8 +556,6 @@ define_keys! {
     LibraryFolderItemOther,
     LibraryFolderMissing,
     LibraryFolderMissingNamed,
-    LibraryBackToMedia,
-    LibraryBackTo,
     LibrarySearchFolder,
     LibraryNoMatch,
     DialogDeleteAssetTitle,
@@ -598,6 +596,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 540);
+        assert_eq!(Key::ALL.len(), 538);
     }
 }

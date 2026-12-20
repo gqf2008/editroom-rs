@@ -2095,6 +2095,19 @@ impl Backend for EditorBackend {
             self.status = Some(message.clone());
             return Err(message);
         }
+        // A successful reload drops the cached still frame, composed preview
+        // and playback frame, and marks the search index stale, so the next
+        // frame re-decodes from the file as it is now even when the probed
+        // metadata did not change (original clears `sourcePreview`).
+        self.frame_key = None;
+        self.cache.still = None;
+        self.cache.play = None;
+        self.preview_requested = None;
+        self.preview_image = None;
+        self.preview_failed = None;
+        self.composed_revision = None;
+        self.search_stale = true;
+        self.search_dirty = true;
         Ok(outcome.reloaded)
     }
 
@@ -2157,6 +2170,9 @@ impl Backend for EditorBackend {
     }
 
     fn reveal_folder(&mut self, folder: &str) -> Result<(), String> {
+        if self.editor.is_none() {
+            return Err("no project is open".to_string());
+        }
         let result = reveal::reveal(Path::new(folder));
         if let Err(message) = &result {
             self.status = Some(message.clone());
@@ -2581,6 +2597,27 @@ mod tests {
             duck_db: -12.0,
             ducks_under: false,
         }
+    }
+
+    #[test]
+    fn reload_assets_drops_cached_still_preview_and_marks_search_stale() {
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.frame_key = Some((3, 4));
+        backend.preview_requested = Some((1, 2, 3));
+        backend.preview_failed = Some((1, 2, "old".into()));
+        backend.composed_revision = Some(7);
+        backend.search_stale = false;
+        backend.search_dirty = false;
+        // Nothing to reload: still a successful reload path that drops the
+        // caches (the file may have changed while its metadata did not).
+        assert_eq!(backend.reload_assets(&[]), Ok(0));
+        assert!(backend.frame_key.is_none());
+        assert!(backend.cache.still.is_none());
+        assert!(backend.preview_requested.is_none());
+        assert!(backend.preview_failed.is_none());
+        assert!(backend.composed_revision.is_none());
+        assert!(backend.search_stale, "the search index is rebuilt");
+        assert!(backend.search_dirty);
     }
 
     #[test]

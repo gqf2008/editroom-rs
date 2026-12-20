@@ -33,9 +33,12 @@ fn rgb(hex: u32) -> gpui::Hsla {
 }
 
 /// A tree over the backend's linked folders with the library items placed
-/// by their file paths (the app-side twin of `editroom_project::MediaTree`,
-/// built from the view models).
-fn library_tree(folders: &[FolderView], items: &[LibraryItemView]) -> editroom_project::MediaTree {
+/// by their file paths; the one constructor shared by the panel and the
+/// workspace's snapshot-side helpers.
+pub(crate) fn media_tree(
+    folders: &[FolderView],
+    items: &[LibraryItemView],
+) -> editroom_project::MediaTree {
     let roots: Vec<editroom_project::Folder> = folders
         .iter()
         .map(|folder| editroom_project::Folder::new(folder.path.clone()))
@@ -57,6 +60,35 @@ fn item_in_folder(
         (None, None) => true,
         (Some(at), Some(folder)) => at.trim_end_matches('/') == folder.trim_end_matches('/'),
         _ => false,
+    }
+}
+
+/// The items the panel shows for the open folder and the search box state:
+/// with a query inside a folder, only items in that folder's subtree; with a
+/// query at the top (or outside folders), every match; without one, the
+/// open folder's direct items.
+fn shown_items<'a>(
+    tree: &editroom_project::MediaTree,
+    items: &'a [LibraryItemView],
+    folder: Option<&str>,
+    searching: bool,
+) -> Vec<&'a LibraryItemView> {
+    if searching {
+        match folder {
+            Some(folder) => items
+                .iter()
+                .filter(|item| {
+                    tree.folder_of_path(&item.path)
+                        .is_some_and(|at| editroom_project::Folder::contains(folder, at))
+                })
+                .collect(),
+            None => items.iter().collect(),
+        }
+    } else {
+        items
+            .iter()
+            .filter(|item| item_in_folder(tree, item, folder))
+            .collect()
     }
 }
 
@@ -166,7 +198,7 @@ pub fn library_panel(
     searching: bool,
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
-    let tree = library_tree(folders, items);
+    let tree = media_tree(folders, items);
     let open_folder = ui
         .media_folder
         .as_deref()
@@ -180,19 +212,16 @@ pub fn library_panel(
                 .map(|view| !view.missing)
                 .unwrap_or_else(|| Path::new(&root.path).is_dir())
         });
-    // While a query is in the box (focused or not), every matching item is
-    // shown regardless of the open folder, as in the original.
+    // While a query is in the box (focused or not): inside a folder only
+    // that folder's subtree matches (original `LibraryView.swift:77–80`
+    // `tree.assets(under:)`); at the top every match. No query shows the open
+    // folder's direct items and subfolders.
     let active_search = searching || !ui.search.trim().is_empty();
-    let (shown_items, shown_folders): (Vec<&LibraryItemView>, Vec<String>) = if active_search {
-        (items.iter().collect(), Vec::new())
+    let shown_items = shown_items(&tree, items, open_folder, active_search);
+    let shown_folders = if active_search {
+        Vec::new()
     } else {
-        (
-            items
-                .iter()
-                .filter(|item| item_in_folder(&tree, item, open_folder))
-                .collect(),
-            tree.folders_in(open_folder),
-        )
+        tree.folders_in(open_folder)
     };
 
     let mut panel = div()
@@ -355,23 +384,18 @@ pub fn library_panel(
                 .child(SharedString::from(message)),
         );
     }
-    // Right-click on the empty space around the items: the panel's menu.
-    let grid = if shown_items.is_empty() && shown_folders.is_empty() {
-        grid.on_mouse_down(
-            MouseButton::Right,
-            cx.listener(
-                |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
-                    this.open_panel_menu_core(
-                        f32::from(event.position.x),
-                        f32::from(event.position.y),
-                    );
-                    cx.notify();
-                },
-            ),
-        )
-    } else {
-        grid
-    };
+    // Right-click on the list itself opens the panel's menu; item and folder
+    // rows stop the event after opening their own menu, so only the space
+    // around them (empty or not) falls through to here.
+    let grid = grid.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(
+            |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                this.open_panel_menu_core(f32::from(event.position.x), f32::from(event.position.y));
+                cx.notify();
+            },
+        ),
+    );
     panel.child(grid)
 }
 
@@ -566,6 +590,8 @@ fn folder_right_click(
                 f32::from(event.position.y),
                 folder_menu_items(&path, missing),
             );
+            // Keep the grid's own right-click (panel menu) from replacing it.
+            cx.stop_propagation();
             cx.notify();
         },
     )
@@ -706,6 +732,8 @@ fn asset_right_click(
                 f32::from(event.position.y),
                 menu.clone(),
             );
+            // Keep the grid's own right-click (panel menu) from replacing it.
+            cx.stop_propagation();
             cx.notify();
         },
     )
@@ -1037,7 +1065,7 @@ mod tests {
         let mut in_sub = item(3);
         in_sub.path = "/media/B-roll/Drone/sky.mp4".into();
         let items = vec![top, in_root, in_sub];
-        let tree = library_tree(&folders, &items);
+        let tree = media_tree(&folders, &items);
         assert_eq!(tree.folders_in(None), ["/media/B-roll"]);
         assert_eq!(
             tree.folders_in(Some("/media/B-roll")),
@@ -1054,5 +1082,25 @@ mod tests {
         ));
         assert_eq!(tree.count_under("/media/B-roll"), 2);
         assert_eq!(tree.count_under("/media/B-roll/Drone"), 1);
+
+        // Searching inside a folder keeps only that folder's subtree (the
+        // original `tree.assets(under:)`); at the top the query sees the
+        // whole library; without a query only the direct items are shown.
+        let in_search = shown_items(&tree, &items, Some("/media/B-roll"), true);
+        assert_eq!(in_search.len(), 2, "in_root and in_sub, not the top item");
+        assert!(
+            in_search
+                .iter()
+                .all(|item| item.path.contains("/media/B-roll/"))
+        );
+        let top_search = shown_items(&tree, &items, None, true);
+        assert_eq!(top_search.len(), 3, "the top searches the whole library");
+        let direct = shown_items(&tree, &items, Some("/media/B-roll"), false);
+        assert_eq!(direct.len(), 1, "the folder's direct items only");
+        let sub = shown_items(&tree, &items, Some("/media/B-roll/Drone"), false);
+        assert_eq!(sub.len(), 1);
+        // Another folder's subtree never matches the open folder's search.
+        let other = shown_items(&tree, &items, Some("/media/Other"), true);
+        assert!(other.is_empty());
     }
 }

@@ -613,8 +613,6 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::LibraryFolderItemOther => "{} items",
         Key::LibraryFolderMissing => "Missing",
         Key::LibraryFolderMissingNamed => "“{}” can't be found",
-        Key::LibraryBackToMedia => "Back to Media",
-        Key::LibraryBackTo => "Back to {}",
         Key::LibrarySearchFolder => "Search folder",
         Key::LibraryNoMatch => "No media matches “{}”",
         Key::DialogDeleteAssetTitle => "Delete “{}”?",

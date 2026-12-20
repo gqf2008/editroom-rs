@@ -335,6 +335,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn reload_asset_core(&mut self, id: u64)
  pub(crate) fn rename_track_core(&mut self, id: u64, name: &str)
  pub(crate) fn root_mouse_down_core(&mut self, x: Pixels, y: Pixels)
  pub(crate) fn root_mouse_move_core(
@@ -402,6 +403,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn toggle_submenu_core(&mut self, index: usize)
  pub(crate) fn track_gain_commit_core(&mut self, track: ViewTrackId, db: f64)
  pub(crate) fn track_gain_down(
+ pub(crate) fn track_label_double_click_core(&mut self, id: u64)
  pub(crate) fn track_switch_core(
 pub const ALERT: u32
 pub const AMBER: Palette
@@ -748,6 +750,7 @@ pub(crate) fn hover_lanes_skim(
 pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
 pub(crate) fn library_add_command(solid: bool) -> &'static str
+pub(crate) fn media_tree(
 pub(crate) fn menu_stays_open(action: &UiAction) -> bool
 pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
@@ -1918,7 +1921,6 @@ pub(crate) struct TransportClock
  pub fn is_finite(&self) -> bool
  pub fn is_freeze(&self) -> bool
  pub fn is_graded(&self) -> bool
- pub fn is_hidden(&self, path: &str) -> bool
  pub fn is_identity(&self) -> bool
  pub fn is_locked(&self, track_id: crate::TrackId) -> bool
  pub fn is_neutral(&self) -> bool
@@ -1935,7 +1937,6 @@ pub(crate) struct TransportClock
  pub fn level_gains(
  pub fn level_offset(level: f64) -> f64
  pub fn limit(&self) -> usize
- pub fn linked_folder(&self, path: &str) -> Option<&Folder>
  pub fn load(path: impl AsRef<Path>) -> Result<Project, EditError>
  pub fn look_label(&self) -> String
  pub fn make_room_for_transitions(&mut self, ids: &[ClipId])
@@ -1947,7 +1948,6 @@ pub(crate) struct TransportClock
  pub fn mirrored(&self, length: f64) -> SpeedRamp
  pub fn mix(&self) -> (f64, f64)
  pub fn move_clips(
- pub fn move_paths(&mut self, old: &str, new: &str)
  pub fn name(&self, folder: &str) -> String
  pub fn name(&self) -> String
  pub fn new() -> History
@@ -1972,7 +1972,6 @@ pub(crate) struct TransportClock
  pub fn preset(&self) -> Option<EqualizerPreset>
  pub fn previous_touching<'a>(&'a self, clip: &Clip) -> Option<&'a Clip>
  pub fn progress(&self, t: f64) -> f64
- pub fn prune_folders(&mut self)
  pub fn pull_left(&mut self, track: TrackId, from: f64, by: f64) -> f64
  pub fn push(&mut self, project: &Project, label: impl Into<String>)
  pub fn redo(&mut self, project: &mut Project) -> Option<&str>
@@ -2083,8 +2082,12 @@ pub(crate) struct TransportClock
  pub(crate) fn check_trim(
  pub(crate) fn ensure_track(&self, track_id: TrackId, kind: TrackKind) -> Result<(), EditError>
  pub(crate) fn index_of(&self, clip_id: ClipId) -> Option<usize>
+ pub(crate) fn is_hidden(&self, path: &str) -> bool
+ pub(crate) fn linked_folder(&self, path: &str) -> Option<&Folder>
  pub(crate) fn linked(&self, ids: &[ClipId]) -> Vec<ClipId>
  pub(crate) fn min_clip_duration(&self) -> f64
+ pub(crate) fn move_paths(&mut self, old: &str, new: &str)
+ pub(crate) fn prune_folders(&mut self)
  pub(crate) fn split_ids(&mut self, ids: &[ClipId], t: f64) -> Vec<ClipId>
  pub(crate) fn unlocked(&self, ids: &[ClipId]) -> Vec<ClipId>
  pub(crate) fn update_track(
