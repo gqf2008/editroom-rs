@@ -1,6 +1,6 @@
-# i18n E2E — 2026-12-20 16:54:30 +0800
+# i18n E2E — 2026-12-20 17:06:28 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n
-git HEAD: a7bb5ea9197569545d45feda195c6d1842958856
+git HEAD: 71f5907d6344e8693cc60718dff0affb8afaf610
 uncommitted files: 0
 E2E_OUT_DIR: docs/evidence/p2/i18n
 app: /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/debug/editroom-app

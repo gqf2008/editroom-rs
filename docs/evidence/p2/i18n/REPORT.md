@@ -3,7 +3,7 @@
 > 分支：`team/i18n`（worktree `.worktrees/i18n`，基线 `main` `9f1800c`）
 > 证据生成时间：2026-12-20（+0800）；机器：macOS arm64（Darwin 27.2.0），宿主系统首选语言
 > `zh-Hans-CN`。会话状态：**未锁屏**（`e2e.log` 的 `lock state: unlocked`）。
-> **证据出处**：收尾修复提交的干净工作树上重跑（`e2e.log` 头部记录了该提交的 HEAD 与
+> **证据出处**：收尾修复提交 `71f5907` 的干净工作树上重跑（`e2e.log` 头部：`git HEAD: 71f5907…`、
 > `uncommitted files: 0`）；证据文件本身在随后的提交里入库。
 
 ## 1. key 数量与语言条数
