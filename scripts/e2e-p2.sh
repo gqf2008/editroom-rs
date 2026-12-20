@@ -454,6 +454,16 @@ else
     echo "e2e-p2 FAIL: WAV expected 48000 Hz stereo, got $wav_rate Hz / $wav_channels ch"
     fail=1
   fi
+  if ! python3 -c 'import struct, sys
+d = open(sys.argv[1], "rb").read()
+tag, ch, rate, _br, align, bits = struct.unpack("<HHIIHH", d[20:36])
+assert d[0:4] == b"RIFF" and d[8:12] == b"WAVE" and d[12:16] == b"fmt "
+assert tag == 1 and ch == 2 and rate == 48000 and bits == 24 and align == 6, (tag, ch, rate, bits, align)
+assert d[36:40] == b"data" and struct.unpack("<I", d[40:44])[0] == len(d) - 44
+assert len(d) - 44 == round(float(sys.argv[2]) * 48000) * 6' "$out_wav" "$wav_dur" 2>/dev/null; then
+    echo "e2e-p2 FAIL: WAV header is not a 44-byte 24-bit PCM header (tag 1, 48 kHz, stereo)"
+    fail=1
+  fi
   ok_wav_dur="$(python3 -c "import sys; d=float('${wav_dur:-0}'); print(1 if 1.7 <= d <= 2.3 else 0)" 2>/dev/null || echo 0)"
   if [ "$ok_wav_dur" != "1" ]; then
     echo "e2e-p2 FAIL: WAV duration $wav_dur is not ~2.0s (range in=1 out=3)"

@@ -149,22 +149,23 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 
 | 步骤区间 | 操作 | 断言/产出 |
 | --- | --- | --- |
-| 0–7 | 初始工程 `save base.room`；`search clip1` 再 `search ""`；`shot 01_initial` | `clip_count=3`；`search.query=clip1`、`search.degraded=true`、`search.hit_count=1` |
-| 8–13 | `select 0`；`command snapping`；`drag-edge 0 tail 2.5`；`shot 02_after_trim` | trim 拖尾：`clips.0.duration=2.5`、`clips.0.start=0` |
-| 14–15 | `drag-clip 1 0.5`（move 拖拽 + 吸附 + 提交） | `clips.1.start=4.5` |
-| 16–23 | `click-clip 1`、`seek 5`、`key cmd-k`（split）、`key cmd-z`（undo）、`key shift-cmd-z`（redo） | split 后 `clip_count=4`；undo 回 3；redo 回 4 |
-| 24–31 | `command sticky`；`drag-edge 1 tail 4.8`（sticky trim）；`key cmd-z`；再次 `command sticky` | 相邻 clip 被携带：`clips.1.duration=0.3`、`clips.3.start=4.8`；undo 恢复 0.5/5 |
-| 32–40 | `select 0`、`seek 1`、`shot 03_before_grade`；`grade exposure 0.8`；`look "Golden hour"`；`compare-shot 03_before_grade 0.2`；`shot 04_after_grade` | `grade.exposure=0.8`、`grade.look=Golden hour`；预览像素 mean abs diff **2.034**（阈值 0.2） |
-| 41–44 | `select 1`、`seek 5`、`command addDissolve` | `clips.3.transition=dissolve` |
-| 45–54 | `seek 0`、`command addText`、`drag-edge 4 tail 7.5`、`seek 1.5`、`shot 05_transition_text` | `clip_count=5`、`clips.4.kind=text`、start 0、duration 5 → 拖尾 7.5 |
-| 55–64 | `prompt add a marker at 0:02 Intro`；`shot 06_magic_preview`；`magic-apply`；`save final.room` | `magic.planned=true`、`magic.steps=1`；应用后 `marker_count=1`、`markers.0.time=2`、`magic.planned=false`；`assert-exists final.room` |
-| 65–67 | `command export` 打开导出面板；`shot 07_export_sheet`；`key escape` | 导出面板截图 |
-| 68–73 | `export-set shape vertical` / `loudness -14` / `container mp4`；`export out_vertical.mp4` | `export.state=done`、文件存在；ffprobe 校验 1080×1920 h264 + aac 48k stereo，duration 7.5 s，size 520889 B；ebur128 实测 **−14.0 LUFS** |
-| 74–80 | `open final.room`；`select 0`；`shot 08_final` | 重开持久化：`clip_count=5`、`grade.exposure=0.8`、`clips.3.transition=dissolve`、`marker_count=1` |
-| 81–88 | `seek 1` + `command setIn`；`seek 3` + `command setOut`；`export-set range inout`；`export out_range.mp4` | `export.state=done`；ffprobe 校验 duration **2.000000 s**、1080×1920、aac（range 重编码路径） |
-| 89–94 | `export-set format wav`；`export out_audio.wav` | `ui.export.format=wav`、`extension=wav`；ffprobe 校验 `pcm_s24le` / 48000 Hz / 2ch / duration ≈2 s（in/out 范围）；ebur128 接近 −14 LUFS；头 44 字节为 PCM（tag 1）+ 24-bit |
-| 95–102 | `setting-set export.fcpxmlEnabled true`；`export-set format fcpxml`；`export out_timeline.fcpxml` | `ui.export.format=fcpxml`、`extension=fcpxml`；文件含 `<!DOCTYPE fcpxml>`、`<fcpxml version="1.10">`、`<event name="out_timeline">`、`<media-rep kind="original-media" src="file://…clip1.mp4">`，序列时长 `1001/500s`（30 fps 网格上的 2 s in/out 范围），并用 Python `xml.etree.ElementTree` 校验 XML 良构 |
-| 103–113 | `command export`；`export-set format wav`；`shot 09_export_wav`；`export-set format fcpxml`；`shot 10_export_fcpxml`；`key escape` | `ui.export.{open,format,crops}`：WAV/FCPXML 面板 `crops=false`（无裁剪框）；两张面板截图 |
+| 1–2 | `setting-set app.language en` | 固定英文界面断言（`app.language` 是设置文件键） |
+| 3–10 | 初始工程 `save base.room`；`search clip1` 再 `search ""`；`shot 01_initial` | `clip_count=3`；`search.query=clip1`、`search.degraded=true`、`search.hit_count=1` |
+| 11–16 | `select 0`；`command snapping`；`drag-edge 0 tail 2.5`；`shot 02_after_trim` | trim 拖尾：`clips.0.duration=2.5`、`clips.0.start=0` |
+| 17–18 | `drag-clip 1 0.5`（move 拖拽 + 吸附 + 提交） | `clips.1.start=4.5` |
+| 19–26 | `click-clip 1`、`seek 5`、`key cmd-k`（split）、`key cmd-z`（undo）、`key shift-cmd-z`（redo） | split 后 `clip_count=4`；undo 回 3；redo 回 4 |
+| 27–34 | `command sticky`；`drag-edge 1 tail 4.8`（sticky trim）；`key cmd-z`；再次 `command sticky` | 相邻 clip 被携带：`clips.1.duration=0.3`、`clips.3.start=4.8`；undo 恢复 0.5/5 |
+| 35–43 | `select 0`、`seek 1`、`shot 03_before_grade`；`grade exposure 0.8`；`look "Golden hour"`；`compare-shot 03_before_grade 0.2`；`shot 04_after_grade` | `grade.exposure=0.8`、`grade.look=Golden hour`；预览像素 mean abs diff **2.034**（阈值 0.2） |
+| 44–47 | `select 1`、`seek 5`、`command addDissolve` | `clips.3.transition=dissolve` |
+| 48–57 | `seek 0`、`command addText`、`drag-edge 4 tail 7.5`、`seek 1.5`、`shot 05_transition_text` | `clip_count=5`、`clips.4.kind=text`、start 0、duration 5 → 拖尾 7.5 |
+| 58–67 | `prompt add a marker at 0:02 Intro`；`shot 06_magic_preview`；`magic-apply`；`save final.room` | `magic.planned=true`、`magic.steps=1`；应用后 `marker_count=1`、`markers.0.time=2`、`magic.planned=false`；`assert-exists final.room` |
+| 68–72 | `command export` 打开导出面板；`assert ui.export.format=video`、`ui.export.extension=mp4`；`shot 07_export_sheet`；`key escape` | 默认视频格式与 `.mp4` 扩展名；导出面板截图 |
+| 73–78 | `export-set shape vertical` / `loudness -14` / `container mp4`；`export out_vertical.mp4` | `export.state=done`、文件存在；ffprobe 校验 1080×1920 h264 + aac 48k stereo，duration 7.5 s（size 见 `e2e.log`）；ebur128 实测 **−14.0 LUFS** |
+| 79–85 | `open final.room`；`select 0`；`shot 08_final` | 重开持久化：`clip_count=5`、`grade.exposure=0.8`、`clips.3.transition=dissolve`、`marker_count=1` |
+| 86–93 | `seek 1` + `command setIn`；`seek 3` + `command setOut`；`export-set range inout`；`export out_range.mp4` | `export.state=done`；ffprobe 校验 duration **2.000000 s**、1080×1920、aac（range 重编码路径） |
+| 94–99 | `export-set format wav`；`assert ui.export.{format,extension}=wav`；`export out_audio.wav` | `export.state=done`、文件存在；ffprobe 校验 `pcm_s24le` / 48000 Hz / 2ch / duration ≈2 s（in/out 范围）；ebur128 接近 −14 LUFS；Python 校验 44 字节头（PCM tag 1、2ch、48 kHz、24-bit、data 长度 = duration×48 kHz×6） |
+| 100–107 | `setting-set export.fcpxmlEnabled true`；`export-set format fcpxml`；`export out_timeline.fcpxml` | `ui.settings.values.export.fcpxmlEnabled=true`、`ui.export.{format,extension}=fcpxml`、`export.state=done`；文件含 `<!DOCTYPE fcpxml>`、`<fcpxml version="1.10">`、`<event name="out_timeline">`、`<media-rep kind="original-media" src="file://…clip1.mp4">`，序列时长 `1001/500s`（30 fps 网格上的 2 s in/out 范围），并用 Python `xml.etree.ElementTree` 校验 XML 良构 |
+| 108–118 | `command export`；`export-set format wav`；`assert ui.export.crops=false`；`shot 09_export_wav`；`export-set format fcpxml`；`assert ui.export.crops=false`；`shot 10_export_fcpxml`；`key escape` | `ui.export.{open,format,crops}`：WAV/FCPXML 面板 `crops=false`（无裁剪框）；两张面板截图（FCPXML 摘要按 range 裁剪后的计数与时长，WAV 为波形占位 + 估算大小） |
 
 10 张截图（2940×1846 离屏 PNG；本轮证据在 `docs/evidence/p2/export-formats7/shots/`，P2 原始集在 `docs/evidence/p2/e2e/shots/`）：
 `01_initial`、`02_after_trim`、`03_before_grade`、`04_after_grade`、
