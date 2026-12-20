@@ -401,9 +401,11 @@ pub fn transport_bar(
                                          cx| {
                                             // Toggling here stops the root's
                                             // click-elsewhere handler from closing
-                                            // the menu it just opened.
+                                            // the menu it just opened, so the pill
+                                            // settles the transient editors itself
+                                            // (marker panel, gain edit, tab menu).
                                             cx.stop_propagation();
-                                            this.toggle_viewer_zoom_menu_core();
+                                            this.fit_pill_press_core();
                                             cx.notify();
                                         },
                                     ),

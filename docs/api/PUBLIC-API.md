@@ -292,6 +292,8 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn confirm_discard_core(&mut self, action: PendingAction)
  pub(crate) fn delete_marker_core(&mut self, id: editroom_editor::MarkerId)
  pub(crate) fn finish_track_gain_drag(&mut self, track: ViewTrackId, start_db: f64, db: f64)
+ pub(crate) fn fit_pill_press_core(&mut self)
+ pub(crate) fn follow_lanes_drag_outside(
  pub(crate) fn handle_action(
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
@@ -323,6 +325,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn refresh_hover_gain(&mut self)
  pub(crate) fn request_close_others_core(&mut self, keep_id: u64)
  pub(crate) fn request_close_tab_core(&mut self, tab_id: u64)
  pub(crate) fn reset_clip_gain_core(&mut self, clip: editroom_editor::ClipId)
@@ -706,6 +709,15 @@ pub use handle::BackendHandle;
 pub use key::Key;
 pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
+pub(crate) const TAB_GAP: f32
+pub(crate) const TAB_MAX_WIDTH: f32
+pub(crate) const TAB_MIN_WIDTH: f32
+pub(crate) const TAB_NEW_WIDTH: f32
+pub(crate) const TITLEBAR_GAP: f32
+pub(crate) const TITLEBAR_PADDING_LEFT: f32
+pub(crate) const TITLEBAR_PADDING_RIGHT: f32
+pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32
+pub(crate) const TITLEBAR_TRAFFIC_LIGHTS_INSET: f32
 pub(crate) fn add_track_command(audio: bool) -> &'static str
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn bubble_rect(
@@ -723,6 +735,9 @@ pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
 pub(crate) fn parse_track_gain_text(text: &str) -> Option<f64>
 pub(crate) fn quit_app(cx: &mut App)
+pub(crate) fn tab_row_ideal_width(tab_widths: &[f32]) -> f32
+pub(crate) fn tab_row_min_width(tab_count: usize) -> f32
+pub(crate) fn tab_strip_bounds(window_width: f32, right_group_width: f32) -> (f32, f32)
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
 pub(crate) fn track_gain_drag_db(start_db: f64, dx: f32) -> f64
 pub(crate) fn track_gain_edit_text(db: f64) -> String
@@ -977,6 +992,7 @@ pub use mixer::
  pub fn delete_marker(&mut self, id: MarkerId)
  pub fn delete(&mut self, clips: &[ClipId], ripple: bool) -> Result<(), EditorError>
  pub fn detach_audio(&mut self, clips: &[ClipId]) -> Result<(), EditorError>
+ pub fn discard_live_edit(&mut self)
  pub fn duplicate(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn edge(&self) -> Edge
  pub fn empty() -> Editor

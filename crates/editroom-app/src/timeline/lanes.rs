@@ -72,9 +72,14 @@ pub struct DragBubble {
 
 /// The drag value bubble for the current UI state: a fade drag shows the
 /// dragged fade's length as `"%.2fs"`; a gain-line drag shows the clip's
-/// level through `formatDB` (`"−16.0 dB"`, `"+3.0 dB"`, `"−∞ dB"`).
+/// level through `formatDB` (`"−16.0 dB"`, `"+3.0 dB"`, `"−∞ dB"`). The
+/// bubble appears only once the drag has actually moved (original
+/// `TimelineCanvas` sets `bubble` in `mouseDragged`, never on mouse-down).
 pub fn drag_bubble(state: &UiState) -> Option<DragBubble> {
     let anchor = state.pointer?;
+    if !state.drag_bubble_moved {
+        return None;
+    }
     if let Some(preview) = &state.fade_preview {
         let fade_in = state.fade_drag_in?;
         let value = if fade_in {
@@ -985,6 +990,12 @@ mod tests {
             fade_out: 2.5,
         });
         state.fade_drag_in = Some(true);
+        assert_eq!(
+            drag_bubble(&state),
+            None,
+            "a press without movement shows no bubble"
+        );
+        state.drag_bubble_moved = true;
         let bubble = drag_bubble(&state).expect("fade-in bubble");
         assert_eq!(bubble.text, "1.25s");
         assert_eq!(bubble.offset_x, 0.0);

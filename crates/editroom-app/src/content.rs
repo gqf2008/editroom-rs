@@ -848,17 +848,14 @@ impl Workspace {
     /// Switches to the tab at `index`: the current session (its `Editor`
     /// with undo history, caches and playback, plus its view state) is put
     /// into its slot and the target's is taken out — nothing is recreated
-    /// and nothing is lost. The tab being left is paused (no background
-    /// audio / second player) and its scrub snippet stopped; pending
-    /// save-as continuations and unsaved prompts are cancelled.
-    /// Switches to the tab at `index`: the current session (its `Editor`
-    /// with undo history, caches and playback, plus its view state) is put
-    /// into its slot and the target's is taken out — nothing is recreated
     /// and nothing is lost. The tab being left settles its pending edits,
     /// stops skimming/scrubbing and drops every transient interaction state
     /// (drag previews, hover/skim highlights, open prompts) so nothing
     /// half-dragged is committed or comes back as a ghost when the tab is
-    /// revisited; an in-flight drag is abandoned without committing.
+    /// revisited. An in-flight drag is abandoned without committing: lane
+    /// drags never touched the backend, and a marker drag's live edits are
+    /// rolled back (original `discardLive`); a marker rename already
+    /// committed when its panel closed just above.
     pub(crate) fn switch_tab(&mut self, index: usize) {
         if index == self.active_tab || index >= self.tabs.len() {
             return;
@@ -871,10 +868,9 @@ impl Workspace {
         if self.ui.track_gain_edit.is_some() {
             self.commit_track_gain_edit_core();
         }
-        // Settle any open live edit (e.g. a marker drag caught mid-way) so
-        // the inactive tab holds a clean undo step instead of a dangling
-        // session.
-        self.backend.with(|backend| backend.end_live_edit());
+        // A marker drag caught mid-way is rolled back, not committed: the
+        // inactive tab holds no half drag in its document or undo history.
+        self.backend.with(|backend| backend.discard_live_edit());
         self.clear_skim();
         suspend_backend(&self.backend);
         self.save_as_after.cancel();
@@ -915,11 +911,35 @@ impl Workspace {
         self.close_viewer_zoom_menu_core();
     }
 
+    /// Whether a modal flow or the export sheet owns the foreground: popup
+    /// menus (viewer zoom, tab context menu) and the marker panel must not
+    /// open over them (their actions could overwrite a pending close/quit).
+    fn popups_blocked_by_modal(&self) -> bool {
+        self.ui.unsaved.is_open() || self.ui.dialog.is_some() || self.ui.export_open
+    }
+
+    /// The Fit pill pressed in the transport bar: settles what a click
+    /// elsewhere would (close the marker panel — committing a live rename —
+    /// commit an open gain-pill edit, close the tab menu), then toggles the
+    /// viewer zoom menu. The pill stops event propagation so the root's
+    /// mouse-down handler does not close the menu it just opened.
+    pub(crate) fn fit_pill_press_core(&mut self) {
+        self.close_marker_panel_core();
+        if self.ui.track_gain_edit.is_some() {
+            self.commit_track_gain_edit_core();
+        }
+        self.close_tab_menu_core();
+        self.toggle_viewer_zoom_menu_core();
+    }
+
     /// Opens or closes the viewer zoom menu (the Fit pill's press).
     pub(crate) fn toggle_viewer_zoom_menu_core(&mut self) {
         if self.ui.viewer_zoom_menu_open {
             self.close_viewer_zoom_menu_core();
         } else {
+            if self.popups_blocked_by_modal() {
+                return;
+            }
             self.close_tab_menu_core();
             self.ui.viewer_zoom_menu_open = true;
         }
@@ -936,8 +956,14 @@ impl Workspace {
     /// Opens the tab strip's context menu for `tab_id` at window `(x, y)`
     /// (original `TabItem.contextMenu`: Close Tab / Close Other Tabs).
     pub(crate) fn open_tab_menu_core(&mut self, tab_id: u64, x: f32, y: f32) {
-        if self.tab_index_by_id(tab_id).is_none() {
+        if self.tab_index_by_id(tab_id).is_none() || self.popups_blocked_by_modal() {
             return;
+        }
+        // Opening the menu settles what a click elsewhere would, like the
+        // root's mouse-down handler does for left clicks.
+        self.close_marker_panel_core();
+        if self.ui.track_gain_edit.is_some() {
+            self.commit_track_gain_edit_core();
         }
         self.close_viewer_zoom_menu_core();
         self.ui.tab_menu = Some(state::TabMenuState { tab_id, x, y });
@@ -1040,7 +1066,9 @@ impl Workspace {
             if self.ui.track_gain_edit.is_some() {
                 self.commit_track_gain_edit_core();
             }
-            self.backend.with(|backend| backend.end_live_edit());
+            // A marker drag caught mid-way is rolled back (discardLive), so
+            // closing the tab commits no half drag.
+            self.backend.with(|backend| backend.discard_live_edit());
             self.clear_skim();
             suspend_backend(&self.backend);
             self.save_as_after.cancel();
@@ -1090,7 +1118,7 @@ impl Workspace {
                 Key::StatusClosedTabOther,
                 self.tabs.len()
             ),
-            removed_index,
+            removed_index + 1,
             self.tabs.len()
         ));
     }
@@ -1533,6 +1561,7 @@ impl Workspace {
             _ => {
                 self.ui.zoom_seconds = None;
                 self.ui.scroll_x_seconds = 0.0;
+                self.refresh_hover_gain();
                 return;
             }
         };
@@ -1542,6 +1571,7 @@ impl Workspace {
             let max_scroll = (snapshot_duration - after_visible).max(0.0);
             self.ui.scroll_x_seconds = (playhead - screen_x / pps_after).clamp(0.0, max_scroll);
         }
+        self.refresh_hover_gain();
     }
 
     fn open_export_panel(&mut self) {
@@ -2081,6 +2111,20 @@ impl Workspace {
             }
             return;
         }
+        // Esc closes an open popup menu (viewer zoom / tab context menu)
+        // before ordinary text input consumes it: a focused Search field or
+        // gain-pill edit would otherwise swallow Esc and leave the menu open.
+        // The unsaved-changes panel above keeps its own Esc (Cancel); dialogs
+        // and the export sheet never coexist with an open popup.
+        if (self.ui.viewer_zoom_menu_open || self.ui.tab_menu.is_some())
+            && keystroke.key.eq_ignore_ascii_case("escape")
+            && !keystroke.modifiers.platform
+            && !keystroke.modifiers.control
+            && !keystroke.modifiers.shift
+        {
+            self.close_popups_core();
+            return;
+        }
         let typing_target = if self.ui.dialog.is_some() {
             TextFocus::DialogPath
         } else {
@@ -2102,17 +2146,6 @@ impl Workspace {
             && !keystroke.modifiers.shift
         {
             self.close_marker_panel_core();
-            return;
-        }
-        // Esc closes an open popup menu (viewer zoom / tab context menu)
-        // before running anything else.
-        if (self.ui.viewer_zoom_menu_open || self.ui.tab_menu.is_some())
-            && keystroke.key.eq_ignore_ascii_case("escape")
-            && !keystroke.modifiers.platform
-            && !keystroke.modifiers.control
-            && !keystroke.modifiers.shift
-        {
-            self.close_popups_core();
             return;
         }
         // A click-selected marker is deleted with plain ⌫ / ⌦ (the clip
@@ -2575,9 +2608,77 @@ impl Workspace {
                 cx.notify();
             }
         }
-        if self.root_mouse_move_core(px_x, px_y, window_height, event.modifiers.platform) {
+        let follow = self.follow_lanes_drag_outside(px_x, px_y, event.modifiers.platform);
+        if self.root_mouse_move_core(px_x, px_y, window_height, event.modifiers.platform) || follow
+        {
             cx.notify();
         }
+    }
+
+    /// While a fade or gain drag is active and the pointer has left the
+    /// lanes, keep the drag (and its value bubble) following the pointer
+    /// through the root move handler: the lanes area only sees moves over
+    /// its own bounds. `lanes_move_core` maps any window point through the
+    /// lane origin (clamping the dragged value) and `bubble_rect` clamps the
+    /// drawn bubble inside the lanes canvas. Returns true when it moved the
+    /// drag.
+    pub(crate) fn follow_lanes_drag_outside(
+        &mut self,
+        px_x: f32,
+        px_y: f32,
+        platform: bool,
+    ) -> bool {
+        if !matches!(self.drag, DragState::Fade { .. } | DragState::Gain { .. }) {
+            return false;
+        }
+        let Some(bounds) = self.ui.lane_bounds.lock().ok().and_then(|bounds| *bounds) else {
+            return false;
+        };
+        if point_in(bounds, px(px_x), px(px_y)) {
+            return false;
+        }
+        self.lanes_move_core(px(px_x), px(px_y), false, platform);
+        true
+    }
+
+    /// Re-derives the idle gain-line hover after the timeline scrolled or
+    /// zoomed: the clip under the stored pointer time moves on screen and
+    /// can leave the visible lanes, so the hover is recomputed from the last
+    /// pointer (cleared when it is off-screen or a drag is active).
+    pub(crate) fn refresh_hover_gain(&mut self) {
+        if !matches!(self.drag, DragState::None) {
+            self.ui.hover_gain = None;
+            return;
+        }
+        let Some((pointer_time, ly)) = self.ui.pointer else {
+            self.ui.hover_gain = None;
+            return;
+        };
+        let Some(lane_width) = self
+            .ui
+            .lane_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.map(|b| f32::from(b.size.width)))
+        else {
+            self.ui.hover_gain = None;
+            return;
+        };
+        let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
+            self.ui.hover_gain = None;
+            return;
+        };
+        let geometry = self.geometry_for(&snapshot, lane_width);
+        let lx = geometry.x(pointer_time);
+        if lx < 0.0 || lx > f64::from(lane_width) {
+            self.ui.hover_gain = None;
+            return;
+        }
+        let playhead = self.playhead_for();
+        self.ui.hover_gain = match hit_test(&geometry, &snapshot, (lx, ly), playhead) {
+            HitTarget::GainLine { clip } => self.backend.with(|backend| backend.clip_view_id(clip)),
+            _ => None,
+        };
     }
 
     /// The root mouse-move state machine without a GPUI context: moves the
@@ -2840,6 +2941,9 @@ impl Workspace {
     /// current name and gives the field the keyboard. `false` when the
     /// marker is gone.
     pub(crate) fn open_marker_panel_core(&mut self, id: editroom_editor::MarkerId) -> bool {
+        if self.popups_blocked_by_modal() {
+            return false;
+        }
         let Some(marker) = self
             .backend
             .with(|backend| backend.timeline())
@@ -3219,6 +3323,7 @@ impl Workspace {
         self.ui.ripple_preview = None;
         self.ui.fade_preview = None;
         self.ui.fade_drag_in = None;
+        self.ui.drag_bubble_moved = false;
         self.ui.gain_preview = None;
         self.ui.track_gain_preview = None;
         self.clear_skim();
@@ -3463,6 +3568,7 @@ impl Workspace {
                     fade_in: fin,
                     fade_out: fout,
                 });
+                self.ui.drag_bubble_moved = true;
             }
             DragState::Gain {
                 view_id,
@@ -3476,6 +3582,7 @@ impl Workspace {
                     clip: *view_id,
                     gain_db: db,
                 });
+                self.ui.drag_bubble_moved = true;
             }
             // Marker drags returned above (they work outside the lanes).
             DragState::Marquee { .. }
@@ -3562,6 +3669,7 @@ impl Workspace {
         self.ui.trim_preview = None;
         let fade_preview = self.ui.fade_preview.take();
         self.ui.fade_drag_in = None;
+        self.ui.drag_bubble_moved = false;
         let gain_preview = self.ui.gain_preview.take();
         self.backend.with(|backend| backend.stop_scrub());
         match drag {
@@ -3873,6 +3981,8 @@ impl Workspace {
             let max_scroll = (duration - visible).max(0.0);
             self.ui.scroll_x_seconds = (self.ui.scroll_x_seconds + seconds).clamp(0.0, max_scroll);
         }
+        // The clip under the pointer moved on screen: re-derive the hover.
+        self.refresh_hover_gain();
         cx.notify();
     }
 
@@ -4050,10 +4160,14 @@ impl Render for Workspace {
             let visible = self.ui.zoom_seconds.unwrap_or(duration).max(0.1);
             let max_scroll = (duration - visible).max(0.0);
             let pos = snapshot.transport.position;
+            let scroll_before = self.ui.scroll_x_seconds;
             if pos > self.ui.scroll_x_seconds + visible * 0.9 {
                 self.ui.scroll_x_seconds = (pos - visible * 0.1).clamp(0.0, max_scroll);
             } else if pos < self.ui.scroll_x_seconds {
                 self.ui.scroll_x_seconds = pos.clamp(0.0, max_scroll);
+            }
+            if (self.ui.scroll_x_seconds - scroll_before).abs() > 1e-9 {
+                self.refresh_hover_gain();
             }
         }
         let status = self.ui.status.clone().or_else(|| snapshot.status.clone());
@@ -4205,6 +4319,51 @@ impl Render for Workspace {
     }
 }
 
+/// Title-bar layout: the left padding, the space reserved for the native
+/// traffic lights, the right padding and the flex gap between the zones.
+pub(crate) const TITLEBAR_PADDING_LEFT: f32 = 16.0;
+pub(crate) const TITLEBAR_TRAFFIC_LIGHTS_INSET: f32 = 88.0;
+pub(crate) const TITLEBAR_PADDING_RIGHT: f32 = 12.0;
+pub(crate) const TITLEBAR_GAP: f32 = 14.0;
+/// A tab's width bounds and the row's gap; the new-tab button is 24 pt.
+pub(crate) const TAB_MIN_WIDTH: f32 = 84.0;
+pub(crate) const TAB_MAX_WIDTH: f32 = 190.0;
+pub(crate) const TAB_GAP: f32 = 4.0;
+pub(crate) const TAB_NEW_WIDTH: f32 = 24.0;
+/// Conservative allowance for the right-hand pill group (Search, MCP,
+/// Settings, Magic, Export, their gaps and paddings) in the four UI
+/// languages. Only the layout test uses this number: the flex layout itself
+/// bounds the tab content box without relying on it.
+#[allow(dead_code)] // pinned by the tab-strip layout test
+pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32 = 440.0;
+
+/// The horizontal extent of the title bar's tab-strip content box for a
+/// window of `window_width`: its left edge and width after the traffic-light
+/// reservation and the right-hand pill group. The flex layout enforces the
+/// same bounds (a `flex_1 min_w_0 overflow_hidden` item between them), so
+/// the tab row can never paint over or capture clicks from the right pills.
+#[allow(dead_code)] // pure model of the flex bounds, pinned by the layout test
+pub(crate) fn tab_strip_bounds(window_width: f32, right_group_width: f32) -> (f32, f32) {
+    let left = TITLEBAR_PADDING_LEFT + TITLEBAR_TRAFFIC_LIGHTS_INSET + TITLEBAR_GAP;
+    let right = TITLEBAR_PADDING_RIGHT + right_group_width + TITLEBAR_GAP;
+    let width = (window_width - left - right).max(0.0);
+    (left, width)
+}
+
+/// The ideal (unshrunk) width of a tab row: the tabs plus the new-tab button
+/// and one gap after every tab.
+#[allow(dead_code)] // pinned by the tab-strip layout test
+pub(crate) fn tab_row_ideal_width(tab_widths: &[f32]) -> f32 {
+    tab_widths.iter().sum::<f32>() + tab_widths.len() as f32 * TAB_GAP + TAB_NEW_WIDTH
+}
+
+/// The narrowest width a tab row can shrink to: every tab at `TAB_MIN_WIDTH`
+/// plus the new-tab button and gaps.
+#[allow(dead_code)] // pinned by the tab-strip layout test
+pub(crate) fn tab_row_min_width(tab_count: usize) -> f32 {
+    tab_count as f32 * TAB_MIN_WIDTH + tab_count as f32 * TAB_GAP + TAB_NEW_WIDTH
+}
+
 /// The 52pt title bar: the window is opened with a transparent title bar so
 /// the bar's background is ours, while the *native* traffic lights stay
 /// visible and clickable on top of it (positioned by `TitlebarOptions`'s
@@ -4244,13 +4403,80 @@ fn title_bar(
         .border_color(rgb(theme::HAIRLINE_SOLID))
         .flex()
         .items_center()
-        .pl(px(16.0))
-        .pr(px(12.0))
-        .gap(px(14.0))
-        // The native traffic lights sit on top of the bar's left edge (the
-        // window's titlebar); the flex spacer keeps the right-hand pills
-        // clear of them and the centre overlay independent of both sides.
-        .child(div().flex_1())
+        .pl(px(TITLEBAR_PADDING_LEFT))
+        .pr(px(TITLEBAR_PADDING_RIGHT))
+        .gap(px(TITLEBAR_GAP))
+        // The native traffic lights sit over the bar's left edge; this fixed
+        // spacer reserves their width so the tab strip never runs under them.
+        .child(div().w(px(TITLEBAR_TRAFFIC_LIGHTS_INSET)).flex_none())
+        .child(
+            // The tab strip's real content box: a flex item that takes
+            // exactly the space between the traffic lights and the right-hand
+            // pill group and clips its own overflow, so a long tab row or the
+            // + button can neither paint over the right pills nor steal their
+            // clicks (the same bounds are pinned by `tab_strip_bounds`).
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .when(tabs.len() > 1, |content| {
+                    // The TabStrip (original `UI/TabStrip.swift`): the active
+                    // tab is a pill, the others just their names; each has a
+                    // close × and a right-click menu (Close Tab / Close Other
+                    // Tabs); a + at the end opens a new tab. Tab names
+                    // truncate between a minimum and maximum width; an
+                    // overflow "N more tabs" menu is not implemented (the row
+                    // clips inside this box).
+                    let mut row = content.gap(px(TAB_GAP));
+                    for (index, chip) in tabs.iter().enumerate() {
+                        let active = index == active_tab;
+                        let shown = i18n::project_title(&chip.title);
+                        let label = if chip.dirty {
+                            format!("{shown} •")
+                        } else {
+                            shown
+                        };
+                        let tab_id = chip.id;
+                        row = row.child(
+                            div()
+                                .id(SharedString::from(format!("tab-chip-{index}")))
+                                .h(px(24.0))
+                                .min_w(px(TAB_MIN_WIDTH))
+                                .max_w(px(TAB_MAX_WIDTH))
+                                .pl(px(11.0))
+                                .pr(px(2.0))
+                                .rounded_full()
+                                .bg(rgb(if active {
+                                    theme::p().field
+                                } else {
+                                    theme::p().panel
+                                }))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .text_size(px(11.5))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(rgb(if active {
+                                    theme::p().text
+                                } else {
+                                    theme::p().text_dim
+                                }))
+                                .child(div().min_w_0().truncate().child(SharedString::from(label)))
+                                .child(tab_close_button(index, tab_id, cx))
+                                .on_click(action_listener(cx, UiAction::SwitchTab(index)))
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    tab_context_menu_listener(tab_id, cx),
+                                ),
+                        );
+                    }
+                    row.child(tab_new_button(cx))
+                }),
+        )
         .when(snapshot.editable, |bar| {
             bar.child(
                 pill_button(i18n::t(Key::TitleSearch), "title-panel-search", cx)
@@ -4298,138 +4524,120 @@ fn title_bar(
                 .id("export-button")
                 .on_click(action_listener(cx, UiAction::Command("export"))),
         )
-        .child(
-            // Centred on the window, not on the space left between the
-            // traffic lights and the right-hand pills.
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(px(theme::TITLEBAR_HEIGHT))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(4.0))
-                .when(tabs.len() > 1, |center| {
-                    // The TabStrip (original `UI/TabStrip.swift`): the active
-                    // tab is a pill, the others just their names; each has
-                    // a close × and a right-click menu (Close Tab / Close
-                    // Other Tabs); a + at the end opens a new tab. The row
-                    // clips between the side groups, and tab names truncate
-                    // between a minimum and maximum width; an overflow
-                    // "N more tabs" menu is not implemented (the window's
-                    // 1080 pt minimum fits five tabs at the minimum width).
-                    let mut row = center.px(px(220.0)).overflow_hidden();
-                    for (index, chip) in tabs.iter().enumerate() {
-                        let active = index == active_tab;
-                        let shown = i18n::project_title(&chip.title);
-                        let label = if chip.dirty {
-                            format!("{shown} •")
-                        } else {
-                            shown
-                        };
-                        let tab_id = chip.id;
-                        row = row.child(
-                            div()
-                                .id(SharedString::from(format!("tab-chip-{index}")))
-                                .h(px(24.0))
-                                .min_w(px(84.0))
-                                .max_w(px(190.0))
-                                .pl(px(11.0))
-                                .pr(px(2.0))
-                                .rounded_full()
-                                .bg(rgb(if active {
-                                    theme::p().field
-                                } else {
-                                    theme::p().panel
-                                }))
-                                .flex()
-                                .items_center()
-                                .gap(px(6.0))
-                                .text_size(px(11.5))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(rgb(if active {
-                                    theme::p().text
-                                } else {
-                                    theme::p().text_dim
-                                }))
-                                .child(div().min_w_0().truncate().child(SharedString::from(label)))
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("tab-close-{index}")))
-                                        .size(px(16.0))
-                                        .flex_none()
-                                        .rounded_full()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .text_size(px(8.5))
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .text_color(rgb(theme::p().text_dim))
-                                        .child("✕")
-                                        .on_click(cx.listener(
-                                            move |this: &mut Workspace,
-                                                  _event: &ClickEvent,
-                                                  _window,
-                                                  cx| {
-                                                // Do not also select the tab the ×
-                                                // sits on (the click bubbles).
-                                                cx.stop_propagation();
-                                                this.close_tab_menu_core();
-                                                this.request_close_tab_core(tab_id);
-                                                cx.notify();
-                                            },
-                                        )),
-                                )
-                                .on_click(action_listener(cx, UiAction::SwitchTab(index)))
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(
-                                        move |this: &mut Workspace,
-                                              event: &MouseDownEvent,
-                                              window,
-                                              cx| {
-                                            let viewport = window.viewport_size();
-                                            let w = f32::from(viewport.width);
-                                            let h = f32::from(viewport.height);
-                                            let x = f32::from(event.position.x)
-                                                .clamp(0.0, (w - 176.0).max(0.0));
-                                            let y = f32::from(event.position.y)
-                                                .clamp(0.0, (h - 80.0).max(0.0));
-                                            this.close_viewer_zoom_menu_core();
-                                            this.open_tab_menu_core(tab_id, x, y);
-                                            cx.notify();
-                                        },
-                                    ),
-                                ),
-                        );
-                    }
-                    row = row.child(
+        .when(tabs.len() <= 1, |bar| {
+            // One project: the title stays centred on the window in an
+            // overlay (as before) — the invisible leading spacer balances the
+            // + button so the title itself sits exactly at the centre — with
+            // its × for a non-empty editable project and its right-click menu
+            // (Close Tab). The overlay has no hitbox of its own and the
+            // cluster stays well clear of the right pills at the minimum width.
+            let chip_id = tabs.first().map(|chip| chip.id);
+            bar.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(theme::TITLEBAR_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(TAB_GAP))
+                    .child(div().w(px(TAB_GAP + TAB_NEW_WIDTH)).flex_none())
+                    .child(
                         div()
-                            .id("tab-new")
-                            .size(px(24.0))
-                            .flex_none()
+                            .id("tab-chip-0")
+                            .h(px(24.0))
+                            .px(px(8.0))
                             .rounded_full()
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .text_size(px(13.0))
-                            .text_color(rgb(theme::p().text_dim))
-                            .child("+")
-                            .on_click(action_listener(cx, UiAction::Command("new"))),
-                    );
-                    row
-                })
-                .when(tabs.len() <= 1, |center| {
-                    center.child(
-                        div()
+                            .gap(px(6.0))
                             .text_size(px(12.5))
                             .text_color(rgb(theme::p().text_dim))
-                            .child(title),
+                            .child(SharedString::from(title))
+                            .when(snapshot.editable && !snapshot.empty, |tab| {
+                                tab.child(tab_close_button(0, chip_id.unwrap_or(0), cx))
+                            })
+                            .when_some(chip_id, |tab, tab_id| {
+                                tab.on_mouse_down(
+                                    MouseButton::Right,
+                                    tab_context_menu_listener(tab_id, cx),
+                                )
+                            }),
                     )
-                }),
-        )
+                    .child(tab_new_button(cx)),
+            )
+        })
+}
+
+/// The close × of a tab: stops the click so it does not also select the
+/// tab, then requests the tab's close (a dirty tab raises the unsaved
+/// panel first).
+fn tab_close_button(
+    index: usize,
+    tab_id: u64,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(format!("tab-close-{index}")))
+        .size(px(16.0))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(8.5))
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(rgb(theme::p().text_dim))
+        .child("✕")
+        .on_click(cx.listener(
+            move |this: &mut Workspace, _event: &ClickEvent, _window, cx| {
+                // Do not also select the tab the × sits on (the click bubbles).
+                cx.stop_propagation();
+                this.close_tab_menu_core();
+                this.request_close_tab_core(tab_id);
+                cx.notify();
+            },
+        ))
+}
+
+/// The `+` new-tab button of the tab strip (original `NewTabButton`): always
+/// shown, single project included; it runs the New command so the unsaved
+/// flow and tab creation are the existing ones.
+fn tab_new_button(cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("tab-new")
+        .size(px(24.0))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(13.0))
+        .text_color(rgb(theme::p().text_dim))
+        .child("+")
+        .on_click(action_listener(cx, UiAction::Command("new")))
+}
+
+/// A tab's right-click: opens its Close Tab / Close Other Tabs menu at the
+/// pointer, clamped to the window. `open_tab_menu_core` refuses while a
+/// modal flow or the export sheet is open.
+fn tab_context_menu_listener(
+    tab_id: u64,
+    cx: &mut Context<Workspace>,
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    cx.listener(
+        move |this: &mut Workspace, event: &MouseDownEvent, window, cx| {
+            let viewport = window.viewport_size();
+            let w = f32::from(viewport.width);
+            let h = f32::from(viewport.height);
+            let x = f32::from(event.position.x).clamp(0.0, (w - 176.0).max(0.0));
+            let y = f32::from(event.position.y).clamp(0.0, (h - 80.0).max(0.0));
+            this.open_tab_menu_core(tab_id, x, y);
+            cx.notify();
+        },
+    )
 }
 
 /// One open tab, as the title-bar tab strip draws it (original `TabStrip`).
@@ -6821,6 +7029,7 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
     ui.move_preview = None;
     ui.fade_preview = None;
     ui.fade_drag_in = None;
+    ui.drag_bubble_moved = false;
     ui.gain_preview = None;
     ui.track_gain_preview = None;
     ui.track_gain_edit = None;
@@ -7341,6 +7550,17 @@ mod tests {
         assert_eq!(ws.active_tab, 0);
         assert!(!ws.ui.unsaved.is_open());
         assert!(ws.ui.status.is_some(), "the closed-tab toast is shown");
+        // The close toast numbers tabs from 1 (closing the first of two tabs
+        // says tab 1, not tab 0).
+        let mut ws = exit_workspace(&[false, false], 1);
+        ws.close_tab_by_id_core(1);
+        assert_eq!(
+            ws.tabs.iter().map(|slot| slot.id).collect::<Vec<_>>(),
+            vec![2]
+        );
+        let status = ws.ui.status.clone().unwrap_or_default();
+        assert!(status.contains('1'), "{status}");
+        assert!(!status.contains('0'), "1-based tab number: {status}");
 
         // Closing an inactive dirty tab switches to it and asks.
         let mut ws = exit_workspace(&[false, true, false], 0);
@@ -7509,6 +7729,245 @@ mod tests {
         // Switching tabs drops the open menu.
         ws.switch_tab(1);
         assert!(ws.ui.tab_menu.is_none());
+    }
+
+    #[test]
+    fn tab_strip_stays_between_traffic_lights_and_right_pills() {
+        // The tab content box is bounded by the traffic-light reservation on
+        // the left and the right-hand pill group on the right, at the minimum
+        // window width and the default one.
+        let (left, width) =
+            tab_strip_bounds(theme::WINDOW_MIN_WIDTH, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
+        assert_eq!(
+            left,
+            TITLEBAR_PADDING_LEFT + TITLEBAR_TRAFFIC_LIGHTS_INSET + TITLEBAR_GAP
+        );
+        let right_edge = left + width;
+        let pills_left = theme::WINDOW_MIN_WIDTH
+            - TITLEBAR_PADDING_RIGHT
+            - TITLEBAR_RIGHT_GROUP_ALLOWANCE
+            - TITLEBAR_GAP;
+        assert!(
+            right_edge <= pills_left + 1e-3,
+            "tab box {right_edge} must end before the right pills at {pills_left}"
+        );
+        assert!(left >= TITLEBAR_PADDING_LEFT + TITLEBAR_TRAFFIC_LIGHTS_INSET);
+        // Five minimum-width tabs + the + button fit at the minimum window
+        // width without shrinking.
+        let five = tab_row_min_width(5);
+        assert!(
+            five <= width,
+            "five min tabs + plus ({five}) must fit in {width}"
+        );
+        assert!((five - (5.0 * TAB_MIN_WIDTH + 5.0 * TAB_GAP + TAB_NEW_WIDTH)).abs() < 1e-3);
+        // Four long-name tabs at their maximum width overflow the box; the
+        // flex row shrinks/clips inside the content box, and its minimum
+        // width still fits.
+        let long = tab_row_ideal_width(&[TAB_MAX_WIDTH; 4]);
+        assert!(long > width, "four long tabs ({long}) overflow {width}");
+        assert!(tab_row_min_width(4) <= width);
+        // At the default window width four long names fit without clipping.
+        let (_, wide) = tab_strip_bounds(theme::WINDOW_WIDTH, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
+        assert!(long <= wide, "four long tabs ({long}) in {wide}");
+    }
+
+    #[test]
+    fn fit_pill_press_settles_transient_editors_and_esc_closes_popups_first() {
+        // Marker panel open with a live rename: pressing Fit closes the
+        // panel (committing the rename) before opening the zoom menu.
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        assert!(ws.open_marker_panel_core(ids[0]));
+        press_key(&mut ws, "!");
+        assert_eq!(marker_names(&mut ws)[0], "Cue!");
+        ws.fit_pill_press_core();
+        assert_eq!(ws.ui.editing_marker, None, "the marker panel is closed");
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert!(ws.ui.viewer_zoom_menu_open);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(marker_names(&mut ws)[0], "Cue");
+
+        // An open gain-pill edit is committed by a Fit press.
+        let mut ws = timeline_workspace("fit-pill-gain");
+        let view = view_track_views(&ws);
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        ws.begin_track_gain_edit_core(audio_view, 0.0);
+        ws.ui.track_gain_edit = Some((audio_view, "4.5".into()));
+        ws.fit_pill_press_core();
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert!(ws.ui.viewer_zoom_menu_open);
+        assert!(
+            timeline_of(&ws)
+                .tracks
+                .iter()
+                .any(|track| track.kind == editroom_project::TrackKind::Audio
+                    && (track.gain_db - 4.5).abs() < 1e-9),
+            "the typed gain was committed"
+        );
+        ws.backend.with(|backend| backend.undo());
+
+        // A Fit press closes the tab context menu before opening the zoom menu.
+        let mut ws = exit_workspace(&[false, false], 0);
+        ws.open_tab_menu_core(1, 10.0, 10.0);
+        assert!(ws.ui.tab_menu.is_some());
+        ws.fit_pill_press_core();
+        assert!(ws.ui.tab_menu.is_none());
+        assert!(ws.ui.viewer_zoom_menu_open);
+
+        // Esc with a focused text field closes the popup first; the next
+        // Esc clears the focus (text input no longer swallows it).
+        let mut ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
+        ws.ui.text_focus = TextFocus::Search;
+        ws.toggle_viewer_zoom_menu_core();
+        assert!(ws.ui.viewer_zoom_menu_open);
+        press_key(&mut ws, "escape");
+        assert!(!ws.ui.viewer_zoom_menu_open, "Esc closes the popup first");
+        assert_eq!(
+            ws.ui.text_focus,
+            TextFocus::Search,
+            "the text focus survives the first Esc"
+        );
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+
+        // Same with an editing gain pill: the menu closes, the edit stays
+        // open until the next Esc cancels it.
+        let mut ws = timeline_workspace("esc-order-gain");
+        let view = view_track_views(&ws);
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        ws.begin_track_gain_edit_core(audio_view, 0.0);
+        ws.ui.viewer_zoom_menu_open = true;
+        press_key(&mut ws, "escape");
+        assert!(!ws.ui.viewer_zoom_menu_open);
+        assert_eq!(
+            ws.ui.text_focus,
+            TextFocus::TrackGain,
+            "the gain edit stays open"
+        );
+        press_key(&mut ws, "escape");
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+    }
+
+    #[test]
+    fn hover_gain_is_recomputed_after_scroll_or_zoom() {
+        let mut ws = timeline_workspace("hover-refresh");
+        let before = timeline_of(&ws);
+        let geometry = ws.geometry_for(&before, 800.0);
+        let audio = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Audio)
+            .expect("audio clip")
+            .clone();
+        let rect = geometry.clip_rect(&audio).expect("audio rect");
+        let audio_view = ws
+            .backend
+            .with(|backend| backend.clip_view_id(audio.id))
+            .expect("audio view id");
+        let x = (rect.x + rect.width / 2.0) as f32;
+        let y = (rect.y + gain_norm(audio.gain_db) * rect.height - INTERACTION_RULER_HEIGHT) as f32;
+        ws.lanes_move_core(px(x), px(y), false, false);
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        // Scrolling the hovered time off the visible canvas clears the hover.
+        ws.ui.scroll_x_seconds = 6.0;
+        ws.refresh_hover_gain();
+        assert_eq!(ws.ui.hover_gain, None);
+        // Back at the original scroll the stored pointer hits the line again.
+        ws.ui.scroll_x_seconds = 0.0;
+        ws.refresh_hover_gain();
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        // Zooming re-derives the hover from the stored pointer time.
+        ws.ui.zoom_seconds = Some(10.0);
+        ws.refresh_hover_gain();
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        // While a drag is active the refresh drops the hover.
+        ws.ui.hover_gain = Some(audio_view);
+        ws.drag = DragState::Marquee {
+            start: (0.0, 0.0),
+            base: Vec::new(),
+            extend: false,
+        };
+        ws.refresh_hover_gain();
+        assert_eq!(ws.ui.hover_gain, None);
+    }
+
+    #[test]
+    fn switching_tabs_rolls_back_a_marker_drag_live_edit() {
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0)]);
+        ws.open_new_tab();
+        ws.switch_tab(0);
+        // Drag the marker from 2.0 s to 3.0 s: the move is applied live.
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        ws.ruler_move_core(px(302.0), false);
+        let moved = (3.02_f64 * 30.0).round() / 30.0;
+        assert!(
+            (marker_row(&mut ws, ids[0]).time - moved).abs() < 1e-9,
+            "the live move landed on the frame grid"
+        );
+        // Switching away rolls the half drag back instead of committing it.
+        ws.switch_tab(1);
+        ws.switch_tab(0);
+        assert_eq!(
+            marker_row(&mut ws, ids[0]).time,
+            2.0,
+            "the half drag is rolled back"
+        );
+        // No undo step was recorded for the drag: the first undo removes the
+        // add-marker step that came before it.
+        ws.run_command_core("undo", None);
+        assert!(
+            timeline_of(&ws).markers.is_empty(),
+            "no drag undo step sits above the add-marker step"
+        );
+    }
+
+    #[test]
+    fn tab_and_zoom_menus_and_marker_panel_refuse_to_open_over_modals() {
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        // The unsaved-changes panel owns the foreground.
+        let _ = ws.ui.unsaved.request(PendingAction::CloseWindow, true);
+        ws.open_tab_menu_core(1, 10.0, 10.0);
+        assert!(ws.ui.tab_menu.is_none());
+        ws.toggle_viewer_zoom_menu_core();
+        assert!(!ws.ui.viewer_zoom_menu_open);
+        assert!(!ws.open_marker_panel_core(ids[0]));
+        ws.ui.unsaved.cancel();
+        // A path dialog.
+        ws.ui.dialog = Some(DialogState {
+            kind: DialogKind::SaveAs,
+            text: String::new(),
+        });
+        ws.open_tab_menu_core(1, 10.0, 10.0);
+        assert!(ws.ui.tab_menu.is_none());
+        ws.toggle_viewer_zoom_menu_core();
+        assert!(!ws.ui.viewer_zoom_menu_open);
+        ws.ui.dialog = None;
+        // The export sheet.
+        ws.open_export_panel();
+        ws.open_tab_menu_core(1, 10.0, 10.0);
+        assert!(ws.ui.tab_menu.is_none());
+        ws.toggle_viewer_zoom_menu_core();
+        assert!(!ws.ui.viewer_zoom_menu_open);
+        // Closing an already open menu is always allowed.
+        ws.ui.export_open = false;
+        ws.toggle_viewer_zoom_menu_core();
+        assert!(ws.ui.viewer_zoom_menu_open);
+        ws.ui.export_open = true;
+        ws.toggle_viewer_zoom_menu_core();
+        assert!(!ws.ui.viewer_zoom_menu_open);
     }
 
     #[test]
@@ -8311,11 +8770,19 @@ mod tests {
 
         // Fade-in drag: the bubble shows the dragged fade's length in
         // seconds, anchored at the pointer.
+        // The press alone shows no bubble (original sets `bubble` only in
+        // `mouseDragged`); the first move produces it with the pointer
+        // anchor.
         let hx = editroom_editor::interaction::fade_handle_x(&geometry, &video, vrect, true) as f32;
         let vy = (vrect.y + 6.0 - INTERACTION_RULER_HEIGHT) as f32;
         ws.lanes_down_core(px(hx), px(vy), false, false);
+        assert!(!ws.ui.drag_bubble_moved);
+        let view = ws.backend.snapshot();
+        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        assert!(content.bubble.is_none(), "no bubble on mouse-down");
         ws.lanes_move_core(px(x_at(1.2)), px(vy), false, false);
         assert_eq!(ws.ui.fade_drag_in, Some(true));
+        assert!(ws.ui.drag_bubble_moved);
         let view = ws.backend.snapshot();
         let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
         let bubble = content.bubble.clone().expect("fade bubble");
@@ -8324,16 +8791,21 @@ mod tests {
         assert_eq!(bubble.anchor, ws.ui.pointer.expect("pointer"));
         ws.lanes_up_core(px(x_at(1.2)), px(vy));
         assert!(ws.ui.fade_drag_in.is_none());
+        assert!(!ws.ui.drag_bubble_moved);
         let view = ws.backend.snapshot();
         let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
         assert!(content.bubble.is_none(), "the bubble disappears on release");
 
-        // Gain drag: formatDB text anchored 12 pt right of the pointer.
+        // Gain drag: formatDB text anchored 12 pt right of the pointer; also
+        // no bubble until the drag moves.
         let ax = (arect.x + arect.width / 2.0) as f32;
         let y0 = (arect.y + editroom_editor::interaction::gain_norm(audio.gain_db) * arect.height
             - INTERACTION_RULER_HEIGHT) as f32;
         let y1 = (arect.y + 0.61 * arect.height - INTERACTION_RULER_HEIGHT) as f32;
         ws.lanes_down_core(px(ax), px(y0), false, false);
+        let view = ws.backend.snapshot();
+        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        assert!(content.bubble.is_none(), "no gain bubble on mouse-down");
         ws.lanes_move_core(px(ax), px(y1), false, false);
         let view = ws.backend.snapshot();
         let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
@@ -8341,6 +8813,13 @@ mod tests {
         assert_eq!(bubble.text, "−30.0 dB");
         assert_eq!(bubble.offset_x, 12.0);
         assert_eq!(bubble.anchor, ws.ui.pointer.expect("pointer"));
+        // Dragging out of the lanes keeps the drag and bubble following the
+        // pointer through the root handler (values clamp, the bubble's rect
+        // is clamped to the canvas when drawn).
+        let before_pointer = ws.ui.pointer;
+        assert!(ws.follow_lanes_drag_outside(900.0, 900.0, false));
+        assert_ne!(ws.ui.pointer, before_pointer, "the pointer follows outside");
+        assert!(ws.ui.gain_preview.is_some());
         ws.lanes_up_core(px(ax), px(y1));
         assert!(ws.ui.gain_preview.is_none());
     }

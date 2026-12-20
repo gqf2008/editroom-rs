@@ -1702,6 +1702,12 @@ impl Backend for EditorBackend {
         }
     }
 
+    fn discard_live_edit(&mut self) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.discard_live_edit();
+        }
+    }
+
     fn marker_id(&self, view: u64) -> Option<EditorMarkerId> {
         self.ids.marker_by_view.get(&view).copied()
     }

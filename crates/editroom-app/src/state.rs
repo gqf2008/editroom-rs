@@ -428,6 +428,10 @@ pub struct UiState {
     /// Which fade handle a fade drag is moving (true = fade in): the drag's
     /// value bubble shows that fade's length.
     pub fade_drag_in: Option<bool>,
+    /// Whether the active fade/gain drag has moved since the press: the
+    /// value bubble appears on the first drag movement, not on mouse-down
+    /// (original `TimelineCanvas` sets `bubble` in `mouseDragged` only).
+    pub drag_bubble_moved: bool,
     /// The clip gain-line drag's preview (drawn as the moved level line).
     pub gain_preview: Option<GainPreview>,
     /// The audio track gain-pill drag's preview (shown in the header pill).
@@ -530,6 +534,7 @@ impl UiState {
             move_preview: None,
             fade_preview: None,
             fade_drag_in: None,
+            drag_bubble_moved: false,
             gain_preview: None,
             track_gain_preview: None,
             track_gain_edit: None,
