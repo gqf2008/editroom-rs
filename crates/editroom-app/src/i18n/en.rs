@@ -397,6 +397,9 @@ pub(super) fn tr(key: Key) -> &'static str {
             "Open or create a project to edit its timeline (⌘N new, ⌘O open)"
         }
         Key::StatusMarkerSelected => "Marker \"{}\" selected: ⌫ deletes it",
+        Key::MarkerPanelTitle => "MARKER",
+        Key::MarkerNamePlaceholder => "Name",
+        Key::MarkerDelete => "Delete Marker",
         Key::StatusFullscreenNeedsWindow => "Full Screen Viewer needs the window",
         Key::StatusStickyOn => {
             "Sticky Edges on: dragging a clip edge with R (see the toolbar) moves neighbours"
@@ -404,9 +407,6 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusStickyOff => "Sticky Edges off",
         Key::StatusRevealed => "Revealed in Media",
         Key::StatusLibraryItemMissing => "The clip's library item is missing",
-        Key::StatusMarkerEditUnsupported => {
-            "A marker is already at the playhead (marker editing panel not implemented)"
-        }
         Key::StatusLastTab => {
             "This is the last tab — close the window or quit to leave (⌘N opens a new tab)"
         }

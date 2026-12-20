@@ -1844,7 +1844,7 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
         .timeline
         .markers
         .iter()
-        .map(|m| serde_json::json!({"time": m.time, "name": m.name}))
+        .map(|m| serde_json::json!({"time": m.time, "name": m.name, "tint": m.tint}))
         .collect();
     let detail = view.inspector.detail.as_ref();
     let grade = detail.map(|d| {

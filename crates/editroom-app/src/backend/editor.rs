@@ -1186,6 +1186,7 @@ impl EditorBackend {
                 time: marker.time,
                 name: marker.name.clone(),
                 color: marker_color(marker.tint),
+                tint: marker_tint_index(marker.tint),
             });
         }
 
@@ -1578,6 +1579,47 @@ impl Backend for EditorBackend {
         };
         editor.delete_marker(marker);
         Ok(())
+    }
+
+    fn rename_marker(&mut self, marker: EditorMarkerId, name: &str) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        editor.rename_marker(marker, name);
+        Ok(())
+    }
+
+    fn set_marker_tint(&mut self, marker: EditorMarkerId, tint: u8) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        let tint =
+            marker_tint_from_index(tint).ok_or_else(|| format!("unknown marker tint {tint}"))?;
+        editor.set_marker_tint(marker, tint);
+        Ok(())
+    }
+
+    fn move_marker(&mut self, marker: EditorMarkerId, time: f64) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        editor
+            .move_marker(marker, time)
+            .map_err(|error| error.to_string())
+    }
+
+    fn end_live_edit(&mut self) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.end_live_edit();
+        }
+    }
+
+    fn marker_id(&self, view: u64) -> Option<EditorMarkerId> {
+        self.ids.marker_by_view.get(&view).copied()
+    }
+
+    fn marker_view_id(&self, id: EditorMarkerId) -> Option<u64> {
+        self.ids.view_by_marker.get(&id).copied()
     }
 
     fn run_command(
@@ -2034,16 +2076,36 @@ fn convert_playback_frame(
     converted
 }
 
-/// Converts (and caches) a still frame from the editor./// A marker tint's flag colour (mock marker tints).
-fn marker_color(tint: MarkerTint) -> u32 {
+/// Converts (and caches) a still frame from the editor./// A marker tint's
+/// index in `view_model::MARKER_TINTS` (the original's `Marker.Tint` order).
+fn marker_tint_index(tint: MarkerTint) -> u8 {
     match tint {
-        MarkerTint::White => 0xF2F2F2,
-        MarkerTint::Yellow => 0xE5B93C,
-        MarkerTint::Green => 0x4FBF6A,
-        MarkerTint::Blue => 0x4A90E2,
-        MarkerTint::Purple => 0x9B6BE0,
-        MarkerTint::Red => 0xE05252,
+        MarkerTint::White => 0,
+        MarkerTint::Yellow => 1,
+        MarkerTint::Green => 2,
+        MarkerTint::Blue => 3,
+        MarkerTint::Purple => 4,
+        MarkerTint::Red => 5,
     }
+}
+
+/// A marker tint's flag colour: the shared `MARKER_TINTS` palette (the
+/// panel's swatches paint the same colours).
+fn marker_color(tint: MarkerTint) -> u32 {
+    view_model::MARKER_TINTS[usize::from(marker_tint_index(tint))]
+}
+
+/// The tint for an index in `MARKER_TINTS`; `None` outside 0..6.
+fn marker_tint_from_index(index: u8) -> Option<MarkerTint> {
+    Some(match index {
+        0 => MarkerTint::White,
+        1 => MarkerTint::Yellow,
+        2 => MarkerTint::Green,
+        3 => MarkerTint::Blue,
+        4 => MarkerTint::Purple,
+        5 => MarkerTint::Red,
+        _ => return None,
+    })
 }
 
 /// The inspector's numbers for the selected clip(s), from the mapped view

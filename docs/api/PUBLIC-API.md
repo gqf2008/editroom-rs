@@ -282,6 +282,8 @@ pub(crate) struct LocalHttpEndpoint
  pub struct ScriptRun
  pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
  pub(crate) fn clear_skim(&mut self)
+ pub(crate) fn close_marker_panel_core(&mut self)
+ pub(crate) fn delete_marker_core(&mut self, id: editroom_editor::MarkerId)
  pub(crate) fn handle_action(
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
@@ -297,6 +299,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn on_lanes_up_out(
  pub(crate) fn on_lanes_up(
  pub(crate) fn on_reframe_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>)
+ pub(crate) fn on_root_mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>)
  pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>)
  pub(crate) fn on_root_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>)
  pub(crate) fn on_ruler_down(
@@ -304,13 +307,16 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn on_ruler_up(
  pub(crate) fn on_settings_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
  pub(crate) fn on_timeline_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
+ pub(crate) fn open_marker_panel_core(&mut self, id: editroom_editor::MarkerId) -> bool
  pub(crate) fn open_new_tab(&mut self)
  pub(crate) fn open_path_core(&mut self, path: &Path)
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn root_mouse_down_core(&mut self, x: Pixels, y: Pixels)
  pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool)
  pub(crate) fn ruler_move_core(&mut self, x: Pixels, platform: bool)
+ pub(crate) fn ruler_up_core(&mut self)
  pub(crate) fn run_command_core(&mut self, id: &'static str, window: Option<&mut Window>)
  pub(crate) fn run_command(
  pub(crate) fn script_click_clip(&mut self, index: usize) -> Result<(), String>
@@ -356,8 +362,11 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn script_transition_softness(&mut self, softness: f64) -> Result<(), String>
  pub(crate) fn script_ui_state(&self) -> serde_json::Value
  pub(crate) fn script_wheel(&mut self, kind: &str, x: f64, y: f64) -> Result<(), String>
+ pub(crate) fn select_marker_row_core(&mut self, view: u64) -> bool
+ pub(crate) fn set_marker_tint_core(&mut self, tint: u8)
  pub(crate) fn submit_dialog_core(&mut self)
  pub(crate) fn switch_tab(&mut self, index: usize)
+ pub(crate) fn sync_marker_panel_from_snapshot(
  pub(crate) fn sync_settings_from_file(&mut self)
  pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str)
 pub const ALERT: u32
@@ -387,6 +396,7 @@ pub const LIBRARY_WIDTH: f32
 pub const LIGHT: Palette
 pub const MARKER_GREEN: u32
 pub const MARKER_RED: u32
+pub const MARKER_TINTS: [u32; 6]
 pub const MARKER_YELLOW: u32
 pub const MIN_SCRUB_INTERVAL: Duration
 pub const MONO_FALLBACKS: [&str; 5]
@@ -926,6 +936,7 @@ pub use mixer::
  pub fn duplicate(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn edge(&self) -> Edge
  pub fn empty() -> Editor
+ pub fn end_live_edit(&mut self)
  pub fn end(&self) -> f64
  pub fn even_out_levels(
  pub fn export_settings(&self) -> &ExportSettings
@@ -955,6 +966,7 @@ pub use mixer::
  pub fn missing_assets(&self) -> Vec<AssetId>
  pub fn move_clips_with(
  pub fn move_clips(&mut self, clips: &[ClipId], delta: f64) -> Result<(), EditorError>
+ pub fn move_marker(&mut self, id: MarkerId, t: f64) -> Result<(), EditorError>
  pub fn new(video_track: usize, audio_track: usize) -> TimelineTarget
  pub fn open(path: &Path) -> Result<Editor, EditorError>
  pub fn open(project: &Project, options: PlayerOptions) -> Result<Playback, EditorError>
@@ -978,6 +990,7 @@ pub use mixer::
  pub fn remove_caption_track(&mut self) -> Result<(), EditorError>
  pub fn remove_track(&mut self, track: TrackId) -> Result<(), EditorError>
  pub fn remove_transition(&mut self, clip: ClipId) -> Result<(), EditorError>
+ pub fn rename_marker(&mut self, id: MarkerId, name: impl Into<String>)
  pub fn rename_track(&mut self, track: TrackId, name: &str) -> Result<(), EditorError>
  pub fn render_plan_with(&self, settings: &ExportSettings) -> RenderPlan
  pub fn render_plan(&self) -> RenderPlan
@@ -1010,6 +1023,7 @@ pub use mixer::
  pub fn set_in_out(
  pub fn set_in_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
  pub fn set_loudness_target(&mut self, target: Option<f64>) -> Result<(), EditorError>
+ pub fn set_marker_tint(&mut self, id: MarkerId, tint: MarkerTint)
  pub fn set_opacity(&mut self, clip: ClipId, percent: f64) -> Result<(), EditorError>
  pub fn set_out_point(&mut self, t: Option<f64>) -> Result<(), EditorError>
  pub fn set_ramp(

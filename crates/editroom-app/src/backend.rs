@@ -152,9 +152,46 @@ pub trait Backend: Send {
         self.set_selection(Vec::new());
     }
     fn apply_click(&mut self, _clip: ClipId, _extend: bool) {}
-    /// Deletes a marker (a click-selected marker + ⌫).
+    /// Deletes a marker (a click-selected marker + ⌫, or the panel's delete).
     fn delete_marker(&mut self, _marker: editroom_editor::MarkerId) -> Result<(), String> {
         Ok(())
+    }
+    /// Renames a marker (the panel's name field; live — consecutive calls
+    /// share one undo step until `end_live_edit`).
+    fn rename_marker(
+        &mut self,
+        _marker: editroom_editor::MarkerId,
+        _name: &str,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Sets a marker's tint from its index in `MARKER_TINTS`.
+    fn set_marker_tint(
+        &mut self,
+        _marker: editroom_editor::MarkerId,
+        _tint: u8,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Moves a marker to `time` (the drag; live, one undo step per drag).
+    fn move_marker(
+        &mut self,
+        _marker: editroom_editor::MarkerId,
+        _time: Seconds,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Closes the open live edit (marker drag release / name field close)
+    /// so the next edit is a new undo step.
+    fn end_live_edit(&mut self) {}
+    /// The editor id behind a marker's view id (the marker panel's rows).
+    fn marker_id(&self, _view: u64) -> Option<editroom_editor::MarkerId> {
+        None
+    }
+    /// The view id of a marker in the editor's timeline (for the panel's
+    /// current-row highlight and the stale-marker check).
+    fn marker_view_id(&self, _id: editroom_editor::MarkerId) -> Option<u64> {
+        None
     }
     /// Runs one command of `editroom_editor::commands` by its id.
     fn run_command(

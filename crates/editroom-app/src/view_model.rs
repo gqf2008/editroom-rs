@@ -154,6 +154,12 @@ pub struct ClipView {
     pub ramp: bool,
 }
 
+/// The marker flag colours, in the original's `Marker.Tint` order: white,
+/// yellow, green, blue, purple, red (`Project.swift:642–661`, the palette the
+/// timeline has always drawn). The ruler/lanes flags and the marker panel's
+/// colour swatches both read this one table.
+pub const MARKER_TINTS: [u32; 6] = [0xF2F2F2, 0xE5B93C, 0x4FBF6A, 0x4A90E2, 0x9B6BE0, 0xE05252];
+
 /// A coloured flag on the ruler with a faint line down through the tracks.
 #[derive(Clone)]
 #[allow(dead_code)]
@@ -163,6 +169,8 @@ pub struct MarkerView {
     pub name: String,
     /// Palette hex of the flag (marker tints).
     pub color: u32,
+    /// The tint in `MARKER_TINTS` order (the marker panel's swatches).
+    pub tint: u8,
 }
 
 /// The whole timeline the panel draws.

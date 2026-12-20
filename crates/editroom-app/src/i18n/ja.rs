@@ -405,6 +405,9 @@ pub(super) fn tr(key: Key) -> &'static str {
             "タイムラインを編集するにはプロジェクトを開くか新規作成してください（⌘N 新規、⌘O 開く）"
         }
         Key::StatusMarkerSelected => "マーカー「{}」を選択：⌫ で削除",
+        Key::MarkerPanelTitle => "マーカー",
+        Key::MarkerNamePlaceholder => "名前",
+        Key::MarkerDelete => "マーカーを削除",
         Key::StatusFullscreenNeedsWindow => "フルスクリーンビューアにはウィンドウが必要です",
         Key::StatusStickyOn => {
             "スティッキーエッジ オン：R を押しながらクリップの端をドラッグ（ツールバー参照）すると隣接クリップも動きます"
@@ -412,9 +415,6 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusStickyOff => "スティッキーエッジ オフ",
         Key::StatusRevealed => "メディアで表示しました",
         Key::StatusLibraryItemMissing => "クリップのライブラリ項目が見つかりません",
-        Key::StatusMarkerEditUnsupported => {
-            "再生位置に既にマーカーがあります（マーカー編集パネルは未実装）"
-        }
         Key::StatusLastTab => {
             "これが最後のタブです — ウィンドウを閉じるか終了してください（⌘N で新しいタブ）"
         }
