@@ -220,7 +220,9 @@ ONSCREEN_LANG=ja ONSCREEN_SHOTS=core scripts/onscreen-capture.sh docs/evidence/p
 可设 `en|zh-Hans|zh-Hant|ja`，非法值退出码 2），使上屏证据界面语言可复现，不受宿主系统语言影响
 （`app.language` 是设置文件键，不是环境变量；见 `docs/I18N.md`）。`ONSCREEN_SHOTS=core` 拍
 `01_editor_paused`、`02_playing`、`02b_playing_later`、`03_export_panel`、`04_magic_panel`、
-`05_graded` 六张；四语真窗口截图在 `docs/evidence/p2/i18n/onscreen/<lang>/`。
+`05_graded` 六张；四语真窗口截图在 `docs/evidence/p2/i18n/onscreen/<lang>/`。`ONSCREEN_SHOTS=full`
+（任意非 `core` 值等价）跑全量 14 镜头；四语全量图在 `docs/evidence/p2/i18n/onscreen-full/<lang>/`
+（2026-12-20，解锁会话，每语 14 张 2940×1846，见 `docs/evidence/p2/i18n/REPORT.md` §8.4）。
 **状态同步（issue 12 守卫）**：
 每个脚本化镜头先在 `--script` 里断言期望状态（`playhead`、面板、导出面板、裁剪中心、主题、搜索命中等），
 最后 `mark <label>`；shell 等 app 日志出现 `script MARK <label>`（不是固定 sleep）再抓屏，并且连续两次

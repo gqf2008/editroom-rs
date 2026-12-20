@@ -1,0 +1,5 @@
+assert ui.theme.choice=amber
+assert ui.theme.resolved=amber
+assert playhead=2
+mark 10_theme_amber_ready
+wait 60000

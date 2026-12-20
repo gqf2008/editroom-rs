@@ -1,0 +1,5 @@
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/debug/build/editroom-app/cdfe5bcdbed96831/out/editroom_app-cdfe5bcdbed96831
+flake-hunt: runs=100 tests=133 started=2026-12-20 18:14:41 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+flake-hunt: finished=2026-12-20 18:18:53 +0800
+summary: runs=100 failed_runs=0
+verdict: stable (exit 0)

@@ -1,0 +1,10 @@
+panel search
+search mountain
+assert search.tagger_available=true
+assert search.transcript_available=true
+assert search.degraded=false
+assert search.searched_tags=true
+assert search.hit_count=1
+assert search.analyzing=false
+mark 12_ready
+wait 60000

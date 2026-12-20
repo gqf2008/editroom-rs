@@ -239,3 +239,102 @@ ONSCREEN_SHOTS=core ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
   `i18n::fallback_families`）。app 日志仅有 `libEGL warning: DRI3`（Xvfb 无硬件加速，正常）。
 - 证据：`docs/evidence/p2/i18n/linux/`（4 张 PNG + 每语 `app-<lang>.log` + `linux-i18n-capture.log`）。
 - **未验证**：Windows（无机器，保留 issue 29 待办）。
+
+### 8.3.1 Linux 干净提交重跑（证据出处）
+
+第一次运行是在未提交工作树（f7f2241 + 15 files）上做的；把代码/文档/脚本/证据入库后（`5d2d223`）
+在干净树上重跑了一次（`COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=2
+scripts/linux-i18n-capture.sh docs/evidence/p2/i18n/linux`，容器内先 rsync 该干净树并
+`cargo build -p editroom-app --features evidence -j 2`）：
+- 日志头：`HEAD: 5d2d2236dbbd967e02a9cf6add57601fbbbfcfa8 (uncommitted files: 0)`，
+  `verdict: NON-BLANK`，`linux-i18n-capture: verdict=NON-BLANK`，脚本退出码 0。
+- 四张 PNG 的 md5/大小与第一次运行**逐字节相同**（en `a896e5d2…` 53,535 B、zh-Hans
+  `bfc0b1f2…` 58,436 B、zh-Hant `77daec5a…` 58,604 B、ja `1594865c…` 62,888 B）——渲染确定。
+- 证据文件 `docs/evidence/p2/i18n/linux/` 当前内容即这次干净重跑的日志与 PNG（日志提交在
+  `docs(evidence): rerun Linux i18n CJK capture on the clean commit 5d2d223`）。
+
+### 8.4 四语全量真窗口截图（issue 29 (d)，`ONSCREEN_SHOTS=full`）
+
+会话状态：**未锁屏**（每语 `capture.log` 头 `session=unlocked`；运行前 `pgrep -fl
+"editroom-app|onscreen-capture"` 为空，期间 `caffeinate -d -i -u -t 3600` 保持唤醒、结束 kill）。
+命令（四语各一次，按 `en` → `zh-Hans` → `zh-Hant` → `ja` 顺序串行）：
+
+```bash
+ONSCREEN_SHOTS=full ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
+  scripts/onscreen-capture.sh docs/evidence/p2/i18n/onscreen-full/<lang>
+```
+
+镜头（14 个/语）：`01_editor_paused`、`02_playing`、`02b_playing_later`、`03_export_panel`、
+`04_magic_panel`、`05_graded`、`06_export_crop`、`07_theme_system`、`08_theme_dark`、
+`09_theme_grey`、`10_theme_amber`、`11_theme_light`、`12_search_tags`、`13_search_transcript`。
+项目由真实测试素材（`.media/clip-a.mp4`、`clip-b.mp4`、`clip-c.mov`、`music.m4a`）经 app
+自己的 CLI 写出 `real-media.room`；12/13 用外盘真实 CLIP tagger + whisper（`analysis-settings.json`
+由 `ONSCREEN_LANG` 写入 `app.language`）。每次启动独立隔离设置文件，未读写用户真实设置。
+
+| 语言 | 路径 | 张数 | PNG 总计 | 分辨率 | YAVG（逐张） | 颜色数 | stable | 日志头 | match |
+| --- | --- | ---: | ---: | --- | --- | --- | --- | --- | --- |
+| en | `docs/evidence/p2/i18n/onscreen-full/en/` | 14 | 8.78 MiB | 2940×1846 | 40.0–198.3 | 17692–90926 | 12/14 | `HEAD 77aad20 uncommitted=0` | `ONSCREEN-CAPTURE OK: 14 shots` |
+| zh-Hans | `docs/evidence/p2/i18n/onscreen-full/zh-Hans/` | 14 | 8.82 MiB | 2940×1846 | 41.1–198.4 | 17786–90926 | 12/14 | `HEAD 77aad20 uncommitted=1` | 同上 |
+| zh-Hant | `docs/evidence/p2/i18n/onscreen-full/zh-Hant/` | 14 | 8.83 MiB | 2940×1846 | 41.2–198.4 | 17785–90925 | 12/14 | `HEAD 77aad20 uncommitted=1` | 同上 |
+| ja | `docs/evidence/p2/i18n/onscreen-full/ja/` | 14 | 8.96 MiB | 2940×1846 | 39.9–198.4 | 17693–90926 | 12/14 | `HEAD 77aad20 uncommitted=1` | 同上 |
+
+- 共 **56 张**真窗口 PNG（`2940×1846`），合计 37,111,480 B ≈ **35.39 MiB**；四语脚本退出码
+  全 0（首轮 `en` 在 `10_theme_amber` 偶发一次 `screencapture -l … failed`，随后同一分支另一次
+  `en` 运行成功 14/14；最终入库的是干净树上这次完整四语运行的产物；第一次失败尝试的目录已删除，
+  未入库）。
+- `HEAD 77aad20` 是本次分支的文档提交（`5d2d223` 之后仅有 `docs/evidence/p2/i18n/linux/…log`
+  的重跑日志提交；代码与 `5d2d223` 相同）。`zh-Hans`/`zh-Hant`/`ja` 头的 `uncommitted=1` 是
+  同一循环里尚未提交的 `onscreen-full/en/` 输出目录（`git status` 计数），不是源码改动。
+- **非空白**：逐张 Pillow 8-bit 灰度均值 YAVG 39.9–198.4（`07/11` 浅色主题 ~198，其余 39.9–70.5）、
+  颜色数 1.77 万–9.09 万，远超空白图。
+- **stable 口径**：暂停/面板/主题/搜索类 12 张/语（`01`、`03`–`13`）走 `capture_stable`——连续两次
+  `screencapture -x -o -l <windowid>`（间隔 0.4 s）sha256 逐字节相同才记 `stable=yes (captures=2)`；
+  播放类 2 张/语（`02_playing`、`02b_playing_later`）在 `script MARK 02_ready` 后单次抓拍
+  （画面在动），日志记 `SHOT OK` 与 sha256。四语共 48 张 `stable=yes`、8 张播放单抓。
+- **目检（转 JPEG 1600px）**：
+  - `ja/04_magic_panel.png`：计划行 `1. [マーカー] マーカー「Intro」を 5s に追加`，provider 可用说明
+    `オフラインのルールプランナー。データはこのマシンから出ません。決定的です`，不可用原因仍是后端
+    英文（`openai-compat: remote endpoints are off by default …`，已在 `docs/I18N.md` 列出）；
+  - `zh-Hans/04_magic_panel.png`：`1. [标记] 添加标记 "Intro"，位置 5s`、`离线规则规划器；数据不离开本机；结果确定`；
+  - `ja/12_search_tags.png`：`トランスクリプト: whisper-cli が利用可能。キャッシュの…`、
+    `タグ付け: cmd-tagger(…) が利用可能。…`（结构化 provider 名的本地化状态行）；
+  - `zh-Hant/10_theme_amber.png`：琥珀主题 + 繁体界面（`媒体` → `媒體`、`搜尋`、`匯出` 等）正常；
+  - 四语窗口均无豆腐块、无截断。
+- 仍未覆盖（如实）：`onscreen-capture.sh` 的 full 镜头集合里**没有** Settings / MCP / 未保存确认
+  面板的真窗口镜头（这三处四语只有离屏图 `docs/evidence/p2/i18n/shots/<lang>/`）；
+  Search 面板真窗口由 `12/13` 覆盖（真实分析 provider）。issue 29 的「补齐剩余面板四语真窗口图」
+  只剩这三块。
+
+### 8.5 命令与退出码（本分支自检）
+
+| 命令 | 退出码 | 记录 |
+| --- | ---: | --- |
+| `cargo fmt --all -- --check` | 0 | |
+| `cargo clippy -p editroom-app -p editroom-settings --all-targets -j 2 -- -D warnings` | 0 | 首轮 `manual_is_multiple_of` 修复后通过 |
+| `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` | 0 | |
+| `cargo test -p editroom-app -p editroom-settings -j 2` | 0 | app 133（原 126，+7）+ settings 13 / 3 / 19 / 4 / 1 |
+| `scripts/api-snapshot.sh --check` | 0 | 已重生成（+9 行：`follow_language`/`LanguageFollow`/`resolve_system_lang_from`/`look_name_for`/`pub mod magic`/`ensure_magic_localized` 等） |
+| `python3 scripts/dup-ledger.py --check` | 0 | `no unlisted duplicates, 1 ledger row(s) valid` |
+| `E2E_OUT_DIR=/Volumes/DataExt/tmp/i18n29-e2e CARGO_JOBS=2 scripts/e2e-i18n.sh` | 0 | `e2e-i18n OK (36 offscreen shots)`（输出写到外盘 tmp，未覆盖原 `docs/evidence/p2/i18n/e2e.log`） |
+| `scripts/gen-demo-media.sh` → `CARGO_JOBS=2 scripts/smoke.sh` | 0 | 新 worktree 缺 `.media/demo` 时 smoke 首轮 rc 5；生成后 `SMOKE OK: window rendered a non-blank frame` |
+| `E2E_OUT_DIR=/Volumes/DataExt/tmp/i18n29-e2e-wave4 CARGO_JOBS=2 scripts/e2e-wave4.sh` | 0 | `e2e-wave4 OK: 106 script steps, 13 screenshots` |
+| `bash -n scripts/linux-i18n-capture.sh` / `shellcheck scripts/linux-i18n-capture.sh` | 0 / 0 | |
+| `COLIMA_HOME=/Volumes/DataExt/tmp/colima CARGO_JOBS=2 scripts/linux-i18n-capture.sh docs/evidence/p2/i18n/linux` | 0 | 干净树重跑 `verdict: NON-BLANK`（§8.3.1）；结束后 `colima stop` |
+| `ONSCREEN_SHOTS=full ONSCREEN_LANG=<lang> CARGO_JOBS=2 scripts/onscreen-capture.sh docs/evidence/p2/i18n/onscreen-full/<lang>`（四语） | 0 / 0 / 0 / 0 | 每语 `ONSCREEN-CAPTURE OK: 14 shots` |
+| `scripts/test-flake-hunt.sh --runs 100 -p editroom-app --bin editroom-app` | 见下 | §8.5.1 |
+
+### 8.5.1 flake hunt
+
+`scripts/test-flake-hunt.sh --runs 100 -p editroom-app --bin editroom-app --log docs/evidence/p2/i18n/flake-hunt-followup29.log`：
+退出码 0，`summary: runs=100 failed_runs=0` / `verdict: stable (exit 0)`（133 tests/round，
+2026-12-20 18:14:41 → 18:18:53 +0800）；日志 `docs/evidence/p2/i18n/flake-hunt-followup29.log`。
+
+### 8.6 未验证 / 风险（issue 29）
+
+1. `app.language=system` 运行中跟随：只有注入 locale 列表的单测（不变→不触发；→ ja-JP 切换 +
+   `CommandStates` 变化）；**没有物理切换 macOS 系统语言**（会改宿主系统设置，按纪律不做）。
+2. Windows CJK 字体 fallback 仍无机器未验证；Linux 已验证（§8.3，`fonts-noto-cjk`）。
+3. 译文由模型产出未经母语者校对（issue 28）。
+4. Settings / MCP / 未保存确认面板的四语真窗口截图仍缺（只有离屏图）；Search 面板真窗口已补（§8.4）。
+5. 后端自由文本未译，精确清单见 `docs/I18N.md`「未翻译」（Magic 不可用原因/`m.applied`/`m.error`、
+   analysis reason/notes、导出与其它 crate 错误等）。

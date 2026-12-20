@@ -1,0 +1,14 @@
+[swscaler @ 0x76a7e94000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0x76a6fcc000] deprecated pixel format used, make sure you did set range correctly
+[swscaler @ 0x76a6a78000] deprecated pixel format used, make sure you did set range correctly
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/zh-Hant/12_search_tags.txt: 10 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/zh-Hant/captures
+editroom-app: script [00] ok: "panel"
+editroom-app: script [01] ok: "search"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script MARK 12_ready
+editroom-app: script [08] ok: "mark"

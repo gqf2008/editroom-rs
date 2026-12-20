@@ -1,0 +1,5 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/ja/02_playing.txt: 4 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/ja/captures
+editroom-app: script [00] ok: "wait"
+editroom-app: script [01] ok: "assert-min"
+editroom-app: script MARK 02_ready
+editroom-app: script [02] ok: "mark"

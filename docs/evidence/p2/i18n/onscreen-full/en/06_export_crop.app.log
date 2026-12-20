@@ -1,0 +1,11 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/en/06_export_crop.txt: 10 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/en/captures
+editroom-app: script [00] ok: "command"
+editroom-app: script [01] ok: "export-set"
+editroom-app: script [02] ok: "export-set"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script MARK 06_ready
+editroom-app: script [08] ok: "mark"

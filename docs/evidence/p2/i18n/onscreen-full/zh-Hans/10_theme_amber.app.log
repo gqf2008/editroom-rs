@@ -1,0 +1,6 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/zh-Hans/10_theme_amber.txt: 5 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/onscreen-full/zh-Hans/captures
+editroom-app: script [00] ok: "assert"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script MARK 10_theme_amber_ready
+editroom-app: script [03] ok: "mark"

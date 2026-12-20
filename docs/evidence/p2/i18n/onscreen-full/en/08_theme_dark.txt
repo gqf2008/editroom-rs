@@ -1,0 +1,5 @@
+assert ui.theme.choice=dark
+assert ui.theme.resolved=dark
+assert playhead=2
+mark 08_theme_dark_ready
+wait 60000

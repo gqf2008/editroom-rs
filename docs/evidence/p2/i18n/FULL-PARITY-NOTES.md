@@ -104,5 +104,12 @@
   `editroom-app --new`，`import -window <id>` 抓真窗口、非空白校验；证据
   `docs/evidence/p2/i18n/linux/`（4 张 PNG + 日志，细节与结果见 `docs/evidence/p2/i18n/REPORT.md`）。
   **Windows 仍无机器 —— 保留待办。**
-- **(d) 四语全量上屏截图 —— 见 REPORT 增补节**（若会话解锁且 GUI 空闲则四语各跑
-  `ONSCREEN_SHOTS=full`；否则保留 issue 29 的「面板真窗口」待办）。
+- **(d) 四语全量上屏截图 —— 已完成 14 镜头 × 4 语 = 56 张真窗口 PNG**（解锁会话，干净树
+  `HEAD 77aad20`，`uncommitted` 见 REPORT §8.4）：`ONSCREEN_SHOTS=full ONSCREEN_LANG=<lang>
+  CARGO_JOBS=2 scripts/onscreen-capture.sh docs/evidence/p2/i18n/onscreen-full/<lang>` 四语各
+  退出码 0，`ONSCREEN-CAPTURE OK: 14 shots`；12/14 每语 `stable=yes`（播放 2 张单抓），YAVG
+  39.9–198.4；目检日文 Magic 计划行（`1. [マーカー] マーカー「Intro」を 5s に追加`）、日文
+  Search 状态行（`whisper-cli が利用可能…`、`cmd-tagger(…) が利用可能…`）、繁体琥珀主题无豆腐块。
+  **仍缺**：`onscreen-capture.sh` 的 full 镜头集不含 Settings / MCP / 未保存确认面板的真窗口
+  镜头（这三处四语只有离屏图 `shots/<lang>/`）——issue 29 的「补齐剩余面板四语真窗口图」只剩这
+  三块；其余子项（(a)(b)(c) 与 14 镜头）见上。
