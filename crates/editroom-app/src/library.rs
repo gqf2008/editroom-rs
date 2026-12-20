@@ -158,13 +158,34 @@ fn library_header(cx: &mut Context<Workspace>) -> gpui::Div {
         .gap(px(6.0))
         .child(section_label())
         .child(div().flex_1())
-        .child(widgets::icon_button(Icon::Text, 24.0, true))
-        .child(widgets::icon_button(Icon::Solid, 24.0, true))
+        .child(
+            widgets::icon_button(Icon::Text, 24.0, true)
+                .id("library-text")
+                .on_click(action_listener(
+                    cx,
+                    UiAction::Command(library_add_command(false)),
+                )),
+        )
+        .child(
+            widgets::icon_button(Icon::Solid, 24.0, true)
+                .id("library-solid")
+                .on_click(action_listener(
+                    cx,
+                    UiAction::Command(library_add_command(true)),
+                )),
+        )
         .child(
             widgets::icon_button(Icon::Import, 24.0, true)
                 .id("library-import")
                 .on_click(action_listener(cx, UiAction::Command("importMedia"))),
         )
+}
+
+/// The command a header add key runs: the Text key adds a title at the
+/// playhead, the Solid key a solid (`LibraryView.swift:95–96`,
+/// `AddButton` → `model.addAtPlayhead(.text/.solid)`).
+pub(crate) fn library_add_command(solid: bool) -> &'static str {
+    if solid { "addSolid" } else { "addText" }
 }
 
 fn section_label() -> impl IntoElement {
@@ -175,4 +196,21 @@ fn section_label() -> impl IntoElement {
         .child(SharedString::from(theme::label_tracked(i18n::t(
             Key::LibraryMedia,
         ))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_add_keys_target_the_shared_add_commands() {
+        assert_eq!(library_add_command(false), "addText");
+        assert_eq!(library_add_command(true), "addSolid");
+        for id in [library_add_command(false), library_add_command(true)] {
+            assert!(
+                editroom_editor::commands::find(editroom_editor::CommandId(id)).is_some(),
+                "{id} is in the command table"
+            );
+        }
+    }
 }

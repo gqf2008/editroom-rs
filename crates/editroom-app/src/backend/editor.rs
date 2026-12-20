@@ -48,7 +48,8 @@ use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for};
 use crate::cli;
 use crate::view_model::{
     self, ClipId, ClipKind, ClipView, ExportPhase, ExportView, InspectorState, LibraryItemId,
-    LibraryItemView, MarkerView, TimelineView, TrackKind, TrackView, TransportState, WorkspaceView,
+    LibraryItemView, MarkerView, TimelineView, TrackId as ViewTrackId, TrackKind, TrackView,
+    TransportState, WorkspaceView,
 };
 
 /// Frames requested per clip filmstrip (the demo's count) and the height the
@@ -65,6 +66,8 @@ struct IdTable {
     next: u64,
     clip_by_view: HashMap<ClipId, EditorClipId>,
     view_by_clip: HashMap<EditorClipId, ClipId>,
+    track_by_view: HashMap<ViewTrackId, TrackId>,
+    view_by_track: HashMap<TrackId, ViewTrackId>,
     asset_by_view: HashMap<LibraryItemId, AssetId>,
     view_by_asset: HashMap<AssetId, LibraryItemId>,
     marker_by_view: HashMap<u64, EditorMarkerId>,
@@ -84,6 +87,16 @@ impl IdTable {
         let view = self.mint();
         self.view_by_clip.insert(id, view);
         self.clip_by_view.insert(view, id);
+        view
+    }
+
+    fn track_view_id(&mut self, id: TrackId) -> ViewTrackId {
+        if let Some(view) = self.view_by_track.get(&id) {
+            return *view;
+        }
+        let view = self.mint();
+        self.view_by_track.insert(id, view);
+        self.track_by_view.insert(view, id);
         view
     }
 
@@ -111,6 +124,8 @@ impl IdTable {
         self.next = 0;
         self.clip_by_view.clear();
         self.view_by_clip.clear();
+        self.track_by_view.clear();
+        self.view_by_track.clear();
         self.asset_by_view.clear();
         self.view_by_asset.clear();
         self.marker_by_view.clear();
@@ -124,9 +139,12 @@ impl IdTable {
         clips: &HashSet<EditorClipId>,
         assets: &HashSet<AssetId>,
         markers: &HashSet<EditorMarkerId>,
+        tracks: &HashSet<TrackId>,
     ) {
         self.view_by_clip.retain(|id, _| clips.contains(id));
         self.clip_by_view.retain(|_, id| clips.contains(id));
+        self.view_by_track.retain(|id, _| tracks.contains(id));
+        self.track_by_view.retain(|_, id| tracks.contains(id));
         self.view_by_asset.retain(|id, _| assets.contains(id));
         self.asset_by_view.retain(|_, id| assets.contains(id));
         self.view_by_marker.retain(|id, _| markers.contains(id));
@@ -951,8 +969,10 @@ impl EditorBackend {
                 editor.project().assets.iter().map(|a| a.id).collect();
             let live_markers: HashSet<EditorMarkerId> =
                 timeline.markers.iter().map(|m| m.id).collect();
+            let live_tracks: HashSet<TrackId> = timeline.tracks.iter().map(|t| t.id).collect();
             self.cache.prune(&live_clips, &live_assets);
-            self.ids.prune(&live_clips, &live_assets, &live_markers);
+            self.ids
+                .prune(&live_clips, &live_assets, &live_markers, &live_tracks);
             self.offline_revision = Some(revision);
         }
 
@@ -1067,8 +1087,7 @@ impl EditorBackend {
         let tracks: Vec<TrackView> = timeline
             .tracks
             .iter()
-            .enumerate()
-            .map(|(i, track)| {
+            .map(|track| {
                 let kind = match track.kind {
                     ProjectTrackKind::Video => TrackKind::Video,
                     ProjectTrackKind::Audio => TrackKind::Audio,
@@ -1083,7 +1102,7 @@ impl EditorBackend {
                     track.name.clone()
                 };
                 TrackView {
-                    id: i as u64,
+                    id: self.ids.track_view_id(track.id),
                     kind,
                     label,
                     hidden: track.hidden,
@@ -1538,6 +1557,75 @@ impl Backend for EditorBackend {
             eprintln!("editroom-app: add marker failed: {error}");
             self.status = Some(format!("Marker: {error}"));
         }
+    }
+
+    fn set_track_switch(
+        &mut self,
+        track: ViewTrackId,
+        switch: editroom_editor::TrackSwitch,
+        on: bool,
+    ) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        let track_id = self
+            .ids
+            .track_by_view
+            .get(&track)
+            .copied()
+            .ok_or_else(|| format!("unknown track {track}"))?;
+        editor
+            .set_track_switch(track_id, switch, on)
+            .map_err(|error| error.to_string())
+    }
+
+    fn set_track_gain(&mut self, track: ViewTrackId, db: f64) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        let track_id = self
+            .ids
+            .track_by_view
+            .get(&track)
+            .copied()
+            .ok_or_else(|| format!("unknown track {track}"))?;
+        if let Some(found) = editor.project().track(track_id)
+            && found.kind != ProjectTrackKind::Audio
+        {
+            return Err(format!(
+                "unsupported: track gain applies to audio tracks only; track {track_id} is a {} track",
+                found.kind
+            ));
+        }
+        editor
+            .set_track_gain(track_id, db)
+            .map_err(|error| error.to_string())
+    }
+
+    fn set_fade(&mut self, clip: EditorClipId, fade_in: f64, fade_out: f64) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .set_fade(clip, fade_in, fade_out, None, None)
+            .map_err(|error| error.to_string())
+    }
+
+    fn set_clip_gain(&mut self, clip: EditorClipId, db: f64) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .set_clip_gain(clip, db)
+            .map_err(|error| error.to_string())
+    }
+
+    fn clip_view_id(&self, clip: EditorClipId) -> Option<u64> {
+        self.ids.view_by_clip.get(&clip).copied()
     }
 
     fn is_editable(&self) -> bool {
@@ -2966,6 +3054,224 @@ mod tests {
         assert_eq!(f.backend.skim_time, None);
         assert!((f.backend.playhead - 1.0).abs() < 1e-9);
         Backend::pause(&mut f.backend);
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn track_and_clip_wiring_methods_edit_one_step_and_keep_fade_curves() {
+        use editroom_project::FadeCurve;
+        let mut f = fixture("wire6-backend-wiring");
+
+        // Track view ids map to editor tracks (a snapshot mints them).
+        let view = f.backend.snapshot();
+        let video_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == TrackKind::Video)
+            .expect("video track view")
+            .id;
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == TrackKind::Audio)
+            .expect("audio track view")
+            .id;
+        assert_ne!(video_view, audio_view);
+
+        // Track switches: one undo step, and the editor's kind rules apply
+        // through the view id.
+        Backend::set_track_switch(
+            &mut f.backend,
+            audio_view,
+            editroom_editor::TrackSwitch::Muted,
+            true,
+        )
+        .expect("mute through the view id");
+        assert_eq!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .audio_tracks
+                .iter()
+                .filter(|track| track.muted)
+                .count(),
+            1
+        );
+        assert!(
+            Backend::set_track_switch(
+                &mut f.backend,
+                audio_view,
+                editroom_editor::TrackSwitch::Hidden,
+                true,
+            )
+            .is_err(),
+            "Hidden is a video-track switch"
+        );
+        assert!(f.backend.editor.as_mut().unwrap().undo());
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .audio_tracks
+                .iter()
+                .all(|track| !track.muted)
+        );
+        Backend::set_track_switch(
+            &mut f.backend,
+            video_view,
+            editroom_editor::TrackSwitch::Locked,
+            true,
+        )
+        .expect("lock a video track");
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .video_tracks
+                .iter()
+                .any(|track| track.locked)
+        );
+        assert!(f.backend.editor.as_mut().unwrap().undo());
+
+        // Track gain: one undo step.
+        Backend::set_track_gain(&mut f.backend, audio_view, -4.5).expect("track gain");
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .audio_tracks
+                .iter()
+                .any(|track| (track.gain_db + 4.5).abs() < 1e-9)
+        );
+        assert!(f.backend.editor.as_mut().unwrap().undo());
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .audio_tracks
+                .iter()
+                .all(|track| track.gain_db.abs() < 1e-9)
+        );
+        // Track gain applies to audio tracks only, like the switch rules.
+        assert!(
+            Backend::set_track_gain(&mut f.backend, video_view, -1.0).is_err(),
+            "a video track has no gain"
+        );
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .video_tracks
+                .iter()
+                .all(|track| track.gain_db.abs() < 1e-9)
+        );
+
+        // Clip gain: one undo step.
+        Backend::set_clip_gain(&mut f.backend, f.audio_clip, -3.5).expect("clip gain");
+        assert!(
+            (f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .clip(f.audio_clip)
+                .unwrap()
+                .gain_db
+                + 3.5)
+                .abs()
+                < 1e-9
+        );
+        assert!(f.backend.editor.as_mut().unwrap().undo());
+        assert_eq!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .clip(f.audio_clip)
+                .unwrap()
+                .gain_db,
+            0.0
+        );
+
+        // Clip fades: the backend's set_fade edits the lengths and keeps the
+        // existing curves, one undo step.
+        f.backend
+            .editor
+            .as_mut()
+            .unwrap()
+            .set_fade(
+                f.a,
+                0.5,
+                0.5,
+                Some(FadeCurve::EaseIn),
+                Some(FadeCurve::Smooth),
+            )
+            .expect("seed curves");
+        Backend::set_fade(&mut f.backend, f.a, 0.75, 0.25).expect("fade");
+        {
+            let project = f.backend.editor.as_ref().unwrap().project();
+            let clip = project.clip(f.a).unwrap();
+            assert!((clip.fade_in - 0.75).abs() < 1e-9);
+            assert!((clip.fade_out - 0.25).abs() < 1e-9);
+            assert_eq!(clip.in_curve(), FadeCurve::EaseIn);
+            assert_eq!(clip.out_curve(), FadeCurve::Smooth);
+        }
+        assert!(f.backend.editor.as_mut().unwrap().undo());
+        {
+            let project = f.backend.editor.as_ref().unwrap().project();
+            let clip = project.clip(f.a).unwrap();
+            assert!((clip.fade_in - 0.5).abs() < 1e-9);
+            assert!((clip.fade_out - 0.5).abs() < 1e-9);
+        }
+        assert!(f.backend.editor.as_mut().unwrap().undo());
+        {
+            let project = f.backend.editor.as_ref().unwrap().project();
+            let clip = project.clip(f.a).unwrap();
+            assert_eq!(clip.fade_in, 0.0);
+            assert_eq!(clip.fade_out, 0.0);
+        }
+
+        // Clip view ids resolve for the drag previews.
+        let snapshot = f.backend.timeline().expect("timeline");
+        let audio_row = snapshot
+            .clips
+            .iter()
+            .find(|row| row.id == f.audio_clip)
+            .expect("audio row");
+        assert!(f.backend.clip_view_id(audio_row.id).is_some());
+
+        // With no open project the missing-project error wins over an
+        // unknown track view id.
+        f.backend.editor = None;
+        assert_eq!(
+            Backend::set_track_gain(&mut f.backend, 12345, 0.0).unwrap_err(),
+            "no project is open"
+        );
+        assert_eq!(
+            Backend::set_track_switch(
+                &mut f.backend,
+                12345,
+                editroom_editor::TrackSwitch::Muted,
+                true,
+            )
+            .unwrap_err(),
+            "no project is open"
+        );
         f.backend.shutdown();
     }
 }
