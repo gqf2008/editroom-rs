@@ -24,8 +24,8 @@ use std::time::Instant;
 use editroom_project::{
     AssetId, BlendMode, ClipBlend, ClipId, ClipKind, ClipTransform, ColorGrade, CopiedProperties,
     EditError, Equalizer, ExportSettings, ExportShape, FadeCurve, GradeCopy, History, Marker,
-    MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan, TextStyle, TrackId, TrackKind,
-    Transition,
+    MarkerTint, MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan, TextStyle, TrackId,
+    TrackKind, Transition,
 };
 
 use editroom_project::effects::{AxisMove, ZoomMode, ZoomMove};
@@ -49,6 +49,9 @@ const LABEL_DELETE: &str = "Delete";
 const LABEL_RIPPLE_DELETE: &str = "Ripple Delete";
 const LABEL_ADD_MARKER: &str = "Add Marker";
 const LABEL_DELETE_MARKER: &str = "Delete Marker";
+const LABEL_RENAME_MARKER: &str = "Rename Marker";
+const LABEL_SET_MARKER_TINT: &str = "Set Marker Tint";
+const LABEL_MOVE_MARKER: &str = "Move Marker";
 const LABEL_SET_IN: &str = "Set In";
 const LABEL_CLEAR_IN: &str = "Clear In";
 const LABEL_SET_OUT: &str = "Set Out";
@@ -204,6 +207,24 @@ pub struct Editor {
     /// Cached composed-preview session (compositor + media provider), rebuilt
     /// whenever `revision` moves.
     pub(crate) preview: Option<crate::preview::PreviewCache>,
+    /// The open live edit (marker drag / name typing): the snapshot taken
+    /// before it, its label and its key. Consecutive live edits with the same
+    /// key update the document without recording a step; the step is only
+    /// pushed when the session ends — at [`Editor::end_live_edit`], before
+    /// any other edit, or at `undo`/`redo` — and only when the document
+    /// differs from the snapshot (original `EditorModel.live`/`commitLive`).
+    live: Option<LiveEdit>,
+}
+
+/// One open live edit (original `liveSnapshot` plus this crate's undo label
+/// and coalescing key).
+struct LiveEdit {
+    snapshot: Project,
+    label: &'static str,
+    key: String,
+    /// The dirty flag before the session began: a live session that returns
+    /// to its snapshot puts the flag back instead of leaving a false `•`.
+    dirty_before: bool,
 }
 
 impl Editor {
@@ -228,6 +249,7 @@ impl Editor {
             copied_properties: None,
             export_settings: ExportSettings::default(),
             preview: None,
+            live: None,
         }
     }
 
@@ -324,6 +346,7 @@ impl Editor {
         assets: Vec<MediaAsset>,
         failed: Vec<(PathBuf, EditorError)>,
     ) -> ImportOutcome {
+        self.commit_live();
         let before = self.project.clone();
         let mut outcome = ImportOutcome {
             added: Vec::new(),
@@ -537,6 +560,7 @@ impl Editor {
     /// Undoes the last step; `false` when there is none. The document is
     /// dirty afterwards, as in the original (`didChange`).
     pub fn undo(&mut self) -> bool {
+        self.commit_live();
         if self.history.undo(&mut self.project).is_none() {
             return false;
         }
@@ -546,11 +570,29 @@ impl Editor {
 
     /// Redoes the step last undone; `false` when there is none.
     pub fn redo(&mut self) -> bool {
+        self.commit_live();
         if self.history.redo(&mut self.project).is_none() {
             return false;
         }
         self.document_replaced();
         true
+    }
+
+    /// Whether Undo can change the document: a recorded step, or an open live
+    /// edit that differs from its snapshot (original `EditorModel.canUndo`
+    /// counts the pending `liveSnapshot`).
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+            || self
+                .live
+                .as_ref()
+                .is_some_and(|live| live.snapshot != self.project)
+    }
+
+    /// Whether Redo can change the document (the redo stack; an open live
+    /// edit leaves it untouched until it commits).
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
     }
 
     /// Adds a marker at the nearest frame, unless one already sits within
@@ -578,6 +620,62 @@ impl Editor {
             project.delete_marker(id);
             Ok(())
         });
+    }
+
+    /// Renames a marker (original `renameMarker`, which runs through `live`):
+    /// consecutive calls for the same marker share one undo step for the
+    /// whole editing session, until [`Editor::end_live_edit`] (the panel
+    /// closes or the field blurs) or another edit; a session that returns
+    /// the name to where it started records no step and keeps the document
+    /// clean. An unknown id changes nothing and records no step.
+    pub fn rename_marker(&mut self, id: MarkerId, name: impl Into<String>) {
+        let name = name.into();
+        let key = format!("marker-name:{id}");
+        let _ = self.edit_live(LABEL_RENAME_MARKER, &key, |project| {
+            if let Some(marker) = marker_mut(project, id) {
+                marker.name = name;
+            }
+            Ok(())
+        });
+    }
+
+    /// Sets a marker's tint (original `updateMarker`) as one undo step. An
+    /// unknown id changes nothing and records no step.
+    pub fn set_marker_tint(&mut self, id: MarkerId, tint: MarkerTint) {
+        let _ = self.edit(LABEL_SET_MARKER_TINT, |project| {
+            if let Some(marker) = marker_mut(project, id) {
+                marker.tint = tint;
+            }
+            Ok(())
+        });
+    }
+
+    /// Moves a marker to the nearest frame (original `updateMarkerLive`): a
+    /// drag's sequence of calls shares one undo step until
+    /// [`Editor::end_live_edit`] (the drag is released) or another edit; a
+    /// drag that ends back on its starting frame records no step and keeps
+    /// the document clean. An unknown id changes nothing; a non-finite or
+    /// grid-overflowing time is refused like [`Editor::add_marker`].
+    pub fn move_marker(&mut self, id: MarkerId, t: f64) -> Result<(), EditorError> {
+        let t = self.finite_time(t, "marker time")?;
+        let snapped = self.snap_time(t);
+        let key = format!("marker-move:{id}");
+        let _ = self.edit_live(LABEL_MOVE_MARKER, &key, |project| {
+            if let Some(marker) = marker_mut(project, id) {
+                marker.time = snapped;
+            }
+            Ok(())
+        });
+        Ok(())
+    }
+
+    /// Ends the open live edit (marker drag released, name field closed or
+    /// blurred): records its undo step when the document differs from the
+    /// snapshot taken before it (original `commitLive`); a session that
+    /// ended where it started records nothing. A no-op when no live edit is
+    /// open.
+    pub fn end_live_edit(&mut self) {
+        self.commit_live();
     }
 
     /// Sets the in point to the nearest frame — an out point at or before
@@ -2245,6 +2343,7 @@ impl Editor {
         label: &str,
         action: impl FnOnce(&mut Project) -> Result<T, EditorError>,
     ) -> Result<T, EditorError> {
+        self.commit_live();
         let before = self.project.clone();
         match action(&mut self.project) {
             Ok(value) => {
@@ -2278,6 +2377,62 @@ impl Editor {
         true
     }
 
+    /// Pushes the open live edit's snapshot as one undo step when the
+    /// document differs from it (original `EditorModel.commitLive`). A live
+    /// session that returned to its starting value records nothing; the
+    /// dirty flag was already put back by [`Editor::edit_live`].
+    fn commit_live(&mut self) {
+        let Some(live) = self.live.take() else {
+            return;
+        };
+        if live.snapshot != self.project {
+            self.history.push(&live.snapshot, live.label);
+        }
+    }
+
+    /// Runs one live edit (original `EditorModel.live`): changes sharing
+    /// `key` coalesce into one deferred undo step; the snapshot is taken
+    /// before the session's first change and only pushed at commit when the
+    /// document differs from it. Returning to the snapshot inside the
+    /// session clears the dirty flag again instead of leaving an empty step.
+    fn edit_live<T>(
+        &mut self,
+        label: &'static str,
+        key: &str,
+        action: impl FnOnce(&mut Project) -> Result<T, EditorError>,
+    ) -> Result<T, EditorError> {
+        // A live session for another target is committed first: one pending
+        // snapshot at a time, as in the original.
+        if self.live.as_ref().is_some_and(|live| live.key != key) {
+            self.commit_live();
+        }
+        let before = self.project.clone();
+        match action(&mut self.project) {
+            Ok(value) => {
+                if self.project != before {
+                    if self.live.is_none() {
+                        let dirty_before = self.dirty;
+                        self.live = Some(LiveEdit {
+                            snapshot: before,
+                            label,
+                            key: key.to_owned(),
+                            dirty_before,
+                        });
+                    }
+                    if let Some(live) = &self.live {
+                        self.dirty = live.dirty_before || self.project != live.snapshot;
+                    }
+                    self.revision += 1;
+                }
+                Ok(value)
+            }
+            Err(error) => {
+                self.project = before;
+                Err(error)
+            }
+        }
+    }
+
     /// An undo or redo put another document in place: same bookkeeping.
     fn document_replaced(&mut self) {
         self.dirty = true;
@@ -2307,6 +2462,12 @@ impl Editor {
         }
         Ok(value)
     }
+}
+
+/// The marker with this id, for the in-place updates (`rename_marker`,
+/// `set_marker_tint`, `move_marker`).
+fn marker_mut(project: &mut Project, id: MarkerId) -> Option<&mut Marker> {
+    project.markers.as_mut()?.iter_mut().find(|m| m.id == id)
 }
 
 /// Validates a colour grade's numbers: every field must be finite (NaN or
@@ -3451,5 +3612,172 @@ mod style_tests {
             .expect("lock");
         assert!(!editor.can_cut_to_beats(&[audio]));
         assert_eq!(editor.cut_to_beats(&[audio], &[1.0]).unwrap(), 0);
+    }
+    #[test]
+    fn live_marker_edits_commit_only_real_changes_and_revert_dirty() {
+        let mut project = Project::new(1920, 1080, 30.0);
+        let marker = project.add_marker(2.0, "Cue").expect("marker");
+        let mut editor = Editor::with_project(project);
+        assert!(!editor.is_dirty());
+        let steps = editor.history().labels().count();
+        let name = |editor: &Editor| editor.project().markers()[0].name.clone();
+        let time = |editor: &Editor| editor.project().markers()[0].time;
+
+        // Rename away and back inside one session: no step, not dirty.
+        editor.rename_marker(marker.id, "Temp");
+        assert!(editor.is_dirty(), "a live change shows as unsaved");
+        assert!(editor.can_undo(), "the pending live change is undoable");
+        editor.rename_marker(marker.id, "Cue");
+        assert!(!editor.is_dirty(), "back at the starting name: clean again");
+        assert!(!editor.can_undo(), "nothing to undo");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), steps);
+        assert!(!editor.is_dirty());
+        assert_eq!(name(&editor), "Cue");
+
+        // Drag out past the threshold and back to the starting frame.
+        editor.move_marker(marker.id, 4.0).expect("move");
+        assert!(editor.is_dirty());
+        assert!(editor.can_undo());
+        editor.move_marker(marker.id, 2.0).expect("back");
+        assert!(!editor.is_dirty(), "back at the starting frame: clean");
+        assert!(!editor.can_undo(), "nothing to undo after a clean drag");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), steps);
+        assert_eq!(time(&editor), 2.0);
+
+        // A real live change commits one step; undo then goes back one step.
+        editor.move_marker(marker.id, 3.0).expect("move");
+        editor.move_marker(marker.id, 3.5).expect("move");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), steps + 1);
+        assert_eq!(editor.history().labels().last(), Some("Move Marker"));
+        assert!(editor.is_dirty());
+        assert!(editor.undo());
+        assert_eq!(time(&editor), 2.0);
+        assert!(editor.redo());
+        assert_eq!(time(&editor), 3.5);
+        editor.end_live_edit();
+
+        // A live session returned to its start leaves the previous real edit
+        // as the first undo target (no empty step).
+        editor.rename_marker(marker.id, "One");
+        editor.end_live_edit();
+        let after_one = editor.history().labels().count();
+        editor.rename_marker(marker.id, "Two");
+        editor.rename_marker(marker.id, "One");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), after_one);
+        assert!(editor.undo());
+        assert_eq!(name(&editor), "Cue", "undo undoes the real rename");
+        assert!(editor.redo());
+        assert_eq!(name(&editor), "One");
+
+        // A previous unsaved edit keeps the document dirty even when a later
+        // live session returns to its start.
+        assert!(editor.is_dirty());
+        editor.move_marker(marker.id, 5.0).expect("move");
+        editor.move_marker(marker.id, 3.5).expect("back");
+        assert!(editor.is_dirty(), "the earlier rename is still unsaved");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), after_one);
+
+        // A non-live edit commits a pending live session first.
+        editor.rename_marker(marker.id, "Final");
+        editor.set_marker_tint(marker.id, MarkerTint::Green);
+        assert_eq!(editor.history().labels().count(), after_one + 2);
+        assert_eq!(editor.history().labels().last(), Some("Set Marker Tint"));
+        assert!(editor.undo());
+        assert_eq!(editor.project().markers()[0].tint, MarkerTint::Yellow);
+        assert_eq!(name(&editor), "Final");
+        assert!(editor.undo());
+        assert_eq!(name(&editor), "One");
+
+        // A drag out and back over a real move leaves the real move as the
+        // next undo target (no empty step in between).
+        editor.move_marker(marker.id, 4.0).expect("move");
+        editor.end_live_edit();
+        let after_real_move = editor.history().labels().count();
+        editor.move_marker(marker.id, 5.0).expect("out");
+        editor.move_marker(marker.id, 4.0).expect("back");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), after_real_move);
+        assert!(editor.undo());
+        assert_eq!(time(&editor), 3.5, "undo undoes the real move");
+    }
+    #[test]
+    fn saving_settles_the_open_live_session_before_clearing_dirty() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-editor-live-save-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("live.room");
+
+        // Live rename Intro → save commits the live step; later returning to
+        // the pre-live value Cue differs from the saved Intro, so it is dirty.
+        let mut project = Project::new(1920, 1080, 30.0);
+        let marker = project.add_marker(2.0, "Cue").expect("marker");
+        let mut editor = Editor::with_project(project);
+        editor.rename_marker(marker.id, "Intro");
+        assert!(editor.is_dirty());
+        editor.save(&path).expect("save");
+        assert!(!editor.is_dirty());
+        assert_eq!(
+            editor.history().labels().last(),
+            Some("Rename Marker"),
+            "saving settles the open live session"
+        );
+        assert_eq!(editor.project().markers()[0].name, "Intro");
+        let saved = Project::load(&path).expect("load");
+        assert_eq!(saved.markers()[0].name, "Intro");
+        editor.rename_marker(marker.id, "Cue");
+        assert!(editor.is_dirty(), "Cue differs from the saved Intro");
+        editor.end_live_edit();
+        assert!(editor.undo());
+        assert_eq!(editor.project().markers()[0].name, "Intro");
+
+        // After a save that settled the live session, Introx → Intro is back
+        // at the saved value: not dirty and no step.
+        let mut project2 = Project::new(1920, 1080, 30.0);
+        let marker2 = project2.add_marker(2.0, "Cue").expect("marker");
+        let mut editor2 = Editor::with_project(project2);
+        editor2.rename_marker(marker2.id, "Intro");
+        editor2.save(&path).expect("save");
+        let steps = editor2.history().labels().count();
+        editor2.rename_marker(marker2.id, "Introx");
+        assert!(editor2.is_dirty(), "Introx differs from the saved Intro");
+        editor2.rename_marker(marker2.id, "Intro");
+        assert!(!editor2.is_dirty(), "back at the saved value: clean");
+        editor2.end_live_edit();
+        assert_eq!(editor2.history().labels().count(), steps, "no step");
+
+        // An edit while the write is in flight (revision moved) is not
+        // settled or cleared: the live session and dirty flag stay.
+        let mut project3 = Project::new(1920, 1080, 30.0);
+        let marker3 = project3.add_marker(2.0, "Cue").expect("marker");
+        let mut editor3 = Editor::with_project(project3);
+        editor3.rename_marker(marker3.id, "Intro");
+        let prepared = editor3.prepare_save(&path).expect("prepare");
+        let prepared = prepared.write().expect("write");
+        editor3.rename_marker(marker3.id, "Later");
+        let steps = editor3.history().labels().count();
+        editor3.finish_save(prepared);
+        assert!(
+            editor3.is_dirty(),
+            "a concurrent edit keeps the document dirty"
+        );
+        assert_eq!(editor3.project().markers()[0].name, "Later");
+        assert_eq!(editor3.history().labels().count(), steps, "not settled");
+        editor3.end_live_edit();
+        assert_eq!(editor3.history().labels().count(), steps + 1);
+        assert!(editor3.undo());
+        assert_eq!(editor3.project().markers()[0].name, "Cue");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

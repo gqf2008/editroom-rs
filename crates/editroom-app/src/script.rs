@@ -14,6 +14,7 @@
 //! click-clip <index>              click a clip's centre (hit test + select)
 //! drag-edge <index> head|tail <to>   edge trim drag through TrimDrag
 //! drag-clip <index> <delta>       move drag + ghost + commit
+//! drag-marker <index> <to>        ruler drag of a marker to timeline <to> seconds
 //! select <index>                  select a clip by document index
 //! grade <field> <value>           inspector grade slider action
 //! wheel <shadows|midtones|highlights> <x> <y>  colour-wheel knob (unit disc)
@@ -76,6 +77,7 @@ pub enum ScriptStep {
     ClickClip(usize),
     DragEdge { index: usize, head: bool, to: f64 },
     DragClip { index: usize, delta: f64 },
+    DragMarker { index: usize, to: f64 },
     Select(usize),
     Grade { field: String, value: f64 },
     Wheel { kind: String, x: f64, y: f64 },
@@ -253,6 +255,13 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 ScriptStep::DragClip {
                     index: parse_num(&tokens[1], "index", line_no)?,
                     delta: parse_num(&tokens[2], "delta", line_no)?,
+                }
+            }
+            "drag-marker" => {
+                need(3)?;
+                ScriptStep::DragMarker {
+                    index: parse_num(&tokens[1], "index", line_no)?,
+                    to: parse_num(&tokens[2], "to", line_no)?,
                 }
             }
             "select" => {
@@ -922,6 +931,7 @@ pub mod runner {
             ScriptStep::ClickClip(_) => "click-clip",
             ScriptStep::DragEdge { .. } => "drag-edge",
             ScriptStep::DragClip { .. } => "drag-clip",
+            ScriptStep::DragMarker { .. } => "drag-marker",
             ScriptStep::Select(_) => "select",
             ScriptStep::Grade { .. } => "grade",
             ScriptStep::Wheel { .. } => "wheel",
@@ -998,6 +1008,7 @@ pub mod runner {
                 ScriptStep::ClickClip(index) => ws.script_click_clip(*index),
                 ScriptStep::DragEdge { index, head, to } => ws.script_drag_edge(*index, *head, *to),
                 ScriptStep::DragClip { index, delta } => ws.script_drag_clip(*index, *delta),
+                ScriptStep::DragMarker { index, to } => ws.script_drag_marker(*index, *to),
                 ScriptStep::Select(index) => ws.script_select(*index),
                 ScriptStep::Grade { field, value } => ws.script_grade(field, *value),
                 ScriptStep::Wheel { kind, x, y } => ws.script_wheel(kind, *x, *y),
@@ -1104,9 +1115,10 @@ compare-shot main 0.5
 assert clips.0.start=0
 assert grade.exposure=0.75
 assert-exists /tmp/out.mp4
+drag-marker 0 2.5
 "#;
         let steps = parse_script(script).expect("parses");
-        assert_eq!(steps.len(), 23);
+        assert_eq!(steps.len(), 24);
         assert_eq!(steps[0], ScriptStep::Key("cmd-k".into()));
         assert_eq!(steps[1], ScriptStep::Command("addDissolve".into()));
         assert_eq!(
@@ -1146,6 +1158,7 @@ assert-exists /tmp/out.mp4
                 expected: "0".into()
             }
         );
+        assert_eq!(steps[23], ScriptStep::DragMarker { index: 0, to: 2.5 });
         // Shot names cannot escape the capture directory.
         for bad in ["shot ../evil", "shot a/b", "shot /etc/passwd", "shot .."] {
             assert!(

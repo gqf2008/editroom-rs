@@ -275,6 +275,8 @@ pub enum TextFocus {
     TextString,
     TextFont,
     TextColor,
+    /// The marker panel's name field.
+    MarkerName,
 }
 
 /// One Settings-panel text edit in progress (the key and what has been typed
@@ -365,6 +367,14 @@ pub struct UiState {
     pub selected_library: Option<u64>,
     /// A marker clicked on the ruler/lanes; ⌫ deletes it.
     pub selected_marker: Option<editroom_editor::MarkerId>,
+    /// The marker whose edit panel is open (original `editingMarker`).
+    pub editing_marker: Option<editroom_editor::MarkerId>,
+    /// The marker panel's name field (seeded when the panel opens; typing
+    /// calls `rename_marker` live).
+    pub marker_name: String,
+    /// The marker panel's laid-out bounds (window coordinates), recorded by
+    /// the last paint so a click elsewhere closes the panel.
+    pub marker_panel_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
     /// The open side panel (Search / Magic / Settings / MCP).
     pub panel: Panel,
     /// The export sheet's options.
@@ -457,6 +467,9 @@ impl UiState {
             ruler_bounds: Arc::new(Mutex::new(None)),
             selected_library: None,
             selected_marker: None,
+            editing_marker: None,
+            marker_name: String::new(),
+            marker_panel_bounds: Arc::new(Mutex::new(None)),
             panel: Panel::None,
             export_opts: ExportUiOptions::default(),
             lut_path: String::new(),

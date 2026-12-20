@@ -85,6 +85,7 @@ ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 
 | `click-clip <index>` | 点击 clip 中心（命中测试 + 选中），index 为快照顺序 |
 | `drag-edge <index> head\|tail <to>` | 拖 clip 头/尾边缘到时间线 `<to>` 秒（走 TrimDrag；sticky 命令开启时携带相邻 clip） |
 | `drag-clip <index> <delta>` | 拖移 clip（ghost/吸附/一次提交） |
+| `drag-marker <index> <to>` | 在标尺上把第 `<index>` 个 marker（文档顺序）拖到时间线 `<to>` 秒（真实命中/3px 阈值/吸附/一次 undo）；位移不足 3px 或命中的是别的 marker/播放头时脚本报错 |
 | `select <index>` | 按文档索引选中 clip |
 | `grade <field> <value>` | 检查器调色滑杆动作（exposure/contrast/saturation/temperature/tint/…） |
 | `look <name\|none>` | 检查器内置 Look 选择 |
@@ -121,7 +122,7 @@ assert-exists 30 s、shot/compare-shot 20 s）。
   `selection_count`, `clip_count`, `marker_count`, `status`
 - `clips.<i>.{id,name,kind,start,duration,speed_percent,offline,graded,selected,transition,freeze,reversed,text,gain_db,fade_in,fade_out,ramp,linked}`
 - `tracks.<i>.{label,kind,muted,solo,hidden,locked,gain_db}`
-- `markers.<i>.{time,name}`
+- `markers.<i>.{time,name,tint}`（`tint` 为 `Marker.Tint` 序号 0..5）
 - `grade.{exposure,contrast,saturation,temperature,tint,look,look_intensity,off,graded,shadows}`
 - `transition.{kind,duration,direction,softness}` / `text.{string,font_name,bold,size,x,y,outline_on,shadow_on}`
 - `eq.{on,preset,bass,mid,treble,cut_rumble}` / `gain_db` / `speed`
@@ -132,6 +133,7 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `ui.export.{open,container,shape,quality,reframe,output,crops}`（裁剪中心 `reframe.[0..1]`、导出尺寸、是否裁剪）
 - `ui.theme.{choice,resolved,system,background,panel,text}`（`setting-set`/`setting-external app.theme …` 后下一帧生效）
 - `ui.skim_time`（`null` 或秒）
+- `ui.{marker_panel,marker_name}`（标记编辑面板是否打开及名称输入框内容）
 - `magic.{planned,can_apply,steps,summary,applied,error}`
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
 - `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）

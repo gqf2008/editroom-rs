@@ -119,6 +119,12 @@ impl Editor {
     /// concurrent edit is not silently forgotten.
     pub fn finish_save(&mut self, prepared: SavePrepared) {
         if self.revision == prepared.revision {
+            // The file holds the current (live) value: settle the open live
+            // session first, as the original `write(to:)` calls
+            // `commitLive()` before clearing `isDirty`. A later live change
+            // that returns to the pre-live value is then compared against
+            // the value actually saved, not a stale snapshot.
+            self.end_live_edit();
             self.project = prepared.project;
             self.dirty = false;
         }

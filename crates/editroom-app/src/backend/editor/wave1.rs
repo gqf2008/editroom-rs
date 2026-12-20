@@ -1844,7 +1844,7 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
         .timeline
         .markers
         .iter()
-        .map(|m| serde_json::json!({"time": m.time, "name": m.name}))
+        .map(|m| serde_json::json!({"time": m.time, "name": m.name, "tint": m.tint}))
         .collect();
     let detail = view.inspector.detail.as_ref();
     let grade = detail.map(|d| {
@@ -1937,8 +1937,8 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
                 "width": editor.project().width,
                 "height": editor.project().height,
                 "fps": editor.project().fps,
-                "can_undo": editor.history().can_undo(),
-                "can_redo": editor.history().can_redo(),
+                "can_undo": editor.can_undo(),
+                "can_redo": editor.can_redo(),
             })
         })
         .unwrap_or(serde_json::Value::Null);

@@ -1205,6 +1205,7 @@ impl EditorBackend {
                 time: marker.time,
                 name: marker.name.clone(),
                 color: marker_color(marker.tint),
+                tint: marker_tint_index(marker.tint),
             });
         }
 
@@ -1668,6 +1669,47 @@ impl Backend for EditorBackend {
         Ok(())
     }
 
+    fn rename_marker(&mut self, marker: EditorMarkerId, name: &str) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        editor.rename_marker(marker, name);
+        Ok(())
+    }
+
+    fn set_marker_tint(&mut self, marker: EditorMarkerId, tint: u8) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        let tint =
+            marker_tint_from_index(tint).ok_or_else(|| format!("unknown marker tint {tint}"))?;
+        editor.set_marker_tint(marker, tint);
+        Ok(())
+    }
+
+    fn move_marker(&mut self, marker: EditorMarkerId, time: f64) -> Result<(), String> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Err("no project is open".into());
+        };
+        editor
+            .move_marker(marker, time)
+            .map_err(|error| error.to_string())
+    }
+
+    fn end_live_edit(&mut self) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.end_live_edit();
+        }
+    }
+
+    fn marker_id(&self, view: u64) -> Option<EditorMarkerId> {
+        self.ids.marker_by_view.get(&view).copied()
+    }
+
+    fn marker_view_id(&self, id: EditorMarkerId) -> Option<u64> {
+        self.ids.view_by_marker.get(&id).copied()
+    }
+
     fn run_command(
         &mut self,
         id: &'static str,
@@ -2122,16 +2164,28 @@ fn convert_playback_frame(
     converted
 }
 
-/// Converts (and caches) a still frame from the editor./// A marker tint's flag colour (mock marker tints).
+/// A marker tint's index in `view_model::MARKER_TINTS` (the original's
+/// `Marker.Tint` order: 0 = White … 5 = Red).
+fn marker_tint_index(tint: MarkerTint) -> u8 {
+    view_model::MARKER_TINTS
+        .iter()
+        .position(|(candidate, _)| *candidate == tint)
+        .map_or(0, |index| index as u8)
+}
+
+/// A marker tint's flag colour: the shared `MARKER_TINTS` table (the panel's
+/// swatches paint the same colours).
 fn marker_color(tint: MarkerTint) -> u32 {
-    match tint {
-        MarkerTint::White => 0xF2F2F2,
-        MarkerTint::Yellow => 0xE5B93C,
-        MarkerTint::Green => 0x4FBF6A,
-        MarkerTint::Blue => 0x4A90E2,
-        MarkerTint::Purple => 0x9B6BE0,
-        MarkerTint::Red => 0xE05252,
-    }
+    view_model::MARKER_TINTS
+        .get(usize::from(marker_tint_index(tint)))
+        .map_or(view_model::MARKER_TINTS[0].1, |&(_, color)| color)
+}
+
+/// The tint for an index in `MARKER_TINTS`; `None` outside 0..6.
+fn marker_tint_from_index(index: u8) -> Option<MarkerTint> {
+    view_model::MARKER_TINTS
+        .get(usize::from(index))
+        .map(|&(tint, _)| tint)
 }
 
 /// The inspector's numbers for the selected clip(s), from the mapped view
@@ -2263,7 +2317,20 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), tints.len());
-        assert_eq!(marker_color(MarkerTint::Yellow), 0xE5B93C);
+        // The table's order is the original's Marker.Tint order: 0 = White
+        // … 5 = Red, and both directions round-trip through it.
+        for (index, tint) in tints.into_iter().enumerate() {
+            assert_eq!(usize::from(marker_tint_index(tint)), index);
+            assert_eq!(marker_tint_from_index(index as u8), Some(tint));
+            assert_eq!(view_model::MARKER_TINTS[index], (tint, marker_color(tint)));
+        }
+        assert_eq!(marker_tint_from_index(6), None);
+        // The palette is the original's Project.swift:643–660.
+        assert_eq!(
+            colors,
+            [0xEDEDEA, 0xF2B33D, 0x6CC08B, 0x5B9BF0, 0xB07CF0, 0xF0503C]
+        );
+        assert_eq!(marker_color(MarkerTint::Yellow), 0xF2B33D);
     }
 
     fn tiny_frame(width: u32, height: u32, fill: u8) -> std::sync::Arc<BgraFrame> {

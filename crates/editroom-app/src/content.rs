@@ -20,9 +20,9 @@ use gpui::{
 use editroom_editor::CommandContext;
 use editroom_editor::commands::{ShellRequest, TabStep};
 use editroom_editor::interaction::{
-    HitTarget, RULER_HEIGHT as INTERACTION_RULER_HEIGHT, TimelineGeometry, TrimDrag, TrimKind,
-    cut_at_with, gain_db, gain_norm, hit_test, marquee, scrub_time, selectable_group, snap_frame,
-    snap_targets,
+    FINE_SNAP_PIXELS, HitTarget, RULER_HEIGHT as INTERACTION_RULER_HEIGHT, TimelineGeometry,
+    TrimDrag, TrimKind, cut_at_with, gain_db, gain_norm, hit_test, marquee, scrub_time,
+    selectable_group, snap_frame, snap_targets,
 };
 
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
@@ -37,7 +37,9 @@ use crate::state::{
     Tool, UiState,
 };
 use crate::theme;
-use crate::view_model::{ExportPhase, TrackId as ViewTrackId, WorkspaceView};
+use crate::view_model::{
+    ExportPhase, MARKER_TINTS, MarkerView, TrackId as ViewTrackId, WorkspaceView,
+};
 use crate::{cli, inspector, library, preview, timeline, widgets};
 
 /// The backend handle as an app global, so the capture path and quitting can
@@ -108,6 +110,12 @@ pub enum UiAction {
     SettingCycle(&'static str, i32),
     /// Activate a project tab by index.
     SwitchTab(usize),
+    /// Open the marker panel for a marker row (view id).
+    OpenMarker(u64),
+    /// Pick a marker tint by its index in `MARKER_TINTS`.
+    SetMarkerTint(u8),
+    /// Delete the marker the panel is showing.
+    DeleteMarker,
 }
 
 /// A click handler that runs `action` on the workspace.
@@ -204,7 +212,22 @@ enum DragState {
         project_aspect: f64,
         crop_aspect: f64,
     },
+    /// A marker flag pressed on the ruler: a click opens its panel, a drag
+    /// of `MARKER_DRAG_THRESHOLD` px or more moves it (original `Drag.marker`,
+    /// `TimelineCanvas.swift:691–701`). `origin_x`/`width` are the ruler's
+    /// left edge and width, so a drag leaving the ruler still maps to time.
+    Marker {
+        id: editroom_editor::MarkerId,
+        start_x: f64,
+        origin_x: f32,
+        width: f32,
+        moved: bool,
+    },
 }
+
+/// How far (in window x) a marker flag must move before a press becomes a
+/// drag (`TimelineCanvas.swift:692`: `abs(p.x - startX) < 3` is not a drag).
+const MARKER_DRAG_THRESHOLD: f64 = 3.0;
 
 /// One project tab that is not currently active: its own editor session
 /// (document, undo stack, caches, playback) and its own view state.
@@ -510,7 +533,7 @@ impl Workspace {
                 {
                     self.ui.lut_path = look;
                 }
-                self.ui.text_focus = focus;
+                self.set_text_focus_core(focus);
                 cx.notify();
             }
             UiAction::DialogSubmit => self.submit_dialog(window, cx),
@@ -522,7 +545,7 @@ impl Workspace {
                     self.save_as_after.cancel();
                 }
                 self.ui.dialog = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 cx.notify();
             }
             UiAction::ConfirmSave => self.confirm_save(cx),
@@ -560,7 +583,7 @@ impl Workspace {
             UiAction::ExportClose => {
                 self.ui.export_open = false;
                 if self.ui.text_focus == TextFocus::ExportPath {
-                    self.ui.text_focus = TextFocus::None;
+                    self.set_text_focus_core(TextFocus::None);
                 }
                 cx.notify();
             }
@@ -574,10 +597,15 @@ impl Workspace {
                 } else {
                     panel
                 };
+                // Opening a side panel takes the foreground: the marker
+                // panel (and its live rename) closes first.
+                if self.ui.panel != Panel::None && self.ui.editing_marker.is_some() {
+                    self.close_marker_panel_core();
+                }
                 if self.ui.panel == Panel::Magic {
-                    self.ui.text_focus = TextFocus::MagicPrompt;
+                    self.set_text_focus_core(TextFocus::MagicPrompt);
                 } else if self.ui.text_focus == TextFocus::MagicPrompt {
-                    self.ui.text_focus = TextFocus::None;
+                    self.set_text_focus_core(TextFocus::None);
                 }
                 cx.notify();
             }
@@ -635,7 +663,7 @@ impl Workspace {
                     kind: DialogKind::Relink,
                     text: String::new(),
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
                 cx.notify();
             }
             UiAction::ExportStep(field, delta) => {
@@ -685,7 +713,7 @@ impl Workspace {
                         key: spec.name,
                         text: crate::settings_ui::value_text(&current),
                     });
-                    self.ui.text_focus = TextFocus::SettingsEdit;
+                    self.set_text_focus_core(TextFocus::SettingsEdit);
                 }
                 cx.notify();
             }
@@ -750,6 +778,20 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            UiAction::OpenMarker(view) => {
+                self.select_marker_row_core(view);
+                cx.notify();
+            }
+            UiAction::SetMarkerTint(tint) => {
+                self.set_marker_tint_core(tint);
+                cx.notify();
+            }
+            UiAction::DeleteMarker => {
+                if let Some(id) = self.ui.editing_marker {
+                    self.delete_marker_core(id);
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -781,9 +823,10 @@ impl Workspace {
         if index == self.active_tab || index >= self.tabs.len() {
             return;
         }
-        // Leaving: pause playback, silence scrubbing, drop any armed
-        // continuation/prompt so a stale save event cannot fire for another
-        // tab.
+        // Leaving: close the marker panel (committing a live rename), pause
+        // playback, silence scrubbing, drop any armed continuation/prompt so
+        // a stale save event cannot fire for another tab.
+        self.close_marker_panel_core();
         suspend_backend(&self.backend);
         self.save_as_after.cancel();
         self.ui.unsaved.cancel();
@@ -813,6 +856,8 @@ impl Workspace {
         self.ui.export_open = false;
         self.ui.panel = Panel::None;
         self.ui.text_focus = TextFocus::None;
+        self.ui.editing_marker = None;
+        self.ui.marker_name.clear();
         self.ui.settings_edit = None;
         self.ui.slider_draft = None;
         self.ui.wheel_draft = None;
@@ -905,6 +950,8 @@ impl Workspace {
         self.shown_lut_clip = None;
         self.ui.dialog = None;
         self.ui.text_focus = TextFocus::None;
+        self.ui.editing_marker = None;
+        self.ui.marker_name.clear();
         self.ui.fade_preview = None;
         self.ui.gain_preview = None;
         self.ui.track_gain_preview = None;
@@ -1099,6 +1146,12 @@ impl Workspace {
                 self.set_toast(error);
             }
         }
+        // Undo/redo or Clear All Markers can remove or rename the marker the
+        // panel is showing: keep the panel in step with the document.
+        if self.ui.editing_marker.is_some() {
+            let snapshot = self.backend.snapshot();
+            self.sync_marker_panel_from_snapshot(&snapshot);
+        }
     }
 
     fn handle_shell_core(
@@ -1116,7 +1169,7 @@ impl Workspace {
                     kind: DialogKind::Open,
                     text: String::new(),
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
             }
             ShellRequest::SaveAs => {
                 // A fresh, ordinary Save As starts without a pending action.
@@ -1130,14 +1183,14 @@ impl Workspace {
                     kind: DialogKind::SaveAs,
                     text,
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
             }
             ShellRequest::ImportMedia => {
                 self.ui.dialog = Some(DialogState {
                     kind: DialogKind::Import,
                     text: String::new(),
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
             }
             ShellRequest::ShowExport => self.open_export_panel(),
             ShellRequest::CloseTab => {
@@ -1208,8 +1261,10 @@ impl Workspace {
                 };
                 self.set_toast(message);
             }
-            ShellRequest::EditMarker(_) => {
-                self.set_toast(i18n::t(Key::StatusMarkerEditUnsupported));
+            ShellRequest::EditMarker(id) => {
+                // Add Marker on an existing marker: open its panel
+                // (original `addMarker` sets `editingMarker = here.id`).
+                self.open_marker_panel_core(id);
             }
         }
     }
@@ -1256,11 +1311,12 @@ impl Workspace {
 
     fn open_export_panel(&mut self) {
         self.ui.export_open = true;
-        // The export sheet takes the foreground; close a side panel so it
-        // cannot cover the sheet.
+        // The export sheet takes the foreground; close a side panel (and the
+        // marker panel) so they cannot cover the sheet or keep the keyboard.
         self.ui.panel = Panel::None;
+        self.close_marker_panel_core();
         if self.ui.text_focus == TextFocus::MagicPrompt {
-            self.ui.text_focus = TextFocus::None;
+            self.set_text_focus_core(TextFocus::None);
         }
         if self.ui.export_path.trim().is_empty() {
             let path = self
@@ -1290,7 +1346,7 @@ impl Workspace {
             };
             self.ui.export_opts.reframe = (x, y);
         }
-        self.ui.text_focus = TextFocus::ExportPath;
+        self.set_text_focus_core(TextFocus::ExportPath);
     }
 
     fn start_export_from_panel(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -1305,7 +1361,7 @@ impl Workspace {
             return;
         }
         let path = PathBuf::from(&raw);
-        self.ui.text_focus = TextFocus::None;
+        self.set_text_focus_core(TextFocus::None);
         if path.exists() {
             // Existing target: ask before replacing it.
             self.ui.export_overwrite = Some(path);
@@ -1326,7 +1382,7 @@ impl Workspace {
             .with(|backend| backend.start_export_request(request));
         match result {
             Ok(()) => {
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 self.clear_toast();
                 Ok(())
             }
@@ -1347,7 +1403,7 @@ impl Workspace {
         let Some(dialog) = self.ui.dialog.take() else {
             return;
         };
-        self.ui.text_focus = TextFocus::None;
+        self.set_text_focus_core(TextFocus::None);
         let raw = dialog.text.trim().trim_matches('"').to_string();
         match dialog.kind {
             DialogKind::Open => {
@@ -1439,7 +1495,7 @@ impl Workspace {
             crate::confirm::FlowStep::Proceed(action) => self.perform_pending_core(action),
             crate::confirm::FlowStep::Confirm => {
                 self.ui.dialog = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 // Replacing an open dialog (e.g. a Save As armed by the
                 // panel) must not leave its continuation armed.
                 self.save_as_after.cancel();
@@ -1555,7 +1611,7 @@ impl Workspace {
                 // the exit, Cancel leaves the window and the edits alone.
                 let _ = self.ui.unsaved.request(action, true);
                 self.ui.dialog = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 // Replacing an open dialog must not leave a Save As
                 // continuation armed.
                 self.save_as_after.cancel();
@@ -1639,6 +1695,7 @@ impl Workspace {
                 self.ui.track_gain_preview = None;
                 self.ui.tool = Tool::Select;
                 self.ui.selected_marker = None;
+                self.clear_marker_panel_state();
                 self.set_toast(crate::tf!(i18n::t(Key::StatusOpening), path.display()));
             }
             Err(error) => {
@@ -1671,7 +1728,7 @@ impl Workspace {
                 kind: DialogKind::SaveAs,
                 text: String::new(),
             });
-            self.ui.text_focus = TextFocus::DialogPath;
+            self.set_text_focus_core(TextFocus::DialogPath);
             return;
         }
         let action = self.ui.unsaved.save().expect("pending action");
@@ -1703,6 +1760,7 @@ impl Workspace {
                     self.ui.track_gain_preview = None;
                     self.ui.tool = Tool::Select;
                     self.ui.selected_marker = None;
+                    self.clear_marker_panel_state();
                     self.backend.with(|backend| backend.seek(0.0));
                 }
                 crate::backend::BackendEvent::Saved(_) => {
@@ -1729,7 +1787,7 @@ impl Workspace {
                         },
                         Some(crate::confirm::FlowStep::Confirm) => {
                             self.ui.dialog = None;
-                            self.ui.text_focus = TextFocus::None;
+                            self.set_text_focus_core(TextFocus::None);
                         }
                         None => {}
                     }
@@ -1787,6 +1845,17 @@ impl Workspace {
             let _ = self.edit_text_core(typing_target, keystroke, window);
             return;
         }
+        // Esc closes an open marker panel first and runs nothing else (the
+        // original's transient popover).
+        if self.ui.editing_marker.is_some()
+            && keystroke.key.eq_ignore_ascii_case("escape")
+            && !keystroke.modifiers.platform
+            && !keystroke.modifiers.control
+            && !keystroke.modifiers.shift
+        {
+            self.close_marker_panel_core();
+            return;
+        }
         // A click-selected marker is deleted with plain ⌫ / ⌦ (the clip
         // selection, when any, keeps the delete command's meaning).
         if typing_target == TextFocus::None
@@ -1798,12 +1867,7 @@ impl Workspace {
             && self.backend.with(|backend| backend.selection().is_empty())
         {
             if let Some(marker) = self.ui.selected_marker.take() {
-                match self.backend.with(|backend| backend.delete_marker(marker)) {
-                    Ok(()) => self.set_toast(i18n::t(Key::StatusMarkerDeleted)),
-                    Err(error) => {
-                        self.set_toast(crate::tf!(i18n::t(Key::StatusDeleteMarkerFailed), error))
-                    }
-                }
+                self.delete_marker_core(marker);
             }
             return;
         }
@@ -1823,6 +1887,10 @@ impl Workspace {
         let key = keystroke.key.as_str();
         match key {
             "escape" => {
+                if target == TextFocus::MarkerName {
+                    self.close_marker_panel_core();
+                    return true;
+                }
                 if self.ui.dialog.is_some() {
                     self.save_as_after.cancel();
                     self.ui.dialog = None;
@@ -1830,7 +1898,7 @@ impl Workspace {
                     self.ui.export_open = false;
                 }
                 self.ui.settings_edit = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 true
             }
             "enter" => {
@@ -1839,7 +1907,7 @@ impl Workspace {
                     TextFocus::DialogPath => self.submit_dialog_core(),
                     TextFocus::ExportPath => self.start_export_from_panel_core(),
                     TextFocus::LutPath => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let path = self.ui.lut_path.trim().to_string();
                         if !path.is_empty() {
                             self.apply_inspector_action(InspectorAction::SetLut {
@@ -1857,22 +1925,27 @@ impl Workspace {
                         }
                     }
                     TextFocus::TextString => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let value = self.ui.text_string.clone();
                         self.apply_inspector_action(InspectorAction::SetTextString(value));
                     }
                     TextFocus::TextFont => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let value = self.ui.text_font.trim().to_string();
                         self.apply_inspector_action(InspectorAction::SetTextFont(value));
                     }
                     TextFocus::TextColor => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let value = self.ui.text_color.trim().to_string();
                         self.apply_inspector_action(InspectorAction::SetTextColorHex(value));
                     }
+                    TextFocus::MarkerName => {
+                        // Original `.onSubmit { model.editingMarker = nil }`:
+                        // Enter closes the marker panel.
+                        self.close_marker_panel_core();
+                    }
                     _ => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                     }
                 }
                 let _ = window;
@@ -1882,12 +1955,18 @@ impl Workspace {
                 if let Some(field) = self.text_field_mut(target) {
                     field.pop();
                 }
+                if target == TextFocus::MarkerName {
+                    self.sync_marker_name_edit();
+                }
                 true
             }
             "space" => {
                 if !keystroke.modifiers.platform && !keystroke.modifiers.control {
                     if let Some(field) = self.text_field_mut(target) {
                         field.push(' ');
+                    }
+                    if target == TextFocus::MarkerName {
+                        self.sync_marker_name_edit();
                     }
                     return true;
                 }
@@ -1902,6 +1981,9 @@ impl Workspace {
                 {
                     if let Some(field) = self.text_field_mut(target) {
                         field.push_str(text);
+                    }
+                    if target == TextFocus::MarkerName {
+                        self.sync_marker_name_edit();
                     }
                     return true;
                 }
@@ -1921,6 +2003,7 @@ impl Workspace {
             TextFocus::TextString => Some(&mut self.ui.text_string),
             TextFocus::TextFont => Some(&mut self.ui.text_font),
             TextFocus::TextColor => Some(&mut self.ui.text_color),
+            TextFocus::MarkerName => Some(&mut self.ui.marker_name),
             TextFocus::None => None,
         }
     }
@@ -2078,6 +2161,10 @@ impl Workspace {
         if self.ui.script_mode {
             return;
         }
+        // A splitter band occludes the root hitbox, so root's own mouse-down
+        // does not fire here: treat the press as a click elsewhere and close
+        // the marker panel the same way.
+        self.root_mouse_down_core(px(x), px(y));
         self.drag = if vertical {
             DragState::VerticalSplit {
                 start_x: x,
@@ -2150,22 +2237,30 @@ impl Workspace {
                 cx.notify();
             }
         }
-        if self.root_mouse_move_core(px_x, px_y, window_height) {
+        if self.root_mouse_move_core(px_x, px_y, window_height, event.modifiers.platform) {
             cx.notify();
         }
     }
 
     /// The root mouse-move state machine without a GPUI context: moves the
     /// active root-level drag (splitter, inspector slider/wheel, export crop,
-    /// track gain pill). Also called from the splitter hit bands, which
-    /// occlude the root hitbox (so root's own listeners do not see moves over
-    /// them). Returns true when something changed.
+    /// track gain pill, marker drag crossing a splitter band). Also called
+    /// from the splitter hit bands, which occlude the root hitbox (so root's
+    /// own listeners do not see moves over them). Returns true when something
+    /// changed.
     pub(crate) fn root_mouse_move_core(
         &mut self,
         px_x: f32,
         px_y: f32,
         window_height: f32,
+        platform: bool,
     ) -> bool {
+        if matches!(self.drag, DragState::Marker { .. }) {
+            // ⌘ (platform) suppresses snapping for marker drags, including
+            // when the pointer crosses a splitter band.
+            let snapping = self.ui.snapping && !platform;
+            return self.marker_drag_move_core(f64::from(px_x), snapping);
+        }
         if matches!(
             &self.drag,
             DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. }
@@ -2244,6 +2339,11 @@ impl Workspace {
                     .map(|preview| preview.gain_db)
                     .unwrap_or(start_db);
                 self.finish_track_gain_drag(track, start_db, db);
+            }
+            // A marker drag released outside the ruler/lanes still finishes
+            // here (the lanes/ruler handlers only see their own bounds).
+            DragState::Marker { id, moved, .. } => {
+                self.finish_marker_drag_core(id, moved);
             }
             DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. } => {}
             other => {
@@ -2388,6 +2488,288 @@ impl Workspace {
         }
     }
 
+    // ---- marker panel and drag -------------------------------------------
+
+    /// Opens the marker panel for `id` (original `showMarkerPanel` /
+    /// `MarkerPanel.onAppear`): selects it, seeds the name field from its
+    /// current name and gives the field the keyboard. `false` when the
+    /// marker is gone.
+    pub(crate) fn open_marker_panel_core(&mut self, id: editroom_editor::MarkerId) -> bool {
+        let Some(marker) = self
+            .backend
+            .with(|backend| backend.timeline())
+            .and_then(|timeline| timeline.markers.into_iter().find(|m| m.id == id))
+        else {
+            return false;
+        };
+        // Switching markers closes the previous marker's live name edit so
+        // the two renames are separate undo steps.
+        if self.ui.editing_marker.is_some_and(|current| current != id) {
+            self.backend.with(|backend| backend.end_live_edit());
+        }
+        self.ui.selected_marker = Some(id);
+        self.ui.editing_marker = Some(id);
+        self.ui.marker_name = marker.name;
+        self.ui.text_focus = TextFocus::MarkerName;
+        true
+    }
+
+    /// Moves the keyboard to `focus`: leaving the marker name field (and
+    /// opening a dialog, export sheet or side panel, which move focus too)
+    /// closes the marker panel first so its live edit commits and no stale
+    /// panel or bounds survive under the new focus.
+    fn set_text_focus_core(&mut self, focus: TextFocus) {
+        if focus != TextFocus::MarkerName && self.ui.editing_marker.is_some() {
+            self.close_marker_panel_core();
+        }
+        self.ui.text_focus = focus;
+    }
+
+    /// Closes the marker panel (Esc / Enter / a click elsewhere / deleting
+    /// the marker): commits the open live name edit (original `commitLive`).
+    pub(crate) fn close_marker_panel_core(&mut self) {
+        if self.ui.editing_marker.take().is_some() {
+            self.backend.with(|backend| backend.end_live_edit());
+        }
+        if self.ui.text_focus == TextFocus::MarkerName {
+            self.ui.text_focus = TextFocus::None;
+        }
+        self.ui.marker_name.clear();
+        if let Ok(mut bounds) = self.ui.marker_panel_bounds.lock() {
+            *bounds = None;
+        }
+    }
+
+    /// Drops the panel's transient state without touching the backend (the
+    /// marker or the whole document went away).
+    fn clear_marker_panel_state(&mut self) {
+        if let Some(id) = self.ui.editing_marker.take()
+            && self.ui.selected_marker == Some(id)
+        {
+            self.ui.selected_marker = None;
+        }
+        if self.ui.text_focus == TextFocus::MarkerName {
+            self.ui.text_focus = TextFocus::None;
+        }
+        self.ui.marker_name.clear();
+        if let Ok(mut bounds) = self.ui.marker_panel_bounds.lock() {
+            *bounds = None;
+        }
+    }
+
+    /// Keeps the panel in step with the document: a marker that disappeared
+    /// (undo, delete, clear, another project) closes the panel; the name
+    /// field follows the document (including undo/redo of a live rename).
+    /// Returns the current marker's view id while the panel stays open.
+    pub(crate) fn sync_marker_panel_from_snapshot(
+        &mut self,
+        snapshot: &WorkspaceView,
+    ) -> Option<u64> {
+        let id = self.ui.editing_marker?;
+        let view = self.backend.with(|backend| backend.marker_view_id(id));
+        let Some(marker) = view.and_then(|view| {
+            snapshot
+                .timeline
+                .markers
+                .iter()
+                .find(|marker| marker.id == view)
+        }) else {
+            self.clear_marker_panel_state();
+            return None;
+        };
+        // Live renames update the document on every keystroke, so the
+        // document's name is also the fresh name after undo/redo.
+        self.ui.marker_name = marker.name.clone();
+        view
+    }
+
+    /// Typing in the marker name field renames the marker live (original
+    /// `MarkerPanel.onChange` → `renameMarker`); the editor coalesces the
+    /// consecutive renames into one undo step until the field closes.
+    fn sync_marker_name_edit(&mut self) {
+        let Some(id) = self.ui.editing_marker else {
+            return;
+        };
+        let name = self.ui.marker_name.clone();
+        if let Err(error) = self
+            .backend
+            .with(|backend| backend.rename_marker(id, &name))
+        {
+            eprintln!("editroom-app: rename marker failed: {error}");
+        }
+    }
+
+    /// Picks one of the six marker tints for the panel's marker (one undo
+    /// step, original `updateMarker`).
+    pub(crate) fn set_marker_tint_core(&mut self, tint: u8) {
+        let Some(id) = self.ui.editing_marker else {
+            return;
+        };
+        if let Err(error) = self
+            .backend
+            .with(|backend| backend.set_marker_tint(id, tint))
+        {
+            eprintln!("editroom-app: set marker tint failed: {error}");
+        }
+    }
+
+    /// A marker row clicked in the panel: seek to it and switch the panel to
+    /// it (original `MarkerRow`'s action: `seek` + `editingMarker = m.id`).
+    pub(crate) fn select_marker_row_core(&mut self, view: u64) -> bool {
+        let Some(id) = self.backend.with(|backend| backend.marker_id(view)) else {
+            return false;
+        };
+        let Some(marker) = self
+            .backend
+            .with(|backend| backend.timeline())
+            .and_then(|timeline| timeline.markers.into_iter().find(|m| m.id == id))
+        else {
+            return false;
+        };
+        self.backend.with(|backend| backend.seek(marker.time));
+        self.open_marker_panel_core(id)
+    }
+
+    /// Deletes a marker (⌫ on the selected marker or the panel's delete
+    /// button) and closes the panel when it was the one being edited.
+    pub(crate) fn delete_marker_core(&mut self, id: editroom_editor::MarkerId) {
+        match self.backend.with(|backend| backend.delete_marker(id)) {
+            Ok(()) => self.set_toast(i18n::t(Key::StatusMarkerDeleted)),
+            Err(error) => {
+                eprintln!("editroom-app: delete marker failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusDeleteMarkerFailed), error));
+            }
+        }
+        if self.ui.editing_marker == Some(id) {
+            self.close_marker_panel_core();
+        }
+        if self.ui.selected_marker == Some(id) {
+            self.ui.selected_marker = None;
+        }
+    }
+
+    /// A marker flag pressed on the ruler (original `Drag.marker`).
+    fn begin_marker_drag_core(
+        &mut self,
+        id: editroom_editor::MarkerId,
+        window_x: f64,
+        view_x: f64,
+        width: f32,
+    ) {
+        // A new press starts a new live session: commit any leftover live
+        // edit (e.g. a mouse-up lost off-window) so the drag is its own step.
+        self.backend.with(|backend| backend.end_live_edit());
+        self.drag = DragState::Marker {
+            id,
+            start_x: window_x,
+            origin_x: (window_x - view_x) as f32,
+            width,
+            moved: false,
+        };
+    }
+
+    /// Pointer move while a marker flag is held: past 3 px it is a drag —
+    /// the marker follows the pointer on the frame grid, snapping within
+    /// 6 px to the timeline's targets (its own time excluded) and the
+    /// playhead (original `TimelineCanvas.handleDrag` `.marker`). Every move
+    /// is one live edit; the release commits one undo step.
+    fn marker_drag_move_core(&mut self, window_x: f64, snapping: bool) -> bool {
+        let (id, origin_x, width) = match &mut self.drag {
+            DragState::Marker {
+                id,
+                start_x,
+                origin_x,
+                width,
+                moved,
+            } => {
+                if !*moved && (window_x - *start_x).abs() < MARKER_DRAG_THRESHOLD {
+                    return false;
+                }
+                *moved = true;
+                (*id, *origin_x, *width)
+            }
+            _ => return false,
+        };
+        let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
+            return false;
+        };
+        let geometry = self.geometry_for(&snapshot, width);
+        let mut t = geometry.time(window_x - f64::from(origin_x)).max(0.0);
+        if snapping {
+            let own = snapshot
+                .markers
+                .iter()
+                .find(|marker| marker.id == id)
+                .map(|marker| marker.time);
+            let mut targets: Vec<f64> = snap_targets(&snapshot, &[])
+                .into_iter()
+                .filter(|target| own.is_none_or(|own| (target - own).abs() > 1e-9))
+                .collect();
+            targets.push(self.playhead_for());
+            if let Some((snapped, _)) = geometry.snap_within(t, &targets, FINE_SNAP_PIXELS) {
+                t = snapped;
+            }
+        }
+        let snapped = snap_frame(snapshot.fps, t);
+        if let Err(error) = self
+            .backend
+            .with(|backend| backend.move_marker(id, snapped))
+        {
+            eprintln!("editroom-app: move marker failed: {error}");
+            return false;
+        }
+        true
+    }
+
+    /// A marker drag released: a drag commits its live edits (one undo
+    /// step); a click (no drag) seeks to the marker and opens its panel
+    /// (original `TimelineCanvas.mouseUp` `.marker`).
+    fn finish_marker_drag_core(&mut self, id: editroom_editor::MarkerId, moved: bool) {
+        if moved {
+            self.backend.with(|backend| backend.end_live_edit());
+            return;
+        }
+        let Some(marker) = self
+            .backend
+            .with(|backend| backend.timeline())
+            .and_then(|timeline| timeline.markers.into_iter().find(|m| m.id == id))
+        else {
+            return;
+        };
+        self.backend.with(|backend| backend.seek(marker.time));
+        self.set_toast(crate::tf!(i18n::t(Key::StatusMarkerSelected), marker.name));
+        self.open_marker_panel_core(id);
+    }
+
+    /// Mouse-down anywhere in the window: a click outside the marker panel
+    /// closes it (the original's transient popover); clicks inside keep it
+    /// open for its own controls. Runs in the bubble phase, after the
+    /// timeline handlers (which only set up a press or drag).
+    pub(crate) fn on_root_mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if event.button != MouseButton::Left || self.ui.script_mode {
+            return;
+        }
+        self.root_mouse_down_core(event.position.x, event.position.y);
+        cx.notify();
+    }
+
+    /// [`Workspace::on_root_mouse_down`] without the GPUI types (tests).
+    pub(crate) fn root_mouse_down_core(&mut self, x: Pixels, y: Pixels) {
+        if self.ui.editing_marker.is_none() {
+            return;
+        }
+        let inside = self
+            .ui
+            .marker_panel_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| *bounds)
+            .is_some_and(|bounds| point_in(bounds, x, y));
+        if !inside {
+            self.close_marker_panel_core();
+        }
+    }
+
     pub(crate) fn on_lanes_down(
         &mut self,
         event: &MouseDownEvent,
@@ -2407,6 +2789,7 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool) {
+        self.close_marker_panel_core();
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
         self.ui.ripple_preview = None;
@@ -2556,13 +2939,8 @@ impl Workspace {
                     extend: shift,
                 };
             }
-            HitTarget::Marker(id) => {
-                if let Some(marker) = snapshot.markers.iter().find(|marker| marker.id == id) {
-                    self.backend.with(|backend| backend.seek(marker.time));
-                    self.ui.selected_marker = Some(id);
-                    self.set_toast(crate::tf!(i18n::t(Key::StatusMarkerSelected), marker.name));
-                }
-            }
+            // Markers are hit on the ruler only (`hit_test` returns Marker
+            // for py < RULER_HEIGHT); the lanes have no Marker arm.
             _ => {}
         }
     }
@@ -2586,6 +2964,13 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_move_core(&mut self, x: Pixels, y: Pixels, _shift: bool, platform: bool) {
+        // A marker drag starts on the ruler; while the pointer crosses the
+        // lanes it keeps updating here as well as through the root handler.
+        if matches!(self.drag, DragState::Marker { .. }) {
+            let snapping = self.ui.snapping && !platform;
+            self.marker_drag_move_core(f64::from(f32::from(x)), snapping);
+            return;
+        }
         let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
         };
@@ -2647,7 +3032,11 @@ impl Workspace {
                     gain_db: db,
                 });
             }
-            DragState::Marquee { .. } | DragState::Scrub | DragState::Reframe { .. } => {}
+            // Marker drags returned above (they work outside the lanes).
+            DragState::Marquee { .. }
+            | DragState::Scrub
+            | DragState::Reframe { .. }
+            | DragState::Marker { .. } => {}
             DragState::Move {
                 clips,
                 origin_time,
@@ -2731,6 +3120,8 @@ impl Workspace {
         self.backend.with(|backend| backend.stop_scrub());
         match drag {
             DragState::Trim { drag, preview } => self.finish_trim_core(drag, preview),
+            // Releasing over the lanes finishes a ruler-started marker drag.
+            DragState::Marker { id, moved, .. } => self.finish_marker_drag_core(id, moved),
             DragState::Scrub => {}
             DragState::NewTrackZone { audio, start } => {
                 if let Some((lx, ly, _)) = self.lanes_local(x, y) {
@@ -2891,6 +3282,7 @@ impl Workspace {
     }
 
     pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool) {
+        self.close_marker_panel_core();
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
         self.clear_skim();
@@ -2904,12 +3296,8 @@ impl Workspace {
         let playhead = self.playhead_for();
         let _ = y;
         match hit_test(&geometry, &snapshot, (lx, 0.0), playhead) {
-            HitTarget::Marker(id) => {
-                if let Some(marker) = snapshot.markers.iter().find(|marker| marker.id == id) {
-                    self.backend.with(|backend| backend.seek(marker.time));
-                    self.ui.selected_marker = Some(id);
-                    self.set_toast(crate::tf!(i18n::t(Key::StatusMarkerSelected), marker.name));
-                }
+            HitTarget::Marker(id) if snapshot.markers.iter().any(|marker| marker.id == id) => {
+                self.begin_marker_drag_core(id, f64::from(f32::from(x)), lx, width);
             }
             HitTarget::RangeEdge { is_in } => {
                 let target = if is_in {
@@ -2947,7 +3335,8 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.drag, DragState::Scrub) || self.ui.script_mode {
+        if !matches!(self.drag, DragState::Scrub | DragState::Marker { .. }) || self.ui.script_mode
+        {
             return;
         }
         self.ruler_move_core(event.position.x, event.modifiers.platform);
@@ -2955,6 +3344,11 @@ impl Workspace {
     }
 
     pub(crate) fn ruler_move_core(&mut self, x: Pixels, platform: bool) {
+        if matches!(self.drag, DragState::Marker { .. }) {
+            let snapping = self.ui.snapping && !platform;
+            self.marker_drag_move_core(f64::from(f32::from(x)), snapping);
+            return;
+        }
         let Some((lx, width)) = self.ruler_local(x) else {
             return;
         };
@@ -2976,10 +3370,17 @@ impl Workspace {
         if self.ui.script_mode {
             return;
         }
-        if matches!(self.drag, DragState::Scrub) {
-            self.drag = DragState::None;
-            self.backend.with(|backend| backend.stop_scrub());
-            cx.notify();
+        self.ruler_up_core();
+        cx.notify();
+    }
+
+    /// Ends a ruler press/drag (scrub or marker): the shared path for the
+    /// window's mouse-up handlers and the E2E script's ruler `click`.
+    pub(crate) fn ruler_up_core(&mut self) {
+        match std::mem::replace(&mut self.drag, DragState::None) {
+            DragState::Scrub => self.backend.with(|backend| backend.stop_scrub()),
+            DragState::Marker { id, moved, .. } => self.finish_marker_drag_core(id, moved),
+            other => self.drag = other,
         }
     }
 
@@ -3159,6 +3560,9 @@ impl Render for Workspace {
             });
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        // The marker panel follows the document (a marker removed by undo /
+        // delete / a project switch closes it).
+        let marker_panel_view = self.sync_marker_panel_from_snapshot(&snapshot);
         // Skimming only previews while paused with the Skim toggle on.
         if self.ui.skim_time.is_some() && (snapshot.transport.playing || !self.ui.skimming) {
             self.clear_skim();
@@ -3254,6 +3658,12 @@ impl Render for Workspace {
                     this.on_drop_paths(paths, window, cx);
                 },
             ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                    this.on_root_mouse_down(event, cx);
+                }),
+            )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 let window_height = f32::from(window.viewport_size().height);
                 this.on_root_mouse_move(event, window_height, cx);
@@ -3282,6 +3692,16 @@ impl Render for Workspace {
                 &snapshot.command_enabled,
                 cx,
             ));
+        if let Some(view) = marker_panel_view
+            && let Some(marker) = snapshot
+                .timeline
+                .markers
+                .iter()
+                .find(|marker| marker.id == view)
+                .cloned()
+        {
+            root = root.child(marker_panel_overlay(&snapshot, &self.ui, &marker, cx));
+        }
         if let Some(text) = status {
             root = root.child(
                 div()
@@ -3585,6 +4005,7 @@ fn vertical_splitter(cx: &mut Context<Workspace>) -> impl IntoElement {
                         f32::from(event.position.x),
                         f32::from(event.position.y),
                         window_height,
+                        event.modifiers.platform,
                     ) {
                         cx.notify();
                     }
@@ -3642,6 +4063,7 @@ fn horizontal_splitter(_ui: &mut UiState, cx: &mut Context<Workspace>) -> impl I
                         f32::from(event.position.x),
                         f32::from(event.position.y),
                         window_height,
+                        event.modifiers.platform,
                     ) {
                         cx.notify();
                     }
@@ -3710,6 +4132,211 @@ fn card_button(
             .child(SharedString::from(label.to_string()))
     };
     button.id(id).on_click(action_listener(cx, action))
+}
+
+/// The marker panel (original `MarkerPanel`, `TimelineCanvas.swift:2360–2445`):
+/// the marker's timecode, its editable name, the six tint swatches, delete,
+/// and — with more than one marker — every marker to jump to. Anchored above
+/// the timeline on the right, so it stays clear of the lanes and the viewer.
+/// The marker list scrolls at 196 pt; the card itself does not scroll, so a
+/// window shorter than the timeline plus the card clips its top edge.
+fn marker_panel_overlay(
+    snapshot: &WorkspaceView,
+    ui: &UiState,
+    marker: &MarkerView,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
+    let fps = snapshot.transport.fps;
+    let name_focused = ui.text_focus == TextFocus::MarkerName;
+    let name_shown = if name_focused {
+        format!("{}|", ui.marker_name)
+    } else if ui.marker_name.is_empty() {
+        i18n::t(Key::MarkerNamePlaceholder).to_string()
+    } else {
+        ui.marker_name.clone()
+    };
+    let name_color = if ui.marker_name.is_empty() && !name_focused {
+        theme::p().text_faint
+    } else {
+        theme::p().text
+    };
+    let mut card = div()
+        .absolute()
+        .right(px(16.0))
+        .bottom(px(ui.timeline_height + 10.0))
+        .w(px(290.0))
+        .p(px(14.0))
+        .rounded(px(12.0))
+        .bg(rgb(theme::p().panel))
+        .border_1()
+        .border_color(theme::ink(theme::p().stroke_alpha))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(marker_panel_bounds_canvas(ui.marker_panel_bounds.clone()))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(10.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::p().text_faint))
+                        .child(i18n::t(Key::MarkerPanelTitle)),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(rgb(theme::p().text_faint))
+                        .child(SharedString::from(timeline::geometry::timecode(
+                            marker.time,
+                            fps,
+                        ))),
+                ),
+        )
+        .child(
+            div()
+                .id("marker-name-field")
+                .h(px(30.0))
+                .w_full()
+                .px(px(10.0))
+                .rounded(px(7.0))
+                .bg(rgb(theme::p().field))
+                .border_1()
+                .border_color(if name_focused {
+                    rgb(theme::p().accent)
+                } else {
+                    theme::ink(theme::p().stroke_alpha)
+                })
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(name_color))
+                .truncate()
+                .child(SharedString::from(name_shown))
+                .on_click(action_listener(cx, UiAction::Focus(TextFocus::MarkerName))),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .children(MARKER_TINTS.iter().enumerate().map(|(index, &(_, hex))| {
+                    let on = usize::from(marker.tint) == index;
+                    div()
+                        .id(SharedString::from(format!("marker-tint-{index}")))
+                        .w(px(21.0))
+                        .h(px(21.0))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if on {
+                            rgb(theme::p().text).opacity(0.9)
+                        } else {
+                            gpui::transparent_black()
+                        })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .on_click(action_listener(cx, UiAction::SetMarkerTint(index as u8)))
+                        .child(div().w(px(15.0)).h(px(15.0)).rounded_full().bg(rgb(hex)))
+                }))
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("marker-delete")
+                        .h(px(22.0))
+                        .min_w_0()
+                        .px(px(4.0))
+                        .rounded(px(5.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .on_click(action_listener(cx, UiAction::DeleteMarker))
+                        .child(div().flex_none().child(crate::icons::icon(
+                            crate::icons::Icon::Trash,
+                            12.0,
+                            rgb(theme::p().text_dim),
+                        )))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(10.5))
+                                .text_color(rgb(theme::p().text_dim))
+                                .child(i18n::t(Key::MarkerDelete)),
+                        ),
+                ),
+        );
+    if snapshot.timeline.markers.len() > 1 {
+        let mut ordered: Vec<&MarkerView> = snapshot.timeline.markers.iter().collect();
+        ordered.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let mut list = div().flex().flex_col().gap(px(2.0));
+        for row in ordered {
+            let current = row.id == marker.id;
+            let color = MARKER_TINTS[usize::from(row.tint.min(5))].1;
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("marker-row-{}", row.id)))
+                    .h(px(26.0))
+                    .px(px(6.0))
+                    .rounded(px(5.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.0))
+                    .when(current, |row| row.bg(theme::ink(theme::p().hover_alpha)))
+                    .on_click(action_listener(cx, UiAction::OpenMarker(row.id)))
+                    .child(div().w(px(7.0)).h(px(7.0)).rounded_full().bg(rgb(color)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.0))
+                            .text_color(rgb(if current {
+                                theme::p().text
+                            } else {
+                                theme::p().text_dim
+                            }))
+                            .truncate()
+                            .child(SharedString::from(row.name.clone())),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(rgb(theme::p().text_faint))
+                            .child(SharedString::from(timeline::geometry::timecode(
+                                row.time, fps,
+                            ))),
+                    ),
+            );
+        }
+        card = card.child(widgets::hairline()).child(
+            div()
+                .id("marker-list")
+                .max_h(px(196.0))
+                .overflow_y_scroll()
+                .child(list),
+        );
+    }
+    card
+}
+
+/// Records the marker panel's laid-out bounds (window coordinates) so the
+/// root mouse-down can tell a click inside it from one elsewhere.
+fn marker_panel_bounds_canvas(
+    slot: std::sync::Arc<std::sync::Mutex<Option<Bounds<Pixels>>>>,
+) -> impl IntoElement {
+    widgets::canvas_of(move |bounds, _window, _cx| {
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(bounds);
+        }
+    })
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// The in-app path prompt (Open / Save As / Import): GPUI has no native file
@@ -4526,6 +5153,10 @@ fn is_lanes_drag(drag: &DragState) -> bool {
             | DragState::Fade { .. }
             | DragState::Gain { .. }
             | DragState::NewTrackZone { .. }
+            // A marker drag starts on the ruler and may be released over
+            // the lanes: finishing it here commits its live edit, or leaves
+            // it to `root_mouse_up_core` when the release lands elsewhere.
+            | DragState::Marker { .. }
     )
 }
 
@@ -4658,7 +5289,7 @@ impl Workspace {
             Ok(())
         } else if ruler_bounds.is_some_and(|b| point_in(b, px_x, px_y)) {
             self.ruler_down_core(px_x, px_y, false);
-            self.drag = DragState::None;
+            self.ruler_up_core();
             Ok(())
         } else {
             Err(format!("click ({x:.0},{y:.0}) is outside the timeline"))
@@ -4806,6 +5437,90 @@ impl Workspace {
             self.lanes_move_core(px(x + dx * t), px(y), false, false);
         }
         self.lanes_up_core(px(x + dx), px(y));
+        Ok(())
+    }
+
+    /// Drags the timeline marker at `index` (document order) from its flag
+    /// on the ruler to timeline time `to` through the real ruler hit test,
+    /// drag threshold, snapping and release (one undo step).
+    pub(crate) fn script_drag_marker(&mut self, index: usize, to: f64) -> Result<(), String> {
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no open project".to_string())?;
+        let row = snapshot.markers.get(index).cloned().ok_or_else(|| {
+            format!(
+                "marker index {index} out of range ({})",
+                snapshot.markers.len()
+            )
+        })?;
+        let ruler_bounds = (*self
+            .ui
+            .ruler_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()))
+        .ok_or_else(|| "the timeline has not been laid out yet".to_string())?;
+        let width = f32::from(ruler_bounds.size.width);
+        let geometry = self.geometry_for(&snapshot, width);
+        let origin_x = f32::from(ruler_bounds.origin.x);
+        let y = f32::from(ruler_bounds.origin.y) + 10.0;
+        let marker_x = origin_x + g_x(&geometry, row.time) as f32;
+        let playhead_x = origin_x + g_x(&geometry, self.playhead_for()) as f32;
+        // The ruler hit box runs from 4 px left of the flag to 12 px + the
+        // label; the playhead wins within 6 px, so pick the first offset
+        // inside the box that is clear of it.
+        let label = editroom_editor::interaction::marker_label_width(&row.name) as f32;
+        let mut start_x = None;
+        let mut offset = 7.0_f32;
+        while offset <= 12.0 + label {
+            let candidate = marker_x + offset;
+            if (candidate - playhead_x).abs() > 6.0 {
+                start_x = Some(candidate);
+                break;
+            }
+            offset += 1.0;
+        }
+        let start_x = start_x.ok_or_else(|| {
+            format!(
+                "drag-marker {index}: the playhead covers the marker flag at {} s",
+                row.time
+            )
+        })?;
+        let end_x = origin_x + g_x(&geometry, to) as f32;
+        // Moves under the drag threshold would behave like a click (opening
+        // the panel instead of moving): refuse them explicitly, both for the
+        // nominal marker shift and for the actual pointer travel from the
+        // chosen press point.
+        let marker_shift_px = ((to - row.time).abs() * geometry.pixels_per_second) as f32;
+        if marker_shift_px < MARKER_DRAG_THRESHOLD as f32
+            || (end_x - start_x).abs() < MARKER_DRAG_THRESHOLD as f32
+        {
+            return Err(format!(
+                "drag-marker {index}: moving marker {index} from {} s to {to} s is under the {} px drag threshold",
+                row.time, MARKER_DRAG_THRESHOLD
+            ));
+        }
+        self.ruler_down_core(px(start_x), px(y), false);
+        match &self.drag {
+            DragState::Marker { id, .. } if *id == row.id => {}
+            DragState::Marker { .. } => {
+                self.drag = DragState::None;
+                return Err(format!(
+                    "drag-marker {index}: pressing the ruler at ({start_x:.1},{y:.1}) hit another marker's flag"
+                ));
+            }
+            _ => {
+                self.drag = DragState::None;
+                return Err(format!(
+                    "drag-marker {index}: pressing the ruler at ({start_x:.1},{y:.1}) did not hit marker {index}"
+                ));
+            }
+        }
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            self.ruler_move_core(px(start_x + (end_x - start_x) * t), false);
+        }
+        self.ruler_up_core();
         Ok(())
     }
 
@@ -5457,6 +6172,8 @@ impl Workspace {
                 "text": format!("#{:06X}", crate::theme::p().text),
             },
             "skim_time": self.ui.skim_time,
+            "marker_panel": self.ui.editing_marker.is_some(),
+            "marker_name": self.ui.marker_name,
             "status": self.ui.status,
             "lut_path": self.ui.lut_path,
             "lut_error": self.ui.lut_error,
@@ -5926,6 +6643,373 @@ mod tests {
         ws.request_action_core(PendingAction::OpenProject("/tmp/b.room".into()));
         assert!(ws.ui.dialog.is_none());
         assert!(!ws.save_as_after.is_armed_for(origin));
+    }
+    /// A workspace over a real editor session with the given markers
+    /// (`(name, seconds)`), a 10-second visible timeline at 100 px/s on a
+    /// 1000 px-wide ruler, and no clips.
+    fn marker_workspace(markers: &[(&str, f64)]) -> (Workspace, Vec<editroom_editor::MarkerId>) {
+        let mut editor = editroom_editor::Editor::empty();
+        // A 5 s solid gives the project a duration wider than the markers,
+        // so `seek` is not clamped to 0 when a marker is clicked.
+        editor.add_solid(0.0).expect("solid");
+        let ids: Vec<editroom_editor::MarkerId> = markers
+            .iter()
+            .map(|(name, t)| editor.add_marker(*t, *name).expect("marker").id)
+            .collect();
+        let backend = BackendHandle::new(Box::new(crate::backend::EditorBackend::new(editor)));
+        let mut ui = UiState::new();
+        ui.zoom_seconds = Some(10.0);
+        *ui.ruler_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(0.0), px(0.0)),
+            size: gpui::size(px(1000.0), px(26.0)),
+        });
+        *ui.lane_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(0.0), px(26.0)),
+            size: gpui::size(px(1000.0), px(300.0)),
+        });
+        let ws = Workspace {
+            backend,
+            ui,
+            focus_handle: None,
+            drag: DragState::None,
+            seen_backend_status: None,
+            save_as_after: SaveAsFlow::default(),
+            settings_stamp: None,
+            tabs: vec![TabSlot {
+                id: 1,
+                backend: None,
+                ui: None,
+                title: "Untitled".into(),
+                dirty: false,
+            }],
+            active_tab: 0,
+            next_tab_id: 2,
+            tab_generation: 1,
+            shown_lut_clip: None,
+            close_hook_installed: false,
+            window_handle: None,
+            pending_exit: None,
+        };
+        (ws, ids)
+    }
+
+    fn press_key(ws: &mut Workspace, key: &str) {
+        let keystroke = gpui::Keystroke {
+            modifiers: gpui::Modifiers::default(),
+            key: key.to_string(),
+            key_char: (key.chars().count() == 1).then(|| key.to_string()),
+        };
+        ws.handle_key_core(&keystroke, None);
+    }
+
+    fn marker_row(ws: &mut Workspace, id: editroom_editor::MarkerId) -> editroom_editor::MarkerRow {
+        ws.backend
+            .with(|backend| backend.timeline())
+            .and_then(|timeline| timeline.markers.into_iter().find(|m| m.id == id))
+            .expect("marker exists")
+    }
+
+    fn marker_names(ws: &mut Workspace) -> Vec<String> {
+        ws.backend
+            .with(|backend| backend.timeline())
+            .map(|timeline| timeline.markers.into_iter().map(|m| m.name).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn clicking_a_marker_opens_the_marker_panel_and_seeks() {
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        // Ruler x = 2.0 s * 100 px/s = 200; hit box starts 4 px left.
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        assert!(matches!(
+            ws.drag,
+            DragState::Marker {
+                id,
+                moved: false,
+                ..
+            } if id == ids[0]
+        ));
+        ws.ruler_up_core();
+        assert_eq!(ws.ui.editing_marker, Some(ids[0]));
+        assert_eq!(ws.ui.selected_marker, Some(ids[0]));
+        assert_eq!(ws.ui.marker_name, "Cue");
+        assert_eq!(ws.ui.text_focus, TextFocus::MarkerName);
+        let position = ws.backend.snapshot().transport.position;
+        assert!((position - 2.0).abs() < 1e-9, "click seeks to the marker");
+    }
+
+    #[test]
+    fn add_marker_shell_request_opens_the_existing_markers_panel() {
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        let snapshot = ws.backend.snapshot();
+        ws.handle_shell_core(ShellRequest::EditMarker(ids[0]), &snapshot, None);
+        assert_eq!(ws.ui.editing_marker, Some(ids[0]));
+        assert_eq!(ws.ui.marker_name, "Cue");
+        assert_eq!(ws.ui.text_focus, TextFocus::MarkerName);
+        assert!(ws.ui.status.is_none(), "no unsupported-editing toast");
+    }
+
+    #[test]
+    fn dragging_a_marker_snaps_and_is_one_undo_step() {
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0), ("B", 3.0)]);
+        ws.backend.with(|backend| backend.seek(4.5));
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        // Under the 3 px threshold: not a drag yet.
+        ws.ruler_move_core(px(204.0), false);
+        assert!(matches!(ws.drag, DragState::Marker { moved: false, .. }));
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+        // Past 3 px at 2.06 s: the marker's own time is not a snap target,
+        // so it lands on the frame grid instead of sticking at 2.0 s.
+        ws.ruler_move_core(px(206.0), false);
+        assert!(matches!(ws.drag, DragState::Marker { moved: true, .. }));
+        let frame = (2.06_f64 * 30.0).round() / 30.0;
+        assert!((marker_row(&mut ws, ids[0]).time - frame).abs() < 1e-9);
+        // Within 6 px of the other marker (3.0 s): snaps to it.
+        ws.ruler_move_core(px(302.0), false);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.0);
+        // Free move to 3.5 s (frame grid).
+        ws.ruler_move_core(px(350.0), false);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.5);
+        // Within 6 px of the playhead (4.5 s): snaps to the playhead.
+        ws.ruler_move_core(px(449.0), false);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 4.5);
+        ws.ruler_up_core();
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 4.5);
+        assert_eq!(marker_row(&mut ws, ids[1]).time, 3.0, "B did not move");
+        // One undo for the whole drag.
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+        ws.run_command_core("redo", None);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 4.5);
+    }
+
+    #[test]
+    fn marker_drag_released_over_the_lanes_finishes_once_and_commits_live() {
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0), ("B", 4.0)]);
+        // A ruler-started drag crossing into the lanes is released through
+        // lanes_up_core (wire's up-out path); it must finish the marker
+        // drag, commit the live edit, and leave the following root up a
+        // no-op.
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        ws.ruler_move_core(px(350.0), false);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.5);
+        ws.lanes_up_core(px(350.0), px(100.0));
+        assert!(matches!(ws.drag, DragState::None));
+        ws.root_mouse_up_core(px(350.0), px(100.0));
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.5);
+        ws.run_command_core("undo", None);
+        assert_eq!(
+            marker_row(&mut ws, ids[0]).time,
+            2.0,
+            "one undo step for the whole drag"
+        );
+        // Released outside the ruler and lanes, the root up finishes it.
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        ws.ruler_move_core(px(350.0), false);
+        ws.root_mouse_up_core(px(350.0), px(500.0));
+        assert!(matches!(ws.drag, DragState::None));
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.5);
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+    }
+
+    #[test]
+    fn marker_drag_without_snapping_lands_on_the_frame_grid() {
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0)]);
+        ws.ui.snapping = false;
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        ws.ruler_move_core(px(302.0), false);
+        ws.ruler_up_core();
+        let expected = (3.02_f64 * 30.0).round() / 30.0;
+        assert!((marker_row(&mut ws, ids[0]).time - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn marker_panel_renames_tints_deletes_and_switches_rows() {
+        let (mut ws, ids) = marker_workspace(&[("Marker 1", 2.0), ("Marker 2", 4.0)]);
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        ws.ruler_up_core();
+        assert_eq!(ws.ui.editing_marker, Some(ids[0]));
+        // Clear the seeded name and type a new one through the key handler.
+        for _ in 0.."Marker 1".len() {
+            press_key(&mut ws, "backspace");
+        }
+        for ch in "Intro".chars() {
+            press_key(&mut ws, &ch.to_string());
+        }
+        assert_eq!(marker_names(&mut ws)[0], "Intro");
+        // Live: the whole typing session is one undo step, and the field
+        // follows the document when undo restores the old name.
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_names(&mut ws)[0], "Marker 1");
+        assert_eq!(ws.ui.marker_name, "Marker 1");
+        ws.run_command_core("redo", None);
+        assert_eq!(marker_names(&mut ws)[0], "Intro");
+        assert_eq!(ws.ui.marker_name, "Intro");
+        // Esc closes the panel; the marker stays selected for ⌫.
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.selected_marker, Some(ids[0]));
+        // A closed rename starts a new live step.
+        assert!(ws.open_marker_panel_core(ids[0]));
+        assert_eq!(ws.ui.marker_name, "Intro");
+        press_key(&mut ws, "!");
+        assert_eq!(marker_names(&mut ws)[0], "Intro!");
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_names(&mut ws)[0], "Intro");
+        assert_eq!(ws.ui.marker_name, "Intro");
+        // Tint: one undo step; the panel stays open on the marker.
+        ws.set_marker_tint_core(5);
+        assert_eq!(
+            marker_row(&mut ws, ids[0]).tint,
+            editroom_project::MarkerTint::Red
+        );
+        ws.run_command_core("undo", None);
+        assert_eq!(
+            marker_row(&mut ws, ids[0]).tint,
+            editroom_project::MarkerTint::Yellow
+        );
+        // Clicking the second row seeks to it and switches the panel.
+        let snapshot = ws.backend.snapshot();
+        let second = snapshot
+            .timeline
+            .markers
+            .iter()
+            .find(|m| m.name == "Marker 2")
+            .expect("row")
+            .id;
+        assert!(ws.select_marker_row_core(second));
+        assert_eq!(ws.ui.editing_marker, Some(ids[1]));
+        assert_eq!(ws.ui.marker_name, "Marker 2");
+        assert!((ws.backend.snapshot().transport.position - 4.0).abs() < 1e-9);
+        // Delete closes the panel and removes the marker; undo brings it back.
+        ws.delete_marker_core(ids[1]);
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.selected_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(marker_names(&mut ws), vec!["Intro".to_string()]);
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_names(&mut ws).len(), 2);
+    }
+
+    #[test]
+    fn escape_closes_the_marker_panel_first_and_clicking_elsewhere_closes_it() {
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        assert!(ws.open_marker_panel_core(ids[0]));
+        // With the keyboard elsewhere, Esc still closes the panel and does
+        // not run a command (the marker and its selection stay).
+        ws.ui.text_focus = TextFocus::None;
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.selected_marker, Some(ids[0]));
+        assert_eq!(marker_names(&mut ws), vec!["Cue".to_string()]);
+        // A click inside the panel keeps it; one elsewhere closes it.
+        assert!(ws.open_marker_panel_core(ids[0]));
+        *ws.ui.marker_panel_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(500.0), px(300.0)),
+            size: gpui::size(px(290.0), px(200.0)),
+        });
+        ws.root_mouse_down_core(px(520.0), px(320.0));
+        assert_eq!(ws.ui.editing_marker, Some(ids[0]));
+        ws.root_mouse_down_core(px(20.0), px(20.0));
+        assert_eq!(ws.ui.editing_marker, None);
+        // ⌫ on the still-selected marker deletes it and clears the selection.
+        press_key(&mut ws, "backspace");
+        assert!(marker_names(&mut ws).is_empty());
+        assert_eq!(ws.ui.selected_marker, None);
+    }
+
+    #[test]
+    fn undo_that_removes_the_edited_marker_closes_the_panel() {
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.run_command_core("undo", None);
+        assert!(marker_names(&mut ws).is_empty());
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.selected_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+    }
+    #[test]
+    fn opening_a_dialog_export_or_panel_closes_the_marker_panel() {
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        let snapshot = ws.backend.snapshot();
+        *ws.ui.marker_panel_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(10.0), px(10.0)),
+            size: gpui::size(px(290.0), px(100.0)),
+        });
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.handle_shell_core(ShellRequest::OpenProject, &snapshot, None);
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::DialogPath);
+        assert!(ws.ui.marker_name.is_empty());
+        assert!(
+            ws.ui.marker_panel_bounds.lock().unwrap().is_none(),
+            "closing drops the stale panel bounds"
+        );
+        // The export sheet moves focus to its path field the same way.
+        ws.ui.dialog = None;
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.open_export_panel();
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::ExportPath);
+        // Any other focus move closes the panel too.
+        ws.ui.export_open = false;
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.set_text_focus_core(TextFocus::Search);
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::Search);
+        // A splitter band occludes the root hitbox: pressing it closes the
+        // marker panel too.
+        ws.drag = DragState::None;
+        ws.ui.text_focus = TextFocus::None;
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.splitter_down_core(true, 5.0, 5.0);
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+    }
+
+    #[test]
+    fn marker_drag_over_root_respects_the_platform_snap_modifier() {
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0), ("B", 3.0)]);
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        // ⌘ (platform) suppresses snapping: 3.02 s lands on the 30 fps grid,
+        // not on B at 3.0 s.
+        assert!(ws.root_mouse_move_core(302.0, 10.0, 700.0, true));
+        let frame = (3.02_f64 * 30.0).round() / 30.0;
+        assert!((marker_row(&mut ws, ids[0]).time - frame).abs() < 1e-9);
+        // Without the modifier the same pointer position snaps to B.
+        assert!(ws.root_mouse_move_core(302.0, 10.0, 700.0, false));
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.0);
+        ws.root_mouse_up_core(px(302.0), px(10.0));
+        assert!(matches!(ws.drag, DragState::None));
+    }
+
+    #[test]
+    fn script_drag_marker_refuses_short_moves_and_wrong_hits() {
+        let (mut ws, ids) = marker_workspace(&[("Marker 1", 2.0), ("B", 2.06)]);
+        // Moving less than the 3 px drag threshold is refused (it would turn
+        // into a click that opens the panel).
+        let error = ws.script_drag_marker(0, 2.01).unwrap_err();
+        assert!(error.contains("threshold"), "{error}");
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+        assert!(matches!(ws.drag, DragState::None));
+        assert_eq!(ws.ui.editing_marker, None);
+        // Marker B's flag (2.0667 s) covers the press point for marker 0:
+        // the script refuses instead of dragging the wrong marker.
+        let error = ws.script_drag_marker(0, 3.0).unwrap_err();
+        assert!(error.contains("another marker"), "{error}");
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+        assert!((marker_row(&mut ws, ids[1]).time - 62.0 / 30.0).abs() < 1e-9);
+        assert!(matches!(ws.drag, DragState::None));
+        assert_eq!(ws.ui.editing_marker, None);
+        // A clear drag still moves the marker and is one undo step.
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0)]);
+        ws.script_drag_marker(0, 3.0).expect("drag");
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.0);
+        assert_eq!(ws.ui.editing_marker, None);
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
     }
 
     #[test]
@@ -6554,7 +7638,7 @@ mod tests {
         // band (band's on_mouse_move -> root_mouse_move_core), release on the
         // band (band's on_mouse_up -> root_mouse_up_core).
         ws.splitter_down_core(true, 100.0, 0.0);
-        assert!(ws.root_mouse_move_core(150.0, 0.0, 900.0));
+        assert!(ws.root_mouse_move_core(150.0, 0.0, 900.0, false));
         assert!((ws.ui.library_width - (theme::LIBRARY_WIDTH + 50.0)).abs() < 1e-3);
         ws.root_mouse_up_core(px(150.0), px(0.0));
         assert!(
@@ -6572,7 +7656,7 @@ mod tests {
 
         // Horizontal splitter: same sequence in the other direction.
         ws.splitter_down_core(false, 0.0, 500.0);
-        assert!(ws.root_mouse_move_core(0.0, 450.0, 900.0));
+        assert!(ws.root_mouse_move_core(0.0, 450.0, 900.0, false));
         assert!((ws.ui.timeline_height - (theme::TIMELINE_HEIGHT + 50.0)).abs() < 1e-3);
         ws.root_mouse_up_core(px(0.0), px(450.0));
         assert!(
@@ -6597,7 +7681,7 @@ mod tests {
             start_x: 0.0,
             start_db: 0.0,
         };
-        assert!(ws.root_mouse_move_core(20.0, 0.0, 900.0));
+        assert!(ws.root_mouse_move_core(20.0, 0.0, 900.0, false));
         assert_eq!(
             ws.ui.track_gain_preview.map(|preview| preview.gain_db),
             Some(3.0)
