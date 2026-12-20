@@ -18,6 +18,7 @@
 //! (see the document's unverified section).
 
 pub mod key;
+pub mod magic;
 
 mod en;
 mod ja;
@@ -618,6 +619,12 @@ pub fn project_title_in(lang: Lang, name: &str) -> String {
 /// The localized display name of one built-in grade look; unknown names
 /// (including LUT paths) return `None` and are shown as stored.
 pub fn look_name(look: &str) -> Option<&'static str> {
+    look_name_for(current(), look)
+}
+
+/// [`look_name`] for an explicit language (pure; used by the Magic plan
+/// description and its tests).
+pub fn look_name_for(lang: Lang, look: &str) -> Option<&'static str> {
     let key = match look {
         "Warm film" => Key::InspectorLookWarmFilm,
         "Golden hour" => Key::InspectorLookGoldenHour,
@@ -629,7 +636,7 @@ pub fn look_name(look: &str) -> Option<&'static str> {
         "Cool night" => Key::InspectorLookCoolNight,
         _ => return None,
     };
-    Some(t(key))
+    Some(tr(lang, key))
 }
 
 #[cfg(test)]

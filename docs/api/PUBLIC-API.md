@@ -500,6 +500,7 @@ pub fn level_meter(left_on: usize, right_on: usize, total: usize) -> impl IntoEl
 pub fn level_slider_action(field: GradeField) -> SliderAction
 pub fn library_panel(
 pub fn look_is_lut(look: &str) -> bool
+pub fn look_name_for(lang: Lang, look: &str) -> Option<&'static str>
 pub fn look_name(look: &str) -> Option<&'static str>
 pub fn mini_key(content: MiniKeyContent) -> gpui::Div
 pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks>
@@ -579,6 +580,7 @@ pub mod geometry;
 pub mod handle;
 pub mod key;
 pub mod lanes;
+pub mod magic;
 pub mod playhead;
 pub mod preview_worker;
 pub mod real;
@@ -659,6 +661,9 @@ pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
+pub(crate) fn describe_plan(
+pub(crate) fn describe(lang: Lang, edit: &MagicEdit, project: Option<&Project>) -> String
+pub(crate) fn edit_label(lang: Lang, edit: &MagicEdit) -> String
 pub(crate) fn hover_lanes_skim(
 pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
@@ -673,6 +678,7 @@ pub(super) fn cancel_export(backend: &EditorBackend)
 pub(super) fn command_enabled_map(
 pub(super) fn command_title(
 pub(super) fn composed_preview(
+pub(super) fn ensure_magic_localized(backend: &mut EditorBackend)
 pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend)
 pub(super) fn export_running(backend: &EditorBackend) -> bool
 pub(super) fn fill_clip_extras(

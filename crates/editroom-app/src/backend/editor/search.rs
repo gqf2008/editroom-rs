@@ -37,6 +37,7 @@ use editroom_analysis::{
 use editroom_project::{ClipId as ProjectClipId, MediaKind};
 
 use super::EditorBackend;
+use crate::i18n::{self, Key};
 use crate::view_model::{SearchHitView, SearchView};
 
 /// One library asset the index covers, taken on the UI thread when a build
@@ -61,8 +62,10 @@ enum SearchMsg {
     Index {
         entries: Vec<SearchEntry>,
         tagger: ProviderStatus,
-        transcript_status: String,
-        transcript_available: bool,
+        /// The whisper provider's structured availability; the panel's
+        /// status line is composed and localized on the UI side
+        /// (`query_index`), so a language switch re-renders it.
+        transcript: ProviderStatus,
         pending: usize,
     },
     /// One fresh analysis result for one asset.
@@ -128,9 +131,11 @@ pub(super) fn refresh_search(
     // Nothing moved and the query is already answered: keep the last result.
     // (`search_stale` is only the index rebuild inside `poll_job`; `search_dirty`
     // is the published view being out of date with the index/status/query.)
-    if !backend.search_dirty && backend.search.query == query {
+    let lang = crate::i18n::current();
+    if !backend.search_dirty && backend.search.query == query && backend.search_lang == Some(lang) {
         return;
     }
+    backend.search_lang = Some(lang);
     query_index(backend, &query);
     backend.search_dirty = false;
 }
@@ -241,17 +246,6 @@ fn run_worker(
         .unwrap_or_else(editroom_analysis::default_cache_dir);
     let transcripts = TranscriptStore::new(&cache_dir);
     let tags_store = TagStore::new(&cache_dir);
-    let transcript_status = if whisper_status.available {
-        format!(
-            "{} available; transcripts from the cache and fresh transcriptions are searched",
-            whisper_status.provider
-        )
-    } else {
-        whisper_status
-            .reason
-            .clone()
-            .unwrap_or_else(|| "whisper CLI unavailable".to_string())
-    };
 
     // Phase 1: what the caches already hold; list the assets that need a run.
     let mut entries: Vec<SearchEntry> = Vec::with_capacity(assets.len());
@@ -298,8 +292,7 @@ fn run_worker(
         .send(SearchMsg::Index {
             entries,
             tagger: tagger_status.clone(),
-            transcript_status,
-            transcript_available: whisper_status.available,
+            transcript: whisper_status.clone(),
             pending,
         })
         .is_err()
@@ -394,13 +387,12 @@ fn poll_job(backend: &mut EditorBackend) {
             SearchMsg::Index {
                 entries,
                 tagger,
-                transcript_status,
-                transcript_available,
+                transcript,
                 pending,
             } => {
                 backend.search_entries = entries;
                 backend.search_tagger = Some(tagger);
-                backend.search_transcript = Some((transcript_status, transcript_available));
+                backend.search_transcript = Some(transcript);
                 backend.search_pending = pending;
                 backend.search_total = backend.search_entries.len();
                 backend.search_stale = true;
@@ -527,20 +519,36 @@ fn query_index(backend: &mut EditorBackend, query: &str) {
             }
         })
         .collect();
-    let (transcript_status, transcript_available) = backend
-        .search_transcript
-        .clone()
-        .unwrap_or_else(|| ("whisper CLI status unknown".to_string(), false));
-    let tagger_status = match &backend.search_tagger {
-        Some(status) if status.available => format!(
-            "{} available; content tags from the cache and fresh tagging are searched",
-            status.provider
+    // The provider status lines are composed here in the active language
+    // from the structured `ProviderStatus` (provider name + available flag);
+    // a backend `reason` string is free text and stays as returned.
+    let transcript_status = match &backend.search_transcript {
+        Some(status) if status.available => crate::tf!(
+            i18n::t(Key::SearchTranscriptAvailable),
+            status.provider.as_str()
         ),
         Some(status) => status
             .reason
             .clone()
-            .unwrap_or_else(|| format!("{} unavailable", status.provider)),
-        None => "no local tagger configured yet".to_string(),
+            .unwrap_or_else(|| i18n::t(Key::SearchTranscriptUnavailable).to_string()),
+        None => i18n::t(Key::SearchTranscriptUnknown).to_string(),
+    };
+    let transcript_available = backend
+        .search_transcript
+        .as_ref()
+        .is_some_and(|status| status.available);
+    let tagger_status = match &backend.search_tagger {
+        Some(status) if status.available => crate::tf!(
+            i18n::t(Key::SearchTaggerAvailable),
+            status.provider.as_str()
+        ),
+        Some(status) => status.reason.clone().unwrap_or_else(|| {
+            crate::tf!(
+                i18n::t(Key::SearchTaggerUnavailable),
+                status.provider.as_str()
+            )
+        }),
+        None => i18n::t(Key::SearchTaggerNotConfigured).to_string(),
     };
     let tagger_available = backend.search_tagger.as_ref().is_some_and(|t| t.available);
     backend.search = SearchView {
@@ -589,6 +597,65 @@ mod tests {
     }
 
     #[test]
+    fn search_provider_status_values_are_localized_from_the_structured_status() {
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.search_complete = true;
+        backend.search_tagger = Some(ProviderStatus::available("test-tagger", "v1"));
+        backend.search_transcript = Some(ProviderStatus::available("whisper-cli", "v1"));
+        query_index(&mut backend, "");
+        assert_eq!(
+            backend.search.transcript_status,
+            "whisper-cli available; transcripts from the cache and fresh transcriptions are searched"
+        );
+        assert_eq!(
+            backend.search.tagger_status,
+            "test-tagger available; content tags from the cache and fresh tagging are searched"
+        );
+        // Structured unavailable statuses without a reason use the
+        // localized fallbacks (provider name kept).
+        backend.search_tagger = Some(ProviderStatus {
+            provider: "local-tagger".into(),
+            available: false,
+            reason: None,
+            version: None,
+        });
+        backend.search_transcript = Some(ProviderStatus {
+            provider: "whisper-cli".into(),
+            available: false,
+            reason: None,
+            version: None,
+        });
+        query_index(&mut backend, "");
+        assert_eq!(backend.search.tagger_status, "local-tagger unavailable");
+        assert_eq!(backend.search.transcript_status, "whisper CLI unavailable");
+        assert!(!backend.search.tagger_available);
+        assert!(!backend.search.transcript_available);
+        // Backend free-text reasons pass through as returned.
+        backend.search_tagger = Some(ProviderStatus::unavailable(
+            "local-tagger",
+            "no local tagger backend is configured",
+        ));
+        query_index(&mut backend, "");
+        assert_eq!(
+            backend.search.tagger_status,
+            "no local tagger backend is configured"
+        );
+        // Nothing known yet: the app-layer placeholder strings are localized.
+        backend.search_tagger = None;
+        backend.search_transcript = None;
+        query_index(&mut backend, "");
+        assert_eq!(
+            backend.search.transcript_status,
+            "whisper CLI status unknown"
+        );
+        assert_eq!(
+            backend.search.tagger_status,
+            "no local tagger configured yet"
+        );
+        backend.shutdown();
+    }
+
+    #[test]
     fn a_worker_without_providers_degrades_and_says_why() {
         // Explicit non-existent binaries/models: the result does not depend
         // on what is installed on PATH or in the user's settings file.
@@ -611,15 +678,15 @@ mod tests {
             SearchMsg::Index {
                 entries,
                 tagger,
-                transcript_status,
-                transcript_available,
+                transcript,
                 pending,
             } => {
                 assert_eq!(entries.len(), 3);
                 assert_eq!(pending, 0, "nothing to run when no provider is available");
                 assert!(!tagger.available);
                 assert!(tagger.reason.is_some(), "the tagger says why it is off");
-                assert!(!transcript_available);
+                assert!(!transcript.available);
+                let transcript_status = transcript.reason.clone().unwrap_or_default();
                 assert!(
                     transcript_status.contains("/nonexistent/whisper-cli")
                         || transcript_status.contains("whisper"),
@@ -728,8 +795,7 @@ mod tests {
                 },
             ],
             tagger: ProviderStatus::available("test-tagger", "v1"),
-            transcript_status: "whisper-cli available".into(),
-            transcript_available: true,
+            transcript: ProviderStatus::available("whisper-cli", "v1"),
             pending: 0,
         })
         .unwrap();
@@ -838,8 +904,7 @@ mod tests {
         tx.send(SearchMsg::Index {
             entries: vec![entry("a"), entry("b"), entry("c")],
             tagger: ProviderStatus::unavailable("local-tagger", "no tagger"),
-            transcript_status: "no whisper".into(),
-            transcript_available: false,
+            transcript: ProviderStatus::unavailable("whisper-cli", "no whisper"),
             pending: 1,
         })
         .unwrap();

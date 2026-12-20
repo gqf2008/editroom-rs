@@ -499,5 +499,106 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ProjectUntitled => "名称未設定",
         Key::SearchBoolYes => "はい",
         Key::SearchBoolNo => "いいえ",
+        Key::MagicLineLabelMusic => "音楽",
+        Key::MagicLineLabelTitle => "タイトル",
+        Key::MagicLineLabelPlace => "配置",
+        Key::MagicLineLabelTrim => "トリム",
+        Key::MagicLineLabelMove => "移動",
+        Key::MagicLineLabelCut => "✂ カット",
+        Key::MagicLineLabelDelete => "削除",
+        Key::MagicLineLabelGainDb => "{} dB",
+        Key::MagicLineLabelFadeIn => "フェードイン",
+        Key::MagicLineLabelFadeOut => "フェードアウト",
+        Key::MagicLineLabelSpeed => "速度 ×{}",
+        Key::MagicLineLabelSpeedRamp => "スピードランプ",
+        Key::MagicLineLabelNoSpeedRamp => "スピードランプなし",
+        Key::MagicLineLabelFrame => "フレームサイズ",
+        Key::MagicLineLabelFreeze => "フリーズ",
+        Key::MagicLineLabelUnfreeze => "フリーズ解除",
+        Key::MagicLineLabelMute => "ミュート",
+        Key::MagicLineLabelUnmute => "ミュート解除",
+        Key::MagicLineLabelLoudness => "ラウドネス",
+        Key::MagicLineLabelMarker => "マーカー",
+        Key::MagicLineLabelZoom => "ズーム",
+        Key::MagicLineLabelZoomOff => "ズーム解除",
+        Key::MagicLineLabelInOut => "イン/アウト",
+        Key::MagicLineLabelAddVideoTrack => "ビデオトラックを追加",
+        Key::MagicLineLabelAddAudioTrack => "オーディオトラックを追加",
+        Key::MagicLinePlaceOne => "{} 個のクリップを配置：{}",
+        Key::MagicLinePlaceOther => "{} 個のクリップを配置：{}",
+        Key::MagicLinePlacedClip => "{} {} を {} に {} から {}",
+        Key::MagicLineKindVideo => "ビデオ",
+        Key::MagicLineKindAudio => "オーディオ",
+        Key::MagicLineKindImage => "画像",
+        Key::MagicLineKindSolid => "単色",
+        Key::MagicLineKindText => "テキスト",
+        Key::MagicLineNameTitle => "タイトル",
+        Key::MagicLineNameClip => "クリップ",
+        Key::MagicLineNameText => "テキスト",
+        Key::MagicLineNameSolid => "単色",
+        Key::MagicLineNoClips => "クリップなし",
+        Key::MagicLineTrackFallback => "トラック {}",
+        Key::MagicLineTrimHead => "{} の先頭を {} にトリム",
+        Key::MagicLineTrimTail => "{} の末尾を {} にトリム",
+        Key::MagicLineMove => "{} を {} から {} へ移動",
+        Key::MagicLineMoveTrackChangeOne => "（{} 個のトラック変更）",
+        Key::MagicLineMoveTrackChangeOther => "（{} 個のトラック変更）",
+        Key::MagicLineBlade => "{} を {} でカット",
+        Key::MagicLineDelete => "{} を削除（{}）",
+        Key::MagicLineRipple => "リップル",
+        Key::MagicLineLeaveGap => "間隔を残す",
+        Key::MagicLineType => "「{}」をタイトル {} に入力",
+        Key::MagicLineGain => "{} のゲインを {:.1} dB に設定",
+        Key::MagicLineFadeIn => "{} を {} でフェードイン",
+        Key::MagicLineFadeOut => "{} を {} でフェードアウト",
+        Key::MagicLineLookOff => "{} のルックを外す",
+        Key::MagicLineLookSet => "{} に {} ルックを適用",
+        Key::MagicLineGrade => "{} を {} に対して {:.2} に設定",
+        Key::MagicLineTransition => "{}（{}）を {} に追加",
+        Key::MagicLineSetSpeed => "{} の速度を ×{} に設定",
+        Key::MagicLineSetSpeedRamp => "{} にスピードランプを設定",
+        Key::MagicLineClearSpeedRamp => "{} のスピードランプを解除",
+        Key::MagicLineSetFrame => "フレームサイズを {}×{} に設定",
+        Key::MagicLineFreeze => "{} をフリーズ",
+        Key::MagicLineUnfreeze => "{} のフリーズを解除",
+        Key::MagicLineMute => "{} をミュート",
+        Key::MagicLineUnmute => "{} のミュートを解除",
+        Key::MagicLineLoudness => "ラウドネス目標を {:.1} LUFS、{:.1} dBTP に設定",
+        Key::MagicLineAddMarker => "マーカー「{}」を {} に追加",
+        Key::MagicLineZoom => "{} を ×{}{} でズーム：{}",
+        Key::MagicLineZoomModeIn => "イン",
+        Key::MagicLineZoomModeOut => "アウト",
+        Key::MagicLineZoomModeInOut => "イン・アウト",
+        Key::MagicLineZoomLinear => "（リニア）",
+        Key::MagicLineZoomOff => "{} のズームを解除",
+        Key::MagicLineInOutClear => "イン/アウト点をクリア",
+        Key::MagicLineInOutSet => "イン/アウトを {} / {} に設定",
+        Key::MagicLineNone => "なし",
+        Key::MagicLineAddTrack => "{} トラック {} を追加",
+        Key::MagicLineRelayoutOne => "{} グループを再レイアウト：{}",
+        Key::MagicLineRelayoutOther => "{} グループを再レイアウト：{}",
+        Key::MagicLineRelayoutItem => "{} → {}",
+        Key::MagicProviderNoteLocal => {
+            "オフラインのルールプランナー。データはこのマシンから出ません。決定的です"
+        }
+        Key::MagicProviderNoteOpenai => {
+            "OpenAI 互換の /v1/chat/completions エンドポイント。ローカルエンドポイント（設定 magic.baseUrl）はリモートを有効にせず使用でき、EDITROOM_MAGIC_LOCAL_KEY のみを使います。リモートには設定スイッチ magic.remoteEnabled と OPENAI_API_KEY が必要です。https://（rustls）またはローカル http://"
+        }
+        Key::MagicProviderNoteAnthropic => {
+            "Anthropic 互換の /v1/messages エンドポイント。ローカルエンドポイント（設定 magic.baseUrl）はリモートを有効にせず使用でき、EDITROOM_MAGIC_LOCAL_KEY のみを使います。リモートには設定スイッチ magic.remoteEnabled と ANTHROPIC_API_KEY が必要です。https://（rustls）またはローカル http://"
+        }
+        Key::MagicProviderNoteApple => {
+            "macOS FoundationModels のプレースホルダー：Unsupported を報告（Apple 専用 API）"
+        }
+        Key::SearchTranscriptAvailable => {
+            "{} が利用可能。キャッシュのトランスクリプトと新規の文字起こしが検索対象です"
+        }
+        Key::SearchTranscriptUnavailable => "whisper CLI は利用できません",
+        Key::SearchTranscriptUnknown => "whisper CLI の状態は不明です",
+        Key::SearchTaggerAvailable => {
+            "{} が利用可能。キャッシュのコンテンツタグと新規のタグ付けが検索対象です"
+        }
+        Key::SearchTaggerUnavailable => "{} は利用できません",
+        Key::SearchTaggerNotConfigured => "ローカルタガーはまだ設定されていません",
     }
 }

@@ -506,8 +506,11 @@ pub struct EditorBackend {
     search_entries: Vec<editroom_analysis::SearchEntry>,
     /// The tagger provider status the index was built with.
     search_tagger: Option<editroom_analysis::ProviderStatus>,
-    /// Cached whisper provider status: (transcript_status, available).
-    search_transcript: Option<(String, bool)>,
+    /// Cached whisper provider status (structured; the panel composes and
+    /// localizes its line).
+    search_transcript: Option<editroom_analysis::ProviderStatus>,
+    /// The language the published SearchView status lines were built in.
+    search_lang: Option<crate::i18n::Lang>,
     /// The background analysis worker for the current build, if running.
     search_job: Option<search::SearchJob>,
     /// Assets of the current build still waiting for a fresh transcript/tags.
@@ -528,6 +531,10 @@ pub struct EditorBackend {
     /// The stamp the provider statuses were derived at (settings edits hot
     /// reload into `ProviderSettings`; refresh the rows when it moves).
     magic_providers_stamp: Option<editroom_settings::Stamp>,
+    /// The language the provider rows were built in (rebuilt on a switch).
+    magic_providers_lang: Option<crate::i18n::Lang>,
+    /// The language the Magic plan preview lines were built in.
+    magic_lines_lang: Option<crate::i18n::Lang>,
     /// A provider Check running on a worker thread: (provider name, result).
     magic_check: Option<(String, std::sync::mpsc::Receiver<Result<String, String>>)>,
     composed_export: Option<crate::backend::export_composed::ComposedExportJob>,
@@ -588,6 +595,7 @@ impl EditorBackend {
             search_entries: Vec::new(),
             search_tagger: None,
             search_transcript: None,
+            search_lang: None,
             search_job: None,
             search_pending: 0,
             search_total: 0,
@@ -598,6 +606,8 @@ impl EditorBackend {
             magic: crate::view_model::MagicView::default(),
             magic_plan: None,
             magic_providers_stamp: None,
+            magic_providers_lang: None,
+            magic_lines_lang: None,
             magic_check: None,
             composed_export: None,
             scrub: None,
@@ -631,6 +641,7 @@ impl EditorBackend {
         self.search_entries.clear();
         self.search_tagger = None;
         self.search_transcript = None;
+        self.search_lang = None;
         self.search_job = None;
         self.search_pending = 0;
         self.search_total = 0;
@@ -641,6 +652,8 @@ impl EditorBackend {
         self.magic = crate::view_model::MagicView::default();
         self.magic_plan = None;
         self.magic_providers_stamp = None;
+        self.magic_providers_lang = None;
+        self.magic_lines_lang = None;
         self.magic_check = None;
         self.scrub_requests = 0;
         self.scrub_played = 0;
@@ -1267,6 +1280,7 @@ impl EditorBackend {
         let ready = ready && composed_ready;
         search::refresh_search(self, &search_items, revision_now);
         wave1::ensure_provider_statuses(self);
+        wave1::ensure_magic_localized(self);
 
         let export = if let Some(job) = &self.composed_export {
             let phase = match job.result() {
