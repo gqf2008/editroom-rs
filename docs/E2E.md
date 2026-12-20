@@ -121,7 +121,9 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - 根：`project_name`, `saved`, `dirty`, `empty`, `editable`, `duration`, `playhead`,
   `selection_count`, `clip_count`, `marker_count`, `status`
 - `clips.<i>.{id,name,kind,start,duration,speed_percent,offline,graded,selected,transition,freeze,reversed,text,gain_db,fade_in,fade_out,ramp,linked}`
-- `tracks.<i>.{label,kind,muted,solo,hidden,locked,gain_db}`
+- `tracks.<i>.{label,name,kind,muted,solo,hidden,locked,gain_db,duck_under,duck_db}`（`label` 恒为 `V1`/`A1`…；`name` 是轨道名或 `null`；`duck_under` 是被压低的目标轨道 view id 或 `null`）
+- `library.<i>.{id,name,offline,path,kind,matches_sequence,used_clips}`（`kind` 为 `video|audio|image`；`used_clips` 为使用该素材的时间线片段组数，链接的视频+音频按 1 计）
+- `folders.<i>.{path,name,missing}`（项目链接的媒体文件夹，原版 `Project.folders`）
 - `markers.<i>.{time,name,tint}`（`tint` 为 `Marker.Tint` 序号 0..5）
 - `grade.{exposure,contrast,saturation,temperature,tint,look,look_intensity,off,graded,shadows}`
 - `transition.{kind,duration,direction,softness}` / `text.{string,font_name,bold,size,x,y,outline_on,shadow_on}`

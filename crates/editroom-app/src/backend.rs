@@ -32,6 +32,7 @@ pub mod export_composed;
 pub mod handle;
 pub mod preview_worker;
 pub mod real;
+pub mod reveal;
 
 pub use editor::EditorBackend;
 pub use handle::BackendHandle;
@@ -345,6 +346,56 @@ pub trait Backend: Send {
     /// in the Magic view. Never contacts a remote endpoint automatically.
     fn magic_check_provider(&mut self, _name: &str) -> Result<String, String> {
         Err("Magic needs an open project".into())
+    }
+    /// Takes library items out of the project (the files stay on disk),
+    /// with the clips that use them (`Editor::remove_assets`, one undo
+    /// step). Returns how many items were removed. The demo shell has no
+    /// project to remove from.
+    fn remove_assets(&mut self, _library_ids: &[LibraryItemId]) -> Result<usize, String> {
+        Err("removing media needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Probes library items' files again and refreshes their metadata
+    /// (`Editor::reload_assets`). Returns how many were reloaded.
+    fn reload_assets(&mut self, _library_ids: &[LibraryItemId]) -> Result<usize, String> {
+        Err("reloading media needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Removes a folder in the Media panel from the project with everything
+    /// in it (`Editor::remove_folder`, one undo step).
+    fn remove_folder(&mut self, _folder: &str) -> Result<usize, String> {
+        Err("removing a folder needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Match Sequence to Clip: sets the sequence's frame size and rate to a
+    /// video's (`Editor::match_sequence`, one undo step).
+    fn match_sequence(&mut self, _library_id: LibraryItemId) -> Result<(), String> {
+        Err("matching the sequence needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Reveals a library item's file in the platform file manager.
+    fn show_in_finder(&mut self, _library_id: LibraryItemId) -> Result<(), String> {
+        Err("showing a file needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Reveals a linked media folder in the platform file manager.
+    fn reveal_folder(&mut self, _folder: &str) -> Result<(), String> {
+        Err("showing a folder needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Renames a track (`Editor::rename_track`, one undo step; an empty
+    /// name clears it).
+    fn rename_track(&mut self, _track: ViewTrackId, _name: &str) -> Result<(), String> {
+        Err("renaming a track needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Removes a track and its clips (`Editor::remove_track`, one undo
+    /// step; the last track of a kind stays).
+    fn remove_track(&mut self, _track: ViewTrackId) -> Result<(), String> {
+        Err("deleting a track needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Turns an audio track down while another has sound, or stops it
+    /// (`Editor::set_duck`, one undo step).
+    fn set_duck(
+        &mut self,
+        _track: ViewTrackId,
+        _under: Option<ViewTrackId>,
+        _amount: Option<f64>,
+    ) -> Result<(), String> {
+        Err("track ducking needs an open project (New ⌘N or Open ⌘O)".into())
     }
     /// Relinks a missing library item to a new file path (`Editor::relink`).
     /// Cut to Beat: detects the beats of the selected audio clip and cuts

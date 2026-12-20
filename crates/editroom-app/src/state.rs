@@ -260,6 +260,74 @@ pub enum Tool {
     Cut,
 }
 
+/// How the Media panel shows its items (`MediaLayout` in the original:
+/// thumbnails, the default, or a list), stored in `app.mediaLayout`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MediaLibraryLayout {
+    Thumbnails,
+    List,
+}
+
+impl MediaLibraryLayout {
+    /// The layout the setting's value names (anything unknown is the
+    /// default, thumbnails).
+    pub fn parse(text: &str) -> Self {
+        if text.trim().eq_ignore_ascii_case("list") {
+            MediaLibraryLayout::List
+        } else {
+            MediaLibraryLayout::Thumbnails
+        }
+    }
+
+    /// The settings-file spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MediaLibraryLayout::Thumbnails => "thumbnails",
+            MediaLibraryLayout::List => "list",
+        }
+    }
+
+    /// The other layout (a toggle; `delta` only decides whether to step).
+    pub fn step(self, delta: i32) -> Self {
+        if delta == 0 {
+            return self;
+        }
+        match self {
+            MediaLibraryLayout::Thumbnails => MediaLibraryLayout::List,
+            MediaLibraryLayout::List => MediaLibraryLayout::Thumbnails,
+        }
+    }
+}
+
+/// Whether `text` is one of the accepted `app.mediaLayout` values.
+pub fn is_media_layout(text: &str) -> bool {
+    matches!(
+        text.trim().to_ascii_lowercase().as_str(),
+        "thumbnails" | "list"
+    )
+}
+
+/// What a pending media delete confirmation would remove.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeleteTarget {
+    /// A library item (view id).
+    Asset(u64),
+    /// A folder path in the Media panel.
+    Folder(String),
+}
+
+/// The delete confirmation panel's data: what is being deleted and how many
+/// timeline clips would go with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeleteConfirm {
+    pub target: DeleteTarget,
+    /// The item's or folder's name, shown in the title.
+    pub name: String,
+    /// Timeline clips using the items (a linked video/sound pair counts as
+    /// one); the panel only appears when this is non-zero.
+    pub used_clips: usize,
+}
+
 /// Which text field (if any) has the keyboard.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextFocus {
@@ -279,6 +347,8 @@ pub enum TextFocus {
     MarkerName,
     /// An audio track header's gain pill being typed into (click on the pill).
     TrackGain,
+    /// A track header's inline name editor (double-click / Name Track…).
+    TrackName,
 }
 
 /// One Settings-panel text edit in progress (the key and what has been typed
@@ -395,6 +465,23 @@ pub struct UiState {
     /// The marker panel's laid-out bounds (window coordinates), recorded by
     /// the last paint so a click elsewhere closes the panel.
     pub marker_panel_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// The open context menu (library item / folder / panel / track header).
+    pub context_menu: Option<crate::context_menu::OpenMenu>,
+    /// How the Media panel shows its items (`app.mediaLayout`).
+    pub media_layout: MediaLibraryLayout,
+    /// The linked folder open in the Media panel (`None` = the top).
+    pub media_folder: Option<String>,
+    /// The track header being renamed in place: its view id and the draft
+    /// text being typed.
+    pub renaming_track: Option<u64>,
+    pub track_name: String,
+    /// The inline track name editor's laid-out bounds (window coordinates),
+    /// recorded by the last paint so a click inside it keeps editing and a
+    /// click elsewhere commits.
+    pub track_name_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// A media delete waiting for the confirmation panel (the item is used
+    /// by timeline clips).
+    pub pending_delete: Option<DeleteConfirm>,
     /// The open side panel (Search / Magic / Settings / MCP).
     pub panel: Panel,
     /// The export sheet's options.
@@ -517,6 +604,13 @@ impl UiState {
             marker_name: String::new(),
             marker_live_edit_at: None,
             marker_panel_bounds: Arc::new(Mutex::new(None)),
+            context_menu: None,
+            media_layout: MediaLibraryLayout::Thumbnails,
+            media_folder: None,
+            renaming_track: None,
+            track_name: String::new(),
+            track_name_bounds: Arc::new(Mutex::new(None)),
+            pending_delete: None,
             panel: Panel::None,
             export_opts: ExportUiOptions::default(),
             lut_path: String::new(),
@@ -590,6 +684,47 @@ impl Default for UiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_layout_parses_steps_and_validates() {
+        assert_eq!(
+            MediaLibraryLayout::parse("thumbnails"),
+            MediaLibraryLayout::Thumbnails
+        );
+        assert_eq!(MediaLibraryLayout::parse("LIST"), MediaLibraryLayout::List);
+        assert_eq!(
+            MediaLibraryLayout::parse(" list "),
+            MediaLibraryLayout::List
+        );
+        // Unknown or empty values fall back to the original's default.
+        assert_eq!(
+            MediaLibraryLayout::parse(""),
+            MediaLibraryLayout::Thumbnails
+        );
+        assert_eq!(
+            MediaLibraryLayout::parse("grid"),
+            MediaLibraryLayout::Thumbnails
+        );
+        assert_eq!(MediaLibraryLayout::Thumbnails.as_str(), "thumbnails");
+        assert_eq!(MediaLibraryLayout::List.as_str(), "list");
+        assert_eq!(
+            MediaLibraryLayout::Thumbnails.step(1),
+            MediaLibraryLayout::List
+        );
+        assert_eq!(
+            MediaLibraryLayout::List.step(1),
+            MediaLibraryLayout::Thumbnails
+        );
+        assert_eq!(
+            MediaLibraryLayout::List.step(0),
+            MediaLibraryLayout::List,
+            "a zero step changes nothing"
+        );
+        assert!(is_media_layout("thumbnails"));
+        assert!(is_media_layout("  List "));
+        assert!(!is_media_layout("grid"));
+        assert!(!is_media_layout(""));
+    }
 
     #[test]
     fn defaults_match_the_original_toggles() {

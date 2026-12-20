@@ -137,6 +137,12 @@ pub mod app {
     /// never switch it (the Owner's file-based switch rule); the app resolves
     /// `system` through the OS locale API. See `docs/I18N.md`.
     pub const LANGUAGE: &str = "app.language";
+
+    /// How the Media panel shows its items: `thumbnails` (the default, the
+    /// original's `MediaLayout.thumbnails`) or `list` (`MediaLayout.list`).
+    /// Replaces the original's `@AppStorage("mediaLayout")` with a settings
+    /// file key (the Owner's file-based switch rule).
+    pub const MEDIA_LAYOUT: &str = "app.mediaLayout";
 }
 
 /// One key of the table.
@@ -311,6 +317,12 @@ pub fn all() -> &'static [Key] {
                 kind: Kind::String,
                 default: Value::String("system".to_string()),
                 doc: "The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja.",
+            },
+            Key {
+                name: app::MEDIA_LAYOUT,
+                kind: Kind::String,
+                default: Value::String("thumbnails".to_string()),
+                doc: "How the Media panel shows its items: thumbnails (the default) or list.",
             },
         ]
     });
