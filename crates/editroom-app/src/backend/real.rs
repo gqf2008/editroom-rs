@@ -186,6 +186,14 @@ fn build_view(
             width: 0,
             height: 0,
             audio_only: asset.audio_only,
+            kind: if asset.audio_only {
+                crate::view_model::LibraryKind::Audio
+            } else {
+                crate::view_model::LibraryKind::Video
+            },
+            path: String::new(),
+            matches_sequence: false,
+            used_clips: 0,
             offline: false,
             selected: false,
             thumb: data.thumbs.get(i).cloned().flatten(),
@@ -234,11 +242,14 @@ fn build_view(
                 TrackKind::Video
             },
             label: t.label.into(),
+            name: None,
             hidden: false,
             locked: false,
             muted: false,
             solo: t.solo,
             gain_db: t.gain_db,
+            duck_under: None,
+            duck_db: -12.0,
             ducks_under: false,
         })
         .collect();
@@ -258,6 +269,7 @@ fn build_view(
         ready,
         decode_failures,
         library,
+        folders: Vec::new(),
         timeline: crate::view_model::TimelineView {
             tracks,
             clips,

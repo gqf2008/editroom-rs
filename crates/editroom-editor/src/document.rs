@@ -60,6 +60,9 @@ const LABEL_CLEAR_IN_OUT: &str = "Clear In and Out";
 const LABEL_SET_IN_OUT: &str = "Set In and Out";
 const LABEL_GAIN: &str = "Set Gain";
 const LABEL_RELINK: &str = "Relink";
+const LABEL_REMOVE_MEDIA: &str = "Delete Media";
+const LABEL_REMOVE_FOLDER: &str = "Delete Folder";
+const LABEL_RELOAD_MEDIA: &str = "Reload from Disk";
 const LABEL_MOVE: &str = "Move";
 const LABEL_RIPPLE_TRIM: &str = "Ripple Trim";
 const LABEL_STICKY_TRIM: &str = "Sticky Trim";
@@ -214,6 +217,16 @@ pub struct Editor {
     /// any other edit, or at `undo`/`redo` — and only when the document
     /// differs from the snapshot (original `EditorModel.live`/`commitLive`).
     live: Option<LiveEdit>,
+}
+
+/// What one [`Editor::reload_assets`] did.
+#[derive(Debug, Default)]
+pub struct ReloadOutcome {
+    /// How many library items were probed again and updated.
+    pub reloaded: usize,
+    /// The items that could not be probed (kept exactly as they were), with
+    /// why.
+    pub failed: Vec<(AssetId, EditorError)>,
 }
 
 /// One open live edit (original `liveSnapshot` plus this crate's undo label
@@ -434,6 +447,127 @@ impl Editor {
         })?;
         self.visuals.invalidate_asset(asset);
         Ok(())
+    }
+
+    /// Opens library items' files again as they are on disk now (original
+    /// `EditorModel.reloadMedia(_:)`, `EditorModel.swift:3361–3390`): probes
+    /// each existing file and refreshes `playablePath`, `duration`, `width`,
+    /// `height`, `fps` and `hasAudio`; clips keep their places and trims,
+    /// except a clip past the end of a file that got shorter is cut to fit
+    /// (or dropped when it starts past the end). One undo step when anything
+    /// changed (the original applied the metadata directly and only the
+    /// clip fitting through `mutate`; this editor keeps every document
+    /// change undoable).
+    ///
+    /// Items whose file is missing are skipped (the original's
+    /// `fileExists` guard); a file that fails to probe is left unchanged and
+    /// reported in [`ReloadOutcome::failed`]. Cached posters, filmstrips and
+    /// waveforms of the reloaded items are dropped.
+    pub fn reload_assets(&mut self, assets: &[AssetId]) -> ReloadOutcome {
+        let mut outcome = ReloadOutcome::default();
+        let existing: Vec<AssetId> = assets
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.project
+                    .asset(*id)
+                    .is_some_and(|asset| Path::new(&asset.path).exists())
+            })
+            .collect();
+        let mut fresh = Vec::new();
+        for id in existing {
+            let Some(asset) = self.project.asset(id) else {
+                continue;
+            };
+            match probe_asset(Path::new(&asset.path)) {
+                Ok(probed) => fresh.push((id, probed)),
+                Err(error) => outcome.failed.push((id, error)),
+            }
+        }
+        if fresh.is_empty() {
+            return outcome;
+        }
+        let ids: Vec<AssetId> = fresh.iter().map(|(id, _)| *id).collect();
+        let result = self.edit(LABEL_RELOAD_MEDIA, |project| {
+            let mut changed = false;
+            for (id, probed) in &fresh {
+                let Some(index) = project.assets.iter().position(|item| item.id == *id) else {
+                    continue;
+                };
+                let asset = &mut project.assets[index];
+                if asset.playable_path != probed.playable_path
+                    || asset.duration != probed.duration
+                    || asset.width != probed.width
+                    || asset.height != probed.height
+                    || asset.fps != probed.fps
+                    || asset.has_audio != probed.has_audio
+                {
+                    asset.playable_path = probed.playable_path.clone();
+                    asset.duration = probed.duration;
+                    asset.width = probed.width;
+                    asset.height = probed.height;
+                    asset.fps = probed.fps;
+                    asset.has_audio = probed.has_audio;
+                    changed = true;
+                }
+            }
+            if changed {
+                project.fit_clips_to_media(&ids);
+            }
+            Ok(())
+        });
+        match result {
+            Ok(()) => {
+                for id in &ids {
+                    self.visuals.invalidate_asset(*id);
+                }
+                outcome.reloaded = fresh.len();
+            }
+            Err(error) => {
+                // `edit` only fails when the closure does; there is none to
+                // fail here, but keep the outcome honest if that changes.
+                if let Some(id) = ids.first() {
+                    outcome.failed.push((
+                        *id,
+                        EditorError::Unsupported(format!("reload failed: {error}")),
+                    ));
+                }
+            }
+        }
+        outcome
+    }
+
+    /// Takes library items out of the project (the files stay where they
+    /// are), with any clips that use them: a video and its linked sound both
+    /// go. Files in a linked folder are left out of the folder from now on
+    /// (`hiddenMedia`), and a linked folder with nothing left is let go
+    /// (original `EditorModel.removeAssets(_:)`, `EditorModel.swift:2009`).
+    /// One undo step; returns how many library items were removed.
+    pub fn remove_assets(&mut self, assets: &[AssetId]) -> Result<usize, EditorError> {
+        if assets.is_empty() {
+            return Ok(0);
+        }
+        let removed = self.edit_project(LABEL_REMOVE_MEDIA, |project| {
+            Ok(project.remove_assets(assets, &[]))
+        })?;
+        for id in &removed {
+            self.visuals.invalidate_asset(*id);
+        }
+        Ok(removed.len())
+    }
+
+    /// Takes a folder in the Media panel out of the project, with everything
+    /// in it and the clips that use those items (original
+    /// `EditorModel.removeFolder(_:)`). One undo step; returns how many
+    /// library items were removed.
+    pub fn remove_folder(&mut self, folder: &str) -> Result<usize, EditorError> {
+        let removed = self.edit_project(LABEL_REMOVE_FOLDER, |project| {
+            Ok(project.remove_folder(folder))
+        })?;
+        for id in &removed {
+            self.visuals.invalidate_asset(*id);
+        }
+        Ok(removed.len())
     }
 
     // ---- Timeline

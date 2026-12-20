@@ -84,10 +84,21 @@ fn unmodelled_fields_survive_the_round_trip_verbatim() {
     assert_eq!(graded.text.font_name, "Helvetica");
     let frozen = &project.clips[2];
     assert!(frozen.is_freeze());
-    // Project-level extras.
-    for key in ["magicHistory", "folders", "hiddenMedia"] {
-        assert!(project.other.contains_key(key), "{key} should be kept");
-    }
+    // Project-level extras: magicHistory stays verbatim in `other`.
+    assert!(
+        project.other.contains_key("magicHistory"),
+        "magicHistory should be kept"
+    );
+    // Linked folders and hidden media are typed fields now, with the
+    // original's keys.
+    let folders = project.folders.as_ref().expect("folders typed");
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].path, "/Volumes/Media/B-roll");
+    assert_eq!(
+        folders[0].relative_path.as_deref(),
+        Some("../../Media/B-roll")
+    );
+    assert_eq!(folders[0].name(), "B-roll");
     // Captions are typed, with unknown keys inside kept verbatim.
     let captions = project.captions.as_ref().expect("captions typed");
     assert_eq!(
@@ -107,8 +118,8 @@ fn unmodelled_fields_survive_the_round_trip_verbatim() {
         Some(&serde_json::json!("hell o"))
     );
     assert_eq!(
-        project.other.get("hiddenMedia"),
-        Some(&serde_json::json!(["/Volumes/Media/B-roll/old.mov"]))
+        project.hidden_media,
+        Some(vec!["/Volumes/Media/B-roll/old.mov".to_string()])
     );
 }
 

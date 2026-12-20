@@ -599,6 +599,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                 .into_any_element()
         } else if key.name == editroom_settings::keys::app::THEME
             || key.name == editroom_settings::keys::app::LANGUAGE
+            || key.name == editroom_settings::keys::app::MEDIA_LAYOUT
         {
             // The Appearance / Language pickers: a `‹ value ›` stepper over
             // the choices, writing through the same `Settings::set` path.
@@ -606,15 +607,24 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
             // `system` follows the OS appearance; `app.language`'s `system`
             // follows the OS language and shows that language's own name).
             let is_language = key.name == editroom_settings::keys::app::LANGUAGE;
+            let is_media_layout = key.name == editroom_settings::keys::app::MEDIA_LAYOUT;
             let value_text = crate::settings_ui::value_text(&value);
             let resolved: String = if is_language {
                 let lang = i18n::Lang::resolve(&value_text, &i18n::system_locales());
                 lang.native_name().to_string()
+            } else if is_media_layout {
+                i18n::t(match crate::state::MediaLibraryLayout::parse(&value_text) {
+                    crate::state::MediaLibraryLayout::Thumbnails => Key::LibraryLayoutThumbnails,
+                    crate::state::MediaLibraryLayout::List => Key::LibraryLayoutList,
+                })
+                .to_string()
             } else {
                 crate::theme::resolved().as_str().to_string()
             };
             let (prev_id, next_id) = if is_language {
                 ("setting-language-prev", "setting-language-next")
+            } else if is_media_layout {
+                ("setting-media-layout-prev", "setting-media-layout-next")
             } else {
                 ("setting-theme-prev", "setting-theme-next")
             };

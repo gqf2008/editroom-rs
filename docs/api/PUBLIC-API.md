@@ -210,15 +210,18 @@ pub(crate) struct LocalHttpEndpoint
  pub const ALL: &'static [Key]
  pub const DEFAULT: Choice
  pub enum Key
+ pub fn action(mut self, action: UiAction) -> Self
  pub fn arm(&mut self, action: PendingAction, binding: TabBinding)
  pub fn as_str(self) -> &'static str
  pub fn backend_choice(&self) -> BackendChoice
  pub fn cancel(&mut self)
  pub fn cancel(&self)
+ pub fn checked(mut self, checked: bool) -> Self
  pub fn clip(&self, id: ClipId) -> Option<&ClipView>
  pub fn container_key(&self) -> &'static str
  pub fn crops(&self, project_width: u32, project_height: u32) -> bool
  pub fn discard(&mut self) -> Option<PendingAction>
+ pub fn enabled(mut self, enabled: bool) -> Self
  pub fn from_locale(locale: &str) -> Option<Lang>
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
  pub fn is_audio(self) -> bool
@@ -237,6 +240,8 @@ pub(crate) struct LocalHttpEndpoint
  pub fn new(backend: BackendHandle, ui: UiState, cx: &mut Context<Self>) -> Self
  pub fn new(backend: Box<dyn Backend>) -> Self
  pub fn new(editor: Editor) -> Self
+ pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self
+ pub fn new(kind: &'static str, anchor: (f32, f32), items: Vec<MenuItem>) -> Self
  pub fn new(pps: f64, scroll_seconds: f64) -> Self
  pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self
  pub fn on_error(
@@ -246,6 +251,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn palette(self) -> &'static Palette
  pub fn parse_choice(text: &str) -> Option<Lang>
  pub fn parse(text: &str) -> Option<Choice>
+ pub fn parse(text: &str) -> Self
  pub fn pending(&self) -> Option<&PendingAction>
  pub fn play(&self, samples: Vec<f32>)
  pub fn poll(&self) -> Vec<PreviewResult>
@@ -267,7 +273,9 @@ pub(crate) struct LocalHttpEndpoint
  pub fn shutdown(&self)
  pub fn snapshot(&self) -> WorkspaceView
  pub fn step(self, delta: i32) -> Choice
+ pub fn step(self, delta: i32) -> Self
  pub fn stop(&self)
+ pub fn submenu(mut self, submenu: Vec<MenuItem>) -> Self
  pub fn submit(&self, request: PreviewRequest)
  pub fn take_after_save(&mut self, binding: TabBinding) -> Option<PendingAction>
  pub fn take_for_recovery(&mut self, binding: TabBinding) -> Option<PendingAction>
@@ -281,9 +289,16 @@ pub(crate) struct LocalHttpEndpoint
  pub fn x(&self, t: f64) -> f32
  pub struct ScriptRun
  pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
+ pub(crate) fn cancel_track_rename_core(&mut self)
  pub(crate) fn clear_skim(&mut self)
+ pub(crate) fn close_context_menu_core(&mut self)
  pub(crate) fn close_marker_panel_core(&mut self)
+ pub(crate) fn commit_track_rename_core(&mut self)
+ pub(crate) fn confirm_delete_core(&mut self)
+ pub(crate) fn delete_asset_or_confirm_core(&mut self, id: u64)
+ pub(crate) fn delete_folder_or_confirm_core(&mut self, path: &str)
  pub(crate) fn delete_marker_core(&mut self, id: editroom_editor::MarkerId)
+ pub(crate) fn duck_track_core(&mut self, track: u64, under: Option<u64>, amount: Option<f64>)
  pub(crate) fn finish_track_gain_drag(&mut self, track: ViewTrackId, start_db: f64, db: f64)
  pub(crate) fn handle_action(
  pub(crate) fn handle_key_core(
@@ -292,6 +307,8 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool)
  pub(crate) fn lanes_move_core(&mut self, x: Pixels, y: Pixels, _shift: bool, platform: bool)
  pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels)
+ pub(crate) fn library_folder_up_core(&mut self)
+ pub(crate) fn normalize_media_folder_core(&mut self)
  pub(crate) fn on_drop_paths(
  pub(crate) fn on_inspector_scroll(
  pub(crate) fn on_key_down(
@@ -303,20 +320,27 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn on_root_mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>)
  pub(crate) fn on_root_mouse_move(
  pub(crate) fn on_root_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>)
+ pub(crate) fn on_root_right_mouse_down(
  pub(crate) fn on_ruler_down(
  pub(crate) fn on_ruler_move(
  pub(crate) fn on_ruler_up(
  pub(crate) fn on_settings_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
  pub(crate) fn on_timeline_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
+ pub(crate) fn open_context_menu_core(
  pub(crate) fn open_marker_panel_core(&mut self, id: editroom_editor::MarkerId) -> bool
  pub(crate) fn open_new_tab(&mut self)
+ pub(crate) fn open_panel_menu_core(&mut self, x: f32, y: f32)
  pub(crate) fn open_path_core(&mut self, path: &Path)
+ pub(crate) fn perform_delete_core(&mut self, target: DeleteTarget)
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn reload_asset_core(&mut self, id: u64)
+ pub(crate) fn rename_track_core(&mut self, id: u64, name: &str)
  pub(crate) fn root_mouse_down_core(&mut self, x: Pixels, y: Pixels)
  pub(crate) fn root_mouse_move_core(
  pub(crate) fn root_mouse_up_core(&mut self, x: Pixels, y: Pixels)
+ pub(crate) fn root_right_mouse_down_core(&mut self, x: Pixels, y: Pixels)
  pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool)
  pub(crate) fn ruler_move_core(&mut self, x: Pixels, platform: bool)
  pub(crate) fn ruler_up_core(&mut self)
@@ -370,16 +394,20 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn set_marker_tint_core(&mut self, tint: u8)
  pub(crate) fn splitter_down_core(&mut self, vertical: bool, x: f32, y: f32)
  pub(crate) fn splitter_move_core(&mut self, x: f32, y: f32, window_height: f32) -> bool
+ pub(crate) fn start_track_rename_core(&mut self, id: u64)
  pub(crate) fn submit_dialog_core(&mut self)
  pub(crate) fn switch_tab(&mut self, index: usize)
  pub(crate) fn sync_marker_panel_from_snapshot(
  pub(crate) fn sync_settings_from_file(&mut self)
  pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str)
+ pub(crate) fn toggle_submenu_core(&mut self, index: usize)
  pub(crate) fn track_gain_commit_core(&mut self, track: ViewTrackId, db: f64)
  pub(crate) fn track_gain_down(
+ pub(crate) fn track_label_double_click_core(&mut self, id: u64)
  pub(crate) fn track_switch_core(
 pub const ALERT: u32
 pub const AMBER: Palette
+pub const CARD_PADDING: f32
 pub const CREDENTIAL_ENV: [&str; 3]
 pub const CURVE_BOX_WIDTH: f32
 pub const DARK: Palette
@@ -387,6 +415,7 @@ pub const DEMO_ASSETS: [DemoAsset; 9]
 pub const DEMO_CLIPS: [DemoClip; 18]
 pub const DEMO_DURATION: f64
 pub const DEMO_TRACKS: [DemoTrack; 4]
+pub const ENTRY_HEIGHT: f32
 pub const ERROR_LOG_INTERVAL: Duration
 pub const EXPORT_PREVIEW_H: f32
 pub const EXPORT_PREVIEW_W: f32
@@ -407,6 +436,7 @@ pub const MARKER_GREEN: u32
 pub const MARKER_RED: u32
 pub const MARKER_TINTS: [(MarkerTint, u32); 6]
 pub const MARKER_YELLOW: u32
+pub const MENU_WIDTH: f32
 pub const MIN_SCRUB_INTERVAL: Duration
 pub const MONO_FALLBACKS: [&str; 5]
 pub const MONO: &str
@@ -416,6 +446,7 @@ pub const PREVIEW_MAX_WIDTH: u32
 pub const RANGE_BAR_THICKNESS: f32
 pub const RULER_HEIGHT: f32
 pub const SANS: &str
+pub const SEPARATOR_HEIGHT: f32
 pub const SNAP: u32
 pub const TEXT_SIZE_DEFAULT_RATIO: f64
 pub const TEXT_SIZE_SLIDER: (f64, f64)
@@ -441,6 +472,7 @@ pub enum BackendChoice
 pub enum BackendEvent
 pub enum Choice
 pub enum ClipKind
+pub enum DeleteTarget
 pub enum DialogKind
 pub enum ExitStep
 pub enum ExportPhase
@@ -452,10 +484,14 @@ pub enum Icon
 pub enum InspectorAction
 pub enum Lang
 pub enum LanguageFollow
+pub enum LibraryKind
+pub enum MediaLibraryLayout
+pub enum MenuItem
 pub enum MiniKeyContent
 pub enum Panel
 pub enum PendingAction
 pub enum Resolved
+pub enum RevealPlatform
 pub enum ScriptStep
 pub enum SliderAction
 pub enum TextFocus
@@ -470,21 +506,25 @@ pub fn a1_gain_db(index: usize) -> f32
 pub fn action_listener(
 pub fn apply_actions(editor: &mut Editor, args: &Args) -> Result<(), String>
 pub fn area_label(key: &str) -> &'static str
+pub fn asset_menu_items(item: &LibraryItemView) -> Vec<MenuItem>
 pub fn asset_path(asset: &DemoAsset) -> PathBuf
 pub fn build_editor(args: &Args) -> Result<Editor, String>
 pub fn build_scrub_window(project: &Project, at: f64) -> (Vec<f32>, usize)
 pub fn c(hex: u32) -> Hsla
 pub fn canvas_of(
 pub fn choice() -> Choice
+pub fn clamp_anchor(
 pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement
 pub fn command_key(id: &str) -> Option<Key>
 pub fn command_title(lang: Lang, id: &str, removing_captions: bool) -> String
 pub fn commit_text(settings: &Settings, key: &str, text: &str) -> Result<(), String>
 pub fn credential_status() -> Vec<(&'static str, bool)>
+pub fn current_platform() -> RevealPlatform
 pub fn current() -> Lang
 pub fn curve_box(accent: bool, rising: bool) -> impl IntoElement
 pub fn cycle_language(current: &str, delta: i32) -> &'static str
 pub fn cycle_language(settings: &Settings, delta: i32) -> Result<String, String>
+pub fn cycle_media_layout(settings: &Settings, delta: i32) -> Result<String, String>
 pub fn cycle_theme(settings: &Settings, delta: i32) -> Result<String, String>
 pub fn default_export_path(project_path: Option<&Path>, title: &str) -> PathBuf
 pub fn demo_dir() -> PathBuf
@@ -495,6 +535,7 @@ pub fn fade_label_width(base: f32) -> f32
 pub fn fade_row(
 pub fn fallback_families(lang: Lang) -> &'static [&'static str]
 pub fn fmt_text(template: &str, args: &[Val]) -> String
+pub fn folder_menu_items(path: &str, missing: bool) -> Vec<MenuItem>
 pub fn follow_language(choice: &str, current: Lang, system_locales: &[String]) -> LanguageFollow
 pub fn gain_pill(text: &str) -> gpui::Div
 pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> impl IntoElement
@@ -512,6 +553,8 @@ pub fn ink(alpha: f32) -> Hsla
 pub fn inspector_panel(
 pub fn is_audio(kind: ClipKind) -> bool
 pub fn is_language_choice(text: &str) -> bool
+pub fn is_media_layout(text: &str) -> bool
+pub fn items_height(items: &[MenuItem]) -> f32
 pub fn json_path<'a>(value: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value>
 pub fn label_tracked(text: &str) -> String
 pub fn label_width(base: f32) -> f32
@@ -527,6 +570,7 @@ pub fn mini_key(content: MiniKeyContent) -> gpui::Div
 pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks>
 pub fn needle(t: f64, range: (f64, f64), logarithmic: bool) -> f32
 pub fn origin_label(origin: Origin) -> &'static str
+pub fn overlay(menu: &OpenMenu, viewport: (f32, f32), cx: &mut Context<Workspace>) -> gpui::Div
 pub fn p() -> &'static Palette
 pub fn paint_flag(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pixels)
 pub fn paint_lanes(
@@ -536,6 +580,7 @@ pub fn paint_ruler(
 pub fn paint_skim_head(window: &mut Window, center_x: Pixels, lanes_top: Pixels)
 pub fn paint_skim_line(window: &mut Window, center_x: Pixels, top: Pixels, bottom: Pixels)
 pub fn paint_text(
+pub fn panel_menu_items(layout: MediaLibraryLayout) -> Vec<MenuItem>
 pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div
 pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64
 pub fn parse_args_from<I>(args: I) -> Result<Args, String>
@@ -545,6 +590,7 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String>
 pub fn parse_value(key: &str, text: &str) -> Result<Value, String>
 pub fn pill_prominent(text: impl Into<SharedString>) -> gpui::Div
 pub fn plan_exit(dirty_tabs: &[usize], active_tab: usize) -> ExitStep
+pub fn point_in_any(bounds: &[Bounds<Pixels>], x: Pixels, y: Pixels) -> bool
 pub fn preview_panel(
 pub fn preview_spec(mut spec: RenderSpec) -> RenderSpec
 pub fn project_needs_compositing(project: &Project) -> bool
@@ -557,6 +603,9 @@ pub fn repo_root() -> PathBuf
 pub fn resolve_system_lang_from(locales: &[String]) -> Lang
 pub fn resolved() -> Resolved
 pub fn resume_after_save(
+pub fn reveal_commands(platform: RevealPlatform, path: &Path) -> Vec<RevealCommand>
+pub fn reveal(path: &Path) -> Result<(), String>
+pub fn row_height(item: &MenuItem) -> f32
 pub fn ruler_step(pps: f64) -> (f64, usize)
 pub fn run_headless(args: &Args) -> i32
 pub fn search_field(text: &str) -> gpui::Div
@@ -586,6 +635,7 @@ pub fn tool_key(icon: Icon, on: bool) -> gpui::Div
 pub fn tr_plural(lang: Lang, one: Key, other: Key, n: usize) -> &'static str
 pub fn tr(lang: Lang, key: Key) -> &'static str
 pub fn track_header_column(
+pub fn track_menu_items(track: &TrackView, tracks: &[TrackView]) -> Vec<MenuItem>
 pub fn tracked(text: &str, sep: char) -> String
 pub fn transport_bar(
 pub fn ui_fallbacks() -> Option<FontFallbacks>
@@ -606,6 +656,7 @@ pub mod magic;
 pub mod playhead;
 pub mod preview_worker;
 pub mod real;
+pub mod reveal;
 pub mod ruler;
 pub mod runner
 pub mod track_header;
@@ -615,6 +666,7 @@ pub struct CaptureRun
 pub struct ClipView
 pub struct CommandAction
 pub struct ComposedExportJob
+pub struct DeleteConfirm
 pub struct DemoAsset
 pub struct DemoClip
 pub struct DemoTrack
@@ -627,6 +679,7 @@ pub struct ExportUiOptions
 pub struct ExportView
 pub struct FadeEditView
 pub struct FadePreview
+pub struct FolderView
 pub struct GainPreview
 pub struct GradeView
 pub struct InspectorDetail
@@ -636,7 +689,9 @@ pub struct LibraryItemView
 pub struct LutView
 pub struct MagicView
 pub struct MarkerView
+pub struct MenuEntry
 pub struct MovePreview
+pub struct OpenMenu
 pub struct Palette
 pub struct PlayerStatsView
 pub struct PreviewRequest
@@ -646,6 +701,7 @@ pub struct ProviderRowView
 pub struct RampDetail
 pub struct RealBackend
 pub struct ReframeGeometry
+pub struct RevealCommand
 pub struct RulerContent
 pub struct SaveAsFlow
 pub struct ScrubAudio
@@ -694,6 +750,8 @@ pub(crate) fn hover_lanes_skim(
 pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
 pub(crate) fn library_add_command(solid: bool) -> &'static str
+pub(crate) fn media_tree(
+pub(crate) fn menu_stays_open(action: &UiAction) -> bool
 pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
 pub(crate) fn quit_app(cx: &mut App)
@@ -1004,7 +1062,10 @@ pub use mixer::
  pub fn project(&self) -> &Project
  pub fn redo(&mut self) -> bool
  pub fn relink(&mut self, asset: AssetId, path: &Path) -> Result<(), EditorError>
+ pub fn reload_assets(&mut self, assets: &[AssetId]) -> ReloadOutcome
+ pub fn remove_assets(&mut self, assets: &[AssetId]) -> Result<usize, EditorError>
  pub fn remove_caption_track(&mut self) -> Result<(), EditorError>
+ pub fn remove_folder(&mut self, folder: &str) -> Result<usize, EditorError>
  pub fn remove_track(&mut self, track: TrackId) -> Result<(), EditorError>
  pub fn remove_transition(&mut self, clip: ClipId) -> Result<(), EditorError>
  pub fn rename_marker(&mut self, id: MarkerId, name: impl Into<String>)
@@ -1201,6 +1262,7 @@ pub struct MarkerRow
 pub struct Playback
 pub struct PreviewFrame
 pub struct Rect
+pub struct ReloadOutcome
 pub struct RowGeometry
 pub struct SavePrepared
 pub struct StillFrame
@@ -1767,6 +1829,8 @@ pub(crate) struct TransportClock
  pub fn apply(self, x: f64) -> f64
  pub fn asset_of(&self, clip: &Clip) -> Option<&MediaAsset>
  pub fn asset(&self, id: crate::AssetId) -> Option<&MediaAsset>
+ pub fn assets_in<'a>(
+ pub fn assets_under<'a>(&self, folder: &str, all: &'a [MediaAsset]) -> Vec<&'a MediaAsset>
  pub fn at(&self, u: f64) -> Option<ClipTransform>
  pub fn audio_crossfade(&self, clip: &Clip) -> AudioCrossfade
  pub fn axis_reach(&self) -> f64
@@ -1794,7 +1858,9 @@ pub(crate) struct TransportClock
  pub fn close_all_gaps(&mut self, track: TrackId)
  pub fn colour(&self) -> f64
  pub fn compile(project: &Project, settings: &ExportSettings) -> RenderPlan
+ pub fn contains(folder: &str, path: &str) -> bool
  pub fn copied_properties(&self, selection: &[ClipId]) -> Option<CopiedProperties>
+ pub fn count_under(&self, folder: &str) -> usize
  pub fn covered(&self) -> Vec<f64>
  pub fn crop_window(&self, width: u32, height: u32) -> NormalizedCrop
  pub fn cropped(&self, range: (f64, f64)) -> crate::Project
@@ -1815,20 +1881,25 @@ pub(crate) struct TransportClock
  pub fn end(&self) -> f64
  pub fn equalizer_spans(&self) -> BTreeMap<TrackId, Vec<EqualizerSpan>>
  pub fn equalizer(self) -> Equalizer
+ pub fn exists(&self, folder: &str) -> bool
  pub fn extremes(&self, mid: f64) -> (f64, f64)
  pub fn fade_gain_at(&self, t: f64) -> f64
  pub fn file_extension(&self) -> &'static str
  pub fn file_time_at(&self, t: f64, file_length: f64) -> f64
  pub fn fills(&self) -> bool
  pub fn first_free_video_spot(&self, from: f64, duration: f64) -> Option<(TrackId, f64)>
+ pub fn fit_clips_to_media(&mut self, ids: &[AssetId])
  pub fn fit(&mut self, length: f64)
  pub fn fits(&self, changed: &BTreeMap<ClipId, Clip>) -> bool
+ pub fn folder_of_path(&self, path: &str) -> Option<&str>
+ pub fn folders_in(&self, folder: Option<&str>) -> Vec<String>
  pub fn frame_at(&self, t: f64) -> FramePlan
  pub fn frame_index(&self, index: u64) -> FramePlan
  pub fn frame_layer(&self, t: f64) -> FrameLayer
  pub fn free_track(&self, kind: TrackKind, start: f64, duration: f64) -> Option<TrackId>
  pub fn freeze_frame(
  pub fn from_clip(clip: &crate::model::Clip) -> SourceClock
+ pub fn from_folders(folders: &[Folder]) -> MediaTree
  pub fn from_json(json: &str) -> Result<Project, EditError>
  pub fn from_key(key: &str) -> Option<BlendMode>
  pub fn gain_at(&self, t: f64, spans: &[(f64, f64)]) -> f64
@@ -1860,6 +1931,7 @@ pub(crate) struct TransportClock
  pub fn is_zero(&self) -> bool
  pub fn keeps_log(&self) -> bool
  pub fn key(self) -> String
+ pub fn label(&self, folder: &str) -> String
  pub fn label(self) -> &'static str
  pub fn labels(&self) -> impl Iterator<Item
  pub fn level_gains(
@@ -1876,9 +1948,13 @@ pub(crate) struct TransportClock
  pub fn mirrored(&self, length: f64) -> SpeedRamp
  pub fn mix(&self) -> (f64, f64)
  pub fn move_clips(
+ pub fn name(&self, folder: &str) -> String
+ pub fn name(&self) -> String
  pub fn new() -> History
  pub fn new(bass: f64, mid: f64, treble: f64, cut_rumble: bool) -> Equalizer
  pub fn new(kind: TrackKind) -> Track
+ pub fn new(path: impl Into<String>) -> Folder
+ pub fn new(project: &Project) -> MediaTree
  pub fn new(time: f64, name: impl Into<String>) -> Marker
  pub fn new(width: u32, height: u32, fps: f64) -> Project
  pub fn next_touching<'a>(&'a self, clip: &Clip) -> Option<&'a Clip>
@@ -1887,6 +1963,7 @@ pub(crate) struct TransportClock
  pub fn out_curve(&self) -> FadeCurve
  pub fn paste_grade(&mut self, ids: &[ClipId], copy: &GradeCopy) -> Result<usize, EditError>
  pub fn paste_properties(
+ pub fn place_assets<'a>(&mut self, paths: impl IntoIterator<Item
  pub fn placed_clips(&self, clips: &[Clip], offset: f64) -> Result<Vec<Clip>, EditError>
  pub fn play_range(&self) -> Option<(f64, f64)>
  pub fn playback_window(&self) -> (f64, f64, f64, f64)
@@ -1898,9 +1975,11 @@ pub(crate) struct TransportClock
  pub fn pull_left(&mut self, track: TrackId, from: f64, by: f64) -> f64
  pub fn push(&mut self, project: &Project, label: impl Into<String>)
  pub fn redo(&mut self, project: &mut Project) -> Option<&str>
+ pub fn remove_assets(&mut self, assets: &[AssetId], folders: &[String]) -> Vec<AssetId>
  pub fn remove_caption_track(&mut self)
  pub fn remove_captions(&mut self, ids: &[ClipId])
  pub fn remove_effects(&mut self, selection: &[ClipId])
+ pub fn remove_folder(&mut self, folder: &str) -> Vec<AssetId>
  pub fn remove_track(&mut self, id: TrackId) -> bool
  pub fn rename_track(&mut self, track_id: TrackId, name: &str) -> Result<(), EditError>
  pub fn rename(&mut self, new_name: &str)
@@ -1915,6 +1994,8 @@ pub(crate) struct TransportClock
  pub fn reverse_clips(&mut self, ids: &[ClipId]) -> Result<Vec<ClipId>, EditError>
  pub fn ripple_delete(&mut self, ids: &[ClipId]) -> Result<(), EditError>
  pub fn ripple_remove(&mut self, from: f64, to: f64, tracks: &[TrackId])
+ pub fn root_of(&self, folder: &str) -> Option<&Folder>
+ pub fn roots(&self) -> &[Folder]
  pub fn save(&self, path: impl AsRef<Path>) -> Result<(), EditError>
  pub fn scaled(&self, from: f64, to: f64) -> AxisMove
  pub fn scaled(&self, from: f64, to: f64) -> ZoomMove
@@ -1977,6 +2058,7 @@ pub(crate) struct TransportClock
  pub fn track_kind(&self) -> TrackKind
  pub fn track_kind(self) -> TrackKind
  pub fn track(&self, id: crate::TrackId) -> Option<&Track>
+ pub fn trail(&self, folder: &str) -> Vec<String>
  pub fn transition_plan_between(
  pub fn transition_plan(&self, clip: &Clip) -> TransitionPlan
  pub fn transition_span(&self, a: &Clip, b: &Clip) -> Option<TransitionSpan>
@@ -2000,8 +2082,12 @@ pub(crate) struct TransportClock
  pub(crate) fn check_trim(
  pub(crate) fn ensure_track(&self, track_id: TrackId, kind: TrackKind) -> Result<(), EditError>
  pub(crate) fn index_of(&self, clip_id: ClipId) -> Option<usize>
+ pub(crate) fn is_hidden(&self, path: &str) -> bool
+ pub(crate) fn linked_folder(&self, path: &str) -> Option<&Folder>
  pub(crate) fn linked(&self, ids: &[ClipId]) -> Vec<ClipId>
  pub(crate) fn min_clip_duration(&self) -> f64
+ pub(crate) fn move_paths(&mut self, old: &str, new: &str)
+ pub(crate) fn prune_folders(&mut self)
  pub(crate) fn split_ids(&mut self, ids: &[ClipId], t: f64) -> Vec<ClipId>
  pub(crate) fn unlocked(&self, ids: &[ClipId]) -> Vec<ClipId>
  pub(crate) fn update_track(
@@ -2030,6 +2116,7 @@ pub enum ZoomMode
 pub fn caption_words_in_clip(
 pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error>
 pub fn fade_gain(
+pub fn folder_name(path: &str) -> String
 pub fn is_built_in_look(name: &str) -> bool
 pub fn render_plan(project: &Project) -> RenderPlan
 pub fn serialize<S: Serializer>(uuid: &Uuid, serializer: S) -> Result<S::Ok, S::Error>
@@ -2037,6 +2124,7 @@ pub mod captions;
 pub mod effects;
 pub mod error;
 pub mod export;
+pub mod folders;
 pub mod grade;
 pub mod history;
 pub mod map
@@ -2071,6 +2159,7 @@ pub struct EqualizerSpan
 pub struct ExportSettings
 pub struct FadeSpan
 pub struct FilmGrain
+pub struct Folder
 pub struct FrameLayer
 pub struct FramePlan
 pub struct GradeCopy
@@ -2084,6 +2173,7 @@ pub struct LoudnessPlan
 pub struct LutRef
 pub struct Marker
 pub struct MediaAsset
+pub struct MediaTree
 pub struct MoveOptions
 pub struct NormalizedCrop
 pub struct OutputSpec
@@ -2116,6 +2206,7 @@ pub use crate::effects::
 pub use effects::
 pub use error::EditError;
 pub use export::
+pub use folders::
 pub use grade::
 pub use history::History;
 pub use model::
@@ -2426,6 +2517,7 @@ pub(crate) struct TextCache
  pub const FILMSTRIPS: &str
  pub const HISTORY_ENABLED: &str
  pub const LANGUAGE: &str
+ pub const MEDIA_LAYOUT: &str
  pub const MODEL: &str
  pub const PORT: &str
  pub const REMOTE_ENABLED: &str

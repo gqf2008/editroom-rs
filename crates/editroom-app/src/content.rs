@@ -30,11 +30,12 @@ use crate::backend::BackendHandle;
 use crate::confirm::{
     ExitStep, PendingAction, SaveAsFlow, TabBinding, plan_exit, resume_after_save,
 };
+use crate::context_menu::OpenMenu;
 use crate::i18n::{self, Key};
 use crate::state;
 use crate::state::{
-    DialogKind, DialogState, FadePreview, GainPreview, MovePreview, Panel, SettingsEdit, TextFocus,
-    Tool, UiState,
+    DeleteConfirm, DeleteTarget, DialogKind, DialogState, FadePreview, GainPreview,
+    MediaLibraryLayout, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
 };
 use crate::theme;
 use crate::view_model::{
@@ -69,7 +70,7 @@ pub struct CommandAction {
 
 /// What a click in the shell asks for. Most map onto a command of the
 /// command table (the same table the menus and keys use).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum UiAction {
     Command(&'static str),
     SelectAsset(u64),
@@ -116,6 +117,50 @@ pub enum UiAction {
     SetMarkerTint(u8),
     /// Delete the marker the panel is showing.
     DeleteMarker,
+    // ---- media library item / folder menus (issue 36) --------------------
+    /// Match Sequence to Clip for a library item (video only, one undo step).
+    MatchSequence(u64),
+    /// Show a library item's file in the platform file manager.
+    RevealAsset(u64),
+    /// Reload a library item's metadata from its file on disk.
+    ReloadAsset(u64),
+    /// Delete a library item: asks first when timeline clips use it.
+    DeleteAsset(u64),
+    /// The delete confirmation's Delete / Cancel buttons.
+    ConfirmDelete,
+    CancelDelete,
+    /// Reveal a linked folder in the platform file manager.
+    RevealFolder(String),
+    /// Open a folder in the Media panel (enter it).
+    OpenFolder(String),
+    /// Delete a folder in the Media panel: asks first when timeline clips
+    /// use items in it.
+    DeleteFolder(String),
+    /// Go back one folder in the Media panel (or to the top).
+    LibraryFolderUp,
+    /// Switch the Media panel's layout to index 0 (thumbnails) or 1 (list).
+    SetMediaLayout(u8),
+    /// Toggle the Media panel between thumbnails and list.
+    CycleMediaLayout,
+    /// Open or close a context menu entry's submenu (index in the menu).
+    ToggleSubmenu(usize),
+    // ---- track header inline rename and menu (issue 36) ------------------
+    /// Start editing a track's name in its header.
+    StartRenameTrack(u64),
+    /// Clear a track's name.
+    ClearTrackName(u64),
+    /// Duck a track under another audio track (`None` stops ducking).
+    DuckTrack {
+        track: u64,
+        under: Option<u64>,
+    },
+    /// Set a track's duck amount in dB.
+    DuckAmount {
+        track: u64,
+        db: f64,
+    },
+    /// Delete a track (and its clips); the last track of a kind stays.
+    DeleteTrack(u64),
 }
 
 /// A click handler that runs `action` on the workspace.
@@ -132,6 +177,12 @@ pub fn action_listener(
 
 fn rgb(hex: u32) -> gpui::Hsla {
     theme::c(hex)
+}
+
+/// Whether running `action` leaves the open context menu up: only toggling
+/// a submenu does; every other entry closes it first.
+pub(crate) fn menu_stays_open(action: &UiAction) -> bool {
+    matches!(action, UiAction::ToggleSubmenu(_))
 }
 
 /// What the pointer is dragging in the timeline.
@@ -373,6 +424,7 @@ impl Workspace {
         self.ui.skimming = snap.bool(keys::app::SKIMMING);
         self.ui.filmstrips = snap.bool(keys::app::FILMSTRIPS);
         self.ui.audio_scrubbing = snap.bool(keys::app::AUDIO_SCRUBBING);
+        self.ui.media_layout = MediaLibraryLayout::parse(&snap.string(keys::app::MEDIA_LAYOUT));
         // app.theme: re-read with the last known OS appearance; the render
         // loop refreshes the OS appearance itself every frame.
         theme::sync_from_settings(theme::system_is_dark());
@@ -478,6 +530,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Any menu entry closes the open context menu before it runs; only
+        // expanding a submenu keeps it open.
+        if !menu_stays_open(&action) {
+            self.close_context_menu_core();
+        }
         match action {
             UiAction::Command(id) => self.run_command(id, window, cx),
             UiAction::SelectAsset(id) => {
@@ -732,6 +789,11 @@ impl Workspace {
                             editroom_settings::Settings::current(),
                             delta,
                         )
+                    } else if spec.name == editroom_settings::keys::app::MEDIA_LAYOUT {
+                        crate::settings_ui::cycle_media_layout(
+                            editroom_settings::Settings::current(),
+                            delta,
+                        )
                     } else {
                         crate::settings_ui::cycle_theme(
                             editroom_settings::Settings::current(),
@@ -789,6 +851,120 @@ impl Workspace {
             UiAction::DeleteMarker => {
                 if let Some(id) = self.ui.editing_marker {
                     self.delete_marker_core(id);
+                }
+                cx.notify();
+            }
+            UiAction::MatchSequence(id) => {
+                match self.backend.with(|backend| backend.match_sequence(id)) {
+                    Ok(()) => self.clear_toast(),
+                    Err(error) => {
+                        eprintln!("editroom-app: match sequence failed: {error}");
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusMatchSequenceFailed), error));
+                    }
+                }
+                cx.notify();
+            }
+            UiAction::RevealAsset(id) => {
+                if let Err(error) = self.backend.with(|backend| backend.show_in_finder(id)) {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusShowInFinderFailed), error));
+                }
+                cx.notify();
+            }
+            UiAction::ReloadAsset(id) => {
+                self.reload_asset_core(id);
+                cx.notify();
+            }
+            UiAction::DeleteAsset(id) => {
+                self.delete_asset_or_confirm_core(id);
+                cx.notify();
+            }
+            UiAction::ConfirmDelete => {
+                self.confirm_delete_core();
+                cx.notify();
+            }
+            UiAction::CancelDelete => {
+                self.ui.pending_delete = None;
+                cx.notify();
+            }
+            UiAction::RevealFolder(path) => {
+                if let Err(error) = self.backend.with(|backend| backend.reveal_folder(&path)) {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusShowInFinderFailed), error));
+                }
+                cx.notify();
+            }
+            UiAction::OpenFolder(path) => {
+                self.ui.media_folder = Some(path);
+                self.ui.selected_library = None;
+                if self.ui.text_focus == TextFocus::Search {
+                    self.set_text_focus_core(TextFocus::None);
+                }
+                cx.notify();
+            }
+            UiAction::LibraryFolderUp => {
+                self.library_folder_up_core();
+                cx.notify();
+            }
+            UiAction::DeleteFolder(path) => {
+                self.delete_folder_or_confirm_core(&path);
+                cx.notify();
+            }
+            UiAction::SetMediaLayout(index) => {
+                let value = if index == 1 { "list" } else { "thumbnails" };
+                self.write_media_layout_core(value);
+                cx.notify();
+            }
+            UiAction::CycleMediaLayout => {
+                let key = editroom_settings::keys::app::MEDIA_LAYOUT;
+                match crate::settings_ui::cycle_media_layout(
+                    editroom_settings::Settings::current(),
+                    1,
+                ) {
+                    Ok(next) => {
+                        self.sync_settings_from_file();
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusSettingEqual), key, next));
+                    }
+                    Err(error) => {
+                        eprintln!("editroom-app: setting {key}: {error}");
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusSettingError), key, error));
+                    }
+                }
+                cx.notify();
+            }
+            UiAction::ToggleSubmenu(index) => {
+                self.toggle_submenu_core(index);
+                cx.notify();
+            }
+            UiAction::StartRenameTrack(id) => {
+                self.start_track_rename_core(id);
+                cx.notify();
+            }
+            UiAction::ClearTrackName(id) => {
+                self.rename_track_core(id, "");
+                cx.notify();
+            }
+            UiAction::DuckTrack { track, under } => {
+                self.duck_track_core(track, under, None);
+                cx.notify();
+            }
+            UiAction::DuckAmount { track, db } => {
+                let current_under = self
+                    .backend
+                    .snapshot()
+                    .timeline
+                    .tracks
+                    .iter()
+                    .find(|row| row.id == track)
+                    .and_then(|row| row.duck_under);
+                self.duck_track_core(track, current_under, Some(db));
+                cx.notify();
+            }
+            UiAction::DeleteTrack(id) => {
+                match self.backend.with(|backend| backend.remove_track(id)) {
+                    Ok(()) => self.clear_toast(),
+                    Err(error) => {
+                        eprintln!("editroom-app: delete track failed: {error}");
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusTrackDeleteFailed), error));
+                    }
                 }
                 cx.notify();
             }
@@ -858,6 +1034,12 @@ impl Workspace {
         self.ui.text_focus = TextFocus::None;
         self.ui.editing_marker = None;
         self.ui.marker_name.clear();
+        self.ui.renaming_track = None;
+        self.ui.track_name.clear();
+        self.ui.context_menu = None;
+        self.ui.pending_delete = None;
+        // `media_folder` is per-tab view state (kept in the archived
+        // `slot.ui`, original `EditorModel.mediaFolder`), not reset here.
         self.ui.settings_edit = None;
         self.ui.slider_draft = None;
         self.ui.wheel_draft = None;
@@ -952,6 +1134,10 @@ impl Workspace {
         self.ui.text_focus = TextFocus::None;
         self.ui.editing_marker = None;
         self.ui.marker_name.clear();
+        self.ui.renaming_track = None;
+        self.ui.track_name.clear();
+        self.ui.context_menu = None;
+        self.ui.pending_delete = None;
         self.ui.fade_preview = None;
         self.ui.gain_preview = None;
         self.ui.track_gain_preview = None;
@@ -1833,6 +2019,27 @@ impl Workspace {
             }
             return;
         }
+        if self.ui.pending_delete.is_some() {
+            match keystroke.key.as_str() {
+                "escape" => self.ui.pending_delete = None,
+                "enter" => self.confirm_delete_core(),
+                _ => {}
+            }
+            return;
+        }
+        // Esc closes an open context menu before any text field sees it: the
+        // menu is the topmost popup, so a focused search box or rename field
+        // does not swallow the key (the field's own Esc still works when no
+        // menu is open).
+        if self.ui.context_menu.is_some()
+            && keystroke.key.eq_ignore_ascii_case("escape")
+            && !keystroke.modifiers.platform
+            && !keystroke.modifiers.control
+            && !keystroke.modifiers.shift
+        {
+            self.close_context_menu_core();
+            return;
+        }
         let typing_target = if self.ui.dialog.is_some() {
             TextFocus::DialogPath
         } else {
@@ -1845,7 +2052,7 @@ impl Workspace {
             let _ = self.edit_text_core(typing_target, keystroke, window);
             return;
         }
-        // Esc closes an open marker panel first and runs nothing else (the
+        // Esc closes an open marker panel next and runs nothing else (the
         // original's transient popover).
         if self.ui.editing_marker.is_some()
             && keystroke.key.eq_ignore_ascii_case("escape")
@@ -1887,6 +2094,10 @@ impl Workspace {
         let key = keystroke.key.as_str();
         match key {
             "escape" => {
+                if target == TextFocus::TrackName {
+                    self.cancel_track_rename_core();
+                    return true;
+                }
                 if target == TextFocus::MarkerName {
                     self.close_marker_panel_core();
                     return true;
@@ -1943,6 +2154,10 @@ impl Workspace {
                         // Original `.onSubmit { model.editingMarker = nil }`:
                         // Enter closes the marker panel.
                         self.close_marker_panel_core();
+                    }
+                    TextFocus::TrackName => {
+                        // Enter keeps the typed track name.
+                        self.commit_track_rename_core();
                     }
                     _ => {
                         self.set_text_focus_core(TextFocus::None);
@@ -2004,6 +2219,7 @@ impl Workspace {
             TextFocus::TextFont => Some(&mut self.ui.text_font),
             TextFocus::TextColor => Some(&mut self.ui.text_color),
             TextFocus::MarkerName => Some(&mut self.ui.marker_name),
+            TextFocus::TrackName => Some(&mut self.ui.track_name),
             TextFocus::None => None,
         }
     }
@@ -2488,6 +2704,323 @@ impl Workspace {
         }
     }
 
+    // ---- context menu, media delete, layout, track rename (issue 36) ----
+
+    /// Opens the shared context menu at a window position; a new menu
+    /// replaces any open one.
+    pub(crate) fn open_context_menu_core(
+        &mut self,
+        kind: &'static str,
+        x: f32,
+        y: f32,
+        items: Vec<crate::context_menu::MenuItem>,
+    ) {
+        self.ui.context_menu = Some(OpenMenu::new(kind, (x, y), items));
+    }
+
+    /// The Media panel's own menu (Add Text / Add Solid / Import Media… /
+    /// View as ▸), opened by a right-click on its header, search row or
+    /// empty space.
+    pub(crate) fn open_panel_menu_core(&mut self, x: f32, y: f32) {
+        let items = library::panel_menu_items(self.ui.media_layout);
+        self.open_context_menu_core("panel", x, y, items);
+    }
+
+    pub(crate) fn close_context_menu_core(&mut self) {
+        self.ui.context_menu = None;
+    }
+
+    /// Expands or collapses the submenu of the entry at `index`.
+    pub(crate) fn toggle_submenu_core(&mut self, index: usize) {
+        let Some(menu) = self.ui.context_menu.as_mut() else {
+            return;
+        };
+        let has_submenu = matches!(
+            menu.items.get(index),
+            Some(crate::context_menu::MenuItem::Entry(entry)) if !entry.submenu.is_empty()
+        );
+        if !has_submenu {
+            return;
+        }
+        menu.open_submenu = if menu.open_submenu == Some(index) {
+            None
+        } else {
+            Some(index)
+        };
+        if let Ok(mut bounds) = menu.bounds.lock() {
+            bounds.clear();
+        }
+    }
+
+    /// Reload from Disk for one library item: reloads its file metadata and
+    /// reports the outcome. Nothing reloaded (e.g. the file is missing) is
+    /// not reported as a success; failures show the error.
+    pub(crate) fn reload_asset_core(&mut self, id: u64) {
+        match self.backend.with(|backend| backend.reload_assets(&[id])) {
+            Ok(0) => self.clear_toast(),
+            Ok(_) => self.set_toast(i18n::t(Key::StatusReloaded)),
+            Err(error) => {
+                self.set_toast(crate::tf!(i18n::t(Key::StatusReloadFailed), error));
+            }
+        }
+    }
+
+    /// Delete on a library item: deletes at once when no timeline clip uses
+    /// it, otherwise opens the confirmation panel (the original's alert).
+    pub(crate) fn delete_asset_or_confirm_core(&mut self, id: u64) {
+        let snapshot = self.backend.snapshot();
+        let Some(item) = snapshot.library.iter().find(|item| item.id == id) else {
+            return;
+        };
+        if item.used_clips == 0 {
+            self.perform_delete_core(DeleteTarget::Asset(id));
+        } else {
+            self.ui.pending_delete = Some(DeleteConfirm {
+                target: DeleteTarget::Asset(id),
+                name: item.name.clone(),
+                used_clips: item.used_clips,
+            });
+        }
+    }
+
+    /// Delete Folder: counts the timeline clips using the folder's items
+    /// (linked pairs as one); asks first when there are any.
+    pub(crate) fn delete_folder_or_confirm_core(&mut self, path: &str) {
+        let snapshot = self.backend.snapshot();
+        let tree = library::media_tree(&snapshot.folders, &snapshot.library);
+        let used_clips: usize = snapshot
+            .library
+            .iter()
+            .filter(|item| {
+                tree.folder_of_path(&item.path)
+                    .is_some_and(|at| editroom_project::Folder::contains(path, at))
+            })
+            .map(|item| item.used_clips)
+            .sum();
+        let name = editroom_project::Folder::new(path.to_string()).name();
+        if used_clips == 0 {
+            self.perform_delete_core(DeleteTarget::Folder(path.to_string()));
+        } else {
+            self.ui.pending_delete = Some(DeleteConfirm {
+                target: DeleteTarget::Folder(path.to_string()),
+                name,
+                used_clips,
+            });
+        }
+    }
+
+    /// Runs the delete the confirmation panel (or a direct Delete) settled
+    /// on; one backend call (one undo step).
+    pub(crate) fn perform_delete_core(&mut self, target: DeleteTarget) {
+        let result = match &target {
+            DeleteTarget::Asset(id) => self
+                .backend
+                .with(|backend| backend.remove_assets(&[*id]))
+                .map(|_| ()),
+            DeleteTarget::Folder(path) => self
+                .backend
+                .with(|backend| backend.remove_folder(path))
+                .map(|_| ()),
+        };
+        match result {
+            Ok(()) => {
+                if let DeleteTarget::Asset(id) = target
+                    && self.ui.selected_library == Some(id)
+                {
+                    self.ui.selected_library = None;
+                }
+                self.normalize_media_folder_core();
+                self.clear_toast();
+            }
+            Err(error) => {
+                eprintln!("editroom-app: delete media failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusRemoveFailed), error));
+            }
+        }
+    }
+
+    /// The confirmation panel's Delete: deletes what it was asking about.
+    pub(crate) fn confirm_delete_core(&mut self) {
+        if let Some(pending) = self.ui.pending_delete.take() {
+            self.perform_delete_core(pending.target);
+        }
+    }
+
+    /// Backs the open Media folder up to the nearest ancestor that still
+    /// exists (the original walks up when the open folder disappears).
+    pub(crate) fn normalize_media_folder_core(&mut self) {
+        let Some(open) = self.ui.media_folder.clone() else {
+            return;
+        };
+        let snapshot = self.backend.snapshot();
+        let tree = library::media_tree(&snapshot.folders, &snapshot.library);
+        if tree.exists(&open) {
+            return;
+        }
+        let mut current = open;
+        while let Some(parent) = Path::new(&current)
+            .parent()
+            .and_then(|parent| parent.to_str())
+            .map(str::to_owned)
+        {
+            if parent.is_empty() {
+                break;
+            }
+            if tree.exists(&parent) {
+                self.ui.media_folder = Some(parent);
+                return;
+            }
+            current = parent;
+        }
+        self.ui.media_folder = None;
+    }
+
+    /// The Media header's back button: up one folder (or to the top).
+    pub(crate) fn library_folder_up_core(&mut self) {
+        let Some(open) = self.ui.media_folder.clone() else {
+            return;
+        };
+        let snapshot = self.backend.snapshot();
+        let tree = library::media_tree(&snapshot.folders, &snapshot.library);
+        let trail = tree.trail(&open);
+        self.ui.media_folder = trail
+            .len()
+            .checked_sub(2)
+            .and_then(|index| trail.get(index).cloned());
+        self.ui.selected_library = None;
+    }
+
+    /// Writes `app.mediaLayout` (the layout switch and panel menu) and syncs
+    /// the UI; a failed write is shown, never swallowed.
+    fn write_media_layout_core(&mut self, value: &str) {
+        let key = editroom_settings::keys::app::MEDIA_LAYOUT;
+        let result = editroom_settings::Settings::current()
+            .set(key, editroom_settings::Value::String(value.to_string()));
+        match result {
+            Ok(()) => {
+                self.sync_settings_from_file();
+                self.set_toast(crate::tf!(i18n::t(Key::StatusSettingEqual), key, value));
+            }
+            Err(error) => {
+                eprintln!("editroom-app: setting {key}: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusSettingError), key, error));
+            }
+        }
+    }
+
+    /// Starts editing a track's name in its header (double-click or the
+    /// menu's Name / Rename Track…): seeds the draft and gives the keyboard.
+    pub(crate) fn start_track_rename_core(&mut self, id: u64) {
+        // Already editing this track: keep the draft (a second double-click
+        // on the inline editor must not reset it to the saved name) and make
+        // sure the editor still has the keyboard.
+        if self.ui.renaming_track == Some(id) {
+            self.set_text_focus_core(TextFocus::TrackName);
+            return;
+        }
+        // Switching to another track keeps what was typed on the first one.
+        if self.ui.renaming_track.is_some() {
+            self.commit_track_rename_core();
+        }
+        let name = self
+            .backend
+            .snapshot()
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.id == id)
+            .and_then(|track| track.name.clone())
+            .unwrap_or_default();
+        self.ui.renaming_track = Some(id);
+        self.ui.track_name = name;
+        if let Ok(mut bounds) = self.ui.track_name_bounds.lock() {
+            *bounds = None;
+        }
+        self.set_text_focus_core(TextFocus::TrackName);
+    }
+
+    /// Double-click on a track header's label: starts editing its name —
+    /// unless that track is already being edited (double-clicking the inline
+    /// editor itself keeps the draft).
+    pub(crate) fn track_label_double_click_core(&mut self, id: u64) {
+        if self.ui.renaming_track == Some(id) {
+            return;
+        }
+        self.start_track_rename_core(id);
+    }
+
+    /// Keeps the typed track name (Enter or losing focus): trims it, an
+    /// empty draft clears the name, and an unchanged name records no undo.
+    pub(crate) fn commit_track_rename_core(&mut self) {
+        if self.ui.text_focus == TextFocus::TrackName {
+            self.ui.text_focus = TextFocus::None;
+        }
+        if let Ok(mut bounds) = self.ui.track_name_bounds.lock() {
+            *bounds = None;
+        }
+        let Some(id) = self.ui.renaming_track.take() else {
+            self.ui.track_name.clear();
+            return;
+        };
+        let draft = std::mem::take(&mut self.ui.track_name);
+        let current = self
+            .backend
+            .snapshot()
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.id == id)
+            .and_then(|track| track.name.clone());
+        let trimmed = draft.trim();
+        let next = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        };
+        if current != next {
+            self.rename_track_core(id, trimmed);
+        }
+    }
+
+    /// Esc cancels the inline track name edit, keeping the old name.
+    pub(crate) fn cancel_track_rename_core(&mut self) {
+        self.ui.renaming_track = None;
+        self.ui.track_name.clear();
+        if self.ui.text_focus == TextFocus::TrackName {
+            self.ui.text_focus = TextFocus::None;
+        }
+        if let Ok(mut bounds) = self.ui.track_name_bounds.lock() {
+            *bounds = None;
+        }
+    }
+
+    /// Renames (or with an empty name clears) a track through the backend
+    /// (one undo step).
+    pub(crate) fn rename_track_core(&mut self, id: u64, name: &str) {
+        match self.backend.with(|backend| backend.rename_track(id, name)) {
+            Ok(()) => self.clear_toast(),
+            Err(error) => {
+                eprintln!("editroom-app: rename track failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusTrackRenameFailed), error));
+            }
+        }
+    }
+
+    /// Sets (or with `None` clears) an audio track's duck target and/or
+    /// amount through the backend (one undo step).
+    pub(crate) fn duck_track_core(&mut self, track: u64, under: Option<u64>, amount: Option<f64>) {
+        match self
+            .backend
+            .with(|backend| backend.set_duck(track, under, amount))
+        {
+            Ok(()) => self.clear_toast(),
+            Err(error) => {
+                eprintln!("editroom-app: duck track failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusDuckFailed), error));
+            }
+        }
+    }
+
     // ---- marker panel and drag -------------------------------------------
 
     /// Opens the marker panel for `id` (original `showMarkerPanel` /
@@ -2510,7 +3043,9 @@ impl Workspace {
         self.ui.selected_marker = Some(id);
         self.ui.editing_marker = Some(id);
         self.ui.marker_name = marker.name;
-        self.ui.text_focus = TextFocus::MarkerName;
+        // Through the shared focus switch, so an open inline track rename
+        // commits first instead of silently losing its draft.
+        self.set_text_focus_core(TextFocus::MarkerName);
         true
     }
 
@@ -2519,6 +3054,10 @@ impl Workspace {
     /// closes the marker panel first so its live edit commits and no stale
     /// panel or bounds survive under the new focus.
     fn set_text_focus_core(&mut self, focus: TextFocus) {
+        // Leaving the inline track name editor keeps what was typed.
+        if focus != TextFocus::TrackName && self.ui.renaming_track.is_some() {
+            self.commit_track_rename_core();
+        }
         if focus != TextFocus::MarkerName && self.ui.editing_marker.is_some() {
             self.close_marker_panel_core();
         }
@@ -2755,6 +3294,36 @@ impl Workspace {
 
     /// [`Workspace::on_root_mouse_down`] without the GPUI types (tests).
     pub(crate) fn root_mouse_down_core(&mut self, x: Pixels, y: Pixels) {
+        // A click anywhere outside the inline editor keeps the typed track
+        // name (losing focus); a click inside it keeps editing.
+        if self.ui.text_focus == TextFocus::TrackName {
+            let inside_editor = self
+                .ui
+                .track_name_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| *bounds)
+                .is_some_and(|bounds| point_in(bounds, x, y));
+            if !inside_editor {
+                self.commit_track_rename_core();
+            }
+        }
+        // A click outside the open context menu closes it (inside keeps it
+        // open for its rows' own click handlers).
+        let menu_inside = self
+            .ui
+            .context_menu
+            .as_ref()
+            .and_then(|menu| {
+                menu.bounds
+                    .lock()
+                    .ok()
+                    .map(|bounds| crate::context_menu::point_in_any(&bounds, x, y))
+            })
+            .unwrap_or(false);
+        if !menu_inside {
+            self.close_context_menu_core();
+        }
         if self.ui.editing_marker.is_none() {
             return;
         }
@@ -2767,6 +3336,36 @@ impl Workspace {
             .is_some_and(|bounds| point_in(bounds, x, y));
         if !inside {
             self.close_marker_panel_core();
+        }
+    }
+
+    /// A right-click anywhere: closes an open context menu when the click is
+    /// outside its painted bounds. A right-click that just opened a menu has
+    /// recorded no bounds yet (empty), so its own handler's menu survives.
+    pub(crate) fn on_root_right_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ui.script_mode {
+            return;
+        }
+        self.root_right_mouse_down_core(event.position.x, event.position.y);
+        cx.notify();
+    }
+
+    pub(crate) fn root_right_mouse_down_core(&mut self, x: Pixels, y: Pixels) {
+        let Some(menu) = &self.ui.context_menu else {
+            return;
+        };
+        let bounds = menu
+            .bounds
+            .lock()
+            .ok()
+            .map(|bounds| bounds.clone())
+            .unwrap_or_default();
+        if !bounds.is_empty() && !crate::context_menu::point_in_any(&bounds, x, y) {
+            self.close_context_menu_core();
         }
     }
 
@@ -2789,6 +3388,9 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool) {
+        if self.ui.text_focus == TextFocus::TrackName {
+            self.commit_track_rename_core();
+        }
         self.close_marker_panel_core();
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
@@ -3282,6 +3884,10 @@ impl Workspace {
     }
 
     pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool) {
+        // A press on the ruler keeps a typed track name (like the lanes).
+        if self.ui.text_focus == TextFocus::TrackName {
+            self.commit_track_rename_core();
+        }
         self.close_marker_panel_core();
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
@@ -3664,6 +4270,12 @@ impl Render for Workspace {
                     this.on_root_mouse_down(event, cx);
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                    this.on_root_right_mouse_down(event, cx);
+                }),
+            )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 let window_height = f32::from(window.viewport_size().height);
                 this.on_root_mouse_move(event, window_height, cx);
@@ -3740,6 +4352,16 @@ impl Render for Workspace {
         }
         if let Some(path) = self.ui.export_overwrite.clone() {
             root = root.child(overwrite_overlay(&path, cx));
+        }
+        if let Some(confirm) = self.ui.pending_delete.clone() {
+            root = root.child(delete_confirm_overlay(&confirm, cx));
+        }
+        if let Some(menu) = self.ui.context_menu.clone() {
+            let viewport = {
+                let size = window.viewport_size();
+                (f32::from(size.width), f32::from(size.height))
+            };
+            root = root.child(crate::context_menu::overlay(&menu, viewport, cx));
         }
         root
     }
@@ -3934,8 +4556,8 @@ fn upper_row(
         .flex()
         .child(library::library_panel(
             items,
-            &ui.search,
-            ui.library_width,
+            &snapshot.folders,
+            ui,
             searching,
             cx,
         ))
@@ -4362,6 +4984,7 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
     div()
         .absolute()
         .inset_0()
+        .occlude()
         .flex()
         .items_center()
         .justify_center()
@@ -4422,6 +5045,7 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
     div()
         .absolute()
         .inset_0()
+        .occlude()
         .flex()
         .items_center()
         .justify_center()
@@ -4474,6 +5098,76 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
         )
 }
 
+/// The delete confirmation panel (original `EditorModel.removeAssets`): shown
+/// when timeline clips use the item or folder being deleted. Title
+/// `Delete “name”?` / `Delete the folder “name”?`, the clip count sentence
+/// (singular/plural), Cancel and Delete.
+fn delete_confirm_overlay(confirm: &DeleteConfirm, cx: &mut Context<Workspace>) -> gpui::Div {
+    let title = match &confirm.target {
+        DeleteTarget::Asset(_) => crate::tf!(i18n::t(Key::DialogDeleteAssetTitle), &confirm.name),
+        DeleteTarget::Folder(_) => crate::tf!(i18n::t(Key::DialogDeleteFolderTitle), &confirm.name),
+    };
+    let body = crate::tf!(
+        i18n::t_plural(
+            Key::DialogDeleteBodyOne,
+            Key::DialogDeleteBodyOther,
+            confirm.used_clips
+        ),
+        confirm.used_clips
+    );
+    div()
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .w(px(480.0))
+                .p(px(18.0))
+                .rounded(px(12.0))
+                .bg(rgb(theme::p().panel))
+                .border_1()
+                .border_color(theme::ink(theme::p().stroke_alpha))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(SharedString::from(title)),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(rgb(theme::p().text_dim))
+                        .child(SharedString::from(body)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(card_button(
+                            i18n::t(Key::CommonCancel),
+                            "delete-cancel",
+                            UiAction::CancelDelete,
+                            false,
+                            cx,
+                        ))
+                        .child(card_button(
+                            i18n::t(Key::MenuDelete),
+                            "delete-confirm",
+                            UiAction::ConfirmDelete,
+                            true,
+                            cx,
+                        )),
+                ),
+        )
+}
+
 /// The unsaved-changes panel (New / Open / Close): Save, Discard or Cancel.
 fn confirm_overlay(
     pending: &PendingAction,
@@ -4497,6 +5191,7 @@ fn confirm_overlay(
     div()
         .absolute()
         .inset_0()
+        .occlude()
         .flex()
         .items_center()
         .justify_center()
@@ -4872,6 +5567,9 @@ fn export_overlay(
                 );
         }
     }
+    // Not `.occlude()`: the crop-frame drag relies on the root's own
+    // mouse-move/mouse-up handlers, and GPUI hit-testing stops at a
+    // BlockMouse hitbox (the root would never see the drag).
     div()
         .absolute()
         .inset_0()
@@ -6220,7 +6918,7 @@ mod tests {
 
     static TEST_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
 
-    fn editor_workspace(backend: EditorBackend) -> Workspace {
+    fn editor_workspace(backend: impl crate::backend::Backend + 'static) -> Workspace {
         Workspace {
             backend: BackendHandle::new(Box::new(backend)),
             ui: UiState::new(),
@@ -7696,5 +8394,802 @@ mod tests {
                 .any(|track| track.kind == editroom_project::TrackKind::Audio
                     && (track.gain_db - 3.0).abs() < 1e-9)
         );
+    }
+
+    /// A scratch project for the library menu tests: a linked folder
+    /// "B-roll" holding "a" and "Drone/b", a loose file "loose", and clips
+    /// on A1 using "a" and "loose". Audio items (no poster jobs).
+    fn library_workspace(name: &str) -> Workspace {
+        use editroom_project::{Clip, ClipKind as PC, Folder, MediaAsset, MediaKind, Project};
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = base.join(format!(
+            "editroom-app-library7-{name}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let linked = dir.join("B-roll");
+        let drone = linked.join("Drone");
+        std::fs::create_dir_all(&drone).expect("scratch dirs");
+        let a_path = linked.join("a.wav");
+        let b_path = drone.join("b.wav");
+        let loose_path = dir.join("loose.wav");
+        for path in [&a_path, &b_path, &loose_path] {
+            std::fs::write(path, b"media").expect("write media");
+        }
+        let mut project = Project::new(1920, 1080, 30.0);
+        let asset = |path: &std::path::Path, name: &str| MediaAsset {
+            id: editroom_project::Marker::new(0.0, "").id,
+            path: path.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: name.to_string(),
+            kind: MediaKind::Audio,
+            duration: 4.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        };
+        let a = asset(&a_path, "a");
+        let b = asset(&b_path, "b");
+        let loose = asset(&loose_path, "loose");
+        let (a_id, loose_id) = (a.id, loose.id);
+        project.assets = vec![a, b, loose];
+        project.folders = Some(vec![Folder::new(linked.to_string_lossy())]);
+        let a1 = project.audio_tracks[0].id;
+        for (asset_id, start) in [(a_id, 0.0), (loose_id, 4.0)] {
+            project.clips.push(Clip {
+                id: editroom_project::Marker::new(0.0, "").id,
+                track_id: a1,
+                kind: PC::Audio,
+                asset_id: Some(asset_id),
+                start,
+                duration: 4.0,
+                ..Clip::default()
+            });
+        }
+        let room = dir.join("library.room");
+        project.save(&room).expect("save fixture");
+        let editor = editroom_editor::Editor::open(&room).expect("open fixture");
+        // The project is in memory now; keep the shared scratch area clean.
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut backend = EditorBackend::new(editor);
+        let _ = backend.snapshot();
+        editor_workspace(backend)
+    }
+
+    #[test]
+    fn library_asset_delete_asks_when_clips_use_it_and_undo_restores() {
+        let mut ws = library_workspace("delete-asset");
+        let snap = ws.backend.snapshot();
+        let a = snap
+            .library
+            .iter()
+            .find(|item| item.name == "a")
+            .cloned()
+            .expect("a");
+        let b = snap
+            .library
+            .iter()
+            .find(|item| item.name == "b")
+            .cloned()
+            .expect("b");
+        assert_eq!(a.used_clips, 1, "one clip uses a");
+        assert_eq!(b.used_clips, 0, "nothing uses b");
+        assert_eq!(snap.timeline.clips.len(), 2);
+
+        // Unused item: deleted at once, no confirmation panel.
+        ws.delete_asset_or_confirm_core(b.id);
+        assert!(ws.ui.pending_delete.is_none());
+        let snap = ws.backend.snapshot();
+        assert!(snap.library.iter().all(|item| item.name != "b"));
+        assert_eq!(snap.folders.len(), 1, "the folder still holds a");
+
+        // Used item: the panel asks first; nothing is gone yet.
+        ws.delete_asset_or_confirm_core(a.id);
+        let pending = ws.ui.pending_delete.clone().expect("confirmation");
+        assert_eq!(pending.target, DeleteTarget::Asset(a.id));
+        assert_eq!(pending.name, "a");
+        assert_eq!(pending.used_clips, 1);
+        assert!(
+            ws.backend
+                .snapshot()
+                .library
+                .iter()
+                .any(|item| item.id == a.id)
+        );
+
+        // Esc cancels: the item and its clip stay.
+        press_key(&mut ws, "escape");
+        assert!(ws.ui.pending_delete.is_none());
+        let snap = ws.backend.snapshot();
+        assert!(snap.library.iter().any(|item| item.id == a.id));
+        assert_eq!(snap.timeline.clips.len(), 2);
+
+        // Delete on the panel's button: the item, its clip and the now empty
+        // folder go (one undo step).
+        ws.delete_asset_or_confirm_core(a.id);
+        press_key(&mut ws, "enter");
+        let snap = ws.backend.snapshot();
+        assert!(ws.ui.pending_delete.is_none());
+        assert!(snap.library.iter().all(|item| item.name != "a"));
+        assert!(snap.folders.is_empty(), "the empty linked folder is let go");
+        assert_eq!(snap.timeline.clips.len(), 1, "only the loose clip remains");
+
+        // Undo brings the asset, its clip and the folder back.
+        ws.backend.with(|backend| backend.undo());
+        let snap = ws.backend.snapshot();
+        assert!(snap.library.iter().any(|item| item.name == "a"));
+        assert_eq!(snap.folders.len(), 1);
+        assert_eq!(snap.timeline.clips.len(), 2);
+    }
+
+    #[test]
+    fn library_folder_delete_confirms_for_used_items_and_backs_out() {
+        let mut ws = library_workspace("delete-folder");
+        let snap = ws.backend.snapshot();
+        assert_eq!(snap.folders.len(), 1);
+        assert_eq!(snap.folders[0].name, "B-roll");
+        let folder_path = snap.folders[0].path.clone();
+        ws.ui.media_folder = Some(folder_path.clone());
+
+        ws.delete_folder_or_confirm_core(&folder_path);
+        let pending = ws.ui.pending_delete.clone().expect("confirmation");
+        assert_eq!(pending.target, DeleteTarget::Folder(folder_path.clone()));
+        assert_eq!(pending.name, "B-roll");
+        assert_eq!(pending.used_clips, 1, "a's clip uses the folder");
+        ws.confirm_delete_core();
+        let snap = ws.backend.snapshot();
+        assert!(ws.ui.pending_delete.is_none());
+        assert!(snap.folders.is_empty());
+        assert!(
+            snap.library.iter().all(|item| item.name == "loose"),
+            "the folder's items are gone; the loose item stays"
+        );
+        assert_eq!(snap.timeline.clips.len(), 1);
+        assert_eq!(
+            ws.ui.media_folder, None,
+            "the open folder backs out when it is gone"
+        );
+        // Undo restores the folder and its items (one step).
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().folders.len(), 1);
+        assert_eq!(ws.backend.snapshot().library.len(), 3);
+    }
+
+    #[test]
+    fn library_folder_navigation_walks_up_the_trail() {
+        let mut ws = library_workspace("folder-nav");
+        let snap = ws.backend.snapshot();
+        let linked = snap.folders[0].path.clone();
+        let drone = format!("{linked}/Drone");
+        ws.ui.media_folder = Some(drone.clone());
+        ws.library_folder_up_core();
+        assert_eq!(ws.ui.media_folder, Some(linked.clone()));
+        ws.library_folder_up_core();
+        assert_eq!(ws.ui.media_folder, None);
+        ws.library_folder_up_core();
+        assert_eq!(ws.ui.media_folder, None, "already at the top");
+
+        // A folder that disappeared backs up to the nearest existing one:
+        // the missing Nope backs up to Drone (which holds b), then the
+        // linked root.
+        ws.ui.media_folder = Some(format!("{drone}/Nope"));
+        ws.normalize_media_folder_core();
+        assert_eq!(ws.ui.media_folder, Some(drone.clone()));
+        // Deleting every item of the folder lets it go; the open folder
+        // falls back to the top.
+        let snap = ws.backend.snapshot();
+        let a = snap
+            .library
+            .iter()
+            .find(|item| item.name == "a")
+            .unwrap()
+            .id;
+        let b = snap
+            .library
+            .iter()
+            .find(|item| item.name == "b")
+            .unwrap()
+            .id;
+        ws.backend
+            .with(|backend| backend.remove_assets(&[a, b]))
+            .expect("remove");
+        ws.normalize_media_folder_core();
+        assert_eq!(ws.ui.media_folder, None);
+    }
+
+    #[test]
+    fn track_rename_commits_cancels_blurs_and_clears() {
+        let mut ws = timeline_workspace("rename-track");
+        let snap = ws.backend.snapshot();
+        let a1 = snap
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .cloned()
+            .expect("audio track");
+        // The label stays "A1"; the name is its own field.
+        assert_eq!(a1.label, "A1");
+        assert_eq!(a1.name, None);
+
+        // Start from the header's double-click/menu core, type, Enter.
+        ws.start_track_rename_core(a1.id);
+        assert_eq!(ws.ui.text_focus, TextFocus::TrackName);
+        for ch in ["v", "o", "i", "c", "e"] {
+            press_key(&mut ws, ch);
+        }
+        assert_eq!(ws.ui.track_name, "voice");
+        press_key(&mut ws, "enter");
+        assert_eq!(ws.ui.renaming_track, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        let row = ws
+            .backend
+            .snapshot()
+            .timeline
+            .tracks
+            .into_iter()
+            .find(|track| track.id == a1.id)
+            .unwrap();
+        assert_eq!(row.label, "A1");
+        assert_eq!(row.name.as_deref(), Some("voice"));
+
+        // Undo restores the unnamed track.
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(
+            ws.backend
+                .snapshot()
+                .timeline
+                .tracks
+                .into_iter()
+                .find(|track| track.id == a1.id)
+                .unwrap()
+                .name,
+            None
+        );
+
+        // Esc cancels the draft.
+        ws.start_track_rename_core(a1.id);
+        for ch in ["X", "Y"] {
+            press_key(&mut ws, ch);
+        }
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.renaming_track, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(
+            ws.backend
+                .snapshot()
+                .timeline
+                .tracks
+                .into_iter()
+                .find(|track| track.id == a1.id)
+                .unwrap()
+                .name,
+            None
+        );
+
+        // A click elsewhere (losing focus) keeps what was typed; a space is
+        // typed into the name, not a shortcut. A click inside the painted
+        // editor bounds keeps it open.
+        ws.start_track_rename_core(a1.id);
+        for ch in ["m", "space", "a"] {
+            press_key(&mut ws, ch);
+        }
+        *ws.ui.track_name_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(0.0), px(100.0)),
+            size: gpui::size(px(150.0), px(20.0)),
+        });
+        ws.root_mouse_down_core(px(50.0), px(110.0));
+        assert_eq!(ws.ui.renaming_track, Some(a1.id), "inside keeps editing");
+        assert_eq!(ws.ui.track_name, "m a");
+        ws.root_mouse_down_core(px(600.0), px(600.0));
+        assert_eq!(ws.ui.renaming_track, None);
+        assert_eq!(ws.ui.track_name, "");
+        assert_eq!(
+            ws.backend
+                .snapshot()
+                .timeline
+                .tracks
+                .into_iter()
+                .find(|track| track.id == a1.id)
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("m a")
+        );
+
+        // An empty draft clears the name.
+        ws.start_track_rename_core(a1.id);
+        assert_eq!(ws.ui.track_name, "m a");
+        for _ in 0..3 {
+            press_key(&mut ws, "backspace");
+        }
+        assert_eq!(ws.ui.track_name, "");
+        press_key(&mut ws, "enter");
+        assert_eq!(
+            ws.backend
+                .snapshot()
+                .timeline
+                .tracks
+                .into_iter()
+                .find(|track| track.id == a1.id)
+                .unwrap()
+                .name,
+            None
+        );
+        // An unchanged draft is no undo step (the document revision stays).
+        let revision =
+            ws.backend.with(|backend| backend.script_state())["model"]["revision"].as_u64();
+        ws.start_track_rename_core(a1.id);
+        ws.commit_track_rename_core();
+        let after = ws.backend.with(|backend| backend.script_state())["model"]["revision"].as_u64();
+        assert_eq!(revision, after, "an unchanged name records no undo step");
+    }
+
+    #[test]
+    fn track_duck_and_menu_state_follow_the_document() {
+        let mut ws = timeline_workspace("duck-track");
+        let snap = ws.backend.snapshot();
+        let audio: Vec<_> = snap
+            .timeline
+            .tracks
+            .iter()
+            .filter(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .cloned()
+            .collect();
+        assert!(audio.len() >= 2, "the fixture has two audio tracks");
+        let (a1, a2) = (&audio[0], &audio[1]);
+
+        ws.duck_track_core(a2.id, Some(a1.id), None);
+        let row = ws
+            .backend
+            .snapshot()
+            .timeline
+            .tracks
+            .into_iter()
+            .find(|track| track.id == a2.id)
+            .unwrap();
+        assert_eq!(row.duck_under, Some(a1.id));
+        assert!(row.ducks_under);
+        assert_eq!(row.duck_db, -12.0, "the default duck amount");
+
+        // Changing only the amount keeps the duck target.
+        let current_under = row.duck_under;
+        ws.duck_track_core(a2.id, current_under, Some(-18.0));
+        let row = ws
+            .backend
+            .snapshot()
+            .timeline
+            .tracks
+            .into_iter()
+            .find(|track| track.id == a2.id)
+            .unwrap();
+        assert_eq!(row.duck_under, Some(a1.id));
+        assert_eq!(row.duck_db, -18.0);
+
+        // The menu checks the current choices.
+        let snap = ws.backend.snapshot();
+        let menu = crate::timeline::track_header::track_menu_items(&row, &snap.timeline.tracks);
+        let duck = menu
+            .iter()
+            .find_map(|item| match item {
+                crate::context_menu::MenuItem::Entry(entry) if entry.id == "duck" => Some(entry),
+                _ => None,
+            })
+            .expect("duck submenu");
+        let checked: Vec<&str> = duck
+            .submenu
+            .iter()
+            .filter_map(|item| match item {
+                crate::context_menu::MenuItem::Entry(entry) if entry.checked => {
+                    Some(entry.id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        let under_id = format!("duck-under-{}", a1.id);
+        assert_eq!(checked, [under_id.as_str(), "duck-db-18"]);
+        // A video track has no Duck Under entry.
+        let video = snap
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Video)
+            .unwrap();
+        let menu = crate::timeline::track_header::track_menu_items(video, &snap.timeline.tracks);
+        assert!(menu.iter().all(|item| match item {
+            crate::context_menu::MenuItem::Entry(entry) => entry.id != "duck",
+            crate::context_menu::MenuItem::Separator => true,
+        }));
+
+        // Stopping ducking keeps the amount.
+        ws.duck_track_core(a2.id, None, None);
+        let row = ws
+            .backend
+            .snapshot()
+            .timeline
+            .tracks
+            .into_iter()
+            .find(|track| track.id == a2.id)
+            .unwrap();
+        assert_eq!(row.duck_under, None);
+        assert!(!row.ducks_under);
+        assert_eq!(row.duck_db, -18.0);
+    }
+
+    #[test]
+    fn context_menu_opens_toggles_submenus_and_closes_outside_or_on_escape() {
+        let mut ws = timeline_workspace("menus");
+        assert!(ws.ui.context_menu.is_none());
+        ws.open_panel_menu_core(40.0, 60.0);
+        let menu = ws.ui.context_menu.clone().expect("panel menu");
+        assert_eq!(menu.kind, "panel");
+        assert_eq!(menu.anchor, (40.0, 60.0));
+        // The "View as" entry is the last one and carries the submenu.
+        let view_as = menu.items.len() - 1;
+        ws.toggle_submenu_core(view_as);
+        assert_eq!(
+            ws.ui.context_menu.as_ref().unwrap().open_submenu,
+            Some(view_as)
+        );
+        ws.toggle_submenu_core(view_as);
+        assert_eq!(ws.ui.context_menu.as_ref().unwrap().open_submenu, None);
+        // An entry without a submenu does not open one.
+        ws.toggle_submenu_core(0);
+        assert_eq!(ws.ui.context_menu.as_ref().unwrap().open_submenu, None);
+
+        // Record the painted bounds: a click inside keeps it open, a click
+        // outside closes it.
+        let bounds = {
+            let menu = ws.ui.context_menu.as_ref().unwrap();
+            let mut guard = menu.bounds.lock().unwrap();
+            guard.push(Bounds {
+                origin: gpui::point(px(6.0), px(6.0)),
+                size: gpui::size(px(220.0), px(150.0)),
+            });
+            guard.clone()
+        };
+        assert_eq!(bounds.len(), 1);
+        ws.root_mouse_down_core(px(50.0), px(50.0));
+        assert!(ws.ui.context_menu.is_some(), "inside keeps it open");
+        ws.root_mouse_down_core(px(600.0), px(500.0));
+        assert!(ws.ui.context_menu.is_none(), "outside closes it");
+
+        // Escape closes an open menu.
+        ws.open_panel_menu_core(10.0, 10.0);
+        assert!(ws.ui.context_menu.is_some());
+        press_key(&mut ws, "escape");
+        assert!(ws.ui.context_menu.is_none());
+
+        // A right-click outside the painted menu closes it too; a fresh
+        // menu (no bounds painted yet) survives the root's right-click.
+        ws.open_panel_menu_core(10.0, 10.0);
+        ws.ui
+            .context_menu
+            .as_ref()
+            .unwrap()
+            .bounds
+            .lock()
+            .unwrap()
+            .push(Bounds {
+                origin: gpui::point(px(6.0), px(6.0)),
+                size: gpui::size(px(220.0), px(150.0)),
+            });
+        ws.root_right_mouse_down_core(px(500.0), px(500.0));
+        assert!(ws.ui.context_menu.is_none());
+        ws.open_panel_menu_core(10.0, 10.0);
+        ws.root_right_mouse_down_core(px(500.0), px(500.0));
+        assert!(ws.ui.context_menu.is_some(), "unpainted menu survives");
+
+        // Any menu entry but a submenu toggle closes the menu before it
+        // runs (the rule `handle_action` applies); `handle_action` itself
+        // needs a Window, so the rule is checked directly.
+        assert!(menu_stays_open(&UiAction::ToggleSubmenu(0)));
+        for action in [
+            UiAction::CancelDelete,
+            UiAction::AddAsset(1),
+            UiAction::DeleteAsset(1),
+            UiAction::MatchSequence(1),
+            UiAction::OpenFolder("/m".into()),
+            UiAction::StartRenameTrack(1),
+            UiAction::DuckAmount { track: 1, db: -6.0 },
+        ] {
+            assert!(!menu_stays_open(&action), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn library_menus_drive_delete_and_layout_settings_actions() {
+        // The layout toggle's setting value round-trips through the same
+        // parse/step helpers the header button and Settings stepper use.
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let scratch = dir.join(format!("editroom-app-layout-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).expect("settings dir");
+        let settings = editroom_settings::Settings::load_from(scratch.join("settings.json"));
+        let key = editroom_settings::keys::app::MEDIA_LAYOUT;
+        assert_eq!(settings.string(key), "thumbnails");
+        let ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
+        assert_eq!(ws.ui.media_layout, MediaLibraryLayout::Thumbnails);
+        // The panel menu's View as entries name the two layouts and check
+        // the current one.
+        let menu = crate::library::panel_menu_items(ws.ui.media_layout);
+        let view_as = menu.last().expect("view as");
+        let crate::context_menu::MenuItem::Entry(view_as) = view_as else {
+            panic!("view as is an entry");
+        };
+        assert_eq!(view_as.id, "view-as");
+        assert_eq!(
+            crate::settings_ui::cycle_media_layout(&settings, 1).unwrap(),
+            "list"
+        );
+        assert_eq!(settings.string(key), "list");
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn context_menu_escape_wins_over_a_focused_field_and_keeps_its_focus() {
+        let mut ws = timeline_workspace("esc-menu");
+        let snap = ws.backend.snapshot();
+        let a1 = snap
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .cloned()
+            .expect("audio track");
+
+        // A menu opened while the search box has the keyboard: Esc closes the
+        // menu and leaves the field focused (it used to blur the field only).
+        ws.set_text_focus_core(TextFocus::Search);
+        ws.ui.search = "clip".into();
+        ws.open_panel_menu_core(10.0, 10.0);
+        assert!(ws.ui.context_menu.is_some());
+        press_key(&mut ws, "escape");
+        assert!(ws.ui.context_menu.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::Search);
+        // With no menu open, Esc still leaves the field.
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+
+        // The same order with an inline track rename: the first Esc closes
+        // the menu (draft kept), the second cancels the rename.
+        ws.start_track_rename_core(a1.id);
+        press_key(&mut ws, "a");
+        assert_eq!(ws.ui.track_name, "a");
+        assert_eq!(ws.ui.text_focus, TextFocus::TrackName);
+        ws.open_panel_menu_core(10.0, 10.0);
+        press_key(&mut ws, "escape");
+        assert!(ws.ui.context_menu.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::TrackName);
+        assert_eq!(ws.ui.renaming_track, Some(a1.id));
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.renaming_track, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        // The cancel kept the old (unnamed) track.
+        assert_eq!(
+            ws.backend
+                .snapshot()
+                .timeline
+                .tracks
+                .into_iter()
+                .find(|track| track.id == a1.id)
+                .unwrap()
+                .name,
+            None
+        );
+    }
+
+    #[test]
+    fn inline_track_rename_commits_on_ruler_splitter_marker_and_ignores_editor_double_click() {
+        let (mut ws, marker_ids) = marker_workspace(&[("M", 1.0)]);
+        let snap = ws.backend.snapshot();
+        let audio_tracks: Vec<_> = snap
+            .timeline
+            .tracks
+            .iter()
+            .filter(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .cloned()
+            .collect();
+        let a1 = audio_tracks[0].clone();
+        let a2 = audio_tracks[1].clone();
+        let track_name = |ws: &mut Workspace, id: u64| -> Option<String> {
+            ws.backend
+                .snapshot()
+                .timeline
+                .tracks
+                .into_iter()
+                .find(|track| track.id == id)
+                .and_then(|track| track.name)
+        };
+
+        // A press on the ruler commits the typed name and ends editing (the
+        // editor no longer shows a stale `draft|` with no keyboard).
+        ws.start_track_rename_core(a1.id);
+        for ch in ["v", "o", "i", "c", "e"] {
+            press_key(&mut ws, ch);
+        }
+        ws.ruler_down_core(px(150.0), px(10.0), false);
+        assert_eq!(ws.ui.renaming_track, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(track_name(&mut ws, a1.id).as_deref(), Some("voice"));
+
+        // A press on a splitter band commits too (the band occludes the root
+        // hitbox, so it runs the same root mouse-down path).
+        ws.start_track_rename_core(a1.id);
+        press_key(&mut ws, "2");
+        ws.splitter_down_core(true, 200.0, 100.0);
+        assert_eq!(ws.ui.renaming_track, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(track_name(&mut ws, a1.id).as_deref(), Some("voice2"));
+        ws.root_mouse_up_core(px(200.0), px(100.0));
+
+        // Re-entering rename for the same track (a second double-click on the
+        // inline editor) keeps the draft instead of reloading the old name.
+        ws.start_track_rename_core(a1.id);
+        press_key(&mut ws, "3");
+        assert_eq!(ws.ui.track_name, "voice23");
+        ws.track_label_double_click_core(a1.id);
+        assert_eq!(ws.ui.track_name, "voice23", "draft kept");
+        ws.start_track_rename_core(a1.id);
+        assert_eq!(ws.ui.track_name, "voice23", "draft kept");
+        assert_eq!(ws.ui.renaming_track, Some(a1.id));
+
+        // Opening the marker panel commits the inline rename first.
+        assert!(ws.open_marker_panel_core(marker_ids[0]));
+        assert_eq!(ws.ui.renaming_track, None);
+        assert_eq!(ws.ui.editing_marker, Some(marker_ids[0]));
+        assert_eq!(ws.ui.text_focus, TextFocus::MarkerName);
+        assert_eq!(track_name(&mut ws, a1.id).as_deref(), Some("voice23"));
+        // The marker panel's own Esc still closes it.
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+
+        // Double-clicking another track's label commits the first draft and
+        // starts the other track's editor.
+        ws.start_track_rename_core(a1.id);
+        press_key(&mut ws, "4");
+        ws.track_label_double_click_core(a2.id);
+        assert_eq!(ws.ui.renaming_track, Some(a2.id));
+        assert_eq!(track_name(&mut ws, a1.id).as_deref(), Some("voice234"));
+    }
+
+    #[test]
+    fn reload_asset_toast_only_reports_actual_reloads() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct ReloadProbe {
+            result: Result<usize, String>,
+            calls: std::sync::Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for ReloadProbe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the reload probe is never drawn")
+            }
+            fn reload_assets(&mut self, _ids: &[u64]) -> Result<usize, String> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                self.result.clone()
+            }
+        }
+        let run = |result: Result<usize, String>| -> (Workspace, std::sync::Arc<AtomicUsize>) {
+            let calls = std::sync::Arc::new(AtomicUsize::new(0));
+            let mut ws = editor_workspace(ReloadProbe {
+                result,
+                calls: std::sync::Arc::clone(&calls),
+            });
+            ws.reload_asset_core(1);
+            (ws, calls)
+        };
+        // Nothing reloaded (e.g. the file is missing): no success toast.
+        let (ws, calls) = run(Ok(0));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(ws.ui.status, None);
+        // One or more reloaded: the success toast.
+        let (ws, _) = run(Ok(2));
+        assert_eq!(ws.ui.status.as_deref(), Some(i18n::t(Key::StatusReloaded)));
+        // A failure shows the error.
+        let (ws, _) = run(Err("bad file".into()));
+        let status = ws.ui.status.expect("error toast");
+        assert!(status.contains("bad file"), "{status}");
+        assert_eq!(
+            status,
+            crate::tf!(i18n::t(Key::StatusReloadFailed), "bad file")
+        );
+    }
+
+    #[test]
+    fn export_overlay_keeps_root_mouse_events_for_the_crop_drag() {
+        // Source guard for the GPUI hit-test trap: `.occlude()` on the export
+        // overlay's root would stop the root's mouse-move/mouse-up handlers
+        // (crop-frame dragging and release), which no in-process core test
+        // can observe. The modal dialogs/confirms keep their occluder.
+        let source = include_str!("content.rs");
+        let start = source.find("fn export_overlay(").expect("export_overlay");
+        let rest = &source[start..];
+        let end = rest[1..]
+            .find("\nfn ")
+            .map(|i| i + 1 + 1)
+            .unwrap_or(rest.len());
+        let body = &rest[..end.min(rest.len())];
+        assert!(
+            !body.contains("\n        .occlude()"),
+            "export_overlay must not occlude its root hitbox"
+        );
+        // The four modal overlays keep their occluders.
+        for name in [
+            "fn dialog_overlay(",
+            "fn overwrite_overlay(",
+            "fn delete_confirm_overlay(",
+            "fn confirm_overlay(",
+        ] {
+            let start = source.find(name).unwrap_or_else(|| panic!("{name}"));
+            let rest = &source[start..];
+            let end = rest[1..].find("\nfn ").map(|i| i + 2).unwrap_or(rest.len());
+            let body = &rest[..end.min(rest.len())];
+            assert!(
+                body.contains("\n        .occlude()"),
+                "{name} must occlude the mouse"
+            );
+        }
+    }
+
+    #[test]
+    fn export_crop_drag_moves_and_ends_on_root_mouse_up() {
+        let mut ws = timeline_workspace("reframe-root");
+        ws.ui.export_open = true;
+        ws.ui.export_opts.select_shape(1);
+        ws.ui.export_opts.reframe = (0.5, 0.5);
+        let bounds = Bounds {
+            origin: gpui::point(px(100.0), px(100.0)),
+            size: gpui::size(px(state::EXPORT_PREVIEW_W), px(state::EXPORT_PREVIEW_H)),
+        };
+        *ws.ui.reframe_bounds.lock().unwrap() = Some(bounds);
+        let geometry = state::reframe_geometry(
+            16.0 / 9.0,
+            9.0 / 16.0,
+            state::EXPORT_PREVIEW_W,
+            state::EXPORT_PREVIEW_H,
+            (0.5, 0.5),
+        );
+        let x = 100.0 + geometry.window.0 + geometry.window.2 / 2.0;
+        let y = 100.0 + geometry.window.1 + geometry.window.3 / 2.0;
+        assert!(ws.reframe_down_core(x, y));
+        assert!(matches!(ws.drag, DragState::Reframe { .. }));
+        // A move reaches the root handler (the path `.occlude()` broke).
+        assert!(ws.root_mouse_move_core(x + 6.0, y, 900.0, false));
+        assert!(matches!(ws.drag, DragState::Reframe { .. }));
+        assert!(
+            ws.ui.export_opts.reframe.0 > 0.5,
+            "{:?}",
+            ws.ui.export_opts.reframe
+        );
+        // Releasing ends the drag instead of leaving it stuck.
+        ws.root_mouse_up_core(px(x + 6.0), px(y));
+        assert!(matches!(ws.drag, DragState::None));
+    }
+
+    #[test]
+    fn switching_tabs_keeps_each_tabs_open_media_folder() {
+        let mut ws = timeline_workspace("tabs-folder");
+        ws.ui.media_folder = Some("/media/tab-zero".to_string());
+        ws.open_new_tab();
+        assert!(
+            ws.ui.media_folder.is_none(),
+            "the new tab starts at the top"
+        );
+        ws.ui.media_folder = Some("/media/tab-one".to_string());
+        ws.switch_tab(0);
+        assert_eq!(ws.ui.media_folder.as_deref(), Some("/media/tab-zero"));
+        ws.switch_tab(1);
+        assert_eq!(ws.ui.media_folder.as_deref(), Some("/media/tab-one"));
     }
 }

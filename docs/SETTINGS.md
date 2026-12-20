@@ -49,6 +49,7 @@
 | `app.snapping` | bool | true | 开关（工具栏 Snap） | 拖动吸附 |
 | `app.skimming` | bool | true | 开关（工具栏 Skim） | 悬停预览 |
 | `app.language` | string | `system` | `‹ value ›` 步进（Settings 面板） | 界面语言：`system`（缺省，跟随系统偏好语言，经 `sys-locale` 读操作系统 locale 列表）/ `en`（English）/ `zh-Hans`（简体中文）/ `zh-Hant`（繁體中文，台湾用语）/ `ja`（日本語）；未知值回退 `en`；Settings 面板切换下一帧生效、外部改文件热加载；菜单栏 150 ms 轮询在语言变化时重建。**不是环境变量**。见 `docs/I18N.md` |
+| `app.mediaLayout` | string | `thumbnails` | `‹ value (译文) ›` 步进（Settings 面板）+ 媒体面板头部按钮/右键菜单 | 媒体面板布局：`thumbnails`（缺省，缩略图网格，原版 `MediaLayout.thumbnails`）/ `list`（列表行：小缩略图 + 名称 + 时长/尺寸）；未知值回退 `thumbnails`；替代原版 `@AppStorage("mediaLayout")`（Owner 铁律：文件式开关）；媒体面板头部布局按钮与面板右键菜单 `View as ▸` 走同一条 `Settings::set` 写路径，外部改文件下一次渲染热加载 |
 
 ## 用法（crate 作者）
 
@@ -67,10 +68,10 @@ settings.set(keys::mcp::PORT, 47920u64)?;    // 原子写，立即生效；Setti
 ## Settings 面板与热加载（Wave 3 路 A，已接入）
 
 
-- `editroom-app` Settings 面板（标题栏 Settings 按钮）列出**全部 26 个键**（按 `magic.*` / `mcp.*` / `analysis.*` / `app.*` 分组，带 `docs/SETTINGS.md` 的说明）：
+- `editroom-app` Settings 面板（标题栏 Settings 按钮）列出**全部 27 个键**（按 `magic.*` / `mcp.*` / `analysis.*` / `app.*` 分组，带 `docs/SETTINGS.md` 的说明）：
   - `bool` 键：ON/OFF 开关，点击即写 `Settings::set`（原子写文件）；
   - 界面语言由 `app.language` 选择（`system`/`en`/`zh-Hans`/`zh-Hant`/`ja`，`‹ ›` 步进）；面板文案、键说明、菜单与状态条按当前语言显示（见 `docs/I18N.md`）；
-  - `string` / `u64` / `f64` 键：点击字段进入编辑，Enter 或 Save 按声明类型解析并写回 `Settings::set`；Reset 删除该键（回默认值）；`app.theme` 额外提供 `‹ value (resolved) ›` 步进控件（见下）；
+  - `string` / `u64` / `f64` 键：点击字段进入编辑，Enter 或 Save 按声明类型解析并写回 `Settings::set`；Reset 删除该键（回默认值）；`app.theme`、`app.language` 与 `app.mediaLayout` 额外提供 `‹ value (resolved/译文) ›` 步进控件（见下）；
   - 错误显示范围：设置文件本身的 `Corrupt` / `Unreadable`（`Settings::last_error()`）显示在面板头部；一次编辑的解析/写入错误（如 `mcp.port` 非数字、超范围、只读文件）写入**状态条**并记 stderr，不静默吞掉；LUT 字段的错误另显示在调色面板字段下方。面板不逐键保留错误文本；
   - 面板头部显示设置文件路径、`Settings::status`（missing/loaded/corrupt/unreadable）、`stamp`（`Stamp::value()`）与 `last_error()`；每个键显示来源 `[file]` / `[default]`（`Origin`）；
   - 凭据（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `EDITROOM_MAGIC_LOCAL_KEY`）**只检查环境变量是否存在（非空）**，显示「provided via environment variable (value hidden)」或「not set in the environment」；不保留、不显示、不写入值。
