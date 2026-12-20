@@ -22,7 +22,8 @@ use gpui::RenderImage;
 
 use crate::actions::{ExportRequest, InspectorAction};
 use crate::view_model::{
-    ClipKind, ClipView, InspectorState, LibraryItemId, Seconds, WorkspaceView,
+    ClipKind, ClipView, InspectorState, LibraryItemId, Seconds, TrackId as ViewTrackId,
+    WorkspaceView,
 };
 
 pub mod demo;
@@ -132,6 +133,37 @@ pub trait Backend: Send {
     fn undo(&mut self) {}
     fn redo(&mut self) {}
     fn add_marker(&mut self, _at: Seconds) {}
+    /// Toggles one track's Hidden / Muted / Solo / Locked switch
+    /// (`Editor::set_track_switch`, one undo step). `track` is the view id
+    /// from `TrackView::id`.
+    fn set_track_switch(
+        &mut self,
+        _track: ViewTrackId,
+        _switch: editroom_editor::TrackSwitch,
+        _on: bool,
+    ) -> Result<(), String> {
+        Err("track switches need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Sets an audio track's gain in dB (`Editor::set_track_gain`, one undo
+    /// step).
+    fn set_track_gain(&mut self, _track: ViewTrackId, _db: f64) -> Result<(), String> {
+        Err("track gain needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Sets a clip's fade lengths while keeping its curves
+    /// (`Editor::set_fade` with `None` curves, one undo step).
+    fn set_fade(&mut self, _clip: ClipId, _fade_in: f64, _fade_out: f64) -> Result<(), String> {
+        Err("fade edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Sets an audio clip's gain in dB (`Editor::set_clip_gain`, one undo
+    /// step).
+    fn set_clip_gain(&mut self, _clip: ClipId, _db: f64) -> Result<(), String> {
+        Err("gain edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// The view id (`ClipView::id`) of an editor clip, for drag previews
+    /// (`None` when this backend has no editor document).
+    fn clip_view_id(&self, _clip: ClipId) -> Option<u64> {
+        None
+    }
 
     // -- editor-backed operations (the demo defaults are unsupported) -------
     /// Whether this backend is an `Editor` session (project title/dirty in
