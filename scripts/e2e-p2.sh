@@ -212,6 +212,20 @@ assert ui.export.extension=fcpxml
 export $work/out_timeline.fcpxml
 assert export.state=done
 assert-exists $work/out_timeline.fcpxml
+# The WAV and FCPXML export sheets render their own option sets (no
+# resolution/shape/quality/crop rows, no crop frame; WAV summary / FCPXML
+# summary box instead of the reframe preview).
+command export
+assert ui.export.open=true
+export-set format wav
+assert ui.export.format=wav
+assert ui.export.crops=false
+shot 09_export_wav
+export-set format fcpxml
+assert ui.export.format=fcpxml
+assert ui.export.crops=false
+shot 10_export_fcpxml
+key escape
 SCRIPT
 
 # 4. Run the app with the script and an isolated settings file (never the
@@ -495,7 +509,7 @@ else
   fi
 fi
 
-# 6. Screenshot inventory (at most 8 full-resolution PNGs).
+# 6. Screenshot inventory (at most 10 full-resolution PNGs).
 shot_count="$(find "$shots" -name '*.png' | wc -l | tr -d ' ')"
 {
   echo
@@ -503,8 +517,8 @@ shot_count="$(find "$shots" -name '*.png' | wc -l | tr -d ' ')"
   ls -l "$shots"/*.png 2>&1
   echo "shot_count=$shot_count"
 } >> "$log"
-if [ "$shot_count" -eq 0 ] || [ "$shot_count" -gt 8 ]; then
-  echo "e2e-p2 FAIL: expected 1..=8 screenshots, got $shot_count"
+if [ "$shot_count" -eq 0 ] || [ "$shot_count" -gt 10 ]; then
+  echo "e2e-p2 FAIL: expected 1..=10 screenshots, got $shot_count"
   fail=1
 fi
 

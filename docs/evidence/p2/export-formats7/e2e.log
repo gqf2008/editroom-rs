@@ -1,7 +1,7 @@
-# P2 UI E2E — 2026-12-20 23:44:13 +0800
+# P2 UI E2E — 2026-12-20 23:46:57 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/export-formats7
-git HEAD: 5d3e973cc9efac49ab2247646586e6a39bdeb78f
-uncommitted files: 0
+git HEAD: a0b54fdcc696ae4b984fd2d2c1428608b45f5091
+uncommitted files: 2
 E2E_OUT_DIR: docs/evidence/p2/export-formats7
 app: /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/e2e.txt
@@ -129,11 +129,25 @@ assert ui.export.extension=fcpxml
 export /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_timeline.fcpxml
 assert export.state=done
 assert-exists /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_timeline.fcpxml
+# The WAV and FCPXML export sheets render their own option sets (no
+# resolution/shape/quality/crop rows, no crop frame; WAV summary / FCPXML
+# summary box instead of the reframe preview).
+command export
+assert ui.export.open=true
+export-set format wav
+assert ui.export.format=wav
+assert ui.export.crops=false
+shot 09_export_wav
+export-set format fcpxml
+assert ui.export.format=fcpxml
+assert ui.export.crops=false
+shot 10_export_fcpxml
+key escape
 
 ## run
 exit=0
 --- stderr ---
-editroom-app: script /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/e2e.txt: 107 step(s), captures -> docs/evidence/p2/export-formats7/shots
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/e2e.txt: 118 step(s), captures -> docs/evidence/p2/export-formats7/shots
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "save"
@@ -172,13 +186,13 @@ editroom-app: script [32] ok: "assert"
 editroom-app: script [33] ok: "command"
 editroom-app: script [34] ok: "select"
 editroom-app: script [35] ok: "seek"
-editroom-app: script shot 03_before_grade: 2940x1846 px, 22611 colours -> docs/evidence/p2/export-formats7/shots/03_before_grade.png
+editroom-app: script shot 03_before_grade: 2940x1846 px, 22832 colours -> docs/evidence/p2/export-formats7/shots/03_before_grade.png
 editroom-app: script [36] ok: "shot"
 editroom-app: script [37] ok: "grade"
 editroom-app: script [38] ok: "assert"
 editroom-app: script [39] ok: "look"
 editroom-app: script [40] ok: "assert"
-editroom-app: script compare-shot 03_before_grade: mean abs diff 2.009 (min 0.2)
+editroom-app: script compare-shot 03_before_grade: mean abs diff 2.035 (min 0.2)
 editroom-app: script [41] ok: "compare-shot"
 editroom-app: script shot 04_after_grade: 2940x1846 px, 16670 colours -> docs/evidence/p2/export-formats7/shots/04_after_grade.png
 editroom-app: script [42] ok: "shot"
@@ -250,13 +264,26 @@ editroom-app: script [103] ok: "assert"
 editroom-app: script [104] ok: "export"
 editroom-app: script [105] ok: "assert"
 editroom-app: script [106] ok: "assert-exists"
+editroom-app: script [107] ok: "command"
+editroom-app: script [108] ok: "assert"
+editroom-app: script [109] ok: "export-set"
+editroom-app: script [110] ok: "assert"
+editroom-app: script [111] ok: "assert"
+editroom-app: script shot 09_export_wav: 2940x1846 px, 5394 colours -> docs/evidence/p2/export-formats7/shots/09_export_wav.png
+editroom-app: script [112] ok: "shot"
+editroom-app: script [113] ok: "export-set"
+editroom-app: script [114] ok: "assert"
+editroom-app: script [115] ok: "assert"
+editroom-app: script shot 10_export_fcpxml: 2940x1846 px, 5403 colours -> docs/evidence/p2/export-formats7/shots/10_export_fcpxml.png
+editroom-app: script [116] ok: "shot"
+editroom-app: script [117] ok: "key"
 editroom-app: stats: no player open
-editroom-app: script OK (107 step(s))
+editroom-app: script OK (118 step(s))
 --- end stderr ---
 stdout bytes: 0
 
 ## exported file
--rw-r--r--@ 1 sqb  staff  442868 12月 20 23:45 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_vertical.mp4
+-rw-r--r--@ 1 sqb  staff  442868 12月 20 23:48 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_vertical.mp4
 index=0
 codec_name=h264
 codec_type=video
@@ -273,7 +300,7 @@ size=442868
 measured integrated loudness: -14.0 LUFS (target -14)
 
 ## range export (in=1s out=3s)
--rw-r--r--@ 1 sqb  staff  447707 12月 20 23:46 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_range.mp4
+-rw-r--r--@ 1 sqb  staff  447707 12月 20 23:49 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_range.mp4
 index=0
 codec_name=h264
 codec_type=video
@@ -287,7 +314,7 @@ size=447707
 range export: duration=2.000000 dims=1080,1920 audio=aac
 
 ## WAV audio export (format wav, range 1..3 s)
--rw-r--r--@ 1 sqb  staff  576044 12月 20 23:46 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_audio.wav
+-rw-r--r--@ 1 sqb  staff  576044 12月 20 23:49 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_audio.wav
 index=0
 codec_name=pcm_s24le
 codec_type=audio
@@ -301,7 +328,7 @@ wav export: codec=pcm_s24le rate=48000 channels=2 duration=2.000000
 wav measured integrated loudness: -14.0 LUFS (target -14)
 
 ## FCPXML timeline export (format fcpxml, range 1..3 s)
--rw-r--r--@ 1 sqb  staff  2433 12月 20 23:46 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_timeline.fcpxml
+-rw-r--r--@ 1 sqb  staff  2433 12月 20 23:49 /Volumes/DataExt/tmp/cargo-targets/export-formats7-7be05052/e2e-p2/out_timeline.fcpxml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE fcpxml>
 <fcpxml version="1.10">
@@ -325,21 +352,23 @@ wav measured integrated loudness: -14.0 LUFS (target -14)
                             <asset-clip ref="r4" lane="-1" offset="1001/1000s" name="tone" duration="1001/500s" start="1001/1000s" role="dialogue"/>
                             <title ref="r5" lane="1" offset="1001/1000s" name="Text" duration="1001/500s" start="0s">
                                 <text>
-                                    <text-style ref="ts_33951381">Text</text-style>
+                                    <text-style ref="ts_E3D6CDF5">Text</text-style>
                                 </text>
-                                <text-style-def id="ts_33951381">
+                                <text-style-def id="ts_E3D6CDF5">
                                     <text-style font="Helvetica" fontSize="110" fontColor="1 1 1 1" bold="1" alignment="center"/>
                                 </text-style-def>
                             </title>
                             <marker start="1001/500s" duration="1001/30000s" value="Intro"/>
 
 ## screenshots
--rw-r--r--@ 1 sqb  staff  631956 12月 20 23:44 docs/evidence/p2/export-formats7/shots/01_initial.png
--rw-r--r--@ 1 sqb  staff  651467 12月 20 23:44 docs/evidence/p2/export-formats7/shots/02_after_trim.png
--rw-r--r--@ 1 sqb  staff  623033 12月 20 23:44 docs/evidence/p2/export-formats7/shots/03_before_grade.png
--rw-r--r--@ 1 sqb  staff  594933 12月 20 23:44 docs/evidence/p2/export-formats7/shots/04_after_grade.png
--rw-r--r--@ 1 sqb  staff  604480 12月 20 23:44 docs/evidence/p2/export-formats7/shots/05_transition_text.png
--rw-r--r--@ 1 sqb  staff  759169 12月 20 23:44 docs/evidence/p2/export-formats7/shots/06_magic_preview.png
--rw-r--r--@ 1 sqb  staff  683399 12月 20 23:44 docs/evidence/p2/export-formats7/shots/07_export_sheet.png
--rw-r--r--@ 1 sqb  staff  665255 12月 20 23:45 docs/evidence/p2/export-formats7/shots/08_final.png
-shot_count=8
+-rw-r--r--@ 1 sqb  staff  631956 12月 20 23:46 docs/evidence/p2/export-formats7/shots/01_initial.png
+-rw-r--r--@ 1 sqb  staff  651467 12月 20 23:46 docs/evidence/p2/export-formats7/shots/02_after_trim.png
+-rw-r--r--@ 1 sqb  staff  624233 12月 20 23:46 docs/evidence/p2/export-formats7/shots/03_before_grade.png
+-rw-r--r--@ 1 sqb  staff  594933 12月 20 23:46 docs/evidence/p2/export-formats7/shots/04_after_grade.png
+-rw-r--r--@ 1 sqb  staff  604480 12月 20 23:47 docs/evidence/p2/export-formats7/shots/05_transition_text.png
+-rw-r--r--@ 1 sqb  staff  759169 12月 20 23:47 docs/evidence/p2/export-formats7/shots/06_magic_preview.png
+-rw-r--r--@ 1 sqb  staff  683399 12月 20 23:47 docs/evidence/p2/export-formats7/shots/07_export_sheet.png
+-rw-r--r--@ 1 sqb  staff  665255 12月 20 23:48 docs/evidence/p2/export-formats7/shots/08_final.png
+-rw-r--r--@ 1 sqb  staff  471260 12月 20 23:49 docs/evidence/p2/export-formats7/shots/09_export_wav.png
+-rw-r--r--@ 1 sqb  staff  538717 12月 20 23:49 docs/evidence/p2/export-formats7/shots/10_export_fcpxml.png
+shot_count=10

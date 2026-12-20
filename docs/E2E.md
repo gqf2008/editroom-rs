@@ -68,8 +68,11 @@ CARGO_JOBS=4 E2E_OUT_DIR=docs/evidence/p2/e2e scripts/e2e-p2.sh  # 指定证据�
 缺省输出目录是 `docs/evidence/p2/ui`（保持 P2 UI 报告引用；`E2E_OUT_DIR` 可覆盖）。
 日志头部记录时间、cwd、HEAD SHA、运行前 uncommitted 文件数（不含 `.media` 与本次
 输出目录）、app/script/shots 路径和会话锁屏状态。截图在脚本开始时清空旧 PNG，
-结束时要求 1..=8 张。脚本对导出文件做真实校验：竖向 1080×1920、有音轨、
-ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 ≈2 s 且为 AAC。
+结束时要求 1..=10 张。脚本对导出文件做真实校验：竖向 1080×1920、有音轨、
+ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 ≈2 s 且为 AAC；
+WAV 导出为 `pcm_s24le` 48 kHz 2ch 24-bit、in/out 范围 2 s、ebur128 接近 −14 LUFS；
+FCPXML 导出为 FCPXML 1.10（event 以输出文件名命名、media-rep 引用源媒体、序列为范围时长、XML 可由 `xml.etree.ElementTree` 解析），
+并额外截图 WAV / FCPXML 的导出面板（无裁剪框、各显示自己的摘要）。
 
 ### 2.2 指令语法
 
@@ -138,9 +141,9 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
 - `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）
 
-## 3. `scripts/e2e-p2.sh` 覆盖表（107 步）
+## 3. `scripts/e2e-p2.sh` 覆盖表（118 步）
 
-107 步的动词分布：`assert` 43、`shot` 8、`command` 8、`seek` 7、`export-set` 6、`key` 5、
+118 步的动词分布：`assert` 48、`shot` 10、`command` 9、`export-set` 8、`seek` 7、`key` 6、
 `assert-exists` 5、`select` 4、`export` 4、`drag-edge` 3、`setting-set` 2、`save` 2、`search` 2、
 `drag-clip`/`click-clip`/`grade`/`look`/`compare-shot`/`prompt`/`magic-apply`/`open` 各 1。
 
@@ -161,10 +164,12 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 | 81–88 | `seek 1` + `command setIn`；`seek 3` + `command setOut`；`export-set range inout`；`export out_range.mp4` | `export.state=done`；ffprobe 校验 duration **2.000000 s**、1080×1920、aac（range 重编码路径） |
 | 89–94 | `export-set format wav`；`export out_audio.wav` | `ui.export.format=wav`、`extension=wav`；ffprobe 校验 `pcm_s24le` / 48000 Hz / 2ch / duration ≈2 s（in/out 范围）；ebur128 接近 −14 LUFS；头 44 字节为 PCM（tag 1）+ 24-bit |
 | 95–102 | `setting-set export.fcpxmlEnabled true`；`export-set format fcpxml`；`export out_timeline.fcpxml` | `ui.export.format=fcpxml`、`extension=fcpxml`；文件含 `<!DOCTYPE fcpxml>`、`<fcpxml version="1.10">`、`<event name="out_timeline">`、`<media-rep kind="original-media" src="file://…clip1.mp4">`，序列时长 `1001/500s`（30 fps 网格上的 2 s in/out 范围），并用 Python `xml.etree.ElementTree` 校验 XML 良构 |
+| 103–113 | `command export`；`export-set format wav`；`shot 09_export_wav`；`export-set format fcpxml`；`shot 10_export_fcpxml`；`key escape` | `ui.export.{open,format,crops}`：WAV/FCPXML 面板 `crops=false`（无裁剪框）；两张面板截图 |
 
-8 张截图（2940×1846 离屏 PNG，`docs/evidence/p2/e2e/shots/`）：
+10 张截图（2940×1846 离屏 PNG；本轮证据在 `docs/evidence/p2/export-formats7/shots/`，P2 原始集在 `docs/evidence/p2/e2e/shots/`）：
 `01_initial`、`02_after_trim`、`03_before_grade`、`04_after_grade`、
-`05_transition_text`、`06_magic_preview`、`07_export_sheet`、`08_final`。
+`05_transition_text`、`06_magic_preview`、`07_export_sheet`、`08_final`、
+`09_export_wav`、`10_export_fcpxml`。
 
 > 分辨率说明：E2E 导出按工程序列 1920×1080 做缩到 1080×1920 的竖向合成，
 > 在 debug 版 app 里逐帧 CPU 合成，range 导出要跑完整条 7.5 s 时间线的合成；
@@ -356,7 +361,7 @@ underrun or overrun occurred.`），720p 两组为 0。每组的 `frames_decoded
   它抓的是 editroom-app 的 `--demo` 对齐壳窗口（该脚本固定启动 `--demo`），
   不是 e2e 的真实 editor 工作区；`screencapture -x` 的整屏图（2940×1912）只用于
   确认可用性，未入库并已删除。
-- 8 张 E2E 截图仍是 `Window::render_to_image` 的**离屏**渲染，不是屏幕抓图。
+- 10 张 E2E 截图仍是 `Window::render_to_image` 的**离屏**渲染，不是屏幕抓图。
   锁屏时不会跑 display link，这些离屏路径不受锁屏影响。
 
 ## 6. 其它脚本与门禁
