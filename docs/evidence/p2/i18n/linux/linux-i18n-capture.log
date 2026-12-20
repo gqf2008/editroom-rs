@@ -1,6 +1,6 @@
-=== Linux i18n CJK window capture (Xvfb, colima container) — 2026-12-20T17:57:05+0800 ===
+=== Linux i18n CJK window capture (Xvfb, colima container) — 2026-12-20T18:07:12+0800 ===
 host: macOS host: macOS 27.2.1 arm64 (Mac16,12); container on colima VM: Ubuntu 24.04.5 LTS Linux 6.8.0-100-generic aarch64
-HEAD: f7f2241507ee71d931f4cb57ddc1c4bdce0b200d (uncommitted files: 15)
+HEAD: 5d2d2236dbbd967e02a9cf6add57601fbbbfcfa8 (uncommitted files: 0)
 command: COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-i18n-capture.sh /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29/docs/evidence/p2/i18n/linux
 note: per-language isolated settings file (EDITROOM_SETTINGS_PATH, app.language) — never the
       user's real settings file; window grabbed with import -window <id> (scripts/lib/x11-capture.sh);
@@ -15,7 +15,7 @@ Noto CJK families:
   Noto Sans CJK KR
   Noto Sans CJK SC
   Noto Sans CJK TC
-LANG en: pid=2012 window=0x200001
+LANG en: pid=2823 window=0x200001
 --- xwininfo -root -tree (head) [en] ---
 
 xwininfo: Window id: 0x21f (the root window) (has no name)
@@ -32,7 +32,7 @@ LANG en: import_rc=0
 libEGL warning: DRI3 error: Could not get DRI3 device
 libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
 LANG en: image /Volumes/DataExt/tmp/editroom-linux/i18n-capture/en/shot-en.png 1480x940 53535 bytes md5=a896e5d2d2e3d8a321417d4727ebaa14 YMAX=224 YAVG=29.0108 -> nonblank
-LANG zh-Hans: pid=2129 window=0x200001
+LANG zh-Hans: pid=2940 window=0x200001
 --- xwininfo -root -tree (head) [zh-Hans] ---
 
 xwininfo: Window id: 0x21f (the root window) (has no name)
@@ -49,7 +49,7 @@ LANG zh-Hans: import_rc=0
 libEGL warning: DRI3 error: Could not get DRI3 device
 libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
 LANG zh-Hans: image /Volumes/DataExt/tmp/editroom-linux/i18n-capture/zh-Hans/shot-zh-Hans.png 1480x940 58436 bytes md5=bfc0b1f2f2ae49a5f1264e45a511cf6c YMAX=224 YAVG=28.9916 -> nonblank
-LANG zh-Hant: pid=2246 window=0x200001
+LANG zh-Hant: pid=3057 window=0x200001
 --- xwininfo -root -tree (head) [zh-Hant] ---
 
 xwininfo: Window id: 0x21f (the root window) (has no name)
@@ -66,7 +66,7 @@ LANG zh-Hant: import_rc=0
 libEGL warning: DRI3 error: Could not get DRI3 device
 libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
 LANG zh-Hant: image /Volumes/DataExt/tmp/editroom-linux/i18n-capture/zh-Hant/shot-zh-Hant.png 1480x940 58604 bytes md5=77daec5aa2190a1dab0e3f40e801c2d2 YMAX=224 YAVG=28.9984 -> nonblank
-LANG ja: pid=2363 window=0x200001
+LANG ja: pid=3174 window=0x200001
 --- xwininfo -root -tree (head) [ja] ---
 
 xwininfo: Window id: 0x21f (the root window) (has no name)
