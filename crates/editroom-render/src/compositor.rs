@@ -781,7 +781,7 @@ fn composite_region(
     let (w, h) = (out.width, out.height);
     for y in y0..y1 {
         for x in x0..x1 {
-            let top_px = image.get(bx0 + (x - left), by0 + (y - top));
+            let top_px = image.get(x - left, y - top);
             if top_px.a <= 0.0 {
                 continue;
             }
@@ -2111,5 +2111,127 @@ mod tests {
                 "a reframed export draws captions like the 180x320 output frame (centre_x={centre_x})"
             );
         }
+    }
+    fn red_bbox_and_count(frame: &Frame) -> ((u32, u32, u32, u32), usize) {
+        let mut bounds: Option<(u32, u32, u32, u32)> = None;
+        let mut count = 0usize;
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                let p = frame.get(x, y);
+                if p.r > 0.5 && p.g < 0.5 && p.b < 0.5 {
+                    count += 1;
+                    bounds = Some(match bounds {
+                        None => (x, y, x + 1, y + 1),
+                        Some((x0, y0, x1, y1)) => {
+                            (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                        }
+                    });
+                }
+            }
+        }
+        (bounds.expect("red pixels"), count)
+    }
+
+    #[test]
+    fn effect_layers_keep_their_placed_position_after_the_region_refactor() {
+        use editroom_project::FilmGrain;
+        let grain = || {
+            Some(FilmGrain {
+                on: true,
+                amount: 20.0,
+                size: 30.0,
+                roughness: 50.0,
+                chroma: None,
+                other: Default::default(),
+            })
+        };
+        // 100x100 black canvas, a red Solid at scale 0.5 (25..75 bbox).
+        let make = |effects: bool| {
+            let mut spec = RenderSpec::new(100, 100, 10.0);
+            spec.duration = 1.0;
+            let mut layer = RenderLayer::solid("s", Rgba::new(1.0, 0.0, 0.0, 1.0), 0.0, 1.0);
+            layer.transform.scale = 0.5;
+            if effects {
+                layer.effects.grain = grain();
+                assert!(layer.effects.needs_layer_image());
+            }
+            spec.layers.push(layer);
+            spec
+        };
+        let plain = Compositor::new(make(false))
+            .expect("plain")
+            .render_frame(0.5, &mut NoFrames)
+            .expect("plain frame");
+        let (plain_bbox, plain_count) = red_bbox_and_count(&plain);
+        assert_eq!(plain_bbox, (25, 25, 75, 75));
+        assert_eq!(plain_count, 2500);
+
+        let grained = Compositor::new(make(true))
+            .expect("grain")
+            .render_frame(0.5, &mut NoFrames)
+            .expect("grained frame");
+        let (bbox, count) = red_bbox_and_count(&grained);
+        assert_eq!(
+            bbox,
+            (25, 25, 75, 75),
+            "the grain path keeps the scaled solid's placed rectangle"
+        );
+        assert_eq!(count, 2500, "the whole 50x50 rectangle is drawn");
+        // The grain path runs through finish_placed + composite_image; its
+        // pixels differ only by the grain, not by position.
+        assert!(grained.get(50, 50).r > 0.5, "centre pixel is red");
+        assert!(grained.get(24, 24).r < 0.5, "outside the solid is black");
+        assert!(grained.get(75, 75).r < 0.5, "outside the solid is black");
+        let _ = plain;
+
+        // A media layer with an active mask at a non-zero placed origin:
+        // 100x100 blue source scaled 0.5 -> placed 25..75; a full-size mask
+        // keeps the whole placed rectangle. (This is the effects
+        // `needs_layer_image` media path, also via composite_image.)
+        let mut spec = RenderSpec::new(100, 100, 10.0);
+        spec.duration = 1.0;
+        let mut layer = RenderLayer::media("m", "", 0.0, 1.0);
+        layer.transform.scale = 0.5;
+        layer.effects.mask = Some(editroom_project::ClipMask {
+            on: true,
+            x: 0.5,
+            y: 0.5,
+            width: 1.0,
+            height: 1.0,
+            rotation: 0.0,
+            feather: 0.0,
+            corners: 0.0,
+            keep_outside: false,
+            shadow: None,
+            other: Default::default(),
+        });
+        assert!(layer.effects.needs_layer_image());
+        spec.layers.push(layer);
+        let blue = Frame::filled(100, 100, Rgba::new(0.0, 0.0, 1.0, 1.0));
+        let mut provider = |_layer: &RenderLayer, _t: f64| Some(blue.clone());
+        let mut comp = Compositor::new(spec).expect("masked");
+        let frame = comp.render_frame(0.5, &mut provider).expect("frame");
+        let mut bounds: Option<(u32, u32, u32, u32)> = None;
+        let mut count = 0usize;
+        for y in 0..frame.height {
+            for x in 0..frame.height {
+                let p = frame.get(x, y);
+                if p.b > 0.5 && p.r < 0.5 {
+                    count += 1;
+                    bounds = Some(match bounds {
+                        None => (x, y, x + 1, y + 1),
+                        Some((x0, y0, x1, y1)) => {
+                            (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                        }
+                    });
+                }
+            }
+        }
+        assert_eq!(
+            bounds,
+            Some((25, 25, 75, 75)),
+            "masked media keeps its placed origin"
+        );
+        assert_eq!(count, 2500, "masked media draws the whole 50x50 rectangle");
     }
 }
