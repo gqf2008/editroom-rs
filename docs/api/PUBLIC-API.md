@@ -735,6 +735,8 @@ pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
 pub(crate) fn parse_track_gain_text(text: &str) -> Option<f64>
 pub(crate) fn quit_app(cx: &mut App)
+pub(crate) fn single_tab_cluster_bounds(window_width: f32) -> (f32, f32)
+pub(crate) fn single_tab_cluster_width() -> f32
 pub(crate) fn tab_row_ideal_width(tab_widths: &[f32]) -> f32
 pub(crate) fn tab_row_min_width(tab_count: usize) -> f32
 pub(crate) fn tab_strip_bounds(window_width: f32, right_group_width: f32) -> (f32, f32)

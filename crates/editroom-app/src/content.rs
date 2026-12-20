@@ -3951,7 +3951,8 @@ impl Workspace {
             let max_scroll = (duration - visible).max(0.0);
             self.ui.scroll_x_seconds = (self.ui.scroll_x_seconds + seconds).clamp(0.0, max_scroll);
         }
-        // The clip under the pointer moved on screen: re-derive the hover.
+        // Scrolling moves the clips under the pointer: clear the hover
+        // until the next pointer move (no stale highlight).
         self.clear_hover_gain();
         cx.notify();
     }
@@ -4301,10 +4302,14 @@ pub(crate) const TAB_MAX_WIDTH: f32 = 190.0;
 pub(crate) const TAB_GAP: f32 = 4.0;
 pub(crate) const TAB_NEW_WIDTH: f32 = 24.0;
 /// Conservative allowance for the right-hand pill group (Search, MCP,
-/// Settings, Magic, Export, their gaps and paddings) in the four UI
-/// languages. Only the layout test uses this number: the flex layout itself
-/// bounds the tab content box without relying on it.
-pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32 = 440.0;
+/// Settings, Magic, Export, their gaps and paddings): the group measures
+/// ≈389 pt in English (Search starts ≈679 pt at the 1080 pt minimum width);
+/// 400 leaves margin for the widest language. Only the layout test uses
+/// this number: the flex layout itself bounds the tab content box without
+/// relying on it, and the single-tab cluster (≤ 246 pt) clears the pills
+/// with the minimum-width margin the test pins.
+#[allow(dead_code)] // pinned by the tab-strip layout test
+pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32 = 400.0;
 
 /// The horizontal extent of the title bar's tab-strip content box for a
 /// window of `window_width`: its left edge and width after the traffic-light
@@ -4317,6 +4322,24 @@ pub(crate) fn tab_strip_bounds(window_width: f32, right_group_width: f32) -> (f3
     let right = TITLEBAR_PADDING_RIGHT + right_group_width + TITLEBAR_GAP;
     let width = (window_width - left - right).max(0.0);
     (left, width)
+}
+
+/// The widest the single-tab title cluster can be: a leading spacer that
+/// balances the + button (so the title sits at the window centre), the chip
+/// capped at `TAB_MAX_WIDTH` and the + button, with a gap on each side.
+#[allow(dead_code)] // pinned by the tab-strip layout test
+pub(crate) fn single_tab_cluster_width() -> f32 {
+    TAB_NEW_WIDTH + TAB_GAP + TAB_MAX_WIDTH + TAB_GAP + TAB_NEW_WIDTH
+}
+
+/// The horizontal bounds `(left, right)` of that widest single-tab cluster
+/// when it is centred on a window of `window_width` (the overlay is full
+/// width, so the title stays centred on the window at x = W/2).
+#[allow(dead_code)] // pinned by the tab-strip layout test
+pub(crate) fn single_tab_cluster_bounds(window_width: f32) -> (f32, f32) {
+    let half = single_tab_cluster_width() / 2.0;
+    let center = window_width / 2.0;
+    (center - half, center + half)
 }
 
 /// The ideal (unshrunk) width of a tab row: the tabs plus the new-tab button
@@ -4494,25 +4517,22 @@ fn title_bar(
                 .on_click(action_listener(cx, UiAction::Command("export"))),
         )
         .when(tabs.len() <= 1, |bar| {
-            // One project: the title stays centred in the same clipped band
-            // the tab strip occupies (traffic lights on the left, the
-            // right-hand pills on the right), so even a very long project
-            // name truncates at TAB_MAX_WIDTH and its × / + can never reach
-            // the right pills; the invisible leading spacer balances the +
-            // button so the title itself sits exactly at the band's centre.
+            // One project: the title is centred on the window (x = W/2, as
+            // the title bar doc promises): a full-width overlay centres the
+            // cluster, the invisible leading spacer balances the + button so
+            // the title itself sits exactly at the centre, and a long project
+            // name truncates at TAB_MAX_WIDTH. With that cap the widest
+            // cluster is 246 pt, so at the 1080 pt minimum width its right
+            // edge (663) still clears the right-hand pills (≈679); the
+            // layout test pins both the centring and the clearance.
             let chip_id = tabs.first().map(|chip| chip.id);
             bar.child(
                 div()
                     .absolute()
                     .top_0()
-                    .left(px(TITLEBAR_PADDING_LEFT
-                        + TITLEBAR_TRAFFIC_LIGHTS_INSET
-                        + TITLEBAR_GAP))
-                    .right(px(TITLEBAR_PADDING_RIGHT
-                        + TITLEBAR_RIGHT_GROUP_ALLOWANCE
-                        + TITLEBAR_GAP))
+                    .left_0()
+                    .right_0()
                     .h(px(theme::TITLEBAR_HEIGHT))
-                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -7735,18 +7755,37 @@ mod tests {
             five <= width,
             "five min tabs + plus ({five}) must fit in {width}"
         );
-        // The single-tab overlay uses the same clipped band: its widest
-        // cluster (balanced spacers, a TAB_MAX_WIDTH chip, the + button)
-        // fits inside, so a long project name truncates at 190 pt and its
-        // × / + can never reach the right pills at the minimum width.
-        let cluster = TAB_NEW_WIDTH + TAB_GAP + TAB_MAX_WIDTH + TAB_GAP + TAB_NEW_WIDTH;
+        // The single-tab cluster is centred on the window (title at x = W/2,
+        // not on the tab-strip band) and its widest form (balanced spacers,
+        // a TAB_MAX_WIDTH chip, the + button) clears the right pills at both
+        // the minimum and the default window widths.
+        let cluster = single_tab_cluster_width();
         assert!(
-            cluster <= width,
-            "single-tab cluster ({cluster}) must fit in {width}"
+            (cluster - (TAB_NEW_WIDTH + TAB_GAP + TAB_MAX_WIDTH + TAB_GAP + TAB_NEW_WIDTH)).abs()
+                < 1e-3
         );
-        let center = left + width / 2.0;
-        assert!(center - cluster / 2.0 >= left);
-        assert!(center + cluster / 2.0 <= left + width);
+        for window in [theme::WINDOW_MIN_WIDTH, theme::WINDOW_WIDTH] {
+            let (left_edge, right_edge) = single_tab_cluster_bounds(window);
+            assert!(
+                ((left_edge + right_edge) / 2.0 - window / 2.0).abs() < 1e-3,
+                "the single-tab cluster is centred on the window"
+            );
+            assert!(left_edge >= TITLEBAR_PADDING_LEFT + TITLEBAR_TRAFFIC_LIGHTS_INSET);
+            let pills_left = window - TITLEBAR_PADDING_RIGHT - TITLEBAR_RIGHT_GROUP_ALLOWANCE;
+            assert!(
+                right_edge <= pills_left + 1e-3,
+                "cluster right edge {right_edge} clears the right pills at {pills_left} in {window}"
+            );
+        }
+        // At the minimum width the worst-case cluster still has margin
+        // against the 400 pt allowance (and ≈16 pt against the measured
+        // ≈389 pt English pill group, whose Search pill starts ≈679).
+        let (_, min_right) = single_tab_cluster_bounds(theme::WINDOW_MIN_WIDTH);
+        assert!(min_right < theme::WINDOW_MIN_WIDTH - TITLEBAR_PADDING_RIGHT - 389.0);
+        assert!(
+            min_right
+                < theme::WINDOW_MIN_WIDTH - TITLEBAR_PADDING_RIGHT - TITLEBAR_RIGHT_GROUP_ALLOWANCE
+        );
         assert!((five - (5.0 * TAB_MIN_WIDTH + 5.0 * TAB_GAP + TAB_NEW_WIDTH)).abs() < 1e-3);
         // Four long-name tabs at their maximum width overflow the box; the
         // flex row shrinks/clips inside the content box, and its minimum
