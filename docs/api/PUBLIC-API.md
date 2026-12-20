@@ -2029,7 +2029,9 @@ pub enum TransitionKind
 pub enum ZoomMode
 pub fn caption_words_in_clip(
 pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error>
+pub fn export_fcpxml(project: &Project, title: &str, path: &Path) -> std::io::Result<()>
 pub fn fade_gain(
+pub fn generate(project: &Project, title: &str) -> String
 pub fn is_built_in_look(name: &str) -> bool
 pub fn render_plan(project: &Project) -> RenderPlan
 pub fn serialize<S: Serializer>(uuid: &Uuid, serializer: S) -> Result<S::Ok, S::Error>
@@ -2037,6 +2039,7 @@ pub mod captions;
 pub mod effects;
 pub mod error;
 pub mod export;
+pub mod fcpxml;
 pub mod grade;
 pub mod history;
 pub mod map
@@ -2423,6 +2426,7 @@ pub(crate) struct TextCache
  pub const AUDIO_SCRUBBING: &str
  pub const BASE_URL: &str
  pub const CACHE_DIR: &str
+ pub const FCPXML_ENABLED: &str
  pub const FILMSTRIPS: &str
  pub const HISTORY_ENABLED: &str
  pub const LANGUAGE: &str
@@ -2488,6 +2492,7 @@ pub fn contains(name: &str) -> bool
 pub fn lookup(name: &str) -> Option<&'static Key>
 pub mod analysis
 pub mod app
+pub mod export
 pub mod keys;
 pub mod magic
 pub mod mcp
