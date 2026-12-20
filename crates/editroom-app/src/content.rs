@@ -29,6 +29,7 @@ use crate::backend::BackendHandle;
 use crate::confirm::{
     ExitStep, PendingAction, SaveAsFlow, TabBinding, plan_exit, resume_after_save,
 };
+use crate::i18n::{self, Key};
 use crate::state;
 use crate::state::{
     DialogKind, DialogState, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
@@ -308,6 +309,9 @@ impl Workspace {
         // app.theme: re-read with the last known OS appearance; the render
         // loop refreshes the OS appearance itself every frame.
         theme::sync_from_settings(theme::system_is_dark());
+        // app.language: fixed choices or `system` (OS preferred languages);
+        // the next frame and the 150 ms menu poll pick the change up.
+        i18n::set_current(i18n::language_from_settings());
     }
 
     /// Writes one bool switch of the settings file (the toolbar chips and
@@ -326,11 +330,20 @@ impl Workspace {
         let result = crate::settings_ui::toggle_bool(editroom_settings::Settings::current(), key);
         match &result {
             Ok(on) => {
-                self.ui.status = Some(format!("{label} {}", if *on { "on" } else { "off" }));
+                self.ui.status = Some(crate::tf!(
+                    i18n::t(if *on {
+                        Key::StatusSettingOn
+                    } else {
+                        Key::StatusSettingOff
+                    }),
+                    label
+                ));
+                self.ui.status_hold = false;
             }
             Err(error) => {
                 eprintln!("editroom-app: setting {key}: {error}");
-                self.ui.status = Some(format!("Setting {key}: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSettingError), key, error));
+                self.ui.status_hold = false;
             }
         }
         self.sync_settings_from_file();
@@ -349,14 +362,20 @@ impl Workspace {
             &edit.text,
         ) {
             Ok(()) => {
-                self.ui.status = Some(format!("Setting {} saved", edit.key));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSettingSaved), edit.key));
+                self.ui.status_hold = false;
                 self.ui.settings_edit = None;
                 self.ui.text_focus = TextFocus::None;
                 self.sync_settings_from_file();
             }
             Err(error) => {
                 eprintln!("editroom-app: setting {}: {error}", edit.key);
-                self.ui.status = Some(format!("Setting {}: {error}", edit.key));
+                self.ui.status = Some(crate::tf!(
+                    i18n::t(Key::StatusSettingError),
+                    edit.key,
+                    error
+                ));
+                self.ui.status_hold = false;
                 // Keep the edit open so the value can be corrected.
             }
         }
@@ -364,6 +383,7 @@ impl Workspace {
 
     fn set_status(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.ui.status = Some(message.into());
+        self.ui.status_hold = false;
         cx.notify();
     }
 
@@ -475,7 +495,7 @@ impl Workspace {
             }
             UiAction::ExportCancel => {
                 self.backend.with(|backend| backend.cancel_export());
-                self.set_status("Cancelling export…", cx);
+                self.set_status(i18n::t(Key::StatusExportCancelling), cx);
             }
             UiAction::ExportClose => {
                 self.ui.export_open = false;
@@ -504,10 +524,10 @@ impl Workspace {
             UiAction::MagicPlan => {
                 let prompt = self.ui.magic_prompt.clone();
                 match self.backend.with(|backend| backend.magic_plan(&prompt)) {
-                    Ok(()) => self.ui.status = Some("Magic plan ready — review the steps".into()),
+                    Ok(()) => self.ui.status = Some(i18n::t(Key::StatusMagicPlanReady).into()),
                     Err(error) => {
                         eprintln!("editroom-app: magic plan failed: {error}");
-                        self.ui.status = Some(format!("Magic: {error}"));
+                        self.ui.status = Some(crate::tf!(i18n::t(Key::StatusMagicError), error));
                     }
                 }
                 cx.notify();
@@ -517,14 +537,14 @@ impl Workspace {
                     Ok(()) => {}
                     Err(error) => {
                         eprintln!("editroom-app: magic apply failed: {error}");
-                        self.ui.status = Some(format!("Magic: {error}"));
+                        self.ui.status = Some(crate::tf!(i18n::t(Key::StatusMagicError), error));
                     }
                 }
                 cx.notify();
             }
             UiAction::MagicCancel => {
                 self.backend.with(|backend| backend.magic_cancel());
-                self.ui.status = Some("Magic plan cancelled".into());
+                self.ui.status = Some(i18n::t(Key::StatusMagicCancelled).into());
                 cx.notify();
             }
             UiAction::MagicCheckProvider(name) => {
@@ -535,7 +555,11 @@ impl Workspace {
                     Ok(message) => self.ui.status = Some(message),
                     Err(error) => {
                         eprintln!("editroom-app: magic provider {name}: {error}");
-                        self.ui.status = Some(format!("Magic {name}: {error}"));
+                        self.ui.status = Some(crate::tf!(
+                            i18n::t(Key::StatusMagicProviderError),
+                            name,
+                            error
+                        ));
                     }
                 }
                 cx.notify();
@@ -615,17 +639,33 @@ impl Workspace {
             }
             UiAction::SettingCycle(key, delta) => {
                 if let Some(spec) = editroom_settings::keys::lookup(key) {
-                    match crate::settings_ui::cycle_theme(
-                        editroom_settings::Settings::current(),
-                        delta,
-                    ) {
+                    let result = if spec.name == editroom_settings::keys::app::LANGUAGE {
+                        crate::settings_ui::cycle_language(
+                            editroom_settings::Settings::current(),
+                            delta,
+                        )
+                    } else {
+                        crate::settings_ui::cycle_theme(
+                            editroom_settings::Settings::current(),
+                            delta,
+                        )
+                    };
+                    match result {
                         Ok(next) => {
-                            self.ui.status = Some(format!("Setting {} = {next}", spec.name));
                             self.sync_settings_from_file();
+                            self.ui.status = Some(crate::tf!(
+                                i18n::t(Key::StatusSettingEqual),
+                                spec.name,
+                                next
+                            ));
                         }
                         Err(error) => {
                             eprintln!("editroom-app: setting {}: {error}", spec.name);
-                            self.ui.status = Some(format!("Setting {}: {error}", spec.name));
+                            self.ui.status = Some(crate::tf!(
+                                i18n::t(Key::StatusSettingError),
+                                spec.name,
+                                error
+                            ));
                         }
                     }
                 }
@@ -636,11 +676,15 @@ impl Workspace {
                     match editroom_settings::Settings::current().reset(spec.name) {
                         Ok(()) => {
                             self.ui.status =
-                                Some(format!("Setting {} reset to default", spec.name));
+                                Some(crate::tf!(i18n::t(Key::StatusSettingReset), spec.name));
                         }
                         Err(error) => {
                             eprintln!("editroom-app: setting {}: {error}", spec.name);
-                            self.ui.status = Some(format!("Setting {}: {error}", spec.name));
+                            self.ui.status = Some(crate::tf!(
+                                i18n::t(Key::StatusSettingError),
+                                spec.name,
+                                error
+                            ));
                         }
                     }
                     self.sync_settings_from_file();
@@ -768,10 +812,7 @@ impl Workspace {
     /// Closes the active tab (the last tab stays: close the window to quit).
     fn close_active_tab(&mut self) {
         if self.tabs.len() <= 1 {
-            self.ui.status = Some(
-                "This is the last tab — close the window or quit to leave (⌘N opens a new tab)"
-                    .into(),
-            );
+            self.ui.status = Some(i18n::t(Key::StatusLastTab).into());
             return;
         }
         let removed = self.active_tab;
@@ -804,8 +845,13 @@ impl Workspace {
         self.ui.text_focus = TextFocus::None;
         self.settings_stamp = None;
         let _ = closing_id;
-        self.ui.status = Some(format!(
-            "Closed tab {removed}; {} tab(s) open",
+        self.ui.status = Some(crate::tf!(
+            i18n::t_plural(
+                Key::StatusClosedTabOne,
+                Key::StatusClosedTabOther,
+                self.tabs.len()
+            ),
+            removed,
             self.tabs.len()
         ));
     }
@@ -924,10 +970,12 @@ impl Workspace {
             .backend
             .with(|backend| backend.command_enabled(id, &context))
         {
-            let title = self
+            let removing = self
                 .backend
-                .with(|backend| backend.command_title(id, &context));
-            self.ui.status = Some(format!("{title} is not available right now"));
+                .with(|backend| backend.captions_removing(&context));
+            let title = i18n::command_title(i18n::current(), id, removing);
+            self.ui.status = Some(crate::tf!(i18n::t(Key::StatusCommandUnavailable), title));
+            self.ui.status_hold = false;
             return;
         }
         // Ripple trim preview: highlight the stretch Q/W is about to remove.
@@ -954,32 +1002,30 @@ impl Workspace {
                     let len = self.tabs.len();
                     if len <= 1 {
                         let which = match step {
-                            TabStep::Previous => "Show Previous Tab",
-                            TabStep::Next => "Show Next Tab",
+                            TabStep::Previous => {
+                                i18n::command_title(i18n::current(), "previousTab", false)
+                            }
+                            TabStep::Next => i18n::command_title(i18n::current(), "nextTab", false),
                         };
-                        self.ui.status = Some(format!("{which}: only one tab is open"));
+                        self.ui.status = Some(crate::tf!(i18n::t(Key::StatusOnlyOneTab), which));
                     } else {
                         let next = match step {
                             TabStep::Previous => (self.active_tab + len - 1) % len,
                             TabStep::Next => (self.active_tab + 1) % len,
                         };
                         self.switch_tab(next);
-                        self.ui.status = Some(format!(
-                            "Tab {} of {}",
+                        self.ui.status = Some(crate::tf!(
+                            i18n::t(Key::StatusTabOf),
                             self.active_tab + 1,
                             self.tabs.len()
                         ));
                     }
                 }
                 if outcome.shell.is_none() && outcome.tab.is_none() && outcome.playhead.is_none() {
-                    // A pure edit: clear stale error toasts.
-                    if self.ui.status.is_some()
-                        && self
-                            .ui
-                            .status
-                            .as_deref()
-                            .is_some_and(|m| !m.starts_with("Ripple") && !m.starts_with("Sticky"))
-                    {
+                    // A pure edit: clear stale error toasts. The structured
+                    // `status_hold` (sticky trim) replaces the old English
+                    // prefix check, which broke once the toast was localized.
+                    if self.ui.status.is_some() && !self.ui.status_hold {
                         self.ui.status = None;
                     }
                 }
@@ -1041,7 +1087,7 @@ impl Workspace {
             }
             ShellRequest::ToggleFullScreenViewer => match window {
                 Some(window) => window.toggle_fullscreen(),
-                None => self.ui.status = Some("Full Screen Viewer needs the window".into()),
+                None => self.ui.status = Some(i18n::t(Key::StatusFullscreenNeedsWindow).into()),
             },
             ShellRequest::SelectTool => {
                 self.ui.tool = Tool::Select;
@@ -1050,36 +1096,48 @@ impl Workspace {
                 self.ui.tool = Tool::Cut;
             }
             ShellRequest::ToggleSnapping => {
-                self.toggle_setting_bool(editroom_settings::keys::app::SNAPPING, "Snapping");
+                self.toggle_setting_bool(
+                    editroom_settings::keys::app::SNAPPING,
+                    i18n::t(Key::CommandSnapping),
+                );
             }
             ShellRequest::ToggleStickyEdges => {
                 self.ui.sticky = !self.ui.sticky;
-                self.ui.status = Some(if self.ui.sticky {
-                    "Sticky Edges on: dragging a clip edge with R (see the toolbar) moves neighbours".into()
-                } else {
-                    "Sticky Edges off".into()
-                });
+                self.ui.status = Some(
+                    i18n::t(if self.ui.sticky {
+                        Key::StatusStickyOn
+                    } else {
+                        Key::StatusStickyOff
+                    })
+                    .into(),
+                );
             }
             ShellRequest::ToggleSkimming => {
-                self.toggle_setting_bool(editroom_settings::keys::app::SKIMMING, "Skimming");
+                self.toggle_setting_bool(
+                    editroom_settings::keys::app::SKIMMING,
+                    i18n::t(Key::CommandSkimming),
+                );
             }
             ShellRequest::ToggleAudioScrubbing => {
                 self.toggle_setting_bool(
                     editroom_settings::keys::app::AUDIO_SCRUBBING,
-                    "Audio Scrubbing",
+                    i18n::t(Key::CommandAudioScrubbing),
                 );
             }
             ShellRequest::ToggleFilmstrips => {
-                self.toggle_setting_bool(editroom_settings::keys::app::FILMSTRIPS, "Filmstrips");
+                self.toggle_setting_bool(
+                    editroom_settings::keys::app::FILMSTRIPS,
+                    i18n::t(Key::CommandThumbnails),
+                );
             }
             ShellRequest::ZoomIn | ShellRequest::ZoomOut | ShellRequest::ZoomToFit => {
                 self.zoom_request(request, snapshot.transport.position);
             }
             ShellRequest::RevealInMedia(asset) => {
                 if self.backend.with(|backend| backend.reveal_asset(asset)) {
-                    self.ui.status = Some("Revealed in Media".into());
+                    self.ui.status = Some(i18n::t(Key::StatusRevealed).into());
                 } else {
-                    self.ui.status = Some("The clip's library item is missing".into());
+                    self.ui.status = Some(i18n::t(Key::StatusLibraryItemMissing).into());
                 }
             }
             ShellRequest::CutToBeat => {
@@ -1090,10 +1148,7 @@ impl Workspace {
                 self.ui.status = Some(message);
             }
             ShellRequest::EditMarker(_) => {
-                self.ui.status = Some(
-                    "A marker is already at the playhead (marker editing panel not implemented)"
-                        .into(),
-                );
+                self.ui.status = Some(i18n::t(Key::StatusMarkerEditUnsupported).into());
             }
         }
     }
@@ -1185,7 +1240,7 @@ impl Workspace {
     fn start_export_from_panel_core(&mut self) {
         let raw = self.ui.export_path.trim().trim_matches('"').to_string();
         if raw.is_empty() {
-            self.ui.status = Some("Give an output path first".into());
+            self.ui.status = Some(i18n::t(Key::StatusGiveOutputPath).into());
             return;
         }
         let path = PathBuf::from(&raw);
@@ -1216,7 +1271,7 @@ impl Workspace {
             }
             Err(error) => {
                 eprintln!("editroom-app: export failed to start: {error}");
-                self.ui.status = Some(format!("Export failed to start: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusExportStartFailed), error));
                 Err(error)
             }
         }
@@ -1236,7 +1291,7 @@ impl Workspace {
         match dialog.kind {
             DialogKind::Open => {
                 if raw.is_empty() {
-                    self.ui.status = Some("Open cancelled: no path given".into());
+                    self.ui.status = Some(i18n::t(Key::StatusOpenCancelled).into());
                     return;
                 }
                 self.request_action_core(PendingAction::OpenProject(PathBuf::from(&raw)));
@@ -1244,7 +1299,7 @@ impl Workspace {
             DialogKind::SaveAs => {
                 if raw.is_empty() {
                     self.save_as_after.cancel();
-                    self.ui.status = Some("Save cancelled: no path given".into());
+                    self.ui.status = Some(i18n::t(Key::StatusSaveCancelled).into());
                     return;
                 }
                 match self
@@ -1252,11 +1307,12 @@ impl Workspace {
                     .with(|backend| backend.save_to(Some(Path::new(&raw))))
                 {
                     Ok(path) => {
-                        self.ui.status = Some(format!("Saving {}…", path.display()));
+                        self.ui.status =
+                            Some(crate::tf!(i18n::t(Key::StatusSaving), path.display()));
                     }
                     Err(error) => {
                         eprintln!("editroom-app: save failed: {error}");
-                        self.ui.status = Some(format!("Save failed: {error}"));
+                        self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSaveFailed), error));
                         let binding = self.current_binding();
                         if let Some(action) = self.save_as_after.take_for_recovery(binding) {
                             let _ = self.ui.unsaved.request(action, true);
@@ -1272,24 +1328,24 @@ impl Workspace {
                     .map(PathBuf::from)
                     .collect();
                 if paths.is_empty() {
-                    self.ui.status = Some("Import cancelled: no path given".into());
+                    self.ui.status = Some(i18n::t(Key::StatusImportCancelled).into());
                     return;
                 }
                 match self.backend.with(|backend| backend.import(&paths)) {
-                    Ok(()) => self.ui.status = Some("Importing…".into()),
+                    Ok(()) => self.ui.status = Some(i18n::t(Key::StatusImporting).into()),
                     Err(error) => {
                         eprintln!("editroom-app: import failed: {error}");
-                        self.ui.status = Some(format!("Import failed: {error}"));
+                        self.ui.status = Some(crate::tf!(i18n::t(Key::StatusImportFailed), error));
                     }
                 }
             }
             DialogKind::Relink => {
                 let Some(library_id) = self.ui.relink_library.take() else {
-                    self.ui.status = Some("Relink cancelled: no library item".into());
+                    self.ui.status = Some(i18n::t(Key::StatusRelinkCancelledItem).into());
                     return;
                 };
                 if raw.is_empty() {
-                    self.ui.status = Some("Relink cancelled: no path given".into());
+                    self.ui.status = Some(i18n::t(Key::StatusRelinkCancelledPath).into());
                     return;
                 }
                 match self
@@ -1297,11 +1353,11 @@ impl Workspace {
                     .with(|backend| backend.relink(library_id, Path::new(&raw)))
                 {
                     Ok(()) => {
-                        self.ui.status = Some(format!("Relinked to {raw}"));
+                        self.ui.status = Some(crate::tf!(i18n::t(Key::StatusRelinked), raw));
                     }
                     Err(error) => {
                         eprintln!("editroom-app: relink failed: {error}");
-                        self.ui.status = Some(format!("Relink failed: {error}"));
+                        self.ui.status = Some(crate::tf!(i18n::t(Key::StatusRelinkFailed), error));
                     }
                 }
             }
@@ -1337,8 +1393,12 @@ impl Workspace {
                 self.open_new_tab();
                 self.ui.tool = Tool::Select;
                 self.ui.selected_marker = None;
-                self.ui.status = Some(format!(
-                    "New project in tab {} ({} tab(s) open)",
+                self.ui.status = Some(crate::tf!(
+                    i18n::t_plural(
+                        Key::StatusNewProjectOne,
+                        Key::StatusNewProjectOther,
+                        self.tabs.len()
+                    ),
                     self.active_tab + 1,
                     self.tabs.len()
                 ));
@@ -1516,11 +1576,11 @@ impl Workspace {
                 self.drag = DragState::None;
                 self.ui.tool = Tool::Select;
                 self.ui.selected_marker = None;
-                self.ui.status = Some(format!("Opening {}…", path.display()));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusOpening), path.display()));
             }
             Err(error) => {
                 eprintln!("editroom-app: open failed: {error}");
-                self.ui.status = Some(format!("Open failed: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusOpenFailed), error));
             }
         }
     }
@@ -1556,11 +1616,11 @@ impl Workspace {
             Ok(path) => {
                 let binding = self.current_binding();
                 self.save_as_after.arm(action, binding);
-                self.ui.status = Some(format!("Saving {}…", path.display()));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSaving), path.display()));
             }
             Err(error) => {
                 eprintln!("editroom-app: save failed: {error}");
-                self.ui.status = Some(format!("Save failed: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSaveFailed), error));
                 let _ = self.ui.unsaved.request(action, true);
             }
         }
@@ -1673,8 +1733,11 @@ impl Workspace {
         {
             if let Some(marker) = self.ui.selected_marker.take() {
                 match self.backend.with(|backend| backend.delete_marker(marker)) {
-                    Ok(()) => self.ui.status = Some("Marker deleted".into()),
-                    Err(error) => self.ui.status = Some(format!("Delete marker failed: {error}")),
+                    Ok(()) => self.ui.status = Some(i18n::t(Key::StatusMarkerDeleted).into()),
+                    Err(error) => {
+                        self.ui.status =
+                            Some(crate::tf!(i18n::t(Key::StatusDeleteMarkerFailed), error))
+                    }
                 }
             }
             return;
@@ -1722,8 +1785,14 @@ impl Workspace {
                     TextFocus::MagicPrompt => {
                         let prompt = self.ui.magic_prompt.clone();
                         match self.backend.with(|backend| backend.magic_plan(&prompt)) {
-                            Ok(()) => self.ui.status = Some("Magic plan ready".into()),
-                            Err(error) => self.ui.status = Some(format!("Magic: {error}")),
+                            Ok(()) => {
+                                self.ui.status =
+                                    Some(i18n::t(Key::StatusMagicPlanReadyShort).into())
+                            }
+                            Err(error) => {
+                                self.ui.status =
+                                    Some(crate::tf!(i18n::t(Key::StatusMagicError), error))
+                            }
                         }
                     }
                     TextFocus::TextString => {
@@ -2110,8 +2179,7 @@ impl Workspace {
             return;
         };
         let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
-            self.ui.status =
-                Some("Open or create a project to edit its timeline (⌘N new, ⌘O open)".into());
+            self.ui.status = Some(i18n::t(Key::StatusNoProjectTimeline).into());
             return;
         };
         let geometry = self.geometry_for(&snapshot, width);
@@ -2125,7 +2193,7 @@ impl Workspace {
                 && let Err(error) = self.backend.with(|backend| backend.split_clip(clip, at))
             {
                 eprintln!("editroom-app: split failed: {error}");
-                self.ui.status = Some(format!("Split failed: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSplitFailed), error));
             }
             return;
         }
@@ -2197,7 +2265,7 @@ impl Workspace {
                     self.backend.with(|backend| backend.seek(marker.time));
                     self.ui.selected_marker = Some(id);
                     self.ui.status =
-                        Some(format!("Marker \"{}\" selected: ⌫ deletes it", marker.name));
+                        Some(crate::tf!(i18n::t(Key::StatusMarkerSelected), marker.name));
                 }
             }
             _ => {}
@@ -2327,15 +2395,17 @@ impl Workspace {
                         .with(|backend| backend.move_clips(&clips, preview.delta))
                     {
                         Ok(()) => {
-                            self.ui.status = Some(format!("Moved clip(s) {:+.2}s", preview.delta));
+                            self.ui.status =
+                                Some(crate::tf!(i18n::t(Key::StatusMoved), preview.delta));
                         }
                         Err(error) => {
                             eprintln!("editroom-app: move failed: {error}");
-                            self.ui.status = Some(format!("Move failed: {error}"));
+                            self.ui.status =
+                                Some(crate::tf!(i18n::t(Key::StatusMoveFailed), error));
                         }
                     }
                 } else if moved {
-                    self.ui.status = Some("Move cancelled (no change)".into());
+                    self.ui.status = Some(i18n::t(Key::StatusMoveCancelled).into());
                 }
             }
             DragState::Marquee {
@@ -2391,11 +2461,12 @@ impl Workspace {
                 .with(|backend| backend.sticky_trim(&order, edge, delta))
             {
                 Ok(applied) => {
-                    self.ui.status = Some(format!("Sticky trim {applied:+.2}s"));
+                    self.ui.status = Some(crate::tf!(i18n::t(Key::StatusStickyTrim), applied));
+                    self.ui.status_hold = true;
                 }
                 Err(error) => {
                     eprintln!("editroom-app: sticky trim failed: {error}");
-                    self.ui.status = Some(format!("Sticky trim failed: {error}"));
+                    self.ui.status = Some(crate::tf!(i18n::t(Key::StatusStickyTrimFailed), error));
                 }
             }
             return;
@@ -2413,9 +2484,9 @@ impl Workspace {
                 .with(|backend| backend.trim_group(&trim_order, edit.edge, edit.to))
             {
                 eprintln!("editroom-app: trim failed: {error}");
-                self.ui.status = Some(format!("Trim failed: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusTrimFailed), error));
             } else {
-                self.ui.status = Some(format!("Trimmed to {:.2}s", edit.to));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusTrimmedTo), edit.to));
             }
         }
     }
@@ -2452,7 +2523,7 @@ impl Workspace {
                     self.backend.with(|backend| backend.seek(marker.time));
                     self.ui.selected_marker = Some(id);
                     self.ui.status =
-                        Some(format!("Marker \"{}\" selected: ⌫ deletes it", marker.name));
+                        Some(crate::tf!(i18n::t(Key::StatusMarkerSelected), marker.name));
                 }
             }
             HitTarget::RangeEdge { is_in } => {
@@ -2597,14 +2668,14 @@ impl Workspace {
             .cloned()
             .collect();
         if media.is_empty() {
-            self.set_status("No supported media files in the drop", cx);
+            self.set_status(i18n::t(Key::StatusNoMediaInDrop), cx);
             return;
         }
         match self.backend.with(|backend| backend.import(&media)) {
-            Ok(()) => self.set_status("Importing…", cx),
+            Ok(()) => self.set_status(i18n::t(Key::StatusImporting), cx),
             Err(error) => {
                 eprintln!("editroom-app: import failed: {error}");
-                self.set_status(format!("Import failed: {error}"), cx);
+                self.set_status(crate::tf!(i18n::t(Key::StatusImportFailed), error), cx);
             }
         }
     }
@@ -2811,7 +2882,7 @@ impl Render for Workspace {
             .relative()
             .bg(rgb(theme::p().bg))
             .text_color(rgb(theme::p().text))
-            .font_family(theme::SANS)
+            .font(crate::widgets::ui_font())
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -2915,15 +2986,15 @@ fn title_bar(
         .child(div().flex_1())
         .when(snapshot.editable, |bar| {
             bar.child(
-                pill_button("Search", "title-panel-search", cx)
+                pill_button(i18n::t(Key::TitleSearch), "title-panel-search", cx)
                     .on_click(action_listener(cx, UiAction::TogglePanel(Panel::Search))),
             )
             .child(
-                pill_button("MCP", "title-panel-mcp", cx)
+                pill_button(i18n::t(Key::TitleMcp), "title-panel-mcp", cx)
                     .on_click(action_listener(cx, UiAction::TogglePanel(Panel::Mcp))),
             )
             .child(
-                pill_button("Settings", "title-panel-settings", cx)
+                pill_button(i18n::t(Key::TitleSettings), "title-panel-settings", cx)
                     .on_click(action_listener(cx, UiAction::TogglePanel(Panel::Settings))),
             )
         })
@@ -2952,11 +3023,11 @@ fn title_bar(
                         .text_size(px(11.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::p().text))
-                        .child("Magic"),
+                        .child(i18n::t(Key::TitleMagic)),
                 ),
         )
         .child(
-            widgets::pill_prominent("Export")
+            widgets::pill_prominent(i18n::t(Key::TitleExport))
                 .id("export-button")
                 .on_click(action_listener(cx, UiAction::Command("export"))),
         )
@@ -3149,21 +3220,18 @@ fn card_button(
 /// CLI, drag-and-drop, or here.
 fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
     let (title, hint) = match dialog.kind {
-        DialogKind::Open => (
-            "Open Project",
-            "Path to a .room or .cutplay file (Enter to open, Esc to cancel)",
-        ),
+        DialogKind::Open => (i18n::t(Key::DialogOpenTitle), i18n::t(Key::DialogOpenHint)),
         DialogKind::SaveAs => (
-            "Save Project As",
-            "Path to save the .room project to (Enter to save, Esc to cancel)",
+            i18n::t(Key::DialogSaveAsTitle),
+            i18n::t(Key::DialogSaveAsHint),
         ),
         DialogKind::Import => (
-            "Import Media",
-            "Media path(s), separated by ';' (Enter to import, Esc to cancel)",
+            i18n::t(Key::DialogImportTitle),
+            i18n::t(Key::DialogImportHint),
         ),
         DialogKind::Relink => (
-            "Relink Missing Media",
-            "Path to the media file to relink (Enter to relink, Esc to cancel)",
+            i18n::t(Key::DialogRelinkTitle),
+            i18n::t(Key::DialogRelinkHint),
         ),
     };
     let focused = ui.text_focus == TextFocus::DialogPath;
@@ -3207,14 +3275,14 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
                         .justify_end()
                         .gap(px(8.0))
                         .child(card_button(
-                            "Cancel",
+                            i18n::t(Key::CommonCancel),
                             "dialog-cancel",
                             UiAction::DialogCancel,
                             false,
                             cx,
                         ))
                         .child(card_button(
-                            "OK",
+                            i18n::t(Key::CommonOk),
                             "dialog-ok",
                             UiAction::DialogSubmit,
                             true,
@@ -3248,13 +3316,16 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
                     div()
                         .text_size(px(13.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("Replace Existing File?"),
+                        .child(i18n::t(Key::DialogOverwriteTitle)),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
                         .text_color(rgb(theme::p().text_dim))
-                        .child(format!("{} already exists. Replace it?", path.display())),
+                        .child(crate::tf!(
+                            i18n::t(Key::DialogOverwriteBody),
+                            path.display()
+                        )),
                 )
                 .child(
                     div()
@@ -3262,14 +3333,14 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
                         .justify_end()
                         .gap(px(8.0))
                         .child(card_button(
-                            "Cancel",
+                            i18n::t(Key::CommonCancel),
                             "overwrite-cancel",
                             UiAction::ExportOverwriteCancel,
                             false,
                             cx,
                         ))
                         .child(card_button(
-                            "Replace",
+                            i18n::t(Key::CommonReplace),
                             "overwrite-replace",
                             UiAction::ExportOverwriteReplace,
                             true,
@@ -3286,14 +3357,16 @@ fn confirm_overlay(
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
     let what = match pending {
-        PendingAction::NewProject => "starting a new project".to_string(),
-        PendingAction::OpenProject(path) => format!("opening {}", path.display()),
-        PendingAction::CloseTab => "closing this project".to_string(),
-        PendingAction::CloseWindow => "closing the window".to_string(),
-        PendingAction::QuitApp => "quitting editroom-rs".to_string(),
+        PendingAction::NewProject => i18n::t(Key::DialogUnsavedActionNew).to_string(),
+        PendingAction::OpenProject(path) => {
+            crate::tf!(i18n::t(Key::DialogUnsavedActionOpen), path.display())
+        }
+        PendingAction::CloseTab => i18n::t(Key::DialogUnsavedActionCloseTab).to_string(),
+        PendingAction::CloseWindow => i18n::t(Key::DialogUnsavedActionCloseWindow).to_string(),
+        PendingAction::QuitApp => i18n::t(Key::DialogUnsavedActionQuit).to_string(),
     };
     let name = if ui.project_name.is_empty() {
-        "This project".to_string()
+        i18n::t(Key::DialogUnsavedThisProject).to_string()
     } else {
         ui.project_name.clone()
     };
@@ -3318,15 +3391,13 @@ fn confirm_overlay(
                     div()
                         .text_size(px(13.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("Unsaved Changes"),
+                        .child(i18n::t(Key::DialogUnsavedTitle)),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
                         .text_color(rgb(theme::p().text_dim))
-                        .child(format!(
-                            "{name} has unsaved changes. Save them before {what}?"
-                        )),
+                        .child(crate::tf!(i18n::t(Key::DialogUnsavedBody), name, what)),
                 )
                 .child(
                     div()
@@ -3334,21 +3405,21 @@ fn confirm_overlay(
                         .justify_end()
                         .gap(px(8.0))
                         .child(card_button(
-                            "Cancel",
+                            i18n::t(Key::CommonCancel),
                             "confirm-cancel",
                             UiAction::ConfirmCancel,
                             false,
                             cx,
                         ))
                         .child(card_button(
-                            "Discard",
+                            i18n::t(Key::CommonDiscard),
                             "confirm-discard",
                             UiAction::ConfirmDiscard,
                             false,
                             cx,
                         ))
                         .child(card_button(
-                            "Save",
+                            i18n::t(Key::CommonSave),
                             "confirm-save",
                             UiAction::ConfirmSave,
                             true,
@@ -3373,28 +3444,32 @@ fn export_overlay(
     let o = &ui.export_opts;
     let container_label = ["MP4", "MOV", "MKV", "WebM"][o.container.min(3)];
     let shape_label = match o.shape {
-        1 => "Vertical 9:16".to_string(),
-        2 => "Square 1:1".to_string(),
-        3 => format!("Custom {}×{}", o.custom_width, o.custom_height),
-        _ => "Original".to_string(),
+        1 => i18n::t(Key::ExportShapeVertical).to_string(),
+        2 => i18n::t(Key::ExportShapeSquare).to_string(),
+        3 => crate::tf!(
+            i18n::t(Key::ExportShapeCustom),
+            o.custom_width,
+            o.custom_height
+        ),
+        _ => i18n::t(Key::ExportShapeOriginal).to_string(),
     };
     let height_label = match o.height {
-        None => "Source".to_string(),
+        None => i18n::t(Key::ExportHeightSource).to_string(),
         Some(h) => format!("{h}p"),
     };
     let quality_label = if o.quality == 0 {
-        "High"
+        i18n::t(Key::ExportQualityHigh)
     } else {
-        "Web (smaller)"
+        i18n::t(Key::ExportQualityWeb)
     };
     let loudness_label = match o.loudness {
         1 => "−14 LUFS",
         2 => "−16 LUFS",
         3 => "−23 LUFS",
-        _ => "As mixed",
+        _ => i18n::t(Key::ExportLoudnessAsMixed),
     };
     let peak_label = match o.true_peak {
-        None => "Format default".to_string(),
+        None => i18n::t(Key::ExportPeakDefault).to_string(),
         Some(v) => format!("{v:.1} dBTP"),
     };
     let has_range = snapshot.transport.duration > 0.0;
@@ -3415,14 +3490,15 @@ fn export_overlay(
     let crop_y_label = format!("{:.2}", geometry.center.1);
     let preview = export_crop_preview(snapshot, ui, geometry, crops, cx);
     let summary = if crops {
-        format!(
-            "Output {out_w}×{out_h} · crop centre X {:.2} · Y {:.2} — drag the bright frame to choose what to keep",
-            geometry.center.0, geometry.center.1
+        crate::tf!(
+            i18n::t(Key::ExportOutputCrop),
+            out_w,
+            out_h,
+            geometry.center.0,
+            geometry.center.1
         )
     } else {
-        format!(
-            "Output {out_w}×{out_h} keeps the sequence's shape: pick a different Resolution to crop"
-        )
+        crate::tf!(i18n::t(Key::ExportOutputNocrop), out_w, out_h)
     };
     let preview_column = div()
         .flex()
@@ -3447,21 +3523,51 @@ fn export_overlay(
                 .id("export-field")
                 .on_click(action_listener(cx, UiAction::Focus(TextFocus::ExportPath))),
         )
-        .child(option_row("Format", container_label, 0, cx))
-        .child(option_row("Resolution", &shape_label, 1, cx))
+        .child(option_row(
+            i18n::t(Key::ExportFormat),
+            container_label,
+            0,
+            cx,
+        ))
+        .child(option_row(
+            i18n::t(Key::ExportResolution),
+            &shape_label,
+            1,
+            cx,
+        ))
         // Custom shape sizes itself with the W/H steppers below, so the
         // Height option is only shown for the other shapes.
         .when(o.shape != 3, |card| {
-            card.child(option_row("Height", &height_label, 2, cx))
+            card.child(option_row(i18n::t(Key::ExportHeight), &height_label, 2, cx))
         })
         // The crop centre (the original export sheet's reframe): shown only
         // when the output crops the sequence's picture.
         .when(crops, |card| {
-            card.child(option_row("Crop centre X", &crop_x_label, 5, cx))
-                .child(option_row("Crop centre Y", &crop_y_label, 6, cx))
+            card.child(option_row(
+                i18n::t(Key::ExportCropCentreX),
+                &crop_x_label,
+                5,
+                cx,
+            ))
+            .child(option_row(
+                i18n::t(Key::ExportCropCentreY),
+                &crop_y_label,
+                6,
+                cx,
+            ))
         })
-        .child(option_row("Quality", quality_label, 3, cx))
-        .child(option_row("Loudness", loudness_label, 4, cx))
+        .child(option_row(
+            i18n::t(Key::ExportQuality),
+            quality_label,
+            3,
+            cx,
+        ))
+        .child(option_row(
+            i18n::t(Key::ExportLoudness),
+            loudness_label,
+            4,
+            cx,
+        ))
         .child(
             div()
                 .flex()
@@ -3469,10 +3575,10 @@ fn export_overlay(
                 .gap(px(8.0))
                 .child(
                     div()
-                        .w(px(86.0))
+                        .w(px(i18n::export_label_width(86.0)))
                         .text_size(px(11.0))
                         .text_color(rgb(theme::p().text_dim))
-                        .child("True peak"),
+                        .child(i18n::t(Key::ExportTruePeak)),
                 )
                 .child(card_button(
                     &peak_label,
@@ -3483,9 +3589,9 @@ fn export_overlay(
                 ))
                 .child(card_button(
                     if o.range_only {
-                        "Range: In→Out"
+                        i18n::t(Key::ExportRangeInOut)
                     } else {
-                        "Range: Whole"
+                        i18n::t(Key::ExportRangeWhole)
                     },
                     "export-range",
                     UiAction::ExportToggle(0),
@@ -3494,9 +3600,9 @@ fn export_overlay(
                 ))
                 .child(card_button(
                     if o.include_audio {
-                        "Audio: On"
+                        i18n::t(Key::ExportAudioOn)
                     } else {
-                        "Audio: Off"
+                        i18n::t(Key::ExportAudioOff)
                     },
                     "export-audio",
                     UiAction::ExportToggle(1),
@@ -3508,11 +3614,7 @@ fn export_overlay(
             div()
                 .text_size(px(10.0))
                 .text_color(rgb(theme::p().text_faint))
-                .child(
-                    "Composed export: grade/LUT, transitions, text, overlays, freeze/speed, \
-                     loudness normalisation + true-peak limiter, reframe. Web quality re-encodes \
-                     at the lower bitrate; WebM uses VP9/Opus.",
-                ),
+                .child(i18n::t(Key::ExportComposedNote)),
         );
     if o.shape == 3 {
         options = options.child(
@@ -3556,11 +3658,17 @@ fn export_overlay(
             let progress = export.progress.clamp(0.0, 1.0) as f32;
             let (phase_text, running) = match &export.phase {
                 ExportPhase::Running => (
-                    format!("Exporting to {} … {:.0}%", export.output, progress * 100.0),
+                    crate::tf!(
+                        i18n::t(Key::ExportExporting),
+                        export.output,
+                        progress * 100.0
+                    ),
                     true,
                 ),
                 ExportPhase::Done(note) => (format!("{} — {note}", export.output), false),
-                ExportPhase::Failed(error) => (format!("Failed: {error}"), false),
+                ExportPhase::Failed(error) => {
+                    (crate::tf!(i18n::t(Key::ExportFailed), error), false)
+                }
             };
             options = options
                 .child(
@@ -3586,7 +3694,7 @@ fn export_overlay(
             let mut buttons = div().flex().justify_end().gap(px(8.0));
             if running {
                 buttons = buttons.child(card_button(
-                    "Cancel",
+                    i18n::t(Key::CommonCancel),
                     "export-cancel",
                     UiAction::ExportCancel,
                     false,
@@ -3594,7 +3702,7 @@ fn export_overlay(
                 ));
             } else {
                 buttons = buttons.child(card_button(
-                    "Start",
+                    i18n::t(Key::CommonStart),
                     "export-start",
                     UiAction::ExportStart,
                     true,
@@ -3602,7 +3710,7 @@ fn export_overlay(
                 ));
             }
             buttons = buttons.child(card_button(
-                "Close",
+                i18n::t(Key::CommonClose),
                 "export-close",
                 UiAction::ExportClose,
                 false,
@@ -3616,7 +3724,7 @@ fn export_overlay(
                     div()
                         .text_size(px(11.5))
                         .text_color(rgb(theme::p().text_faint))
-                        .child("Enter an output path (default: beside the project, or ~/Movies)"),
+                        .child(i18n::t(Key::ExportEnterPath)),
                 )
                 .child(
                     div()
@@ -3624,14 +3732,14 @@ fn export_overlay(
                         .justify_end()
                         .gap(px(8.0))
                         .child(card_button(
-                            "Start",
+                            i18n::t(Key::CommonStart),
                             "export-start",
                             UiAction::ExportStart,
                             true,
                             cx,
                         ))
                         .child(card_button(
-                            "Close",
+                            i18n::t(Key::CommonClose),
                             "export-close",
                             UiAction::ExportClose,
                             false,
@@ -3660,7 +3768,7 @@ fn export_overlay(
                     div()
                         .text_size(px(13.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("Export"),
+                        .child(i18n::t(Key::TitleExport)),
                 )
                 .child(
                     div()
@@ -3731,7 +3839,7 @@ fn export_crop_preview(
                     .justify_center()
                     .text_size(px(10.5))
                     .text_color(rgb(theme::p().text_faint))
-                    .child("No frame at this playhead"),
+                    .child(i18n::t(Key::ExportNoFrame)),
             );
         }
     }
@@ -3811,7 +3919,7 @@ fn option_row(
         .gap(px(8.0))
         .child(
             div()
-                .w(px(86.0))
+                .w(px(i18n::export_label_width(86.0)))
                 .text_size(px(11.0))
                 .text_color(rgb(theme::p().sheet_label))
                 .child(label),
@@ -4318,7 +4426,7 @@ impl Workspace {
         self.ui.export_path = path.display().to_string();
         self.begin_export_core(path, true)?;
         self.backend.with(|backend| backend.cancel_export());
-        self.ui.status = Some("Cancelling export…".into());
+        self.ui.status = Some(i18n::t(Key::StatusExportCancelling).into());
         Ok(())
     }
 
@@ -4334,12 +4442,12 @@ impl Workspace {
         let id = item.id;
         match self.backend.with(|backend| backend.relink(id, path)) {
             Ok(()) => {
-                self.ui.status = Some(format!("Relinked to {}", path.display()));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusRelinked), path.display()));
                 Ok(())
             }
             Err(error) => {
                 eprintln!("editroom-app: relink failed: {error}");
-                self.ui.status = Some(format!("Relink failed: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusRelinkFailed), error));
                 Err(error)
             }
         }
@@ -4353,7 +4461,11 @@ impl Workspace {
             Ok(message) => self.ui.status = Some(message),
             Err(error) => {
                 eprintln!("editroom-app: magic provider {name}: {error}");
-                self.ui.status = Some(format!("Magic {name}: {error}"));
+                self.ui.status = Some(crate::tf!(
+                    i18n::t(Key::StatusMagicProviderError),
+                    name,
+                    error
+                ));
             }
         }
         Ok(())
@@ -4584,14 +4696,17 @@ impl Workspace {
 
     /// Runs the settings write path the panel uses plus the status line.
     fn setting_result(&mut self, key: &str, result: Result<(), String>) -> Result<(), String> {
+        // Sync first so a language change shows its confirmation toast in the
+        // new language.
+        self.sync_settings_from_file();
         match &result {
-            Ok(()) => self.ui.status = Some(format!("Setting {key} saved")),
+            Ok(()) => self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSettingSaved), key)),
             Err(error) => {
                 eprintln!("editroom-app: setting {key}: {error}");
-                self.ui.status = Some(format!("Setting {key}: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSettingError), key, error));
+                self.ui.status_hold = false;
             }
         }
-        self.sync_settings_from_file();
         result
     }
 
@@ -4616,14 +4731,14 @@ impl Workspace {
         let result = editroom_settings::Settings::current()
             .reset(name)
             .map_err(|error| error.to_string());
+        self.sync_settings_from_file();
         match &result {
-            Ok(()) => self.ui.status = Some(format!("Setting {name} reset to default")),
+            Ok(()) => self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSettingReset), name)),
             Err(error) => {
                 eprintln!("editroom-app: setting {name}: {error}");
-                self.ui.status = Some(format!("Setting {name}: {error}"));
+                self.ui.status = Some(crate::tf!(i18n::t(Key::StatusSettingError), name, error));
             }
         }
-        self.sync_settings_from_file();
         result
     }
 
@@ -4740,6 +4855,26 @@ impl Workspace {
                 "text": edit.text,
             })),
             "export": export_state,
+            "i18n": {
+                "language": i18n::current().as_str(),
+                "title_settings": i18n::t(Key::TitleSettings),
+                "title_export": i18n::t(Key::TitleExport),
+                "menu_file": i18n::t(Key::MenuFile),
+                "command_import_media": i18n::command_title(i18n::current(), "importMedia", false),
+                "inspector_exposure": i18n::t(Key::InspectorExposure),
+                "inspector_grade_section": i18n::t(Key::InspectorSectionGrade),
+                "timeline_split": i18n::t(Key::TimelineSplit),
+                "library_media": i18n::t(Key::LibraryMedia),
+                "dialog_unsaved_title": i18n::t(Key::DialogUnsavedTitle),
+                "search_title": i18n::t(Key::SearchTitle),
+                "settings_file_label": i18n::t(Key::SettingsFileLabel),
+                "settings_doc_language": i18n::t(Key::SettingsDocAppLanguage),
+                "export_quality_high": i18n::t(Key::ExportQualityHigh),
+                "magic_confirm_apply": i18n::t(Key::MagicConfirmApply),
+                "mcp_start_label": i18n::t(Key::McpStartLabel),
+                "md_status_saved": i18n::t(Key::StatusSettingSaved),
+                "md_trimmed_to": i18n::t(Key::StatusTrimmedTo),
+            },
             "theme": {
                 "choice": crate::theme::choice().as_str(),
                 "resolved": crate::theme::resolved().as_str(),

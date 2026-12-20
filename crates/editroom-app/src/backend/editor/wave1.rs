@@ -1296,11 +1296,11 @@ pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<()
     backend.magic.error = None;
     backend.magic.applied = None;
     let Some(editor) = backend.editor.as_ref() else {
-        let msg = "Magic needs an open project".to_string();
+        let msg = crate::i18n::t(crate::i18n::Key::MagicNeedsProject).to_string();
         backend.magic.error = Some(msg.clone());
         return Err(msg);
     };
-    backend.magic.provider = "Local rules (default)".to_string();
+    backend.magic.provider = crate::i18n::t(crate::i18n::Key::MagicLocalDefault).to_string();
     backend.magic.providers = provider_statuses();
     backend.magic_providers_stamp = Some(editroom_settings::Settings::current().stamp());
     let context = MagicContext::from_project(
@@ -1329,9 +1329,16 @@ pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<()
             backend.magic.planned = true;
             backend.magic.can_apply = !plan.steps.is_empty();
             backend.magic.summary = Some(if plan.steps.is_empty() {
-                "The local planner found nothing to do for that request".to_string()
+                crate::i18n::t(crate::i18n::Key::MagicNothingToDo).to_string()
             } else {
-                format!("{} planned step(s)", plan.steps.len())
+                crate::tf!(
+                    crate::i18n::t_plural(
+                        crate::i18n::Key::MagicPlannedStepsOne,
+                        crate::i18n::Key::MagicPlannedStepsOther,
+                        plan.steps.len()
+                    ),
+                    plan.steps.len()
+                )
             });
             backend.magic_plan = Some(plan);
             if !prompt.trim().is_empty() {
@@ -1373,7 +1380,7 @@ pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend) {
     }
     backend.magic_providers_stamp = Some(stamp);
     backend.magic.providers = provider_statuses();
-    backend.magic.provider = "Local rules (default)".to_string();
+    backend.magic.provider = crate::i18n::t(crate::i18n::Key::MagicLocalDefault).to_string();
 }
 
 fn provider_statuses() -> Vec<ProviderRowView> {
@@ -1416,22 +1423,32 @@ pub(super) fn run_provider_check(
         .map(|_| ())
         .map_err(|error| error.to_string())?;
     if name == "local" {
-        return Ok("local rules ready (offline, deterministic)".to_string());
+        return Ok(crate::i18n::t(crate::i18n::Key::MagicCheckLocalReady).to_string());
     }
     match settings.base_url.as_deref() {
         Some(base) if editroom_magic::http::is_local_endpoint(base) => {
-            let elapsed = probe_local_endpoint(base)
-                .map_err(|error| format!("connectivity error for {base}: {error}"))?;
-            Ok(format!(
-                "{name}: local endpoint {base} reachable in {:.0} ms",
+            let elapsed = probe_local_endpoint(base).map_err(|error| {
+                crate::tf!(
+                    crate::i18n::t(crate::i18n::Key::MagicCheckConnectError),
+                    base,
+                    error
+                )
+            })?;
+            Ok(crate::tf!(
+                crate::i18n::t(crate::i18n::Key::MagicCheckLocalReachable),
+                name,
+                base,
                 elapsed.as_secs_f64() * 1000.0
             ))
         }
-        Some(base) => Ok(format!(
-            "{name}: configuration valid for {base} (remote request not sent automatically)"
+        Some(base) => Ok(crate::tf!(
+            crate::i18n::t(crate::i18n::Key::MagicCheckRemoteValid),
+            name,
+            base
         )),
-        None => Ok(format!(
-            "{name}: configuration valid (official remote endpoint; not contacted automatically)"
+        None => Ok(crate::tf!(
+            crate::i18n::t(crate::i18n::Key::MagicCheckOfficialValid),
+            name
         )),
     }
 }
@@ -1573,7 +1590,7 @@ pub(super) fn magic_apply(backend: &mut EditorBackend) -> Result<(), String> {
         return Err(msg);
     };
     let Some(editor) = backend.editor.as_mut() else {
-        let msg = "Magic needs an open project".to_string();
+        let msg = crate::i18n::t(crate::i18n::Key::MagicNeedsProject).to_string();
         backend.magic.error = Some(msg.clone());
         return Err(msg);
     };

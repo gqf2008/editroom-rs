@@ -5,6 +5,7 @@
 use gpui::{Context, SharedString, div, img, prelude::*, px, relative};
 
 use crate::content::{UiAction, Workspace, action_listener};
+use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::theme;
 use crate::view_model::{PlayerStatsView, TransportState};
@@ -106,13 +107,13 @@ fn empty_prompt() -> impl IntoElement {
                 .text_size(px(13.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(theme::p().text))
-                .child("Drop video, audio or images anywhere"),
+                .child(i18n::t(Key::PreviewDrop)),
         )
         .child(
             div()
                 .text_size(px(11.5))
                 .text_color(rgb(theme::p().text_faint))
-                .child("or press ⌘I to import  ·  MP4, MOV, MKV, WebM, WAV, MP3, JPG, PNG"),
+                .child(i18n::t(Key::PreviewImportHint)),
         )
 }
 
@@ -344,7 +345,7 @@ fn fit_pill() -> gpui::Div {
         .text_size(px(11.5))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(theme::p().text_dim))
-        .child("Fit")
+        .child(i18n::t(Key::PreviewFit))
         .child(crate::icons::icon(
             Icon::ChevronDown,
             7.5,

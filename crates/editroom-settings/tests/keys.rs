@@ -77,6 +77,11 @@ fn the_initial_key_table_is_the_documented_one() {
             ("app.filmstrips", Kind::Bool, Value::Bool(true)),
             ("app.snapping", Kind::Bool, Value::Bool(true)),
             ("app.skimming", Kind::Bool, Value::Bool(true)),
+            (
+                "app.language",
+                Kind::String,
+                Value::String("system".to_string())
+            ),
         ]
     );
 }
@@ -109,6 +114,7 @@ fn every_constant_is_in_the_table_and_names_its_key() {
         keys::app::FILMSTRIPS,
         keys::app::SNAPPING,
         keys::app::SKIMMING,
+        keys::app::LANGUAGE,
     ]
     .to_vec();
     for name in &names {

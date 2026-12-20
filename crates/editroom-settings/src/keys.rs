@@ -131,6 +131,12 @@ pub mod app {
     /// Preview frames while hovering the timeline. On by default (the
     /// original's View › Skimming).
     pub const SKIMMING: &str = "app.skimming";
+
+    /// Interface language: `system` (the default, follows the OS preferred
+    /// languages), `en`, `zh-Hans`, `zh-Hant` or `ja`. Environment variables
+    /// never switch it (the Owner's file-based switch rule); the app resolves
+    /// `system` through the OS locale API. See `docs/I18N.md`.
+    pub const LANGUAGE: &str = "app.language";
 }
 
 /// One key of the table.
@@ -299,6 +305,12 @@ pub fn all() -> &'static [Key] {
                 kind: Kind::Bool,
                 default: Value::Bool(true),
                 doc: "Preview frames while hovering the timeline.",
+            },
+            Key {
+                name: app::LANGUAGE,
+                kind: Kind::String,
+                default: Value::String("system".to_string()),
+                doc: "The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja.",
             },
         ]
     });

@@ -25,6 +25,7 @@ use editroom_project::{EqualizerPreset, FadeCurve};
 
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
 use crate::content::{UiAction, Workspace, action_listener};
+use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::{TextFocus, UiState};
 use crate::theme;
@@ -73,12 +74,12 @@ fn next_curve(key: &str) -> FadeCurve {
 }
 
 fn curve_label(c: FadeCurve) -> &'static str {
-    match c {
-        FadeCurve::Linear => "Linear",
-        FadeCurve::EaseIn => "Exponential",
-        FadeCurve::EaseOut => "Logarithmic",
-        FadeCurve::Smooth => "S-Curve",
-    }
+    i18n::t(match c {
+        FadeCurve::Linear => Key::InspectorCurveLinear,
+        FadeCurve::EaseIn => Key::InspectorCurveEaseIn,
+        FadeCurve::EaseOut => Key::InspectorCurveEaseOut,
+        FadeCurve::Smooth => Key::InspectorCurveSmooth,
+    })
 }
 
 /// How a slider's 0…1 position maps to an action (shared with the E2E
@@ -375,7 +376,7 @@ pub fn inspector_panel(
                 .pt(px(8.0))
                 .text_size(px(11.5))
                 .text_color(rgb(theme::p().text_faint))
-                .child("Nothing selected"),
+                .child(i18n::t(Key::InspectorNothingSelected)),
         );
     } else if let Some(detail) = &state.detail {
         panel = panel.child(interactive_body(detail, ui, cx));
@@ -396,48 +397,68 @@ fn static_body(state: &InspectorState) -> gpui::Div {
         .flex()
         .flex_col()
         .gap(px(12.0))
-        .child(section("VIDEO FADE", true))
+        .child(section(i18n::t(Key::InspectorSectionVideoFade), true))
         .child(fade_row(
             Icon::FadeIn,
-            "Fade In",
+            i18n::t(Key::InspectorFadeIn),
             state.fade_in,
             false,
             true,
         ))
         .child(fade_row(
             Icon::FadeOut,
-            "Fade Out",
+            i18n::t(Key::InspectorFadeOut),
             state.fade_out,
             false,
             false,
         ))
-        .child(section("AUDIO FADE", true))
+        .child(section(i18n::t(Key::InspectorSectionAudioFade), true))
         .child(fade_row(
             Icon::FadeIn,
-            "Fade In",
+            i18n::t(Key::InspectorFadeIn),
             state.audio_fade_in,
             true,
             true,
         ))
         .child(fade_row(
             Icon::FadeOut,
-            "Fade Out",
+            i18n::t(Key::InspectorFadeOut),
             state.audio_fade_out,
             false,
             false,
         ))
-        .child(section("GRADE", true))
+        .child(section(i18n::t(Key::InspectorSectionGrade), true))
         .child(grade_wheels(state))
         .child(widgets::grade_row(
             Icon::Sun,
-            "Exposure",
+            i18n::t(Key::InspectorExposure),
             &format_exposure(state.grade_exposure),
             0.5,
         ))
-        .child(widgets::grade_row(Icon::Contrast, "Contrast", "0", 0.5))
-        .child(widgets::grade_row(Icon::Drop, "Saturate", "0", 0.5))
-        .child(widgets::grade_row(Icon::Thermometer, "Temp", "0", 0.5))
-        .child(widgets::grade_row(Icon::Brush, "Tint", "0", 0.5))
+        .child(widgets::grade_row(
+            Icon::Contrast,
+            i18n::t(Key::InspectorContrast),
+            "0",
+            0.5,
+        ))
+        .child(widgets::grade_row(
+            Icon::Drop,
+            i18n::t(Key::InspectorSaturate),
+            "0",
+            0.5,
+        ))
+        .child(widgets::grade_row(
+            Icon::Thermometer,
+            i18n::t(Key::InspectorTemp),
+            "0",
+            0.5,
+        ))
+        .child(widgets::grade_row(
+            Icon::Brush,
+            i18n::t(Key::InspectorTint),
+            "0",
+            0.5,
+        ))
 }
 
 /// The interactive inspector for a real selection.
@@ -457,10 +478,10 @@ fn interactive_body(
     // VIDEO FADE
     if let Some(fade) = &d.video_fade {
         body = body
-            .child(section("VIDEO FADE", true))
+            .child(section(i18n::t(Key::InspectorSectionVideoFade), true))
             .child(fade_slider_row(
                 Icon::FadeIn,
-                "Fade In",
+                i18n::t(Key::InspectorFadeIn),
                 "fade-video-in",
                 SliderAction::FadeIn(FadeTarget::Video),
                 fade,
@@ -470,7 +491,7 @@ fn interactive_body(
             ))
             .child(fade_slider_row(
                 Icon::FadeOut,
-                "Fade Out",
+                i18n::t(Key::InspectorFadeOut),
                 "fade-video-out",
                 SliderAction::FadeOut(FadeTarget::Video),
                 fade,
@@ -482,10 +503,10 @@ fn interactive_body(
     // AUDIO FADE
     if let Some(fade) = &d.audio_fade {
         body = body
-            .child(section("AUDIO FADE", true))
+            .child(section(i18n::t(Key::InspectorSectionAudioFade), true))
             .child(fade_slider_row(
                 Icon::FadeIn,
-                "Fade In",
+                i18n::t(Key::InspectorFadeIn),
                 "fade-audio-in",
                 SliderAction::FadeIn(FadeTarget::Audio),
                 fade,
@@ -495,7 +516,7 @@ fn interactive_body(
             ))
             .child(fade_slider_row(
                 Icon::FadeOut,
-                "Fade Out",
+                i18n::t(Key::InspectorFadeOut),
                 "fade-audio-out",
                 SliderAction::FadeOut(FadeTarget::Audio),
                 fade,
@@ -506,20 +527,25 @@ fn interactive_body(
     }
 
     // GRADE
-    body = body.child(section("GRADE", true));
+    body = body.child(section(i18n::t(Key::InspectorSectionGrade), true));
     if d.grade.can_grade {
         body = body.child(grade_wheels_interactive(d, ui, cx));
         body = body
             .child(cycle_row(
-                "Look",
-                &d.grade.look.clone().unwrap_or_else(|| "None".into()),
+                i18n::t(Key::InspectorLook),
+                &match &d.grade.look {
+                    None => i18n::t(Key::InspectorNone).to_string(),
+                    Some(name) => i18n::look_name(name)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| name.clone()),
+                },
                 look_action(&d.grade.look, 1),
                 Some(look_action(&d.grade.look, -1)),
                 cx,
             ))
             .child(slider_row(
                 Icon::Sun,
-                "Exposure",
+                i18n::t(Key::InspectorExposure),
                 "grade-exposure",
                 SliderAction::Grade(GradeField::Exposure),
                 d,
@@ -528,7 +554,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Contrast,
-                "Contrast",
+                i18n::t(Key::InspectorContrast),
                 "grade-contrast",
                 SliderAction::Grade(GradeField::Contrast),
                 d,
@@ -537,7 +563,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Drop,
-                "Saturate",
+                i18n::t(Key::InspectorSaturate),
                 "grade-saturation",
                 SliderAction::Grade(GradeField::Saturation),
                 d,
@@ -546,7 +572,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Thermometer,
-                "Temp",
+                i18n::t(Key::InspectorTemp),
                 "grade-temp",
                 SliderAction::Grade(GradeField::Temperature),
                 d,
@@ -555,7 +581,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Brush,
-                "Tint",
+                i18n::t(Key::InspectorTint),
                 "grade-tint",
                 SliderAction::Grade(GradeField::Tint),
                 d,
@@ -563,7 +589,7 @@ fn interactive_body(
                 cx,
             ))
             .child(level_slider_row(
-                "Shadows",
+                i18n::t(Key::InspectorShadows),
                 "grade-shadows-level",
                 GradeField::ShadowsLevel,
                 d,
@@ -571,7 +597,7 @@ fn interactive_body(
                 cx,
             ))
             .child(level_slider_row(
-                "Midtones",
+                i18n::t(Key::InspectorMidtones),
                 "grade-midtones-level",
                 GradeField::MidtonesLevel,
                 d,
@@ -579,7 +605,7 @@ fn interactive_body(
                 cx,
             ))
             .child(level_slider_row(
-                "Highlights",
+                i18n::t(Key::InspectorHighlights),
                 "grade-highlights-level",
                 GradeField::HighlightsLevel,
                 d,
@@ -588,7 +614,7 @@ fn interactive_body(
             ));
         if d.grade.look.is_some() {
             body = body.child(slider_row_with(
-                "Look amt",
+                i18n::t(Key::InspectorLookAmount),
                 "grade-look-intensity",
                 SliderAction::Grade(GradeField::LookIntensity),
                 d,
@@ -610,7 +636,7 @@ fn interactive_body(
         let lut_shown = if lut_focused {
             format!("{}|", ui.lut_path)
         } else if lut_field_value.is_empty() {
-            "LUT path (.cube)".into()
+            i18n::t(Key::InspectorLutPlaceholder).into()
         } else {
             lut_field_value.clone()
         };
@@ -642,18 +668,22 @@ fn interactive_body(
                         .on_click(action_listener(cx, UiAction::Focus(TextFocus::LutPath))),
                 )
                 .child(
-                    small_button("Apply", "lut-apply", false, cx).on_click(action_listener(
-                        cx,
-                        UiAction::Inspector(InspectorAction::SetLut {
-                            path: Some(lut_field_value.clone()),
-                        }),
-                    )),
+                    small_button(i18n::t(Key::CommonApply), "lut-apply", false, cx).on_click(
+                        action_listener(
+                            cx,
+                            UiAction::Inspector(InspectorAction::SetLut {
+                                path: Some(lut_field_value.clone()),
+                            }),
+                        ),
+                    ),
                 )
                 .child(
-                    small_button("Clear", "lut-clear", false, cx).on_click(action_listener(
-                        cx,
-                        UiAction::Inspector(InspectorAction::SetLut { path: None }),
-                    )),
+                    small_button(i18n::t(Key::CommonClear), "lut-clear", false, cx).on_click(
+                        action_listener(
+                            cx,
+                            UiAction::Inspector(InspectorAction::SetLut { path: None }),
+                        ),
+                    ),
                 ),
         );
         if let Some(error) = &ui.lut_error {
@@ -661,14 +691,17 @@ fn interactive_body(
                 div()
                     .text_size(px(9.5))
                     .text_color(rgb(theme::ALERT))
-                    .child(SharedString::from(format!("LUT error: {error}"))),
+                    .child(SharedString::from(crate::tf!(
+                        i18n::t(Key::InspectorLutError),
+                        error
+                    ))),
             );
         }
         if let Some(lut) = &d.lut {
             let message = if lut.ok {
-                format!("LUT loaded: {}", lut.summary)
+                crate::tf!(i18n::t(Key::InspectorLutLoaded), lut.summary)
             } else {
-                format!("LUT error: {}", lut.summary)
+                crate::tf!(i18n::t(Key::InspectorLutError), lut.summary)
             };
             body = body.child(
                 div()
@@ -682,50 +715,59 @@ fn interactive_body(
             );
         }
         // Grade buttons: eye, reset, copy/paste grade.
-        body =
-            body.child(
-                div()
-                    .flex()
-                    .gap(px(6.0))
-                    .flex_wrap()
-                    .child(
-                        small_button(
-                            if d.grade.off { "Grade Off" } else { "Grade On" },
-                            "grade-eye",
-                            d.grade.off,
-                            cx,
-                        )
+        body = body.child(
+            div()
+                .flex()
+                .gap(px(6.0))
+                .flex_wrap()
+                .child(
+                    small_button(
+                        if d.grade.off {
+                            i18n::t(Key::InspectorGradeOff)
+                        } else {
+                            i18n::t(Key::InspectorGradeOn)
+                        },
+                        "grade-eye",
+                        d.grade.off,
+                        cx,
+                    )
+                    .on_click(action_listener(
+                        cx,
+                        UiAction::Inspector(InspectorAction::GradeOff(!d.grade.off)),
+                    )),
+                )
+                .child(
+                    small_button(i18n::t(Key::CommonReset), "grade-reset", false, cx).on_click(
+                        action_listener(cx, UiAction::Inspector(InspectorAction::ResetGrade)),
+                    ),
+                )
+                .child(
+                    small_button(i18n::t(Key::InspectorCopyGrade), "grade-copy", false, cx)
                         .on_click(action_listener(
                             cx,
-                            UiAction::Inspector(InspectorAction::GradeOff(!d.grade.off)),
+                            UiAction::Inspector(InspectorAction::CopyGrade),
                         )),
-                    )
-                    .child(small_button("Reset", "grade-reset", false, cx).on_click(
-                        action_listener(cx, UiAction::Inspector(InspectorAction::ResetGrade)),
-                    ))
-                    .child(
-                        small_button("Copy Grade", "grade-copy", false, cx).on_click(
-                            action_listener(cx, UiAction::Inspector(InspectorAction::CopyGrade)),
-                        ),
-                    )
-                    .child(
-                        small_button("Paste Grade", "grade-paste", false, cx).on_click(
-                            action_listener(cx, UiAction::Inspector(InspectorAction::PasteGrade)),
-                        ),
-                    ),
-            );
+                )
+                .child(
+                    small_button(i18n::t(Key::InspectorPasteGrade), "grade-paste", false, cx)
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::Inspector(InspectorAction::PasteGrade),
+                        )),
+                ),
+        );
     } else {
-        body = body.child(read_only_line("Select a video or image clip to grade"));
+        body = body.child(read_only_line(i18n::t(Key::InspectorSelectClip)));
     }
 
     // TRANSITION
     if let Some(tr) = &d.transition {
         body = body
-            .child(section("TRANSITION", true))
+            .child(section(i18n::t(Key::InspectorSectionTransition), true))
             .child(transition_rows(tr, cx))
             .child(slider_row(
                 Icon::Curve,
-                "Duration",
+                i18n::t(Key::InspectorDuration),
                 "transition-duration",
                 SliderAction::TransitionDuration(tr.clip_id),
                 d,
@@ -735,7 +777,7 @@ fn interactive_body(
         if tr.kind == "wipe" {
             body = body
                 .child(cycle_row(
-                    "Direction",
+                    i18n::t(Key::InspectorDirection),
                     wipe_dir_label(tr.direction.as_deref().unwrap_or("leftToRight")),
                     UiAction::Inspector(InspectorAction::SetTransitionDirection {
                         clip: tr.clip_id,
@@ -747,7 +789,7 @@ fn interactive_body(
                 ))
                 .child(slider_row(
                     Icon::Curve,
-                    "Softness",
+                    i18n::t(Key::InspectorSoftness),
                     "transition-softness",
                     SliderAction::TransitionSoftness(tr.clip_id),
                     d,
@@ -756,40 +798,56 @@ fn interactive_body(
                 ));
         }
         body = body.child(div().flex().gap(px(6.0)).child(
-            small_button("Remove", "transition-remove", false, cx).on_click(action_listener(
-                cx,
-                UiAction::Inspector(InspectorAction::RemoveTransition { clip: tr.clip_id }),
-            )),
+            small_button(i18n::t(Key::CommonRemove), "transition-remove", false, cx).on_click(
+                action_listener(
+                    cx,
+                    UiAction::Inspector(InspectorAction::RemoveTransition { clip: tr.clip_id }),
+                ),
+            ),
         ));
     } else if d.can_add_dissolve {
-        body =
-            body.child(section("TRANSITION", true))
-                .child(div().flex().gap(px(6.0)).child(
-                    small_button("Add Dissolve", "add-dissolve", false, cx).on_click(
-                        action_listener(cx, UiAction::Inspector(InspectorAction::AddDissolve)),
-                    ),
-                ));
+        body = body
+            .child(section(i18n::t(Key::InspectorSectionTransition), true))
+            .child(
+                div().flex().gap(px(6.0)).child(
+                    small_button(
+                        i18n::t(Key::InspectorAddDissolve),
+                        "add-dissolve",
+                        false,
+                        cx,
+                    )
+                    .on_click(action_listener(
+                        cx,
+                        UiAction::Inspector(InspectorAction::AddDissolve),
+                    )),
+                ),
+            );
     }
 
     // SPEED
-    body = body.child(section("SPEED", true)).child(slider_row(
-        Icon::Play,
-        "Speed",
-        "speed-value",
-        SliderAction::Speed,
-        d,
-        ui,
-        cx,
-    ));
+    body = body
+        .child(section(i18n::t(Key::InspectorSectionSpeed), true))
+        .child(slider_row(
+            Icon::Play,
+            i18n::t(Key::InspectorSpeed),
+            "speed-value",
+            SliderAction::Speed,
+            d,
+            ui,
+            cx,
+        ));
     if let Some(ramp) = &d.ramp {
         body = body
-            .child(read_only_line(&format!(
-                "Speed ramp {:.2}× → {:.2}× (footage {:.2}s–{:.2}s)",
-                ramp.start_speed, ramp.end_speed, ramp.in_from, ramp.out_to
+            .child(read_only_line(&crate::tf!(
+                i18n::t(Key::InspectorSpeedRamp),
+                ramp.start_speed,
+                ramp.end_speed,
+                ramp.in_from,
+                ramp.out_to
             )))
             .child(slider_row(
                 Icon::Play,
-                "Start",
+                i18n::t(Key::InspectorStart),
                 "ramp-start",
                 SliderAction::RampStartSpeed,
                 d,
@@ -798,7 +856,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Play,
-                "End",
+                i18n::t(Key::InspectorEnd),
                 "ramp-end",
                 SliderAction::RampEndSpeed,
                 d,
@@ -807,14 +865,16 @@ fn interactive_body(
             ));
     } else {
         body = body.child(div().flex().gap(px(6.0)).child(
-            small_button("Add Speed Ramp", "ramp-add", false, cx).on_click(action_listener(
-                cx,
-                UiAction::Inspector(InspectorAction::SetRamp {
-                    on: true,
-                    start_speed: Some(0.5),
-                    end_speed: Some(2.0),
-                }),
-            )),
+            small_button(i18n::t(Key::InspectorAddSpeedRamp), "ramp-add", false, cx).on_click(
+                action_listener(
+                    cx,
+                    UiAction::Inspector(InspectorAction::SetRamp {
+                        on: true,
+                        start_speed: Some(0.5),
+                        end_speed: Some(2.0),
+                    }),
+                ),
+            ),
         ));
     }
 
@@ -845,7 +905,7 @@ fn interactive_body(
             (channel(text.color.0) << 16) | (channel(text.color.1) << 8) | channel(text.color.2)
         };
         body = body
-            .child(section("TEXT", true))
+            .child(section(i18n::t(Key::InspectorSectionText), true))
             .child(
                 div()
                     .flex()
@@ -859,8 +919,8 @@ fn interactive_body(
                         cx,
                     ))
                     .child(
-                        small_button("Apply", "text-string-apply", false, cx).on_click(
-                            action_listener(
+                        small_button(i18n::t(Key::CommonApply), "text-string-apply", false, cx)
+                            .on_click(action_listener(
                                 cx,
                                 UiAction::Inspector(InspectorAction::SetTextString(
                                     if string_focused {
@@ -869,8 +929,7 @@ fn interactive_body(
                                         text.string.clone()
                                     },
                                 )),
-                            ),
-                        ),
+                            )),
                     ),
             )
             .child(
@@ -886,8 +945,8 @@ fn interactive_body(
                         cx,
                     ))
                     .child(
-                        small_button("Apply", "text-font-apply", false, cx).on_click(
-                            action_listener(
+                        small_button(i18n::t(Key::CommonApply), "text-font-apply", false, cx)
+                            .on_click(action_listener(
                                 cx,
                                 UiAction::Inspector(InspectorAction::SetTextFont(
                                     if font_focused {
@@ -896,8 +955,7 @@ fn interactive_body(
                                         text.font_name.clone()
                                     },
                                 )),
-                            ),
-                        ),
+                            )),
                     ),
             )
             .child(
@@ -906,23 +964,28 @@ fn interactive_body(
                     .gap(px(6.0))
                     .items_center()
                     .child(
-                        small_button("Regular", "text-regular", !text.bold, cx).on_click(
-                            action_listener(
-                                cx,
-                                UiAction::Inspector(InspectorAction::SetTextBold(false)),
-                            ),
-                        ),
-                    )
-                    .child(small_button("Bold", "text-bold", text.bold, cx).on_click(
-                        action_listener(
+                        small_button(
+                            i18n::t(Key::InspectorRegular),
+                            "text-regular",
+                            !text.bold,
                             cx,
-                            UiAction::Inspector(InspectorAction::SetTextBold(true)),
-                        ),
-                    )),
+                        )
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::Inspector(InspectorAction::SetTextBold(false)),
+                        )),
+                    )
+                    .child(
+                        small_button(i18n::t(Key::InspectorBold), "text-bold", text.bold, cx)
+                            .on_click(action_listener(
+                                cx,
+                                UiAction::Inspector(InspectorAction::SetTextBold(true)),
+                            )),
+                    ),
             )
             .child(slider_row(
                 Icon::Play,
-                "Size",
+                i18n::t(Key::InspectorSize),
                 "text-size",
                 SliderAction::TextSize,
                 d,
@@ -931,7 +994,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Play,
-                "Track",
+                i18n::t(Key::InspectorTrack),
                 "text-tracking",
                 SliderAction::TextTracking,
                 d,
@@ -940,7 +1003,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Play,
-                "Pos X",
+                i18n::t(Key::InspectorPosX),
                 "text-x",
                 SliderAction::TextX,
                 d,
@@ -949,7 +1012,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Play,
-                "Pos Y",
+                i18n::t(Key::InspectorPosY),
                 "text-y",
                 SliderAction::TextY,
                 d,
@@ -978,8 +1041,8 @@ fn interactive_body(
                         cx,
                     ))
                     .child(
-                        small_button("Apply", "text-color-apply", false, cx).on_click(
-                            action_listener(
+                        small_button(i18n::t(Key::CommonApply), "text-color-apply", false, cx)
+                            .on_click(action_listener(
                                 cx,
                                 UiAction::Inspector(InspectorAction::SetTextColorHex(
                                     if color_focused {
@@ -988,8 +1051,7 @@ fn interactive_body(
                                         color_to_hex(text.color)
                                     },
                                 )),
-                            ),
-                        ),
+                            )),
                     ),
             )
             .child(
@@ -998,24 +1060,28 @@ fn interactive_body(
                     .gap(px(6.0))
                     .flex_wrap()
                     .child(
-                        small_button("Outline", "text-outline", text.outline_on, cx).on_click(
-                            action_listener(
-                                cx,
-                                UiAction::Inspector(InspectorAction::SetTextOutline(
-                                    !text.outline_on,
-                                )),
-                            ),
-                        ),
+                        small_button(
+                            i18n::t(Key::InspectorOutline),
+                            "text-outline",
+                            text.outline_on,
+                            cx,
+                        )
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::Inspector(InspectorAction::SetTextOutline(!text.outline_on)),
+                        )),
                     )
                     .child(
-                        small_button("Shadow", "text-shadow", text.shadow_on, cx).on_click(
-                            action_listener(
-                                cx,
-                                UiAction::Inspector(InspectorAction::SetTextShadow(
-                                    !text.shadow_on,
-                                )),
-                            ),
-                        ),
+                        small_button(
+                            i18n::t(Key::InspectorShadow),
+                            "text-shadow",
+                            text.shadow_on,
+                            cx,
+                        )
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::Inspector(InspectorAction::SetTextShadow(!text.shadow_on)),
+                        )),
                     ),
             );
     }
@@ -1023,10 +1089,10 @@ fn interactive_body(
     // GEOMETRY (editable: scale, position, rotation, opacity, blend mode)
     if let Some(tf) = &d.transform {
         body = body
-            .child(section("GEOMETRY", true))
+            .child(section(i18n::t(Key::InspectorSectionGeometry), true))
             .child(slider_row(
                 Icon::Play,
-                "Scale",
+                i18n::t(Key::InspectorScale),
                 "transform-scale",
                 SliderAction::TransformScale,
                 d,
@@ -1035,7 +1101,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Play,
-                "Pos X",
+                i18n::t(Key::InspectorPosX),
                 "transform-x",
                 SliderAction::TransformX,
                 d,
@@ -1044,7 +1110,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Play,
-                "Pos Y",
+                i18n::t(Key::InspectorPosY),
                 "transform-y",
                 SliderAction::TransformY,
                 d,
@@ -1053,7 +1119,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Play,
-                "Rotate",
+                i18n::t(Key::InspectorRotate),
                 "transform-rotation",
                 SliderAction::TransformRotation,
                 d,
@@ -1062,7 +1128,7 @@ fn interactive_body(
             ))
             .child(slider_row(
                 Icon::Drop,
-                "Opacity",
+                i18n::t(Key::InspectorOpacity),
                 "transform-opacity",
                 SliderAction::Opacity,
                 d,
@@ -1071,20 +1137,19 @@ fn interactive_body(
             ))
             .child(blend_mode_row(tf, cx))
             .child(div().flex().gap(px(6.0)).child(
-                small_button("Reset", "transform-reset", false, cx).on_click(action_listener(
-                    cx,
-                    UiAction::Inspector(InspectorAction::SetTransformReset),
-                )),
+                small_button(i18n::t(Key::CommonReset), "transform-reset", false, cx).on_click(
+                    action_listener(cx, UiAction::Inspector(InspectorAction::SetTransformReset)),
+                ),
             ));
     }
 
     // AUDIO
     if d.audio_fade.is_some() || d.track_is_audio {
-        body = body.child(section("AUDIO", true));
+        body = body.child(section(i18n::t(Key::InspectorSectionAudio), true));
         body = body
             .child(slider_row(
                 Icon::Drop,
-                "Gain",
+                i18n::t(Key::InspectorGain),
                 "audio-gain",
                 SliderAction::Gain,
                 d,
@@ -1111,18 +1176,15 @@ fn interactive_body(
                         .items_center()
                         .gap(px(8.0))
                         .child(widgets::level_meter(lit(peak_db), lit(env_db), total))
-                        .child(read_only_line(&format!(
-                            "Peak {peak_db:.1} dB · RMS {env_db:.1} dB"
+                        .child(read_only_line(&crate::tf!(
+                            i18n::t(Key::InspectorPeakRms),
+                            peak_db,
+                            env_db
                         ))),
                 )
-                .child(read_only_line(
-                    "Meter source: cached waveform peaks (RMS envelope + peak, dBFS); \
-                     levels refresh after the waveform decodes",
-                ));
+                .child(read_only_line(i18n::t(Key::InspectorMeterSource)));
         } else {
-            body = body.child(read_only_line(
-                "No waveform yet (level meter needs the cached waveform)",
-            ));
+            body = body.child(read_only_line(i18n::t(Key::InspectorNoWaveform)));
         }
         // Track switches.
         body = body.child(
@@ -1131,7 +1193,11 @@ fn interactive_body(
                 .gap(px(6.0))
                 .child(
                     small_button(
-                        if d.track_muted { "Unmute" } else { "Mute" },
+                        if d.track_muted {
+                            i18n::t(Key::InspectorUnmute)
+                        } else {
+                            i18n::t(Key::InspectorMute)
+                        },
                         "track-mute",
                         d.track_muted,
                         cx,
@@ -1147,7 +1213,11 @@ fn interactive_body(
                 )
                 .child(
                     small_button(
-                        if d.track_solo { "Unsolo" } else { "Solo" },
+                        if d.track_solo {
+                            i18n::t(Key::InspectorUnsolo)
+                        } else {
+                            i18n::t(Key::InspectorSolo)
+                        },
                         "track-solo",
                         d.track_solo,
                         cx,
@@ -1163,7 +1233,11 @@ fn interactive_body(
                 )
                 .child(
                     small_button(
-                        if d.locked { "Unlock" } else { "Lock" },
+                        if d.locked {
+                            i18n::t(Key::InspectorUnlock)
+                        } else {
+                            i18n::t(Key::InspectorLock)
+                        },
                         "track-lock",
                         d.locked,
                         cx,
@@ -1240,7 +1314,13 @@ fn blend_mode_row(
         let next = (index + delta).rem_euclid(len) as usize;
         UiAction::Inspector(InspectorAction::SetBlendMode(BLEND_KEYS[next].to_string()))
     };
-    cycle_row("Blend", &tf.blend_mode, step(1), Some(step(-1)), cx)
+    cycle_row(
+        i18n::t(Key::InspectorBlend),
+        &tf.blend_mode,
+        step(1),
+        Some(step(-1)),
+        cx,
+    )
 }
 
 fn text_field_box(
@@ -1385,7 +1465,7 @@ fn slider_row_with(
         .gap(px(8.0))
         .child(
             div()
-                .w(px(54.0))
+                .w(px(i18n::label_width(54.0)))
                 .text_size(px(11.0))
                 .text_color(rgb(theme::p().text))
                 .truncate()
@@ -1483,7 +1563,7 @@ fn fade_slider_row(
         .child(crate::icons::icon(icon, 13.0, rgb(theme::p().text_dim)))
         .child(
             div()
-                .w(px(46.0))
+                .w(px(i18n::fade_label_width(46.0)))
                 .text_size(px(11.0))
                 .text_color(rgb(theme::p().text))
                 .child(label),
@@ -1503,9 +1583,9 @@ fn fade_slider_row(
 
 fn level_slider_label(field: GradeField) -> &'static str {
     match field {
-        GradeField::ShadowsLevel => "Shadows",
-        GradeField::MidtonesLevel => "Midtones",
-        GradeField::HighlightsLevel => "Highlights",
+        GradeField::ShadowsLevel => i18n::t(Key::InspectorShadows),
+        GradeField::MidtonesLevel => i18n::t(Key::InspectorMidtones),
+        GradeField::HighlightsLevel => i18n::t(Key::InspectorHighlights),
         _ => "Level",
     }
 }
@@ -1531,9 +1611,10 @@ fn cycle_row(
 ) -> gpui::Div {
     let mut row = div().h(px(24.0)).flex().items_center().gap(px(6.0)).child(
         div()
-            .w(px(54.0))
+            .w(px(i18n::label_width(54.0)))
             .text_size(px(11.0))
             .text_color(rgb(theme::p().text))
+            .truncate()
             .child(label),
     );
     if let Some(prev) = prev {
@@ -1560,11 +1641,11 @@ fn cycle_row(
 }
 
 fn transition_rows(tr: &TransitionDetail, cx: &mut Context<Workspace>) -> gpui::Div {
-    let kind_label = match tr.kind.as_str() {
-        "dipToBlack" => "Dip to Black",
-        "wipe" => "Wipe",
-        _ => "Dissolve",
-    };
+    let kind_label = i18n::t(match tr.kind.as_str() {
+        "dipToBlack" => Key::InspectorDipToBlack,
+        "wipe" => Key::InspectorWipe,
+        _ => Key::InspectorDissolve,
+    });
     let next_kind = match tr.kind.as_str() {
         "dissolve" => "dipToBlack",
         "dipToBlack" => "wipe",
@@ -1574,7 +1655,7 @@ fn transition_rows(tr: &TransitionDetail, cx: &mut Context<Workspace>) -> gpui::
         .flex()
         .gap(px(6.0))
         .items_center()
-        .child(read_only_line("Kind"))
+        .child(read_only_line(i18n::t(Key::InspectorKind)))
         .child(
             small_button(kind_label, "transition-kind", false, cx).on_click(action_listener(
                 cx,
@@ -1587,12 +1668,12 @@ fn transition_rows(tr: &TransitionDetail, cx: &mut Context<Workspace>) -> gpui::
 }
 
 fn wipe_dir_label(dir: &str) -> &'static str {
-    match dir {
-        "rightToLeft" => "Right → Left",
-        "topToBottom" => "Top → Bottom",
-        "bottomToTop" => "Bottom → Top",
-        _ => "Left → Right",
-    }
+    i18n::t(match dir {
+        "rightToLeft" => Key::InspectorDirRtl,
+        "topToBottom" => Key::InspectorDirTtb,
+        "bottomToTop" => Key::InspectorDirBtt,
+        _ => Key::InspectorDirLtr,
+    })
 }
 
 fn next_wipe_dir(dir: &str) -> &'static str {
@@ -1602,12 +1683,14 @@ fn next_wipe_dir(dir: &str) -> &'static str {
 
 fn eq_row(d: &InspectorDetail, cx: &mut Context<Workspace>) -> gpui::Div {
     let label = if !d.eq_on {
-        "Off".to_string()
+        i18n::t(Key::InspectorOff).to_string()
     } else {
         d.eq_preset.clone().unwrap_or_else(|| {
-            format!(
-                "Custom ({:+.0}/{:.0}/{:.0})",
-                d.eq_bass, d.eq_mid, d.eq_treble
+            crate::tf!(
+                i18n::t(Key::InspectorCustomEq),
+                d.eq_bass,
+                d.eq_mid,
+                d.eq_treble
             )
         })
     };
@@ -1631,16 +1714,15 @@ fn eq_row(d: &InspectorDetail, cx: &mut Context<Workspace>) -> gpui::Div {
         .gap(px(6.0))
         .child(
             div()
-                .w(px(54.0))
+                .w(px(i18n::label_width(54.0)))
                 .text_size(px(11.0))
                 .text_color(rgb(theme::p().text))
                 .child("EQ"),
         )
         .child(
-            small_button("Preset", "eq-preset", false, cx).on_click(action_listener(
-                cx,
-                UiAction::Inspector(InspectorAction::SetEqPreset(next)),
-            )),
+            small_button(i18n::t(Key::InspectorPreset), "eq-preset", false, cx).on_click(
+                action_listener(cx, UiAction::Inspector(InspectorAction::SetEqPreset(next))),
+            ),
         )
         .child(read_only_line(&label))
 }
@@ -1649,7 +1731,7 @@ fn eq_row(d: &InspectorDetail, cx: &mut Context<Workspace>) -> gpui::Div {
 
 fn header(state: &InspectorState, empty: bool) -> gpui::Div {
     let name = if empty {
-        "Sequence"
+        i18n::t(Key::InspectorSequence)
     } else {
         state.clip_name.as_str()
     };
@@ -1722,9 +1804,12 @@ fn grade_wheels(state: &InspectorState) -> impl IntoElement {
         .flex()
         .justify_between()
         .px(px(2.0))
-        .child(wheel("Shadows", state.wheel_shadows))
-        .child(wheel("Midtones", state.wheel_mid))
-        .child(wheel("Highlights", state.wheel_highlights))
+        .child(wheel(i18n::t(Key::InspectorShadows), state.wheel_shadows))
+        .child(wheel(i18n::t(Key::InspectorMidtones), state.wheel_mid))
+        .child(wheel(
+            i18n::t(Key::InspectorHighlights),
+            state.wheel_highlights,
+        ))
 }
 
 fn wheel(label: &'static str, knob: (f32, f32)) -> impl IntoElement {
@@ -1763,9 +1848,9 @@ fn grade_wheels_interactive(
     };
     let mut row = div().flex().justify_between().px(px(2.0));
     for (kind, label) in [
-        (WheelKind::Shadows, "Shadows"),
-        (WheelKind::Midtones, "Midtones"),
-        (WheelKind::Highlights, "Highlights"),
+        (WheelKind::Shadows, i18n::t(Key::InspectorShadows)),
+        (WheelKind::Midtones, i18n::t(Key::InspectorMidtones)),
+        (WheelKind::Highlights, i18n::t(Key::InspectorHighlights)),
     ] {
         let bounds_map = ui.wheel_bounds.clone();
         let key = kind.key();

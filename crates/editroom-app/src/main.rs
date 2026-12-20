@@ -24,6 +24,7 @@ mod capture;
 mod cli;
 mod confirm;
 mod content;
+mod i18n;
 mod icons;
 mod inspector;
 mod library;
@@ -47,47 +48,65 @@ use editroom_editor::CommandContext;
 use editroom_editor::commands::{MenuLocation, commands};
 
 use crate::content::CommandAction;
+use crate::i18n::{Key, Lang};
 
 actions!(editroom, [Quit]);
 
-/// The menu bar from the shared command table: File, Edit, Clip, Marker and
-/// View (the View menu also carries the Timeline toggles, as the original
-/// shows them twice). Each item dispatches a `CommandAction` to the focused
-/// workspace, which runs it through the same table as the keys.
-type CommandStates = Vec<(&'static str, String, bool)>;
-
-fn command_states(handle: &backend::BackendHandle) -> CommandStates {
-    handle.with(|backend| {
-        let context: CommandContext = backend.command_context();
-        commands()
-            .iter()
-            .map(|spec| {
-                (
-                    spec.id.0,
-                    backend.command_title(spec.id.0, &context),
-                    backend.command_enabled(spec.id.0, &context),
-                )
-            })
-            .collect()
-    })
+/// One command row of the menu state: its stable id, whether it is enabled
+/// and (for `captions`) whether it is in the Remove state.
+#[derive(Clone, PartialEq, Debug)]
+struct MenuCommand {
+    id: &'static str,
+    enabled: bool,
+    removing_captions: bool,
 }
 
-/// The menu bar from the shared command table, with the current dynamic
-/// titles (Add/Remove Captions) and `CommandSpec::enabled` → `disabled`.
+/// The menu bar state: the language the titles are rendered in plus the
+/// command rows. Including the language makes a language switch rebuild the
+/// menu bar on the next 150 ms poll (the enabled flags may not change).
+#[derive(Clone, PartialEq, Debug)]
+struct CommandStates {
+    lang: Lang,
+    items: Vec<MenuCommand>,
+}
+
+fn command_states(handle: &backend::BackendHandle) -> CommandStates {
+    let lang = i18n::current();
+    let items = handle.with(|backend| {
+        let context: CommandContext = backend.command_context();
+        let removing = backend.captions_removing(&context);
+        commands()
+            .iter()
+            .map(|spec| MenuCommand {
+                id: spec.id.0,
+                enabled: backend.command_enabled(spec.id.0, &context),
+                removing_captions: spec.id.0 == "captions" && removing,
+            })
+            .collect()
+    });
+    CommandStates { lang, items }
+}
+
+/// The menu bar from the shared command table: File, Edit, Clip, Marker and
+/// View (the View menu also carries the Timeline toggles, as the original
+/// shows them twice). Names and command titles come from the app's i18n
+/// table (the editor crate's English `CommandSpec::title` is never shown);
+/// the dynamic Add/Remove Captions title comes from the structured state.
 fn build_menus(states: &CommandStates) -> Vec<Menu> {
+    let lang = states.lang;
     let mut menus = vec![Menu {
-        name: "editroom-rs".into(),
-        items: vec![MenuItem::action("Quit editroom-rs", Quit)],
+        name: i18n::tr(lang, Key::MenuApp).into(),
+        items: vec![MenuItem::action(i18n::tr(lang, Key::TitleQuit), Quit)],
         disabled: false,
     }];
     let sections = [
-        (MenuLocation::File, "File"),
-        (MenuLocation::Edit, "Edit"),
-        (MenuLocation::Clip, "Clip"),
-        (MenuLocation::Marker, "Marker"),
-        (MenuLocation::View, "View"),
+        (MenuLocation::File, Key::MenuFile),
+        (MenuLocation::Edit, Key::MenuEdit),
+        (MenuLocation::Clip, Key::MenuClip),
+        (MenuLocation::Marker, Key::MenuMarker),
+        (MenuLocation::View, Key::MenuView),
     ];
-    for (location, name) in sections {
+    for (location, name_key) in sections {
         let items: Vec<MenuItem> = commands()
             .iter()
             .filter(|spec| {
@@ -95,11 +114,17 @@ fn build_menus(states: &CommandStates) -> Vec<Menu> {
                     || (location == MenuLocation::View && spec.menu == MenuLocation::Timeline)
             })
             .map(|spec| {
-                let (title, enabled) = states
+                let (enabled, title) = states
+                    .items
                     .iter()
-                    .find(|(id, _, _)| *id == spec.id.0)
-                    .map(|(_, title, enabled)| (title.clone(), *enabled))
-                    .unwrap_or_else(|| (spec.title.to_string(), true));
+                    .find(|row| row.id == spec.id.0)
+                    .map(|row| {
+                        (
+                            row.enabled,
+                            i18n::command_title(lang, spec.id.0, row.removing_captions),
+                        )
+                    })
+                    .unwrap_or_else(|| (true, i18n::command_title(lang, spec.id.0, false)));
                 MenuItem::action(title, CommandAction { id: spec.id.0 }).disabled(!enabled)
             })
             .collect();
@@ -107,7 +132,7 @@ fn build_menus(states: &CommandStates) -> Vec<Menu> {
             continue;
         }
         menus.push(Menu {
-            name: name.into(),
+            name: i18n::tr(lang, name_key).into(),
             items,
             disabled: false,
         });
@@ -267,6 +292,10 @@ fn main() {
                 });
             }
         });
+        // The initial language comes from the settings file (`app.language`,
+        // `system` following the OS preferred languages) before the first
+        // menu bar is built; every render re-syncs it.
+        i18n::init_from_settings();
         cx.set_menus(build_menus(&command_states(&handle)));
         // Keep the menu bar's dynamic titles (Add/Remove Captions) and
         // CommandSpec::enabled disabled flags in sync with the session.
@@ -346,4 +375,117 @@ fn main() {
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn states(lang: Lang, removing_captions: bool) -> CommandStates {
+        CommandStates {
+            lang,
+            items: commands()
+                .iter()
+                .filter(|spec| spec.id.0 != "captions")
+                .map(|spec| MenuCommand {
+                    id: spec.id.0,
+                    enabled: true,
+                    removing_captions: false,
+                })
+                .chain(std::iter::once(MenuCommand {
+                    id: "captions",
+                    enabled: true,
+                    removing_captions,
+                }))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn menus_are_localized_for_every_language() {
+        let expected = [
+            (Lang::En, "File", "Import Media…", "Add Captions"),
+            (Lang::ZhHans, "文件", "导入媒体…", "添加字幕"),
+            (Lang::ZhHant, "檔案", "匯入媒體…", "加入字幕"),
+            (
+                Lang::Ja,
+                "ファイル",
+                "メディアをインポート…",
+                "キャプションを追加",
+            ),
+        ];
+        for (lang, file, import, captions) in expected {
+            let menus = build_menus(&states(lang, false));
+            // App menu, File, Edit, Clip, Marker, View (some locations may
+            // be empty depending on the table).
+            let names: Vec<String> = menus.iter().map(|m| m.name.to_string()).collect();
+            assert!(names.contains(&file.to_string()), "{lang:?}: {names:?}");
+            let file_menu = menus
+                .iter()
+                .find(|m| m.name.as_ref() == file)
+                .expect("file menu");
+            let titles: Vec<String> = file_menu
+                .items
+                .iter()
+                .map(|item| match item {
+                    MenuItem::Action { name, .. } => name.to_string(),
+                    _ => String::new(),
+                })
+                .collect();
+            assert!(titles.contains(&import.to_string()), "{lang:?}: {titles:?}");
+            let all_titles: Vec<String> = menus
+                .iter()
+                .flat_map(|m| m.items.iter())
+                .filter_map(|item| match item {
+                    MenuItem::Action { name, .. } => Some(name.to_string()),
+                    MenuItem::Separator => None,
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                all_titles.contains(&captions.to_string()),
+                "{lang:?}: missing dynamic captions title"
+            );
+            // The Quit item uses the localized title too.
+            let quit = match &menus[0].items[0] {
+                MenuItem::Action { name, .. } => name.to_string(),
+                _ => String::new(),
+            };
+            assert_eq!(quit, i18n::tr(lang, Key::TitleQuit));
+        }
+    }
+
+    #[test]
+    fn captions_menu_uses_the_structured_remove_state() {
+        let menus = build_menus(&states(Lang::En, true));
+        let titles: Vec<String> = menus
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .filter_map(|item| match item {
+                MenuItem::Action { name, .. } => Some(name.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert!(titles.contains(&"Remove Captions".to_string()));
+        assert!(!titles.contains(&"Add Captions".to_string()));
+    }
+
+    #[test]
+    fn command_states_change_when_the_language_changes() {
+        let en = CommandStates {
+            lang: Lang::En,
+            items: vec![MenuCommand {
+                id: "importMedia",
+                enabled: true,
+                removing_captions: false,
+            }],
+        };
+        let ja = CommandStates {
+            lang: Lang::Ja,
+            ..en.clone()
+        };
+        // The poll compares the whole state: a language change (same enabled
+        // flags) must still look different so the menu bar is rebuilt.
+        assert_ne!(en, ja);
+    }
 }

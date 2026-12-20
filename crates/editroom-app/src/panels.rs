@@ -5,6 +5,7 @@
 use gpui::{Context, SharedString, div, prelude::*, px};
 
 use crate::content::{UiAction, Workspace, action_listener};
+use crate::i18n::{self, Key};
 use crate::state::{Panel, TextFocus, UiState};
 use crate::theme;
 use crate::view_model::WorkspaceView;
@@ -15,10 +16,10 @@ fn rgb(hex: u32) -> gpui::Hsla {
 
 pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
     let title = match ui.panel {
-        Panel::Search => "Search & Transcripts",
-        Panel::Magic => "Magic",
-        Panel::Settings => "Settings",
-        Panel::Mcp => "MCP Server",
+        Panel::Search => i18n::t(Key::SearchTitle),
+        Panel::Magic => i18n::t(Key::TitleMagic),
+        Panel::Settings => i18n::t(Key::TitleSettings),
+        Panel::Mcp => i18n::t(Key::TitleMcpServer),
         Panel::None => "",
     };
     let body: gpui::AnyElement = match ui.panel {
@@ -68,7 +69,7 @@ pub fn panel_overlay(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Worksp
                                 .text_color(rgb(theme::p().text))
                                 .flex()
                                 .items_center()
-                                .child("Close")
+                                .child(i18n::t(Key::CommonClose))
                                 .on_click(action_listener(cx, UiAction::TogglePanel(ui.panel))),
                         ),
                 )
@@ -128,7 +129,7 @@ fn search_panel(
         .gap(px(6.0))
         .max_h(px(420.0))
         .overflow_hidden();
-    list = list.child(label("QUERY (type in the Media search box)"));
+    list = list.child(label(i18n::t(Key::SearchQueryLabel)));
     list = list.child(
         div()
             .id("search-panel-query")
@@ -141,7 +142,7 @@ fn search_panel(
             .text_size(px(11.5))
             .text_color(rgb(theme::p().text))
             .child(SharedString::from(if ui.search.is_empty() {
-                "Search media…".to_string()
+                i18n::t(Key::SearchPlaceholder).to_string()
             } else if ui.text_focus == TextFocus::Search {
                 format!("{}|", ui.search)
             } else {
@@ -157,29 +158,38 @@ fn search_panel(
             } else {
                 theme::p().text_dim
             }))
-            .child(SharedString::from(format!(
-                "Search: {} · tags searched: {} · transcript searched: {} · {}",
-                if s.degraded { "degraded" } else { "full" },
+            .child(SharedString::from(crate::tf!(
+                i18n::t(Key::SearchStatus),
+                if s.degraded {
+                    i18n::t(Key::SearchModeDegraded)
+                } else {
+                    i18n::t(Key::SearchModeFull)
+                },
                 s.searched_tags,
                 s.searched_transcript,
                 s.reason.clone().unwrap_or_default()
             ))),
     );
     list = list.child(text_line(
-        &format!("Transcription: {}", s.transcript_status),
+        &crate::tf!(i18n::t(Key::SearchTranscription), s.transcript_status),
         true,
     ));
-    list = list.child(text_line(&format!("Tagging: {}", s.tagger_status), true));
+    list = list.child(text_line(
+        &crate::tf!(i18n::t(Key::SearchTagging), s.tagger_status),
+        true,
+    ));
     if s.total > 0 {
         let progress = if s.analyzing {
-            format!(
-                "Analysis running: {} of {} asset(s) done (transcribe + tag run in the background)",
-                s.analyzed, s.total
+            crate::tf!(
+                i18n::t_plural(Key::SearchRunningOne, Key::SearchRunningOther, s.total),
+                s.analyzed,
+                s.total
             )
         } else {
-            format!(
-                "Analysis complete: {} of {} asset(s) analysed",
-                s.analyzed, s.total
+            crate::tf!(
+                i18n::t_plural(Key::SearchCompleteOne, Key::SearchCompleteOther, s.total),
+                s.analyzed,
+                s.total
             )
         };
         list = list.child(text_line(&progress, true));
@@ -189,16 +199,16 @@ fn search_panel(
             div()
                 .text_size(px(10.0))
                 .text_color(rgb(theme::ALERT))
-                .child(SharedString::from(format!("Analysis note: {note}"))),
+                .child(SharedString::from(crate::tf!(
+                    i18n::t(Key::SearchNote),
+                    note
+                ))),
         );
     }
     if s.query.is_empty() {
-        list = list.child(text_line(
-            "Type in the Media panel's search box: names, metadata, content tags and transcripts are searched. Tags need a local tagger (analysis.taggerCmd or analysis.taggerUrl in the settings file); transcripts need a whisper-compatible CLI (analysis.whisperBin/model). Without them the search degrades and says why above.",
-            true,
-        ));
+        list = list.child(text_line(i18n::t(Key::SearchExplainer), true));
     } else if s.hits.is_empty() {
-        list = list.child(text_line("No matches.", true));
+        list = list.child(text_line(i18n::t(Key::SearchNoMatches), true));
     } else {
         for (hit_index, hit) in s.hits.iter().enumerate() {
             let mut row = div()
@@ -219,8 +229,8 @@ fn search_panel(
                     div()
                         .text_size(px(10.0))
                         .text_color(rgb(theme::p().text_dim))
-                        .child(SharedString::from(format!(
-                            "sources: {} · score {:.2}{}",
+                        .child(SharedString::from(crate::tf!(
+                            i18n::t(Key::SearchSources),
                             hit.sources.join("+"),
                             hit.score,
                             hit.snippet
@@ -238,20 +248,28 @@ fn search_panel(
     list.into_any_element()
 }
 
-fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
+fn magic_panel(
+    view: &WorkspaceView,
+    ui: &UiState,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
     let m = &view.magic;
     let prompt_text = if ui.text_focus == TextFocus::MagicPrompt {
         format!("{}|", ui.magic_prompt)
     } else if ui.magic_prompt.is_empty() {
-        "Describe what to change (e.g. trim to 4 seconds, add a title, tighten)".to_string()
+        i18n::t(Key::MagicPromptPlaceholder).to_string()
     } else {
         ui.magic_prompt.clone()
     };
     let mut panel = div()
+        .id("magic-panel-scroll")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(label("PROMPT"))
+        .child(label(i18n::t(Key::MagicPromptLabel)))
         .child(
             div()
                 .id("magic-prompt")
@@ -276,21 +294,31 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
             div()
                 .flex()
                 .gap(px(8.0))
-                .child(button("Plan", "magic-plan", UiAction::MagicPlan, cx))
+                .child(button(
+                    i18n::t(Key::CommonPlan),
+                    "magic-plan",
+                    UiAction::MagicPlan,
+                    cx,
+                ))
                 .when(m.can_apply, |row| {
                     row.child(button(
-                        "Confirm Apply",
+                        i18n::t(Key::MagicConfirmApply),
                         "magic-apply",
                         UiAction::MagicApply,
                         cx,
                     ))
                 })
-                .child(button("Cancel", "magic-cancel", UiAction::MagicCancel, cx))
+                .child(button(
+                    i18n::t(Key::CommonCancel),
+                    "magic-cancel",
+                    UiAction::MagicCancel,
+                    cx,
+                ))
                 .child(text_line(
-                    &format!(
-                        "Provider: {}",
+                    &crate::tf!(
+                        i18n::t(Key::MagicProvider),
                         if m.provider.is_empty() {
-                            "Local rules (default)"
+                            i18n::t(Key::MagicLocalDefault)
                         } else {
                             &m.provider
                         }
@@ -298,7 +326,7 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
                     true,
                 )),
         )
-        .child(label("PROVIDERS"));
+        .child(label(i18n::t(Key::MagicProvidersLabel)));
     let _ = ui;
     {
         use editroom_settings::{Settings, keys};
@@ -306,23 +334,23 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
         let base = snap.string(keys::magic::BASE_URL);
         let model = snap.string(keys::magic::MODEL);
         panel = panel.child(text_line(
-            &format!(
-                "Settings (hot reload): remoteEnabled={} · allowInsecureHttp={}",
+            &crate::tf!(
+                i18n::t(Key::MagicSettingsLine),
                 snap.bool(keys::magic::REMOTE_ENABLED),
                 snap.bool(keys::magic::ALLOW_INSECURE_HTTP),
             ),
             true,
         ));
         panel = panel.child(text_line(
-            &format!(
-                "baseUrl={} · model={} — edit them in the Settings panel",
+            &crate::tf!(
+                i18n::t(Key::MagicBaseModelLine),
                 if base.is_empty() {
-                    "(official defaults)"
+                    i18n::t(Key::MagicOfficialDefaults)
                 } else {
                     base.as_str()
                 },
                 if model.is_empty() {
-                    "(provider default)"
+                    i18n::t(Key::MagicProviderDefault)
                 } else {
                     model.as_str()
                 },
@@ -331,19 +359,23 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
         ));
     }
     for (index, provider) in m.providers.iter().enumerate() {
-        let mut header = format!(
-            "{} {} [{}] {}",
+        let mut header = crate::tf!(
+            i18n::t(Key::MagicProviderHeader),
             if provider.available { "●" } else { "○" },
             provider.name,
             if provider.remote {
-                "remote"
+                i18n::t(Key::MagicRemote)
             } else {
-                "local rules"
+                i18n::t(Key::MagicLocalRules)
             },
-            if provider.available { "ready" } else { "off" },
+            if provider.available {
+                i18n::t(Key::MagicReady)
+            } else {
+                i18n::t(Key::MagicOff)
+            },
         );
         if provider.requires_key {
-            header.push_str(" · key: env only");
+            header.push_str(i18n::t(Key::MagicKeyEnvOnly));
         }
         let row = div()
             .id(SharedString::from(format!("magic-provider-{index}")))
@@ -388,7 +420,7 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
                         .text_color(rgb(theme::p().text))
                         .flex()
                         .items_center()
-                        .child("Check")
+                        .child(i18n::t(Key::CommonCheck))
                         .on_click(action_listener(
                             cx,
                             UiAction::MagicCheckProvider(provider.name.clone()),
@@ -398,25 +430,31 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
         panel = panel.child(row);
     }
     if let Some(name) = &m.provider_checking {
-        panel = panel.child(text_line(&format!("Checking {name}…"), true));
+        panel = panel.child(text_line(
+            &crate::tf!(i18n::t(Key::MagicChecking), name),
+            true,
+        ));
     }
     if let Some((name, ok, message)) = &m.provider_check {
         panel = panel.child(
             div()
                 .text_size(px(10.5))
                 .text_color(rgb(if *ok { theme::p().text } else { theme::ALERT }))
-                .child(SharedString::from(format!(
-                    "Check {name}: {} — {message}",
-                    if *ok { "ok" } else { "error" }
+                .child(SharedString::from(crate::tf!(
+                    i18n::t(Key::MagicCheckResult),
+                    name,
+                    if *ok {
+                        i18n::t(Key::MagicOk)
+                    } else {
+                        i18n::t(Key::MagicError)
+                    },
+                    message
                 ))),
         );
     }
-    panel = panel.child(text_line(
-        "Privacy: the local rule planner is deterministic and offline; remote OpenAI-compatible / Anthropic providers stay OFF unless magic.remoteEnabled is on in the settings file and a key is set in the environment (OPENAI_API_KEY / ANTHROPIC_API_KEY; never stored here or printed). Check validates configuration and, for a local endpoint only, probes its TCP port — it never calls a paid service.",
-        true,
-    ));
+    panel = panel.child(text_line(i18n::t(Key::MagicPrivacy), true));
     if m.planned && !m.lines.is_empty() {
-        panel = panel.child(label("PREVIEW (CONFIRM TO APPLY)"));
+        panel = panel.child(label(i18n::t(Key::MagicPreviewLabel)));
         for line in &m.lines {
             panel = panel.child(text_line(line, false));
         }
@@ -435,9 +473,12 @@ fn magic_panel(view: &WorkspaceView, ui: &UiState, cx: &mut Context<Workspace>) 
         );
     }
     if !m.history.is_empty() {
-        panel = panel.child(label("RECENT PROMPTS"));
+        panel = panel.child(label(i18n::t(Key::MagicRecentPrompts)));
         for line in &m.history {
-            panel = panel.child(text_line(&format!("· {line}"), true));
+            panel = panel.child(text_line(
+                &crate::tf!(i18n::t(Key::MagicHistoryLine), line),
+                true,
+            ));
         }
     }
     panel
@@ -471,14 +512,22 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
     // space, clamped to the real content height.
     let mut panel = div().flex().flex_col().gap(px(6.0)).flex_1().min_h_0();
     panel = panel
-        .child(label("SETTINGS FILE (hot reload)"))
-        .child(text_line(&format!("File: {}", snapshot.path.display()), true))
+        .child(label(i18n::t(Key::SettingsFileLabel)))
         .child(text_line(
-            &format!(
-                "Status: {} · stamp {} · origin: file = settings.json, default = built-in default · {} key(s)",
+            &crate::tf!(i18n::t(Key::SettingsFileLine), snapshot.path.display()),
+            true,
+        ))
+        .child(text_line(
+            &crate::tf!(
+                i18n::t(Key::SettingsStatusLine),
                 crate::settings_ui::status_label(snapshot.status),
                 snapshot.stamp.value(),
-                keys::all().len()
+                keys::all().len(),
+                i18n::t_plural(
+                    Key::SettingsKeyWordOne,
+                    Key::SettingsKeyWordOther,
+                    keys::all().len()
+                )
             ),
             true,
         ));
@@ -487,7 +536,10 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
             div()
                 .text_size(px(10.5))
                 .text_color(rgb(theme::ALERT))
-                .child(SharedString::from(format!("Settings error: {error}"))),
+                .child(SharedString::from(crate::tf!(
+                    i18n::t(Key::SettingsError),
+                    error
+                ))),
         );
     }
     // Every key of the table, grouped by area: bool keys are switches,
@@ -530,23 +582,41 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                 .text_color(rgb(theme::p().text))
                 .flex()
                 .items_center()
-                .child(SharedString::from(if on { "ON" } else { "OFF" }))
+                .child(SharedString::from(if on {
+                    i18n::t(Key::CommonOn)
+                } else {
+                    i18n::t(Key::CommonOff)
+                }))
                 .on_click(action_listener(cx, UiAction::SettingToggle(key.name)))
                 .into_any_element()
-        } else if key.name == editroom_settings::keys::app::THEME {
-            // The Appearance picker: a `‹ value ›` stepper over the five theme
-            // choices, writing through the same `Settings::set` path. The
-            // resolved look sits next to the value (`system` follows the OS
-            // appearance), so the effect is visible right in the panel.
+        } else if key.name == editroom_settings::keys::app::THEME
+            || key.name == editroom_settings::keys::app::LANGUAGE
+        {
+            // The Appearance / Language pickers: a `‹ value ›` stepper over
+            // the choices, writing through the same `Settings::set` path.
+            // The resolved value sits next to the choice (`app.theme`'s
+            // `system` follows the OS appearance; `app.language`'s `system`
+            // follows the OS language and shows that language's own name).
+            let is_language = key.name == editroom_settings::keys::app::LANGUAGE;
             let value_text = crate::settings_ui::value_text(&value);
-            let resolved = crate::theme::resolved().as_str();
+            let resolved: String = if is_language {
+                let lang = i18n::Lang::resolve(&value_text, &i18n::system_locales());
+                lang.native_name().to_string()
+            } else {
+                crate::theme::resolved().as_str().to_string()
+            };
+            let (prev_id, next_id) = if is_language {
+                ("setting-language-prev", "setting-language-next")
+            } else {
+                ("setting-theme-prev", "setting-theme-next")
+            };
             div()
                 .flex()
                 .items_center()
                 .gap(px(4.0))
                 .child(
                     div()
-                        .id("setting-theme-prev")
+                        .id(prev_id)
                         .h(px(22.0))
                         .px(px(8.0))
                         .rounded(px(6.0))
@@ -577,7 +647,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                 )
                 .child(
                     div()
-                        .id("setting-theme-next")
+                        .id(next_id)
                         .h(px(22.0))
                         .px(px(8.0))
                         .rounded(px(6.0))
@@ -596,7 +666,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                 None => {
                     let text = crate::settings_ui::value_text(&value);
                     if text.is_empty() {
-                        "(empty — click to edit)".to_string()
+                        i18n::t(Key::SettingsEmptyField).to_string()
                     } else {
                         text
                     }
@@ -640,7 +710,7 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                             .text_color(rgb(theme::p().text))
                             .flex()
                             .items_center()
-                            .child("Save")
+                            .child(i18n::t(Key::CommonSave))
                             .on_click(action_listener(cx, UiAction::SettingCommit)),
                     )
                 })
@@ -683,41 +753,43 @@ fn settings_panel(ui: &UiState, cx: &mut Context<Workspace>) -> gpui::Div {
                                 .text_color(rgb(theme::p().text_dim))
                                 .flex()
                                 .items_center()
-                                .child("Reset")
+                                .child(i18n::t(Key::CommonReset))
                                 .on_click(action_listener(cx, UiAction::SettingReset(key.name))),
                         ),
                 )
                 .child(
+                    // The localized key description wraps instead of a
+                    // single-line truncate: Chinese/Japanese sentences would
+                    // otherwise be cut off at the card width.
                     div()
                         .text_size(px(9.0))
                         .text_color(rgb(theme::p().text_faint))
-                        .truncate()
-                        .child(SharedString::from(key.doc)),
+                        .child(SharedString::from(
+                            crate::i18n::settings_doc_key(key.name)
+                                .map(i18n::t)
+                                .unwrap_or(key.doc)
+                                .to_string(),
+                        )),
                 ),
         );
     }
-    list = list.child(label(
-        "CREDENTIALS (environment variables — only checked for presence; never shown or stored)",
-    ));
+    list = list.child(label(i18n::t(Key::SettingsCredentialsLabel)));
     for (name, set) in crate::settings_ui::credential_status() {
         list = list.child(text_line(
             &format!(
                 "{name}: {}",
                 if set {
-                    "provided via environment variable (value hidden)"
+                    i18n::t(Key::SettingsCredProvided)
                 } else {
-                    "not set in the environment"
+                    i18n::t(Key::SettingsCredNotSet)
                 }
             ),
             true,
         ));
     }
     list = list
-        .child(label("PRIVACY"))
-        .child(text_line(
-            "Every switch above is read from the settings file on each use (hot reload): editing the file outside the app takes effect without a restart. Credentials (API keys) stay in environment variables and are never written here or printed. No telemetry.",
-            true,
-        ))
+        .child(label(i18n::t(Key::SettingsPrivacyLabel)))
+        .child(text_line(i18n::t(Key::SettingsPrivacyText), true))
         .child(settings_metric_canvas(ui.settings_metrics.clone(), 1));
     let scroller = div()
         .id("settings-scroll")
@@ -738,22 +810,21 @@ fn mcp_panel(cx: &mut Context<Workspace>) -> gpui::Div {
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(label("START THE LOCAL MCP SERVER"))
+        .child(label(i18n::t(Key::McpStartLabel)))
         .child(text_line(
             "editroom-mcp --http new          # HTTP Streamable MCP on 127.0.0.1:47920 (POST /mcp)",
             false,
         ))
-        .child(text_line(
-            "editroom-mcp --http <project.room>",
-            false,
-        ))
+        .child(text_line("editroom-mcp --http <project.room>", false))
         .child(text_line(
             "editroom-mcp --stdio             # newline-delimited JSON-RPC 2.0 on stdin/stdout",
             false,
         ))
-        .child(text_line(
-            "Endpoint: http://127.0.0.1:47920/mcp · Host/Origin validated (loopback only) · 56 tools (read/edit/trim/grade/transition/export/undo/save). The app itself does not open a socket; start the server from a terminal and point your MCP client at it.",
-            true,
+        .child(text_line(i18n::t(Key::McpEndpoint), true))
+        .child(button(
+            i18n::t(Key::CommonClose),
+            "mcp-close",
+            UiAction::TogglePanel(Panel::Mcp),
+            cx,
         ))
-        .child(button("Close", "mcp-close", UiAction::TogglePanel(Panel::Mcp), cx))
 }
