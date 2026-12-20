@@ -119,3 +119,11 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P2-1（已修）**：日文未保存对话框语法错（`ja.rs` `{}の前に` → `{}前に`），截图重拍。
 - **P3（已修）**：转录术语统一（转录/轉錄/トランスクリプト，含 4 处 settings doc 残留）；日文 Magic 统一「マジック」；`Untitled` 显示标题本地化（数据值/默认文件名保持英文并写明）；Search 状态布尔本地化（是/否/はい/いいえ）；`status_hold` 收进 helper 统一清零；措辞打磨（色温度/やわらかさ/終点/由来/ファイルなし/淡入淡出/剪辑工具/去空格）；`docs/I18N.md` 28pt 与 `LANGUAGE`；`docs/SETTINGS.md` 去掉「文本可编辑」；证据在干净提交上重跑（`uncommitted files: 0`、`lock state: unlocked`）；`onscreen-capture.sh` 加 `ONSCREEN_LANG`（默认 en，非法值 rc 2）。
 - **未验证/限制（记 issue 28/29）**：译文为模型产出未经母语者校对；后端 crate 文本与 Magic 计划行等首批英文；Linux/Windows 字体 fallback 与 `system` 运行中跟随未真机验证；四语真窗口只 core 6 镜头、抽样目检。
+
+## 追加：issue 27 真窗口复验（`test/verify-win27` → `c4a0672`，单提交 `ef9957b`）
+
+评审结论：**ACCEPT WITH CHANGES → 修复后……** 合并前发现并处理：初版证据 `00-environment.txt` 含 ToDesk 设备 ID、远控对端 IP、用户名与另一会话命令行（P1）；脱敏后复核又指出未脱敏的旧 blob 仍在分支祖先——分支未推送，作者把分支压成单个干净提交（`ef9957b`，可达历史 grep 0 命中）后再合并。`docs/issues/README.md` issue 27 由 Leader 回填。
+
+- 真窗口 PASS（AX + `postToPid` 键盘，解锁会话）：最小化→⌘Q（干净退 / 脏保持+面板）、全屏遮挡且非活跃时 Quit 菜单/⌘Q（同上）、未保存面板 Save 用 Enter（已保存 `.room`：1→2 media refs、sha 变、退出 rc=0；未命名：Save As 写出后退出）、Escape 取消、原生三按钮枚举/最小化/缩放/红关/红拒脏。
+- **未做到（环境阻塞）**：Discard 与 Save 的鼠标点击、标题栏拖动/双击缩放/pills 点击——ToDesk 远控会话在 session 级 tap 装了带鼠标 mask 的 defaultTap，合成鼠标事件到不了窗口（推断，未做停 tap 对照；键盘 postToPid 可绕过）。记 issue 32；两条既有观察记 issue 30（Save As 相对路径按 cwd）/31（Discard 无键盘路径）。
+- 证据：`docs/evidence/p2/wave4-wincontrols/unlock-verify/`；未改产品代码。
