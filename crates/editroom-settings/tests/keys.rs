@@ -82,6 +82,7 @@ fn the_initial_key_table_is_the_documented_one() {
                 Kind::String,
                 Value::String("system".to_string())
             ),
+            ("export.fcpxmlEnabled", Kind::Bool, Value::Bool(false)),
         ]
     );
 }
@@ -115,6 +116,7 @@ fn every_constant_is_in_the_table_and_names_its_key() {
         keys::app::SNAPPING,
         keys::app::SKIMMING,
         keys::app::LANGUAGE,
+        keys::export::FCPXML_ENABLED,
     ]
     .to_vec();
     for name in &names {

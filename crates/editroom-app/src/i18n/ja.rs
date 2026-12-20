@@ -173,6 +173,26 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ExportFailed => "失敗：{}",
         Key::ExportEnterPath => "出力パスを入力（既定：プロジェクトと同じ場所、または ~/Movies）",
         Key::ExportNoFrame => "この再生位置にフレームがありません",
+        Key::ExportFormatWav => "WAV オーディオ",
+        Key::ExportFormatFcpxml => "FCPXML タイムライン",
+        Key::ExportWavSummary => "48 kHz · 24-bit",
+        Key::ExportXmlNote => {
+            "Final Cut Pro と DaVinci Resolve 用。ディスク上の元のメディアファイルをレンダリングせずに参照します。"
+        }
+        Key::ExportXmlSummaryTitle => "FCPXML 1.10 タイムライン",
+        Key::ExportXmlSummaryVideo => "ビデオトラック {} · クリップ {}",
+        Key::ExportXmlSummaryAudio => "オーディオトラック {} · クリップ {}",
+        Key::ExportXmlSummaryEdits => "カット、変形、速度、ディゾルブ、音声レベル",
+        Key::ExportXmlSummaryEditsMarkers => {
+            "カット、変形、速度、ディゾルブ、音声レベル、マーカー {} 個"
+        }
+        Key::ExportXmlSummaryNote => {
+            "Editroom 固有のエフェクト（カラーグレーディング、ボイス分離、イコライザー、スピードランプ）は XML では引き継がれません。"
+        }
+        Key::ExportXmlVersion => "FCPXML 1.10",
+        Key::ExportXmlClips => "クリップ {}",
+        Key::ExportNoAudio => "タイムラインにオーディオがありません。",
+        Key::ExportNothingOnTimeline => "タイムラインに何もありません。",
         Key::DialogOpenTitle => "プロジェクトを開く",
         Key::DialogOpenHint => {
             ".room または .cutplay ファイルのパス（Enter で開く、Esc でキャンセル）"
@@ -281,6 +301,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsAreaAnalysis => "分析",
         Key::SettingsAreaApp => "アプリ",
         Key::SettingsAreaOther => "その他",
+        Key::SettingsAreaExport => "書き出し",
         Key::SettingsCredentialsLabel => {
             "認証情報（環境変数 — 存在のみ確認、表示・保存はしません）"
         }
@@ -359,6 +380,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         }
         Key::SettingsDocAppLanguage => {
             "インターフェース言語：system（OS に追従）、en、zh-Hans、zh-Hant、ja。"
+        }
+        Key::SettingsDocExportFcpxmlEnabled => {
+            "書き出しパネルのフォーマットメニューに FCPXML タイムラインを表示します。"
         }
         Key::McpStartLabel => "ローカル MCP サーバーを起動",
         Key::McpEndpoint => {

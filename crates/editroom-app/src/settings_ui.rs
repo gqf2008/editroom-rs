@@ -205,6 +205,7 @@ pub fn area_label(key: &str) -> &'static str {
         "mcp" => i18n::t(Key::SettingsAreaMcp),
         "analysis" => i18n::t(Key::SettingsAreaAnalysis),
         "app" => i18n::t(Key::SettingsAreaApp),
+        "export" => i18n::t(Key::SettingsAreaExport),
         _ => i18n::t(Key::SettingsAreaOther),
     }
 }

@@ -139,6 +139,13 @@ pub mod app {
     pub const LANGUAGE: &str = "app.language";
 }
 
+/// The export sheet: `export.*`.
+pub mod export {
+    /// Offer FCPXML Timeline in the export sheet's Format menu. Off by
+    /// default (the original's `fcpxmlExportEnabled`, Settings › General).
+    pub const FCPXML_ENABLED: &str = "export.fcpxmlEnabled";
+}
+
 /// One key of the table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Key {
@@ -152,7 +159,7 @@ pub struct Key {
     pub doc: &'static str,
 }
 
-/// Every key of this version, grouped by area (Magic, MCP, analysis, app).
+/// Every key of this version, grouped by area (Magic, MCP, analysis, app, export).
 pub fn all() -> &'static [Key] {
     static TABLE: LazyLock<Vec<Key>> = LazyLock::new(|| {
         vec![
@@ -311,6 +318,12 @@ pub fn all() -> &'static [Key] {
                 kind: Kind::String,
                 default: Value::String("system".to_string()),
                 doc: "The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja.",
+            },
+            Key {
+                name: export::FCPXML_ENABLED,
+                kind: Kind::Bool,
+                default: Value::Bool(false),
+                doc: "Offer FCPXML Timeline in the export sheet's Format menu.",
             },
         ]
     });
