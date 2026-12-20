@@ -27,3 +27,23 @@
   关窗/退出走未保存面板。
 - `docs/api/PUBLIC-API.md`：重生成（新增 `plan_exit`、`ExitStep`、`Workspace::request_quit`、`quit_app`）。
 - 未改 `docs/REVIEW-P4.md`、`docs/FULL-PARITY.md`、`docs/issues/`（留给 Leader）。
+
+## 建议另立的 issue（既有问题，非本次改动引入）
+### e2e-p2 第 86 步「导出 → open → 再导出」超时（基线同样复现）
+- **背景**：`scripts/e2e-p2.sh` 在完整 89 步脚本里第二次 composed 导出（`open final.room` 之后的
+  in/out range 导出）超过 `--script` 的 180s 等待上限（`script [86] FAIL: timed out after 180s waiting
+  for background work`）。最小复现：同一后端先 `export` 一次（vertical, loudness -14），再 `open`
+  已保存工程，再 `export`（range inout）→ 改动前 main 基线二进制（`b42520d`）与本分支二进制都以
+  3:27（user ≈205.6/205.8s）在同一 export 步超时；单独 `--open` 后 range 导出 87-92s 正常，
+  两标签/隔离 settings 也正常。证据：`docs/evidence/p2/wave4-wincontrols/e2e-p2-fail-run{1,2}.log`、
+  `two-export-*.log`、`two-export-baseline-main.provenance.txt`。本会话屏幕 15:18:20 起锁定，
+  未在解锁会话复测，不能排除与锁屏/负载相关。
+- **期望**：定位第二次 composed 导出变慢的原因（或让 `--script` 的等待/导出进度合理超时并给出诊断），
+  使 `scripts/e2e-p2.sh` 在干净树稳定通过。
+- **验收**：解锁会话里 `scripts/e2e-p2.sh` 退出码 0；若为性能问题，记录两次导出的帧数/耗时对比。
+- **负责人**：媒体/导出（TBD）；**优先级**：P2（回归门禁）。
+
+### 已知限制：外部 `NSApp terminate:` 路径绕过未保存面板
+- GPUI 0.3.0 macOS 平台未实现 `applicationShouldTerminate:`，Dock 菜单 Quit、注销/关机等外部终止路径
+  不经过 `windowShouldClose:` 也不经过 `Quit` action，会绕过 Save / Discard / Cancel 面板（本次改动前
+  也如此）。已写进 `docs/E2E.md` 的已知限制；若需覆盖需上游 GPUI 支持或在平台层拦截。

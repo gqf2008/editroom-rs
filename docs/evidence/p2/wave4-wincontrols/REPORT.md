@@ -61,6 +61,32 @@ Owner 报：窗口左上角三个控制按钮是摆设——点关闭关不掉�
   `shutdown_backend`、`cx.quit()`（`on_app_quit` 观察者仍会再 shutdown 一次，幂等）。
 - `confirm_overlay` 文案补 `closing the window` / `quitting editroom-rs`。
 
+### 2.3 评审修复（ACCEPT WITH CHANGES → P1-1 及 P2）
+独立评审 `/Volumes/DataExt/tmp/review-fix-window-controls.md` 指出 P1-1：退出原先只在下一帧 `render`
+里执行 `pending_exit`，且 `Quit` 只挂在 Workspace 根视图上；窗口最小化/隐藏/被完全遮挡时显示链路暂停、
+`active_window()` 为 nil，⌘Q / Quit 菜单无响应（改动前全局 `cx.on_action(Quit)` 能退）。修复：
+- `content.rs`：退出不再等 render——`Quit` action listener 调 `quit_from_menu(window, cx)`，干净时立即
+  `perform_exit(Quit) → crate::quit_app(cx)`；`ConfirmDiscard` 在 `handle_action` 里立即
+  `window.remove_window()` / `quit_app(cx)`（`discard_pending()` 纯决策可单测）；异步 `Saved` 延续
+  （`drain_backend_events → resume_exit_after_save`）首帧记住 `window.window_handle()`，用
+  `handle.update(...)` 立即 `remove_window()` / `quit_app`；`pending_exit` 仅作无 handle 时的兜底
+  （无窗口 update 期间也可以）。决策拆成不依赖 GPUI 的 `request_exit_core` /
+  `on_window_should_close_core` / `discard_pending`，`focus_handle` 改为 `Option`（仅测试为 None）。
+- `main.rs`：补全局 `cx.on_action(Quit)` 回退（GPUI `App::on_action` 是 bubble 阶段全局监听者，只在没有
+  窗口处理器消费时运行）：`active_window()` 不是 Workspace（含 None，即最小化/隐藏）时，从
+  `cx.windows()` 找 Workspace 窗口 `handle.update(...)` 调 `quit_from_menu`（干净立即退，脏弹面板）。
+- P2-1：最后窗口关闭走 `quit_app`（`--stats` 与 ⌘Q 一致打印）；`on_app_quit`/`on_window_closed` 统一调
+  `shutdown_backend`。
+- P2-2：`ShellGlobal.all_backends` 每次 render 刷新为全部标签的 backend，`shutdown_backend` 逐个
+  `shutdown()`（不再只关启动时的 handle）。
+- P2-7：`request_exit_core` 的 Confirm 分支与 `request_action_core` 的 Confirm 分支替换对话框时一并
+  `save_as_after.cancel()`。
+- P2-4：`content.rs` 新增 6 个不依赖 render 的 Workspace 级测试（`exit_workspace` 用探针 backend）：
+  干净立即决策、脏拒绝+Discard 立即退出、已有面板不被关窗替换、跨标签切换与 Save 后继续问下一个脏标签、
+  `dirty_tabs` 读非活跃 backend 与槽位标志兜底、弹面板/换对话框时取消 armed Save As 续作。
+- P2-6：`docs/E2E.md` 写明 Dock Quit / 注销 / 关机等外部 `NSApp terminate:` 绕过未保存面板的已知限制
+  （GPUI 未实现 `applicationShouldTerminate:`，改动前亦然）。
+
 ## 3. 写前检索（候选既有实现与复用结论）
 
 | 能力 | 既有实现 | 复用结论 |
@@ -78,9 +104,8 @@ Owner 报：窗口左上角三个控制按钮是摆设——点关闭关不掉�
 
 ### 4.1 静态 / 单元 / 脚本
 见 `GATES.md`（本目录）与提交记录；关键项：
-- `cargo test -p editroom-app -j 2`：103 passed（其中 `confirm::tests` 9 个；新增 4 个：
-  clean 直接关/退、dirty 关窗拒绝+弹面板+Save/Discard/Cancel、dirty 退出同流程与保存中再改重问、
-  多标签按脏标签逐个提问顺序）。
+- `cargo test -p editroom-app -j 2`：109 passed（`confirm::tests` 9 个 + `content::tests` 新增 6 个
+  Workspace 级退出测试；评审修复前为 103）。
 - `cargo clippy -p editroom-app --all-targets -j 2 -- -D warnings` 与 `--features evidence`：exit 0。
 - `cargo fmt --all -- --check`：exit 0。
 - `scripts/api-snapshot.sh --check`：exit 0（`docs/api/PUBLIC-API.md` 已重生成并提交，新增
@@ -125,9 +150,13 @@ Owner 报：窗口左上角三个控制按钮是摆设——点关闭关不掉�
   （main target 的改动前二进制）92s，均通过；加两标签、loudness -14、隔离 settings 仍 86-94s 通过。
 - 最小复现“先导出一次 → `open final.room` → 再导出”：本分支 3:27（user 205.8s）超时失败；
   **改动前基线二进制同样 3:27（user 205.6s）在同一 `export` 步超时失败**（`two-export` / `two-export-main` 日志）。
+- 基线二进制 provenance：`two-export-baseline-main.provenance.txt`（main HEAD `b42520d`，二进制
+  `/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app`，sha256
+  `84e6c554…54ca1c`，mtime `Dec 20 01:03:54 2026`）与脚本 `two-export-baseline-main.script.txt` /
+  `two-export-branch.script.txt`。
 - 结论：失败是既有问题（同一后端先完成一次 composed 导出、`open` 工程后再导出时软件合成慢到超过
   180s 等待），与本次窗口控制/退出改动无关。按纪律未修（超出任务边界）；建议 Leader 立 issue
-  跟踪，并在解锁会话里复跑确认是否与锁屏/机器负载有关。相关日志：
+  跟踪（建议行见 `FULL-PARITY-NOTES.md`），并在解锁会话里复跑确认是否与锁屏/机器负载有关。相关日志：
   `e2e-p2-fail-run1.log`、`e2e-p2-fail-run2.log`（本目录）。
 
 ## 5. 复现命令

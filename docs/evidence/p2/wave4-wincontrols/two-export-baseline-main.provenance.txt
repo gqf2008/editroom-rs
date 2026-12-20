@@ -1,0 +1,23 @@
+Baseline (pre-change) two-export repro - provenance
+===================================================
+date:                2026-12-20 15:46:39-15:50:0x +0800 (screen locked since 15:18:20, see lock-state.txt)
+baseline repo:        /Volumes/DataExt/GitHub/editroom-rs (main checkout)
+main HEAD commit:     b42520d0c084435a995ec9c91de1dbbf67d345c9 (b42520d)
+baseline binary:      /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app
+binary sha256:        84e6c554b977d12d24b4200a43d2891324d3d104f431388d3c75f0588054ca1c
+binary mtime:         Dec 20 01:03:54 2026 (built before this branch's commits; main target dir)
+fixtures:             /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/e2e-p2/{clip1.mp4,clip2.mp4,tone.wav,final.room,settings.json}
+script:               two-export-baseline-main.script.txt (same steps as two-export-branch.script.txt; output names mexp1/mexp2)
+command (as run, variables expanded):
+  EDITROOM_SETTINGS_PATH=/Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/e2e-p2/settings.json \
+  timeout 600 /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app \
+    --size 1480x940 \
+    --import /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/e2e-p2/clip1.mp4 \
+    --import /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/e2e-p2/clip2.mp4 \
+    --import /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/e2e-p2/tone.wav --append \
+    --script <two-export-baseline-main.script.txt> \
+    --capture-dir /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/wincontrols-work/mini-shots
+result: two-export-baseline-main.log tail -> "script [12] FAIL: timed out after 180s waiting for background work", rc=1
+timing: two-export-baseline-main.time -> 205.62s user 3.09s system 100% cpu 3:26.99 total
+branch result (same steps, branch binary /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/debug/editroom-app):
+  two-export-branch.log -> same FAIL at script [12]; two-export-branch.time -> 205.79s user, 3:27.45 total
