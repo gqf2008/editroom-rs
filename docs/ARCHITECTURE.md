@@ -438,7 +438,7 @@ P1 的数字验收之前先做四项前置，顺序见表后。
 | # | 事项 | 影响 | 计划 |
 | --- | --- | --- | --- |
 | U1 | ~~真实上屏的同步与帧率没测到~~ **已补测（2026-12-19 解锁会话）**：Spike A `realtime` 四档 30.0 fps、`max` 1080p 60.0 / 4K 58.4–58.5 fps、`upload` 60.0 fps；Spike B `live` 60 Hz 逐拍 3600 帧，mean +4.02 ms（含 4.17 ms 设计 lead）、p95 4.14 ms、drift −0.12 ms。见 §5「上屏（2026-12-19 解锁会话补测）」与 `docs/evidence/p2/wave3-onscreen/REPORT.md`。**仍未验证**：每个运行只有 1 次、机器非空载；显示管线固有延迟（`nextDrawable`/present + 一帧在屏停留）没有测；ProMotion 帧节奏没有测；锁屏轮次的离屏数字仍不能外推成上屏结论 | P1 的「丢帧率 / 同步误差 p95 ≤ 1 帧」已有上屏基线可用 | 剩余项随 P1 的重复测量补齐（多轮出入、显示延迟）；解锁状态下直接跑两个 spike 的 `run_all.sh` 复现 |
-| U2 | **音频输出延迟的绝对值没有物理验证**：7.58 ms 来自 CoreAudio 属性，换设备（蓝牙 150–300 ms）要重新读；Windows / Linux 上设备延迟和安全偏移目前按 0 计（§4.4）。Spike B 的同步误差对时钟模型的常量偏差不敏感，所以「p95 2 ms」说的是抖动，不是绝对对齐 | 音画常量偏移可能差一个缓冲（±5 ms） | P1：用虚拟音频设备或手机录像做一次端到端校准；补 WASAPI / ALSA 的延迟查询 |
+| U2 | **音频输出延迟的绝对值没有物理验证**：7.58 ms 来自 CoreAudio 属性（2026-12-20 已在内置扬声器上用设备时钟 `live` 实测 mean +3.88 ms、drift +0.02 ms，latency 7.58 ms 取自 CoreAudio 属性，`docs/evidence/p2/wave4-avsync-builtin/`；仍未做物理校准、无耳听验证，且该轮刷新回调为 30 Hz、lead 固定 4.17 ms），换设备（蓝牙 150–300 ms）要重新读；Windows / Linux 上设备延迟和安全偏移目前按 0 计（§4.4）。Spike B 的同步误差对时钟模型的常量偏差不敏感，所以「p95 2 ms」说的是抖动，不是绝对对齐 | 音画常量偏移可能差一个缓冲（±5 ms） | P1：用虚拟音频设备或手机录像做一次端到端校准；补 WASAPI / ALSA 的延迟查询 |
 | U3 | Windows / Linux 全部未验证（没有机器） | 硬解、字体、窗口行为都可能不同；Linux 需要的 `x11` / `wayland` 特性（`AGENTS.md` §11 第 7 条）只按 GPUI 源码核对过 | P1 结束前在两台机器上各跑一遍门禁与 Spike A |
 | R1 | GPU 合成器（P2）是最大的移植风险：原版 478 行的 `AVVideoCompositing` + CoreImage 要换成自研管线 | P2 排期 | P1 期间先做 wgpu / Metal 的 LUT + 混合模式原型 spike |
 | R2 | GPUI 0.3.0 仍是 pre-1.0，每个版本都可能破坏 API | 升级成本 | 版本钉死；升级当作独立任务，先跑 spike 与门禁 |

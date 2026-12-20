@@ -90,3 +90,13 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P2（已修复）**：speed>10 跨窗填满 + `pcm_scratch` 有界（speed 16 逐位）；`SpillFile` 先关后删；HEVC+WebM 与 encoder/codec 不一致拒绝；编码参数集中到 `editroom-export/src/options.rs`（planner 与 render 共用）；REPORT 数字与日志对齐（负载、删无日志数字、补 fmt/clippy 日志、冒烟 345）；小项（临时名计数器、`Strategy` 注释、`render_audio_wav` 契约等）；复核补充：`decode_window` 在 `0 < w_from ≤ 2400` 的 usize 下溢一行修复 + 单测。
 - **残留（记 issue 21）**：压缩源/voice-isolation 整段解码；app 导出面板路径仍用 `render_audio`（Vec 收集 + 系统 temp 溢出）；SIGKILL 溢出文件残留；HDR 未实现；1 h 实测用 8 kHz 源（44.1k 由单测覆盖）。
 - **接口变更**：`editroom-render` 不再公开 `select_encoder`（工作区内无调用方，快照已更新）；新增 `RateControl`/`export_composed_with`。
+
+## 追加：内置扬声器音画同步补测（2026-12-20）
+
+评审结论：**ACCEPT WITH CHANGES → 修复后**（无 P0；1 条 P1 + 7 条 P2，均只涉文档/复现脚本）。
+
+- 测量：Owner 批准临时把默认输出切到内置「MacBook Air扬声器」，Spike B `live` 60 s：device 60 + safety 48 帧 + 256 缓冲 = 7.583 ms；
+  1800 帧（该轮刷新回调 30 Hz、interval 33.32 ms）、11847 次回调、mean +3.88 ms、|e| p95 4.06 / max 4.11 ms、drift +0.016 ms；测后全部还原并与测前状态逐项一致。
+- **P1-1（已修）**：初稿把延迟分解写成 buffer 256 + device 108 + safety 0，与原始日志「device 60 + safety 48」不符（总和 364 帧不变）；已按日志更正三处文档。
+- **P2（已修）**：补 `power-state-after.txt` 并标注 AC/`lowpowermode` 是测后查看而非 `session.log` 记录；复现脚本用 `PRE_MUTED` 还原静音、`trap -` 移到 `restore()` 末尾；注明 caffeinate kill 由评审 `pgrep` 确认无残留；ARCHITECTURE U2/FULL-PARITY §9 措辞对齐。**P2-5**（新表纳入 `check-spike-tables.py`）记 issue 23，未做。
+- 证据：`docs/evidence/p2/wave4-avsync-builtin/`；未验证：耳听、绝对物理校准（issue 3）、显示管线固有延迟、30 Hz 刷新原因（issue 22）。

@@ -1,0 +1,41 @@
+11:34:37 == pre-state 2026-12-20 11:34:37
+11:34:37 volume(default): output volume:81, input volume:73, alert volume:100, output muted:true
+11:34:38 lock: CGSSessionScreenIsLocked= None
+11:34:38 load: load averages: 2.04 1.65 1.50
+defaultOutput=105 ToDesk Virtual Audio
+systemOutput=113 MacBook Air扬声器
+id=120 outCh=0 MacBook Air麦克风
+id=113 outCh=2 MacBook Air扬声器 [system-output]
+id=105 outCh=2 ToDesk Virtual Audio [default-output]
+id=125 outCh=8 vdev-audio A
+id=131 outCh=8 vdev-audio B
+11:34:38 binary: /Volumes/DataExt/tmp/cargo-targets/onscreen4-6f2376fc/release/spike-b-audio sha256=b39a3537da275639fc83b33db02701a549381a79d4ed0e78ecfd6eaf34c79cf8
+11:34:39 == switch default output -> built-in speaker 2026-12-20 11:34:39
+set default output -> MacBook Air扬声器 id=113 status=0/0
+11:34:40 builtin settings before tweak: output volume:81, input volume:73, alert volume:100, output muted:true
+11:34:40 builtin settings after tweak: output volume:30, input volume:73, alert volume:100, output muted:false
+defaultOutput=113 MacBook Air扬声器
+systemOutput=113 MacBook Air扬声器
+id=120 outCh=0 MacBook Air麦克风
+id=113 outCh=2 MacBook Air扬声器 [default-output]
+id=105 outCh=2 ToDesk Virtual Audio
+id=125 outCh=8 vdev-audio A
+id=131 outCh=8 vdev-audio B
+11:34:40 lock before run: CGSSessionScreenIsLocked= None
+11:34:40 == spike-b live on built-in speaker, 60 s 2026-12-20 11:34:40
+11:35:44 spike-b exit=0
+RESULT_ROW beeps-wav-builtin-live|live|1800|+3.88|3.91|4.06|4.09|4.11|0.02|7.58|256|-|-|33.32|-
+RESULT_JSON {"label":"beeps-wav-builtin-live","mode":"live","measured_s":60.000,"frames":1800,"callbacks":11847,"device":"MacBook Air扬声器","sample_rate":48000,"buffer_frames":256,"latency_frames":364,"latency_ms":7.583,"decode_offset_ms":null,"sync_error_ms":{"mean":3.880,"abs_p50":3.911,"abs_p95":4.062,"abs_p99":4.092,"abs_max":4.108},"drift_ms":0.0160,"draw_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":1972,"mean":31.944,"p50":33.321,"p95":33.699,"p99":33.899,"max":44.595},"callback_jitter_ms":{"n":11846,"mean":0.000,"p50":-0.000,"p95":0.020,"p99":0.028,"max":0.119},"live_lead_ms":4.167,"timed_out":false,"never_painted":false}
+11:35:44 lock after run: CGSSessionScreenIsLocked= None
+11:35:44 load after run: load averages: 1.48 1.59 1.48
+11:35:44 == restore 2026-12-20 11:35:44
+11:35:44 builtin volume restored to 81 muted=true
+set default output -> ToDesk Virtual Audio id=105 status=0/0
+11:35:45 volume after restore: output volume:81, input volume:73, alert volume:100, output muted:true (pre: output volume:81, input volume:73, alert volume:100, output muted:true)
+defaultOutput=105 ToDesk Virtual Audio
+systemOutput=113 MacBook Air扬声器
+id=120 outCh=0 MacBook Air麦克风
+id=113 outCh=2 MacBook Air扬声器 [system-output]
+id=105 outCh=2 ToDesk Virtual Audio [default-output]
+id=125 outCh=8 vdev-audio A
+id=131 outCh=8 vdev-audio B

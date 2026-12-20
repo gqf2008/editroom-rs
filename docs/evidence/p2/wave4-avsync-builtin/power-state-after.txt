@@ -1,0 +1,10 @@
+# Captured right after the measurement (around 2026-12-20 11:36-11:38 CST), not inside session.log:
+#   pmset -g | grep -E "^Currently drawing|lowpowermode|displaysleep|sleep "
+#   pmset -g batt | head -2
+ networkoversleep     0
+ disksleep            10
+ sleep                0 (sleep prevented by coreaudiod, coreaudiod, coreaudiod, powerd, caffeinate)
+ displaysleep         120 (display sleep prevented by ToDesk_Service)
+ lowpowermode         0
+Now drawing from 'AC Power'
+ -InternalBattery-0 (id=35717219)	80%; AC attached; not charging present: true

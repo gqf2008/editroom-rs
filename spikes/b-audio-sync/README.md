@@ -147,6 +147,23 @@ beeps-wav    live     3600    +4.02    4.02    4.14    4.14    9.39    -0.12    
   且是解锁会话，**与上面锁屏表不混比**；这里只把 `live` 行当作上屏结论。
 - 数字由 `docs/evidence/p2/wave4-tools/check-spike-tables.py` 从日志逐项核对（每一格都对 `RESULT_ROW` / `RESULT_JSON`）。
 
+## 内置扬声器补测（2026-12-20，Owner 批准临时切换默认输出）
+
+同一台机器，会话未锁屏，load 2.04 → 1.48；测量后随即查看电源为 AC、`lowpowermode 0`（`docs/evidence/p2/wave4-avsync-builtin/power-state-after.txt`）。按 Owner「要」的授权，临时把
+`kAudioHardwarePropertyDefaultOutputDevice` 从 ToDesk Virtual Audio 切到内置「MacBook Air扬声器」（设备 113，48000 Hz 2 ch），
+beep 音量临时设 30%，跑一次 `--mode live --seconds 60`，随后把所有设置还原（复读与测量前一致）。
+原始记录：`docs/evidence/p2/wave4-avsync-builtin/`（`session.log`、`spike-b-live-builtin.log`、`REPORT.md`）。
+
+```text
+input        mode   frames     mean     p50     p95     p99     max    drift  latency    cb    draw  render interval   offset
+beeps-wav    live     1800    +3.88    3.91    4.06    4.09    4.11    +0.02     7.58   256       -       -    33.32        -
+```
+
+- 设备延迟 364 帧 = 7.583 ms（buffer 256 + device 60 + safety 48；CoreAudio 属性读数），11847 次回调、jitter p95 0.02 ms、max 0.119 ms，drift +0.016 ms。
+- **刷新率本轮是 30 Hz**（1800 帧/60 s，`interval` p50 33.32 ms），不是 12-19 的 60 Hz；`--lead-ms` 缺省仍是写死的 4.167 ms
+  （按 120 Hz 中点），所以 mean +3.88 ms ≈ lead − 0.29；30 Hz 的中点应是 16.7 ms，本轮不是帧中点对齐。原因未查，见 issue 22。
+- 没有耳听验证；绝对物理校准（issue 3 / §9 U2）仍未做。新表已由独立评审人工逐格核对；`check-spike-tables.py` 尚未纳入本节（issue 23）。
+
 ## 读数
 
 - **误差的形状**：定时器每 16.67 ms 敲一次，播放头按「预计这一帧完成的时刻」取音频时间，实际完成时刻与预计的差就是误差。
