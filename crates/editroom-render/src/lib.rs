@@ -76,7 +76,8 @@ pub use alpha::{
 };
 pub use blend::{BlendMode, composite_pixel};
 pub use captions::{
-    CAPTION_OUTLINE_WIDTH, caption_active_word, caption_text, caption_text_spec, composite_captions,
+    CAPTION_OUTLINE_WIDTH, CaptionOverlay, caption_active_word, caption_overlay, caption_text,
+    caption_text_spec, composite_captions,
 };
 pub use color::{GradeParams, WheelPoint, builtin_look_names, is_builtin_look, level_offset};
 pub use compositor::{Compositor, FrameProvider, NoFrames};

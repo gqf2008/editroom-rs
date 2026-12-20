@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::blend::{BlendMode, composite_pixel};
+use crate::captions::caption_text_spec_for;
 use crate::color::{BakedGrade, is_builtin_look};
 use crate::effects::{
     PictureRect, apply_chroma_key, apply_drop_shadow, apply_grain, apply_mask, bake_adjust,
@@ -442,14 +443,18 @@ impl Compositor {
                 }
                 LayerSource::Text(text_spec) => {
                     let raster = self.text_cache.get_or_rasterize(text_spec, width, height)?;
-                    composite_image(
-                        &mut out,
-                        &raster.frame,
-                        raster.bounds,
-                        opacity,
-                        layer.blend,
-                        wipe.as_ref(),
-                    );
+                    if raster.visible {
+                        composite_region(
+                            &mut out,
+                            &raster.frame,
+                            raster.left,
+                            raster.top,
+                            (0, 0, raster.frame.width, raster.frame.height),
+                            opacity,
+                            layer.blend,
+                            wipe.as_ref(),
+                        );
+                    }
                 }
                 LayerSource::Media { .. } => {
                     let clock = SourceClock {
@@ -553,8 +558,40 @@ impl Compositor {
                 }
             }
         }
-        if let Some((w, h, ox, oy)) = self.output_window {
-            return Ok(out.crop(ox, oy, w, h));
+        // Reframe first: the captions are then drawn on the output frame in
+        // its own coordinates (the original CaptionRenderer: "Drawn in the
+        // output's own frame, after any crop to another shape"), so a
+        // vertical or square export keeps them whole and in place.
+        let mut out = match self.output_window {
+            Some((w, h, ox, oy)) => out.crop(ox, oy, w, h),
+            None => out,
+        };
+        let caption_specs: Vec<crate::text::TextSpec> = match &self.spec.captions {
+            Some(captions) => captions
+                .blocks
+                .iter()
+                .filter_map(|block| {
+                    caption_text_spec_for(&captions.style, block, t, out.width, out.height)
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        for spec in &caption_specs {
+            let raster = self
+                .text_cache
+                .get_or_rasterize(spec, out.width, out.height)?;
+            if raster.visible {
+                composite_region(
+                    &mut out,
+                    &raster.frame,
+                    raster.left,
+                    raster.top,
+                    (0, 0, raster.frame.width, raster.frame.height),
+                    1.0,
+                    BlendMode::Normal,
+                    None,
+                );
+            }
         }
         Ok(out)
     }
@@ -714,11 +751,38 @@ fn composite_image(
     let Some((x0, y0, x1, y1)) = bounds else {
         return;
     };
+    composite_region(out, image, 0, 0, (x0, y0, x1, y1), opacity, blend, wipe);
+}
+
+/// Composites a rectangle `bounds` (in `image`'s pixels) of `image` over
+/// `out` at `(left, top)` with its blend mode, opacity and wipe coverage.
+/// Cropped text rasters use this with their canvas offset.
+#[allow(clippy::too_many_arguments)]
+fn composite_region(
+    out: &mut Frame,
+    image: &Frame,
+    left: u32,
+    top: u32,
+    bounds: (u32, u32, u32, u32),
+    opacity: f32,
+    blend: BlendMode,
+    wipe: Option<&(f32, WipeSpec)>,
+) {
+    let (bx0, by0, bx1, by1) = bounds;
+    let bx1 = bx1.min(image.width);
+    let by1 = by1.min(image.height);
+    let x0 = left.saturating_add(bx0);
+    let y0 = top.saturating_add(by0);
+    let x1 = left.saturating_add(bx1).min(out.width);
+    let y1 = top.saturating_add(by1).min(out.height);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
     let (w, h) = (out.width, out.height);
     for y in y0..y1 {
         for x in x0..x1 {
-            let top = image.get(x, y);
-            if top.a <= 0.0 {
+            let top_px = image.get(x - left, y - top);
+            if top_px.a <= 0.0 {
                 continue;
             }
             let coverage = match wipe {
@@ -729,7 +793,11 @@ fn composite_image(
                 continue;
             }
             let base = out.get(x, y);
-            out.set(x, y, composite_pixel(base, top, opacity * coverage, blend));
+            out.set(
+                x,
+                y,
+                composite_pixel(base, top_px, opacity * coverage, blend),
+            );
         }
     }
 }
@@ -1925,5 +1993,245 @@ mod tests {
         };
         assert!(!layer_keeps_log(&layer), "built-in looks never keep Log");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn captions_are_drawn_on_the_output_frame_after_a_reframe_crop() {
+        use crate::captions::CaptionOverlay;
+        use editroom_project::captions::CaptionWord;
+        use editroom_project::{AssetId, CaptionBlock, CaptionStyle, ClipId};
+        let overlay = || CaptionOverlay {
+            style: CaptionStyle {
+                size: 120.0,
+                outline: false,
+                highlight: false,
+                ..CaptionStyle::default()
+            },
+            blocks: vec![CaptionBlock {
+                clip_id: ClipId::new_v4(),
+                asset_id: AssetId::new_v4(),
+                start: 0.0,
+                end: 0.5,
+                words: vec![CaptionWord {
+                    start: 0.0,
+                    end: 0.5,
+                    text: "Hi".into(),
+                    source: 0.0,
+                    covers: vec![0.0],
+                }],
+            }],
+        };
+        let bright = |frame: &Frame| -> usize {
+            let mut n = 0;
+            for y in 0..frame.height {
+                for x in 0..frame.width {
+                    let p = frame.get(x, y);
+                    if p.r > 0.5 && p.g > 0.5 && p.b > 0.5 {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let bbox = |frame: &Frame| -> Option<(u32, u32, u32, u32)> {
+            let mut bounds: Option<(u32, u32, u32, u32)> = None;
+            for y in 0..frame.height {
+                for x in 0..frame.width {
+                    let p = frame.get(x, y);
+                    if p.r > 0.5 && p.g > 0.5 && p.b > 0.5 {
+                        bounds = Some(match bounds {
+                            None => (x, y, x + 1, y + 1),
+                            Some((x0, y0, x1, y1)) => {
+                                (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                            }
+                        });
+                    }
+                }
+            }
+            bounds
+        };
+        // No captions: the background is untouched.
+        let mut plain = RenderSpec::new(160, 90, 10.0);
+        plain.duration = 0.5;
+        let frame = Compositor::new(plain)
+            .expect("plain")
+            .render_frame(0.0, &mut NoFrames)
+            .expect("plain frame");
+        assert_eq!(bright(&frame), 0);
+
+        // With captions the words are drawn while the block is active...
+        let mut spec = RenderSpec::new(160, 90, 10.0);
+        spec.duration = 0.5;
+        spec.captions = Some(overlay());
+        let mut comp = Compositor::new(spec.clone()).expect("captioned");
+        let at_start = comp.render_frame(0.0, &mut NoFrames).expect("frame");
+        assert!(
+            bright(&at_start) > 20,
+            "caption pixels: {}",
+            bright(&at_start)
+        );
+        // ...and gone after the block ends.
+        let mut wide = spec.clone();
+        wide.duration = 2.0;
+        let mut c = Compositor::new(wide).expect("wide");
+        let later = c.render_frame(1.5, &mut NoFrames).expect("later frame");
+        assert_eq!(bright(&later), 0, "no caption outside its block");
+
+        // Reframe to vertical 9:16: the caption is laid out in the 180x320
+        // OUTPUT frame, not on the 569x320 cover canvas, and stays centred
+        // whichever reframe centre crops the picture.
+        let plain_output = || {
+            let mut out_spec = RenderSpec::new(180, 320, 10.0);
+            out_spec.duration = 0.5;
+            out_spec.captions = Some(overlay());
+            out_spec
+        };
+        let expected = Compositor::new(plain_output())
+            .expect("plain vertical")
+            .render_frame(0.0, &mut NoFrames)
+            .expect("plain vertical frame");
+        assert!(bright(&expected) > 20, "caption drawn in the output frame");
+        let (ex0, _ey0, ex1, _ey1) = bbox(&expected).expect("bbox");
+        assert!(
+            ((ex0 + ex1) as i32 / 2 - 90).abs() <= 3,
+            "centred in the output frame: {ex0}..{ex1}"
+        );
+        for centre_x in [0.2_f64, 0.5, 0.8] {
+            let mut reframed = spec.clone();
+            reframed.reframe = Some(crate::spec::ReframeOutput {
+                width: 180,
+                height: 320,
+                center_x: centre_x,
+                center_y: 0.5,
+            });
+            let mut rc = Compositor::new(reframed).expect("reframed");
+            let frame = rc.render_frame(0.0, &mut NoFrames).expect("reframed frame");
+            assert_eq!((frame.width, frame.height), (180, 320));
+            assert_eq!(
+                frame.data, expected.data,
+                "a reframed export draws captions like the 180x320 output frame (centre_x={centre_x})"
+            );
+        }
+    }
+    fn red_bbox_and_count(frame: &Frame) -> ((u32, u32, u32, u32), usize) {
+        let mut bounds: Option<(u32, u32, u32, u32)> = None;
+        let mut count = 0usize;
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                let p = frame.get(x, y);
+                if p.r > 0.5 && p.g < 0.5 && p.b < 0.5 {
+                    count += 1;
+                    bounds = Some(match bounds {
+                        None => (x, y, x + 1, y + 1),
+                        Some((x0, y0, x1, y1)) => {
+                            (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                        }
+                    });
+                }
+            }
+        }
+        (bounds.expect("red pixels"), count)
+    }
+
+    #[test]
+    fn effect_layers_keep_their_placed_position_after_the_region_refactor() {
+        use editroom_project::FilmGrain;
+        let grain = || {
+            Some(FilmGrain {
+                on: true,
+                amount: 20.0,
+                size: 30.0,
+                roughness: 50.0,
+                chroma: None,
+                other: Default::default(),
+            })
+        };
+        // 100x100 black canvas, a red Solid at scale 0.5 (25..75 bbox).
+        let make = |effects: bool| {
+            let mut spec = RenderSpec::new(100, 100, 10.0);
+            spec.duration = 1.0;
+            let mut layer = RenderLayer::solid("s", Rgba::new(1.0, 0.0, 0.0, 1.0), 0.0, 1.0);
+            layer.transform.scale = 0.5;
+            if effects {
+                layer.effects.grain = grain();
+                assert!(layer.effects.needs_layer_image());
+            }
+            spec.layers.push(layer);
+            spec
+        };
+        let plain = Compositor::new(make(false))
+            .expect("plain")
+            .render_frame(0.5, &mut NoFrames)
+            .expect("plain frame");
+        let (plain_bbox, plain_count) = red_bbox_and_count(&plain);
+        assert_eq!(plain_bbox, (25, 25, 75, 75));
+        assert_eq!(plain_count, 2500);
+
+        let grained = Compositor::new(make(true))
+            .expect("grain")
+            .render_frame(0.5, &mut NoFrames)
+            .expect("grained frame");
+        let (bbox, count) = red_bbox_and_count(&grained);
+        assert_eq!(
+            bbox,
+            (25, 25, 75, 75),
+            "the grain path keeps the scaled solid's placed rectangle"
+        );
+        assert_eq!(count, 2500, "the whole 50x50 rectangle is drawn");
+        // The grain path runs through finish_placed + composite_image; its
+        // pixels differ only by the grain, not by position.
+        assert!(grained.get(50, 50).r > 0.5, "centre pixel is red");
+        assert!(grained.get(24, 24).r < 0.5, "outside the solid is black");
+        assert!(grained.get(75, 75).r < 0.5, "outside the solid is black");
+        let _ = plain;
+
+        // A media layer with an active mask at a non-zero placed origin:
+        // 100x100 blue source scaled 0.5 -> placed 25..75; a full-size mask
+        // keeps the whole placed rectangle. (This is the effects
+        // `needs_layer_image` media path, also via composite_image.)
+        let mut spec = RenderSpec::new(100, 100, 10.0);
+        spec.duration = 1.0;
+        let mut layer = RenderLayer::media("m", "", 0.0, 1.0);
+        layer.transform.scale = 0.5;
+        layer.effects.mask = Some(editroom_project::ClipMask {
+            on: true,
+            x: 0.5,
+            y: 0.5,
+            width: 1.0,
+            height: 1.0,
+            rotation: 0.0,
+            feather: 0.0,
+            corners: 0.0,
+            keep_outside: false,
+            shadow: None,
+            other: Default::default(),
+        });
+        assert!(layer.effects.needs_layer_image());
+        spec.layers.push(layer);
+        let blue = Frame::filled(100, 100, Rgba::new(0.0, 0.0, 1.0, 1.0));
+        let mut provider = |_layer: &RenderLayer, _t: f64| Some(blue.clone());
+        let mut comp = Compositor::new(spec).expect("masked");
+        let frame = comp.render_frame(0.5, &mut provider).expect("frame");
+        let mut bounds: Option<(u32, u32, u32, u32)> = None;
+        let mut count = 0usize;
+        for y in 0..frame.height {
+            for x in 0..frame.height {
+                let p = frame.get(x, y);
+                if p.b > 0.5 && p.r < 0.5 {
+                    count += 1;
+                    bounds = Some(match bounds {
+                        None => (x, y, x + 1, y + 1),
+                        Some((x0, y0, x1, y1)) => {
+                            (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                        }
+                    });
+                }
+            }
+        }
+        assert_eq!(
+            bounds,
+            Some((25, 25, 75, 75)),
+            "masked media keeps its placed origin"
+        );
+        assert_eq!(count, 2500, "masked media draws the whole 50x50 rectangle");
     }
 }

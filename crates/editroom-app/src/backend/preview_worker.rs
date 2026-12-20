@@ -21,7 +21,8 @@ use std::thread::JoinHandle;
 
 use editroom_project::{Clip, ClipKind, Project};
 use editroom_render::{
-    Compositor, Frame, MediaProvider, RenderSpec, ReverseBufferConfig, render_spec_from_project,
+    CaptionOverlay, Compositor, Frame, MediaProvider, RenderSpec, ReverseBufferConfig,
+    render_spec_from_project,
 };
 
 /// Widest preview frame (the viewer is at most ~1200 pt wide; 640 px keeps a
@@ -32,6 +33,13 @@ pub const PREVIEW_MAX_WIDTH: u32 = 640;
 pub struct PreviewRequest {
     pub seq: u64,
     pub revision: u64,
+    /// Fingerprint of the caption overlay (style + blocks): the cached
+    /// render is rebuilt when it changes even at the same document revision
+    /// (blocks arrive from a background transcription without a project
+    /// edit).
+    pub caption_key: u64,
+    /// The caption overlay to draw over the composed frame, if any.
+    pub captions: Option<CaptionOverlay>,
     pub project: Project,
     pub t: f64,
 }
@@ -40,6 +48,7 @@ pub struct PreviewRequest {
 pub struct PreviewResult {
     pub seq: u64,
     pub revision: u64,
+    pub caption_key: u64,
     pub t: f64,
     pub frame: Result<Frame, String>,
 }
@@ -101,11 +110,14 @@ impl PreviewWorker {
                         &mut last_notes,
                         &request.project,
                         request.revision,
+                        request.caption_key,
+                        request.captions.as_ref(),
                         request.t,
                     );
                     let result = PreviewResult {
                         seq: request.seq,
                         revision: request.revision,
+                        caption_key: request.caption_key,
                         t: request.t,
                         frame,
                     };
@@ -176,6 +188,8 @@ impl Drop for PreviewWorker {
 /// revision changes.
 struct CachedRender {
     revision: u64,
+    /// Caption overlay fingerprint the compositor was built for.
+    caption_key: u64,
     compositor: Compositor,
     /// Reused for every frame of this revision: keeps per-layer decoders and
     /// decoded reversed-clip frames (in memory only) instead of rebuilding
@@ -211,9 +225,14 @@ fn compose(
     last_notes: &mut Vec<String>,
     project: &Project,
     revision: u64,
+    caption_key: u64,
+    captions: Option<&CaptionOverlay>,
     t: f64,
 ) -> Result<Frame, String> {
-    if cached.as_ref().map(|entry| entry.revision) != Some(revision) {
+    let cache_matches = cached
+        .as_ref()
+        .is_some_and(|entry| entry.revision == revision && entry.caption_key == caption_key);
+    if !cache_matches {
         #[cfg(test)]
         CACHED_RENDER_BUILDS.with(|builds| builds.set(builds.get() + 1));
         let mut spec = render_spec_from_project(project).map_err(|error| error.to_string())?;
@@ -221,7 +240,10 @@ fn compose(
         if let Some(ffmpeg) = editroom_export::locate_ffmpeg() {
             notes.extend(editroom_render::probe_source_colors(&mut spec, &ffmpeg));
         }
-        let spec = preview_spec(spec);
+        let mut spec = preview_spec(spec);
+        // Captions are drawn on the preview canvas at each frame's timeline
+        // time with the project's style (the overlay carries both).
+        spec.captions = captions.cloned();
         let compositor = Compositor::new(spec).map_err(|error| error.to_string())?;
         for note in compositor.notes() {
             if !notes.contains(note) {
@@ -238,6 +260,7 @@ fn compose(
         // with it its decoders and prefetched frames).
         *cached = Some(CachedRender {
             revision,
+            caption_key,
             compositor,
             provider,
             static_notes: notes,
@@ -292,6 +315,13 @@ fn empty_frame() -> Frame {
 /// LUT, a transition, a title or solid, a freeze frame, reversed or ramped
 /// or non-1× speed, fades, a transform/blend, or stacked video tracks.
 pub fn project_needs_compositing(project: &Project) -> bool {
+    // Captions are drawn by the compositor over the picture (the decoded
+    // frame path cannot show them). Found from the track's presence alone,
+    // not from the async transcript blocks, so the mode is stable per
+    // document revision and captions appear as soon as their blocks load.
+    if project.captions.is_some() {
+        return true;
+    }
     if project.video_tracks.len() > 1 {
         // A clip on a higher video track composites over the tracks below it.
         let higher = project.video_tracks.iter().skip(1).map(|t| t.id);
@@ -452,15 +482,15 @@ mod tests {
         let mut cached = None;
         let mut notes = Vec::new();
         let before = builds();
-        let a = compose(&mut cached, &mut notes, &project, 7, 0.0).expect("frame a");
-        let b = compose(&mut cached, &mut notes, &project, 7, 0.1).expect("frame b");
+        let a = compose(&mut cached, &mut notes, &project, 7, 0, None, 0.0).expect("frame a");
+        let b = compose(&mut cached, &mut notes, &project, 7, 0, None, 0.1).expect("frame b");
         assert_eq!((a.width, a.height), (b.width, b.height));
         assert_eq!(
             builds() - before,
             1,
             "one compositor/probe build for two frames of the same revision"
         );
-        let _ = compose(&mut cached, &mut notes, &project, 8, 0.0).expect("frame c");
+        let _ = compose(&mut cached, &mut notes, &project, 8, 0, None, 0.0).expect("frame c");
         assert_eq!(builds() - before, 2, "a new revision rebuilds once");
     }
 
@@ -471,7 +501,7 @@ mod tests {
         let mut cached = None;
         let mut notes = Vec::new();
         let before = provider_builds();
-        let _ = compose(&mut cached, &mut notes, &project, 11, 0.0).expect("frame a");
+        let _ = compose(&mut cached, &mut notes, &project, 11, 0, None, 0.0).expect("frame a");
         let config = cached
             .as_ref()
             .expect("cached")
@@ -488,15 +518,15 @@ mod tests {
             config.max_memory_bytes > 0,
             "preview prefetches within budget"
         );
-        let _ = compose(&mut cached, &mut notes, &project, 11, 0.1).expect("frame b");
-        let _ = compose(&mut cached, &mut notes, &project, 11, 0.2).expect("frame c");
+        let _ = compose(&mut cached, &mut notes, &project, 11, 0, None, 0.1).expect("frame b");
+        let _ = compose(&mut cached, &mut notes, &project, 11, 0, None, 0.2).expect("frame c");
         assert_eq!(
             provider_builds() - before,
             1,
             "three frames of one revision reuse a single provider"
         );
         // A revision change rebuilds (and drops the old provider/store).
-        let _ = compose(&mut cached, &mut notes, &project, 12, 0.0).expect("frame d");
+        let _ = compose(&mut cached, &mut notes, &project, 12, 0, None, 0.0).expect("frame d");
         assert_eq!(
             provider_builds() - before,
             2,
@@ -586,8 +616,8 @@ mod tests {
         let mut cached = None;
         let mut notes = Vec::new();
         // Reversed: timeline 0.1 shows source 1.9 (bright), 1.9 shows 0.1 (dark).
-        let first = compose(&mut cached, &mut notes, &project, 21, 0.1).expect("frame a");
-        let second = compose(&mut cached, &mut notes, &project, 21, 1.9).expect("frame b");
+        let first = compose(&mut cached, &mut notes, &project, 21, 0, None, 0.1).expect("frame a");
+        let second = compose(&mut cached, &mut notes, &project, 21, 0, None, 1.9).expect("frame b");
         assert!(
             first.get(32, 32).r > second.get(32, 32).r + 0.2,
             "reversed order: {:.3} vs {:.3}",
@@ -611,7 +641,8 @@ mod tests {
         );
         assert_eq!(builds() - before, 1, "one cached render for the revision");
         // A new revision drops the provider and builds a fresh store.
-        let rebuilt = compose(&mut cached, &mut notes, &project, 22, 0.1).expect("frame c");
+        let rebuilt =
+            compose(&mut cached, &mut notes, &project, 22, 0, None, 0.1).expect("frame c");
         assert!(rebuilt.get(32, 32).r > 0.2);
         assert_eq!(builds() - before, 2, "revision change rebuilds");
         assert_eq!(
@@ -636,7 +667,7 @@ mod tests {
         let project = reversed_project(&clip, 1920, 1080, 30.0, 1.0);
         let mut cached = None;
         let mut notes = Vec::new();
-        let frame = compose(&mut cached, &mut notes, &project, 31, 0.1).expect("frame");
+        let frame = compose(&mut cached, &mut notes, &project, 31, 0, None, 0.1).expect("frame");
         assert_eq!((frame.width, frame.height), (640, 360));
         let entry = cached.as_ref().expect("cached");
         assert_eq!(
@@ -658,5 +689,209 @@ mod tests {
             "preview never spills"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    fn caption_overlay_fixture() -> CaptionOverlay {
+        use editroom_project::captions::{CaptionBlock, CaptionStyle, CaptionWord};
+        CaptionOverlay {
+            style: CaptionStyle {
+                size: 90.0,
+                outline: false,
+                highlight: false,
+                text_color: editroom_project::Rgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                },
+                ..CaptionStyle::default()
+            },
+            blocks: vec![CaptionBlock {
+                clip_id: editroom_project::Marker::new(0.0, "").id,
+                asset_id: editroom_project::Marker::new(0.0, "").id,
+                start: 0.0,
+                end: 1.0,
+                words: vec![CaptionWord {
+                    start: 0.0,
+                    end: 1.0,
+                    text: "Hi".into(),
+                    source: 0.0,
+                    covers: vec![0.0],
+                }],
+            }],
+        }
+    }
+
+    fn bright_pixel_count(frame: &Frame) -> usize {
+        let mut n = 0;
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                let p = frame.get(x, y);
+                if p.r > 0.5 && p.g > 0.5 && p.b > 0.5 {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn a_caption_track_puts_a_plain_project_in_composed_mode() {
+        let mut project = Project::new(1920, 1080, 30.0);
+        assert!(!project_needs_compositing(&project));
+        project.captions = Some(editroom_project::CaptionTrack::default());
+        assert!(
+            project_needs_compositing(&project),
+            "captions need the compositor even on a plain video timeline"
+        );
+    }
+
+    #[test]
+    fn compose_draws_captions_from_transcript_blocks_and_hides_none() {
+        // A caption project with transcript words -> CaptionLayout::blocks
+        // -> CaptionOverlay injected into the preview worker compose: the
+        // composed frame carries the caption pixels only while it is shown.
+        use editroom_project::captions::{CaptionLayout, CaptionTrack, TranscriptWord};
+        use editroom_project::{CaptionStyle, Clip, ClipKind, MediaAsset, MediaKind};
+        let mut project = Project::new(320, 180, 10.0);
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(MediaAsset {
+            id: asset_id,
+            path: "/m/voice.wav".into(),
+            relative_path: None,
+            playable_path: None,
+            name: "voice".into(),
+            kind: MediaKind::Audio,
+            duration: 2.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let track = project.audio_tracks[0].id;
+        project.clips.push(Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 2.0,
+            captioned: Some(true),
+            ..Clip::default()
+        });
+        project.captions = Some(CaptionTrack {
+            hidden: false,
+            style: CaptionStyle {
+                size: 90.0,
+                outline: false,
+                highlight: false,
+                ..CaptionStyle::default()
+            },
+            other: Default::default(),
+        });
+        let words = vec![TranscriptWord {
+            start: 0.0,
+            end: 0.8,
+            text: "Hello".into(),
+        }];
+        let blocks = CaptionLayout::blocks(&project, &|id| {
+            if id == asset_id {
+                Some(words.clone())
+            } else {
+                None
+            }
+        });
+        assert_eq!(blocks.len(), 1);
+        let overlay = editroom_render::caption_overlay(&project, blocks.clone());
+        assert!(overlay.is_some());
+        let mut cached = None;
+        let mut notes = Vec::new();
+        let before_builds = CACHED_RENDER_BUILDS.with(|b| b.get());
+        // Before the transcript words arrive (the overlay is absent) the same
+        // revision renders plain black.
+        let waiting =
+            compose(&mut cached, &mut notes, &project, 100, 0, None, 0.1).expect("waiting frame");
+        assert_eq!(bright_pixel_count(&waiting), 0);
+        // The blocks arrive without a project edit (same revision) under a
+        // new caption key: the cache rebuilds and the caption is drawn.
+        let with_captions = compose(
+            &mut cached,
+            &mut notes,
+            &project,
+            100,
+            42,
+            overlay.as_ref(),
+            0.1,
+        )
+        .expect("captioned frame");
+        assert!(
+            bright_pixel_count(&with_captions) > 20,
+            "caption pixels: {}",
+            bright_pixel_count(&with_captions)
+        );
+        // Hiding the caption track (the project's hidden flag) yields no
+        // overlay and removes the caption pixels at once.
+        let mut hidden = project.clone();
+        hidden.captions.as_mut().unwrap().hidden = true;
+        let hidden_overlay = editroom_render::caption_overlay(&hidden, blocks);
+        assert!(hidden_overlay.is_none());
+        let plain =
+            compose(&mut cached, &mut notes, &hidden, 100, 0, None, 0.1).expect("hidden frame");
+        assert_eq!(bright_pixel_count(&plain), 0);
+        assert_eq!(
+            CACHED_RENDER_BUILDS.with(|b| b.get()) - before_builds,
+            3,
+            "the caption key is part of the cached render key"
+        );
+    }
+
+    #[test]
+    fn compose_restyles_captions_when_their_key_or_style_changes() {
+        let project = Project::new(320, 180, 10.0);
+        let mut overlay = caption_overlay_fixture();
+        let key = 7u64;
+        let mut cached = None;
+        let mut notes = Vec::new();
+        let first = compose(
+            &mut cached,
+            &mut notes,
+            &project,
+            200,
+            key,
+            Some(&overlay),
+            0.1,
+        )
+        .expect("first frame");
+        let first_bright = bright_pixel_count(&first);
+        assert!(first_bright > 20);
+        // A different colour changes the rendered pixels and the cache key.
+        overlay.style.text_color = editroom_project::Rgba {
+            r: 1.0,
+            g: 0.2,
+            b: 0.2,
+            a: 1.0,
+        };
+        let key2 = 8u64;
+        assert_ne!(key, key2);
+        let second = compose(
+            &mut cached,
+            &mut notes,
+            &project,
+            200,
+            key2,
+            Some(&overlay),
+            0.1,
+        )
+        .expect("restyled frame");
+        assert!(
+            second
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[2] > 200 && p[1] < 100 && p[0] < 100),
+            "the restyled caption pixels are red-ish"
+        );
     }
 }

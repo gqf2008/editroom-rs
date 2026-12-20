@@ -292,6 +292,7 @@ fn build_view(
         player_stats: None,
         search: crate::view_model::SearchView::default(),
         magic: crate::view_model::MagicView::default(),
+        captions: crate::view_model::CaptionsView::default(),
     }
 }
 

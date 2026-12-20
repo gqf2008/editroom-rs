@@ -346,6 +346,11 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn ruler_up_core(&mut self)
  pub(crate) fn run_command_core(&mut self, id: &'static str, window: Option<&mut Window>)
  pub(crate) fn run_command(
+ pub(crate) fn script_caption_hidden(&mut self, hidden: bool) -> Result<(), String>
+ pub(crate) fn script_caption_remove_track(&mut self) -> Result<(), String>
+ pub(crate) fn script_caption_reset_style(&mut self) -> Result<(), String>
+ pub(crate) fn script_caption_style(&mut self, field: &str, value: &str) -> Result<(), String>
+ pub(crate) fn script_caption_text(&mut self, block: &str, text: &str) -> Result<(), String>
  pub(crate) fn script_click_clip(&mut self, index: usize) -> Result<(), String>
  pub(crate) fn script_click(&mut self, x: f32, y: f32) -> Result<(), String>
  pub(crate) fn script_command(&mut self, id: &'static str)
@@ -470,6 +475,7 @@ pub const WINDOW_MIN_WIDTH: f32
 pub const WINDOW_WIDTH: f32
 pub enum BackendChoice
 pub enum BackendEvent
+pub enum CaptionStatusView
 pub enum Choice
 pub enum ClipKind
 pub enum DeleteTarget
@@ -662,6 +668,9 @@ pub mod runner
 pub mod track_header;
 pub struct Args
 pub struct BackendHandle(Arc<Mutex<Box<dyn Backend>>>);
+pub struct CaptionBlockView
+pub struct CaptionsView
+pub struct CaptionWordView
 pub struct CaptureRun
 pub struct ClipView
 pub struct CommandAction
@@ -760,26 +769,36 @@ pub(crate) fn track_gain_drag_db(start_db: f64, dx: f32) -> f64
 pub(crate) fn visible_bar_range(
 pub(super) const PROBE_ADDR_TIMEOUT: Duration
 pub(super) const PROBE_TOTAL_BUDGET: Duration
+pub(super) fn block_by_id(backend: &mut EditorBackend, block_id: &str) -> Option<CaptionBlock>
+pub(super) fn blocks_for_export(backend: &mut EditorBackend) -> Vec<CaptionBlock>
 pub(super) fn cancel_export(backend: &EditorBackend)
+pub(super) fn caption_block_view(
+pub(super) fn captions_view(backend: &EditorBackend) -> CaptionsView
 pub(super) fn command_enabled_map(
 pub(super) fn command_title(
 pub(super) fn composed_preview(
+pub(super) fn config_digest(config: &AnalysisConfig) -> u64
 pub(super) fn ensure_magic_localized(backend: &mut EditorBackend)
 pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend)
 pub(super) fn export_running(backend: &EditorBackend) -> bool
 pub(super) fn fill_clip_extras(
 pub(super) fn inspector_apply(
 pub(super) fn inspector_detail(
+pub(super) fn job_running(backend: &EditorBackend) -> bool
 pub(super) fn local_endpoint_addresses(url: &str) -> Result<Vec<std::net::SocketAddr>, String>
 pub(super) fn lut_summary(path: &str) -> Result<String, String>
 pub(super) fn magic_apply(backend: &mut EditorBackend) -> Result<(), String>
 pub(super) fn magic_cancel(backend: &mut EditorBackend)
 pub(super) fn magic_check_provider(
 pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<(), String>
+pub(super) fn overlay_key(backend: &EditorBackend) -> u64
+pub(super) fn overlay(backend: &EditorBackend) -> Option<CaptionOverlay>
 pub(super) fn player_stats(backend: &EditorBackend) -> Option<PlayerStatsView>
 pub(super) fn poll_magic_check(backend: &mut EditorBackend)
 pub(super) fn probe_addresses(
 pub(super) fn probe_local_endpoint(url: &str) -> Result<Duration, String>
+pub(super) fn refresh_captions_with_config(
+pub(super) fn refresh_captions(backend: &mut EditorBackend, revision: u64)
 pub(super) fn refresh_search(
 pub(super) fn relink(
 pub(super) fn run_provider_check(
@@ -790,6 +809,9 @@ pub(super) fn scrub_state(backend: &EditorBackend) -> serde_json::Value
 pub(super) fn start_export_request(
 pub(super) fn stop_scrub(backend: &mut EditorBackend)
 pub(super) fn tr(key: Key) -> &'static str
+pub(super) fn transcribe_serialised(
+pub(super) struct CaptionJob
+pub(super) struct CaptionState
 pub(super) struct SearchJob
 
 ## editroom-audio
@@ -1077,6 +1099,7 @@ pub use mixer::
  pub fn request_frame(&mut self, t: f64)
  pub fn request_thumbnail(&mut self, asset: AssetId, max_width: u32)
  pub fn request_waveform(&mut self, clip: ClipId, peaks_per_second: u32)
+ pub fn reset_caption_style(&mut self) -> Result<(), EditorError>
  pub fn result(&self) -> Option<&Result<ExportReport, EditorError>>
  pub fn reverse(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn revision(&self) -> u64
@@ -1088,7 +1111,9 @@ pub use mixer::
  pub fn sequence_matches(&self, asset: AssetId) -> bool
  pub fn set_blend_mode(&mut self, clip: ClipId, mode: BlendMode) -> Result<(), EditorError>
  pub fn set_blend(&mut self, clip: ClipId, blend: Option<ClipBlend>) -> Result<(), EditorError>
+ pub fn set_caption_style(&mut self, style: CaptionStyle) -> Result<(), EditorError>
  pub fn set_caption_text(
+ pub fn set_captions_hidden(&mut self, hidden: bool) -> Result<(), EditorError>
  pub fn set_clip_gain(&mut self, clip: ClipId, db: f64) -> Result<(), EditorError>
  pub fn set_duck(
  pub fn set_eq(&mut self, clip: ClipId, eq: Option<Equalizer>) -> Result<(), EditorError>
@@ -2340,6 +2365,7 @@ pub(crate) fn new_clip(
  pub fn with_external_spill_dir(max_memory_bytes: usize) -> ReverseBufferConfig
  pub fn with_reverse_config(
  pub(crate) fn get_or_rasterize(
+ pub(crate) fn with_budget(budget: usize) -> Self
 pub const CAPTION_OUTLINE_WIDTH: f32
 pub const DEFAULT_REVERSE_MEMORY_BYTES: usize
 pub const MAX_1D_SIZE: usize
@@ -2372,6 +2398,7 @@ pub fn available_font_paths() -> Vec<PathBuf>
 pub fn bake_adjust(
 pub fn builtin_look_names() -> &'static [&'static str]
 pub fn caption_active_word(block: &CaptionBlock, t: f64) -> Option<usize>
+pub fn caption_overlay(project: &Project, blocks: Vec<CaptionBlock>) -> Option<CaptionOverlay>
 pub fn caption_text_spec_for(
 pub fn caption_text_spec(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<TextSpec>
 pub fn caption_text(style: &CaptionStyle, block: &CaptionBlock, t: f64) -> Option<String>
@@ -2446,6 +2473,7 @@ pub mod text;
 pub mod transition;
 pub struct AlphaProbe
 pub struct BakedGrade
+pub struct CaptionOverlay
 pub struct ClipEffects
 pub struct Compositor
 pub struct CubeLut
@@ -2500,9 +2528,11 @@ pub use source::
 pub use spec::
 pub use text::
 pub use transition::
+pub(crate) const TEXT_CACHE_BYTES: usize
 pub(crate) fn composite_full(base: &mut Frame, top: &Frame, opacity: f32, mode: BlendMode)
 pub(crate) fn decode_frame_with_probe(
 pub(crate) fn layer_fit(layer: &RenderLayer, spec_fit: FitMode) -> FitMode
+pub(crate) fn text_line_ranges(
 pub(crate) struct CachedText
 pub(crate) struct PixelOps<'a>
 pub(crate) struct TextCache
