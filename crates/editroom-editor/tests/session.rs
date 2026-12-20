@@ -1284,3 +1284,117 @@ fn validated_setters_refuse_bad_numbers_and_keep_state() {
         "no step when unchanged"
     );
 }
+
+#[test]
+fn marker_edits_share_live_undo_steps_and_refuse_bad_times() {
+    use editroom_project::MarkerTint;
+
+    let mut editor = Editor::empty();
+    let marker = editor.add_marker(2.0, "Cue").expect("marker");
+    let find = |editor: &Editor| {
+        editor
+            .project()
+            .markers()
+            .iter()
+            .find(|m| m.id == marker.id)
+            .cloned()
+            .expect("marker still there")
+    };
+    let base = labels(&editor).len();
+
+    // Typing a name: consecutive renames share one undo step (live).
+    editor.rename_marker(marker.id, "In");
+    editor.rename_marker(marker.id, "Intro");
+    assert_eq!(find(&editor).name, "Intro");
+    assert_eq!(labels(&editor).len(), base + 1);
+    assert_eq!(
+        labels(&editor).last().map(String::as_str),
+        Some("Rename Marker")
+    );
+    assert!(editor.undo());
+    assert_eq!(find(&editor).name, "Cue");
+    assert_eq!(labels(&editor).len(), base, "the rename was a single step");
+    assert!(editor.redo());
+    assert_eq!(find(&editor).name, "Intro");
+
+    // A closed live edit starts a new step.
+    editor.end_live_edit();
+    editor.rename_marker(marker.id, "Intro two");
+    assert_eq!(labels(&editor).len(), base + 2);
+    assert!(editor.undo());
+    assert_eq!(find(&editor).name, "Intro");
+    assert!(editor.redo());
+
+    // Tint: one plain step.
+    editor.set_marker_tint(marker.id, MarkerTint::Red);
+    assert_eq!(find(&editor).tint, MarkerTint::Red);
+    assert_eq!(
+        labels(&editor).last().map(String::as_str),
+        Some("Set Marker Tint")
+    );
+
+    // Dragging: every move call coalesces into one step, snapped to frames.
+    let before_move = labels(&editor).len();
+    editor.move_marker(marker.id, 3.01).expect("move");
+    assert_eq!(find(&editor).time, 3.0, "3.01 s snaps to the 30 fps grid");
+    editor.move_marker(marker.id, 4.02).expect("move");
+    let fourth = 121.0 / 30.0;
+    assert!(
+        (find(&editor).time - fourth).abs() < 1e-9,
+        "snapped to frame 121"
+    );
+    assert_eq!(labels(&editor).len(), before_move + 1);
+    assert_eq!(
+        labels(&editor).last().map(String::as_str),
+        Some("Move Marker")
+    );
+    assert!(editor.undo());
+    assert_eq!(find(&editor).time, 2.0, "one undo for the whole drag");
+    assert!(editor.redo());
+    assert!((find(&editor).time - fourth).abs() < 1e-9);
+
+    // Another edit closes the live key: a later move is its own step.
+    editor.set_marker_tint(marker.id, MarkerTint::Blue);
+    let before_second = labels(&editor).len();
+    editor.move_marker(marker.id, 5.0).expect("move");
+    assert_eq!(labels(&editor).len(), before_second + 1);
+    // Undo closes a live edit too.
+    assert!(editor.undo());
+    editor.move_marker(marker.id, 6.0).expect("move");
+    assert_eq!(labels(&editor).len(), before_second + 1);
+
+    // Typing after an undo is a new step, not merged with the undone one.
+    editor.end_live_edit();
+    editor.rename_marker(marker.id, "a");
+    let before_undo = labels(&editor).len();
+    assert!(editor.undo());
+    editor.rename_marker(marker.id, "b");
+    assert_eq!(labels(&editor).len(), before_undo);
+
+    // Bad times are refused before anything changes.
+    let snapshot = editor.project().clone();
+    let revision = editor.revision();
+    let steps = labels(&editor).len();
+    assert!(matches!(
+        editor.move_marker(marker.id, f64::NAN).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(matches!(
+        editor.move_marker(marker.id, f64::MAX).unwrap_err(),
+        EditorError::Unsupported(_)
+    ));
+    assert!(*editor.project() == snapshot);
+    assert_eq!(editor.revision(), revision);
+    assert_eq!(labels(&editor).len(), steps);
+
+    // An unknown id changes nothing, records no step and does not panic.
+    let stranger = editroom_project::Marker::new(0.0, "").id;
+    editor.rename_marker(stranger, "nobody");
+    editor.set_marker_tint(stranger, MarkerTint::Green);
+    editor
+        .move_marker(stranger, 1.0)
+        .expect("unknown id is a no-op");
+    assert_eq!(labels(&editor).len(), steps);
+    assert_eq!(editor.revision(), revision);
+    assert_eq!(editor.project().markers().len(), 1);
+}

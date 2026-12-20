@@ -1147,6 +1147,7 @@ fn record_step(editor: &mut crate::Editor, before: Project, label: &str) {
         return;
     }
     editor.history.push(&before, label);
+    editor.live_key = None;
     editor.dirty = true;
     editor.revision += 1;
 }

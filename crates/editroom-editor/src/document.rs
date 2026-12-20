@@ -24,8 +24,8 @@ use std::time::Instant;
 use editroom_project::{
     AssetId, BlendMode, ClipBlend, ClipId, ClipKind, ClipTransform, ColorGrade, CopiedProperties,
     EditError, Equalizer, ExportSettings, ExportShape, FadeCurve, GradeCopy, History, Marker,
-    MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan, TextStyle, TrackId, TrackKind,
-    Transition,
+    MarkerTint, MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan, TextStyle, TrackId,
+    TrackKind, Transition,
 };
 
 use editroom_project::effects::{AxisMove, ZoomMode, ZoomMove};
@@ -49,6 +49,9 @@ const LABEL_DELETE: &str = "Delete";
 const LABEL_RIPPLE_DELETE: &str = "Ripple Delete";
 const LABEL_ADD_MARKER: &str = "Add Marker";
 const LABEL_DELETE_MARKER: &str = "Delete Marker";
+const LABEL_RENAME_MARKER: &str = "Rename Marker";
+const LABEL_SET_MARKER_TINT: &str = "Set Marker Tint";
+const LABEL_MOVE_MARKER: &str = "Move Marker";
 const LABEL_SET_IN: &str = "Set In";
 const LABEL_CLEAR_IN: &str = "Clear In";
 const LABEL_SET_OUT: &str = "Set Out";
@@ -204,6 +207,11 @@ pub struct Editor {
     /// Cached composed-preview session (compositor + media provider), rebuilt
     /// whenever `revision` moves.
     pub(crate) preview: Option<crate::preview::PreviewCache>,
+    /// The coalescing key of the live edit (marker drag / name typing) that
+    /// is still open: consecutive live edits with the same key share the
+    /// first one's undo step until [`Editor::end_live_edit`] or any other
+    /// edit closes it (original `EditorModel.live`).
+    pub(crate) live_key: Option<String>,
 }
 
 impl Editor {
@@ -228,6 +236,7 @@ impl Editor {
             copied_properties: None,
             export_settings: ExportSettings::default(),
             preview: None,
+            live_key: None,
         }
     }
 
@@ -537,6 +546,7 @@ impl Editor {
     /// Undoes the last step; `false` when there is none. The document is
     /// dirty afterwards, as in the original (`didChange`).
     pub fn undo(&mut self) -> bool {
+        self.live_key = None;
         if self.history.undo(&mut self.project).is_none() {
             return false;
         }
@@ -546,6 +556,7 @@ impl Editor {
 
     /// Redoes the step last undone; `false` when there is none.
     pub fn redo(&mut self) -> bool {
+        self.live_key = None;
         if self.history.redo(&mut self.project).is_none() {
             return false;
         }
@@ -578,6 +589,57 @@ impl Editor {
             project.delete_marker(id);
             Ok(())
         });
+    }
+
+    /// Renames a marker (original `renameMarker`, which runs through `live`):
+    /// consecutive calls for the same marker share one undo step — one step
+    /// per pause in typing — until [`Editor::end_live_edit`] or another edit.
+    /// An unknown id changes nothing and records no step.
+    pub fn rename_marker(&mut self, id: MarkerId, name: impl Into<String>) {
+        let name = name.into();
+        let key = format!("marker-name:{id}");
+        let _ = self.edit_live(LABEL_RENAME_MARKER, &key, |project| {
+            if let Some(marker) = marker_mut(project, id) {
+                marker.name = name;
+            }
+            Ok(())
+        });
+    }
+
+    /// Sets a marker's tint (original `updateMarker`) as one undo step. An
+    /// unknown id changes nothing and records no step.
+    pub fn set_marker_tint(&mut self, id: MarkerId, tint: MarkerTint) {
+        let _ = self.edit(LABEL_SET_MARKER_TINT, |project| {
+            if let Some(marker) = marker_mut(project, id) {
+                marker.tint = tint;
+            }
+            Ok(())
+        });
+    }
+
+    /// Moves a marker to the nearest frame (original `updateMarkerLive`): a
+    /// drag's sequence of calls shares one undo step until
+    /// [`Editor::end_live_edit`] or another edit. An unknown id changes
+    /// nothing; a non-finite or grid-overflowing time is refused like
+    /// [`Editor::add_marker`].
+    pub fn move_marker(&mut self, id: MarkerId, t: f64) -> Result<(), EditorError> {
+        let t = self.finite_time(t, "marker time")?;
+        let snapped = self.snap_time(t);
+        let key = format!("marker-move:{id}");
+        let _ = self.edit_live(LABEL_MOVE_MARKER, &key, |project| {
+            if let Some(marker) = marker_mut(project, id) {
+                marker.time = snapped;
+            }
+            Ok(())
+        });
+        Ok(())
+    }
+
+    /// Ends the open live edit (marker drag released, name field closed or
+    /// blurred): the next live change records a new undo step (original
+    /// `commitLive`). A no-op when no live edit is open.
+    pub fn end_live_edit(&mut self) {
+        self.live_key = None;
     }
 
     /// Sets the in point to the nearest frame — an out point at or before
@@ -2269,13 +2331,45 @@ impl Editor {
 
     /// Records `before` as an undo step if the document moved from it.
     fn changed_since(&mut self, before: Project, label: &str) -> bool {
+        self.changed_since_key(before, label, None)
+    }
+
+    /// [`Editor::changed_since`] for a live edit: a change sharing the open
+    /// live key merges into the step that key already opened (its snapshot
+    /// stays the undo target); any other change pushes a new step and
+    /// replaces the live key (`None` closes it).
+    fn changed_since_key(&mut self, before: Project, label: &str, key: Option<&str>) -> bool {
         if self.project == before {
             return false;
         }
-        self.history.push(&before, label);
+        if key.is_none() || self.live_key.as_deref() != key {
+            self.history.push(&before, label);
+        }
+        self.live_key = key.map(str::to_owned);
         self.dirty = true;
         self.revision += 1;
         true
+    }
+
+    /// Runs one live edit (original `EditorModel.live`): changes sharing
+    /// `key` coalesce into one undo step.
+    fn edit_live<T>(
+        &mut self,
+        label: &str,
+        key: &str,
+        action: impl FnOnce(&mut Project) -> Result<T, EditorError>,
+    ) -> Result<T, EditorError> {
+        let before = self.project.clone();
+        match action(&mut self.project) {
+            Ok(value) => {
+                self.changed_since_key(before, label, Some(key));
+                Ok(value)
+            }
+            Err(error) => {
+                self.project = before;
+                Err(error)
+            }
+        }
     }
 
     /// An undo or redo put another document in place: same bookkeeping.
@@ -2307,6 +2401,12 @@ impl Editor {
         }
         Ok(value)
     }
+}
+
+/// The marker with this id, for the in-place updates (`rename_marker`,
+/// `set_marker_tint`, `move_marker`).
+fn marker_mut(project: &mut Project, id: MarkerId) -> Option<&mut Marker> {
+    project.markers.as_mut()?.iter_mut().find(|m| m.id == id)
 }
 
 /// Validates a colour grade's numbers: every field must be finite (NaN or
