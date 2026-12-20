@@ -122,12 +122,19 @@ fn viewer_frame(
             viewer_picture_size(project_width, project_height, ui.viewer_zoom, scale)
         {
             frame = frame.child(
+                // The scroll container is a flex box so the content frame
+                // below grows to max(viewer, picture): the picture is
+                // centred while it fits and scrolls (pans both ways) when it
+                // outgrows the viewer (original `ScrollView` around
+                // `viewer.frame(minWidth: geo.size.width, ...)`).
                 div()
                     .id("viewer-scroll")
                     .size_full()
+                    .flex()
                     .overflow_scroll()
                     .child(
                         div()
+                            .flex_none()
                             .min_w_full()
                             .min_h_full()
                             .flex()

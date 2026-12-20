@@ -871,6 +871,10 @@ impl Workspace {
         if self.ui.track_gain_edit.is_some() {
             self.commit_track_gain_edit_core();
         }
+        // Settle any open live edit (e.g. a marker drag caught mid-way) so
+        // the inactive tab holds a clean undo step instead of a dangling
+        // session.
+        self.backend.with(|backend| backend.end_live_edit());
         self.clear_skim();
         suspend_backend(&self.backend);
         self.save_as_after.cancel();
@@ -1036,6 +1040,7 @@ impl Workspace {
             if self.ui.track_gain_edit.is_some() {
                 self.commit_track_gain_edit_core();
             }
+            self.backend.with(|backend| backend.end_live_edit());
             self.clear_skim();
             suspend_backend(&self.backend);
             self.save_as_after.cancel();
@@ -7363,6 +7368,24 @@ mod tests {
         let mut ws = exit_workspace(&[true, false], 0);
         ws.request_close_tab_core(1);
         assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::CloseTabId(1)));
+        // A project without a file asks for its path first: Save arms the
+        // save_as_after continuation for the close action and opens Save As.
+        ws.confirm_save_core();
+        assert!(matches!(
+            ws.ui.dialog,
+            Some(DialogState {
+                kind: DialogKind::SaveAs,
+                ..
+            })
+        ));
+        assert!(ws.save_as_after.is_armed_for(ws.current_binding()));
+        assert_eq!(ws.ui.text_focus, TextFocus::DialogPath);
+        // (Close the dialog for the next scenario.)
+        ws.save_as_after.cancel();
+        ws.ui.dialog = None;
+        ws.ui.text_focus = TextFocus::None;
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
         let action = ws.ui.unsaved.save().expect("save chosen");
         ws.backend = exit_probe(false);
         ws.perform_pending_core(action);
