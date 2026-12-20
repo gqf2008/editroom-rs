@@ -443,14 +443,18 @@ impl Compositor {
                 }
                 LayerSource::Text(text_spec) => {
                     let raster = self.text_cache.get_or_rasterize(text_spec, width, height)?;
-                    composite_image(
-                        &mut out,
-                        &raster.frame,
-                        raster.bounds,
-                        opacity,
-                        layer.blend,
-                        wipe.as_ref(),
-                    );
+                    if raster.visible {
+                        composite_region(
+                            &mut out,
+                            &raster.frame,
+                            raster.left,
+                            raster.top,
+                            (0, 0, raster.frame.width, raster.frame.height),
+                            opacity,
+                            layer.blend,
+                            wipe.as_ref(),
+                        );
+                    }
                 }
                 LayerSource::Media { .. } => {
                     let clock = SourceClock {
@@ -554,30 +558,40 @@ impl Compositor {
                 }
             }
         }
-        // Captions: drawn on the composition canvas after the picture layers
-        // and before any reframe crop, at each frame's timeline time, so they
-        // scale and crop with the picture like the title text layers.
+        // Reframe first: the captions are then drawn on the output frame in
+        // its own coordinates (the original CaptionRenderer: "Drawn in the
+        // output's own frame, after any crop to another shape"), so a
+        // vertical or square export keeps them whole and in place.
+        let mut out = match self.output_window {
+            Some((w, h, ox, oy)) => out.crop(ox, oy, w, h),
+            None => out,
+        };
         let caption_specs: Vec<crate::text::TextSpec> = match &self.spec.captions {
             Some(captions) => captions
                 .blocks
                 .iter()
-                .filter_map(|block| caption_text_spec_for(&captions.style, block, t, width, height))
+                .filter_map(|block| {
+                    caption_text_spec_for(&captions.style, block, t, out.width, out.height)
+                })
                 .collect(),
             None => Vec::new(),
         };
         for spec in &caption_specs {
-            let raster = self.text_cache.get_or_rasterize(spec, width, height)?;
-            composite_image(
-                &mut out,
-                &raster.frame,
-                raster.bounds,
-                1.0,
-                BlendMode::Normal,
-                None,
-            );
-        }
-        if let Some((w, h, ox, oy)) = self.output_window {
-            return Ok(out.crop(ox, oy, w, h));
+            let raster = self
+                .text_cache
+                .get_or_rasterize(spec, out.width, out.height)?;
+            if raster.visible {
+                composite_region(
+                    &mut out,
+                    &raster.frame,
+                    raster.left,
+                    raster.top,
+                    (0, 0, raster.frame.width, raster.frame.height),
+                    1.0,
+                    BlendMode::Normal,
+                    None,
+                );
+            }
         }
         Ok(out)
     }
@@ -737,11 +751,38 @@ fn composite_image(
     let Some((x0, y0, x1, y1)) = bounds else {
         return;
     };
+    composite_region(out, image, 0, 0, (x0, y0, x1, y1), opacity, blend, wipe);
+}
+
+/// Composites a rectangle `bounds` (in `image`'s pixels) of `image` over
+/// `out` at `(left, top)` with its blend mode, opacity and wipe coverage.
+/// Cropped text rasters use this with their canvas offset.
+#[allow(clippy::too_many_arguments)]
+fn composite_region(
+    out: &mut Frame,
+    image: &Frame,
+    left: u32,
+    top: u32,
+    bounds: (u32, u32, u32, u32),
+    opacity: f32,
+    blend: BlendMode,
+    wipe: Option<&(f32, WipeSpec)>,
+) {
+    let (bx0, by0, bx1, by1) = bounds;
+    let bx1 = bx1.min(image.width);
+    let by1 = by1.min(image.height);
+    let x0 = left.saturating_add(bx0);
+    let y0 = top.saturating_add(by0);
+    let x1 = left.saturating_add(bx1).min(out.width);
+    let y1 = top.saturating_add(by1).min(out.height);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
     let (w, h) = (out.width, out.height);
     for y in y0..y1 {
         for x in x0..x1 {
-            let top = image.get(x, y);
-            if top.a <= 0.0 {
+            let top_px = image.get(bx0 + (x - left), by0 + (y - top));
+            if top_px.a <= 0.0 {
                 continue;
             }
             let coverage = match wipe {
@@ -752,7 +793,11 @@ fn composite_image(
                 continue;
             }
             let base = out.get(x, y);
-            out.set(x, y, composite_pixel(base, top, opacity * coverage, blend));
+            out.set(
+                x,
+                y,
+                composite_pixel(base, top_px, opacity * coverage, blend),
+            );
         }
     }
 }
@@ -1950,13 +1995,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
-    fn captions_are_drawn_in_the_composition_and_cropped_with_a_reframe() {
+    fn captions_are_drawn_on_the_output_frame_after_a_reframe_crop() {
         use crate::captions::CaptionOverlay;
         use editroom_project::captions::CaptionWord;
         use editroom_project::{AssetId, CaptionBlock, CaptionStyle, ClipId};
         let overlay = || CaptionOverlay {
             style: CaptionStyle {
-                size: 80.0,
+                size: 120.0,
                 outline: false,
                 highlight: false,
                 ..CaptionStyle::default()
@@ -1987,6 +2032,23 @@ mod tests {
             }
             n
         };
+        let bbox = |frame: &Frame| -> Option<(u32, u32, u32, u32)> {
+            let mut bounds: Option<(u32, u32, u32, u32)> = None;
+            for y in 0..frame.height {
+                for x in 0..frame.width {
+                    let p = frame.get(x, y);
+                    if p.r > 0.5 && p.g > 0.5 && p.b > 0.5 {
+                        bounds = Some(match bounds {
+                            None => (x, y, x + 1, y + 1),
+                            Some((x0, y0, x1, y1)) => {
+                                (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                            }
+                        });
+                    }
+                }
+            }
+            bounds
+        };
         // No captions: the background is untouched.
         let mut plain = RenderSpec::new(160, 90, 10.0);
         plain.duration = 0.5;
@@ -2014,25 +2076,40 @@ mod tests {
         let later = c.render_frame(1.5, &mut NoFrames).expect("later frame");
         assert_eq!(bright(&later), 0, "no caption outside its block");
 
-        // Reframe: the caption is drawn on the cover canvas before the crop,
-        // so the reframed frame equals the canvas frame cropped.
-        let mut reframed = spec.clone();
-        reframed.reframe = Some(crate::spec::ReframeOutput {
-            width: 90,
-            height: 90,
-            center_x: 0.5,
-            center_y: 0.5,
-        });
-        let mut rc = Compositor::new(reframed).expect("reframed");
-        let cropped = rc.render_frame(0.0, &mut NoFrames).expect("reframed frame");
-        assert_eq!((cropped.width, cropped.height), (90, 90));
-        assert!(bright(&cropped) > 10, "caption survives the crop");
-        let (cw, ch, ox, oy) = crate::reframe::cover_canvas(160, 90, 90, 90, 0.5, 0.5);
-        assert_eq!((cw, ch), (160, 90));
-        let expected = at_start.crop(ox, oy, 90, 90);
-        assert_eq!(
-            cropped.data, expected.data,
-            "caption drawn before the reframe crop"
+        // Reframe to vertical 9:16: the caption is laid out in the 180x320
+        // OUTPUT frame, not on the 569x320 cover canvas, and stays centred
+        // whichever reframe centre crops the picture.
+        let plain_output = || {
+            let mut out_spec = RenderSpec::new(180, 320, 10.0);
+            out_spec.duration = 0.5;
+            out_spec.captions = Some(overlay());
+            out_spec
+        };
+        let expected = Compositor::new(plain_output())
+            .expect("plain vertical")
+            .render_frame(0.0, &mut NoFrames)
+            .expect("plain vertical frame");
+        assert!(bright(&expected) > 20, "caption drawn in the output frame");
+        let (ex0, _ey0, ex1, _ey1) = bbox(&expected).expect("bbox");
+        assert!(
+            ((ex0 + ex1) as i32 / 2 - 90).abs() <= 3,
+            "centred in the output frame: {ex0}..{ex1}"
         );
+        for centre_x in [0.2_f64, 0.5, 0.8] {
+            let mut reframed = spec.clone();
+            reframed.reframe = Some(crate::spec::ReframeOutput {
+                width: 180,
+                height: 320,
+                center_x: centre_x,
+                center_y: 0.5,
+            });
+            let mut rc = Compositor::new(reframed).expect("reframed");
+            let frame = rc.render_frame(0.0, &mut NoFrames).expect("reframed frame");
+            assert_eq!((frame.width, frame.height), (180, 320));
+            assert_eq!(
+                frame.data, expected.data,
+                "a reframed export draws captions like the 180x320 output frame (centre_x={centre_x})"
+            );
+        }
     }
 }

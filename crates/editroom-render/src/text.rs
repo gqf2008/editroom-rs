@@ -136,6 +136,14 @@ pub struct TextSpec {
     pub visible_chars: Option<usize>,
     /// Colour a character range over the fill (caption active word).
     pub highlight: Option<TextHighlight>,
+    /// Caption-style placement: the text block's edge (left/right aligned)
+    /// or centre sits at `x`, its middle at `y`; the block is clamped inside
+    /// the canvas and word-wrapped at [`TextSpec::wrap_fraction`]. Titles
+    /// keep the default centre-of-padded-mask placement.
+    pub caption_layout: bool,
+    /// Word-wrap width as a fraction of the canvas width (`0` disables;
+    /// captions use `0.86`, the original `CaptionRenderer`).
+    pub wrap_fraction: f32,
 }
 
 impl Default for TextSpec {
@@ -155,6 +163,8 @@ impl Default for TextSpec {
             tracking: 0.0,
             visible_chars: None,
             highlight: None,
+            caption_layout: false,
+            wrap_fraction: 0.0,
         }
     }
 }
@@ -731,6 +741,265 @@ fn shape_line(chain: &FontChain, line: &str, px_size: f32) -> Vec<ShapedCluster>
 
 /// Rasterises `spec` onto a transparent canvas-sized frame (BGRA, straight
 /// alpha). Returns an empty transparent frame for empty text.
+/// One shaped glyph placed in the text block (relative to the line's left
+/// edge and the block's first baseline).
+struct Placed {
+    font: usize,
+    id: GlyphId,
+    x: f32,
+    y: f32,
+    /// Index of the glyph's starting character in the original `spec.text`
+    /// (newlines count as characters, matching `visible_chars`/`highlight`).
+    char_index: usize,
+}
+
+/// One laid-out line of the text block.
+struct Line {
+    glyphs: Vec<Placed>,
+    width: f32,
+}
+
+/// The natural lines of `chars` split on `\n` as `(start, end)` character
+/// ranges (the `\n` and a trailing `\r` are not part of a laid-out line, but
+/// still count as characters in the original text).
+fn natural_line_ranges(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut start = 0usize;
+    for (i, ch) in chars.iter().enumerate() {
+        if *ch == '\n' {
+            let end = if i > start && chars[i - 1] == '\r' {
+                i - 1
+            } else {
+                i
+            };
+            ranges.push((start, end));
+            start = i + 1;
+        }
+    }
+    let end = if chars.len() > start && chars[chars.len() - 1] == '\r' {
+        chars.len() - 1
+    } else {
+        chars.len()
+    };
+    ranges.push((start, end));
+    ranges
+}
+
+/// The shaped width of one line of text at `px_size` and letter spacing
+/// `tracking_px` (the same advance sum [`text_frame`] lays out).
+fn shaped_width(chain: &FontChain, line: &str, px_size: f32, tracking_px: f32) -> f32 {
+    let clusters = shape_line(chain, line, px_size);
+    let mut any_glyph = false;
+    let mut x = 0.0f32;
+    for cluster in clusters {
+        any_glyph |= !cluster.glyphs.is_empty();
+        for glyph in cluster.glyphs {
+            x += glyph.advance;
+        }
+        x += tracking_px;
+    }
+    if any_glyph {
+        (x - tracking_px).max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn measure_range(
+    chain: &FontChain,
+    chars: &[char],
+    start: usize,
+    end: usize,
+    px_size: f32,
+    tracking_px: f32,
+) -> f32 {
+    if start >= end {
+        return 0.0;
+    }
+    let text: String = chars[start..end].iter().collect();
+    shaped_width(chain, &text, px_size, tracking_px)
+}
+
+/// Appends one wrapped line, hard-splitting a single word wider than
+/// `max_width` at character boundaries so it never leaves the frame.
+#[allow(clippy::too_many_arguments)]
+fn push_wrapped_line(
+    out: &mut Vec<(usize, usize)>,
+    chain: &FontChain,
+    chars: &[char],
+    start: usize,
+    end: usize,
+    max_width: f32,
+    px_size: f32,
+    tracking_px: f32,
+) {
+    if end <= start {
+        out.push((start, start));
+        return;
+    }
+    if measure_range(chain, chars, start, end, px_size, tracking_px) <= max_width
+        || end - start <= 1
+    {
+        out.push((start, end));
+        return;
+    }
+    let mut s = start;
+    while s < end {
+        let mut e = s + 1;
+        while e < end && measure_range(chain, chars, s, e + 1, px_size, tracking_px) <= max_width {
+            e += 1;
+        }
+        out.push((s, e));
+        s = e;
+    }
+}
+
+/// Word-wraps each natural line to `max_width` (greedy at word boundaries,
+/// as `NSParagraphStyle.byWordWrapping` does): spaces between words become
+/// line breaks while the original character indices are kept for
+/// `visible_chars` and `highlight`.
+fn wrap_line_ranges(
+    chain: &FontChain,
+    chars: &[char],
+    natural: &[(usize, usize)],
+    max_width: f32,
+    px_size: f32,
+    tracking_px: f32,
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for &(start, end) in natural {
+        let mut words: Vec<(usize, usize)> = Vec::new();
+        let mut i = start;
+        while i < end {
+            while i < end && chars[i].is_whitespace() {
+                i += 1;
+            }
+            if i >= end {
+                break;
+            }
+            let ws = i;
+            while i < end && !chars[i].is_whitespace() {
+                i += 1;
+            }
+            words.push((ws, i));
+        }
+        let Some(&(first_start, first_end)) = words.first() else {
+            out.push((start, start));
+            continue;
+        };
+        let mut line_start = first_start;
+        let mut line_end = first_end;
+        for &(ws, we) in &words[1..] {
+            if measure_range(chain, chars, line_start, we, px_size, tracking_px) <= max_width {
+                line_end = we;
+            } else {
+                push_wrapped_line(
+                    &mut out,
+                    chain,
+                    chars,
+                    line_start,
+                    line_end,
+                    max_width,
+                    px_size,
+                    tracking_px,
+                );
+                line_start = ws;
+                line_end = we;
+            }
+        }
+        push_wrapped_line(
+            &mut out,
+            chain,
+            chars,
+            line_start,
+            line_end,
+            max_width,
+            px_size,
+            tracking_px,
+        );
+    }
+    out
+}
+
+/// The primary font's ascent and line height at `px_size`.
+fn text_metrics(chain: &FontChain, px_size: f32) -> (f32, f32) {
+    let scale = PxScale::from(px_size);
+    let primary = chain.fonts[0].font.as_scaled(scale);
+    let ascent = primary.ascent();
+    let line_gap = primary.line_gap();
+    let line_height = (primary.height() + line_gap)
+        .max(ascent - primary.descent())
+        .max(px_size);
+    (ascent, line_height)
+}
+
+/// The laid-out lines of `spec` (character ranges over `spec.text`): the
+/// natural `\n` lines, word-wrapped (and binary-shrunk) when
+/// [`TextSpec::wrap_fraction`] is positive.
+fn layout_ranges(
+    spec: &TextSpec,
+    chain: &FontChain,
+    canvas_width: u32,
+    px_size: f32,
+    tracking_px: f32,
+    line_height: f32,
+) -> Vec<(usize, usize)> {
+    let chars: Vec<char> = spec.text.chars().collect();
+    let natural = natural_line_ranges(&chars);
+    if spec.wrap_fraction <= 0.0 {
+        return natural;
+    }
+    let wrap_limit = (canvas_width as f32 * spec.wrap_fraction).max(1.0);
+    let mut ranges = wrap_line_ranges(chain, &chars, &natural, wrap_limit, px_size, tracking_px);
+    let bounds_height = ranges.len() as f32 * line_height;
+    let unwrapped_height = natural.len() as f32 * line_height;
+    // Wrapped: as narrow as keeps the same number of lines, so the lines
+    // come out even instead of leaving one word alone below (original
+    // CaptionRenderer: 10-step binary search).
+    if bounds_height > unwrapped_height * 1.5 {
+        let mut lo = 0.0f32;
+        let mut hi = wrap_limit;
+        for _ in 0..10 {
+            let mid = (lo + hi) / 2.0;
+            let candidate = wrap_line_ranges(chain, &chars, &natural, mid, px_size, tracking_px);
+            let height = candidate.len() as f32 * line_height;
+            if height <= bounds_height + 0.5 {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        ranges = wrap_line_ranges(chain, &chars, &natural, hi, px_size, tracking_px);
+    }
+    ranges
+}
+
+/// The laid-out line character ranges of `spec` on a
+/// `canvas_width × canvas_height` frame (tests and diagnostics).
+#[cfg(test)]
+pub(crate) fn text_line_ranges(
+    spec: &TextSpec,
+    canvas_width: u32,
+    canvas_height: u32,
+) -> Result<Vec<(usize, usize)>> {
+    if canvas_width == 0 || canvas_height == 0 {
+        return Err(RenderError::Text("canvas has zero size".into()));
+    }
+    let chain = FontChain::load(spec)?;
+    let k = canvas_height as f32 / 1080.0;
+    let px_size = (spec.size * k).max(1.0);
+    let tracking_px = spec.tracking / 100.0 * px_size;
+    let (_, line_height) = text_metrics(&chain, px_size);
+    Ok(layout_ranges(
+        spec,
+        &chain,
+        canvas_width,
+        px_size,
+        tracking_px,
+        line_height,
+    ))
+}
+
 pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Result<Frame> {
     if canvas_width == 0 || canvas_height == 0 {
         return Err(RenderError::Text("canvas has zero size".into()));
@@ -745,35 +1014,21 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
     let scale = PxScale::from(px_size);
     let tracking_px = spec.tracking / 100.0 * px_size;
 
-    // Layout: one entry per line with the placed, shaped glyphs and width.
-    struct Placed {
-        font: usize,
-        id: GlyphId,
-        x: f32,
-        y: f32,
-        char_index: usize,
-    }
-    struct Line {
-        glyphs: Vec<Placed>,
-        width: f32,
-    }
-    let mut lines: Vec<Line> = Vec::new();
-    let primary = chain.fonts[0].font.as_scaled(scale);
-    let ascent = primary.ascent();
-    let line_gap = primary.line_gap();
-    let line_height = (primary.height() + line_gap)
-        .max(ascent - primary.descent())
-        .max(px_size);
+    let (ascent, line_height) = text_metrics(&chain, px_size);
+    let chars: Vec<char> = spec.text.chars().collect();
+    let ranges = layout_ranges(
+        spec,
+        &chain,
+        canvas_width,
+        px_size,
+        tracking_px,
+        line_height,
+    );
 
-    let mut char_cursor = 0usize;
-    for raw_line in spec.text.split('\n') {
-        // A CR before the LF is not part of the line; it still counts as a
-        // character for `visible_chars` / `highlight` indices.
-        let line_chars = raw_line.chars().count();
-        // `line_text` omits a trailing CR, but `char_cursor` advances over
-        // the raw line's characters (including it).
-        let line_text = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-        let clusters = shape_line(&chain, line_text, px_size);
+    let mut lines: Vec<Line> = Vec::with_capacity(ranges.len());
+    for &(start, end) in &ranges {
+        let line_text: String = chars[start..end].iter().collect();
+        let clusters = shape_line(&chain, &line_text, px_size);
         let mut glyphs = Vec::new();
         let mut x = 0.0f32;
         let mut any_glyph = false;
@@ -785,13 +1040,12 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
                     id: glyph.id,
                     x: x + glyph.x,
                     y: glyph.y,
-                    char_index: char_cursor + glyph.char_index,
+                    char_index: start + glyph.char_index,
                 });
                 x += glyph.advance;
             }
             x += tracking_px;
         }
-        char_cursor += line_chars + 1;
         let width = if any_glyph {
             (x - tracking_px).max(0.0)
         } else {
@@ -915,9 +1169,33 @@ pub fn text_frame(spec: &TextSpec, canvas_width: u32, canvas_height: u32) -> Res
         None
     };
 
-    // Canvas placement: the padded block is centred on (x, y).
-    let left = (spec.x * canvas_width as f32 - mask_w as f32 / 2.0).round() as i64;
-    let top = (spec.y * canvas_height as f32 - mask_h as f32 / 2.0).round() as i64;
+    // Canvas placement.
+    let (left, top) = if spec.caption_layout {
+        // Original CaptionRenderer.image: the text block (without the
+        // outline/shadow padding) has its left edge (left aligned), right
+        // edge (right aligned) or centre (otherwise) at across*W, is centred
+        // at y*H, and is clamped inside the frame so no line leaves it. The
+        // mask carries symmetric padding around the block.
+        let text_w = block_width.ceil();
+        let text_h = block_height.ceil();
+        let ax = spec.x * canvas_width as f32;
+        let mut x = ax - text_w / 2.0;
+        match spec.align {
+            TextAlign::Left => x = ax,
+            TextAlign::Right => x = ax - text_w,
+            TextAlign::Center => {}
+        }
+        let x = x.clamp(0.0, (canvas_width as f32 - text_w).max(0.0));
+        let cy = spec.y * canvas_height as f32;
+        let y = (cy - text_h / 2.0).clamp(0.0, (canvas_height as f32 - text_h).max(0.0));
+        ((x - pad).round() as i64, (y - pad).round() as i64)
+    } else {
+        // Titles: the padded block is centred on (x, y).
+        (
+            (spec.x * canvas_width as f32 - mask_w as f32 / 2.0).round() as i64,
+            (spec.y * canvas_height as f32 - mask_h as f32 / 2.0).round() as i64,
+        )
+    };
 
     // Shadow: the combined outline+fill shape, offset and blurred.
     if let Some(shadow) = &spec.shadow
@@ -1092,20 +1370,53 @@ fn box_blur(mask: &[f32], width: usize, height: usize, radius: usize, passes: us
     current
 }
 
-/// A rasterised text layer plus the rectangle of pixels with non-zero alpha.
+/// A rasterised text layer cropped to the rectangle of pixels with non-zero
+/// alpha (not a whole canvas-sized frame: a caption line is a few kB instead
+/// of 8 MB at 1080p), plus where that rectangle sits on the canvas.
 pub(crate) struct CachedText {
     pub(crate) frame: Frame,
-    pub(crate) bounds: Option<(u32, u32, u32, u32)>,
+    /// Top-left of `frame` on the canvas.
+    pub(crate) left: u32,
+    pub(crate) top: u32,
+    /// False when the text rasterised to nothing (`frame` is a placeholder).
+    pub(crate) visible: bool,
+    /// Bytes of picture the entry holds (its eviction cost).
+    pub(crate) bytes: usize,
 }
 
+/// Byte budget of a compositor's text cache (the original caption cache's
+/// 48 MB limit): captions changing per word/highlight stay bounded.
+pub(crate) const TEXT_CACHE_BYTES: usize = 48 << 20;
+
 /// Small cache for compositors: the same `TextSpec` and canvas size rasterise
-/// once.
-#[derive(Default)]
+/// once; cropped rasters are evicted oldest-first under a byte budget.
 pub(crate) struct TextCache {
     entries: HashMap<u64, CachedText>,
+    order: std::collections::VecDeque<u64>,
+    held: usize,
+    budget: usize,
+}
+
+impl Default for TextCache {
+    fn default() -> Self {
+        TextCache {
+            entries: HashMap::new(),
+            order: std::collections::VecDeque::new(),
+            held: 0,
+            budget: TEXT_CACHE_BYTES,
+        }
+    }
 }
 
 impl TextCache {
+    #[cfg(test)]
+    pub(crate) fn with_budget(budget: usize) -> Self {
+        TextCache {
+            budget,
+            ..TextCache::default()
+        }
+    }
+
     pub(crate) fn get_or_rasterize(
         &mut self,
         spec: &TextSpec,
@@ -1114,12 +1425,39 @@ impl TextCache {
     ) -> Result<&CachedText> {
         let key = text_key(spec, width, height);
         if !self.entries.contains_key(&key) {
-            if self.entries.len() > 64 {
-                self.entries.clear();
+            let full = text_frame(spec, width, height)?;
+            let entry = match full.alpha_bounds() {
+                Some((x0, y0, x1, y1)) => {
+                    let w = x1 - x0;
+                    let h = y1 - y0;
+                    CachedText {
+                        frame: full.crop(x0, y0, w, h),
+                        left: x0,
+                        top: y0,
+                        visible: true,
+                        bytes: w as usize * h as usize * 4,
+                    }
+                }
+                None => CachedText {
+                    frame: Frame::transparent(1, 1),
+                    left: 0,
+                    top: 0,
+                    visible: false,
+                    bytes: 4,
+                },
+            };
+            self.held += entry.bytes;
+            self.order.push_back(key);
+            self.entries.insert(key, entry);
+            // Keep at least the newest entry even when a single raster is
+            // larger than the budget.
+            while self.held > self.budget && self.order.len() > 1 {
+                if let Some(old) = self.order.pop_front()
+                    && let Some(evicted) = self.entries.remove(&old)
+                {
+                    self.held -= evicted.bytes;
+                }
             }
-            let frame = text_frame(spec, width, height)?;
-            let bounds = frame.alpha_bounds();
-            self.entries.insert(key, CachedText { frame, bounds });
         }
         Ok(self.entries.get(&key).expect("inserted just above"))
     }
@@ -1141,6 +1479,8 @@ fn text_key(spec: &TextSpec, width: u32, height: u32) -> u64 {
     spec.align.hash(&mut hasher);
     spec.tracking.to_bits().hash(&mut hasher);
     spec.visible_chars.hash(&mut hasher);
+    spec.caption_layout.hash(&mut hasher);
+    spec.wrap_fraction.to_bits().hash(&mut hasher);
     if let Some(highlight) = &spec.highlight {
         1u8.hash(&mut hasher);
         highlight.start.hash(&mut hasher);
@@ -2094,5 +2434,63 @@ mod tests {
             joiners.iter().all(|s| *s == Script::Devanagari),
             "{joiners:?}"
         );
+    }
+    #[test]
+    fn text_cache_crops_rasters_and_evicts_oldest_under_its_byte_budget() {
+        let spec = |text: &str| TextSpec {
+            text: text.to_owned(),
+            size: 40.0,
+            ..TextSpec::default()
+        };
+        let (w, h) = (320u32, 180u32);
+        let mut cache = TextCache::default();
+        let entry = cache.get_or_rasterize(&spec("Hi"), w, h).expect("raster");
+        assert!(entry.visible);
+        let canvas_bytes = (w * h * 4) as usize;
+        let raster_bytes = entry.bytes;
+        assert!(raster_bytes > 0);
+        assert!(
+            raster_bytes * 2 < canvas_bytes,
+            "a cropped caption raster ({raster_bytes} B) is far smaller than the {canvas_bytes} B canvas"
+        );
+        assert_eq!(entry.frame.pixels() * 4, raster_bytes);
+        assert_eq!(cache.entries.len(), 1);
+
+        // Budget for about two rasters: a third text evicts the oldest.
+        let mut probe = TextCache::with_budget(usize::MAX);
+        let sizes: Vec<usize> = ["AAA", "BBB", "CCC"]
+            .iter()
+            .map(|text| {
+                probe
+                    .get_or_rasterize(&spec(text), w, h)
+                    .expect("probe")
+                    .bytes
+            })
+            .collect();
+        let mut small = TextCache::with_budget(sizes[0] + sizes[1] + 4);
+        for text in ["AAA", "BBB", "CCC"] {
+            let entry = small.get_or_rasterize(&spec(text), w, h).expect("raster");
+            assert!(entry.visible);
+        }
+        assert!(
+            small.entries.len() <= 2,
+            "the oldest raster was evicted: {} entries",
+            small.entries.len()
+        );
+        assert!(
+            small.held <= small.budget || small.entries.len() == 1,
+            "held {} within budget {}",
+            small.held,
+            small.budget
+        );
+        let before = small.entries.len();
+        let _ = small.get_or_rasterize(&spec("CCC"), w, h).expect("hit");
+        assert_eq!(small.entries.len(), before, "a cache hit adds nothing");
+
+        // A budget smaller than one raster keeps the newest entry only.
+        let mut tiny = TextCache::with_budget(1);
+        let entry = tiny.get_or_rasterize(&spec("Hi"), w, h).expect("raster");
+        assert!(entry.visible);
+        assert_eq!(tiny.entries.len(), 1);
     }
 }

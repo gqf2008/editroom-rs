@@ -20,6 +20,9 @@ use crate::text::TextSpec;
 use crate::transition::TransitionSpec;
 
 /// How one visual layer gets its picture.
+// `TextSpec` is the public text style and boxing it would break the spec
+// API; the enum is matched in place by the compositor, not stored in bulk.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum LayerSource {
     /// A video or image file on disk (image files decode through FFmpeg too).
@@ -299,9 +302,10 @@ pub struct RenderSpec {
     /// reframe semantics. `None` composes directly at `width × height`.
     pub reframe: Option<ReframeOutput>,
     /// Captions drawn over the picture at each frame's timeline time, on the
-    /// composition canvas before any reframe crop (so they scale and crop
-    /// with the picture). `None` (the default) draws no captions and leaves
-    /// the composition byte-for-byte unchanged.
+    /// output frame after any reframe crop (the original `CaptionRenderer`:
+    /// captions stay whole and in place on a vertical or square export).
+    /// `None` (the default) draws no captions and leaves the composition
+    /// byte-for-byte unchanged.
     pub captions: Option<CaptionOverlay>,
 }
 
