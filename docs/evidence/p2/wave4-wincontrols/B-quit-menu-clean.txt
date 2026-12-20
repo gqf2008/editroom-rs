@@ -1,0 +1,11 @@
+=== app menu items ===
+Quit editroom-rs
+=== Quit item cmd char/modifiers ===
+Quit editroom-rs, Q, 0, missing value
+=== BEFORE QUIT (clean) ===
+70272 1 135 95 1200 801 editroom-app
+menu item Quit editroom-rs of menu editroom-app of menu bar item editroom-app of menu bar 1 of application process editroom-app
+=== AFTER QUIT ===
+postEvent=true axTrusted=true
+process gone
+0

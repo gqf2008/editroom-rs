@@ -1,0 +1,3 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.70s
+e2e-p2 FAIL: app exit 1
+E2E_P2_RUN2_RC=1

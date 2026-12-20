@@ -1,0 +1,14 @@
+=== BEFORE RED (clean) ===
+70261 1 135 95 1200 801 editroom-app
+70265 0 0 0 1470 33 editroom-app
+70266 0 0 456 500 500 editroom-app
+70264 0 0 0 1470 33 editroom-app
+70263 0 0 0 1470 33 editroom-app
+70262 0 0 0 1470 33 editroom-app
+postEvent=true axTrusted=true
+button 1 of window editroom-rs of application process editroom-app
+=== AFTER RED (expect no window; process exited) ===
+postEvent=true axTrusted=true
+process gone
+exit code file:
+0

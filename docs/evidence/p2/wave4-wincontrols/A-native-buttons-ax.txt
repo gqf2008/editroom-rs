@@ -1,0 +1,1 @@
+missing value, missing value, missing value, AXButton, AXButton, AXButton, close button, full screen button, minimize button, 150, 112, 196, 112, 173, 112, 16, 16, 16, 16, 16, 16

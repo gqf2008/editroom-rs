@@ -1,0 +1,26 @@
+=== BEFORE MINIMIZE ===
+70220 0 0 0 1470 33 editroom-app
+70219 0 0 0 1470 33 editroom-app
+70218 0 0 0 1470 33 editroom-app
+70222 0 0 456 500 500 editroom-app
+70217 1 135 95 1200 801 editroom-app
+70221 0 0 0 1470 33 editroom-app
+postEvent=true axTrusted=true
+button 3 of window editroom-rs of application process editroom-app
+=== AFTER MINIMIZE (expect onscreen=0) ===
+70220 0 0 0 1470 33 editroom-app
+70219 0 0 0 1470 33 editroom-app
+70218 0 0 0 1470 33 editroom-app
+70222 0 0 456 500 500 editroom-app
+70217 0 135 95 1200 801 editroom-app
+70221 0 0 0 1470 33 editroom-app
+postEvent=true axTrusted=true
+screen capture rc=0
+=== AFTER RESTORE (expect onscreen=1) ===
+70220 0 0 0 1470 33 editroom-app
+70219 0 0 0 1470 33 editroom-app
+70218 0 0 0 1470 33 editroom-app
+70222 0 0 456 500 500 editroom-app
+70217 1 135 95 1200 801 editroom-app
+70221 0 0 0 1470 33 editroom-app
+postEvent=true axTrusted=true
