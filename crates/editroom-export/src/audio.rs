@@ -251,7 +251,7 @@ impl WavFileWriter {
         total_frames: usize,
     ) -> std::io::Result<WavFileWriter> {
         let channels = channels.max(1);
-        let bytes = wav_data_bytes(total_frames, channels)?;
+        let bytes = wav_data_bytes(total_frames, channels, 4, 48)?;
         let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
         write_wav_header(&mut file, bytes, sample_rate, channels, total_frames)?;
         Ok(WavFileWriter {
@@ -290,14 +290,19 @@ impl AudioSink for WavFileWriter {
     }
 }
 
-fn wav_data_bytes(frames: usize, channels: u16) -> std::io::Result<u32> {
+fn wav_data_bytes(
+    frames: usize,
+    channels: u16,
+    bytes_per_sample: u16,
+    prefix_bytes: u32,
+) -> std::io::Result<u32> {
     let bytes = (frames as u64)
         .checked_mul(u64::from(channels.max(1)))
-        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| n.checked_mul(u64::from(bytes_per_sample)))
         .ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "WAV size overflow")
         })?;
-    if bytes > u64::from(u32::MAX) - 48 {
+    if bytes > u64::from(u32::MAX - prefix_bytes) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "rendered audio exceeds the 4 GiB WAV size limit",
@@ -344,6 +349,121 @@ pub fn write_wav_f32(
     let channels = channels.max(1);
     let frames = samples.len() / usize::from(channels);
     let mut writer = WavFileWriter::create(path, sample_rate, channels, frames)?;
+    writer.write(samples)?;
+    writer.finish()
+}
+
+/// A 24-bit PCM WAV written chunk by chunk: the header (with the final
+/// lengths) is written up front, then each [`AudioSink::write`] appends its
+/// samples. This is the original WAV export format (48 kHz, 24-bit, stereo
+/// PCM, format tag 1); the streaming render (`render_audio_to`) keeps the
+/// peak memory independent of the timeline length.
+pub struct WavPcm24Writer {
+    file: std::io::BufWriter<std::fs::File>,
+    channels: u16,
+    frames_written: usize,
+    total_frames: usize,
+}
+
+impl WavPcm24Writer {
+    /// Creates `path` and writes the 44-byte PCM WAV header for
+    /// `total_frames` frames (refusing mixes over the 4 GiB RIFF limit before
+    /// writing anything).
+    pub fn create(
+        path: &Path,
+        sample_rate: u32,
+        channels: u16,
+        total_frames: usize,
+    ) -> std::io::Result<WavPcm24Writer> {
+        let channels = channels.max(1);
+        let bytes = wav_data_bytes(total_frames, channels, 3, 36)?;
+        let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        write_wav_pcm24_header(&mut file, bytes, sample_rate, channels)?;
+        Ok(WavPcm24Writer {
+            file,
+            channels,
+            frames_written: 0,
+            total_frames,
+        })
+    }
+
+    /// Flushes the file; refuses a render that wrote a different number of
+    /// frames than the header announced.
+    pub fn finish(self) -> std::io::Result<()> {
+        let mut file = self.file;
+        file.flush()?;
+        if self.frames_written != self.total_frames {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "rendered {} audio frames but the WAV header announced {}",
+                    self.frames_written, self.total_frames
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Clamps a float sample to [-1, 1] and converts it to a signed 24-bit
+/// integer (`[i8; 3]` little-endian, as bytes).
+fn pcm24_bytes(sample: f32) -> [u8; 3] {
+    let value = if sample.is_finite() {
+        (sample.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32
+    } else {
+        0
+    }
+    .clamp(-8_388_608, 8_388_607);
+    let bytes = value.to_le_bytes();
+    [bytes[0], bytes[1], bytes[2]]
+}
+
+impl AudioSink for WavPcm24Writer {
+    fn write(&mut self, samples: &[f32]) -> std::io::Result<()> {
+        let mut bytes = Vec::with_capacity(samples.len() * 3);
+        for &sample in samples {
+            bytes.extend_from_slice(&pcm24_bytes(sample));
+        }
+        self.file.write_all(&bytes)?;
+        self.frames_written += samples.len() / usize::from(self.channels);
+        Ok(())
+    }
+}
+
+fn write_wav_pcm24_header(
+    file: &mut impl Write,
+    data_bytes: u32,
+    sample_rate: u32,
+    channels: u16,
+) -> std::io::Result<()> {
+    let block_align = channels * 3;
+    let byte_rate = sample_rate * u32::from(block_align);
+    file.write_all(b"RIFF")?;
+    file.write_all(&(36u32 + data_bytes).to_le_bytes())?;
+    file.write_all(b"WAVE")?;
+    file.write_all(b"fmt ")?;
+    file.write_all(&16u32.to_le_bytes())?;
+    file.write_all(&1u16.to_le_bytes())?; // PCM
+    file.write_all(&channels.to_le_bytes())?;
+    file.write_all(&sample_rate.to_le_bytes())?;
+    file.write_all(&byte_rate.to_le_bytes())?;
+    file.write_all(&block_align.to_le_bytes())?;
+    file.write_all(&24u16.to_le_bytes())?;
+    file.write_all(b"data")?;
+    file.write_all(&data_bytes.to_le_bytes())
+}
+
+/// Writes interleaved f32 samples as a 24-bit PCM WAV (format tag 1, 44-byte
+/// header, no `fact` chunk) — the original WAV export format.
+pub fn write_wav_pcm24(
+    path: &Path,
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> std::io::Result<()> {
+    let channels = channels.max(1);
+    let frames = samples.len() / usize::from(channels);
+    let mut writer = WavPcm24Writer::create(path, sample_rate, channels, frames)?;
     writer.write(samples)?;
     writer.finish()
 }
@@ -1171,6 +1291,31 @@ pub fn render_audio_wav(
     Ok(report)
 }
 
+/// Renders the plan straight into a 24-bit PCM WAV at `path` (the original
+/// WAV export format: 48 kHz, 24-bit, stereo). The header is written up front
+/// with the final lengths and the samples stream into the file through
+/// [`render_audio_to`], so peak memory does not grow with the timeline's
+/// length.
+///
+/// Contract: `path` is created (overwritten) directly — a failed or cancelled
+/// render leaves a partial file behind. Callers that need atomic replacement
+/// write to a temporary name and rename it into place (or remove it on
+/// failure) themselves.
+pub fn render_audio_wav_pcm24(
+    plan: &AudioRenderPlan,
+    cancel: &AtomicBool,
+    path: &Path,
+    scratch_dir: Option<&Path>,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<AudioRenderReport> {
+    let frames = render_frames(plan);
+    let mut writer = WavPcm24Writer::create(path, plan.sample_rate, plan.channels, frames)
+        .map_err(ExportError::Io)?;
+    let report = render_audio_to(plan, cancel, scratch_dir, on_progress, &mut writer)?;
+    writer.finish().map_err(ExportError::Io)?;
+    Ok(report)
+}
+
 /// Decodes every clip of the plan (48 kHz stereo via `editroom-media`),
 /// mixes the tracks, applies the loudness target and/or limiter, and returns
 /// the final interleaved samples with a report of what was measured.
@@ -1388,5 +1533,141 @@ mod tests {
         ]);
         assert_eq!(first, 0.25);
         let _ = std::fs::remove_file(&path);
+    }
+    #[test]
+    fn pcm24_wav_writer_makes_a_well_formed_24bit_wav() {
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base).join("editroom-export-tests");
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let path = dir.join(format!("wav-pcm24-check-{}.wav", std::process::id()));
+        let samples = vec![1.0_f32, -1.0, 0.5, 0.0, f32::NAN, 2.0, -0.5, -2.0];
+        write_wav_pcm24(&path, &samples, 48_000, 2).expect("write wav");
+        let bytes = std::fs::read(&path).expect("read wav");
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(
+            u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize,
+            bytes.len() - 8
+        );
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(&bytes[12..16], b"fmt ");
+        assert_eq!(
+            u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
+            16
+        );
+        assert_eq!(u16::from_le_bytes([bytes[20], bytes[21]]), 1, "PCM");
+        assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 2, "stereo");
+        assert_eq!(
+            u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]),
+            48_000
+        );
+        assert_eq!(
+            u32::from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]),
+            48_000 * 6,
+            "byte rate for 24-bit stereo"
+        );
+        assert_eq!(u16::from_le_bytes([bytes[32], bytes[33]]), 6, "block align");
+        assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 24, "bits");
+        assert_eq!(&bytes[36..40], b"data");
+        let data_len = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]) as usize;
+        assert_eq!(data_len, samples.len() * 3);
+        assert_eq!(bytes.len(), 44 + data_len);
+        let (chunks, remainder) = bytes[44..].as_chunks::<3>();
+        assert!(remainder.is_empty());
+        let triples = chunks;
+        // 1.0 -> 0x7FFFFF, -1.0 -> -8388607 (0x800001), 0.5 -> 4194304 (0x400000).
+        assert_eq!(triples[0], [0xFF, 0xFF, 0x7F]);
+        assert_eq!(triples[1], [0x01, 0x00, 0x80]);
+        assert_eq!(triples[2], [0x00, 0x00, 0x40]);
+        assert_eq!(triples[3], [0x00, 0x00, 0x00]);
+        assert_eq!(triples[4], [0x00, 0x00, 0x00], "NaN is silence");
+        assert_eq!(triples[5], [0xFF, 0xFF, 0x7F], "clamped to full scale");
+        assert_eq!(triples[6], [0x00, 0x00, 0xC0], "-0.5");
+        assert_eq!(triples[7], [0x01, 0x00, 0x80], "clamped to -full scale");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn pcm24_writer_streams_identically_and_checks_sizes() {
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base).join("editroom-export-tests");
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let samples: Vec<f32> = (0..2000).map(|i| (i as f32 / 1000.0).sin() * 0.8).collect();
+        let buffered_path = dir.join(format!("pcm24-buffered-{}.wav", std::process::id()));
+        let streamed_path = dir.join(format!("pcm24-streamed-{}.wav", std::process::id()));
+        write_wav_pcm24(&buffered_path, &samples, 48_000, 2).expect("buffered");
+        let mut writer =
+            WavPcm24Writer::create(&streamed_path, 48_000, 2, samples.len() / 2).expect("create");
+        for chunk in samples.chunks(300) {
+            writer.write(chunk).expect("write chunk");
+        }
+        writer.finish().expect("finish");
+        assert_eq!(
+            std::fs::read(&buffered_path).expect("read buffered"),
+            std::fs::read(&streamed_path).expect("read streamed")
+        );
+        // A writer that wrote fewer frames than announced fails on finish.
+        let short_path = dir.join(format!("pcm24-short-{}.wav", std::process::id()));
+        let mut short = WavPcm24Writer::create(&short_path, 48_000, 2, 10).expect("create");
+        short.write(&[0.0; 4]).expect("write");
+        assert!(short.finish().is_err());
+        // More than 4 GiB of 24-bit data is refused before writing anything.
+        let huge_path = dir.join(format!("pcm24-huge-{}.wav", std::process::id()));
+        let error = match WavPcm24Writer::create(&huge_path, 48_000, 2, 1_000_000_000) {
+            Err(error) => error,
+            Ok(_) => panic!("must refuse an over-4 GiB WAV"),
+        };
+        assert!(error.to_string().contains("4 GiB"), "{error}");
+        assert!(!huge_path.exists());
+        for path in [&buffered_path, &streamed_path, &short_path] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn render_audio_wav_pcm24_streams_the_mix_and_is_cancellable() {
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base).join("editroom-export-tests");
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let wav = dir.join(format!("pcm24-source-{}.wav", std::process::id()));
+        let out = dir.join(format!("pcm24-render-{}.wav", std::process::id()));
+        write_mono_wav(&wav, 0.25);
+        let plan = AudioRenderPlan {
+            sample_rate: 48_000,
+            channels: 2,
+            total: 0.25,
+            target_lufs: None,
+            true_peak_db: -1.1,
+            force_limit: false,
+            tracks: vec![AudioTrackPlan {
+                gain_db: 0.0,
+                muted: false,
+                solo: false,
+                duck_under: None,
+                duck_db: -12.0,
+                clips: vec![plan_clip(&wav, 0.25)],
+            }],
+        };
+        let cancel = AtomicBool::new(false);
+        let report = render_audio_wav_pcm24(&plan, &cancel, &out, Some(&dir), &mut |_| {})
+            .expect("render pcm24 wav");
+        assert_eq!(report.frames, 12_000);
+        let bytes = std::fs::read(&out).expect("read rendered");
+        assert_eq!(u16::from_le_bytes([bytes[20], bytes[21]]), 1, "PCM");
+        assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 24, "24-bit");
+        assert_eq!(&bytes[36..40], b"data");
+        assert_eq!(
+            u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]) as usize,
+            12_000 * 6
+        );
+        assert_eq!(bytes.len(), 44 + 12_000 * 6);
+        // Cancellation stops the render and reports Cancelled.
+        let cancelled = AtomicBool::new(true);
+        let out_cancel = dir.join(format!("pcm24-cancel-{}.wav", std::process::id()));
+        let error = render_audio_wav_pcm24(&plan, &cancelled, &out_cancel, Some(&dir), &mut |_| {})
+            .expect_err("cancelled render must fail");
+        assert!(matches!(error, ExportError::Cancelled), "{error:?}");
+        for path in [&wav, &out, &out_cancel] {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }

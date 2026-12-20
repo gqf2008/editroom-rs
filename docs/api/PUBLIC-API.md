@@ -1284,12 +1284,14 @@ pub fn paths_same(a: &Path, b: &Path) -> bool
 pub fn plan_with(project: &Project, ffmpeg: &Path, options: &ExportOptions) -> Result<ExportPlan>
 pub fn plan(project: &Project, ffmpeg: &Path) -> Result<ExportPlan>
 pub fn render_audio_to(
+pub fn render_audio_wav_pcm24(
 pub fn render_audio_wav(
 pub fn render_audio(
 pub fn render_frames(plan: &AudioRenderPlan) -> usize
 pub fn videotoolbox_quality(codec: ExportCodec, quality: ExportQuality) -> u32
 pub fn vp9_crf(quality: ExportQuality) -> u32
 pub fn write_wav_f32(
+pub fn write_wav_pcm24(
 pub struct AudioClipPlan
 pub struct AudioRenderPlan
 pub struct AudioRenderReport
@@ -1302,6 +1304,7 @@ pub struct MediaSummary
 pub struct Reframe
 pub struct StreamSummary
 pub struct WavFileWriter
+pub struct WavPcm24Writer
 pub trait AudioSink
 pub type Result<T>
 pub use audio::
