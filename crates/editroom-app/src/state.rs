@@ -277,6 +277,8 @@ pub enum TextFocus {
     TextColor,
     /// The marker panel's name field.
     MarkerName,
+    /// An audio track header's gain pill being typed into (click on the pill).
+    TrackGain,
 }
 
 /// One Settings-panel text edit in progress (the key and what has been typed
@@ -376,6 +378,11 @@ pub struct UiState {
     /// The marker panel's name field (seeded when the panel opens; typing
     /// calls `rename_marker` live).
     pub marker_name: String,
+    /// When the last live marker-rename keystroke happened (monotonic):
+    /// after 0.8 s without input the open live edit commits on its own and
+    /// the next keystroke starts a new undo step (original
+    /// `EditorModel.live(autoCommit: true)`, `EditorModel.swift:988-1020`).
+    pub marker_live_edit_at: Option<std::time::Instant>,
     /// The marker panel's laid-out bounds (window coordinates), recorded by
     /// the last paint so a click elsewhere closes the panel.
     pub marker_panel_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
@@ -409,10 +416,16 @@ pub struct UiState {
     pub move_preview: Option<MovePreview>,
     /// The fade-handle drag's preview (drawn in the clip's fade lines).
     pub fade_preview: Option<FadePreview>,
+    /// Which fade handle a fade drag is moving (true = fade in): the drag's
+    /// value bubble shows that fade's length.
+    pub fade_drag_in: Option<bool>,
     /// The clip gain-line drag's preview (drawn as the moved level line).
     pub gain_preview: Option<GainPreview>,
     /// The audio track gain-pill drag's preview (shown in the header pill).
     pub track_gain_preview: Option<TrackGainPreview>,
+    /// The gain pill's in-place text edit (original `GainPill` tap): the
+    /// track's view id and the text typed so far; `None` outside editing.
+    pub track_gain_edit: Option<(u64, String)>,
     /// The ripple trim preview span (drawn highlighted in the lanes).
     pub ripple_preview: Option<(f64, f64)>,
     /// Vertical scroll of the inspector's sections, in points.
@@ -474,6 +487,7 @@ impl UiState {
             selected_marker: None,
             editing_marker: None,
             marker_name: String::new(),
+            marker_live_edit_at: None,
             marker_panel_bounds: Arc::new(Mutex::new(None)),
             panel: Panel::None,
             export_opts: ExportUiOptions::default(),
@@ -491,8 +505,10 @@ impl UiState {
             wheel_draft: None,
             move_preview: None,
             fade_preview: None,
+            fade_drag_in: None,
             gain_preview: None,
             track_gain_preview: None,
+            track_gain_edit: None,
             ripple_preview: None,
             inspector_scroll: 0.0,
             settings_scroll: 0.0,

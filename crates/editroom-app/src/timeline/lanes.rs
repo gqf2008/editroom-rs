@@ -3,7 +3,7 @@
 //! drawing is a port of TimelineCanvas's `draw` / `drawClip` / `drawWaveform`
 //! (TimelineCanvas.swift:1425–2360) at the mock's look.
 
-use gpui::{Bounds, Corners, Edges, Window, px};
+use gpui::{Bounds, Corners, Edges, SharedString, Window, px};
 
 use crate::i18n::{self, Key};
 use crate::state::UiState;
@@ -11,6 +11,8 @@ use crate::theme;
 use crate::timeline::geometry::{XMap, YLayout};
 use crate::view_model::{ClipKind, ClipView, TimelineView, TrackKind};
 use crate::widgets;
+
+use editroom_editor::interaction::RULER_HEIGHT as INTERACTION_RULER_HEIGHT;
 
 fn rgb(hex: u32) -> gpui::Hsla {
     theme::c(hex)
@@ -52,6 +54,89 @@ pub struct LanesContent {
     pub ripple_preview: Option<(f64, f64)>,
     /// The skimmer time while skimming (`None` when not skimming).
     pub skim: Option<f64>,
+    /// The value bubble a fade or gain drag shows (original `bubble`).
+    pub bubble: Option<DragBubble>,
+}
+
+/// The value bubble a fade or gain drag shows (original `TimelineCanvas`
+/// `bubble`, `TimelineCanvas.swift:677-690, 1626-1637`): the text, how far
+/// the bubble's anchor sits right of the pointer (fade: centred on the
+/// pointer; gain: `p.x + 12`) and the pointer anchor in timeline-view
+/// coordinates (`(time, view y)` — the same shape as `UiState::pointer`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DragBubble {
+    pub text: String,
+    pub offset_x: f32,
+    pub anchor: (f64, f64),
+}
+
+/// The drag value bubble for the current UI state: a fade drag shows the
+/// dragged fade's length as `"%.2fs"`; a gain-line drag shows the clip's
+/// level through `formatDB` (`"−16.0 dB"`, `"+3.0 dB"`, `"−∞ dB"`).
+pub fn drag_bubble(state: &UiState) -> Option<DragBubble> {
+    let anchor = state.pointer?;
+    if let Some(preview) = &state.fade_preview {
+        let fade_in = state.fade_drag_in?;
+        let value = if fade_in {
+            preview.fade_in
+        } else {
+            preview.fade_out
+        };
+        return Some(DragBubble {
+            text: format!("{value:.2}s"),
+            offset_x: 0.0,
+            anchor,
+        });
+    }
+    let preview = state.gain_preview.as_ref()?;
+    Some(DragBubble {
+        text: format_gain_db_bubble(preview.gain_db),
+        offset_x: 12.0,
+        anchor,
+    })
+}
+
+/// `formatDB` (Project.swift:1410-1414): "−∞ dB" at or below −59.5 dB,
+/// otherwise one decimal rounded with an explicit sign and a real minus.
+pub(crate) fn format_gain_db_bubble(db: f64) -> String {
+    if db <= -59.5 {
+        return "−∞ dB".to_string();
+    }
+    let v = (db * 10.0).round() / 10.0;
+    let sign = if v > 0.0 {
+        "+"
+    } else if v < 0.0 {
+        "−"
+    } else {
+        ""
+    };
+    format!("{sign}{:.1} dB", v.abs())
+}
+
+/// The bubble's rect in lanes-canvas space: the anchor is the pointer
+/// (`anchor_x + offset_x`, `anchor_y - 22`); the text is centred in a box
+/// 14 pt wider and 6 pt taller than it, clamped 4 pt inside the left/right
+/// edges and 2 pt below the top (original `TimelineCanvas.swift:1626-1637`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn bubble_rect(
+    anchor_x: f32,
+    anchor_y: f32,
+    offset_x: f32,
+    text_w: f32,
+    text_h: f32,
+    left: f32,
+    top: f32,
+    width: f32,
+) -> (f32, f32, f32, f32) {
+    let w = text_w + 14.0;
+    let h = text_h + 6.0;
+    let ax = anchor_x + offset_x;
+    let ay = anchor_y - 22.0;
+    let min_x = left + 4.0;
+    let max_x = (left + width - w - 4.0).max(min_x);
+    let x = (ax - text_w / 2.0 - 7.0).clamp(min_x, max_x);
+    let y = (ay - text_h / 2.0 - 3.0).max(top + 2.0);
+    (x, y, w, h)
 }
 
 /// Draw everything; called from a canvas element (see `lanes_canvas`).
@@ -295,6 +380,45 @@ pub fn paint_lanes(
     }
     let ph_x = left + content.map.x(content.playhead);
     crate::timeline::playhead::paint_line(window, px(ph_x), bounds.top(), bounds.bottom());
+
+    // The fade/gain drag's value bubble, over everything (original `draw`'s
+    // `bubble` block): a dark rounded box with mono semibold white text;
+    // the canvas draws it so it never blocks the drag or hit tests.
+    if let Some(bubble) = &content.bubble {
+        let anchor_x = left + content.map.x(bubble.anchor.0);
+        let anchor_y = top + (bubble.anchor.1 - INTERACTION_RULER_HEIGHT) as f32;
+        let text_size = 10.5_f32;
+        let text_h = text_size * 1.2;
+        let text_w = text_width(window, &bubble.text, text_size, gpui::FontWeight::SEMIBOLD, true);
+        let (bx, by, bw, bh) = bubble_rect(
+            anchor_x,
+            anchor_y,
+            bubble.offset_x,
+            text_w,
+            text_h,
+            left,
+            top,
+            width,
+        );
+        window.paint_quad(gpui::quad(
+            quad_bounds(bx, by, bw, bh),
+            corners(5.0),
+            gpui::hsla(0.0, 0.0, 0.05, 0.92),
+            gpui::Edges::default(),
+            gpui::transparent_black(),
+            gpui::BorderStyle::default(),
+        ));
+        widgets::paint_text(
+            window,
+            cx,
+            &bubble.text,
+            gpui::point(px(bx + 7.0), px(by + 3.0)),
+            text_size,
+            true,
+            gpui::FontWeight::SEMIBOLD,
+            gpui::white(),
+        );
+    }
 }
 
 /// One clip block: fill, filmstrip or mirrored waveform, title strip, label,
@@ -413,7 +537,13 @@ fn draw_clip(
         if c.ramp {
             label.push_str(i18n::t(Key::TimelineBadgeRamp));
         }
-        let label_w = text_width(window, &label, 10.5, gpui::FontWeight::SEMIBOLD);
+        let label_w = text_width(
+            window,
+            &label,
+            10.5,
+            gpui::FontWeight::SEMIBOLD,
+            false,
+        );
         let label_origin = gpui::point(px(r.0 + 8.0), px(r.1 + 2.5));
         widgets::paint_text(
             window,
@@ -731,10 +861,21 @@ fn draw_waveform(
     }
 }
 
-/// Measured width of one line of text, so labels position their tails.
-fn text_width(window: &mut Window, text: &str, size: f32, weight: gpui::FontWeight) -> f32 {
-    let font = widgets::ui_font();
-    let font = gpui::Font { weight, ..font };
+/// Measured width of one line of text, so labels position their tails and
+/// the drag bubble sizes itself; `mono` shapes in the monospaced family.
+fn text_width(
+    window: &mut Window,
+    text: &str,
+    size: f32,
+    weight: gpui::FontWeight,
+    mono: bool,
+) -> f32 {
+    let font = gpui::Font {
+        family: SharedString::from(if mono { theme::MONO } else { theme::SANS }),
+        fallbacks: widgets::mono_fallbacks(mono),
+        weight,
+        ..Default::default()
+    };
     let run = gpui::TextRun {
         len: widgets::text_run_len(text),
         font,
@@ -798,6 +939,7 @@ pub fn lanes_content(
         hover_gain: state.hover_gain,
         ripple_preview: state.ripple_preview,
         skim: state.skim_time,
+        bubble: drag_bubble(state),
     }
 }
 
@@ -827,6 +969,61 @@ mod tests {
         // Entirely off-screen to the right: empty range.
         let (start, end) = visible_bar_range(2000.0, 2500.0, 0.0, 1000.0);
         assert_eq!((start, end), (2000.0, 2000.0));
+    }
+
+    #[test]
+    fn drag_bubbles_show_fade_seconds_and_gain_db_and_clamp_to_the_canvas() {
+        // Fade drags show the dragged fade's length as "%.2fs", centred on
+        // the pointer; gain drags show formatDB at p.x + 12.
+        let mut state = UiState::new();
+        assert_eq!(drag_bubble(&state), None, "no pointer, no bubble");
+        state.pointer = Some((1.5, 40.0));
+        assert_eq!(drag_bubble(&state), None, "no preview, no bubble");
+        state.fade_preview = Some(crate::state::FadePreview {
+            clip: 7,
+            fade_in: 1.25,
+            fade_out: 2.5,
+        });
+        state.fade_drag_in = Some(true);
+        let bubble = drag_bubble(&state).expect("fade-in bubble");
+        assert_eq!(bubble.text, "1.25s");
+        assert_eq!(bubble.offset_x, 0.0);
+        assert_eq!(bubble.anchor, (1.5, 40.0));
+        state.fade_drag_in = Some(false);
+        assert_eq!(drag_bubble(&state).unwrap().text, "2.50s");
+
+        state.fade_preview = None;
+        state.fade_drag_in = None;
+        state.gain_preview = Some(crate::state::GainPreview {
+            clip: 7,
+            gain_db: -30.0,
+        });
+        let bubble = drag_bubble(&state).expect("gain bubble");
+        assert_eq!(bubble.text, "−30.0 dB");
+        assert_eq!(bubble.offset_x, 12.0);
+        // formatDB: explicit sign for positive values, the −59.5 floor as −∞.
+        assert_eq!(format_gain_db_bubble(3.04), "+3.0 dB");
+        assert_eq!(format_gain_db_bubble(-16.0), "−16.0 dB");
+        assert_eq!(format_gain_db_bubble(0.0), "0.0 dB");
+        assert_eq!(format_gain_db_bubble(-59.5), "−∞ dB");
+        assert_eq!(format_gain_db_bubble(-60.0), "−∞ dB");
+
+        // The bubble's rect: 14 pt wider / 6 pt taller than the text, its
+        // anchor 22 pt above the pointer, clamped 4 pt inside the sides and
+        // 2 pt below the canvas top.
+        let (x, y, w, h) = bubble_rect(100.0, 60.0, 0.0, 30.0, 12.6, 0.0, 0.0, 800.0);
+        assert_eq!((w, h), (44.0, 18.6));
+        assert!((x - (100.0 - 15.0 - 7.0)).abs() < 1e-4);
+        assert!((y - (60.0 - 22.0 - 6.3 - 3.0)).abs() < 1e-4);
+        // Near the left edge: x clamps to left + 4.
+        let (x, _, _, _) = bubble_rect(2.0, 60.0, 0.0, 30.0, 12.6, 10.0, 0.0, 800.0);
+        assert_eq!(x, 14.0);
+        // Near the right edge: the right side clamps to left + width − 4.
+        let (x, _, w, _) = bubble_rect(790.0, 60.0, 12.0, 30.0, 12.6, 0.0, 0.0, 800.0);
+        assert!((x + w - 796.0).abs() < 1e-4, "{x} + {w}");
+        // Above the top: y clamps to top + 2.
+        let (_, y, _, _) = bubble_rect(100.0, 3.0, 0.0, 30.0, 12.6, 0.0, 20.0, 800.0);
+        assert_eq!(y, 22.0);
     }
 
     #[test]

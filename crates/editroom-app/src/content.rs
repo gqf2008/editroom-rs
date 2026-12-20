@@ -229,6 +229,11 @@ enum DragState {
 /// drag (`TimelineCanvas.swift:692`: `abs(p.x - startX) < 3` is not a drag).
 const MARKER_DRAG_THRESHOLD: f64 = 3.0;
 
+/// How long a live marker rename waits without input before committing
+/// itself (original `live(autoCommit: true)`'s 0.8 s timer,
+/// `EditorModel.swift:1014-1016`).
+const MARKER_LIVE_COMMIT_IDLE: Duration = Duration::from_millis(800);
+
 /// One project tab that is not currently active: its own editor session
 /// (document, undo stack, caches, playback) and its own view state.
 struct TabSlot {
@@ -321,6 +326,9 @@ impl Workspace {
                     .await;
                 if this
                     .update(cx, |this, cx| {
+                        // The 0.8 s idle auto-commit of a live marker rename
+                        // runs on the same tick (original `live(autoCommit:)`).
+                        this.tick_marker_idle_commit(std::time::Instant::now());
                         this.drain_backend_events(cx);
                         cx.notify();
                     })
@@ -827,6 +835,9 @@ impl Workspace {
         // playback, silence scrubbing, drop any armed continuation/prompt so
         // a stale save event cannot fire for another tab.
         self.close_marker_panel_core();
+        if self.ui.track_gain_edit.is_some() {
+            self.commit_track_gain_edit_core();
+        }
         suspend_backend(&self.backend);
         self.save_as_after.cancel();
         self.ui.unsaved.cancel();
@@ -923,8 +934,12 @@ impl Workspace {
             return;
         }
         let removed = self.active_tab;
-        // The tab being closed: pause and silence it before it is dropped;
-        // cancel any continuation armed on it.
+        // The tab being closed: settle pending edits, pause and silence it
+        // before it is dropped; cancel any continuation armed on it.
+        self.close_marker_panel_core();
+        if self.ui.track_gain_edit.is_some() {
+            self.commit_track_gain_edit_core();
+        }
         suspend_backend(&self.backend);
         self.save_as_after.cancel();
         self.ui.unsaved.cancel();
@@ -1891,6 +1906,10 @@ impl Workspace {
                     self.close_marker_panel_core();
                     return true;
                 }
+                if target == TextFocus::TrackGain {
+                    self.cancel_track_gain_edit_core();
+                    return true;
+                }
                 if self.ui.dialog.is_some() {
                     self.save_as_after.cancel();
                     self.ui.dialog = None;
@@ -1944,6 +1963,7 @@ impl Workspace {
                         // Enter closes the marker panel.
                         self.close_marker_panel_core();
                     }
+                    TextFocus::TrackGain => self.commit_track_gain_edit_core(),
                     _ => {
                         self.set_text_focus_core(TextFocus::None);
                     }
@@ -2004,6 +2024,7 @@ impl Workspace {
             TextFocus::TextFont => Some(&mut self.ui.text_font),
             TextFocus::TextColor => Some(&mut self.ui.text_color),
             TextFocus::MarkerName => Some(&mut self.ui.marker_name),
+            TextFocus::TrackGain => self.ui.track_gain_edit.as_mut().map(|(_, text)| text),
             TextFocus::None => None,
         }
     }
@@ -2146,6 +2167,17 @@ impl Workspace {
         if self.ui.script_mode {
             return;
         }
+        // While this pill is being typed into, presses stay in the text
+        // field (original `GainPill`: the drag gesture is ignored while
+        // editing).
+        if self
+            .ui
+            .track_gain_edit
+            .as_ref()
+            .is_some_and(|(editing, _)| *editing == track)
+        {
+            return;
+        }
         self.drag = DragState::TrackGain {
             track,
             start_x: x,
@@ -2163,6 +2195,48 @@ impl Workspace {
     pub(crate) fn finish_track_gain_drag(&mut self, track: ViewTrackId, start_db: f64, db: f64) {
         self.ui.track_gain_preview = None;
         if (db - start_db).abs() > 1e-9 {
+            self.track_gain_commit_core(track, db);
+        }
+    }
+
+    /// Opens the gain pill's in-place text edit (original `GainPill` tap:
+    /// the pill becomes a centred text field seeded with the current level).
+    pub(crate) fn begin_track_gain_edit_core(&mut self, track: ViewTrackId, db: f64) {
+        if self
+            .ui
+            .track_gain_edit
+            .as_ref()
+            .is_some_and(|(editing, _)| *editing != track)
+        {
+            self.commit_track_gain_edit_core();
+        }
+        self.ui.track_gain_edit = Some((track, track_gain_edit_text(db)));
+        self.ui.text_focus = TextFocus::TrackGain;
+    }
+
+    /// Cancels the gain pill's text edit (Esc): nothing is committed.
+    pub(crate) fn cancel_track_gain_edit_core(&mut self) {
+        self.ui.track_gain_edit = None;
+        if self.ui.text_focus == TextFocus::TrackGain {
+            self.ui.text_focus = TextFocus::None;
+        }
+    }
+
+    /// Commits the gain pill's text edit (Enter or losing focus): the
+    /// cleaned number, rounded to 0.1 dB and clamped to −60…+12 dB, goes to
+    /// `Editor::set_track_gain` (one undo step); text that does not parse
+    /// closes the edit with the level unchanged (original `GainPill.commit`).
+    pub(crate) fn commit_track_gain_edit_core(&mut self) {
+        let Some((track, text)) = self.ui.track_gain_edit.take() else {
+            if self.ui.text_focus == TextFocus::TrackGain {
+                self.ui.text_focus = TextFocus::None;
+            }
+            return;
+        };
+        if self.ui.text_focus == TextFocus::TrackGain {
+            self.ui.text_focus = TextFocus::None;
+        }
+        if let Some(db) = parse_track_gain_text(&text) {
             self.track_gain_commit_core(track, db);
         }
     }
@@ -2355,7 +2429,14 @@ impl Workspace {
                     .take()
                     .map(|preview| preview.gain_db)
                     .unwrap_or(start_db);
-                self.finish_track_gain_drag(track, start_db, db);
+                if (db - start_db).abs() <= 1e-9 {
+                    // A press released inside the gesture's 3 pt slop is a
+                    // click: it opens the pill's text field instead of
+                    // committing a no-op (original `GainPill` tap).
+                    self.begin_track_gain_edit_core(track, start_db);
+                } else {
+                    self.finish_track_gain_drag(track, start_db, db);
+                }
             }
             // A marker drag released outside the ruler/lanes still finishes
             // here (the lanes/ruler handlers only see their own bounds).
@@ -2527,15 +2608,20 @@ impl Workspace {
         self.ui.selected_marker = Some(id);
         self.ui.editing_marker = Some(id);
         self.ui.marker_name = marker.name;
-        self.ui.text_focus = TextFocus::MarkerName;
+        self.ui.marker_live_edit_at = None;
+        self.set_text_focus_core(TextFocus::MarkerName);
         true
     }
 
     /// Moves the keyboard to `focus`: leaving the marker name field (and
     /// opening a dialog, export sheet or side panel, which move focus too)
     /// closes the marker panel first so its live edit commits and no stale
-    /// panel or bounds survive under the new focus.
+    /// panel or bounds survive under the new focus. Leaving the gain pill's
+    /// text field commits it (original `GainPill` blur commits).
     fn set_text_focus_core(&mut self, focus: TextFocus) {
+        if focus != TextFocus::TrackGain && self.ui.track_gain_edit.is_some() {
+            self.commit_track_gain_edit_core();
+        }
         if focus != TextFocus::MarkerName && self.ui.editing_marker.is_some() {
             self.close_marker_panel_core();
         }
@@ -2548,6 +2634,7 @@ impl Workspace {
         if self.ui.editing_marker.take().is_some() {
             self.backend.with(|backend| backend.end_live_edit());
         }
+        self.ui.marker_live_edit_at = None;
         if self.ui.text_focus == TextFocus::MarkerName {
             self.ui.text_focus = TextFocus::None;
         }
@@ -2565,6 +2652,7 @@ impl Workspace {
         {
             self.ui.selected_marker = None;
         }
+        self.ui.marker_live_edit_at = None;
         if self.ui.text_focus == TextFocus::MarkerName {
             self.ui.text_focus = TextFocus::None;
         }
@@ -2602,18 +2690,38 @@ impl Workspace {
 
     /// Typing in the marker name field renames the marker live (original
     /// `MarkerPanel.onChange` → `renameMarker`); the editor coalesces the
-    /// consecutive renames into one undo step until the field closes.
+    /// consecutive renames into one undo step until the field closes or
+    /// `tick_marker_idle_commit` sees 0.8 s of quiet.
     fn sync_marker_name_edit(&mut self) {
         let Some(id) = self.ui.editing_marker else {
             return;
         };
         let name = self.ui.marker_name.clone();
-        if let Err(error) = self
-            .backend
-            .with(|backend| backend.rename_marker(id, &name))
-        {
-            eprintln!("editroom-app: rename marker failed: {error}");
+        match self.backend.with(|backend| backend.rename_marker(id, &name)) {
+            Ok(()) => self.ui.marker_live_edit_at = Some(std::time::Instant::now()),
+            Err(error) => eprintln!("editroom-app: rename marker failed: {error}"),
         }
+    }
+
+    /// The live marker rename's idle auto-commit (`now` injected so the
+    /// test does not sleep): once 0.8 s passed since the last keystroke in
+    /// the marker name field, the open live edit is committed as one undo
+    /// step (original `EditorModel.live(autoCommit: true)` →
+    /// `commitLive()`), so the next keystroke opens a new step. Returns
+    /// true when it committed.
+    pub(crate) fn tick_marker_idle_commit(&mut self, now: std::time::Instant) -> bool {
+        let Some(at) = self.ui.marker_live_edit_at else {
+            return false;
+        };
+        if now.saturating_duration_since(at) < MARKER_LIVE_COMMIT_IDLE {
+            return false;
+        }
+        self.ui.marker_live_edit_at = None;
+        if self.ui.editing_marker.is_none() {
+            return false;
+        }
+        self.backend.with(|backend| backend.end_live_edit());
+        true
     }
 
     /// Picks one of the six marker tints for the panel's marker (one undo
@@ -2675,6 +2783,7 @@ impl Workspace {
     ) {
         // A new press starts a new live session: commit any leftover live
         // edit (e.g. a mouse-up lost off-window) so the drag is its own step.
+        self.ui.marker_live_edit_at = None;
         self.backend.with(|backend| backend.end_live_edit());
         self.drag = DragState::Marker {
             id,
@@ -2772,6 +2881,11 @@ impl Workspace {
 
     /// [`Workspace::on_root_mouse_down`] without the GPUI types (tests).
     pub(crate) fn root_mouse_down_core(&mut self, x: Pixels, y: Pixels) {
+        // A click anywhere else commits an open gain-pill text edit (the
+        // pill's own press stops propagation, so it never reaches here).
+        if self.ui.track_gain_edit.is_some() {
+            self.commit_track_gain_edit_core();
+        }
         if self.ui.editing_marker.is_none() {
             return;
         }
@@ -2822,11 +2936,12 @@ impl Workspace {
         click_count: usize,
     ) {
         self.close_marker_panel_core();
-        self.ui.text_focus = TextFocus::None;
+        self.set_text_focus_core(TextFocus::None);
         self.ui.selected_marker = None;
         self.ui.hover_gain = None;
         self.ui.ripple_preview = None;
         self.ui.fade_preview = None;
+        self.ui.fade_drag_in = None;
         self.ui.gain_preview = None;
         self.ui.track_gain_preview = None;
         self.clear_skim();
@@ -2889,6 +3004,7 @@ impl Workspace {
                         fade_in: row.fade_in,
                         fade_out: row.fade_out,
                     });
+                    self.ui.fade_drag_in = Some(edge == editroom_editor::Edge::Head);
                 }
             }
             HitTarget::GainLine { clip } => {
@@ -3168,6 +3284,7 @@ impl Workspace {
         let drag = std::mem::replace(&mut self.drag, DragState::None);
         self.ui.trim_preview = None;
         let fade_preview = self.ui.fade_preview.take();
+        self.ui.fade_drag_in = None;
         let gain_preview = self.ui.gain_preview.take();
         self.backend.with(|backend| backend.stop_scrub());
         match drag {
@@ -3335,7 +3452,7 @@ impl Workspace {
 
     pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool) {
         self.close_marker_panel_core();
-        self.ui.text_focus = TextFocus::None;
+        self.set_text_focus_core(TextFocus::None);
         self.ui.selected_marker = None;
         self.clear_skim();
         let Some((lx, width)) = self.ruler_local(x) else {
@@ -5221,6 +5338,35 @@ pub(crate) fn add_track_command(audio: bool) -> &'static str {
     }
 }
 
+/// The gain pill's initial edit text (original `GainPill` tap): "-60" at
+/// the bottom of the range, otherwise `%.1f` with an ASCII minus.
+pub(crate) fn track_gain_edit_text(db: f64) -> String {
+    if db <= -59.5 {
+        "-60".to_string()
+    } else {
+        format!("{db:.1}")
+    }
+}
+
+/// Parses the gain pill's typed text (original `GainPill.commit`): commas
+/// become dots, the real minus `−` becomes `-`, characters outside
+/// `0123456789.-` are dropped, and a valid number is rounded to 0.1 dB and
+/// clamped to −60…+12 dB. `None` when nothing parses (the edit closes with
+/// the level unchanged).
+pub(crate) fn parse_track_gain_text(text: &str) -> Option<f64> {
+    let cleaned: String = text
+        .replace(',', ".")
+        .replace('−', "-")
+        .chars()
+        .filter(|ch| "0123456789.-".contains(*ch))
+        .collect();
+    let value: f64 = cleaned.parse().ok()?;
+    if !value.is_finite() {
+        return None;
+    }
+    Some(((value * 10.0).round() / 10.0).clamp(-60.0, 12.0))
+}
+
 /// The gain-pill drag's dB for a horizontal pointer move `dx` (points):
 /// `GainPill` drags sideways at 0.15 dB/pt from the value at drag start,
 /// rounds to 0.1 dB and clamps to −60…+12 dB; a move shorter than the
@@ -6946,6 +7092,55 @@ mod tests {
     }
 
     #[test]
+    fn marker_rename_commits_itself_after_800ms_idle_and_next_typing_starts_a_new_step() {
+        use std::time::Duration;
+        let (mut ws, ids) = marker_workspace(&[("Marker 1", 2.0)]);
+        assert!(ws.open_marker_panel_core(ids[0]));
+        assert_eq!(ws.ui.marker_live_edit_at, None);
+        // Typing renames live and arms the idle commit.
+        press_key(&mut ws, "X");
+        assert_eq!(marker_names(&mut ws)[0], "Marker 1X");
+        let at = ws.ui.marker_live_edit_at.expect("rename timestamp");
+        assert!(
+            !ws.tick_marker_idle_commit(at + Duration::from_millis(799)),
+            "not yet: 799 ms is under the 0.8 s idle"
+        );
+        assert_eq!(ws.ui.marker_live_edit_at, Some(at));
+        // Another keystroke resets the timer and stays in the same live step.
+        press_key(&mut ws, "Y");
+        assert_eq!(marker_names(&mut ws)[0], "Marker 1XY");
+        let at2 = ws.ui.marker_live_edit_at.expect("new rename timestamp");
+        assert!(!ws.tick_marker_idle_commit(at2 + Duration::from_millis(799)));
+        assert!(
+            ws.tick_marker_idle_commit(at2 + Duration::from_millis(800)),
+            "0.8 s of quiet commits the live step"
+        );
+        assert_eq!(ws.ui.marker_live_edit_at, None);
+        assert_eq!(
+            ws.ui.editing_marker,
+            Some(ids[0]),
+            "the panel stays open after the idle commit"
+        );
+        // Typing again opens a new undo step: undo removes only the last
+        // session, a second undo removes the first.
+        press_key(&mut ws, "Z");
+        assert_eq!(marker_names(&mut ws)[0], "Marker 1XYZ");
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_names(&mut ws)[0], "Marker 1XY");
+        assert_eq!(ws.ui.marker_name, "Marker 1XY");
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_names(&mut ws)[0], "Marker 1");
+        assert_eq!(ws.ui.marker_name, "Marker 1");
+        // A closed panel clears the timestamp, so the tick is a no-op.
+        press_key(&mut ws, "Q");
+        assert!(ws.ui.marker_live_edit_at.is_some());
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.marker_live_edit_at, None);
+        let now = std::time::Instant::now() + Duration::from_secs(5);
+        assert!(!ws.tick_marker_idle_commit(now));
+    }
+
+    #[test]
     fn escape_closes_the_marker_panel_first_and_clicking_elsewhere_closes_it() {
         let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
         assert!(ws.open_marker_panel_core(ids[0]));
@@ -7396,6 +7591,211 @@ mod tests {
         ws.lanes_down_core(px(x), px(y_neg), false, false);
         assert!(matches!(ws.drag, DragState::Gain { .. }));
         ws.lanes_up_core(px(x), px(y_neg));
+    }
+
+    #[test]
+    fn fade_and_gain_drags_create_value_bubbles_with_the_pointer_anchor() {
+        let mut ws = timeline_workspace("drag-bubble");
+        let before = timeline_of(&ws);
+        let geometry = ws.geometry_for(&before, 800.0);
+        let video = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Video)
+            .expect("video clip")
+            .clone();
+        let audio = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Audio)
+            .expect("audio clip")
+            .clone();
+        let vrect = geometry.clip_rect(&video).expect("video rect");
+        let arect = geometry.clip_rect(&audio).expect("audio rect");
+        let x_at = |t: f64| geometry.x(t) as f32;
+
+        // Fade-in drag: the bubble shows the dragged fade's length in
+        // seconds, anchored at the pointer.
+        let hx = editroom_editor::interaction::fade_handle_x(&geometry, &video, vrect, true) as f32;
+        let vy = (vrect.y + 6.0 - INTERACTION_RULER_HEIGHT) as f32;
+        ws.lanes_down_core(px(hx), px(vy), false, false);
+        ws.lanes_move_core(px(x_at(1.2)), px(vy), false, false);
+        assert_eq!(ws.ui.fade_drag_in, Some(true));
+        let view = ws.backend.snapshot();
+        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        let bubble = content.bubble.clone().expect("fade bubble");
+        assert_eq!(bubble.text, "1.20s");
+        assert_eq!(bubble.offset_x, 0.0);
+        assert_eq!(bubble.anchor, ws.ui.pointer.expect("pointer"));
+        ws.lanes_up_core(px(x_at(1.2)), px(vy));
+        assert!(ws.ui.fade_drag_in.is_none());
+        let view = ws.backend.snapshot();
+        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        assert!(content.bubble.is_none(), "the bubble disappears on release");
+
+        // Gain drag: formatDB text anchored 12 pt right of the pointer.
+        let ax = (arect.x + arect.width / 2.0) as f32;
+        let y0 =
+            (arect.y + editroom_editor::interaction::gain_norm(audio.gain_db) * arect.height
+                - INTERACTION_RULER_HEIGHT) as f32;
+        let y1 = (arect.y + 0.61 * arect.height - INTERACTION_RULER_HEIGHT) as f32;
+        ws.lanes_down_core(px(ax), px(y0), false, false);
+        ws.lanes_move_core(px(ax), px(y1), false, false);
+        let view = ws.backend.snapshot();
+        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        let bubble = content.bubble.clone().expect("gain bubble");
+        assert_eq!(bubble.text, "−30.0 dB");
+        assert_eq!(bubble.offset_x, 12.0);
+        assert_eq!(bubble.anchor, ws.ui.pointer.expect("pointer"));
+        ws.lanes_up_core(px(ax), px(y1));
+        assert!(ws.ui.gain_preview.is_none());
+    }
+
+    #[test]
+    fn gain_pill_click_opens_a_text_edit_that_parses_clamps_commits_and_cancels() {
+        // Text parsing (original GainPill.commit): commas become dots, the
+        // real minus becomes '-', everything else is dropped, the result is
+        // rounded to 0.1 dB and clamped to −60…+12.
+        assert_eq!(parse_track_gain_text("-6"), Some(-6.0));
+        assert_eq!(parse_track_gain_text("−3.5"), Some(-3.5));
+        assert_eq!(parse_track_gain_text("1,25"), Some(1.3));
+        assert_eq!(parse_track_gain_text(" +3.04 dB "), Some(3.0));
+        assert_eq!(parse_track_gain_text("100"), Some(12.0));
+        assert_eq!(parse_track_gain_text("-100"), Some(-60.0));
+        assert_eq!(parse_track_gain_text(""), None);
+        assert_eq!(parse_track_gain_text("abc"), None);
+        assert_eq!(parse_track_gain_text("-"), None);
+        // The prefill: "-60" at the floor, one decimal otherwise.
+        assert_eq!(track_gain_edit_text(-60.0), "-60");
+        assert_eq!(track_gain_edit_text(-59.5), "-60");
+        assert_eq!(track_gain_edit_text(-3.5), "-3.5");
+        assert_eq!(track_gain_edit_text(6.0), "6.0");
+
+        let mut ws = timeline_workspace("gain-pill-edit");
+        let view = view_track_views(&ws);
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        let before = timeline_of(&ws);
+        let gain_of = |ws: &mut Workspace| {
+            timeline_of(ws)
+                .tracks
+                .iter()
+                .find(|track| track.kind == editroom_project::TrackKind::Audio)
+                .map(|track| track.gain_db)
+                .unwrap_or(f64::NAN)
+        };
+        let start_edit = |ws: &mut Workspace| {
+            ws.drag = DragState::TrackGain {
+                track: audio_view,
+                start_x: 100.0,
+                start_db: gain_of(ws),
+            };
+            ws.ui.track_gain_preview = Some(state::TrackGainPreview {
+                track: audio_view,
+                gain_db: gain_of(ws),
+            });
+            ws.root_mouse_up_core(px(100.0), px(0.0));
+            assert!(matches!(ws.drag, DragState::None));
+            assert_eq!(ws.ui.text_focus, TextFocus::TrackGain);
+        };
+
+        // A click (inside the 3 pt drag slop) opens the text field seeded
+        // with the current value; typing a number and Enter commits it.
+        start_edit(&mut ws);
+        assert_eq!(ws.ui.track_gain_edit, Some((audio_view, "0.0".to_string())));
+        for _ in 0..3 {
+            press_key(&mut ws, "backspace");
+        }
+        for ch in "−3.5".chars() {
+            press_key(&mut ws, &ch.to_string());
+        }
+        assert_eq!(
+            ws.ui.track_gain_edit.as_ref().map(|(_, text)| text.as_str()),
+            Some("−3.5")
+        );
+        press_key(&mut ws, "enter");
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert!((gain_of(&mut ws) + 3.5).abs() < 1e-9);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "one undo step");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        // Esc cancels: nothing changes.
+        start_edit(&mut ws);
+        for _ in 0..3 {
+            press_key(&mut ws, "backspace");
+        }
+        press_key(&mut ws, "6");
+        press_key(&mut ws, "escape");
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(timeline_of(&ws), before);
+        assert_eq!(gain_of(&mut ws), 0.0);
+
+        // Losing focus commits (the original blur commits): moving the
+        // keyboard to another field or a click elsewhere.
+        start_edit(&mut ws);
+        for _ in 0..3 {
+            press_key(&mut ws, "backspace");
+        }
+        for ch in "2.5".chars() {
+            press_key(&mut ws, &ch.to_string());
+        }
+        ws.set_text_focus_core(TextFocus::Search);
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::Search);
+        assert!((gain_of(&mut ws) - 2.5).abs() < 1e-9);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        start_edit(&mut ws);
+        for _ in 0..3 {
+            press_key(&mut ws, "backspace");
+        }
+        for ch in "-1".chars() {
+            press_key(&mut ws, &ch.to_string());
+        }
+        ws.root_mouse_down_core(px(900.0), px(10.0));
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert!((gain_of(&mut ws) + 1.0).abs() < 1e-9);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        // Text that does not parse closes the edit without changing anything.
+        start_edit(&mut ws);
+        for _ in 0..3 {
+            press_key(&mut ws, "backspace");
+        }
+        for ch in "abc".chars() {
+            press_key(&mut ws, &ch.to_string());
+        }
+        press_key(&mut ws, "enter");
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert_eq!(timeline_of(&ws), before);
+
+        // A real drag still commits on release instead of opening the edit.
+        ws.drag = DragState::TrackGain {
+            track: audio_view,
+            start_x: 100.0,
+            start_db: 0.0,
+        };
+        ws.ui.track_gain_preview = Some(state::TrackGainPreview {
+            track: audio_view,
+            gain_db: 3.0,
+        });
+        ws.root_mouse_up_core(px(120.0), px(0.0));
+        assert!(ws.ui.track_gain_edit.is_none());
+        assert!((gain_of(&mut ws) - 3.0).abs() < 1e-9);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
     }
 
     #[test]
