@@ -2912,8 +2912,10 @@ impl Workspace {
     /// menu's Name / Rename Track…): seeds the draft and gives the keyboard.
     pub(crate) fn start_track_rename_core(&mut self, id: u64) {
         // Already editing this track: keep the draft (a second double-click
-        // on the inline editor must not reset it to the saved name).
+        // on the inline editor must not reset it to the saved name) and make
+        // sure the editor still has the keyboard.
         if self.ui.renaming_track == Some(id) {
+            self.set_text_focus_core(TextFocus::TrackName);
             return;
         }
         // Switching to another track keeps what was typed on the first one.
@@ -5565,10 +5567,12 @@ fn export_overlay(
                 );
         }
     }
+    // Not `.occlude()`: the crop-frame drag relies on the root's own
+    // mouse-move/mouse-up handlers, and GPUI hit-testing stops at a
+    // BlockMouse hitbox (the root would never see the drag).
     div()
         .absolute()
         .inset_0()
-        .occlude()
         .flex()
         .items_center()
         .justify_center()
@@ -9100,5 +9104,92 @@ mod tests {
             status,
             crate::tf!(i18n::t(Key::StatusReloadFailed), "bad file")
         );
+    }
+
+    #[test]
+    fn export_overlay_keeps_root_mouse_events_for_the_crop_drag() {
+        // Source guard for the GPUI hit-test trap: `.occlude()` on the export
+        // overlay's root would stop the root's mouse-move/mouse-up handlers
+        // (crop-frame dragging and release), which no in-process core test
+        // can observe. The modal dialogs/confirms keep their occluder.
+        let source = include_str!("content.rs");
+        let start = source.find("fn export_overlay(").expect("export_overlay");
+        let rest = &source[start..];
+        let end = rest[1..]
+            .find("\nfn ")
+            .map(|i| i + 1 + 1)
+            .unwrap_or(rest.len());
+        let body = &rest[..end.min(rest.len())];
+        assert!(
+            !body.contains("\n        .occlude()"),
+            "export_overlay must not occlude its root hitbox"
+        );
+        // The four modal overlays keep their occluders.
+        for name in [
+            "fn dialog_overlay(",
+            "fn overwrite_overlay(",
+            "fn delete_confirm_overlay(",
+            "fn confirm_overlay(",
+        ] {
+            let start = source.find(name).unwrap_or_else(|| panic!("{name}"));
+            let rest = &source[start..];
+            let end = rest[1..].find("\nfn ").map(|i| i + 2).unwrap_or(rest.len());
+            let body = &rest[..end.min(rest.len())];
+            assert!(
+                body.contains("\n        .occlude()"),
+                "{name} must occlude the mouse"
+            );
+        }
+    }
+
+    #[test]
+    fn export_crop_drag_moves_and_ends_on_root_mouse_up() {
+        let mut ws = timeline_workspace("reframe-root");
+        ws.ui.export_open = true;
+        ws.ui.export_opts.select_shape(1);
+        ws.ui.export_opts.reframe = (0.5, 0.5);
+        let bounds = Bounds {
+            origin: gpui::point(px(100.0), px(100.0)),
+            size: gpui::size(px(state::EXPORT_PREVIEW_W), px(state::EXPORT_PREVIEW_H)),
+        };
+        *ws.ui.reframe_bounds.lock().unwrap() = Some(bounds);
+        let geometry = state::reframe_geometry(
+            16.0 / 9.0,
+            9.0 / 16.0,
+            state::EXPORT_PREVIEW_W,
+            state::EXPORT_PREVIEW_H,
+            (0.5, 0.5),
+        );
+        let x = 100.0 + geometry.window.0 + geometry.window.2 / 2.0;
+        let y = 100.0 + geometry.window.1 + geometry.window.3 / 2.0;
+        assert!(ws.reframe_down_core(x, y));
+        assert!(matches!(ws.drag, DragState::Reframe { .. }));
+        // A move reaches the root handler (the path `.occlude()` broke).
+        assert!(ws.root_mouse_move_core(x + 6.0, y, 900.0, false));
+        assert!(matches!(ws.drag, DragState::Reframe { .. }));
+        assert!(
+            ws.ui.export_opts.reframe.0 > 0.5,
+            "{:?}",
+            ws.ui.export_opts.reframe
+        );
+        // Releasing ends the drag instead of leaving it stuck.
+        ws.root_mouse_up_core(px(x + 6.0), px(y));
+        assert!(matches!(ws.drag, DragState::None));
+    }
+
+    #[test]
+    fn switching_tabs_keeps_each_tabs_open_media_folder() {
+        let mut ws = timeline_workspace("tabs-folder");
+        ws.ui.media_folder = Some("/media/tab-zero".to_string());
+        ws.open_new_tab();
+        assert!(
+            ws.ui.media_folder.is_none(),
+            "the new tab starts at the top"
+        );
+        ws.ui.media_folder = Some("/media/tab-one".to_string());
+        ws.switch_tab(0);
+        assert_eq!(ws.ui.media_folder.as_deref(), Some("/media/tab-zero"));
+        ws.switch_tab(1);
+        assert_eq!(ws.ui.media_folder.as_deref(), Some("/media/tab-one"));
     }
 }

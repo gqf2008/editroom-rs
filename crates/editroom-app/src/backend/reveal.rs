@@ -13,8 +13,9 @@
 //! path that is not valid UTF-8 still reaches the file manager unchanged.
 //! The reveal command is spawned without waiting: the caller holds the
 //! backend lock, so a file manager that blocks (or simply takes a moment)
-//! must not freeze the UI; a detached thread reaps the child and logs a
-//! non-zero exit to stderr.
+//! must not freeze the UI; a detached thread reaps the child, and when it
+//! exits non-zero (Linux: `xdg-open` present but failed) the thread tries the
+//! next command (`gio open`) without blocking the UI.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -103,33 +104,66 @@ pub fn reveal_commands(platform: RevealPlatform, path: &Path) -> Vec<RevealComma
 pub fn reveal(path: &Path) -> Result<(), String> {
     let commands = reveal_commands(current_platform(), path);
     let mut errors = Vec::new();
-    for command in &commands {
-        let mut child = match Command::new(&command.program).args(&command.args).spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                errors.push(format!("{}: {error}", command.program));
-                continue;
+    let mut started: Option<(usize, std::process::Child)> = None;
+    for (index, command) in commands.iter().enumerate() {
+        match Command::new(&command.program).args(&command.args).spawn() {
+            Ok(child) => {
+                started = Some((index, child));
+                break;
             }
-        };
-        let label = command.label();
-        let wait_label = label.clone();
-        let spawned = std::thread::Builder::new()
-            .name("editroom-reveal-wait".to_string())
-            .spawn(move || match child.wait() {
-                Ok(status) if status.success() => {}
-                Ok(status) => eprintln!("editroom-app: {wait_label} exited with {status}"),
-                Err(error) => eprintln!("editroom-app: {wait_label}: {error}"),
-            });
-        if let Err(error) = spawned {
-            // No reaper thread: the child still runs; report why it cannot
-            // be waited on, but the reveal itself was started.
-            eprintln!("editroom-app: could not start reveal waiter for {label}: {error}");
+            Err(error) => errors.push(format!("{}: {error}", command.program)),
         }
-        return Ok(());
     }
-    let message = format!("could not reveal {}: {}", path.display(), errors.join("; "));
-    eprintln!("editroom-app: {message}");
-    Err(message)
+    let Some((index, child)) = started else {
+        let message = format!("could not reveal {}: {}", path.display(), errors.join("; "));
+        eprintln!("editroom-app: {message}");
+        return Err(message);
+    };
+    let spawned = std::thread::Builder::new()
+        .name("editroom-reveal-wait".to_string())
+        .spawn(move || {
+            let mut child = child;
+            let mut index = index;
+            loop {
+                match child.wait() {
+                    Ok(status) if status.success() => return,
+                    Ok(status) => {
+                        eprintln!(
+                            "editroom-app: {} exited with {status}",
+                            commands[index].label()
+                        );
+                    }
+                    Err(error) => {
+                        eprintln!("editroom-app: {}: {error}", commands[index].label());
+                    }
+                }
+                // The command ran but failed: try the next one (Linux's
+                // `xdg-open` failing falls back to `gio open`), still off
+                // the UI thread.
+                index += 1;
+                loop {
+                    let Some(command) = commands.get(index) else {
+                        return;
+                    };
+                    match Command::new(&command.program).args(&command.args).spawn() {
+                        Ok(next) => {
+                            child = next;
+                            break;
+                        }
+                        Err(error) => {
+                            eprintln!("editroom-app: {}: {error}", command.program);
+                            index += 1;
+                        }
+                    }
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        // No reaper thread: the child still runs; report why it cannot be
+        // waited on, but the reveal itself was started.
+        eprintln!("editroom-app: could not start reveal waiter: {error}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

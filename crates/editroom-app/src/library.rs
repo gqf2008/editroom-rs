@@ -63,6 +63,13 @@ fn item_in_folder(
     }
 }
 
+/// Whether the library is showing search results: only when the query is
+/// non-empty, never because the search box merely has keyboard focus
+/// (original `LibraryView.swift:77`: `searching = !search.trimming…isEmpty`).
+fn search_active(search: &str) -> bool {
+    !search.trim().is_empty()
+}
+
 /// The items the panel shows for the open folder and the search box state:
 /// with a query inside a folder, only items in that folder's subtree; with a
 /// query at the top (or outside folders), every match; without one, the
@@ -212,11 +219,12 @@ pub fn library_panel(
                 .map(|view| !view.missing)
                 .unwrap_or_else(|| Path::new(&root.path).is_dir())
         });
-    // While a query is in the box (focused or not): inside a folder only
-    // that folder's subtree matches (original `LibraryView.swift:77–80`
-    // `tree.assets(under:)`); at the top every match. No query shows the open
-    // folder's direct items and subfolders.
-    let active_search = searching || !ui.search.trim().is_empty();
+    // While a query is in the box: inside a folder only that folder's
+    // subtree matches (original `LibraryView.swift:77–80`
+    // `tree.assets(under:)`); at the top every match. Merely focusing the
+    // search box is not a search: no query shows the open folder's direct
+    // items and subfolders.
+    let active_search = search_active(&ui.search);
     let shown_items = shown_items(&tree, items, open_folder, active_search);
     let shown_folders = if active_search {
         Vec::new()
@@ -1102,5 +1110,20 @@ mod tests {
         // Another folder's subtree never matches the open folder's search.
         let other = shown_items(&tree, &items, Some("/media/Other"), true);
         assert!(other.is_empty());
+        // Focusing the search box without typing is not a search: the open
+        // folder keeps showing its direct items and subfolders.
+        assert!(!search_active(""));
+        assert!(!search_active("   "));
+        assert!(search_active("clip"));
+        assert_eq!(
+            shown_items(&tree, &items, Some("/media/B-roll"), search_active("")).len(),
+            direct.len(),
+            "focus without a query matches the non-search folder view"
+        );
+        assert_eq!(
+            tree.folders_in(Some("/media/B-roll")),
+            ["/media/B-roll/Drone"],
+            "subfolders stay while the query is empty"
+        );
     }
 }
