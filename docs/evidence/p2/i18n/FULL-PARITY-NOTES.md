@@ -76,3 +76,33 @@
 - **代价 / 未验证**：译文由模型产出未经母语者校对；后端错误/状态串与 Magic 计划行保持
   英文；CJK fallback 只在 macOS 实测；真上屏四语截图待解锁会话（issue）。
 ```
+
+## issue 29 子项状态（分支 `team/i18n-followup29`，2026-12-20；给 Leader 回填 `docs/issues/README.md`）
+
+建议把 issue 29 拆成以下状态（本分支只改代码/证据/本文档，不改 `docs/issues/README.md`）：
+
+- **(a) 后端结构化文本本地化 —— 关键子集已完成，剩余自由文本已逐类列明**：
+  - Magic 计划预览行：app 层 `i18n::magic`（`describe` / `edit_label` / `describe_plan`）对
+    `MagicEdit` 全部 25 个变体穷尽 `match`（新增变体编译失败），四语；Magic 面板 `m.lines` 改用它，
+    `editroom_magic::describe_edit` 不改（CLI/MCP/日志仍英文）；语言切换时 `ensure_magic_localized`
+    重算计划行与摘要。新增 89 个 key（`Key::ALL` 399 → 488）。
+  - Magic provider 行的**可用说明**按结构化 provider 名（`local`/`openai-compat`/`anthropic-compat`/
+    `apple-local`）本地化；**不可用原因**是后端自由文本，保留英文并在 `docs/I18N.md`「未翻译」列出
+    精确句式（`provider.rs:653-727` 5 种 + URL 校验/`apple-local`）。
+  - Search 面板 `Transcription:` / `Tagging:` 的值改为按结构化 `ProviderStatus { provider, available,
+    reason }` 在 UI 侧组成并本地化（`SearchMsg::Index` 带结构化状态，不再传预拼英文串）；provider
+    `reason`（whisper_cli.rs:353-395 / tags.rs:790-803）、`Analysis note`、降级 reason 与导出/其它
+    crate 错误保留英文，逐类列在 `docs/I18N.md`「未翻译」。
+- **(c) `app.language=system` 运行中跟随 —— 已实现 + 单测；真实切系统语言未物理验证**：
+  `main.rs` 150 ms 轮询每 20 拍（3 s）用 `i18n::follow_language(choice, current, &system_locales())`
+  （纯函数；`system` 走 `resolve_system_lang_from(locales)`）判断变化，`Switch(lang)` 时
+  `set_current` + `cx.refresh_windows()`，菜单靠 `CommandStates.lang` 下一拍重建；`Unchanged` 不触发。
+  单测：`i18n::tests::system_language_follow_resolves_injected_locales_and_detects_changes`、
+  `main::tests::system_language_follow_switches_and_moves_the_menu_state`。
+- **(b) Linux CJK 字体回退 —— 已验证（colima 容器 + Xvfb + fonts-noto-cjk）**：
+  `scripts/linux-i18n-capture.sh` 对 `en`/`zh-Hans`/`zh-Hant`/`ja` 各用独立隔离设置文件启动真实
+  `editroom-app --new`，`import -window <id>` 抓真窗口、非空白校验；证据
+  `docs/evidence/p2/i18n/linux/`（4 张 PNG + 日志，细节与结果见 `docs/evidence/p2/i18n/REPORT.md`）。
+  **Windows 仍无机器 —— 保留待办。**
+- **(d) 四语全量上屏截图 —— 见 REPORT 增补节**（若会话解锁且 GUI 空闲则四语各跑
+  `ONSCREEN_SHOTS=full`；否则保留 issue 29 的「面板真窗口」待办）。

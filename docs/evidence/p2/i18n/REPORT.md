@@ -7,6 +7,11 @@
 > `git HEAD: 71f5907…`、`uncommitted files: 0`）；真窗口截图在解锁会话里分四次运行
 > （`capture.log` 头部依次为 `HEAD 447ff79 / da9be65 / 8839c23 / 213ed4f`、`uncommitted=0`、
 > `session=unlocked`）；证据文件本身在随后的提交里入库。
+>
+> **Issue 29 增补（2026-12-20，分支 `team/i18n-followup29`）**：本文件 §1–§7 是 Wave 5
+> `team/i18n` 的原始交付记录；issue 29 的四项（后端结构化文本本地化 / `system` 运行中跟随 /
+> Linux CJK 字体验证 / 四语全量上屏）的增补结果见文末 **§8–§12**（其中 §3/§7 的「未译」条目
+> 已被 §8/§11 收窄，以 `docs/I18N.md` 为准）。
 
 ## 1. key 数量与语言条数
 
@@ -170,3 +175,67 @@ ONSCREEN_SHOTS=core ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
 6. RTL 不在本期范围。
 7. 翻译后的布局只在四语主界面/检查器/导出/Settings/搜索/Magic/MCP/未保存面板离屏截图上核对；
    未逐一穷举所有动态组合（如超长项目名/素材名与 CJK 标题混排）。
+
+
+## 8. Issue 29 增补（分支 `team/i18n-followup29`，基线 `f7f2241`）
+
+### 8.1 结构化文本本地化（issue 29 (a) 的关键子集）
+
+| 项 | 内容 |
+| --- | --- |
+| 新增 key | **89**（`Key::ALL` 399 → **488**；四语穷尽 `match`，488 × 4 = 1952 条译文） |
+| Magic 计划预览行 | 新模块 `crates/editroom-app/src/i18n/magic.rs`：`describe` / `edit_label` / `describe_plan` 对 `MagicEdit` **25 个变体** + `MagicGradeKey` / `TransitionKind` / `ZoomMode` / `MuteTarget` / `ClipKind` / `TrackKind` 穷尽 `match`（新增变体编译失败）；Magic 面板 `m.lines` 的 `N. [label] description` 行与 `m.summary` 改用它；`editroom_magic::describe_edit` 不改（CLI/MCP/日志仍英文）；语言变化时 `ensure_magic_localized` 用已存 `MagicPlan` 重算 |
+| Magic provider 可用说明 | `provider_status_line` 按结构化 provider 名（`local` / `openai-compat` / `anthropic-compat` / `apple-local`）映射四语；未知名字回退后端 `note`；`ensure_provider_statuses` 在语言变化时重建行 |
+| Search provider 状态行 | `SearchMsg::Index` 携带结构化 `ProviderStatus`（不再是预拼英文串）；`query_index` 按 `(provider, available, reason)` 本地化可用句、无 reason 回退与未就绪占位；`refresh_search` 比对 `search_lang` 在语言变化后重新发布 `SearchView` |
+| 仍英文（后端自由文本） | 逐类精确清单见 `docs/I18N.md`「未翻译」：Magic provider `unavailable_reason`（`provider.rs:653-727` 5 种句式 + URL 校验 + `apple-local`）、`m.applied`/`m.error`、provider Check probe 错误、Search 的 whisper/tagger reason（`whisper_cli.rs:353-395`、`tags.rs:790-803`）、`Analysis note`、降级 reason、导出 `ExportError` 与其它 crate 错误 |
+
+新增单测（app 133 通过，原 126，+7）：
+- `i18n::magic::tests::every_magic_edit_variant_has_a_description_in_all_four_languages`（25 变体 × 4 语非空、无残留占位符）
+- `i18n::magic::tests::descriptions_are_actually_localized_and_keep_the_format`（四语互异 + 英文/中/日抽查）
+- `i18n::magic::tests::plan_lines_are_numbered_and_labeled_in_the_requested_language`
+- `backend::editor::wave1::tests::magic_provider_status_lines_are_localized_by_provider_name`
+- `backend::editor::search::tests::search_provider_status_values_are_localized_from_the_structured_status`
+- `i18n::tests::system_language_follow_resolves_injected_locales_and_detects_changes`、`tests::system_language_follow_switches_and_moves_the_menu_state`（见 §9）
+
+### 8.2 `app.language=system` 运行中跟随（issue 29 (c)）
+
+- 实现：`crates/editroom-app/src/main.rs` 的 150 ms 菜单/命令轮询每 20 拍
+  （`LANGUAGE_POLL_TICKS = 20`，约 3 s）读 `app.language` 与 `i18n::system_locales()`，调用纯函数
+  `i18n::follow_language(choice, current, &locales)`（`system` 经 `resolve_system_lang_from(locales)`
+  用 `Lang::resolve` 的同一映射）：`Unchanged` 不做事；`Switch(lang)` → `i18n::set_current(lang)` +
+  `cx.refresh_windows()` 重绘，`CommandStates` 带新 `Lang` 使菜单在下一拍重建。
+- 单测覆盖：系统偏好不变 → `Unchanged`（无切换/无重绘/无菜单重建信号）；变为 `ja-JP` →
+  `Switch(Ja)` 且 `CommandStates` 前后不等（菜单重建信号）；固定值（`zh-Hans`/`ja`）同样跟随；
+  注入列表的回退（不支持语言跳过、空/未知回退英文）。
+- **未验证**：真实切换 macOS 系统语言（会改宿主系统设置，按纪律未做）；只验证了逻辑与信号。
+
+### 8.3 Linux CJK 字体回退（issue 29 (b)，colima 容器 + Xvfb）
+
+- 脚本：`scripts/linux-i18n-capture.sh`（`bash -n` / `shellcheck` rc 0）。前提：colima VM
+  （`COLIMA_HOME=/Volumes/DataExt/tmp/colima`，4C/6G）与容器 `editroom-linux`（停止的会 `docker start`）；
+  默认 rsync worktree → `/Volumes/DataExt/tmp/editroom-linux/vm/src` 并在容器内
+  `cargo build -p editroom-app --features evidence -j 2`；缺 `imagemagick`/`x11-utils` 或
+  `fonts-noto-cjk` 时仅在容器内 apt 安装（不动宿主）。
+- 抓图：`xvfb-run -a -s "-screen 0 1600x1000x24"` 下一次对 `en` / `zh-Hans` / `zh-Hant` / `ja` 各用
+  独立隔离的设置文件（`EDITROOM_SETTINGS_PATH=<stage>/<lang>/settings.json`，内容
+  `{"app.language":"<lang>"}`，不读写用户真实设置）启动真实 `editroom-app --new`，
+  `scripts/lib/x11-capture.sh` 的 `x11_wait_window_id "editroom-rs"` 等窗口、
+  `x11_grab_window <id>`（`import -window`）抓真窗口、ffmpeg `signalstats` `YMAX >= 32` 判非空白。
+- 容器字体（`linux-i18n-capture.log`）：`fc-list :lang=zh` 30 faces、`:lang=ja` 30 faces；
+  Noto CJK 家族含 `Noto Sans CJK JP` / `SC` / `TC`（即 `i18n::fallback_families` 的 Linux 回退名）。
+- 结果（**第一次运行，HEAD f7f2241 + 未提交工作树（15 files）**；干净提交重跑见 §8.3.1）：
+
+| 语言 | 证据 | 分辨率 | 大小 | YMAX | YAVG | md5 | 判定 |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- |
+| en | `docs/evidence/p2/i18n/linux/shot-en.png` | 1480×940 | 53,535 B | 224 | 29.01 | `a896e5d2d2e3d8a321417d4727ebaa14` | nonblank |
+| zh-Hans | `docs/evidence/p2/i18n/linux/shot-zh-Hans.png` | 1480×940 | 58,436 B | 224 | 28.99 | `bfc0b1f2f2ae49a5f1264e45a511cf6c` | nonblank |
+| zh-Hant | `docs/evidence/p2/i18n/linux/shot-zh-Hant.png` | 1480×940 | 58,604 B | 224 | 29.00 | `77daec5aa2190a1dab0e3f40e801c2d2` | nonblank |
+| ja | `docs/evidence/p2/i18n/linux/shot-ja.png` | 1480×940 | 62,888 B | 224 | 29.05 | `1594865ce5262c2cd5fbc85ef8a7ce20` | nonblank |
+
+- 目检（转 JPEG 1600px）：四语窗口标题栏 pills（搜索/魔法/设置/导出、搜尋/魔法/設定/匯出、
+  検索/マジック/設定/書き出し）、媒体库、空状态提示、时间线工具栏与轨道头全部为对应语言；
+  简体/繁体/日文字形正确（`媒體`/`搜尋`/`匯出`/`視訊`/`音訊`/`設定` 与 `メディア`/`検索`/`書き出し`/
+  `シーケンス`/`フィット` 等），**无豆腐块、无截断**；`FontFallbacks` 在 Linux 生效（未改
+  `i18n::fallback_families`）。app 日志仅有 `libEGL warning: DRI3`（Xvfb 无硬件加速，正常）。
+- 证据：`docs/evidence/p2/i18n/linux/`（4 张 PNG + 每语 `app-<lang>.log` + `linux-i18n-capture.log`）。
+- **未验证**：Windows（无机器，保留 issue 29 待办）。
