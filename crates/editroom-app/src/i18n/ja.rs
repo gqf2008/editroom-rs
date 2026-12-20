@@ -555,7 +555,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MagicLineLookSet => "{} に {} ルックを適用",
         Key::MagicLineGrade => "{} を {} に対して {:.2} に設定",
         Key::MagicLineGradeSaturation => "彩度",
-        Key::MagicLineGradeTemperature => "色温",
+        Key::MagicLineGradeTemperature => "色温度",
         Key::MagicLineTransition => "{}（{}）を {} に追加",
         Key::MagicLineSetSpeed => "{} の速度を ×{} に設定",
         Key::MagicLineSetSpeedRamp => "{} にスピードランプを設定",
