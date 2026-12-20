@@ -2,8 +2,8 @@
 
 > 分支：`team/i18n`（worktree `.worktrees/i18n`，基线 `main` `9f1800c`）
 > 证据生成时间：2026-12-20（+0800）；机器：macOS arm64（Darwin 27.2.0），宿主系统首选语言
-> `zh-Hans-CN`。会话状态：**锁屏**（`CGSSessionScreenIsLocked = true`；见 `e2e.log` 的 `lock state: locked`）。
-> **证据出处**：评审修复提交 `a7bb5ea` 的干净工作树上重跑（`e2e.log` 头部：`git HEAD: a7bb5ea…`、
+> `zh-Hans-CN`。会话状态：**未锁屏**（`e2e.log` 的 `lock state: unlocked`）。
+> **证据出处**：收尾修复提交的干净工作树上重跑（`e2e.log` 头部记录了该提交的 HEAD 与
 > `uncommitted files: 0`）；证据文件本身在随后的提交里入库。
 
 ## 1. key 数量与语言条数
@@ -78,8 +78,9 @@
 - `08_unsaved`（未保存确认面板）
 - 另有 `shots/hot_reload_zh_hans.png`（`setting-external app.language zh-Hans` 热加载后）。
 
-**真窗口（`screencapture`）四语截图未拍**：会话锁屏导致 `screencapture` 不可用；已写入
-`FULL-PARITY-NOTES.md` 的 issue 建议与本节「未验证」。
+**真窗口（`screencapture`）四语截图本轮未拍**：本轮证据均为离屏 `Window::render_to_image` 截图，
+未在解锁会话里用 `onscreen-capture.sh` 同法补拍真窗口图；已写入 `FULL-PARITY-NOTES.md` 的 issue
+建议与本节「未验证」。
 
 ## 5. 命令与退出码
 
@@ -115,8 +116,8 @@
 ## 7. 未验证 / 风险
 
 1. 四语译文未经母语者校对（模型产出，按 `docs/I18N.md` 术语表核对）。
-2. 真上屏四语截图未拍（锁屏会话；`screencapture` 不可用）；离屏截图无豆腐块/截断，但不等价于
-   真窗口。
+2. 真上屏四语截图本轮未拍（证据为离屏图，未在解锁会话补拍真窗口）；离屏截图无豆腐块/截断，
+   但不等价于真窗口。
 3. `app.language = system` 运行中跟随系统语言切换：`Workspace::render` 的同步由设置文件 stamp
    变化触发；未验证切系统语言后无需重启即跟随（重启或改设置文件会重新解析）。
 4. Linux（Noto Sans CJK）/Windows（Microsoft YaHei/JhengHei/Yu Gothic）字体 fallback 已配置但

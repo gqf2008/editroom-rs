@@ -291,9 +291,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAnalysisWhisperFlavor => {
             "whisper 程式的 CLI 家族覆寫：whisper-cpp、ctranslate2 或 openai；留空則依 --help 判定。"
         }
-        Key::SettingsDocAnalysisWhisperLanguage => "轉寫的預設語言代碼；留空則自動偵測。",
+        Key::SettingsDocAnalysisWhisperLanguage => "轉錄的預設語言代碼；留空則自動偵測。",
         Key::SettingsDocAnalysisWhisperTimeoutSecs => "whisper 命令列單次呼叫的逾時（秒）。",
-        Key::SettingsDocAnalysisCacheDir => "轉寫與標籤的快取位置；留空則使用平台快取目錄。",
+        Key::SettingsDocAnalysisCacheDir => "轉錄與標籤的快取位置；留空則使用平台快取目錄。",
         Key::SettingsDocAppTheme => {
             "主題：dark（預設，同原版）、system（跟隨系統）、light、grey 或 amber。"
         }
