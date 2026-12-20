@@ -131,7 +131,11 @@ Owner 报：窗口左上角三个控制按钮是摆设——点关闭关不掉�
   面板关闭，窗口/进程在，工程仍为脏（标题 `Untitled •`）且 clip 未丢。
 
 ### 4.3 未能在真窗口验证的项（如实）
-- 屏幕在 C2 之后（15:18:20）被锁，之后的真窗口步骤无法进行（`screencapture -l` 失败、AX 不可用）。
+- 屏幕在 C2 之后（15:18:20）被锁，之后的真窗口步骤无法进行（`screencapture -l` 失败、AX 不可用）；
+  评审修复（§2.3，同步退出 + 无活跃窗口 Quit 回退）因此也**没有**真窗口复测「最小化 → ⌘Q」「被遮挡时
+  Quit 菜单」「Discard/Save 后立即关窗」——由 6 个 Workspace 级单测（不依赖 render）与代码路径覆盖；
+  `main.rs` 的全局 Quit 回退选择（`active_window()` 不是 Workspace 时从 `cx.windows()` 取窗口）需要 GPUI
+  App 才能执行，未做单测，合并后解锁会话应复验一次。
 - 本会话无法用 CGEvent 模拟**鼠标点击/拖拽**：HID tap / session tap 的合成 mouseDown 连最小 AppKit
   测试窗口也未收到（键盘 `postToPid` 能送达 GPUI，已用它验证 Escape/Cancel 与 cmd-n）。因此以下只由
   单元测试 / 代码路径覆盖，真窗口未验：

@@ -1,7 +1,6 @@
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/wincontrols/crates/editroom-app)
-    Finished `test` profile [optimized + debuginfo] target(s) in 3.09s
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.18s
 flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/debug/build/editroom-app/6f4c1d076c65f0ce/out/editroom_app-6f4c1d076c65f0ce
-flake-hunt: runs=100 tests=103 started=2026-12-20 15:51:08 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+flake-hunt: runs=100 tests=109 started=2026-12-20 16:08:43 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
 run    1: ok
 run    2: ok
 run    3: ok
@@ -102,7 +101,7 @@ run   97: ok
 run   98: ok
 run   99: ok
 run  100: ok
-flake-hunt: finished=2026-12-20 15:55:20 +0800
+flake-hunt: finished=2026-12-20 16:12:56 +0800
 summary: runs=100 failed_runs=0
 verdict: stable (exit 0)
-FLAKE_RC=0
+FLAKE2_RC=0
