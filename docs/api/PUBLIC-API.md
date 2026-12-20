@@ -324,6 +324,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn script_command(&mut self, id: &'static str)
  pub(crate) fn script_drag_clip(&mut self, index: usize, delta: f64) -> Result<(), String>
  pub(crate) fn script_drag_edge(
+ pub(crate) fn script_drag_marker(&mut self, index: usize, to: f64) -> Result<(), String>
  pub(crate) fn script_drag(&mut self, x1: f32, y1: f32, x2: f32, y2: f32) -> Result<(), String>
  pub(crate) fn script_export_cancel(&mut self, path: PathBuf) -> Result<(), String>
  pub(crate) fn script_export_set(&mut self, field: &str, value: &str) -> Result<(), String>
@@ -396,7 +397,7 @@ pub const LIBRARY_WIDTH: f32
 pub const LIGHT: Palette
 pub const MARKER_GREEN: u32
 pub const MARKER_RED: u32
-pub const MARKER_TINTS: [u32; 6]
+pub const MARKER_TINTS: [(MarkerTint, u32); 6]
 pub const MARKER_YELLOW: u32
 pub const MIN_SCRUB_INTERVAL: Duration
 pub const MONO_FALLBACKS: [&str; 5]
@@ -914,6 +915,8 @@ pub use mixer::
  pub fn can_cut_to_beats(&self, selection: &[ClipId]) -> bool
  pub fn can_paste_grade(&self, clips: &[ClipId]) -> bool
  pub fn can_paste_properties(&self, clips: &[ClipId]) -> bool
+ pub fn can_redo(&self) -> bool
+ pub fn can_undo(&self) -> bool
  pub fn cancel(&self)
  pub fn clear_grade(&mut self, clip: ClipId) -> Result<(), EditorError>
  pub fn clear_in_out(&mut self)

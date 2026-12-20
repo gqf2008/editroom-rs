@@ -455,11 +455,6 @@ impl Workspace {
                 cx.notify();
             }
             UiAction::Focus(focus) => {
-                // Moving the keyboard to another field closes the marker
-                // panel (its live rename is committed first).
-                if focus != TextFocus::MarkerName && self.ui.editing_marker.is_some() {
-                    self.close_marker_panel_core();
-                }
                 // Seed the inspector's edit buffers from the selected clip so
                 // the first keystroke continues from what is shown.
                 if matches!(
@@ -493,7 +488,7 @@ impl Workspace {
                 {
                     self.ui.lut_path = look;
                 }
-                self.ui.text_focus = focus;
+                self.set_text_focus_core(focus);
                 cx.notify();
             }
             UiAction::DialogSubmit => self.submit_dialog(window, cx),
@@ -505,7 +500,7 @@ impl Workspace {
                     self.save_as_after.cancel();
                 }
                 self.ui.dialog = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 cx.notify();
             }
             UiAction::ConfirmSave => self.confirm_save(cx),
@@ -543,7 +538,7 @@ impl Workspace {
             UiAction::ExportClose => {
                 self.ui.export_open = false;
                 if self.ui.text_focus == TextFocus::ExportPath {
-                    self.ui.text_focus = TextFocus::None;
+                    self.set_text_focus_core(TextFocus::None);
                 }
                 cx.notify();
             }
@@ -557,10 +552,15 @@ impl Workspace {
                 } else {
                     panel
                 };
+                // Opening a side panel takes the foreground: the marker
+                // panel (and its live rename) closes first.
+                if self.ui.panel != Panel::None && self.ui.editing_marker.is_some() {
+                    self.close_marker_panel_core();
+                }
                 if self.ui.panel == Panel::Magic {
-                    self.ui.text_focus = TextFocus::MagicPrompt;
+                    self.set_text_focus_core(TextFocus::MagicPrompt);
                 } else if self.ui.text_focus == TextFocus::MagicPrompt {
-                    self.ui.text_focus = TextFocus::None;
+                    self.set_text_focus_core(TextFocus::None);
                 }
                 cx.notify();
             }
@@ -618,7 +618,7 @@ impl Workspace {
                     kind: DialogKind::Relink,
                     text: String::new(),
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
                 cx.notify();
             }
             UiAction::ExportStep(field, delta) => {
@@ -668,7 +668,7 @@ impl Workspace {
                         key: spec.name,
                         text: crate::settings_ui::value_text(&current),
                     });
-                    self.ui.text_focus = TextFocus::SettingsEdit;
+                    self.set_text_focus_core(TextFocus::SettingsEdit);
                 }
                 cx.notify();
             }
@@ -1118,7 +1118,7 @@ impl Workspace {
                     kind: DialogKind::Open,
                     text: String::new(),
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
             }
             ShellRequest::SaveAs => {
                 // A fresh, ordinary Save As starts without a pending action.
@@ -1132,14 +1132,14 @@ impl Workspace {
                     kind: DialogKind::SaveAs,
                     text,
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
             }
             ShellRequest::ImportMedia => {
                 self.ui.dialog = Some(DialogState {
                     kind: DialogKind::Import,
                     text: String::new(),
                 });
-                self.ui.text_focus = TextFocus::DialogPath;
+                self.set_text_focus_core(TextFocus::DialogPath);
             }
             ShellRequest::ShowExport => self.open_export_panel(),
             ShellRequest::CloseTab => {
@@ -1260,11 +1260,12 @@ impl Workspace {
 
     fn open_export_panel(&mut self) {
         self.ui.export_open = true;
-        // The export sheet takes the foreground; close a side panel so it
-        // cannot cover the sheet.
+        // The export sheet takes the foreground; close a side panel (and the
+        // marker panel) so they cannot cover the sheet or keep the keyboard.
         self.ui.panel = Panel::None;
+        self.close_marker_panel_core();
         if self.ui.text_focus == TextFocus::MagicPrompt {
-            self.ui.text_focus = TextFocus::None;
+            self.set_text_focus_core(TextFocus::None);
         }
         if self.ui.export_path.trim().is_empty() {
             let path = self
@@ -1294,7 +1295,7 @@ impl Workspace {
             };
             self.ui.export_opts.reframe = (x, y);
         }
-        self.ui.text_focus = TextFocus::ExportPath;
+        self.set_text_focus_core(TextFocus::ExportPath);
     }
 
     fn start_export_from_panel(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -1309,7 +1310,7 @@ impl Workspace {
             return;
         }
         let path = PathBuf::from(&raw);
-        self.ui.text_focus = TextFocus::None;
+        self.set_text_focus_core(TextFocus::None);
         if path.exists() {
             // Existing target: ask before replacing it.
             self.ui.export_overwrite = Some(path);
@@ -1330,7 +1331,7 @@ impl Workspace {
             .with(|backend| backend.start_export_request(request));
         match result {
             Ok(()) => {
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 self.clear_toast();
                 Ok(())
             }
@@ -1351,7 +1352,7 @@ impl Workspace {
         let Some(dialog) = self.ui.dialog.take() else {
             return;
         };
-        self.ui.text_focus = TextFocus::None;
+        self.set_text_focus_core(TextFocus::None);
         let raw = dialog.text.trim().trim_matches('"').to_string();
         match dialog.kind {
             DialogKind::Open => {
@@ -1443,7 +1444,7 @@ impl Workspace {
             crate::confirm::FlowStep::Proceed(action) => self.perform_pending_core(action),
             crate::confirm::FlowStep::Confirm => {
                 self.ui.dialog = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 // Replacing an open dialog (e.g. a Save As armed by the
                 // panel) must not leave its continuation armed.
                 self.save_as_after.cancel();
@@ -1559,7 +1560,7 @@ impl Workspace {
                 // the exit, Cancel leaves the window and the edits alone.
                 let _ = self.ui.unsaved.request(action, true);
                 self.ui.dialog = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 // Replacing an open dialog must not leave a Save As
                 // continuation armed.
                 self.save_as_after.cancel();
@@ -1673,7 +1674,7 @@ impl Workspace {
                 kind: DialogKind::SaveAs,
                 text: String::new(),
             });
-            self.ui.text_focus = TextFocus::DialogPath;
+            self.set_text_focus_core(TextFocus::DialogPath);
             return;
         }
         let action = self.ui.unsaved.save().expect("pending action");
@@ -1729,7 +1730,7 @@ impl Workspace {
                         },
                         Some(crate::confirm::FlowStep::Confirm) => {
                             self.ui.dialog = None;
-                            self.ui.text_focus = TextFocus::None;
+                            self.set_text_focus_core(TextFocus::None);
                         }
                         None => {}
                     }
@@ -1840,7 +1841,7 @@ impl Workspace {
                     self.ui.export_open = false;
                 }
                 self.ui.settings_edit = None;
-                self.ui.text_focus = TextFocus::None;
+                self.set_text_focus_core(TextFocus::None);
                 true
             }
             "enter" => {
@@ -1849,7 +1850,7 @@ impl Workspace {
                     TextFocus::DialogPath => self.submit_dialog_core(),
                     TextFocus::ExportPath => self.start_export_from_panel_core(),
                     TextFocus::LutPath => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let path = self.ui.lut_path.trim().to_string();
                         if !path.is_empty() {
                             self.apply_inspector_action(InspectorAction::SetLut {
@@ -1867,17 +1868,17 @@ impl Workspace {
                         }
                     }
                     TextFocus::TextString => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let value = self.ui.text_string.clone();
                         self.apply_inspector_action(InspectorAction::SetTextString(value));
                     }
                     TextFocus::TextFont => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let value = self.ui.text_font.trim().to_string();
                         self.apply_inspector_action(InspectorAction::SetTextFont(value));
                     }
                     TextFocus::TextColor => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                         let value = self.ui.text_color.trim().to_string();
                         self.apply_inspector_action(InspectorAction::SetTextColorHex(value));
                     }
@@ -1887,7 +1888,7 @@ impl Workspace {
                         self.close_marker_panel_core();
                     }
                     _ => {
-                        self.ui.text_focus = TextFocus::None;
+                        self.set_text_focus_core(TextFocus::None);
                     }
                 }
                 let _ = window;
@@ -2277,6 +2278,17 @@ impl Workspace {
         true
     }
 
+    /// Moves the keyboard to `focus`: leaving the marker name field (and
+    /// opening a dialog, export sheet or side panel, which move focus too)
+    /// closes the marker panel first so its live edit commits and no stale
+    /// panel or bounds survive under the new focus.
+    fn set_text_focus_core(&mut self, focus: TextFocus) {
+        if focus != TextFocus::MarkerName && self.ui.editing_marker.is_some() {
+            self.close_marker_panel_core();
+        }
+        self.ui.text_focus = focus;
+    }
+
     /// Closes the marker panel (Esc / Enter / a click elsewhere / deleting
     /// the marker): commits the open live name edit (original `commitLive`).
     pub(crate) fn close_marker_panel_core(&mut self) {
@@ -2287,6 +2299,9 @@ impl Workspace {
             self.ui.text_focus = TextFocus::None;
         }
         self.ui.marker_name.clear();
+        if let Ok(mut bounds) = self.ui.marker_panel_bounds.lock() {
+            *bounds = None;
+        }
     }
 
     /// Drops the panel's transient state without touching the backend (the
@@ -2301,6 +2316,9 @@ impl Workspace {
             self.ui.text_focus = TextFocus::None;
         }
         self.ui.marker_name.clear();
+        if let Ok(mut bounds) = self.ui.marker_panel_bounds.lock() {
+            *bounds = None;
+        }
     }
 
     /// Keeps the panel in step with the document: a marker that disappeared
@@ -2402,6 +2420,9 @@ impl Workspace {
         view_x: f64,
         width: f32,
     ) {
+        // A new press starts a new live session: commit any leftover live
+        // edit (e.g. a mouse-up lost off-window) so the drag is its own step.
+        self.backend.with(|backend| backend.end_live_edit());
         self.drag = DragState::Marker {
             id,
             start_x: window_x,
@@ -2622,9 +2643,8 @@ impl Workspace {
                     extend: shift,
                 };
             }
-            HitTarget::Marker(id) if snapshot.markers.iter().any(|marker| marker.id == id) => {
-                self.begin_marker_drag_core(id, f64::from(f32::from(x)), lx, width);
-            }
+            // Markers are hit on the ruler only (`hit_test` returns Marker
+            // for py < RULER_HEIGHT); the lanes have no Marker arm.
             _ => {}
         }
     }
@@ -2648,6 +2668,8 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_move_core(&mut self, x: Pixels, y: Pixels, _shift: bool, platform: bool) {
+        // A marker drag starts on the ruler; while the pointer crosses the
+        // lanes it keeps updating here as well as through the root handler.
         if matches!(self.drag, DragState::Marker { .. }) {
             let snapping = self.ui.snapping && !platform;
             self.marker_drag_move_core(f64::from(f32::from(x)), snapping);
@@ -2751,6 +2773,7 @@ impl Workspace {
         self.backend.with(|backend| backend.stop_scrub());
         match drag {
             DragState::Trim { drag, preview } => self.finish_trim_core(drag, preview),
+            // Releasing over the lanes finishes a ruler-started marker drag.
             DragState::Marker { id, moved, .. } => self.finish_marker_drag_core(id, moved),
             DragState::Move { clips, moved, .. } => {
                 let preview = self.ui.move_preview.take();
@@ -3613,6 +3636,8 @@ fn card_button(
 /// the marker's timecode, its editable name, the six tint swatches, delete,
 /// and — with more than one marker — every marker to jump to. Anchored above
 /// the timeline on the right, so it stays clear of the lanes and the viewer.
+/// The marker list scrolls at 196 pt; the card itself does not scroll, so a
+/// window shorter than the timeline plus the card clips its top edge.
 fn marker_panel_overlay(
     snapshot: &WorkspaceView,
     ui: &UiState,
@@ -3697,7 +3722,7 @@ fn marker_panel_overlay(
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .children(MARKER_TINTS.iter().enumerate().map(|(index, &hex)| {
+                .children(MARKER_TINTS.iter().enumerate().map(|(index, &(_, hex))| {
                     let on = usize::from(marker.tint) == index;
                     div()
                         .id(SharedString::from(format!("marker-tint-{index}")))
@@ -3721,19 +3746,22 @@ fn marker_panel_overlay(
                     div()
                         .id("marker-delete")
                         .h(px(22.0))
+                        .min_w_0()
                         .px(px(4.0))
                         .rounded(px(5.0))
                         .flex()
                         .items_center()
                         .gap(px(4.0))
                         .on_click(action_listener(cx, UiAction::DeleteMarker))
-                        .child(crate::icons::icon(
+                        .child(div().flex_none().child(crate::icons::icon(
                             crate::icons::Icon::Trash,
                             12.0,
                             rgb(theme::p().text_dim),
-                        ))
+                        )))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .text_size(px(10.5))
                                 .text_color(rgb(theme::p().text_dim))
                                 .child(i18n::t(Key::MarkerDelete)),
@@ -3746,7 +3774,7 @@ fn marker_panel_overlay(
         let mut list = div().flex().flex_col().gap(px(2.0));
         for row in ordered {
             let current = row.id == marker.id;
-            let color = MARKER_TINTS[usize::from(row.tint.min(5))];
+            let color = MARKER_TINTS[usize::from(row.tint.min(5))].1;
             list = list.child(
                 div()
                     .id(SharedString::from(format!("marker-row-{}", row.id)))
@@ -4830,6 +4858,67 @@ impl Workspace {
             self.lanes_move_core(px(x + dx * t), px(y), false, false);
         }
         self.lanes_up_core(px(x + dx), px(y));
+        Ok(())
+    }
+
+    /// Drags the timeline marker at `index` (document order) from its flag
+    /// on the ruler to timeline time `to` through the real ruler hit test,
+    /// drag threshold, snapping and release (one undo step).
+    pub(crate) fn script_drag_marker(&mut self, index: usize, to: f64) -> Result<(), String> {
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no open project".to_string())?;
+        let row = snapshot.markers.get(index).cloned().ok_or_else(|| {
+            format!(
+                "marker index {index} out of range ({})",
+                snapshot.markers.len()
+            )
+        })?;
+        let ruler_bounds = (*self
+            .ui
+            .ruler_bounds
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()))
+        .ok_or_else(|| "the timeline has not been laid out yet".to_string())?;
+        let width = f32::from(ruler_bounds.size.width);
+        let geometry = self.geometry_for(&snapshot, width);
+        let origin_x = f32::from(ruler_bounds.origin.x);
+        let y = f32::from(ruler_bounds.origin.y) + 10.0;
+        let marker_x = origin_x + g_x(&geometry, row.time) as f32;
+        let playhead_x = origin_x + g_x(&geometry, self.playhead_for()) as f32;
+        // The ruler hit box runs from 4 px left of the flag to 12 px + the
+        // label; the playhead wins within 6 px, so pick the first offset
+        // inside the box that is clear of it.
+        let label = editroom_editor::interaction::marker_label_width(&row.name) as f32;
+        let mut start_x = None;
+        let mut offset = 7.0_f32;
+        while offset <= 12.0 + label {
+            let candidate = marker_x + offset;
+            if (candidate - playhead_x).abs() > 6.0 {
+                start_x = Some(candidate);
+                break;
+            }
+            offset += 1.0;
+        }
+        let start_x = start_x.ok_or_else(|| {
+            format!(
+                "drag-marker {index}: the playhead covers the marker flag at {} s",
+                row.time
+            )
+        })?;
+        let end_x = origin_x + g_x(&geometry, to) as f32;
+        self.ruler_down_core(px(start_x), px(y), false);
+        if !matches!(self.drag, DragState::Marker { .. }) {
+            return Err(format!(
+                "drag-marker {index}: pressing the ruler at ({start_x:.1},{y:.1}) did not hit a marker"
+            ));
+        }
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            self.ruler_move_core(px(start_x + (end_x - start_x) * t), false);
+        }
+        self.ruler_up_core();
         Ok(())
     }
 
@@ -6112,5 +6201,35 @@ mod tests {
         assert_eq!(ws.ui.editing_marker, None);
         assert_eq!(ws.ui.selected_marker, None);
         assert_eq!(ws.ui.text_focus, TextFocus::None);
+    }
+    #[test]
+    fn opening_a_dialog_export_or_panel_closes_the_marker_panel() {
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        let snapshot = ws.backend.snapshot();
+        *ws.ui.marker_panel_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(10.0), px(10.0)),
+            size: gpui::size(px(290.0), px(100.0)),
+        });
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.handle_shell_core(ShellRequest::OpenProject, &snapshot, None);
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::DialogPath);
+        assert!(ws.ui.marker_name.is_empty());
+        assert!(
+            ws.ui.marker_panel_bounds.lock().unwrap().is_none(),
+            "closing drops the stale panel bounds"
+        );
+        // The export sheet moves focus to its path field the same way.
+        ws.ui.dialog = None;
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.open_export_panel();
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::ExportPath);
+        // Any other focus move closes the panel too.
+        ws.ui.export_open = false;
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.set_text_focus_core(TextFocus::Search);
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::Search);
     }
 }

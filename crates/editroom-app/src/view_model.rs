@@ -3,10 +3,12 @@
 //! This is the seam for the real crates: `Backend` (see `backend.rs`) hands
 //! these over, and once `editroom-project` / `editroom-media` land, a
 //! `backend/real.rs` maps their types onto this one. Nothing in `view_model.rs`
-//! mentions those crates, so the views can be built against stubs first.
+//! mentions those crates except the marker tint key (`MARKER_TINTS`), so the
+//! views can be built against stubs first.
 
 use std::sync::Arc;
 
+use editroom_project::MarkerTint;
 use gpui::RenderImage;
 
 /// A media item's identity in the library.
@@ -154,11 +156,19 @@ pub struct ClipView {
     pub ramp: bool,
 }
 
-/// The marker flag colours, in the original's `Marker.Tint` order: white,
-/// yellow, green, blue, purple, red (`Project.swift:642–661`, the palette the
-/// timeline has always drawn). The ruler/lanes flags and the marker panel's
-/// colour swatches both read this one table.
-pub const MARKER_TINTS: [u32; 6] = [0xF2F2F2, 0xE5B93C, 0x4FBF6A, 0x4A90E2, 0x9B6BE0, 0xE05252];
+/// The marker flag colours in the original's `Marker.Tint` order — white,
+/// yellow, green, blue, purple, red (`Project.swift:643–660`: 0xEDEDEA,
+/// 0xF2B33D, 0x6CC08B, 0x5B9BF0, 0xB07CF0, 0xF0503C). The index in this
+/// table is the tint's index on [`MarkerView::tint`]; the ruler/lanes flags,
+/// the panel's swatches and the backend mapping all read this one table.
+pub const MARKER_TINTS: [(MarkerTint, u32); 6] = [
+    (MarkerTint::White, 0xEDEDEA),
+    (MarkerTint::Yellow, 0xF2B33D),
+    (MarkerTint::Green, 0x6CC08B),
+    (MarkerTint::Blue, 0x5B9BF0),
+    (MarkerTint::Purple, 0xB07CF0),
+    (MarkerTint::Red, 0xF0503C),
+];
 
 /// A coloured flag on the ruler with a faint line down through the tracks.
 #[derive(Clone)]

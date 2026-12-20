@@ -2076,36 +2076,28 @@ fn convert_playback_frame(
     converted
 }
 
-/// Converts (and caches) a still frame from the editor./// A marker tint's
-/// index in `view_model::MARKER_TINTS` (the original's `Marker.Tint` order).
+/// A marker tint's index in `view_model::MARKER_TINTS` (the original's
+/// `Marker.Tint` order: 0 = White … 5 = Red).
 fn marker_tint_index(tint: MarkerTint) -> u8 {
-    match tint {
-        MarkerTint::White => 0,
-        MarkerTint::Yellow => 1,
-        MarkerTint::Green => 2,
-        MarkerTint::Blue => 3,
-        MarkerTint::Purple => 4,
-        MarkerTint::Red => 5,
-    }
+    view_model::MARKER_TINTS
+        .iter()
+        .position(|(candidate, _)| *candidate == tint)
+        .map_or(0, |index| index as u8)
 }
 
-/// A marker tint's flag colour: the shared `MARKER_TINTS` palette (the
-/// panel's swatches paint the same colours).
+/// A marker tint's flag colour: the shared `MARKER_TINTS` table (the panel's
+/// swatches paint the same colours).
 fn marker_color(tint: MarkerTint) -> u32 {
-    view_model::MARKER_TINTS[usize::from(marker_tint_index(tint))]
+    view_model::MARKER_TINTS
+        .get(usize::from(marker_tint_index(tint)))
+        .map_or(view_model::MARKER_TINTS[0].1, |&(_, color)| color)
 }
 
 /// The tint for an index in `MARKER_TINTS`; `None` outside 0..6.
 fn marker_tint_from_index(index: u8) -> Option<MarkerTint> {
-    Some(match index {
-        0 => MarkerTint::White,
-        1 => MarkerTint::Yellow,
-        2 => MarkerTint::Green,
-        3 => MarkerTint::Blue,
-        4 => MarkerTint::Purple,
-        5 => MarkerTint::Red,
-        _ => return None,
-    })
+    view_model::MARKER_TINTS
+        .get(usize::from(index))
+        .map(|&(tint, _)| tint)
 }
 
 /// The inspector's numbers for the selected clip(s), from the mapped view
@@ -2237,7 +2229,20 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), tints.len());
-        assert_eq!(marker_color(MarkerTint::Yellow), 0xE5B93C);
+        // The table's order is the original's Marker.Tint order: 0 = White
+        // … 5 = Red, and both directions round-trip through it.
+        for (index, tint) in tints.into_iter().enumerate() {
+            assert_eq!(usize::from(marker_tint_index(tint)), index);
+            assert_eq!(marker_tint_from_index(index as u8), Some(tint));
+            assert_eq!(view_model::MARKER_TINTS[index], (tint, marker_color(tint)));
+        }
+        assert_eq!(marker_tint_from_index(6), None);
+        // The palette is the original's Project.swift:643–660.
+        assert_eq!(
+            colors,
+            [0xEDEDEA, 0xF2B33D, 0x6CC08B, 0x5B9BF0, 0xB07CF0, 0xF0503C]
+        );
+        assert_eq!(marker_color(MarkerTint::Yellow), 0xF2B33D);
     }
 
     fn tiny_frame(width: u32, height: u32, fill: u8) -> std::sync::Arc<BgraFrame> {
