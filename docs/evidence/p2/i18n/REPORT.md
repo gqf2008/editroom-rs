@@ -3,20 +3,22 @@
 > 分支：`team/i18n`（worktree `.worktrees/i18n`，基线 `main` `9f1800c`）
 > 证据生成时间：2026-12-20（+0800）；机器：macOS arm64（Darwin 27.2.0），宿主系统首选语言
 > `zh-Hans-CN`。会话状态：**锁屏**（`CGSSessionScreenIsLocked = true`；见 `e2e.log` 的 `lock state: locked`）。
+> **证据出处**：评审修复提交 `a7bb5ea` 的干净工作树上重跑（`e2e.log` 头部：`git HEAD: a7bb5ea…`、
+> `uncommitted files: 0`）；证据文件本身在随后的提交里入库。
 
 ## 1. key 数量与语言条数
 
 | 项 | 数量 |
 | --- | ---: |
-| `i18n::Key::ALL` 的 key 数 | **396** |
-| 每语言译文条数（`en` / `zh-Hans` / `zh-Hant` / `ja`，穷尽 `match`） | **396 × 4 = 1584** |
+| `i18n::Key::ALL` 的 key 数 | **399** |
+| 每语言译文条数（`en` / `zh-Hans` / `zh-Hant` / `ja`，穷尽 `match`） | **399 × 4 = 1596** |
 | 带占位符/格式说明符的模板（四语占位符签名一致由测试保证） | 约 60 |
 | 英文单复数成对 key（`*_one` / `*_other`） | 5 对（10 key） |
 | Settings 键说明（`settings.doc.*`，覆盖 `keys::all()` 26 个键） | 26 |
 | 菜单/命令 key（5 个菜单名 + `Quit` + 59 条静态命令 + 动态 Add/Remove Captions） | 59+ 条 |
-| 新增/修改测试 | app 124 通过（原 109，新增 15：i18n 11 + main 菜单 3 + settings_ui 语言 1）；settings 13 unit + 3 keys + 19 file + 4 其它 = 全部通过 |
+| 新增/修改测试 | app 126 通过（原 109，新增 17：i18n 13 + main 菜单 3 + settings_ui 语言 1；含 `key_table_is_exhaustive` 与 `project_title` 测试）；settings 13 unit + 3 keys + 19 file + 4 其它 = 全部通过 |
 
-> 396 个 key 里包含 `title.mcp_server`、`magic.needs_project` 等 app 层补充；`Key::ALL` 唯一性、
+> 399 个 key 里包含 `title.mcp_server`、`magic.needs_project`、`project.untitled`、`search.bool_yes/no` 等 app 层补充；`Key::ALL` 唯一性/覆盖性（`define_keys!` 宏生成 + `Key::COUNT`）、
 > 全量非空、四语占位符签名一致、中文/日文抽样、系统语言映射、单复数、26 个 settings doc 映射、
 > 编辑器命令 id 全覆盖、Look 显示名、字体 fallback、语言值校验/步进/热加载/不是 bool、
 > `build_menus` 四语菜单名/命令/Quit/Captions 结构化状态/语言变化触发重建，均由 `cargo test` 覆盖。
@@ -31,7 +33,15 @@
   四个面板、Settings 26 条 key 说明、26 条键的本地化标签、菜单栏全部菜单名 + 59 条命令标题 +
   动态 Add/Remove Captions（`Backend::captions_removing` 结构化状态）。
 - 三处英文文本逻辑改结构化：`widgets::toggle_chip(text, on, is_audio)`、
-  `UiState::status_hold`（替换 `starts_with("Ripple"/"Sticky")`）、`captions_removing`。
+  `UiState::status_hold`（替换 `starts_with("Ripple"/"Sticky")`；所有 `ui.status` 赋值经
+  `set_toast`/`set_hold_toast`/`clear_toast` 统一清零/置位，仅 Sticky trim 一处置位）、
+  `captions_removing`。
+- 评审修复（wave-5 独立评审 ACCEPT WITH CHANGES）：日文未保存对话框语法（去掉「の」）；
+  转录术语统一（转录 / 轉錄 / トランスクリプト）；日文 Magic 名称统一「マジック」；Untitled
+  显示标题本地化（`i18n::project_title`：未命名 / 未命名 / 名称未設定）；Search 状态布尔值
+  本地化（是/否、是/否、はい/いいえ）；`Key::ALL` 穷尽覆盖测试；日文/中文字词打磨；
+  `onscreen-capture.sh` 隔离设置固定 `app.language=en`；文档数字/描述修正；干净提交上重跑
+  证据（见上「证据出处」）。
 - 字体/排版：根字体与 `paint_text`/`text_width` 按语言挂 CJK `FontFallbacks`；`label_tracked` 对
   非 ASCII 跳过；日文检查器标签列（`label_width` +28、`fade_label_width` +38）与导出标签列
   （`export_label_width` +22）加宽；`cycle_row` 截断；Settings key doc 去单行截断可换行；Magic
@@ -50,6 +60,9 @@
     历史提示词按原文显示；Search 的 `Transcription:` / `Tagging:` 值（provider 状态串）、
     `Analysis note:` 的 note 与搜索状态末尾 reason 为后端英文。均写入 `docs/I18N.md`「未翻译」。
 - 内置 EQ 预设名、Blend 模式名按项目数据原样显示（未改存储规范名）；转场徽标 `DIP/WIPE/DISS` 保留缩写。
+- 项目未命名时**显示标题**已本地化（`Untitled` → 未命名 / 未命名 / 名称未設定：标题栏、标签页、
+  未保存确认），但默认导出**文件名** `Untitled.mp4`（`cli::default_export_path`）与后端
+  `project_name` 数据值仍是英文 `"Untitled"`（路径/数据，不是界面标题）。
 - stderr 诊断、`--script`/CLI 输出、单位/缩写/路径/素材名/项目名不译。
 - 译文由模型产出、按术语表核对，**未经母语者人工校对**。
 
@@ -75,15 +88,15 @@
 | `cargo fmt --all -- --check` | 0 | |
 | `cargo clippy -p editroom-app -p editroom-settings --all-targets -j 2 -- -D warnings` | 0 | |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` | 0 | |
-| `cargo test -p editroom-app -p editroom-settings -j 2` | 0 | app 124 + settings 13/3/19/4/1 全过 |
-| `scripts/api-snapshot.sh --check` | 0 | `docs/api/PUBLIC-API.md` 已按流程重生成（新增 i18n 公开项、`app.language`、`toggle_chip` 签名） |
+| `cargo test -p editroom-app -p editroom-settings -j 2` | 0 | app 126 + settings 13/3/19/4/1 全过 |
+| `scripts/api-snapshot.sh --check` | 0 | `docs/api/PUBLIC-API.md` 已按流程重生成（新增 i18n 公开项、`project_title`、`app.language`、`toggle_chip` 签名、宏生成的 `Key`） |
 | `python3 scripts/dup-ledger.py --check` | 0 | `no unlisted duplicates, 1 ledger row(s) valid` |
-| `CARGO_JOBS=2 scripts/e2e-i18n.sh` | 0 | `e2e-i18n OK (36 offscreen shots)`；`e2e.log`（四语 + 热加载，stdout 0 bytes，stderr 无断言失败） |
+| `CARGO_JOBS=2 scripts/e2e-i18n.sh` | 0 | 在干净提交 `a7bb5ea` 上重跑：`e2e-i18n OK (36 offscreen shots)`；`e2e.log`（四语 + 热加载 + 新增 `dialog_unsaved_body`/`project_title`/`search_bool_*` 断言，stdout 0 bytes，`uncommitted files: 0`） |
 | `CARGO_JOBS=2 scripts/smoke.sh` | 0 | `SMOKE OK: window rendered a non-blank frame`（先跑 `scripts/gen-demo-media.sh` 生成 git-ignored `.media`） |
 | `scripts/test-flake-hunt.sh --runs 100 -p editroom-app --bin editroom-app` | 0 | `summary: runs=100 failed_runs=0` / `verdict: stable (exit 0)`；日志 `docs/evidence/p2/i18n/flake-hunt.log` |
 | `CARGO_JOBS=2 scripts/e2e-wave3.sh` | 0 | `e2e-wave3 OK: 208 script steps, 8 screenshots`（首部固定 `app.language=en`） |
-| `CARGO_JOBS=2 scripts/e2e-p2.sh` | 0 | `e2e-p2 OK: 91 script steps, export 442868 bytes, 8 screenshots`（本次未复现 issue 25 的 step 86 超时；新增 2 步为 `setting-set app.language en` + 断言） |
-| `CARGO_JOBS=2 scripts/e2e-wave4.sh` | 0 | `e2e-wave4 OK: 106 script steps, 13 screenshots`（首部固定 `app.language=en`；分析外部素材在盘） |
+| `CARGO_JOBS=2 scripts/e2e-p2.sh` | 0 | `e2e-p2 OK: 91 script steps, export 442868 bytes, 8 screenshots`（评审修复后重跑；未复现 issue 25 的 step 86 超时；新增 2 步为 `setting-set app.language en` + 断言） |
+| `CARGO_JOBS=2 scripts/e2e-wave4.sh` | 0 | 评审修复后重跑：`e2e-wave4 OK: 106 script steps, 13 screenshots`（首部固定 `app.language=en`） |
 
 ## 6. 设计要点
 
