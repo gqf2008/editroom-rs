@@ -142,7 +142,7 @@ pub(super) fn refresh_search(
 
 /// Starts a fresh build: cancels the previous worker, snapshots the library
 /// and spawns the analysis worker (empty libraries need no worker).
-fn config_digest(config: &AnalysisConfig) -> u64 {
+pub(super) fn config_digest(config: &AnalysisConfig) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     config.whisper_enabled.hash(&mut hasher);

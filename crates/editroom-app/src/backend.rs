@@ -324,6 +324,34 @@ pub trait Backend: Send {
     fn inspector_apply(&mut self, _action: &InspectorAction) -> Result<String, String> {
         Err("inspector edits need an open project (New ⌘N or Open ⌘O)".into())
     }
+    // -- captions ------------------------------------------------------------
+    /// Replaces the caption track's whole style (one Editor undo step; the
+    /// editor refuses non-finite/out-of-range values with a message).
+    fn set_caption_style(&mut self, _style: editroom_project::CaptionStyle) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Puts the caption style back to the defaults (one Editor undo step).
+    fn reset_caption_style(&mut self) -> Result<(), String> {
+        self.set_caption_style(editroom_project::CaptionStyle::default())
+    }
+    /// Shows or hides the caption track (one Editor undo step).
+    fn set_captions_hidden(&mut self, _hidden: bool) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Removes the caption track, every clip's captions and every word fix
+    /// (one Editor undo step).
+    fn remove_caption_track(&mut self) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Replaces one caption block's text, found by its view id
+    /// (`CaptionBlockView::id`); one Editor undo step.
+    fn set_caption_text(&mut self, _block_id: &str, _text: &str) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Looks up one caption block by its view id.
+    fn caption_block(&self, _block_id: &str) -> Option<crate::view_model::CaptionBlockView> {
+        None
+    }
     /// Filters the media library through `editroom_analysis::SearchIndex`.
     fn set_search(&mut self, _query: &str) {}
     /// Plans a Magic prompt locally and stores the plan for preview/apply.

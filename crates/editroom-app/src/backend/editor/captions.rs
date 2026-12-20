@@ -1,0 +1,1161 @@
+//! Captions in the editor backend: the transcript words for the captioned
+//! clips, the laid-out caption blocks, and the structured status the
+//! timeline/inspector show.
+//!
+//! The project crate owns the model (`CaptionTrack`, `CaptionStyle`,
+//! `CaptionBlock`, `CaptionLayout::blocks`); this module supplies what the
+//! layout needs — each captioned asset's transcript words — and keeps the
+//! preview/export overlays in step with it.
+//!
+//! Reuse: transcripts come from the same `editroom-analysis` pieces the
+//! Search panel uses (`AnalysisConfig::load` for the hot-reloaded
+//! `analysis.*` settings, `WhisperCli` for the whisper-compatible CLI and
+//! `TranscriptStore` for the on-disk cache keyed by the asset fingerprint +
+//! provider version). A cached transcript is read straight from disk and a
+//! fresh transcription only runs (on a worker thread, one asset at a time,
+//! cancellable between assets) when the provider is available and the cache
+//! misses. With no provider the status says why (`Unavailable`) and the
+//! blocks stay empty; offline assets are skipped; a provider failure is
+//! recorded in `notes` and shown as `Error` when no captions could be laid
+//! out.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use editroom_analysis::provider::ProviderStatus;
+use editroom_analysis::{AnalysisConfig, Outcome, TranscriptRequest, TranscriptStore};
+use editroom_project::captions::{CaptionLayout, TranscriptWord};
+use editroom_project::{AssetId, CaptionBlock, Project};
+use editroom_render::CaptionOverlay;
+
+use super::EditorBackend;
+use crate::view_model::{CaptionBlockView, CaptionStatusView, CaptionWordView, CaptionsView};
+
+/// One captioned clip's asset with an existing file on disk.
+#[derive(Clone, Debug)]
+struct CaptionAsset {
+    asset_id: AssetId,
+    name: String,
+    path: PathBuf,
+}
+
+/// What the worker's key is built from: the captioned assets (id + path) and
+/// the analysis configuration digest. Unrelated project edits (style,
+/// trimming, moving clips) keep the key, so they never restart the
+/// transcription; adding/removing captions or changing the whisper settings
+/// does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CaptionKey {
+    assets: Vec<(AssetId, String)>,
+    config_digest: u64,
+}
+
+/// What the background caption worker sends to the UI thread.
+enum CaptionMsg {
+    /// Provider status plus every transcript the cache already held (sent
+    /// once before any whisper run); `pending` is how many assets still need
+    /// a fresh transcription.
+    Index {
+        words: Vec<(AssetId, Vec<TranscriptWord>)>,
+        status: ProviderStatus,
+        pending: usize,
+    },
+    /// One fresh transcription result (`words`) or failure (`failure`).
+    Update {
+        asset_id: AssetId,
+        words: Option<Vec<TranscriptWord>>,
+        failure: Option<String>,
+    },
+    /// Every asset was attempted.
+    Finished,
+}
+
+/// The background caption worker in flight. Dropping it asks the worker to
+/// stop between assets.
+pub(super) struct CaptionJob {
+    rx: Receiver<CaptionMsg>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for CaptionJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+/// All caption state the backend keeps between refreshes.
+#[derive(Default)]
+pub(super) struct CaptionState {
+    key: Option<CaptionKey>,
+    job: Option<CaptionJob>,
+    /// The whisper provider's structured status (from the worker's `Index`).
+    provider: Option<ProviderStatus>,
+    /// Each asset's transcript words (cache hits and fresh transcriptions).
+    transcripts: HashMap<AssetId, Vec<TranscriptWord>>,
+    /// Assets of the current build still waiting for a fresh transcript.
+    pending: usize,
+    /// Captioned assets of the current build.
+    total: usize,
+    /// Fresh-transcription failures (one line per asset).
+    failures: Vec<String>,
+    /// Offline-asset notes and worker failures, shown to the UI as notes.
+    notes: Vec<String>,
+    /// The laid-out blocks copied from `blocks_key`.
+    blocks: Vec<CaptionBlock>,
+    /// `(project revision, transcripts generation)` the blocks were laid
+    /// out for.
+    blocks_key: Option<(u64, u64)>,
+    /// Bumped whenever `transcripts` changes (cache index or one update).
+    transcripts_generation: u64,
+    /// The published structured status.
+    status: CaptionStatusView,
+}
+
+/// The captioned clips' assets that exist on disk, each asset once in
+/// captioned-clip order, plus notes for the assets skipped as offline.
+fn caption_assets(project: &Project) -> (Vec<CaptionAsset>, Vec<String>) {
+    let mut seen: HashSet<AssetId> = HashSet::new();
+    let mut assets = Vec::new();
+    let mut notes = Vec::new();
+    for clip in project.captioned_clips() {
+        let Some(asset_id) = clip.asset_id else {
+            continue;
+        };
+        if !seen.insert(asset_id) {
+            continue;
+        }
+        let Some(asset) = project.asset(asset_id) else {
+            continue;
+        };
+        let path = PathBuf::from(asset.url());
+        if !path.is_file() {
+            notes.push(format!(
+                "{}: media file is offline; its captions are skipped",
+                asset.name
+            ));
+            continue;
+        }
+        assets.push(CaptionAsset {
+            asset_id,
+            name: asset.name.clone(),
+            path,
+        });
+    }
+    (assets, notes)
+}
+
+fn caption_key(assets: &[CaptionAsset], config: &AnalysisConfig) -> CaptionKey {
+    CaptionKey {
+        assets: assets
+            .iter()
+            .map(|asset| (asset.asset_id, asset.path.to_string_lossy().into_owned()))
+            .collect(),
+        config_digest: super::search::config_digest(config),
+    }
+}
+
+fn words_of(transcript: &editroom_analysis::Transcript) -> Vec<TranscriptWord> {
+    transcript
+        .words
+        .iter()
+        .map(|word| TranscriptWord {
+            start: word.start,
+            end: word.end,
+            text: word.text.clone(),
+        })
+        .collect()
+}
+
+/// The worker: probes the whisper provider (may run `<program> --help`),
+/// reads cached transcripts, then transcribes only the cache misses, one
+/// asset at a time, cancellable between assets.
+fn run_worker(
+    config: AnalysisConfig,
+    assets: Vec<CaptionAsset>,
+    tx: mpsc::Sender<CaptionMsg>,
+    cancel: Arc<AtomicBool>,
+) {
+    let provider = config.whisper_cli();
+    let status = editroom_analysis::Provider::status(&provider);
+    let cache_dir = config
+        .cache_dir
+        .clone()
+        .unwrap_or_else(editroom_analysis::default_cache_dir);
+    let store = TranscriptStore::new(&cache_dir);
+
+    let mut words: Vec<(AssetId, Vec<TranscriptWord>)> = Vec::new();
+    let mut pending: Vec<CaptionAsset> = Vec::new();
+    if status.available {
+        for asset in &assets {
+            let request = TranscriptRequest::new(&asset.path);
+            match store.cached(&provider, &request) {
+                Some(transcript) => words.push((asset.asset_id, words_of(&transcript))),
+                None => pending.push(asset.clone()),
+            }
+        }
+    }
+    let pending_count = pending.len();
+    if tx
+        .send(CaptionMsg::Index {
+            words,
+            status: status.clone(),
+            pending: pending_count,
+        })
+        .is_err()
+    {
+        return;
+    }
+    if !status.available {
+        let _ = tx.send(CaptionMsg::Finished);
+        return;
+    }
+
+    for asset in pending {
+        if cancel.load(Ordering::SeqCst) {
+            return;
+        }
+        let request = TranscriptRequest::new(&asset.path);
+        match store.transcribe(&provider, &request) {
+            Outcome::Ready(transcript) => {
+                if tx
+                    .send(CaptionMsg::Update {
+                        asset_id: asset.asset_id,
+                        words: Some(words_of(&transcript)),
+                        failure: None,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            other => {
+                let reason = other.reason().unwrap_or("unavailable").to_owned();
+                let line = format!("{}: transcription: {reason}", asset.name);
+                eprintln!("editroom-app: captions: {line}");
+                if tx
+                    .send(CaptionMsg::Update {
+                        asset_id: asset.asset_id,
+                        words: None,
+                        failure: Some(line),
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+    }
+    let _ = tx.send(CaptionMsg::Finished);
+}
+
+/// Refreshes the caption state for the current project revision: restarts
+/// the worker when the captioned assets or analysis settings changed, polls
+/// the worker's messages, re-lays the caption blocks when the document or
+/// transcripts moved, and publishes the structured status. Never blocks the
+/// UI thread.
+pub(super) fn refresh_captions(backend: &mut EditorBackend, revision: u64) {
+    let has_captions = backend
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.project().captions.is_some());
+    if !has_captions {
+        if backend.captions.key.is_some() || backend.captions.job.is_some() {
+            // Dropping the job cancels its worker between assets.
+            backend.captions = CaptionState::default();
+        }
+        return;
+    }
+    let config = AnalysisConfig::load();
+    refresh_captions_with_config(backend, revision, config);
+}
+
+/// [`refresh_captions`] with an explicit configuration (tests).
+pub(super) fn refresh_captions_with_config(
+    backend: &mut EditorBackend,
+    revision: u64,
+    config: AnalysisConfig,
+) {
+    let (assets, offline_notes) = match backend.editor.as_ref() {
+        Some(editor) => {
+            let project = editor.project();
+            if project.captions.is_none() {
+                // Dropping the job cancels any running worker between assets.
+                backend.captions = CaptionState::default();
+                return;
+            }
+            caption_assets(project)
+        }
+        None => {
+            backend.captions = CaptionState::default();
+            return;
+        }
+    };
+    let key = caption_key(&assets, &config);
+    if backend.captions.key.as_ref() != Some(&key) {
+        let generation = backend.captions.transcripts_generation.wrapping_add(1);
+        let mut state = CaptionState {
+            key: Some(key),
+            total: assets.len(),
+            pending: assets.len(),
+            transcripts_generation: generation,
+            notes: offline_notes,
+            ..CaptionState::default()
+        };
+        if !assets.is_empty() {
+            let (tx, rx) = mpsc::channel();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let worker_cancel = Arc::clone(&cancel);
+            let spawned = std::thread::Builder::new()
+                .name("editroom-captions".into())
+                .spawn(move || run_worker(config, assets, tx, worker_cancel));
+            match spawned {
+                Ok(_handle) => state.job = Some(CaptionJob { rx, cancel }),
+                Err(error) => {
+                    let message = format!("cannot start the caption worker: {error}");
+                    eprintln!("editroom-app: captions: {message}");
+                    state.notes.push(message);
+                    state.pending = 0;
+                }
+            }
+        }
+        backend.captions = state;
+    }
+    poll_job(backend);
+    recompute_blocks(backend, revision);
+    let state = &mut backend.captions;
+    state.status = compute_status(state);
+}
+
+/// Folds the worker's messages into the caption state (non-blocking).
+fn poll_job(backend: &mut EditorBackend) {
+    let mut messages = Vec::new();
+    let mut disconnected = false;
+    if let Some(job) = backend.captions.job.as_ref() {
+        loop {
+            match job.rx.try_recv() {
+                Ok(message) => messages.push(message),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+    }
+    let state = &mut backend.captions;
+    let mut finished = false;
+    for message in messages {
+        match message {
+            CaptionMsg::Index {
+                words,
+                status,
+                pending,
+            } => {
+                state.provider = Some(status);
+                if !words.is_empty() {
+                    for (asset_id, list) in words {
+                        state.transcripts.insert(asset_id, list);
+                    }
+                    state.transcripts_generation = state.transcripts_generation.wrapping_add(1);
+                }
+                state.pending = pending;
+            }
+            CaptionMsg::Update {
+                asset_id,
+                words,
+                failure,
+            } => {
+                match words {
+                    Some(list) => {
+                        state.transcripts.insert(asset_id, list);
+                        state.transcripts_generation = state.transcripts_generation.wrapping_add(1);
+                    }
+                    None => {
+                        if let Some(failure) = failure {
+                            state.failures.push(failure);
+                        }
+                    }
+                }
+                state.pending = state.pending.saturating_sub(1);
+            }
+            CaptionMsg::Finished => {
+                finished = true;
+                state.pending = 0;
+            }
+        }
+    }
+    if disconnected || finished {
+        if disconnected && !finished && state.pending > 0 {
+            let message = "the caption worker stopped before finishing".to_string();
+            eprintln!("editroom-app: captions: {message}");
+            state.notes.push(message);
+            state.pending = 0;
+        }
+        state.job = None;
+    }
+}
+
+/// Re-lays out the caption blocks when the document revision or the loaded
+/// transcripts moved since the last layout.
+fn recompute_blocks(backend: &mut EditorBackend, revision: u64) {
+    let key_now = (revision, backend.captions.transcripts_generation);
+    if backend.captions.blocks_key == Some(key_now) {
+        return;
+    }
+    let blocks = match backend.editor.as_ref() {
+        Some(editor) => {
+            let transcripts = &backend.captions.transcripts;
+            CaptionLayout::blocks(editor.project(), &|id| transcripts.get(&id).cloned())
+        }
+        None => Vec::new(),
+    };
+    backend.captions.blocks = blocks;
+    backend.captions.blocks_key = Some(key_now);
+}
+
+/// The structured status from the state and its laid-out blocks.
+fn compute_status(state: &CaptionState) -> CaptionStatusView {
+    if state.total == 0 {
+        return CaptionStatusView::NoSpeech;
+    }
+    match &state.provider {
+        None => {
+            if state.job.is_some() {
+                CaptionStatusView::Listening {
+                    done: 0,
+                    total: state.total,
+                }
+            } else if let Some(note) = state.notes.last() {
+                CaptionStatusView::Error {
+                    reason: note.clone(),
+                }
+            } else {
+                CaptionStatusView::Listening {
+                    done: 0,
+                    total: state.total,
+                }
+            }
+        }
+        Some(status) if !status.available => CaptionStatusView::Unavailable {
+            reason: status
+                .reason
+                .clone()
+                .unwrap_or_else(|| "provider unavailable".to_owned()),
+        },
+        Some(_) => {
+            if state.pending > 0 {
+                CaptionStatusView::Listening {
+                    done: state.total.saturating_sub(state.pending),
+                    total: state.total,
+                }
+            } else if !state.blocks.is_empty() {
+                CaptionStatusView::Ready
+            } else if let Some(failure) = state.failures.first() {
+                CaptionStatusView::Error {
+                    reason: failure.clone(),
+                }
+            } else {
+                CaptionStatusView::NoSpeech
+            }
+        }
+    }
+}
+
+/// The caption track as the views draw it.
+pub(super) fn captions_view(backend: &EditorBackend) -> CaptionsView {
+    let Some(editor) = backend.editor.as_ref() else {
+        return CaptionsView::default();
+    };
+    let project = editor.project();
+    let Some(track) = &project.captions else {
+        return CaptionsView::default();
+    };
+    let state = &backend.captions;
+    let blocks = state
+        .blocks
+        .iter()
+        .map(|block| CaptionBlockView {
+            id: block.id(),
+            clip_id: backend.ids.view_by_clip.get(&block.clip_id).copied(),
+            start: block.start,
+            end: block.end,
+            text: block.text(),
+            words: block
+                .words
+                .iter()
+                .map(|word| CaptionWordView {
+                    start: word.start,
+                    end: word.end,
+                    text: word.text.clone(),
+                })
+                .collect(),
+        })
+        .collect();
+    CaptionsView {
+        present: true,
+        hidden: track.hidden,
+        style: track.style.clone(),
+        blocks,
+        status: state.status.clone(),
+        notes: state.notes.clone(),
+    }
+}
+
+/// Whether a caption transcription worker is still running for the current
+/// build (the E2E script waits for it to finish).
+pub(super) fn job_running(backend: &EditorBackend) -> bool {
+    backend.captions.job.is_some()
+}
+
+/// The caption overlay for preview/export: the project's style and the
+/// laid-out blocks, `None` when there is no track, it is hidden, or there
+/// are no blocks. The overlay is what the compositor draws at each frame's
+/// timeline time.
+pub(super) fn overlay(backend: &EditorBackend) -> Option<CaptionOverlay> {
+    let editor = backend.editor.as_ref()?;
+    editroom_render::caption_overlay(editor.project(), backend.captions.blocks.clone())
+}
+
+/// A fingerprint of the overlay (style + visibility as captured by its
+/// presence + every block's times and words): the preview worker's cache
+/// key includes it, so a block appearing from an async transcription (which
+/// does not move the project revision) rebuilds the cached render.
+pub(super) fn overlay_key(overlay: &Option<CaptionOverlay>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    match overlay {
+        None => 0u8.hash(&mut hasher),
+        Some(overlay) => {
+            1u8.hash(&mut hasher);
+            let style = &overlay.style;
+            style.size.to_bits().hash(&mut hasher);
+            style.y.to_bits().hash(&mut hasher);
+            style.highlight.hash(&mut hasher);
+            for color in [style.text_color, style.highlight_color, style.outline_color] {
+                for channel in [color.r, color.g, color.b, color.a] {
+                    channel.to_bits().hash(&mut hasher);
+                }
+            }
+            style.outline.hash(&mut hasher);
+            style.font_name.hash(&mut hasher);
+            style.is_bold().hash(&mut hasher);
+            style.tracking.map(f64::to_bits).hash(&mut hasher);
+            style
+                .shadow
+                .as_ref()
+                .map(|shadow| {
+                    (
+                        shadow.on,
+                        shadow.opacity.to_bits(),
+                        shadow.blur.to_bits(),
+                        shadow.distance.to_bits(),
+                        shadow.angle.map(f64::to_bits),
+                        shadow.color.r.to_bits(),
+                        shadow.color.g.to_bits(),
+                        shadow.color.b.to_bits(),
+                        shadow.color.a.to_bits(),
+                    )
+                })
+                .hash(&mut hasher);
+            let align = match style.alignment() {
+                editroom_project::captions::CaptionAlign::Left => 0u8,
+                editroom_project::captions::CaptionAlign::Center => 1,
+                editroom_project::captions::CaptionAlign::Right => 2,
+            };
+            align.hash(&mut hasher);
+            style.x.map(f64::to_bits).hash(&mut hasher);
+            style.reveals().hash(&mut hasher);
+            overlay.blocks.len().hash(&mut hasher);
+            for block in &overlay.blocks {
+                block.start.to_bits().hash(&mut hasher);
+                block.end.to_bits().hash(&mut hasher);
+                block.words.len().hash(&mut hasher);
+                for word in &block.words {
+                    word.start.to_bits().hash(&mut hasher);
+                    word.end.to_bits().hash(&mut hasher);
+                    word.text.hash(&mut hasher);
+                }
+            }
+        }
+    }
+    hasher.finish()
+}
+
+/// The current blocks for export (the preview/export snapshot takes the
+/// blocks laid out at the last refresh). Hidden tracks still have blocks for
+/// the timeline; `caption_overlay` applies the hidden flag.
+pub(super) fn blocks_for_export(backend: &EditorBackend) -> Vec<CaptionBlock> {
+    backend.captions.blocks.clone()
+}
+
+/// The laid-out block with `block_id` for the open project (recomputing the
+/// layout when the document moved since the last refresh).
+pub(super) fn block_by_id(backend: &mut EditorBackend, block_id: &str) -> Option<CaptionBlock> {
+    let revision = backend.editor.as_ref()?.revision();
+    recompute_blocks(backend, revision);
+    backend
+        .captions
+        .blocks
+        .iter()
+        .find(|block| block.id() == block_id)
+        .cloned()
+}
+
+/// One caption block view by id, from the published view.
+pub(super) fn caption_block_view(
+    backend: &EditorBackend,
+    block_id: &str,
+) -> Option<CaptionBlockView> {
+    captions_view(backend)
+        .blocks
+        .into_iter()
+        .find(|block| block.id == block_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editroom_analysis::Provider as _;
+    use editroom_project::captions::{CaptionStyle, CaptionTrack};
+    use editroom_project::{Clip, ClipKind, MediaAsset, MediaKind};
+
+    fn project_with_captioned_audio(path: &std::path::Path) -> Project {
+        let mut project = Project::new(1920, 1080, 30.0);
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(MediaAsset {
+            id: asset_id,
+            path: path.display().to_string(),
+            relative_path: None,
+            playable_path: None,
+            name: "voice.wav".into(),
+            kind: MediaKind::Audio,
+            duration: 4.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let track = project.audio_tracks[0].id;
+        project.clips.push(Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 4.0,
+            captioned: Some(true),
+            ..Clip::default()
+        });
+        project.captions = Some(CaptionTrack::default());
+        project
+    }
+
+    fn asset(id: &str, path: PathBuf) -> CaptionAsset {
+        CaptionAsset {
+            asset_id: editroom_project::Marker::new(0.0, "").id,
+            name: id.to_string(),
+            path,
+        }
+    }
+
+    #[test]
+    fn caption_assets_skip_offline_files_and_keep_one_entry_per_asset() {
+        let project = project_with_captioned_audio(std::path::Path::new("/nonexistent/a.wav"));
+        let (assets, notes) = caption_assets(&project);
+        assert!(assets.is_empty());
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("offline"), "{:?}", notes);
+
+        // An existing file is used; two clips of the same asset yield one asset.
+        let dir =
+            std::env::temp_dir().join(format!("editroom-caption-assets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let file = dir.join("a.wav");
+        std::fs::write(&file, b"x").expect("file");
+        let mut project = project_with_captioned_audio(&file);
+        let asset_id = project.clips[0].asset_id.expect("asset");
+        let track = project.audio_tracks[0].id;
+        let second = Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 4.0,
+            duration: 1.0,
+            captioned: Some(true),
+            ..Clip::default()
+        };
+        project.clips.push(second);
+        let (assets, notes) = caption_assets(&project);
+        assert_eq!(assets.len(), 1);
+        assert_eq!(assets[0].asset_id, asset_id);
+        assert!(notes.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layout_blocks_follow_transcripts_and_fixes() {
+        let dir =
+            std::env::temp_dir().join(format!("editroom-caption-layout-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let file = dir.join("voice.wav");
+        std::fs::write(&file, b"x").expect("file");
+        let mut project = project_with_captioned_audio(&file);
+        let asset_id = project.clips[0].asset_id.expect("asset");
+        let mut transcripts: HashMap<AssetId, Vec<TranscriptWord>> = HashMap::new();
+        transcripts.insert(
+            asset_id,
+            vec![
+                TranscriptWord {
+                    start: 0.0,
+                    end: 0.4,
+                    text: "hello".into(),
+                },
+                TranscriptWord {
+                    start: 0.45,
+                    end: 0.9,
+                    text: "world".into(),
+                },
+                // A pause splits the second phrase.
+                TranscriptWord {
+                    start: 1.6,
+                    end: 2.0,
+                    text: "again".into(),
+                },
+            ],
+        );
+        let blocks = CaptionLayout::blocks(&project, &|id| transcripts.get(&id).cloned());
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].text(), "hello world");
+        assert_eq!(blocks[1].text(), "again");
+
+        // A caption text fix changes the laid-out text on the next layout.
+        project.set_caption_text(&blocks[0], "hi there");
+        let blocks = CaptionLayout::blocks(&project, &|id| transcripts.get(&id).cloned());
+        assert_eq!(blocks[0].text(), "hi there");
+        let fixes = project.caption_fixes.as_ref().expect("fixes");
+        assert!(fixes.contains_key(&asset_id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A fake whisper.cpp CLI writing `WHISPER_CPP_JSON` to its `-of` base and
+    /// counting every invocation in `counter`.
+    fn fake_whisper(dir: &std::path::Path, counter: &std::path::Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("fake-whisper-cli");
+        let json = r#"{"transcription":[{"offsets":{"from":0,"to":900},"text":"quick brown","tokens":[{"text":" quick","t0":0,"t1":400},{"text":" brown","t0":450,"t1":900}]}]}"#;
+        let body = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-of\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\nprintf '%s' '{}' > \"$out.json\"\n",
+            counter.display(),
+            json.replace('\'', "'\\''"),
+        );
+        std::fs::write(&script, body).expect("write fake whisper");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        script
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-app-tests").join("captions").join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    #[test]
+    fn worker_reads_the_cache_first_and_does_not_retranscribe_a_hit() {
+        use editroom_analysis::{CliFlavor, WhisperCli, WhisperCliConfig};
+        let dir = scratch("cache-hit");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"0123456789").expect("media");
+        let model = dir.join("model.bin");
+        std::fs::write(&model, b"model").expect("model");
+        let counter = dir.join("calls.log");
+        let script = fake_whisper(&dir, &counter);
+        let cache = dir.join("cache");
+        let config = AnalysisConfig {
+            whisper_bin: Some(script.clone()),
+            whisper_model: Some(model.clone()),
+            whisper_flavor: Some(CliFlavor::WhisperCpp),
+            whisper_language: Some("en".into()),
+            whisper_timeout: std::time::Duration::from_secs(10),
+            cache_dir: Some(cache.clone()),
+            ..AnalysisConfig::default()
+        };
+        assert!(std::path::Path::new(&media).is_file());
+
+        // First run: no cache, so the worker transcribes once.
+        let (tx, rx) = mpsc::channel();
+        run_worker(
+            config.clone(),
+            vec![asset("voice", media.clone())],
+            tx,
+            Arc::new(AtomicBool::new(false)),
+        );
+        let messages: Vec<CaptionMsg> = rx.try_iter().collect();
+        let (status, pending, index_words) = match &messages[0] {
+            CaptionMsg::Index {
+                words,
+                status,
+                pending,
+            } => (status.clone(), *pending, words.len()),
+            _ => panic!("Index first"),
+        };
+        assert!(status.available, "{status:?}");
+        assert_eq!(pending, 1, "cache miss needs a run");
+        assert_eq!(index_words, 0);
+        let mut updated = None;
+        for message in &messages[1..] {
+            if let CaptionMsg::Update {
+                asset_id,
+                words,
+                failure,
+            } = message
+            {
+                assert!(failure.is_none(), "{failure:?}");
+                updated = Some((*asset_id, words.clone().expect("words")));
+            }
+        }
+        let (_, words) = updated.expect("fresh transcript");
+        assert_eq!(
+            words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(),
+            vec!["quick", "brown"]
+        );
+        let calls = std::fs::read_to_string(&counter).expect("calls");
+        assert_eq!(calls.lines().count(), 1, "one whisper call: {calls}");
+
+        // Second run: the cache hits and the worker never runs the CLI again.
+        let (tx, rx) = mpsc::channel();
+        run_worker(
+            config.clone(),
+            vec![asset("voice", media.clone())],
+            tx,
+            Arc::new(AtomicBool::new(false)),
+        );
+        let messages: Vec<CaptionMsg> = rx.try_iter().collect();
+        match &messages[0] {
+            CaptionMsg::Index { words, pending, .. } => {
+                assert_eq!(*pending, 0, "cache hit is ready immediately");
+                assert_eq!(words.len(), 1);
+                assert_eq!(words[0].1.len(), 2);
+            }
+            _ => panic!("Index first"),
+        }
+        assert!(
+            matches!(messages.last(), Some(CaptionMsg::Finished)),
+            "worker finishes after a cached index"
+        );
+        let calls = std::fs::read_to_string(&counter).expect("calls");
+        assert_eq!(
+            calls.lines().count(),
+            1,
+            "no second call on a cache hit: {calls}"
+        );
+
+        // Pre-seeding the cache directly (as the Search panel's run would
+        // leave it) is also a hit for a distinct asset file.
+        let media2 = dir.join("voice2.wav");
+        std::fs::write(&media2, b"abcdefghij").expect("media2");
+        let provider = WhisperCli::new(WhisperCliConfig {
+            program: Some(script.clone()),
+            model: Some(model.clone()),
+            flavor: Some(CliFlavor::WhisperCpp),
+            args: None,
+            language: Some("en".into()),
+            timeout: std::time::Duration::from_secs(10),
+            word_timestamps: true,
+        });
+        let store = TranscriptStore::new(&cache);
+        let request = TranscriptRequest::new(&media2);
+        let key = store.key(&provider, &request).expect("cache key");
+        let seeded = editroom_analysis::Transcript {
+            language: "en".into(),
+            provider: "whisper-cli".into(),
+            provider_version: provider.version().to_owned(),
+            words: vec![editroom_analysis::Word {
+                start: 0.0,
+                end: 0.5,
+                text: "seeded".into(),
+                confidence: None,
+            }],
+            segments: Vec::new(),
+        };
+        store
+            .cache()
+            .write("transcripts", &key, &seeded)
+            .expect("seed cache");
+        let (tx, rx) = mpsc::channel();
+        run_worker(
+            config.clone(),
+            vec![asset("voice2", media2.clone())],
+            tx,
+            Arc::new(AtomicBool::new(false)),
+        );
+        let messages: Vec<CaptionMsg> = rx.try_iter().collect();
+        match &messages[0] {
+            CaptionMsg::Index { words, pending, .. } => {
+                assert_eq!(*pending, 0, "pre-seeded cache is a hit");
+                assert_eq!(words[0].1[0].text, "seeded");
+            }
+            _ => panic!("Index first"),
+        }
+        let calls = std::fs::read_to_string(&counter).expect("calls");
+        assert_eq!(calls.lines().count(), 1, "no call for the seeded asset");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unavailable_provider_reports_its_reason_and_no_words() {
+        let dir = scratch("unavailable");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"x").expect("media");
+        let config = AnalysisConfig {
+            whisper_bin: Some(PathBuf::from("/nonexistent/whisper-cli")),
+            whisper_model: None,
+            cache_dir: Some(dir.join("cache")),
+            ..AnalysisConfig::default()
+        };
+        let (tx, rx) = mpsc::channel();
+        run_worker(
+            config,
+            vec![asset("voice", media)],
+            tx,
+            Arc::new(AtomicBool::new(false)),
+        );
+        let messages: Vec<CaptionMsg> = rx.try_iter().collect();
+        match &messages[0] {
+            CaptionMsg::Index {
+                words,
+                status,
+                pending,
+            } => {
+                assert!(!status.available);
+                assert_eq!(*pending, 0);
+                assert!(words.is_empty());
+                assert!(status.reason.is_some(), "the reason says why");
+            }
+            _ => panic!("Index first"),
+        }
+        assert!(matches!(messages.last(), Some(CaptionMsg::Finished)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn caption_state_tracks_index_updates_and_status() {
+        let mut state = CaptionState {
+            total: 2,
+            pending: 2,
+            ..CaptionState::default()
+        };
+        assert_eq!(
+            compute_status(&state),
+            CaptionStatusView::Listening { done: 0, total: 2 }
+        );
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        state.provider = Some(ProviderStatus::available("whisper-cli", "v1"));
+        state.transcripts.insert(
+            asset_id,
+            vec![TranscriptWord {
+                start: 0.0,
+                end: 0.5,
+                text: "hi".into(),
+            }],
+        );
+        state.transcripts_generation = 1;
+        state.pending = 1;
+        assert_eq!(
+            compute_status(&state),
+            CaptionStatusView::Listening { done: 1, total: 2 }
+        );
+        state.pending = 0;
+        state.blocks = vec![CaptionBlock {
+            clip_id: editroom_project::Marker::new(0.0, "").id,
+            asset_id,
+            start: 0.0,
+            end: 0.5,
+            words: vec![editroom_project::captions::CaptionWord {
+                start: 0.0,
+                end: 0.5,
+                text: "hi".into(),
+                source: 0.0,
+                covers: vec![0.0],
+            }],
+        }];
+        assert_eq!(compute_status(&state), CaptionStatusView::Ready);
+        state.blocks.clear();
+        assert_eq!(compute_status(&state), CaptionStatusView::NoSpeech);
+        state.failures.push("voice: transcription: boom".into());
+        assert_eq!(
+            compute_status(&state),
+            CaptionStatusView::Error {
+                reason: "voice: transcription: boom".into()
+            }
+        );
+        state.provider = Some(ProviderStatus::unavailable("whisper-cli", "no model"));
+        assert_eq!(
+            compute_status(&state),
+            CaptionStatusView::Unavailable {
+                reason: "no model".into()
+            }
+        );
+    }
+
+    #[test]
+    fn overlay_key_changes_when_blocks_or_style_move() {
+        use editroom_project::captions::CaptionWord;
+        let block = CaptionBlock {
+            clip_id: editroom_project::Marker::new(0.0, "").id,
+            asset_id: editroom_project::Marker::new(0.0, "").id,
+            start: 0.0,
+            end: 1.0,
+            words: vec![CaptionWord {
+                start: 0.0,
+                end: 1.0,
+                text: "hi".into(),
+                source: 0.0,
+                covers: vec![0.0],
+            }],
+        };
+        let overlay = Some(CaptionOverlay {
+            style: CaptionStyle::default(),
+            blocks: vec![block.clone()],
+        });
+        let key = overlay_key(&overlay);
+        assert_ne!(key, overlay_key(&None));
+        assert_eq!(key, overlay_key(&overlay.clone()));
+        let mut restyled = overlay.clone();
+        restyled.as_mut().unwrap().style.size = 90.0;
+        assert_ne!(key, overlay_key(&restyled));
+        let mut more = overlay.clone();
+        more.as_mut().unwrap().blocks[0].end = 2.0;
+        assert_ne!(key, overlay_key(&more));
+    }
+    #[test]
+    fn refresh_captions_wires_messages_blocks_view_and_overlay() {
+        let dir = scratch("state-wire");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"x").expect("media");
+        let project = project_with_captioned_audio(&media);
+        let asset_id = project.clips[0].asset_id.expect("asset");
+        let room = dir.join("captions.room");
+        project.save(&room).expect("save project");
+        let editor = editroom_editor::Editor::open(&room).expect("open project");
+        let mut backend = EditorBackend::new(editor);
+        let clip_id = backend.editor.as_ref().expect("editor").project().clips[0].id;
+        let view_clip = backend.ids.clip_view_id(clip_id);
+        let config = AnalysisConfig {
+            whisper_bin: Some(PathBuf::from("/nonexistent/whisper-cli")),
+            cache_dir: Some(dir.join("cache")),
+            ..AnalysisConfig::default()
+        };
+        let assets = {
+            let (assets, _) = caption_assets(backend.editor.as_ref().expect("editor").project());
+            assets
+        };
+        assert_eq!(assets.len(), 1);
+        let key = caption_key(&assets, &config);
+        let revision = backend.editor.as_ref().expect("editor").revision();
+        // A pre-built job channel with the matching key: refresh folds the
+        // worker's messages without spawning one.
+        let (tx, rx) = mpsc::channel();
+        backend.captions = CaptionState {
+            key: Some(key),
+            job: Some(CaptionJob {
+                rx,
+                cancel: Arc::new(AtomicBool::new(false)),
+            }),
+            total: 1,
+            pending: 1,
+            transcripts_generation: 1,
+            ..CaptionState::default()
+        };
+        tx.send(CaptionMsg::Index {
+            words: vec![(
+                asset_id,
+                vec![TranscriptWord {
+                    start: 0.0,
+                    end: 0.4,
+                    text: "hello".into(),
+                }],
+            )],
+            status: ProviderStatus::available("whisper-cli", "v1"),
+            pending: 0,
+        })
+        .expect("send index");
+        tx.send(CaptionMsg::Finished).expect("send finished");
+        drop(tx);
+        refresh_captions_with_config(&mut backend, revision, config.clone());
+
+        let view = captions_view(&backend);
+        assert!(view.present);
+        assert!(!view.hidden);
+        assert_eq!(view.blocks.len(), 1);
+        assert_eq!(view.blocks[0].text, "hello");
+        assert_eq!(view.blocks[0].words.len(), 1);
+        assert_eq!(
+            view.blocks[0].clip_id,
+            Some(view_clip),
+            "the clip's view id"
+        );
+        assert_eq!(view.status, CaptionStatusView::Ready);
+        let block_id = view.blocks[0].id.clone();
+        assert!(caption_block_view(&backend, &block_id).is_some());
+        assert!(block_by_id(&mut backend, &block_id).is_some());
+        assert_eq!(blocks_for_export(&backend).len(), 1);
+        let shown = overlay(&backend);
+        assert!(shown.is_some());
+        assert_ne!(overlay_key(&shown), overlay_key(&None));
+
+        // Hiding the track keeps the blocks (the timeline still lays them
+        // out) but the preview/export overlay draws nothing.
+        backend
+            .editor
+            .as_mut()
+            .expect("editor")
+            .set_captions_hidden(true)
+            .expect("hide");
+        let revision = backend.editor.as_ref().expect("editor").revision();
+        refresh_captions_with_config(
+            &mut backend,
+            revision,
+            AnalysisConfig {
+                whisper_bin: Some(PathBuf::from("/nonexistent/whisper-cli")),
+                cache_dir: Some(dir.join("cache")),
+                ..AnalysisConfig::default()
+            },
+        );
+        let view = captions_view(&backend);
+        assert!(view.hidden);
+        assert_eq!(view.blocks.len(), 1, "blocks stay laid out while hidden");
+        assert_eq!(
+            view.status,
+            CaptionStatusView::Ready,
+            "hiding does not restart the job"
+        );
+        assert!(overlay(&backend).is_none(), "hidden draws nothing");
+
+        // Editing the block's text through the Editor changes the laid-out
+        // text at the new revision.
+        let block = block_by_id(&mut backend, &block_id).expect("block");
+        backend
+            .editor
+            .as_mut()
+            .expect("editor")
+            .set_caption_text(&block, "hi there")
+            .expect("edit text");
+        let revision = backend.editor.as_ref().expect("editor").revision();
+        refresh_captions_with_config(&mut backend, revision, config);
+        let view = captions_view(&backend);
+        assert_eq!(view.blocks[0].text, "hi there");
+        assert!(view.blocks[0].id.starts_with(&block_id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

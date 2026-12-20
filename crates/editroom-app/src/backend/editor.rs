@@ -40,6 +40,7 @@ use editroom_project::{
     ClipKind as ProjectClipKind, MarkerTint, MediaKind, TrackKind as ProjectTrackKind,
 };
 
+mod captions;
 mod scrub;
 mod search;
 mod wave1;
@@ -497,11 +498,11 @@ pub struct EditorBackend {
     /// The composited-preview worker (only while the project needs it).
     preview: Option<crate::backend::preview_worker::PreviewWorker>,
     preview_seq: u64,
-    /// Latest request's (revision, playhead bits, seq).
-    preview_requested: Option<(u64, u64, u64)>,
-    /// The frame rendered for (revision, playhead bits).
-    preview_image: Option<(u64, u64, std::sync::Arc<RenderImage>)>,
-    preview_failed: Option<(u64, u64, String)>,
+    /// Latest request's (revision, playhead bits, caption key, seq).
+    preview_requested: Option<(u64, u64, u64, u64)>,
+    /// The frame rendered for (revision, playhead bits, caption key).
+    preview_image: Option<(u64, u64, u64, std::sync::Arc<RenderImage>)>,
+    preview_failed: Option<(u64, u64, u64, String)>,
     preview_error: Option<String>,
     /// Whether the current project needs the compositor for the viewer,
     /// cached for the revision it was computed at (the check is O(n²)).
@@ -556,6 +557,8 @@ pub struct EditorBackend {
     /// A provider Check running on a worker thread: (provider name, result).
     magic_check: Option<(String, std::sync::mpsc::Receiver<Result<String, String>>)>,
     composed_export: Option<crate::backend::export_composed::ComposedExportJob>,
+    /// Caption transcription state and laid-out blocks (see `captions`).
+    captions: captions::CaptionState,
     // ---- Audio scrubbing (see `scrub`) -----------------------------------
     scrub: Option<scrub::ScrubAudio>,
     scrub_unavailable: Option<String>,
@@ -628,6 +631,7 @@ impl EditorBackend {
             magic_lines_lang: None,
             magic_check: None,
             composed_export: None,
+            captions: captions::CaptionState::default(),
             scrub: None,
             scrub_unavailable: None,
             scrub_status: String::new(),
@@ -686,6 +690,8 @@ impl EditorBackend {
         }
         // Dropping the search job cancels the analysis worker between assets.
         self.search_job = None;
+        // Dropping the caption job cancels its worker between assets too.
+        self.captions = captions::CaptionState::default();
         self.synced_revision = editor.revision();
         self.playback_error = None;
         self.playhead = 0.0;
@@ -1288,7 +1294,9 @@ impl EditorBackend {
         let fps = timeline.fps;
 
         // Everything that needed the editor borrow is collected; the Wave-1
-        // helpers below run on the backend's own fields.
+        // helpers below run on the backend's own fields. Captions refresh
+        // first: the composited preview needs the newly laid-out blocks.
+        captions::refresh_captions(self, revision_now);
         let composed = wave1::composed_preview(self);
         if let Some((Some(image), _)) = &composed {
             frame_image = Some(image.clone());
@@ -1362,6 +1370,7 @@ impl EditorBackend {
             player_stats: wave1::player_stats(self),
             search: self.search.clone(),
             magic: self.magic.clone(),
+            captions: captions::captions_view(self),
         }
     }
 }
@@ -1952,6 +1961,62 @@ impl Backend for EditorBackend {
         wave1::inspector_apply(self, action)
     }
 
+    fn set_caption_style(&mut self, style: editroom_project::CaptionStyle) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .set_caption_style(style)
+            .map_err(|error| error.to_string())
+    }
+
+    fn reset_caption_style(&mut self) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .reset_caption_style()
+            .map_err(|error| error.to_string())
+    }
+
+    fn set_captions_hidden(&mut self, hidden: bool) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .set_captions_hidden(hidden)
+            .map_err(|error| error.to_string())
+    }
+
+    fn remove_caption_track(&mut self) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .remove_caption_track()
+            .map_err(|error| error.to_string())
+    }
+
+    fn set_caption_text(&mut self, block_id: &str, text: &str) -> Result<(), String> {
+        let block = captions::block_by_id(self, block_id)
+            .ok_or_else(|| format!("no caption block {block_id:?}"))?;
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .set_caption_text(&block, text)
+            .map_err(|error| error.to_string())
+    }
+
+    fn caption_block(&self, block_id: &str) -> Option<crate::view_model::CaptionBlockView> {
+        captions::caption_block_view(self, block_id)
+    }
+
     fn set_search(&mut self, query: &str) {
         self.search_query = query.to_string();
     }
@@ -2238,6 +2303,7 @@ fn empty_view() -> WorkspaceView {
         player_stats: None,
         search: crate::view_model::SearchView::default(),
         magic: crate::view_model::MagicView::default(),
+        captions: crate::view_model::CaptionsView::default(),
     }
 }
 
