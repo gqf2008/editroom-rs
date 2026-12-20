@@ -20,8 +20,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::EditError;
+use crate::{AssetId, EditError};
 use crate::captions::{CaptionFix, CaptionTrack};
+use crate::folders::{Folder, MediaTree};
 use crate::model::{
     Clip, Marker, MediaAsset, Track, TrackKind, default_fps, default_height, default_width,
 };
@@ -112,8 +113,21 @@ pub struct Project {
         skip_serializing_if = "Option::is_none"
     )]
     pub caption_fixes: Option<BTreeMap<Uuid, Vec<CaptionFix>>>,
-    /// Fields this crate doesn't model yet (`magicHistory`, `folders`,
-    /// `hiddenMedia`, …), kept verbatim.
+    /// Folders on disk brought in whole, which the Media panel mirrors
+    /// (`MediaFolders.swift`); omitted when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<Folder>>,
+    /// Files (or whole folders) in those folders taken out of the project,
+    /// so they don't come back when the folder is next looked at; omitted
+    /// when empty.
+    #[serde(
+        rename = "hiddenMedia",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hidden_media: Option<Vec<String>>,
+    /// Fields this crate doesn't model yet (`magicHistory`, …), kept
+    /// verbatim.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
 }
@@ -145,6 +159,8 @@ impl Project {
             out_point: None,
             captions: None,
             caption_fixes: None,
+            folders: None,
+            hidden_media: None,
             other: BTreeMap::new(),
         }
     }
@@ -238,8 +254,7 @@ impl Project {
 
     /// Records where each file sits relative to `project_dir`
     /// (original `Project.stampRelativePaths(projectDir:)`,
-    /// `Project.swift:555–573`). Also stamped for linked folders, which are
-    /// carried verbatim in `other`.
+    /// `Project.swift:555–573`). Linked folders are stamped the same way.
     pub fn stamp_relative_paths(&mut self, project_dir: impl AsRef<Path>) {
         let base = path_components(&project_dir.as_ref().to_string_lossy());
         for asset in &mut self.assets {
@@ -248,18 +263,11 @@ impl Project {
             let relative = join_relative(&base, &file, shared);
             asset.relative_path = Some(relative);
         }
-        if let Some(Value::Array(folders)) = self.other.get_mut("folders") {
+        if let Some(folders) = &mut self.folders {
             for folder in folders {
-                let Some(object) = folder.as_object_mut() else {
-                    continue;
-                };
-                let Some(Value::String(path)) = object.get("path") else {
-                    continue;
-                };
-                let dir = path_components(path);
+                let dir = path_components(&folder.path);
                 let shared = shared_prefix(&base, &dir);
-                let relative = join_relative(&base, &dir, shared);
-                object.insert("relativePath".to_string(), Value::String(relative));
+                folder.relative_path = Some(join_relative(&base, &dir, shared));
             }
         }
     }
@@ -299,21 +307,19 @@ impl Project {
     /// Whole folders that moved with the project: the folder's saved path is
     /// gone, and its `relativePath` points at a directory beside the project.
     fn folder_moves(&self, dir: &str) -> Vec<(String, String)> {
-        let Some(Value::Array(folders)) = self.other.get("folders") else {
+        let Some(folders) = &self.folders else {
             return Vec::new();
         };
         folders
             .iter()
             .filter_map(|folder| {
-                let object = folder.as_object()?;
-                let path = object.get("path")?.as_str()?;
-                if Path::new(path).exists() {
+                if Path::new(&folder.path).exists() {
                     return None;
                 }
-                let relative = object.get("relativePath")?.as_str()?;
+                let relative = folder.relative_path.as_deref()?;
                 let candidate = join_dir_component(dir, relative);
                 if Path::new(&candidate).is_dir() {
-                    Some((path.to_string(), candidate))
+                    Some((folder.path.clone(), candidate))
                 } else {
                     None
                 }
@@ -324,7 +330,7 @@ impl Project {
     /// Everything at `old` (a file or folder) is now at `new`: library items,
     /// folders and hidden files under it are pointed there
     /// (original `Project.movePaths(from:to:)`, `MediaFolders.swift:92`).
-    fn move_paths(&mut self, old: &str, new: &str) {
+    pub fn move_paths(&mut self, old: &str, new: &str) {
         if old == new {
             return;
         }
@@ -349,25 +355,185 @@ impl Project {
                 asset.playable_path = Some(path);
             }
         }
-        if let Some(Value::Array(folders)) = self.other.get_mut("folders") {
+        if let Some(folders) = &mut self.folders {
             for folder in folders {
-                if let Some(object) = folder.as_object_mut()
-                    && let Some(Value::String(path)) = object.get_mut("path")
-                    && let Some(m) = moved(path)
-                {
+                if let Some(path) = moved(&folder.path) {
+                    folder.path = path;
+                }
+            }
+        }
+        if let Some(hidden) = &mut self.hidden_media {
+            for path in hidden {
+                if let Some(m) = moved(path) {
                     *path = m;
                 }
             }
         }
-        if let Some(Value::Array(hidden)) = self.other.get_mut("hiddenMedia") {
-            for hidden in hidden {
-                if let Value::String(path) = hidden
-                    && let Some(m) = moved(path)
-                {
-                    *path = m;
+    }
+
+    /// The folder brought in whole that holds `path`, if any (the innermost
+    /// when they are nested) (original `Project.linkedFolder(holding:)`).
+    pub fn linked_folder(&self, path: &str) -> Option<&Folder> {
+        self.folders
+            .as_ref()?
+            .iter()
+            .filter(|folder| Folder::contains(&folder.path, path))
+            .max_by_key(|folder| folder.path.len())
+    }
+
+    /// Whether a file in a linked folder was taken out of the project
+    /// (original `Project.isHidden(_:)`).
+    pub fn is_hidden(&self, path: &str) -> bool {
+        self.hidden_media
+            .as_ref()
+            .is_some_and(|hidden| hidden.iter().any(|h| Folder::contains(h, path)))
+    }
+
+    /// Linked folders with nothing left in the project are let go
+    /// (original `Project.pruneFolders`). Hidden files outside every
+    /// remaining folder don't matter any more and are dropped too; an empty
+    /// list is stored as none.
+    pub fn prune_folders(&mut self) {
+        let Some(folders) = self.folders.take() else {
+            return;
+        };
+        let kept: Vec<Folder> = folders
+            .into_iter()
+            .filter(|folder| {
+                self.assets
+                    .iter()
+                    .any(|asset| Folder::contains(&folder.path, &asset.path))
+            })
+            .collect();
+        self.folders = if kept.is_empty() { None } else { Some(kept) };
+        let hidden = self.hidden_media.take().map(|hidden| {
+            hidden
+                .into_iter()
+                .filter(|h| {
+                    self.folders
+                        .as_ref()
+                        .is_some_and(|k| k.iter().any(|folder| Folder::contains(&folder.path, h)))
+                })
+                .collect::<Vec<_>>()
+        });
+        self.hidden_media = hidden.filter(|hidden| !hidden.is_empty());
+    }
+
+    /// Takes items out of the project (the files stay where they are), with
+    /// any clips that use them: one undo step brings them all back
+    /// (original `EditorModel.removeAssets(_:folders:)`,
+    /// `EditorModel.swift:2009–2067`).
+    ///
+    /// `folders`: whole folders in the Media panel going too, with
+    /// everything in them. A picked linked folder is removed from `folders`;
+    /// any other picked folder path and the files taken out of a linked
+    /// folder are recorded in `hiddenMedia` so they don't come back.
+    /// Returns the removed asset ids.
+    pub fn remove_assets(&mut self, assets: &[AssetId], folders: &[String]) -> Vec<AssetId> {
+        let tree = MediaTree::new(self);
+        let in_folders: std::collections::HashSet<AssetId> = folders
+            .iter()
+            .flat_map(|folder| tree.assets_under(folder, &self.assets))
+            .collect();
+        let picked: std::collections::HashSet<AssetId> = assets.iter().copied().collect();
+        let loose: std::collections::HashSet<AssetId> = picked
+            .difference(&in_folders)
+            .copied()
+            .collect();
+        let ids: std::collections::HashSet<AssetId> =
+            loose.iter().chain(in_folders.iter()).copied().collect();
+        if ids.is_empty() {
+            if folders.is_empty() {
+                return Vec::new();
+            }
+            // Folders with nothing in them (missing ones, say): just let go.
+            if let Some(list) = &mut self.folders {
+                list.retain(|folder| !folders.contains(&folder.path));
+            }
+            self.prune_folders();
+            return Vec::new();
+        }
+        let mut hidden = self.hidden_media.take().unwrap_or_default();
+        for folder in folders {
+            let linked = self
+                .folders
+                .as_ref()
+                .is_some_and(|list| list.iter().any(|f| f.path == *folder));
+            if linked {
+                if let Some(list) = &mut self.folders {
+                    list.retain(|f| f.path != *folder);
                 }
+            } else {
+                hidden.push(folder.clone());
             }
         }
+        // Files in a linked folder are left out of it from now on, so they
+        // don't come back.
+        let hidden_from_assets: Vec<String> = self
+            .assets
+            .iter()
+            .filter(|asset| {
+                loose.contains(&asset.id) && self.linked_folder(&asset.path).is_some()
+            })
+            .map(|asset| asset.path.clone())
+            .collect();
+        hidden.extend(hidden_from_assets);
+        self.hidden_media = if hidden.is_empty() {
+            None
+        } else {
+            Some(hidden)
+        };
+        self.clips
+            .retain(|clip| !clip.asset_id.is_some_and(|id| ids.contains(&id)));
+        self.assets.retain(|asset| !ids.contains(&asset.id));
+        self.prune_folders();
+        let mut removed: Vec<AssetId> = ids.into_iter().collect();
+        removed.sort();
+        removed
+    }
+
+    /// Takes a folder in the Media panel out of the project, with everything
+    /// in it (original `EditorModel.removeFolder(_:)`).
+    pub fn remove_folder(&mut self, folder: &str) -> Vec<AssetId> {
+        self.remove_assets(&[], &[folder.to_string()])
+    }
+
+    /// Trims clips that run past the end of a shorter reloaded file, or
+    /// drops clips that start past it (original `Project.fitClips(toMedia:)`,
+    /// `Project.swift:1296–1312`). One undo step when it changes anything.
+    pub fn fit_clips_to_media(&mut self, ids: &[AssetId]) {
+        let mut gone = std::collections::HashSet::new();
+        for i in 0..self.clips.len() {
+            let clip = self.clips[i].clone();
+            let Some(asset_id) = clip.asset_id else {
+                continue;
+            };
+            if !ids.contains(&asset_id) {
+                continue;
+            }
+            let Some(limit) = self.source_limit(&clip) else {
+                continue;
+            };
+            if limit <= 0.0 || clip.source_start + clip.source_length() <= limit + 1e-4 {
+                continue;
+            }
+            if clip.source_start >= limit - 1e-3 {
+                gone.insert(clip.id);
+                continue;
+            }
+            // Where on the timeline the clip reaches the file's end.
+            let (mut lo, mut hi) = (clip.start, clip.end());
+            for _ in 0..40 {
+                let m = (lo + hi) / 2.0;
+                if clip.source_time_at(m) < limit {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            self.clips[i].trim_tail_to(lo);
+        }
+        self.clips.retain(|clip| !gone.contains(&clip.id));
     }
 }
 
