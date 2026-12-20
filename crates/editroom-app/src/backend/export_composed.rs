@@ -30,7 +30,8 @@ use std::time::{Duration, Instant};
 
 use editroom_audio::FadeCurve as AudioFadeCurve;
 use editroom_export::{
-    AudioClipPlan, AudioRenderPlan, AudioTrackPlan, locate_ffmpeg, render_audio, write_wav_f32,
+    AudioClipPlan, AudioRenderPlan, AudioTrackPlan, locate_ffmpeg, render_audio,
+    render_audio_wav_pcm24, write_wav_f32,
 };
 use editroom_project::{ClipKind, FadeCurve, MediaKind, Project, TrackKind};
 use editroom_render::{
@@ -57,17 +58,29 @@ pub struct ExportSummary {
 
 impl ExportSummary {
     pub fn message(&self) -> String {
-        format!(
-            "Done in {:.2}s — {}×{} {} · {} frame(s) · {} · {} bytes{}",
-            self.elapsed.as_secs_f64(),
-            self.width,
-            self.height,
-            self.container,
-            self.frames,
-            self.encoder,
-            self.bytes,
-            if self.audio { " · audio" } else { "" }
-        )
+        match self.container.as_str() {
+            "wav" => format!(
+                "Done in {:.2}s — WAV 48 kHz 24-bit stereo · {} bytes",
+                self.elapsed.as_secs_f64(),
+                self.bytes
+            ),
+            "fcpxml" => format!(
+                "Done in {:.2}s — FCPXML 1.10 · {} bytes",
+                self.elapsed.as_secs_f64(),
+                self.bytes
+            ),
+            _ => format!(
+                "Done in {:.2}s — {}×{} {} · {} frame(s) · {} · {} bytes{}",
+                self.elapsed.as_secs_f64(),
+                self.width,
+                self.height,
+                self.container,
+                self.frames,
+                self.encoder,
+                self.bytes,
+                if self.audio { " · audio" } else { "" }
+            ),
+        }
     }
 }
 
@@ -197,6 +210,26 @@ pub fn start(
             ));
         }
     }
+    // The export sheet's own checks (ExportSheet.swift start()): a WAV is
+    // the sound, so there must be some; an FCPXML timeline needs clips.
+    match request.format.as_str() {
+        "video" => {}
+        "wav" => {
+            if !project
+                .clips
+                .iter()
+                .any(|clip| clip.kind == ClipKind::Audio)
+            {
+                return Err("there's no audio on the timeline".into());
+            }
+        }
+        "fcpxml" => {
+            if project.clips.is_empty() {
+                return Err("there's nothing on the timeline".into());
+            }
+        }
+        other => return Err(format!("unknown export format {other:?}")),
+    }
     let state = Arc::new(ExportState {
         output: request.output.clone(),
         progress: AtomicU32::new(0),
@@ -272,21 +305,17 @@ fn run_export(
     if !(duration.is_finite() && duration > 0.0) {
         return Err("the timeline is empty: nothing to export".into());
     }
+    match request.format.as_str() {
+        "wav" => return run_wav_export(project, request, state, started),
+        "fcpxml" => return run_fcpxml_export(project, request, state, started),
+        _ => {}
+    }
     let ffmpeg = locate_ffmpeg()
         .ok_or_else(|| "ffmpeg not found (looked next to this program, /opt/homebrew/bin, /usr/local/bin, /usr/bin)".to_string())?;
 
     // Export range: in/out points when range_only is on.
-    let (range_start, range_end) = if request.range_only {
-        let a = project.in_point.unwrap_or(0.0).clamp(0.0, duration);
-        let b = project.out_point.unwrap_or(duration).clamp(a, duration);
-        (a, b)
-    } else {
-        (0.0, duration)
-    };
+    let (range_start, range_end) = export_range(&project, request.range_only)?;
     let range_len = range_end - range_start;
-    if !(range_len.is_finite() && range_len > 0.0) {
-        return Err("the export range is empty".into());
-    }
 
     // Output size from the shape options.
     let (out_w, out_h) = output_size(&project, &request);
@@ -312,15 +341,7 @@ fn run_export(
     }
 
     let output = state.output.clone();
-    if let Some(parent) = output.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        return Err(format!(
-            "the output folder {} does not exist",
-            parent.display()
-        ));
-    }
+    ensure_output_parent(&output)?;
 
     let temp_video = scratch_path(&output, "video", "mp4");
     let temp_audio = scratch_path(&output, "audio", "wav");
@@ -442,6 +463,128 @@ fn run_export(
     Ok(summary)
 }
 
+/// The export range in timeline seconds: the in/out points when `range_only`
+/// is on, the whole timeline otherwise.
+fn export_range(project: &Project, range_only: bool) -> Result<(f64, f64), String> {
+    let duration = project.duration();
+    let (range_start, range_end) = if range_only {
+        let a = project.in_point.unwrap_or(0.0).clamp(0.0, duration);
+        let b = project.out_point.unwrap_or(duration).clamp(a, duration);
+        (a, b)
+    } else {
+        (0.0, duration)
+    };
+    if !(range_end - range_start).is_finite() || range_end - range_start <= 0.0 {
+        return Err("the export range is empty".into());
+    }
+    Ok((range_start, range_end))
+}
+
+fn ensure_output_parent(output: &Path) -> Result<(), String> {
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.exists()
+    {
+        return Err(format!(
+            "the output folder {} does not exist",
+            parent.display()
+        ));
+    }
+    Ok(())
+}
+
+/// WAV Audio export: the DSP mix streamed straight into a 48 kHz 24-bit
+/// stereo PCM WAV (the original WAV format), with the in/out range, loudness
+/// target and true-peak ceiling (WAV's own ceiling: −1.1 dBTP). Writes to a
+/// temporary beside the target and renames it into place on success; a
+/// cancelled or failed render leaves the destination untouched.
+fn run_wav_export(
+    project: Project,
+    request: ExportRequest,
+    state: &ExportState,
+    started: Instant,
+) -> Result<ExportSummary, String> {
+    let cancel = &state.cancel;
+    let (range_start, range_end) = export_range(&project, request.range_only)?;
+    let output = state.output.clone();
+    ensure_output_parent(&output)?;
+    let plan = audio_plan(&project, range_start, range_end, &request)?;
+    let temp = scratch_path(&output, "audio", "wav");
+    let temps = TempFiles(vec![temp.clone()]);
+    let report = render_audio_wav_pcm24(&plan, cancel, &temp, output.parent(), &mut |fraction| {
+        let milli = (fraction.clamp(0.0, 1.0) * 950.0) as u32;
+        set_progress(state, milli);
+    })
+    .map_err(|error| match error {
+        editroom_export::ExportError::Cancelled => "export cancelled".to_string(),
+        other => format!("audio mix failed: {other}"),
+    })?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err("export cancelled".into());
+    }
+    std::fs::rename(&temp, &output)
+        .map_err(|error| format!("cannot install {}: {error}", output.display()))?;
+    drop(temps);
+    set_progress(state, 1000);
+    let bytes = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
+    Ok(ExportSummary {
+        output,
+        elapsed: started.elapsed(),
+        frames: report.frames as u64,
+        width: 0,
+        height: 0,
+        container: "wav".to_string(),
+        audio: true,
+        bytes,
+        encoder: editroom_export::AUDIO_MIX_ENCODER.to_string(),
+    })
+}
+
+/// FCPXML Timeline export: the project's timeline as FCPXML 1.10 (the
+/// original `FCPXMLExporter`, referencing the source media on disk). The
+/// in/out range is cropped into the project first; the event/project name is
+/// the output file's stem.
+fn run_fcpxml_export(
+    project: Project,
+    request: ExportRequest,
+    state: &ExportState,
+    started: Instant,
+) -> Result<ExportSummary, String> {
+    if project.clips.is_empty() {
+        return Err("there's nothing on the timeline".into());
+    }
+    let (range_start, range_end) = export_range(&project, request.range_only)?;
+    let export_project = if request.range_only {
+        project.cropped((range_start, range_end))
+    } else {
+        project
+    };
+    let output = state.output.clone();
+    ensure_output_parent(&output)?;
+    let title = output
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if state.cancel.load(Ordering::SeqCst) {
+        return Err("export cancelled".into());
+    }
+    editroom_project::fcpxml::export_fcpxml(&export_project, &title, &output)
+        .map_err(|error| format!("cannot write {}: {error}", output.display()))?;
+    set_progress(state, 1000);
+    let bytes = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
+    Ok(ExportSummary {
+        output,
+        elapsed: started.elapsed(),
+        frames: 0,
+        width: export_project.width,
+        height: export_project.height,
+        container: "fcpxml".to_string(),
+        audio: false,
+        bytes,
+        encoder: "FCPXML 1.10".to_string(),
+    })
+}
+
 fn output_size(project: &Project, request: &ExportRequest) -> (u32, u32) {
     // One implementation of the shape/aspect math, shared with the export
     // sheet's crop preview (`ExportRequest::output_size`).
@@ -535,16 +678,18 @@ fn audio_plan(
     }
     // An explicit true-peak ceiling engages the limiter even with "As mixed"
     // (no loudness target); an active EQ / voice isolation can lift peaks so
-    // those always engage it too.
+    // those always engage it too. The format's own ceiling is the original
+    // `Exporter.ceiling`: −1.1 dBTP for WAV, −1.5 dBTP for video.
     let any_eq = project.clips.iter().any(|c| {
         c.eq.as_ref().is_some_and(|e| e.on) || c.voice_isolation.as_ref().is_some_and(|v| v.on)
     });
+    let default_ceiling = if request.format == "wav" { -1.1 } else { -1.5 };
     Ok(AudioRenderPlan {
         sample_rate: 48_000,
         channels: 2,
         total: range_end - range_start,
         target_lufs: request.loudness,
-        true_peak_db: request.true_peak.unwrap_or(-1.5),
+        true_peak_db: request.true_peak.unwrap_or(default_ceiling),
         force_limit: request.true_peak.is_some() || any_eq,
         tracks,
     })
@@ -949,7 +1094,246 @@ mod tests {
         let plan = audio_plan(&project, 0.0, 4.0, &req).expect("plan");
         assert!(plan.force_limit);
         assert_eq!(plan.true_peak_db, -1.0);
+        // WAV's own ceiling is -1.1 dBTP (the original Exporter.ceiling);
+        // an explicit true peak still wins.
+        req.format = "wav".into();
+        req.true_peak = None;
+        let plan = audio_plan(&project, 0.0, 4.0, &req).expect("plan");
+        assert_eq!(plan.true_peak_db, -1.1);
+        req.true_peak = Some(-2.0);
+        let plan = audio_plan(&project, 0.0, 4.0, &req).expect("wav plan");
+        assert_eq!(plan.true_peak_db, -2.0);
         let _ = (asset, _clip);
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-app-tests"));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = base
+            .join("editroom-app-tests")
+            .join(format!("{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    fn write_pcm16_mono_wav(path: &Path, seconds: f64) {
+        let rate = 48_000u32;
+        let frames = (seconds * f64::from(rate)) as usize;
+        let mut data = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let t = i as f64 / f64::from(rate);
+            let v = (2.0 * std::f64::consts::PI * 440.0 * t).sin() * 0.5;
+            data.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
+        }
+        let data_bytes = data.len() as u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_bytes.to_le_bytes());
+        out.extend_from_slice(&data);
+        std::fs::write(path, out).expect("write wav");
+    }
+
+    #[test]
+    fn export_format_checks_and_fcpxml_output() {
+        let dir = scratch_dir("export-formats-fcpxml");
+        let project = Project::new(1920, 1080, 30.0);
+        // A WAV needs sound; an FCPXML needs clips; unknown formats are
+        // refused before a job starts.
+        let wav_req = ExportRequest {
+            output: dir.join("out.wav"),
+            format: "wav".into(),
+            ..Default::default()
+        };
+        let error = match start(project.clone(), None, wav_req) {
+            Ok(_) => panic!("WAV without audio must be refused"),
+            Err(error) => error,
+        };
+        assert!(error.contains("no audio"), "{error}");
+        let xml_req = ExportRequest {
+            output: dir.join("out.fcpxml"),
+            format: "fcpxml".into(),
+            ..Default::default()
+        };
+        let error = match start(project.clone(), None, xml_req) {
+            Ok(_) => panic!("FCPXML of an empty timeline must be refused"),
+            Err(error) => error,
+        };
+        assert!(error.contains("nothing on the timeline"), "{error}");
+        let unknown = ExportRequest {
+            output: dir.join("out.bin"),
+            format: "bmp".into(),
+            ..Default::default()
+        };
+        assert!(start(project.clone(), None, unknown).is_err());
+
+        let mut project = project;
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(editroom_project::MediaAsset {
+            id: asset_id,
+            path: "/nonexistent/editroom-app-tests/clip.mov".into(),
+            relative_path: None,
+            playable_path: None,
+            name: "clip".into(),
+            kind: MediaKind::Video,
+            duration: 4.0,
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let track = project.video_tracks[0].id;
+        project.clips.push(editroom_project::Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: track,
+            kind: ClipKind::Video,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 4.0,
+            ..Default::default()
+        });
+        project.in_point = Some(1.0);
+        project.out_point = Some(3.0);
+        let output = dir.join("Cut.fcpxml");
+        let xml_req = ExportRequest {
+            output: output.clone(),
+            format: "fcpxml".into(),
+            range_only: true,
+            ..Default::default()
+        };
+        let job = start(project, None, xml_req).expect("start fcpxml export");
+        let summary = job.wait().expect("fcpxml export succeeds").clone();
+        assert_eq!(summary.container, "fcpxml");
+        assert!(
+            summary.message().contains("FCPXML 1.10"),
+            "{}",
+            summary.message()
+        );
+        let text = std::fs::read_to_string(&output).expect("read fcpxml");
+        assert!(
+            text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE fcpxml>\n")
+        );
+        // The output file's stem is the event/project title.
+        assert!(text.contains("<event name=\"Cut\">"), "{text}");
+        assert!(text.contains("<project name=\"Cut\">"));
+        assert!(text.contains(
+            "<media-rep kind=\"original-media\" src=\"file:///nonexistent/editroom-app-tests/clip.mov\"/>"
+        ));
+        // Cropped to 1..3 s: 2 s = 60 frames on the original's 1001/30000 s
+        // grid = 1001/500 s for both the sequence and the clip.
+        assert!(
+            text.contains("<sequence format=\"r1\" duration=\"1001/500s\""),
+            "{text}"
+        );
+        // The cropped clip starts at source second 1 (snap(1.0) on the
+        // 1001/30000 s grid) and runs for the 2 s range.
+        assert!(
+            text.contains(
+                "<video ref=\"r2\" offset=\"0s\" name=\"clip\" duration=\"1001/500s\" start=\"1001/1000s\" format=\"r1\"/>"
+            ),
+            "{text}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wav_export_writes_48k_24bit_stereo_pcm_for_the_range() {
+        let dir = scratch_dir("export-formats-wav");
+        let source = dir.join("tone.wav");
+        write_pcm16_mono_wav(&source, 2.0);
+        let mut project = Project::new(1920, 1080, 30.0);
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(editroom_project::MediaAsset {
+            id: asset_id,
+            path: source.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: "tone".into(),
+            kind: MediaKind::Audio,
+            duration: 2.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let track = project.audio_tracks[0].id;
+        project.clips.push(editroom_project::Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 2.0,
+            ..Default::default()
+        });
+        project.in_point = Some(0.5);
+        project.out_point = Some(1.5);
+        let output = dir.join("mix.wav");
+        let req = ExportRequest {
+            output: output.clone(),
+            format: "wav".into(),
+            range_only: true,
+            loudness: Some(-14.0),
+            ..Default::default()
+        };
+        let job = start(project, None, req).expect("start wav export");
+        let summary = job.wait().expect("wav export succeeds").clone();
+        assert_eq!(summary.container, "wav");
+        assert!(summary.audio);
+        assert!(
+            summary.message().contains("WAV 48 kHz 24-bit"),
+            "{}",
+            summary.message()
+        );
+        let bytes = std::fs::read(&output).expect("read wav");
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(u16::from_le_bytes([bytes[20], bytes[21]]), 1, "PCM");
+        assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 2, "stereo");
+        assert_eq!(
+            u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]),
+            48_000
+        );
+        assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 24, "24-bit");
+        let data_at = bytes
+            .windows(4)
+            .position(|window| window == b"data")
+            .expect("data chunk");
+        let data_len = u32::from_le_bytes([
+            bytes[data_at + 4],
+            bytes[data_at + 5],
+            bytes[data_at + 6],
+            bytes[data_at + 7],
+        ]) as usize;
+        assert_eq!(data_len, 48_000 * 6, "one second of 48 kHz 24-bit stereo");
+        assert_eq!(bytes.len(), data_at + 8 + data_len);
+        // Only the source and the output remain: no temporary left behind.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name != "tone.wav" && name != "mix.wav")
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

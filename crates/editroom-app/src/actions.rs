@@ -208,6 +208,9 @@ pub enum InspectorAction {
 pub struct ExportRequest {
     pub output: PathBuf,
     pub overwrite: bool,
+    /// "video" (container applies), "wav" (48 kHz 24-bit PCM audio) or
+    /// "fcpxml" (FCPXML 1.10 timeline referencing the source media).
+    pub format: String,
     /// "mp4", "mov", "mkv" or "webm".
     pub container: String,
     /// "original", "vertical", "square", "custom".
@@ -243,6 +246,11 @@ impl ExportRequest {
     /// (0.001), so the export sheet's crop frame appears exactly when the
     /// compositor really crops around the centre.
     pub fn crops(&self, project_width: u32, project_height: u32) -> bool {
+        // WAV is sound and FCPXML references the sequence as it stands: the
+        // picture crop (and its preview frame) applies to video only.
+        if self.format != "video" {
+            return false;
+        }
         let (out_w, out_h) = self.output_size(project_width, project_height);
         let project_aspect = project_width as f64 / project_height.max(1) as f64;
         let out_aspect = out_w as f64 / out_h.max(1) as f64;
@@ -297,6 +305,7 @@ impl Default for ExportRequest {
         ExportRequest {
             output: PathBuf::new(),
             overwrite: false,
+            format: "video".into(),
             container: "mp4".into(),
             shape: "original".into(),
             height: None,

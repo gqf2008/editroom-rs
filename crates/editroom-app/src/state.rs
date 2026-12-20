@@ -24,7 +24,9 @@ pub enum Panel {
 /// The export sheet's option state (the original ExportSheet's fields).
 #[derive(Clone, Debug)]
 pub struct ExportUiOptions {
-    /// 0 mp4, 1 mov, 2 mkv, 3 webm.
+    /// 0 video (container applies), 1 WAV audio, 2 FCPXML timeline.
+    pub format: usize,
+    /// 0 mp4, 1 mov, 2 mkv, 3 webm (only when `format == 0`).
     pub container: usize,
     /// 0 original, 1 vertical 9:16, 2 square 1:1, 3 custom.
     pub shape: usize,
@@ -47,6 +49,7 @@ pub struct ExportUiOptions {
 impl Default for ExportUiOptions {
     fn default() -> Self {
         ExportUiOptions {
+            format: 0,
             container: 0,
             shape: 0,
             height: None,
@@ -63,6 +66,36 @@ impl Default for ExportUiOptions {
 }
 
 impl ExportUiOptions {
+    pub fn format_key(&self) -> &'static str {
+        ["video", "wav", "fcpxml"][self.format.min(2)]
+    }
+
+    /// The format index that is actually offered: FCPXML only exists while
+    /// `export.fcpxmlEnabled` is on (the original's `fcpxmlExportEnabled`).
+    pub fn effective_format(&self, fcpxml_enabled: bool) -> usize {
+        match self.format.min(2) {
+            2 if !fcpxml_enabled => 0,
+            format => format,
+        }
+    }
+
+    /// Drops a selection that is no longer offered (FCPXML after the setting
+    /// was turned off) back to video.
+    pub fn clamp_to_available_formats(&mut self, fcpxml_enabled: bool) {
+        self.format = self.effective_format(fcpxml_enabled);
+    }
+
+    /// The file extension for the chosen format (the original
+    /// `settings.fileExtension`: WAV audio, FCPXML timeline, or the video
+    /// container).
+    pub fn output_extension(&self) -> &'static str {
+        match self.format.min(2) {
+            1 => "wav",
+            2 => "fcpxml",
+            _ => self.container_key(),
+        }
+    }
+
     pub fn container_key(&self) -> &'static str {
         ["mp4", "mov", "mkv", "webm"][self.container.min(3)]
     }
@@ -96,6 +129,7 @@ impl ExportUiOptions {
         crate::actions::ExportRequest {
             output,
             overwrite,
+            format: self.format_key().to_string(),
             container: self.container_key().to_string(),
             shape: self.shape_key().to_string(),
             height: self.height,
@@ -108,6 +142,30 @@ impl ExportUiOptions {
             reframe: self.reframe,
         }
     }
+}
+
+/// Rewrites `path`'s file extension to `extension` (the export sheet's
+/// extension follows the chosen format: video container, `.wav` or
+/// `.fcpxml`). A blank path, a quoted path's quotes, and a path without a
+/// file name are preserved.
+pub fn with_export_extension(path: &str, extension: &str) -> String {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return path.to_string();
+    }
+    let quoted = trimmed.starts_with('"') && trimmed.ends_with('"');
+    let inner = trimmed.trim_matches('"');
+    if inner.ends_with('/') || inner.ends_with('\\') {
+        return path.to_string();
+    }
+    let path_obj = std::path::Path::new(inner);
+    if path_obj.file_name().is_none_or(|name| name.is_empty()) {
+        return path.to_string();
+    }
+    let mut rewritten = path_obj.to_path_buf();
+    rewritten.set_extension(extension);
+    let text = rewritten.to_string_lossy().into_owned();
+    if quoted { format!("\"{text}\"") } else { text }
 }
 
 /// The export preview's layout for a reframe crop: where the picture sits
@@ -553,6 +611,7 @@ mod tests {
     fn export_options_map_to_the_request() {
         let mut o = ExportUiOptions::default();
         let req = o.to_request(std::path::PathBuf::from("out.mp4"), false);
+        assert_eq!(req.format, "video");
         assert_eq!(req.container, "mp4");
         assert_eq!(req.shape, "original");
         assert_eq!(req.quality, "high");
@@ -583,6 +642,64 @@ mod tests {
         o.loudness = 99;
         assert_eq!(o.container_key(), "webm");
         assert_eq!(o.loudness_value(), Some(-23.0));
+    }
+
+    #[test]
+    fn export_format_selects_wav_and_fcpxml_and_their_extensions() {
+        let mut o = ExportUiOptions::default();
+        assert_eq!(o.format_key(), "video");
+        assert_eq!(o.output_extension(), "mp4");
+        assert_eq!(o.effective_format(true), 0);
+        o.container = 3;
+        assert_eq!(o.output_extension(), "webm");
+        o.format = 1;
+        assert_eq!(o.format_key(), "wav");
+        assert_eq!(o.output_extension(), "wav");
+        let wav_req = o.to_request(std::path::PathBuf::from("out.wav"), false);
+        assert_eq!(wav_req.format, "wav");
+        assert!(!wav_req.crops(1920, 1080), "WAV has no picture crop");
+        assert_eq!(o.effective_format(false), 1, "WAV is not gated");
+        o.format = 2;
+        assert_eq!(o.format_key(), "fcpxml");
+        assert_eq!(o.output_extension(), "fcpxml");
+        assert_eq!(o.effective_format(true), 2);
+        assert!(
+            !o.to_request(std::path::PathBuf::from("out.fcpxml"), false)
+                .crops(1920, 1080),
+            "FCPXML has no picture crop"
+        );
+        // FCPXML is only offered while export.fcpxmlEnabled is on; when it is
+        // off the sheet falls back to video (the original's setUp).
+        assert_eq!(o.effective_format(false), 0);
+        o.clamp_to_available_formats(false);
+        assert_eq!(o.format, 0);
+        assert_eq!(o.format_key(), "video");
+        assert_eq!(o.output_extension(), "webm", "the container was kept");
+        // Out-of-range format indices clamp.
+        o.format = 99;
+        assert_eq!(o.format_key(), "fcpxml");
+        assert_eq!(o.output_extension(), "fcpxml");
+    }
+
+    #[test]
+    fn export_path_extension_follows_the_format() {
+        assert_eq!(with_export_extension("/tmp/Cut.mp4", "wav"), "/tmp/Cut.wav");
+        assert_eq!(
+            with_export_extension("/tmp/Cut.mov", "fcpxml"),
+            "/tmp/Cut.fcpxml"
+        );
+        assert_eq!(with_export_extension("/tmp/Cut", "wav"), "/tmp/Cut.wav");
+        assert_eq!(
+            with_export_extension("/tmp/my.cut/Cut.mp4", "webm"),
+            "/tmp/my.cut/Cut.webm"
+        );
+        assert_eq!(with_export_extension("", "wav"), "");
+        assert_eq!(with_export_extension("   ", "wav"), "   ");
+        assert_eq!(with_export_extension("/tmp/dir/", "wav"), "/tmp/dir/");
+        assert_eq!(
+            with_export_extension("\"/tmp/Cut.mp4\"", "wav"),
+            "\"/tmp/Cut.wav\""
+        );
     }
 
     #[test]

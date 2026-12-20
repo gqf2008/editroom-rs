@@ -215,10 +215,13 @@ pub(crate) struct LocalHttpEndpoint
  pub fn backend_choice(&self) -> BackendChoice
  pub fn cancel(&mut self)
  pub fn cancel(&self)
+ pub fn clamp_to_available_formats(&mut self, fcpxml_enabled: bool)
  pub fn clip(&self, id: ClipId) -> Option<&ClipView>
  pub fn container_key(&self) -> &'static str
  pub fn crops(&self, project_width: u32, project_height: u32) -> bool
  pub fn discard(&mut self) -> Option<PendingAction>
+ pub fn effective_format(&self, fcpxml_enabled: bool) -> usize
+ pub fn format_key(&self) -> &'static str
  pub fn from_locale(locale: &str) -> Option<Lang>
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
  pub fn is_audio(self) -> bool
@@ -241,6 +244,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self
  pub fn on_error(
  pub fn open() -> Result<ScrubAudio, String>
+ pub fn output_extension(&self) -> &'static str
  pub fn output_size(&self, project_width: u32, project_height: u32) -> (u32, u32)
  pub fn output(&self) -> &Path
  pub fn palette(self) -> &'static Palette
@@ -595,6 +599,7 @@ pub fn validate_range(key: &str, value: &Value) -> Result<(), String>
 pub fn value_box(text: &str, width: f32) -> impl IntoElement
 pub fn value_matches(actual: &serde_json::Value, expected: &str) -> bool
 pub fn value_text(value: &Value) -> String
+pub fn with_export_extension(path: &str, extension: &str) -> String
 pub mod demo;
 pub mod editor;
 pub mod export_composed;

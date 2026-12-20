@@ -30,9 +30,9 @@
 //! mark <label>                    print a checkpoint line (script MARK <label>)
 //! scrub <seconds>                 playhead drag with audio scrubbing (when on)
 //! search <query>                  type a Media search query (SearchIndex)
-//! export-set <field> <value>      export sheet option (container/shape/height/
-//!                                 quality/loudness/range/audio/reframex/reframey/
-//!                                 reframe "X,Y")
+//! export-set <field> <value>      export sheet option (format "video|wav|fcpxml"/
+//!                                 container/shape/height/quality/loudness/range/
+//!                                 audio/reframex/reframey/reframe "X,Y")
 //! reframe-drag <dx> <dy>          drag the export crop window by pixels
 //! export <path> [--overwrite]     composed export with the sheet options
 //!                                 (existing targets are refused unless --overwrite)

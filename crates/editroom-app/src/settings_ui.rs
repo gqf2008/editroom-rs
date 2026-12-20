@@ -408,6 +408,7 @@ mod tests {
         assert_eq!(area_label("mcp.port"), "MCP");
         assert_eq!(area_label("analysis.cacheDir"), "ANALYSIS");
         assert_eq!(area_label("app.theme"), "APP");
+        assert_eq!(area_label("export.fcpxmlEnabled"), "EXPORT");
         assert_eq!(area_label("x.y"), "OTHER");
     }
 }
