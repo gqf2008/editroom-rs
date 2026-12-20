@@ -345,6 +345,8 @@ pub enum TextFocus {
     TextColor,
     /// The marker panel's name field.
     MarkerName,
+    /// An audio track header's gain pill being typed into (click on the pill).
+    TrackGain,
     /// A track header's inline name editor (double-click / Name Track…).
     TrackName,
 }
@@ -372,6 +374,15 @@ pub enum DialogKind {
 pub struct DialogState {
     pub kind: DialogKind,
     pub text: String,
+}
+
+/// The tab strip's right-click menu (original `TabItem.contextMenu`): the
+/// tab (slot id) it belongs to and where it opened, in window coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TabMenuState {
+    pub tab_id: u64,
+    pub x: f32,
+    pub y: f32,
 }
 
 /// Everything transient the shell keeps.
@@ -423,6 +434,10 @@ pub struct UiState {
     pub filmstrips: bool,
     /// The pointer over the timeline, as (seconds, view-y pixels).
     pub pointer: Option<(f64, f64)>,
+    /// The audio clip (view id) whose gain line is under the pointer while
+    /// no drag is active: the lanes draw its line brighter and 2pt (original
+    /// `TimelineCanvas.swift:2020-2024`, `zone == .gain`).
+    pub hover_gain: Option<u64>,
     /// The skimmer: the time under the pointer while skimming (the original
     /// `EditorModel.skimTime`). Skimming previews that frame on its own line;
     /// it never moves the playhead.
@@ -442,6 +457,11 @@ pub struct UiState {
     /// The marker panel's name field (seeded when the panel opens; typing
     /// calls `rename_marker` live).
     pub marker_name: String,
+    /// When the last live marker-rename keystroke happened (monotonic):
+    /// after 0.8 s without input the open live edit commits on its own and
+    /// the next keystroke starts a new undo step (original
+    /// `EditorModel.live(autoCommit: true)`, `EditorModel.swift:988-1020`).
+    pub marker_live_edit_at: Option<std::time::Instant>,
     /// The marker panel's laid-out bounds (window coordinates), recorded by
     /// the last paint so a click elsewhere closes the panel.
     pub marker_panel_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
@@ -492,10 +512,20 @@ pub struct UiState {
     pub move_preview: Option<MovePreview>,
     /// The fade-handle drag's preview (drawn in the clip's fade lines).
     pub fade_preview: Option<FadePreview>,
+    /// Which fade handle a fade drag is moving (true = fade in): the drag's
+    /// value bubble shows that fade's length.
+    pub fade_drag_in: Option<bool>,
+    /// Whether the active fade/gain drag has moved since the press: the
+    /// value bubble appears on the first drag movement, not on mouse-down
+    /// (original `TimelineCanvas` sets `bubble` in `mouseDragged` only).
+    pub drag_bubble_moved: bool,
     /// The clip gain-line drag's preview (drawn as the moved level line).
     pub gain_preview: Option<GainPreview>,
     /// The audio track gain-pill drag's preview (shown in the header pill).
     pub track_gain_preview: Option<TrackGainPreview>,
+    /// The gain pill's in-place text edit (original `GainPill` tap): the
+    /// track's view id and the text typed so far; `None` outside editing.
+    pub track_gain_edit: Option<(u64, String)>,
     /// The ripple trim preview span (drawn highlighted in the lanes).
     pub ripple_preview: Option<(f64, f64)>,
     /// Vertical scroll of the inspector's sections, in points.
@@ -519,6 +549,21 @@ pub struct UiState {
     /// `--export-reframe X,Y` (extension): the crop centre the export sheet
     /// opens with.
     pub export_reframe: Option<(f64, f64)>,
+    /// The viewer's zoom (original `PreviewView` `@State zoom`): `None` fits
+    /// the frame to the viewer; `Some(z)` draws the picture
+    /// `project.width * z / scale` points wide (100 % = one frame pixel per
+    /// screen pixel). Per tab, like the rest of this state.
+    pub viewer_zoom: Option<f64>,
+    /// Whether the Fit pill's viewer zoom menu is open.
+    pub viewer_zoom_menu_open: bool,
+    /// The zoom menu's laid-out bounds (window coordinates), recorded by
+    /// the last paint so a click outside closes it.
+    pub viewer_zoom_menu_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// The tab strip's right-click menu, if open.
+    pub tab_menu: Option<TabMenuState>,
+    /// The tab menu's laid-out bounds (window coordinates), recorded by the
+    /// last paint so a click outside closes it.
+    pub tab_menu_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
 }
 
 impl UiState {
@@ -548,6 +593,7 @@ impl UiState {
             audio_scrubbing: false,
             filmstrips: true,
             pointer: None,
+            hover_gain: None,
             skim_time: None,
             trim_preview: None,
             lane_bounds: Arc::new(Mutex::new(None)),
@@ -556,6 +602,7 @@ impl UiState {
             selected_marker: None,
             editing_marker: None,
             marker_name: String::new(),
+            marker_live_edit_at: None,
             marker_panel_bounds: Arc::new(Mutex::new(None)),
             context_menu: None,
             media_layout: MediaLibraryLayout::Thumbnails,
@@ -580,8 +627,11 @@ impl UiState {
             wheel_draft: None,
             move_preview: None,
             fade_preview: None,
+            fade_drag_in: None,
+            drag_bubble_moved: false,
             gain_preview: None,
             track_gain_preview: None,
+            track_gain_edit: None,
             ripple_preview: None,
             inspector_scroll: 0.0,
             settings_scroll: 0.0,
@@ -590,6 +640,11 @@ impl UiState {
             script_mode: false,
             export_vertical: false,
             export_reframe: None,
+            viewer_zoom: None,
+            viewer_zoom_menu_open: false,
+            viewer_zoom_menu_bounds: Arc::new(Mutex::new(None)),
+            tab_menu: None,
+            tab_menu_bounds: Arc::new(Mutex::new(None)),
         }
     }
 

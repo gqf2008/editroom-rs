@@ -217,6 +217,10 @@ pub trait Backend: Send {
     /// Closes the open live edit (marker drag release / name field close)
     /// so the next edit is a new undo step.
     fn end_live_edit(&mut self) {}
+    /// Throws away the open live edit without recording an undo step
+    /// (original `discardLive`): leaving a tab mid-drag rolls the drag back
+    /// instead of committing half of it.
+    fn discard_live_edit(&mut self) {}
     /// The editor id behind a marker's view id (the marker panel's rows).
     fn marker_id(&self, _view: u64) -> Option<editroom_editor::MarkerId> {
         None

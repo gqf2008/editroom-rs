@@ -289,21 +289,32 @@ pub(crate) struct LocalHttpEndpoint
  pub fn x(&self, t: f64) -> f32
  pub struct ScriptRun
  pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
+ pub(crate) fn begin_track_gain_edit_core(&mut self, track: ViewTrackId, db: f64)
+ pub(crate) fn cancel_track_gain_edit_core(&mut self)
  pub(crate) fn cancel_track_rename_core(&mut self)
+ pub(crate) fn clear_hover_gain(&mut self)
  pub(crate) fn clear_skim(&mut self)
  pub(crate) fn close_context_menu_core(&mut self)
  pub(crate) fn close_marker_panel_core(&mut self)
+ pub(crate) fn close_tab_by_id_core(&mut self, tab_id: u64)
+ pub(crate) fn close_tab_menu_core(&mut self)
+ pub(crate) fn close_viewer_zoom_menu_core(&mut self)
+ pub(crate) fn commit_track_gain_edit_core(&mut self)
  pub(crate) fn commit_track_rename_core(&mut self)
  pub(crate) fn confirm_delete_core(&mut self)
+ pub(crate) fn confirm_discard_core(&mut self, action: PendingAction)
  pub(crate) fn delete_asset_or_confirm_core(&mut self, id: u64)
  pub(crate) fn delete_folder_or_confirm_core(&mut self, path: &str)
  pub(crate) fn delete_marker_core(&mut self, id: editroom_editor::MarkerId)
  pub(crate) fn duck_track_core(&mut self, track: u64, under: Option<u64>, amount: Option<f64>)
  pub(crate) fn finish_track_gain_drag(&mut self, track: ViewTrackId, start_db: f64, db: f64)
+ pub(crate) fn fit_pill_press_core(&mut self)
+ pub(crate) fn follow_lanes_drag_outside(
  pub(crate) fn handle_action(
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
  pub(crate) fn inspector_wheel_down(
+ pub(crate) fn lanes_down_clicks_core(
  pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool)
  pub(crate) fn lanes_move_core(&mut self, x: Pixels, y: Pixels, _shift: bool, platform: bool)
  pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels)
@@ -331,12 +342,16 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn open_new_tab(&mut self)
  pub(crate) fn open_panel_menu_core(&mut self, x: f32, y: f32)
  pub(crate) fn open_path_core(&mut self, path: &Path)
+ pub(crate) fn open_tab_menu_core(&mut self, tab_id: u64, x: f32, y: f32)
  pub(crate) fn perform_delete_core(&mut self, target: DeleteTarget)
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reload_asset_core(&mut self, id: u64)
  pub(crate) fn rename_track_core(&mut self, id: u64, name: &str)
+ pub(crate) fn request_close_others_core(&mut self, keep_id: u64)
+ pub(crate) fn request_close_tab_core(&mut self, tab_id: u64)
+ pub(crate) fn reset_clip_gain_core(&mut self, clip: editroom_editor::ClipId)
  pub(crate) fn root_mouse_down_core(&mut self, x: Pixels, y: Pixels)
  pub(crate) fn root_mouse_move_core(
  pub(crate) fn root_mouse_up_core(&mut self, x: Pixels, y: Pixels)
@@ -397,6 +412,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn script_wheel(&mut self, kind: &str, x: f64, y: f64) -> Result<(), String>
  pub(crate) fn select_marker_row_core(&mut self, view: u64) -> bool
  pub(crate) fn set_marker_tint_core(&mut self, tint: u8)
+ pub(crate) fn set_viewer_zoom_core(&mut self, zoom: Option<f64>)
  pub(crate) fn splitter_down_core(&mut self, vertical: bool, x: f32, y: f32)
  pub(crate) fn splitter_move_core(&mut self, x: f32, y: f32, window_height: f32) -> bool
  pub(crate) fn start_track_rename_core(&mut self, id: u64)
@@ -404,8 +420,10 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn switch_tab(&mut self, index: usize)
  pub(crate) fn sync_marker_panel_from_snapshot(
  pub(crate) fn sync_settings_from_file(&mut self)
+ pub(crate) fn tick_marker_idle_commit(&mut self, now: std::time::Instant) -> bool
  pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str)
  pub(crate) fn toggle_submenu_core(&mut self, index: usize)
+ pub(crate) fn toggle_viewer_zoom_menu_core(&mut self)
  pub(crate) fn track_gain_commit_core(&mut self, track: ViewTrackId, db: f64)
  pub(crate) fn track_gain_down(
  pub(crate) fn track_label_double_click_core(&mut self, id: u64)
@@ -466,6 +484,7 @@ pub const TRACK_ROW_HEIGHT: f32
 pub const TRACK_ZONE_HEIGHT: f32
 pub const TRANSPORT_HEIGHT: f32
 pub const VALUE_BOX_WIDTH: f32
+pub const VIEWER_ZOOMS: [Option<f64>; 5]
 pub const WHEEL_KNOB: f32
 pub const WHEEL_RING: f32
 pub const WHEEL_SIZE: f32
@@ -514,6 +533,7 @@ pub fn apply_actions(editor: &mut Editor, args: &Args) -> Result<(), String>
 pub fn area_label(key: &str) -> &'static str
 pub fn asset_menu_items(item: &LibraryItemView) -> Vec<MenuItem>
 pub fn asset_path(asset: &DemoAsset) -> PathBuf
+pub fn bounds_slot(
 pub fn build_editor(args: &Args) -> Result<Editor, String>
 pub fn build_scrub_window(project: &Project, at: f64) -> (Vec<f32>, usize)
 pub fn c(hex: u32) -> Hsla
@@ -534,6 +554,7 @@ pub fn cycle_media_layout(settings: &Settings, delta: i32) -> Result<String, Str
 pub fn cycle_theme(settings: &Settings, delta: i32) -> Result<String, String>
 pub fn default_export_path(project_path: Option<&Path>, title: &str) -> PathBuf
 pub fn demo_dir() -> PathBuf
+pub fn drag_bubble(state: &UiState) -> Option<DragBubble>
 pub fn drag_reframe_center(
 pub fn export_label_width(base: f32) -> f32
 pub fn export_output_size(width: u32, height: u32, request: &ExportRequest) -> (u32, u32)
@@ -651,6 +672,8 @@ pub fn validate_range(key: &str, value: &Value) -> Result<(), String>
 pub fn value_box(text: &str, width: f32) -> impl IntoElement
 pub fn value_matches(actual: &serde_json::Value, expected: &str) -> bool
 pub fn value_text(value: &Value) -> String
+pub fn viewer_picture_size(
+pub fn viewer_zoom_label(zoom: Option<f64>) -> String
 pub mod demo;
 pub mod editor;
 pub mod export_composed;
@@ -680,6 +703,7 @@ pub struct DemoAsset
 pub struct DemoClip
 pub struct DemoTrack
 pub struct DialogState
+pub struct DragBubble
 pub struct EditorBackend
 pub struct ErrorLog
 pub struct ExportRequest
@@ -720,6 +744,7 @@ pub struct SettingsEdit
 pub struct ShellGlobal
 pub struct SliderKey
 pub struct TabBinding
+pub struct TabMenuState
 pub struct TextDetail
 pub struct TimelineView
 pub struct TrackGainPreview
@@ -749,12 +774,24 @@ pub use handle::BackendHandle;
 pub use key::Key;
 pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
+pub(crate) const TAB_GAP: f32
+pub(crate) const TAB_MAX_WIDTH: f32
+pub(crate) const TAB_MIN_WIDTH: f32
+pub(crate) const TAB_NEW_WIDTH: f32
+pub(crate) const TITLEBAR_GAP: f32
+pub(crate) const TITLEBAR_PADDING_LEFT: f32
+pub(crate) const TITLEBAR_PADDING_RIGHT: f32
+pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32
+pub(crate) const TITLEBAR_TRAFFIC_LIGHTS_INSET: f32
 pub(crate) fn add_track_command(audio: bool) -> &'static str
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
+pub(crate) fn bubble_rect(
+pub(crate) fn clear_transient_ui(ui: &mut UiState)
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
 pub(crate) fn describe_plan(
 pub(crate) fn describe(lang: Lang, edit: &MagicEdit, project: Option<&Project>) -> String
 pub(crate) fn edit_label(lang: Lang, edit: &MagicEdit) -> String
+pub(crate) fn format_gain_db_bubble(db: f64) -> String
 pub(crate) fn hover_lanes_skim(
 pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
@@ -763,9 +800,16 @@ pub(crate) fn media_tree(
 pub(crate) fn menu_stays_open(action: &UiAction) -> bool
 pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
+pub(crate) fn parse_track_gain_text(text: &str) -> Option<f64>
 pub(crate) fn quit_app(cx: &mut App)
+pub(crate) fn single_tab_cluster_bounds(window_width: f32) -> (f32, f32)
+pub(crate) fn single_tab_cluster_width() -> f32
+pub(crate) fn tab_row_ideal_width(tab_widths: &[f32]) -> f32
+pub(crate) fn tab_row_min_width(tab_count: usize) -> f32
+pub(crate) fn tab_strip_bounds(window_width: f32, right_group_width: f32) -> (f32, f32)
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
 pub(crate) fn track_gain_drag_db(start_db: f64, dx: f32) -> f64
+pub(crate) fn track_gain_edit_text(db: f64) -> String
 pub(crate) fn visible_bar_range(
 pub(super) const PROBE_ADDR_TIMEOUT: Duration
 pub(super) const PROBE_TOTAL_BUDGET: Duration
@@ -1030,6 +1074,7 @@ pub use mixer::
  pub fn delete_marker(&mut self, id: MarkerId)
  pub fn delete(&mut self, clips: &[ClipId], ripple: bool) -> Result<(), EditorError>
  pub fn detach_audio(&mut self, clips: &[ClipId]) -> Result<(), EditorError>
+ pub fn discard_live_edit(&mut self)
  pub fn duplicate(&mut self, clips: &[ClipId]) -> Result<Vec<ClipId>, EditorError>
  pub fn edge(&self) -> Edge
  pub fn empty() -> Editor
