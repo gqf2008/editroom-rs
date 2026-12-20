@@ -10,10 +10,10 @@
 //! `JSONEncoder` (`.prettyPrinted`, `.sortedKeys`). Project files use the
 //! original extensions `room` and `cutplay`.
 //!
-//! Fields this crate does not model yet (project `magicHistory`/`folders`/
-//! `hiddenMedia`, or anything a newer original adds) are collected into each
-//! struct's flattened `other` map and written back verbatim on save, so
-//! nothing is lost opening a project and saving it again.
+//! Fields this crate does not model yet (project `magicHistory` or anything
+//! a newer original adds) are collected into each struct's flattened `other`
+//! map and written back verbatim on save, so nothing is lost opening a
+//! project and saving it again.
 //!
 //! Times are `f64` seconds, IDs are UUIDs. UUIDs serialize uppercase with
 //! hyphens, matching Swift's `uuidString`.
@@ -29,6 +29,7 @@ mod edit;
 pub mod effects;
 pub mod error;
 pub mod export;
+pub mod folders;
 pub mod grade;
 pub mod history;
 pub mod model;
@@ -50,6 +51,7 @@ pub use error::EditError;
 pub use export::{
     ExportCodec, ExportFormat, ExportQuality, ExportSettings, ExportShape, NormalizedCrop,
 };
+pub use folders::{Folder, MediaTree};
 pub use grade::{ColorGrade, GradeCopy, WheelPoint};
 pub use history::History;
 pub use model::{

@@ -26,6 +26,14 @@ pub type Seconds = f64;
 
 // ---- library ----------------------------------------------------------------
 
+/// What kind of media a library item holds (`MediaKind` in the original).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LibraryKind {
+    Video,
+    Audio,
+    Image,
+}
+
 /// One row of the Media panel (`LibraryView`'s item): thumb, name,
 /// `0:42 · 3840×2160`, an audio glyph instead of a picture for sound.
 #[derive(Clone)]
@@ -38,6 +46,15 @@ pub struct LibraryItemView {
     pub width: u32,
     pub height: u32,
     pub audio_only: bool,
+    pub kind: LibraryKind,
+    /// Where the file sits on disk (Show in Finder, folder tree placement).
+    pub path: String,
+    /// Whether the sequence already has this video's frame size and rate
+    /// (`EditorModel.sequenceMatches`): Match Sequence to Clip is disabled.
+    pub matches_sequence: bool,
+    /// How many clips on the timeline use it, counting a linked video/sound
+    /// pair as one (the delete confirmation's `clipCount`).
+    pub used_clips: usize,
     /// The file the library item points at is gone from disk.
     pub offline: bool,
     pub selected: bool,
@@ -45,6 +62,17 @@ pub struct LibraryItemView {
     pub thumb: Option<Arc<RenderImage>>,
     /// A white position line across the thumb while skimming (mock: `.scrub`).
     pub scrub: Option<f32>,
+}
+
+/// A folder linked into the project, as the Media panel's tree shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub struct FolderView {
+    pub path: String,
+    /// The folder's last path component.
+    pub name: String,
+    /// The folder is no longer on disk.
+    pub missing: bool,
 }
 
 // ---- timeline ---------------------------------------------------------------
@@ -64,6 +92,9 @@ pub struct TrackView {
     pub kind: TrackKind,
     /// "V1", "A2"…
     pub label: String,
+    /// What the person called the track (`Track.name`); shown as `· name`
+    /// after the label and editable in place by double-clicking it.
+    pub name: Option<String>,
     /// Video: an eye. Audio: mute and solo.
     pub hidden: bool,
     pub locked: bool,
@@ -71,6 +102,10 @@ pub struct TrackView {
     pub solo: bool,
     /// Track gain, shown in the pill and drawn as the level meter.
     pub gain_db: f32,
+    /// Audio: the other track this one ducks under (view id of the voice
+    /// track), and the duck amount in dB (`Track.duckUnder` / `duckDB`).
+    pub duck_under: Option<TrackId>,
+    pub duck_db: f32,
     /// "ducks under A1" arrow beside the label.
     pub ducks_under: bool,
 }
@@ -618,6 +653,8 @@ pub struct WorkspaceView {
     /// to stderr). The capture path refuses to report success when non-zero.
     pub decode_failures: usize,
     pub library: Vec<LibraryItemView>,
+    /// The project's linked folders (`Project.folders`), in stored order.
+    pub folders: Vec<FolderView>,
     pub timeline: TimelineView,
     pub transport: TransportState,
     pub inspector: InspectorState,

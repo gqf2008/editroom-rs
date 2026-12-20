@@ -352,18 +352,16 @@ fn marker_tint(tint: editroom_project::MarkerTint) -> String {
     }
 }
 
-/// Labels for the linked folders in the project (`MagicMention.folderLabels`).
-/// Linked folders live verbatim in `project.other["folders"]` (the original
-/// `MediaFolder` array: `{id, path, relativePath, bookmark}`).
+/// Labels for the linked folders in the project (`MagicMention.folderLabels`):
+/// the original `MediaFolder` array (`{id, path, relativePath, bookmark}`),
+/// now typed on `Project::folders`.
 pub fn folder_labels(project: &Project) -> Vec<FolderLabel> {
-    let Some(Value::Array(folders)) = project.other.get("folders") else {
+    let Some(folders) = &project.folders else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for folder in folders {
-        let Some(path) = folder.get("path").and_then(Value::as_str) else {
-            continue;
-        };
+        let path = folder.path.as_str();
         let name = std::path::Path::new(path)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -1080,10 +1078,7 @@ mod tests {
     #[test]
     fn clip_marker_and_folder_mentions_are_found() {
         let (mut project, video_id, _) = project_with_media();
-        project.other.insert(
-            "folders".to_string(),
-            serde_json::json!([{"id": Uuid::new_v4().to_string(), "path": "/media"}]),
-        );
+        project.folders = Some(vec![editroom_project::Folder::new("/media")]);
         let hits = find("@clip:clip-a @marker:Jump @folder:media", &project);
         let mentions: Vec<MagicMention> = hits.into_iter().map(|h| h.mention).collect();
         assert!(mentions.iter().any(|m| matches!(m, MagicMention::Clip(_))));

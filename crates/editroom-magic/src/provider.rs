@@ -1115,10 +1115,9 @@ mod tests {
             bookmark: None,
             other: Default::default(),
         });
-        project.other.insert(
-            "folders".to_string(),
-            json!([{"id": uuid::Uuid::new_v4().to_string(), "path": "/Users/alice/Secret/Drone"}]),
-        );
+        project.folders = Some(vec![editroom_project::Folder::new(
+            "/Users/alice/Secret/Drone",
+        )]);
         let context = MagicContext::from_project(project, "use @folder:Drone", 0.0, Vec::new());
         let text = context.summary_json().to_string();
         assert!(text.contains("\"name\":\"Drone\""), "{text}");

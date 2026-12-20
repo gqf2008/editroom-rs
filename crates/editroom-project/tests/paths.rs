@@ -142,13 +142,14 @@ fn a_linked_folder_that_moved_drags_its_files_along() {
 
     let (mut project, _, _) = project_with_media();
     project.assets[0].path = media_dir.join("b.mov").to_string_lossy().to_string();
-    // A folder brought in whole, carried verbatim in `other`.
-    project.other.insert(
-        "folders".to_string(),
-        serde_json::json!([
-            {"id": Uuid::new_v4().to_string(), "path": media_dir.to_string_lossy().to_string()}
-        ]),
-    );
+    // A folder brought in whole, typed on the project.
+    project.folders = Some(vec![editroom_project::Folder {
+        id: Uuid::new_v4(),
+        path: media_dir.to_string_lossy().to_string(),
+        relative_path: None,
+        bookmark: None,
+        other: Default::default(),
+    }]);
     // Stamp for the project folder, as save would.
     let mut stamped = project.clone();
     stamped.stamp_relative_paths(&project_dir);
@@ -156,8 +157,10 @@ fn a_linked_folder_that_moved_drags_its_files_along() {
     stamped.save(&file).expect("save");
     let mut reopened = Project::load(&file).expect("load");
     assert_eq!(
-        reopened.other["folders"][0]["relativePath"],
-        serde_json::json!("../media"),
+        reopened.folders.as_ref().expect("folders")[0]
+            .relative_path
+            .as_deref(),
+        Some("../media"),
         "folders are stamped too"
     );
 
@@ -182,8 +185,8 @@ fn a_linked_folder_that_moved_drags_its_files_along() {
         "the file's path follows the folder"
     );
     assert_eq!(
-        reopened.other["folders"][0]["path"],
-        serde_json::json!(new_root.join("media").to_string_lossy().to_string()),
+        reopened.folders.as_ref().expect("folders")[0].path,
+        new_root.join("media").to_string_lossy().to_string(),
         "the folder's own path moves too"
     );
 }

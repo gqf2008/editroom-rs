@@ -507,6 +507,7 @@ pub fn settings_doc_key(name: &str) -> Option<Key> {
         "app.snapping" => Key::SettingsDocAppSnapping,
         "app.skimming" => Key::SettingsDocAppSkimming,
         "app.language" => Key::SettingsDocAppLanguage,
+        "app.mediaLayout" => Key::SettingsDocAppMediaLayout,
         _ => return None,
     })
 }
@@ -949,7 +950,7 @@ mod tests {
                 key.name
             );
         }
-        assert_eq!(editroom_settings::keys::all().len(), 26);
+        assert_eq!(editroom_settings::keys::all().len(), 27);
         assert!(settings_doc_key("future.key").is_none());
     }
 
