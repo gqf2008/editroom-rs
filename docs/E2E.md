@@ -208,13 +208,19 @@ stdout 干净。结果与截图见 `docs/evidence/p2/i18n/REPORT.md`。
 
 ```bash
 scripts/onscreen-capture.sh docs/evidence/p2/wave4-ui/onscreen
-ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <dir>   # 只拍 01..05（issue 12 复跑）
+ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <dir>   # 只拍 01..05 + 02b（issue 12 复跑）
+# 界面语言：ONSCREEN_LANG 默认 en，可设 en | zh-Hans | zh-Hant | ja；
+# 四语真窗口截图见 docs/evidence/p2/i18n/onscreen/<lang>/（每语 6 张核心镜头）。
+ONSCREEN_LANG=ja ONSCREEN_SHOTS=core scripts/onscreen-capture.sh docs/evidence/p2/i18n/onscreen/ja
 ```
 
 解锁会话里对真实窗口 `screencapture -l <windowid>` 抓图。每次启动都用 `EDITROOM_SETTINGS_PATH`
-指到 `<out-dir>` 下的独立设置文件（不读、不写用户的真实设置），并在其中固定 `app.language = "en"`
-（`onscreen-settings.json`、`theme-*-settings.json`、`analysis-settings.json`），使上屏证据保持英文界面，
-不受宿主系统语言影响（`app.language` 是设置文件键，不是环境变量；见 `docs/I18N.md`）。
+指到 `<out-dir>` 下的独立设置文件（不读、不写用户的真实设置），并在其中写入 `app.language`
+（`onscreen-settings.json`、`theme-*-settings.json`、`analysis-settings.json`；默认 `ONSCREEN_LANG=en`，
+可设 `en|zh-Hans|zh-Hant|ja`，非法值退出码 2），使上屏证据界面语言可复现，不受宿主系统语言影响
+（`app.language` 是设置文件键，不是环境变量；见 `docs/I18N.md`）。`ONSCREEN_SHOTS=core` 拍
+`01_editor_paused`、`02_playing`、`02b_playing_later`、`03_export_panel`、`04_magic_panel`、
+`05_graded` 六张；四语真窗口截图在 `docs/evidence/p2/i18n/onscreen/<lang>/`。
 **状态同步（issue 12 守卫）**：
 每个脚本化镜头先在 `--script` 里断言期望状态（`playhead`、面板、导出面板、裁剪中心、主题、搜索命中等），
 最后 `mark <label>`；shell 等 app 日志出现 `script MARK <label>`（不是固定 sleep）再抓屏，并且连续两次

@@ -6,7 +6,9 @@
 #
 #   scripts/onscreen-capture.sh <out-dir> [project.room]
 #   EDITROOM_APP=/path/to/editroom-app scripts/onscreen-capture.sh docs/evidence/p2/wave4-ui/onscreen
-#   ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <out-dir>   # 01..05 only (issue 12 reruns)
+#   ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <out-dir>   # 01..05 + 02b only (issue 12 reruns)
+#   ONSCREEN_LANG=ja ONSCREEN_SHOTS=core scripts/onscreen-capture.sh \
+#       docs/evidence/p2/i18n/onscreen/ja                # interface language
 #
 # Needs: an unlocked session (`ioreg -n Root -d1` shows no
 # `CGSSessionScreenIsLocked`), Screen Recording permission for the process that
@@ -52,6 +54,8 @@
 # Every app launch gets its own settings file under <out-dir> through
 # EDITROOM_SETTINGS_PATH (a file location, not a behaviour switch), so the
 # shots never depend on — and never write — the user's real settings file.
+# ONSCREEN_LANG (default `en`) picks the interface language written to every
+# isolated settings file as `app.language`: en | zh-Hans | zh-Hant | ja.
 #
 # Each shot is logged with the window id, bounds, on-screen flag, PNG size,
 # sha256 and whether two consecutive captures matched. Exit code: 0 when every
@@ -61,8 +65,18 @@ set -uo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo" || exit 1
+lang="${ONSCREEN_LANG:-en}"
+case "$lang" in
+  en|zh-Hans|zh-Hant|ja) ;;
+  *)
+    echo "onscreen-capture: ONSCREEN_LANG must be en, zh-Hans, zh-Hant or ja (got: $lang)" >&2
+    exit 2
+    ;;
+esac
 out_dir="${1:?usage: scripts/onscreen-capture.sh <out-dir> [project.room]}"
-out_dir="$(cd "$out_dir" 2>/dev/null && pwd)" || mkdir -p "$out_dir"
+if [ ! -d "$out_dir" ]; then
+  mkdir -p "$out_dir" || exit 1
+fi
 out_dir="$(cd "$out_dir" && pwd)"
 room="${2:-$out_dir/real-media.room}"
 . "$(cd "$(dirname "$0")" && pwd)/lib/target-dir.sh"
@@ -276,19 +290,19 @@ script_shot() {
 }
 
 # Writes a two-key settings file for a themed launch. `app.language` is
-# pinned to `en` in every isolated settings file below so the on-screen
-# evidence shots stay English (the default `system` follows the host OS
-# language, which may be Chinese/Japanese; `app.language` is a settings file
-# key, never an environment variable).
+# pinned to $lang in every isolated settings file below (default `en`, so the
+# existing English evidence shots stay English; override ONSCREEN_LANG for
+# the other interface languages). `app.language` is a settings file key,
+# never an environment variable.
 theme_settings() { # theme_settings <name>
   local name="$1"
   local path="$out_dir/theme-$name-settings.json"
-  printf '{\n  "app.theme": "%s",\n  "app.language": "en"\n}\n' "$name" > "$path"
+  printf '{\n  "app.theme": "%s",\n  "app.language": "%s"\n}\n' "$name" "$lang" > "$path"
   printf '%s' "$path"
 }
 
 state="$(lock_state)"
-log "=== onscreen-capture $(date '+%Y-%m-%dT%H:%M:%S%z') session=$state shots=$shot_set"
+log "=== onscreen-capture $(date '+%Y-%m-%dT%H:%M:%S%z') session=$state shots=$shot_set lang=$lang"
 if [ "$state" != "unlocked" ]; then
   log "FAIL: the session is locked; screencapture -l cannot read a window (AGENTS.md §11)"
   exit 1
@@ -317,9 +331,9 @@ for f in "$out_dir"/onscreen-settings.json "$out_dir"/analysis-settings.json "$o
   rm -f "$f"
 done
 main_settings="$out_dir/onscreen-settings.json"
-# Pin the interface language in the isolated settings file (English
-# on-screen evidence; see the note at theme_settings).
-printf '{\n  "app.language": "en"\n}\n' > "$main_settings"
+# Pin the interface language in the isolated settings file (ONSCREEN_LANG,
+# default en; see the note at theme_settings).
+printf '{\n  "app.language": "%s"\n}\n' "$lang" > "$main_settings"
 
 # 1. The project, written by the editor itself.
 if [ ! -f "$room" ]; then
@@ -440,11 +454,11 @@ SCRIPT
     cache_dir="$CARGO_TARGET_DIR/onscreen-analysis-cache"
     rm -rf "$cache_dir"
     analysis_settings="$out_dir/analysis-settings.json"
-    python3 - "$analysis_settings" "$whisper_bin" "$whisper_model" "$clip_python" "$repo" "$clip_model_dir" "$cache_dir" <<'PY'
+    python3 - "$analysis_settings" "$whisper_bin" "$whisper_model" "$clip_python" "$repo" "$clip_model_dir" "$cache_dir" "$lang" <<'PY'
 import json, sys
-path, whisper_bin, whisper_model, clip_python, repo, model_dir, cache = sys.argv[1:8]
+path, whisper_bin, whisper_model, clip_python, repo, model_dir, cache, lang = sys.argv[1:9]
 doc = {
-    "app.language": "en",
+    "app.language": lang,
     "analysis.whisperEnabled": True,
     "analysis.whisperBin": whisper_bin,
     "analysis.whisperModel": whisper_model,
