@@ -1,7 +1,1 @@
-    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-settings)
-    Checking sys-locale v0.3.2
-    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
-    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
-    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
-    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 3.09s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.68s
