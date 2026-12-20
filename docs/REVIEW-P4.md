@@ -109,3 +109,13 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P1-1（已修）**：退出原依赖「下一帧渲染」执行，窗口最小化/隐藏/被完全遮挡时 display link 暂停、⌘Q/Quit 无响应（回归）。改为同步执行（`quit_from_menu`/`discard_pending` 直接 `remove_window()`/`quit_app(cx)`；`Saved` 异步路径用记住的 `window_handle()` 立即执行），`main.rs` 加全局 `Quit` 回退（无活跃窗口时从 `cx.windows()` 找 Workspace）；6 个不依赖渲染的 Workspace 级测试。
 - **P2（已修）**：最后窗口关闭与 ⌘Q 统一 `quit_app`（`--stats` 一次）；退出关闭全部标签 backend；换对话框取消 armed Save As 续作；`docs/E2E.md` 写明外部 `NSApp terminate:` 绕过面板的已知限制；证据/基线 provenance 补齐；worktree 完整 workspace 门禁 GREEN（reviewer 在 committed HEAD 重跑关键项）。
 - **残留（issues 24–27）**：未解锁会话的真窗口复验（最小化→⌘Q、遮挡时 Quit、Save/Discard 点击、标题栏拖动/双击/pill）；`e2e-p2` 第 86 步超时（main 基线同样复现，既有问题）；外部终止限制。
+
+## 追加：国际化 i18n（Wave 5，`team/i18n` → `0bef378`，分支 HEAD `50555d0`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（无 P0/P1；1 P2 + 若干 P3，修复后复核通过，剩余文字项收尾提交后合并）。
+
+已核对通过：`enum Key` 399 × 四语穷尽 `match`（无通配臂）；占位符 71 个带格式 key 四语同序、说明符一致、`tf!` 实参逐处匹配；`Key::ALL` 改宏生成 + 穷尽覆盖测试；`app.language` 默认 `system`、校验规范大小写、`Settings` 测试；`Lang::from_locale` 纯函数映射（zh-Hans/zh-CN/zh-SG/裸 zh、zh-Hant/zh-TW/zh-HK/zh-MO、ja、en、其它→None→En）；`sys-locale = "=0.3.2"` 精确版本、只多一行 lockfile、MIT OR Apache-2.0、app 仍 `forbid(unsafe_code)`；26 条 settings doc 与 `editroom-settings` 逐字一致；59 条命令 + 5 菜单 + 动态 Captions 全覆盖；三处结构化改造（`captions_removing`、`toggle_chip(is_audio)`、`status_hold`）与旧英文判断等价；热加载 + 菜单重建（`CommandStates` 含 `Lang`）；CJK `FontFallbacks`、`label_tracked` 跳过非 ASCII、日文标签列加宽/设置换行/Magic 滚动；四语离屏截图 36 张 + 四语真窗口 core 6 镜头 24 张（2940×1846，stable 口径）；旧 E2E 只加固定 `app.language=en` 的 2 步，未放宽断言。
+
+- **P2-1（已修）**：日文未保存对话框语法错（`ja.rs` `{}の前に` → `{}前に`），截图重拍。
+- **P3（已修）**：转录术语统一（转录/轉錄/トランスクリプト，含 4 处 settings doc 残留）；日文 Magic 统一「マジック」；`Untitled` 显示标题本地化（数据值/默认文件名保持英文并写明）；Search 状态布尔本地化（是/否/はい/いいえ）；`status_hold` 收进 helper 统一清零；措辞打磨（色温度/やわらかさ/終点/由来/ファイルなし/淡入淡出/剪辑工具/去空格）；`docs/I18N.md` 28pt 与 `LANGUAGE`；`docs/SETTINGS.md` 去掉「文本可编辑」；证据在干净提交上重跑（`uncommitted files: 0`、`lock state: unlocked`）；`onscreen-capture.sh` 加 `ONSCREEN_LANG`（默认 en，非法值 rc 2）。
+- **未验证/限制（记 issue 28/29）**：译文为模型产出未经母语者校对；后端 crate 文本与 Magic 计划行等首批英文；Linux/Windows 字体 fallback 与 `system` 运行中跟随未真机验证；四语真窗口只 core 6 镜头、抽样目检。

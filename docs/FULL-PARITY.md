@@ -18,6 +18,7 @@
 | ui-parity（Wave 2） | editroom-app：检查器（调色/LUT/转场/变速/文本/EQ/响度/画幅）、导出面板选项、Magic、搜索/转写、MCP 状态、标签页/设置、时间线绘制、E2E 脚本钩子 | ☑ e3a1013（评审 P1/P2 修复后合并） |
 | e2e-parity（Wave 2） | 交互 E2E 脚本驱动（trim/split/undo/save/export/调色/转场）、播放质量指标、解锁会话真上屏 | ☑ ac7434c（89 步 E2E、播放指标、解锁 screencapture） |
 | integration-parity（Wave 2） | editroom-editor 合成预览/合成导出、Magic/MCP 接通 core 新能力、render adapter | ☑ def7308（评审 3 P1 + P2 修复后合并） |
+| i18n（Wave 5） | editroom-app：`zh-Hans` / `zh-Hant`（台湾用语）/ `ja` / `en` 四语界面；`app.language` 设置键（默认 `system`，`sys-locale` 只读系统 locale）；399 key × 4 穷尽翻译表；菜单/59 条命令/26 条 key doc 在 app 层映射；CJK 字体回退与排版 | ☑ 0bef378（评审修复后合并） |
 
 ## 1. 调色（原版 `Model/ColorGrade.swift`、`UI/InspectorView.swift`、SelfTest）
 - [x] Exposure / Contrast / White Balance / Saturation / Temperature / Tint 参数模型 + 真实像素渲染（core + render `color.rs`；证据 p2/render、p2/integration）
@@ -167,3 +168,13 @@
 | 最终门禁 | 见 `docs/evidence/p2/wave3-final-gates/` | 干净 main `scripts/gates.sh` 10 项全 0；GATES GREEN | `docs/evidence/p2/wave3-final-gates/summary.txt` | Leader 复跑 |
 
 未完成/阻塞项（不写成已做）：真窗口上屏截屏/present 帧率/可听设备音画同步（锁屏阻塞）；Windows 实机验证；Linux `smoke.sh`（GPUI 未实现 `render_to_image`）；`package-linux.sh`/AppImage；长工程 1h 多轨音频导出实跑；见 §10 与 `docs/REVIEW-P3.md`。
+
+## 13. 国际化（i18n，Wave 5；`docs/I18N.md`）
+
+- [x] `app.language` 设置键（`system`/`en`/`zh-Hans`/`zh-Hant`/`ja`，默认 `system`；Settings 面板步进、文件热加载、非法值拒绝；非环境变量开关）；`sys-locale = "=0.3.2"`（已在 Cargo.lock，MIT OR Apache-2.0；`editroom-app` 保持 `#![forbid(unsafe_code)]`）
+- [x] 纯函数系统语言解析（`zh-Hans*`/`zh-CN`/`zh-SG`/裸 `zh`→ZhHans；`zh-Hant*`/`zh-TW`/`zh-HK`/`zh-MO`→ZhHant；`ja*`→Ja；`en*`→En；其余→En）
+- [x] 翻译表：`enum Key` 399 条（`define_keys!` 宏生成 `ALL`/`COUNT` + 穷尽覆盖测试）+ 四语穷尽 `match`；占位符 `{}`/精度说明符四语一致；英文单复数 5 对成对 key
+- [x] app 渲染路径全量文案：标题栏/库/预览/时间线/检查器 8 section/导出面板/对话框/未保存确认/状态 toast/四个侧面板/MCP/Search、26 条 settings key doc、5 菜单名 + 59 条命令标题 + 动态 Add/Remove Captions（app 层映射，不改 editor/settings 公开契约）；`Untitled` 显示标题本地化
+- [x] 字体与排版：按语言 CJK `FontFallbacks`；`label_tracked` 非 ASCII 跳过；日文检查器/导出标签列加宽；Settings 说明换行；Magic 面板可滚动
+- [x] E2E：`scripts/e2e-i18n.sh`（四语 `setting-set app.language` 断言 + 36 张离屏截图 + 热加载）；旧 `e2e-wave3/4/p2` 固定 `app.language=en`；`scripts/onscreen-capture.sh` 支持 `ONSCREEN_LANG`，四语真窗口 core 6 镜头 24 张 PNG（`docs/evidence/p2/i18n/onscreen/`）
+- [ ] 未做：后端 crate 状态/错误文本与 Magic 计划预览行仍英文（`docs/I18N.md`「未翻译」）；译文未经母语者人工校对（issue 28）；Linux/Windows CJK fallback、`system` 运行中跟随系统语言切换、其余面板真窗口四语截图（issue 29）
