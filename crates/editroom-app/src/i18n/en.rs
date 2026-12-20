@@ -542,6 +542,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MagicLineLookOff => "Take the look off {}",
         Key::MagicLineLookSet => "Give {} the {} look",
         Key::MagicLineGrade => "Set {} of {} to {:.2}",
+        Key::MagicLineGradeSaturation => "Saturation",
+        Key::MagicLineGradeTemperature => "Temperature",
         Key::MagicLineTransition => "Add {} ({}) into {}",
         Key::MagicLineSetSpeed => "Set speed of {} to ×{}",
         Key::MagicLineSetSpeedRamp => "Set speed ramp on {}",

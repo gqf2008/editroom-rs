@@ -484,6 +484,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MagicLineLookOff => "取消 {} 的风格",
         Key::MagicLineLookSet => "为 {} 应用 {} 风格",
         Key::MagicLineGrade => "设置 {}：将 {} 设为 {:.2}",
+        Key::MagicLineGradeSaturation => "饱和度",
+        Key::MagicLineGradeTemperature => "色温",
         Key::MagicLineTransition => "添加 {}（{}）到 {}",
         Key::MagicLineSetSpeed => "将 {} 的速度设为 ×{}",
         Key::MagicLineSetSpeedRamp => "为 {} 设置变速曲线",

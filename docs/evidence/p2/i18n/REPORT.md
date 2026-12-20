@@ -183,7 +183,7 @@ ONSCREEN_SHOTS=core ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
 
 | 项 | 内容 |
 | --- | --- |
-| 新增 key | **89**（`Key::ALL` 399 → **488**；四语穷尽 `match`，488 × 4 = 1952 条译文） |
+| 新增 key | **91**（`Key::ALL` 399 → **490**；四语穷尽 `match`，490 × 4 = 1960 条译文；评审 P2-2 补了 Magic Grade 的 `MagicLineGradeSaturation` / `MagicLineGradeTemperature` 两个 key） |
 | Magic 计划预览行 | 新模块 `crates/editroom-app/src/i18n/magic.rs`：`describe` / `edit_label` / `describe_plan` 对 `MagicEdit` **25 个变体** + `MagicGradeKey` / `TransitionKind` / `ZoomMode` / `MuteTarget` / `ClipKind` / `TrackKind` 穷尽 `match`（新增变体编译失败）；Magic 面板 `m.lines` 的 `N. [label] description` 行与 `m.summary` 改用它；`editroom_magic::describe_edit` 不改（CLI/MCP/日志仍英文）；语言变化时 `ensure_magic_localized` 用已存 `MagicPlan` 重算 |
 | Magic provider 可用说明 | `provider_status_line` 按结构化 provider 名（`local` / `openai-compat` / `anthropic-compat` / `apple-local`）映射四语；未知名字回退后端 `note`；`ensure_provider_statuses` 在语言变化时重建行 |
 | Search provider 状态行 | `SearchMsg::Index` 携带结构化 `ProviderStatus`（不再是预拼英文串）；`query_index` 按 `(provider, available, reason)` 本地化可用句、无 reason 回退与未就绪占位；`refresh_search` 比对 `search_lang` 在语言变化后重新发布 `SearchView` |

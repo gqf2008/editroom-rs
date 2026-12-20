@@ -25,6 +25,8 @@
 #   linux-i18n-capture.log      header, container/font info, xwininfo tree, app
 #                               logs, signalstats (YMAX/YAVG), md5, verdict
 # Exit code: 0 only when all four windows appeared and every grab is non-blank.
+# Note: this script does NOT stop colima (the VM/container stay up for
+# reuse); the caller runs `COLIMA_HOME=... colima stop` when done.
 
 set -uo pipefail
 

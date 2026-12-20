@@ -85,7 +85,8 @@
   - Magic 计划预览行：app 层 `i18n::magic`（`describe` / `edit_label` / `describe_plan`）对
     `MagicEdit` 全部 25 个变体穷尽 `match`（新增变体编译失败），四语；Magic 面板 `m.lines` 改用它，
     `editroom_magic::describe_edit` 不改（CLI/MCP/日志仍英文）；语言切换时 `ensure_magic_localized`
-    重算计划行与摘要。新增 89 个 key（`Key::ALL` 399 → 488）。
+    重算计划行与摘要。新增 91 个 key（`Key::ALL` 399 → 490；含评审 P2-2 的 Magic Grade
+    `MagicLineGradeSaturation` / `MagicLineGradeTemperature`）。
   - Magic provider 行的**可用说明**按结构化 provider 名（`local`/`openai-compat`/`anthropic-compat`/
     `apple-local`）本地化；**不可用原因**是后端自由文本，保留英文并在 `docs/I18N.md`「未翻译」列出
     精确句式（`provider.rs:653-727` 5 种 + URL 校验/`apple-local`）。

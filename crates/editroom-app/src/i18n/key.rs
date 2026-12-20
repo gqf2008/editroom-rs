@@ -495,6 +495,8 @@ define_keys! {
     MagicLineLookOff,
     MagicLineLookSet,
     MagicLineGrade,
+    MagicLineGradeSaturation,
+    MagicLineGradeTemperature,
     MagicLineTransition,
     MagicLineSetSpeed,
     MagicLineSetSpeedRamp,
@@ -546,6 +548,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 488);
+        assert_eq!(Key::ALL.len(), 490);
     }
 }

@@ -108,11 +108,14 @@ fn placed_clip_label(lang: Lang, project: Option<&Project>, clip: &Clip) -> Stri
 }
 
 fn grade_label(lang: Lang, key: MagicGradeKey) -> &'static str {
+    // Saturation/Temperature keep the `editroom_magic` wording ("Saturation",
+    // "Temperature") with dedicated keys; the inspector's shorter field labels
+    // ("Saturate", "Temp") are a different context and stay unchanged.
     match key {
         MagicGradeKey::Exposure => tr(lang, Key::InspectorExposure),
         MagicGradeKey::Contrast => tr(lang, Key::InspectorContrast),
-        MagicGradeKey::Saturation => tr(lang, Key::InspectorSaturate),
-        MagicGradeKey::Temperature => tr(lang, Key::InspectorTemp),
+        MagicGradeKey::Saturation => tr(lang, Key::MagicLineGradeSaturation),
+        MagicGradeKey::Temperature => tr(lang, Key::MagicLineGradeTemperature),
         MagicGradeKey::Tint => tr(lang, Key::InspectorTint),
     }
 }
@@ -682,7 +685,36 @@ mod tests {
                     clip_label(Lang::En, Some(&project), clip)
                 )
         );
+        assert!(
+            en_all[11].starts_with("Set Exposure of "),
+            "the Magic preview names the grade control: {}",
+            en_all[11]
+        );
         assert!(en_all[11].ends_with("to 0.50"));
+        // Saturation/Temperature keep the `editroom_magic` wording in English
+        // (the inspector's "Saturate"/"Temp" short labels stay unchanged).
+        let sat = MagicEdit::Grade {
+            clip,
+            key: MagicGradeKey::Saturation,
+            to: 0.5,
+        };
+        let temp = MagicEdit::Grade {
+            clip,
+            key: MagicGradeKey::Temperature,
+            to: 0.5,
+        };
+        assert!(
+            describe(Lang::En, &sat, Some(&project)).starts_with("Set Saturation of "),
+            "{}",
+            describe(Lang::En, &sat, Some(&project))
+        );
+        assert!(
+            describe(Lang::En, &temp, Some(&project)).starts_with("Set Temperature of "),
+            "{}",
+            describe(Lang::En, &temp, Some(&project))
+        );
+        assert_eq!(edit_label(Lang::En, &sat), "Saturation");
+        assert_eq!(edit_label(Lang::En, &temp), "Temperature");
         assert!(en_all[12].contains("Add Dissolve (0.5s) into "));
         assert!(
             en_all[14]
@@ -707,6 +739,24 @@ mod tests {
         assert_eq!(zh, "添加标记 \"Intro\"，位置 1s");
         let hant = describe(Lang::ZhHant, &edits[23], Some(&project));
         assert!(hant.starts_with("加入 音訊 軌道 "), "{hant}");
+        // Grade labels exist in all four languages.
+        for lang in Lang::ALL {
+            let label = grade_label(lang, MagicGradeKey::Temperature);
+            assert!(!label.is_empty(), "{lang:?}");
+        }
+        assert_eq!(
+            grade_label(Lang::En, MagicGradeKey::Saturation),
+            "Saturation"
+        );
+        assert_eq!(
+            grade_label(Lang::En, MagicGradeKey::Temperature),
+            "Temperature"
+        );
+        // Japanese zoom sentence and placed-clip wording.
+        let ja_zoom = describe(Lang::Ja, &edits[20], Some(&project));
+        assert!(ja_zoom.starts_with("ズームイン ×2："), "{ja_zoom}");
+        let ja_place = describe(Lang::Ja, &edits[0], Some(&project));
+        assert!(ja_place.contains("1s から 1.5s の長さで配置"), "{ja_place}");
     }
 
     #[test]
