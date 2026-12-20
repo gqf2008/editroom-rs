@@ -1,0 +1,10 @@
+launch tag=t5b sub=70383 app=70385 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+window: 71263 1 135 95 1200 801
+AXPress close (red) on dirty: button 1 of window editroom-rs of application process editroom-app
+alive (expect yes): yes
+window still onscreen: 71263 1 135 95 1200 801 editroom-app
+screencapture rc=0
+--- Escape (Cancel) ---
+key 53: posted key code=53 flags=0 hid=false
+alive after Escape (expect yes): yes
+./tools/lib.sh: line 10: 70385 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1

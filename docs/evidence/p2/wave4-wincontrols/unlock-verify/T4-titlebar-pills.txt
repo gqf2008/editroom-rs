@@ -1,0 +1,27 @@
+launch tag=t4 sub=760 app=762 args: --new --size 1200x800
+BEFORE window: 71474 1 135 95 1200 801
+--- 1) drag title bar blank area from (385,121) by (+100,+60) ---
+drag tap=hid: posted drag (385.0,121.0) -> (485.0,181.0) tap=0
+  window now: 71474 1 135 95 1200 801 editroom-app
+drag tap=annotated: posted drag (385.0,121.0) -> (485.0,181.0) tap=2
+  window now: 71474 1 135 95 1200 801 editroom-app
+--- 2) double-click title bar blank area ---
+click count=2 tap=hid: posted click at (385.0,121.0) count=2 tap=0
+window after double-click: 71474 1 135 95 1200 801 editroom-app
+--- 3) click title-bar pills (Search/MCP/Settings/Magic/Export) ---
+click Search pill at (947,119) tap=hid: posted click at (947.0,119.0) count=1 tap=0
+click Search pill at (947,119) tap=annotated: posted click at (947.0,119.0) count=1 tap=2
+screencapture T4-pill-Search-after-click.png rc=0
+click MCP pill at (1005,119) tap=hid: posted click at (1005.0,119.0) count=1 tap=0
+click MCP pill at (1005,119) tap=annotated: posted click at (1005.0,119.0) count=1 tap=2
+screencapture T4-pill-MCP-after-click.png rc=0
+click Settings pill at (1083,119) tap=hid: posted click at (1083.0,119.0) count=1 tap=0
+click Settings pill at (1083,119) tap=annotated: posted click at (1083.0,119.0) count=1 tap=2
+screencapture T4-pill-Settings-after-click.png rc=0
+click Magic pill at (1192,119) tap=hid: posted click at (1192.0,119.0) count=1 tap=0
+click Magic pill at (1192,119) tap=annotated: posted click at (1192.0,119.0) count=1 tap=2
+screencapture T4-pill-Magic-after-click.png rc=0
+click Export pill at (1285,119) tap=hid: posted click at (1285.0,119.0) count=1 tap=0
+click Export pill at (1285,119) tap=annotated: posted click at (1285.0,119.0) count=1 tap=2
+screencapture T4-pill-Export-after-click.png rc=0
+./tools/lib.sh: line 10:   762 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1

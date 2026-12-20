@@ -1,0 +1,10 @@
+launch tag=t3e sub=1158 app=1160 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+window: 71483 1 135 95 1200 801
+⌘Q: posted key code=12 flags=1048576 hid=false
+Enter (Save → Save As): posted key code=36 flags=0 hid=false
+type path (real keycodes): typed 54 keyed chars to pid 1160: /Volumes/DataExt/tmp/verify27/runs/untitled-saved-room
+screencapture T3e-saveas-typed.png rc=0
+Enter (submit path): posted key code=36 flags=0 hid=false
+RESULT: exited rc=0
+saved file: 3267 bytes, mtime Dec 20 18:07:00 2026
+media_refs=1
