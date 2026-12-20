@@ -209,6 +209,7 @@ pub(crate) struct LocalHttpEndpoint
  pub const ALL: [Lang; 4]
  pub const ALL: &'static [Key]
  pub const DEFAULT: Choice
+ pub enum Key
  pub fn arm(&mut self, action: PendingAction, binding: TabBinding)
  pub fn as_str(self) -> &'static str
  pub fn backend_choice(&self) -> BackendChoice
@@ -430,7 +431,6 @@ pub enum GradeField
 pub enum Hit
 pub enum Icon
 pub enum InspectorAction
-pub enum Key
 pub enum Lang
 pub enum MiniKeyContent
 pub enum Panel
@@ -526,6 +526,8 @@ pub fn plan_exit(dirty_tabs: &[usize], active_tab: usize) -> ExitStep
 pub fn preview_panel(
 pub fn preview_spec(mut spec: RenderSpec) -> RenderSpec
 pub fn project_needs_compositing(project: &Project) -> bool
+pub fn project_title_in(lang: Lang, name: &str) -> String
+pub fn project_title(name: &str) -> String
 pub fn reframe_geometry(
 pub fn reframe_limits(
 pub fn render_single(project: &Project, t: f64) -> Result<editroom_render::Frame, String>

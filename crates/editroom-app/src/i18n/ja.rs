@@ -65,7 +65,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::InspectorExposure => "露出",
         Key::InspectorContrast => "コントラスト",
         Key::InspectorSaturate => "彩度",
-        Key::InspectorTemp => "色温",
+        Key::InspectorTemp => "色温度",
         Key::InspectorTint => "色合い",
         Key::InspectorShadows => "シャドウ",
         Key::InspectorMidtones => "ミッドトーン",
@@ -83,10 +83,10 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::InspectorSequence => "シーケンス",
         Key::InspectorDuration => "長さ",
         Key::InspectorDirection => "方向",
-        Key::InspectorSoftness => "ぼかし",
+        Key::InspectorSoftness => "やわらかさ",
         Key::InspectorSpeed => "スピード",
         Key::InspectorStart => "開始",
-        Key::InspectorEnd => "終了",
+        Key::InspectorEnd => "終点",
         Key::InspectorSize => "サイズ",
         Key::InspectorTrack => "トラッキング",
         Key::InspectorPosX => "位置 X",
@@ -190,7 +190,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOverwriteTitle => "既存のファイルを置き換えますか？",
         Key::DialogOverwriteBody => "{} は既に存在します。置き換えますか？",
         Key::DialogUnsavedTitle => "未保存の変更",
-        Key::DialogUnsavedBody => "{} に未保存の変更があります。{}の前に保存しますか？",
+        Key::DialogUnsavedBody => "{} に未保存の変更があります。{}前に保存しますか？",
         Key::DialogUnsavedActionNew => "新しいプロジェクトを開始する",
         Key::DialogUnsavedActionOpen => "{} を開く",
         Key::DialogUnsavedActionCloseTab => "このプロジェクトを閉じる",
@@ -203,13 +203,13 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SearchStatus => "検索：{} · タグ検索：{} · トランスクリプト検索：{} · {}",
         Key::SearchModeDegraded => "縮退",
         Key::SearchModeFull => "完全",
-        Key::SearchTranscription => "文字起こし：{}",
+        Key::SearchTranscription => "トランスクリプト：{}",
         Key::SearchTagging => "タグ付け：{}",
         Key::SearchRunningOne => {
-            "分析中：{} / {} 個の素材が完了（文字起こしとタグ付けをバックグラウンドで実行）"
+            "分析中：{} / {} 個の素材が完了（トランスクリプトとタグ付けをバックグラウンドで実行）"
         }
         Key::SearchRunningOther => {
-            "分析中：{} / {} 個の素材が完了（文字起こしとタグ付けをバックグラウンドで実行）"
+            "分析中：{} / {} 個の素材が完了（トランスクリプトとタグ付けをバックグラウンドで実行）"
         }
         Key::SearchCompleteOne => "分析完了：{} / {} 個の素材を分析しました",
         Key::SearchCompleteOther => "分析完了：{} / {} 個の素材を分析しました",
@@ -245,7 +245,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MagicPreviewLabel => "プレビュー（確認して適用）",
         Key::MagicRecentPrompts => "最近のプロンプト",
         Key::MagicHistoryLine => "· {}",
-        Key::MagicNeedsProject => "Magic には開いているプロジェクトが必要です",
+        Key::MagicNeedsProject => "マジックには開いているプロジェクトが必要です",
         Key::MagicNothingToDo => {
             "ローカルプランナーはそのリクエストに対する操作を見つけられませんでした"
         }
@@ -263,7 +263,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsFileLabel => "設定ファイル（ホットリロード）",
         Key::SettingsFileLine => "ファイル：{}",
         Key::SettingsStatusLine => {
-            "ステータス：{} · スタンプ {} · 出所：file = settings.json、default = 組み込み既定 · {} {}"
+            "ステータス：{} · スタンプ {} · 由来：file = settings.json、default = 組み込み既定 · {} {}"
         }
         Key::SettingsKeyWordOne => "個のキー",
         Key::SettingsKeyWordOther => "個のキー",
@@ -272,7 +272,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsValueNotSet => "（未設定）",
         Key::SettingsOriginFile => "ファイル",
         Key::SettingsOriginDefault => "既定",
-        Key::SettingsStatusMissing => "未作成（既定値を使用）",
+        Key::SettingsStatusMissing => "ファイルなし（既定値を使用）",
         Key::SettingsStatusLoaded => "読み込み済み",
         Key::SettingsStatusCorrupt => "破損（既定値を使用、ファイルは未変更）",
         Key::SettingsStatusUnreadable => "読み取り不可",
@@ -306,7 +306,7 @@ pub(super) fn tr(key: Key) -> &'static str {
             "1 回のプロバイダーリクエストの合計制限時間（秒、1..=600）。"
         }
         Key::SettingsDocMagicHistoryEnabled => {
-            "Magic に送信したプロンプトをプロンプト履歴ファイルに記録します。"
+            "マジックに送信したプロンプトをプロンプト履歴ファイルに記録します。"
         }
         Key::SettingsDocMcpAllowDownload => {
             "MCP サーバーがインターネットからメディアをダウンロードすることを許可します（download_media）。"
@@ -370,11 +370,11 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusSettingSaved => "設定 {} を保存しました",
         Key::StatusSettingReset => "設定 {} を既定値にリセットしました",
         Key::StatusSettingEqual => "設定 {} = {}",
-        Key::StatusMagicPlanReady => "Magic プランの準備ができました — 手順を確認してください",
-        Key::StatusMagicPlanReadyShort => "Magic プランの準備ができました",
-        Key::StatusMagicCancelled => "Magic プランをキャンセルしました",
-        Key::StatusMagicError => "Magic：{}",
-        Key::StatusMagicProviderError => "Magic {}：{}",
+        Key::StatusMagicPlanReady => "マジックプランの準備ができました — 手順を確認してください",
+        Key::StatusMagicPlanReadyShort => "マジックプランの準備ができました",
+        Key::StatusMagicCancelled => "マジックプランをキャンセルしました",
+        Key::StatusMagicError => "マジック：{}",
+        Key::StatusMagicProviderError => "マジック {}：{}",
         Key::StatusExportCancelling => "書き出しをキャンセル中…",
         Key::StatusExportStartFailed => "書き出しを開始できませんでした：{}",
         Key::StatusGiveOutputPath => "先に出力パスを入力してください",
@@ -496,5 +496,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandZoomIn => "ズームイン",
         Key::CommandZoomOut => "ズームアウト",
         Key::CommandZoomToFit => "全体を表示",
+        Key::ProjectUntitled => "名称未設定",
+        Key::SearchBoolYes => "はい",
+        Key::SearchBoolNo => "いいえ",
     }
 }

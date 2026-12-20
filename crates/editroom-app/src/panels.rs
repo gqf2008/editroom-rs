@@ -165,8 +165,16 @@ fn search_panel(
                 } else {
                     i18n::t(Key::SearchModeFull)
                 },
-                s.searched_tags,
-                s.searched_transcript,
+                if s.searched_tags {
+                    i18n::t(Key::SearchBoolYes)
+                } else {
+                    i18n::t(Key::SearchBoolNo)
+                },
+                if s.searched_transcript {
+                    i18n::t(Key::SearchBoolYes)
+                } else {
+                    i18n::t(Key::SearchBoolNo)
+                },
                 s.reason.clone().unwrap_or_default()
             ))),
     );

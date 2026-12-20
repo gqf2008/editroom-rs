@@ -484,5 +484,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandZoomIn => "Zoom In",
         Key::CommandZoomOut => "Zoom Out",
         Key::CommandZoomToFit => "Zoom to Fit",
+        Key::ProjectUntitled => "Untitled",
+        Key::SearchBoolYes => "yes",
+        Key::SearchBoolNo => "no",
     }
 }

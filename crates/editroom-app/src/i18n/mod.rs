@@ -444,7 +444,7 @@ pub fn fallback_families(lang: Lang) -> &'static [&'static str] {
 
 /// An inspector label column width for the active language: Japanese
 /// katakana labels (`フェードイン`, `ハイライト`, `ミッドトーン`) are wider
-/// than the English/Chinese ones, so the fixed columns grow by 16pt there.
+/// than the English/Chinese ones, so the fixed columns grow by 28pt there.
 pub fn label_width(base: f32) -> f32 {
     if current() == Lang::Ja {
         // 6-kana words (フェードイン, ミッドトーン) need ~66pt + padding.
@@ -599,6 +599,22 @@ pub fn command_title(lang: Lang, id: &str, removing_captions: bool) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+/// The display title of a project: the default `"Untitled"` placeholder is
+/// shown in the active language; a real project name (a file stem or path)
+/// is shown as stored.
+pub fn project_title(name: &str) -> String {
+    project_title_in(current(), name)
+}
+
+/// [`project_title`] for an explicit language (pure; used by tests).
+pub fn project_title_in(lang: Lang, name: &str) -> String {
+    if name == "Untitled" {
+        tr(lang, Key::ProjectUntitled).to_string()
+    } else {
+        name.to_string()
+    }
+}
+
 /// The localized display name of one built-in grade look; unknown names
 /// (including LUT paths) return `None` and are shown as stored.
 pub fn look_name(look: &str) -> Option<&'static str> {
@@ -664,6 +680,28 @@ mod tests {
                     "{key:?} has a control character in {lang:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn untitled_display_title_is_localized_while_real_names_pass_through() {
+        for lang in Lang::ALL {
+            assert_eq!(
+                tr(lang, Key::ProjectUntitled),
+                tr(lang, Key::ProjectUntitled)
+            );
+            assert!(!tr(lang, Key::ProjectUntitled).is_empty());
+        }
+        assert_eq!(tr(Lang::ZhHans, Key::ProjectUntitled), "未命名");
+        assert_eq!(tr(Lang::ZhHant, Key::ProjectUntitled), "未命名");
+        assert_eq!(tr(Lang::Ja, Key::ProjectUntitled), "名称未設定");
+        assert_eq!(tr(Lang::En, Key::ProjectUntitled), "Untitled");
+        assert_eq!(project_title_in(Lang::En, "Untitled"), "Untitled");
+        assert_eq!(project_title_in(Lang::ZhHans, "Untitled"), "未命名");
+        assert_eq!(project_title_in(Lang::ZhHant, "Untitled"), "未命名");
+        assert_eq!(project_title_in(Lang::Ja, "Untitled"), "名称未設定");
+        for lang in Lang::ALL {
+            assert_eq!(project_title_in(lang, "My Film"), "My Film");
         }
     }
 

@@ -5,7 +5,7 @@
 放在「界面与平台 / UI 文字」附近（或工作流表新增一行）：
 
 ```markdown
-| i18n（界面四语） | editroom-app：`zh-Hans` / `zh-Hant`（台湾用语）/ `ja` / `en`；`app.language`（设置文件，`system` 跟随系统偏好语言，经 `sys-locale` 只读系统 locale）；388/396 条 UI 文案（`i18n::Key::ALL`，四语穷尽 match + 占位符/单复数测试）；菜单/59 条命令标题按命令 id 映射、动态 Add/Remove Captions 用结构化状态；26 条 settings key doc 在 app 层映射；CJK `FontFallbacks`、`label_tracked` 跳过 CJK、日文标签列加宽、Settings doc 换行、Magic 面板可滚动；三处英文文本逻辑改结构化（toggle_chip is_audio / status_hold / captions_removing）；证据 `p2/i18n/`（四语各 9 张离屏截图 + e2e.log） | ☑（待合并） |
+| i18n（界面四语） | editroom-app：`zh-Hans` / `zh-Hant`（台湾用语）/ `ja` / `en`；`app.language`（设置文件，`system` 跟随系统偏好语言，经 `sys-locale` 只读系统 locale）；399/399 条 UI 文案（`i18n::Key::ALL`，四语穷尽 match + 占位符/单复数测试）；菜单/59 条命令标题按命令 id 映射、动态 Add/Remove Captions 用结构化状态；26 条 settings key doc 在 app 层映射；CJK `FontFallbacks`、`label_tracked` 跳过 CJK、日文标签列加宽、Settings doc 换行、Magic 面板可滚动；三处英文文本逻辑改结构化（toggle_chip is_audio / status_hold / captions_removing）；证据 `p2/i18n/`（四语各 9 张离屏截图 + e2e.log） | ☑（待合并） |
 ```
 
 逐项清单建议（可放「界面」或「国际化」小节）：
@@ -14,10 +14,10 @@
 ## 国际化（i18n；`docs/I18N.md`）
 - [x] `app.language` 设置键（`system`/`en`/`zh-Hans`/`zh-Hant`/`ja`，默认 `system`；Settings 面板步进、文件热加载、非法值拒绝、非环境变量）；`sys-locale = "=0.3.2"`（已在 Cargo.lock，MIT OR Apache-2.0；`editroom-app` 保持 `#![forbid(unsafe_code)]`）
 - [x] 纯函数系统语言解析（`zh-Hans*`/`zh-CN`/`zh-SG`/裸 `zh`→ZhHans；`zh-Hant*`/`zh-TW`/`zh-HK`/`zh-MO`→ZhHant；`ja*`→Ja；`en*`→En；其余→En）
-- [x] 翻译表 `enum Key`（396 key，`Key::ALL`）+ 四语穷尽 `match`；占位符 `{}`/精度说明符四语一致；英文单复数成对 key（`tr_plural`）
+- [x] 翻译表 `enum Key`（399 key，`Key::ALL`）+ 四语穷尽 `match`；占位符 `{}`/精度说明符四语一致；英文单复数成对 key（`tr_plural`）
 - [x] app 渲染路径全量文案：标题栏/库/预览/检查器 8 section/时间线/导出面板/对话框/未保存确认/状态 toast/四个侧面板/26 条 key doc/菜单 5 名 + 59 条命令 + 动态 Captions
 - [x] 字体与排版：按语言 CJK `FontFallbacks`（PingFang SC/TC、Hiragino Sans、Noto CJK）；`label_tracked` 非 ASCII 跳过；日文检查器/导出标签列加宽；Settings doc 换行；Magic 面板纵向滚动；四语离屏截图核对无豆腐块/无截断（证据 `p2/i18n/shots/`）
-- [x] E2E：`scripts/e2e-i18n.sh`（四语 `setting-set app.language` + 快照断言 + 32/36 张离屏截图；`setting-external` 热加载）；旧 `e2e-wave3/4/p2` 固定 `app.language=en`
+- [x] E2E：`scripts/e2e-i18n.sh`（四语 `setting-set app.language` + 快照断言 + 36/36 张离屏截图；`setting-external` 热加载）；旧 `e2e-wave3/4/p2` 固定 `app.language=en`
 - [ ] 未做：后端 crate 状态/错误文本与 Magic 计划预览行仍英文（见 `docs/I18N.md`「未翻译」）；译文未经母语者人工校对；真上屏四语截图（锁屏会话，见 issue）；Linux/Windows 字体 fallback 未真机验证；`system` 运行中跟随系统语言切换未验证
 ```
 

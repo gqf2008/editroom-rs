@@ -212,7 +212,10 @@ ONSCREEN_SHOTS=core scripts/onscreen-capture.sh <dir>   # 只拍 01..05（issue 
 ```
 
 解锁会话里对真实窗口 `screencapture -l <windowid>` 抓图。每次启动都用 `EDITROOM_SETTINGS_PATH`
-指到 `<out-dir>` 下的独立设置文件（不读、不写用户的真实设置）。**状态同步（issue 12 守卫）**：
+指到 `<out-dir>` 下的独立设置文件（不读、不写用户的真实设置），并在其中固定 `app.language = "en"`
+（`onscreen-settings.json`、`theme-*-settings.json`、`analysis-settings.json`），使上屏证据保持英文界面，
+不受宿主系统语言影响（`app.language` 是设置文件键，不是环境变量；见 `docs/I18N.md`）。
+**状态同步（issue 12 守卫）**：
 每个脚本化镜头先在 `--script` 里断言期望状态（`playhead`、面板、导出面板、裁剪中心、主题、搜索命中等），
 最后 `mark <label>`；shell 等 app 日志出现 `script MARK <label>`（不是固定 sleep）再抓屏，并且连续两次
 （间隔 0.4 s）抓图的 PNG 必须**逐字节相同**才算稳定，否则重抓（最多 6 次）；app 提前退出或任一步

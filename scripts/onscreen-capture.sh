@@ -275,11 +275,15 @@ script_shot() {
   return "$ok"
 }
 
-# Writes a one-key settings file for a themed launch.
+# Writes a two-key settings file for a themed launch. `app.language` is
+# pinned to `en` in every isolated settings file below so the on-screen
+# evidence shots stay English (the default `system` follows the host OS
+# language, which may be Chinese/Japanese; `app.language` is a settings file
+# key, never an environment variable).
 theme_settings() { # theme_settings <name>
   local name="$1"
   local path="$out_dir/theme-$name-settings.json"
-  printf '{\n  "app.theme": "%s"\n}\n' "$name" > "$path"
+  printf '{\n  "app.theme": "%s",\n  "app.language": "en"\n}\n' "$name" > "$path"
   printf '%s' "$path"
 }
 
@@ -313,6 +317,9 @@ for f in "$out_dir"/onscreen-settings.json "$out_dir"/analysis-settings.json "$o
   rm -f "$f"
 done
 main_settings="$out_dir/onscreen-settings.json"
+# Pin the interface language in the isolated settings file (English
+# on-screen evidence; see the note at theme_settings).
+printf '{\n  "app.language": "en"\n}\n' > "$main_settings"
 
 # 1. The project, written by the editor itself.
 if [ ! -f "$room" ]; then
@@ -437,6 +444,7 @@ SCRIPT
 import json, sys
 path, whisper_bin, whisper_model, clip_python, repo, model_dir, cache = sys.argv[1:8]
 doc = {
+    "app.language": "en",
     "analysis.whisperEnabled": True,
     "analysis.whisperBin": whisper_bin,
     "analysis.whisperModel": whisper_model,

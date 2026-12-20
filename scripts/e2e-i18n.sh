@@ -94,6 +94,20 @@ run_lang() { # run_lang <code> <title_settings> <title_export> <menu_file> <impo
   local unsaved="${10}" search="${11}" settings_file="${12}" lang_word="${13}" quality="${14}" magic_apply="${15}" mcp_start="${16}" trimmed="${17}"
   local dir="$shots/$code"
   local script="$work/script-$code.txt"
+  case "$code" in
+    en) project_title="Untitled"
+        unsaved_body='{} has unsaved changes. Save them before {}?'
+        bool_yes="yes"; bool_no="no" ;;
+    zh-Hans) project_title="未命名"
+        unsaved_body='{} 有未保存的更改。要在{}之前保存吗？'
+        bool_yes="是"; bool_no="否" ;;
+    zh-Hant) project_title="未命名"
+        unsaved_body='{} 有未儲存的變更。要在{}之前儲存嗎？'
+        bool_yes="是"; bool_no="否" ;;
+    ja) project_title="名称未設定"
+        unsaved_body='{} に未保存の変更があります。{}前に保存しますか？'
+        bool_yes="はい"; bool_no="いいえ" ;;
+  esac
   cat > "$script" <<SCRIPT
 # i18n: $code — switch app.language through the settings file and check the
 # localized snapshot strings, then capture the main surfaces offscreen.
@@ -114,6 +128,10 @@ assert ui.i18n.settings_doc_language=$lang_word
 assert ui.i18n.export_quality_high=$quality
 assert ui.i18n.magic_confirm_apply=$magic_apply
 assert ui.i18n.mcp_start_label=$mcp_start
+assert ui.i18n.dialog_unsaved_body=$unsaved_body
+assert ui.i18n.project_title=$project_title
+assert ui.i18n.search_bool_yes=$bool_yes
+assert ui.i18n.search_bool_no=$bool_no
 shot ${code}_01_main
 select 0
 shot ${code}_02_inspector

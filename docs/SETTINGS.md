@@ -48,7 +48,7 @@
 | `app.filmstrips` | bool | true | 开关（工具栏 Strip） | 片段胶片条显示 |
 | `app.snapping` | bool | true | 开关（工具栏 Snap） | 拖动吸附 |
 | `app.skimming` | bool | true | 开关（工具栏 Skim） | 悬停预览 |
-| `app.language` | string | `system` | `‹ value ›` 步进（Settings 面板）+ 文本可编辑 | 界面语言：`system`（缺省，跟随系统偏好语言，经 `sys-locale` 读操作系统 locale 列表）/ `en`（English）/ `zh-Hans`（简体中文）/ `zh-Hant`（繁體中文，台湾用语）/ `ja`（日本語）；未知值回退 `en`；Settings 面板切换下一帧生效、外部改文件热加载；菜单栏 150 ms 轮询在语言变化时重建。**不是环境变量**。见 `docs/I18N.md` |
+| `app.language` | string | `system` | `‹ value ›` 步进（Settings 面板） | 界面语言：`system`（缺省，跟随系统偏好语言，经 `sys-locale` 读操作系统 locale 列表）/ `en`（English）/ `zh-Hans`（简体中文）/ `zh-Hant`（繁體中文，台湾用语）/ `ja`（日本語）；未知值回退 `en`；Settings 面板切换下一帧生效、外部改文件热加载；菜单栏 150 ms 轮询在语言变化时重建。**不是环境变量**。见 `docs/I18N.md` |
 
 ## 用法（crate 作者）
 

@@ -48,8 +48,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::TimelineBadgeFreeze => " · 定格",
         Key::TimelineBadgeRev => " · 倒轉",
         Key::TimelineBadgeRamp => " · 變速",
-        Key::InspectorSectionVideoFade => "視訊淡變",
-        Key::InspectorSectionAudioFade => "音訊淡變",
+        Key::InspectorSectionVideoFade => "視訊淡入淡出",
+        Key::InspectorSectionAudioFade => "音訊淡入淡出",
         Key::InspectorSectionGrade => "調色",
         Key::InspectorSectionTransition => "轉場",
         Key::InspectorSectionSpeed => "變速",
@@ -191,10 +191,10 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SearchStatus => "搜尋：{} · 已搜尋標籤：{} · 已搜尋轉錄：{} · {}",
         Key::SearchModeDegraded => "降級",
         Key::SearchModeFull => "完整",
-        Key::SearchTranscription => "轉寫：{}",
+        Key::SearchTranscription => "轉錄：{}",
         Key::SearchTagging => "標籤：{}",
-        Key::SearchRunningOne => "分析進行中：已完成 {} / {} 個素材（轉寫與標籤在背景執行）",
-        Key::SearchRunningOther => "分析進行中：已完成 {} / {} 個素材（轉寫與標籤在背景執行）",
+        Key::SearchRunningOne => "分析進行中：已完成 {} / {} 個素材（轉錄與標籤在背景執行）",
+        Key::SearchRunningOther => "分析進行中：已完成 {} / {} 個素材（轉錄與標籤在背景執行）",
         Key::SearchCompleteOne => "分析完成：已分析 {} / {} 個素材",
         Key::SearchCompleteOther => "分析完成：已分析 {} / {} 個素材",
         Key::SearchNote => "分析備註：{}",
@@ -306,8 +306,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::McpEndpoint => {
             "端點：http://127.0.0.1:47920/mcp · 驗證 Host/Origin（僅迴路）· 56 個工具（讀取/編輯/裁切/調色/轉場/匯出/復原/儲存）。應用程式本身不開啟通訊端；請在終端機啟動伺服器並將 MCP 用戶端指向它。"
         }
-        Key::StatusSettingOn => "{} 已開啟",
-        Key::StatusSettingOff => "{} 已關閉",
+        Key::StatusSettingOn => "{}已開啟",
+        Key::StatusSettingOff => "{}已關閉",
         Key::StatusSettingError => "設定 {}：{}",
         Key::StatusSettingSaved => "設定 {} 已儲存",
         Key::StatusSettingReset => "設定 {} 已重設為預設值",
@@ -387,7 +387,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandLoop => "循環播放",
         Key::CommandFullScreenViewer => "全螢幕檢視",
         Key::CommandSelectTool => "選取工具",
-        Key::CommandCutTool => "切割工具",
+        Key::CommandCutTool => "剪輯工具",
         Key::CommandThumbnails => "膠片條",
         Key::CommandSnapping => "吸附",
         Key::CommandSticky => "黏性邊緣",
@@ -426,5 +426,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandZoomIn => "放大",
         Key::CommandZoomOut => "縮小",
         Key::CommandZoomToFit => "縮放以符合",
+        Key::ProjectUntitled => "未命名",
+        Key::SearchBoolYes => "是",
+        Key::SearchBoolNo => "否",
     }
 }
