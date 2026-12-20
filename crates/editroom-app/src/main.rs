@@ -38,8 +38,8 @@ mod view_model;
 mod widgets;
 
 use gpui::{
-    App, AppContext as _, Bounds, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions,
-    actions, px, size,
+    App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
+    WindowOptions, actions, point, px, size,
 };
 use gpui_platform::application;
 
@@ -118,7 +118,38 @@ fn build_menus(states: &CommandStates) -> Vec<Menu> {
 fn shutdown_backend(cx: &mut App) {
     if let Some(shell) = cx.try_global::<content::ShellGlobal>() {
         shell.backend.shutdown();
+        // Every tab's backend (refreshed each render), not only the handle
+        // captured at startup: a window close must stop inactive tabs'
+        // workers too.
+        for handle in shell.all_backends.borrow().iter() {
+            handle.shutdown();
+        }
     }
+}
+
+/// Leaves the application: prints the `--stats` line when asked, shuts the
+/// backend's workers down and quits through the platform's standard routine
+/// (the `on_app_quit` observer also shuts the backend down; idempotent).
+/// Called from the Workspace once the unsaved-changes flow allowed the exit
+/// (Quit menu / ⌘Q / Discard).
+pub(crate) fn quit_app(cx: &mut App) {
+    if let Some(shell) = cx.try_global::<content::ShellGlobal>()
+        && shell.print_stats
+    {
+        shell.backend.with(|backend| {
+            let view = backend.snapshot();
+            if let Some(s) = view.player_stats {
+                eprintln!(
+                    "editroom-app: stats frames_shown={} frames_late={} audio_underruns={} lateness_p50={:.1}ms p95={:.1}ms",
+                    s.frames_shown, s.frames_late, s.audio_underruns, s.lateness_p50_ms, s.lateness_p95_ms
+                );
+            } else {
+                eprintln!("editroom-app: stats: no player open");
+            }
+        });
+    }
+    shutdown_backend(cx);
+    cx.quit();
 }
 
 fn main() {
@@ -160,24 +191,13 @@ fn main() {
     };
 
     application().run(move |cx: &mut App| {
-        let print_stats_on_quit = args.stats;
-        cx.on_action(move |_: &Quit, cx| {
-            if print_stats_on_quit && let Some(shell) = cx.try_global::<content::ShellGlobal>() {
-                shell.backend.with(|backend| {
-                    let view = backend.snapshot();
-                    if let Some(s) = view.player_stats {
-                        eprintln!(
-                            "editroom-app: stats frames_shown={} frames_late={} audio_underruns={} lateness_p50={:.1}ms p95={:.1}ms",
-                            s.frames_shown, s.frames_late, s.audio_underruns, s.lateness_p50_ms, s.lateness_p95_ms
-                        );
-                    } else {
-                        eprintln!("editroom-app: stats: no player open");
-                    }
-                });
-            }
-            shutdown_backend(cx);
-            cx.quit();
-        });
+        // ⌘Q is bound to the same `Quit` action as the menu item; the
+        // Workspace's action listener (registered on its root view) routes it
+        // through the unsaved-changes flow instead of quitting blindly.
+        #[cfg(target_os = "macos")]
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        #[cfg(not(target_os = "macos"))]
+        cx.bind_keys([KeyBinding::new("ctrl-q", Quit, None)]);
 
         let (width, height) = args
             .size
@@ -202,18 +222,50 @@ fn main() {
         // the observer, so they are stored in the shell global for the life
         // of the app.
         let handle = backend::BackendHandle::new(backend);
-        let backend_for_quit = handle.clone();
-        let quit_observer = cx.on_app_quit(move |_| {
-            backend_for_quit.shutdown();
+        let quit_observer = cx.on_app_quit(move |cx: &mut App| {
+            shutdown_backend(cx);
             async {}
         });
-        let backend_for_close = handle.clone();
-        let close_observer = cx.on_window_closed(move |_, _| {
-            backend_for_close.shutdown();
+        let close_observer = cx.on_window_closed(move |cx, _| {
+            // The last window closed (red button or an approved close after
+            // saving): leave through the same path as Quit — prints `--stats`
+            // once, shuts every tab's backend down and quits the app instead
+            // of lingering window-less on macOS (GPUI's default there is
+            // `QuitMode::Explicit`).
+            if cx.windows().is_empty() {
+                quit_app(cx);
+            } else {
+                shutdown_backend(cx);
+            }
         });
         cx.set_global(content::ShellGlobal {
             backend: handle.clone(),
+            all_backends: std::cell::RefCell::new(vec![handle.clone()]),
+            print_stats: args.stats,
             _observers: std::cell::RefCell::new(vec![quit_observer, close_observer]),
+        });
+        // `Quit` (menu item / ⌘Q) is handled by the focused Workspace's root
+        // view, which has its Window. When no window is active — minimized,
+        // hidden or not the main window — GPUI's `dispatch_action` falls back
+        // to global listeners only, so drive the Workspace flow from here
+        // (clean → quit now; dirty → raise the unsaved panel). Never depends
+        // on a render frame.
+        cx.on_action(|_: &Quit, cx: &mut App| {
+            let active_is_workspace = cx
+                .active_window()
+                .is_some_and(|handle| handle.downcast::<content::Workspace>().is_some());
+            if active_is_workspace {
+                return;
+            }
+            if let Some(handle) = cx
+                .windows()
+                .into_iter()
+                .find_map(|handle| handle.downcast::<content::Workspace>())
+            {
+                let _ = handle.update(cx, |workspace, window, cx| {
+                    workspace.quit_from_menu(window, cx);
+                });
+            }
         });
         cx.set_menus(build_menus(&command_states(&handle)));
         // Keep the menu bar's dynamic titles (Add/Remove Captions) and
@@ -250,8 +302,14 @@ fn main() {
                 )),
                 titlebar: Some(TitlebarOptions {
                     title: Some("editroom-rs".into()),
+                    // The shell draws the 52pt title bar's background (and
+                    // the app name / tabs / pills); the native traffic lights
+                    // stay visible on top and are positioned inside the 52pt
+                    // bar instead of the default 28pt titlebar. GPUI sizes the
+                    // native titlebar container to button_height + 2*y (52pt
+                    // for a 16pt button frame at y = 18).
                     appears_transparent: true,
-                    traffic_light_position: None,
+                    traffic_light_position: Some(point(px(16.0), px(18.0))),
                 }),
                 ..Default::default()
             },
@@ -277,19 +335,13 @@ fn main() {
             cx.spawn(async move |cx| run.start(cx).await).detach();
             return;
         }
-        cx.spawn(async move |cx| {
-            if let Ok(handle) = opened.await {
-                let _ = cx.update_window(handle.into(), |_, window, _| {
-                    // The shell draws its own 52pt title bar and traffic
-                    // lights; hide the native title bar (and its buttons) so
-                    // an unlocked session does not show two sets. On other
-                    // platforms the title bar is left alone, so the binding
-                    // is deliberately unused there.
-                    #[cfg(target_os = "macos")]
-                    window.set_native_titlebar_visibility(false);
-                    #[cfg(not(target_os = "macos"))]
-                    let _ = window;
-                });
+        // The window is created by the task returned from `open_window`
+        // (dropping the task cancels the request): await it so the normal
+        // run actually opens its window, and report a failure on stderr.
+        // The native title bar and its traffic lights stay visible.
+        cx.spawn(async move |_cx| {
+            if let Err(error) = opened.await {
+                eprintln!("editroom-app: cannot open the window: {error}");
             }
         })
         .detach();

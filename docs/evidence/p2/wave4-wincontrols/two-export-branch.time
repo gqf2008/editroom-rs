@@ -1,0 +1,1 @@
+EDITROOM_SETTINGS_PATH=$T/settings.json timeout 600  --size 1480x940 --import  205.79s user 3.16s system 100% cpu 3:27.45 total

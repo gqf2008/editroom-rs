@@ -662,12 +662,8 @@ pub mod runner {
                     exit_with(cx, 1);
                 }
             };
-            let _ = cx.update_window(handle, |_root, window, _cx| {
-                #[cfg(target_os = "macos")]
-                window.set_native_titlebar_visibility(false);
-                #[cfg(not(target_os = "macos"))]
-                let _ = window;
-            });
+            // The native title bar (and its traffic lights) stays visible:
+            // the script drives a real window, so it looks like the app.
 
             let text = match std::fs::read_to_string(&self.script_path) {
                 Ok(text) => text,

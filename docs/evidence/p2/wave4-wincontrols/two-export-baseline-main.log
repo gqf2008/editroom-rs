@@ -1,0 +1,16 @@
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/wincontrols-work/two-export-main.txt: 14 step(s), captures -> /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/wincontrols-work/mini-shots
+editroom-app: script [00] ok: "export-set"
+editroom-app: script [01] ok: "export-set"
+editroom-app: script [02] ok: "export-set"
+editroom-app: script [03] ok: "export"
+editroom-app: script [04] ok: "assert"
+editroom-app: script [05] ok: "open"
+editroom-app: script [06] ok: "select"
+editroom-app: script [07] ok: "seek"
+editroom-app: script [08] ok: "command"
+editroom-app: script [09] ok: "seek"
+editroom-app: script [10] ok: "command"
+editroom-app: script [11] ok: "export-set"
+editroom-app: script [12] FAIL: timed out after 180s waiting for background work
+editroom-app: script FAILED
+rc=1

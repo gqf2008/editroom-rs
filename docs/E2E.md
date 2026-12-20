@@ -46,6 +46,16 @@ cargo build -p editroom-app --features evidence -j 4
   失败时 stderr 打 `editroom-app: script [NN] FAIL: <原因>` 并停在失败步骤。
 - `--script` 模式下窗口忽略真实的 OS 鼠标事件（拖动/悬停/点击都只走脚本动词）：真实窗口开在桌面上时，
   指针经过窗口会改掉脚本设好的 skim/选中状态（Wave 4 的 `hover` 断言曾因此偶发失败），脚本会话只由脚本驱动。
+- 窗口的原生标题栏（红/黄/绿按钮）在普通运行、`--script`、`--capture` 里都保持可见：壳只画 52pt 标题栏的
+  背景、标题/标签与按钮，不画也不隐藏系统按钮（`traffic_light_position` 把它们放进 52pt 栏里）。
+  离屏 `shot` / `--capture` 只读 GPUI 内容，所以 PNG 不含原生按钮，标题栏左侧留空属预期；
+  `screencapture -l` 的真窗口图里能看到它们。点红按钮关闭窗口、⌘Q / Quit 菜单退出都经过未保存面板
+  （Save / Discard / Cancel）：有脏标签时关窗被拒并弹面板，Save 完成后关窗/退出，Discard 直接关，Cancel 留在窗口；
+  干净的工程直接关窗/退出（最后一个窗口关闭后进程退出）。退出在拿到窗口/App 的路径上同步执行
+  （不依赖下一帧渲染），窗口最小化/隐藏/被遮挡时 ⌘Q 与 Quit 菜单仍走未保存面板并退出。
+  已知限制：GPUI 0.3.0 的 macOS 平台没有实现 `applicationShouldTerminate:`，Dock 菜单 Quit、注销/关机等
+  外部 `NSApp terminate:` 路径既不经过 `windowShouldClose:` 也不经过 `Quit` action，会绕过未保存面板
+  （本分支之前也是如此）；应用内的红按钮、⌘Q 与 Quit 菜单走未保存面板。
 
 `scripts/e2e-p2.sh` 封装了上述流程（生成 320×180 测试片源 → 构建 evidence 版 →
 跑 89 步脚本 → ffprobe/ebur128 校验导出 → 截图数量校验）：

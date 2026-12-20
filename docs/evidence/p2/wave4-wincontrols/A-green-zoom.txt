@@ -1,0 +1,10 @@
+=== BEFORE GREEN ===
+70217 1 135 95 1200 801 editroom-app
+button 2 of window editroom-rs of application process editroom-app
+=== AFTER GREEN (zoom/fullscreen) ===
+70245 1 0 33 1470 32 editroom-app
+70217 1 0 33 1470 923 editroom-app
+67:145: execution error: “System Events”遇到一个错误：不能获得“UI element 1 of window 1 of process "editroom-app" whose description = "full screen button"”。无效的索引。 (-1719)
+=== AFTER GREEN (toggle back) ===
+70245 1 1316 33 1470 32 editroom-app
+70217 1 1316 33 1470 923 editroom-app

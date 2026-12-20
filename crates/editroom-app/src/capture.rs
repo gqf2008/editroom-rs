@@ -381,15 +381,9 @@ impl CaptureRun {
             }
         };
         let args = self.args;
-        // Hide the native title bar/traffic lights right after the window
-        // exists (the shell draws its own); the same call the normal run
-        // makes once `opened` resolves.
-        let _ = cx.update_window(handle, |_, window, _| {
-            #[cfg(target_os = "macos")]
-            window.set_native_titlebar_visibility(false);
-            #[cfg(not(target_os = "macos"))]
-            let _ = window;
-        });
+        // The native title bar (and its traffic lights) stays visible, as in
+        // the normal run. Offscreen captures (`render_to_image`) read the
+        // GPUI content only, so the native buttons do not appear in the PNG.
 
         // The display link does not run for an occluded window (locked
         // session), so frames are drawn by hand. The first decodes take a

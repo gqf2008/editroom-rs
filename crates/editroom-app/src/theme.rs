@@ -520,9 +520,11 @@ pub const WINDOW_WIDTH: f32 = 1480.0;
 pub const WINDOW_HEIGHT: f32 = 940.0;
 pub const WINDOW_MIN_WIDTH: f32 = 1080.0;
 pub const WINDOW_MIN_HEIGHT: f32 = 680.0;
-/// The title bar we draw ourselves: the reference window's unified toolbar
-/// row is 52 pt tall (measured on the original screenshot; the native
-/// traffic lights and window title sit in it, which we draw ourselves).
+/// The 52 pt title bar row: the reference window's unified toolbar row is
+/// 52 pt tall (measured on the original screenshot; the native traffic
+/// lights and the window title sit in it — we draw the row's background and
+/// title, the traffic lights are the native window buttons positioned inside
+/// this row by `TitlebarOptions::traffic_light_position`).
 pub const TITLEBAR_HEIGHT: f32 = 52.0;
 /// Timeline vertical layout (TimelineLayout.swift:5–8, in draw order).
 pub const RULER_HEIGHT: f32 = 26.0;

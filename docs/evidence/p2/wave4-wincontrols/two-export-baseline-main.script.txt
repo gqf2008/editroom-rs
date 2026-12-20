@@ -1,0 +1,14 @@
+export-set shape vertical
+export-set loudness -14
+export-set container mp4
+export /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/wincontrols-work/mexp1.mp4
+assert export.state=done
+open /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/e2e-p2/final.room
+select 0
+seek 1
+command setIn
+seek 3
+command setOut
+export-set range inout
+export /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/wincontrols-work/mexp2.mp4
+assert export.state=done

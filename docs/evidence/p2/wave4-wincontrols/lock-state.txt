@@ -1,0 +1,16 @@
+date: 2026-12-20 15:25:56 +0800
+ioreg IOConsoleUsers lock fields:
+[
+  {
+    "kCGSSessionOnConsoleKey": true,
+    "CGSSessionScreenLockedTime": 1797751100,
+    "CGSSessionScreenIsLocked": true
+  }
+]
+pmset assertions:
+   PreventUserIdleDisplaySleep    1
+   PreventUserIdleSystemSleep     1
+   pid 7952(caffeinate): [0x001a52ce0001a77b] 00:18:36 PreventUserIdleSystemSleep named: "caffeinate command-line tool"  
+   pid 7952(caffeinate): [0x001a52ce0005a77c] 00:18:36 PreventUserIdleDisplaySleep named: "caffeinate command-line tool"  
+   pid 731(coreaudiod): [0x001a55620001a63d] 00:07:35 PreventUserIdleSystemSleep named: "com.apple.audio.BuiltInSpeakerDevice.context.preventuseridlesleep"  
+   pid 731(coreaudiod): [0x001983a00001a63f] 15:02:33 PreventUserIdleSystemSleep named: "com.apple.audio.BuiltInMicrophoneDevice.context.preventuseridlesleep"  

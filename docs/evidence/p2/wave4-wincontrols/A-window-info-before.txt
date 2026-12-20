@@ -1,0 +1,7 @@
+70220 0 0 0 1470 33 editroom-app
+70219 0 0 0 1470 33 editroom-app
+70218 0 0 0 1470 33 editroom-app
+70222 0 0 456 500 500 editroom-app
+70217 1 135 95 1200 801 editroom-app
+70221 0 0 0 1470 33 editroom-app
+postEvent=true axTrusted=true

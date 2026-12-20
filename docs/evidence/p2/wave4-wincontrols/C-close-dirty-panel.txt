@@ -1,0 +1,6 @@
+=== BEFORE RED (dirty) ===
+70283 1 135 95 1200 801 editroom-app
+button 1 of window editroom-rs of application process editroom-app
+=== AFTER RED (expect window still there, panel shown) ===
+70283 1 135 95 1200 801 editroom-app
+45013 /Volumes/DataExt/tmp/cargo-targets/wincontrols-f7a873bc/debug/editroom-app --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
