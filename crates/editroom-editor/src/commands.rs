@@ -370,12 +370,12 @@ fn enabled_always(_editor: &crate::Editor, _context: &CommandContext) -> bool {
 
 /// `canUndo` (`EditorModel.swift:952`): a step is on the undo stack.
 fn enabled_undo(editor: &crate::Editor, _context: &CommandContext) -> bool {
-    editor.history().can_undo()
+    editor.can_undo()
 }
 
 /// `canRedo` (`EditorModel.swift:953`).
 fn enabled_redo(editor: &crate::Editor, _context: &CommandContext) -> bool {
-    editor.history().can_redo()
+    editor.can_redo()
 }
 
 /// `selectionIsLinked` (`EditorModel.swift:2326–2328`): a selected clip has a
@@ -1143,11 +1143,13 @@ const LABEL_ADD_MARKER: &str = "Add Marker";
 /// with the same bookkeeping as `Editor`'s own edits (`document.rs`,
 /// `changed_since`). Used only by the zero-frame-rate Add Marker fallback.
 fn record_step(editor: &mut crate::Editor, before: Project, label: &str) {
+    // Any pending live edit is its own earlier step (original mutate's
+    // `commitLive()` before the change).
+    editor.end_live_edit();
     if editor.project == before {
         return;
     }
     editor.history.push(&before, label);
-    editor.live_key = None;
     editor.dirty = true;
     editor.revision += 1;
 }
