@@ -283,6 +283,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
  pub(crate) fn begin_track_gain_edit_core(&mut self, track: ViewTrackId, db: f64)
  pub(crate) fn cancel_track_gain_edit_core(&mut self)
+ pub(crate) fn clear_hover_gain(&mut self)
  pub(crate) fn clear_skim(&mut self)
  pub(crate) fn close_marker_panel_core(&mut self)
  pub(crate) fn close_tab_by_id_core(&mut self, tab_id: u64)
@@ -325,7 +326,6 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
- pub(crate) fn refresh_hover_gain(&mut self)
  pub(crate) fn request_close_others_core(&mut self, keep_id: u64)
  pub(crate) fn request_close_tab_core(&mut self, tab_id: u64)
  pub(crate) fn reset_clip_gain_core(&mut self, clip: editroom_editor::ClipId)

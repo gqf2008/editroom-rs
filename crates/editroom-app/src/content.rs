@@ -1561,7 +1561,7 @@ impl Workspace {
             _ => {
                 self.ui.zoom_seconds = None;
                 self.ui.scroll_x_seconds = 0.0;
-                self.refresh_hover_gain();
+                self.clear_hover_gain();
                 return;
             }
         };
@@ -1571,7 +1571,7 @@ impl Workspace {
             let max_scroll = (snapshot_duration - after_visible).max(0.0);
             self.ui.scroll_x_seconds = (playhead - screen_x / pps_after).clamp(0.0, max_scroll);
         }
-        self.refresh_hover_gain();
+        self.clear_hover_gain();
     }
 
     fn open_export_panel(&mut self) {
@@ -2641,44 +2641,14 @@ impl Workspace {
         true
     }
 
-    /// Re-derives the idle gain-line hover after the timeline scrolled or
-    /// zoomed: the clip under the stored pointer time moves on screen and
-    /// can leave the visible lanes, so the hover is recomputed from the last
-    /// pointer (cleared when it is off-screen or a drag is active).
-    pub(crate) fn refresh_hover_gain(&mut self) {
-        if !matches!(self.drag, DragState::None) {
-            self.ui.hover_gain = None;
-            return;
-        }
-        let Some((pointer_time, ly)) = self.ui.pointer else {
-            self.ui.hover_gain = None;
-            return;
-        };
-        let Some(lane_width) = self
-            .ui
-            .lane_bounds
-            .lock()
-            .ok()
-            .and_then(|bounds| bounds.map(|b| f32::from(b.size.width)))
-        else {
-            self.ui.hover_gain = None;
-            return;
-        };
-        let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
-            self.ui.hover_gain = None;
-            return;
-        };
-        let geometry = self.geometry_for(&snapshot, lane_width);
-        let lx = geometry.x(pointer_time);
-        if lx < 0.0 || lx > f64::from(lane_width) {
-            self.ui.hover_gain = None;
-            return;
-        }
-        let playhead = self.playhead_for();
-        self.ui.hover_gain = match hit_test(&geometry, &snapshot, (lx, ly), playhead) {
-            HitTarget::GainLine { clip } => self.backend.with(|backend| backend.clip_view_id(clip)),
-            _ => None,
-        };
+    /// Clears the idle gain-line hover after the timeline scrolled, zoomed
+    /// or auto-scrolled: the stored pointer time no longer names what is
+    /// under the real pointer (and the pointer may have left the lanes), so
+    /// nothing stays highlighted until the next lanes pointer move
+    /// re-establishes it from the actual pointer position (original
+    /// `TimelineCanvas` highlights only the hovered zone).
+    pub(crate) fn clear_hover_gain(&mut self) {
+        self.ui.hover_gain = None;
     }
 
     /// The root mouse-move state machine without a GPUI context: moves the
@@ -3982,7 +3952,7 @@ impl Workspace {
             self.ui.scroll_x_seconds = (self.ui.scroll_x_seconds + seconds).clamp(0.0, max_scroll);
         }
         // The clip under the pointer moved on screen: re-derive the hover.
-        self.refresh_hover_gain();
+        self.clear_hover_gain();
         cx.notify();
     }
 
@@ -4167,7 +4137,7 @@ impl Render for Workspace {
                 self.ui.scroll_x_seconds = pos.clamp(0.0, max_scroll);
             }
             if (self.ui.scroll_x_seconds - scroll_before).abs() > 1e-9 {
-                self.refresh_hover_gain();
+                self.clear_hover_gain();
             }
         }
         let status = self.ui.status.clone().or_else(|| snapshot.status.clone());
@@ -4334,7 +4304,6 @@ pub(crate) const TAB_NEW_WIDTH: f32 = 24.0;
 /// Settings, Magic, Export, their gaps and paddings) in the four UI
 /// languages. Only the layout test uses this number: the flex layout itself
 /// bounds the tab content box without relying on it.
-#[allow(dead_code)] // pinned by the tab-strip layout test
 pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32 = 440.0;
 
 /// The horizontal extent of the title bar's tab-strip content box for a
@@ -4525,29 +4494,36 @@ fn title_bar(
                 .on_click(action_listener(cx, UiAction::Command("export"))),
         )
         .when(tabs.len() <= 1, |bar| {
-            // One project: the title stays centred on the window in an
-            // overlay (as before) — the invisible leading spacer balances the
-            // + button so the title itself sits exactly at the centre — with
-            // its × for a non-empty editable project and its right-click menu
-            // (Close Tab). The overlay has no hitbox of its own and the
-            // cluster stays well clear of the right pills at the minimum width.
+            // One project: the title stays centred in the same clipped band
+            // the tab strip occupies (traffic lights on the left, the
+            // right-hand pills on the right), so even a very long project
+            // name truncates at TAB_MAX_WIDTH and its × / + can never reach
+            // the right pills; the invisible leading spacer balances the +
+            // button so the title itself sits exactly at the band's centre.
             let chip_id = tabs.first().map(|chip| chip.id);
             bar.child(
                 div()
                     .absolute()
                     .top_0()
-                    .left_0()
-                    .right_0()
+                    .left(px(TITLEBAR_PADDING_LEFT
+                        + TITLEBAR_TRAFFIC_LIGHTS_INSET
+                        + TITLEBAR_GAP))
+                    .right(px(TITLEBAR_PADDING_RIGHT
+                        + TITLEBAR_RIGHT_GROUP_ALLOWANCE
+                        + TITLEBAR_GAP))
                     .h(px(theme::TITLEBAR_HEIGHT))
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .justify_center()
                     .gap(px(TAB_GAP))
-                    .child(div().w(px(TAB_GAP + TAB_NEW_WIDTH)).flex_none())
+                    .child(div().w(px(TAB_NEW_WIDTH)).flex_none())
                     .child(
                         div()
                             .id("tab-chip-0")
                             .h(px(24.0))
+                            .min_w_0()
+                            .max_w(px(TAB_MAX_WIDTH))
                             .px(px(8.0))
                             .rounded_full()
                             .flex()
@@ -4555,7 +4531,7 @@ fn title_bar(
                             .gap(px(6.0))
                             .text_size(px(12.5))
                             .text_color(rgb(theme::p().text_dim))
-                            .child(SharedString::from(title))
+                            .child(div().min_w_0().truncate().child(SharedString::from(title)))
                             .when(snapshot.editable && !snapshot.empty, |tab| {
                                 tab.child(tab_close_button(0, chip_id.unwrap_or(0), cx))
                             })
@@ -7759,6 +7735,18 @@ mod tests {
             five <= width,
             "five min tabs + plus ({five}) must fit in {width}"
         );
+        // The single-tab overlay uses the same clipped band: its widest
+        // cluster (balanced spacers, a TAB_MAX_WIDTH chip, the + button)
+        // fits inside, so a long project name truncates at 190 pt and its
+        // × / + can never reach the right pills at the minimum width.
+        let cluster = TAB_NEW_WIDTH + TAB_GAP + TAB_MAX_WIDTH + TAB_GAP + TAB_NEW_WIDTH;
+        assert!(
+            cluster <= width,
+            "single-tab cluster ({cluster}) must fit in {width}"
+        );
+        let center = left + width / 2.0;
+        assert!(center - cluster / 2.0 >= left);
+        assert!(center + cluster / 2.0 <= left + width);
         assert!((five - (5.0 * TAB_MIN_WIDTH + 5.0 * TAB_GAP + TAB_NEW_WIDTH)).abs() < 1e-3);
         // Four long-name tabs at their maximum width overflow the box; the
         // flex row shrinks/clips inside the content box, and its minimum
@@ -7862,45 +7850,61 @@ mod tests {
     }
 
     #[test]
-    fn hover_gain_is_recomputed_after_scroll_or_zoom() {
+    fn hover_gain_clears_on_scroll_zoom_and_autoscroll_until_the_next_move() {
         let mut ws = timeline_workspace("hover-refresh");
-        let before = timeline_of(&ws);
-        let geometry = ws.geometry_for(&before, 800.0);
-        let audio = before
+        let audio = timeline_of(&ws)
             .clips
             .iter()
             .find(|clip| clip.kind == editroom_project::ClipKind::Audio)
             .expect("audio clip")
             .clone();
-        let rect = geometry.clip_rect(&audio).expect("audio rect");
         let audio_view = ws
             .backend
             .with(|backend| backend.clip_view_id(audio.id))
             .expect("audio view id");
-        let x = (rect.x + rect.width / 2.0) as f32;
-        let y = (rect.y + gain_norm(audio.gain_db) * rect.height - INTERACTION_RULER_HEIGHT) as f32;
-        ws.lanes_move_core(px(x), px(y), false, false);
-        assert_eq!(ws.ui.hover_gain, Some(audio_view));
-        // Scrolling the hovered time off the visible canvas clears the hover.
-        ws.ui.scroll_x_seconds = 6.0;
-        ws.refresh_hover_gain();
-        assert_eq!(ws.ui.hover_gain, None);
-        // Back at the original scroll the stored pointer hits the line again.
-        ws.ui.scroll_x_seconds = 0.0;
-        ws.refresh_hover_gain();
-        assert_eq!(ws.ui.hover_gain, Some(audio_view));
-        // Zooming re-derives the hover from the stored pointer time.
-        ws.ui.zoom_seconds = Some(10.0);
-        ws.refresh_hover_gain();
-        assert_eq!(ws.ui.hover_gain, Some(audio_view));
-        // While a drag is active the refresh drops the hover.
-        ws.ui.hover_gain = Some(audio_view);
-        ws.drag = DragState::Marquee {
-            start: (0.0, 0.0),
-            base: Vec::new(),
-            extend: false,
+        let hover_on_line = |ws: &mut Workspace| {
+            let snapshot = timeline_of(ws);
+            let geometry = ws.geometry_for(&snapshot, 800.0);
+            let audio = snapshot
+                .clips
+                .iter()
+                .find(|clip| clip.kind == editroom_project::ClipKind::Audio)
+                .expect("audio clip");
+            let rect = geometry.clip_rect(audio).expect("audio rect");
+            ws.lanes_move_core(
+                px((rect.x + rect.width / 2.0) as f32),
+                px(
+                    (rect.y + gain_norm(audio.gain_db) * rect.height - INTERACTION_RULER_HEIGHT)
+                        as f32,
+                ),
+                false,
+                false,
+            );
         };
-        ws.refresh_hover_gain();
+        hover_on_line(&mut ws);
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        // A scroll (wheel scroll or playback auto-scroll) clears the stale
+        // hover: the old pointer time no longer names what is under the
+        // pointer, so nothing stays highlighted until the next move.
+        ws.ui.scroll_x_seconds = 1.5;
+        ws.clear_hover_gain();
+        assert_eq!(ws.ui.hover_gain, None);
+        // The next pointer move over the line re-establishes it.
+        hover_on_line(&mut ws);
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        // Zooming (through the real zoom_request path) clears the hover too.
+        let playhead = ws.playhead_for();
+        ws.zoom_request(ShellRequest::ZoomIn, playhead);
+        assert_eq!(ws.ui.hover_gain, None, "zooming clears the stale hover");
+        ws.zoom_request(ShellRequest::ZoomToFit, playhead);
+        assert_eq!(ws.ui.hover_gain, None);
+        // Moving over the re-laid-out line after the zoom highlights again.
+        hover_on_line(&mut ws);
+        assert_eq!(ws.ui.hover_gain, Some(audio_view));
+        // A further scroll clears it again (no stale highlight after leaving
+        // the pointer behind).
+        ws.ui.scroll_x_seconds = 0.5;
+        ws.clear_hover_gain();
         assert_eq!(ws.ui.hover_gain, None);
     }
 
