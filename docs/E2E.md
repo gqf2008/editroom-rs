@@ -97,7 +97,7 @@ ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 
 | `hover <seconds>` | 在时间线该时刻悬停（真实 skim 路径，不含鼠标）：设 skim 时间并在 skim 线上预览，**不移动播放头** |
 | `mark <label>` | 打印检查点 `editroom-app: script MARK <label>`（`scripts/onscreen-capture.sh` 等它再抓屏，不用固定 sleep） |
 | `search <query>` | 在媒体库搜索框输入查询（走 `SearchIndex`，可断言降级标志；真实 provider 在后台线程，脚本每步后等待其空闲） |
-| `export-set <field> <value>` | 导出面板选项：`container`/`shape`/`height`/`quality`/`loudness`/`range`/`audio`；裁剪中心 `reframex <0..1>` / `reframey <0..1>` / `reframe X,Y`（改 `shape` 会把中心复位为 0.5,0.5，与原版一致） |
+| `export-set <field> <value>` | 导出面板选项：`format`（`video` / `wav` / `fcpxml`；`fcpxml` 只在 `export.fcpxmlEnabled` 开启时可用，否则脚本报错）/`container`/`shape`/`height`/`quality`/`loudness`/`range`/`audio`；裁剪中心 `reframex <0..1>` / `reframey <0..1>` / `reframe X,Y`（改 `shape` 会把中心复位为 0.5,0.5，与原版一致）；`format`/`container` 会同步把导出路径扩展名改成当前格式（`.wav`/`.fcpxml`/视频容器） |
 | `reframe-drag <dx> <dy>` | 按预览框像素拖动导出裁剪框（与鼠标相同的按下/移动路径，中心夹在画面内） |
 | `panel <settings\|magic\|search\|mcp\|none>` | 打开一个侧面板 |
 | `settings-scroll <px>` | 滚动 Settings 面板的键列表 |
@@ -130,7 +130,7 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `search.{query,hit_count,degraded,reason,transcript_status,transcript_available,tagger_status,tagger_available,searched_tags,searched_transcript,analyzing,analyzed,total,note_count}` / `search_view.hits.<i>.{name,sources,snippet,score}`
 - `ui.{snapping,skimming,filmstrips,audio_scrubbing,sticky,panel,status,lut_path,lut_error,tab_count,active_tab,tabs}`
 - `ui.settings.{path,status,status_raw,stamp,error,values,origin}` / `ui.settings_edit`
-- `ui.export.{open,container,shape,quality,reframe,output,crops}`（裁剪中心 `reframe.[0..1]`、导出尺寸、是否裁剪）
+- `ui.export.{open,format,extension,container,shape,quality,reframe,output,crops}`（`format` 为生效格式 `video|wav|fcpxml`，`extension` 为当前输出扩展名；裁剪中心 `reframe.[0..1]`、导出尺寸、是否裁剪）
 - `ui.theme.{choice,resolved,system,background,panel,text}`（`setting-set`/`setting-external app.theme …` 后下一帧生效）
 - `ui.skim_time`（`null` 或秒）
 - `ui.{marker_panel,marker_name}`（标记编辑面板是否打开及名称输入框内容）
@@ -138,10 +138,10 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
 - `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）
 
-## 3. `scripts/e2e-p2.sh` 覆盖表（91 步）
+## 3. `scripts/e2e-p2.sh` 覆盖表（107 步）
 
-91 步的动词分布：`assert` 34、`setting-set` 1、`shot` 8、`command` 8、`seek` 7、`key` 5、`select` 4、
-`export-set` 4、`drag-edge` 3、`assert-exists` 3、`save` 2、`search` 2、`export` 2、
+107 步的动词分布：`assert` 43、`shot` 8、`command` 8、`seek` 7、`export-set` 6、`key` 5、
+`assert-exists` 5、`select` 4、`export` 4、`drag-edge` 3、`setting-set` 2、`save` 2、`search` 2、
 `drag-clip`/`click-clip`/`grade`/`look`/`compare-shot`/`prompt`/`magic-apply`/`open` 各 1。
 
 | 步骤区间 | 操作 | 断言/产出 |
@@ -159,6 +159,8 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 | 68–73 | `export-set shape vertical` / `loudness -14` / `container mp4`；`export out_vertical.mp4` | `export.state=done`、文件存在；ffprobe 校验 1080×1920 h264 + aac 48k stereo，duration 7.5 s，size 520889 B；ebur128 实测 **−14.0 LUFS** |
 | 74–80 | `open final.room`；`select 0`；`shot 08_final` | 重开持久化：`clip_count=5`、`grade.exposure=0.8`、`clips.3.transition=dissolve`、`marker_count=1` |
 | 81–88 | `seek 1` + `command setIn`；`seek 3` + `command setOut`；`export-set range inout`；`export out_range.mp4` | `export.state=done`；ffprobe 校验 duration **2.000000 s**、1080×1920、aac（range 重编码路径） |
+| 89–94 | `export-set format wav`；`export out_audio.wav` | `ui.export.format=wav`、`extension=wav`；ffprobe 校验 `pcm_s24le` / 48000 Hz / 2ch / duration ≈2 s（in/out 范围）；ebur128 接近 −14 LUFS；头 44 字节为 PCM（tag 1）+ 24-bit |
+| 95–102 | `setting-set export.fcpxmlEnabled true`；`export-set format fcpxml`；`export out_timeline.fcpxml` | `ui.export.format=fcpxml`、`extension=fcpxml`；文件含 `<!DOCTYPE fcpxml>`、`<fcpxml version="1.10">`、`<event name="out_timeline">`、`<media-rep kind="original-media" src="file://…clip1.mp4">`，序列时长 `1001/500s`（30 fps 网格上的 2 s in/out 范围），并用 Python `xml.etree.ElementTree` 校验 XML 良构 |
 
 8 张截图（2940×1846 离屏 PNG，`docs/evidence/p2/e2e/shots/`）：
 `01_initial`、`02_after_trim`、`03_before_grade`、`04_after_grade`、

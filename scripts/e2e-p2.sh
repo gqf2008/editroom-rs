@@ -167,6 +167,8 @@ assert magic.planned=false
 save $work/final.room
 assert-exists $work/final.room
 command export
+assert ui.export.format=video
+assert ui.export.extension=mp4
 shot 07_export_sheet
 key escape
 export-set shape vertical
@@ -191,6 +193,25 @@ export-set range inout
 export $work/out_range.mp4
 assert export.state=done
 assert-exists $work/out_range.mp4
+# WAV Audio format: 48 kHz 24-bit stereo PCM of the in/out range (1..3 s),
+# with the loudness target from the sheet (-14 LUFS) and WAV's -1.1 dBTP
+# ceiling. The path extension follows the format.
+export-set format wav
+assert ui.export.format=wav
+assert ui.export.extension=wav
+export $work/out_audio.wav
+assert export.state=done
+assert-exists $work/out_audio.wav
+# FCPXML Timeline: hidden in the Format menu until the file-based
+# export.fcpxmlEnabled switch is on (Settings panel; no env switch).
+setting-set export.fcpxmlEnabled true
+assert ui.settings.values.export.fcpxmlEnabled=true
+export-set format fcpxml
+assert ui.export.format=fcpxml
+assert ui.export.extension=fcpxml
+export $work/out_timeline.fcpxml
+assert export.state=done
+assert-exists $work/out_timeline.fcpxml
 SCRIPT
 
 # 4. Run the app with the script and an isolated settings file (never the
@@ -387,6 +408,89 @@ else
   fi
   if [ -z "$range_audio" ]; then
     echo "e2e-p2 FAIL: range export has no audio stream"
+    fail=1
+  fi
+fi
+
+# 5c. Verify the WAV Audio export: 48 kHz 24-bit stereo PCM (pcm_s24le),
+# 2 s for the in/out range, normalized to the -14 LUFS target.
+out_wav="$work/out_audio.wav"
+{
+  echo
+  echo "## WAV audio export (format wav, range 1..3 s)"
+  ls -l "$out_wav" 2>&1
+  "$ffprobe_bin" -v error -show_entries format=duration,size,format_name \
+    -show_entries stream=index,codec_type,codec_name,sample_rate,channels,bits_per_sample \
+    -of default=nw=1 "$out_wav" 2>&1
+} >> "$log"
+if [ ! -f "$out_wav" ]; then
+  echo "e2e-p2 FAIL: $out_wav missing"
+  fail=1
+else
+  wav_codec="$("$ffprobe_bin" -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$out_wav" 2>/dev/null)"
+  wav_rate="$("$ffprobe_bin" -v error -select_streams a:0 -show_entries stream=sample_rate -of csv=p=0 "$out_wav" 2>/dev/null)"
+  wav_channels="$("$ffprobe_bin" -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 "$out_wav" 2>/dev/null)"
+  wav_dur="$("$ffprobe_bin" -v error -show_entries format=duration -of csv=p=0 "$out_wav" 2>/dev/null)"
+  echo "wav export: codec=$wav_codec rate=$wav_rate channels=$wav_channels duration=$wav_dur" >> "$log"
+  if [ "$wav_codec" != "pcm_s24le" ]; then
+    echo "e2e-p2 FAIL: WAV codec expected pcm_s24le, got ${wav_codec:-<none>}"
+    fail=1
+  fi
+  if [ "$wav_rate" != "48000" ] || [ "$wav_channels" != "2" ]; then
+    echo "e2e-p2 FAIL: WAV expected 48000 Hz stereo, got $wav_rate Hz / $wav_channels ch"
+    fail=1
+  fi
+  ok_wav_dur="$(python3 -c "import sys; d=float('${wav_dur:-0}'); print(1 if 1.7 <= d <= 2.3 else 0)" 2>/dev/null || echo 0)"
+  if [ "$ok_wav_dur" != "1" ]; then
+    echo "e2e-p2 FAIL: WAV duration $wav_dur is not ~2.0s (range in=1 out=3)"
+    fail=1
+  fi
+  wav_loud="$("$ffmpeg_bin" -hide_banner -nostats -i "$out_wav" -filter_complex ebur128 -f null - 2>&1 | awk '/Integrated loudness:/{flag=1} flag && /I:/{print $2; exit}')"
+  echo "wav measured integrated loudness: ${wav_loud:-<none>} LUFS (target -14)" >> "$log"
+  if [ -z "$wav_loud" ]; then
+    echo "e2e-p2 FAIL: could not measure the WAV's loudness"
+    fail=1
+  else
+    ok_wav_loud="$(python3 -c "print(1 if -18.0 <= float('$wav_loud') <= -10.0 else 0)")"
+    if [ "$ok_wav_loud" != "1" ]; then
+      echo "e2e-p2 FAIL: WAV loudness $wav_loud LUFS is not near the -14 LUFS target"
+      fail=1
+    fi
+  fi
+fi
+
+# 5d. Verify the FCPXML Timeline export: FCPXML 1.10 UTF-8, the event named
+# after the output's stem, references to the imported source media and the
+# in/out range (1..3 s → a 2 s sequence on the 30 fps 1001/30000 s grid).
+out_xml="$work/out_timeline.fcpxml"
+{
+  echo
+  echo "## FCPXML timeline export (format fcpxml, range 1..3 s)"
+  ls -l "$out_xml" 2>&1
+  head -n 30 "$out_xml" 2>&1
+} >> "$log"
+if [ ! -f "$out_xml" ]; then
+  echo "e2e-p2 FAIL: $out_xml missing"
+  fail=1
+else
+  if ! grep -q '<fcpxml version="1.10">' "$out_xml" || ! grep -q '<!DOCTYPE fcpxml>' "$out_xml"; then
+    echo "e2e-p2 FAIL: FCPXML header missing"
+    fail=1
+  fi
+  if ! grep -q '<event name="out_timeline">' "$out_xml"; then
+    echo "e2e-p2 FAIL: FCPXML event is not named after the output stem"
+    fail=1
+  fi
+  if ! grep -q 'kind="original-media" src="file://.*clip1.mp4"' "$out_xml"; then
+    echo "e2e-p2 FAIL: FCPXML does not reference clip1.mp4"
+    fail=1
+  fi
+  if ! grep -q '<sequence format="r1" duration="1001/500s"' "$out_xml"; then
+    echo "e2e-p2 FAIL: FCPXML sequence is not the 2 s in/out range"
+    fail=1
+  fi
+  if ! python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$out_xml" 2>/dev/null; then
+    echo "e2e-p2 FAIL: FCPXML is not well-formed XML"
     fail=1
   fi
 fi
