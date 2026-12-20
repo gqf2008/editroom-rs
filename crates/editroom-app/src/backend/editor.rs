@@ -1565,32 +1565,40 @@ impl Backend for EditorBackend {
         switch: editroom_editor::TrackSwitch,
         on: bool,
     ) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
         let track_id = self
             .ids
             .track_by_view
             .get(&track)
             .copied()
             .ok_or_else(|| format!("unknown track {track}"))?;
-        let editor = self
-            .editor
-            .as_mut()
-            .ok_or_else(|| "no project is open".to_string())?;
         editor
             .set_track_switch(track_id, switch, on)
             .map_err(|error| error.to_string())
     }
 
     fn set_track_gain(&mut self, track: ViewTrackId, db: f64) -> Result<(), String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
         let track_id = self
             .ids
             .track_by_view
             .get(&track)
             .copied()
             .ok_or_else(|| format!("unknown track {track}"))?;
-        let editor = self
-            .editor
-            .as_mut()
-            .ok_or_else(|| "no project is open".to_string())?;
+        if let Some(found) = editor.project().track(track_id)
+            && found.kind != ProjectTrackKind::Audio
+        {
+            return Err(format!(
+                "unsupported: track gain applies to audio tracks only; track {track_id} is a {} track",
+                found.kind
+            ));
+        }
         editor
             .set_track_gain(track_id, db)
             .map_err(|error| error.to_string())
@@ -3156,6 +3164,21 @@ mod tests {
                 .iter()
                 .all(|track| track.gain_db.abs() < 1e-9)
         );
+        // Track gain applies to audio tracks only, like the switch rules.
+        assert!(
+            Backend::set_track_gain(&mut f.backend, video_view, -1.0).is_err(),
+            "a video track has no gain"
+        );
+        assert!(
+            f.backend
+                .editor
+                .as_ref()
+                .unwrap()
+                .project()
+                .video_tracks
+                .iter()
+                .all(|track| track.gain_db.abs() < 1e-9)
+        );
 
         // Clip gain: one undo step.
         Backend::set_clip_gain(&mut f.backend, f.audio_clip, -3.5).expect("clip gain");
@@ -3231,6 +3254,24 @@ mod tests {
             .find(|row| row.id == f.audio_clip)
             .expect("audio row");
         assert!(f.backend.clip_view_id(audio_row.id).is_some());
+
+        // With no open project the missing-project error wins over an
+        // unknown track view id.
+        f.backend.editor = None;
+        assert_eq!(
+            Backend::set_track_gain(&mut f.backend, 12345, 0.0).unwrap_err(),
+            "no project is open"
+        );
+        assert_eq!(
+            Backend::set_track_switch(
+                &mut f.backend,
+                12345,
+                editroom_editor::TrackSwitch::Muted,
+                true,
+            )
+            .unwrap_err(),
+            "no project is open"
+        );
         f.backend.shutdown();
     }
 }

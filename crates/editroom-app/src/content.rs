@@ -164,6 +164,12 @@ enum DragState {
         height: f64,
         original: f64,
     },
+    /// Pressing the lanes' +Video / +Audio strip: a click (released within
+    /// `NEW_TRACK_CLICK_SLOP` of the press) adds the track, a drag does not.
+    NewTrackZone {
+        audio: bool,
+        start: (f64, f64),
+    },
     /// Dragging an audio track header's gain pill sideways (`GainPill`).
     TrackGain {
         track: ViewTrackId,
@@ -899,6 +905,9 @@ impl Workspace {
         self.shown_lut_clip = None;
         self.ui.dialog = None;
         self.ui.text_focus = TextFocus::None;
+        self.ui.fade_preview = None;
+        self.ui.gain_preview = None;
+        self.ui.track_gain_preview = None;
         self.settings_stamp = None;
         let _ = closing_id;
         self.set_toast(crate::tf!(
@@ -1689,6 +1698,9 @@ impl Workspace {
             match event {
                 crate::backend::BackendEvent::Opened(_) => {
                     self.drag = DragState::None;
+                    self.ui.fade_preview = None;
+                    self.ui.gain_preview = None;
+                    self.ui.track_gain_preview = None;
                     self.ui.tool = Tool::Select;
                     self.ui.selected_marker = None;
                     self.backend.with(|backend| backend.seek(0.0));
@@ -2043,7 +2055,10 @@ impl Workspace {
             start_x: x,
             start_db: current_db,
         };
-        self.ui.track_gain_preview = Some((track, current_db));
+        self.ui.track_gain_preview = Some(state::TrackGainPreview {
+            track,
+            gain_db: current_db,
+        });
         cx.notify();
     }
 
@@ -2167,7 +2182,10 @@ impl Workspace {
                 start_db,
             } => {
                 let db = track_gain_drag_db(*start_db, px_x - *start_x);
-                self.ui.track_gain_preview = Some((*track, db));
+                self.ui.track_gain_preview = Some(state::TrackGainPreview {
+                    track: *track,
+                    gain_db: db,
+                });
                 cx.notify();
             }
             _ => {}
@@ -2178,8 +2196,16 @@ impl Workspace {
         if self.ui.script_mode {
             return;
         }
-        let px_x = f32::from(event.position.x);
-        let px_y = f32::from(event.position.y);
+        self.root_mouse_up_core(event.position.x, event.position.y);
+        cx.notify();
+    }
+
+    /// The root mouse-up state machine without a GPUI context (also drives
+    /// the tests): commits whatever non-lanes drag is active and leaves
+    /// lane-owned drags alone for `lanes_up_core`.
+    pub(crate) fn root_mouse_up_core(&mut self, x: Pixels, y: Pixels) {
+        let px_x = f32::from(x);
+        let px_y = f32::from(y);
         match std::mem::replace(&mut self.drag, DragState::None) {
             DragState::Slider { id, action, bounds } => {
                 let ratio = slider_ratio_at(bounds, px_x);
@@ -2187,7 +2213,6 @@ impl Workspace {
                 let _ = id;
                 let action = inspector::slider_action_value(action, ratio);
                 self.apply_inspector_action(action);
-                cx.notify();
             }
             DragState::Wheel { kind, bounds } => {
                 let (wx, wy) = wheel_point_at(bounds, px_x, px_y);
@@ -2197,13 +2222,10 @@ impl Workspace {
                     x: wx,
                     y: wy,
                 });
-                cx.notify();
             }
             // A crop drag ends wherever the button is released; the centre is
             // already updated from the last move.
-            DragState::Reframe { .. } => {
-                cx.notify();
-            }
+            DragState::Reframe { .. } => {}
             DragState::TrackGain {
                 track, start_db, ..
             } => {
@@ -2211,14 +2233,11 @@ impl Workspace {
                     .ui
                     .track_gain_preview
                     .take()
-                    .map(|(_, db)| db)
+                    .map(|preview| preview.gain_db)
                     .unwrap_or(start_db);
                 self.finish_track_gain_drag(track, start_db, db);
-                cx.notify();
             }
-            DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. } => {
-                cx.notify();
-            }
+            DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. } => {}
             other => {
                 self.drag = other;
             }
@@ -2385,6 +2404,7 @@ impl Workspace {
         self.ui.ripple_preview = None;
         self.ui.fade_preview = None;
         self.ui.gain_preview = None;
+        self.ui.track_gain_preview = None;
         self.clear_skim();
         let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
@@ -2425,8 +2445,8 @@ impl Workspace {
                 }
             }
             HitTarget::FadeHandle { clip, edge } => {
-                self.backend
-                    .with(|backend| backend.apply_click(clip, shift));
+                // Like the original (TimelineCanvas.swift:626-627), grabbing
+                // a fade dot does not change the selection.
                 if let Some(row) = snapshot.clips.iter().find(|row| row.id == clip) {
                     let view_id = self
                         .backend
@@ -2448,8 +2468,8 @@ impl Workspace {
                 }
             }
             HitTarget::GainLine { clip } => {
-                self.backend
-                    .with(|backend| backend.apply_click(clip, shift));
+                // Like the original (TimelineCanvas.swift:628-635), grabbing
+                // the gain line does not change the selection.
                 if let Some(row) = snapshot.clips.iter().find(|row| row.id == clip)
                     && let Some(rect) = geometry.clip_rect(row)
                 {
@@ -2475,8 +2495,18 @@ impl Workspace {
                 self.backend
                     .with(|backend| backend.apply_click(clip, shift));
             }
-            HitTarget::NewVideoTrack => self.run_command_core(add_track_command(false), None),
-            HitTarget::NewAudioTrack => self.run_command_core(add_track_command(true), None),
+            HitTarget::NewVideoTrack => {
+                self.drag = DragState::NewTrackZone {
+                    audio: false,
+                    start: (lx, ly),
+                };
+            }
+            HitTarget::NewAudioTrack => {
+                self.drag = DragState::NewTrackZone {
+                    audio: true,
+                    start: (lx, ly),
+                };
+            }
             HitTarget::ClipEdge { clip, edge } => {
                 let extend = shift;
                 let selected = self.backend.with(|backend| backend.selection());
@@ -2633,7 +2663,8 @@ impl Workspace {
             | DragState::Wheel { .. }
             | DragState::TrackGain { .. }
             | DragState::VerticalSplit { .. }
-            | DragState::HorizontalSplit { .. } => {}
+            | DragState::HorizontalSplit { .. }
+            | DragState::NewTrackZone { .. } => {}
             DragState::None => {
                 // Skimming previews the frame under the pointer on its own
                 // skimmer line; the playhead stays put (the original
@@ -2677,6 +2708,14 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels) {
+        // GPUI's mouse-up-out (capture) and mouse-up (bubble) on the lanes
+        // fire for releases anywhere, including while a root-level drag
+        // (inspector slider/wheel, crop window, track gain pill, splitters)
+        // is active. Those drags belong to `on_root_mouse_up`; leave them
+        // untouched (no replace, no preview clearing, no stop_scrub).
+        if !is_lanes_drag(&self.drag) {
+            return;
+        }
         let drag = std::mem::replace(&mut self.drag, DragState::None);
         self.ui.trim_preview = None;
         let fade_preview = self.ui.fade_preview.take();
@@ -2684,6 +2723,16 @@ impl Workspace {
         self.backend.with(|backend| backend.stop_scrub());
         match drag {
             DragState::Trim { drag, preview } => self.finish_trim_core(drag, preview),
+            DragState::Scrub => {}
+            DragState::NewTrackZone { audio, start } => {
+                if let Some((lx, ly, _)) = self.lanes_local(x, y) {
+                    let dx = lx - start.0;
+                    let dy = ly - start.1;
+                    if dx * dx + dy * dy <= NEW_TRACK_CLICK_SLOP * NEW_TRACK_CLICK_SLOP {
+                        self.run_command_core(add_track_command(audio), None);
+                    }
+                }
+            }
             DragState::Fade { clip, original, .. } => {
                 if let Some(preview) = fade_preview
                     && ((preview.fade_in - original.0).abs() > 1e-9
@@ -3478,65 +3527,79 @@ fn upper_row(
         ))
 }
 
-/// The splitter's grab width/height in points; the hairline stays 1pt in the
-/// middle so the draggable band does not steal clicks from either side.
-const SPLITTER_GRAB: f32 = 6.0;
+/// The splitter line stays a 1pt layout element (no panel-width change);
+/// its transparent hit area is 9pt, overhanging 4pt each side, as in the
+/// original (`Theme.swift:460–493`: 1pt line + 9pt clear overlay).
+const SPLITTER_LINE: f32 = 1.0;
+const SPLITTER_HIT: f32 = 9.0;
+const SPLITTER_OVERHANG: f32 = (SPLITTER_HIT - SPLITTER_LINE) / 2.0;
 
-/// The vertical splitter between Media and the viewer: a 6pt drag band with
-/// the original 1pt line in its centre (`Splitter(vertical: true)`,
-/// filled with `Theme.stroke`). Dragging changes the library width.
+/// The vertical splitter between Media and the viewer: the original 1pt
+/// line (`Theme.stroke`) plus an absolutely positioned 9pt transparent
+/// grab area centred on it. Dragging changes the library width.
 fn vertical_splitter(cx: &mut Context<Workspace>) -> impl IntoElement {
     div()
-        .id("splitter-vertical")
-        .w(px(SPLITTER_GRAB))
+        .relative()
+        .w(px(SPLITTER_LINE))
         .h_full()
         .flex_none()
-        .flex()
-        .justify_center()
-        .cursor(gpui::CursorStyle::ResizeColumn)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, event: &MouseDownEvent, _window, cx| {
-                this.splitter_down_core(
-                    true,
-                    f32::from(event.position.x),
-                    f32::from(event.position.y),
-                );
-                cx.notify();
-            }),
-        )
+        .bg(theme::ink(theme::p().stroke_alpha))
         .child(
             div()
-                .w(px(1.0))
+                .id("splitter-vertical-grab")
+                .absolute()
+                .top_0()
+                .left(px(-SPLITTER_OVERHANG))
+                .w(px(SPLITTER_HIT))
                 .h_full()
-                .bg(theme::ink(theme::p().stroke_alpha)),
+                .cursor(gpui::CursorStyle::ResizeColumn)
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                        this.splitter_down_core(
+                            true,
+                            f32::from(event.position.x),
+                            f32::from(event.position.y),
+                        );
+                        cx.notify();
+                    }),
+                ),
         )
 }
 
-/// The horizontal splitter between the upper row and the timeline: a 6pt
-/// drag band with the 1pt solid hairline centred in it. Dragging moves the
-/// boundary, changing the timeline height.
+/// The horizontal splitter between the upper row and the timeline: the 1pt
+/// solid hairline plus a 9pt transparent overlay centred on it. Dragging
+/// moves the boundary, changing the timeline height.
 fn horizontal_splitter(_ui: &mut UiState, cx: &mut Context<Workspace>) -> impl IntoElement {
     div()
-        .id("splitter-horizontal")
-        .h(px(SPLITTER_GRAB))
+        .relative()
+        .h(px(SPLITTER_LINE))
         .w_full()
         .flex_none()
-        .flex()
-        .items_center()
-        .cursor(gpui::CursorStyle::ResizeRow)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, event: &MouseDownEvent, _window, cx| {
-                this.splitter_down_core(
-                    false,
-                    f32::from(event.position.x),
-                    f32::from(event.position.y),
-                );
-                cx.notify();
-            }),
+        .bg(rgb(theme::HAIRLINE_SOLID))
+        .child(
+            div()
+                .id("splitter-horizontal-grab")
+                .absolute()
+                .left_0()
+                .top(px(-SPLITTER_OVERHANG))
+                .w_full()
+                .h(px(SPLITTER_HIT))
+                .cursor(gpui::CursorStyle::ResizeRow)
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                        this.splitter_down_core(
+                            false,
+                            f32::from(event.position.x),
+                            f32::from(event.position.y),
+                        );
+                        cx.notify();
+                    }),
+                ),
         )
-        .child(div().h(px(1.0)).w_full().bg(rgb(theme::HAIRLINE_SOLID)))
 }
 
 /// A text field's look in the overlay sheets: a rounded dark box with the
@@ -4386,6 +4449,27 @@ pub(crate) fn hover_lanes_skim(
     ui.skim_time = next;
     backend.with(|backend| backend.set_skim(next));
     true
+}
+
+/// Pointer movement (points) up to which pressing the lanes' +Video/+Audio
+/// strip counts as a click that adds the track; a drag boxes/does nothing.
+const NEW_TRACK_CLICK_SLOP: f64 = 4.0;
+
+/// Whether a drag belongs to the lanes (started and finished there). Only
+/// these are consumed by `lanes_up_core`; root-level drags (inspector
+/// sliders/wheels, export crop, track gain pill, splitters) stay for
+/// `on_root_mouse_up`.
+fn is_lanes_drag(drag: &DragState) -> bool {
+    matches!(
+        drag,
+        DragState::Trim { .. }
+            | DragState::Move { .. }
+            | DragState::Marquee { .. }
+            | DragState::Scrub
+            | DragState::Fade { .. }
+            | DragState::Gain { .. }
+            | DragState::NewTrackZone { .. }
+    )
 }
 
 /// The command an Add Track zone (header + zone or lanes strip) runs.
@@ -5432,6 +5516,8 @@ mod tests {
         });
         project.save(&room).expect("save fixture");
         let editor = editroom_editor::Editor::open(&room).expect("open fixture");
+        // The project is in memory now; keep the shared test area clean.
+        let _ = std::fs::remove_dir_all(&dir);
         let mut backend = EditorBackend::new(editor);
         let _ = backend.snapshot();
         let ws = editor_workspace(backend);
@@ -5837,6 +5923,16 @@ mod tests {
             .count();
         let geometry = ws.geometry_for(&before, 800.0);
         let video_y = (geometry.new_video_zone_y + 13.0) as f32;
+        // A press that moves away before release is not a click: no track.
+        ws.lanes_down_core(px(100.0), px(video_y), false, false);
+        ws.lanes_move_core(px(150.0), px(video_y), false, false);
+        ws.lanes_up_core(px(150.0), px(video_y));
+        assert_eq!(
+            timeline_of(&ws),
+            before,
+            "dragging from the new-track strip does not add a track"
+        );
+        // A click (press and release without moving) adds the track.
         ws.lanes_down_core(px(100.0), px(video_y), false, false);
         ws.lanes_up_core(px(100.0), px(video_y));
         let added_video = timeline_of(&ws);
@@ -5985,7 +6081,10 @@ mod tests {
         assert!(ws.ui.track_gain_preview.is_none());
 
         // A drag previews the level in the header and commits it on release.
-        ws.ui.track_gain_preview = Some((audio_view, -6.0));
+        ws.ui.track_gain_preview = Some(state::TrackGainPreview {
+            track: audio_view,
+            gain_db: -6.0,
+        });
         ws.finish_track_gain_drag(audio_view, 0.0, -6.0);
         assert!(ws.ui.track_gain_preview.is_none());
         let after = timeline_of(&ws);
@@ -6008,6 +6107,10 @@ mod tests {
         let mut ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
         assert_eq!(ws.ui.library_width, theme::LIBRARY_WIDTH);
         assert_eq!(ws.ui.timeline_height, theme::TIMELINE_HEIGHT);
+        // The layout stays a 1pt line; only the transparent hit band is 9pt.
+        assert_eq!(SPLITTER_LINE, 1.0);
+        assert_eq!(SPLITTER_HIT, 9.0);
+        assert_eq!(SPLITTER_OVERHANG, 4.0);
 
         // Vertical splitter: dragging right widens the library.
         ws.splitter_down_core(true, 100.0, 0.0);
@@ -6038,6 +6141,23 @@ mod tests {
         };
         assert!(ws.splitter_move_core(0.0, 0.0, 500.0));
         assert!((ws.ui.timeline_height - 260.0).abs() < 1e-3);
+        // Original upper bound max(200, H - 240) (ContentView.swift:44):
+        // a 380pt window keeps a 200pt ceiling instead of locking at 170.
+        ws.ui.timeline_height = 170.0;
+        ws.drag = DragState::HorizontalSplit {
+            start_y: 500.0,
+            start_height: 170.0,
+        };
+        assert!(ws.splitter_move_core(0.0, 0.0, 380.0));
+        assert!((ws.ui.timeline_height - 200.0).abs() < 1e-3);
+        // Above 440pt the ceiling is H - 240 (450 - 240 = 210).
+        ws.ui.timeline_height = 170.0;
+        ws.drag = DragState::HorizontalSplit {
+            start_y: 500.0,
+            start_height: 170.0,
+        };
+        assert!(ws.splitter_move_core(0.0, 0.0, 450.0));
+        assert!((ws.ui.timeline_height - 210.0).abs() < 1e-3);
     }
 
     #[test]
@@ -6159,5 +6279,211 @@ mod tests {
         assert_eq!(timeline_of(&ws), before, "one undo step for the drag");
         ws.backend.with(|backend| backend.undo());
         assert_eq!(timeline_of(&ws), before);
+    }
+
+    #[test]
+    fn lanes_up_core_leaves_root_drags_for_root_mouse_up() {
+        let mut ws = timeline_workspace("dispatch-root");
+        let view = view_track_views(&ws);
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        let before = timeline_of(&ws);
+
+        // Track gain pill: GPUI delivers mouse-up to the lanes' up-out
+        // listener first (capture, pointer outside the lanes). The lanes must
+        // keep the drag and its preview; root's up then commits exactly once.
+        ws.drag = DragState::TrackGain {
+            track: audio_view,
+            start_x: 0.0,
+            start_db: 0.0,
+        };
+        ws.ui.track_gain_preview = Some(state::TrackGainPreview {
+            track: audio_view,
+            gain_db: 6.0,
+        });
+        ws.lanes_up_core(px(900.0), px(900.0));
+        assert!(
+            matches!(ws.drag, DragState::TrackGain { .. }),
+            "lanes_up_core must not swallow a root-level TrackGain drag"
+        );
+        assert!(
+            ws.ui.track_gain_preview.is_some(),
+            "preview survives the lanes mouse-up-out"
+        );
+        ws.root_mouse_up_core(px(900.0), px(900.0));
+        assert!(matches!(ws.drag, DragState::None));
+        assert!(ws.ui.track_gain_preview.is_none());
+        let after = timeline_of(&ws);
+        assert!(
+            after
+                .tracks
+                .iter()
+                .any(|track| track.kind == editroom_project::TrackKind::Audio
+                    && (track.gain_db - 6.0).abs() < 1e-9),
+            "the release commits +6 dB"
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "one undo step for the commit");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        // Inspector slider drag: lanes' release must not swallow it either.
+        let bounds = Bounds {
+            origin: gpui::point(px(0.0), px(0.0)),
+            size: gpui::size(px(100.0), px(10.0)),
+        };
+        ws.drag = DragState::Slider {
+            id: "test-slider",
+            action: crate::actions::SliderAction::FadeIn(crate::actions::FadeTarget::Video),
+            bounds,
+        };
+        ws.lanes_up_core(px(900.0), px(900.0));
+        assert!(matches!(ws.drag, DragState::Slider { .. }));
+        ws.root_mouse_up_core(px(50.0), px(5.0));
+        assert!(matches!(ws.drag, DragState::None));
+
+        // Colour wheel drag.
+        ws.drag = DragState::Wheel {
+            kind: crate::actions::WheelKind::Shadows,
+            bounds,
+        };
+        ws.lanes_up_core(px(900.0), px(900.0));
+        assert!(matches!(ws.drag, DragState::Wheel { .. }));
+        ws.root_mouse_up_core(px(50.0), px(5.0));
+        assert!(matches!(ws.drag, DragState::None));
+
+        // Export crop drag.
+        ws.drag = DragState::Reframe {
+            start: (0.5, 0.5),
+            origin: (0.0, 0.0),
+            project_aspect: 16.0 / 9.0,
+            crop_aspect: 9.0 / 16.0,
+        };
+        ws.lanes_up_core(px(900.0), px(900.0));
+        assert!(matches!(ws.drag, DragState::Reframe { .. }));
+        ws.root_mouse_up_core(px(900.0), px(900.0));
+        assert!(matches!(ws.drag, DragState::None));
+
+        // Splitter drags end at root too.
+        ws.drag = DragState::VerticalSplit {
+            start_x: 0.0,
+            start_width: 252.0,
+        };
+        ws.lanes_up_core(px(900.0), px(900.0));
+        assert!(matches!(ws.drag, DragState::VerticalSplit { .. }));
+        ws.root_mouse_up_core(px(900.0), px(900.0));
+        assert!(matches!(ws.drag, DragState::None));
+    }
+
+    #[test]
+    fn lanes_up_core_still_finishes_lane_drags() {
+        let mut ws = timeline_workspace("dispatch-lanes");
+        let before = timeline_of(&ws);
+        let video = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Video)
+            .expect("video clip")
+            .clone();
+
+        // Trim: a real TrimDrag ends on release (no move, no edit).
+        let trim = TrimDrag::begin_group(
+            &[video.id],
+            video.id,
+            editroom_editor::Edge::Head,
+            video.start,
+        );
+        ws.drag = DragState::Trim {
+            drag: trim,
+            preview: video.start,
+        };
+        ws.lanes_up_core(px(50.0), px(100.0));
+        assert!(matches!(ws.drag, DragState::None));
+
+        // Move (no preview delta): finishes and clears the drag.
+        ws.drag = DragState::Move {
+            clips: vec![video.id],
+            origin_time: 0.0,
+            moved: false,
+        };
+        ws.lanes_up_core(px(300.0), px(100.0));
+        assert!(matches!(ws.drag, DragState::None));
+
+        // Marquee: release inside the lanes applies the marquee and ends it.
+        ws.drag = DragState::Marquee {
+            start: (0.0, 0.0),
+            base: Vec::new(),
+            extend: false,
+        };
+        ws.lanes_up_core(px(400.0), px(400.0));
+        assert!(matches!(ws.drag, DragState::None));
+
+        // Scrub (started in the ruler or lanes): release clears the drag.
+        ws.drag = DragState::Scrub;
+        ws.lanes_up_core(px(100.0), px(10.0));
+        assert!(matches!(ws.drag, DragState::None));
+    }
+
+    #[test]
+    fn fade_and_gain_drags_leave_selection_alone() {
+        let mut ws = timeline_workspace("fade-gain-selection");
+        let before = timeline_of(&ws);
+        let geometry = ws.geometry_for(&before, 800.0);
+        let video = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Video)
+            .expect("video clip")
+            .clone();
+        let audio = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Audio)
+            .expect("audio clip")
+            .clone();
+        let vrect = geometry.clip_rect(&video).expect("video rect");
+        let arect = geometry.clip_rect(&audio).expect("audio rect");
+
+        // Select A1's clip; shift-press the V1 fade-in dot.
+        ws.backend
+            .with(|backend| backend.set_selection(vec![audio.id]));
+        let hx = editroom_editor::interaction::fade_handle_x(&geometry, &video, vrect, true) as f32;
+        let vy = (vrect.y + 6.0 - INTERACTION_RULER_HEIGHT) as f32;
+        ws.lanes_down_core(px(hx), px(vy), true, false);
+        assert!(matches!(ws.drag, DragState::Fade { .. }));
+        assert_eq!(
+            ws.backend.with(|backend| backend.selection()),
+            vec![audio.id],
+            "a shift fade drag must not toggle the selection"
+        );
+        ws.lanes_up_core(px(hx), px(vy));
+        assert_eq!(
+            ws.backend.with(|backend| backend.selection()),
+            vec![audio.id]
+        );
+
+        // Select the video clip; shift-press the audio clip's gain line.
+        ws.backend
+            .with(|backend| backend.set_selection(vec![video.id]));
+        let ax = (arect.x + arect.width / 2.0) as f32;
+        let ay = (arect.y + editroom_editor::interaction::gain_norm(audio.gain_db) * arect.height
+            - INTERACTION_RULER_HEIGHT) as f32;
+        ws.lanes_down_core(px(ax), px(ay), true, false);
+        assert!(matches!(ws.drag, DragState::Gain { .. }));
+        assert_eq!(
+            ws.backend.with(|backend| backend.selection()),
+            vec![video.id],
+            "a shift gain drag must not toggle the selection"
+        );
+        ws.lanes_up_core(px(ax), px(ay));
+        assert_eq!(
+            ws.backend.with(|backend| backend.selection()),
+            vec![video.id]
+        );
     }
 }

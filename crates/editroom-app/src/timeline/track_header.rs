@@ -167,7 +167,7 @@ fn track_header(
     if is_audio {
         let preview_db = state
             .track_gain_preview
-            .and_then(|(id, db)| (id == track_id).then_some(db as f32));
+            .and_then(|preview| (preview.track == track_id).then_some(preview.gain_db as f32));
         let gain = format_gain_pill(preview_db.unwrap_or(track.gain_db));
         let start_db = track.gain_db as f64;
         row = row

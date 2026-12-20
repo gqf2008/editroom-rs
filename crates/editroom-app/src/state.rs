@@ -246,6 +246,13 @@ pub struct GainPreview {
     pub gain_db: f64,
 }
 
+/// An audio track gain-pill drag's preview: the track (view id) and its dB.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackGainPreview {
+    pub track: u64,
+    pub gain_db: f64,
+}
+
 /// The timeline tool (Shortcuts: V or A select, C cut).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
@@ -390,8 +397,8 @@ pub struct UiState {
     pub fade_preview: Option<FadePreview>,
     /// The clip gain-line drag's preview (drawn as the moved level line).
     pub gain_preview: Option<GainPreview>,
-    /// The audio track gain-pill drag's preview: `(track view id, dB)`.
-    pub track_gain_preview: Option<(u64, f64)>,
+    /// The audio track gain-pill drag's preview (shown in the header pill).
+    pub track_gain_preview: Option<TrackGainPreview>,
     /// The ripple trim preview span (drawn highlighted in the lanes).
     pub ripple_preview: Option<(f64, f64)>,
     /// Vertical scroll of the inspector's sections, in points.
@@ -497,9 +504,11 @@ impl UiState {
         self.library_width = w.clamp(theme::LIBRARY_MIN, theme::LIBRARY_MAX);
     }
 
-    /// The timeline drags down to 170 (ContentView.swift:43–47).
+    /// The timeline drags down to 170; its upper bound is `max(200, H - 240)`
+    /// and the height is `min(that, max(170, desired))` in the original
+    /// (`ContentView.swift:43–47`).
     pub fn set_timeline_height(&mut self, h: f32, window_height: f32) {
-        let max = (window_height - 240.0).max(theme::TIMELINE_MIN);
+        let max = (window_height - 240.0).max(200.0);
         self.timeline_height = h.clamp(theme::TIMELINE_MIN, max);
     }
 }

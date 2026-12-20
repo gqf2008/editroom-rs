@@ -344,7 +344,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusTrimFailed => "修剪失敗：{}",
         Key::StatusTrackFailed => "軌道操作失敗：{}",
         Key::StatusTrackGainFailed => "軌道增益設定失敗：{}",
-        Key::StatusFadeFailed => "淡化設定失敗：{}",
+        Key::StatusFadeFailed => "淡入淡出設定失敗：{}",
         Key::StatusGainFailed => "片段增益設定失敗：{}",
         Key::StatusTrimmedTo => "已修剪到 {:.2}s",
         Key::StatusNoProjectTimeline => "開啟或新增專案以編輯時間軸（⌘N 新增，⌘O 開啟）",
