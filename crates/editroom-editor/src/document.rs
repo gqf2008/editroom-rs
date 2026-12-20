@@ -3705,4 +3705,79 @@ mod style_tests {
         assert!(editor.undo());
         assert_eq!(time(&editor), 3.5, "undo undoes the real move");
     }
+    #[test]
+    fn saving_settles_the_open_live_session_before_clearing_dirty() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-editor-live-save-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("live.room");
+
+        // Live rename Intro → save commits the live step; later returning to
+        // the pre-live value Cue differs from the saved Intro, so it is dirty.
+        let mut project = Project::new(1920, 1080, 30.0);
+        let marker = project.add_marker(2.0, "Cue").expect("marker");
+        let mut editor = Editor::with_project(project);
+        editor.rename_marker(marker.id, "Intro");
+        assert!(editor.is_dirty());
+        editor.save(&path).expect("save");
+        assert!(!editor.is_dirty());
+        assert_eq!(
+            editor.history().labels().last(),
+            Some("Rename Marker"),
+            "saving settles the open live session"
+        );
+        assert_eq!(editor.project().markers()[0].name, "Intro");
+        let saved = Project::load(&path).expect("load");
+        assert_eq!(saved.markers()[0].name, "Intro");
+        editor.rename_marker(marker.id, "Cue");
+        assert!(editor.is_dirty(), "Cue differs from the saved Intro");
+        editor.end_live_edit();
+        assert!(editor.undo());
+        assert_eq!(editor.project().markers()[0].name, "Intro");
+
+        // After a save that settled the live session, Introx → Intro is back
+        // at the saved value: not dirty and no step.
+        let mut project2 = Project::new(1920, 1080, 30.0);
+        let marker2 = project2.add_marker(2.0, "Cue").expect("marker");
+        let mut editor2 = Editor::with_project(project2);
+        editor2.rename_marker(marker2.id, "Intro");
+        editor2.save(&path).expect("save");
+        let steps = editor2.history().labels().count();
+        editor2.rename_marker(marker2.id, "Introx");
+        assert!(editor2.is_dirty(), "Introx differs from the saved Intro");
+        editor2.rename_marker(marker2.id, "Intro");
+        assert!(!editor2.is_dirty(), "back at the saved value: clean");
+        editor2.end_live_edit();
+        assert_eq!(editor2.history().labels().count(), steps, "no step");
+
+        // An edit while the write is in flight (revision moved) is not
+        // settled or cleared: the live session and dirty flag stay.
+        let mut project3 = Project::new(1920, 1080, 30.0);
+        let marker3 = project3.add_marker(2.0, "Cue").expect("marker");
+        let mut editor3 = Editor::with_project(project3);
+        editor3.rename_marker(marker3.id, "Intro");
+        let prepared = editor3.prepare_save(&path).expect("prepare");
+        let prepared = prepared.write().expect("write");
+        editor3.rename_marker(marker3.id, "Later");
+        let steps = editor3.history().labels().count();
+        editor3.finish_save(prepared);
+        assert!(
+            editor3.is_dirty(),
+            "a concurrent edit keeps the document dirty"
+        );
+        assert_eq!(editor3.project().markers()[0].name, "Later");
+        assert_eq!(editor3.history().labels().count(), steps, "not settled");
+        editor3.end_live_edit();
+        assert_eq!(editor3.history().labels().count(), steps + 1);
+        assert!(editor3.undo());
+        assert_eq!(editor3.project().markers()[0].name, "Cue");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

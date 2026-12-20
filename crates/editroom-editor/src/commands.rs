@@ -1052,7 +1052,11 @@ fn run_add_marker(
     if !project.fps.is_finite() || project.fps <= 0.0 {
         // `Project::add_marker` snaps again through `Project::snap_frame`,
         // which has no guard for a zero frame rate: record the marker at the
-        // un-snapped playhead directly, still as one undo step.
+        // un-snapped playhead directly, still as one undo step. Settle any
+        // open live session before taking the snapshot, so it is its own
+        // earlier step (or dropped when it returned to its start) instead of
+        // being committed against the newly added marker.
+        editor.end_live_edit();
         let before = editor.project.clone();
         let name = format!("Marker {}", before.markers().len() + 1);
         editor
@@ -2139,5 +2143,34 @@ mod tests {
         assert_eq!(unique.len(), total);
         let expected: usize = commands().iter().map(|spec| spec.shortcuts.len()).sum();
         assert_eq!(unique.len(), expected);
+    }
+    #[test]
+    fn zero_fps_add_marker_settles_a_returned_live_session_first() {
+        // A zero-frame-rate project cannot use Project::add_marker; build
+        // the marker directly. A live rename that returned to its starting
+        // value must not be committed against the newly added marker.
+        let mut project = Project::new(1920, 1080, 0.0);
+        let cue = Marker::new(1.0, "Cue");
+        let id = cue.id;
+        project.markers = Some(vec![cue]);
+        let mut editor = crate::Editor::with_project(project);
+        editor.rename_marker(id, "Temp");
+        editor.rename_marker(id, "Cue");
+        assert!(!editor.is_dirty());
+        let context = CommandContext {
+            playhead: 1.0,
+            selection: Vec::new(),
+            pointer: None,
+        };
+        run_add_marker(&mut editor, &context).expect("add marker");
+        assert_eq!(
+            editor.history().labels().collect::<Vec<_>>(),
+            vec!["Add Marker"],
+            "the returned live session records no step"
+        );
+        assert_eq!(editor.project().markers().len(), 2);
+        assert!(editor.is_dirty());
+        assert!(editor.undo());
+        assert_eq!(editor.project().markers().len(), 1);
     }
 }

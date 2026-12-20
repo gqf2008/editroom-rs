@@ -85,7 +85,7 @@ ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 
 | `click-clip <index>` | 点击 clip 中心（命中测试 + 选中），index 为快照顺序 |
 | `drag-edge <index> head\|tail <to>` | 拖 clip 头/尾边缘到时间线 `<to>` 秒（走 TrimDrag；sticky 命令开启时携带相邻 clip） |
 | `drag-clip <index> <delta>` | 拖移 clip（ghost/吸附/一次提交） |
-| `drag-marker <index> <to>` | 在标尺上把第 `<index>` 个 marker（文档顺序）拖到时间线 `<to>` 秒（真实命中/3px 阈值/吸附/一次 undo） |
+| `drag-marker <index> <to>` | 在标尺上把第 `<index>` 个 marker（文档顺序）拖到时间线 `<to>` 秒（真实命中/3px 阈值/吸附/一次 undo）；位移不足 3px 或命中的是别的 marker/播放头时脚本报错 |
 | `select <index>` | 按文档索引选中 clip |
 | `grade <field> <value>` | 检查器调色滑杆动作（exposure/contrast/saturation/temperature/tint/…） |
 | `look <name\|none>` | 检查器内置 Look 选择 |

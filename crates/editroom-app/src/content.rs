@@ -2161,6 +2161,10 @@ impl Workspace {
         if self.ui.script_mode {
             return;
         }
+        // A splitter band occludes the root hitbox, so root's own mouse-down
+        // does not fire here: treat the press as a click elsewhere and close
+        // the marker panel the same way.
+        self.root_mouse_down_core(px(x), px(y));
         self.drag = if vertical {
             DragState::VerticalSplit {
                 start_x: x,
@@ -2233,14 +2237,7 @@ impl Workspace {
                 cx.notify();
             }
         }
-        if matches!(self.drag, DragState::Marker { .. }) {
-            let snapping = self.ui.snapping && !event.modifiers.platform;
-            if self.marker_drag_move_core(f64::from(px_x), snapping) {
-                cx.notify();
-            }
-            return;
-        }
-        if self.root_mouse_move_core(px_x, px_y, window_height) {
+        if self.root_mouse_move_core(px_x, px_y, window_height, event.modifiers.platform) {
             cx.notify();
         }
     }
@@ -2256,9 +2253,13 @@ impl Workspace {
         px_x: f32,
         px_y: f32,
         window_height: f32,
+        platform: bool,
     ) -> bool {
         if matches!(self.drag, DragState::Marker { .. }) {
-            return self.marker_drag_move_core(f64::from(px_x), self.ui.snapping);
+            // ⌘ (platform) suppresses snapping for marker drags, including
+            // when the pointer crosses a splitter band.
+            let snapping = self.ui.snapping && !platform;
+            return self.marker_drag_move_core(f64::from(px_x), snapping);
         }
         if matches!(
             &self.drag,
@@ -4004,6 +4005,7 @@ fn vertical_splitter(cx: &mut Context<Workspace>) -> impl IntoElement {
                         f32::from(event.position.x),
                         f32::from(event.position.y),
                         window_height,
+                        event.modifiers.platform,
                     ) {
                         cx.notify();
                     }
@@ -4061,6 +4063,7 @@ fn horizontal_splitter(_ui: &mut UiState, cx: &mut Context<Workspace>) -> impl I
                         f32::from(event.position.x),
                         f32::from(event.position.y),
                         window_height,
+                        event.modifiers.platform,
                     ) {
                         cx.notify();
                     }
@@ -5484,11 +5487,34 @@ impl Workspace {
             )
         })?;
         let end_x = origin_x + g_x(&geometry, to) as f32;
-        self.ruler_down_core(px(start_x), px(y), false);
-        if !matches!(self.drag, DragState::Marker { .. }) {
+        // Moves under the drag threshold would behave like a click (opening
+        // the panel instead of moving): refuse them explicitly, both for the
+        // nominal marker shift and for the actual pointer travel from the
+        // chosen press point.
+        let marker_shift_px = ((to - row.time).abs() * geometry.pixels_per_second) as f32;
+        if marker_shift_px < MARKER_DRAG_THRESHOLD as f32
+            || (end_x - start_x).abs() < MARKER_DRAG_THRESHOLD as f32
+        {
             return Err(format!(
-                "drag-marker {index}: pressing the ruler at ({start_x:.1},{y:.1}) did not hit a marker"
+                "drag-marker {index}: moving marker {index} from {} s to {to} s is under the {} px drag threshold",
+                row.time, MARKER_DRAG_THRESHOLD
             ));
+        }
+        self.ruler_down_core(px(start_x), px(y), false);
+        match &self.drag {
+            DragState::Marker { id, .. } if *id == row.id => {}
+            DragState::Marker { .. } => {
+                self.drag = DragState::None;
+                return Err(format!(
+                    "drag-marker {index}: pressing the ruler at ({start_x:.1},{y:.1}) hit another marker's flag"
+                ));
+            }
+            _ => {
+                self.drag = DragState::None;
+                return Err(format!(
+                    "drag-marker {index}: pressing the ruler at ({start_x:.1},{y:.1}) did not hit marker {index}"
+                ));
+            }
         }
         for i in 1..=8 {
             let t = i as f32 / 8.0;
@@ -6933,6 +6959,57 @@ mod tests {
         ws.set_text_focus_core(TextFocus::Search);
         assert_eq!(ws.ui.editing_marker, None);
         assert_eq!(ws.ui.text_focus, TextFocus::Search);
+        // A splitter band occludes the root hitbox: pressing it closes the
+        // marker panel too.
+        ws.drag = DragState::None;
+        ws.ui.text_focus = TextFocus::None;
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.splitter_down_core(true, 5.0, 5.0);
+        assert_eq!(ws.ui.editing_marker, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+    }
+
+    #[test]
+    fn marker_drag_over_root_respects_the_platform_snap_modifier() {
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0), ("B", 3.0)]);
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        // ⌘ (platform) suppresses snapping: 3.02 s lands on the 30 fps grid,
+        // not on B at 3.0 s.
+        assert!(ws.root_mouse_move_core(302.0, 10.0, 700.0, true));
+        let frame = (3.02_f64 * 30.0).round() / 30.0;
+        assert!((marker_row(&mut ws, ids[0]).time - frame).abs() < 1e-9);
+        // Without the modifier the same pointer position snaps to B.
+        assert!(ws.root_mouse_move_core(302.0, 10.0, 700.0, false));
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.0);
+        ws.root_mouse_up_core(px(302.0), px(10.0));
+        assert!(matches!(ws.drag, DragState::None));
+    }
+
+    #[test]
+    fn script_drag_marker_refuses_short_moves_and_wrong_hits() {
+        let (mut ws, ids) = marker_workspace(&[("Marker 1", 2.0), ("B", 2.06)]);
+        // Moving less than the 3 px drag threshold is refused (it would turn
+        // into a click that opens the panel).
+        let error = ws.script_drag_marker(0, 2.01).unwrap_err();
+        assert!(error.contains("threshold"), "{error}");
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+        assert!(matches!(ws.drag, DragState::None));
+        assert_eq!(ws.ui.editing_marker, None);
+        // Marker B's flag (2.0667 s) covers the press point for marker 0:
+        // the script refuses instead of dragging the wrong marker.
+        let error = ws.script_drag_marker(0, 3.0).unwrap_err();
+        assert!(error.contains("another marker"), "{error}");
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+        assert!((marker_row(&mut ws, ids[1]).time - 62.0 / 30.0).abs() < 1e-9);
+        assert!(matches!(ws.drag, DragState::None));
+        assert_eq!(ws.ui.editing_marker, None);
+        // A clear drag still moves the marker and is one undo step.
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0)]);
+        ws.script_drag_marker(0, 3.0).expect("drag");
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.0);
+        assert_eq!(ws.ui.editing_marker, None);
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
     }
 
     #[test]
@@ -7561,7 +7638,7 @@ mod tests {
         // band (band's on_mouse_move -> root_mouse_move_core), release on the
         // band (band's on_mouse_up -> root_mouse_up_core).
         ws.splitter_down_core(true, 100.0, 0.0);
-        assert!(ws.root_mouse_move_core(150.0, 0.0, 900.0));
+        assert!(ws.root_mouse_move_core(150.0, 0.0, 900.0, false));
         assert!((ws.ui.library_width - (theme::LIBRARY_WIDTH + 50.0)).abs() < 1e-3);
         ws.root_mouse_up_core(px(150.0), px(0.0));
         assert!(
@@ -7579,7 +7656,7 @@ mod tests {
 
         // Horizontal splitter: same sequence in the other direction.
         ws.splitter_down_core(false, 0.0, 500.0);
-        assert!(ws.root_mouse_move_core(0.0, 450.0, 900.0));
+        assert!(ws.root_mouse_move_core(0.0, 450.0, 900.0, false));
         assert!((ws.ui.timeline_height - (theme::TIMELINE_HEIGHT + 50.0)).abs() < 1e-3);
         ws.root_mouse_up_core(px(0.0), px(450.0));
         assert!(
@@ -7604,7 +7681,7 @@ mod tests {
             start_x: 0.0,
             start_db: 0.0,
         };
-        assert!(ws.root_mouse_move_core(20.0, 0.0, 900.0));
+        assert!(ws.root_mouse_move_core(20.0, 0.0, 900.0, false));
         assert_eq!(
             ws.ui.track_gain_preview.map(|preview| preview.gain_db),
             Some(3.0)
