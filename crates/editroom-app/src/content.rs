@@ -2622,10 +2622,8 @@ impl Workspace {
                     extend: shift,
                 };
             }
-            HitTarget::Marker(id) => {
-                if snapshot.markers.iter().any(|marker| marker.id == id) {
-                    self.begin_marker_drag_core(id, f64::from(f32::from(x)), lx, width);
-                }
+            HitTarget::Marker(id) if snapshot.markers.iter().any(|marker| marker.id == id) => {
+                self.begin_marker_drag_core(id, f64::from(f32::from(x)), lx, width);
             }
             _ => {}
         }
@@ -2885,10 +2883,8 @@ impl Workspace {
         let playhead = self.playhead_for();
         let _ = y;
         match hit_test(&geometry, &snapshot, (lx, 0.0), playhead) {
-            HitTarget::Marker(id) => {
-                if snapshot.markers.iter().any(|marker| marker.id == id) {
-                    self.begin_marker_drag_core(id, f64::from(f32::from(x)), lx, width);
-                }
+            HitTarget::Marker(id) if snapshot.markers.iter().any(|marker| marker.id == id) => {
+                self.begin_marker_drag_core(id, f64::from(f32::from(x)), lx, width);
             }
             HitTarget::RangeEdge { is_in } => {
                 let target = if is_in {
