@@ -315,7 +315,7 @@ ONSCREEN_SHOTS=full ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
 | `cargo test -p editroom-app -p editroom-settings -j 2` | 0 | app 133（原 126，+7）+ settings 13 / 3 / 19 / 4 / 1 |
 | `scripts/api-snapshot.sh --check` | 0 | 已重生成（+9 行：`follow_language`/`LanguageFollow`/`resolve_system_lang_from`/`look_name_for`/`pub mod magic`/`ensure_magic_localized` 等） |
 | `python3 scripts/dup-ledger.py --check` | 0 | `no unlisted duplicates, 1 ledger row(s) valid` |
-| `E2E_OUT_DIR=/Volumes/DataExt/tmp/i18n29-e2e CARGO_JOBS=2 scripts/e2e-i18n.sh` | 0 | `e2e-i18n OK (36 offscreen shots)`（输出写到外盘 tmp，未覆盖原 `docs/evidence/p2/i18n/e2e.log`） |
+| `CARGO_JOBS=2 scripts/e2e-i18n.sh`（评审修复后，干净提交 `d7118c5`，默认输出目录） | 0 | `e2e-i18n OK (36 offscreen shots)`；`e2e.log` 头部 `git HEAD: d7118c5…`、`uncommitted files: 0`；刷新 `shots/<lang>/*`（CJK 的 `06_magic` 现在显示本地化 provider 可用说明，`04/04b_settings` 随设置文件 stamp 重拍） |
 | `scripts/gen-demo-media.sh` → `CARGO_JOBS=2 scripts/smoke.sh` | 0 | 新 worktree 缺 `.media/demo` 时 smoke 首轮 rc 5；生成后 `SMOKE OK: window rendered a non-blank frame` |
 | `E2E_OUT_DIR=/Volumes/DataExt/tmp/i18n29-e2e-wave4 CARGO_JOBS=2 scripts/e2e-wave4.sh` | 0 | `e2e-wave4 OK: 106 script steps, 13 screenshots` |
 | `bash -n scripts/linux-i18n-capture.sh` / `shellcheck scripts/linux-i18n-capture.sh` | 0 / 0 | |
@@ -325,9 +325,11 @@ ONSCREEN_SHOTS=full ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
 
 ### 8.5.1 flake hunt
 
-`scripts/test-flake-hunt.sh --runs 100 -p editroom-app --bin editroom-app --log docs/evidence/p2/i18n/flake-hunt-followup29.log`：
-退出码 0，`summary: runs=100 failed_runs=0` / `verdict: stable (exit 0)`（133 tests/round，
-2026-12-20 18:14:41 → 18:18:53 +0800）；日志 `docs/evidence/p2/i18n/flake-hunt-followup29.log`。
+`scripts/test-flake-hunt.sh --runs 100 -p editroom-app --bin editroom-app --log <log>`：
+- 首次（`a7c17f9`）：退出码 0，`summary: runs=100 failed_runs=0` / `verdict: stable (exit 0)`
+  （133 tests/round，2026-12-20 18:14:41 → 18:18:53 +0800）；日志 `docs/evidence/p2/i18n/flake-hunt-followup29.log`。
+- 评审修复后重跑（`d7118c5`）：退出码 0，`summary: runs=100 failed_runs=0` / `verdict: stable (exit 0)`
+  （133 tests/round，18:24:40 → 18:28:50 +0800）；日志 `docs/evidence/p2/i18n/flake-hunt-followup29-r2.log`。
 
 ### 8.6 未验证 / 风险（issue 29）
 
@@ -338,3 +340,29 @@ ONSCREEN_SHOTS=full ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
 4. Settings / MCP / 未保存确认面板的四语真窗口截图仍缺（只有离屏图）；Search 面板真窗口已补（§8.4）。
 5. 后端自由文本未译，精确清单见 `docs/I18N.md`「未翻译」（Magic 不可用原因/`m.applied`/`m.error`、
    analysis reason/notes、导出与其它 crate 错误等）。
+
+
+### 8.7 评审修复（独立评审 ACCEPT WITH CHANGES → 修复提交 `d7118c5`）
+
+评审（`/Volumes/DataExt/tmp/review-wave5-i18n29.md`）无 P0/P1，4 条 P2 + 2 条可选 P3 已全部修复：
+
+| 项 | 修复 |
+| --- | --- |
+| P2-1 日文 `MagicLinePlacedClip` 语义（`から … から` 读成结束时间） | `ja.rs` 改为 `"{} {} を {} に、{} から {} の長さで配置"`（起点 + 时长）；单测断言 `1s から 1.5s の長さで配置` |
+| P2-2 英文 Grade 标签回归（Saturation→Saturate、Temperature→Temp） | 新增专用 key `MagicLineGradeSaturation` / `MagicLineGradeTemperature`（en `Saturation`/`Temperature`，zh 饱和度/色温，hant 飽和度/色溫，ja 彩度/色温）；`Key::ALL` 488 → **490**（新增 91 key）；检查器短标签 `Saturate`/`Temp` 不变；`magic.rs` 注释与单测同步（`Set Saturation of …` / `Set Temperature of …`、cursor 标签） |
+| P2-3 `docs/I18N.md`「未翻译」夸大 provider Check 行 | 改正：`Key::MagicCheckConnectError`（`connectivity error for {}: {}`）四语已译；只有冒号后的 `{probe error}`（`resolved to no address`、`probe budget …`、`{address}: {io error}`）与 `settings.build` 的 `unavailable_reason` 是后端英文 |
+| P2-4 日文 Zoom 句式 | 模式标签改 `ズームイン` / `ズームアウト` / `ズームイン・アウト`，模板 `"{} ×{}{}：{}"`（输出 `ズームイン ×2：clip …`）；单测断言 |
+| P3 `zh_hant.rs` `MagicLineType` ASCII 引号 | 统一为 `輸入「{}」到標題 {}` |
+| P3 `scripts/linux-i18n-capture.sh` 头注 | 写明「脚本不 stop colima；调用者收尾 `colima stop`」 |
+
+- 修复后自检：`cargo fmt --all -- --check` 0、`cargo clippy -p editroom-app -p editroom-settings --all-targets -j 2 -- -D warnings` 0、
+  `cargo clippy -p editroom-app --features evidence --all-targets -j 2 -- -D warnings` 0、
+  `cargo test -p editroom-app -p editroom-settings -j 2` 0（app 133 + settings 13/3/19/4/1）、
+  `scripts/api-snapshot.sh --check` 0（key 表不是公开项快照的逐条行，快照无变化）、
+  `python3 scripts/dup-ledger.py --check` 0、`bash -n`/`shellcheck scripts/linux-i18n-capture.sh` 0、
+  flake hunt ×100 见 §8.5.1。
+- **上屏/Linux 证据是否受影响**：本次修改的字符串只出现在 Magic 计划预览行（Place 日语、Grade 的
+  Saturation/Temperature、Zoom 日语、Type 繁体引号）与 Magic 面板的 plan 行；`onscreen-full` 的
+  `04_magic_panel` 四语镜头由 `prompt add a marker at 0:05 Intro` 产生，计划步骤是 `AddMarker`
+  （其标签与描述四语均未改），因此 **`onscreen-full` 56 张与 `linux/` 4 张无需重拍**；
+  `e2e-i18n` 的离屏图已按干净提交 `d7118c5` 重跑刷新（见 §8.5）。
