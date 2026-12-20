@@ -353,6 +353,10 @@ define_keys! {
     StatusStickyTrim,
     StatusStickyTrimFailed,
     StatusTrimFailed,
+    StatusTrackFailed,
+    StatusTrackGainFailed,
+    StatusFadeFailed,
+    StatusGainFailed,
     StatusTrimmedTo,
     StatusNoProjectTimeline,
     StatusMarkerSelected,
@@ -548,6 +552,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 490);
+        assert_eq!(Key::ALL.len(), 494);
     }
 }

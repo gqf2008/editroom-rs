@@ -3,10 +3,15 @@
 //! eye and lock for video, M / S / lock, gain pill and meter for audio
 //! (TrackHeaders / TrackHeader, TimelinePanel.swift:470–753).
 
-use gpui::{SharedString, div, prelude::*, px};
+use gpui::{
+    ClickEvent, Context, CursorStyle, MouseButton, MouseDownEvent, SharedString, div, prelude::*,
+    px,
+};
 
+use crate::content::{UiAction, Workspace, action_listener};
 use crate::i18n::{self, Key};
 use crate::icons::Icon;
+use crate::state::UiState;
 use crate::theme;
 use crate::view_model::{TrackKind, TrackView};
 use crate::widgets::{self, MiniKeyContent};
@@ -25,8 +30,16 @@ fn corner() -> impl IntoElement {
 }
 
 /// A "+ Video" / "+ Audio" drop zone: 26pt, faint label, hairline under.
-fn add_zone(label: &'static str) -> impl IntoElement {
+/// A click runs its Add Track command (`TimelinePanel.swift:470–525`,
+/// `AddTrackButton` → `model.addTrack(.video/.audio)`).
+fn add_zone(
+    label: &'static str,
+    command: &'static str,
+    id: &'static str,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     div()
+        .id(id)
         .h(px(theme::TRACK_ZONE_HEIGHT + 1.0))
         .flex()
         .items_center()
@@ -38,12 +51,29 @@ fn add_zone(label: &'static str) -> impl IntoElement {
         .text_color(rgb(theme::p().text_faint))
         .child("+")
         .child(label)
+        .on_click(action_listener(cx, UiAction::Command(command)))
 }
 
-/// One track's header cell: 56pt + hairline (mock `.head` h56).
-fn track_header(track: &TrackView) -> impl IntoElement {
+/// The gain pill's text: one decimal, a real minus sign for negative levels.
+fn format_gain_pill(db: f32) -> String {
+    if db < 0.0 {
+        format!("−{:.1}", -db)
+    } else {
+        format!("{:.1}", db)
+    }
+}
+
+/// One track's header cell: 56pt + hairline (mock `.head` h56). The M / S /
+/// eye / lock keys toggle their switch (`TimelinePanel.swift:606–742`); the
+/// gain pill drags sideways to change the track's level (`GainPill`).
+fn track_header(
+    track: &TrackView,
+    state: &UiState,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     let off = track.locked || track.hidden;
     let is_audio = track.kind == TrackKind::Audio;
+    let track_id = track.id;
     let mut row = div()
         .h(px(theme::TRACK_ROW_HEIGHT + 1.0))
         .flex()
@@ -75,28 +105,91 @@ fn track_header(track: &TrackView) -> impl IntoElement {
         ));
     }
     if is_audio {
+        let muted = track.muted;
+        let solo = track.solo;
         row = row
-            .child(widgets::mini_key(MiniKeyContent::Letter("M", track.muted)))
-            .child(widgets::mini_key(MiniKeyContent::Letter("S", track.solo)));
+            .child(
+                widgets::mini_key(MiniKeyContent::Letter("M", muted))
+                    .id(SharedString::from(format!("track-m-{track_id}")))
+                    .on_click(cx.listener(
+                        move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                            this.track_switch_core(
+                                track_id,
+                                editroom_editor::TrackSwitch::Muted,
+                                !muted,
+                            );
+                            cx.notify();
+                        },
+                    )),
+            )
+            .child(
+                widgets::mini_key(MiniKeyContent::Letter("S", solo))
+                    .id(SharedString::from(format!("track-s-{track_id}")))
+                    .on_click(cx.listener(
+                        move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                            this.track_switch_core(
+                                track_id,
+                                editroom_editor::TrackSwitch::Solo,
+                                !solo,
+                            );
+                            cx.notify();
+                        },
+                    )),
+            );
     } else {
-        row = row.child(widgets::mini_key(MiniKeyContent::Icon(
-            Icon::Eye,
-            track.hidden,
-        )));
+        let hidden = track.hidden;
+        row = row.child(
+            widgets::mini_key(MiniKeyContent::Icon(Icon::Eye, hidden))
+                .id(SharedString::from(format!("track-eye-{track_id}")))
+                .on_click(
+                    cx.listener(move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                        this.track_switch_core(
+                            track_id,
+                            editroom_editor::TrackSwitch::Hidden,
+                            !hidden,
+                        );
+                        cx.notify();
+                    }),
+                ),
+        );
     }
-    row = row.child(widgets::mini_key(MiniKeyContent::Icon(
-        Icon::Lock,
-        track.locked,
-    )));
+    let locked = track.locked;
+    row = row.child(
+        widgets::mini_key(MiniKeyContent::Icon(Icon::Lock, locked))
+            .id(SharedString::from(format!("track-lock-{track_id}")))
+            .on_click(
+                cx.listener(move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                    this.track_switch_core(track_id, editroom_editor::TrackSwitch::Locked, !locked);
+                    cx.notify();
+                }),
+            ),
+    );
     if is_audio {
-        let gain = if track.gain_db < 0.0 {
-            format!("−{:.1}", -track.gain_db)
-        } else {
-            format!("{:.1}", track.gain_db)
-        };
+        let preview_db = state
+            .track_gain_preview
+            .and_then(|(id, db)| (id == track_id).then_some(db as f32));
+        let gain = format_gain_pill(preview_db.unwrap_or(track.gain_db));
+        let start_db = track.gain_db as f64;
         row = row
             .child(div().flex_1())
-            .child(widgets::gain_pill(&gain))
+            .child(
+                widgets::gain_pill(&gain)
+                    .id(SharedString::from(format!("track-gain-{track_id}")))
+                    .cursor(CursorStyle::ResizeLeftRight)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(
+                            move |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                                this.track_gain_down(
+                                    track_id,
+                                    start_db,
+                                    f32::from(event.position.x),
+                                    cx,
+                                );
+                            },
+                        ),
+                    ),
+            )
             .child(div().pl(px(3.0)).child(widgets::header_meter(5, 13)));
     } else {
         row = row.child(div().flex_1());
@@ -116,7 +209,11 @@ fn divider_band() -> impl IntoElement {
 
 /// The whole column, stacked in the same order the lanes canvas draws its
 /// bands: corner, + Video, V2…, divider, A1…, + Audio.
-pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div {
+pub fn track_header_column(
+    tracks: &[TrackView],
+    state: &UiState,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     let mut col = div()
         .w(px(theme::TRACK_HEADER_WIDTH))
         .flex_none()
@@ -128,17 +225,27 @@ pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div {
         .flex_col()
         .overflow_hidden()
         .child(corner())
-        .child(add_zone(i18n::t(Key::TimelineAddVideo)));
+        .child(add_zone(
+            i18n::t(Key::TimelineAddVideo),
+            crate::content::add_track_command(false),
+            "track-add-video",
+            cx,
+        ));
     let mut divider_drawn = false;
     for track in tracks {
         if track.kind == TrackKind::Audio && !divider_drawn {
             col = col.child(divider_band());
             divider_drawn = true;
         }
-        col = col.child(track_header(track));
+        col = col.child(track_header(track, state, cx));
     }
     if !divider_drawn {
         col = col.child(divider_band());
     }
-    col.child(add_zone(i18n::t(Key::TimelineAddAudio)))
+    col.child(add_zone(
+        i18n::t(Key::TimelineAddAudio),
+        crate::content::add_track_command(true),
+        "track-add-audio",
+        cx,
+    ))
 }

@@ -282,6 +282,7 @@ pub(crate) struct LocalHttpEndpoint
  pub struct ScriptRun
  pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
  pub(crate) fn clear_skim(&mut self)
+ pub(crate) fn finish_track_gain_drag(&mut self, track: ViewTrackId, start_db: f64, db: f64)
  pub(crate) fn handle_action(
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
@@ -297,7 +298,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn on_lanes_up_out(
  pub(crate) fn on_lanes_up(
  pub(crate) fn on_reframe_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>)
- pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>)
+ pub(crate) fn on_root_mouse_move(
  pub(crate) fn on_root_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>)
  pub(crate) fn on_ruler_down(
  pub(crate) fn on_ruler_move(
@@ -356,10 +357,15 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn script_transition_softness(&mut self, softness: f64) -> Result<(), String>
  pub(crate) fn script_ui_state(&self) -> serde_json::Value
  pub(crate) fn script_wheel(&mut self, kind: &str, x: f64, y: f64) -> Result<(), String>
+ pub(crate) fn splitter_down_core(&mut self, vertical: bool, x: f32, y: f32)
+ pub(crate) fn splitter_move_core(&mut self, x: f32, y: f32, window_height: f32) -> bool
  pub(crate) fn submit_dialog_core(&mut self)
  pub(crate) fn switch_tab(&mut self, index: usize)
  pub(crate) fn sync_settings_from_file(&mut self)
  pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str)
+ pub(crate) fn track_gain_commit_core(&mut self, track: ViewTrackId, db: f64)
+ pub(crate) fn track_gain_down(
+ pub(crate) fn track_switch_core(
 pub const ALERT: u32
 pub const AMBER: Palette
 pub const CREDENTIAL_ENV: [&str; 3]
@@ -566,7 +572,7 @@ pub fn toggle_chip(text: &'static str, on: bool, is_audio: bool) -> gpui::Div
 pub fn tool_key(icon: Icon, on: bool) -> gpui::Div
 pub fn tr_plural(lang: Lang, one: Key, other: Key, n: usize) -> &'static str
 pub fn tr(lang: Lang, key: Key) -> &'static str
-pub fn track_header_column(tracks: &[TrackView]) -> gpui::Div
+pub fn track_header_column(
 pub fn tracked(text: &str, sep: char) -> String
 pub fn transport_bar(
 pub fn ui_fallbacks() -> Option<FontFallbacks>
@@ -607,6 +613,8 @@ pub struct ExportSummary
 pub struct ExportUiOptions
 pub struct ExportView
 pub struct FadeEditView
+pub struct FadePreview
+pub struct GainPreview
 pub struct GradeView
 pub struct InspectorDetail
 pub struct InspectorState
@@ -662,6 +670,7 @@ pub use handle::BackendHandle;
 pub use key::Key;
 pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
+pub(crate) fn add_track_command(audio: bool) -> &'static str
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
 pub(crate) fn describe_plan(
@@ -670,10 +679,12 @@ pub(crate) fn edit_label(lang: Lang, edit: &MagicEdit) -> String
 pub(crate) fn hover_lanes_skim(
 pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
+pub(crate) fn library_add_command(solid: bool) -> &'static str
 pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
 pub(crate) fn quit_app(cx: &mut App)
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
+pub(crate) fn track_gain_drag_db(start_db: f64, dx: f32) -> f64
 pub(crate) fn visible_bar_range(
 pub(super) const PROBE_ADDR_TIMEOUT: Duration
 pub(super) const PROBE_TOTAL_BUDGET: Duration

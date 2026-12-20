@@ -188,7 +188,11 @@ fn body(
                 .flex_1()
                 .min_h_0()
                 .flex()
-                .child(track_header::track_header_column(&timeline.tracks))
+                .child(track_header::track_header_column(
+                    &timeline.tracks,
+                    state,
+                    cx,
+                ))
                 .child(lanes_row(timeline, state, playhead, cx))
                 .child(vertical_bar(lanes_visible.max(1.0))),
         )

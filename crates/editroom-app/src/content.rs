@@ -21,7 +21,8 @@ use editroom_editor::CommandContext;
 use editroom_editor::commands::{ShellRequest, TabStep};
 use editroom_editor::interaction::{
     HitTarget, RULER_HEIGHT as INTERACTION_RULER_HEIGHT, TimelineGeometry, TrimDrag, TrimKind,
-    cut_at_with, hit_test, marquee, scrub_time, selectable_group, snap_targets,
+    cut_at_with, gain_db, gain_norm, hit_test, marquee, scrub_time, selectable_group, snap_frame,
+    snap_targets,
 };
 
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
@@ -32,10 +33,11 @@ use crate::confirm::{
 use crate::i18n::{self, Key};
 use crate::state;
 use crate::state::{
-    DialogKind, DialogState, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
+    DialogKind, DialogState, FadePreview, GainPreview, MovePreview, Panel, SettingsEdit, TextFocus,
+    Tool, UiState,
 };
 use crate::theme;
-use crate::view_model::{ExportPhase, WorkspaceView};
+use crate::view_model::{ExportPhase, TrackId as ViewTrackId, WorkspaceView};
 use crate::{cli, inspector, library, preview, timeline, widgets};
 
 /// The backend handle as an app global, so the capture path and quitting can
@@ -141,6 +143,42 @@ enum DragState {
         clips: Vec<editroom_editor::ClipId>,
         origin_time: f64,
         moved: bool,
+    },
+    /// Dragging a clip's fade handle: which fade, the clip's start/duration,
+    /// the fade lengths before the drag, and the clip's view id for preview.
+    Fade {
+        clip: editroom_editor::ClipId,
+        view_id: u64,
+        fade_in: bool,
+        start: f64,
+        duration: f64,
+        original: (f64, f64),
+    },
+    /// Dragging an audio clip's gain line: the pointer y and gain fraction at
+    /// drag start, the clip rect height, the original dB and the view id.
+    Gain {
+        clip: editroom_editor::ClipId,
+        view_id: u64,
+        start_y: f64,
+        start_norm: f64,
+        height: f64,
+        original: f64,
+    },
+    /// Dragging an audio track header's gain pill sideways (`GainPill`).
+    TrackGain {
+        track: ViewTrackId,
+        start_x: f32,
+        start_db: f64,
+    },
+    /// Dragging the Media | viewer splitter.
+    VerticalSplit {
+        start_x: f32,
+        start_width: f32,
+    },
+    /// Dragging the upper row | timeline splitter.
+    HorizontalSplit {
+        start_y: f32,
+        start_height: f32,
     },
     Slider {
         id: &'static str,
@@ -774,6 +812,9 @@ impl Workspace {
         self.ui.wheel_draft = None;
         self.ui.move_preview = None;
         self.ui.trim_preview = None;
+        self.ui.fade_preview = None;
+        self.ui.gain_preview = None;
+        self.ui.track_gain_preview = None;
         self.ui.ripple_preview = None;
         self.ui.unsaved.cancel();
         self.settings_stamp = None;
@@ -1584,6 +1625,9 @@ impl Workspace {
         match self.backend.with(|backend| backend.open(path)) {
             Ok(()) => {
                 self.drag = DragState::None;
+                self.ui.fade_preview = None;
+                self.ui.gain_preview = None;
+                self.ui.track_gain_preview = None;
                 self.ui.tool = Tool::Select;
                 self.ui.selected_marker = None;
                 self.set_toast(crate::tf!(i18n::t(Key::StatusOpening), path.display()));
@@ -1944,7 +1988,134 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(crate) fn on_root_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    // ---- track header keys, gain pill and splitters -----------------------
+
+    /// Runs one track switch from a track-header key (M / S / eye / lock) on
+    /// the backend (`Editor::set_track_switch`, one undo step). A refusal is
+    /// logged to stderr and shown as a toast.
+    pub(crate) fn track_switch_core(
+        &mut self,
+        track: ViewTrackId,
+        switch: editroom_editor::TrackSwitch,
+        on: bool,
+    ) {
+        match self
+            .backend
+            .with(|backend| backend.set_track_switch(track, switch, on))
+        {
+            Ok(()) => self.clear_toast_after_edit(),
+            Err(error) => {
+                eprintln!("editroom-app: track switch failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusTrackFailed), error));
+            }
+        }
+    }
+
+    /// Commits an audio track's gain (`Editor::set_track_gain`, one undo
+    /// step). Errors go to stderr and the status toast.
+    pub(crate) fn track_gain_commit_core(&mut self, track: ViewTrackId, db: f64) {
+        match self
+            .backend
+            .with(|backend| backend.set_track_gain(track, db))
+        {
+            Ok(()) => self.clear_toast_after_edit(),
+            Err(error) => {
+                eprintln!("editroom-app: track gain failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusTrackGainFailed), error));
+            }
+        }
+    }
+
+    /// Begins a gain-pill drag at pointer x: the pill's value at drag start
+    /// is kept in the drag and previewed through `UiState::track_gain_preview`.
+    pub(crate) fn track_gain_down(
+        &mut self,
+        track: ViewTrackId,
+        current_db: f64,
+        x: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ui.script_mode {
+            return;
+        }
+        self.drag = DragState::TrackGain {
+            track,
+            start_x: x,
+            start_db: current_db,
+        };
+        self.ui.track_gain_preview = Some((track, current_db));
+        cx.notify();
+    }
+
+    /// Ends a gain-pill drag: clears the preview and commits once when the
+    /// previewed level differs from the level at drag start (one undo step).
+    pub(crate) fn finish_track_gain_drag(&mut self, track: ViewTrackId, start_db: f64, db: f64) {
+        self.ui.track_gain_preview = None;
+        if (db - start_db).abs() > 1e-9 {
+            self.track_gain_commit_core(track, db);
+        }
+    }
+
+    /// Begins a splitter drag: `vertical` is the Media | viewer splitter (the
+    /// library width), otherwise the upper row | timeline one (the timeline
+    /// height).
+    pub(crate) fn splitter_down_core(&mut self, vertical: bool, x: f32, y: f32) {
+        if self.ui.script_mode {
+            return;
+        }
+        self.drag = if vertical {
+            DragState::VerticalSplit {
+                start_x: x,
+                start_width: self.ui.library_width,
+            }
+        } else {
+            DragState::HorizontalSplit {
+                start_y: y,
+                start_height: self.ui.timeline_height,
+            }
+        };
+    }
+
+    /// Moves the dragged splitter to pointer `(x, y)` and updates the panel
+    /// size (`set_library_width` / `set_timeline_height`, both clamped). The
+    /// horizontal splitter sits above the timeline, so moving it down shrinks
+    /// the timeline by the same amount. True when a splitter drag is active.
+    pub(crate) fn splitter_move_core(&mut self, x: f32, y: f32, window_height: f32) -> bool {
+        match &self.drag {
+            DragState::VerticalSplit {
+                start_x,
+                start_width,
+            } => {
+                let width = *start_width + (x - *start_x);
+                self.ui.set_library_width(width);
+                true
+            }
+            DragState::HorizontalSplit {
+                start_y,
+                start_height,
+            } => {
+                let height = *start_height - (y - *start_y);
+                self.ui.set_timeline_height(height, window_height);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Clears a stale error toast after a pure edit (the same rule the
+    /// command path uses; a held confirmation survives).
+    fn clear_toast_after_edit(&mut self) {
+        if self.ui.status.is_some() && !self.ui.status_hold {
+            self.clear_toast();
+        }
+    }
+
+    pub(crate) fn on_root_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        window_height: f32,
+        cx: &mut Context<Self>,
+    ) {
         if self.ui.script_mode {
             return;
         }
@@ -1964,6 +2135,15 @@ impl Workspace {
                 cx.notify();
             }
         }
+        if matches!(
+            &self.drag,
+            DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. }
+        ) {
+            if self.splitter_move_core(px_x, px_y, window_height) {
+                cx.notify();
+            }
+            return;
+        }
         match &self.drag {
             DragState::Slider { id, bounds, .. } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
@@ -1980,6 +2160,15 @@ impl Workspace {
                 if moved {
                     cx.notify();
                 }
+            }
+            DragState::TrackGain {
+                track,
+                start_x,
+                start_db,
+            } => {
+                let db = track_gain_drag_db(*start_db, px_x - *start_x);
+                self.ui.track_gain_preview = Some((*track, db));
+                cx.notify();
             }
             _ => {}
         }
@@ -2013,6 +2202,21 @@ impl Workspace {
             // A crop drag ends wherever the button is released; the centre is
             // already updated from the last move.
             DragState::Reframe { .. } => {
+                cx.notify();
+            }
+            DragState::TrackGain {
+                track, start_db, ..
+            } => {
+                let db = self
+                    .ui
+                    .track_gain_preview
+                    .take()
+                    .map(|(_, db)| db)
+                    .unwrap_or(start_db);
+                self.finish_track_gain_drag(track, start_db, db);
+                cx.notify();
+            }
+            DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. } => {
                 cx.notify();
             }
             other => {
@@ -2179,6 +2383,8 @@ impl Workspace {
         self.ui.text_focus = TextFocus::None;
         self.ui.selected_marker = None;
         self.ui.ripple_preview = None;
+        self.ui.fade_preview = None;
+        self.ui.gain_preview = None;
         self.clear_skim();
         let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
@@ -2218,12 +2424,59 @@ impl Workspace {
                     };
                 }
             }
-            HitTarget::FadeHandle { clip, .. }
-            | HitTarget::GainLine { clip }
-            | HitTarget::ClipLinkDot { clip } => {
+            HitTarget::FadeHandle { clip, edge } => {
+                self.backend
+                    .with(|backend| backend.apply_click(clip, shift));
+                if let Some(row) = snapshot.clips.iter().find(|row| row.id == clip) {
+                    let view_id = self
+                        .backend
+                        .with(|backend| backend.clip_view_id(clip))
+                        .unwrap_or(0);
+                    self.drag = DragState::Fade {
+                        clip,
+                        view_id,
+                        fade_in: edge == editroom_editor::Edge::Head,
+                        start: row.start,
+                        duration: row.duration,
+                        original: (row.fade_in, row.fade_out),
+                    };
+                    self.ui.fade_preview = Some(FadePreview {
+                        clip: view_id,
+                        fade_in: row.fade_in,
+                        fade_out: row.fade_out,
+                    });
+                }
+            }
+            HitTarget::GainLine { clip } => {
+                self.backend
+                    .with(|backend| backend.apply_click(clip, shift));
+                if let Some(row) = snapshot.clips.iter().find(|row| row.id == clip)
+                    && let Some(rect) = geometry.clip_rect(row)
+                {
+                    let view_id = self
+                        .backend
+                        .with(|backend| backend.clip_view_id(clip))
+                        .unwrap_or(0);
+                    self.drag = DragState::Gain {
+                        clip,
+                        view_id,
+                        start_y: ly,
+                        start_norm: gain_norm(row.gain_db),
+                        height: rect.height,
+                        original: row.gain_db,
+                    };
+                    self.ui.gain_preview = Some(GainPreview {
+                        clip: view_id,
+                        gain_db: row.gain_db,
+                    });
+                }
+            }
+            HitTarget::ClipLinkDot { clip } => {
                 self.backend
                     .with(|backend| backend.apply_click(clip, shift));
             }
+            HitTarget::NewVideoTrack => self.run_command_core(add_track_command(false), None),
+            HitTarget::NewAudioTrack => self.run_command_core(add_track_command(true), None),
             HitTarget::ClipEdge { clip, edge } => {
                 let extend = shift;
                 let selected = self.backend.with(|backend| backend.selection());
@@ -2320,6 +2573,42 @@ impl Workspace {
                 *preview = step.to;
                 self.ui.trim_preview = Some(step.to);
             }
+            DragState::Fade {
+                view_id,
+                fade_in,
+                start,
+                duration,
+                original,
+                ..
+            } => {
+                let (fin, fout) = fade_drag_values(
+                    *fade_in,
+                    snapshot.fps,
+                    *start,
+                    *duration,
+                    original.0,
+                    original.1,
+                    pointer_time,
+                );
+                self.ui.fade_preview = Some(FadePreview {
+                    clip: *view_id,
+                    fade_in: fin,
+                    fade_out: fout,
+                });
+            }
+            DragState::Gain {
+                view_id,
+                start_y,
+                start_norm,
+                height,
+                ..
+            } => {
+                let db = clip_gain_drag_db(*start_norm, *start_y, ly, *height);
+                self.ui.gain_preview = Some(GainPreview {
+                    clip: *view_id,
+                    gain_db: db,
+                });
+            }
             DragState::Marquee { .. } | DragState::Scrub | DragState::Reframe { .. } => {}
             DragState::Move {
                 clips,
@@ -2340,7 +2629,11 @@ impl Workspace {
                     snap_to,
                 });
             }
-            DragState::Slider { .. } | DragState::Wheel { .. } => {}
+            DragState::Slider { .. }
+            | DragState::Wheel { .. }
+            | DragState::TrackGain { .. }
+            | DragState::VerticalSplit { .. }
+            | DragState::HorizontalSplit { .. } => {}
             DragState::None => {
                 // Skimming previews the frame under the pointer on its own
                 // skimmer line; the playhead stays put (the original
@@ -2386,9 +2679,44 @@ impl Workspace {
     pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels) {
         let drag = std::mem::replace(&mut self.drag, DragState::None);
         self.ui.trim_preview = None;
+        let fade_preview = self.ui.fade_preview.take();
+        let gain_preview = self.ui.gain_preview.take();
         self.backend.with(|backend| backend.stop_scrub());
         match drag {
             DragState::Trim { drag, preview } => self.finish_trim_core(drag, preview),
+            DragState::Fade { clip, original, .. } => {
+                if let Some(preview) = fade_preview
+                    && ((preview.fade_in - original.0).abs() > 1e-9
+                        || (preview.fade_out - original.1).abs() > 1e-9)
+                {
+                    match self
+                        .backend
+                        .with(|backend| backend.set_fade(clip, preview.fade_in, preview.fade_out))
+                    {
+                        Ok(()) => self.clear_toast_after_edit(),
+                        Err(error) => {
+                            eprintln!("editroom-app: fade failed: {error}");
+                            self.set_toast(crate::tf!(i18n::t(Key::StatusFadeFailed), error));
+                        }
+                    }
+                }
+            }
+            DragState::Gain { clip, original, .. } => {
+                if let Some(preview) = gain_preview
+                    && (preview.gain_db - original).abs() > 1e-9
+                {
+                    match self
+                        .backend
+                        .with(|backend| backend.set_clip_gain(clip, preview.gain_db))
+                    {
+                        Ok(()) => self.clear_toast_after_edit(),
+                        Err(error) => {
+                            eprintln!("editroom-app: clip gain failed: {error}");
+                            self.set_toast(crate::tf!(i18n::t(Key::StatusGainFailed), error));
+                        }
+                    }
+                }
+            }
             DragState::Move { clips, moved, .. } => {
                 let preview = self.ui.move_preview.take();
                 if let Some(preview) = preview
@@ -2869,8 +3197,9 @@ impl Render for Workspace {
                     this.on_drop_paths(paths, window, cx);
                 },
             ))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
-                this.on_root_mouse_move(event, cx);
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                let window_height = f32::from(window.viewport_size().height);
+                this.on_root_mouse_move(event, window_height, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -2888,7 +3217,7 @@ impl Render for Workspace {
             .overflow_hidden()
             .child(title_bar(&snapshot, &tab_chips, self.active_tab, cx))
             .child(upper_row(&snapshot, &items, searching, &self.ui, cx))
-            .child(horizontal_splitter(&mut self.ui))
+            .child(horizontal_splitter(&mut self.ui, cx))
             .child(timeline::timeline_panel(
                 &snapshot.timeline,
                 &self.ui,
@@ -3133,7 +3462,7 @@ fn upper_row(
             searching,
             cx,
         ))
-        .child(vertical_splitter())
+        .child(vertical_splitter(cx))
         .child(preview::preview_panel(
             &snapshot.transport,
             snapshot.empty,
@@ -3149,19 +3478,65 @@ fn upper_row(
         ))
 }
 
-/// The vertical splitter between Media and the viewer: a 1pt line this stage
-/// (dragging lands with the interactions). `Splitter(vertical: true)` in the
-/// original, filled with `Theme.stroke`.
-fn vertical_splitter() -> impl IntoElement {
+/// The splitter's grab width/height in points; the hairline stays 1pt in the
+/// middle so the draggable band does not steal clicks from either side.
+const SPLITTER_GRAB: f32 = 6.0;
+
+/// The vertical splitter between Media and the viewer: a 6pt drag band with
+/// the original 1pt line in its centre (`Splitter(vertical: true)`,
+/// filled with `Theme.stroke`). Dragging changes the library width.
+fn vertical_splitter(cx: &mut Context<Workspace>) -> impl IntoElement {
     div()
-        .w(px(1.0))
+        .id("splitter-vertical")
+        .w(px(SPLITTER_GRAB))
         .h_full()
-        .bg(theme::ink(theme::p().stroke_alpha))
+        .flex_none()
+        .flex()
+        .justify_center()
+        .cursor(gpui::CursorStyle::ResizeColumn)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                this.splitter_down_core(
+                    true,
+                    f32::from(event.position.x),
+                    f32::from(event.position.y),
+                );
+                cx.notify();
+            }),
+        )
+        .child(
+            div()
+                .w(px(1.0))
+                .h_full()
+                .bg(theme::ink(theme::p().stroke_alpha)),
+        )
 }
 
-/// The horizontal splitter between the upper row and the timeline.
-fn horizontal_splitter(_ui: &mut UiState) -> impl IntoElement {
-    div().h(px(1.0)).w_full().bg(rgb(theme::HAIRLINE_SOLID))
+/// The horizontal splitter between the upper row and the timeline: a 6pt
+/// drag band with the 1pt solid hairline centred in it. Dragging moves the
+/// boundary, changing the timeline height.
+fn horizontal_splitter(_ui: &mut UiState, cx: &mut Context<Workspace>) -> impl IntoElement {
+    div()
+        .id("splitter-horizontal")
+        .h(px(SPLITTER_GRAB))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .cursor(gpui::CursorStyle::ResizeRow)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                this.splitter_down_core(
+                    false,
+                    f32::from(event.position.x),
+                    f32::from(event.position.y),
+                );
+                cx.notify();
+            }),
+        )
+        .child(div().h(px(1.0)).w_full().bg(rgb(theme::HAIRLINE_SOLID)))
 }
 
 /// A text field's look in the overlay sheets: a rounded dark box with the
@@ -3971,12 +4346,6 @@ fn option_row(
         ))
 }
 
-// The splitter drag and the panel-size setters land with the interactions;
-// the setters are already here (`set_library_width`, `set_timeline_height`)
-// so the drag handlers only call them.
-#[allow(dead_code)]
-fn _uses(_: Bounds<Pixels>) {}
-
 /// The skimmer time for a hover over the lanes at `pointer_time`: the
 /// original `EditorModel.skim` guards (`skimming`, paused, a non-empty
 /// timeline) and its `snapFrame` (rounded to the frame grid), clamped to the
@@ -4017,6 +4386,64 @@ pub(crate) fn hover_lanes_skim(
     ui.skim_time = next;
     backend.with(|backend| backend.set_skim(next));
     true
+}
+
+/// The command an Add Track zone (header + zone or lanes strip) runs.
+pub(crate) fn add_track_command(audio: bool) -> &'static str {
+    if audio {
+        "addAudioTrack"
+    } else {
+        "addVideoTrack"
+    }
+}
+
+/// The gain-pill drag's dB for a horizontal pointer move `dx` (points):
+/// `GainPill` drags sideways at 0.15 dB/pt from the value at drag start,
+/// rounds to 0.1 dB and clamps to −60…+12 dB; a move shorter than the
+/// gesture's 3 pt minimum leaves the value unchanged (`TimelinePanel.swift`
+/// `GainPill`).
+pub(crate) fn track_gain_drag_db(start_db: f64, dx: f32) -> f64 {
+    if f64::from(dx).abs() < 3.0 {
+        return start_db;
+    }
+    let raw = start_db + f64::from(dx) * 0.15;
+    let rounded = (raw * 10.0).round() / 10.0;
+    rounded.clamp(-60.0, 12.0)
+}
+
+/// The fade lengths after dragging a fade dot to `pointer_time` (original
+/// `TimelineCanvas.swift:667–681`): the snapped distance from the clip's
+/// start (fade in) or end (fade out), clamped to 0 and to the clip's
+/// duration minus the other fade; the other fade stays as it was.
+fn fade_drag_values(
+    fade_in: bool,
+    fps: f64,
+    start: f64,
+    duration: f64,
+    original_in: f64,
+    original_out: f64,
+    pointer_time: f64,
+) -> (f64, f64) {
+    let end = start + duration;
+    if fade_in {
+        let snapped = snap_frame(fps, pointer_time - start);
+        let fin = snapped.clamp(0.0, (duration - original_out).max(0.0));
+        (fin, original_out)
+    } else {
+        let snapped = snap_frame(fps, end - pointer_time);
+        let fout = snapped.clamp(0.0, (duration - original_in).max(0.0));
+        (original_in, fout)
+    }
+}
+
+/// The clip gain-line drag's dB at pointer y (original
+/// `TimelineCanvas.swift:683–690`): the fraction moves by `(y - start_y) /
+/// height`, goes through `interaction::gain_db` (clamped 0.1…0.92, rounded
+/// to 0.1 dB) and reads -60 dB below -59.5 dB.
+fn clip_gain_drag_db(start_norm: f64, start_y: f64, y: f64, height: f64) -> f64 {
+    let norm = start_norm + (y - start_y) / height.max(1.0);
+    let db = gain_db(norm);
+    if db <= -59.5 { -60.0 } else { db }
 }
 
 /// The distance a sticky trim applies: the previewed edge minus the edge's
@@ -4930,6 +5357,100 @@ fn _script_uses(_: FadeTarget, _: WheelKind, _: SliderAction) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::{Backend as _, EditorBackend};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn editor_workspace(backend: EditorBackend) -> Workspace {
+        Workspace {
+            backend: BackendHandle::new(Box::new(backend)),
+            ui: UiState::new(),
+            focus_handle: None,
+            drag: DragState::None,
+            seen_backend_status: None,
+            save_as_after: SaveAsFlow::default(),
+            settings_stamp: None,
+            tabs: vec![TabSlot {
+                id: 1,
+                backend: None,
+                ui: None,
+                title: String::new(),
+                dirty: false,
+            }],
+            active_tab: 0,
+            next_tab_id: 2,
+            tab_generation: 1,
+            shown_lut_clip: None,
+            close_hook_installed: false,
+            window_handle: None,
+            pending_exit: None,
+        }
+    }
+
+    /// A workspace on a scratch project with one video clip (0..4 s, 0.5 s
+    /// fades, ease-in/smooth curves) on V1 and one audio clip (0..4 s, 0 dB)
+    /// on A1, plus 800×800 lane bounds for pointer math.
+    fn timeline_workspace(name: &str) -> Workspace {
+        use editroom_project::{Clip, ClipKind as PC, FadeCurve, Project};
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = base.join(format!(
+            "editroom-app-wire6-{name}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let room = dir.join("fixture.room");
+        let mut project = Project::new(1920, 1080, 30.0);
+        let video_track = project.video_tracks[0].id;
+        let audio_track = project.audio_tracks[0].id;
+        let video_clip = editroom_project::Marker::new(0.0, "").id;
+        let audio_clip = editroom_project::Marker::new(0.0, "").id;
+        project.clips.push(Clip {
+            id: video_clip,
+            track_id: video_track,
+            kind: PC::Video,
+            start: 0.0,
+            duration: 4.0,
+            fade_in: 0.5,
+            fade_out: 0.5,
+            fade_in_curve: Some(FadeCurve::EaseIn),
+            fade_out_curve: Some(FadeCurve::Smooth),
+            ..Clip::default()
+        });
+        project.clips.push(Clip {
+            id: audio_clip,
+            track_id: audio_track,
+            kind: PC::Audio,
+            start: 0.0,
+            duration: 4.0,
+            gain_db: 0.0,
+            ..Clip::default()
+        });
+        project.save(&room).expect("save fixture");
+        let editor = editroom_editor::Editor::open(&room).expect("open fixture");
+        let mut backend = EditorBackend::new(editor);
+        let _ = backend.snapshot();
+        let ws = editor_workspace(backend);
+        *ws.ui.lane_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(0.0), px(0.0)),
+            size: gpui::size(px(800.0), px(800.0)),
+        });
+        ws
+    }
+
+    fn timeline_of(ws: &Workspace) -> editroom_editor::TimelineSnapshot {
+        ws.backend
+            .with(|backend| backend.timeline())
+            .expect("editor timeline")
+    }
+
+    fn view_track_views(ws: &Workspace) -> WorkspaceView {
+        ws.backend.snapshot()
+    }
 
     #[test]
     fn sticky_trim_delta_follows_the_previewed_edge() {
@@ -5262,5 +5783,381 @@ mod tests {
         ws.request_action_core(PendingAction::OpenProject("/tmp/b.room".into()));
         assert!(ws.ui.dialog.is_none());
         assert!(!ws.save_as_after.is_armed_for(origin));
+    }
+
+    #[test]
+    fn library_add_keys_and_lanes_zones_run_the_add_commands() {
+        // The command ids the header Text/Solid and +Video/+Audio zones use.
+        assert_eq!(crate::library::library_add_command(false), "addText");
+        assert_eq!(crate::library::library_add_command(true), "addSolid");
+        assert_eq!(add_track_command(false), "addVideoTrack");
+        assert_eq!(add_track_command(true), "addAudioTrack");
+        for id in [
+            crate::library::library_add_command(false),
+            crate::library::library_add_command(true),
+            add_track_command(false),
+            add_track_command(true),
+        ] {
+            assert!(
+                editroom_editor::commands::find(editroom_editor::CommandId(id)).is_some(),
+                "{id} is in the command table"
+            );
+        }
+
+        // Running those commands through the same path the buttons use adds
+        // a text clip, a solid clip, and a video/audio track.
+        let mut ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
+        ws.run_command_core("addText", None);
+        let timeline = timeline_of(&ws);
+        assert_eq!(timeline.clips.len(), 1);
+        assert_eq!(timeline.clips[0].kind, editroom_project::ClipKind::Text);
+        ws.run_command_core("addSolid", None);
+        let timeline = timeline_of(&ws);
+        assert_eq!(timeline.clips.len(), 2);
+        assert!(
+            timeline
+                .clips
+                .iter()
+                .any(|clip| clip.kind == editroom_project::ClipKind::Solid)
+        );
+
+        // Clicking the +Video and +Audio strips in the lanes (HitTarget::
+        // NewVideoTrack / NewAudioTrack) runs the matching add-track command.
+        let mut ws = timeline_workspace("new-track-zones");
+        let before = timeline_of(&ws);
+        let video_count = before
+            .tracks
+            .iter()
+            .filter(|track| track.kind == editroom_project::TrackKind::Video)
+            .count();
+        let audio_count = before
+            .tracks
+            .iter()
+            .filter(|track| track.kind == editroom_project::TrackKind::Audio)
+            .count();
+        let geometry = ws.geometry_for(&before, 800.0);
+        let video_y = (geometry.new_video_zone_y + 13.0) as f32;
+        ws.lanes_down_core(px(100.0), px(video_y), false, false);
+        ws.lanes_up_core(px(100.0), px(video_y));
+        let added_video = timeline_of(&ws);
+        assert_eq!(
+            added_video
+                .tracks
+                .iter()
+                .filter(|track| track.kind == editroom_project::TrackKind::Video)
+                .count(),
+            video_count + 1
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "one undo step for the new track");
+
+        let geometry = ws.geometry_for(&before, 800.0);
+        let audio_y = (geometry.new_audio_zone_y + 13.0) as f32;
+        ws.lanes_down_core(px(100.0), px(audio_y), false, false);
+        ws.lanes_up_core(px(100.0), px(audio_y));
+        let added_audio = timeline_of(&ws);
+        assert_eq!(
+            added_audio
+                .tracks
+                .iter()
+                .filter(|track| track.kind == editroom_project::TrackKind::Audio)
+                .count(),
+            audio_count + 1
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+    }
+
+    #[test]
+    fn track_header_keys_toggle_their_switches_in_one_step() {
+        let mut ws = timeline_workspace("track-switch");
+        let view = view_track_views(&ws);
+        let video_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Video)
+            .expect("video track")
+            .id;
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        let before = timeline_of(&ws);
+
+        // M (audio): mute one audio track, one undo step.
+        ws.track_switch_core(audio_view, editroom_editor::TrackSwitch::Muted, true);
+        let muted = timeline_of(&ws);
+        assert_eq!(
+            muted
+                .tracks
+                .iter()
+                .filter(|track| track.kind == editroom_project::TrackKind::Audio && track.muted)
+                .count(),
+            1
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "one undo step only");
+
+        // S (audio): solo.
+        ws.track_switch_core(audio_view, editroom_editor::TrackSwitch::Solo, true);
+        assert!(
+            timeline_of(&ws)
+                .tracks
+                .iter()
+                .any(|track| track.kind == editroom_project::TrackKind::Audio && track.solo)
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        // Lock (both kinds): locks the track.
+        ws.track_switch_core(video_view, editroom_editor::TrackSwitch::Locked, true);
+        assert!(
+            timeline_of(&ws)
+                .tracks
+                .iter()
+                .any(|track| track.kind == editroom_project::TrackKind::Video && track.locked)
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        // Eye (video): hides the video track.
+        ws.track_switch_core(video_view, editroom_editor::TrackSwitch::Hidden, true);
+        assert!(
+            timeline_of(&ws)
+                .tracks
+                .iter()
+                .any(|track| track.kind == editroom_project::TrackKind::Video && track.hidden)
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        // A wrong-kind switch is refused by the editor: logged + toasted,
+        // nothing changes, and the next successful edit clears the toast.
+        ws.track_switch_core(audio_view, editroom_editor::TrackSwitch::Hidden, true);
+        assert_eq!(timeline_of(&ws), before);
+        assert!(ws.ui.status.is_some(), "the refusal is shown as a toast");
+        ws.track_switch_core(audio_view, editroom_editor::TrackSwitch::Muted, true);
+        assert!(ws.ui.status.is_none(), "a later pure edit clears the toast");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+    }
+
+    #[test]
+    fn gain_pill_drag_math_clamps_rounds_and_ignores_a_click() {
+        // Dragging sideways: 0.15 dB/pt from the start value; the gesture's
+        // 3 pt minimum leaves a plain click unchanged.
+        assert_eq!(track_gain_drag_db(0.0, 0.0), 0.0);
+        assert_eq!(track_gain_drag_db(0.0, 2.0), 0.0);
+        assert_eq!(track_gain_drag_db(0.0, -2.0), 0.0);
+        // 5 pt × 0.15 = 0.75 dB → 0.8 dB (rounded to 0.1).
+        assert_eq!(track_gain_drag_db(0.0, 5.0), 0.8);
+        assert_eq!(track_gain_drag_db(0.0, 20.0), 3.0);
+        assert_eq!(track_gain_drag_db(-6.0, -20.0), -9.0);
+        // Clamped to the original's −60…+12 dB.
+        assert_eq!(track_gain_drag_db(0.0, 10_000.0), 12.0);
+        assert_eq!(track_gain_drag_db(0.0, -10_000.0), -60.0);
+        assert_eq!(track_gain_drag_db(11.5, 100.0), 12.0);
+        assert_eq!(track_gain_drag_db(-59.8, -100.0), -60.0);
+    }
+
+    #[test]
+    fn gain_pill_commits_once_on_release_and_undoes_in_one_step() {
+        let mut ws = timeline_workspace("track-gain");
+        let view = view_track_views(&ws);
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        let before = timeline_of(&ws);
+
+        // A click (no drag) commits nothing.
+        ws.finish_track_gain_drag(audio_view, 0.0, 0.0);
+        assert_eq!(timeline_of(&ws), before);
+        assert!(ws.ui.track_gain_preview.is_none());
+
+        // A drag previews the level in the header and commits it on release.
+        ws.ui.track_gain_preview = Some((audio_view, -6.0));
+        ws.finish_track_gain_drag(audio_view, 0.0, -6.0);
+        assert!(ws.ui.track_gain_preview.is_none());
+        let after = timeline_of(&ws);
+        assert!(
+            after
+                .tracks
+                .iter()
+                .any(|track| track.kind == editroom_project::TrackKind::Audio
+                    && (track.gain_db + 6.0).abs() < 1e-9),
+            "the dragged track holds -6 dB"
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "one undo step for the drag");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+    }
+
+    #[test]
+    fn splitter_drags_move_and_clamp_the_panels() {
+        let mut ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
+        assert_eq!(ws.ui.library_width, theme::LIBRARY_WIDTH);
+        assert_eq!(ws.ui.timeline_height, theme::TIMELINE_HEIGHT);
+
+        // Vertical splitter: dragging right widens the library.
+        ws.splitter_down_core(true, 100.0, 0.0);
+        assert!(ws.splitter_move_core(150.0, 0.0, 900.0));
+        assert!((ws.ui.library_width - (theme::LIBRARY_WIDTH + 50.0)).abs() < 1e-3);
+        assert!(ws.splitter_move_core(10_000.0, 0.0, 900.0));
+        assert_eq!(ws.ui.library_width, theme::LIBRARY_MAX);
+        assert!(ws.splitter_move_core(-10_000.0, 0.0, 900.0));
+        assert_eq!(ws.ui.library_width, theme::LIBRARY_MIN);
+        ws.drag = DragState::None;
+        assert!(!ws.splitter_move_core(120.0, 0.0, 900.0), "drag ended");
+        assert_eq!(ws.ui.library_width, theme::LIBRARY_MIN);
+
+        // Horizontal splitter: dragging up grows the timeline (height is
+        // measured down from the bottom of the window).
+        ws.ui.timeline_height = theme::TIMELINE_HEIGHT;
+        ws.splitter_down_core(false, 0.0, 500.0);
+        assert!(ws.splitter_move_core(0.0, 450.0, 900.0));
+        assert!((ws.ui.timeline_height - (theme::TIMELINE_HEIGHT + 50.0)).abs() < 1e-3);
+        // Down past the minimum clamps to TIMELINE_MIN.
+        assert!(ws.splitter_move_core(0.0, 10_000.0, 900.0));
+        assert_eq!(ws.ui.timeline_height, theme::TIMELINE_MIN);
+        // Up past the maximum clamps to window height − 240.
+        ws.ui.timeline_height = 200.0;
+        ws.drag = DragState::HorizontalSplit {
+            start_y: 500.0,
+            start_height: 200.0,
+        };
+        assert!(ws.splitter_move_core(0.0, 0.0, 500.0));
+        assert!((ws.ui.timeline_height - 260.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fade_handle_drag_snaps_clamps_previews_and_undoes_in_one_step() {
+        let mut ws = timeline_workspace("fade-drag");
+        let before = timeline_of(&ws);
+        let geometry = ws.geometry_for(&before, 800.0);
+        let row = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Video)
+            .expect("video clip")
+            .clone();
+        let rect = geometry.clip_rect(&row).expect("clip rect");
+        let y = (rect.y + 6.0 - INTERACTION_RULER_HEIGHT) as f32;
+
+        // Grab the fade-in dot (half a second from the clip's left edge).
+        let hx = editroom_editor::interaction::fade_handle_x(&geometry, &row, rect, true) as f32;
+        ws.lanes_down_core(px(hx), px(y), false, false);
+        assert!(
+            matches!(ws.drag, DragState::Fade { fade_in: true, .. }),
+            "the fade-in dot starts a fade drag"
+        );
+        assert_eq!(
+            ws.ui
+                .fade_preview
+                .as_ref()
+                .map(|preview| (preview.fade_in, preview.fade_out)),
+            Some((0.5, 0.5))
+        );
+        let x_at = |t: f64| geometry.x(t) as f32;
+        ws.lanes_move_core(px(x_at(1.2)), px(y), false, false);
+        let preview = ws.ui.fade_preview.clone().expect("fade preview");
+        assert!((preview.fade_in - 1.2).abs() < 1e-9, "{preview:?}");
+        assert!((preview.fade_out - 0.5).abs() < 1e-9);
+        // Past the clip: clamped to duration − fadeOut = 3.5 s.
+        ws.lanes_move_core(px(x_at(10.0)), px(y), false, false);
+        let preview = ws.ui.fade_preview.clone().expect("fade preview");
+        assert!((preview.fade_in - 3.5).abs() < 1e-9, "{preview:?}");
+        // Past the start: clamped to 0.
+        ws.lanes_move_core(px(x_at(-4.0)), px(y), false, false);
+        assert_eq!(ws.ui.fade_preview.as_ref().map(|p| p.fade_in), Some(0.0));
+        ws.lanes_move_core(px(x_at(1.0)), px(y), false, false);
+        ws.lanes_up_core(px(x_at(1.0)), px(y));
+        assert!(ws.ui.fade_preview.is_none());
+        let after = timeline_of(&ws);
+        let moved = after.clips.iter().find(|c| c.id == row.id).unwrap();
+        assert!((moved.fade_in - 1.0).abs() < 1e-9, "{}", moved.fade_in);
+        assert!((moved.fade_out - 0.5).abs() < 1e-9);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "one undo step for the drag");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+
+        // Grab the fade-out dot (half a second from the right edge).
+        let hx = editroom_editor::interaction::fade_handle_x(&geometry, &row, rect, false) as f32;
+        ws.lanes_down_core(px(hx), px(y), false, false);
+        assert!(
+            matches!(ws.drag, DragState::Fade { fade_in: false, .. }),
+            "the fade-out dot starts a fade drag"
+        );
+        ws.lanes_move_core(px(x_at(3.2)), px(y), false, false);
+        let preview = ws.ui.fade_preview.clone().expect("fade preview");
+        assert!((preview.fade_out - 0.8).abs() < 1e-9, "{preview:?}");
+        assert!((preview.fade_in - 0.5).abs() < 1e-9);
+        // Past the clip's start: clamped to duration − fadeIn = 3.5 s.
+        ws.lanes_move_core(px(x_at(-1.0)), px(y), false, false);
+        let preview = ws.ui.fade_preview.clone().expect("fade preview");
+        assert!((preview.fade_out - 3.5).abs() < 1e-9, "{preview:?}");
+        ws.lanes_move_core(px(x_at(3.2)), px(y), false, false);
+        ws.lanes_up_core(px(x_at(3.2)), px(y));
+        let after = timeline_of(&ws);
+        let moved = after.clips.iter().find(|c| c.id == row.id).unwrap();
+        assert!((moved.fade_out - 0.8).abs() < 1e-9, "{}", moved.fade_out);
+        assert!((moved.fade_in - 0.5).abs() < 1e-9);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
+    }
+
+    #[test]
+    fn clip_gain_line_drag_clamps_previews_and_undoes_in_one_step() {
+        let mut ws = timeline_workspace("clip-gain-drag");
+        let before = timeline_of(&ws);
+        let geometry = ws.geometry_for(&before, 800.0);
+        let row = before
+            .clips
+            .iter()
+            .find(|clip| clip.kind == editroom_project::ClipKind::Audio)
+            .expect("audio clip")
+            .clone();
+        let rect = geometry.clip_rect(&row).expect("clip rect");
+        let x = (rect.x + rect.width / 2.0) as f32;
+        let y_for =
+            |norm: f64| -> f32 { (rect.y + norm * rect.height - INTERACTION_RULER_HEIGHT) as f32 };
+        let y0 = y_for(editroom_editor::interaction::gain_norm(row.gain_db));
+        ws.lanes_down_core(px(x), px(y0), false, false);
+        assert!(matches!(ws.drag, DragState::Gain { .. }), "gain line hit");
+        assert_eq!(
+            ws.ui.gain_preview.as_ref().map(|preview| preview.gain_db),
+            Some(0.0)
+        );
+        // Down by 0.31 of the height: 0 dB line (0.3) → 0.61 → −30 dB.
+        ws.lanes_move_core(px(x), px(y_for(0.61)), false, false);
+        let preview = ws.ui.gain_preview.clone().expect("gain preview");
+        assert!((preview.gain_db + 30.0).abs() < 1e-9, "{}", preview.gain_db);
+        // Bottom of the range: 0.92 → −60 dB (the −59.5 floor reads −60).
+        ws.lanes_move_core(px(x), px(y_for(0.92)), false, false);
+        assert!((ws.ui.gain_preview.as_ref().unwrap().gain_db + 60.0).abs() < 1e-9);
+        // Top of the range: clamped at 0.1 → +12 dB.
+        ws.lanes_move_core(px(x), px(y_for(0.0)), false, false);
+        assert!((ws.ui.gain_preview.as_ref().unwrap().gain_db - 12.0).abs() < 1e-9);
+        ws.lanes_move_core(px(x), px(y_for(0.61)), false, false);
+        ws.lanes_up_core(px(x), px(y_for(0.61)));
+        assert!(ws.ui.gain_preview.is_none());
+        let after = timeline_of(&ws);
+        let moved = after.clips.iter().find(|c| c.id == row.id).unwrap();
+        assert!((moved.gain_db + 30.0).abs() < 1e-9, "{}", moved.gain_db);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before, "one undo step for the drag");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(timeline_of(&ws), before);
     }
 }

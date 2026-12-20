@@ -230,6 +230,22 @@ pub struct MovePreview {
     pub snap_to: Option<f64>,
 }
 
+/// A fade-handle drag's preview: the clip (view id) and its two fade lengths
+/// (seconds) as the lanes draw them until the drag is committed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FadePreview {
+    pub clip: u64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
+/// A clip gain-line drag's preview: the clip (view id) and its gain in dB.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GainPreview {
+    pub clip: u64,
+    pub gain_db: f64,
+}
+
 /// The timeline tool (Shortcuts: V or A select, C cut).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
@@ -318,8 +334,9 @@ pub struct UiState {
     pub project_name: String,
     /// The timeline toolbar toggles: the original's defaults are snapping,
     /// skimming and filmstrips on, sticky edges and audio scrubbing off
-    /// (`EditorModel.swift:119–160`). Sticky edges and audio scrubbing are
-    /// not implemented in this shell yet; their chips stay off and say so.
+    /// (`EditorModel.swift:119–160`). Sticky trims run through
+    /// `Backend::sticky_trim` and audio scrubbing through `Backend::scrub_audio`;
+    /// the chips are the switches shown in the toolbar.
     pub snapping: bool,
     pub sticky: bool,
     pub skimming: bool,
@@ -369,6 +386,12 @@ pub struct UiState {
     pub wheel_draft: Option<(String, f64, f64)>,
     /// The move drag's ghost preview.
     pub move_preview: Option<MovePreview>,
+    /// The fade-handle drag's preview (drawn in the clip's fade lines).
+    pub fade_preview: Option<FadePreview>,
+    /// The clip gain-line drag's preview (drawn as the moved level line).
+    pub gain_preview: Option<GainPreview>,
+    /// The audio track gain-pill drag's preview: `(track view id, dB)`.
+    pub track_gain_preview: Option<(u64, f64)>,
     /// The ripple trim preview span (drawn highlighted in the lanes).
     pub ripple_preview: Option<(f64, f64)>,
     /// Vertical scroll of the inspector's sections, in points.
@@ -442,6 +465,9 @@ impl UiState {
             slider_draft: None,
             wheel_draft: None,
             move_preview: None,
+            fade_preview: None,
+            gain_preview: None,
+            track_gain_preview: None,
             ripple_preview: None,
             inspector_scroll: 0.0,
             settings_scroll: 0.0,
@@ -467,13 +493,11 @@ impl UiState {
     }
 
     /// The media panel drags between 190 and 440 (Workspace.swift:169–173).
-    #[allow(dead_code)]
     pub fn set_library_width(&mut self, w: f32) {
         self.library_width = w.clamp(theme::LIBRARY_MIN, theme::LIBRARY_MAX);
     }
 
     /// The timeline drags down to 170 (ContentView.swift:43–47).
-    #[allow(dead_code)]
     pub fn set_timeline_height(&mut self, h: f32, window_height: f32) {
         let max = (window_height - 240.0).max(theme::TIMELINE_MIN);
         self.timeline_height = h.clamp(theme::TIMELINE_MIN, max);
