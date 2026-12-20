@@ -100,3 +100,12 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P1-1（已修）**：初稿把延迟分解写成 buffer 256 + device 108 + safety 0，与原始日志「device 60 + safety 48」不符（总和 364 帧不变）；已按日志更正三处文档。
 - **P2（已修）**：补 `power-state-after.txt` 并标注 AC/`lowpowermode` 是测后查看而非 `session.log` 记录；复现脚本用 `PRE_MUTED` 还原静音、`trap -` 移到 `restore()` 末尾；注明 caffeinate kill 由评审 `pgrep` 确认无残留；ARCHITECTURE U2/FULL-PARITY §9 措辞对齐。**P2-5**（新表纳入 `check-spike-tables.py`）记 issue 23，未做。
 - 证据：`docs/evidence/p2/wave4-avsync-builtin/`；未验证：耳听、绝对物理校准（issue 3）、显示管线固有延迟、30 Hz 刷新原因（issue 22）。
+
+## 追加：窗口控制按钮修复（`fix/window-controls` → `d066605`，分支 HEAD `e9cedac`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（无 P0；1 P1 + 7 P2，修复后复核通过）。
+
+- 根因：三处 `set_native_titlebar_visibility(false)` 藏掉原生标题栏，`title_bar()` 自画无交互圆点，标题栏不能拖。修法：恢复原生红黄绿（`traffic_light_position (16,18)` 落入 52pt 栏）、删圆点、`--script`/`--capture` 同样保留原生按钮；关窗（`on_window_should_close`）与 ⌘Q/Quit 菜单走未保存面板（逐标签 `plan_exit`：Save/Discard/Cancel），干净直接关/退。
+- **P1-1（已修）**：退出原依赖「下一帧渲染」执行，窗口最小化/隐藏/被完全遮挡时 display link 暂停、⌘Q/Quit 无响应（回归）。改为同步执行（`quit_from_menu`/`discard_pending` 直接 `remove_window()`/`quit_app(cx)`；`Saved` 异步路径用记住的 `window_handle()` 立即执行），`main.rs` 加全局 `Quit` 回退（无活跃窗口时从 `cx.windows()` 找 Workspace）；6 个不依赖渲染的 Workspace 级测试。
+- **P2（已修）**：最后窗口关闭与 ⌘Q 统一 `quit_app`（`--stats` 一次）；退出关闭全部标签 backend；换对话框取消 armed Save As 续作；`docs/E2E.md` 写明外部 `NSApp terminate:` 绕过面板的已知限制；证据/基线 provenance 补齐；worktree 完整 workspace 门禁 GREEN（reviewer 在 committed HEAD 重跑关键项）。
+- **残留（issues 24–27）**：未解锁会话的真窗口复验（最小化→⌘Q、遮挡时 Quit、Save/Discard 点击、标题栏拖动/双击/pill）；`e2e-p2` 第 86 步超时（main 基线同样复现，既有问题）；外部终止限制。
