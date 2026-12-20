@@ -52,6 +52,10 @@ use crate::i18n::{Key, Lang};
 
 actions!(editroom, [Quit]);
 
+/// The 150 ms menu/command poll checks `app.language` and the OS preferred
+/// locales every this many ticks (20 x 150 ms = 3 s).
+const LANGUAGE_POLL_TICKS: u32 = 20;
+
 /// One command row of the menu state: its stable id, whether it is enabled
 /// and (for `captions`) whether it is in the Remove state.
 #[derive(Clone, PartialEq, Debug)]
@@ -299,14 +303,35 @@ fn main() {
         cx.set_menus(build_menus(&command_states(&handle)));
         // Keep the menu bar's dynamic titles (Add/Remove Captions) and
         // CommandSpec::enabled disabled flags in sync with the session.
+        //
+        // The same poll follows `app.language = system` while the app runs:
+        // every LANGUAGE_POLL_TICKS x 150 ms (3 s) it re-resolves the
+        // settings choice against the OS preferred locales
+        // (`i18n::follow_language` + `resolve_system_lang_from`). Only a
+        // change switches the process language and asks every window to
+        // redraw; the menu bar then rebuilds on the next tick because
+        // `CommandStates` carries the language.
         {
             let menu_handle = handle.clone();
             cx.spawn(async move |cx| {
                 let mut last: Option<CommandStates> = None;
+                let mut ticks: u32 = 0;
                 loop {
                     cx.background_executor()
                         .timer(std::time::Duration::from_millis(150))
                         .await;
+                    ticks = ticks.wrapping_add(1);
+                    if ticks.is_multiple_of(LANGUAGE_POLL_TICKS) {
+                        let choice = editroom_settings::Settings::current()
+                            .string(editroom_settings::keys::app::LANGUAGE);
+                        let locales = i18n::system_locales();
+                        if let i18n::LanguageFollow::Switch(lang) =
+                            i18n::follow_language(&choice, i18n::current(), &locales)
+                        {
+                            i18n::set_current(lang);
+                            cx.update(|cx| cx.refresh_windows());
+                        }
+                    }
                     let states = command_states(&menu_handle);
                     if last.as_ref() != Some(&states) {
                         let menus = build_menus(&states);
@@ -468,6 +493,36 @@ mod tests {
             .collect();
         assert!(titles.contains(&"Remove Captions".to_string()));
         assert!(!titles.contains(&"Add Captions".to_string()));
+    }
+
+    #[test]
+    fn system_language_follow_switches_and_moves_the_menu_state() {
+        let locales =
+            |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_string()).collect() };
+        // Unchanged system preference: no switch, no redraw, menu state the
+        // same (the poll does nothing).
+        assert_eq!(
+            i18n::follow_language("system", Lang::En, &locales(&["en-US"])),
+            i18n::LanguageFollow::Unchanged
+        );
+        // System preference becomes Japanese: a switch signal; applying it
+        // changes the language `CommandStates` carries, so the menu bar is
+        // rebuilt with the Japanese titles (`states` compares unequal).
+        let before = states(Lang::En, false);
+        let decision = i18n::follow_language("system", Lang::En, &locales(&["ja-JP"]));
+        assert_eq!(decision, i18n::LanguageFollow::Switch(Lang::Ja));
+        let after = states(Lang::Ja, false);
+        assert_ne!(before, after);
+        // A fixed setting value is followed too (the file may change while
+        // no render runs), and an unchanged one stays quiet.
+        assert_eq!(
+            i18n::follow_language("zh-Hans", Lang::En, &locales(&["ja-JP"])),
+            i18n::LanguageFollow::Switch(Lang::ZhHans)
+        );
+        assert_eq!(
+            i18n::follow_language("ja", Lang::Ja, &locales(&["en-US"])),
+            i18n::LanguageFollow::Unchanged
+        );
     }
 
     #[test]

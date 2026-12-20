@@ -432,6 +432,7 @@ pub enum Hit
 pub enum Icon
 pub enum InspectorAction
 pub enum Lang
+pub enum LanguageFollow
 pub enum MiniKeyContent
 pub enum Panel
 pub enum PendingAction
@@ -475,6 +476,7 @@ pub fn fade_label_width(base: f32) -> f32
 pub fn fade_row(
 pub fn fallback_families(lang: Lang) -> &'static [&'static str]
 pub fn fmt_text(template: &str, args: &[Val]) -> String
+pub fn follow_language(choice: &str, current: Lang, system_locales: &[String]) -> LanguageFollow
 pub fn gain_pill(text: &str) -> gpui::Div
 pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> impl IntoElement
 pub fn grid_tile(
@@ -533,6 +535,7 @@ pub fn reframe_geometry(
 pub fn reframe_limits(
 pub fn render_single(project: &Project, t: f64) -> Result<editroom_render::Frame, String>
 pub fn repo_root() -> PathBuf
+pub fn resolve_system_lang_from(locales: &[String]) -> Lang
 pub fn resolved() -> Resolved
 pub fn resume_after_save(
 pub fn ruler_step(pps: f64) -> (f64, usize)
