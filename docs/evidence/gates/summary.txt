@@ -1,11 +1,11 @@
-gates @ 2026-12-21 00:27:42 +0800 · HEAD c0257fa · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+gates @ 2026-12-21 00:34:56 +0800 · HEAD 946aeb7 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
-build            exit=0   22s  cargo build --workspace -j 8
-test             exit=0  107s  cargo test --workspace -j 8
-clippy           exit=0    7s  cargo clippy --workspace --all-targets -j 8 -- -D warnings
-fmt              exit=0    1s  cargo fmt --all -- --check
-build-evidence   exit=0   15s  cargo build -p editroom-app --features evidence -j 8
-clippy-evidence  exit=0    3s  cargo clippy -p editroom-app --features evidence --all-targets -j 8 -- -D warnings
+build            exit=0   11s  cargo build --workspace -j 8
+test             exit=0   92s  cargo test --workspace -j 8
+clippy           exit=0    5s  cargo clippy --workspace --all-targets -j 8 -- -D warnings
+fmt              exit=0    0s  cargo fmt --all -- --check
+build-evidence   exit=0   10s  cargo build -p editroom-app --features evidence -j 8
+clippy-evidence  exit=0    2s  cargo clippy -p editroom-app --features evidence --all-targets -j 8 -- -D warnings
 api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
 dup-ledger       exit=0    1s  python3 scripts/dup-ledger.py --check
 dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
