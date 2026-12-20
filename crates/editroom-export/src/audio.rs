@@ -515,7 +515,7 @@ pub fn write_wav_pcm24(
 ) -> std::io::Result<()> {
     let channels = channels.max(1);
     let channel_count = usize::from(channels);
-    if samples.len() % channel_count != 0 {
+    if !samples.len().is_multiple_of(channel_count) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!(

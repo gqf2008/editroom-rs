@@ -4752,7 +4752,7 @@ fn export_summary_stats(
         return stats;
     }
     let (range_start, range_end) = range;
-    if !(range_end > range_start) {
+    if range_end.partial_cmp(&range_start) != Some(std::cmp::Ordering::Greater) {
         return ExportSummaryStats {
             duration: 0.0,
             video_clips: 0,
@@ -8228,13 +8228,13 @@ mod tests {
     }
     #[test]
     fn export_summary_stats_follow_the_range_and_labels_match_the_original() {
-        let clips = vec![
+        let clips = [
             (0.0, 2.5, false), // video clip 1
             (4.5, 2.0, false), // video clip 2
             (0.0, 3.0, true),  // audio clip
             (0.0, 7.5, false), // text clip
         ];
-        let markers = vec![2.0, 6.0];
+        let markers = [2.0, 6.0];
         // Whole timeline: everything is counted.
         let whole = export_summary_stats(
             false,
