@@ -1227,7 +1227,7 @@ mod tests {
             format: "wav".into(),
             ..Default::default()
         };
-        let error = match start(project.clone(), None, wav_req) {
+        let error = match start(project.clone(), None, wav_req, Vec::new()) {
             Ok(_) => panic!("WAV without audio must be refused"),
             Err(error) => error,
         };
@@ -1237,7 +1237,7 @@ mod tests {
             format: "fcpxml".into(),
             ..Default::default()
         };
-        let error = match start(project.clone(), None, xml_req) {
+        let error = match start(project.clone(), None, xml_req, Vec::new()) {
             Ok(_) => panic!("FCPXML of an empty timeline must be refused"),
             Err(error) => error,
         };
@@ -1247,7 +1247,7 @@ mod tests {
             format: "bmp".into(),
             ..Default::default()
         };
-        assert!(start(project.clone(), None, unknown).is_err());
+        assert!(start(project.clone(), None, unknown, Vec::new()).is_err());
 
         let mut project = project;
         let asset_id = editroom_project::Marker::new(0.0, "").id;
@@ -1285,7 +1285,7 @@ mod tests {
             range_only: true,
             ..Default::default()
         };
-        let job = start(project, None, xml_req).expect("start fcpxml export");
+        let job = start(project, None, xml_req, Vec::new()).expect("start fcpxml export");
         let summary = job.wait().expect("fcpxml export succeeds").clone();
         assert_eq!(summary.container, "fcpxml");
         assert!(
@@ -1362,7 +1362,7 @@ mod tests {
             loudness: Some(-14.0),
             ..Default::default()
         };
-        let job = start(project, None, req).expect("start wav export");
+        let job = start(project, None, req, Vec::new()).expect("start wav export");
         let summary = job.wait().expect("wav export succeeds").clone();
         assert_eq!(summary.container, "wav");
         assert!(summary.audio);
