@@ -3,8 +3,10 @@
 > 分支：`team/i18n`（worktree `.worktrees/i18n`，基线 `main` `9f1800c`）
 > 证据生成时间：2026-12-20（+0800）；机器：macOS arm64（Darwin 27.2.0），宿主系统首选语言
 > `zh-Hans-CN`。会话状态：**未锁屏**（`e2e.log` 的 `lock state: unlocked`）。
-> **证据出处**：收尾修复提交 `71f5907` 的干净工作树上重跑（`e2e.log` 头部：`git HEAD: 71f5907…`、
-> `uncommitted files: 0`）；证据文件本身在随后的提交里入库。
+> **证据出处**：离屏证据在收尾修复提交 `71f5907` 的干净工作树上重跑（`e2e.log` 头部：
+> `git HEAD: 71f5907…`、`uncommitted files: 0`）；真窗口截图在解锁会话里分四次运行
+> （`capture.log` 头部依次为 `HEAD 447ff79 / da9be65 / 8839c23 / 213ed4f`、`uncommitted=0`、
+> `session=unlocked`）；证据文件本身在随后的提交里入库。
 
 ## 1. key 数量与语言条数
 
@@ -78,9 +80,47 @@
 - `08_unsaved`（未保存确认面板）
 - 另有 `shots/hot_reload_zh_hans.png`（`setting-external app.language zh-Hans` 热加载后）。
 
-**真窗口（`screencapture`）四语截图本轮未拍**：本轮证据均为离屏 `Window::render_to_image` 截图，
-未在解锁会话里用 `onscreen-capture.sh` 同法补拍真窗口图；已写入 `FULL-PARITY-NOTES.md` 的 issue
-建议与本节「未验证」。
+**真窗口（`screencapture`）四语核心截图**：见下 §4.1（2026-12-20 会话解锁后补拍，每语 6 张）。
+
+### 4.1 真窗口四语核心截图（`scripts/onscreen-capture.sh`，未锁屏会话）
+
+会话状态：`session=unlocked`（`capture.log` 头部）；启动前 `caffeinate -d -i -u -t 3600`
+保持唤醒（结束后 kill），未改任何系统设置；每次启动使用输出目录下的独立隔离设置文件
+（`app.language` 由 `ONSCREEN_LANG` 写入），未读写用户真实设置。命令（四语各一次）：
+
+```bash
+ONSCREEN_SHOTS=core ONSCREEN_LANG=<lang> CARGO_JOBS=2 \
+  scripts/onscreen-capture.sh docs/evidence/p2/i18n/onscreen/<lang>
+```
+
+核心 6 镜头：`01_editor_paused`、`02_playing`、`02b_playing_later`、`03_export_panel`、
+`04_magic_panel`、`05_graded`，项目由真实测试素材（`.media/clip-a.mp4`、`clip-b.mp4`、
+`clip-c.mov`、`music.m4a`）经 app 自身 CLI 导入保存为 `real-media.room`。
+
+| 语言 | 路径 | 张数 | PNG 总计 | 分辨率 | YAVG（亮度均值） | 颜色数 | 日志 |
+| --- | --- | ---: | ---: | --- | --- | --- | --- |
+| en | `docs/evidence/p2/i18n/onscreen/en/` | 6 | 3.41 MiB | 2940×1846 | 39.6–59.8 | 19162–25314 | `capture.log` |
+| zh-Hans | `docs/evidence/p2/i18n/onscreen/zh-Hans/` | 6 | 3.43 MiB | 2940×1846 | 40.7–59.7 | 19262–25314 | `capture.log` |
+| zh-Hant | `docs/evidence/p2/i18n/onscreen/zh-Hant/` | 6 | 3.44 MiB | 2940×1846 | 40.8–59.7 | 19261–25314 | `capture.log` |
+| ja | `docs/evidence/p2/i18n/onscreen/ja/` | 6 | 3.49 MiB | 2940×1846 | 39.6–59.8 | 19163–25315 | `capture.log` |
+
+- 共 **24 张**真窗口 PNG，PNG 合计 **13.77 MiB**（`du -sh onscreen` 14M），每张 0.57–0.68 MB。
+- **非空白确认**：逐张用 Pillow 计算 8-bit 灰度均值 YAVG（每张 39.6–59.8，远高于空白图）与
+  颜色数（1.9 万–2.5 万），并转 JPEG 目检 `ja/01`、`ja/05`、`zh-Hant/03`、`zh-Hans/04`、`en/02`：
+  真实窗口（含原生红绿灯按钮/系统标题栏）显示真实素材画面与对应语言界面，日文假名/汉字、
+  繁体/简体字形无豆腐块、无截断；`ja/05_graded.png` 的检查器含 `フェードイン/フェードアウト`、
+  `シーケンス`、`ゴールデンアワー` 等本地化标签。
+- **stable 口径**：暂停/面板类 4 张/语（`01`、`03`、`04`、`05`）用 `capture_stable`——连续两次
+  `screencapture -x -o -l <windowid>`（间隔 0.4 s）PNG sha256 逐字节相同才记录 `stable=yes
+  (captures=2)`；播放类 2 张/语（`02`、`02b`）在 `script MARK 02_ready` 后单次抓拍（画面在动，
+  不做双抓字节比较），日志记 `SHOT OK` 与 sha256。窗口 id/bounds 见各语言 `capture.log`。
+- 每语记录：`shots=core`、`lang=<lang>`、`HEAD <提交>`、`uncommitted=0`、`display=2560x1664`
+  （2× captured 2940×1846）、`system_look=light`、`ONSCREEN-CAPTURE OK: 6 shots`；四语脚本
+  退出码全 0。
+- 仍缺（如实）：四语真窗口只拍了 `ONSCREEN_SHOTS=core` 的 6 个镜头；全量 14 镜头里的
+  `06_export_crop`、`07..11_theme_*`、`12/13_search_*` 未四语上屏补拍；
+  Settings/Search/MCP/未保存确认面板的真窗口截图仍只有离屏图（`shots/<lang>/`）；
+  真窗口上屏未跑带真实分析 provider 的 Search 镜头。
 
 ## 5. 命令与退出码
 
@@ -98,6 +138,9 @@
 | `CARGO_JOBS=2 scripts/e2e-wave3.sh` | 0 | `e2e-wave3 OK: 208 script steps, 8 screenshots`（首部固定 `app.language=en`） |
 | `CARGO_JOBS=2 scripts/e2e-p2.sh` | 0 | `e2e-p2 OK: 91 script steps, export 442868 bytes, 8 screenshots`（评审修复后重跑；未复现 issue 25 的 step 86 超时；新增 2 步为 `setting-set app.language en` + 断言） |
 | `CARGO_JOBS=2 scripts/e2e-wave4.sh` | 0 | 评审修复后重跑：`e2e-wave4 OK: 106 script steps, 13 screenshots`（首部固定 `app.language=en`） |
+| `ONSCREEN_SHOTS=core ONSCREEN_LANG=<lang> scripts/onscreen-capture.sh docs/evidence/p2/i18n/onscreen/<lang>`（en/zh-Hans/zh-Hant/ja） | 0 / 0 / 0 / 0 | 每语 `ONSCREEN-CAPTURE OK: 6 shots`；日志头 `session=unlocked`、`uncommitted=0`、HEAD 见要求 §4.1 |
+| `bash -n scripts/onscreen-capture.sh` | 0 | 语法检查通过 |
+| `shellcheck -x scripts/onscreen-capture.sh` | 1（仅 info） | 3 条既有 info（SC1091 source 不跟随 / SC2329 cleanup 函数间接调用 / SC2012 ls），与 `447ff79` 前基线相同；无 warning/error；另测非法 `ONSCREEN_LANG=fr` 退出码 2 |
 
 ## 6. 设计要点
 
@@ -116,8 +159,9 @@
 ## 7. 未验证 / 风险
 
 1. 四语译文未经母语者校对（模型产出，按 `docs/I18N.md` 术语表核对）。
-2. 真上屏四语截图本轮未拍（证据为离屏图，未在解锁会话补拍真窗口）；离屏截图无豆腐块/截断，
-   但不等价于真窗口。
+2. 真上屏四语截图已补拍 `ONSCREEN_SHOTS=core` 的 6 镜头（§4.1，24 张，非空白/无豆腐块已逐张
+   确认）；仍未四语上屏的：`06`/`07..11`/`12..13` 全量镜头，以及 Settings/Search/MCP/未保存确认
+   面板（只有离屏图）和带真实分析 provider 的上屏 Search 镜头。
 3. `app.language = system` 运行中跟随系统语言切换：`Workspace::render` 的同步由设置文件 stamp
    变化触发；未验证切系统语言后无需重启即跟随（重启或改设置文件会重新解析）。
 4. Linux（Noto Sans CJK）/Windows（Microsoft YaHei/JhengHei/Yu Gothic）字体 fallback 已配置但

@@ -18,7 +18,8 @@
 - [x] app 渲染路径全量文案：标题栏/库/预览/检查器 8 section/时间线/导出面板/对话框/未保存确认/状态 toast/四个侧面板/26 条 key doc/菜单 5 名 + 59 条命令 + 动态 Captions
 - [x] 字体与排版：按语言 CJK `FontFallbacks`（PingFang SC/TC、Hiragino Sans、Noto CJK）；`label_tracked` 非 ASCII 跳过；日文检查器/导出标签列加宽；Settings doc 换行；Magic 面板纵向滚动；四语离屏截图核对无豆腐块/无截断（证据 `p2/i18n/shots/`）
 - [x] E2E：`scripts/e2e-i18n.sh`（四语 `setting-set app.language` + 快照断言 + 36/36 张离屏截图；`setting-external` 热加载）；旧 `e2e-wave3/4/p2` 固定 `app.language=en`
-- [ ] 未做：后端 crate 状态/错误文本与 Magic 计划预览行仍英文（见 `docs/I18N.md`「未翻译」）；译文未经母语者人工校对；真上屏四语截图（锁屏会话，见 issue）；Linux/Windows 字体 fallback 未真机验证；`system` 运行中跟随系统语言切换未验证
+- [x] 真窗口四语截图：`scripts/onscreen-capture.sh` 支持 `ONSCREEN_LANG`（en|zh-Hans|zh-Hant|ja，默认 en）；解锁会话下 `ONSCREEN_SHOTS=core` 四语各 6 镜头（24 张 2940×1846 PNG，13.77 MiB，见 `docs/evidence/p2/i18n/onscreen/<lang>/` + `capture.log`，YAVG 39.6–59.8 非空白）
+- [ ] 未做：后端 crate 状态/错误文本与 Magic 计划预览行仍英文（见 `docs/I18N.md`「未翻译」）；译文未经母语者人工校对；全量 14 镜头四语上屏与 Settings/Search/MCP/未保存面板上屏（目前只有 core 6 镜头上屏、面板为离屏图）；Linux/Windows 字体 fallback 未真机验证；`system` 运行中跟随系统语言切换未验证
 ```
 
 ## 建议的 issue 草稿（`docs/issues/`，无 tracker 期间）
@@ -26,15 +27,17 @@
 建议新建 `docs/issues/` 草稿（文件名按仓库现有编号续接；若已有同题可合并）：
 
 ```markdown
-# 真上屏四语截图 + 系统语言实时跟随 + Linux/Windows CJK 字体验证
+# 四语全量上屏镜头 + 系统语言实时跟随 + Linux/Windows CJK 字体验证
 
-- 背景：i18n（`docs/I18N.md`）已用离屏渲染在四语言下截图验证；本次会话锁屏
-  （`CGSSessionScreenIsLocked = true`），`screencapture` 不可用，未拍真窗口图。
-- 期望：解锁会话里用 `scripts/onscreen-capture.sh` 同一方法（`--script` + `mark` 同步 +
-  `screencapture -l`）对 `en/zh-Hans/zh-Hant/ja` 各拍主界面/检查器/导出/设置/未保存面板；
-  在 Linux（`fonts-noto-cjk`）与 Windows 各验证一次 CJK fallback；验证运行中切换系统语言时
-  `app.language=system` 的重新解析（当前只在设置文件 stamp 变化/重启时同步）。
-- 验收：四语真窗口 PNG 无豆腐块/无截断；Linux/Windows 至少各一张 CJK 截图；跟随切换有
+- 背景：i18n（`docs/I18N.md`）已有四语离屏图（36 张 + 热加载）与解锁会话里补拍的四语真窗口
+  核心 6 镜头（`docs/evidence/p2/i18n/onscreen/<lang>/`，24 张）；尚未在真窗口补拍全量镜头
+  （`06_export_crop`、`07..11_theme_*`、`12/13_search_*`）以及 Settings/Search/MCP/未保存确认
+  面板，也未跑带真实分析 provider 的上屏 Search 镜头。
+- 期望：用 `ONSCREEN_LANG=<lang> ONSCREEN_SHOTS=all scripts/onscreen-capture.sh` 对四语补拍
+  全量镜头（或为面板补专门的 `mark` 镜头）；在 Linux（`fonts-noto-cjk`）与 Windows 各验证一次
+  CJK fallback；验证运行中切换系统语言时 `app.language=system` 的重新解析（当前只在设置文件
+  stamp 变化/重启时同步）。
+- 验收：四语全量真窗口 PNG 无豆腐块/无截断；Linux/Windows 至少各一张 CJK 截图；跟随切换有
   `ui.i18n.language` 断言。
 - 相关：分支 `team/i18n`、`docs/I18N.md`、`docs/evidence/p2/i18n/REPORT.md`
 ```
