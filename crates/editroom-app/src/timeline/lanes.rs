@@ -43,6 +43,8 @@ pub struct LanesContent {
     pub trim_preview: Option<f64>,
     /// The move drag's ghost: clips (view ids) at `start + delta`.
     pub move_preview: Option<crate::state::MovePreview>,
+    /// The clip gain-line drag's preview (its line is drawn brighter).
+    pub gain_preview: Option<crate::state::GainPreview>,
     /// The ripple trim preview span (accent band).
     pub ripple_preview: Option<(f64, f64)>,
     /// The skimmer time while skimming (`None` when not skimming).
@@ -454,6 +456,26 @@ fn draw_clip(
     // Fade handles: the diagonal from the corner to the dot at the fade's end.
     draw_fades(c, r, content.map, window);
 
+    // The level line of an audio clip (TimelineCanvas.swift:2019–2026):
+    // `gain_norm(db)` of the row height from its top; brighter and 2pt while
+    // its drag is previewing.
+    if c.kind == ClipKind::Audio && w > 8.0 {
+        let gy = (y + editroom_editor::interaction::gain_norm(c.gain_db as f64) as f32 * row_h)
+            .round()
+            + 0.5;
+        let hot = content
+            .gain_preview
+            .as_ref()
+            .is_some_and(|preview| preview.clip == c.id);
+        widgets::paint_line(
+            window,
+            gpui::point(px(x), px(gy)),
+            gpui::point(px(x + w), px(gy)),
+            if hot { 2.0 } else { 1.0 },
+            gpui::white().opacity(if hot { 1.0 } else { 0.5 }),
+        );
+    }
+
     // Borders: white 1.5 for the picked clip, clipStroke otherwise.
     let border = if c.selected {
         rgb(theme::p().text)
@@ -739,10 +761,24 @@ pub fn lanes_content(
         .filter(|t| t.kind == TrackKind::Audio)
         .count();
     let video = timeline.tracks.len() - audio;
+    // A fade or gain drag previews through the clip's own drawn values until
+    // the editor commits on mouse-up.
+    let mut clips = timeline.clips.clone();
+    if let Some(preview) = &state.fade_preview
+        && let Some(clip) = clips.iter_mut().find(|clip| clip.id == preview.clip)
+    {
+        clip.fade_in = preview.fade_in as f32;
+        clip.fade_out = preview.fade_out as f32;
+    }
+    if let Some(preview) = &state.gain_preview
+        && let Some(clip) = clips.iter_mut().find(|clip| clip.id == preview.clip)
+    {
+        clip.gain_db = preview.gain_db as f32;
+    }
     LanesContent {
         timeline: TimelineView {
             tracks: timeline.tracks.clone(),
-            clips: timeline.clips.clone(),
+            clips,
             markers: timeline.markers.clone(),
             duration: timeline.duration,
         },
@@ -754,6 +790,7 @@ pub fn lanes_content(
         show_filmstrips: state.filmstrips,
         trim_preview: state.trim_preview,
         move_preview: state.move_preview.clone(),
+        gain_preview: state.gain_preview.clone(),
         ripple_preview: state.ripple_preview,
         skim: state.skim_time,
     }
@@ -793,5 +830,85 @@ mod tests {
         // 3-byte minus sign (7 chars, 9 bytes).
         assert_eq!(widgets::text_run_len("\u{2212}16.0 dB"), 10);
         assert_eq!("\u{2212}16.0 dB".chars().count(), 8);
+    }
+
+    fn preview_clip() -> ClipView {
+        ClipView {
+            id: 7,
+            track: 0,
+            kind: ClipKind::Audio,
+            name: "tone".into(),
+            note: None,
+            start: 0.0,
+            duration: 4.0,
+            speed_percent: None,
+            transition_in: None,
+            gain_db: -3.0,
+            fade_in: 0.25,
+            fade_out: 0.5,
+            offline: false,
+            graded: false,
+            tile_w: 48.0,
+            selected: false,
+            linked: None,
+            source: None,
+            film_tiles: None,
+            waveform: None,
+            title_text: None,
+            transition_kind: None,
+            freeze: false,
+            reversed: false,
+            text_string: None,
+            fade_in_curve: "linear",
+            fade_out_curve: "linear",
+            linked_selected: false,
+            ramp: false,
+        }
+    }
+
+    #[test]
+    fn fade_and_gain_drag_previews_patch_the_clip_values_drawn() {
+        let timeline = TimelineView {
+            tracks: Vec::new(),
+            clips: vec![preview_clip()],
+            markers: Vec::new(),
+            duration: 4.0,
+        };
+        let mut state = UiState::new();
+        let before = lanes_content(&timeline, &state, 800.0, 0.0);
+        assert_eq!(before.timeline.clips[0].gain_db, -3.0);
+        assert_eq!(before.timeline.clips[0].fade_in, 0.25);
+        assert_eq!(before.timeline.clips[0].fade_out, 0.5);
+        assert!(before.gain_preview.is_none());
+
+        state.fade_preview = Some(crate::state::FadePreview {
+            clip: 7,
+            fade_in: 1.25,
+            fade_out: 2.0,
+        });
+        state.gain_preview = Some(crate::state::GainPreview {
+            clip: 7,
+            gain_db: -30.0,
+        });
+        let preview = lanes_content(&timeline, &state, 800.0, 0.0);
+        assert_eq!(preview.timeline.clips[0].fade_in, 1.25);
+        assert_eq!(preview.timeline.clips[0].fade_out, 2.0);
+        assert_eq!(preview.timeline.clips[0].gain_db, -30.0);
+        assert_eq!(preview.gain_preview.as_ref().map(|p| p.clip), Some(7));
+
+        // A preview for another clip leaves this one unchanged.
+        state.fade_preview = Some(crate::state::FadePreview {
+            clip: 8,
+            fade_in: 3.0,
+            fade_out: 3.0,
+        });
+        state.gain_preview = Some(crate::state::GainPreview {
+            clip: 8,
+            gain_db: 6.0,
+        });
+        let other = lanes_content(&timeline, &state, 800.0, 0.0);
+        assert_eq!(other.timeline.clips[0].fade_in, 0.25);
+        assert_eq!(other.timeline.clips[0].fade_out, 0.5);
+        assert_eq!(other.timeline.clips[0].gain_db, -3.0);
     }
 }

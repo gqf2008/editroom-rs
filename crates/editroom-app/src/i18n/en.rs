@@ -392,6 +392,10 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusStickyTrim => "Sticky trim {:+.2}s",
         Key::StatusStickyTrimFailed => "Sticky trim failed: {}",
         Key::StatusTrimFailed => "Trim failed: {}",
+        Key::StatusTrackFailed => "Track update failed: {}",
+        Key::StatusTrackGainFailed => "Track gain failed: {}",
+        Key::StatusFadeFailed => "Fade failed: {}",
+        Key::StatusGainFailed => "Gain failed: {}",
         Key::StatusTrimmedTo => "Trimmed to {:.2}s",
         Key::StatusNoProjectTimeline => {
             "Open or create a project to edit its timeline (⌘N new, ⌘O open)"

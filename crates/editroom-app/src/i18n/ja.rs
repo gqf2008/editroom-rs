@@ -400,6 +400,10 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusStickyTrim => "スティッキートリム {:+.2}s",
         Key::StatusStickyTrimFailed => "スティッキートリムに失敗しました：{}",
         Key::StatusTrimFailed => "トリムに失敗しました：{}",
+        Key::StatusTrackFailed => "トラックの更新に失敗しました：{}",
+        Key::StatusTrackGainFailed => "トラックゲインの設定に失敗しました：{}",
+        Key::StatusFadeFailed => "フェードの設定に失敗しました：{}",
+        Key::StatusGainFailed => "ゲインの設定に失敗しました：{}",
         Key::StatusTrimmedTo => "{:.2}s にトリムしました",
         Key::StatusNoProjectTimeline => {
             "タイムラインを編集するにはプロジェクトを開くか新規作成してください（⌘N 新規、⌘O 開く）"
