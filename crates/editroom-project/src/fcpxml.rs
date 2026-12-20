@@ -13,6 +13,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::Project;
@@ -853,11 +854,27 @@ fn fmt_fps(fps: f64) -> String {
     }
 }
 
-/// The `file://` URL string of a path, percent-encoded the way Swift's
-/// `URL(fileURLWithPath:).absoluteString` produces it.
+/// The `file://` URL string of a path, matching Swift's
+/// `URL(fileURLWithPath:).absoluteString` on macOS:
+///
+/// - the path is Unicode **NFD**-normalised first (`é` → `e%CC%81`, `が` →
+///   `%E3%81%8B%E3%82%99`, `Å` → `A%CC%8A`), as Foundation does for file URLs;
+/// - on Unix a backslash is a legal filename character and is percent-encoded
+///   (`%5C`), not treated as a separator; on Windows (untested) it is the
+///   path separator and maps to `/`;
+/// - `[` `]` `#` `%` `?` space and other non-path characters are
+///   percent-encoded; `&'()` and the RFC 3986 path characters stay literal
+///   (Swift leaves them so and `xml_escape` then escapes `&` in the XML).
+///
+/// Golden vectors below were measured with Foundation on this machine.
 fn file_url_string(path: &str) -> String {
     let absolute = std::path::absolute(Path::new(path)).unwrap_or_else(|_| PathBuf::from(path));
-    let mut text = absolute.to_string_lossy().replace('\\', "/");
+    let raw = if cfg!(windows) {
+        absolute.to_string_lossy().replace('\\', "/")
+    } else {
+        absolute.to_string_lossy().into_owned()
+    };
+    let mut text: String = raw.nfd().collect();
     if !text.starts_with('/') {
         text.insert(0, '/');
     }
@@ -1532,13 +1549,27 @@ mod tests {
             "a&amp;b&lt;c&gt;d&quot;e&apos;f"
         );
         assert_eq!(xml_escape("&amp;"), "&amp;amp;");
-        // File URLs percent-encode what Swift's URL does.
+        // Golden vectors measured with Swift Foundation on macOS:
+        // URL(fileURLWithPath:).absoluteString.
+        // Spaces, #, %, ? and brackets are percent-encoded; &'() stay literal.
         assert_eq!(
             file_url_string("/a/My Clip #1.mov"),
             "file:///a/My%20Clip%20%231.mov"
         );
         assert_eq!(file_url_string("/a/b%c?d.mov"), "file:///a/b%25c%3Fd.mov");
-        assert_eq!(file_url_string("/a/é.mov"), "file:///a/%C3%A9.mov");
+        assert_eq!(file_url_string("/a/[x].mov"), "file:///a/%5Bx%5D.mov");
+        assert_eq!(file_url_string("/a/&'().mov"), "file:///a/&'().mov");
+        // On Unix a backslash is a filename character, encoded as %5C.
+        assert_eq!(file_url_string("/a/a\\b.mov"), "file:///a/a%5Cb.mov");
+        // Foundation writes file URLs in NFD: e + U+0301, A + U+030A,
+        // and が decomposes to か + U+3099.
+        assert_eq!(file_url_string("/a/é.mov"), "file:///a/e%CC%81.mov");
+        assert_eq!(file_url_string("/a/Å.mov"), "file:///a/A%CC%8A.mov");
+        assert_eq!(
+            file_url_string("/a/が.mov"),
+            "file:///a/%E3%81%8B%E3%82%99.mov"
+        );
+        assert_eq!(file_url_string("/a/plain.mov"), "file:///a/plain.mov");
     }
 
     #[test]
