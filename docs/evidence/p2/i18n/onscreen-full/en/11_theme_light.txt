@@ -1,0 +1,5 @@
+assert ui.theme.choice=light
+assert ui.theme.resolved=light
+assert playhead=2
+mark 11_theme_light_ready
+wait 60000

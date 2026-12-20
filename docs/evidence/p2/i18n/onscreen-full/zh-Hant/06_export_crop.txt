@@ -1,0 +1,10 @@
+command export
+export-set shape vertical
+export-set reframe 0.3,0.5
+assert ui.export.open=true
+assert ui.export.crops=true
+assert ui.export.reframe.0=0.3
+assert ui.export.reframe.1=0.5
+assert playhead=2
+mark 06_ready
+wait 60000

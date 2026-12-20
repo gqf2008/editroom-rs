@@ -18,6 +18,7 @@
 //! (see the document's unverified section).
 
 pub mod key;
+pub mod magic;
 
 mod en;
 mod ja;
@@ -618,6 +619,12 @@ pub fn project_title_in(lang: Lang, name: &str) -> String {
 /// The localized display name of one built-in grade look; unknown names
 /// (including LUT paths) return `None` and are shown as stored.
 pub fn look_name(look: &str) -> Option<&'static str> {
+    look_name_for(current(), look)
+}
+
+/// [`look_name`] for an explicit language (pure; used by the Magic plan
+/// description and its tests).
+pub fn look_name_for(lang: Lang, look: &str) -> Option<&'static str> {
     let key = match look {
         "Warm film" => Key::InspectorLookWarmFilm,
         "Golden hour" => Key::InspectorLookGoldenHour,
@@ -629,7 +636,46 @@ pub fn look_name(look: &str) -> Option<&'static str> {
         "Cool night" => Key::InspectorLookCoolNight,
         _ => return None,
     };
-    Some(t(key))
+    Some(tr(lang, key))
+}
+
+/// Resolves `app.language = system` against an injected list of OS preferred
+/// locales (most preferred first); English when none of them is supported.
+/// Pure: the running poll passes `system_locales()`, tests pass literals.
+pub fn resolve_system_lang_from(locales: &[String]) -> Lang {
+    Lang::resolve("system", locales)
+}
+
+/// What the running language poll decides for one tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LanguageFollow {
+    /// The settings choice already resolves to the active language: no
+    /// switch, no redraw, no menu rebuild.
+    Unchanged,
+    /// The choice (fixed, or `system` re-resolved against the OS preferred
+    /// locales) now selects another language: the caller sets it, refreshes
+    /// the windows and lets the menu poll rebuild the bar (its state carries
+    /// the current language, so the rebuilt titles are localized).
+    Switch(Lang),
+}
+
+/// The runtime language-follow decision for `app.language`'s `choice`
+/// against the active `current` language and the injected OS preferred
+/// locales: a fixed choice that differs from `current`, or `system`
+/// re-resolved through [`resolve_system_lang_from`]. Pure; used by the 150 ms
+/// poll in `main.rs` and by the unit tests in this module.
+pub fn follow_language(choice: &str, current: Lang, system_locales: &[String]) -> LanguageFollow {
+    let text = choice.trim();
+    let resolved = if text.is_empty() || text.eq_ignore_ascii_case("system") {
+        resolve_system_lang_from(system_locales)
+    } else {
+        Lang::parse_choice(text).unwrap_or(Lang::En)
+    };
+    if resolved == current {
+        LanguageFollow::Unchanged
+    } else {
+        LanguageFollow::Switch(resolved)
+    }
 }
 
 #[cfg(test)]
@@ -792,6 +838,57 @@ mod tests {
         assert_eq!(Lang::resolve("system", &[]), Lang::En);
         assert_eq!(Lang::resolve("", &locales(&["ja-JP"])), Lang::Ja);
         assert_eq!(Lang::resolve("klingon", &locales(&["ja-JP"])), Lang::En);
+    }
+
+    #[test]
+    fn system_language_follow_resolves_injected_locales_and_detects_changes() {
+        let locales =
+            |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_string()).collect() };
+        // Injected system lists: the first supported locale wins; unsupported
+        // ones are skipped; nothing supported falls back to English.
+        assert_eq!(
+            resolve_system_lang_from(&locales(&["en-US", "ja-JP"])),
+            Lang::En
+        );
+        assert_eq!(
+            resolve_system_lang_from(&locales(&["fr-FR", "ja-JP"])),
+            Lang::Ja
+        );
+        assert_eq!(
+            resolve_system_lang_from(&locales(&["zh-TW", "en-US"])),
+            Lang::ZhHant
+        );
+        assert_eq!(resolve_system_lang_from(&locales(&["de-DE"])), Lang::En);
+        assert_eq!(resolve_system_lang_from(&[]), Lang::En);
+        // Same resolution -> no switch signal (no redraw, no menu rebuild).
+        assert_eq!(
+            follow_language("system", Lang::En, &locales(&["en-US"])),
+            LanguageFollow::Unchanged
+        );
+        assert_eq!(
+            follow_language("system", Lang::Ja, &locales(&["ja-JP"])),
+            LanguageFollow::Unchanged
+        );
+        // System preference moves en -> ja: switch signal.
+        assert_eq!(
+            follow_language("system", Lang::En, &locales(&["ja-JP"])),
+            LanguageFollow::Switch(Lang::Ja)
+        );
+        // A fixed choice differing from the active language switches; the
+        // same fixed choice stays quiet regardless of the system list.
+        assert_eq!(
+            follow_language("zh-Hant", Lang::En, &locales(&["en-US"])),
+            LanguageFollow::Switch(Lang::ZhHant)
+        );
+        assert_eq!(
+            follow_language("ja", Lang::Ja, &locales(&["en-US"])),
+            LanguageFollow::Unchanged
+        );
+        // Unknown values resolve like `language_from_settings`: English.
+        assert_eq!(
+            follow_language("klingon", Lang::Ja, &locales(&["ja-JP"])),
+            LanguageFollow::Switch(Lang::En)
+        );
     }
 
     #[test]

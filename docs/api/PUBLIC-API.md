@@ -432,6 +432,7 @@ pub enum Hit
 pub enum Icon
 pub enum InspectorAction
 pub enum Lang
+pub enum LanguageFollow
 pub enum MiniKeyContent
 pub enum Panel
 pub enum PendingAction
@@ -475,6 +476,7 @@ pub fn fade_label_width(base: f32) -> f32
 pub fn fade_row(
 pub fn fallback_families(lang: Lang) -> &'static [&'static str]
 pub fn fmt_text(template: &str, args: &[Val]) -> String
+pub fn follow_language(choice: &str, current: Lang, system_locales: &[String]) -> LanguageFollow
 pub fn gain_pill(text: &str) -> gpui::Div
 pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> impl IntoElement
 pub fn grid_tile(
@@ -500,6 +502,7 @@ pub fn level_meter(left_on: usize, right_on: usize, total: usize) -> impl IntoEl
 pub fn level_slider_action(field: GradeField) -> SliderAction
 pub fn library_panel(
 pub fn look_is_lut(look: &str) -> bool
+pub fn look_name_for(lang: Lang, look: &str) -> Option<&'static str>
 pub fn look_name(look: &str) -> Option<&'static str>
 pub fn mini_key(content: MiniKeyContent) -> gpui::Div
 pub fn mono_fallbacks(mono: bool) -> Option<FontFallbacks>
@@ -532,6 +535,7 @@ pub fn reframe_geometry(
 pub fn reframe_limits(
 pub fn render_single(project: &Project, t: f64) -> Result<editroom_render::Frame, String>
 pub fn repo_root() -> PathBuf
+pub fn resolve_system_lang_from(locales: &[String]) -> Lang
 pub fn resolved() -> Resolved
 pub fn resume_after_save(
 pub fn ruler_step(pps: f64) -> (f64, usize)
@@ -579,6 +583,7 @@ pub mod geometry;
 pub mod handle;
 pub mod key;
 pub mod lanes;
+pub mod magic;
 pub mod playhead;
 pub mod preview_worker;
 pub mod real;
@@ -659,6 +664,9 @@ pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
+pub(crate) fn describe_plan(
+pub(crate) fn describe(lang: Lang, edit: &MagicEdit, project: Option<&Project>) -> String
+pub(crate) fn edit_label(lang: Lang, edit: &MagicEdit) -> String
 pub(crate) fn hover_lanes_skim(
 pub(crate) fn hover_skim_time(
 pub(crate) fn inspector_state_for(
@@ -673,6 +681,7 @@ pub(super) fn cancel_export(backend: &EditorBackend)
 pub(super) fn command_enabled_map(
 pub(super) fn command_title(
 pub(super) fn composed_preview(
+pub(super) fn ensure_magic_localized(backend: &mut EditorBackend)
 pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend)
 pub(super) fn export_running(backend: &EditorBackend) -> bool
 pub(super) fn fill_clip_extras(

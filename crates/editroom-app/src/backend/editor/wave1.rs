@@ -16,7 +16,7 @@ use gpui::RenderImage;
 
 use editroom_editor::commands;
 use editroom_editor::{CommandContext, Editor, TimelineSnapshot};
-use editroom_magic::{LocalRules, MagicContext, ProviderSettings, describe_edit};
+use editroom_magic::{LocalRules, MagicContext, ProviderInfo, ProviderSettings};
 use editroom_project::{
     BlendMode, Clip, ClipId as ProjectClipId, ClipKind as ProjectClipKind, Equalizer,
     EqualizerPreset, FadeCurve, Rgba, TextOutline, TextShadow, TextStyle, TrackKind, Transition,
@@ -1300,9 +1300,11 @@ pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<()
         backend.magic.error = Some(msg.clone());
         return Err(msg);
     };
-    backend.magic.provider = crate::i18n::t(crate::i18n::Key::MagicLocalDefault).to_string();
-    backend.magic.providers = provider_statuses();
+    let lang = crate::i18n::current();
+    backend.magic.provider = crate::i18n::tr(lang, crate::i18n::Key::MagicLocalDefault).to_string();
+    backend.magic.providers = provider_statuses(lang);
     backend.magic_providers_stamp = Some(editroom_settings::Settings::current().stamp());
+    backend.magic_providers_lang = Some(lang);
     let context = MagicContext::from_project(
         editor.project().clone(),
         prompt,
@@ -1313,33 +1315,14 @@ pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<()
     match rules.plan(prompt, &context) {
         Ok(plan) => {
             let project = editor.project();
-            backend.magic.lines = plan
-                .steps
-                .iter()
-                .enumerate()
-                .map(|(i, step)| {
-                    format!(
-                        "{:>2}. [{}] {}",
-                        i + 1,
-                        step.label,
-                        describe_edit(&step.edit, Some(project))
-                    )
-                })
-                .collect();
+            // The panel renders the app's four-language step descriptions
+            // (`i18n::magic::describe_plan`); `editroom_magic::describe_edit`
+            // stays the English CLI / MCP / log preview.
+            backend.magic.lines = crate::i18n::magic::describe_plan(lang, &plan, Some(project));
+            backend.magic_lines_lang = Some(lang);
             backend.magic.planned = true;
             backend.magic.can_apply = !plan.steps.is_empty();
-            backend.magic.summary = Some(if plan.steps.is_empty() {
-                crate::i18n::t(crate::i18n::Key::MagicNothingToDo).to_string()
-            } else {
-                crate::tf!(
-                    crate::i18n::t_plural(
-                        crate::i18n::Key::MagicPlannedStepsOne,
-                        crate::i18n::Key::MagicPlannedStepsOther,
-                        plan.steps.len()
-                    ),
-                    plan.steps.len()
-                )
-            });
+            backend.magic.summary = Some(magic_plan_summary(lang, plan.steps.len()));
             backend.magic_plan = Some(plan);
             if !prompt.trim().is_empty() {
                 backend.magic.history.push(prompt.trim().to_string());
@@ -1368,7 +1351,11 @@ pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<()
 /// panel shows the new availability at once without a restart.
 pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend) {
     let stamp = editroom_settings::Settings::current().stamp();
-    if backend.magic_providers_stamp == Some(stamp) && !backend.magic.providers.is_empty() {
+    let lang = crate::i18n::current();
+    if backend.magic_providers_stamp == Some(stamp)
+        && backend.magic_providers_lang == Some(lang)
+        && !backend.magic.providers.is_empty()
+    {
         return;
     }
     if backend.magic_providers_stamp != Some(stamp) {
@@ -1379,27 +1366,100 @@ pub(super) fn ensure_provider_statuses(backend: &mut EditorBackend) {
         backend.magic_check = None;
     }
     backend.magic_providers_stamp = Some(stamp);
-    backend.magic.providers = provider_statuses();
-    backend.magic.provider = crate::i18n::t(crate::i18n::Key::MagicLocalDefault).to_string();
+    backend.magic_providers_lang = Some(lang);
+    backend.magic.providers = provider_statuses(lang);
+    backend.magic.provider = crate::i18n::tr(lang, crate::i18n::Key::MagicLocalDefault).to_string();
 }
 
-fn provider_statuses() -> Vec<ProviderRowView> {
+/// The localized status line of one Magic provider row. The **available**
+/// note is a fixed sentence per provider name, so it is localized by a
+/// structured match on the name (`ProviderInfo.name`); an unknown provider
+/// keeps the backend's own note. The **unavailable** reason is backend free
+/// text (`ProviderSettings::available` composes it from the URL / env key /
+/// switches) and stays English (see docs/I18N.md "未翻译").
+fn provider_status_line(lang: crate::i18n::Lang, info: &ProviderInfo) -> String {
+    use crate::i18n::{Key, tr};
+    if info.available {
+        let key = match info.name.as_str() {
+            "local" => Some(Key::MagicProviderNoteLocal),
+            "openai-compat" => Some(Key::MagicProviderNoteOpenai),
+            "anthropic-compat" => Some(Key::MagicProviderNoteAnthropic),
+            "apple-local" => Some(Key::MagicProviderNoteApple),
+            _ => None,
+        };
+        return match key {
+            Some(key) => tr(lang, key).to_string(),
+            None => info.note.clone(),
+        };
+    }
+    match &info.unavailable_reason {
+        Some(reason) => reason.clone(),
+        None => {
+            let key = match info.name.as_str() {
+                "local" => Some(Key::MagicProviderNoteLocal),
+                "openai-compat" => Some(Key::MagicProviderNoteOpenai),
+                "anthropic-compat" => Some(Key::MagicProviderNoteAnthropic),
+                "apple-local" => Some(Key::MagicProviderNoteApple),
+                _ => None,
+            };
+            match key {
+                Some(key) => tr(lang, key).to_string(),
+                None => info.note.clone(),
+            }
+        }
+    }
+}
+
+fn provider_statuses(lang: crate::i18n::Lang) -> Vec<ProviderRowView> {
     let settings = ProviderSettings::from_env();
     settings
         .available()
         .into_iter()
         .map(|info| ProviderRowView {
-            name: info.name,
+            name: info.name.clone(),
             remote: info.remote,
             requires_key: info.requires_key,
             available: info.available,
-            status: if info.available {
-                info.note
-            } else {
-                info.unavailable_reason.unwrap_or(info.note)
-            },
+            status: provider_status_line(lang, &info),
         })
         .collect()
+}
+
+fn magic_plan_summary(lang: crate::i18n::Lang, steps: usize) -> String {
+    use crate::i18n::{Key, tr_plural};
+    if steps == 0 {
+        crate::i18n::tr(lang, Key::MagicNothingToDo).to_string()
+    } else {
+        crate::tf!(
+            tr_plural(
+                lang,
+                Key::MagicPlannedStepsOne,
+                Key::MagicPlannedStepsOther,
+                steps
+            ),
+            steps
+        )
+    }
+}
+
+/// Re-renders the Magic panel's plan lines (and the planned-steps summary)
+/// in the active language when `app.language` changed while a plan is still
+/// open. Cheap no-op otherwise (one `Option<Lang>` comparison per refresh).
+pub(super) fn ensure_magic_localized(backend: &mut EditorBackend) {
+    let lang = crate::i18n::current();
+    if backend.magic_lines_lang == Some(lang) {
+        return;
+    }
+    backend.magic_lines_lang = Some(lang);
+    if !backend.magic.planned {
+        return;
+    }
+    let Some(plan) = backend.magic_plan.as_ref() else {
+        return;
+    };
+    let project = backend.editor.as_ref().map(|editor| editor.project());
+    backend.magic.lines = crate::i18n::magic::describe_plan(lang, plan, project);
+    backend.magic.summary = Some(magic_plan_summary(lang, plan.steps.len()));
 }
 
 /// Per-address and total connect timeouts of a local-endpoint check: short
@@ -2087,6 +2147,58 @@ mod tests {
         assert!(!https.is_empty());
         assert!(local_endpoint_addresses("ftp://x").is_err());
         assert!(local_endpoint_addresses("not a url").is_err());
+    }
+
+    #[test]
+    fn magic_provider_status_lines_are_localized_by_provider_name() {
+        use crate::i18n::{Key, Lang, tr};
+        use editroom_magic::ProviderInfo;
+        let info = |name: &str, available: bool, reason: Option<&str>| ProviderInfo {
+            name: name.to_string(),
+            remote: false,
+            requires_key: false,
+            available,
+            default_model: String::new(),
+            note: "backend note".to_string(),
+            unavailable_reason: reason.map(str::to_string),
+        };
+        for lang in Lang::ALL {
+            assert_eq!(
+                provider_status_line(lang, &info("local", true, None)),
+                tr(lang, Key::MagicProviderNoteLocal)
+            );
+            assert_eq!(
+                provider_status_line(lang, &info("openai-compat", true, None)),
+                tr(lang, Key::MagicProviderNoteOpenai)
+            );
+            assert_eq!(
+                provider_status_line(lang, &info("anthropic-compat", true, None)),
+                tr(lang, Key::MagicProviderNoteAnthropic)
+            );
+            assert_eq!(
+                provider_status_line(lang, &info("apple-local", true, None)),
+                tr(lang, Key::MagicProviderNoteApple)
+            );
+        }
+        assert_ne!(
+            provider_status_line(Lang::ZhHans, &info("local", true, None)),
+            provider_status_line(Lang::En, &info("local", true, None))
+        );
+        assert_eq!(
+            provider_status_line(Lang::Ja, &info("local", true, None)),
+            "オフラインのルールプランナー。データはこのマシンから出ません。決定的です"
+        );
+        // The unavailable reason is backend free text: kept verbatim.
+        let reason = "openai-compat: set OPENAI_API_KEY in the environment (keys are never stored or printed)";
+        assert_eq!(
+            provider_status_line(Lang::Ja, &info("openai-compat", false, Some(reason))),
+            reason
+        );
+        // An unknown provider name falls back to the backend's own note.
+        assert_eq!(
+            provider_status_line(Lang::Ja, &info("future-provider", true, None)),
+            "backend note"
+        );
     }
 
     #[test]

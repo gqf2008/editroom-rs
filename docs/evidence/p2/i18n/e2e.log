@@ -1,10 +1,10 @@
-# i18n E2E — 2026-12-20 17:06:28 +0800
-cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n
-git HEAD: 71f5907d6344e8693cc60718dff0affb8afaf610
+# i18n E2E — 2026-12-20 18:24:20 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/i18n29
+git HEAD: d7118c57657a5a2ce120b29e69ab14ea7f2dbc4f
 uncommitted files: 0
 E2E_OUT_DIR: docs/evidence/p2/i18n
-app: /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/debug/editroom-app
-settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/settings.json
+app: /Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/debug/editroom-app
+settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/e2e-i18n/settings.json
 shots: docs/evidence/p2/i18n/shots
 lock state: unlocked
 
@@ -61,7 +61,7 @@ assert ui.i18n.md_trimmed_to=Trimmed to {:.2}s
 
 exit=0
 --- stderr ---
-editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-en.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/en
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/e2e-i18n/script-en.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/en
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "assert"
@@ -174,7 +174,7 @@ assert ui.i18n.md_trimmed_to=已修剪到 {:.2}s
 
 exit=0
 --- stderr ---
-editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-zh-Hans.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/zh-Hans
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/e2e-i18n/script-zh-Hans.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/zh-Hans
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "assert"
@@ -287,7 +287,7 @@ assert ui.i18n.md_trimmed_to=已修剪到 {:.2}s
 
 exit=0
 --- stderr ---
-editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-zh-Hant.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/zh-Hant
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/e2e-i18n/script-zh-Hant.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/zh-Hant
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "assert"
@@ -332,7 +332,7 @@ editroom-app: script shot zh-Hant_05_search: 2940x1846 px, 2138 colours -> docs/
 editroom-app: script [35] ok: "shot"
 editroom-app: script [36] ok: "panel"
 editroom-app: script [37] ok: "assert"
-editroom-app: script shot zh-Hant_06_magic: 2940x1846 px, 1920 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_06_magic.png
+editroom-app: script shot zh-Hant_06_magic: 2940x1846 px, 1919 colours -> docs/evidence/p2/i18n/shots/zh-Hant/zh-Hant_06_magic.png
 editroom-app: script [38] ok: "shot"
 editroom-app: script [39] ok: "panel"
 editroom-app: script [40] ok: "assert"
@@ -400,7 +400,7 @@ assert ui.i18n.md_trimmed_to={:.2}s にトリムしました
 
 exit=0
 --- stderr ---
-editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-ja.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/ja
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/e2e-i18n/script-ja.txt: 46 step(s), captures -> docs/evidence/p2/i18n/shots/ja
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "assert"
@@ -481,7 +481,7 @@ shot hot_reload_zh_hans
 
 exit=0
 --- stderr ---
-editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n-18f96120/e2e-i18n/script-hot.txt: 17 step(s), captures -> docs/evidence/p2/i18n/shots
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/i18n29-30758e54/e2e-i18n/script-hot.txt: 17 step(s), captures -> docs/evidence/p2/i18n/shots
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "assert"
 editroom-app: script [02] ok: "assert"

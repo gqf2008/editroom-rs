@@ -487,5 +487,108 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ProjectUntitled => "Untitled",
         Key::SearchBoolYes => "yes",
         Key::SearchBoolNo => "no",
+        Key::MagicLineLabelMusic => "Music",
+        Key::MagicLineLabelTitle => "Title",
+        Key::MagicLineLabelPlace => "Place",
+        Key::MagicLineLabelTrim => "Trim",
+        Key::MagicLineLabelMove => "Move",
+        Key::MagicLineLabelCut => "✂ Cut",
+        Key::MagicLineLabelDelete => "Delete",
+        Key::MagicLineLabelGainDb => "{} dB",
+        Key::MagicLineLabelFadeIn => "Fade in",
+        Key::MagicLineLabelFadeOut => "Fade out",
+        Key::MagicLineLabelSpeed => "Speed ×{}",
+        Key::MagicLineLabelSpeedRamp => "Speed ramp",
+        Key::MagicLineLabelNoSpeedRamp => "No speed ramp",
+        Key::MagicLineLabelFrame => "Frame",
+        Key::MagicLineLabelFreeze => "Freeze",
+        Key::MagicLineLabelUnfreeze => "Unfreeze",
+        Key::MagicLineLabelMute => "Mute",
+        Key::MagicLineLabelUnmute => "Unmute",
+        Key::MagicLineLabelLoudness => "Loudness",
+        Key::MagicLineLabelMarker => "Marker",
+        Key::MagicLineLabelZoom => "Zoom",
+        Key::MagicLineLabelZoomOff => "Zoom off",
+        Key::MagicLineLabelInOut => "In/Out",
+        Key::MagicLineLabelAddVideoTrack => "Add video track",
+        Key::MagicLineLabelAddAudioTrack => "Add audio track",
+        Key::MagicLinePlaceOne => "Place {} clip: {}",
+        Key::MagicLinePlaceOther => "Place {} clips: {}",
+        Key::MagicLinePlacedClip => "{} {} on {} from {} for {}",
+        Key::MagicLineKindVideo => "video",
+        Key::MagicLineKindAudio => "audio",
+        Key::MagicLineKindImage => "image",
+        Key::MagicLineKindSolid => "solid",
+        Key::MagicLineKindText => "text",
+        Key::MagicLineNameTitle => "title",
+        Key::MagicLineNameClip => "clip",
+        Key::MagicLineNameText => "Text",
+        Key::MagicLineNameSolid => "Solid",
+        Key::MagicLineNoClips => "no clips",
+        Key::MagicLineTrackFallback => "track {}",
+        Key::MagicLineTrimHead => "Trim head of {} to {}",
+        Key::MagicLineTrimTail => "Trim tail of {} to {}",
+        Key::MagicLineMove => "Move {} from {} to {}",
+        Key::MagicLineMoveTrackChangeOne => "({} track change)",
+        Key::MagicLineMoveTrackChangeOther => "({} track changes)",
+        Key::MagicLineBlade => "Cut {} at {}",
+        Key::MagicLineDelete => "Delete {} ({})",
+        Key::MagicLineRipple => "ripple",
+        Key::MagicLineLeaveGap => "leave gap",
+        Key::MagicLineType => "Type \"{}\" into title {}",
+        Key::MagicLineGain => "Set gain of {} to {:.1} dB",
+        Key::MagicLineFadeIn => "Fade in {} over {}",
+        Key::MagicLineFadeOut => "Fade out {} over {}",
+        Key::MagicLineLookOff => "Take the look off {}",
+        Key::MagicLineLookSet => "Give {} the {} look",
+        Key::MagicLineGrade => "Set {} of {} to {:.2}",
+        Key::MagicLineGradeSaturation => "Saturation",
+        Key::MagicLineGradeTemperature => "Temperature",
+        Key::MagicLineTransition => "Add {} ({}) into {}",
+        Key::MagicLineSetSpeed => "Set speed of {} to ×{}",
+        Key::MagicLineSetSpeedRamp => "Set speed ramp on {}",
+        Key::MagicLineClearSpeedRamp => "Clear speed ramp on {}",
+        Key::MagicLineSetFrame => "Set frame to {}×{}",
+        Key::MagicLineFreeze => "Freeze {}",
+        Key::MagicLineUnfreeze => "Unfreeze {}",
+        Key::MagicLineMute => "Mute {}",
+        Key::MagicLineUnmute => "Unmute {}",
+        Key::MagicLineLoudness => "Set loudness target to {:.1} LUFS, {:.1} dBTP",
+        Key::MagicLineAddMarker => "Add marker \"{}\" at {}",
+        Key::MagicLineZoom => "Zoom {} ×{}{} on {}",
+        Key::MagicLineZoomModeIn => "In",
+        Key::MagicLineZoomModeOut => "Out",
+        Key::MagicLineZoomModeInOut => "InOut",
+        Key::MagicLineZoomLinear => "(linear)",
+        Key::MagicLineZoomOff => "Take the zoom off {}",
+        Key::MagicLineInOutClear => "Clear in and out points",
+        Key::MagicLineInOutSet => "Set in/out to {} / {}",
+        Key::MagicLineNone => "none",
+        Key::MagicLineAddTrack => "Add {} track {}",
+        Key::MagicLineRelayoutOne => "Relayout {} group: {}",
+        Key::MagicLineRelayoutOther => "Relayout {} groups: {}",
+        Key::MagicLineRelayoutItem => "{} → {}",
+        Key::MagicProviderNoteLocal => {
+            "offline rule planner; nothing leaves this machine; deterministic"
+        }
+        Key::MagicProviderNoteOpenai => {
+            "OpenAI-compatible /v1/chat/completions endpoint; a local endpoint (settings magic.baseUrl) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs the settings switch magic.remoteEnabled and OPENAI_API_KEY; https:// (rustls) or local http://"
+        }
+        Key::MagicProviderNoteAnthropic => {
+            "Anthropic-compatible /v1/messages endpoint; a local endpoint (settings magic.baseUrl) is allowed without remote and uses EDITROOM_MAGIC_LOCAL_KEY only; remote needs the settings switch magic.remoteEnabled and ANTHROPIC_API_KEY; https:// (rustls) or local http://"
+        }
+        Key::MagicProviderNoteApple => {
+            "macOS FoundationModels placeholder: reports Unsupported (Apple-only API)"
+        }
+        Key::SearchTranscriptAvailable => {
+            "{} available; transcripts from the cache and fresh transcriptions are searched"
+        }
+        Key::SearchTranscriptUnavailable => "whisper CLI unavailable",
+        Key::SearchTranscriptUnknown => "whisper CLI status unknown",
+        Key::SearchTaggerAvailable => {
+            "{} available; content tags from the cache and fresh tagging are searched"
+        }
+        Key::SearchTaggerUnavailable => "{} unavailable",
+        Key::SearchTaggerNotConfigured => "no local tagger configured yet",
     }
 }

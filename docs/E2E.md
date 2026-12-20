@@ -220,7 +220,9 @@ ONSCREEN_LANG=ja ONSCREEN_SHOTS=core scripts/onscreen-capture.sh docs/evidence/p
 可设 `en|zh-Hans|zh-Hant|ja`，非法值退出码 2），使上屏证据界面语言可复现，不受宿主系统语言影响
 （`app.language` 是设置文件键，不是环境变量；见 `docs/I18N.md`）。`ONSCREEN_SHOTS=core` 拍
 `01_editor_paused`、`02_playing`、`02b_playing_later`、`03_export_panel`、`04_magic_panel`、
-`05_graded` 六张；四语真窗口截图在 `docs/evidence/p2/i18n/onscreen/<lang>/`。
+`05_graded` 六张；四语真窗口截图在 `docs/evidence/p2/i18n/onscreen/<lang>/`。`ONSCREEN_SHOTS=full`
+（任意非 `core` 值等价）跑全量 14 镜头；四语全量图在 `docs/evidence/p2/i18n/onscreen-full/<lang>/`
+（2026-12-20，解锁会话，每语 14 张 2940×1846，见 `docs/evidence/p2/i18n/REPORT.md` §8.4）。
 **状态同步（issue 12 守卫）**：
 每个脚本化镜头先在 `--script` 里断言期望状态（`playhead`、面板、导出面板、裁剪中心、主题、搜索命中等），
 最后 `mark <label>`；shell 等 app 日志出现 `script MARK <label>`（不是固定 sleep）再抓屏，并且连续两次
@@ -230,6 +232,30 @@ ONSCREEN_LANG=ja ONSCREEN_SHOTS=core scripts/onscreen-capture.sh docs/evidence/p
 `07..11_theme_{system,dark,grey,amber,light}`、`12_search_tags`（真实 CLIP 打标 `mountain`）、
 `13_search_transcript`（真实 whisper 转写 `quick brown`）。`06..13` 需要外盘真实分析资产（见 §3.1），
 `ONSCREEN_SHOTS=core` 时跳过。
+
+### 3.2.1 `scripts/linux-i18n-capture.sh`（Linux CJK 字体四语真窗口抓图）
+
+Linux 上 gpui 0.3.0 没有 `Window::render_to_image`，四语界面用 colima 容器里 Xvfb 下的真实 X11 窗口验证：
+
+```bash
+COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-i18n-capture.sh
+COLIMA_HOME=/Volumes/DataExt/tmp/colima scripts/linux-i18n-capture.sh docs/evidence/p2/i18n/linux
+COLIMA_HOME=/Volumes/DataExt/tmp/colima SKIP_SYNC=1 SKIP_BUILD=1 scripts/linux-i18n-capture.sh
+```
+
+前提：`scripts/linux-colima.sh` 建好的 colima VM（4C/6G，profile 在 `/Volumes/DataExt/tmp/colima`）与
+`editroom-linux` 容器（停止的会 `docker start`）。脚本默认把 worktree rsync 到
+`<LINUX_DIR>/vm/src`（`LINUX_DIR` 默认 `/Volumes/DataExt/tmp/editroom-linux`），在容器里
+`cargo build -p editroom-app --features evidence -j $CARGO_JOBS`（默认 2；`SKIP_SYNC=1`/`SKIP_BUILD=1`
+复用已同步源码/已构建二进制）；缺 `imagemagick`/`x11-utils` 或 `fonts-noto-cjk` 时只在容器内
+`apt-get` 安装（不动宿主）。随后对 `en` / `zh-Hans` / `zh-Hant` / `ja` 四语各用**独立隔离的**
+`EDITROOM_SETTINGS_PATH`（`{"app.language": "<lang>"}`，不读写用户真实设置）启动真实
+`editroom-app --new`，用 `scripts/lib/x11-capture.sh` 的 `x11_wait_window_id("editroom-rs")`
+等窗口、`x11_grab_window <id>`（ImageMagick `import -window`）抓真窗口，`x11_ymax >= 32`
+（ffmpeg signalstats）判非空白。输出到 `OUT_DIR`（默认 `docs/evidence/p2/i18n/linux`）：
+`shot-<lang>.png` 4 张、每语 `app-<lang>.log` 与 `linux-i18n-capture.log`（宿主/容器/字体的
+`fc-list :lang=zh`/`:lang=ja` 与 Noto CJK 家族、xwininfo、app 日志、YMAX/YAVG/md5/verdict、
+汇总）。退出码 0 仅当四语窗口都出现且抓图均非空白。
 
 ## 4. 播放质量指标（PlayerStats）
 
