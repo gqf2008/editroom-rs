@@ -6758,6 +6758,36 @@ mod tests {
     }
 
     #[test]
+    fn marker_drag_released_over_the_lanes_finishes_once_and_commits_live() {
+        let (mut ws, ids) = marker_workspace(&[("A", 2.0), ("B", 4.0)]);
+        // A ruler-started drag crossing into the lanes is released through
+        // lanes_up_core (wire's up-out path); it must finish the marker
+        // drag, commit the live edit, and leave the following root up a
+        // no-op.
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        ws.ruler_move_core(px(350.0), false);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.5);
+        ws.lanes_up_core(px(350.0), px(100.0));
+        assert!(matches!(ws.drag, DragState::None));
+        ws.root_mouse_up_core(px(350.0), px(100.0));
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.5);
+        ws.run_command_core("undo", None);
+        assert_eq!(
+            marker_row(&mut ws, ids[0]).time,
+            2.0,
+            "one undo step for the whole drag"
+        );
+        // Released outside the ruler and lanes, the root up finishes it.
+        ws.ruler_down_core(px(202.0), px(10.0), false);
+        ws.ruler_move_core(px(350.0), false);
+        ws.root_mouse_up_core(px(350.0), px(500.0));
+        assert!(matches!(ws.drag, DragState::None));
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 3.5);
+        ws.run_command_core("undo", None);
+        assert_eq!(marker_row(&mut ws, ids[0]).time, 2.0);
+    }
+
+    #[test]
     fn marker_drag_without_snapping_lands_on_the_frame_grid() {
         let (mut ws, ids) = marker_workspace(&[("A", 2.0)]);
         ws.ui.snapping = false;
