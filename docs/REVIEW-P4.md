@@ -127,3 +127,13 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - 真窗口 PASS（AX + `postToPid` 键盘，解锁会话）：最小化→⌘Q（干净退 / 脏保持+面板）、全屏遮挡且非活跃时 Quit 菜单/⌘Q（同上）、未保存面板 Save 用 Enter（已保存 `.room`：1→2 media refs、sha 变、退出 rc=0；未命名：Save As 写出后退出）、Escape 取消、原生三按钮枚举/最小化/缩放/红关/红拒脏。
 - **未做到（环境阻塞）**：Discard 与 Save 的鼠标点击、标题栏拖动/双击缩放/pills 点击——ToDesk 远控会话在 session 级 tap 装了带鼠标 mask 的 defaultTap，合成鼠标事件到不了窗口（推断，未做停 tap 对照；键盘 postToPid 可绕过）。记 issue 32；两条既有观察记 issue 30（Save As 相对路径按 cwd）/31（Discard 无键盘路径）。
 - 证据：`docs/evidence/p2/wave4-wincontrols/unlock-verify/`；未改产品代码。
+
+## 追加：issue 29 i18n 跟进（`team/i18n-followup29` → `a6d68ee`，分支 HEAD `c20b560`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（无 P0/P1；4 P2 + 2 P3，修复后复核通过）。
+
+已核对通过：`i18n/magic.rs` 对 `MagicEdit` 全部 25 变体与相关枚举穷尽（新增变体编译失败），英文格式与 `describe_edit` 逐项一致（除 P2-2 已修）；provider 注记按结构化 provider 名本地化、Search 状态改由 UI 从结构化 `ProviderStatus` 组装（旧英文串逐分支一致，无回归）；`ensure_magic_localized`/`ensure_provider_statuses`/`search_lang` 在语言切换时重建不丢状态；`follow_language` 纯函数 + 每 20 tick（≈3 s）轮询 + `refresh_windows` + 菜单 `CommandStates.lang` 重建，与设置热加载同规则无冲突；无新依赖、`forbid(unsafe_code)`、无 env 开关；`linux-i18n-capture.sh` 外盘守卫/容器内安装/隔离设置；Linux 四语 PNG 与 log 一致、目检无豆腐块、干净提交重跑 md5 相同；四语全量上屏 56 张/35.39 MiB 与 REPORT 一致、sha256 抽查一致、`uncommitted=1` 说明诚实；范围/无凭据/署名/api-snapshot（+9 行）/dup-ledger 核对通过。
+
+- **P2（已修）**：日文 `MagicLinePlacedClip` 语义改为「起点 + 时长」；英文 Grade 标签回归（新增 `MagicLineGradeSaturation`/`Temperature`，en 恢复 Saturation/Temperature，检查器短标签不动，Key 488→490）；`docs/I18N.md` provider Check 未译清单收窄（前缀已本地化，仅 `{probe error}` 英文）；日文 Zoom 句式改通顺。**P3**：繁中 MagicLineType 用「」、Linux 脚本头注明不 stop colima；复核残留：ja `色温度`、I18N.md 重复括号（收尾提交 `c20b560`）。
+- **证据**：`docs/evidence/p2/i18n/linux/`、`onscreen-full/`、`e2e.log` 刷新（HEAD `d7118c5`、uncommitted 0）、`flake-hunt-followup29*.log`。
+- **未验证**：真实切 macOS 系统语言（未改系统设置）；Windows CJK；Settings/MCP/未保存面板四语真窗口镜头；译文未经母语校对（issue 28/33）。

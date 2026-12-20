@@ -8,6 +8,7 @@
 - **选项**：(a) 引入运行时 i18n 框架（fluent/gettext 等）与按语言资源文件；(b) 在 `editroom-app` 内建 `enum Key`（399 条）+ 四语穷尽 `match`，`app.language` 走 `editroom-settings`（`system` 默认，系统语言解析用已在 `Cargo.lock` 的 `sys-locale = "=0.3.2"`），`editroom-editor` 命令表与 `editroom-settings::Key.doc` 保持英文不动、app 层按 command id / key 名映射；(c) 改 `editroom-editor`/`editroom-settings` 公开结构加入本地化字段。
 - **结论**：(b)。另做三处结构化改造（`toggle_chip(..., is_audio)`、`UiState::status_hold`、`Backend::captions_removing`）取代英文文本判断；`Untitled` 显示标题本地化为「未命名 / 名称未設定」（数据值与默认文件名仍英文）；`system` 由 `sys-locale` 只读系统偏好语言（macOS `CFLocaleCopyPreferredLanguages`）。
 - **理由**：不新增运行时依赖/资源加载器，缺译由编译器保证（穷尽 match）+ 测试保证占位符/覆盖；`sys-locale` 精确固定 0.3.2、MIT OR Apache-2.0、只多一行 lockfile、`editroom-app` 保持 `#![forbid(unsafe_code)]`；保持 editor/settings crate 的 GUI-free 与公开 API 契约。
+- **跟进（2026-12-20，issue 29，`a6d68ee`）**：Magic 计划预览行与 provider 注记/Search 状态在 app 层结构化本地化（`i18n/magic.rs`；`editroom_magic::describe_edit` 保持英文给 MCP/CLI），Key 399→490；`app.language=system` 每 ≈3 s 重解析系统语言并跟随；后端自由文本清单精确化到 `docs/I18N.md`「未翻译」；Linux CJK 在 colima/Xvfb 四语验证；四语全量上屏 56 张。
 - **未决/未验证**：译文为模型按术语表产出、**未经母语者人工校对**（issue 28）；后端 crate 的错误/状态文本与 Magic 计划预览行、provider 状态值、EQ/Blend 名等首批保留英文（`docs/I18N.md` 列明）；Linux/Windows CJK fallback、`system` 运行中跟随系统语言切换未验证，四语真窗口只拍了 core 6 镜头（issue 29）。
 
 ## D-017 · 2026-12-19 · Owner 授权把 `main` 推送到本机 walgit（8081 default 实例）
