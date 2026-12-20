@@ -118,6 +118,12 @@ fn build_menus(states: &CommandStates) -> Vec<Menu> {
 fn shutdown_backend(cx: &mut App) {
     if let Some(shell) = cx.try_global::<content::ShellGlobal>() {
         shell.backend.shutdown();
+        // Every tab's backend (refreshed each render), not only the handle
+        // captured at startup: a window close must stop inactive tabs'
+        // workers too.
+        for handle in shell.all_backends.borrow().iter() {
+            handle.shutdown();
+        }
     }
 }
 
@@ -216,26 +222,50 @@ fn main() {
         // the observer, so they are stored in the shell global for the life
         // of the app.
         let handle = backend::BackendHandle::new(backend);
-        let backend_for_quit = handle.clone();
-        let quit_observer = cx.on_app_quit(move |_| {
-            backend_for_quit.shutdown();
+        let quit_observer = cx.on_app_quit(move |cx: &mut App| {
+            shutdown_backend(cx);
             async {}
         });
-        let backend_for_close = handle.clone();
         let close_observer = cx.on_window_closed(move |cx, _| {
-            backend_for_close.shutdown();
             // The last window closed (red button or an approved close after
-            // saving): quit the app so the process ends cleanly instead of
-            // lingering window-less on macOS (GPUI's default there is
+            // saving): leave through the same path as Quit — prints `--stats`
+            // once, shuts every tab's backend down and quits the app instead
+            // of lingering window-less on macOS (GPUI's default there is
             // `QuitMode::Explicit`).
             if cx.windows().is_empty() {
-                cx.quit();
+                quit_app(cx);
+            } else {
+                shutdown_backend(cx);
             }
         });
         cx.set_global(content::ShellGlobal {
             backend: handle.clone(),
+            all_backends: std::cell::RefCell::new(vec![handle.clone()]),
             print_stats: args.stats,
             _observers: std::cell::RefCell::new(vec![quit_observer, close_observer]),
+        });
+        // `Quit` (menu item / ⌘Q) is handled by the focused Workspace's root
+        // view, which has its Window. When no window is active — minimized,
+        // hidden or not the main window — GPUI's `dispatch_action` falls back
+        // to global listeners only, so drive the Workspace flow from here
+        // (clean → quit now; dirty → raise the unsaved panel). Never depends
+        // on a render frame.
+        cx.on_action(|_: &Quit, cx: &mut App| {
+            let active_is_workspace = cx
+                .active_window()
+                .is_some_and(|handle| handle.downcast::<content::Workspace>().is_some());
+            if active_is_workspace {
+                return;
+            }
+            if let Some(handle) = cx
+                .windows()
+                .into_iter()
+                .find_map(|handle| handle.downcast::<content::Workspace>())
+            {
+                let _ = handle.update(cx, |workspace, window, cx| {
+                    workspace.quit_from_menu(window, cx);
+                });
+            }
         });
         cx.set_menus(build_menus(&command_states(&handle)));
         // Keep the menu bar's dynamic titles (Add/Remove Captions) and

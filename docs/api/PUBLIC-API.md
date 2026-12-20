@@ -299,9 +299,9 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn on_timeline_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
  pub(crate) fn open_new_tab(&mut self)
  pub(crate) fn open_path_core(&mut self, path: &Path)
+ pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
- pub(crate) fn request_quit(&mut self, cx: &mut Context<Self>)
  pub(crate) fn ruler_down_core(&mut self, x: Pixels, y: Pixels, platform: bool)
  pub(crate) fn ruler_move_core(&mut self, x: Pixels, platform: bool)
  pub(crate) fn run_command_core(&mut self, id: &'static str, window: Option<&mut Window>)
