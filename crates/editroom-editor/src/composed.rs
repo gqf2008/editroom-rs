@@ -100,6 +100,7 @@ pub struct ComposedExportOptions {
     /// captions and leaves the composition unchanged. The style and the
     /// hidden flag still come from the project's caption track
     /// (`editroom_render::caption_overlay`: a hidden track draws nothing).
+    /// Captions are composited on the output frame after any reframe crop.
     pub caption_blocks: Option<Vec<editroom_project::CaptionBlock>>,
 }
 
@@ -451,7 +452,7 @@ fn export_composed_project(
     // Captions: laid out by the caller from the file transcripts (the editor
     // core holds no analysis cache). The overlay respects the track's
     // visibility and carries its style into the compositor, which draws the
-    // blocks over the picture before any reframe crop.
+    // blocks on the output frame after any reframe crop.
     if let Some(blocks) = &options.caption_blocks {
         spec.captions = editroom_render::caption_overlay(project, blocks.clone());
     }

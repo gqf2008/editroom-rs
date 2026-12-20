@@ -94,6 +94,11 @@ const LABEL_CAPTIONS_TRACK: &str = "Remove Caption Track";
 const LABEL_CAPTION_TEXT: &str = "Edit Caption";
 const LABEL_CAPTION_STYLE: &str = "Set Caption Style";
 const LABEL_CAPTION_RESET: &str = "Reset Caption Style";
+/// One live session for caption style and text edits: consecutive changes
+/// coalesce into one undo step until `end_live_edit` (slider released, text
+/// field closed) or another edit (original `setCaptionStyle(live:)` /
+/// `typeCaptionText` sharing `EditorModel.live`).
+const CAPTION_LIVE_KEY: &str = "caption";
 const LABEL_CAPTIONS_HIDDEN: &str = "Hide Captions";
 const LABEL_CAPTIONS_SHOWN: &str = "Show Captions";
 const LABEL_SEQUENCE: &str = "Set Sequence";
@@ -2136,29 +2141,33 @@ impl Editor {
         })
     }
 
-    /// Sets what a caption says (original `Project.setCaptionText`). One
-    /// undo step.
+    /// Sets what a caption says (original `Project.setCaptionText` through
+    /// `EditorModel.typeCaptionText`). Consecutive caption edits share one
+    /// undo step (live session, keyed like the style edits) until
+    /// [`Editor::end_live_edit`] or another edit; a session that returns the
+    /// document to where it started records no step.
     pub fn set_caption_text(
         &mut self,
         block: &editroom_project::CaptionBlock,
         text: &str,
     ) -> Result<(), EditorError> {
-        self.edit_project(LABEL_CAPTION_TEXT, |project| {
+        self.edit_live(LABEL_CAPTION_TEXT, CAPTION_LIVE_KEY, |project| {
             project.set_caption_text(block, text);
             Ok(())
         })
     }
 
     /// Replaces the caption track's whole style (the original inspector's
-    /// `setCaptionStyle`; the caller sends the full style so one control
-    /// change is one undo step). Every number must be finite and inside the
-    /// ranges the inspector's controls produce ([`validate_caption_style`]);
-    /// an invalid style is refused with nothing changed. `Err` when the
-    /// project has no caption track. One undo step; an identical style
-    /// records no step.
+    /// `setCaptionStyle`; the caller sends the full style). Every number
+    /// must be finite and inside the ranges the inspector's controls produce
+    /// ([`validate_caption_style`]); an invalid style is refused with
+    /// nothing changed. `Err` when the project has no caption track.
+    /// Consecutive caption style/text changes share one undo step (live
+    /// session) until [`Editor::end_live_edit`] or another edit; an
+    /// identical style records nothing.
     pub fn set_caption_style(&mut self, style: CaptionStyle) -> Result<(), EditorError> {
         validate_caption_style(&style)?;
-        self.edit(LABEL_CAPTION_STYLE, |project| {
+        self.edit_live(LABEL_CAPTION_STYLE, CAPTION_LIVE_KEY, |project| {
             let track = project.captions.as_mut().ok_or_else(|| {
                 EditorError::Unsupported(
                     "there is no caption track to style (add captions first)".to_owned(),
@@ -2169,10 +2178,13 @@ impl Editor {
         })
     }
 
-    /// Puts the caption style back to the original defaults
-    /// (`CaptionStyle::default()`). One undo step; no step when already the
-    /// default (or when there is no caption track, which is refused like
-    /// [`Editor::set_caption_style`]).
+    /// Puts the caption look back as captions first had it (the original
+    /// inspector Style › Reset: `plainStyle`, a default `CaptionStyle` that
+    /// keeps the track's shadow, x and y — those have their own Reset
+    /// controls). One undo step; no step when the style is already that
+    /// plain style (or when there is no caption track, which is refused like
+    /// [`Editor::set_caption_style`]). For a full reset to
+    /// `CaptionStyle::default()` use [`Editor::set_caption_style`].
     pub fn reset_caption_style(&mut self) -> Result<(), EditorError> {
         self.edit(LABEL_CAPTION_RESET, |project| {
             let track = project.captions.as_mut().ok_or_else(|| {
@@ -2180,7 +2192,16 @@ impl Editor {
                     "there is no caption track to reset (add captions first)".to_owned(),
                 )
             })?;
-            track.style = CaptionStyle::default();
+            let plain = {
+                let current = &track.style;
+                CaptionStyle {
+                    shadow: current.shadow.clone(),
+                    x: current.x,
+                    y: current.y,
+                    ..CaptionStyle::default()
+                }
+            };
+            track.style = plain;
             Ok(())
         })
     }
@@ -3330,12 +3351,8 @@ mod tests {
         assert!(editor.project().captions.is_none());
     }
 
-    #[test]
-    fn caption_style_visibility_reset_and_text_are_one_undo_step_each() {
-        use editroom_project::Rgba;
-        use editroom_project::captions::{
-            CaptionLayout, CaptionStyle, CaptionTrack, TranscriptWord,
-        };
+    fn caption_fixture() -> (Editor, AssetId, ClipId, editroom_project::CaptionBlock) {
+        use editroom_project::captions::{CaptionLayout, CaptionTrack, TranscriptWord};
         let mut editor = Editor::empty();
         let a1 = editor.project.audio_tracks[0].id;
         let asset_id = AssetId::new_v4();
@@ -3366,8 +3383,6 @@ mod tests {
             ..Clip::default()
         });
         editor.project.captions = Some(CaptionTrack::default());
-
-        // The layout reads the captioned clip's transcript words into blocks.
         let words = vec![
             TranscriptWord {
                 start: 0.0,
@@ -3393,20 +3408,30 @@ mod tests {
             }
         });
         assert!(blocks.len() >= 2, "pause splits runs: {blocks:?}");
-        assert_eq!(blocks[0].clip_id, clip_id);
-        assert_eq!(blocks[0].text(), "hello world");
-        assert!(
-            blocks[0]
-                .id()
-                .starts_with(&clip_id.to_string().to_uppercase())
-        );
-        let first = blocks[0].clone();
+        (editor, asset_id, clip_id, blocks[0].clone())
+    }
 
-        // Editing a caption's text is one undo step and a fix is stored.
+    #[test]
+    fn caption_style_visibility_reset_and_text_are_undo_steps() {
+        use editroom_project::captions::CaptionLayout;
+        use editroom_project::{Rgba, TextShadow};
+        let (mut editor, asset_id, clip_id, first) = caption_fixture();
+        assert_eq!(first.clip_id, clip_id);
+        assert_eq!(first.text(), "hello world");
+        assert!(first.id().starts_with(&clip_id.to_string().to_uppercase()));
+
+        // Editing a caption's text is one undo step (after end_live_edit) and
+        // a fix is stored; the layout reads it back.
         let before = editor.history().labels().count();
         editor
             .set_caption_text(&first, "hi there")
             .expect("edit text");
+        assert_eq!(
+            editor.history().labels().count(),
+            before,
+            "a live caption edit records no step until it ends"
+        );
+        editor.end_live_edit();
         assert_eq!(editor.history().labels().count(), before + 1);
         assert_eq!(editor.history().labels().last(), Some(LABEL_CAPTION_TEXT));
         let fixes = editor
@@ -3418,7 +3443,23 @@ mod tests {
         assert_eq!(fixes.len(), 2);
         let edited = CaptionLayout::blocks(editor.project(), &|id| {
             if id == asset_id {
-                Some(words.clone())
+                Some(vec![
+                    editroom_project::captions::TranscriptWord {
+                        start: 0.0,
+                        end: 0.4,
+                        text: "hello".into(),
+                    },
+                    editroom_project::captions::TranscriptWord {
+                        start: 0.45,
+                        end: 0.9,
+                        text: "world".into(),
+                    },
+                    editroom_project::captions::TranscriptWord {
+                        start: 1.6,
+                        end: 2.0,
+                        text: "again".into(),
+                    },
+                ])
             } else {
                 None
             }
@@ -3428,8 +3469,9 @@ mod tests {
         assert!(editor.project().caption_fixes.is_none());
         assert_eq!(editor.history().labels().count(), before);
 
-        // Style edits: valid style is one step; the same style again records
-        // nothing; invalid values are refused without touching the document.
+        // Style edits: valid style is one step after end_live_edit; the same
+        // style again records nothing; invalid values are refused without
+        // touching the document.
         let style = CaptionStyle {
             size: 80.0,
             y: 0.6,
@@ -3439,13 +3481,21 @@ mod tests {
                 b: 0.0,
                 a: 1.0,
             },
+            x: Some(0.3),
+            shadow: Some(TextShadow {
+                on: true,
+                distance: 12.0,
+                ..TextShadow::default()
+            }),
             ..CaptionStyle::default()
         };
         editor.set_caption_style(style.clone()).expect("set style");
+        editor.end_live_edit();
         assert_eq!(editor.history().labels().count(), before + 1);
         assert_eq!(editor.history().labels().last(), Some(LABEL_CAPTION_STYLE));
         assert_eq!(editor.project().captions.as_ref().unwrap().style, style);
         editor.set_caption_style(style.clone()).expect("same style");
+        editor.end_live_edit();
         assert_eq!(
             editor.history().labels().count(),
             before + 1,
@@ -3467,14 +3517,31 @@ mod tests {
         );
         assert_eq!(editor.history().labels().count(), before + 1);
 
-        // Reset restores the defaults in one step.
+        // Reset is the original Style › Reset: the plain look comes back
+        // while the shadow, x and y are kept; one undo step.
         editor.reset_caption_style().expect("reset");
+        let reset = &editor.project().captions.as_ref().unwrap().style;
+        assert_eq!(reset.size, 64.0);
+        assert!(reset.highlight && reset.outline);
+        assert_eq!(reset.text_color, Rgba::WHITE);
+        assert_eq!(reset.align, None);
+        assert_eq!(reset.shadow, style.shadow, "shadow kept by the style reset");
+        assert_eq!(reset.x, style.x, "x kept by the style reset");
+        assert_eq!(reset.y, style.y, "y kept by the style reset");
+        assert_eq!(editor.history().labels().count(), before + 2);
+        assert_eq!(editor.history().labels().last(), Some(LABEL_CAPTION_RESET));
+        assert!(editor.undo());
+        assert_eq!(editor.project().captions.as_ref().unwrap().style, style);
+
+        // A full reset through set_caption_style(CaptionStyle::default()).
+        editor
+            .set_caption_style(CaptionStyle::default())
+            .expect("full reset");
+        editor.end_live_edit();
         assert_eq!(
             editor.project().captions.as_ref().unwrap().style,
             CaptionStyle::default()
         );
-        assert_eq!(editor.history().labels().count(), before + 2);
-        assert_eq!(editor.history().labels().last(), Some(LABEL_CAPTION_RESET));
         assert!(editor.undo());
         assert_eq!(editor.project().captions.as_ref().unwrap().style, style);
 
@@ -3493,6 +3560,88 @@ mod tests {
             before + 1,
             "an unchanged flag records no step"
         );
+    }
+
+    #[test]
+    fn caption_style_and_text_share_a_live_session_until_end_live_edit() {
+        let (mut editor, _asset, _clip, block) = caption_fixture();
+        let before = editor.history().labels().count();
+        let first = editor.project().captions.as_ref().unwrap().style.clone();
+
+        // Several style and text changes coalesce into one undo step.
+        editor
+            .set_caption_style(CaptionStyle {
+                size: 80.0,
+                ..first.clone()
+            })
+            .expect("size 80");
+        editor
+            .set_caption_style(CaptionStyle {
+                size: 90.0,
+                ..first.clone()
+            })
+            .expect("size 90");
+        editor.set_caption_text(&block, "hi").expect("text hi");
+        editor
+            .set_caption_text(&block, "hi there")
+            .expect("text hi there");
+        assert_eq!(
+            editor.history().labels().count(),
+            before,
+            "live caption edits are pending"
+        );
+        assert!(editor.can_undo(), "a pending live edit can be undone");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), before + 1);
+        assert_eq!(editor.project().captions.as_ref().unwrap().style.size, 90.0);
+        let fixed = editor
+            .project()
+            .caption_fixes
+            .as_ref()
+            .expect("text fix stored");
+        assert!(
+            fixed.values().any(|fixes| {
+                let texts: Vec<&str> = fixes.iter().map(|f| f.text.as_str()).collect();
+                texts == ["hi", "there"]
+            }),
+            "the text fix was stored: {fixed:?}"
+        );
+        // Undo takes the whole live session back in one step.
+        assert!(editor.undo());
+        assert_eq!(editor.project().captions.as_ref().unwrap().style, first);
+        assert!(editor.project().caption_fixes.is_none());
+        assert_eq!(editor.history().labels().count(), before);
+
+        // Returning to the starting document inside the session records no
+        // step (and leaves the clean flag as it was).
+        let clean = !editor.is_dirty();
+        editor
+            .set_caption_style(CaptionStyle {
+                size: 75.0,
+                ..first.clone()
+            })
+            .expect("size 75");
+        editor.set_caption_style(first.clone()).expect("back");
+        editor.end_live_edit();
+        assert_eq!(
+            editor.history().labels().count(),
+            before,
+            "a live session back at its snapshot records no step"
+        );
+        assert_eq!(editor.is_dirty(), !clean);
+
+        // Another (non-live) edit commits the open caption session first.
+        editor
+            .set_caption_style(CaptionStyle {
+                size: 77.0,
+                ..first.clone()
+            })
+            .expect("size 77");
+        editor.add_marker(1.0, "m").expect("marker");
+        assert_eq!(editor.history().labels().count(), before + 2);
+        let labels: Vec<&str> = editor.history().labels().collect();
+        assert_eq!(labels[labels.len() - 2], LABEL_CAPTION_STYLE);
+        assert_eq!(labels[labels.len() - 1], LABEL_ADD_MARKER);
     }
 
     #[test]
