@@ -399,6 +399,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandImportMedia => "匯入媒體…",
         Key::CommandExport => "匯出…",
         Key::CommandCloseTab => "關閉",
+        Key::TabClose => "關閉分頁",
+        Key::TabCloseOthers => "關閉其他分頁",
         Key::CommandPreviousTab => "顯示上一個分頁",
         Key::CommandNextTab => "顯示下一個分頁",
         Key::CommandUndo => "復原",

@@ -459,6 +459,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandImportMedia => "Import Media…",
         Key::CommandExport => "Export…",
         Key::CommandCloseTab => "Close",
+        Key::TabClose => "Close Tab",
+        Key::TabCloseOthers => "Close Other Tabs",
         Key::CommandPreviousTab => "Show Previous Tab",
         Key::CommandNextTab => "Show Next Tab",
         Key::CommandUndo => "Undo",

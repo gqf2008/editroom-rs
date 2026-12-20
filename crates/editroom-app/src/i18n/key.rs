@@ -408,6 +408,8 @@ define_keys! {
     CommandCloseTab,
     CommandPreviousTab,
     CommandNextTab,
+    TabClose,
+    TabCloseOthers,
     CommandUndo,
     CommandRedo,
     CommandPlayPause,
@@ -612,6 +614,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 554);
+        assert_eq!(Key::ALL.len(), 556);
     }
 }

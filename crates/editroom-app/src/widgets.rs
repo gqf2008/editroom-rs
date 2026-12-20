@@ -278,15 +278,20 @@ pub enum MiniKeyContent {
     Icon(Icon, bool),
 }
 
-/// The gain pill in audio track headers ("−3.0", GainPill).
+/// The gain pill in audio track headers ("−3.0", GainPill): a centred
+/// 46×22 mono field; the editing state turns it into a border-highlighted
+/// text field (`TimelinePanel.swift` `GainPill`).
 pub fn gain_pill(text: &str) -> gpui::Div {
     div()
+        .w(px(46.0))
         .h(px(22.0))
-        .px(px(7.0))
         .rounded(px(6.0))
         .bg(rgb(theme::p().field))
+        .border_1()
+        .border_color(gpui::transparent_black())
         .flex()
         .items_center()
+        .justify_center()
         .text_size(px(10.0))
         .font_family(theme::MONO)
         .text_color(rgb(theme::p().text_dim))
@@ -684,6 +689,23 @@ pub fn search_field(text: &str) -> gpui::Div {
             rgb(theme::p().text_faint),
         ))
         .child(SharedString::from(text.to_string()))
+}
+
+/// A transparent canvas that records its laid-out bounds (window
+/// coordinates) into `slot`: popup cards use it so a click inside them can
+/// be told from a click elsewhere.
+pub fn bounds_slot(
+    slot: std::sync::Arc<std::sync::Mutex<Option<gpui::Bounds<Pixels>>>>,
+) -> impl IntoElement {
+    canvas_of(move |bounds, _window, _cx| {
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(bounds);
+        }
+    })
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// Helper: a canvas whose paint closure has window access, sized by the

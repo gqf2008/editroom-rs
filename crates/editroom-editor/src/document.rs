@@ -821,6 +821,24 @@ impl Editor {
         self.commit_live();
     }
 
+    /// Throws away the open live edit without recording an undo step
+    /// (original `EditorModel.discardLive`): the project returns to the
+    /// snapshot taken before the live session and the dirty flag to its
+    /// previous state; the revision moves so preview caches rebuild. A
+    /// no-op when no live edit is open.
+    pub fn discard_live_edit(&mut self) {
+        let Some(live) = self.live.take() else {
+            return;
+        };
+        if self.project == live.snapshot {
+            self.dirty = live.dirty_before;
+            return;
+        }
+        self.project = live.snapshot;
+        self.dirty = live.dirty_before;
+        self.revision += 1;
+    }
+
     /// Sets the in point to the nearest frame — an out point at or before
     /// it is cleared — or clears it with `None` (original `setInPoint`). A
     /// non-finite or grid-overflowing time is refused (the point keeps its
@@ -4360,6 +4378,51 @@ mod style_tests {
         assert_eq!(editor.history().labels().count(), after_real_move);
         assert!(editor.undo());
         assert_eq!(time(&editor), 3.5, "undo undoes the real move");
+    }
+
+    #[test]
+    fn discarding_a_live_edit_rolls_back_without_an_undo_step() {
+        let mut project = Project::new(1920, 1080, 30.0);
+        let marker = project.add_marker(2.0, "Cue").expect("marker");
+        let mut editor = Editor::with_project(project);
+        let time = |editor: &Editor| editor.project().markers()[0].time;
+        let name = |editor: &Editor| editor.project().markers()[0].name.clone();
+        let steps = editor.history().labels().count();
+
+        // A marker drag caught mid-way: the live move is visible, then
+        // discardLive puts the marker back, leaves the document clean and
+        // records no undo step; the revision still moves so caches rebuild.
+        editor.move_marker(marker.id, 4.0).expect("live move");
+        assert_eq!(time(&editor), 4.0);
+        assert!(editor.is_dirty());
+        assert!(editor.can_undo());
+        let revision = editor.revision();
+        editor.discard_live_edit();
+        assert_eq!(time(&editor), 2.0, "the drag is rolled back");
+        assert!(!editor.is_dirty(), "the document is clean again");
+        assert!(!editor.can_undo(), "no undo step was recorded");
+        assert_eq!(editor.history().labels().count(), steps);
+        assert!(editor.revision() > revision, "caches see the rollback");
+
+        // A live rename is discarded the same way.
+        editor.rename_marker(marker.id, "Typed");
+        assert_eq!(name(&editor), "Typed");
+        editor.discard_live_edit();
+        assert_eq!(name(&editor), "Cue");
+        assert!(!editor.is_dirty());
+        assert_eq!(editor.history().labels().count(), steps);
+
+        // A no-op discard (nothing live) leaves everything alone; after a
+        // commit, discard cannot undo the committed step.
+        editor.discard_live_edit();
+        assert_eq!(name(&editor), "Cue");
+        assert!(!editor.is_dirty());
+        editor.rename_marker(marker.id, "Kept");
+        editor.end_live_edit();
+        assert_eq!(editor.history().labels().count(), steps + 1);
+        editor.discard_live_edit();
+        assert_eq!(name(&editor), "Kept", "a committed change stays");
+        assert!(editor.is_dirty());
     }
     #[test]
     fn saving_settles_the_open_live_session_before_clearing_dirty() {

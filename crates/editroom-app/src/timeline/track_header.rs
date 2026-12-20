@@ -19,7 +19,7 @@ use crate::content::{UiAction, Workspace, action_listener, add_track_command};
 use crate::context_menu::{MenuEntry, MenuItem};
 use crate::i18n::{self, Key};
 use crate::icons::Icon;
-use crate::state::UiState;
+use crate::state::{TextFocus, UiState};
 use crate::theme;
 use crate::view_model::{TrackKind, TrackView};
 use crate::widgets::{self, MiniKeyContent};
@@ -363,17 +363,52 @@ fn track_header(
         let preview_db = state
             .track_gain_preview
             .and_then(|preview| (preview.track == track_id).then_some(preview.gain_db as f32));
-        let gain = format_gain_pill(preview_db.unwrap_or(track.gain_db));
+        let shown_db = preview_db.unwrap_or(track.gain_db);
         let start_db = track.gain_db as f64;
+        // A click on the pill turns it into a centred text field (original
+        // `GainPill` tapping): same 46×22 pill, highlighted border, the
+        // typed text with a cursor bar.
+        let editing = state.text_focus == TextFocus::TrackGain
+            && state
+                .track_gain_edit
+                .as_ref()
+                .is_some_and(|(editing_track, _)| *editing_track == track_id);
+        let pill = if editing {
+            let text = state
+                .track_gain_edit
+                .as_ref()
+                .map(|(_, text)| format!("{text}|"))
+                .unwrap_or_default();
+            widgets::gain_pill(&text)
+                .bg(rgb(theme::p().raised))
+                .border_color(rgb(theme::p().text).opacity(0.85))
+                .text_color(rgb(theme::p().text))
+        } else {
+            let gain = format_gain_pill(shown_db);
+            widgets::gain_pill(&gain).text_color(rgb(if shown_db.abs() > 0.05 {
+                theme::p().text
+            } else {
+                theme::p().text_dim
+            }))
+        };
         row = row
             .child(
-                widgets::gain_pill(&gain)
-                    .id(SharedString::from(format!("track-gain-{track_id}")))
-                    .cursor(CursorStyle::ResizeLeftRight)
+                pill.id(SharedString::from(format!("track-gain-{track_id}")))
+                    .cursor(if editing {
+                        CursorStyle::IBeam
+                    } else {
+                        CursorStyle::ResizeLeftRight
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(
                             move |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                                if editing {
+                                    // Keep the keyboard in the field: the root's
+                                    // click-elsewhere blur must not commit it.
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 this.track_gain_down(
                                     track_id,
                                     start_db,

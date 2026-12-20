@@ -399,6 +399,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandImportMedia => "导入媒体…",
         Key::CommandExport => "导出…",
         Key::CommandCloseTab => "关闭",
+        Key::TabClose => "关闭标签页",
+        Key::TabCloseOthers => "关闭其他标签页",
         Key::CommandPreviousTab => "显示上一个标签页",
         Key::CommandNextTab => "显示下一个标签页",
         Key::CommandUndo => "撤销",
