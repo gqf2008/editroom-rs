@@ -2150,32 +2150,40 @@ impl Workspace {
                 cx.notify();
             }
         }
+        if self.root_mouse_move_core(px_x, px_y, window_height) {
+            cx.notify();
+        }
+    }
+
+    /// The root mouse-move state machine without a GPUI context: moves the
+    /// active root-level drag (splitter, inspector slider/wheel, export crop,
+    /// track gain pill). Also called from the splitter hit bands, which
+    /// occlude the root hitbox (so root's own listeners do not see moves over
+    /// them). Returns true when something changed.
+    pub(crate) fn root_mouse_move_core(
+        &mut self,
+        px_x: f32,
+        px_y: f32,
+        window_height: f32,
+    ) -> bool {
         if matches!(
             &self.drag,
             DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. }
         ) {
-            if self.splitter_move_core(px_x, px_y, window_height) {
-                cx.notify();
-            }
-            return;
+            return self.splitter_move_core(px_x, px_y, window_height);
         }
         match &self.drag {
             DragState::Slider { id, bounds, .. } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
                 self.ui.slider_draft = Some((id.to_string(), ratio));
-                cx.notify();
+                true
             }
             DragState::Wheel { kind, bounds } => {
                 let (wx, wy) = wheel_point_at(*bounds, px_x, px_y);
                 self.ui.wheel_draft = Some((kind.key().to_string(), wx, wy));
-                cx.notify();
+                true
             }
-            DragState::Reframe { .. } => {
-                let moved = self.reframe_move_core(px_x, px_y);
-                if moved {
-                    cx.notify();
-                }
-            }
+            DragState::Reframe { .. } => self.reframe_move_core(px_x, px_y),
             DragState::TrackGain {
                 track,
                 start_x,
@@ -2186,9 +2194,9 @@ impl Workspace {
                     track: *track,
                     gain_db: db,
                 });
-                cx.notify();
+                true
             }
-            _ => {}
+            _ => false,
         }
     }
 
@@ -3564,6 +3572,32 @@ fn vertical_splitter(cx: &mut Context<Workspace>) -> impl IntoElement {
                         );
                         cx.notify();
                     }),
+                )
+                // The band occludes the root hitbox, so root's own move/up
+                // listeners do not fire while the pointer is on the band;
+                // route those events through the same root core here.
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                    if this.ui.script_mode {
+                        return;
+                    }
+                    let window_height = f32::from(window.viewport_size().height);
+                    if this.root_mouse_move_core(
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                        window_height,
+                    ) {
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseUpEvent, _window, cx| {
+                        if this.ui.script_mode {
+                            return;
+                        }
+                        this.root_mouse_up_core(event.position.x, event.position.y);
+                        cx.notify();
+                    }),
                 ),
         )
 }
@@ -3596,6 +3630,29 @@ fn horizontal_splitter(_ui: &mut UiState, cx: &mut Context<Workspace>) -> impl I
                             f32::from(event.position.x),
                             f32::from(event.position.y),
                         );
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                    if this.ui.script_mode {
+                        return;
+                    }
+                    let window_height = f32::from(window.viewport_size().height);
+                    if this.root_mouse_move_core(
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                        window_height,
+                    ) {
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseUpEvent, _window, cx| {
+                        if this.ui.script_mode {
+                            return;
+                        }
+                        this.root_mouse_up_core(event.position.x, event.position.y);
                         cx.notify();
                     }),
                 ),
@@ -6484,6 +6541,76 @@ mod tests {
         assert_eq!(
             ws.backend.with(|backend| backend.selection()),
             vec![video.id]
+        );
+    }
+
+    #[test]
+    fn root_mouse_cores_handle_band_events_and_clear_splitters() {
+        let mut ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
+        assert_eq!(ws.ui.library_width, theme::LIBRARY_WIDTH);
+        assert_eq!(ws.ui.timeline_height, theme::TIMELINE_HEIGHT);
+
+        // Vertical splitter: press, move with the pointer still on the 9pt
+        // band (band's on_mouse_move -> root_mouse_move_core), release on the
+        // band (band's on_mouse_up -> root_mouse_up_core).
+        ws.splitter_down_core(true, 100.0, 0.0);
+        assert!(ws.root_mouse_move_core(150.0, 0.0, 900.0));
+        assert!((ws.ui.library_width - (theme::LIBRARY_WIDTH + 50.0)).abs() < 1e-3);
+        ws.root_mouse_up_core(px(150.0), px(0.0));
+        assert!(
+            matches!(ws.drag, DragState::None),
+            "release clears VerticalSplit"
+        );
+        assert!(
+            !ws.splitter_move_core(400.0, 0.0, 900.0),
+            "no splitter drag after release"
+        );
+        assert!(
+            (ws.ui.library_width - (theme::LIBRARY_WIDTH + 50.0)).abs() < 1e-3,
+            "moving after release must not resize"
+        );
+
+        // Horizontal splitter: same sequence in the other direction.
+        ws.splitter_down_core(false, 0.0, 500.0);
+        assert!(ws.root_mouse_move_core(0.0, 450.0, 900.0));
+        assert!((ws.ui.timeline_height - (theme::TIMELINE_HEIGHT + 50.0)).abs() < 1e-3);
+        ws.root_mouse_up_core(px(0.0), px(450.0));
+        assert!(
+            matches!(ws.drag, DragState::None),
+            "release clears HorizontalSplit"
+        );
+        assert!(!ws.splitter_move_core(0.0, 100.0, 900.0));
+        assert!((ws.ui.timeline_height - (theme::TIMELINE_HEIGHT + 50.0)).abs() < 1e-3);
+
+        // A root-owned drag (gain pill) released over a band commits through
+        // the same band -> root_mouse_up_core path.
+        let view = view_track_views(&ws);
+        let audio_view = view
+            .timeline
+            .tracks
+            .iter()
+            .find(|track| track.kind == crate::view_model::TrackKind::Audio)
+            .expect("audio track")
+            .id;
+        ws.drag = DragState::TrackGain {
+            track: audio_view,
+            start_x: 0.0,
+            start_db: 0.0,
+        };
+        assert!(ws.root_mouse_move_core(20.0, 0.0, 900.0));
+        assert_eq!(
+            ws.ui.track_gain_preview.map(|preview| preview.gain_db),
+            Some(3.0)
+        );
+        ws.root_mouse_up_core(px(20.0), px(0.0));
+        assert!(matches!(ws.drag, DragState::None));
+        assert!(ws.ui.track_gain_preview.is_none());
+        assert!(
+            timeline_of(&ws)
+                .tracks
+                .iter()
+                .any(|track| track.kind == editroom_project::TrackKind::Audio
+                    && (track.gain_db - 3.0).abs() < 1e-9)
         );
     }
 }
