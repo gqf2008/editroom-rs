@@ -22,10 +22,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use editroom_project::{
-    AssetId, BlendMode, ClipBlend, ClipId, ClipKind, ClipTransform, ColorGrade, CopiedProperties,
-    EditError, Equalizer, ExportSettings, ExportShape, FadeCurve, GradeCopy, History, Marker,
-    MarkerTint, MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan, TextStyle, TrackId,
-    TrackKind, Transition,
+    AssetId, BlendMode, CaptionStyle, ClipBlend, ClipId, ClipKind, ClipTransform, ColorGrade,
+    CopiedProperties, EditError, Equalizer, ExportSettings, ExportShape, FadeCurve, GradeCopy,
+    History, Marker, MarkerTint, MediaAsset, MoveOptions, NormalizedCrop, Project, RenderPlan,
+    TextStyle, TrackId, TrackKind, Transition,
 };
 
 use editroom_project::effects::{AxisMove, ZoomMode, ZoomMove};
@@ -92,6 +92,10 @@ const LABEL_CAPTIONS: &str = "Add Captions";
 const LABEL_REMOVE_CAPTIONS: &str = "Remove Captions";
 const LABEL_CAPTIONS_TRACK: &str = "Remove Caption Track";
 const LABEL_CAPTION_TEXT: &str = "Edit Caption";
+const LABEL_CAPTION_STYLE: &str = "Set Caption Style";
+const LABEL_CAPTION_RESET: &str = "Reset Caption Style";
+const LABEL_CAPTIONS_HIDDEN: &str = "Hide Captions";
+const LABEL_CAPTIONS_SHOWN: &str = "Show Captions";
 const LABEL_SEQUENCE: &str = "Set Sequence";
 const LABEL_MATCH_SEQUENCE: &str = "Match Sequence";
 const LABEL_FPS: &str = "Set Frame Rate";
@@ -2145,6 +2149,60 @@ impl Editor {
         })
     }
 
+    /// Replaces the caption track's whole style (the original inspector's
+    /// `setCaptionStyle`; the caller sends the full style so one control
+    /// change is one undo step). Every number must be finite and inside the
+    /// ranges the inspector's controls produce ([`validate_caption_style`]);
+    /// an invalid style is refused with nothing changed. `Err` when the
+    /// project has no caption track. One undo step; an identical style
+    /// records no step.
+    pub fn set_caption_style(&mut self, style: CaptionStyle) -> Result<(), EditorError> {
+        validate_caption_style(&style)?;
+        self.edit(LABEL_CAPTION_STYLE, |project| {
+            let track = project.captions.as_mut().ok_or_else(|| {
+                EditorError::Unsupported(
+                    "there is no caption track to style (add captions first)".to_owned(),
+                )
+            })?;
+            track.style = style;
+            Ok(())
+        })
+    }
+
+    /// Puts the caption style back to the original defaults
+    /// (`CaptionStyle::default()`). One undo step; no step when already the
+    /// default (or when there is no caption track, which is refused like
+    /// [`Editor::set_caption_style`]).
+    pub fn reset_caption_style(&mut self) -> Result<(), EditorError> {
+        self.edit(LABEL_CAPTION_RESET, |project| {
+            let track = project.captions.as_mut().ok_or_else(|| {
+                EditorError::Unsupported(
+                    "there is no caption track to reset (add captions first)".to_owned(),
+                )
+            })?;
+            track.style = CaptionStyle::default();
+            Ok(())
+        })
+    }
+
+    /// Shows or hides the caption track (original
+    /// `EditorModel.setCaptionsHidden`). `Err` when there is no caption
+    /// track. One undo step; an unchanged flag records no step.
+    pub fn set_captions_hidden(&mut self, hidden: bool) -> Result<(), EditorError> {
+        let label = if hidden {
+            LABEL_CAPTIONS_HIDDEN
+        } else {
+            LABEL_CAPTIONS_SHOWN
+        };
+        self.edit(label, |project| {
+            let track = project.captions.as_mut().ok_or_else(|| {
+                EditorError::Unsupported("there is no caption track to hide".to_owned())
+            })?;
+            track.hidden = hidden;
+            Ok(())
+        })
+    }
+
     /// Sets the sequence size and locks the sequence settings (original
     /// `EditorModel.setSequence`). One undo step.
     pub fn set_sequence(&mut self, width: u32, height: u32) -> Result<(), EditorError> {
@@ -2468,6 +2526,141 @@ impl Editor {
 /// `set_marker_tint`, `move_marker`).
 fn marker_mut(project: &mut Project, id: MarkerId) -> Option<&mut Marker> {
     project.markers.as_mut()?.iter_mut().find(|m| m.id == id)
+}
+
+/// Validates a caption style: every number finite and inside the ranges
+/// the original inspector's controls produce (size in
+/// `CaptionStyle::SIZE_RANGE`, y/position 0.1..=0.95, x 0..=1, colours
+/// 0..=1, tracking in `CaptionStyle::TRACKING_RANGE`, shadow like a title's),
+/// and a font name without control characters.
+fn validate_caption_style(style: &CaptionStyle) -> Result<(), EditorError> {
+    let values = [
+        ("caption size", style.size),
+        ("caption y", style.y),
+        ("caption textColor.r", style.text_color.r),
+        ("caption textColor.g", style.text_color.g),
+        ("caption textColor.b", style.text_color.b),
+        ("caption textColor.a", style.text_color.a),
+        ("caption highlightColor.r", style.highlight_color.r),
+        ("caption highlightColor.g", style.highlight_color.g),
+        ("caption highlightColor.b", style.highlight_color.b),
+        ("caption highlightColor.a", style.highlight_color.a),
+        ("caption outlineColor.r", style.outline_color.r),
+        ("caption outlineColor.g", style.outline_color.g),
+        ("caption outlineColor.b", style.outline_color.b),
+        ("caption outlineColor.a", style.outline_color.a),
+    ];
+    for (name, value) in values {
+        if !value.is_finite() {
+            return Err(EditorError::Unsupported(format!(
+                "{name} is not a number ({value})"
+            )));
+        }
+    }
+    if !(CaptionStyle::SIZE_RANGE.0..=CaptionStyle::SIZE_RANGE.1).contains(&style.size) {
+        return Err(EditorError::Unsupported(format!(
+            "caption size must be between {} and {} ({})",
+            CaptionStyle::SIZE_RANGE.0,
+            CaptionStyle::SIZE_RANGE.1,
+            style.size
+        )));
+    }
+    if !(0.1..=0.95).contains(&style.y) {
+        return Err(EditorError::Unsupported(format!(
+            "caption y must be between 0.1 and 0.95 ({})",
+            style.y
+        )));
+    }
+    for (name, value) in [
+        ("caption textColor", style.text_color),
+        ("caption highlightColor", style.highlight_color),
+        ("caption outlineColor", style.outline_color),
+    ] {
+        for (channel, component) in [value.r, value.g, value.b, value.a].into_iter().enumerate() {
+            if !(0.0..=1.0).contains(&component) {
+                return Err(EditorError::Unsupported(format!(
+                    "{name} component {channel} must be between 0 and 1 ({component})"
+                )));
+            }
+        }
+    }
+    if let Some(tracking) = style.tracking
+        && !(CaptionStyle::TRACKING_RANGE.0..=CaptionStyle::TRACKING_RANGE.1).contains(&tracking)
+    {
+        return Err(EditorError::Unsupported(format!(
+            "caption tracking must be between {} and {} ({tracking})",
+            CaptionStyle::TRACKING_RANGE.0,
+            CaptionStyle::TRACKING_RANGE.1
+        )));
+    }
+    if let Some(x) = style.x
+        && !(0.0..=1.0).contains(&x)
+    {
+        return Err(EditorError::Unsupported(format!(
+            "caption x must be between 0 and 1 ({x})"
+        )));
+    }
+    if let Some(font) = &style.font_name
+        && font.chars().any(char::is_control)
+    {
+        return Err(EditorError::Unsupported(
+            "caption font name must not contain control characters".to_owned(),
+        ));
+    }
+    if let Some(shadow) = &style.shadow {
+        let numbers = [
+            ("caption shadow opacity", shadow.opacity),
+            ("caption shadow blur", shadow.blur),
+            ("caption shadow distance", shadow.distance),
+            ("caption shadow color.r", shadow.color.r),
+            ("caption shadow color.g", shadow.color.g),
+            ("caption shadow color.b", shadow.color.b),
+            ("caption shadow color.a", shadow.color.a),
+        ];
+        for (name, value) in numbers {
+            if !value.is_finite() {
+                return Err(EditorError::Unsupported(format!(
+                    "{name} is not a number ({value})"
+                )));
+            }
+        }
+        if !(0.0..=1.0).contains(&shadow.opacity) {
+            return Err(EditorError::Unsupported(format!(
+                "caption shadow opacity must be between 0 and 1 ({})",
+                shadow.opacity
+            )));
+        }
+        for (name, value) in [
+            ("caption shadow blur", shadow.blur),
+            ("caption shadow distance", shadow.distance),
+        ] {
+            if !(0.0..=400.0).contains(&value) {
+                return Err(EditorError::Unsupported(format!(
+                    "{name} must be between 0 and 400 ({value})"
+                )));
+            }
+        }
+        if let Some(angle) = shadow.angle
+            && (!angle.is_finite() || angle.abs() > TRANSFORM_ROTATION_LIMIT)
+        {
+            return Err(EditorError::Unsupported(format!(
+                "caption shadow angle must be within ±{TRANSFORM_ROTATION_LIMIT} degrees ({angle})"
+            )));
+        }
+        for (name, component) in [
+            ("r", shadow.color.r),
+            ("g", shadow.color.g),
+            ("b", shadow.color.b),
+            ("a", shadow.color.a),
+        ] {
+            if !(0.0..=1.0).contains(&component) {
+                return Err(EditorError::Unsupported(format!(
+                    "caption shadow colour {name} must be between 0 and 1 ({component})"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Validates a colour grade's numbers: every field must be finite (NaN or
@@ -3134,6 +3327,186 @@ mod tests {
         assert_eq!(editor.toggle_captions(&all).expect("add all music"), 1);
         assert!(editor.all_captioned(&all));
         assert_eq!(editor.toggle_captions(&all).expect("remove all music"), 1);
+        assert!(editor.project().captions.is_none());
+    }
+
+    #[test]
+    fn caption_style_visibility_reset_and_text_are_one_undo_step_each() {
+        use editroom_project::Rgba;
+        use editroom_project::captions::{
+            CaptionLayout, CaptionStyle, CaptionTrack, TranscriptWord,
+        };
+        let mut editor = Editor::empty();
+        let a1 = editor.project.audio_tracks[0].id;
+        let asset_id = AssetId::new_v4();
+        editor.project.assets.push(MediaAsset {
+            id: asset_id,
+            path: "/m/voice.wav".into(),
+            relative_path: None,
+            playable_path: None,
+            name: "voice.wav".into(),
+            kind: MediaKind::Audio,
+            duration: 4.0,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let clip_id = ClipId::new_v4();
+        editor.project.clips.push(Clip {
+            id: clip_id,
+            track_id: a1,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 4.0,
+            captioned: Some(true),
+            ..Clip::default()
+        });
+        editor.project.captions = Some(CaptionTrack::default());
+
+        // The layout reads the captioned clip's transcript words into blocks.
+        let words = vec![
+            TranscriptWord {
+                start: 0.0,
+                end: 0.4,
+                text: "hello".into(),
+            },
+            TranscriptWord {
+                start: 0.45,
+                end: 0.9,
+                text: "world".into(),
+            },
+            TranscriptWord {
+                start: 1.6,
+                end: 2.0,
+                text: "again".into(),
+            },
+        ];
+        let blocks = CaptionLayout::blocks(editor.project(), &|id| {
+            if id == asset_id {
+                Some(words.clone())
+            } else {
+                None
+            }
+        });
+        assert!(blocks.len() >= 2, "pause splits runs: {blocks:?}");
+        assert_eq!(blocks[0].clip_id, clip_id);
+        assert_eq!(blocks[0].text(), "hello world");
+        assert!(
+            blocks[0]
+                .id()
+                .starts_with(&clip_id.to_string().to_uppercase())
+        );
+        let first = blocks[0].clone();
+
+        // Editing a caption's text is one undo step and a fix is stored.
+        let before = editor.history().labels().count();
+        editor
+            .set_caption_text(&first, "hi there")
+            .expect("edit text");
+        assert_eq!(editor.history().labels().count(), before + 1);
+        assert_eq!(editor.history().labels().last(), Some(LABEL_CAPTION_TEXT));
+        let fixes = editor
+            .project()
+            .caption_fixes
+            .as_ref()
+            .and_then(|m| m.get(&asset_id))
+            .expect("fixes stored");
+        assert_eq!(fixes.len(), 2);
+        let edited = CaptionLayout::blocks(editor.project(), &|id| {
+            if id == asset_id {
+                Some(words.clone())
+            } else {
+                None
+            }
+        });
+        assert_eq!(edited[0].text(), "hi there");
+        assert!(editor.undo());
+        assert!(editor.project().caption_fixes.is_none());
+        assert_eq!(editor.history().labels().count(), before);
+
+        // Style edits: valid style is one step; the same style again records
+        // nothing; invalid values are refused without touching the document.
+        let style = CaptionStyle {
+            size: 80.0,
+            y: 0.6,
+            text_color: Rgba {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+            ..CaptionStyle::default()
+        };
+        editor.set_caption_style(style.clone()).expect("set style");
+        assert_eq!(editor.history().labels().count(), before + 1);
+        assert_eq!(editor.history().labels().last(), Some(LABEL_CAPTION_STYLE));
+        assert_eq!(editor.project().captions.as_ref().unwrap().style, style);
+        editor.set_caption_style(style.clone()).expect("same style");
+        assert_eq!(
+            editor.history().labels().count(),
+            before + 1,
+            "an identical style records no step"
+        );
+        let mut bad = style.clone();
+        bad.size = f64::NAN;
+        assert!(editor.set_caption_style(bad).is_err());
+        let mut too_big = style.clone();
+        too_big.size = 9999.0;
+        assert!(editor.set_caption_style(too_big).is_err());
+        let mut bad_colour = style.clone();
+        bad_colour.outline_color.g = 1.5;
+        assert!(editor.set_caption_style(bad_colour).is_err());
+        assert_eq!(
+            editor.project().captions.as_ref().unwrap().style,
+            style,
+            "rejected styles change nothing"
+        );
+        assert_eq!(editor.history().labels().count(), before + 1);
+
+        // Reset restores the defaults in one step.
+        editor.reset_caption_style().expect("reset");
+        assert_eq!(
+            editor.project().captions.as_ref().unwrap().style,
+            CaptionStyle::default()
+        );
+        assert_eq!(editor.history().labels().count(), before + 2);
+        assert_eq!(editor.history().labels().last(), Some(LABEL_CAPTION_RESET));
+        assert!(editor.undo());
+        assert_eq!(editor.project().captions.as_ref().unwrap().style, style);
+
+        // Hiding and showing are one step each and round-trip on undo.
+        editor.set_captions_hidden(true).expect("hide");
+        assert!(editor.project().captions.as_ref().unwrap().hidden);
+        assert_eq!(
+            editor.history().labels().last(),
+            Some(LABEL_CAPTIONS_HIDDEN)
+        );
+        assert!(editor.undo());
+        assert!(!editor.project().captions.as_ref().unwrap().hidden);
+        editor.set_captions_hidden(false).expect("unchanged");
+        assert_eq!(
+            editor.history().labels().count(),
+            before + 1,
+            "an unchanged flag records no step"
+        );
+    }
+
+    #[test]
+    fn caption_edits_need_a_caption_track() {
+        let mut editor = Editor::empty();
+        let steps = editor.history().labels().count();
+        assert!(
+            editor
+                .set_caption_style(editroom_project::CaptionStyle::default())
+                .is_err()
+        );
+        assert!(editor.reset_caption_style().is_err());
+        assert!(editor.set_captions_hidden(true).is_err());
+        assert_eq!(editor.history().labels().count(), steps);
         assert!(editor.project().captions.is_none());
     }
 }

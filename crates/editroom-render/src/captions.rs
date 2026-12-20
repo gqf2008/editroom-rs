@@ -26,7 +26,7 @@
 //!   through [`TextSpec::highlight`].
 
 use editroom_project::captions::CaptionAlign;
-use editroom_project::{CaptionBlock, CaptionStyle};
+use editroom_project::{CaptionBlock, CaptionStyle, Project};
 
 use crate::blend::{BlendMode, composite_pixel};
 use crate::error::Result;
@@ -36,6 +36,29 @@ use crate::text::{TextAlign, TextHighlight, TextOutline, TextShadow, TextSpec, t
 /// Outline width in 1080-relative points (on the frame's shorter side) for
 /// captions with `outline` on.
 pub const CAPTION_OUTLINE_WIDTH: f32 = 4.0;
+
+/// The caption overlay a [`crate::RenderSpec`] carries into the compositor:
+/// the track's style and its laid-out blocks. Absent from a spec that has
+/// no captions to draw, so the default composition is unchanged.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionOverlay {
+    pub style: CaptionStyle,
+    pub blocks: Vec<CaptionBlock>,
+}
+
+/// The project's caption overlay with `blocks`, when the project has a
+/// caption track that is not hidden and there is at least one block to
+/// draw (`None` otherwise: no track, hidden, or no blocks).
+pub fn caption_overlay(project: &Project, blocks: Vec<CaptionBlock>) -> Option<CaptionOverlay> {
+    let track = project.captions.as_ref()?;
+    if track.hidden || blocks.is_empty() {
+        return None;
+    }
+    Some(CaptionOverlay {
+        style: track.style.clone(),
+        blocks,
+    })
+}
 
 fn to_rgba(color: editroom_project::Rgba) -> Rgba {
     Rgba::new(
@@ -375,6 +398,33 @@ mod tests {
         let center = (fx0 + fx1) as f32 / 2.0;
         assert!((center - 160.0).abs() <= 4.0, "full center {center}");
         let _ = (ex1, ey1, ey0);
+    }
+
+    #[test]
+    fn caption_overlay_respects_the_track_presence_visibility_and_blocks() {
+        use editroom_project::CaptionTrack;
+        let mut project = Project::new(1920, 1080, 30.0);
+        let b = block();
+        assert!(
+            caption_overlay(&project, vec![b.clone()]).is_none(),
+            "no track"
+        );
+        project.captions = Some(CaptionTrack {
+            hidden: true,
+            ..CaptionTrack::default()
+        });
+        assert!(
+            caption_overlay(&project, vec![b.clone()]).is_none(),
+            "hidden track draws nothing"
+        );
+        project.captions.as_mut().unwrap().hidden = false;
+        assert!(
+            caption_overlay(&project, Vec::new()).is_none(),
+            "no blocks draws nothing"
+        );
+        let overlay = caption_overlay(&project, vec![b.clone()]).expect("overlay");
+        assert_eq!(overlay.style, CaptionStyle::default());
+        assert_eq!(overlay.blocks, vec![b]);
     }
 
     #[test]

@@ -1021,6 +1021,120 @@ mod tests {
         spec
     }
 
+    fn extract_frame(ffmpeg: &Path, path: &Path, width: u32, height: u32, t: f64) -> Frame {
+        let output = Command::new(ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-ss",
+                &format!("{t:.6}"),
+            ])
+            .arg("-i")
+            .arg(path)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "-"])
+            .output()
+            .expect("ffmpeg extract");
+        assert!(output.status.success(), "extract failed");
+        let expected = width as usize * height as usize * 4;
+        assert!(output.stdout.len() >= expected, "extracted frame too small");
+        Frame::from_bgra(width, height, output.stdout[..expected].to_vec()).expect("frame")
+    }
+
+    fn bright_pixels(frame: &Frame) -> usize {
+        let mut count = 0;
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                let p = frame.get(x, y);
+                if p.r > 0.5 && p.g > 0.5 && p.b > 0.5 {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn export_draws_captions_and_no_caption_export_stays_plain() {
+        use crate::captions::CaptionOverlay;
+        use editroom_project::captions::{CaptionBlock, CaptionStyle, CaptionWord};
+        let ffmpeg = require_ffmpeg();
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-render-caption-export-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let captioned_out = dir.join("captioned.mp4");
+        let plain_out = dir.join("plain.mp4");
+
+        let mut spec = RenderSpec::new(160, 90, 10.0);
+        spec.duration = 0.3;
+        spec.background = Rgba::BLACK;
+        let block = CaptionBlock {
+            clip_id: editroom_project::ClipId::new_v4(),
+            asset_id: editroom_project::AssetId::new_v4(),
+            start: 0.0,
+            end: 0.3,
+            words: vec![CaptionWord {
+                start: 0.0,
+                end: 0.3,
+                text: "Hi".into(),
+                source: 0.0,
+                covers: vec![0.0],
+            }],
+        };
+        let style = CaptionStyle {
+            size: 80.0,
+            outline: false,
+            highlight: false,
+            ..CaptionStyle::default()
+        };
+        spec.captions = Some(CaptionOverlay {
+            style,
+            blocks: vec![block],
+        });
+        let options = options_for(&ffmpeg);
+        let cancel = AtomicBool::new(false);
+        let report = export_composed(
+            &spec,
+            &mut NoFrames,
+            &captioned_out,
+            &options,
+            &mut |_| {},
+            &cancel,
+        )
+        .expect("captioned export");
+        assert_eq!(report.frames, 3);
+        let exported = extract_frame(&ffmpeg, &captioned_out, 160, 90, 0.0);
+        assert!(
+            bright_pixels(&exported) > 20,
+            "exported caption pixels: {}",
+            bright_pixels(&exported)
+        );
+
+        // The same spec without captions exports the plain black frame.
+        let mut plain_spec = spec.clone();
+        plain_spec.captions = None;
+        export_composed(
+            &plain_spec,
+            &mut NoFrames,
+            &plain_out,
+            &options,
+            &mut |_| {},
+            &cancel,
+        )
+        .expect("plain export");
+        let plain = extract_frame(&ffmpeg, &plain_out, 160, 90, 0.0);
+        assert_eq!(
+            bright_pixels(&plain),
+            0,
+            "a spec without captions exports the unchanged picture"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn frame_time_samples_inside_each_output_frame() {
         assert!((frame_time(0, 30.0) - 1e-4).abs() < 1e-12);

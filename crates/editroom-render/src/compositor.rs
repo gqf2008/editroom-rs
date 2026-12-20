@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::blend::{BlendMode, composite_pixel};
+use crate::captions::caption_text_spec_for;
 use crate::color::{BakedGrade, is_builtin_look};
 use crate::effects::{
     PictureRect, apply_chroma_key, apply_drop_shadow, apply_grain, apply_mask, bake_adjust,
@@ -552,6 +553,28 @@ impl Compositor {
                     );
                 }
             }
+        }
+        // Captions: drawn on the composition canvas after the picture layers
+        // and before any reframe crop, at each frame's timeline time, so they
+        // scale and crop with the picture like the title text layers.
+        let caption_specs: Vec<crate::text::TextSpec> = match &self.spec.captions {
+            Some(captions) => captions
+                .blocks
+                .iter()
+                .filter_map(|block| caption_text_spec_for(&captions.style, block, t, width, height))
+                .collect(),
+            None => Vec::new(),
+        };
+        for spec in &caption_specs {
+            let raster = self.text_cache.get_or_rasterize(spec, width, height)?;
+            composite_image(
+                &mut out,
+                &raster.frame,
+                raster.bounds,
+                1.0,
+                BlendMode::Normal,
+                None,
+            );
         }
         if let Some((w, h, ox, oy)) = self.output_window {
             return Ok(out.crop(ox, oy, w, h));
@@ -1925,5 +1948,91 @@ mod tests {
         };
         assert!(!layer_keeps_log(&layer), "built-in looks never keep Log");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn captions_are_drawn_in_the_composition_and_cropped_with_a_reframe() {
+        use crate::captions::CaptionOverlay;
+        use editroom_project::captions::CaptionWord;
+        use editroom_project::{AssetId, CaptionBlock, CaptionStyle, ClipId};
+        let overlay = || CaptionOverlay {
+            style: CaptionStyle {
+                size: 80.0,
+                outline: false,
+                highlight: false,
+                ..CaptionStyle::default()
+            },
+            blocks: vec![CaptionBlock {
+                clip_id: ClipId::new_v4(),
+                asset_id: AssetId::new_v4(),
+                start: 0.0,
+                end: 0.5,
+                words: vec![CaptionWord {
+                    start: 0.0,
+                    end: 0.5,
+                    text: "Hi".into(),
+                    source: 0.0,
+                    covers: vec![0.0],
+                }],
+            }],
+        };
+        let bright = |frame: &Frame| -> usize {
+            let mut n = 0;
+            for y in 0..frame.height {
+                for x in 0..frame.width {
+                    let p = frame.get(x, y);
+                    if p.r > 0.5 && p.g > 0.5 && p.b > 0.5 {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        // No captions: the background is untouched.
+        let mut plain = RenderSpec::new(160, 90, 10.0);
+        plain.duration = 0.5;
+        let frame = Compositor::new(plain)
+            .expect("plain")
+            .render_frame(0.0, &mut NoFrames)
+            .expect("plain frame");
+        assert_eq!(bright(&frame), 0);
+
+        // With captions the words are drawn while the block is active...
+        let mut spec = RenderSpec::new(160, 90, 10.0);
+        spec.duration = 0.5;
+        spec.captions = Some(overlay());
+        let mut comp = Compositor::new(spec.clone()).expect("captioned");
+        let at_start = comp.render_frame(0.0, &mut NoFrames).expect("frame");
+        assert!(
+            bright(&at_start) > 20,
+            "caption pixels: {}",
+            bright(&at_start)
+        );
+        // ...and gone after the block ends.
+        let mut wide = spec.clone();
+        wide.duration = 2.0;
+        let mut c = Compositor::new(wide).expect("wide");
+        let later = c.render_frame(1.5, &mut NoFrames).expect("later frame");
+        assert_eq!(bright(&later), 0, "no caption outside its block");
+
+        // Reframe: the caption is drawn on the cover canvas before the crop,
+        // so the reframed frame equals the canvas frame cropped.
+        let mut reframed = spec.clone();
+        reframed.reframe = Some(crate::spec::ReframeOutput {
+            width: 90,
+            height: 90,
+            center_x: 0.5,
+            center_y: 0.5,
+        });
+        let mut rc = Compositor::new(reframed).expect("reframed");
+        let cropped = rc.render_frame(0.0, &mut NoFrames).expect("reframed frame");
+        assert_eq!((cropped.width, cropped.height), (90, 90));
+        assert!(bright(&cropped) > 10, "caption survives the crop");
+        let (cw, ch, ox, oy) = crate::reframe::cover_canvas(160, 90, 90, 90, 0.5, 0.5);
+        assert_eq!((cw, ch), (160, 90));
+        let expected = at_start.crop(ox, oy, 90, 90);
+        assert_eq!(
+            cropped.data, expected.data,
+            "caption drawn before the reframe crop"
+        );
     }
 }

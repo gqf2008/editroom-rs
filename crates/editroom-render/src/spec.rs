@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 
 use crate::blend::BlendMode;
+use crate::captions::CaptionOverlay;
 use crate::color::GradeParams;
 use crate::error::{RenderError, Result};
 use crate::frame::{MAX_DIMENSION, Rgba, checked_bgra_len};
@@ -297,6 +298,11 @@ pub struct RenderSpec {
     /// around the crop centre, the original `CompositionBuilder.build`
     /// reframe semantics. `None` composes directly at `width × height`.
     pub reframe: Option<ReframeOutput>,
+    /// Captions drawn over the picture at each frame's timeline time, on the
+    /// composition canvas before any reframe crop (so they scale and crop
+    /// with the picture). `None` (the default) draws no captions and leaves
+    /// the composition byte-for-byte unchanged.
+    pub captions: Option<CaptionOverlay>,
 }
 
 impl RenderSpec {
@@ -312,6 +318,7 @@ impl RenderSpec {
             transitions: Vec::new(),
             duration: 0.0,
             reframe: None,
+            captions: None,
         }
     }
 
@@ -392,6 +399,70 @@ pub fn validate_render_spec(spec: &RenderSpec) -> Result<()> {
             return Err(RenderError::InvalidSpec(format!(
                 "reframe cover canvas {cw}x{ch} exceeds the frame limits"
             )));
+        }
+    }
+    if let Some(captions) = &spec.captions {
+        let style = &captions.style;
+        for (name, value) in [
+            ("size", style.size),
+            ("y", style.y),
+            ("textColor.r", style.text_color.r),
+            ("textColor.g", style.text_color.g),
+            ("textColor.b", style.text_color.b),
+            ("textColor.a", style.text_color.a),
+            ("highlightColor.r", style.highlight_color.r),
+            ("highlightColor.g", style.highlight_color.g),
+            ("highlightColor.b", style.highlight_color.b),
+            ("highlightColor.a", style.highlight_color.a),
+            ("outlineColor.r", style.outline_color.r),
+            ("outlineColor.g", style.outline_color.g),
+            ("outlineColor.b", style.outline_color.b),
+            ("outlineColor.a", style.outline_color.a),
+        ] {
+            if !value.is_finite() {
+                return Err(RenderError::InvalidSpec(format!(
+                    "caption style {name} is not a finite number: {value}"
+                )));
+            }
+        }
+        for (name, value) in [("tracking", style.tracking), ("x", style.x)]
+            .into_iter()
+            .filter_map(|(name, value)| value.map(|v| (name, v)))
+        {
+            if !value.is_finite() {
+                return Err(RenderError::InvalidSpec(format!(
+                    "caption style {name} is not a finite number: {value}"
+                )));
+            }
+        }
+        if let Some(shadow) = &style.shadow {
+            for (name, value) in [
+                ("shadow.opacity", shadow.opacity),
+                ("shadow.blur", shadow.blur),
+                ("shadow.distance", shadow.distance),
+            ] {
+                if !value.is_finite() {
+                    return Err(RenderError::InvalidSpec(format!(
+                        "caption style {name} is not a finite number: {value}"
+                    )));
+                }
+            }
+        }
+        for block in &captions.blocks {
+            if !(block.start.is_finite() && block.end.is_finite()) || block.start > block.end {
+                return Err(RenderError::InvalidSpec(format!(
+                    "caption block has an invalid time range {}..{}",
+                    block.start, block.end
+                )));
+            }
+            for word in &block.words {
+                if !(word.start.is_finite() && word.end.is_finite()) || word.start > word.end {
+                    return Err(RenderError::InvalidSpec(format!(
+                        "caption word has an invalid time range {}..{}",
+                        word.start, word.end
+                    )));
+                }
+            }
         }
     }
     if !(spec.fps > 0.0 && spec.fps.is_finite()) {
