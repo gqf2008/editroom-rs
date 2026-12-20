@@ -3643,7 +3643,6 @@ fn marker_panel_overlay(
         .bg(rgb(theme::p().panel))
         .border_1()
         .border_color(theme::ink(theme::p().stroke_alpha))
-        .relative()
         .flex()
         .flex_col()
         .gap(px(10.0))
