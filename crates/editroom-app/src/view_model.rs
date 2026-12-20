@@ -476,6 +476,83 @@ pub struct SearchHitView {
     pub snippet: Option<String>,
 }
 
+// ---- captions ---------------------------------------------------------------
+
+/// One word of a caption block, in timeline seconds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionWordView {
+    pub start: Seconds,
+    pub end: Seconds,
+    pub text: String,
+}
+
+/// One caption block: a few words shown together. `id` is the stable
+/// `clip@sourceMs` id that `Backend::set_caption_text` takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionBlockView {
+    pub id: String,
+    /// The timeline clip the caption comes from (its view id).
+    pub clip_id: Option<ClipId>,
+    pub start: Seconds,
+    pub end: Seconds,
+    pub text: String,
+    pub words: Vec<CaptionWordView>,
+}
+
+/// The structured transcription state of the caption track (the UI
+/// localizes its lines from these variants and the provider reason).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CaptionStatusView {
+    /// The project has no caption track (`CaptionsView::present == false`).
+    #[default]
+    Off,
+    /// No transcription provider is usable; `reason` says why.
+    Unavailable { reason: String },
+    /// A background transcription run is in flight; `done` of `total`
+    /// captioned assets have words.
+    Listening { done: usize, total: usize },
+    /// Every captioned asset's transcript is loaded and captions are laid
+    /// out.
+    Ready,
+    /// Transcripts are loaded but the captioned clips have no speech words.
+    NoSpeech,
+    /// The provider failed for at least one asset and no captions could be
+    /// laid out; `reason` is the provider's message.
+    Error { reason: String },
+}
+
+/// The caption track as the timeline's C1 row and the inspector's caption
+/// style panel draw it.
+#[derive(Clone, Debug)]
+pub struct CaptionsView {
+    /// `project.captions` exists.
+    pub present: bool,
+    pub hidden: bool,
+    /// The whole track style (all `CaptionStyle` fields, including the
+    /// optional font/bold/tracking/shadow/align/x/reveal, for the form and
+    /// hex colours).
+    pub style: editroom_project::CaptionStyle,
+    /// The laid-out blocks (timeline order) for the current project and
+    /// transcripts.
+    pub blocks: Vec<CaptionBlockView>,
+    pub status: CaptionStatusView,
+    /// Per-asset transcription failures (free text, also logged to stderr).
+    pub notes: Vec<String>,
+}
+
+impl Default for CaptionsView {
+    fn default() -> Self {
+        CaptionsView {
+            present: false,
+            hidden: false,
+            style: editroom_project::CaptionStyle::default(),
+            blocks: Vec::new(),
+            status: CaptionStatusView::Off,
+            notes: Vec::new(),
+        }
+    }
+}
+
 /// The content search panel's state for the current query.
 #[allow(dead_code)]
 #[derive(Clone, Debug, Default)]
@@ -595,4 +672,6 @@ pub struct WorkspaceView {
     pub search: SearchView,
     /// The Magic panel.
     pub magic: MagicView,
+    /// The caption track, its laid-out blocks and the transcription state.
+    pub captions: CaptionsView,
 }

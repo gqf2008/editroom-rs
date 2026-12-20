@@ -329,6 +329,53 @@ pub trait Backend: Send {
     fn inspector_apply(&mut self, _action: &InspectorAction) -> Result<String, String> {
         Err("inspector edits need an open project (New ⌘N or Open ⌘O)".into())
     }
+    // -- captions ------------------------------------------------------------
+    /// Replaces the caption track's whole style (the editor refuses
+    /// non-finite/out-of-range values with a message). Consecutive caption
+    /// style/text changes share one live undo step until [`Backend::end_live_edit`]
+    /// or another edit (slider drag / text field session).
+    fn set_caption_style(&mut self, _style: editroom_project::CaptionStyle) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Puts the caption look back as captions first had it (the original
+    /// Style › Reset: defaults keeping the track's shadow, x and y). One
+    /// Editor undo step; for a full reset pass `CaptionStyle::default()` to
+    /// [`Backend::set_caption_style`]. The default (demo) implementation has
+    /// no caption track and reports the usual unsupported error.
+    fn reset_caption_style(&mut self) -> Result<(), String> {
+        let view = self.snapshot();
+        if !view.captions.present {
+            return Err("caption edits need an open project (New ⌘N or Open ⌘O)".into());
+        }
+        let current = view.captions.style;
+        let plain = editroom_project::CaptionStyle {
+            shadow: current.shadow,
+            x: current.x,
+            y: current.y,
+            ..editroom_project::CaptionStyle::default()
+        };
+        self.set_caption_style(plain)
+    }
+    /// Shows or hides the caption track (one Editor undo step).
+    fn set_captions_hidden(&mut self, _hidden: bool) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Removes the caption track, every clip's captions and every word fix
+    /// (one Editor undo step).
+    fn remove_caption_track(&mut self) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Replaces one caption block's text, found by its view id
+    /// (`CaptionBlockView::id`). Shares the live caption undo session with
+    /// [`Backend::set_caption_style`] until [`Backend::end_live_edit`] or
+    /// another edit.
+    fn set_caption_text(&mut self, _block_id: &str, _text: &str) -> Result<(), String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Looks up one caption block by its view id.
+    fn caption_block(&self, _block_id: &str) -> Option<crate::view_model::CaptionBlockView> {
+        None
+    }
     /// Filters the media library through `editroom_analysis::SearchIndex`.
     fn set_search(&mut self, _query: &str) {}
     /// Plans a Magic prompt locally and stores the plan for preview/apply.

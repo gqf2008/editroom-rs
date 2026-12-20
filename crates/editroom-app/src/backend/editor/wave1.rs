@@ -518,8 +518,12 @@ pub(super) fn composed_preview(
         Some(editor) => (editor.revision(), backend.playhead.max(0.0)),
         None => return Some((None, true)),
     };
-    let want = (revision, playhead.to_bits());
+    // The overlay and its fingerprint are cached on the backend and rebuilt
+    // only when the revision or transcripts move.
+    let caption_key = super::captions::overlay_key(backend);
+    let want = (revision, playhead.to_bits(), caption_key);
     let mut latest: Option<(
+        u64,
         u64,
         u64,
         std::result::Result<editroom_render::Frame, String>,
@@ -528,13 +532,18 @@ pub(super) fn composed_preview(
         for result in worker.poll() {
             let is_latest = backend
                 .preview_requested
-                .is_some_and(|(_, _, seq)| seq == result.seq);
+                .is_some_and(|(_, _, _, seq)| seq == result.seq);
             if is_latest {
-                latest = Some((result.revision, result.t.to_bits(), result.frame));
+                latest = Some((
+                    result.revision,
+                    result.t.to_bits(),
+                    result.caption_key,
+                    result.frame,
+                ));
             }
         }
     }
-    if let Some((rev, t_bits, frame)) = latest {
+    if let Some((rev, t_bits, cap_bits, frame)) = latest {
         match frame {
             Ok(frame) => {
                 let bgra = editroom_media::BgraFrame {
@@ -545,12 +554,16 @@ pub(super) fn composed_preview(
                 };
                 match super::bgra_to_render(&bgra) {
                     Some(image) => {
-                        backend.preview_image = Some((rev, t_bits, image));
+                        backend.preview_image = Some((rev, t_bits, cap_bits, image));
                         backend.preview_failed = None;
                     }
                     None => {
-                        backend.preview_failed =
-                            Some((rev, t_bits, "composed frame buffer shape mismatch".into()));
+                        backend.preview_failed = Some((
+                            rev,
+                            t_bits,
+                            cap_bits,
+                            "composed frame buffer shape mismatch".into(),
+                        ));
                         backend.failures += 1;
                         eprintln!(
                             "editroom-app: decode failed (composed preview frame): shape mismatch"
@@ -559,11 +572,16 @@ pub(super) fn composed_preview(
                 }
             }
             Err(error) => {
-                let key = (rev, t_bits);
-                if backend.preview_failed.as_ref().map(|(r, tb, _)| (*r, *tb)) != Some(key) {
+                let key = (rev, t_bits, cap_bits);
+                if backend
+                    .preview_failed
+                    .as_ref()
+                    .map(|(r, tb, cb, _)| (*r, *tb, *cb))
+                    != Some(key)
+                {
                     backend.failures += 1;
                     eprintln!("editroom-app: preview compose failed: {error}");
-                    backend.preview_failed = Some((rev, t_bits, error));
+                    backend.preview_failed = Some((rev, t_bits, cap_bits, error));
                 }
             }
         }
@@ -571,15 +589,16 @@ pub(super) fn composed_preview(
     let have = backend
         .preview_image
         .as_ref()
-        .is_some_and(|(r, tb, _)| (*r, *tb) == want);
+        .is_some_and(|(r, tb, cb, _)| (*r, *tb, *cb) == want);
     let failed = backend
         .preview_failed
         .as_ref()
-        .is_some_and(|(r, tb, _)| (*r, *tb) == want);
-    if !have && !failed && backend.preview_requested.map(|(r, tb, _)| (r, tb)) != Some(want) {
+        .is_some_and(|(r, tb, cb, _)| (*r, *tb, *cb) == want);
+    if !have && !failed && backend.preview_requested.map(|(r, tb, cb, _)| (r, tb, cb)) != Some(want)
+    {
         backend.preview_seq = backend.preview_seq.wrapping_add(1).max(1);
         let seq = backend.preview_seq;
-        backend.preview_requested = Some((revision, playhead.to_bits(), seq));
+        backend.preview_requested = Some((revision, playhead.to_bits(), caption_key, seq));
         let project = match backend.editor.as_ref() {
             Some(editor) => editor.project().clone(),
             None => return Some((None, true)),
@@ -588,6 +607,8 @@ pub(super) fn composed_preview(
             worker.submit(PreviewRequest {
                 seq,
                 revision,
+                caption_key,
+                captions: super::captions::overlay(backend),
                 project,
                 t: playhead,
             });
@@ -596,8 +617,8 @@ pub(super) fn composed_preview(
     let current = backend
         .preview_image
         .as_ref()
-        .filter(|(r, tb, _)| (*r, *tb) == want)
-        .map(|(_, _, image)| image.clone());
+        .filter(|(r, tb, cb, _)| (*r, *tb, *cb) == want)
+        .map(|(_, _, _, image)| image.clone());
     let ready = have || failed;
     let playing = backend.playing;
     let showed = current.or_else(|| {
@@ -605,10 +626,12 @@ pub(super) fn composed_preview(
             backend
                 .preview_image
                 .as_ref()
-                .filter(|(r, tb, _)| {
-                    *r == revision && (f64::from_bits(*tb) - playhead).abs() <= 0.5
+                .filter(|(r, tb, cb, _)| {
+                    *r == revision
+                        && *cb == caption_key
+                        && (f64::from_bits(*tb) - playhead).abs() <= 0.5
                 })
-                .map(|(_, _, image)| image.clone())
+                .map(|(_, _, _, image)| image.clone())
         } else {
             None
         }
@@ -1729,13 +1752,23 @@ pub(super) fn start_export_request(
             job.output().display()
         ));
     }
-    let editor = backend
-        .editor
-        .as_ref()
-        .ok_or_else(|| "no project is open".to_string())?;
-    let project = editor.project().clone();
-    let project_path = editor.project_path().map(Path::to_path_buf);
-    let job = start_composed_export(project, project_path, request)?;
+    let (project, project_path) = {
+        let editor = backend
+            .editor
+            .as_ref()
+            .ok_or_else(|| "no project is open".to_string())?;
+        (
+            editor.project().clone(),
+            editor.project_path().map(Path::to_path_buf),
+        )
+    };
+    let caption_blocks = super::captions::blocks_for_export(backend);
+    if !caption_blocks.is_empty() && super::captions::job_running(backend) {
+        eprintln!(
+            "editroom-app: captions: exporting with the transcripts loaded so far (transcription still running)"
+        );
+    }
+    let job = start_composed_export(project, project_path, request, caption_blocks)?;
     backend.composed_export = Some(job);
     backend.status = None;
     Ok(())
@@ -1763,7 +1796,11 @@ pub(super) fn cancel_export(backend: &EditorBackend) {
 
 /// Whether background work has settled for the E2E script.
 pub(super) fn script_is_idle(backend: &EditorBackend) -> bool {
-    if backend.io.is_some() || backend.magic_check.is_some() || backend.search_job.is_some() {
+    if backend.io.is_some()
+        || backend.magic_check.is_some()
+        || backend.search_job.is_some()
+        || super::captions::job_running(backend)
+    {
         return false;
     }
     if export_running(backend) {
@@ -1778,15 +1815,20 @@ pub(super) fn script_is_idle(backend: &EditorBackend) -> bool {
         let Some(editor) = &backend.editor else {
             return true;
         };
-        let want = (editor.revision(), backend.playhead.max(0.0).to_bits());
+        let caption_key = super::captions::overlay_key(backend);
+        let want = (
+            editor.revision(),
+            backend.playhead.max(0.0).to_bits(),
+            caption_key,
+        );
         let have = backend
             .preview_image
             .as_ref()
-            .is_some_and(|(r, tb, _)| (*r, *tb) == want);
+            .is_some_and(|(r, tb, cb, _)| (*r, *tb, *cb) == want);
         let failed = backend
             .preview_failed
             .as_ref()
-            .is_some_and(|(r, tb, _)| (*r, *tb) == want);
+            .is_some_and(|(r, tb, cb, _)| (*r, *tb, *cb) == want);
         if !have && !failed {
             return false;
         }
@@ -1945,6 +1987,80 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             })
         })
         .unwrap_or(serde_json::Value::Null);
+    let captions = {
+        let c = &view.captions;
+        let status = match &c.status {
+            crate::view_model::CaptionStatusView::Off => "off",
+            crate::view_model::CaptionStatusView::Unavailable { .. } => "unavailable",
+            crate::view_model::CaptionStatusView::Listening { .. } => "listening",
+            crate::view_model::CaptionStatusView::Ready => "ready",
+            crate::view_model::CaptionStatusView::NoSpeech => "no_speech",
+            crate::view_model::CaptionStatusView::Error { .. } => "error",
+        };
+        let reason = match &c.status {
+            crate::view_model::CaptionStatusView::Unavailable { reason }
+            | crate::view_model::CaptionStatusView::Error { reason } => Some(reason.clone()),
+            _ => None,
+        };
+        let (done, total) = match &c.status {
+            crate::view_model::CaptionStatusView::Listening { done, total } => {
+                (Some(*done), Some(*total))
+            }
+            _ => (None, None),
+        };
+        let style = &c.style;
+        let align = match style.alignment() {
+            editroom_project::captions::CaptionAlign::Left => "left",
+            editroom_project::captions::CaptionAlign::Center => "center",
+            editroom_project::captions::CaptionAlign::Right => "right",
+        };
+        serde_json::json!({
+            "present": c.present,
+            "hidden": c.hidden,
+            "count": c.blocks.len(),
+            "status": status,
+            "reason": reason,
+            "done": done,
+            "total": total,
+            "style": {
+                "size": style.size,
+                "y": style.y,
+                "highlight": style.highlight,
+                "text_color": [style.text_color.r, style.text_color.g, style.text_color.b, style.text_color.a],
+                "highlight_color": [style.highlight_color.r, style.highlight_color.g, style.highlight_color.b, style.highlight_color.a],
+                "outline": style.outline,
+                "outline_color": [style.outline_color.r, style.outline_color.g, style.outline_color.b, style.outline_color.a],
+                "font_name": style.font_name,
+                "bold": style.bold,
+                "bold_effective": style.is_bold(),
+                "tracking": style.tracking,
+                "shadow": style.shadow.as_ref().map(|s| serde_json::json!({
+                    "on": s.on,
+                    "color": [s.color.r, s.color.g, s.color.b, s.color.a],
+                    "opacity": s.opacity,
+                    "blur": s.blur,
+                    "distance": s.distance,
+                    "angle": s.angle,
+                })),
+                "align": align,
+                "x": style.x,
+                "reveal": style.reveals(),
+            },
+            "blocks": c.blocks.iter().map(|b| serde_json::json!({
+                "id": b.id,
+                "clip_id": b.clip_id,
+                "start": b.start,
+                "end": b.end,
+                "text": b.text,
+                "words": b.words.iter().map(|w| serde_json::json!({
+                    "start": w.start,
+                    "end": w.end,
+                    "text": w.text,
+                })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "notes": c.notes,
+        })
+    };
     let mut root = serde_json::json!({
         "project_name": view.project_name,
         "saved": view.saved,
@@ -2011,6 +2127,7 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             "note_count": view.search.notes.len(),
         },
         "audio_scrub": super::scrub::scrub_state(backend),
+        "captions": captions,
         "magic": {
             "planned": view.magic.planned,
             "can_apply": view.magic.can_apply,

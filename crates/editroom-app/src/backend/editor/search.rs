@@ -24,10 +24,11 @@
 //! the search to what is left and says why in the panel
 //! (`SearchView::tagger_status` / `transcript_status` / `notes`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use editroom_analysis::provider::ProviderStatus;
 use editroom_analysis::{
@@ -142,7 +143,7 @@ pub(super) fn refresh_search(
 
 /// Starts a fresh build: cancels the previous worker, snapshots the library
 /// and spawns the analysis worker (empty libraries need no worker).
-fn config_digest(config: &AnalysisConfig) -> u64 {
+pub(super) fn config_digest(config: &AnalysisConfig) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     config.whisper_enabled.hash(&mut hasher);
@@ -226,6 +227,50 @@ fn start_build(
             backend.search_pending = 0;
         }
     }
+}
+
+/// Runs a fresh transcription for one asset under a process-wide per-asset
+/// lock, so the Search worker and the caption worker never spawn two
+/// whisper CLIs for the same file at the same time. The lock is keyed by the
+/// transcription cache directory and the asset path (the store's cache
+/// identity); after waiting, the on-disk cache is checked again so a
+/// transcript the other worker just wrote is reused instead of transcribing
+/// twice. Limitation: only this process is coordinated; a separate
+/// editroom-app / MCP process can still transcribe the same asset at once
+/// (the disk cache stays the shared arbiter).
+pub(super) fn transcribe_serialised(
+    store: &TranscriptStore,
+    provider: &dyn editroom_analysis::Provider,
+    request: &TranscriptRequest,
+) -> Outcome<Transcript> {
+    type Locks = HashMap<(PathBuf, PathBuf), std::sync::Weak<Mutex<()>>>;
+    static LOCKS: OnceLock<Mutex<Locks>> = OnceLock::new();
+    let key = (
+        store.cache().dir().to_path_buf(),
+        request.asset_path.clone(),
+    );
+    let lock = {
+        let mut map = LOCKS
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Drop entries whose holders are gone so the map stays bounded by
+        // the assets being transcribed right now.
+        map.retain(|_, weak| weak.strong_count() > 0);
+        match map.get(&key).and_then(std::sync::Weak::upgrade) {
+            Some(lock) => lock,
+            None => {
+                let lock = Arc::new(Mutex::new(()));
+                map.insert(key, Arc::downgrade(&lock));
+                lock
+            }
+        }
+    };
+    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(hit) = store.cached(provider, request) {
+        return Outcome::Ready(hit);
+    }
+    store.transcribe(provider, request)
 }
 
 /// The worker: build the providers (may run `<program> --help`), index the
@@ -315,7 +360,7 @@ fn run_worker(
         let mut notes = Vec::new();
         if do_transcript {
             let request = TranscriptRequest::new(&asset.path);
-            match transcripts.transcribe(&whisper, &request) {
+            match transcribe_serialised(&transcripts, &whisper, &request) {
                 Outcome::Ready(value) => transcript = Some(value),
                 other => {
                     let line = format!(
@@ -964,5 +1009,95 @@ mod tests {
             "{:?}",
             backend.search_notes
         );
+    }
+    #[test]
+    fn transcribe_serialised_runs_one_provider_call_for_concurrent_workers() {
+        use editroom_analysis::{Provider, TranscriptRequest, TranscriptStore, Word};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::{Barrier, Mutex, mpsc};
+
+        struct SlowProvider {
+            calls: AtomicUsize,
+            entered: Mutex<mpsc::Sender<()>>,
+            release: Mutex<mpsc::Receiver<()>>,
+            version: String,
+        }
+        impl Provider for SlowProvider {
+            fn name(&self) -> &str {
+                "slow-whisper"
+            }
+            fn version(&self) -> &str {
+                &self.version
+            }
+            fn status(&self) -> ProviderStatus {
+                ProviderStatus::available(self.name(), self.version.clone())
+            }
+            fn transcribe(
+                &self,
+                _request: &TranscriptRequest,
+            ) -> editroom_analysis::Result<Transcript> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                let _ = self.entered.lock().unwrap().send(());
+                let _ = self.release.lock().unwrap().recv();
+                Ok(Transcript {
+                    language: "en".into(),
+                    provider: self.name().into(),
+                    provider_version: self.version.clone(),
+                    words: vec![Word {
+                        start: 0.0,
+                        end: 0.4,
+                        text: "hi".into(),
+                        confidence: None,
+                    }],
+                    segments: Vec::new(),
+                })
+            }
+        }
+
+        let dir = scratch_dir("single-flight");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"x").expect("media");
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let provider = Arc::new(SlowProvider {
+            calls: AtomicUsize::new(0),
+            entered: Mutex::new(entered_tx),
+            release: Mutex::new(release_rx),
+            version: "v1".into(),
+        });
+        let store = TranscriptStore::new(dir.join("cache"));
+        let request = TranscriptRequest::new(&media);
+        let barrier = Arc::new(Barrier::new(2));
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let provider = Arc::clone(&provider);
+            let store = store.clone();
+            let request = request.clone();
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                transcribe_serialised(&store, provider.as_ref(), &request)
+            }));
+        }
+        entered_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the first worker entered the provider");
+        release_tx.send(()).expect("release the provider");
+        let outcomes: Vec<Outcome<Transcript>> = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("worker thread"))
+            .collect();
+        assert_eq!(
+            provider.calls.load(Ordering::SeqCst),
+            1,
+            "the second worker waits and reads the transcript the first cached"
+        );
+        for outcome in outcomes {
+            match outcome {
+                Outcome::Ready(transcript) => assert_eq!(transcript.words.len(), 1),
+                other => panic!("expected a ready transcript, got {other:?}"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

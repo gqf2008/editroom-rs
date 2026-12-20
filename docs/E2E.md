@@ -91,6 +91,10 @@ ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 
 | `look <name\|none>` | 检查器内置 Look 选择 |
 | `transition-kind <kind>` | 转场类型（`dissolve` / `dipToBlack` / `wipe`） |
 | `transition-duration <seconds>` | 转场时长 |
+| `caption-style <field> <value>` | 字幕样式字段（`Backend::set_caption_style`，整份样式提交；与 `caption-text` 共用 live 会话，连续修改合并为一步 undo，直到 `end_live_edit`/其它编辑，同 UI 的 `Backend::end_live_edit`）：`size`/`y`/`position`/`x`/`highlight`/`color`/`text_color`/`highlight_color`/`outline`/`outline_color`/`font`/`bold`/`tracking`/`shadow`/`shadow_color`/`shadow_opacity`/`shadow_blur`/`shadow_distance`/`shadow_angle`/`align`/`reveal`；颜色 `#RRGGBB` 或 `#RRGGBBAA`；`x` 写 `none` 清空可选值；`shadow true` 开启（无则建默认阴影），`shadow false` 移除阴影（`None`，同原版 Shadow › Reset），阴影数值字段会自动开启阴影，`shadow_angle none` 只在已有阴影时清角度（不会凭空建阴影）；`caption-style reset` 走 `Backend::reset_caption_style` 即原版 Style › Reset：恢复默认外观但保留 `shadow`/`x`/`y`（整份复位可经 UI 调 `set_caption_style(CaptionStyle::default())`） |
+| `caption-hidden <bool>` | 显示/隐藏字幕轨（`Backend::set_captions_hidden`，一步 undo） |
+| `caption-text <index\|id> <text>` | 替换一个字幕块文本（按快照 `captions.blocks` 序号或块 `id`；`Backend::set_caption_text`，与 `caption-style` 共用 live 会话、一步 undo；空文本删掉这些词；文本改动会重新排版，断言请以新快照为准） |
+| `caption-remove-track` | 删除字幕轨、所有 clip 的 captioned 标记与全部词修正（`Backend::remove_caption_track`，一步 undo） |
 | `prompt <text> [--apply]` | Magic 规划（`--apply` 同时确认应用） |
 | `magic-apply` | 确认应用已规划的 Magic 步骤 |
 | `seek <seconds>` | 移动播放头（同时结束 skim） |
@@ -130,6 +134,9 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `eq.{on,preset,bass,mid,treble,cut_rumble}` / `gain_db` / `speed`
 - `export.{output,progress,state,message}`（`state` 为 `running|done|failed`）
 - `search.{query,hit_count,degraded,reason,transcript_status,transcript_available,tagger_status,tagger_available,searched_tags,searched_transcript,analyzing,analyzed,total,note_count}` / `search_view.hits.<i>.{name,sources,snippet,score}`
+- `captions.{present,hidden,count,status,reason,done,total,notes}`：`status` 为 `off|unavailable|listening|ready|no_speech|error`（结构化转写状态；`listening` 带 `done`/`total`，`unavailable`/`error` 带 `reason`）
+- `captions.style.{size,y,highlight,text_color,highlight_color,outline,outline_color,font_name,bold,bold_effective,tracking,shadow,align,x,reveal}`（颜色为 `[r,g,b,a]` 0..1；`shadow` 为 `null` 或 `{on,color,opacity,blur,distance,angle}`）
+- `captions.blocks.<i>.{id,clip_id,start,end,text,words.<j>.{start,end,text}}`（词表来自 `TranscriptStore` 缓存或后台 whisper 转写；`id` 即 `Backend::set_caption_text` 的块 id）。脚本步骤之后等待后台工作空闲包含字幕转写 worker 与带字幕的合成预览帧；用 `setting-external analysis.whisperBin/whisperModel/cacheDir` 指向假 whisper CLI 与临时缓存即可不依赖真实模型做字幕 E2E。
 - `ui.{snapping,skimming,filmstrips,audio_scrubbing,sticky,panel,status,lut_path,lut_error,tab_count,active_tab,tabs}`
 - `ui.settings.{path,status,status_raw,stamp,error,values,origin}` / `ui.settings_edit`
 - `ui.export.{open,container,shape,quality,reframe,output,crops}`（裁剪中心 `reframe.[0..1]`、导出尺寸、是否裁剪）

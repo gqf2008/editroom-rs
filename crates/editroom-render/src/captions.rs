@@ -8,17 +8,24 @@
 //!
 //! Style mapping (`CaptionStyle` → [`TextSpec`]), following the original
 //! `CaptionRenderer.swift`:
+//! - captions are laid out on the **output frame** (after any reframe crop,
+//!   matching `CaptionRenderer.swift`: "Drawn in the output's own frame,
+//!   after any crop to another shape"): [`CaptionOverlay`] is composited on
+//!   the cropped output, and `width`/`height` here are the output size;
 //! - sizes are given for a frame 1080 pixels on its **shorter** side:
 //!   `k = min(width, height) / 1080`. The shared text rasteriser scales by
 //!   `height / 1080`, so [`caption_text_spec_for`] pre-scales `size`, the
-//!   outline width and the shadow blur/distance by `min(w, h) / height`; at
-//!   16:9 that factor is 1 and the result equals a plain 1080-height spec;
+//!   outline width and the shadow blur/distance by `min(w, h) / height`;
 //! - `font_name`, `bold` (`is_bold`), `text_color`, `tracking`, `shadow`
 //!   map directly;
 //! - `outline` draws a stroke of [`CAPTION_OUTLINE_WIDTH`] (1080-relative on
 //!   the shorter side) in `outline_color`;
 //! - `x`/`y` come from `CaptionStyle::across()` / `y`, and `align` from
-//!   `alignment()`;
+//!   `alignment()`; the text block wraps by words at 86 % of the frame width
+//!   (narrowing to keep the same line count when wrapped), anchors its left
+//!   edge (Left), right edge (Right) or centre (otherwise) at `across * W`,
+//!   sits centred on `y * H`, and is clamped inside the frame
+//!   (`TextSpec::caption_layout`/`wrap_fraction`);
 //! - `reveal` draws the **whole sentence** with the words not yet said
 //!   transparent ([`TextSpec::visible_chars`]), so the words on screen never
 //!   shift as the rest arrive;
@@ -26,7 +33,7 @@
 //!   through [`TextSpec::highlight`].
 
 use editroom_project::captions::CaptionAlign;
-use editroom_project::{CaptionBlock, CaptionStyle};
+use editroom_project::{CaptionBlock, CaptionStyle, Project};
 
 use crate::blend::{BlendMode, composite_pixel};
 use crate::error::Result;
@@ -36,6 +43,29 @@ use crate::text::{TextAlign, TextHighlight, TextOutline, TextShadow, TextSpec, t
 /// Outline width in 1080-relative points (on the frame's shorter side) for
 /// captions with `outline` on.
 pub const CAPTION_OUTLINE_WIDTH: f32 = 4.0;
+
+/// The caption overlay a [`crate::RenderSpec`] carries into the compositor:
+/// the track's style and its laid-out blocks. Absent from a spec that has
+/// no captions to draw, so the default composition is unchanged.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionOverlay {
+    pub style: CaptionStyle,
+    pub blocks: Vec<CaptionBlock>,
+}
+
+/// The project's caption overlay with `blocks`, when the project has a
+/// caption track that is not hidden and there is at least one block to
+/// draw (`None` otherwise: no track, hidden, or no blocks).
+pub fn caption_overlay(project: &Project, blocks: Vec<CaptionBlock>) -> Option<CaptionOverlay> {
+    let track = project.captions.as_ref()?;
+    if track.hidden || blocks.is_empty() {
+        return None;
+    }
+    Some(CaptionOverlay {
+        style: track.style.clone(),
+        blocks,
+    })
+}
 
 fn to_rgba(color: editroom_project::Rgba) -> Rgba {
     Rgba::new(
@@ -102,8 +132,10 @@ fn highlight_range(block: &CaptionBlock, index: usize) -> (usize, usize) {
     (start, start)
 }
 
-/// The caption's [`TextSpec`] at timeline time `t` for a `canvas_width ×
-/// canvas_height` frame (`None` if the block is not drawn then).
+/// The caption's [`TextSpec`] at timeline time `t` for an **output frame**
+/// of `canvas_width × canvas_height` (`None` if the block is not drawn
+/// then). Sizes, anchors and clamping use the output dimensions, as the
+/// original caption renderer draws on the frame after any reframe crop.
 pub fn caption_text_spec_for(
     style: &CaptionStyle,
     block: &CaptionBlock,
@@ -160,6 +192,8 @@ pub fn caption_text_spec_for(
         tracking: style.tracking.unwrap_or(0.0) as f32,
         visible_chars,
         highlight,
+        caption_layout: true,
+        wrap_fraction: 0.86,
     })
 }
 
@@ -378,6 +412,33 @@ mod tests {
     }
 
     #[test]
+    fn caption_overlay_respects_the_track_presence_visibility_and_blocks() {
+        use editroom_project::CaptionTrack;
+        let mut project = Project::new(1920, 1080, 30.0);
+        let b = block();
+        assert!(
+            caption_overlay(&project, vec![b.clone()]).is_none(),
+            "no track"
+        );
+        project.captions = Some(CaptionTrack {
+            hidden: true,
+            ..CaptionTrack::default()
+        });
+        assert!(
+            caption_overlay(&project, vec![b.clone()]).is_none(),
+            "hidden track draws nothing"
+        );
+        project.captions.as_mut().unwrap().hidden = false;
+        assert!(
+            caption_overlay(&project, Vec::new()).is_none(),
+            "no blocks draws nothing"
+        );
+        let overlay = caption_overlay(&project, vec![b.clone()]).expect("overlay");
+        assert_eq!(overlay.style, CaptionStyle::default());
+        assert_eq!(overlay.blocks, vec![b]);
+    }
+
+    #[test]
     fn highlight_colours_the_active_word_and_composite_changes_pixels() {
         let style = CaptionStyle {
             size: 80.0,
@@ -427,5 +488,315 @@ mod tests {
         let drew = composite_captions(&mut untouched, &style, &[b], 0.5).expect("no draw");
         assert!(!drew);
         assert_eq!(untouched, Frame::filled(320, 180, Rgba::BLACK));
+    }
+    fn caption_block_with(words: &[&str]) -> CaptionBlock {
+        let mut list = Vec::new();
+        for (i, text) in words.iter().enumerate() {
+            let start = i as f64 * 0.5;
+            let end = start + 0.4;
+            list.push(CaptionWord {
+                start,
+                end,
+                text: (*text).to_owned(),
+                source: start,
+                covers: vec![start],
+            });
+        }
+        CaptionBlock {
+            clip_id: editroom_project::ClipId::new_v4(),
+            asset_id: editroom_project::AssetId::new_v4(),
+            start: 0.0,
+            end: words.len() as f64 * 0.5,
+            words: list,
+        }
+    }
+
+    fn frame_bbox(frame: &Frame) -> Option<(u32, u32, u32, u32)> {
+        let mut bounds: Option<(u32, u32, u32, u32)> = None;
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                if frame.get(x, y).a > 0.0 {
+                    bounds = Some(match bounds {
+                        None => (x, y, x + 1, y + 1),
+                        Some((x0, y0, x1, y1)) => {
+                            (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                        }
+                    });
+                }
+            }
+        }
+        bounds
+    }
+
+    #[test]
+    fn captions_anchor_left_right_and_centre_at_across_and_clamp_inside_the_frame() {
+        let base = CaptionStyle {
+            size: 120.0,
+            outline: false,
+            highlight: false,
+            ..CaptionStyle::default()
+        };
+        let block = caption_block_with(&["Hi"]);
+        let (w, h) = (320u32, 180u32);
+        let render = |style: &CaptionStyle| {
+            let spec = caption_text_spec_for(style, &block, 0.1, w, h).expect("spec");
+            let frame = text_frame(&spec, w, h).expect("frame");
+            frame_bbox(&frame).expect("caption pixels")
+        };
+        let (c0, _, c1, _) = render(&base);
+        let text_w = c1 - c0;
+        assert!(text_w > 10, "text width {text_w}");
+
+        // Left aligned at across = 0.07: the text LEFT edge sits at across*W.
+        let left = CaptionStyle {
+            align: Some(CaptionAlign::Left),
+            x: Some(0.07),
+            ..base.clone()
+        };
+        let (x0, _, x1, _) = render(&left);
+        assert!(
+            (x0 as i32 - (0.07 * w as f64).round() as i32).abs() <= 4,
+            "left edge {x0} vs across*W {}",
+            0.07 * w as f64
+        );
+        assert!(x1 <= w);
+
+        // Right aligned at across = 0.93: the text RIGHT edge sits at across*W.
+        let right = CaptionStyle {
+            align: Some(CaptionAlign::Right),
+            x: Some(0.93),
+            ..base.clone()
+        };
+        let (rx0, _, rx1, _) = render(&right);
+        assert!(
+            (rx1 as i32 - (0.93 * w as f64).round() as i32).abs() <= 4,
+            "right edge {rx1} vs across*W {}",
+            0.93 * w as f64
+        );
+        assert!(rx0 > 0);
+
+        // Centre (default alignment): the text CENTRE sits at across*W.
+        let centred = CaptionStyle {
+            x: Some(0.5),
+            ..base.clone()
+        };
+        let (cx0, _, cx1, _) = render(&centred);
+        assert!(
+            ((cx0 + cx1) as i32 / 2 - 160).abs() <= 3,
+            "centre {}..{}",
+            cx0,
+            cx1
+        );
+
+        // Anchors past the frame edge clamp the whole block inside it (the
+        // text keeps its full width, not clipped).
+        let left_edge = CaptionStyle {
+            align: Some(CaptionAlign::Left),
+            x: Some(0.0),
+            ..base.clone()
+        };
+        let (lx0, _, lx1, _) = render(&left_edge);
+        assert!(lx0 <= 1, "left anchor at 0 clamps to the left edge: {lx0}");
+        assert!(
+            (lx1 - lx0) + 2 >= text_w,
+            "left block stays whole: {} vs {text_w}",
+            lx1 - lx0
+        );
+        let right_edge = CaptionStyle {
+            align: Some(CaptionAlign::Right),
+            x: Some(1.0),
+            ..base.clone()
+        };
+        let (rx0, _, rx1, _) = render(&right_edge);
+        assert!(
+            rx1 >= w - 1,
+            "right anchor at 1 clamps to the right edge: {rx0}..{rx1}"
+        );
+        assert!(
+            (rx1 - rx0) + 2 >= text_w,
+            "right block stays whole: {} vs {text_w}",
+            rx1 - rx0
+        );
+        let centred_left = CaptionStyle {
+            x: Some(0.0),
+            ..base.clone()
+        };
+        let (clx0, _, clx1, _) = render(&centred_left);
+        assert!(
+            clx0 <= 1,
+            "centred block clamps at the left: {clx0}..{clx1}"
+        );
+        assert!((clx1 - clx0) + 2 >= text_w, "centred left stays whole");
+        let centred_right = CaptionStyle {
+            x: Some(1.0),
+            ..base.clone()
+        };
+        let (crx0, _, crx1, _) = render(&centred_right);
+        assert!(
+            crx1 >= w - 1,
+            "centred block clamps at the right: {crx0}..{crx1}"
+        );
+        assert!((crx1 - crx0) + 2 >= text_w, "centred right stays whole");
+
+        // Vertical clamping: y = 0 and y = 1 keep the whole block in frame.
+        let (_, top_y0, _, top_y1) = render(&CaptionStyle {
+            y: 0.0,
+            ..base.clone()
+        });
+        assert!(top_y0 <= 1 && top_y1 <= h, "top clamp: {top_y0}..{top_y1}");
+        let height = top_y1 - top_y0;
+        let (_, bottom_y0, _, bottom_y1) = render(&CaptionStyle {
+            y: 1.0,
+            ..base.clone()
+        });
+        assert!(
+            bottom_y1 <= h && bottom_y1 >= h - 30,
+            "bottom clamp: {bottom_y0}..{bottom_y1}"
+        );
+        assert!((bottom_y1 - bottom_y0) + 2 >= height, "height stays whole");
+    }
+
+    #[test]
+    fn captions_wrap_words_at_86_percent_and_narrow_to_keep_lines_even() {
+        let base = CaptionStyle {
+            size: 120.0,
+            outline: false,
+            highlight: false,
+            x: Some(0.5),
+            y: 0.5,
+            ..CaptionStyle::default()
+        };
+        let (w, h) = (320u32, 180u32);
+        // Ten 5-letter words: one line is wider than 0.86*320 = 275 px.
+        let words = ["aaa"; 8];
+        let block = caption_block_with(&words);
+        let spec = caption_text_spec_for(&base, &block, 0.1, w, h).expect("spec");
+        assert_eq!(
+            spec.text.chars().count(),
+            block.text().chars().count(),
+            "wrapping keeps every character (highlight/visible indices stay valid)"
+        );
+        let ranges = crate::text::text_line_ranges(&spec, w, h).expect("ranges");
+        assert!(ranges.len() >= 2, "wrapped into lines: {ranges:?}");
+        let line_words: Vec<usize> = ranges
+            .iter()
+            .map(|&(a, b)| {
+                spec.text
+                    .chars()
+                    .skip(a)
+                    .take(b - a)
+                    .collect::<String>()
+                    .split_whitespace()
+                    .count()
+            })
+            .collect();
+        let min = *line_words.iter().min().expect("lines");
+        let max = *line_words.iter().max().expect("lines");
+        assert!(
+            max - min <= 1,
+            "the binary shrink keeps lines even: {line_words:?} {ranges:?}"
+        );
+        let frame = text_frame(&spec, w, h).expect("frame");
+        let (bx0, by0, bx1, by1) = frame_bbox(&frame).expect("pixels");
+        assert!(
+            bx1 - bx0 <= (0.86 * w as f64).ceil() as u32 + 2,
+            "wrapped bbox width {} <= 86% of {w}",
+            bx1 - bx0
+        );
+        // Compare with the same caption unwrapped: the wrapped block is taller.
+        let mut plain_spec = spec.clone();
+        plain_spec.wrap_fraction = 0.0;
+        let plain = text_frame(&plain_spec, w, h).expect("plain frame");
+        let (_, py0, _, py1) = frame_bbox(&plain).expect("plain pixels");
+        assert!(
+            (by1 - by0) > (py1 - py0) * 3 / 2,
+            "wrapped height {} > 1.5x single line {}",
+            by1 - by0,
+            py1 - py0
+        );
+
+        // Highlight still colours the active word after wrapping: word 1
+        // ("bbbbb") at t = 0.6.
+        let highlight = CaptionStyle {
+            highlight: true,
+            highlight_color: editroom_project::Rgba {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+            ..base.clone()
+        };
+        let spec = caption_text_spec_for(&highlight, &block, 0.6, w, h).expect("spec");
+        let frame = text_frame(&spec, w, h).expect("highlight frame");
+        let mut red = 0usize;
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                let p = frame.get(x, y);
+                if p.a > 0.5 && p.r > 0.7 && p.g < 0.3 && p.b < 0.3 {
+                    red += 1;
+                }
+            }
+        }
+        assert!(red > 5, "highlighted word after wrap: {red} red pixels");
+
+        // A single word wider than the frame hard-wraps inside it.
+        let long_text = "supercalifragilisticexpialidocious".repeat(3);
+        let long = caption_block_with(&[long_text.as_str()]);
+        let spec = caption_text_spec_for(&base, &long, 0.1, w, h).expect("long spec");
+        let ranges = crate::text::text_line_ranges(&spec, w, h).expect("long ranges");
+        assert!(ranges.len() >= 2, "long word wraps into lines: {ranges:?}");
+        let frame = text_frame(&spec, w, h).expect("long frame");
+        let (lx0, _, lx1, _) = frame_bbox(&frame).expect("long pixels");
+        assert!(lx1 <= w);
+        assert!(
+            lx1 - lx0 <= (0.86 * w as f64).ceil() as u32 + 2,
+            "long word bbox stays inside 86% width: {}",
+            lx1 - lx0
+        );
+    }
+
+    #[test]
+    fn caption_sizes_follow_the_output_frames_shorter_side() {
+        let style = CaptionStyle {
+            size: 80.0,
+            outline: false,
+            highlight: false,
+            ..CaptionStyle::default()
+        };
+        let block = caption_block_with(&["Hi"]);
+        // Vertical 180x320 output: min side 180 -> k = 180/1080; the pre-scale
+        // spec size is 80*180/320 and the rasteriser's 320/1080 gives 80*180/1080
+        // pixels, the same as the 320x180 landscape output (shorter side 180).
+        let vertical = caption_text_spec_for(&style, &block, 0.1, 180, 320).expect("vertical");
+        let landscape = caption_text_spec_for(&style, &block, 0.1, 320, 180).expect("landscape");
+        assert!(
+            (vertical.size - 80.0 * 180.0 / 320.0).abs() < 1e-4,
+            "vertical pre-scale {}",
+            vertical.size
+        );
+        assert!((landscape.size - 80.0).abs() < 1e-4);
+        let tall = text_frame(&vertical, 180, 320).expect("tall frame");
+        let wide = text_frame(&landscape, 320, 180).expect("wide frame");
+        let (tx0, ty0, tx1, ty1) = frame_bbox(&tall).expect("tall pixels");
+        let (_, wy0, _, wy1) = frame_bbox(&wide).expect("wide pixels");
+        assert!(
+            ((ty1 - ty0) as i32 - (wy1 - wy0) as i32).abs() <= 2,
+            "same pixel height for the same shorter side: {} vs {}",
+            ty1 - ty0,
+            wy1 - wy0
+        );
+        assert!(
+            ((tx0 + tx1) as i32 / 2 - 90).abs() <= 3,
+            "centred in the vertical output frame: {tx0}..{tx1}"
+        );
+        // 1080x1920 output: pixel size = style.size * min(1080,1920)/1080 = 80.
+        let full = caption_text_spec_for(&style, &block, 0.1, 1080, 1920).expect("full");
+        assert!((full.size - 80.0 * 1080.0 / 1920.0).abs() < 1e-4);
+        // A 1920x1920 square output has shorter side 1920: k = 1920/1080, so
+        // the raster size is style.size/1080*1920 px (pre-scale min/height = 1).
+        let square = caption_text_spec_for(&style, &block, 0.1, 1920, 1920).expect("square");
+        assert!((square.size - 80.0).abs() < 1e-4);
+        assert!((square.size as f64 * 1920.0 / 1080.0 - 80.0 / 1080.0 * 1920.0).abs() < 1e-3);
     }
 }

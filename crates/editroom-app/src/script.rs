@@ -46,6 +46,14 @@
 //! tab-switch <index>              activate a project tab by index
 //! text-set <field> <value>        title edit: string/font/bold/size/color/x/y/tracking/outline/shadow
 //! transform-set <field> <value>   geometry edit: scale/x/y/rotation/opacity/blend/reset
+//! caption-style <field> <value>   caption style edit (size/y/x/highlight/color/
+//!                                 highlight_color/outline/outline_color/font/bold/
+//!                                 tracking/shadow/shadow_color/shadow_opacity/
+//!                                 shadow_blur/shadow_distance/shadow_angle/align/
+//!                                 reveal) or `caption-style reset`
+//! caption-hidden <bool>           show/hide the caption track
+//! caption-text <index|id> <text>  replace one caption block's text
+//! caption-remove-track            remove the caption track and every fix
 //! transition-direction <dir>      wipe direction action
 //! transition-softness <0..0.95>   wipe softness action
 //! export-cancel <path>            start a composed export and cancel it at once
@@ -106,6 +114,11 @@ pub enum ScriptStep {
     TabSwitch(usize),
     TextSet { field: String, value: String },
     TransformSet { field: String, value: String },
+    CaptionStyleSet { field: String, value: String },
+    CaptionStyleReset,
+    CaptionHidden(bool),
+    CaptionText { block: String, text: String },
+    CaptionRemoveTrack,
     TransitionDirection(String),
     TransitionSoftness(f64),
     ExportCancel(PathBuf),
@@ -426,6 +439,39 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                     ScriptStep::TransformSet { field, value }
                 }
             }
+            "caption-style" => {
+                need(2)?;
+                if tokens[1] == "reset" {
+                    ScriptStep::CaptionStyleReset
+                } else {
+                    need(3)?;
+                    let field = tokens[1].clone();
+                    let value = rest_raw
+                        .split_once(char::is_whitespace)
+                        .map(|(_, rest)| rest.trim().trim_matches('"').to_string())
+                        .unwrap_or_default();
+                    if value.is_empty() {
+                        return Err(format!("line {line_no}: caption-style needs a value"));
+                    }
+                    ScriptStep::CaptionStyleSet { field, value }
+                }
+            }
+            "caption-hidden" => {
+                need(2)?;
+                let hidden = crate::settings_ui::parse_bool(&tokens[1])
+                    .map_err(|error| format!("line {line_no}: {error}"))?;
+                ScriptStep::CaptionHidden(hidden)
+            }
+            "caption-text" => {
+                need(3)?;
+                let block = tokens[1].clone();
+                let text = rest_raw
+                    .split_once(char::is_whitespace)
+                    .map(|(_, rest)| rest.trim().trim_matches('"').to_string())
+                    .unwrap_or_default();
+                ScriptStep::CaptionText { block, text }
+            }
+            "caption-remove-track" => ScriptStep::CaptionRemoveTrack,
             "transition-direction" => {
                 need(2)?;
                 ScriptStep::TransitionDirection(tokens[1].clone())
@@ -960,6 +1006,11 @@ pub mod runner {
             ScriptStep::TabSwitch(_) => "tab-switch",
             ScriptStep::TextSet { .. } => "text-set",
             ScriptStep::TransformSet { .. } => "transform-set",
+            ScriptStep::CaptionStyleSet { .. } => "caption-style",
+            ScriptStep::CaptionStyleReset => "caption-style",
+            ScriptStep::CaptionHidden(_) => "caption-hidden",
+            ScriptStep::CaptionText { .. } => "caption-text",
+            ScriptStep::CaptionRemoveTrack => "caption-remove-track",
             ScriptStep::TransitionDirection(_) => "transition-direction",
             ScriptStep::TransitionSoftness(_) => "transition-softness",
             ScriptStep::ExportCancel(_) => "export-cancel",
@@ -1060,6 +1111,13 @@ pub mod runner {
                 ScriptStep::TabSwitch(index) => ws.script_tab_switch(*index),
                 ScriptStep::TextSet { field, value } => ws.script_text_set(field, value),
                 ScriptStep::TransformSet { field, value } => ws.script_transform_set(field, value),
+                ScriptStep::CaptionStyleSet { field, value } => {
+                    ws.script_caption_style(field, value)
+                }
+                ScriptStep::CaptionStyleReset => ws.script_caption_reset_style(),
+                ScriptStep::CaptionHidden(hidden) => ws.script_caption_hidden(*hidden),
+                ScriptStep::CaptionText { block, text } => ws.script_caption_text(block, text),
+                ScriptStep::CaptionRemoveTrack => ws.script_caption_remove_track(),
                 ScriptStep::TransitionDirection(direction) => {
                     ws.script_transition_direction(direction)
                 }
@@ -1090,7 +1148,7 @@ mod tests {
 
     #[test]
     fn parses_the_script_verbs_and_rejects_bad_lines() {
-        let script = r#"
+        let script = r##"
 # a comment
 key cmd-k
 command addDissolve
@@ -1116,9 +1174,15 @@ assert clips.0.start=0
 assert grade.exposure=0.75
 assert-exists /tmp/out.mp4
 drag-marker 0 2.5
-"#;
+caption-style size 80
+caption-style color "#FF0000"
+caption-style reset
+caption-hidden true
+caption-text 0 "hi there"
+caption-remove-track
+"##;
         let steps = parse_script(script).expect("parses");
-        assert_eq!(steps.len(), 24);
+        assert_eq!(steps.len(), 30);
         assert_eq!(steps[0], ScriptStep::Key("cmd-k".into()));
         assert_eq!(steps[1], ScriptStep::Command("addDissolve".into()));
         assert_eq!(
@@ -1159,6 +1223,30 @@ drag-marker 0 2.5
             }
         );
         assert_eq!(steps[23], ScriptStep::DragMarker { index: 0, to: 2.5 });
+        assert_eq!(
+            steps[24],
+            ScriptStep::CaptionStyleSet {
+                field: "size".into(),
+                value: "80".into()
+            }
+        );
+        assert_eq!(
+            steps[25],
+            ScriptStep::CaptionStyleSet {
+                field: "color".into(),
+                value: "#FF0000".into()
+            }
+        );
+        assert_eq!(steps[26], ScriptStep::CaptionStyleReset);
+        assert_eq!(steps[27], ScriptStep::CaptionHidden(true));
+        assert_eq!(
+            steps[28],
+            ScriptStep::CaptionText {
+                block: "0".into(),
+                text: "hi there".into()
+            }
+        );
+        assert_eq!(steps[29], ScriptStep::CaptionRemoveTrack);
         // Shot names cannot escape the capture directory.
         for bad in ["shot ../evil", "shot a/b", "shot /etc/passwd", "shot .."] {
             assert!(
