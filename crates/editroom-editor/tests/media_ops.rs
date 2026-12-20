@@ -9,7 +9,9 @@ use std::path::Path;
 use editroom_editor::Editor;
 
 use common::{case_dir, editor_with_sequence, fixtures};
-use editroom_project::{AssetId, Clip, ClipKind, Folder, MediaAsset, MediaKind, Project, TrackKind};
+use editroom_project::{
+    AssetId, Clip, ClipKind, Folder, MediaAsset, MediaKind, Project, TrackKind,
+};
 
 fn labels(editor: &editroom_editor::Editor) -> Vec<String> {
     editor.history().labels().map(str::to_owned).collect()
@@ -55,7 +57,10 @@ fn removing_an_asset_takes_its_clips_and_undo_brings_everything_back() {
             .all(|clip| clip.asset_id == Some(imported.added[0])),
         "only the other asset's clips remain"
     );
-    assert_eq!(labels(&editor).last().map(String::as_str), Some("Delete Media"));
+    assert_eq!(
+        labels(&editor).last().map(String::as_str),
+        Some("Delete Media")
+    );
     assert!(editor.is_dirty());
 
     assert!(editor.undo());
@@ -152,7 +157,9 @@ fn linked_folders_hide_removed_files_and_prune_when_empty() {
 
     // Deleting the subfolder hides it (it is not a linked root) and removes
     // everything in it.
-    editor.remove_folder(&sub.to_string_lossy()).expect("remove sub");
+    editor
+        .remove_folder(&sub.to_string_lossy())
+        .expect("remove sub");
     assert!(editor.project().asset(b).is_none());
     let hidden = editor.project().hidden_media.clone().unwrap_or_default();
     assert!(hidden.contains(&a_path.to_string_lossy().into_owned()));
@@ -182,7 +189,7 @@ fn reloading_assets_refreshes_metadata_and_fits_shorter_clips() {
     let media = dir.join("reload.mp4");
     copy(&fixtures.clip1, &media);
     let mut editor = Editor::empty();
-    let imported = editor.import(&[media.clone()]);
+    let imported = editor.import(std::slice::from_ref(&media));
     assert!(imported.failed.is_empty(), "{:?}", imported.failed);
     let id = imported.added[0];
     editor
@@ -265,7 +272,10 @@ fn reloading_assets_refreshes_metadata_and_fits_shorter_clips() {
             "clip cut to the shorter source: {}",
             clip.duration
         );
-        assert!((clip.end() - clip.duration).abs() < 1e-9, "trimmed at the tail");
+        assert!(
+            (clip.end() - clip.duration).abs() < 1e-9,
+            "trimmed at the tail"
+        );
     }
 
     // Undo restores the 6 s asset and the 4 s clips in one step.
@@ -306,11 +316,17 @@ fn renaming_removing_and_ducking_tracks_are_undoable() {
 
     // Rename trims the name; an empty name clears it.
     editor.rename_track(v2, "  B-roll  ").expect("rename");
-    assert_eq!(track(&editor, TrackKind::Video, 1).name.as_deref(), Some("B-roll"));
+    assert_eq!(
+        track(&editor, TrackKind::Video, 1).name.as_deref(),
+        Some("B-roll")
+    );
     editor.rename_track(v2, "   ").expect("clear");
     assert_eq!(track(&editor, TrackKind::Video, 1).name, None);
     assert!(editor.undo());
-    assert_eq!(track(&editor, TrackKind::Video, 1).name.as_deref(), Some("B-roll"));
+    assert_eq!(
+        track(&editor, TrackKind::Video, 1).name.as_deref(),
+        Some("B-roll")
+    );
     assert!(editor.undo());
     assert_eq!(track(&editor, TrackKind::Video, 1).name, None);
 
@@ -336,7 +352,11 @@ fn renaming_removing_and_ducking_tracks_are_undoable() {
     assert_eq!(v2_clips, 0);
     editor.remove_track(v2).expect("remove v2");
     assert_eq!(editor.project().video_tracks.len(), 1);
-    assert!(editor.remove_track(editor.project().video_tracks[0].id).is_err());
+    assert!(
+        editor
+            .remove_track(editor.project().video_tracks[0].id)
+            .is_err()
+    );
 
     // Back to the start in one undo per tracked change (the fixture itself
     // owns the first two steps: import and append).

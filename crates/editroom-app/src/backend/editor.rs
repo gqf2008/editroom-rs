@@ -48,8 +48,8 @@ use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for, reveal};
 use crate::cli;
 use crate::view_model::{
     self, ClipId, ClipKind, ClipView, ExportPhase, ExportView, FolderView, InspectorState,
-    LibraryItemId, LibraryItemView, LibraryKind, MarkerView, TimelineView,
-    TrackId as ViewTrackId, TrackKind, TrackView, TransportState, WorkspaceView,
+    LibraryItemId, LibraryItemView, LibraryKind, MarkerView, TimelineView, TrackId as ViewTrackId,
+    TrackKind, TrackView, TransportState, WorkspaceView,
 };
 
 /// Frames requested per clip filmstrip (the demo's count) and the height the
@@ -1156,8 +1156,7 @@ impl EditorBackend {
                     .get(&track.id)
                     .copied()
                     .unwrap_or((None, -12.0));
-                let duck_under =
-                    duck_under_id.and_then(|id| track_view_ids.get(&id).copied());
+                let duck_under = duck_under_id.and_then(|id| track_view_ids.get(&id).copied());
                 TrackView {
                     id: track_view_ids[&track.id],
                     kind,

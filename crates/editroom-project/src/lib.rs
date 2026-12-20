@@ -28,8 +28,8 @@ pub mod captions;
 mod edit;
 pub mod effects;
 pub mod error;
-pub mod folders;
 pub mod export;
+pub mod folders;
 pub mod grade;
 pub mod history;
 pub mod model;
@@ -48,10 +48,10 @@ pub use effects::{
     EqualizerPreset, FadeCurve, FilmGrain, HueSaturation, LevelsAdjust, VoiceIsolation,
 };
 pub use error::EditError;
-pub use folders::{Folder, MediaTree};
 pub use export::{
     ExportCodec, ExportFormat, ExportQuality, ExportSettings, ExportShape, NormalizedCrop,
 };
+pub use folders::{Folder, MediaTree};
 pub use grade::{ColorGrade, GradeCopy, WheelPoint};
 pub use history::History;
 pub use model::{

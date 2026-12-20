@@ -115,15 +115,12 @@ pub fn track_menu_items(track: &TrackView, tracks: &[TrackView]) -> Vec<MenuItem
                 None => other.label.clone(),
             };
             submenu.push(MenuItem::Entry(
-                MenuEntry::new(
-                    format!("duck-under-{}", other.id),
-                    label,
-                )
-                .checked(track.duck_under == Some(other.id))
-                .action(UiAction::DuckTrack {
-                    track: track.id,
-                    under: Some(other.id),
-                }),
+                MenuEntry::new(format!("duck-under-{}", other.id), label)
+                    .checked(track.duck_under == Some(other.id))
+                    .action(UiAction::DuckTrack {
+                        track: track.id,
+                        under: Some(other.id),
+                    }),
             ));
         }
         submenu.push(MenuItem::Separator);
@@ -134,7 +131,10 @@ pub fn track_menu_items(track: &TrackView, tracks: &[TrackView]) -> Vec<MenuItem
                     crate::tf!(i18n::t(Key::MenuDuckDownDb), (-db) as i64),
                 )
                 .checked((f64::from(track.duck_db) - db).abs() < 0.01)
-                .action(UiAction::DuckAmount { track: track.id, db }),
+                .action(UiAction::DuckAmount {
+                    track: track.id,
+                    db,
+                }),
             ));
         }
         items.push(MenuItem::Entry(
@@ -205,8 +205,7 @@ fn track_header(
                     cx.notify();
                 }
             },
-        ))
-;
+        ));
     if track.ducks_under {
         label_area = label_area.child(crate::icons::icon(
             Icon::ArrowDown,
@@ -285,15 +284,17 @@ fn track_header(
         .border_color(theme::ink(theme::p().stroke_alpha))
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(move |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
-                this.open_context_menu_core(
-                    "track",
-                    f32::from(event.position.x),
-                    f32::from(event.position.y),
-                    track_menu_row.clone(),
-                );
-                cx.notify();
-            }),
+            cx.listener(
+                move |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                    this.open_context_menu_core(
+                        "track",
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                        track_menu_row.clone(),
+                    );
+                    cx.notify();
+                },
+            ),
         )
         .child(label_area);
     if is_audio {
@@ -506,7 +507,10 @@ mod tests {
             entry(&menu, "add-audio").action,
             Some(UiAction::Command("addAudioTrack"))
         );
-        assert_eq!(entry(&menu, "delete").action, Some(UiAction::DeleteTrack(1)));
+        assert_eq!(
+            entry(&menu, "delete").action,
+            Some(UiAction::DeleteTrack(1))
+        );
 
         // A named track offers Rename Track… and Clear Name.
         v1.name = Some("B-roll".into());
@@ -537,7 +541,14 @@ mod tests {
         let menu = track_menu_items(&a2, &tracks);
         assert_eq!(
             ids(&menu),
-            ["rename", "clear-name", "duck", "add-video", "add-audio", "delete"],
+            [
+                "rename",
+                "clear-name",
+                "duck",
+                "add-video",
+                "add-audio",
+                "delete"
+            ],
             "the named track also offers Clear Name"
         );
         let duck = entry(&menu, "duck");
@@ -578,7 +589,13 @@ mod tests {
         );
         assert!(sub[4].checked, "18 dB is the current amount");
         assert!(!sub[2].checked && !sub[3].checked && !sub[5].checked);
-        assert_eq!(sub[3].action, Some(UiAction::DuckAmount { track: 4, db: -12.0 }));
+        assert_eq!(
+            sub[3].action,
+            Some(UiAction::DuckAmount {
+                track: 4,
+                db: -12.0
+            })
+        );
         // Only one audio track: the submenu has None + the four amounts.
         let alone = track_menu_items(&a1, &[v1, a1.clone()]);
         let duck = entry(&alone, "duck");

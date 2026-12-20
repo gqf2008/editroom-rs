@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::Project;
 use crate::model::MediaAsset;
-use crate::{AssetId, Project};
 
 /// A folder on disk brought into the project whole (original `MediaFolder`).
 ///
@@ -96,8 +96,9 @@ pub fn folder_name(path: &str) -> String {
 pub struct MediaTree {
     /// The linked folders, in name order.
     roots: Vec<Folder>,
-    /// For each library item in a linked folder, the folder its file is in.
-    place: HashMap<AssetId, String>,
+    /// For each library item in a linked folder, the folder its file is in,
+    /// keyed by the item's path (the same file is never listed twice).
+    place: HashMap<String, String>,
 }
 
 /// Case-insensitive, then case-sensitive, name ordering (a stable stand-in
@@ -113,15 +114,36 @@ impl MediaTree {
     /// Works out the tree from the project's linked folders and assets
     /// (`MediaTree.init(_:)`).
     pub fn new(project: &Project) -> MediaTree {
-        let mut roots = project.folders.clone().unwrap_or_default();
+        let mut tree = MediaTree::from_folders(project.folders.as_deref().unwrap_or(&[]));
+        tree.place_assets(project.assets.iter().map(|asset| asset.path.as_str()));
+        tree
+    }
+
+    /// A tree over the given linked folders, in name order, with no items
+    /// placed yet ([`MediaTree::place_assets`] places them).
+    pub fn from_folders(folders: &[Folder]) -> MediaTree {
+        let mut roots = folders.to_vec();
         roots.sort_by(|a, b| by_name(&a.path, &b.path));
-        let mut place = HashMap::new();
-        for asset in &project.assets {
-            if project.linked_folder(&asset.path).is_some() {
-                place.insert(asset.id, parent_folder(&asset.path));
+        MediaTree {
+            roots,
+            place: HashMap::new(),
+        }
+    }
+
+    /// Places each of `paths` inside the innermost linked folder holding it,
+    /// when there is one.
+    pub fn place_assets<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+        for path in paths {
+            let inside = self
+                .roots
+                .iter()
+                .filter(|root| Folder::contains(&root.path, path))
+                .max_by_key(|root| root.path.len())
+                .is_some();
+            if inside {
+                self.place.insert(path.to_string(), parent_folder(path));
             }
         }
-        MediaTree { roots, place }
     }
 
     /// The linked folders at the top.
@@ -129,9 +151,10 @@ impl MediaTree {
         &self.roots
     }
 
-    /// The folder an item is shown in; `None` for the top of the panel.
-    pub fn folder_of(&self, asset: AssetId) -> Option<&str> {
-        self.place.get(&asset).map(String::as_str)
+    /// The folder an item's file is shown in; `None` for the top of the
+    /// panel.
+    pub fn folder_of_path(&self, path: &str) -> Option<&str> {
+        self.place.get(path).map(String::as_str)
     }
 
     /// The linked folder `folder` sits in (the innermost when nested).
@@ -146,10 +169,7 @@ impl MediaTree {
     /// something in it.
     pub fn exists(&self, folder: &str) -> bool {
         self.roots.iter().any(|root| root.path == folder)
-            || self
-                .place
-                .values()
-                .any(|at| Folder::contains(folder, at))
+            || self.place.values().any(|at| Folder::contains(folder, at))
     }
 
     /// The folders shown inside `folder` (`None`: the top), in name order.
@@ -175,35 +195,30 @@ impl MediaTree {
         list
     }
 
-    /// The library-tree folder each asset is shown under (`None` = the top).
-    pub fn place_of(&self, asset: AssetId) -> Option<String> {
-        self.place.get(&asset).cloned()
-    }
-
     /// The items shown directly in `folder` (`None`: the top), in the
     /// library's order.
-    pub fn assets_in(&self, folder: Option<&str>, all: &[MediaAsset]) -> Vec<MediaAsset> {
+    pub fn assets_in<'a>(
+        &self,
+        folder: Option<&str>,
+        all: &'a [MediaAsset],
+    ) -> Vec<&'a MediaAsset> {
         let want = folder.map(|f| f.trim_end_matches('/'));
         all.iter()
             .filter(|asset| {
-                self.place
-                    .get(&asset.id)
+                self.folder_of_path(&asset.path)
                     .map(|p| Some(p.trim_end_matches('/')) == want)
                     .unwrap_or(want.is_none())
             })
-            .cloned()
             .collect()
     }
 
     /// The items in a folder and every folder inside it.
-    pub fn assets_under(&self, folder: &str, all: &[MediaAsset]) -> Vec<AssetId> {
+    pub fn assets_under<'a>(&self, folder: &str, all: &'a [MediaAsset]) -> Vec<&'a MediaAsset> {
         all.iter()
             .filter(|asset| {
-                self.place
-                    .get(&asset.id)
+                self.folder_of_path(&asset.path)
                     .is_some_and(|at| Folder::contains(folder, at))
             })
-            .map(|asset| asset.id)
             .collect()
     }
 
@@ -355,7 +370,14 @@ mod tests {
         assert_eq!(broll[0].path, "/media/B-roll/top.mov");
         assert_eq!(tree.assets_under("/media/B-roll", &project.assets).len(), 3);
         assert_eq!(
-            project.linked_folder("/media/B-roll/Drone/sky.mov").map(|f| f.path.as_str()),
+            tree.folder_of_path("/media/B-roll/Drone/sky.mov"),
+            Some("/media/B-roll/Drone")
+        );
+        assert_eq!(tree.folder_of_path("/elsewhere/loose.mov"), None);
+        assert_eq!(
+            project
+                .linked_folder("/media/B-roll/Drone/sky.mov")
+                .map(|f| f.path.as_str()),
             Some("/media/B-roll")
         );
         assert!(!project.is_hidden("/media/B-roll/top.mov"));

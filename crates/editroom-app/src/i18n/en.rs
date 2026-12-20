@@ -619,8 +619,12 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::LibraryNoMatch => "No media matches “{}”",
         Key::DialogDeleteAssetTitle => "Delete “{}”?",
         Key::DialogDeleteFolderTitle => "Delete the folder “{}”?",
-        Key::DialogDeleteBodyOne => "{} clip on the timeline uses it and will be deleted too. The files stay on your Mac, and Undo brings everything back.",
-        Key::DialogDeleteBodyOther => "{} clips on the timeline use it and will be deleted too. The files stay on your Mac, and Undo brings everything back.",
+        Key::DialogDeleteBodyOne => {
+            "{} clip on the timeline uses it and will be deleted too. The files stay on your Mac, and Undo brings everything back."
+        }
+        Key::DialogDeleteBodyOther => {
+            "{} clips on the timeline use it and will be deleted too. The files stay on your Mac, and Undo brings everything back."
+        }
         Key::MenuNameTrack => "Name Track…",
         Key::MenuRenameTrack => "Rename Track…",
         Key::MenuClearName => "Clear Name",
@@ -637,6 +641,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusTrackRenameFailed => "Track rename failed: {}",
         Key::StatusTrackDeleteFailed => "Track delete failed: {}",
         Key::StatusDuckFailed => "Duck failed: {}",
-        Key::SettingsDocAppMediaLayout => "How the Media panel shows its items: thumbnails (the default) or list.",
+        Key::SettingsDocAppMediaLayout => {
+            "How the Media panel shows its items: thumbnails (the default) or list."
+        }
     }
 }

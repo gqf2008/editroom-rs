@@ -20,12 +20,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{AssetId, EditError};
 use crate::captions::{CaptionFix, CaptionTrack};
 use crate::folders::{Folder, MediaTree};
 use crate::model::{
     Clip, Marker, MediaAsset, Track, TrackKind, default_fps, default_height, default_width,
 };
+use crate::{AssetId, EditError};
 
 /// Largest project file accepted (JUSTIFICATION: a dense `.room` document is
 /// well under a megabyte; 64 MiB leaves room for future fields while bound-
@@ -430,16 +430,16 @@ impl Project {
     /// folder are recorded in `hiddenMedia` so they don't come back.
     /// Returns the removed asset ids.
     pub fn remove_assets(&mut self, assets: &[AssetId], folders: &[String]) -> Vec<AssetId> {
-        let tree = MediaTree::new(self);
+        let mut tree = MediaTree::from_folders(self.folders.as_deref().unwrap_or(&[]));
+        tree.place_assets(self.assets.iter().map(|asset| asset.path.as_str()));
         let in_folders: std::collections::HashSet<AssetId> = folders
             .iter()
             .flat_map(|folder| tree.assets_under(folder, &self.assets))
+            .map(|asset| asset.id)
             .collect();
         let picked: std::collections::HashSet<AssetId> = assets.iter().copied().collect();
-        let loose: std::collections::HashSet<AssetId> = picked
-            .difference(&in_folders)
-            .copied()
-            .collect();
+        let loose: std::collections::HashSet<AssetId> =
+            picked.difference(&in_folders).copied().collect();
         let ids: std::collections::HashSet<AssetId> =
             loose.iter().chain(in_folders.iter()).copied().collect();
         if ids.is_empty() {
@@ -472,9 +472,7 @@ impl Project {
         let hidden_from_assets: Vec<String> = self
             .assets
             .iter()
-            .filter(|asset| {
-                loose.contains(&asset.id) && self.linked_folder(&asset.path).is_some()
-            })
+            .filter(|asset| loose.contains(&asset.id) && self.linked_folder(&asset.path).is_some())
             .map(|asset| asset.path.clone())
             .collect();
         hidden.extend(hidden_from_assets);

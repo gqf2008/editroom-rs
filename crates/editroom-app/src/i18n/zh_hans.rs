@@ -557,8 +557,12 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::LibraryNoMatch => "没有匹配“{}”的媒体",
         Key::DialogDeleteAssetTitle => "删除“{}”？",
         Key::DialogDeleteFolderTitle => "删除文件夹“{}”？",
-        Key::DialogDeleteBodyOne => "时间线上有 {} 个片段使用它，也会一并删除。文件仍保留在磁盘上，撤销即可全部恢复。",
-        Key::DialogDeleteBodyOther => "时间线上有 {} 个片段使用它，也会一并删除。文件仍保留在磁盘上，撤销即可全部恢复。",
+        Key::DialogDeleteBodyOne => {
+            "时间线上有 {} 个片段使用它，也会一并删除。文件仍保留在磁盘上，撤销即可全部恢复。"
+        }
+        Key::DialogDeleteBodyOther => {
+            "时间线上有 {} 个片段使用它，也会一并删除。文件仍保留在磁盘上，撤销即可全部恢复。"
+        }
         Key::MenuNameTrack => "命名轨道…",
         Key::MenuRenameTrack => "重命名轨道…",
         Key::MenuClearName => "清除名称",

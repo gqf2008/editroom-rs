@@ -86,9 +86,7 @@ pub fn parse_value(key: &str, text: &str) -> Result<Value, String> {
                 ));
             }
             if declared.name == keys::app::MEDIA_LAYOUT && !crate::state::is_media_layout(&value) {
-                return Err(format!(
-                    "{key}: expected thumbnails or list, got {value:?}"
-                ));
+                return Err(format!("{key}: expected thumbnails or list, got {value:?}"));
             }
             // Store the canonical spelling of the media layout choice.
             if declared.name == keys::app::MEDIA_LAYOUT {
@@ -171,9 +169,8 @@ pub fn cycle_theme(settings: &Settings, delta: i32) -> Result<String, String> {
 /// panel's `‹ ›` control / the library header's toggle) and writes it.
 /// Returns the new value.
 pub fn cycle_media_layout(settings: &Settings, delta: i32) -> Result<String, String> {
-    let current = crate::state::MediaLibraryLayout::parse(
-        &settings.string(keys::app::MEDIA_LAYOUT),
-    );
+    let current =
+        crate::state::MediaLibraryLayout::parse(&settings.string(keys::app::MEDIA_LAYOUT));
     let next = current.step(delta);
     commit_text(settings, keys::app::MEDIA_LAYOUT, next.as_str())?;
     Ok(next.as_str().to_string())
@@ -442,7 +439,10 @@ mod tests {
         // Default: thumbnails (the original MediaLayout.thumbnails).
         let key = keys::app::MEDIA_LAYOUT;
         assert_eq!(settings.string(key), "thumbnails");
-        assert_eq!(Settings::load_from(dir.join("absent.json")).string(key), "thumbnails");
+        assert_eq!(
+            Settings::load_from(dir.join("absent.json")).string(key),
+            "thumbnails"
+        );
         for bad in ["", "grid", "thumbnail", "tiles", "list view"] {
             assert!(
                 commit_text(&settings, key, bad).is_err(),

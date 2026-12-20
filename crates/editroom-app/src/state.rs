@@ -637,9 +637,15 @@ mod tests {
             MediaLibraryLayout::Thumbnails
         );
         assert_eq!(MediaLibraryLayout::parse("LIST"), MediaLibraryLayout::List);
-        assert_eq!(MediaLibraryLayout::parse(" list "), MediaLibraryLayout::List);
+        assert_eq!(
+            MediaLibraryLayout::parse(" list "),
+            MediaLibraryLayout::List
+        );
         // Unknown or empty values fall back to the original's default.
-        assert_eq!(MediaLibraryLayout::parse(""), MediaLibraryLayout::Thumbnails);
+        assert_eq!(
+            MediaLibraryLayout::parse(""),
+            MediaLibraryLayout::Thumbnails
+        );
         assert_eq!(
             MediaLibraryLayout::parse("grid"),
             MediaLibraryLayout::Thumbnails

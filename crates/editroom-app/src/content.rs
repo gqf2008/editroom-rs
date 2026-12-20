@@ -30,9 +30,9 @@ use crate::backend::BackendHandle;
 use crate::confirm::{
     ExitStep, PendingAction, SaveAsFlow, TabBinding, plan_exit, resume_after_save,
 };
+use crate::context_menu::OpenMenu;
 use crate::i18n::{self, Key};
 use crate::state;
-use crate::context_menu::OpenMenu;
 use crate::state::{
     DeleteConfirm, DeleteTarget, DialogKind, DialogState, FadePreview, GainPreview,
     MediaLibraryLayout, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
@@ -150,9 +150,15 @@ pub enum UiAction {
     /// Clear a track's name.
     ClearTrackName(u64),
     /// Duck a track under another audio track (`None` stops ducking).
-    DuckTrack { track: u64, under: Option<u64> },
+    DuckTrack {
+        track: u64,
+        under: Option<u64>,
+    },
     /// Set a track's duck amount in dB.
-    DuckAmount { track: u64, db: f64 },
+    DuckAmount {
+        track: u64,
+        db: f64,
+    },
     /// Delete a track (and its clips); the last track of a kind stays.
     DeleteTrack(u64),
 }
@@ -418,8 +424,7 @@ impl Workspace {
         self.ui.skimming = snap.bool(keys::app::SKIMMING);
         self.ui.filmstrips = snap.bool(keys::app::FILMSTRIPS);
         self.ui.audio_scrubbing = snap.bool(keys::app::AUDIO_SCRUBBING);
-        self.ui.media_layout =
-            MediaLibraryLayout::parse(&snap.string(keys::app::MEDIA_LAYOUT));
+        self.ui.media_layout = MediaLibraryLayout::parse(&snap.string(keys::app::MEDIA_LAYOUT));
         // app.theme: re-read with the last known OS appearance; the render
         // loop refreshes the OS appearance itself every frame.
         theme::sync_from_settings(theme::system_is_dark());
@@ -854,20 +859,14 @@ impl Workspace {
                     Ok(()) => self.clear_toast(),
                     Err(error) => {
                         eprintln!("editroom-app: match sequence failed: {error}");
-                        self.set_toast(crate::tf!(
-                            i18n::t(Key::StatusMatchSequenceFailed),
-                            error
-                        ));
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusMatchSequenceFailed), error));
                     }
                 }
                 cx.notify();
             }
             UiAction::RevealAsset(id) => {
                 if let Err(error) = self.backend.with(|backend| backend.show_in_finder(id)) {
-                    self.set_toast(crate::tf!(
-                        i18n::t(Key::StatusShowInFinderFailed),
-                        error
-                    ));
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusShowInFinderFailed), error));
                 }
                 cx.notify();
             }
@@ -894,10 +893,7 @@ impl Workspace {
             }
             UiAction::RevealFolder(path) => {
                 if let Err(error) = self.backend.with(|backend| backend.reveal_folder(&path)) {
-                    self.set_toast(crate::tf!(
-                        i18n::t(Key::StatusShowInFinderFailed),
-                        error
-                    ));
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusShowInFinderFailed), error));
                 }
                 cx.notify();
             }
@@ -972,10 +968,7 @@ impl Workspace {
                     Ok(()) => self.clear_toast(),
                     Err(error) => {
                         eprintln!("editroom-app: delete track failed: {error}");
-                        self.set_toast(crate::tf!(
-                            i18n::t(Key::StatusTrackDeleteFailed),
-                            error
-                        ));
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusTrackDeleteFailed), error));
                     }
                 }
                 cx.notify();
@@ -3307,7 +3300,12 @@ impl Workspace {
             .ui
             .context_menu
             .as_ref()
-            .and_then(|menu| menu.bounds.lock().ok().map(|bounds| crate::context_menu::point_in_any(&bounds, x, y)))
+            .and_then(|menu| {
+                menu.bounds
+                    .lock()
+                    .ok()
+                    .map(|bounds| crate::context_menu::point_in_any(&bounds, x, y))
+            })
             .unwrap_or(false);
         if !menu_inside {
             self.close_context_menu_core();
@@ -5086,14 +5084,8 @@ fn overwrite_overlay(path: &Path, cx: &mut Context<Workspace>) -> gpui::Div {
 /// (singular/plural), Cancel and Delete.
 fn delete_confirm_overlay(confirm: &DeleteConfirm, cx: &mut Context<Workspace>) -> gpui::Div {
     let title = match &confirm.target {
-        DeleteTarget::Asset(_) => crate::tf!(
-            i18n::t(Key::DialogDeleteAssetTitle),
-            &confirm.name
-        ),
-        DeleteTarget::Folder(_) => crate::tf!(
-            i18n::t(Key::DialogDeleteFolderTitle),
-            &confirm.name
-        ),
+        DeleteTarget::Asset(_) => crate::tf!(i18n::t(Key::DialogDeleteAssetTitle), &confirm.name),
+        DeleteTarget::Folder(_) => crate::tf!(i18n::t(Key::DialogDeleteFolderTitle), &confirm.name),
     };
     let body = crate::tf!(
         i18n::t_plural(
@@ -8477,7 +8469,13 @@ mod tests {
         assert_eq!(pending.target, DeleteTarget::Asset(a.id));
         assert_eq!(pending.name, "a");
         assert_eq!(pending.used_clips, 1);
-        assert!(ws.backend.snapshot().library.iter().any(|item| item.id == a.id));
+        assert!(
+            ws.backend
+                .snapshot()
+                .library
+                .iter()
+                .any(|item| item.id == a.id)
+        );
 
         // Esc cancels: the item and its clip stay.
         press_key(&mut ws, "escape");
@@ -8560,9 +8558,21 @@ mod tests {
         // Deleting every item of the folder lets it go; the open folder
         // falls back to the top.
         let snap = ws.backend.snapshot();
-        let a = snap.library.iter().find(|item| item.name == "a").unwrap().id;
-        let b = snap.library.iter().find(|item| item.name == "b").unwrap().id;
-        ws.backend.with(|backend| backend.remove_assets(&[a, b])).expect("remove");
+        let a = snap
+            .library
+            .iter()
+            .find(|item| item.name == "a")
+            .unwrap()
+            .id;
+        let b = snap
+            .library
+            .iter()
+            .find(|item| item.name == "b")
+            .unwrap()
+            .id;
+        ws.backend
+            .with(|backend| backend.remove_assets(&[a, b]))
+            .expect("remove");
         ws.normalize_media_folder_core();
         assert_eq!(ws.ui.media_folder, None);
     }
@@ -8687,16 +8697,11 @@ mod tests {
             None
         );
         // An unchanged draft is no undo step (the document revision stays).
-        let revision = ws
-            .backend
-            .with(|backend| backend.script_state())["model"]["revision"]
-            .as_u64();
+        let revision =
+            ws.backend.with(|backend| backend.script_state())["model"]["revision"].as_u64();
         ws.start_track_rename_core(a1.id);
         ws.commit_track_rename_core();
-        let after = ws
-            .backend
-            .with(|backend| backend.script_state())["model"]["revision"]
-            .as_u64();
+        let after = ws.backend.with(|backend| backend.script_state())["model"]["revision"].as_u64();
         assert_eq!(revision, after, "an unchanged name records no undo step");
     }
 
@@ -8802,7 +8807,10 @@ mod tests {
         // The "View as" entry is the last one and carries the submenu.
         let view_as = menu.items.len() - 1;
         ws.toggle_submenu_core(view_as);
-        assert_eq!(ws.ui.context_menu.as_ref().unwrap().open_submenu, Some(view_as));
+        assert_eq!(
+            ws.ui.context_menu.as_ref().unwrap().open_submenu,
+            Some(view_as)
+        );
         ws.toggle_submenu_core(view_as);
         assert_eq!(ws.ui.context_menu.as_ref().unwrap().open_submenu, None);
         // An entry without a submenu does not open one.
@@ -8877,14 +8885,10 @@ mod tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
-        let scratch = dir.join(format!(
-            "editroom-app-layout-{}-{seq}",
-            std::process::id()
-        ));
+        let scratch = dir.join(format!("editroom-app-layout-{}-{seq}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);
         std::fs::create_dir_all(&scratch).expect("settings dir");
-        let settings =
-            editroom_settings::Settings::load_from(scratch.join("settings.json"));
+        let settings = editroom_settings::Settings::load_from(scratch.join("settings.json"));
         let key = editroom_settings::keys::app::MEDIA_LAYOUT;
         assert_eq!(settings.string(key), "thumbnails");
         let ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));

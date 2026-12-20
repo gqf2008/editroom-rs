@@ -631,8 +631,12 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::LibraryNoMatch => "「{}」に一致するメディアはありません",
         Key::DialogDeleteAssetTitle => "「{}」を削除しますか？",
         Key::DialogDeleteFolderTitle => "フォルダ「{}」を削除しますか？",
-        Key::DialogDeleteBodyOne => "タイムライン上の {} 個のクリップがこれを使用しており、一緒に削除されます。ファイルはディスクに残り、元に戻すで復元できます。",
-        Key::DialogDeleteBodyOther => "タイムライン上の {} 個のクリップがこれを使用しており、一緒に削除されます。ファイルはディスクに残り、元に戻すで復元できます。",
+        Key::DialogDeleteBodyOne => {
+            "タイムライン上の {} 個のクリップがこれを使用しており、一緒に削除されます。ファイルはディスクに残り、元に戻すで復元できます。"
+        }
+        Key::DialogDeleteBodyOther => {
+            "タイムライン上の {} 個のクリップがこれを使用しており、一緒に削除されます。ファイルはディスクに残り、元に戻すで復元できます。"
+        }
         Key::MenuNameTrack => "トラックに名前を付ける…",
         Key::MenuRenameTrack => "トラック名を変更…",
         Key::MenuClearName => "名前をクリア",
@@ -649,6 +653,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusTrackRenameFailed => "トラック名の変更に失敗しました：{}",
         Key::StatusTrackDeleteFailed => "トラックの削除に失敗しました：{}",
         Key::StatusDuckFailed => "ダッキングの設定に失敗しました：{}",
-        Key::SettingsDocAppMediaLayout => "メディアパネルの表示形式：thumbnails（既定）または list。",
+        Key::SettingsDocAppMediaLayout => {
+            "メディアパネルの表示形式：thumbnails（既定）または list。"
+        }
     }
 }

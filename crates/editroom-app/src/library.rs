@@ -107,7 +107,8 @@ pub fn asset_menu_items(item: &LibraryItemView) -> Vec<MenuItem> {
 /// scan / re-link) are not implemented (tracked in `docs/issues/README.md`).
 pub fn folder_menu_items(path: &str, missing: bool) -> Vec<MenuItem> {
     let mut items = vec![MenuItem::Entry(
-        MenuEntry::new("open", i18n::t(Key::MenuOpenFolder)).action(UiAction::OpenFolder(path.into())),
+        MenuEntry::new("open", i18n::t(Key::MenuOpenFolder))
+            .action(UiAction::OpenFolder(path.into())),
     )];
     if !missing {
         items.push(MenuItem::Entry(
@@ -223,13 +224,15 @@ pub fn library_panel(
             .pb(px(10.0))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
-                    this.open_panel_menu_core(
-                        f32::from(event.position.x),
-                        f32::from(event.position.y),
-                    );
-                    cx.notify();
-                }),
+                cx.listener(
+                    |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                        this.open_panel_menu_core(
+                            f32::from(event.position.x),
+                            f32::from(event.position.y),
+                        );
+                        cx.notify();
+                    },
+                ),
             )
             .child(
                 widgets::search_field(&search_text)
@@ -356,10 +359,15 @@ pub fn library_panel(
     let grid = if shown_items.is_empty() && shown_folders.is_empty() {
         grid.on_mouse_down(
             MouseButton::Right,
-            cx.listener(|this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
-                this.open_panel_menu_core(f32::from(event.position.x), f32::from(event.position.y));
-                cx.notify();
-            }),
+            cx.listener(
+                |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                    this.open_panel_menu_core(
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                    );
+                    cx.notify();
+                },
+            ),
         )
     } else {
         grid
@@ -385,10 +393,15 @@ fn library_header(
         .gap(px(6.0))
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(|this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
-                this.open_panel_menu_core(f32::from(event.position.x), f32::from(event.position.y));
-                cx.notify();
-            }),
+            cx.listener(
+                |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                    this.open_panel_menu_core(
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                    );
+                    cx.notify();
+                },
+            ),
         );
     if let Some(folder) = open_folder {
         header = header.child(
@@ -413,7 +426,9 @@ fn library_header(
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(theme::p().text_dim))
                 .truncate()
-                .child(SharedString::from(theme::label_tracked(&tree.name(folder).to_uppercase()))),
+                .child(SharedString::from(theme::label_tracked(
+                    &tree.name(folder).to_uppercase(),
+                ))),
         );
     } else {
         header = header.child(section_label()).child(div().flex_1());
@@ -491,7 +506,9 @@ fn folder_art(missing: bool, size: f32) -> impl IntoElement {
         .items_center()
         .justify_center()
         .overflow_hidden()
-        .when(missing, |art| art.child(div().absolute().inset_0().bg(gpui::black().opacity(0.45))))
+        .when(missing, |art| {
+            art.child(div().absolute().inset_0().bg(gpui::black().opacity(0.45)))
+        })
         .child(
             div()
                 .text_size(px(if size < 60.0 { 13.0 } else { 20.0 }))
@@ -504,7 +521,11 @@ fn folder_art(missing: bool, size: f32) -> impl IntoElement {
         )
 }
 
-fn folder_missing(tree: &editroom_project::MediaTree, folder: &str, folders: &[FolderView]) -> bool {
+fn folder_missing(
+    tree: &editroom_project::MediaTree,
+    folder: &str,
+    folders: &[FolderView],
+) -> bool {
     if let Some(root) = tree.root_of(folder)
         && let Some(view) = folders.iter().find(|view| view.path == root.path)
     {
@@ -521,10 +542,15 @@ fn folder_count_text(count: usize) -> String {
     }
 }
 
-fn folder_click(cx: &mut Context<Workspace>, path: String) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    cx.listener(move |this: &mut Workspace, _event: &ClickEvent, window, cx| {
-        this.handle_action(UiAction::OpenFolder(path.clone()), window, cx);
-    })
+fn folder_click(
+    cx: &mut Context<Workspace>,
+    path: String,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    cx.listener(
+        move |this: &mut Workspace, _event: &ClickEvent, window, cx| {
+            this.handle_action(UiAction::OpenFolder(path.clone()), window, cx);
+        },
+    )
 }
 
 fn folder_right_click(
@@ -653,13 +679,15 @@ fn asset_click(
     cx: &mut Context<Workspace>,
     id: u64,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    cx.listener(move |this: &mut Workspace, event: &gpui::ClickEvent, window, cx| {
-        if event.click_count() >= 2 {
-            this.handle_action(UiAction::AddAsset(id), window, cx);
-        } else {
-            this.handle_action(UiAction::SelectAsset(id), window, cx);
-        }
-    })
+    cx.listener(
+        move |this: &mut Workspace, event: &gpui::ClickEvent, window, cx| {
+            if event.click_count() >= 2 {
+                this.handle_action(UiAction::AddAsset(id), window, cx);
+            } else {
+                this.handle_action(UiAction::SelectAsset(id), window, cx);
+            }
+        },
+    )
 }
 
 fn asset_right_click(
@@ -668,17 +696,19 @@ fn asset_right_click(
 ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     let id = item.id;
     let menu = asset_menu_items(item);
-    cx.listener(move |this: &mut Workspace, event: &MouseDownEvent, window, cx| {
-        // A right-click picks the item first, as in the original.
-        this.handle_action(UiAction::SelectAsset(id), window, cx);
-        this.open_context_menu_core(
-            "asset",
-            f32::from(event.position.x),
-            f32::from(event.position.y),
-            menu.clone(),
-        );
-        cx.notify();
-    })
+    cx.listener(
+        move |this: &mut Workspace, event: &MouseDownEvent, window, cx| {
+            // A right-click picks the item first, as in the original.
+            this.handle_action(UiAction::SelectAsset(id), window, cx);
+            this.open_context_menu_core(
+                "asset",
+                f32::from(event.position.x),
+                f32::from(event.position.y),
+                menu.clone(),
+            );
+            cx.notify();
+        },
+    )
 }
 
 /// A library item as a thumbnail tile (`AssetTile`, LibraryView.swift:541–592).
@@ -699,14 +729,12 @@ fn asset_tile(item: &LibraryItemView, cx: &mut Context<Workspace>) -> gpui::Stat
         })
         .on_click(asset_click(cx, id))
         .on_mouse_down(MouseButton::Right, asset_right_click(cx, item))
-        .child(
-            widgets::grid_tile(
-                item.thumb.clone(),
-                &item.name,
-                item.duration,
-                dimensions.as_deref(),
-            ),
-        )
+        .child(widgets::grid_tile(
+            item.thumb.clone(),
+            &item.name,
+            item.duration,
+            dimensions.as_deref(),
+        ))
 }
 
 /// A library item as a list row (`AssetRow`, LibraryView.swift:459–530):
@@ -1011,7 +1039,10 @@ mod tests {
         let items = vec![top, in_root, in_sub];
         let tree = library_tree(&folders, &items);
         assert_eq!(tree.folders_in(None), ["/media/B-roll"]);
-        assert_eq!(tree.folders_in(Some("/media/B-roll")), ["/media/B-roll/Drone"]);
+        assert_eq!(
+            tree.folders_in(Some("/media/B-roll")),
+            ["/media/B-roll/Drone"]
+        );
         assert!(item_in_folder(&tree, &items[0], None));
         assert!(!item_in_folder(&tree, &items[1], None));
         assert!(item_in_folder(&tree, &items[1], Some("/media/B-roll")));

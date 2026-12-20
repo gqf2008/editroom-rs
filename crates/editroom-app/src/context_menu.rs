@@ -200,11 +200,12 @@ fn row(
             }
         })
         .when(!entry.enabled, |row| row.opacity(0.45))
-        .child(div().w(px(12.0)).flex_none().child(if entry.checked {
-            "✓"
-        } else {
-            ""
-        }))
+        .child(
+            div()
+                .w(px(12.0))
+                .flex_none()
+                .child(if entry.checked { "✓" } else { "" }),
+        )
         .child(
             div()
                 .flex_1()
@@ -229,11 +230,12 @@ fn card_body(
         match item {
             MenuItem::Separator => {
                 card = card.child(
-                    div()
-                        .h(px(SEPARATOR_HEIGHT))
-                        .flex()
-                        .items_center()
-                        .child(div().w_full().h(px(1.0)).bg(theme::ink(theme::p().stroke_alpha))),
+                    div().h(px(SEPARATOR_HEIGHT)).flex().items_center().child(
+                        div()
+                            .w_full()
+                            .h(px(1.0))
+                            .bg(theme::ink(theme::p().stroke_alpha)),
+                    ),
                 );
             }
             MenuItem::Entry(entry) => {
@@ -247,11 +249,7 @@ fn card_body(
 /// The open context menu as an overlay: the card at the clamped pointer and,
 /// when an entry with a submenu is expanded, its submenu card beside the
 /// row. Both cards record their bounds so a click outside closes the menu.
-pub fn overlay(
-    menu: &OpenMenu,
-    viewport: (f32, f32),
-    cx: &mut Context<Workspace>,
-) -> gpui::Div {
+pub fn overlay(menu: &OpenMenu, viewport: (f32, f32), cx: &mut Context<Workspace>) -> gpui::Div {
     let height = items_height(&menu.items) + CARD_PADDING * 2.0;
     let (x, y) = clamp_anchor(menu.anchor, viewport, height, 6.0);
     let mut cards = div();
@@ -320,13 +318,15 @@ fn bounds_canvas(slot: Arc<Mutex<Vec<Bounds<Pixels>>>>) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::*;
     use gpui::{point, size};
 
     #[test]
     fn menu_anchor_flips_inside_the_window() {
         // Room on both sides: opens right at the pointer.
-        assert_eq!(clamp_anchor((100.0, 100.0), (1000.0, 800.0), 100.0, 6.0), (100.0, 100.0));
+        assert_eq!(
+            clamp_anchor((100.0, 100.0), (1000.0, 800.0), 100.0, 6.0),
+            (100.0, 100.0)
+        );
         // Near the right edge: flips to the left of the pointer.
         let (x, _) = clamp_anchor((950.0, 100.0), (1000.0, 800.0), 100.0, 6.0);
         assert_eq!(x, 950.0 - MENU_WIDTH);
@@ -349,7 +349,10 @@ mod tests {
         assert_eq!(entry.action, Some(UiAction::DeleteAsset(7)));
         let parent = MenuEntry::new("duck", "Duck Under").submenu(vec![MenuItem::Separator]);
         assert_eq!(parent.submenu.len(), 1);
-        assert_eq!(items_height(&[MenuItem::Separator, MenuItem::Entry(parent)]), 35.0);
+        assert_eq!(
+            items_height(&[MenuItem::Separator, MenuItem::Entry(parent)]),
+            35.0
+        );
     }
 
     #[test]
