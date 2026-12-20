@@ -118,6 +118,11 @@ room="$work/wave4.room"
 # 3. The main script.
 script="$work/e2e.txt"
 cat > "$script" <<SCRIPT
+
+# i18n: pin the interface language so status/snapshot checks stay English on
+# any host OS language (app.language is a settings file key).
+setting-set app.language en
+assert ui.i18n.language=en
 # ---- app.theme: default dark (as the original), palettes, hot reload ------
 assert ui.theme.choice=dark
 assert ui.theme.system=$system_look

@@ -139,6 +139,11 @@ script="$work/e2e.txt"
 cat > "$script" <<SCRIPT
 # ---- Settings panel / settings file: defaults, writes, hot reload --------
 assert ui.settings.status_raw=missing
+# i18n: pin the interface language so this script's English status-text
+# assertions stay stable on any host OS language (app.language is a settings
+# file key, not an environment variable).
+setting-set app.language en
+assert ui.i18n.language=en
 assert ui.snapping=true
 assert ui.settings.values.app.snapping=true
 assert ui.settings.origin.app.snapping=default

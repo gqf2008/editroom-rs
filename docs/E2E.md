@@ -136,9 +136,9 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
 - `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）
 
-## 3. `scripts/e2e-p2.sh` 覆盖表（89 步）
+## 3. `scripts/e2e-p2.sh` 覆盖表（91 步）
 
-89 步的动词分布：`assert` 33、`shot` 8、`command` 8、`seek` 7、`key` 5、`select` 4、
+91 步的动词分布：`assert` 34、`setting-set` 1、`shot` 8、`command` 8、`seek` 7、`key` 5、`select` 4、
 `export-set` 4、`drag-edge` 3、`assert-exists` 3、`save` 2、`search` 2、`export` 2、
 `drag-clip`/`click-clip`/`grade`/`look`/`compare-shot`/`prompt`/`magic-apply`/`open` 各 1。
 
@@ -187,6 +187,22 @@ CARGO_JOBS=2 E2E_OUT_DIR=docs/evidence/p2/wave4-ui/e2e scripts/e2e-wave4.sh
 | 搜索面板 | 先无 provider（降级）；再 `setting-external` 写入 `analysis.whisper*`/`tagger*`/`cacheDir`（stamp 变化重建索引、热加载），真实 CLIP 打标 + whisper 转写；截图 | 降级：`search.degraded=true`、`tagger_available=false`、`transcript_available=false`、文件名命中；热加载后 `analyzing=false`、`analyzed=3`、`note_count=0`、`mountain`→`slideshow`（`tags`）、`quick brown`→`speech_en`（`transcript`） |
 
 13 张离屏 PNG 在 `<E2E_OUT_DIR>/shots/`；日志与脚本原文在 `e2e.log`。
+
+### 3.1.1 `scripts/e2e-i18n.sh`（四语言界面 E2E）
+
+`scripts/e2e-i18n.sh` 用 evidence 构建 + `--script` 对 `en` / `zh-Hans` / `zh-Hant` / `ja` 各跑一次：
+先 `setting-set app.language <lang>`（设置文件路径，隔离在
+`EDITROOM_SETTINGS_PATH=<target>/e2e-i18n/settings.json`），断言 `ui.i18n.*` 快照里的本地化字符串
+（标题栏 pills、菜单/命令标题、检查器、时间线、未保存面板、各面板标题、设置 key 说明、导出选项等），
+并依次离屏截图：主界面 / 检查器 / 导出面板 / Settings / Search / Magic / MCP / 未保存面板，存到
+`<E2E_OUT_DIR>/shots/<lang>/`（默认 `docs/evidence/p2/i18n/shots`）。另用 `setting-external app.language`
+验证外部改设置文件的热加载（en → zh-Hant → ja → zh-Hans）。退出码 0 表示全部断言通过、截图存在、
+stdout 干净。结果与截图见 `docs/evidence/p2/i18n/REPORT.md`。
+
+已有的 `e2e-wave3.sh` / `e2e-wave4.sh` / `e2e-p2.sh` 在各自隔离设置文件里固定
+`setting-set app.language en`，使它们对英文状态文本的断言不受宿主系统语言影响（本机系统语言为
+`zh-Hans-CN`，默认 `app.language=system` 会解析为简体中文）。菜单标题（中/日/繁体）由单元测试
+`main.rs` 的 `menus_are_localized_for_every_language` 覆盖。
 
 ### 3.2 `scripts/onscreen-capture.sh`（真窗口 `screencapture`）
 
