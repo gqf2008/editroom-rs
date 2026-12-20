@@ -3568,6 +3568,17 @@ impl Engine {
         if let Some(auto) = &self.auto_save {
             options.protected_paths.push(auto.clone());
         }
+        // Captions: the same transcripts `set_captions` reads (the analysis
+        // cache, or a fresh local whisper run when a provider is available);
+        // the compositor draws them over the picture (hidden tracks draw
+        // nothing via `caption_overlay`).
+        if project.captions.is_some() {
+            let (transcripts, _unavailable) = caption_transcripts(&project);
+            options.caption_blocks = Some(editroom_project::captions::CaptionLayout::blocks(
+                &project,
+                &|id: Uuid| transcripts.get(&id).cloned(),
+            ));
+        }
         let size = {
             let (w, h) = options.reframe.render_size(project.width, project.height);
             format!("{w}×{h}")

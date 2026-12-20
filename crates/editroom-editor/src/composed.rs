@@ -95,6 +95,13 @@ pub struct ComposedExportOptions {
     pub quality: ExportQuality,
     /// Explicit ffmpeg binary; `None` locates one.
     pub ffmpeg: Option<PathBuf>,
+    /// Laid-out caption blocks to draw over the picture (from the project's
+    /// transcript words via `CaptionLayout::blocks`); `None` draws no
+    /// captions and leaves the composition unchanged. The style and the
+    /// hidden flag still come from the project's caption track
+    /// (`editroom_render::caption_overlay`: a hidden track draws nothing).
+    /// Captions are composited on the output frame after any reframe crop.
+    pub caption_blocks: Option<Vec<editroom_project::CaptionBlock>>,
 }
 
 impl Default for ComposedExportOptions {
@@ -113,6 +120,7 @@ impl Default for ComposedExportOptions {
             codec: ExportCodec::H264,
             quality: ExportQuality::High,
             ffmpeg: None,
+            caption_blocks: None,
         }
     }
 }
@@ -441,6 +449,13 @@ fn export_composed_project(
         ));
     }
     let mut spec = render_spec_from_project(project)?;
+    // Captions: laid out by the caller from the file transcripts (the editor
+    // core holds no analysis cache). The overlay respects the track's
+    // visibility and carries its style into the compositor, which draws the
+    // blocks on the output frame after any reframe crop.
+    if let Some(blocks) = &options.caption_blocks {
+        spec.captions = editroom_render::caption_overlay(project, blocks.clone());
+    }
     // Detect HLG / PQ / Log source colour from each media file's tags so the
     // compositor converts HDR to SDR Rec.709 before grading.
     let colour_notes = editroom_render::probe_source_colors(&mut spec, ffmpeg);

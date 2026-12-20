@@ -180,6 +180,7 @@ pub fn start(
     project: Project,
     project_path: Option<PathBuf>,
     request: ExportRequest,
+    caption_blocks: Vec<editroom_project::CaptionBlock>,
 ) -> Result<ComposedExportJob, String> {
     if request.output.as_os_str().is_empty() {
         return Err("the export needs an output path".into());
@@ -243,7 +244,7 @@ pub fn start(
     let handle = std::thread::Builder::new()
         .name("editroom-composed-export".into())
         .spawn(move || {
-            let outcome = run_export(project, project_path, request, &job_state);
+            let outcome = run_export(project, project_path, request, caption_blocks, &job_state);
             let _ = job_state.result.set(outcome);
             let _guard = job_state.done.lock();
             job_state.done_cv.notify_all();
@@ -294,6 +295,7 @@ fn run_export(
     project: Project,
     project_path: Option<PathBuf>,
     request: ExportRequest,
+    caption_blocks: Vec<editroom_project::CaptionBlock>,
     state: &ExportState,
 ) -> Result<ExportSummary, String> {
     let started = Instant::now();
@@ -319,7 +321,7 @@ fn run_export(
 
     // Output size from the shape options.
     let (out_w, out_h) = output_size(&project, &request);
-    let mut spec = render_spec_from_project(&project).map_err(|e| e.to_string())?;
+    let mut spec = export_spec(&project, caption_blocks)?;
     // Reframing is the compositor's cover-canvas crop (the original
     // CompositionBuilder geometry): keep the project-sized spec and ask for
     // the output window, rather than swapping the canvas and filling. The
@@ -589,6 +591,19 @@ fn output_size(project: &Project, request: &ExportRequest) -> (u32, u32) {
     // One implementation of the shape/aspect math, shared with the export
     // sheet's crop preview (`ExportRequest::output_size`).
     request.output_size(project.width, project.height)
+}
+
+/// The render spec for an export: the project's layers and timing plus the
+/// caption overlay from the blocks laid out at export start (the overlay
+/// respects the track's hidden flag and carries its style into the
+/// compositor; no track/blocks leaves the spec caption-free).
+fn export_spec(
+    project: &Project,
+    caption_blocks: Vec<editroom_project::CaptionBlock>,
+) -> Result<editroom_render::RenderSpec, String> {
+    let mut spec = render_spec_from_project(project).map_err(|e| e.to_string())?;
+    spec.captions = editroom_render::caption_overlay(project, caption_blocks);
+    Ok(spec)
 }
 
 fn map_curve(c: Option<FadeCurve>) -> AudioFadeCurve {
@@ -959,6 +974,59 @@ pub fn render_single(project: &Project, t: f64) -> Result<editroom_render::Frame
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_spec_carries_the_captions_unless_hidden_or_empty() {
+        use editroom_project::captions::{CaptionBlock, CaptionStyle, CaptionTrack, CaptionWord};
+        let mut project = Project::new(320, 180, 30.0);
+        let block = CaptionBlock {
+            clip_id: editroom_project::ClipId::new_v4(),
+            asset_id: editroom_project::AssetId::new_v4(),
+            start: 0.0,
+            end: 1.0,
+            words: vec![CaptionWord {
+                start: 0.0,
+                end: 1.0,
+                text: "Hi".into(),
+                source: 0.0,
+                covers: vec![0.0],
+            }],
+        };
+        // No caption track: the spec has no captions (unchanged export).
+        assert!(
+            export_spec(&project, vec![block.clone()])
+                .expect("spec")
+                .captions
+                .is_none()
+        );
+        project.captions = Some(CaptionTrack {
+            hidden: false,
+            style: CaptionStyle {
+                size: 88.0,
+                ..CaptionStyle::default()
+            },
+            other: Default::default(),
+        });
+        // Empty blocks draw nothing.
+        assert!(
+            export_spec(&project, Vec::new())
+                .expect("spec")
+                .captions
+                .is_none()
+        );
+        let spec = export_spec(&project, vec![block.clone()]).expect("spec");
+        let captions = spec.captions.expect("captions carried");
+        assert_eq!(captions.style.size, 88.0);
+        assert_eq!(captions.blocks.len(), 1);
+        // A hidden track exports no captions.
+        project.captions.as_mut().unwrap().hidden = true;
+        assert!(
+            export_spec(&project, vec![block])
+                .expect("spec")
+                .captions
+                .is_none()
+        );
+    }
 
     #[test]
     fn output_sizes_follow_the_shape_options() {
@@ -1351,7 +1419,7 @@ mod tests {
             output: output.clone(),
             ..Default::default()
         };
-        let err = match start(project, None, req) {
+        let err = match start(project, None, req, Vec::new()) {
             Ok(_) => panic!("must refuse an existing target without overwrite"),
             Err(error) => error,
         };
