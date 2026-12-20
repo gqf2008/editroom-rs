@@ -358,11 +358,18 @@ pub fn write_wav_f32(
 /// samples. This is the original WAV export format (48 kHz, 24-bit, stereo
 /// PCM, format tag 1); the streaming render (`render_audio_to`) keeps the
 /// peak memory independent of the timeline length.
+///
+/// Chunk boundaries need not fall on frame boundaries: samples that do not
+/// yet complete a frame are held until the next write. Writing more samples
+/// than the header announced is refused, and [`WavPcm24Writer::finish`]
+/// refuses a file whose sample count (or trailing partial frame) does not
+/// match the header.
 pub struct WavPcm24Writer {
     file: std::io::BufWriter<std::fs::File>,
     channels: u16,
-    frames_written: usize,
-    total_frames: usize,
+    samples_written: usize,
+    total_samples: usize,
+    pending: Vec<f32>,
 }
 
 impl WavPcm24Writer {
@@ -376,28 +383,39 @@ impl WavPcm24Writer {
         total_frames: usize,
     ) -> std::io::Result<WavPcm24Writer> {
         let channels = channels.max(1);
+        let total_samples = total_frames
+            .checked_mul(usize::from(channels))
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "WAV size overflow")
+            })?;
         let bytes = wav_data_bytes(total_frames, channels, 3, 36)?;
         let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
         write_wav_pcm24_header(&mut file, bytes, sample_rate, channels)?;
         Ok(WavPcm24Writer {
             file,
             channels,
-            frames_written: 0,
-            total_frames,
+            samples_written: 0,
+            total_samples,
+            pending: Vec::with_capacity(usize::from(channels)),
         })
     }
 
-    /// Flushes the file; refuses a render that wrote a different number of
-    /// frames than the header announced.
+    /// Flushes the file; refuses a render whose sample count (or a trailing
+    /// partial frame) does not match the header.
     pub fn finish(self) -> std::io::Result<()> {
         let mut file = self.file;
         file.flush()?;
-        if self.frames_written != self.total_frames {
+        let channels = usize::from(self.channels);
+        if !self.pending.is_empty() || self.samples_written != self.total_samples {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!(
-                    "rendered {} audio frames but the WAV header announced {}",
-                    self.frames_written, self.total_frames
+                    "rendered {} audio samples ({} whole frames, {} pending) but the WAV header announced {} samples ({} frames)",
+                    self.samples_written,
+                    self.samples_written / channels,
+                    self.pending.len(),
+                    self.total_samples,
+                    self.total_samples / channels
                 ),
             ));
         }
@@ -406,12 +424,23 @@ impl WavPcm24Writer {
 }
 
 /// Clamps a float sample to [-1, 1] and converts it to a signed 24-bit
-/// integer (`[i8; 3]` little-endian, as bytes).
+/// integer (`[i8; 3]` little-endian, as bytes). The negative half-scale maps
+/// onto -8388608 (-2^23) and the positive onto 8388607 (2^23 - 1) — the
+/// standard 24-bit PCM range; NaN is written as silence.
+///
+/// (`AVAssetWriter`'s sample converter was not byte-compared here; a symmetric
+/// `x * 8388607` conversion would differ by 1 LSB at negative full scale.)
 fn pcm24_bytes(sample: f32) -> [u8; 3] {
-    let value = if sample.is_finite() {
-        (sample.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32
-    } else {
+    let value = if sample.is_nan() {
         0
+    } else {
+        let clamped = sample.clamp(-1.0, 1.0);
+        let scaled = if clamped < 0.0 {
+            (clamped * 8_388_608.0).round()
+        } else {
+            (clamped * 8_388_607.0).round()
+        };
+        scaled as i32
     }
     .clamp(-8_388_608, 8_388_607);
     let bytes = value.to_le_bytes();
@@ -420,12 +449,34 @@ fn pcm24_bytes(sample: f32) -> [u8; 3] {
 
 impl AudioSink for WavPcm24Writer {
     fn write(&mut self, samples: &[f32]) -> std::io::Result<()> {
-        let mut bytes = Vec::with_capacity(samples.len() * 3);
-        for &sample in samples {
-            bytes.extend_from_slice(&pcm24_bytes(sample));
+        if samples.is_empty() {
+            return Ok(());
         }
-        self.file.write_all(&bytes)?;
-        self.frames_written += samples.len() / usize::from(self.channels);
+        let channels = usize::from(self.channels);
+        let remaining = self.total_samples - self.samples_written;
+        if samples.len() > remaining {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "writing {} audio samples would exceed the {} samples the WAV header announced ({} already written)",
+                    samples.len(),
+                    self.total_samples,
+                    self.samples_written
+                ),
+            ));
+        }
+        let mut combined = std::mem::take(&mut self.pending);
+        combined.extend_from_slice(samples);
+        let full_samples = combined.len() - combined.len() % channels;
+        if full_samples > 0 {
+            let mut bytes = Vec::with_capacity(full_samples * 3);
+            for &sample in &combined[..full_samples] {
+                bytes.extend_from_slice(&pcm24_bytes(sample));
+            }
+            self.file.write_all(&bytes)?;
+        }
+        self.pending = combined.split_off(full_samples);
+        self.samples_written += samples.len();
         Ok(())
     }
 }
@@ -454,7 +505,8 @@ fn write_wav_pcm24_header(
 }
 
 /// Writes interleaved f32 samples as a 24-bit PCM WAV (format tag 1, 44-byte
-/// header, no `fact` chunk) — the original WAV export format.
+/// header, no `fact` chunk) — the original WAV export format. Refuses a slice
+/// that is not a whole number of frames.
 pub fn write_wav_pcm24(
     path: &Path,
     samples: &[f32],
@@ -462,7 +514,17 @@ pub fn write_wav_pcm24(
     channels: u16,
 ) -> std::io::Result<()> {
     let channels = channels.max(1);
-    let frames = samples.len() / usize::from(channels);
+    let channel_count = usize::from(channels);
+    if samples.len() % channel_count != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "write_wav_pcm24 needs whole frames: {} samples is not a multiple of {channel_count} channel(s)",
+                samples.len()
+            ),
+        ));
+    }
+    let frames = samples.len() / channel_count;
     let mut writer = WavPcm24Writer::create(path, sample_rate, channels, frames)?;
     writer.write(samples)?;
     writer.finish()
@@ -1574,15 +1636,16 @@ mod tests {
         let (chunks, remainder) = bytes[44..].as_chunks::<3>();
         assert!(remainder.is_empty());
         let triples = chunks;
-        // 1.0 -> 0x7FFFFF, -1.0 -> -8388607 (0x800001), 0.5 -> 4194304 (0x400000).
+        // Positive half: +1.0 -> 8388607 (2^23 - 1); negative half:
+        // -1.0 -> -8388608 (-2^23); 0.5 -> 4194304 (0x400000).
         assert_eq!(triples[0], [0xFF, 0xFF, 0x7F]);
-        assert_eq!(triples[1], [0x01, 0x00, 0x80]);
+        assert_eq!(triples[1], [0x00, 0x00, 0x80]);
         assert_eq!(triples[2], [0x00, 0x00, 0x40]);
         assert_eq!(triples[3], [0x00, 0x00, 0x00]);
         assert_eq!(triples[4], [0x00, 0x00, 0x00], "NaN is silence");
-        assert_eq!(triples[5], [0xFF, 0xFF, 0x7F], "clamped to full scale");
+        assert_eq!(triples[5], [0xFF, 0xFF, 0x7F], "clamped to +full scale");
         assert_eq!(triples[6], [0x00, 0x00, 0xC0], "-0.5");
-        assert_eq!(triples[7], [0x01, 0x00, 0x80], "clamped to -full scale");
+        assert_eq!(triples[7], [0x00, 0x00, 0x80], "clamped to -full scale");
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1667,6 +1730,68 @@ mod tests {
             .expect_err("cancelled render must fail");
         assert!(matches!(error, ExportError::Cancelled), "{error:?}");
         for path in [&wav, &out, &out_cancel] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    #[test]
+    fn pcm24_writer_handles_partial_frames_and_rejects_overflow() {
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base).join("editroom-export-tests");
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let tag = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let a = dir.join(format!("pcm24-frame-a-{tag}.wav"));
+        let b = dir.join(format!("pcm24-frame-b-{tag}.wav"));
+        write_wav_pcm24(&a, &[0.25, -0.25], 48_000, 2).expect("one frame");
+        let mut writer = WavPcm24Writer::create(&b, 48_000, 2, 1).expect("create");
+        // A frame split across two writes is buffered and written whole.
+        writer.write(&[0.25]).expect("left half");
+        writer.write(&[-0.25]).expect("right half");
+        writer.finish().expect("finish");
+        assert_eq!(
+            std::fs::read(&a).expect("read a"),
+            std::fs::read(&b).expect("read b")
+        );
+
+        // An odd sample count is refused outright, with no file created.
+        let odd = dir.join(format!("pcm24-odd-{tag}.wav"));
+        let error = write_wav_pcm24(&odd, &[0.1, 0.2, 0.3], 48_000, 2)
+            .expect_err("odd samples must be refused");
+        assert!(error.to_string().contains("whole frames"), "{error}");
+        assert!(!odd.exists());
+
+        // A writer left holding half a frame fails on finish.
+        let half_path = dir.join(format!("pcm24-half-{tag}.wav"));
+        let mut half = WavPcm24Writer::create(&half_path, 48_000, 2, 1).expect("create");
+        half.write(&[0.0]).expect("buffer half a frame");
+        let error = half.finish().expect_err("half a frame must fail");
+        assert!(error.to_string().contains("pending"), "{error}");
+
+        // Writing past the announced frame count is refused; finish still
+        // succeeds with exactly the announced frames.
+        let over_path = dir.join(format!("pcm24-over-{tag}.wav"));
+        let mut over = WavPcm24Writer::create(&over_path, 48_000, 2, 1).expect("create");
+        over.write(&[0.0, 0.0]).expect("one frame");
+        let error = over.write(&[0.0]).expect_err("over-write must fail");
+        assert!(error.to_string().contains("exceed"), "{error}");
+        over.finish().expect("announced frames are present");
+        assert_eq!(std::fs::read(&over_path).expect("read over").len(), 44 + 6);
+
+        // An oversized single write is refused without touching the file.
+        let bulk_path = dir.join(format!("pcm24-bulk-{tag}.wav"));
+        let mut bulk = WavPcm24Writer::create(&bulk_path, 48_000, 2, 1).expect("create");
+        assert!(bulk.write(&[0.0, 0.0, 0.0]).is_err());
+        bulk.write(&[0.0, 0.0]).expect("write after refused bulk");
+        bulk.finish().expect("finish");
+        assert_eq!(std::fs::read(&bulk_path).expect("read bulk").len(), 44 + 6);
+
+        for path in [&a, &b, &half_path, &over_path, &bulk_path] {
             let _ = std::fs::remove_file(path);
         }
     }
