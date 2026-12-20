@@ -537,6 +537,50 @@ define_keys! {
     SearchTaggerAvailable,
     SearchTaggerUnavailable,
     SearchTaggerNotConfigured,
+    LibraryPhoto,
+    MenuAddToTimeline,
+    MenuMatchSequence,
+    MenuLocate,
+    MenuShowInFinder,
+    MenuReloadFromDisk,
+    MenuDelete,
+    MenuOpenFolder,
+    MenuDeleteFolder,
+    MenuViewAs,
+    LibraryLayoutThumbnails,
+    LibraryLayoutList,
+    MenuAddText,
+    MenuAddSolid,
+    MenuImportMedia,
+    LibraryFolderItemOne,
+    LibraryFolderItemOther,
+    LibraryFolderMissing,
+    LibraryFolderMissingNamed,
+    LibraryBackToMedia,
+    LibraryBackTo,
+    LibrarySearchFolder,
+    LibraryNoMatch,
+    DialogDeleteAssetTitle,
+    DialogDeleteFolderTitle,
+    DialogDeleteBodyOne,
+    DialogDeleteBodyOther,
+    MenuNameTrack,
+    MenuRenameTrack,
+    MenuClearName,
+    MenuDuckUnder,
+    MenuDuckNone,
+    MenuDuckDownDb,
+    MenuDeleteTrack,
+    TrackNamePlaceholder,
+    StatusReloaded,
+    StatusReloadFailed,
+    StatusRemoveFailed,
+    StatusMatchSequenceFailed,
+    StatusShowInFinderFailed,
+    StatusTrackRenameFailed,
+    StatusTrackDeleteFailed,
+    StatusDuckFailed,
+    SettingsDocAppMediaLayout,
 }
 
 #[cfg(test)]
@@ -554,6 +598,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 496);
+        assert_eq!(Key::ALL.len(), 540);
     }
 }

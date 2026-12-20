@@ -85,6 +85,20 @@ pub fn parse_value(key: &str, text: &str) -> Result<Value, String> {
                     "{key}: expected system, en, zh-Hans, zh-Hant or ja, got {value:?}"
                 ));
             }
+            if declared.name == keys::app::MEDIA_LAYOUT && !crate::state::is_media_layout(&value) {
+                return Err(format!(
+                    "{key}: expected thumbnails or list, got {value:?}"
+                ));
+            }
+            // Store the canonical spelling of the media layout choice.
+            if declared.name == keys::app::MEDIA_LAYOUT {
+                let canonical = if value.trim().eq_ignore_ascii_case("list") {
+                    "list"
+                } else {
+                    "thumbnails"
+                };
+                return Ok(Value::String(canonical.to_string()));
+            }
             // Store the canonical spelling of the language choice (`EN` typed
             // in the panel becomes `en`).
             if declared.name == keys::app::LANGUAGE {
@@ -150,6 +164,18 @@ pub fn cycle_theme(settings: &Settings, delta: i32) -> Result<String, String> {
         crate::theme::Choice::parse(&settings.string(keys::app::THEME)).unwrap_or_default();
     let next = current.step(delta);
     commit_text(settings, keys::app::THEME, next.as_str())?;
+    Ok(next.as_str().to_string())
+}
+
+/// Steps `app.mediaLayout` between `thumbnails` and `list` (the Settings
+/// panel's `‹ ›` control / the library header's toggle) and writes it.
+/// Returns the new value.
+pub fn cycle_media_layout(settings: &Settings, delta: i32) -> Result<String, String> {
+    let current = crate::state::MediaLibraryLayout::parse(
+        &settings.string(keys::app::MEDIA_LAYOUT),
+    );
+    let next = current.step(delta);
+    commit_text(settings, keys::app::MEDIA_LAYOUT, next.as_str())?;
     Ok(next.as_str().to_string())
 }
 
@@ -394,6 +420,56 @@ mod tests {
         assert_eq!(settings.string(keys::app::LANGUAGE), "ja");
         // The language is not a bool key.
         assert!(toggle_bool(&settings, keys::app::LANGUAGE).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn media_layout_key_defaults_validates_and_hot_reloads() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!(
+            "editroom-settings-media-layout-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let settings = Settings::load_from(&path);
+        // Default: thumbnails (the original MediaLayout.thumbnails).
+        let key = keys::app::MEDIA_LAYOUT;
+        assert_eq!(settings.string(key), "thumbnails");
+        assert_eq!(Settings::load_from(dir.join("absent.json")).string(key), "thumbnails");
+        for bad in ["", "grid", "thumbnail", "tiles", "list view"] {
+            assert!(
+                commit_text(&settings, key, bad).is_err(),
+                "app.mediaLayout={bad:?} must be refused"
+            );
+        }
+        for good in ["thumbnails", "list"] {
+            commit_text(&settings, key, good).unwrap();
+            assert_eq!(settings.string(key), good);
+        }
+        // Case is accepted and stored in the canonical spelling.
+        commit_text(&settings, key, "LIST").unwrap();
+        assert_eq!(settings.string(key), "list");
+        // The stepper toggles between the two layouts and writes the file.
+        assert_eq!(cycle_media_layout(&settings, 1).unwrap(), "thumbnails");
+        assert_eq!(cycle_media_layout(&settings, 1).unwrap(), "list");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"app.mediaLayout\": \"list\""), "{text}");
+        // A hand-edited file hot-reloads through the next read; an unknown
+        // stored value falls back to thumbnails in the app.
+        std::fs::write(&path, "{\"app.mediaLayout\": \"bogus\"}").unwrap();
+        assert_eq!(
+            crate::state::MediaLibraryLayout::parse(&settings.string(key)),
+            crate::state::MediaLibraryLayout::Thumbnails
+        );
+        // Not a bool key.
+        assert!(toggle_bool(&settings, key).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
