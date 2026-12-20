@@ -178,3 +178,15 @@
 - [x] 字体与排版：按语言 CJK `FontFallbacks`；`label_tracked` 非 ASCII 跳过；日文检查器/导出标签列加宽；Settings 说明换行；Magic 面板可滚动
 - [x] E2E：`scripts/e2e-i18n.sh`（四语 `setting-set app.language` 断言 + 36 张离屏截图 + 热加载）；旧 `e2e-wave3/4/p2` 固定 `app.language=en`；`scripts/onscreen-capture.sh` 支持 `ONSCREEN_LANG`，四语真窗口 core 6 镜头 24 张 PNG（`docs/evidence/p2/i18n/onscreen/`）
 - [ ] 未做：后端 crate 状态/错误文本与 Magic 计划预览行仍英文（`docs/I18N.md`「未翻译」）；译文未经母语者人工校对（issue 28）；Linux/Windows CJK fallback、`system` 运行中跟随系统语言切换、其余面板真窗口四语截图（issue 29）
+
+## 14. 界面控件接线与标记面板（Wave 6，2026-12-20）
+
+- [x] 媒体面板头部 Text / Solid 按钮 → `addText` / `addSolid`（原版 `LibraryView.swift:95-96`）
+- [x] 轨道头：`+ 视频` / `+ 音频` 加轨；M / S / 眼 / 锁 → `Editor::set_track_switch`（一步 undo）；音频增益药丸水平拖动 → `Editor::set_track_gain`（原版 `GainPill` 0.15 dB/pt、3 pt 起步、−60…+12 dB）
+- [x] lanes：`+ 轨道` 条点击（4 pt 容差）加轨；fade 手柄拖动（`snap_frame`+clamp、预览、一步 undo、保留 curve）；gain 线拖动（`gain_norm`/`gain_db`、−60 dB、预览、一步 undo）并补画 gain 线
+- [x] 分隔条：1 pt 布局线 + 9 pt 透明命中带拖动改面板尺寸（带内/带外 move/up 均覆盖）
+- [x] 真实鼠标派发修复（既有缺陷）：`lanes_up_core` 只在 lanes 归属拖动时接管 mouse-up，root 的 TrackGain / Slider / Wheel / Reframe / 分隔条拖动不再被吞（inspector 滑块/色轮/导出裁剪框真实鼠标拖动恢复落值）
+- [x] 标记（marker）：标尺单击 → seek + 标记面板（名称输入 `TextFocus::MarkerName`、6 色点（原版色值）、删除、全部标记列表切换、Esc/Enter/点别处/其它对话框或面板/切 tab/undo 移除时关闭）；拖动超 3 px 改时间（6 px 吸附 + `snap_frame`、⌘ 关吸附、一步 undo、跨 lanes/分隔条带/根只结束一次）；`ShellRequest::EditMarker` 打开面板；editor `rename_marker`/`set_marker_tint`/`move_marker`/`end_live_edit`（原版 `live`/`commitLive` 延迟提交：改回起点不入栈不 dirty；`finish_save` 先结算 live；`can_undo/can_redo` 计入待提交 live）；`--script drag-marker`
+- [x] i18n：Key 490→496（wire +4、marker −1+3），四语同步；`docs/I18N.md` 同步
+- [x] 独立评审：`team/ui-wire6` ACCEPT WITH CHANGES（P0 真实鼠标派发吞拖拽 + 后续 occlude 新 P0）→ 修复 `77b1867`、`db34e19` → ACCEPT，合并 `b0f6638`；`team/ui-marker6` ACCEPT WITH CHANGES（P1 空 undo 步/误 dirty、P1-A 保存/live 不一致）→ 修复 `e5e7dc7`、`6a8bf14`、`c7b67cf` 并吸收 main（`f0e04e8`、`8903559`）→ ACCEPT，合并 `273f75c`；干净 main 门禁 10/10 exit 0（1164 passed / 0 failed / 4 ignored）
+- [ ] 未做（issue 34–38）：交互小项（gain 线 hover 高亮/双击归零/数值气泡/GainPill 单击输入、marker 0.8 s 空闲自动提交）；字幕 UI 与转写接入（「添加字幕」只改模型、界面不显示）；媒体库与轨道头右键菜单/资产删除重载/媒体文件夹/列表布局/轨道重命名；预览缩放档位菜单、tab 关闭/新建按钮、导出面板 WAV/FCPXML；本轮新接线的真窗口鼠标复验（ToDesk 远控会话吞合成鼠标事件）

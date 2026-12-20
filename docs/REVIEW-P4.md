@@ -137,3 +137,27 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P2（已修）**：日文 `MagicLinePlacedClip` 语义改为「起点 + 时长」；英文 Grade 标签回归（新增 `MagicLineGradeSaturation`/`Temperature`，en 恢复 Saturation/Temperature，检查器短标签不动，Key 488→490）；`docs/I18N.md` provider Check 未译清单收窄（前缀已本地化，仅 `{probe error}` 英文）；日文 Zoom 句式改通顺。**P3**：繁中 MagicLineType 用「」、Linux 脚本头注明不 stop colima；复核残留：ja `色温度`、I18N.md 重复括号（收尾提交 `c20b560`）。
 - **证据**：`docs/evidence/p2/i18n/linux/`、`onscreen-full/`、`e2e.log` 刷新（HEAD `d7118c5`、uncommitted 0）、`flake-hunt-followup29*.log`。
 - **未验证**：真实切 macOS 系统语言（未改系统设置）；Windows CJK；Settings/MCP/未保存面板四语真窗口镜头；译文未经母语校对（issue 28/33）。
+## 追加：主界面死控件接线（`team/ui-wire6` → `b0f6638`，分支 HEAD `db34e19`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（无遗留 P0/P1；修复后最终复核 ACCEPT）。
+
+背景：Owner 反馈「语言切换正常，但界面上好多功能都不能用」。审计确认一批已渲染控件无 handler：媒体头部 Text/Solid、轨道头 `+ 视频/+ 音频` 与 M/S/眼/锁/增益药丸、lanes `+ 轨道` 条、fade 手柄/gain 线拖动、两条分隔条。
+
+- **接线**：Text/Solid → `addText`/`addSolid` 命令；轨道头加轨 → `addVideoTrack`/`addAudioTrack`；M/S/Eye/Lock → `Editor::set_track_switch`（一步 undo）；音频增益药丸水平拖动（原版 `GainPill` 0.15 dB/pt、3 pt 起步、−60…+12 dB、0.1 取整，松手一次 `set_track_gain`）；lanes `+ 轨道` 条改为点击（4 pt 容差）才加轨；fade 手柄拖动（`snap_frame`+clamp，预览，松手一次 `set_fade(..., None, None)` 保留 curve）；gain 线拖动（`gain_norm`/`gain_db`，−60 dB 下限，预览，松手一次 `set_clip_gain`，并补画原先缺失的 gain 线）；分隔条回到原版 1 pt 布局线 + 9 pt 透明命中带（拖动改 `set_library_width`/`set_timeline_height`）。
+- **P0-1（已修，既有缺陷）**：真实 GPUI 派发下 lanes 的 `on_mouse_up_out`/`on_mouse_up` 先于 root 的 `on_mouse_up` 触发并无条件 `mem::replace(&mut self.drag, None)`，把 root 归属拖动（新 TrackGain 及**既有的 inspector Slider/Wheel/导出 Reframe**）吞掉——真实鼠标拖完滑块松手不落值。修法：`lanes_up_core` 仅在 `is_lanes_drag`（Trim/Move/Marquee/Scrub/Fade/Gain/NewTrackZone/Marker）时接管；回归测试按真实顺序先 `lanes_up_core` 再 `root_mouse_up_core`。
+- **P0-2（已修，`77b1867` 引入）**：分隔条命中带 `.occlude()` 使 root 在带上不 hover，root 收不到 move/up → 拖动跳步、松手后仍继续改尺寸。修法：抽出 `root_mouse_move_core`/`root_mouse_up_core`，两条命中带自身也挂 move/up 并转调（带内由带、带外由 root，互补不双提交）。
+- **P2（已修）**：`set_timeline_height` 上限改 `max(200, H−240)`；fade/gain 拖动不再改选中（原版不动 selection）；lanes `+ 轨道` 条不回再在 mouse-down 加轨；i18n 术语统一（淡入淡出）；`set_track_gain` 拒绝非音频轨、无工程错误优先；`TrackGainPreview` 结构体化；测试 scratch 清理。
+- **未做/后续（记 issue 34）**：gain 线 hover 高亮、双击归 0 dB、拖动数值气泡、GainPill 单击输入数值。
+- **未验证**：真实上屏窗口鼠标端到端（本机 ToDesk 远控会话吞合成鼠标事件，见 issue 32）；逻辑由 core 级测试（真实派发顺序）与离屏/门禁覆盖；`smoke.sh` 仅验证渲染非空。
+
+## 追加：标记面板与拖动（`team/ui-marker6` → `273f75c`，分支 HEAD `c7b67cf`）
+
+评审结论：**ACCEPT WITH CHANGES → ACCEPT**（两轮 P1 修复后终审 ACCEPT）。
+
+- **editor**：`rename_marker`/`set_marker_tint`/`move_marker`/`end_live_edit`；照原版 `live`/`commitLive` 延迟提交：连续改名/一次拖动合并为一步 undo，改回起点不入栈、不置 dirty；`can_undo/can_redo` 计入有差异的待提交 live；保存（`finish_save`，revision 匹配时）先结算 live 再清 dirty。
+- **app**：标尺 marker 单击 → seek + 打开标记面板（MARKER 标题/时间码、名称输入框 `TextFocus::MarkerName`、6 色点用原版色值 `0xEDEDEA/F2B33D/6CC08B/5B9BF0/B07CF0/F0503C`、删除、多标记时列出全部行可切换）；按住移动超 3 px → 拖动改时间（6 px 吸附到其它 marker/0/in-out/clip 边/playhead + `snap_frame`，⌘ 关吸附，拖动一步 undo，跨 lanes/分隔条带/根松手只结束一次）；`ShellRequest::EditMarker` 打开面板（原 “marker editing panel not implemented” toast 移除）；Esc/Enter/点别处（含分隔条带）/打开其它对话框或侧面板/切 tab/打开工程/undo 移除时关闭；后端 trait 增 marker 方法；`--script drag-marker <index> <to>`（含命中 id 与 3 px 阈值校验）。
+- **P1-1（已修）**：live 合并会话改回原值时曾留空 undo 步并误置 dirty → 延迟提交后修正（含 `dirty_before`）。
+- **P1-A（已修）**：保存不结算 open live → 保存后改回会话起点时 dirty 误清、内存与磁盘不一致且关窗不提示 → `finish_save` 先 `end_live_edit()`。
+- **P2（已修）**：面板焦点转移统一走 `set_text_focus_core`（打开对话框/导出/侧面板先关面板）；tint 表单一来源 `view_model::MARKER_TINTS` 并加 round-trip/顺序测试；色值对齐原版；窄面板 ja 删除文案截断；`root_mouse_move_core` 传 `platform`（⌘ 关吸附跨分隔条带一致）；`splitter_down_core` 走 `root_mouse_down_core` 关面板；零帧率 Add Marker 先结算 live；清理残留错位注释与不可达的 lanes Marker 臂。
+- **合并**：与 `team/ui-wire6` 均改 `content.rs`/`state.rs`/`backend*.rs`/`i18n/*`；`team/ui-marker6` 两次普通 merge 吸收 main（`f0e04e8`、`8903559`），两套逻辑并存；i18n Key 并集 496；`docs/api/PUBLIC-API.md` 重生成。
+- **未验证/限制（记 issue 34）**：自动提交仍为「面板会话/拖动释放」粒度（无原版 0.8 s 空闲提交）；真上屏窗口鼠标拖动与 ja 窄面板仅离屏 E2E + 单测验证；`hit_test` 仅标尺命中 marker（轨道内淡线不可点）。

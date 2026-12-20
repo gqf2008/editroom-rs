@@ -1,2 +1,6 @@
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-editor)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
     Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 3.18s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 3.59s
