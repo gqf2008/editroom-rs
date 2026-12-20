@@ -447,6 +447,8 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::CommandImportMedia => "メディアをインポート…",
         Key::CommandExport => "書き出し…",
         Key::CommandCloseTab => "閉じる",
+        Key::TabClose => "タブを閉じる",
+        Key::TabCloseOthers => "他のタブを閉じる",
         Key::CommandPreviousTab => "前のタブを表示",
         Key::CommandNextTab => "次のタブを表示",
         Key::CommandUndo => "元に戻す",

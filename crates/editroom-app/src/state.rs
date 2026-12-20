@@ -306,6 +306,15 @@ pub struct DialogState {
     pub text: String,
 }
 
+/// The tab strip's right-click menu (original `TabItem.contextMenu`): the
+/// tab (slot id) it belongs to and where it opened, in window coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TabMenuState {
+    pub tab_id: u64,
+    pub x: f32,
+    pub y: f32,
+}
+
 /// Everything transient the shell keeps.
 #[derive(Clone)]
 pub struct UiState {
@@ -449,6 +458,21 @@ pub struct UiState {
     /// `--export-reframe X,Y` (extension): the crop centre the export sheet
     /// opens with.
     pub export_reframe: Option<(f64, f64)>,
+    /// The viewer's zoom (original `PreviewView` `@State zoom`): `None` fits
+    /// the frame to the viewer; `Some(z)` draws the picture
+    /// `project.width * z / scale` points wide (100 % = one frame pixel per
+    /// screen pixel). Per tab, like the rest of this state.
+    pub viewer_zoom: Option<f64>,
+    /// Whether the Fit pill's viewer zoom menu is open.
+    pub viewer_zoom_menu_open: bool,
+    /// The zoom menu's laid-out bounds (window coordinates), recorded by
+    /// the last paint so a click outside closes it.
+    pub viewer_zoom_menu_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// The tab strip's right-click menu, if open.
+    pub tab_menu: Option<TabMenuState>,
+    /// The tab menu's laid-out bounds (window coordinates), recorded by the
+    /// last paint so a click outside closes it.
+    pub tab_menu_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
 }
 
 impl UiState {
@@ -517,6 +541,11 @@ impl UiState {
             script_mode: false,
             export_vertical: false,
             export_reframe: None,
+            viewer_zoom: None,
+            viewer_zoom_menu_open: false,
+            viewer_zoom_menu_bounds: Arc::new(Mutex::new(None)),
+            tab_menu: None,
+            tab_menu_bounds: Arc::new(Mutex::new(None)),
         }
     }
 

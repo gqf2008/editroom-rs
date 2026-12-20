@@ -691,6 +691,23 @@ pub fn search_field(text: &str) -> gpui::Div {
         .child(SharedString::from(text.to_string()))
 }
 
+/// A transparent canvas that records its laid-out bounds (window
+/// coordinates) into `slot`: popup cards use it so a click inside them can
+/// be told from a click elsewhere.
+pub fn bounds_slot(
+    slot: std::sync::Arc<std::sync::Mutex<Option<gpui::Bounds<Pixels>>>>,
+) -> impl IntoElement {
+    canvas_of(move |bounds, _window, _cx| {
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(bounds);
+        }
+    })
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 /// Helper: a canvas whose paint closure has window access, sized by the
 /// parent (the caller styles the returned element).
 pub fn canvas_of(

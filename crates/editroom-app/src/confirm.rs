@@ -15,6 +15,10 @@ pub enum PendingAction {
     NewProject,
     OpenProject(PathBuf),
     CloseTab,
+    /// Close the tab with this slot id (a tab's × button / Close Tab).
+    CloseTabId(u64),
+    /// Close every tab except the one with this slot id (`Close Other Tabs`).
+    CloseOthers(u64),
     CloseWindow,
     QuitApp,
 }

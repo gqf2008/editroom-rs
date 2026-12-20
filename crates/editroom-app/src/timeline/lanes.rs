@@ -389,7 +389,13 @@ pub fn paint_lanes(
         let anchor_y = top + (bubble.anchor.1 - INTERACTION_RULER_HEIGHT) as f32;
         let text_size = 10.5_f32;
         let text_h = text_size * 1.2;
-        let text_w = text_width(window, &bubble.text, text_size, gpui::FontWeight::SEMIBOLD, true);
+        let text_w = text_width(
+            window,
+            &bubble.text,
+            text_size,
+            gpui::FontWeight::SEMIBOLD,
+            true,
+        );
         let (bx, by, bw, bh) = bubble_rect(
             anchor_x,
             anchor_y,
@@ -537,13 +543,7 @@ fn draw_clip(
         if c.ramp {
             label.push_str(i18n::t(Key::TimelineBadgeRamp));
         }
-        let label_w = text_width(
-            window,
-            &label,
-            10.5,
-            gpui::FontWeight::SEMIBOLD,
-            false,
-        );
+        let label_w = text_width(window, &label, 10.5, gpui::FontWeight::SEMIBOLD, false);
         let label_origin = gpui::point(px(r.0 + 8.0), px(r.1 + 2.5));
         widgets::paint_text(
             window,
