@@ -712,7 +712,7 @@ pub(crate) fn visible_bar_range(
 pub(super) const PROBE_ADDR_TIMEOUT: Duration
 pub(super) const PROBE_TOTAL_BUDGET: Duration
 pub(super) fn block_by_id(backend: &mut EditorBackend, block_id: &str) -> Option<CaptionBlock>
-pub(super) fn blocks_for_export(backend: &EditorBackend) -> Vec<CaptionBlock>
+pub(super) fn blocks_for_export(backend: &mut EditorBackend) -> Vec<CaptionBlock>
 pub(super) fn cancel_export(backend: &EditorBackend)
 pub(super) fn caption_block_view(
 pub(super) fn captions_view(backend: &EditorBackend) -> CaptionsView
@@ -733,7 +733,7 @@ pub(super) fn magic_apply(backend: &mut EditorBackend) -> Result<(), String>
 pub(super) fn magic_cancel(backend: &mut EditorBackend)
 pub(super) fn magic_check_provider(
 pub(super) fn magic_plan(backend: &mut EditorBackend, prompt: &str) -> Result<(), String>
-pub(super) fn overlay_key(overlay: &Option<CaptionOverlay>) -> u64
+pub(super) fn overlay_key(backend: &EditorBackend) -> u64
 pub(super) fn overlay(backend: &EditorBackend) -> Option<CaptionOverlay>
 pub(super) fn player_stats(backend: &EditorBackend) -> Option<PlayerStatsView>
 pub(super) fn poll_magic_check(backend: &mut EditorBackend)
@@ -751,6 +751,7 @@ pub(super) fn scrub_state(backend: &EditorBackend) -> serde_json::Value
 pub(super) fn start_export_request(
 pub(super) fn stop_scrub(backend: &mut EditorBackend)
 pub(super) fn tr(key: Key) -> &'static str
+pub(super) fn transcribe_serialised(
 pub(super) struct CaptionJob
 pub(super) struct CaptionState
 pub(super) struct SearchJob
@@ -2273,6 +2274,7 @@ pub(crate) fn new_clip(
  pub fn with_external_spill_dir(max_memory_bytes: usize) -> ReverseBufferConfig
  pub fn with_reverse_config(
  pub(crate) fn get_or_rasterize(
+ pub(crate) fn with_budget(budget: usize) -> Self
 pub const CAPTION_OUTLINE_WIDTH: f32
 pub const DEFAULT_REVERSE_MEMORY_BYTES: usize
 pub const MAX_1D_SIZE: usize
@@ -2435,9 +2437,11 @@ pub use source::
 pub use spec::
 pub use text::
 pub use transition::
+pub(crate) const TEXT_CACHE_BYTES: usize
 pub(crate) fn composite_full(base: &mut Frame, top: &Frame, opacity: f32, mode: BlendMode)
 pub(crate) fn decode_frame_with_probe(
 pub(crate) fn layer_fit(layer: &RenderLayer, spec_fit: FitMode) -> FitMode
+pub(crate) fn text_line_ranges(
 pub(crate) struct CachedText
 pub(crate) struct PixelOps<'a>
 pub(crate) struct TextCache

@@ -514,15 +514,13 @@ pub(super) fn composed_preview(
             }
         }
     }
-    let (revision, playhead, overlay) = match backend.editor.as_ref() {
-        Some(editor) => (
-            editor.revision(),
-            backend.playhead.max(0.0),
-            super::captions::overlay(backend),
-        ),
+    let (revision, playhead) = match backend.editor.as_ref() {
+        Some(editor) => (editor.revision(), backend.playhead.max(0.0)),
         None => return Some((None, true)),
     };
-    let caption_key = super::captions::overlay_key(&overlay);
+    // The overlay and its fingerprint are cached on the backend and rebuilt
+    // only when the revision or transcripts move.
+    let caption_key = super::captions::overlay_key(backend);
     let want = (revision, playhead.to_bits(), caption_key);
     let mut latest: Option<(
         u64,
@@ -610,7 +608,7 @@ pub(super) fn composed_preview(
                 seq,
                 revision,
                 caption_key,
-                captions: overlay,
+                captions: super::captions::overlay(backend),
                 project,
                 t: playhead,
             });
@@ -1754,12 +1752,16 @@ pub(super) fn start_export_request(
             job.output().display()
         ));
     }
-    let editor = backend
-        .editor
-        .as_ref()
-        .ok_or_else(|| "no project is open".to_string())?;
-    let project = editor.project().clone();
-    let project_path = editor.project_path().map(Path::to_path_buf);
+    let (project, project_path) = {
+        let editor = backend
+            .editor
+            .as_ref()
+            .ok_or_else(|| "no project is open".to_string())?;
+        (
+            editor.project().clone(),
+            editor.project_path().map(Path::to_path_buf),
+        )
+    };
     let caption_blocks = super::captions::blocks_for_export(backend);
     if !caption_blocks.is_empty() && super::captions::job_running(backend) {
         eprintln!(
@@ -1813,8 +1815,7 @@ pub(super) fn script_is_idle(backend: &EditorBackend) -> bool {
         let Some(editor) = &backend.editor else {
             return true;
         };
-        let overlay = super::captions::overlay(backend);
-        let caption_key = super::captions::overlay_key(&overlay);
+        let caption_key = super::captions::overlay_key(backend);
         let want = (
             editor.revision(),
             backend.playhead.max(0.0).to_bits(),

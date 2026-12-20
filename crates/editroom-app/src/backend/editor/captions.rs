@@ -112,6 +112,15 @@ pub(super) struct CaptionState {
     transcripts_generation: u64,
     /// The published structured status.
     status: CaptionStatusView,
+    /// Cheap signature of the project's captioned assets (id, url) and the
+    /// analysis config digest: when unchanged the asset file-stat scan is
+    /// skipped (only the captioned set or the analysis settings move it).
+    raw_key: Option<(Vec<(AssetId, String)>, u64)>,
+    /// The current caption overlay and its fingerprint (the preview worker's
+    /// cache key), rebuilt only when the revision or transcripts move.
+    overlay: Option<CaptionOverlay>,
+    overlay_key: u64,
+    overlay_marker: Option<(u64, u64)>,
 }
 
 /// The captioned clips' assets that exist on disk, each asset once in
@@ -130,6 +139,13 @@ fn caption_assets(project: &Project) -> (Vec<CaptionAsset>, Vec<String>) {
         let Some(asset) = project.asset(asset_id) else {
             continue;
         };
+        if !asset.has_audio {
+            notes.push(format!(
+                "{}: has no audio to transcribe; captions skipped",
+                asset.name
+            ));
+            continue;
+        }
         let path = PathBuf::from(asset.url());
         if !path.is_file() {
             notes.push(format!(
@@ -145,6 +161,27 @@ fn caption_assets(project: &Project) -> (Vec<CaptionAsset>, Vec<String>) {
         });
     }
     (assets, notes)
+}
+
+/// The captioned clips' assets as a cheap `(id, url)` signature (no file
+/// stat): when this and the config digest are unchanged the on-disk asset
+/// scan/filter can be skipped.
+fn raw_caption_assets(project: &Project) -> Vec<(AssetId, String)> {
+    let mut seen: HashSet<AssetId> = HashSet::new();
+    let mut out = Vec::new();
+    for clip in project.captioned_clips() {
+        let Some(asset_id) = clip.asset_id else {
+            continue;
+        };
+        if !seen.insert(asset_id) {
+            continue;
+        }
+        let Some(asset) = project.asset(asset_id) else {
+            continue;
+        };
+        out.push((asset_id, asset.url().to_owned()));
+    }
+    out
 }
 
 fn caption_key(assets: &[CaptionAsset], config: &AnalysisConfig) -> CaptionKey {
@@ -218,7 +255,7 @@ fn run_worker(
             return;
         }
         let request = TranscriptRequest::new(&asset.path);
-        match store.transcribe(&provider, &request) {
+        match super::search::transcribe_serialised(&store, &provider, &request) {
             Outcome::Ready(transcript) => {
                 if tx
                     .send(CaptionMsg::Update {
@@ -278,55 +315,68 @@ pub(super) fn refresh_captions_with_config(
     revision: u64,
     config: AnalysisConfig,
 ) {
-    let (assets, offline_notes) = match backend.editor.as_ref() {
-        Some(editor) => {
-            let project = editor.project();
-            if project.captions.is_none() {
-                // Dropping the job cancels any running worker between assets.
+    let raw_list = match backend.editor.as_ref() {
+        Some(editor) if editor.project().captions.is_some() => raw_caption_assets(editor.project()),
+        _ => {
+            // Dropping the job cancels any running worker between assets.
+            if backend.captions.key.is_some() || backend.captions.job.is_some() {
                 backend.captions = CaptionState::default();
-                return;
             }
-            caption_assets(project)
-        }
-        None => {
-            backend.captions = CaptionState::default();
             return;
         }
     };
-    let key = caption_key(&assets, &config);
-    if backend.captions.key.as_ref() != Some(&key) {
-        let generation = backend.captions.transcripts_generation.wrapping_add(1);
-        let mut state = CaptionState {
-            key: Some(key),
-            total: assets.len(),
-            pending: assets.len(),
-            transcripts_generation: generation,
-            notes: offline_notes,
-            ..CaptionState::default()
+    let digest = super::search::config_digest(&config);
+    let raw_key = (raw_list, digest);
+    if backend.captions.raw_key.as_ref() != Some(&raw_key) {
+        let (assets, filtered_notes) = match backend.editor.as_ref() {
+            Some(editor) => caption_assets(editor.project()),
+            None => (Vec::new(), Vec::new()),
         };
-        if !assets.is_empty() {
-            let (tx, rx) = mpsc::channel();
-            let cancel = Arc::new(AtomicBool::new(false));
-            let worker_cancel = Arc::clone(&cancel);
-            let spawned = std::thread::Builder::new()
-                .name("editroom-captions".into())
-                .spawn(move || run_worker(config, assets, tx, worker_cancel));
-            match spawned {
-                Ok(_handle) => state.job = Some(CaptionJob { rx, cancel }),
-                Err(error) => {
-                    let message = format!("cannot start the caption worker: {error}");
-                    eprintln!("editroom-app: captions: {message}");
-                    state.notes.push(message);
-                    state.pending = 0;
+        let key = caption_key(&assets, &config);
+        if backend.captions.key.as_ref() != Some(&key) {
+            let generation = backend.captions.transcripts_generation.wrapping_add(1);
+            let mut state = CaptionState {
+                key: Some(key),
+                raw_key: Some(raw_key),
+                total: assets.len(),
+                pending: assets.len(),
+                transcripts_generation: generation,
+                notes: filtered_notes,
+                ..CaptionState::default()
+            };
+            if !assets.is_empty() {
+                let (tx, rx) = mpsc::channel();
+                let cancel = Arc::new(AtomicBool::new(false));
+                let worker_cancel = Arc::clone(&cancel);
+                let spawned = std::thread::Builder::new()
+                    .name("editroom-captions".into())
+                    .spawn(move || run_worker(config, assets, tx, worker_cancel));
+                match spawned {
+                    Ok(_handle) => state.job = Some(CaptionJob { rx, cancel }),
+                    Err(error) => {
+                        let message = format!("cannot start the caption worker: {error}");
+                        eprintln!("editroom-app: captions: {message}");
+                        state.notes.push(message);
+                        state.pending = 0;
+                    }
+                }
+            }
+            backend.captions = state;
+        } else {
+            // The filtered asset set (and so the job) is unchanged: only the
+            // cheap signature moved (e.g. an offline asset went away).
+            backend.captions.raw_key = Some(raw_key);
+            for note in filtered_notes {
+                if !backend.captions.notes.contains(&note) {
+                    backend.captions.notes.push(note);
                 }
             }
         }
-        backend.captions = state;
     }
     poll_job(backend);
     recompute_blocks(backend, revision);
-    let state = &mut backend.captions;
-    state.status = compute_status(state);
+    refresh_overlay(backend, revision);
+    backend.captions.status = compute_status(&backend.captions);
 }
 
 /// Folds the worker's messages into the caption state (non-blocking).
@@ -375,6 +425,9 @@ fn poll_job(backend: &mut EditorBackend) {
                     }
                     None => {
                         if let Some(failure) = failure {
+                            if !state.notes.contains(&failure) {
+                                state.notes.push(failure.clone());
+                            }
                             state.failures.push(failure);
                         }
                     }
@@ -414,6 +467,25 @@ fn recompute_blocks(backend: &mut EditorBackend, revision: u64) {
     };
     backend.captions.blocks = blocks;
     backend.captions.blocks_key = Some(key_now);
+}
+
+/// Rebuilds the cached overlay and its fingerprint when the document
+/// revision or the transcripts changed (the preview worker's cache key and
+/// requests reuse them instead of cloning/hashing every frame).
+fn refresh_overlay(backend: &mut EditorBackend, revision: u64) {
+    let marker = (revision, backend.captions.transcripts_generation);
+    if backend.captions.overlay_marker == Some(marker) {
+        return;
+    }
+    let overlay = match backend.editor.as_ref() {
+        Some(editor) => {
+            editroom_render::caption_overlay(editor.project(), backend.captions.blocks.clone())
+        }
+        None => None,
+    };
+    backend.captions.overlay_key = overlay_fingerprint(&overlay);
+    backend.captions.overlay = overlay;
+    backend.captions.overlay_marker = Some(marker);
 }
 
 /// The structured status from the state and its laid-out blocks.
@@ -510,20 +582,24 @@ pub(super) fn job_running(backend: &EditorBackend) -> bool {
     backend.captions.job.is_some()
 }
 
-/// The caption overlay for preview/export: the project's style and the
+/// The cached caption overlay for the preview: the project's style and the
 /// laid-out blocks, `None` when there is no track, it is hidden, or there
-/// are no blocks. The overlay is what the compositor draws at each frame's
-/// timeline time.
+/// are no blocks. Cloned on demand (a new preview request).
 pub(super) fn overlay(backend: &EditorBackend) -> Option<CaptionOverlay> {
-    let editor = backend.editor.as_ref()?;
-    editroom_render::caption_overlay(editor.project(), backend.captions.blocks.clone())
+    backend.captions.overlay.clone()
+}
+
+/// The cached fingerprint of the overlay (cheap: rebuilt only when the
+/// revision or transcripts change).
+pub(super) fn overlay_key(backend: &EditorBackend) -> u64 {
+    backend.captions.overlay_key
 }
 
 /// A fingerprint of the overlay (style + visibility as captured by its
 /// presence + every block's times and words): the preview worker's cache
 /// key includes it, so a block appearing from an async transcription (which
 /// does not move the project revision) rebuilds the cached render.
-pub(super) fn overlay_key(overlay: &Option<CaptionOverlay>) -> u64 {
+fn overlay_fingerprint(overlay: &Option<CaptionOverlay>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     match overlay {
@@ -584,10 +660,14 @@ pub(super) fn overlay_key(overlay: &Option<CaptionOverlay>) -> u64 {
     hasher.finish()
 }
 
-/// The current blocks for export (the preview/export snapshot takes the
-/// blocks laid out at the last refresh). Hidden tracks still have blocks for
-/// the timeline; `caption_overlay` applies the hidden flag.
-pub(super) fn blocks_for_export(backend: &EditorBackend) -> Vec<CaptionBlock> {
+/// The blocks for export, re-laid out for the document's current revision
+/// first (an edit made since the last refresh — e.g. a caption text change
+/// right before Export — must reach the export). Hidden tracks still have
+/// blocks for the timeline; `caption_overlay` applies the hidden flag.
+pub(super) fn blocks_for_export(backend: &mut EditorBackend) -> Vec<CaptionBlock> {
+    if let Some(revision) = backend.editor.as_ref().map(|editor| editor.revision()) {
+        recompute_blocks(backend, revision);
+    }
     backend.captions.blocks.clone()
 }
 
@@ -695,6 +775,14 @@ mod tests {
         assert_eq!(assets.len(), 1);
         assert_eq!(assets[0].asset_id, asset_id);
         assert!(notes.is_empty());
+        // A captioned asset without an audio track is skipped with a note.
+        project.assets[0].has_audio = false;
+        let (assets, notes) = caption_assets(&project);
+        assert!(assets.is_empty());
+        assert!(
+            notes.iter().any(|note| note.contains("no audio")),
+            "{notes:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1028,15 +1116,15 @@ mod tests {
             style: CaptionStyle::default(),
             blocks: vec![block.clone()],
         });
-        let key = overlay_key(&overlay);
-        assert_ne!(key, overlay_key(&None));
-        assert_eq!(key, overlay_key(&overlay.clone()));
+        let key = overlay_fingerprint(&overlay);
+        assert_ne!(key, overlay_fingerprint(&None));
+        assert_eq!(key, overlay_fingerprint(&overlay.clone()));
         let mut restyled = overlay.clone();
         restyled.as_mut().unwrap().style.size = 90.0;
-        assert_ne!(key, overlay_key(&restyled));
+        assert_ne!(key, overlay_fingerprint(&restyled));
         let mut more = overlay.clone();
         more.as_mut().unwrap().blocks[0].end = 2.0;
-        assert_ne!(key, overlay_key(&more));
+        assert_ne!(key, overlay_fingerprint(&more));
     }
     #[test]
     fn refresh_captions_wires_messages_blocks_view_and_overlay() {
@@ -1109,10 +1197,11 @@ mod tests {
         let block_id = view.blocks[0].id.clone();
         assert!(caption_block_view(&backend, &block_id).is_some());
         assert!(block_by_id(&mut backend, &block_id).is_some());
-        assert_eq!(blocks_for_export(&backend).len(), 1);
+        assert_eq!(blocks_for_export(&mut backend).len(), 1);
         let shown = overlay(&backend);
         assert!(shown.is_some());
-        assert_ne!(overlay_key(&shown), overlay_key(&None));
+        assert_ne!(overlay_fingerprint(&shown), overlay_fingerprint(&None));
+        assert_eq!(overlay_key(&backend), overlay_fingerprint(&shown));
 
         // Hiding the track keeps the blocks (the timeline still lays them
         // out) but the preview/export overlay draws nothing.
@@ -1141,6 +1230,7 @@ mod tests {
             "hiding does not restart the job"
         );
         assert!(overlay(&backend).is_none(), "hidden draws nothing");
+        assert_eq!(overlay_key(&backend), overlay_fingerprint(&None));
 
         // Editing the block's text through the Editor changes the laid-out
         // text at the new revision.
@@ -1151,11 +1241,60 @@ mod tests {
             .expect("editor")
             .set_caption_text(&block, "hi there")
             .expect("edit text");
+        // Export recomputes the layout for the current revision before
+        // refresh: the edit is already in the exported blocks.
+        let fresh = blocks_for_export(&mut backend);
+        assert_eq!(fresh[0].text(), "hi there");
         let revision = backend.editor.as_ref().expect("editor").revision();
         refresh_captions_with_config(&mut backend, revision, config);
         let view = captions_view(&backend);
         assert_eq!(view.blocks[0].text, "hi there");
         assert!(view.blocks[0].id.starts_with(&block_id));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn a_transcription_failure_is_kept_in_notes_not_only_failures() {
+        let mut backend = EditorBackend::new(editroom_editor::Editor::empty());
+        let (tx, rx) = mpsc::channel();
+        backend.captions = CaptionState {
+            job: Some(CaptionJob {
+                rx,
+                cancel: Arc::new(AtomicBool::new(false)),
+            }),
+            total: 1,
+            pending: 1,
+            ..CaptionState::default()
+        };
+        tx.send(CaptionMsg::Index {
+            words: Vec::new(),
+            status: ProviderStatus::available("whisper-cli", "v1"),
+            pending: 1,
+        })
+        .expect("index");
+        tx.send(CaptionMsg::Update {
+            asset_id: editroom_project::Marker::new(0.0, "").id,
+            words: None,
+            failure: Some("voice.wav: transcription: model crashed".into()),
+        })
+        .expect("failure");
+        tx.send(CaptionMsg::Finished).expect("finished");
+        drop(tx);
+        poll_job(&mut backend);
+        assert_eq!(backend.captions.failures.len(), 1);
+        assert!(
+            backend
+                .captions
+                .notes
+                .iter()
+                .any(|note| note.contains("model crashed")),
+            "the failed asset is surfaced in notes: {:?}",
+            backend.captions.notes
+        );
+        assert_eq!(
+            compute_status(&backend.captions),
+            CaptionStatusView::Error {
+                reason: "voice.wav: transcription: model crashed".into()
+            }
+        );
     }
 }

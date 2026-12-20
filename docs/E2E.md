@@ -91,9 +91,9 @@ ebur128 积分响度接近 −14 LUFS、range 导出（in=1 s, out=3 s）时长 
 | `look <name\|none>` | 检查器内置 Look 选择 |
 | `transition-kind <kind>` | 转场类型（`dissolve` / `dipToBlack` / `wipe`） |
 | `transition-duration <seconds>` | 转场时长 |
-| `caption-style <field> <value>` | 字幕样式字段（`Backend::set_caption_style`，整份样式提交、一步 undo）：`size`/`y`/`position`/`x`/`highlight`/`color`/`text_color`/`highlight_color`/`outline`/`outline_color`/`font`/`bold`/`tracking`/`shadow`/`shadow_color`/`shadow_opacity`/`shadow_blur`/`shadow_distance`/`shadow_angle`/`align`/`reveal`；颜色 `#RRGGBB` 或 `#RRGGBBAA`，`x`/`shadow_angle` 写 `none` 清空可选值；`caption-style reset` 复位默认样式 |
+| `caption-style <field> <value>` | 字幕样式字段（`Backend::set_caption_style`，整份样式提交；与 `caption-text` 共用 live 会话，连续修改合并为一步 undo，直到 `end_live_edit`/其它编辑，同 UI 的 `Backend::end_live_edit`）：`size`/`y`/`position`/`x`/`highlight`/`color`/`text_color`/`highlight_color`/`outline`/`outline_color`/`font`/`bold`/`tracking`/`shadow`/`shadow_color`/`shadow_opacity`/`shadow_blur`/`shadow_distance`/`shadow_angle`/`align`/`reveal`；颜色 `#RRGGBB` 或 `#RRGGBBAA`；`x` 写 `none` 清空可选值；`shadow true` 开启（无则建默认阴影），`shadow false` 移除阴影（`None`，同原版 Shadow › Reset），阴影数值字段会自动开启阴影，`shadow_angle none` 只在已有阴影时清角度（不会凭空建阴影）；`caption-style reset` 走 `Backend::reset_caption_style` 即原版 Style › Reset：恢复默认外观但保留 `shadow`/`x`/`y`（整份复位可经 UI 调 `set_caption_style(CaptionStyle::default())`） |
 | `caption-hidden <bool>` | 显示/隐藏字幕轨（`Backend::set_captions_hidden`，一步 undo） |
-| `caption-text <index\|id> <text>` | 替换一个字幕块文本（按快照 `captions.blocks` 序号或块 `id`；`Backend::set_caption_text`，一步 undo；空文本删掉这些词） |
+| `caption-text <index\|id> <text>` | 替换一个字幕块文本（按快照 `captions.blocks` 序号或块 `id`；`Backend::set_caption_text`，与 `caption-style` 共用 live 会话、一步 undo；空文本删掉这些词；文本改动会重新排版，断言请以新快照为准） |
 | `caption-remove-track` | 删除字幕轨、所有 clip 的 captioned 标记与全部词修正（`Backend::remove_caption_track`，一步 undo） |
 | `prompt <text> [--apply]` | Magic 规划（`--apply` 同时确认应用） |
 | `magic-apply` | 确认应用已规划的 Magic 步骤 |

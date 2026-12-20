@@ -5659,12 +5659,11 @@ impl Workspace {
         Ok(())
     }
 
-    /// Applies one geometry/blend field (`scale`, `x`, `y`, `rotation`,
-    /// `opacity`, `blend`, `reset`).
     /// Applies one caption style field (the inspector's caption panel /
     /// E2E script): reads the current style from the snapshot, changes the
     /// one field and sends the whole style through the backend (one undo
-    /// step). `reset` restores the defaults.
+    /// step; the editor coalesces consecutive caption edits, so call
+    /// `end_live_edit` when a drag/typing session ends).
     pub(crate) fn script_caption_style(&mut self, field: &str, value: &str) -> Result<(), String> {
         let view = self.backend.snapshot();
         if !view.captions.present {
@@ -5747,31 +5746,47 @@ impl Workspace {
                 };
             }
             "shadow" => {
-                let on = crate::settings_ui::parse_bool(value)?;
-                style.shadow.get_or_insert_with(Default::default).on = on;
+                // `shadow true` enables a shadow (creating the default one
+                // when there is none); `shadow false` removes it (None, the
+                // same as the original Shadow › Reset).
+                if crate::settings_ui::parse_bool(value)? {
+                    style.shadow.get_or_insert_with(Default::default).on = true;
+                } else {
+                    style.shadow = None;
+                }
             }
             "shadow_color" => {
-                style.shadow.get_or_insert_with(Default::default).color = parse_color(value)?;
+                let shadow = style.shadow.get_or_insert_with(Default::default);
+                shadow.on = true;
+                shadow.color = parse_color(value)?;
             }
             "shadow_opacity" => {
-                style.shadow.get_or_insert_with(Default::default).opacity =
-                    parse_f("shadow opacity")?;
+                let shadow = style.shadow.get_or_insert_with(Default::default);
+                shadow.on = true;
+                shadow.opacity = parse_f("shadow opacity")?;
             }
             "shadow_blur" => {
-                style.shadow.get_or_insert_with(Default::default).blur = parse_f("shadow blur")?;
+                let shadow = style.shadow.get_or_insert_with(Default::default);
+                shadow.on = true;
+                shadow.blur = parse_f("shadow blur")?;
             }
             "shadow_distance" => {
-                style.shadow.get_or_insert_with(Default::default).distance =
-                    parse_f("shadow distance")?;
+                let shadow = style.shadow.get_or_insert_with(Default::default);
+                shadow.on = true;
+                shadow.distance = parse_f("shadow distance")?;
             }
             "shadow_angle" => {
-                let shadow = style.shadow.get_or_insert_with(Default::default);
-                shadow.angle =
-                    if value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("auto") {
-                        None
-                    } else {
-                        Some(parse_f("shadow angle")?)
-                    };
+                // `none` clears the angle only when a shadow exists; it must
+                // not create (and enable) a default shadow as a side effect.
+                if value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("auto") {
+                    if let Some(shadow) = style.shadow.as_mut() {
+                        shadow.angle = None;
+                    }
+                } else {
+                    let shadow = style.shadow.get_or_insert_with(Default::default);
+                    shadow.on = true;
+                    shadow.angle = Some(parse_f("shadow angle")?);
+                }
             }
             "align" => {
                 style.align = match value.trim().to_ascii_lowercase().as_str() {
@@ -5825,6 +5840,8 @@ impl Workspace {
         self.backend.with(|backend| backend.remove_caption_track())
     }
 
+    /// Applies one geometry/blend field (`scale`, `x`, `y`, `rotation`,
+    /// `opacity`, `blend`, `reset`).
     pub(crate) fn script_transform_set(&mut self, field: &str, value: &str) -> Result<(), String> {
         if self.backend.with(|backend| backend.selection()).is_empty() {
             self.script_select(0)?;
@@ -6469,7 +6486,7 @@ mod tests {
     #[test]
     fn script_caption_verbs_edit_style_visibility_and_track_through_the_backend() {
         use editroom_project::Project;
-        use editroom_project::captions::{CaptionAlign, CaptionStyle, CaptionTrack};
+        use editroom_project::captions::{CaptionAlign, CaptionTrack};
         let base = std::env::var_os("CARGO_TARGET_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
@@ -6493,9 +6510,47 @@ mod tests {
         assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
         ws.script_caption_style("color", "#00FF00").expect("color");
         ws.script_caption_style("align", "left").expect("align");
+        // `shadow_angle none` without a shadow must not create one.
+        ws.script_caption_style("shadow_angle", "none")
+            .expect("shadow angle none without shadow");
+        assert!(
+            ws.backend.snapshot().captions.style.shadow.is_none(),
+            "shadow_angle none leaves no shadow behind"
+        );
         ws.script_caption_style("shadow", "true").expect("shadow");
         ws.script_caption_style("shadow_distance", "8")
             .expect("shadow distance");
+        ws.script_caption_style("shadow_angle", "30")
+            .expect("shadow angle");
+        assert_eq!(
+            ws.backend
+                .snapshot()
+                .captions
+                .style
+                .shadow
+                .as_ref()
+                .and_then(|s| s.angle),
+            Some(30.0)
+        );
+        ws.script_caption_style("shadow_angle", "none")
+            .expect("shadow angle clear");
+        let kept = ws
+            .backend
+            .snapshot()
+            .captions
+            .style
+            .shadow
+            .clone()
+            .expect("shadow still present");
+        assert!(kept.on && kept.angle.is_none());
+        // `shadow false` removes the shadow entirely.
+        ws.script_caption_style("shadow", "false")
+            .expect("shadow off");
+        assert!(ws.backend.snapshot().captions.style.shadow.is_none());
+        ws.script_caption_style("shadow", "true")
+            .expect("shadow again");
+        ws.script_caption_style("shadow_distance", "8")
+            .expect("shadow distance again");
         ws.script_caption_style("font", "Helvetica Neue")
             .expect("font");
         ws.script_caption_style("x", "none").expect("x none");
@@ -6526,12 +6581,22 @@ mod tests {
         assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
         ws.script_caption_hidden(true).expect("hide");
         assert!(ws.backend.snapshot().captions.hidden);
-        // Reset restores the defaults (one undo step); Undo brings the style back.
+        // Reset is the original Style › Reset: the plain look comes back
+        // (one undo step) while shadow/x/y are kept; Undo brings the style
+        // back.
+        ws.script_caption_style("x", "0.3").expect("x 0.3");
+        ws.script_caption_style("y", "0.6").expect("y 0.6");
+        let before_reset = ws.backend.snapshot().captions.style.clone();
+        assert_eq!(before_reset.x, Some(0.3));
+        assert_eq!(before_reset.y, 0.6);
         ws.script_caption_reset_style().expect("reset");
-        assert_eq!(
-            ws.backend.snapshot().captions.style,
-            CaptionStyle::default()
-        );
+        let reset = ws.backend.snapshot().captions.style;
+        assert_eq!(reset.size, 64.0);
+        assert!(!reset.reveals());
+        assert_eq!(reset.shadow, before_reset.shadow, "shadow kept by reset");
+        assert_eq!(reset.x, before_reset.x, "x kept by reset");
+        assert_eq!(reset.y, before_reset.y, "y kept by reset");
+        assert_eq!(reset.align, None);
         ws.backend.with(|backend| backend.undo());
         assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
         // Removing the track turns captions off entirely.

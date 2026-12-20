@@ -325,12 +325,17 @@ pub trait Backend: Send {
         Err("inspector edits need an open project (New ⌘N or Open ⌘O)".into())
     }
     // -- captions ------------------------------------------------------------
-    /// Replaces the caption track's whole style (one Editor undo step; the
-    /// editor refuses non-finite/out-of-range values with a message).
+    /// Replaces the caption track's whole style (the editor refuses
+    /// non-finite/out-of-range values with a message). Consecutive caption
+    /// style/text changes share one live undo step until [`Backend::end_live_edit`]
+    /// or another edit (slider drag / text field session).
     fn set_caption_style(&mut self, _style: editroom_project::CaptionStyle) -> Result<(), String> {
         Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
     }
-    /// Puts the caption style back to the defaults (one Editor undo step).
+    /// Puts the caption look back as captions first had it (the original
+    /// Style › Reset: defaults keeping the track's shadow, x and y). One
+    /// Editor undo step; for a full reset pass `CaptionStyle::default()` to
+    /// [`Backend::set_caption_style`].
     fn reset_caption_style(&mut self) -> Result<(), String> {
         self.set_caption_style(editroom_project::CaptionStyle::default())
     }
@@ -344,7 +349,9 @@ pub trait Backend: Send {
         Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
     }
     /// Replaces one caption block's text, found by its view id
-    /// (`CaptionBlockView::id`); one Editor undo step.
+    /// (`CaptionBlockView::id`). Shares the live caption undo session with
+    /// [`Backend::set_caption_style`] until [`Backend::end_live_edit`] or
+    /// another edit.
     fn set_caption_text(&mut self, _block_id: &str, _text: &str) -> Result<(), String> {
         Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
     }
