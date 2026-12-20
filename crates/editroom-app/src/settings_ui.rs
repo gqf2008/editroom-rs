@@ -228,6 +228,7 @@ pub fn area_label(key: &str) -> &'static str {
         "mcp" => i18n::t(Key::SettingsAreaMcp),
         "analysis" => i18n::t(Key::SettingsAreaAnalysis),
         "app" => i18n::t(Key::SettingsAreaApp),
+        "export" => i18n::t(Key::SettingsAreaExport),
         _ => i18n::t(Key::SettingsAreaOther),
     }
 }
@@ -483,6 +484,7 @@ mod tests {
         assert_eq!(area_label("mcp.port"), "MCP");
         assert_eq!(area_label("analysis.cacheDir"), "ANALYSIS");
         assert_eq!(area_label("app.theme"), "APP");
+        assert_eq!(area_label("export.fcpxmlEnabled"), "EXPORT");
         assert_eq!(area_label("x.y"), "OTHER");
     }
 }

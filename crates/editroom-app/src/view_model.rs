@@ -646,6 +646,10 @@ pub struct WorkspaceView {
     /// picture by this aspect and derives the output size from it).
     pub project_width: u32,
     pub project_height: u32,
+    /// The project's in/out points; the export sheet's range-only mode crops
+    /// to them, so its FCPXML summary and WAV size follow the same range.
+    pub in_point: Option<f64>,
+    pub out_point: Option<f64>,
     /// True once the background decodes have landed and the viewer frame
     /// for the current playhead is in place (capture waits for it).
     pub ready: bool,

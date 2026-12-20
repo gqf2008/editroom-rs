@@ -171,6 +171,26 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ExportFailed => "Failed: {}",
         Key::ExportEnterPath => "Enter an output path (default: beside the project, or ~/Movies)",
         Key::ExportNoFrame => "No frame at this playhead",
+        Key::ExportFormatWav => "WAV Audio",
+        Key::ExportFormatFcpxml => "FCPXML Timeline",
+        Key::ExportWavSummary => "48 kHz · 24-bit",
+        Key::ExportXmlNote => {
+            "For Final Cut Pro and DaVinci Resolve. References original media files on disk without rendering."
+        }
+        Key::ExportXmlSummaryTitle => "FCPXML 1.10 TIMELINE",
+        Key::ExportXmlSummaryVideo => "{} video tracks · {} clips",
+        Key::ExportXmlSummaryAudio => "{} audio tracks · {} clips",
+        Key::ExportXmlSummaryEdits => "Cuts, transforms, speed, dissolves, audio levels",
+        Key::ExportXmlSummaryEditsMarkers => {
+            "Cuts, transforms, speed, dissolves, audio levels, {} markers"
+        }
+        Key::ExportXmlSummaryNote => {
+            "Editroom-only effects (color grades, voice isolation, equalizers, speed ramps) don't transfer via XML."
+        }
+        Key::ExportXmlVersion => "FCPXML 1.10",
+        Key::ExportXmlClips => "{} clips",
+        Key::ExportNoAudio => "There's no audio on the timeline.",
+        Key::ExportNothingOnTimeline => "There's nothing on the timeline.",
         Key::DialogOpenTitle => "Open Project",
         Key::DialogOpenHint => "Path to a .room or .cutplay file (Enter to open, Esc to cancel)",
         Key::DialogSaveAsTitle => "Save Project As",
@@ -275,6 +295,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsAreaAnalysis => "ANALYSIS",
         Key::SettingsAreaApp => "APP",
         Key::SettingsAreaOther => "OTHER",
+        Key::SettingsAreaExport => "EXPORT",
         Key::SettingsCredentialsLabel => {
             "CREDENTIALS (environment variables — only checked for presence; never shown or stored)"
         }
@@ -351,6 +372,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppSkimming => "Preview frames while hovering the timeline.",
         Key::SettingsDocAppLanguage => {
             "The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja."
+        }
+        Key::SettingsDocExportFcpxmlEnabled => {
+            "Offer FCPXML Timeline in the export sheet's Format menu."
         }
         Key::McpStartLabel => "START THE LOCAL MCP SERVER",
         Key::McpEndpoint => {
