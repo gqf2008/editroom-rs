@@ -1,0 +1,29 @@
+=== unlock-verify environment 2026-12-20T18:05:24+0800 ===
+host: Mac16,12 macOS 27.2.1 build 26B131
+--- lock state (ioreg IOConsoleUsers) ---
+session: unlocked (no CGSSessionScreenIsLocked key)
+on-console: True  login-done: True  user-name: <redacted-user>
+--- permissions & display (swift) ---
+AXIsProcessTrusted=true CGPreflightPostEventAccess=true CGPreflightListenEventAccess=true
+main display bounds=(0.0, 0.0, 1470.0, 956.0)
+--- CGGetEventTapList ---
+taps=8
+pid=92434 name=ToDesk_Session tapPoint=1 options=0 mask=239075582 enabled=true
+pid=92434 name=ToDesk_Session tapPoint=1 options=0 mask=7168 enabled=true
+pid=17606 name=PixPin tapPoint=1 options=0 mask=7168 enabled=true
+pid=62189 name=ToDesk tapPoint=1 options=0 mask=7168 enabled=true
+pid=1070 name=ViewBridgeAuxiliary tapPoint=1 options=1 mask=7168 enabled=true
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=7168 enabled=false
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=134217952 enabled=false
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=2113536 enabled=true
+--- ToDesk session helper (installs the session-level event taps) ---
+ToDesk_Session process: pid=92434 started=日 12月/20 16:35:11 2026  
+command line: <redacted: /Applications/ToDesk.app/.../ToDesk_Session --localPort=… --myid=<redacted-toDesk-id> …>
+established non-loopback TCP connections of ToDesk_Session: 2 (peer addresses <redacted-remote-peer>)
+--- running editroom-app (exact process name) ---
+editroom-app (exact name) processes: 1 (this verification launches its own from its worktree target; any other instance belongs to another session)
+--- worktree HEAD ---
+5d3b60dca5fa2444f67db64b8148b25d416e9676
+--- binary ---
+36400896 12月 20 17:52 /Volumes/DataExt/tmp/cargo-targets/verify27-15c75bbe/debug/editroom-app
+43a0cf1bb103dc8b293d2d027fe6eaf58c4c4749f60193bdf68488556867e8eb  /Volumes/DataExt/tmp/cargo-targets/verify27-15c75bbe/debug/editroom-app

@@ -1,0 +1,42 @@
+================ t2a-clean-menu (clean, fully occluded → menu) ================
+launch tag=t2a-clean-menu sub=63218 app=63220 args: --new --size 1200x800
+BEFORE window: 71086 1 135 95 1200 801
+AXPress minimize not used; window stays on screen
+cover: COVER_READY pid=63269 frame=(0.0, 0.0, 1470.0, 956.0) |   z=6 owner=cover id=71094 layer=0 bounds=0 ,0 1470x956;  z=7 owner=editroom-app id=71086 layer=0 bounds=135 ,95 1200x801;
+frontmost=cover (expect cover)
+AX Press Quit: axquit: pressed Quit editroom-rs rc=0
+RESULT: exited rc=0
+================ t2b-clean-cmdq (clean, fully occluded → cmdq) ================
+launch tag=t2b-clean-cmdq sub=63333 app=63335 args: --new --size 1200x800
+BEFORE window: 71100 1 135 95 1200 801
+AXPress minimize not used; window stays on screen
+cover: COVER_READY pid=63488 frame=(0.0, 0.0, 1470.0, 956.0) |   z=6 owner=cover id=71108 layer=0 bounds=0 ,0 1470x956;  z=7 owner=editroom-app id=71100 layer=0 bounds=135 ,95 1200x801;
+frontmost=cover (expect cover)
+posted key code=12 flags=1048576 hid=false
+RESULT: exited rc=0
+================ t2c-dirty-menu (dirty, fully occluded → menu) ================
+launch tag=t2c-dirty-menu sub=63556 app=63558 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+BEFORE window: 71114 1 135 95 1200 801
+cover: COVER_READY pid=63671 frame=(0.0, 0.0, 1470.0, 956.0) |   z=6 owner=cover id=71122 layer=0 bounds=0 ,0 1470x956;  z=7 owner=editroom-app id=71114 layer=0 bounds=135 ,95 1200x801;
+frontmost=cover (expect cover)
+AX Press Quit: axquit: pressed Quit editroom-rs rc=0
+after quit request (occluded): process alive=yes exit_file=none
+--- remove cover, bring editroom-app to front ---
+activate rc=true active=true front=editroom-app
+AFTER UNCOVER: 71114 1 135 95 1200 801 editroom-app
+screencapture T2c-dirty-occluded-menu-panel.png rc=0
+process still alive (expect yes): yes
+================ t2d-dirty-cmdq (dirty, fully occluded → cmdq) ================
+./tools/lib.sh: line 10: 63558 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1
+launch tag=t2d-dirty-cmdq sub=63858 app=63860 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+BEFORE window: 71129 1 135 95 1200 801
+cover: COVER_READY pid=64016 frame=(0.0, 0.0, 1470.0, 956.0) |   z=6 owner=cover id=71137 layer=0 bounds=0 ,0 1470x956;  z=7 owner=editroom-app id=71129 layer=0 bounds=135 ,95 1200x801;
+frontmost=cover (expect cover)
+posted key code=12 flags=1048576 hid=false
+after quit request (occluded): process alive=yes exit_file=none
+--- remove cover, bring editroom-app to front ---
+activate rc=true active=true front=editroom-app
+AFTER UNCOVER: 71129 1 135 95 1200 801 editroom-app
+screencapture T2d-dirty-occluded-cmdq-panel.png rc=0
+process still alive (expect yes): yes
+./tools/lib.sh: line 10: 63860 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1

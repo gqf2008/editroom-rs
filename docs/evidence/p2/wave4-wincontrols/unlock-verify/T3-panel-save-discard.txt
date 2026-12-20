@@ -1,0 +1,53 @@
+================ t3a (saved .room + append edit, ⌘Q → panel → Enter=Save) ================
+room before: 3267 12月 20 17:56 sha256=9e8d00870671204eef716ae078f8f9e1a38ba10154e74a7c5f95bdd8905d5a12 media_refs=1
+launch tag=t3a sub=64853 app=64855 args: --open /Volumes/DataExt/tmp/verify27/runs/saved.room --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-b.mp4 --append --size 1200x800
+window: 71152 1 135 95 1200 801
+screencapture T3a-saved-dirty-before.png rc=0
+send ⌘Q (postToPid): posted key code=12 flags=1048576 hid=false
+alive after ⌘Q (expect yes, panel): yes
+screencapture T3a-saved-panel.png rc=0
+press Enter (Save): posted key code=36 flags=0 hid=false
+RESULT: exited rc=0
+room after: 5358 12月 20 17:56 sha256=a1807f34c5b56a5d523905dd3bd46ec1781be95cfd0d348d9dc3b3afae2fbb2f media_refs=2
+================ t3b (untitled dirty, ⌘Q → panel → Enter=Save → Save As dialog) ================
+launch tag=t3b sub=65086 app=65088 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+window: 71161 1 135 95 1200 801
+send ⌘Q: posted key code=12 flags=1048576 hid=false
+alive after ⌘Q: yes
+screencapture T3b-untitled-panel.png rc=0
+press Enter (Save on untitled → Save As): posted key code=36 flags=0 hid=false
+alive after Enter (expect yes, Save As dialog): yes
+screencapture T3b-saveas-dialog.png rc=0
+press Escape (close Save As dialog): posted key code=53 flags=0 hid=false
+alive after Escape (expect yes): yes
+screencapture T3b-after-saveas-escape.png rc=0
+================ t3c (untitled dirty, ⌘Q → panel → Escape=Cancel) ================
+./tools/lib.sh: line 10: 65088 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1
+launch tag=t3c sub=65222 app=65224 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+window: 71170 1 135 95 1200 801
+send ⌘Q: posted key code=12 flags=1048576 hid=false
+screencapture T3c-panel.png rc=0
+press Escape (Cancel): posted key code=53 flags=0 hid=false
+alive after Escape (expect yes): yes
+screencapture T3c-after-cancel.png rc=0
+================ t3d (untitled dirty, panel, synthetic mouse clicks on Discard/Save) ================
+./tools/lib.sh: line 10: 65224 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1
+launch tag=t3d sub=65424 app=65426 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+window: 71179 1 135 95 1200 801
+send ⌘Q: posted key code=12 flags=1048576 hid=false
+screencapture T3d-panel-before-click.png rc=0
+click Discard at (850,526) tap=annotated: posted click at (850.0,526.0) count=1 tap=2
+  alive=yes
+click Discard at (850,526) tap=hid: posted click at (850.0,526.0) count=1 tap=0
+  alive=yes
+click Discard at (850,526) tap=session: posted click at (850.0,526.0) count=1 tap=1
+  alive=yes
+System Events click at Discard: 36:48: execution error: “System Events”遇到一个错误：AppleEvent处理程序失败。 (-10000) System Events click at Discard: 36:49: execution error: “System Events”遇到一个错误：AppleEvent处理程序失败。 (-10000)
+  alive=yes
+click Save at (925,526) tap=hid: posted click at (925.0,526.0) count=1 tap=0
+  alive=yes
+screencapture T3d-panel-after-clicks.png rc=0
+panel shots sha256:
+ff9e32df33f8e66835ed3f36f04de7dd5660fb09385ec0406aac53ca82643b72  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/verify27/docs/evidence/p2/wave4-wincontrols/unlock-verify/T3d-panel-before-click.png
+ff9e32df33f8e66835ed3f36f04de7dd5660fb09385ec0406aac53ca82643b72  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/verify27/docs/evidence/p2/wave4-wincontrols/unlock-verify/T3d-panel-after-clicks.png
+./tools/lib.sh: line 10: 65426 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1

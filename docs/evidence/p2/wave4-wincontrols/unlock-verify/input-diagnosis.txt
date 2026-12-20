@@ -1,0 +1,47 @@
+=== 1) permissions / display ===
+AXIsProcessTrusted=true CGPreflightPostEventAccess=true CGPreflightListenEventAccess=true
+CGDisplayBounds main=(0.0, 0.0, 1470.0, 956.0)
+=== 2) event taps (CGGetEventTapList): tapPoint 0=hid 1=session 2=annotated; options 0=defaultTap (can modify/drop), 1=listenOnly ===
+pid=92434 name=ToDesk_Session tapPoint=1 options=0 mask=239075582 enabled=true
+pid=92434 name=ToDesk_Session tapPoint=1 options=0 mask=7168 enabled=true
+pid=17606 name=PixPin tapPoint=1 options=0 mask=7168 enabled=true
+pid=62189 name=ToDesk tapPoint=1 options=0 mask=7168 enabled=true
+pid=1070 name=ViewBridgeAuxiliary tapPoint=1 options=1 mask=7168 enabled=true
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=7168 enabled=false
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=134217952 enabled=false
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=2113536 enabled=true
+ToDesk remote session helper: 92434 日 12月/20 16:35:11 2026   /Applications/ToDesk.app/Contents/Helpers/ToDesk_Session.app/Contents/MacOS/ToDesk_Session  --localPort=35600
+ToDesk_Session established TCP: 2 remote connections
+=== 3) minimal AppKit probe window: which CGEvent posts reach an NSView? ===
+probe pid=69798 front=probe-mouse active=true
+--- post mouseMoved + leftMouseDown + leftMouseUp at (500,506) tap=hid ---
+probe log lines (last 4): MON type=8 loc=(200.0, 150.0) button=0 winNum=71257|MON type=8 loc=(200.0, 150.0) button=0 winNum=71257|tick active=true key=true front=probe-mouse|tick active=true key=true front=probe-mouse|
+--- post mouseMoved + leftMouseDown + leftMouseUp at (500,506) tap=session ---
+probe log lines (last 4): tick active=true key=true front=probe-mouse|tick active=true key=true front=probe-mouse|tick active=true key=true front=probe-mouse|tick active=true key=true front=probe-mouse|
+--- post mouseMoved + leftMouseDown + leftMouseUp at (500,506) tap=annotated ---
+probe log lines (last 4): MON type=1 loc=(500.0, 450.0) button=0 winNum=0|tick active=true key=true front=probe-mouse|MON type=2 loc=(500.0, 450.0) button=0 winNum=0|tick active=true key=true front=probe-mouse|
+--- keyboard via CGEvent.postToPid (keycode 53) ---
+probe log lines with KEYDOWN: KEYDOWN code=53|
+--- System Events click at {500,506} on the probe window (AX hit-test based) ---
+window ProbeWin5 of application process probe-mouse
+probe log after System Events click (expect no MOUSEDOWN): 0 mouseDown lines
+=== 4) where are the HID-posted events dropped? ===
+(a listen-only tap at the SESSION tap point sees the HID-posted events; a tap at the ANNOTATED tap point does not)
+./input-diagnosis.sh: line 89: 69798 Terminated: 15          "$T/probe-mouse" "$T/probe-mouse.log" > /dev/null 2>&1
+--- listen-only tap at kCGEventTapLocation.cgSessionEventTap (tapPoint 1), posting at cghid ---
+taps count=8
+tap pid=92434 (ToDesk_Session) tapPoint=CGEventTapLocation(rawValue: 1) options=CGEventTapOptions(rawValue: 0) eventsOfInterest=239075582 enabled=true
+tap pid=92434 (ToDesk_Session) tapPoint=CGEventTapLocation(rawValue: 1) options=CGEventTapOptions(rawValue: 0) eventsOfInterest=7168 enabled=true
+posting at (500.0, 506.0)
+TAP saw type=5 loc=(500.0, 506.0) flags=536870912 sourceState=0
+TAP saw type=1 loc=(500.0, 506.0) flags=536870912 sourceState=0
+TAP saw type=2 loc=(500.0, 506.0) flags=536870912 sourceState=0
+--- listen-only tap at kCGEventTapLocation.cgAnnotatedSessionEventTap (tapPoint 2), posting at cghid then annotated ---
+tap installed (annotated listen-only)
+--- post cghid ---
+--- post annotated ---
+TAP type=1 loc=(500.0, 506.0) flags=536870912 winUnder=0 canHandle=0 targetPid=81905 sourcePid=70009 number=0 click=1
+TAP type=2 loc=(500.0, 506.0) flags=536870912 winUnder=0 canHandle=0 targetPid=81905 sourcePid=70009 number=0 click=0
+done
+=== 5) virtual HID device (IOHIDUserDevice) ===
+IOHIDUserDeviceCreate failed (nil)

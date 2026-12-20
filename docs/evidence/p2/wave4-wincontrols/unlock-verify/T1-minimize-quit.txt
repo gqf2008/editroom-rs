@@ -1,0 +1,48 @@
+================ t1a-clean-cmdq (clean, minimize → cmdq) ================
+launch tag=t1a-clean-cmdq sub=61895 app=61897 args: --new --size 1200x800
+BEFORE window: 71048 1 135 95 1200 801
+activate rc=true active=true front=editroom-app
+AXPress minimize: button 3 of window editroom-rs of application process editroom-app
+AFTER MINIMIZE onscreen (expect 0): 71048 0 135 95 1200 801 editroom-app
+AXMinimized=true frontmost=editroom-app
+post ⌘Q via CGEvent.postToPid (keycode 12 + cmd): posted key code=12 flags=1048576 hid=false
+RESULT: exited rc=0
+app log: 
+================ t1b-clean-menu (clean, minimize → menu) ================
+launch tag=t1b-clean-menu sub=62082 app=62084 args: --new --size 1200x800
+BEFORE window: 71057 1 135 95 1200 801
+activate rc=true active=true front=editroom-app
+AXPress minimize: button 3 of window editroom-rs of application process editroom-app
+AFTER MINIMIZE onscreen (expect 0): 71057 0 135 95 1200 801 editroom-app
+AXMinimized=true frontmost=editroom-app
+AXPress Quit menu: menu item Quit editroom-rs of menu editroom-app of menu bar item editroom-app of menu bar 1 of application process editroom-app
+RESULT: exited rc=0
+app log: 
+================ t1c-dirty-cmdq (dirty, minimize → cmdq) ================
+launch tag=t1c-dirty-cmdq sub=62269 app=62271 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+BEFORE window: 71066 1 135 95 1200 801
+activate rc=true active=true front=editroom-app
+AXPress minimize: button 3 of window editroom-rs of application process editroom-app
+AFTER MINIMIZE onscreen (expect 0): 71066 0 135 95 1200 801 editroom-app
+AXMinimized=true frontmost=editroom-app
+post ⌘Q via CGEvent.postToPid: posted key code=12 flags=1048576 hid=false
+after quit request: process alive=yes exit_file=none
+--- restore window (AXMinimized=false) ---
+AFTER RESTORE: 71066 1 135 95 1200 801 editroom-app
+screencapture T1c-dirty-minimized-cmdq-panel.png rc=0
+process still alive (expect yes): yes
+================ t1d-dirty-menu (dirty, minimize → menu) ================
+./tools/lib.sh: line 10: 62271 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1
+launch tag=t1d-dirty-menu sub=62517 app=62518 args: --new --import /Volumes/DataExt/GitHub/editroom-rs/.media/clip-a.mp4 --append --size 1200x800
+BEFORE window: 71076 1 135 95 1200 801
+activate rc=true active=true front=editroom-app
+AXPress minimize: button 3 of window editroom-rs of application process editroom-app
+AFTER MINIMIZE onscreen (expect 0): 71076 0 135 95 1200 801 editroom-app
+AXMinimized=true frontmost=editroom-app
+AXPress Quit menu: menu item Quit editroom-rs of menu editroom-app of menu bar item editroom-app of menu bar 1 of application process editroom-app
+after quit request: process alive=yes exit_file=none
+--- restore window (AXMinimized=false) ---
+AFTER RESTORE: 71076 1 135 95 1200 801 editroom-app
+screencapture T1d-dirty-minimized-menu-panel.png rc=0
+process still alive (expect yes): yes
+./tools/lib.sh: line 10: 62518 Terminated: 15          EDITROOM_SETTINGS_PATH="$settings" "$APP" "$@" > "$RUNS/$tag.log" 2>&1
