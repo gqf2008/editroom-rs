@@ -44,12 +44,12 @@ mod scrub;
 mod search;
 mod wave1;
 
-use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for};
+use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for, reveal};
 use crate::cli;
 use crate::view_model::{
-    self, ClipId, ClipKind, ClipView, ExportPhase, ExportView, InspectorState, LibraryItemId,
-    LibraryItemView, MarkerView, TimelineView, TrackId as ViewTrackId, TrackKind, TrackView,
-    TransportState, WorkspaceView,
+    self, ClipId, ClipKind, ClipView, ExportPhase, ExportView, FolderView, InspectorState,
+    LibraryItemId, LibraryItemView, LibraryKind, MarkerView, TimelineView, TrackId as ViewTrackId,
+    TrackKind, TrackView, TransportState, WorkspaceView,
 };
 
 /// Frames requested per clip filmstrip (the demo's count) and the height the
@@ -951,15 +951,50 @@ impl EditorBackend {
 
         let timeline = editor.timeline_snapshot();
         let duration = timeline.duration;
-        let (project_width, project_height, in_point, out_point) = {
+        let (project_width, project_height, project_fps, in_point, out_point) = {
             let project = editor.project();
             (
                 project.width,
                 project.height,
+                project.fps,
                 project.in_point,
                 project.out_point,
             )
         };
+        // Linked folders (in stored order; missing ones flagged) and each
+        // track's duck target / amount, read while the editor is borrowed.
+        let project_folders: Vec<FolderView> = editor
+            .project()
+            .folders
+            .as_ref()
+            .map(|list| {
+                list.iter()
+                    .map(|folder| FolderView {
+                        path: folder.path.clone(),
+                        name: folder.name(),
+                        missing: !Path::new(&folder.path).is_dir(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let project_track_info: HashMap<TrackId, (Option<TrackId>, f64)> = editor
+            .project()
+            .video_tracks
+            .iter()
+            .chain(&editor.project().audio_tracks)
+            .map(|track| (track.id, (track.duck_under, track.duck_db)))
+            .collect();
+        // Clips per asset, counting a linked video/sound pair as one (the
+        // delete confirmation's clip count).
+        let mut used_groups: HashMap<AssetId, HashSet<EditorClipId>> = HashMap::new();
+        for row in &timeline.clips {
+            if let Some(asset) = row.asset {
+                used_groups
+                    .entry(asset)
+                    .or_default()
+                    .insert(row.link.unwrap_or(row.id));
+            }
+        }
         retain_existing(&timeline, &mut self.selection);
 
         // Offline items and cache pruning follow the project revision (open,
@@ -1068,6 +1103,15 @@ impl EditorBackend {
                 }
                 None => None,
             };
+            let kind = match item.asset.kind {
+                MediaKind::Video => LibraryKind::Video,
+                MediaKind::Audio => LibraryKind::Audio,
+                MediaKind::Image => LibraryKind::Image,
+            };
+            let matches_sequence = item.asset.kind == MediaKind::Video
+                && item.asset.width == i64::from(project_width)
+                && item.asset.height == i64::from(project_height)
+                && editroom_editor::standard_fps(item.asset.fps) == project_fps;
             library.push(LibraryItemView {
                 id: view_id,
                 name: item.asset.name.clone(),
@@ -1075,6 +1119,13 @@ impl EditorBackend {
                 width: item.asset.width.max(0) as u32,
                 height: item.asset.height.max(0) as u32,
                 audio_only: item.asset.kind == MediaKind::Audio,
+                kind,
+                path: item.asset.path.clone(),
+                matches_sequence,
+                used_clips: used_groups
+                    .get(&item.asset.id)
+                    .map(|groups| groups.len())
+                    .unwrap_or(0),
                 offline: self.offline.contains(&item.asset.id),
                 selected: self.library_selected == Some(item.asset.id),
                 thumb,
@@ -1089,6 +1140,11 @@ impl EditorBackend {
             .enumerate()
             .map(|(i, track)| (track.id, i))
             .collect();
+        let track_view_ids: HashMap<TrackId, ViewTrackId> = timeline
+            .tracks
+            .iter()
+            .map(|track| (track.id, self.ids.track_view_id(track.id)))
+            .collect();
         let tracks: Vec<TrackView> = timeline
             .tracks
             .iter()
@@ -1097,25 +1153,29 @@ impl EditorBackend {
                     ProjectTrackKind::Video => TrackKind::Video,
                     ProjectTrackKind::Audio => TrackKind::Audio,
                 };
-                let label = if track.name.is_empty() {
-                    format!(
-                        "{}{}",
-                        if kind == TrackKind::Video { "V" } else { "A" },
-                        track.index + 1
-                    )
-                } else {
-                    track.name.clone()
-                };
+                let label = format!(
+                    "{}{}",
+                    if kind == TrackKind::Video { "V" } else { "A" },
+                    track.index + 1
+                );
+                let (duck_under_id, duck_db) = project_track_info
+                    .get(&track.id)
+                    .copied()
+                    .unwrap_or((None, -12.0));
+                let duck_under = duck_under_id.and_then(|id| track_view_ids.get(&id).copied());
                 TrackView {
-                    id: self.ids.track_view_id(track.id),
+                    id: track_view_ids[&track.id],
                     kind,
                     label,
+                    name: (!track.name.is_empty()).then(|| track.name.clone()),
                     hidden: track.hidden,
                     locked: track.locked,
                     muted: track.muted,
                     solo: track.solo,
                     gain_db: track.gain_db as f32,
-                    ducks_under: false,
+                    duck_under,
+                    duck_db: duck_db as f32,
+                    ducks_under: duck_under.is_some(),
                 }
             })
             .collect();
@@ -1347,6 +1407,7 @@ impl EditorBackend {
             ready,
             decode_failures: self.failures,
             library,
+            folders: project_folders,
             timeline: TimelineView {
                 tracks,
                 clips,
@@ -1979,6 +2040,239 @@ impl Backend for EditorBackend {
         wave1::magic_cancel(self);
     }
 
+    fn remove_assets(&mut self, library_ids: &[LibraryItemId]) -> Result<usize, String> {
+        let mut assets = Vec::with_capacity(library_ids.len());
+        for id in library_ids {
+            assets.push(
+                self.ids
+                    .asset_by_view
+                    .get(id)
+                    .copied()
+                    .ok_or_else(|| format!("unknown library item {id}"))?,
+            );
+        }
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        let removed = editor
+            .remove_assets(&assets)
+            .map_err(|error| error.to_string())?;
+        if self
+            .library_selected
+            .is_some_and(|selected| assets.contains(&selected))
+        {
+            self.library_selected = None;
+        }
+        self.offline_revision = None;
+        Ok(removed)
+    }
+
+    fn reload_assets(&mut self, library_ids: &[LibraryItemId]) -> Result<usize, String> {
+        let mut assets = Vec::with_capacity(library_ids.len());
+        for id in library_ids {
+            assets.push(
+                self.ids
+                    .asset_by_view
+                    .get(id)
+                    .copied()
+                    .ok_or_else(|| format!("unknown library item {id}"))?,
+            );
+        }
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        let outcome = editor.reload_assets(&assets);
+        self.offline_revision = None;
+        if !outcome.failed.is_empty() {
+            let messages: Vec<String> = outcome
+                .failed
+                .iter()
+                .map(|(id, error)| {
+                    let name = editor
+                        .project()
+                        .asset(*id)
+                        .map(|asset| asset.name.clone())
+                        .unwrap_or_else(|| id.to_string());
+                    eprintln!("editroom-app: reload {name} failed: {error}");
+                    format!("{name}: {error}")
+                })
+                .collect();
+            let message = messages.join("; ");
+            self.status = Some(message.clone());
+            return Err(message);
+        }
+        // A successful reload drops the cached still frame, composed preview
+        // and playback frame, and marks the search index stale, so the next
+        // frame re-decodes from the file as it is now even when the probed
+        // metadata did not change (original clears `sourcePreview`).
+        self.frame_key = None;
+        self.cache.still = None;
+        self.cache.play = None;
+        self.preview_requested = None;
+        self.preview_image = None;
+        self.preview_failed = None;
+        self.composed_revision = None;
+        self.search_stale = true;
+        self.search_dirty = true;
+        Ok(outcome.reloaded)
+    }
+
+    fn remove_folder(&mut self, folder: &str) -> Result<usize, String> {
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        let removed = editor
+            .remove_folder(folder)
+            .map_err(|error| error.to_string())?;
+        if let Some(selected) = self.library_selected
+            && editor.project().asset(selected).is_none()
+        {
+            self.library_selected = None;
+        }
+        self.offline_revision = None;
+        Ok(removed)
+    }
+
+    fn match_sequence(&mut self, library_id: LibraryItemId) -> Result<(), String> {
+        let asset = self
+            .ids
+            .asset_by_view
+            .get(&library_id)
+            .copied()
+            .ok_or_else(|| "unknown library item".to_string())?;
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .match_sequence(asset)
+            .map_err(|error| error.to_string())?;
+        self.status = None;
+        Ok(())
+    }
+
+    fn show_in_finder(&mut self, library_id: LibraryItemId) -> Result<(), String> {
+        let asset = self
+            .ids
+            .asset_by_view
+            .get(&library_id)
+            .copied()
+            .ok_or_else(|| "unknown library item".to_string())?;
+        let editor = self
+            .editor
+            .as_ref()
+            .ok_or_else(|| "no project is open".to_string())?;
+        let path = editor
+            .project()
+            .asset(asset)
+            .map(|asset| asset.path.clone())
+            .ok_or_else(|| "unknown library item".to_string())?;
+        let result = reveal::reveal(Path::new(&path));
+        if let Err(message) = &result {
+            self.status = Some(message.clone());
+        }
+        result
+    }
+
+    fn reveal_folder(&mut self, folder: &str) -> Result<(), String> {
+        if self.editor.is_none() {
+            return Err("no project is open".to_string());
+        }
+        let result = reveal::reveal(Path::new(folder));
+        if let Err(message) = &result {
+            self.status = Some(message.clone());
+        }
+        result
+    }
+
+    fn rename_track(&mut self, track: ViewTrackId, name: &str) -> Result<(), String> {
+        let track_id = self
+            .ids
+            .track_by_view
+            .get(&track)
+            .copied()
+            .ok_or_else(|| format!("unknown track {track}"))?;
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .rename_track(track_id, name)
+            .map_err(|error| error.to_string())
+    }
+
+    fn remove_track(&mut self, track: ViewTrackId) -> Result<(), String> {
+        let track_id = self
+            .ids
+            .track_by_view
+            .get(&track)
+            .copied()
+            .ok_or_else(|| format!("unknown track {track}"))?;
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .remove_track(track_id)
+            .map_err(|error| error.to_string())
+    }
+
+    fn set_duck(
+        &mut self,
+        track: ViewTrackId,
+        under: Option<ViewTrackId>,
+        amount: Option<f64>,
+    ) -> Result<(), String> {
+        let track_id = self
+            .ids
+            .track_by_view
+            .get(&track)
+            .copied()
+            .ok_or_else(|| format!("unknown track {track}"))?;
+        let under_id = match under {
+            Some(view) => Some(
+                *self
+                    .ids
+                    .track_by_view
+                    .get(&view)
+                    .ok_or_else(|| format!("unknown track {view}"))?,
+            ),
+            None => None,
+        };
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        let Some(found) = editor.project().track(track_id) else {
+            return Err(format!("unknown track {track_id}"));
+        };
+        if found.kind != ProjectTrackKind::Audio {
+            return Err(format!(
+                "unsupported: ducking applies to audio tracks only; track {track_id} is a {} track",
+                found.kind
+            ));
+        }
+        if under_id == Some(track_id) {
+            return Err("a track cannot duck under itself".to_string());
+        }
+        if let Some(voice) = under_id
+            && editor
+                .project()
+                .track(voice)
+                .is_none_or(|other| other.kind != ProjectTrackKind::Audio)
+        {
+            return Err(format!(
+                "unsupported: a track ducks under an audio track only ({voice})"
+            ));
+        }
+        editor
+            .set_duck(track_id, under_id, amount)
+            .map_err(|error| error.to_string())
+    }
+
     fn relink(&mut self, library_id: LibraryItemId, path: &Path) -> Result<(), String> {
         wave1::relink(self, library_id, path).map(|_| ())
     }
@@ -2225,6 +2519,7 @@ fn empty_view() -> WorkspaceView {
         ready: false,
         decode_failures: 0,
         library: Vec::new(),
+        folders: Vec::new(),
         timeline: TimelineView {
             tracks: Vec::new(),
             clips: Vec::new(),
@@ -2302,13 +2597,37 @@ mod tests {
             id,
             kind,
             label: label.into(),
+            name: None,
             hidden: false,
             locked: false,
             muted: false,
             solo: false,
             gain_db: 0.0,
+            duck_under: None,
+            duck_db: -12.0,
             ducks_under: false,
         }
+    }
+
+    #[test]
+    fn reload_assets_drops_cached_still_preview_and_marks_search_stale() {
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.frame_key = Some((3, 4));
+        backend.preview_requested = Some((1, 2, 3));
+        backend.preview_failed = Some((1, 2, "old".into()));
+        backend.composed_revision = Some(7);
+        backend.search_stale = false;
+        backend.search_dirty = false;
+        // Nothing to reload: still a successful reload path that drops the
+        // caches (the file may have changed while its metadata did not).
+        assert_eq!(backend.reload_assets(&[]), Ok(0));
+        assert!(backend.frame_key.is_none());
+        assert!(backend.cache.still.is_none());
+        assert!(backend.preview_requested.is_none());
+        assert!(backend.preview_failed.is_none());
+        assert!(backend.composed_revision.is_none());
+        assert!(backend.search_stale, "the search index is rebuilt");
+        assert!(backend.search_dirty);
     }
 
     #[test]

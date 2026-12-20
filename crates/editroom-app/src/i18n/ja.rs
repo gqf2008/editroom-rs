@@ -630,5 +630,53 @@ pub(super) fn tr(key: Key) -> &'static str {
         }
         Key::SearchTaggerUnavailable => "{} は利用できません",
         Key::SearchTaggerNotConfigured => "ローカルタガーはまだ設定されていません",
+        Key::LibraryPhoto => "写真",
+        Key::MenuAddToTimeline => "タイムラインに追加",
+        Key::MenuMatchSequence => "シーケンスをクリップに合わせる",
+        Key::MenuLocate => "見つける…",
+        Key::MenuShowInFinder => "Finder で表示",
+        Key::MenuReloadFromDisk => "ディスクから再読み込み",
+        Key::MenuDelete => "削除",
+        Key::MenuOpenFolder => "開く",
+        Key::MenuDeleteFolder => "フォルダを削除",
+        Key::MenuViewAs => "表示形式",
+        Key::LibraryLayoutThumbnails => "サムネイル",
+        Key::LibraryLayoutList => "リスト",
+        Key::MenuAddText => "テキストを追加",
+        Key::MenuAddSolid => "単色を追加",
+        Key::MenuImportMedia => "メディアをインポート…",
+        Key::LibraryFolderItemOne => "{} 項目",
+        Key::LibraryFolderItemOther => "{} 項目",
+        Key::LibraryFolderMissing => "見つかりません",
+        Key::LibraryFolderMissingNamed => "「{}」が見つかりません",
+        Key::LibrarySearchFolder => "フォルダを検索",
+        Key::LibraryNoMatch => "「{}」に一致するメディアはありません",
+        Key::DialogDeleteAssetTitle => "「{}」を削除しますか？",
+        Key::DialogDeleteFolderTitle => "フォルダ「{}」を削除しますか？",
+        Key::DialogDeleteBodyOne => {
+            "タイムライン上の {} 個のクリップがこれを使用しており、一緒に削除されます。ファイルはディスクに残り、元に戻すで復元できます。"
+        }
+        Key::DialogDeleteBodyOther => {
+            "タイムライン上の {} 個のクリップがこれを使用しており、一緒に削除されます。ファイルはディスクに残り、元に戻すで復元できます。"
+        }
+        Key::MenuNameTrack => "トラックに名前を付ける…",
+        Key::MenuRenameTrack => "トラック名を変更…",
+        Key::MenuClearName => "名前をクリア",
+        Key::MenuDuckUnder => "ダッキング",
+        Key::MenuDuckNone => "なし",
+        Key::MenuDuckDownDb => "{} dB 下げる",
+        Key::MenuDeleteTrack => "トラックを削除",
+        Key::TrackNamePlaceholder => "名前",
+        Key::StatusReloaded => "ディスクから再読み込みしました",
+        Key::StatusReloadFailed => "再読み込みに失敗しました：{}",
+        Key::StatusRemoveFailed => "削除に失敗しました：{}",
+        Key::StatusMatchSequenceFailed => "シーケンスの一致に失敗しました：{}",
+        Key::StatusShowInFinderFailed => "Finder で表示できませんでした：{}",
+        Key::StatusTrackRenameFailed => "トラック名の変更に失敗しました：{}",
+        Key::StatusTrackDeleteFailed => "トラックの削除に失敗しました：{}",
+        Key::StatusDuckFailed => "ダッキングの設定に失敗しました：{}",
+        Key::SettingsDocAppMediaLayout => {
+            "メディアパネルの表示形式：thumbnails（既定）または list。"
+        }
     }
 }

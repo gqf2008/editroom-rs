@@ -1831,12 +1831,15 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
         .map(|t| {
             serde_json::json!({
                 "label": t.label,
+                "name": t.name,
                 "kind": if t.kind == crate::view_model::TrackKind::Audio { "audio" } else { "video" },
                 "muted": t.muted,
                 "solo": t.solo,
                 "hidden": t.hidden,
                 "locked": t.locked,
                 "gain_db": t.gain_db,
+                "duck_under": t.duck_under,
+                "duck_db": t.duck_db,
             })
         })
         .collect();
@@ -1965,6 +1968,19 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
             "id": item.id,
             "name": item.name,
             "offline": item.offline,
+            "path": item.path,
+            "kind": match item.kind {
+                crate::view_model::LibraryKind::Video => "video",
+                crate::view_model::LibraryKind::Audio => "audio",
+                crate::view_model::LibraryKind::Image => "image",
+            },
+            "matches_sequence": item.matches_sequence,
+            "used_clips": item.used_clips,
+        })).collect::<Vec<_>>(),
+        "folders": view.folders.iter().map(|folder| serde_json::json!({
+            "path": folder.path,
+            "name": folder.name,
+            "missing": folder.missing,
         })).collect::<Vec<_>>(),
         "eq": eq,
         "gain_db": detail.map(|d| d.gain_db),

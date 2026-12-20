@@ -24,6 +24,7 @@ mod capture;
 mod cli;
 mod confirm;
 mod content;
+mod context_menu;
 mod i18n;
 mod icons;
 mod inspector;
