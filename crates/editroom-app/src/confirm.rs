@@ -6,11 +6,17 @@
 use std::path::PathBuf;
 
 /// The action that was requested while the project had unsaved changes.
+///
+/// `CloseWindow` (the red window button) and `QuitApp` (the Quit menu item /
+/// ⌘Q) use the same Save / Discard / Cancel panel: the request is refused
+/// while anything is dirty, and Save / Discard resume it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingAction {
     NewProject,
     OpenProject(PathBuf),
     CloseTab,
+    CloseWindow,
+    QuitApp,
 }
 
 /// What the caller should do next after a request.
@@ -61,6 +67,31 @@ impl UnsavedFlow {
     /// Cancel: forget the request; nothing is replaced or closed.
     pub fn cancel(&mut self) {
         self.pending = None;
+    }
+}
+
+/// What a window-close / app-quit request should do now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitStep {
+    /// Every tab is clean: close the window / quit now.
+    Proceed,
+    /// Show the Save / Discard / Cancel panel on this tab (switching to it
+    /// first when it is not the active one), keeping the request pending.
+    Confirm(usize),
+}
+
+/// Decides whether a close-window / quit request may proceed: any tab with
+/// unsaved edits (across *all* tabs, not only the active one) refuses the
+/// exit and asks on the active tab when it is dirty, otherwise on the first
+/// dirty tab. Pure so the multi-tab behaviour is unit tested without a window.
+pub fn plan_exit(dirty_tabs: &[usize], active_tab: usize) -> ExitStep {
+    if dirty_tabs.is_empty() {
+        return ExitStep::Proceed;
+    }
+    if dirty_tabs.contains(&active_tab) {
+        ExitStep::Confirm(active_tab)
+    } else {
+        ExitStep::Confirm(dirty_tabs.iter().copied().min().unwrap_or(active_tab))
     }
 }
 
@@ -283,5 +314,103 @@ mod tests {
             resume_after_save(&mut clean, origin, false, &mut clean_unsaved),
             Some(FlowStep::Proceed(PendingAction::CloseTab))
         );
+    }
+
+    #[test]
+    fn clean_window_close_or_quit_proceeds_without_a_prompt() {
+        assert_eq!(plan_exit(&[], 0), ExitStep::Proceed);
+        assert_eq!(plan_exit(&[], 3), ExitStep::Proceed);
+    }
+
+    #[test]
+    fn dirty_window_close_refuses_and_prompts_on_the_active_tab() {
+        // Dirty active tab → refuse + panel, remembered as a pending CloseWindow.
+        assert_eq!(plan_exit(&[1], 1), ExitStep::Confirm(1));
+        let mut unsaved = UnsavedFlow::default();
+        assert_eq!(
+            unsaved.request(PendingAction::CloseWindow, true),
+            FlowStep::Confirm
+        );
+        assert_eq!(unsaved.pending(), Some(&PendingAction::CloseWindow));
+
+        // Cancel: stays open, nothing pending.
+        unsaved.cancel();
+        assert!(!unsaved.is_open());
+        assert_eq!(plan_exit(&[1], 1), ExitStep::Confirm(1));
+
+        // Discard: the exit runs now.
+        unsaved.request(PendingAction::CloseWindow, true);
+        assert_eq!(unsaved.discard(), Some(PendingAction::CloseWindow));
+
+        // Save: the exit runs after Saved reports the project clean.
+        unsaved.request(PendingAction::CloseWindow, true);
+        let action = unsaved.save().expect("Save chosen");
+        let origin = TabBinding {
+            tab_id: 1,
+            generation: 1,
+        };
+        let mut save_as = SaveAsFlow::default();
+        save_as.arm(action, origin);
+        assert_eq!(
+            resume_after_save(&mut save_as, origin, false, &mut unsaved),
+            Some(FlowStep::Proceed(PendingAction::CloseWindow))
+        );
+    }
+
+    #[test]
+    fn dirty_quit_app_uses_the_same_panel_and_save_resumes_it() {
+        let mut unsaved = UnsavedFlow::default();
+        assert_eq!(
+            unsaved.request(PendingAction::QuitApp, true),
+            FlowStep::Confirm
+        );
+        let action = unsaved.save().expect("Save chosen");
+        assert_eq!(action, PendingAction::QuitApp);
+        let origin = TabBinding {
+            tab_id: 2,
+            generation: 3,
+        };
+        let mut save_as = SaveAsFlow::default();
+        save_as.arm(action, origin);
+        // Edited while the save was in flight: the panel returns instead of
+        // quitting with unsaved edits.
+        assert_eq!(
+            resume_after_save(&mut save_as, origin, true, &mut unsaved),
+            Some(FlowStep::Confirm)
+        );
+        assert_eq!(unsaved.pending(), Some(&PendingAction::QuitApp));
+        // Clean after the save: the quit proceeds.
+        let mut clean_unsaved = UnsavedFlow::default();
+        let mut clean = SaveAsFlow::default();
+        clean.arm(PendingAction::QuitApp, origin);
+        assert_eq!(
+            resume_after_save(&mut clean, origin, false, &mut clean_unsaved),
+            Some(FlowStep::Proceed(PendingAction::QuitApp))
+        );
+        // A failed save restores the quit prompt instead of dropping it.
+        let mut failed = SaveAsFlow::default();
+        failed.arm(PendingAction::QuitApp, origin);
+        assert_eq!(
+            failed.take_for_recovery(origin),
+            Some(PendingAction::QuitApp)
+        );
+    }
+
+    #[test]
+    fn multi_tab_close_prompts_the_active_dirty_tab_then_the_next_one() {
+        // Tabs 0..3; tab 2 dirty, tab 0 (active) clean: the panel must come
+        // up on tab 2, never silently close tab 0 with tab 2's edits lost.
+        assert_eq!(plan_exit(&[2], 0), ExitStep::Confirm(2));
+        // Active dirty plus another dirty: the active tab is asked first.
+        assert_eq!(plan_exit(&[0, 2], 0), ExitStep::Confirm(0));
+        // Active saved, tab 2 still dirty: ask on tab 2 next.
+        assert_eq!(plan_exit(&[2], 0), ExitStep::Confirm(2));
+        // Tab 2 saved as well: everything clean → close.
+        assert_eq!(plan_exit(&[], 0), ExitStep::Proceed);
+        // The lowest dirty tab is chosen deterministically when the active
+        // tab is clean and several others are dirty.
+        assert_eq!(plan_exit(&[3, 1], 0), ExitStep::Confirm(1));
+        // A single dirty inactive tab with the active tab at the end.
+        assert_eq!(plan_exit(&[0], 2), ExitStep::Confirm(0));
     }
 }

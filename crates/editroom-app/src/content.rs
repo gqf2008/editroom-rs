@@ -26,7 +26,9 @@ use editroom_editor::interaction::{
 
 use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
 use crate::backend::BackendHandle;
-use crate::confirm::{PendingAction, SaveAsFlow, TabBinding, resume_after_save};
+use crate::confirm::{
+    ExitStep, PendingAction, SaveAsFlow, TabBinding, plan_exit, resume_after_save,
+};
 use crate::state;
 use crate::state::{
     DialogKind, DialogState, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
@@ -39,6 +41,8 @@ use crate::{cli, inspector, library, preview, timeline, widgets};
 /// reach it without walking the view tree.
 pub struct ShellGlobal {
     pub backend: BackendHandle,
+    /// `--stats`: print the player statistics on stderr once before quitting.
+    pub print_stats: bool,
     /// Quit / window-closed observers; dropping a `Subscription` would
     /// unregister them, so the shell keeps them alive with the app.
     pub _observers: std::cell::RefCell<Vec<gpui::Subscription>>,
@@ -196,6 +200,22 @@ pub struct Workspace {
     /// The clip whose inspector detail was shown last frame (clears a stale
     /// LUT error when the selection changes).
     shown_lut_clip: Option<u64>,
+    /// Whether the window's `windowShouldClose:` hook has been installed (the
+    /// red button asks the unsaved flow instead of closing blindly).
+    close_hook_installed: bool,
+    /// An approved close-window / quit waiting for the next render, which is
+    /// where the window handle / app context to perform it are available.
+    pending_exit: Option<WindowExit>,
+}
+
+/// An approved exit, run on the next render frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WindowExit {
+    /// Close the window (`window.remove_window()`); the last window closing
+    /// quits the process through the window-closed observer.
+    Close,
+    /// Quit the application (`crate::quit_app`).
+    Quit,
 }
 
 impl Workspace {
@@ -240,6 +260,8 @@ impl Workspace {
             next_tab_id: 2,
             tab_generation: 1,
             shown_lut_clip: None,
+            close_hook_installed: false,
+            pending_exit: None,
         };
         workspace.sync_settings_from_file();
         workspace
@@ -1304,7 +1326,100 @@ impl Workspace {
                 }
             }
             PendingAction::CloseTab => self.close_active_tab(),
+            // Reached from Discard (or an explicit exit request after the
+            // caller already planned it): run the exit now.
+            PendingAction::CloseWindow => self.start_exit(WindowExit::Close),
+            PendingAction::QuitApp => self.start_exit(WindowExit::Quit),
         }
+    }
+
+    /// Indices of every tab with unsaved edits. The active tab's live backend
+    /// is asked; an inactive tab's own backend is asked when it still holds
+    /// one (falling back to the dirty flag recorded when it was left).
+    fn dirty_tabs(&self) -> Vec<usize> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| {
+                let dirty = if index == self.active_tab {
+                    self.backend.with(|backend| backend.is_dirty())
+                } else {
+                    match &slot.backend {
+                        Some(handle) => handle.with(|backend| backend.is_dirty()),
+                        None => slot.dirty,
+                    }
+                };
+                dirty.then_some(index)
+            })
+            .collect()
+    }
+
+    /// Records an approved exit; the next render performs it with the window
+    /// and app in hand.
+    fn start_exit(&mut self, exit: WindowExit) {
+        self.pending_exit = Some(exit);
+    }
+
+    /// A fresh close-window / quit request (red button, Quit menu, ⌘Q):
+    /// proceeds when every tab is clean, otherwise raises the Save / Discard
+    /// / Cancel panel on the tab `plan_exit` picked (switching to it first)
+    /// and keeps the exit pending in `ui.unsaved`.
+    fn request_exit(&mut self, action: PendingAction, cx: &mut Context<Self>) {
+        let exit = match action {
+            PendingAction::CloseWindow => WindowExit::Close,
+            PendingAction::QuitApp => WindowExit::Quit,
+            _ => return,
+        };
+        let dirty = self.dirty_tabs();
+        match plan_exit(&dirty, self.active_tab) {
+            ExitStep::Proceed => self.start_exit(exit),
+            ExitStep::Confirm(tab) => {
+                if tab != self.active_tab {
+                    self.switch_tab(tab);
+                }
+                // The panel is now up for this tab; Save / Discard resume
+                // the exit, Cancel leaves the window and the edits alone.
+                let _ = self.ui.unsaved.request(action, true);
+                self.ui.dialog = None;
+                self.ui.text_focus = TextFocus::None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// After the panel's Save completed on the active tab: re-plan the exit
+    /// across every tab. Another dirty tab switches to it and asks again;
+    /// only when all tabs are clean does the window close / the app quit.
+    fn resume_exit_after_save(&mut self, action: PendingAction, cx: &mut Context<Self>) {
+        self.request_exit(action, cx);
+    }
+
+    /// The window's `windowShouldClose:` (red button): return true to let
+    /// AppKit close the window, false to keep it open (dirty project → the
+    /// unsaved panel is raised on the tab that needs an answer). An already
+    /// open prompt (e.g. a pending Open) is kept instead of being replaced.
+    fn on_window_should_close(&mut self, cx: &mut Context<Self>) -> bool {
+        match plan_exit(&self.dirty_tabs(), self.active_tab) {
+            ExitStep::Proceed => true,
+            ExitStep::Confirm(_) => {
+                if !self.ui.unsaved.is_open() {
+                    self.request_exit(PendingAction::CloseWindow, cx);
+                } else {
+                    cx.notify();
+                }
+                false
+            }
+        }
+    }
+
+    /// The Quit menu item / ⌘Q: same unsaved flow as the window close.
+    pub(crate) fn request_quit(&mut self, cx: &mut Context<Self>) {
+        if self.ui.unsaved.is_open() {
+            // An answer is already pending in the panel; do not discard it.
+            cx.notify();
+            return;
+        }
+        self.request_exit(PendingAction::QuitApp, cx);
     }
 
     pub(crate) fn open_path_core(&mut self, path: &Path) {
@@ -1365,7 +1480,7 @@ impl Workspace {
 
     /// Drains the background file-operation events (opened/saved/imported)
     /// that the backend collected while refresh() polled its worker.
-    fn drain_backend_events(&mut self, _cx: &mut Context<Self>) {
+    fn drain_backend_events(&mut self, cx: &mut Context<Self>) {
         let _ = self.backend.snapshot();
         let events = self.backend.with(|backend| backend.take_events());
         for event in events {
@@ -1389,9 +1504,15 @@ impl Workspace {
                         dirty,
                         &mut self.ui.unsaved,
                     ) {
-                        Some(crate::confirm::FlowStep::Proceed(action)) => {
-                            self.perform_pending_core(action);
-                        }
+                        Some(crate::confirm::FlowStep::Proceed(action)) => match action {
+                            // A close/quit resumes its own plan across all
+                            // tabs (another dirty tab prompts next) instead
+                            // of closing right away.
+                            PendingAction::CloseWindow | PendingAction::QuitApp => {
+                                self.resume_exit_after_save(action, cx);
+                            }
+                            other => self.perform_pending_core(other),
+                        },
                         Some(crate::confirm::FlowStep::Confirm) => {
                             self.ui.dialog = None;
                             self.ui.text_focus = TextFocus::None;
@@ -2443,6 +2564,27 @@ impl Render for Workspace {
         if !self.focus_handle.is_focused(window) {
             window.focus(&self.focus_handle, cx);
         }
+        // An approved close-window / quit runs here, where the window and the
+        // app context are in hand (Save / Discard events arrive outside a
+        // window update, so they only set the flag).
+        if let Some(exit) = self.pending_exit.take() {
+            match exit {
+                WindowExit::Close => window.remove_window(),
+                WindowExit::Quit => crate::quit_app(cx),
+            }
+        }
+        // The red button goes through `windowShouldClose:` → our unsaved
+        // flow: dirty projects refuse the close and raise the panel; clean
+        // ones close normally (and the last window closing quits the app).
+        if !self.close_hook_installed {
+            self.close_hook_installed = true;
+            let entity = cx.entity().downgrade();
+            window.on_window_should_close(&*cx, move |_window, cx| {
+                entity
+                    .update(cx, |this, cx| this.on_window_should_close(cx))
+                    .unwrap_or(true)
+            });
+        }
         // app.theme: the resolved palette for this frame — `system` follows
         // the window's OS appearance (the original `AppTheme.resolved`).
         theme::sync_from_settings(matches!(
@@ -2537,6 +2679,11 @@ impl Render for Workspace {
                     this.run_command(action.id, window, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this: &mut Workspace, _: &crate::Quit, _window, cx| {
+                    this.request_quit(cx);
+                }),
+            )
             .on_key_down(
                 cx.listener(|this: &mut Workspace, event: &KeyDownEvent, window, cx| {
                     this.on_key_down(event, window, cx);
@@ -2617,13 +2764,17 @@ impl Render for Workspace {
     }
 }
 
-/// The 52pt title bar we draw ourselves (the window is opened with a
-/// transparent title bar and the native titlebar/traffic lights are hidden;
-/// we draw the three window dots). The app name is centred on the *window*
-/// (the native unified toolbar centres the window title there: the
-/// reference's "Editroom" centre sits at x = W/2), so it is an overlay at the
-/// bar's centre rather than a flex item between the side groups (which would
-/// put it off-centre by half the difference of the two groups' widths).
+/// The 52pt title bar: the window is opened with a transparent title bar so
+/// the bar's background is ours, while the *native* traffic lights stay
+/// visible and clickable on top of it (positioned by `TitlebarOptions`'s
+/// `traffic_light_position` to sit centred in the 52pt bar, like the
+/// reference's unified titlebar). We do not draw window dots of our own — the
+/// native red/yellow/green buttons close, minimize and zoom the window.
+/// The app name is centred on the *window* (the native unified toolbar
+/// centres the window title there: the reference's "Editroom" centre sits at
+/// x = W/2), so it is an overlay at the bar's centre rather than a flex item
+/// between the side groups (which would put it off-centre by half the
+/// difference of the two groups' widths).
 ///
 /// An editor-backed project shows the project's title there (with a dot
 /// while it has unsaved changes); the demo shell keeps the app name.
@@ -2654,17 +2805,9 @@ fn title_bar(
         .pl(px(16.0))
         .pr(px(12.0))
         .gap(px(14.0))
-        // The window buttons, drawn in place of the native ones (the native
-        // titlebar is hidden at window creation).
-        .child(
-            div()
-                .flex()
-                .gap(px(8.0))
-                .pr(px(10.0))
-                .child(traffic_light(0xFF5F57))
-                .child(traffic_light(0xFEBC2E))
-                .child(traffic_light(0x28C840)),
-        )
+        // The native traffic lights sit on top of the bar's left edge (the
+        // window's titlebar); the flex spacer keeps the right-hand pills
+        // clear of them and the centre overlay independent of both sides.
         .child(div().flex_1())
         .when(snapshot.editable, |bar| {
             bar.child(
@@ -2789,11 +2932,6 @@ fn pill_button(
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(theme::p().text_dim))
         .child(label)
-}
-
-/// One 12px window-button dot, in the macOS colors.
-fn traffic_light(color: u32) -> impl IntoElement {
-    div().size(px(12.0)).rounded_full().bg(rgb(color))
 }
 
 /// The upper row: media · splitter · viewer · hairline · inspector. Each
@@ -3047,6 +3185,8 @@ fn confirm_overlay(
         PendingAction::NewProject => "starting a new project".to_string(),
         PendingAction::OpenProject(path) => format!("opening {}", path.display()),
         PendingAction::CloseTab => "closing this project".to_string(),
+        PendingAction::CloseWindow => "closing the window".to_string(),
+        PendingAction::QuitApp => "quitting editroom-rs".to_string(),
     };
     let name = if ui.project_name.is_empty() {
         "This project".to_string()
