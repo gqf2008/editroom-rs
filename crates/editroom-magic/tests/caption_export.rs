@@ -160,7 +160,9 @@ fn bright_pixels(ffmpeg: &Path, video: &Path, at: f64) -> usize {
     assert!(output.status.success(), "ffmpeg extracted a frame");
     output
         .stdout
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .filter(|pixel| pixel[0].max(pixel[1]).max(pixel[2]) > 128)
         .count()
 }
