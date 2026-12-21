@@ -347,6 +347,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn follow_lanes_drag_outside(
  pub(crate) fn handle_action(
  pub(crate) fn handle_folder_event_core(&mut self, event: crate::backend::FolderEvent)
+ pub(crate) fn handle_imported_event_core(&mut self)
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
  pub(crate) fn inspector_wheel_down(

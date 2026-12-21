@@ -140,14 +140,18 @@ mod tests {
         );
         let track_header = include_str!("timeline/track_header.rs");
         assert!(
-            !track_header.contains(".occlude()"),
+            !has_occluder(track_header),
             "track header controls must keep their hitboxes"
         );
         let preview = include_str!("preview.rs");
-        assert!(!preview.contains(".occlude()"));
+        assert!(!has_occluder(preview));
         let content = include_str!("content.rs");
         let title_bar = function_body(content, "fn title_bar(");
-        assert!(!title_bar.contains(".occlude()"));
+        assert!(!has_occluder(title_bar));
+    }
+
+    fn has_occluder(source: &str) -> bool {
+        source.contains(".occlude(") || source.contains(".occlude_mouse(")
     }
 
     fn function_body<'a>(source: &'a str, start_at: &str) -> &'a str {

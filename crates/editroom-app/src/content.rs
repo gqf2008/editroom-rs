@@ -1223,6 +1223,11 @@ impl Workspace {
         // Defensive: an inactive tab should already be paused, but never
         // resume a session with a second player sounding.
         suspend_backend(&self.backend);
+        // Entering a tab is a folder-state refresh point for its linked
+        // folders too (the disk may have changed while the tab was behind);
+        // the Media panel's own cache is cleared by `clear_transient_ui`.
+        self.backend
+            .with(|backend| backend.invalidate_folder_status());
         // Transient interaction state never crosses tabs (also cleans a
         // tab that was left before its state was archived cleaned).
         self.drag = DragState::None;
@@ -1483,6 +1488,10 @@ impl Workspace {
             self.tab_generation = self.tab_generation.wrapping_add(1).max(1);
             // Defensive: never come back to a tab with a leftover player/scrub.
             suspend_backend(&self.backend);
+            // Closing the active tab switches to another one: a folder-state
+            // refresh point for the linked folders (same as `switch_tab`).
+            self.backend
+                .with(|backend| backend.invalidate_folder_status());
             self.drag = DragState::None;
             self.seen_backend_status = None;
             self.shown_lut_clip = None;
@@ -3060,8 +3069,10 @@ impl Workspace {
                 crate::backend::BackendEvent::Folder(event) => {
                     self.handle_folder_event_core(event);
                 }
-                crate::backend::BackendEvent::OpenFailed(_)
-                | crate::backend::BackendEvent::Imported { .. } => {}
+                crate::backend::BackendEvent::Imported { .. } => {
+                    self.handle_imported_event_core();
+                }
+                crate::backend::BackendEvent::OpenFailed(_) => {}
             }
         }
     }
@@ -4062,6 +4073,13 @@ impl Workspace {
             text: String::new(),
         });
         self.set_text_focus_core(TextFocus::DialogPath);
+    }
+
+    /// A finished import can create folders the Media panel cached as
+    /// missing: refresh both folder caches (the backend already invalidates
+    /// its own on import completion; this drops the panel's cache too).
+    pub(crate) fn handle_imported_event_core(&mut self) {
+        self.refresh_folder_status_core();
     }
 
     /// A folder-state refresh point: drops the Media panel's cached folder
@@ -9871,8 +9889,10 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
     }
     ui.context_menu = None;
     ui.pending_delete = None;
-    // Folder rows re-probe the disk after a tab switch (the folder may have
-    // changed while another tab was in front).
+    // The Media panel's folder rows re-probe the disk after a tab switch
+    // (the folder may have changed while another tab was in front); the tab
+    // switch itself (`switch_tab` / closing the active tab) also drops the
+    // backend's linked-folder probes, since this free function has no backend.
     ui.dir_cache.invalidate();
     ui.viewer_zoom_menu_open = false;
     if let Ok(mut bounds) = ui.viewer_zoom_menu_bounds.lock() {
@@ -11138,6 +11158,10 @@ mod tests {
             other => panic!("unexpected menu row {other:?}"),
         };
         assert_eq!(action, Some(UiAction::SwitchTab(5)));
+        assert!(
+            !menu_stays_open(action.as_ref().unwrap()),
+            "a switch-tab entry closes the context menu before running"
+        );
         ws.close_context_menu_core();
         ws.switch_tab(5);
         assert_eq!(ws.active_tab, 5);
@@ -14039,6 +14063,7 @@ mod tests {
             UiAction::DeleteAsset(1),
             UiAction::MatchSequence(1),
             UiAction::OpenFolder("/m".into()),
+            UiAction::SwitchTab(0),
             UiAction::StartRenameTrack(1),
             UiAction::DuckAmount { track: 1, db: -6.0 },
         ] {
@@ -14317,6 +14342,55 @@ mod tests {
         // Releasing ends the drag instead of leaving it stuck.
         ws.root_mouse_up_core(px(x + 6.0), px(y));
         assert!(matches!(ws.drag, DragState::None));
+    }
+
+    #[test]
+    fn switching_tabs_reprobes_linked_folders() {
+        let (mut ws, dir, folder) = folder_workspace("tab-reprobe");
+        assert_eq!(ws.tabs.len(), 1);
+        assert!(!ws.backend.snapshot().folders[0].missing);
+        ws.open_new_tab();
+        assert_eq!(ws.tabs.len(), 2);
+        ws.switch_tab(0);
+        assert!(!ws.backend.snapshot().folders[0].missing);
+
+        // The folder moves on disk: the cached answer stands until the tab
+        // is entered again (a tab switch is a folder-state refresh point).
+        std::fs::rename(&folder, dir.join("Moved")).expect("move folder");
+        assert!(!ws.backend.snapshot().folders[0].missing);
+        ws.switch_tab(1);
+        ws.switch_tab(0);
+        assert!(
+            ws.backend.snapshot().folders[0].missing,
+            "entering the tab re-probes its linked folders"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imported_event_refreshes_the_panel_folder_cache() {
+        let mut ws = timeline_workspace("imported-refresh");
+        let exists = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let probes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let e = exists.clone();
+        let p = probes.clone();
+        ws.ui.dir_cache =
+            std::sync::Arc::new(crate::folder_cache::DirCache::with_probe(move |path| {
+                p.fetch_add(1, Ordering::SeqCst);
+                e.load(Ordering::SeqCst) && path == "/media/Future/Sub"
+            }));
+        // A subfolder cached as missing...
+        assert!(!ws.ui.dir_cache.is_dir("/media/Future/Sub"));
+        assert_eq!(probes.load(Ordering::SeqCst), 1);
+        // ...now exists (e.g. an import brought it in), but the cached
+        // answer stands until a refresh point.
+        exists.store(true, Ordering::SeqCst);
+        assert!(!ws.ui.dir_cache.is_dir("/media/Future/Sub"));
+        assert_eq!(probes.load(Ordering::SeqCst), 1);
+        // The Imported backend event is a folder refresh point.
+        ws.handle_imported_event_core();
+        assert!(ws.ui.dir_cache.is_dir("/media/Future/Sub"));
+        assert_eq!(probes.load(Ordering::SeqCst), 2);
     }
 
     #[test]

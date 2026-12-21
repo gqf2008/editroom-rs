@@ -36,12 +36,12 @@
 
 新增/扩展测试（全部在 `crates/editroom-app`）：
 
-- `tooltip.rs`：`tooltip_show_delay_is_the_shared_constant`（500 ms 显式常量）；`tooltip_texts_are_localized_in_every_language`（新 key 四语非空且英日不同）；`tooltip_mechanism_adds_no_occluder`（源码守卫：tooltip 机制用 GPUI 宿主、不出现 `.occlude()`/`.occlude_mouse()`，track_header/preview/`title_bar` 也无 occluder——锁住 Wave 6 hit-test 回归）。
+- `tooltip.rs`：`tooltip_show_delay_is_the_shared_constant`（500 ms 显式常量）；`tooltip_texts_are_localized_in_every_language`（新 key 四语非空且英日不同）；`tooltip_mechanism_adds_no_occluder`（源码守卫：tooltip 机制用 GPUI 宿主、不出现 `.occlude()`/`.occlude_mouse()`，track_header/preview/`title_bar` 同时检查 `.occlude(` 与 `.occlude_mouse(`——锁住 Wave 6 hit-test 回归）。
 - `folder_cache.rs`：`repeated_lookups_probe_once_until_invalidated`（同路径只探一次、失效后重探、probe 计数可观测）；`forget_under_drops_only_the_subtree`（子树（含边界 `/media/AB` 不被误删）/单路径/根前缀）。
 - `backend/editor.rs`：`refresh_caches_linked_folder_is_dir_until_invalidated`（真实临时文件夹：导入后首帧只 probe 1 次、5 帧稳态 0 新增 probe、磁盘删除后缓存答案保持、`sync_folders()` 失效后 `missing=true`）。
 - `library.rs`：`folder_missing_uses_the_dir_cache_and_only_probes_on_a_miss`（链接根用后端 `missing` 不 probe；子文件夹唯一路径各探一次、重复帧不再探；`invalidate()` 后重探）。
 - `backend/reveal.rs`：`paths_with_quotes_and_non_ascii_reach_every_platform_verbatim`、`relative_and_bare_paths_resolve_as_documented`、`each_platform_command_has_the_expected_argument_shape`（含 Linux 裸相对文件名修复断言 `.`）。
-- `content.rs`：`tab_strip_splits_overflowing_tabs_and_always_keeps_the_active_one`（五标签在最小窗口宽全显；六标签 4+more+plus；活动标签在左/中/右都被保留；对 0..2000 宽 × 1..24 标签穷举断言连续、含活动、隐藏集为补集）；`tab_overflow_menu_lists_hidden_tabs_and_switches_to_them`（隐藏项 id/标签含脏点/`UiAction::SwitchTab` 动作；越界 index 跳过；空列表/模态不打开；卡片内点击保持、外部点击关闭、Esc 关闭；切换标签后菜单消失；派发顺序源码守卫：`on_mouse_down` + `stop_propagation`，无 `.occlude()`）。
+- `content.rs`：`switching_tabs_reprobes_linked_folders`（切 tab 是刷新点：磁盘移动链接文件夹后，进入该 tab 的 snapshot 重新探测并 `missing=true`）；`imported_event_refreshes_the_panel_folder_cache`（注入 probe 计数：缓存为缺失的子文件夹在 `Imported` 事件后重探）；`tab_strip_splits_overflowing_tabs_and_always_keeps_the_active_one`（五标签在最小窗口宽全显；六标签 4+more+plus；活动标签在左/中/右都被保留；对 0..2000 宽 × 1..24 标签穷举断言连续、含活动、隐藏集为补集）；`tab_overflow_menu_lists_hidden_tabs_and_switches_to_them`（隐藏项 id/标签含脏点/`UiAction::SwitchTab` 动作且 `!menu_stays_open(SwitchTab)`（`handle_action` 在动作前关闭菜单）；越界 index 跳过；空列表/模态不打开；卡片内点击保持、外部点击关闭、Esc 关闭；切换标签后菜单消失；派发顺序源码守卫：`on_mouse_down` + `stop_propagation`，无 `.occlude()`）。
 
 红→绿说明：
 - Linux 裸相对文件名的失败路径是旧实现把 `Path::new("a.mov").parent()` 的空串交给 `xdg-open`；新测试 `relative_and_bare_paths_resolve_as_documented` 断言 `.`。修复与测试同提交，未单独留存修复前失败日志。
@@ -94,4 +94,5 @@
 - **视觉证据**：全部离屏 `Window::render_to_image`（296–576 KB，2940×1846），不是上屏真窗口；没有原生交通灯；点击几何按 GPUI 元素 rect + 截图像素测量记录（无真实鼠标点击）。
 - **reveal Linux/Windows**：仅命令构造单测（含引号/非 ASCII/相对/裸文件名/根/尾斜杠/参数个数）；Linux 修复了裸相对文件名的空 parent（改为 `.`），未在 Linux/Windows 实机打开文件管理器验证；macOS 走既有 `open -R`（未本分支重跑）。
 - **workspace 测试 flake**：首轮 `editroom-media` 的 `seeking_past_a_long_gop_recycles_the_skipped_frames` 在并行 workspace 下因全局 `BIG_ALLOCATIONS` 计数混入其它测试分配而失败一次；单测/单包与第二轮 workspace 全绿，属既有并行 flake，不在本分支修改范围。
+- **TabStrip 宽度预算常量**：溢出分割沿用固定 `TITLEBAR_RIGHT_GROUP_ALLOWANCE = 400`（右组 pill 实测约 389 pt 英文）与 `TAB_MORE_WIDTH = 124`（原版 `moreWidth`）；非英语右组实际宽度或更长按钮文案可能让估算略有偏差（400 为保守值；未逐语言逐窗口宽度穷举边界，单测覆盖 0..2000 宽与 1..24 标签的活动标签保留/连续/补集不变量）。
 - **共享文档**：issue 40 行（`docs/issues/README.md`）与 `docs/FULL-PARITY.md` 的 Wave 7 清单留给 Leader 合并多个分支时统一更新（本分支不动共享清单行以免与 captions/export 分支冲突）；`docs/I18N.md` 的 key 计数（611 → 617）已同步。
