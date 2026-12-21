@@ -197,6 +197,49 @@ fn measure(label: &str, plan: &AudioRenderPlan, dir: &Path) -> Measurement {
     }
 }
 
+/// Generates a `seconds`-long 44.1 kHz stereo AAC file (ffmpeg CLI, test
+/// data only) for the compressed-source memory measurements.
+fn gen_aac(dir: &Path, seconds: f64) -> Option<PathBuf> {
+    let ffmpeg = editroom_export::locate_ffmpeg()?;
+    let path = dir.join(format!("tone-aac-{seconds:.0}s.m4a"));
+    if path.is_file() {
+        return Some(path);
+    }
+    let status = std::process::Command::new(ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=r=44100:c=pink:a=0.15:s=5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=330:sample_rate=44100",
+            "-filter_complex",
+            "[0:a][1:a]amix=inputs=2:normalize=0,pan=stereo|c0=c0|c1=0.8*c0",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-ar",
+            "44100",
+            "-t",
+            &seconds.to_string(),
+        ])
+        .arg(&path)
+        .status();
+    if status.is_ok_and(|status| status.success()) && path.is_file() {
+        Some(path)
+    } else {
+        let _ = std::fs::remove_file(&path);
+        None
+    }
+}
+
 fn scratch() -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
     let dir = PathBuf::from(base)
@@ -272,7 +315,71 @@ fn audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration() {
         "120 s x 1 track peaked at {:.1} MiB",
         m120_1.peak_mib
     );
+
+    // Issue 21: compressed sources (AAC 44.1 kHz, two tracks, a loudness
+    // target so the mix spills and is replayed) are streamed forward through
+    // the clip reader instead of being decoded whole. The same 32 MiB store
+    // plus the readers' bounded windows must keep the peak flat.
+    if let Some(aac) = gen_aac(&dir, 120.0) {
+        let m_aac = measure("audio-120s-aac-2tracks", &plan_for(&aac, 120.0, 2), &dir);
+        assert!(
+            m_aac.peak_mib < 64.0,
+            "120 s x 2 compressed tracks peaked at {:.1} MiB (bound 64 MiB)",
+            m_aac.peak_mib
+        );
+    } else {
+        eprintln!("skipping the compressed-source memory measurement: no ffmpeg");
+    }
+
+    // A voice-isolated clip (60 s, three streaming passes over the clip)
+    // must also stay bounded: the clip is never held whole.
+    let voice_wav = dir.join("tone-voice-60s.wav");
+    write_tone_wav(&voice_wav, 60.0);
+    let mut voice_plan = plan_for(&voice_wav, 60.0, 1);
+    voice_plan.tracks[0].clips[0].voice_isolation = Some(80.0);
+    let m_voice = measure("audio-60s-voice-1track", &voice_plan, &dir);
+    assert!(
+        m_voice.peak_mib < 64.0,
+        "60 s voice-isolated clip peaked at {:.1} MiB (bound 64 MiB)",
+        m_voice.peak_mib
+    );
+
     // The scratch file is removed on drop and nothing else is left behind.
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(".editroom-mix-"))
+        })
+        .collect();
+    assert!(leftovers.is_empty(), "scratch files left: {leftovers:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Evidence run for issue 21 (not part of the default suite: it writes a
+/// 10 min x 2 track mix, ~2.3 GB of interim scratch and WAV on the external
+/// disk, and takes tens of seconds). Run alone to see the live-bytes bound
+/// and, under `/usr/bin/time -l`, the process RSS:
+///
+///   cargo test -p editroom-export --test streaming_audio_memory -- --ignored \
+///     --exact ten_minute_compressed_two_track_export_stays_bounded --nocapture
+#[test]
+#[ignore]
+fn ten_minute_compressed_two_track_export_stays_bounded() {
+    let _guard = scratch_lock().lock().expect("lock");
+    let dir = scratch();
+    let Some(aac) = gen_aac(&dir, 600.0) else {
+        eprintln!("skipping: no ffmpeg to generate the 10 min compressed fixture");
+        return;
+    };
+    let m = measure("audio-600s-aac-2tracks", &plan_for(&aac, 600.0, 2), &dir);
+    assert!(
+        m.peak_mib < 64.0,
+        "10 min x 2 compressed tracks peaked at {:.1} MiB (bound 64 MiB)",
+        m.peak_mib
+    );
     let leftovers: Vec<_> = std::fs::read_dir(&dir)
         .expect("read dir")
         .filter_map(|e| e.ok().map(|e| e.path()))
