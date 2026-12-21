@@ -14,6 +14,7 @@
 
 mod args;
 mod audio;
+mod lead;
 mod machine;
 mod pcm;
 mod report;

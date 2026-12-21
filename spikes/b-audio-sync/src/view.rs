@@ -15,7 +15,8 @@ use gpui_platform::application;
 
 use crate::args::{Args, Mode};
 use crate::audio::{Clock, DeviceInfo, Latency};
-use crate::stats::Samples;
+use crate::lead::{LeadEstimator, LeadSource};
+use crate::stats::{Samples, Summary};
 
 actions!(spike, [Quit]);
 
@@ -40,8 +41,12 @@ pub struct Outcome {
     pub draw_ms: Samples,
     pub render_ms: Samples,
     pub interval_ms: Samples,
-    /// Live mode: how far ahead of "now" the playhead is drawn.
+    /// Live mode: how far ahead of "now" the playhead was drawn (median of
+    /// the leads used in the measured window).
     pub live_lead_ms: Option<f64>,
+    /// Live mode: where that lead came from (`--lead-ms`, measured refresh
+    /// interval, or the fallback before enough frames were seen).
+    pub live_lead_source: Option<LeadSource>,
     pub never_painted: bool,
     pub timed_out: bool,
 }
@@ -63,8 +68,10 @@ struct RunState {
     interval_ms: Samples,
     /// Smoothed render time; timer mode aims the playhead this far ahead.
     render_ema_ms: f64,
-    live_lead: Duration,
-    live_lead_ms: Option<f64>,
+    /// Live mode lead: half the measured frame interval unless `--lead-ms`.
+    lead: LeadEstimator,
+    /// Live mode: the lead each measured frame was drawn with (ms).
+    live_lead_used_ms: Vec<f64>,
     png: Option<PathBuf>,
     png_saved: bool,
     timed_out: bool,
@@ -91,9 +98,10 @@ where
     F: FnOnce(Outcome) -> i32 + 'static,
 {
     let is_live = args.mode == Mode::Live;
-    // Without a measurement of the display pipeline, aim at the middle of the
-    // frame's time on screen: half a refresh ahead at an assumed 120 Hz.
-    let live_lead = Duration::from_secs_f64(args.lead_ms.unwrap_or(1000.0 / 240.0) / 1000.0);
+    // Aim at the middle of the frame's time on screen: half a refresh ahead.
+    // `--lead-ms` fixes it; otherwise the run measures its own frame interval
+    // (falling back to half a 120 Hz frame until there are samples).
+    let lead = LeadEstimator::new(args.lead_ms);
     let deadline = Instant::now() + args.hard_deadline();
     let interval = Duration::from_secs_f64(args.interval_ms / 1000.0);
     let png = args.png.clone();
@@ -105,8 +113,8 @@ where
         describe_latency(latency)
     );
     let shared = Arc::new(Mutex::new(RunState {
-        live_lead_ms: is_live.then_some(live_lead.as_secs_f64() * 1000.0),
-        live_lead,
+        lead,
+        live_lead_used_ms: Vec::new(),
         args,
         clock,
         shown: 0.0,
@@ -226,7 +234,7 @@ impl Render for SpikeView {
         let (fraction, readout, shown) = {
             let mut state = self.shared.lock().expect("run state poisoned");
             // What will be heard in the middle of this frame's time on screen.
-            state.shown = state.clock.heard_seconds(now + state.live_lead);
+            state.shown = state.clock.heard_seconds(now + state.lead.lead());
             (
                 fraction(state.shown),
                 state.refresh_readout(now),
@@ -377,14 +385,21 @@ impl RunState {
             self.ended.get_or_insert(until);
             return;
         }
+        // The lead this frame was drawn with, before the interval below can
+        // update it for the next frame.
+        let lead_used_ms = self.lead.lead_ms();
         if let Some(previous) = self.previous.replace(ready) {
-            self.interval_ms
-                .push((ready - previous).as_secs_f64() * 1000.0);
+            let interval_ms = (ready - previous).as_secs_f64() * 1000.0;
+            self.interval_ms.push(interval_ms);
+            self.lead.observe(interval_ms);
         }
         if ready < from {
             return;
         }
         self.measure_from.get_or_insert(from);
+        if self.args.mode == Mode::Live {
+            self.live_lead_used_ms.push(lead_used_ms);
+        }
         self.frames.push(Frame {
             t_vis: shown,
             t_heard: heard,
@@ -409,8 +424,16 @@ impl RunState {
         let measured = self.measure_from.map_or(0.0, |from| {
             now.saturating_duration_since(from).as_secs_f64()
         });
+        let lead = match self.args.mode {
+            Mode::Live => format!(
+                " · lead {:.2} ms ({})",
+                self.lead.lead_ms(),
+                self.lead.source().name()
+            ),
+            Mode::Timer => String::new(),
+        };
         self.readout = format!(
-            "{} · {} mode · {} frames in {:.1} s · {:.1} fps · draw {:.2} ms · render {:.2} ms",
+            "{} · {} mode · {} frames in {:.1} s · {:.1} fps · draw {:.2} ms · render {:.2} ms{}",
             self.caption,
             self.args.mode.name(),
             self.frames.len(),
@@ -422,11 +445,26 @@ impl RunState {
             },
             self.draw_ms.summary().p50,
             self.render_ms.summary().p50,
+            lead,
         );
         self.readout.clone()
     }
 
     fn outcome(&self) -> Outcome {
+        let live = self.args.mode == Mode::Live;
+        // The lead actually used in the measured window; before any measured
+        // frame, the estimator's current lead stands in for the report.
+        let mut live_lead_ms = None;
+        let mut live_lead_source = None;
+        if live {
+            let used = Summary::of(&self.live_lead_used_ms);
+            live_lead_ms = Some(if used.n > 0 {
+                used.p50
+            } else {
+                self.lead.lead_ms()
+            });
+            live_lead_source = Some(self.lead.source());
+        }
         Outcome {
             frames: self.frames.clone(),
             measured_s: self
@@ -436,7 +474,8 @@ impl RunState {
             draw_ms: self.draw_ms.clone(),
             render_ms: self.render_ms.clone(),
             interval_ms: self.interval_ms.clone(),
-            live_lead_ms: self.live_lead_ms,
+            live_lead_ms,
+            live_lead_source,
             never_painted: self.first_frame.is_none(),
             timed_out: self.timed_out,
         }
