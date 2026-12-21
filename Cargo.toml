@@ -15,6 +15,7 @@ members = [
     "crates/editroom-settings",
     "spikes/a-video-to-gpui",
     "spikes/b-audio-sync",
+    "spikes/c-timeline",
 ]
 
 [workspace.package]
