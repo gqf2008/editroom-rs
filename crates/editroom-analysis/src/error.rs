@@ -18,6 +18,9 @@ pub enum AnalysisError {
     /// A provider (or its audio extraction) did not finish in time and was
     /// stopped.
     Timeout { provider: String, after_secs: f64 },
+    /// The caller cancelled the call through a [`crate::CancelToken`]; a
+    /// running child (its whole process group / tree) was stopped at once.
+    Cancelled,
     /// File system or process-spawn error.
     Io(String),
     /// Decoding a media file (or an image) failed.
@@ -48,6 +51,7 @@ impl fmt::Display for AnalysisError {
                     "provider {provider} timed out after {secs} s and was stopped"
                 )
             }
+            AnalysisError::Cancelled => write!(f, "cancelled"),
             AnalysisError::Io(message) => write!(f, "io error: {message}"),
             AnalysisError::Media(message) => write!(f, "media error: {message}"),
         }

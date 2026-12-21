@@ -320,6 +320,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppFilmstrips => "在視訊片段上顯示膠片條。",
         Key::SettingsDocAppSnapping => "將拖曳的邊緣吸附到播放頭、標記和片段邊緣。",
         Key::SettingsDocAppSkimming => "懸停在時間軸上時預覽畫面。",
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "略覽時按空白鍵從略覽位置開始播放；關閉則從播放頭開始播放。"
+        }
         Key::SettingsDocAppLanguage => "介面語言：system（跟隨系統）、en、zh-Hans、zh-Hant 或 ja。",
         Key::SettingsDocExportFcpxmlEnabled => "在匯出面板的格式選單中提供 FCPXML 時間軸。",
         Key::McpStartLabel => "啟動本機 MCP 伺服器",

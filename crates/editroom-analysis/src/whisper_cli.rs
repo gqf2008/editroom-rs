@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::cache::{create_private_dir, default_cache_dir, fnv1a64, unique_stamp};
+use crate::cancel::CancelToken;
 use crate::config::{
     AnalysisConfig, SETTINGS_WHISPER_BIN, SETTINGS_WHISPER_ENABLED, SETTINGS_WHISPER_MODEL,
     disabled_reason,
@@ -29,7 +30,7 @@ use crate::error::{AnalysisError, Result};
 use crate::provider::{Provider, ProviderStatus, TranscriptRequest};
 use crate::tags::{
     CommandOutput, WHISPER_PLACEHOLDERS, contains_placeholder, executable_name,
-    expand_placeholders, is_executable, path_dirs, run_command, run_command_status,
+    expand_placeholders, is_executable, path_dirs, run_command_cancellable, run_command_status,
     static_path_identity, tail_of,
 };
 
@@ -397,6 +398,14 @@ impl Provider for WhisperCli {
     }
 
     fn transcribe(&self, request: &TranscriptRequest) -> Result<Transcript> {
+        self.transcribe_with_cancel(request, &CancelToken::new())
+    }
+
+    fn transcribe_with_cancel(
+        &self,
+        request: &TranscriptRequest,
+        cancel: &CancelToken,
+    ) -> Result<Transcript> {
         let status = self.status();
         if !status.available {
             return Err(AnalysisError::Unavailable(
@@ -404,6 +413,9 @@ impl Provider for WhisperCli {
                     .reason
                     .unwrap_or_else(|| "whisper CLI unavailable".to_owned()),
             ));
+        }
+        if cancel.is_cancelled() {
+            return Err(AnalysisError::Cancelled);
         }
         let resolved = self
             .resolved
@@ -445,6 +457,7 @@ impl Provider for WhisperCli {
                 deadline,
                 self.config.timeout,
                 EXTRACT_WINDOW,
+                cancel,
             )?;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -459,8 +472,17 @@ impl Provider for WhisperCli {
                 after_secs: self.config.timeout.as_secs_f64(),
             });
         }
+        if cancel.is_cancelled() {
+            return Err(AnalysisError::Cancelled);
+        }
         let args = self.build_args(&cli_request, &work_dir, &output_base);
-        let output = match run_command(&resolved.program, &args, remaining, self.name()) {
+        let output = match run_command_cancellable(
+            &resolved.program,
+            &args,
+            remaining,
+            self.name(),
+            Some(cancel),
+        ) {
             Err(AnalysisError::Timeout { provider, .. }) => {
                 // Report the configured budget, not the remainder the CLI got.
                 return Err(AnalysisError::Timeout {
@@ -711,6 +733,7 @@ fn extract_audio_input(
     deadline: Instant,
     timeout: Duration,
     window: Duration,
+    cancel: &CancelToken,
 ) -> Result<PathBuf> {
     let info = match editroom_media::probe(asset_path) {
         Ok(info) => info,
@@ -750,6 +773,9 @@ fn extract_audio_input(
     let mut scratch: Vec<u8> = Vec::new();
     let mut empty_windows = 0u32;
     while window_start < total {
+        if cancel.is_cancelled() {
+            return Err(AnalysisError::Cancelled);
+        }
         if Instant::now() >= deadline {
             let message = format!(
                 "audio extraction of {} exceeded the {} s wall-clock limit (analysis.whisperTimeoutSecs) at {:.0} s of source",
@@ -1950,6 +1976,7 @@ mod tests {
             Instant::now() + Duration::from_secs(60),
             Duration::from_secs(60),
             Duration::from_secs(1),
+            &CancelToken::new(),
         )
         .expect("extraction succeeds");
         assert_eq!(extracted, dir.join("audio.wav"));
@@ -2000,6 +2027,7 @@ mod tests {
             Instant::now() + Duration::from_secs(60),
             Duration::from_secs(60),
             Duration::from_millis(500),
+            &CancelToken::new(),
         )
         .expect("extraction succeeds");
         let (_rate, channels, _data, out) = read_wav_i16(&extracted);
@@ -2035,6 +2063,7 @@ mod tests {
             Instant::now(),
             Duration::from_secs(300),
             Duration::from_secs(1),
+            &CancelToken::new(),
         )
         .expect_err("expired deadline must time out");
         match &error {
@@ -2263,6 +2292,7 @@ mod tests {
             far,
             Duration::from_secs(60),
             Duration::from_secs(60),
+            &CancelToken::new(),
         )
         .expect("one-window extraction");
         let windowed_path = extract_audio_input(
@@ -2271,6 +2301,7 @@ mod tests {
             far,
             Duration::from_secs(60),
             Duration::from_secs(2),
+            &CancelToken::new(),
         )
         .expect("2 s-window extraction");
         let (_, _, _, whole) = read_wav_i16(&whole_path);

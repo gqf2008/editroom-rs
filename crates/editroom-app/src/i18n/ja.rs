@@ -378,6 +378,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppSkimming => {
             "タイムラインにカーソルを合わせるとフレームをプレビューします。"
         }
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "スキミング中にスペースキーを押すとスキマー位置から再生します。オフの場合は再生ヘッドから再生します。"
+        }
         Key::SettingsDocAppLanguage => {
             "インターフェース言語：system（OS に追従）、en、zh-Hans、zh-Hant、ja。"
         }

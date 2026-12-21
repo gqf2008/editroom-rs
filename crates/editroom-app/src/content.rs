@@ -3861,10 +3861,12 @@ impl Workspace {
         self.backend.snapshot().transport.position
     }
 
-    /// Ends skimming: the viewer returns to the playhead's frame.
+    /// Ends skimming: the viewer returns to the playhead's frame and a skim
+    /// scrub snippet still sounding is silenced.
     pub(crate) fn clear_skim(&mut self) {
         if self.ui.skim_time.take().is_some() {
             self.backend.with(|backend| backend.set_skim(None));
+            self.backend.with(|backend| backend.stop_scrub());
         }
     }
 
@@ -7912,8 +7914,32 @@ pub(crate) fn hover_lanes_skim(
     if ui.skim_time == next {
         return false;
     }
+    let previous = ui.skim_time;
     ui.skim_time = next;
     backend.with(|backend| backend.set_skim(next));
+    // The original `EditorModel.skim(to:)` also plays the 80 ms scrub snippet
+    // at each new skimmer position with audio scrubbing on
+    // (`EditorModel.swift:1288-1303`, guarded by `audioScrub && !isPlaying`);
+    // leaving skimming / turning Skim off silences it. The backend's
+    // `scrub_audio` re-reads `app.audioScrubbing`, shares the one output
+    // stream with playhead scrubbing and throttles to `MIN_SCRUB_INTERVAL`.
+    // Scripted runs (`--script hover`) keep their documented semantics: only
+    // the skimmer preview moves, no audio stream is opened or snippet played
+    // (the script has its own `scrub` verb), so a user setting
+    // `app.audioScrubbing = true` cannot change what `hover` does under test.
+    if !ui.script_mode {
+        match next {
+            Some(time) if ui.audio_scrubbing => {
+                backend.with(|backend| backend.scrub_audio(time));
+            }
+            Some(_) => {}
+            None => {
+                if previous.is_some() {
+                    backend.with(|backend| backend.stop_scrub());
+                }
+            }
+        }
+    }
     true
 }
 
@@ -9821,6 +9847,80 @@ mod tests {
         assert_eq!(seeks.load(Ordering::SeqCst), 0, "hover must not seek");
         let calls = skims.lock().unwrap();
         assert_eq!(calls.as_slice(), &[Some(3.0), Some(10.0), None, Some(4.0)]);
+    }
+
+    #[test]
+    fn hovering_the_lanes_scrubs_while_skimming_and_stops_when_it_ends() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        struct Probe {
+            playing: Arc<AtomicBool>,
+            scrubs: Arc<std::sync::Mutex<Vec<f64>>>,
+            stops: Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn is_playing(&self) -> bool {
+                self.playing.load(Ordering::SeqCst)
+            }
+            fn set_skim(&mut self, _to: Option<f64>) {}
+            fn scrub_audio(&mut self, at: f64) {
+                self.scrubs.lock().unwrap().push(at);
+            }
+            fn stop_scrub(&mut self) {
+                self.stops.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let playing = Arc::new(AtomicBool::new(false));
+        let scrubs: Arc<std::sync::Mutex<Vec<f64>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let stops = Arc::new(AtomicUsize::new(0));
+        let handle = BackendHandle::new(Box::new(Probe {
+            playing: Arc::clone(&playing),
+            scrubs: Arc::clone(&scrubs),
+            stops: Arc::clone(&stops),
+        }));
+        let mut ui = UiState::new();
+        ui.audio_scrubbing = true;
+        // Each new skim frame asks for a scrub at that time; hovering the same
+        // frame again is a no-op (no second request -> nothing piles up; the
+        // backend also throttles to MIN_SCRUB_INTERVAL).
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.01));
+        assert!(!hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.0));
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 4.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0]);
+        assert_eq!(stops.load(Ordering::SeqCst), 0);
+        // Turning Skim off clears the skimmer and silences the snippet.
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 5.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        // With `app.audioScrubbing` off a new skim position stays silent.
+        ui.skimming = true;
+        ui.audio_scrubbing = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 6.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0]);
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        // Starting playback clears the skimmer and stops the snippet.
+        ui.audio_scrubbing = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 7.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
+        playing.store(true, Ordering::SeqCst);
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 2);
+        // Scripted `hover` keeps its semantics: the skimmer preview moves
+        // but no scrub is requested (nor stopped) even with scrubbing on.
+        playing.store(false, Ordering::SeqCst);
+        ui.script_mode = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.5));
+        assert_eq!(ui.skim_time, Some(8.5));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 9.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 2);
     }
 
     #[test]

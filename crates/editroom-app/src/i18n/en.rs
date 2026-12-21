@@ -370,6 +370,9 @@ pub(super) fn tr(key: Key) -> &'static str {
             "Snap dragged edges to the playhead, markers and clip edges."
         }
         Key::SettingsDocAppSkimming => "Preview frames while hovering the timeline.",
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "Space while skimming plays from the skimmer; off plays from the playhead."
+        }
         Key::SettingsDocAppLanguage => {
             "The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja."
         }
