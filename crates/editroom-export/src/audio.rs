@@ -2412,8 +2412,8 @@ mod tests {
                 .read(0, clip, 48_000, &mut out)
                 .unwrap_or_else(|e| panic!("clip {clip} second chunk: {e}"));
         }
-        for clip in 0..CLIPS {
-            if let DecodeKind::Sequential { stream } = &decoders.clips[0][clip].kind {
+        for (clip, decoder) in decoders.clips[0].iter().enumerate() {
+            if let DecodeKind::Sequential { stream } = &decoder.kind {
                 assert_eq!(
                     stream.restarts, 0,
                     "clip {clip} restarted from its first frame on the forward overlap"

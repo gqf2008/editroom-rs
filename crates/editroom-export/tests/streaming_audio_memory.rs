@@ -545,8 +545,10 @@ fn read_wav_frames(path: &Path, start_frame: usize, frames: usize) -> Vec<f32> {
     let mut bytes = vec![0u8; frames * 2 * 4];
     file.read_exact(&mut bytes).expect("read frames");
     bytes
-        .chunks_exact(4)
-        .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|bytes| f32::from_le_bytes(*bytes))
         .collect()
 }
 
