@@ -1,0 +1,12 @@
+   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-project)
+   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-export)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-analysis)
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-render)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-editor)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-magic)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 3m 54s
+[swscaler @ 0x7c8d268000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x7c8d92c000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/caption-export9-08c76cb7/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame

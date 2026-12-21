@@ -199,7 +199,7 @@
 - [x] **issue 37**（`team/ui-polish7` 合并 `946aeb7` + `team/export-formats7` 合并 `586156e`）：预览缩放档位菜单（Fit/25/50/100/200%，per-tab，可滚动画布）；TabStrip 关闭/新建/右键菜单（Close Others、未保存流程、单标签 +/✕、标题窗口居中 190 pt 截断）；导出面板 WAV（48 kHz 24-bit 流式，range/loudness/true-peak）与 FCPXML（移植 `FCPXMLExporter`，`export.fcpxmlEnabled` 设置键，设置共 28 键）；e2e-p2 118 步
 - [x] **issue 38**（`docs/evidence/p2/wave6-ui/`）：Linux Xvfb + xdotool/XTEST 真实 X11 输入（正常模式窗口）17/17 断言通过——轨道头 M/S/眼/锁、增益药丸、Exposure 滑块、Shadows 色轮、fade/gain 拖动、标记面板+拖动、两条分隔条（松手不粘滞）、+视频/+音频、导出裁剪框拖动（松手不粘滞）；macOS 合成鼠标被 ToDesk 远控会话拦截（issue 32 同因）
 - [x] 独立评审：五路均 ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（含 `export_overlay` occlude 回归 P0、`composite_region` 重复偏移 P0、字幕裁剪/锚点 P1×2、轨道头对齐 P1、双击聚焦 P1、TabStrip 越界/标题居中 P1）；干净 main 门禁逐轮 10/10（最终 `ec2dc44` 前 `e62f2bc`：1282 passed / 0 failed / 4 ignored）
-- [ ] 未做/后续（issues 39–40）：文件夹磁盘操作（Locate…/Reload Folder from Disk/导入文件夹/bookmark/syncFolders）；字幕文本框单行/无光标选区、Font 文本框/颜色 hex 替代原版选择器、字幕块右键菜单、滑杆草稿而非 live 预览；`editroom-magic` CLI/headless `--export`/MCP `get_frame` 未接字幕；tooltip/hover 样式与 “N more tabs” 溢出菜单；FCPXML 未在 FCP/Final Cut/Resolve 实机打开、Windows 实机；macOS 原生窗口层真鼠标人工复验（issue 32/38）
+- [ ] 未做/后续（issues 39–40）：文件夹磁盘操作（Locate…/Reload Folder from Disk/导入文件夹/bookmark/syncFolders）；字幕文本框单行/无光标选区、Font 文本框/颜色 hex 替代原版选择器、字幕块右键菜单、滑杆草稿而非 live 预览；`editroom-magic` CLI/headless `--export`/MCP `get_frame` 已接字幕（`team/caption-export9`，见 issue 40）；tooltip/hover 样式与 “N more tabs” 溢出菜单；FCPXML 未在 FCP/Final Cut/Resolve 实机打开、Windows 实机；macOS 原生窗口层真鼠标人工复验（issue 32/38）
 
 ## 16. Wave 8 — issues 15/16、17/21、14/18/19/20/23/25/30/31、39（2026-12-21）
 
