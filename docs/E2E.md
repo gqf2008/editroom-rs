@@ -200,7 +200,8 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 `09_export_wav`、`10_export_fcpxml`。
 
 > 分辨率说明：E2E 导出按工程序列 1920×1080 做缩到 1080×1920 的竖向合成，
-> 在 debug 版 app 里逐帧 CPU 合成，range 导出要跑完整条 7.5 s 时间线的合成；
+> 在 debug 版 app 里逐帧 CPU 合成；range 导出只合成 in/out 范围（2 s，60 帧），
+> 不再合成整条 7.5 s 时间线再裁剪（issue 25）；
 > 这不是播放/合成性能基准（性能数字见 §4 的 release 基准）。
 
 ### 3.1 `scripts/e2e-wave4.sh`（Wave 4 界面 E2E）
