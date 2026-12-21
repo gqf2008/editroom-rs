@@ -5962,8 +5962,10 @@ impl Workspace {
             return;
         }
         // A caption text selection drag keeps extending while the pointer
-        // crosses the lanes (the lanes occlude the root's own move listener);
-        // the hit clamps to the last visible row / line end.
+        // crosses the lanes: the lanes area has its own move listener (it
+        // runs ahead of the root's, which also delivers the same move), so
+        // the drag is routed here too — idempotent with the root handler,
+        // and the hit clamps to the last visible row / line end.
         if matches!(self.drag, DragState::CaptionText) {
             self.caption_text_drag_core(f32::from(x), f32::from(y));
             return;
@@ -6122,9 +6124,11 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels) {
-        // A caption text selection drag released over the lanes ends here:
-        // the lanes occlude the root hitbox, so the root's mouse-up never
-        // fires for this release (the selection is already applied).
+        // A caption text selection drag released over (or outside) the
+        // lanes ends here: the lanes area's own mouse-up / mouse-up-out
+        // listeners run before the root's (which also ends it), so this is
+        // idempotent with the root handler and the selection stays as the
+        // last move left it.
         if matches!(self.drag, DragState::CaptionText) {
             self.drag = DragState::None;
             return;
@@ -6948,11 +6952,13 @@ pub(crate) const TAB_MORE_CHEVRON: f32 = 7.5;
 /// Conservative allowance for the right-hand pill group (Search, MCP,
 /// Settings, Magic, Export, their gaps and paddings): the group measures
 /// ≈389 pt in English (Search starts ≈679 pt at the 1080 pt minimum width);
-/// 400 leaves margin for the widest language. Only the layout test uses
-/// this number: the flex layout itself bounds the tab content box without
-/// relying on it, and the single-tab cluster (≤ 246 pt) clears the pills
-/// with the minimum-width margin the test pins.
-#[allow(dead_code)] // pinned by the tab-strip layout test
+/// 400 leaves margin for the widest language. The flex layout itself bounds
+/// the tab content box without relying on it: the real strip records its
+/// measured box width (`UiState::tab_strip_width`, `tab_strip_window_range`)
+/// and this number is the model used for the first frame before anything
+/// has painted, plus the tab-strip layout test (which pins that the
+/// single-tab cluster, ≤ 246 pt, clears the pills at the minimum width).
+#[allow(dead_code)] // first-frame fallback of `tab_strip_window_range`; pinned by the layout test
 pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32 = 400.0;
 
 /// The horizontal extent of the title bar's tab-strip content box for a
@@ -7042,6 +7048,13 @@ pub(crate) fn tab_strip_visible_range(
 /// agrees with itself — the run that shows the most tabs for the measured
 /// button. Monotone in the width, so a narrower label (English) shows more
 /// tabs than a wider one (CJK), never needing the old 124 pt guess.
+///
+/// Convergence needs `more_width_for` to be nondecreasing in the hidden
+/// count (digits / plural only widen the label; debug builds assert it):
+/// then `fit` is nonincreasing and `hidden_{k+1} = tab_count - fit(hidden_k)`
+/// is nondecreasing and bounded by `tab_count - 1`, so the loop reaches a
+/// fixed point in at most `tab_count` steps (in practice 1–3; the label
+/// width only steps at digit / plural boundaries).
 #[allow(dead_code)] // pure model of the strip layout, pinned by tests
 pub(crate) fn tab_strip_visible_range_measured(
     available_width: f32,
@@ -7054,8 +7067,15 @@ pub(crate) fn tab_strip_visible_range_measured(
     }
     let mut hidden = 1usize;
     let mut range = (0, tab_count);
+    let mut previous_width = f32::NEG_INFINITY;
     for _ in 0..=tab_count {
-        range = tab_strip_visible_range(available_width, tab_count, active, more_width_for(hidden));
+        let width = more_width_for(hidden);
+        debug_assert!(
+            width >= previous_width,
+            "more_width_for must be nondecreasing in the hidden count for the fixed point to converge ({previous_width} -> {width} at {hidden})"
+        );
+        previous_width = width;
+        range = tab_strip_visible_range(available_width, tab_count, active, width);
         let next = tab_count - (range.1 - range.0);
         if next == hidden {
             return range;
@@ -7066,6 +7086,7 @@ pub(crate) fn tab_strip_visible_range_measured(
         }
         hidden = next.clamp(1, tab_count - 1);
     }
+    debug_assert!(false, "the measured-button split did not converge");
     range
 }
 

@@ -978,6 +978,13 @@ fn caption_text_field(
         for piece in caption_line_pieces(input, line_start, line_end) {
             match piece {
                 CaptionPiece::Cursor => {
+                    // The bar is an inline 1.5 pt flex item, so the runs
+                    // after it on this row paint 1.5 pt to the right of the
+                    // wrap/hit geometry (`caption_text_hit` measures the
+                    // text runs alone; the cursor is excluded). The hit can
+                    // therefore be up to 1.5 pt off on the runs following a
+                    // mid-line cursor — less than half the narrowest
+                    // conservative char width (space 3.4 / 2 = 1.7 pt).
                     row = row.child(
                         div()
                             .flex_none()
