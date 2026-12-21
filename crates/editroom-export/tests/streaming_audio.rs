@@ -1,6 +1,6 @@
 //! The streaming audio render (`render_audio_to` / `render_audio_wav`) must
 //! produce exactly the samples of the **pre-Wave-4 whole-buffer
-//! implementation** (`legacy_render_audio` below, copied verbatim from
+//! implementation** (`common::legacy_render_audio`, copied verbatim from
 //! `6b4c2c2:crates/editroom-export/src/audio.rs`): decode every clip whole,
 //! `editroom_audio::mix`, `normalize_plan` + `apply_normalization`, `measure`.
 //! The library's `render_audio` is NOT that reference any more — it is the
@@ -27,176 +27,12 @@ mod common;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use std::time::Duration;
-
 use editroom_audio::fade::FadeCurve;
-use editroom_audio::{
-    Equalizer, LoudnessResult, MixClip, MixTimeline, MixTrack, apply_normalization, limit_aligned,
-    measure, mix, normalize_plan,
-};
+use editroom_audio::{Equalizer, LoudnessResult};
 use editroom_export::{
     AudioClipPlan, AudioRenderPlan, AudioRenderReport, AudioTrackPlan, WavFileWriter, render_audio,
     render_audio_to, render_audio_wav, write_wav_f32,
 };
-
-/// The whole-buffer `render_audio` of the implementation before Wave 4 X
-/// (`6b4c2c2:crates/editroom-export/src/audio.rs`), kept verbatim as the
-/// reference the streaming render is proven bit-identical to. Only `Result`
-/// is mapped to `Err(String)` so the test file needs no crate-internal type.
-#[allow(clippy::too_many_lines)]
-fn legacy_render_audio(
-    plan: &AudioRenderPlan,
-    cancel: &AtomicBool,
-) -> Result<(Vec<f32>, AudioRenderReport), String> {
-    if plan.sample_rate != 48_000 || plan.channels != 2 {
-        return Err(format!(
-            "the DSP audio mix renders only 48 kHz stereo; the plan asked for {} Hz / {} channel(s)",
-            plan.sample_rate, plan.channels
-        ));
-    }
-    let rate = plan.sample_rate;
-    let mut mix_tracks: Vec<MixTrack> = Vec::with_capacity(plan.tracks.len());
-    for track in &plan.tracks {
-        let mut mix_track = MixTrack {
-            gain_db: track.gain_db,
-            muted: track.muted,
-            solo: track.solo,
-            duck_under: track.duck_under,
-            duck_db: track.duck_db,
-            clips: Vec::with_capacity(track.clips.len()),
-        };
-        for clip in &track.clips {
-            if cancel.load(Ordering::SeqCst) {
-                return Err("export cancelled".into());
-            }
-            let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
-                clip.speed
-            } else {
-                1.0
-            };
-            let source_span = (clip.duration * speed).max(0.0);
-            let from = Duration::from_secs_f64(clip.source_start.max(0.0));
-            let to = Duration::from_secs_f64((clip.source_start.max(0.0) + source_span).max(0.0));
-            let pcm = editroom_media::decode_audio_stereo(Path::new(&clip.path), from, to, rate)
-                .map_err(|error| format!("decoding {}: {error}", clip.path))?;
-            let mut samples = pcm.samples;
-            let want_frames = (source_span * f64::from(rate)).round() as usize;
-            let delta = pcm.start.as_secs_f64() - from.as_secs_f64();
-            let shift = (delta * f64::from(rate)).round() as i64;
-            if shift > 0 {
-                let mut padded = vec![0.0_f32; shift as usize * 2];
-                padded.extend_from_slice(&samples);
-                samples = padded;
-            } else if shift < 0 {
-                let skip = (-shift) as usize * 2;
-                samples = samples.into_iter().skip(skip).collect();
-            }
-            samples.resize(want_frames * 2, 0.0);
-            if let Some(amount) = clip.voice_isolation {
-                samples = editroom_audio::enhance::mix_voice_isolation(&samples, amount);
-            }
-            mix_track.clips.push(MixClip {
-                start: clip.timeline_start,
-                duration: clip.duration,
-                clip_start: clip.clip_start,
-                clip_duration: clip.clip_duration,
-                pcm: samples,
-                gain_db: clip.gain_db,
-                fade_in: clip.fade_in,
-                fade_out: clip.fade_out,
-                fade_in_curve: clip.fade_in_curve,
-                fade_out_curve: clip.fade_out_curve,
-                speed,
-                eq: clip.eq,
-            });
-        }
-        mix_tracks.push(mix_track);
-    }
-    if cancel.load(Ordering::SeqCst) {
-        return Err("export cancelled".into());
-    }
-    let timeline = MixTimeline {
-        tracks: mix_tracks,
-        master_gain_db: 0.0,
-        limiter_ceiling_db: None,
-    };
-    let mixed = mix(&timeline, plan.total);
-    let frames = mixed.len() / 2;
-    if mixed.is_empty() {
-        return Ok((
-            mixed,
-            AudioRenderReport {
-                frames,
-                before: None,
-                after: None,
-                gain_db: 0.0,
-                limit_db: None,
-                normalized: false,
-            },
-        ));
-    }
-    let ceiling = plan.true_peak_db;
-    let (processed, report) = match plan.target_lufs {
-        Some(target) => match normalize_plan(&mixed, 2, target, ceiling, plan.force_limit) {
-            Some(norm) => {
-                let processed = apply_normalization(&mixed, 2, &norm);
-                let after = measure(&processed, 2, rate);
-                (
-                    processed,
-                    AudioRenderReport {
-                        frames,
-                        before: Some(norm.before),
-                        after,
-                        gain_db: norm.gain_db,
-                        limit_db: norm.limit_db,
-                        normalized: true,
-                    },
-                )
-            }
-            None => {
-                let (processed, limit_db) = if plan.force_limit {
-                    (limit_aligned(ceiling, &mixed), Some(ceiling))
-                } else {
-                    (mixed, None)
-                };
-                let before = measure(&processed, 2, rate);
-                (
-                    processed,
-                    AudioRenderReport {
-                        frames,
-                        before,
-                        after: None,
-                        gain_db: 0.0,
-                        limit_db,
-                        normalized: false,
-                    },
-                )
-            }
-        },
-        None => {
-            let (processed, limit_db) = if plan.force_limit {
-                (limit_aligned(ceiling, &mixed), Some(ceiling))
-            } else {
-                (mixed, None)
-            };
-            let before = measure(&processed, 2, rate);
-            (
-                processed,
-                AudioRenderReport {
-                    frames,
-                    before,
-                    after: None,
-                    gain_db: 0.0,
-                    limit_db,
-                    normalized: false,
-                },
-            )
-        }
-    };
-    let mut processed = processed;
-    processed.resize(frames * 2, 0.0);
-    Ok((processed, report))
-}
 
 /// Renders `plan` with the legacy whole-buffer reference and with the new
 /// streaming render (`render_audio_to` into a Vec, and `render_audio_wav`
@@ -205,7 +41,7 @@ fn legacy_render_audio(
 fn assert_streaming_equals_legacy(label: &str, plan: &AudioRenderPlan, dir: &Path) {
     let cancel = AtomicBool::new(false);
     let (legacy_samples, legacy_report) =
-        legacy_render_audio(plan, &cancel).expect("legacy whole-buffer render");
+        common::legacy_render_audio(plan, &cancel).expect("legacy whole-buffer render");
     // The streaming core, collected into a Vec.
     let mut collected = Vec::new();
     let collected_report = render_audio_to(plan, &cancel, Some(dir), &mut |_| {}, &mut collected)
@@ -894,13 +730,13 @@ fn eq_clips_match_the_legacy_whole_buffer_render_and_stop_after_their_tail() {
     // same span (no filter state from clip 1 bleeds into it beyond the
     // equalizer's own ring-out window, which ends at 1.45 s).
     let cancel = AtomicBool::new(false);
-    let (rendered, _) = legacy_render_audio(&eq_plan, &cancel).expect("render");
+    let (rendered, _) = common::legacy_render_audio(&eq_plan, &cancel).expect("render");
     let mut solo = clip(&wav, 1.5, 1.5, 1.5);
     solo.gain_db = -1.0;
     solo.clip_start = 1.5;
     solo.clip_duration = 1.5;
     let solo_plan = plan(3.2, None, false, vec![track(vec![solo], 0.0, None)]);
-    let (reference, _) = legacy_render_audio(&solo_plan, &cancel).expect("solo render");
+    let (reference, _) = common::legacy_render_audio(&solo_plan, &cancel).expect("solo render");
     let from = (1.5_f64 * 48_000.0) as usize * 2;
     let max_diff = rendered[from..]
         .iter()
