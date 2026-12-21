@@ -1,13 +1,13 @@
-# Captions UI (issue 35) offscreen E2E — 2026-12-21 15:50:47 +0800
+# Captions UI (issue 35) offscreen E2E — 2026-12-21 16:08:00 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10
-git HEAD: 3ef0d3243ac893d51a7bb685b617a5196d26fc5e
+git HEAD: e26766aa6fed58a938641d783cd80cf44fb3ae58
 tracked changes outside docs/evidence/p2/caption-polish10: 0
 app: /Volumes/DataExt/tmp/cargo-targets/caption-polish10-3ee2a996/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/caption-polish10-3ee2a996/e2e-captions-ui/en.txt
 settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/caption-polish10-3ee2a996/e2e-captions-ui/settings.json
 analysis cache (isolated): /Volumes/DataExt/tmp/cargo-targets/caption-polish10-3ee2a996/e2e-captions-ui/analysis-cache
 shots: docs/evidence/p2/caption-polish10/shots
-lock state: unlocked
+lock state: locked
 
 ## run 1 script (en)
 setting-set app.language en
@@ -531,6 +531,6 @@ stdout bytes: 0
 13_caption_section_folded_en.png 687638 bytes sha256=190a5b45229cd73c515eb8c5863ca8c1c02615792dfe35caeb79a9230b94d287
 
 ## repo state at capture
-HEAD: 3ef0d3243ac893d51a7bb685b617a5196d26fc5e
+HEAD: e26766aa6fed58a938641d783cd80cf44fb3ae58
 tracked changes outside docs/evidence/p2/caption-polish10: 0
 worktree diff sha256 (outside docs/evidence/p2/caption-polish10): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
