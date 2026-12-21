@@ -271,3 +271,101 @@ fn thumbnail_is_sized_and_not_blank() {
     assert!(distinct_colors(&thumb, 3) > 16, "thumbnail looks blank");
     assert_pts_close(thumb.pts, Duration::from_secs(5), 30.0, "thumbnail pts");
 }
+
+/// Issue 17: an open-GOP HEVC stream (libx265 `open-gop=1`) starts a GOP
+/// with a CRA picture whose dts can be at or before a target while its pts
+/// is after it, with leading (RASL) pictures between the previous keyframe
+/// and the CRA in presentation order. Seeking to a target before the CRA
+/// must land on the previous keyframe and decode forward to the frame that
+/// covers the target — not jump to the CRA (which is later than the target).
+#[test]
+fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame() {
+    let Some(clip) = common::open_gop_hevc_clip() else {
+        return;
+    };
+    // Sequential reference: every frame's pts and pixel hash.
+    let mut sequential = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
+    let mut hashes = std::collections::HashMap::new();
+    let mut frames: Vec<(Duration, u64)> = Vec::new();
+    while let Some(frame) = sequential.next_frame().unwrap() {
+        hashes.insert(frame.pts, common::frame_hash(&frame));
+        frames.push((frame.pts, common::frame_hash(&frame)));
+    }
+    frames.sort_by_key(|(pts, _)| *pts);
+    let cra = Duration::from_secs_f64(clip.cra_pts);
+    let previous_keyframe = Duration::from_secs_f64(clip.previous_keyframe_pts);
+    assert!(
+        previous_keyframe < cra,
+        "fixture keyframes: previous {previous_keyframe:?}, CRA {cra:?}"
+    );
+
+    // Targets strictly between the previous keyframe and the CRA, and in
+    // particular inside the (dts(CRA), pts(CRA)) window — there FFmpeg's
+    // dts-based backward seek picks the CRA, which lies *after* the target.
+    let span = (cra - previous_keyframe).as_secs_f64();
+    let mut targets = vec![
+        Duration::from_secs_f64(clip.previous_keyframe_pts + span * 0.25),
+        Duration::from_secs_f64(clip.previous_keyframe_pts + span * 0.5),
+    ];
+    for back in [0.15_f64, 0.05] {
+        targets.push(Duration::from_secs_f64(clip.cra_pts - back));
+    }
+    for target in targets {
+        let expected = frames
+            .iter()
+            .rev()
+            .find(|(pts, _)| *pts <= target)
+            .map(|(pts, _)| *pts)
+            .expect("a frame covers the target");
+        assert!(
+            expected < cra,
+            "the covering frame {expected:?} must lie before the CRA {cra:?}"
+        );
+        assert!(
+            expected >= previous_keyframe,
+            "the covering frame {expected:?} must lie at or after the previous keyframe {previous_keyframe:?}"
+        );
+
+        // frame_at: returns the covering frame with the sequential pixels.
+        let mut decoder = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
+        let frame = decoder.frame_at(target).expect("frame_at succeeds");
+        assert_eq!(
+            frame.pts, expected,
+            "frame_at({target:?}) returned pts {:?}, expected {expected:?} (CRA is {cra:?})",
+            frame.pts
+        );
+        assert_eq!(
+            common::frame_hash(&frame),
+            hashes[&expected],
+            "frame_at({target:?}) pixels differ from the sequential decode"
+        );
+
+        // seek: decoding resumes at the keyframe at or before the target in
+        // presentation time, and decoding forward reaches the covering frame.
+        let mut decoder = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
+        decoder.seek(target).unwrap();
+        let mut frame = decoder.next_frame().unwrap().expect("a frame after seek");
+        assert!(
+            frame.pts <= target,
+            "seek({target:?}) resumed at pts {:?}, after the target",
+            frame.pts
+        );
+        assert_eq!(
+            frame.pts, previous_keyframe,
+            "seek({target:?}) must resume at the previous keyframe"
+        );
+        while frame.pts < expected {
+            frame = decoder
+                .next_frame()
+                .unwrap()
+                .expect("decoding forward after seek");
+        }
+        assert_eq!(frame.pts, expected);
+        assert_eq!(common::frame_hash(&frame), hashes[&expected]);
+
+        // frame_at at and right after the CRA still lands correctly.
+        let after = decoder.frame_at(cra).unwrap();
+        assert_eq!(after.pts, cra, "the CRA itself still decodes");
+        assert_eq!(common::frame_hash(&after), hashes[&cra]);
+    }
+}

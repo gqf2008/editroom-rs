@@ -79,6 +79,10 @@ pub struct VideoDecoder {
     sought: Option<i64>,
     /// Set once the decoder has been flushed (EOF sent and drained).
     flushed: bool,
+    /// dts of the first video packet fed to the decoder after the last
+    /// seek (or open): the keyframe FFmpeg's backward seek landed on, used
+    /// to step back one GOP when an open-GOP CRA lies past the target.
+    first_packet_dts: Option<i64>,
     /// Test-only: how many times the scaler had to be rebuilt (colour or
     /// size change mid-stream, or the first frame).
     #[cfg(test)]
@@ -210,6 +214,7 @@ impl VideoDecoder {
             cursor: None,
             sought: None,
             flushed: false,
+            first_packet_dts: None,
             #[cfg(test)]
             scaler_rebuilds: 0,
         })
@@ -236,29 +241,110 @@ impl VideoDecoder {
         &self.info
     }
 
-    /// Seek to the keyframe at or immediately before `to`. The next
-    /// `next_frame`/`frame_at` decodes from there.
+    /// Seek to the keyframe at or immediately before `to` (in presentation
+    /// time). The next `next_frame`/`frame_at` decodes from there.
+    ///
+    /// FFmpeg's backward seek matches the target against decode timestamps.
+    /// For an open-GOP stream the CRA picture that starts a GOP can have a
+    /// dts at or before the target while its pts is after it; the leading
+    /// (RASL) pictures before the CRA cannot be decoded after a random
+    /// access, so decoding from there would hand out the CRA itself — a
+    /// frame *after* the target (issue 17). When that is detected the seek
+    /// steps back to the previous keyframe, so decoding resumes at the last
+    /// keyframe whose presentation time is at or before `to`. If the stream
+    /// has no earlier keyframe (or no usable packet timestamps), the
+    /// earliest decodable frame is kept as the documented fallback.
     pub fn seek(&mut self, to: Duration) -> Result<()> {
         let micros = i64::try_from(to.as_micros()).unwrap_or(i64::MAX);
+        let target = self.ticks_of(to.as_secs_f64());
+        self.position_for_target(target, micros, Some(to))?;
+        self.sought = Some(target);
+        Ok(())
+    }
+
+    /// Raw demuxer seek to `micros` (microseconds: `avformat_seek_file`'s
+    /// unit for the default stream) plus the decoder and cache reset. The
+    /// shown frame survives only when the stream was fully drained already
+    /// — then it *is* the final frame, which a seek past the end must still
+    /// return.
+    fn seek_micros(&mut self, micros: i64, to: Option<Duration>) -> Result<()> {
         // Backward seek (min..=target): avformat lands on a keyframe at or
         // before the target, never past it.
-        self.input
-            .seek(micros, ..micros)
-            .map_err(|error| Error::Decode(format!("seek to {to:?}: {error}")))?;
+        self.input.seek(micros, ..micros).map_err(|error| {
+            let described = match to {
+                Some(to) => format!("{to:?}"),
+                None => format!("{micros}us"),
+            };
+            Error::Decode(format!("seek to {described}: {error}"))
+        })?;
         // Drop decoder-internal state so no stale frame from before the
-        // seek leaks into the next result. The shown frame survives only
-        // when the stream was fully drained already — then it *is* the
-        // final frame, which a seek past the end must still return.
+        // seek leaks into the next result.
         let drained = self.flushed && self.pending.is_none() && self.ready.is_empty();
         self.decoder.flush();
         self.flushed = false;
         self.pending = None;
         self.ready.clear();
+        self.first_packet_dts = None;
         if !drained {
             self.shown = None;
         }
         self.cursor = None;
-        self.sought = Some(self.ticks_of(to.as_secs_f64()));
+        Ok(())
+    }
+
+    /// Seeks to `target` and settles on a landing point whose first decoded
+    /// frame covers a presentation time at or before the target. The first
+    /// frame pulled while checking is parked at the front of `ready`, so the
+    /// following decode starts where this left off. See [`VideoDecoder::seek`].
+    fn position_for_target(
+        &mut self,
+        target: i64,
+        micros: i64,
+        to: Option<Duration>,
+    ) -> Result<()> {
+        // Rewinds are one GOP each; more than this many open-GOP CRAs in a
+        // row before the target is not a real stream — stop and use the
+        // earliest frame reached.
+        const MAX_REWINDS: usize = 4;
+        self.seek_micros(micros, to)?;
+        let mut previous_pts: Option<i64> = None;
+        for _ in 0..=MAX_REWINDS {
+            let Some(frame) = self.receive_next()? else {
+                return Ok(()); // no decodable frames after this position
+            };
+            let pts = frame.pts();
+            let Some(pts) = pts.filter(|pts| *pts > target) else {
+                // The frame covers the target (or has no pts at all): decode
+                // starts here.
+                self.ready.push_front(frame);
+                return Ok(());
+            };
+            let Some(dts) = self.first_packet_dts else {
+                // No packet timestamp to step back from: documented fallback.
+                self.ready.push_front(frame);
+                return Ok(());
+            };
+            if previous_pts.is_some_and(|previous| pts >= previous) {
+                // Stepping back did not reach an earlier frame: this is the
+                // stream's first keyframe (or the seek clamped to it).
+                self.ready.push_front(frame);
+                return Ok(());
+            }
+            previous_pts = Some(pts);
+            // The previous keyframe is the latest keyframe whose dts is
+            // strictly before this one's (one tick earlier, in the
+            // microseconds the demuxer seek takes).
+            let rewind_micros = (self.secs_of_ticks(dts.saturating_sub(1)).as_secs_f64()
+                * 1_000_000.0)
+                .floor() as i64;
+            if self.seek_micros(rewind_micros, None).is_err() {
+                // The demuxer refused to seek further back: leave the
+                // decoder where it is and let the next read decode forward
+                // from the current position (the documented fallback).
+                return Ok(());
+            }
+            // Drop the probe and decode the earlier position's first frame.
+        }
         Ok(())
     }
 
@@ -398,6 +484,9 @@ impl VideoDecoder {
         while let Some((stream, packet)) = self.input.packets().next() {
             if stream.index() != self.stream_index {
                 continue;
+            }
+            if self.first_packet_dts.is_none() {
+                self.first_packet_dts = Some(packet.dts().or(packet.pts()).unwrap_or(0));
             }
             match self.decoder.send_packet(&packet) {
                 Ok(()) => {}

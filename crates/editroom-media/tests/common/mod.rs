@@ -478,3 +478,157 @@ pub fn rms(samples: &[f32]) -> f32 {
         .sum();
     (sum / samples.len() as f64).sqrt() as f32
 }
+
+/// A `ffprobe` next to the ffmpeg the tests use (or on PATH). `None` with a
+/// printed reason when there is none.
+pub fn ffprobe_bin() -> Option<PathBuf> {
+    static PROBE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    PROBE
+        .get_or_init(|| {
+            if let Some(ffmpeg) = ffmpeg_bin()
+                && let Some(dir) = ffmpeg.parent()
+            {
+                let sibling = dir.join("ffprobe");
+                if sibling.is_file() {
+                    return Some(sibling);
+                }
+            }
+            if let Ok(output) = Command::new("which").arg("ffprobe").output()
+                && output.status.success()
+            {
+                let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+                if path.is_file() {
+                    return Some(path);
+                }
+            }
+            eprintln!(
+                "skipping: no ffprobe on this machine (needed to check the fixture is open-GOP)"
+            );
+            None
+        })
+        .clone()
+}
+
+/// One video packet's timing as ffprobe reports it.
+struct PacketTiming {
+    pts: f64,
+    key: bool,
+}
+
+fn video_packets(ffprobe: &Path, path: &Path) -> Option<Vec<PacketTiming>> {
+    let output = Command::new(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts_time,dts_time,flags",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut packets = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split(',');
+        let pts = fields.next()?.trim().parse::<f64>().ok()?;
+        let _dts = fields.next()?;
+        let flags = fields.next().unwrap_or("");
+        packets.push(PacketTiming {
+            pts,
+            key: flags.contains('K'),
+        });
+    }
+    Some(packets)
+}
+
+/// An open-GOP HEVC fixture: 4 s, 30 fps, 2 s keyframes encoded by libx265
+/// with `open-gop=1` (test data only — the product never links libx265).
+///
+/// Returns `None` (with a printed reason) when the machine's ffmpeg has no
+/// libx265, or when the generated stream is not actually open-GOP: this is
+/// checked from the packet timings (a keyframe followed in decode order by
+/// a picture with an earlier presentation time — a leading RASL picture),
+/// so the test never depends on a particular ffmpeg/x265 version's default.
+pub struct OpenGopClip {
+    pub path: PathBuf,
+    /// Presentation time of the keyframe that starts the second GOP (the
+    /// CRA), in seconds.
+    pub cra_pts: f64,
+    /// Presentation time of the keyframe before it (seconds).
+    pub previous_keyframe_pts: f64,
+}
+
+pub fn open_gop_hevc_clip() -> Option<OpenGopClip> {
+    let path = extra_clip("open-gop-hevc.mp4", |ffmpeg, out| {
+        Command::new(ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x120:rate=30:d=4",
+                "-c:v",
+                "libx265",
+                "-preset",
+                "fast",
+                "-x265-params",
+                "log-level=error:open-gop=1:keyint=60:min-keyint=60:scenecut=0:bframes=4",
+                "-pix_fmt",
+                "yuv420p",
+                "-an",
+            ])
+            .arg(out)
+            .status()
+            .is_ok_and(|status| status.success())
+    });
+    let path = path?;
+    let ffprobe = ffprobe_bin()?;
+    let packets = video_packets(&ffprobe, &path)?;
+    // Find the first keyframe after the stream's first one that has a
+    // leading picture (a later packet in decode order with an earlier pts).
+    let mut first_keyframe_pts: Option<f64> = None;
+    let mut open_gop_cra: Option<f64> = None;
+    let mut previous_keyframe_pts = 0.0;
+    for (index, packet) in packets.iter().enumerate() {
+        if !packet.key {
+            continue;
+        }
+        match first_keyframe_pts {
+            None => first_keyframe_pts = Some(packet.pts),
+            Some(first) if open_gop_cra.is_none() && packet.pts > first + 0.5 => {
+                let has_leading = packets[index + 1..]
+                    .iter()
+                    .take(16)
+                    .any(|next| next.pts < packet.pts - 1e-3);
+                if has_leading {
+                    open_gop_cra = Some(packet.pts);
+                    previous_keyframe_pts = first;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(cra_pts) = open_gop_cra else {
+        eprintln!(
+            "skipping: {} has no open-GOP keyframe with leading pictures (ffmpeg/libx265 made a closed GOP)",
+            path.display()
+        );
+        return None;
+    };
+    Some(OpenGopClip {
+        path,
+        cra_pts,
+        previous_keyframe_pts,
+    })
+}
