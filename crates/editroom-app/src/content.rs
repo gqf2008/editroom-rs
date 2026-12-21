@@ -7178,7 +7178,7 @@ pub(crate) fn tab_strip_hidden_indices(from: usize, to: usize, tab_count: usize)
 /// GPUI performs the system action through `Window::titlebar_double_click`
 /// (`AppleActionOnDoubleClick`: Zoom / Minimize / None) on macOS; on the
 /// other platforms that call is a documented no-op.
-pub(crate) fn titlebar_double_click_core(click_count: usize, modifiers: gpui::Modifiers) -> bool {
+fn titlebar_double_click_core(click_count: usize, modifiers: gpui::Modifiers) -> bool {
     click_count == 2 && !modifiers.modified()
 }
 
