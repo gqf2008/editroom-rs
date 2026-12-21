@@ -37,40 +37,10 @@ pub struct LibraryItem<'a> {
     pub thumb: Option<Arc<BgraFrame>>,
 }
 
-/// File extensions the original treats as still images (any `UTType`
-/// conforming to `.image`, `MediaFolders.swift:57`): they become image items
-/// with no length, not one-frame videos.
-pub const IMAGE_EXTENSIONS: &[&str] = &[
-    "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "avif",
-];
-
-/// What the original's import panel accepts (`MediaFolder.types`:
-/// movies, video, audio, images and the extra containers ffmpeg converts),
-/// spelled as file extensions for a file dialog.
-pub const MEDIA_EXTENSIONS: &[&str] = &[
-    "mov", "mp4", "m4v", "mkv", "webm", "avi", "flv", "wmv", "mts", "m2ts", "ts", "mxf", "ogv",
-    "3gp", "mpg", "mpeg", "vob", "f4v", "m4a", "mp3", "aac", "wav", "aiff", "aif", "flac", "ogg",
-    "opus", "caf",
-    // Still images (the same list as `IMAGE_EXTENSIONS`, spelled out: const
-    // arrays cannot be concatenated in stable Rust).
-    "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "avif",
-];
-
-/// Whether `path` names a still image, by its extension (case-insensitive).
-pub fn is_image_path(path: &Path) -> bool {
-    extension_of(path).is_some_and(|ext| IMAGE_EXTENSIONS.contains(&ext.as_str()))
-}
-
-/// Whether `path` has one of the extensions the import panel accepts.
-pub fn is_media_path(path: &Path) -> bool {
-    extension_of(path).is_some_and(|ext| MEDIA_EXTENSIONS.contains(&ext.as_str()))
-}
-
-/// The path's extension, lowercased, without the dot.
-fn extension_of(path: &Path) -> Option<String> {
-    path.extension()
-        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
-}
+// The media-type lists live in `editroom-project::folders` beside the folder
+// scan (`Folder::media_files`) that filters by them; re-exported here so
+// `editroom_editor::import::is_media_path` stays the caller's one entry point.
+pub use editroom_project::folders::{IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, is_image_path, is_media_path};
 
 /// A fresh library item id.
 ///

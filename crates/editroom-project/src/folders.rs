@@ -8,6 +8,7 @@
 //! its files are (`MediaTree`).
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -73,6 +74,210 @@ impl Folder {
         };
         path.starts_with(&prefix)
     }
+
+    /// Whether `path` is a directory on disk (`MediaFolder.isFolder`).
+    pub fn is_folder(path: &str) -> bool {
+        Path::new(path).is_dir()
+    }
+
+    /// Whether the directory `path` is a package: an app bundle or photo
+    /// library the system treats as one file (original `URLResourceKey
+    /// .isPackageKey`, used by `mediaFiles` to skip package descendants and
+    /// by `importFiles` not to link one as a folder).
+    ///
+    /// Without a platform call this is an approximation: a directory whose
+    /// extension is one of the system's package kinds (`.app`, `.bundle`,
+    /// `.framework`, `.photoslibrary`, …) or that carries a bundle's
+    /// `Contents/Info.plist`.
+    pub fn is_package(path: &str) -> bool {
+        let path = Path::new(path);
+        if !path.is_dir() {
+            return false;
+        }
+        if let Some(ext) = path.extension()
+            && PACKAGE_EXTENSIONS.contains(&ext.to_string_lossy().to_ascii_lowercase().as_str())
+        {
+            return true;
+        }
+        path.join("Contents/Info.plist").is_file()
+    }
+
+    /// The media files in a folder and the folders inside it (not hidden
+    /// files, not inside packages such as app bundles or photo libraries), in
+    /// name order (`MediaFolder.mediaFiles(in:)`, `MediaFolders.swift:29`).
+    ///
+    /// Files keep `path`'s own spelling: the folder as given and the relative
+    /// parts under it, so files and folder always line up.
+    pub fn media_files(path: &str) -> Vec<String> {
+        let root = path.trim_end_matches('/');
+        let root = if root.is_empty() { path } else { root };
+        let mut files = Vec::new();
+        collect_media_files(root, &mut files);
+        files.sort_by(|a, b| by_path(a, b));
+        files
+    }
+}
+
+/// Extensions macOS treats as packages (app bundles, plug-ins, photo and
+/// video libraries, document packages, project bundles); compared
+/// lowercased. See [`Folder::is_package`].
+pub const PACKAGE_EXTENSIONS: &[&str] = &[
+    "app",
+    "appex",
+    "action",
+    "band",
+    "bundle",
+    "dSYM",
+    "fcpbundle",
+    "framework",
+    "imovielibrary",
+    "kext",
+    "keynote",
+    "logicx",
+    "mdimporter",
+    "musiclibrary",
+    "numbers",
+    "osax",
+    "pages",
+    "photolibrary",
+    "photoslibrary",
+    "playground",
+    "plugin",
+    "prefpane",
+    "qlgenerator",
+    "rtfd",
+    "saver",
+    "scptd",
+    "systemextension",
+    "tvlibrary",
+    "workflow",
+    "xcarchive",
+    "xcodeproj",
+    "xcworkspace",
+];
+
+/// The macOS Finder "hidden" flag (`UF_HIDDEN`, `stat.st_flags`).
+#[cfg(target_os = "macos")]
+const UF_HIDDEN: u32 = 0x8000;
+
+/// Whether a directory entry is hidden: a dot-name on every platform, and on
+/// macOS also the Finder hidden flag (`NSURLIsHiddenKey` /
+/// `.skipsHiddenFiles`).
+fn entry_hidden(metadata: &std::fs::Metadata, name: &str) -> bool {
+    if name.starts_with('.') {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        if metadata.st_flags() & UF_HIDDEN != 0 {
+            return true;
+        }
+    }
+    let _ = metadata;
+    false
+}
+
+/// Walks `dir` (under `root`, spelled as given) collecting regular media
+/// files. Hidden entries and package directories are skipped; directories
+/// are walked recursively, symlinks are not followed (`DirEntry::metadata`
+/// reports the link itself), unreadable entries are logged to stderr and
+/// skipped.
+fn collect_media_files(dir: &str, out: &mut Vec<String>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            eprintln!("editroom-project: cannot read folder {dir}: {error}");
+            return;
+        }
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                eprintln!("editroom-project: cannot read a folder entry in {dir}: {error}");
+                continue;
+            }
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                eprintln!("editroom-project: cannot inspect {dir}/{name}: {error}");
+                continue;
+            }
+        };
+        if entry_hidden(&metadata, &name) {
+            continue;
+        }
+        let child = if dir.ends_with('/') {
+            format!("{dir}{name}")
+        } else {
+            format!("{dir}/{name}")
+        };
+        if metadata.is_dir() {
+            if !Folder::is_package(&child) {
+                collect_media_files(&child, out);
+            }
+        } else if metadata.is_file() && is_media_path(Path::new(&child)) {
+            out.push(child);
+        }
+    }
+}
+
+/// What Editroom imports: anything AVFoundation reads, and formats ffmpeg
+/// converts (original `MediaFolder.types`, `MediaFolders.swift:57–63`).
+pub const MEDIA_EXTENSIONS: &[&str] = &[
+    "mov", "mp4", "m4v", "mkv", "webm", "avi", "flv", "wmv", "mts", "m2ts", "ts", "mxf", "ogv",
+    "3gp", "mpg", "mpeg", "vob", "f4v", "m4a", "mp3", "aac", "wav", "aiff", "aif", "flac", "ogg",
+    "opus", "caf",
+    // Still images (the same list as `IMAGE_EXTENSIONS`, spelled out: const
+    // arrays cannot be concatenated in stable Rust).
+    "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "avif",
+];
+
+/// File extensions the original treats as still images (any `UTType`
+/// conforming to `.image`, `MediaFolders.swift:57`): they become image items
+/// with no length, not one-frame videos.
+pub const IMAGE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "avif",
+];
+
+/// Whether `path` names a still image, by its extension (case-insensitive).
+pub fn is_image_path(path: &Path) -> bool {
+    extension_of(path).is_some_and(|ext| IMAGE_EXTENSIONS.contains(&ext.as_str()))
+}
+
+/// Whether `path` has one of the extensions the import panel accepts.
+pub fn is_media_path(path: &Path) -> bool {
+    extension_of(path).is_some_and(|ext| MEDIA_EXTENSIONS.contains(&ext.as_str()))
+}
+
+/// The path's extension, lowercased, without the dot.
+fn extension_of(path: &Path) -> Option<String> {
+    path.extension()
+        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+}
+
+/// The path rebuilt from its lexical components, as Swift's
+/// `URL.standardizedFileURL.path` would.
+pub fn standardized_path(path: &str) -> String {
+    crate::project::standardized(path)
+}
+
+/// `path` as seen from the folder `project_dir` (original
+/// `stampRelativePaths`): shared leading components drop out, `..` climbs
+/// out of the rest of `project_dir`.
+pub fn relative_path_from(project_dir: &str, path: &str) -> String {
+    crate::project::relative_path(project_dir, path)
+}
+
+/// Case-insensitive, then case-sensitive, ordering of whole paths (a stable
+/// stand-in for `localizedStandardCompare` without a locale dependency).
+fn by_path(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| a.cmp(b))
 }
 
 /// The last path component of a folder path (`URL.lastPathComponent`),
@@ -284,6 +489,180 @@ fn parent_folder(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base.join("editroom-project-tests").join(format!(
+            "folders-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    #[test]
+    fn media_files_walk_subfolders_and_skip_hidden_and_packages() {
+        let dir = scratch("scan");
+        let root = dir.join("Media");
+        std::fs::create_dir_all(root.join("Sub/Deep")).expect("dirs");
+        std::fs::create_dir_all(root.join("Hidden.app/Contents")).expect("app");
+        std::fs::create_dir_all(root.join(".dotdir")).expect("dotdir");
+        std::fs::create_dir_all(root.join("Bundle").join("Contents")).expect("bundle");
+        for (rel, body) in [
+            ("clip.mov", "x"),
+            ("Sub/voice.WAV", "x"),
+            ("Sub/Deep/poster.PNG", "x"),
+            ("notes.txt", "x"),
+            ("Sub/readme.md", "x"),
+            (".hidden.mov", "x"),
+            ("Sub/.secret.wav", "x"),
+            ("Hidden.app/Contents/inside.mov", "x"),
+            (".dotdir/inside.mov", "x"),
+            ("Bundle/Contents/Info.plist", "<plist/>"),
+            ("Bundle/Contents/inside.mov", "x"),
+        ] {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("parents");
+            std::fs::write(&path, body).expect("write");
+        }
+        let root_text = root.to_string_lossy().into_owned();
+        let files = Folder::media_files(&root_text);
+        let names: Vec<&str> = files
+            .iter()
+            .map(|file| file.strip_prefix(&format!("{root_text}/")).unwrap_or(file))
+            .collect();
+        assert_eq!(
+            names,
+            ["clip.mov", "Sub/Deep/poster.PNG", "Sub/voice.WAV"],
+            "media files in subfolders, no hidden files, punctuation-only or package contents"
+        );
+        assert!(Folder::media_files(&dir.join("Missing").to_string_lossy()).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn packages_are_detected_by_extension_or_bundle_layout() {
+        let dir = scratch("package");
+        let app = dir.join("Player.app");
+        let bundle = dir.join("Library");
+        let plain = dir.join("Clips");
+        std::fs::create_dir_all(&app).expect("app");
+        std::fs::create_dir_all(bundle.join("Contents")).expect("bundle");
+        std::fs::write(bundle.join("Contents/Info.plist"), "<plist/>").expect("plist");
+        std::fs::create_dir_all(&plain).expect("plain");
+        std::fs::write(dir.join("not-a-dir.mp4"), "x").expect("file");
+        assert!(Folder::is_package(&app.to_string_lossy()));
+        assert!(Folder::is_package(&bundle.to_string_lossy()));
+        assert!(!Folder::is_package(&plain.to_string_lossy()));
+        assert!(!Folder::is_package(
+            &dir.join("not-a-dir.mp4").to_string_lossy()
+        ));
+        assert!(Folder::is_folder(&app.to_string_lossy()));
+        assert!(!Folder::is_folder(
+            &dir.join("not-a-dir.mp4").to_string_lossy()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_folder_unhides_nests_and_prunes() {
+        let mut project = Project::new(1920, 1080, 30.0);
+        project.hidden_media = Some(vec![
+            "/media/B-roll/kept-out.mov".into(),
+            "/media/B-roll".into(),
+            "/elsewhere/other.mov".into(),
+        ]);
+        // Linking B-roll brings back everything left out of it (inside or
+        // holding it), but not another folder's hidden entry.
+        let (folder, nested) = project.link_folder("/media/B-roll", Some("booky".into()));
+        let folder = folder.expect("linked");
+        assert!(!nested);
+        assert_eq!(folder.path, "/media/B-roll");
+        assert_eq!(folder.bookmark.as_deref(), Some("booky"));
+        assert_eq!(
+            project.hidden_media,
+            Some(vec!["/elsewhere/other.mov".to_string()])
+        );
+
+        // A folder inside a linked one is not linked again.
+        let (again, nested) = project.link_folder("/media/B-roll/Drone", None);
+        assert!(again.is_none());
+        assert!(nested);
+        assert_eq!(project.folders.as_ref().map(Vec::len), Some(1));
+
+        // Linking a parent merges linked folders inside it; one elsewhere
+        // stays on its own.
+        project
+            .folders
+            .as_mut()
+            .unwrap()
+            .push(Folder::new("/media/B-roll/Drone"));
+        project
+            .folders
+            .as_mut()
+            .unwrap()
+            .push(Folder::new("/media/Other"));
+        project
+            .folders
+            .as_mut()
+            .unwrap()
+            .push(Folder::new("/elsewhere/Other"));
+        let (parent, nested) = project.link_folder("/media", None);
+        assert!(parent.is_some());
+        assert!(!nested);
+        let paths: Vec<String> = project
+            .folders
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|f| f.path.clone())
+            .collect();
+        assert_eq!(paths, ["/elsewhere/Other", "/media"]);
+
+        // Pruning lets go of folders with no media in them and of hidden
+        // entries outside every remaining folder.
+        project.prune_folders();
+        assert!(project.folders.is_none());
+        assert!(project.hidden_media.is_none());
+    }
+
+    #[test]
+    fn standardized_and_relative_paths_match_saves_rule() {
+        assert_eq!(standardized_path("/a/./b/../c/"), "/a/c");
+        assert_eq!(
+            relative_path_from("/Users/me/Films/Project", "/Users/me/Media/a.mov"),
+            "../../Media/a.mov"
+        );
+        assert_eq!(relative_path_from("/a/b", "/a/b/c"), "c");
+    }
+
+    #[test]
+    fn unhide_path_drops_holding_entries_only() {
+        let mut project = Project::new(1920, 1080, 30.0);
+        project.hidden_media = Some(vec![
+            "/media/B-roll".into(),
+            "/media/B-roll/a.mov".into(),
+            "/media/Other/b.mov".into(),
+        ]);
+        project.unhide_path("/media/B-roll/a.mov");
+        assert_eq!(
+            project.hidden_media,
+            Some(vec!["/media/Other/b.mov".to_string()]),
+            "the holding folder and the file itself come back; unrelated entries stay"
+        );
+        project.unhide_path("/nope.mov");
+        assert_eq!(
+            project.hidden_media,
+            Some(vec!["/media/Other/b.mov".to_string()])
+        );
+    }
 
     #[test]
     fn contains_matches_the_folder_and_its_descendants() {
