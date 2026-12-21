@@ -1,0 +1,11 @@
+fmt rc=0
+clippy-workspace rc=0
+test-workspace rc=0
+evidence-build rc=0
+evidence-clippy rc=0
+api-snapshot rc=0
+dup-check rc=0
+dup-selftest rc=0
+smoke rc=0
+spike-tables rc=0
+GATES DONE 2026-12-21T19:20:47+0800

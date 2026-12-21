@@ -1,0 +1,37 @@
+== spike-a-video · realtime · test-activate4 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 70.00 s, 2100 frames, 32482 kbps
+window:  scale 2x, canvas 1920x1138 px, refresh 60.0 Hz, window active 100%
+hw:      software (247 frames decoded in system memory)
+rss:     peak 281 MiB (whole process lifetime, getrusage)
+run:     warm-up 3.0 s, measured 6.00 s, frame threads auto, queue 4
+--------------------------------------------------------------------------------
+display_fps       25.0   (150 frames shown, 4 dropped, 245 reached the UI)
+vsync_fps         50.0   (paint callbacks per second)
+drop_rate         0.00%   (0 frames dropped inside the measured window of 150 shown + dropped due; `dropped` above counts the whole process)
+first_frame_ms    113   (process start to first painted frame)
+decoded_fps       26.0   (247 frames decoded in 9.49 s; 656.5 fps if it had never waited on the UI (an estimate: still includes up to 1 ms of poll sleep per wait and the reopen at each loop of the clip))
+cpu_pct           process 34.3 (= 3.4 % of 10 cpus) over the measured window
+decoder_thread_pct 4.6   (the thread that calls libavcodec, over its whole life, warm-up included; the frame-thread workers are inside the process figure)
+cpu_ms_per_frame  13.72   (process CPU per frame shown)
+lateness_ms       mean 8.5, p50 8.5, p95 8.6, max 8.8   (timeline clock minus the pts of each new frame when it was painted)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+decode                247     0.02   (libavcodec send_packet + receive_frame, amortised)
+sws_scale             150     0.55     0.60     0.68     0.70     0.71
+readback              150     0.00     0.00     0.00     0.00     0.00
+pack                  150     0.77     0.76     1.01     1.07     1.10
+alloc (upload)          0     0.00     0.00     0.00     0.00     0.00
+paint_image           150     1.29     1.23     1.75     1.89     1.91
+gpui frame            300     0.67     0.89     1.69     1.89     2.04
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame interval        299    16.67    16.67    16.75    16.92    16.97
+pipeline              150   199.25   199.28   199.97   200.13   200.17
+blocked_pct                   96.0   (decoder thread waiting on a full UI queue)
+RESULT_ROW test-activate4|realtime|-|25.0|34|4.6|13.7|0.60|0.76|1.23|0.89|-|software|-|0.00|280.7
+RESULT_JSON {"label":"test-activate4","mode":"realtime","input":"spikes/a-video-to-gpui/.media/h264-1080p30-70s.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":70.000,"frames":2100,"bit_rate_kbps":32482,"measured_s":6.000,"shown":150,"dropped":4,"dropped_window":0,"drop_rate_pct":0.000,"received":245,"display_fps":25.000,"vsync_fps":50.000,"decoded_fps":26.022,"decode_unblocked_fps":656.487,"cpu_process_pct":34.31,"cpu_machine_pct":3.43,"cpu_decoder_thread_pct":4.61,"cpu_decoder_thread_scope":"decoder thread, whole life","logical_cpus":10,"pace_hz":0.000,"ticks":300,"repeats":150,"skipped":4,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":13.724,"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1920,1138],"window_active_ratio":1.000,"first_frame_ms":112.559,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.020,"threads":0,"decode_wall_s":9.492,"decode_blocked_pct":96.04,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":247,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":280.7,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":150,"mean":0.554,"p50":0.596,"p95":0.678,"p99":0.696,"max":0.713},"readback_ms":{"n":150,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":150,"mean":0.771,"p50":0.759,"p95":1.005,"p99":1.074,"max":1.099},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":150,"mean":1.291,"p50":1.232,"p95":1.749,"p99":1.895,"max":1.910},"frame_ms":{"n":300,"mean":0.668,"p50":0.892,"p95":1.688,"p99":1.885,"max":2.040},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":299,"mean":16.667,"p50":16.668,"p95":16.752,"p99":16.921,"max":16.967},"pipeline_ms":{"n":150,"mean":199.254,"p50":199.279,"p95":199.967,"p99":200.134,"max":200.169},"lateness_ms":{"n":150,"mean":8.505,"p50":8.489,"p95":8.625,"p99":8.795,"max":8.796}}

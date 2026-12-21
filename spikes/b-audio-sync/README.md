@@ -190,10 +190,65 @@ beeps-wav    live     1800    +3.88    3.91    4.06    4.09    4.11     0.02    
 - 单测（`cargo test -p editroom-spike-b-audio`）：60/30/120 Hz 常量间隔、抖动与迟到帧下的中位数、
   少于 5 帧时兜底并随后切到实测、`--lead-ms` 覆盖、刷新率变化后滚动窗口跟随、非有限/非正间隔忽略。
 - 本轮没有在解锁会话里重测 `live`（不把可能锁屏的会话当上屏证据），所以不新增 60/30 Hz 的实测数字；
-  30 Hz 刷新状态的原因仍待查。下次解锁会话直接跑
+  30 Hz 刷新状态的原因仍待查。次日解锁会话的复测见上面「解锁会话复测（2026-12-21，issue 22 残余）」。
+  下次解锁会话直接跑
   `spike-b-audio --json --mode live --input … --seconds 60`，在 `RESULT_JSON` 的 `live_lead_ms` / `live_lead_source` /
   `refresh_ms` / `refresh_hz` 和 `RESULT_ROW` 的 `lead` 列即可看到推导结果；需要固定提前量时仍传 `--lead-ms`。
 - 证据：`docs/evidence/p2/misc9/`（单测日志、`check-spike-tables.py --check` 输出、门禁摘要）。
+
+## 解锁会话复测（2026-12-21，issue 22 残余）
+
+同一台机器（Mac16,12 · Apple M4 · 10 核 · 16 GB · macOS 27.2.1，Release 构建，FFmpeg 8.1，Rust 1.100.0），
+会话**已解锁**（`ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json` 在每轮前后都查过，
+`CGSSessionScreenIsLocked` 不存在；`docs/evidence/p2/unlocked11/logs/session.log`）。用 issue 22 之后
+（缺省 lead 按实测帧间隔中位数的一半推导）的二进制跑 5 次
+`spike-b-audio --json --label beeps-wav-live-u11-rN --mode live --input spikes/b-audio-sync/.media/beeps-48000.wav --seconds 60 --warmup 5`，
+原始日志 `docs/evidence/p2/unlocked11/logs/spike-b-live-r1.log` … `-r5.log`（每个都含完整报告、`RESULT_ROW`、`RESULT_JSON`）。
+
+- **输出设备是内置「MacBook Air扬声器」**（设备 113，48000 Hz · 2 ch；`latency_ms 7.58` = buffer 256 +
+  device 60 + safety 48 帧；`docs/evidence/p2/unlocked11/logs/audio-device-start.txt`）——本会话的默认输出
+  本来就是它，测量**没有改任何系统设置或默认输出设备**。它不是 ToDesk Virtual Audio（12-19 那轮的设备）。
+- 机器**非空载**（另一个会话常驻），本路测量期间不编译；每轮前后的 load（1 分钟平均值）见 `session.log`：
+  r2 6.30 → 4.58、r3 4.58 → 3.20、r4 3.17 → 2.48、r5 2.48 → 2.69。
+- **r1 不是结果行**：它被看门狗按期限结束（报告里 `measured 0.00 s · 50 frames`、`WATCHDOG`，退出码 2，无
+  `RESULT_ROW`）——启动后的刷新回调没在期限内稳定下来；`check-spike-tables.py` 校验该日志确实没有结果行。
+  下面四行（r2–r5）都是 60.0 s 测量窗口。
+
+| 轮次 | 标签 | 刷新率 Hz | interval p50 ms | lead ms（来源） | frames | mean | p50 | p95 | p99 | max | drift | latency | callbacks |
+| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| r2 | beeps-wav-live-u11-r2 | 59.91 | 16.69 | 8.34 (measured) | 2671 | +10.99 | 8.27 | 16.60 | 16.62 | 16.64 | 8.36 | 7.58 | 12211 |
+| r3 | beeps-wav-live-u11-r3 | 30.00 | 33.33 | 16.66 (measured) | 1800 | +16.50 | 16.53 | 16.62 | 16.64 | 16.65 | 0.03 | 7.58 | 12210 |
+| r4 | beeps-wav-live-u11-r4 | 59.97 | 16.68 | 8.33 (measured) | 2820 | +10.51 | 8.30 | 16.62 | 16.63 | 16.65 | 8.36 | 7.58 | 12212 |
+| r5 | beeps-wav-live-u11-r5 | 60.00 | 16.67 | 8.33 (measured) | 3600 | +8.27 | 8.29 | 8.31 | 8.32 | 8.32 | 0.01 | 7.58 | 12207 |
+
+列同上面 `run_all.sh` 的表（`mean` 带符号，`p50/p95/p99/max` 是 |误差| 分位，`drift` = 末十分之一均值 −
+初十分之一均值，单位 ms；`interval` 是 `live` 帧间隔的 p50；`lead` 是测量窗口内逐帧所用 lead 的中位数，
+来源都是 `measured`）；`刷新率 Hz`、`interval p50` 与 `lead`（括号内是来源）取自 `RESULT_JSON` 的 `refresh_hz` /
+`interval_ms.p50` / `live_lead_ms` / `live_lead_source`（r3 的 `live_lead_ms` = 16.665 → 显示 16.66，`RESULT_ROW`
+末列是 16.67），其余格与 `RESULT_ROW` 逐字一致。每格由 `docs/evidence/p2/wave4-tools/check-spike-tables.py`
+对照日志核对。
+
+读数：
+
+- **r5 是干净的 60 Hz 轮**：60.00 s 里 3600 帧（每拍一帧；`interval` p50 16.67、p95 16.79、p99 16.88、max 42.07 ms），
+  lead 自动取到 **8.33 ms**（`measured`，= 16.67/2），mean **+8.27 ms**（lead − 0.06）、|e| p50 8.29 / p95 8.31 /
+  p99 8.32 / max 8.32、drift **+0.01 ms**。也就是说：issue 22 之后的缺省 lead 在 60 Hz 上把误差贴到了帧中点，
+  比 12-19 那轮固定 4.17 ms（mean +4.02）的含义更直接——误差里不再混一个写死的提前量。
+- **r3 是干净的 30 Hz 轮**：1800 帧（`interval` p50 33.33、p95 33.53、p99 33.74、max 45.95 ms），lead 自动取到
+  16.66 ms（`measured`，= 33.33/2），mean **+16.50 ms**（lead − 0.17）、|e| p50 16.53 / p95 16.62 / max 16.65、
+  drift +0.03 ms。这是第一次在 60 s 上屏测量里拿到 issue 22 的 30 Hz 分支（12-20 内置扬声器那轮 30 Hz 时 lead
+  还是固定 4.17 ms，mean +3.88）：**lead 跟随实测刷新率，30 Hz 下误差贴着 16.7 ms 的帧中点**。
+  30 Hz 出现的外部原因仍未查（issue 22 残余 / issue 43）；本会话的 5 次运行里 r2/r3/r4/r5 分别观察到 60/30/60/60 Hz，
+  同一台机器同一会话内两种刷新状态都出现了。
+- **r2 / r4 是 60 Hz 但有漏刷新**：窗口内只出了 2671 / 2820 帧（名义 3600），`interval` p95/p99 都约 33.4–33.5 ms——
+  约五分之一到四分之一的拍被跳过（两拍才来一帧；r2 25.8%、r4 21.7%）。误差因此呈双峰：p50 8.3（正常帧）而 p95/p99/max 16.6（漏拍后补上的帧），
+  首末十分之一的均值差被漏拍分布拉成 8.36 ms（**不是时钟漂移**；r5 的 drift 是 0.01 ms）。lead 仍取到 8.33/8.34 ms
+  （中位数对双周期不敏感）。这两行说明：**刷新回调被跳过时，单帧误差可到一帧（16.7 ms）**；r5 的 p95 8.3 ms 只代表
+  不丢拍的状态。漏拍的原因没有定位（同时有另一个会话的进程，load 2.5–6.3）。
+- 音频侧照旧稳定：每轮 12 207–12 212 次回调，回调间隔 jitter p95 0.016–0.020 ms、max 0.071–0.089 ms
+  （r2 0.078、r3 0.089、r4 0.072、r5 0.071）。
+- 这四行**不覆盖**物理校准（issue 3 / §9 U2 仍未做）和显示管线固有延迟（`nextDrawable`/present + 一帧在屏停留）；
+  「听到」仍是 CoreAudio 属性算出来的值（本次 364 帧 = 7.583 ms），没有耳听验证。
 
 ## 读数
 
