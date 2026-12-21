@@ -1879,8 +1879,6 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub(crate) fn unsupported_count(&self) -> u64
  pub(crate) fn videotoolbox() -> Result<HwDeviceGuard, String>
  pub(crate) fn write(&self, samples: &[f32]) -> usize
- pub(super) fn ffmpeg_bin() -> Option<PathBuf>
- pub(super) fn write_wav(path: &Path, rate: u32, channels: u16, samples: &[i16])
 pub enum ClipMedia
 pub enum Error
 pub enum VideoBackend
