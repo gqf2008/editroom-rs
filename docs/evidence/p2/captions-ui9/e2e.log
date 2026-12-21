@@ -1,0 +1,536 @@
+# Captions UI (issue 35) offscreen E2E — 2026-12-21 15:08:55 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9
+git HEAD: 7f4f3982b016c5ba7266b07ae0d704e50df66df1
+tracked changes outside docs/evidence/p2/captions-ui9: 0
+app: /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/debug/editroom-app
+script: /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/en.txt
+settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/settings.json
+analysis cache (isolated): /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/analysis-cache
+shots: docs/evidence/p2/captions-ui9/shots
+lock state: unlocked
+
+## run 1 script (en)
+setting-set app.language en
+setting-external analysis.whisperBin /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/fake-whisper-cli
+setting-external analysis.whisperModel /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/model.bin
+setting-external analysis.whisperFlavor whisper-cpp
+setting-external analysis.whisperLanguage en
+setting-external analysis.cacheDir /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/analysis-cache
+assert captions.present=false
+assert captions.status=off
+# Clip > Add Captions on the appended audio clip (index 1) — the command's
+# own enablement asks for a picked sound clip (cmd.kind / captionTargets).
+select 1
+command captions
+wait 200
+assert captions.present=true
+assert-min captions.count=3
+assert captions.status=ready
+assert captions.blocks.0.text="quick brown"
+assert captions.blocks.1.text="fox jumps"
+assert captions.blocks.2.text="over lazy"
+assert captions.blocks.0.start=0
+assert captions.blocks.1.start=1.5
+seek 0.4
+# Pick the first caption block: the captions inspector shows, clips let go.
+caption-select 0
+assert ui.caption_selection_count=1
+assert ui.caption_inspector=true
+assert ui.captions_focused=false
+assert ui.caption_sections.style=true
+assert ui.caption_sections.shadow=false
+assert ui.caption_sections.transform=false
+shot 01_caption_selected_en
+# Double-click the caption: focus the text field, type live, Esc puts the
+# words back.
+caption-edit 0
+assert ui.text_focus=caption_text
+assert ui.caption_edit_request=null
+assert ui.caption_selection_count=1
+assert-min playhead=0.5
+shot 02_caption_editing_en
+caption-type quick brown fox
+assert captions.blocks.0.text="quick brown fox"
+caption-cancel
+assert captions.blocks.0.text="quick brown"
+assert ui.text_focus=none
+# Issue 40: the multi-line Caption text field. Cursor movement, Shift
+# selection, copy/paste/select-all, an explicit newline (Shift+Enter) and
+# Esc rolling the draft back; then plain Enter commits the newline-typed
+# words as one undo step.
+caption-edit 0
+assert ui.text_focus=caption_text
+assert ui.caption_text_cursor=11
+assert ui.caption_text_selection=null
+assert ui.caption_text_lines=1
+key shift-home
+assert ui.caption_text_selection=[0,11]
+key cmd-c
+key cmd-a
+assert ui.caption_text_selection=[0,11]
+key right
+assert ui.caption_text_selection=null
+assert ui.caption_text_cursor=11
+key cmd-v
+assert ui.caption_text="quick brownquick brown"
+assert captions.blocks.0.text="quick brownquick brown"
+key cmd-a
+key backspace
+assert ui.caption_text=""
+key cmd-v
+assert ui.caption_text="quick brown"
+assert captions.blocks.0.text="quick brown"
+key end
+key shift-enter
+assert ui.caption_text_lines=2
+assert ui.caption_text_cursor=12
+key up
+assert ui.caption_text_cursor=0
+key down
+assert ui.caption_text_cursor=12
+key escape
+assert ui.text_focus=none
+assert ui.caption_text="quick brown"
+assert captions.blocks.0.text="quick brown"
+caption-edit 0
+key end
+key shift-enter
+key f->f
+key o->o
+key x->x
+assert ui.caption_text_lines=2
+assert ui.caption_text_cursor=15
+assert captions.blocks.0.text="quick brown fox"
+shot 08_caption_multiline_en
+key enter
+assert ui.text_focus=none
+assert captions.blocks.0.text="quick brown fox"
+key cmd-z
+assert captions.blocks.0.text="quick brown"
+# Style, Shadow and Transform: values through the backend and the panels
+# unfolded to show every row.
+caption-style size 88
+caption-style align left
+caption-style reveal true
+caption-style color "#FFE066"
+caption-style shadow true
+caption-style shadow_distance 10
+caption-style shadow_angle 30
+caption-style x 0.3
+caption-style y 0.6
+caption-select 0
+caption-section shadow true
+caption-section transform true
+assert ui.caption_sections.shadow=true
+assert ui.caption_sections.transform=true
+assert captions.style.size=88
+assert captions.style.reveal=true
+assert captions.style.shadow.on=true
+assert captions.style.x=0.3
+assert captions.style.y=0.6
+seek 0.4
+shot 03_caption_panels_en
+# Issue 40: a caption slider previews its draft live while dragged (the
+# snapshot style follows the knob, no per-frame undo step) and releases as
+# one undo step (Size was 88 above; the drag goes up and Undo puts it back).
+caption-slider-down size 0.2
+assert ui.slider_draft.id=caption-size
+assert-min captions.style.size=30
+caption-slider-move size 0.9
+assert-min captions.style.size=300
+shot 12_caption_slider_drag_en
+caption-slider-up size 0.9
+assert ui.slider_draft=null
+assert-min captions.style.size=300
+key cmd-z
+assert captions.style.size=88
+# Scrolled down: the Shadow and Transform rows below the style section.
+inspector-scroll 420
+shot 04_caption_shadow_transform_en
+inspector-scroll 0
+# The header's click shows the caption style with nothing picked.
+caption-focus
+assert ui.captions_focused=true
+assert ui.caption_selection_count=0
+assert ui.caption_inspector=true
+shot 05_caption_style_focus_en
+# Issue 40: the Font picker popover (system/loaded families, search,
+# unknown family kept, System clears) and the colour palette popover.
+caption-select 0
+caption-font-open
+assert ui.caption_font_picker.open=true
+assert ui.text_focus=caption_font_search
+assert-min ui.caption_font_picker.fonts=1
+caption-font-search zzz-no-such-font
+assert ui.caption_font_picker.matches=0
+shot 09_caption_font_picker_en
+caption-font-search helv
+caption-font-pick "Helvetica Neue"
+assert ui.caption_font_picker.open=false
+assert ui.text_focus=none
+assert captions.style.font_name="Helvetica Neue"
+caption-font-open
+assert ui.caption_font_picker.open=true
+caption-font-pick "No Such Font"
+assert captions.style.font_name="No Such Font"
+assert ui.caption_font_picker.open=false
+caption-font-open
+assert ui.caption_font_picker.open=true
+key escape
+assert ui.caption_font_picker.open=false
+caption-font-open
+caption-font-pick system
+assert captions.style.font_name=null
+caption-color-open text
+assert ui.caption_color_picker=text
+shot 10_caption_palette_en
+caption-color-pick text 2
+assert ui.caption_color_picker=null
+assert captions.style.text_color.0=1
+assert captions.style.text_color.1=0.84
+assert captions.style.text_color.2=0.25
+caption-color-open outline
+caption-color-pick outline 0
+assert captions.style.outline_color.0=1
+assert captions.style.outline_color.1=1
+assert captions.style.outline_color.2=1
+# Back to the earlier colours for the saved project.
+caption-style color "#FFE066"
+caption-style outline_color "#000000"
+# Issue 40: the caption block right-click menu (Edit Caption / Delete
+# Caption(s) / Remove Captions from Clip / track items) through the same
+# cores the lanes right-click runs.
+caption-menu 0
+assert ui.context_menu.kind=caption
+assert ui.context_menu.items.0.id=caption-edit
+assert ui.context_menu.items.1.id=caption-delete
+assert ui.context_menu.items.2.id=caption-remove-clip
+assert ui.context_menu.items.3.id=caption-hidden
+assert ui.context_menu.items.4.id=caption-delete-track
+shot 11_caption_context_menu_en
+caption-menu-pick caption-edit
+assert ui.context_menu=null
+assert ui.text_focus=caption_text
+assert ui.caption_edit_request=null
+assert ui.caption_selection_count=1
+key escape
+assert ui.text_focus=none
+caption-menu 0
+caption-menu-pick caption-delete
+assert captions.count=2
+key cmd-z
+assert-min captions.count=3
+caption-menu 0
+caption-menu-pick caption-remove-clip
+assert captions.present=false
+key cmd-z
+assert captions.present=true
+assert-min captions.count=3
+# The CAPTION section folds/unfolds like the other inspector sections.
+caption-select 0
+assert ui.caption_sections.caption=true
+caption-section caption false
+assert ui.caption_sections.caption=false
+shot 13_caption_section_folded_en
+caption-section caption true
+assert ui.caption_sections.caption=true
+save /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/captions.room
+assert-exists /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/captions.room
+
+## run 1 (en)
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/en.txt: 203 step(s), captures -> docs/evidence/p2/captions-ui9/shots
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "setting-external"
+editroom-app: script [02] ok: "setting-external"
+editroom-app: script [03] ok: "setting-external"
+editroom-app: script [04] ok: "setting-external"
+editroom-app: script [05] ok: "setting-external"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "select"
+editroom-app: script [09] ok: "command"
+editroom-app: script [10] ok: "wait"
+editroom-app: script [11] ok: "assert"
+editroom-app: script [12] ok: "assert-min"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "assert"
+editroom-app: script [15] ok: "assert"
+editroom-app: script [16] ok: "assert"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "assert"
+editroom-app: script [19] ok: "seek"
+editroom-app: script [20] ok: "caption-select"
+editroom-app: script [21] ok: "assert"
+editroom-app: script [22] ok: "assert"
+editroom-app: script [23] ok: "assert"
+editroom-app: script [24] ok: "assert"
+editroom-app: script [25] ok: "assert"
+editroom-app: script [26] ok: "assert"
+editroom-app: script shot 01_caption_selected_en: 2940x1846 px, 21477 colours -> docs/evidence/p2/captions-ui9/shots/01_caption_selected_en.png
+editroom-app: script [27] ok: "shot"
+editroom-app: script [28] ok: "caption-edit"
+editroom-app: script [29] ok: "assert"
+editroom-app: script [30] ok: "assert"
+editroom-app: script [31] ok: "assert"
+editroom-app: script [32] ok: "assert-min"
+editroom-app: script shot 02_caption_editing_en: 2940x1846 px, 21419 colours -> docs/evidence/p2/captions-ui9/shots/02_caption_editing_en.png
+editroom-app: script [33] ok: "shot"
+editroom-app: script [34] ok: "caption-type"
+editroom-app: script [35] ok: "assert"
+editroom-app: script [36] ok: "caption-cancel"
+editroom-app: script [37] ok: "assert"
+editroom-app: script [38] ok: "assert"
+editroom-app: script [39] ok: "caption-edit"
+editroom-app: script [40] ok: "assert"
+editroom-app: script [41] ok: "assert"
+editroom-app: script [42] ok: "assert"
+editroom-app: script [43] ok: "assert"
+editroom-app: script [44] ok: "key"
+editroom-app: script [45] ok: "assert"
+editroom-app: script [46] ok: "key"
+editroom-app: script [47] ok: "key"
+editroom-app: script [48] ok: "assert"
+editroom-app: script [49] ok: "key"
+editroom-app: script [50] ok: "assert"
+editroom-app: script [51] ok: "assert"
+editroom-app: script [52] ok: "key"
+editroom-app: script [53] ok: "assert"
+editroom-app: script [54] ok: "assert"
+editroom-app: script [55] ok: "key"
+editroom-app: script [56] ok: "key"
+editroom-app: script [57] ok: "assert"
+editroom-app: script [58] ok: "key"
+editroom-app: script [59] ok: "assert"
+editroom-app: script [60] ok: "assert"
+editroom-app: script [61] ok: "key"
+editroom-app: script [62] ok: "key"
+editroom-app: script [63] ok: "assert"
+editroom-app: script [64] ok: "assert"
+editroom-app: script [65] ok: "key"
+editroom-app: script [66] ok: "assert"
+editroom-app: script [67] ok: "key"
+editroom-app: script [68] ok: "assert"
+editroom-app: script [69] ok: "key"
+editroom-app: script [70] ok: "assert"
+editroom-app: script [71] ok: "assert"
+editroom-app: script [72] ok: "assert"
+editroom-app: script [73] ok: "caption-edit"
+editroom-app: script [74] ok: "key"
+editroom-app: script [75] ok: "key"
+editroom-app: script [76] ok: "key"
+editroom-app: script [77] ok: "key"
+editroom-app: script [78] ok: "key"
+editroom-app: script [79] ok: "assert"
+editroom-app: script [80] ok: "assert"
+editroom-app: script [81] ok: "assert"
+editroom-app: script shot 08_caption_multiline_en: 2940x1846 px, 21634 colours -> docs/evidence/p2/captions-ui9/shots/08_caption_multiline_en.png
+editroom-app: script [82] ok: "shot"
+editroom-app: script [83] ok: "key"
+editroom-app: script [84] ok: "assert"
+editroom-app: script [85] ok: "assert"
+editroom-app: script [86] ok: "key"
+editroom-app: script [87] ok: "assert"
+editroom-app: script [88] ok: "caption-style"
+editroom-app: script [89] ok: "caption-style"
+editroom-app: script [90] ok: "caption-style"
+editroom-app: script [91] ok: "caption-style"
+editroom-app: script [92] ok: "caption-style"
+editroom-app: script [93] ok: "caption-style"
+editroom-app: script [94] ok: "caption-style"
+editroom-app: script [95] ok: "caption-style"
+editroom-app: script [96] ok: "caption-style"
+editroom-app: script [97] ok: "caption-select"
+editroom-app: script [98] ok: "caption-section"
+editroom-app: script [99] ok: "caption-section"
+editroom-app: script [100] ok: "assert"
+editroom-app: script [101] ok: "assert"
+editroom-app: script [102] ok: "assert"
+editroom-app: script [103] ok: "assert"
+editroom-app: script [104] ok: "assert"
+editroom-app: script [105] ok: "assert"
+editroom-app: script [106] ok: "assert"
+editroom-app: script [107] ok: "seek"
+editroom-app: script shot 03_caption_panels_en: 2940x1846 px, 21565 colours -> docs/evidence/p2/captions-ui9/shots/03_caption_panels_en.png
+editroom-app: script [108] ok: "shot"
+editroom-app: script [109] ok: "caption-slider-down"
+editroom-app: script [110] ok: "assert"
+editroom-app: script [111] ok: "assert-min"
+editroom-app: script [112] ok: "caption-slider-down"
+editroom-app: script [113] ok: "assert-min"
+editroom-app: script shot 12_caption_slider_drag_en: 2940x1846 px, 23051 colours -> docs/evidence/p2/captions-ui9/shots/12_caption_slider_drag_en.png
+editroom-app: script [114] ok: "shot"
+editroom-app: script [115] ok: "caption-slider-down"
+editroom-app: script [116] ok: "assert"
+editroom-app: script [117] ok: "assert-min"
+editroom-app: script [118] ok: "key"
+editroom-app: script [119] ok: "assert"
+editroom-app: script [120] ok: "inspector-scroll"
+editroom-app: script shot 04_caption_shadow_transform_en: 2940x1846 px, 21564 colours -> docs/evidence/p2/captions-ui9/shots/04_caption_shadow_transform_en.png
+editroom-app: script [121] ok: "shot"
+editroom-app: script [122] ok: "inspector-scroll"
+editroom-app: script [123] ok: "caption-focus"
+editroom-app: script [124] ok: "assert"
+editroom-app: script [125] ok: "assert"
+editroom-app: script [126] ok: "assert"
+editroom-app: script shot 05_caption_style_focus_en: 2940x1846 px, 21562 colours -> docs/evidence/p2/captions-ui9/shots/05_caption_style_focus_en.png
+editroom-app: script [127] ok: "shot"
+editroom-app: script [128] ok: "caption-select"
+editroom-app: script [129] ok: "caption-font-open"
+editroom-app: script [130] ok: "assert"
+editroom-app: script [131] ok: "assert"
+editroom-app: script [132] ok: "assert-min"
+editroom-app: script [133] ok: "caption-font-search"
+editroom-app: script [134] ok: "assert"
+editroom-app: script shot 09_caption_font_picker_en: 2940x1846 px, 21541 colours -> docs/evidence/p2/captions-ui9/shots/09_caption_font_picker_en.png
+editroom-app: script [135] ok: "shot"
+editroom-app: script [136] ok: "caption-font-search"
+editroom-app: script [137] ok: "caption-font-pick"
+editroom-app: script [138] ok: "assert"
+editroom-app: script [139] ok: "assert"
+editroom-app: script [140] ok: "assert"
+editroom-app: script [141] ok: "caption-font-open"
+editroom-app: script [142] ok: "assert"
+editroom-app: script [143] ok: "caption-font-pick"
+editroom-app: script [144] ok: "assert"
+editroom-app: script [145] ok: "assert"
+editroom-app: script [146] ok: "caption-font-open"
+editroom-app: script [147] ok: "assert"
+editroom-app: script [148] ok: "key"
+editroom-app: script [149] ok: "assert"
+editroom-app: script [150] ok: "caption-font-open"
+editroom-app: script [151] ok: "caption-font-pick"
+editroom-app: script [152] ok: "assert"
+editroom-app: script [153] ok: "caption-color-open"
+editroom-app: script [154] ok: "assert"
+editroom-app: script shot 10_caption_palette_en: 2940x1846 px, 21613 colours -> docs/evidence/p2/captions-ui9/shots/10_caption_palette_en.png
+editroom-app: script [155] ok: "shot"
+editroom-app: script [156] ok: "caption-color-pick"
+editroom-app: script [157] ok: "assert"
+editroom-app: script [158] ok: "assert"
+editroom-app: script [159] ok: "assert"
+editroom-app: script [160] ok: "assert"
+editroom-app: script [161] ok: "caption-color-open"
+editroom-app: script [162] ok: "caption-color-pick"
+editroom-app: script [163] ok: "assert"
+editroom-app: script [164] ok: "assert"
+editroom-app: script [165] ok: "assert"
+editroom-app: script [166] ok: "caption-style"
+editroom-app: script [167] ok: "caption-style"
+editroom-app: script [168] ok: "caption-menu"
+editroom-app: script [169] ok: "assert"
+editroom-app: script [170] ok: "assert"
+editroom-app: script [171] ok: "assert"
+editroom-app: script [172] ok: "assert"
+editroom-app: script [173] ok: "assert"
+editroom-app: script [174] ok: "assert"
+editroom-app: script shot 11_caption_context_menu_en: 2940x1846 px, 21155 colours -> docs/evidence/p2/captions-ui9/shots/11_caption_context_menu_en.png
+editroom-app: script [175] ok: "shot"
+editroom-app: script [176] ok: "caption-menu-pick"
+editroom-app: script [177] ok: "assert"
+editroom-app: script [178] ok: "assert"
+editroom-app: script [179] ok: "assert"
+editroom-app: script [180] ok: "assert"
+editroom-app: script [181] ok: "key"
+editroom-app: script [182] ok: "assert"
+editroom-app: script [183] ok: "caption-menu"
+editroom-app: script [184] ok: "caption-menu-pick"
+editroom-app: script [185] ok: "assert"
+editroom-app: script [186] ok: "key"
+editroom-app: script [187] ok: "assert-min"
+editroom-app: script [188] ok: "caption-menu"
+editroom-app: script [189] ok: "caption-menu-pick"
+editroom-app: script [190] ok: "assert"
+editroom-app: script [191] ok: "key"
+editroom-app: script [192] ok: "assert"
+editroom-app: script [193] ok: "assert-min"
+editroom-app: script [194] ok: "caption-select"
+editroom-app: script [195] ok: "assert"
+editroom-app: script [196] ok: "caption-section"
+editroom-app: script [197] ok: "assert"
+editroom-app: script shot 13_caption_section_folded_en: 2940x1846 px, 22455 colours -> docs/evidence/p2/captions-ui9/shots/13_caption_section_folded_en.png
+editroom-app: script [198] ok: "shot"
+editroom-app: script [199] ok: "caption-section"
+editroom-app: script [200] ok: "assert"
+editroom-app: script [201] ok: "save"
+editroom-app: script [202] ok: "assert-exists"
+editroom-app: script OK (203 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## run 2 script (zh-Hans)
+setting-set app.language zh-Hans
+caption-select 0
+caption-section shadow true
+caption-section transform true
+seek 0.4
+assert ui.caption_inspector=true
+assert captions.count=3
+shot 06_caption_zh_hans
+
+## run 2 (zh-Hans)
+exit=0
+--- stderr ---
+editroom-app: opening /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/captions.room
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/zh_hans.txt: 8 step(s), captures -> docs/evidence/p2/captions-ui9/shots
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "caption-select"
+editroom-app: script [02] ok: "caption-section"
+editroom-app: script [03] ok: "caption-section"
+editroom-app: script [04] ok: "seek"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script shot 06_caption_zh_hans: 2940x1846 px, 21572 colours -> docs/evidence/p2/captions-ui9/shots/06_caption_zh_hans.png
+editroom-app: script [07] ok: "shot"
+editroom-app: script OK (8 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## run 3 script (ja)
+setting-set app.language ja
+caption-select 0
+caption-section shadow true
+caption-section transform true
+seek 0.4
+assert ui.caption_inspector=true
+assert captions.count=3
+shot 07_caption_ja
+
+## run 3 (ja)
+exit=0
+--- stderr ---
+editroom-app: opening /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/captions.room
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/ja.txt: 8 step(s), captures -> docs/evidence/p2/captions-ui9/shots
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "caption-select"
+editroom-app: script [02] ok: "caption-section"
+editroom-app: script [03] ok: "caption-section"
+editroom-app: script [04] ok: "seek"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script shot 07_caption_ja: 2940x1846 px, 21576 colours -> docs/evidence/p2/captions-ui9/shots/07_caption_ja.png
+editroom-app: script [07] ok: "shot"
+editroom-app: script OK (8 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## shots
+01_caption_selected_en.png 682406 bytes sha256=9999eb710bd00ac095440a9c32a557818a635cad985939018311c83e4693947a
+02_caption_editing_en.png 677629 bytes sha256=77cb156e57c61566dc459e4dc32223d04090ee7b01fdee3a5e931a29e33cacee
+03_caption_panels_en.png 681103 bytes sha256=55150663686c20fbcb703ea3ad9683ec8be90ddf881cfa5d83bc3212ceee95b6
+04_caption_shadow_transform_en.png 659425 bytes sha256=c503dab4f3c80761e9b31e9a56b801dbdfe66ce448c15e068dd36967b96a2072
+05_caption_style_focus_en.png 675235 bytes sha256=cbb8f3575344cb15263f6088704a23c75bd8ed487cdb9370c81ee48d1f8e2257
+06_caption_zh_hans.png 671228 bytes sha256=6c98f3014dc236a4a2edaf8d4d4b980e4dc6c2fc64828e00234cb698111aa6cc
+07_caption_ja.png 706575 bytes sha256=06d6bbd0c46aa2e9d7d703fd1d7e250d9c5a8ae6bff664c47afd903943c3669a
+08_caption_multiline_en.png 687985 bytes sha256=bd048e7c6ebc54e1315e8d4c375dd6f416e97ec019299cc8dc5d222eb5c67260
+09_caption_font_picker_en.png 638410 bytes sha256=b004517cec5eab3c0daebbdd6f6016e81e1db528b649b6b50a73b298456fbd66
+10_caption_palette_en.png 679951 bytes sha256=1b1f3630f5ba8b44523934dfa1a00ca14b9380cda13b29735f7233397acc2149
+11_caption_context_menu_en.png 698783 bytes sha256=7ccd89ba4979cf291306ca7d8320d1f9d7916e0edbc536f2accc880326d5ba1b
+12_caption_slider_drag_en.png 743415 bytes sha256=1c86d0ca4bcd0332139d67dfebe8a4b031533fe92f5808b1dfe49d79e48cc6f8
+13_caption_section_folded_en.png 687638 bytes sha256=190a5b45229cd73c515eb8c5863ca8c1c02615792dfe35caeb79a9230b94d287
+
+## repo state at capture
+HEAD: 7f4f3982b016c5ba7266b07ae0d704e50df66df1
+tracked changes outside docs/evidence/p2/captions-ui9: 0
+worktree diff sha256 (outside docs/evidence/p2/captions-ui9): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

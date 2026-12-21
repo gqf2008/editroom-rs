@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use gpui::{Bounds, Pixels};
 
 use crate::confirm::UnsavedFlow;
+use crate::text_input::TextInput;
 use crate::theme;
 
 /// Which side panel / overlay is open above the workspace.
@@ -413,8 +414,8 @@ pub enum TextFocus {
     TrackName,
     /// The selected caption's text field (the inspector's Caption section).
     CaptionText,
-    /// The caption font field (Style › Font).
-    CaptionFont,
+    /// The caption font picker's search field (Style › Font popover).
+    CaptionFontSearch,
     /// One of the caption colour hex fields (`UiState::caption_color_target`
     /// says which).
     CaptionColor,
@@ -423,13 +424,26 @@ pub enum TextFocus {
 /// Which caption colour the inspector's hex field edits
 /// (`InspectorView.swift:172–177`: Text, Word highlight, Outline, and the
 /// Shadow section's Colour).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum CaptionColorTarget {
     #[default]
     Text,
     Highlight,
     Outline,
     Shadow,
+}
+
+impl CaptionColorTarget {
+    /// The stable key the script/UI state uses (`text`, `highlight`,
+    /// `outline`, `shadow`) and the element ids are built from.
+    pub fn key(self) -> &'static str {
+        match self {
+            CaptionColorTarget::Text => "text",
+            CaptionColorTarget::Highlight => "highlight",
+            CaptionColorTarget::Outline => "outline",
+            CaptionColorTarget::Shadow => "shadow",
+        }
+    }
 }
 
 /// One Settings-panel text edit in progress (the key and what has been typed
@@ -665,25 +679,43 @@ pub struct UiState {
     pub caption_edit_request: Option<String>,
     /// The caption block the text field is editing (original
     /// `CaptionTextField.editing`: the words retyped are that block's however
-    /// the text changes) and the text typed so far.
+    /// the text changes) and the text typed so far, with its cursor and
+    /// selection (the reusable multi-line buffer, `text_input::TextInput`).
     pub caption_edit_block: Option<String>,
-    pub caption_text: String,
-    /// The caption font field's draft while `TextFocus::CaptionFont` is set.
-    pub caption_font: String,
+    pub caption_text: TextInput,
     /// The caption colour hex field's draft while `TextFocus::CaptionColor`
     /// is set, and which colour it edits.
     pub caption_color: String,
     pub caption_color_target: CaptionColorTarget,
-    /// The caption inspector's open sections: Style starts open, Shadow and
-    /// Transform folded by default (`InspectorSection(..., collapsedByDefault: true)`).
+    /// The caption font picker's popover: whether it is open, the families
+    /// loaded from the platform text system when it opened, the search
+    /// query and the list's scroll offset.
+    pub caption_font_picker_open: bool,
+    pub caption_fonts: Vec<String>,
+    pub caption_font_query: String,
+    pub caption_font_scroll: f32,
+    /// The font picker popover card's laid-out bounds (window coordinates).
+    pub caption_font_picker_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// The caption colour palette popover's target and laid-out bounds.
+    pub caption_color_picker: Option<CaptionColorTarget>,
+    pub caption_color_picker_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// The caption inspector's open sections: Caption and Style start open,
+    /// Shadow and Transform folded by default
+    /// (`InspectorSection(..., collapsedByDefault: true)`).
+    pub caption_caption_open: bool,
     pub caption_style_open: bool,
     pub caption_shadow_open: bool,
     pub caption_transform_open: bool,
-    /// Laid-out bounds (window coordinates) of the caption inspector's text,
-    /// font and colour fields, keyed by their element ids, recorded by the
-    /// last paint so the root's mouse-down tells a press inside the focused
-    /// field from a click outside it (which blurs / commits the field).
+    /// Laid-out bounds (window coordinates) of the caption inspector's text
+    /// field, colour fields, font picker button and colour swatches, keyed
+    /// by their element ids, recorded by the last paint so the root's
+    /// mouse-down tells a press inside the focused field / open popover
+    /// from a click outside it (which blurs / commits / closes).
     pub caption_field_bounds: Arc<Mutex<HashMap<&'static str, Bounds<Pixels>>>>,
+    /// The last text copied/cut from the caption text field. The real app
+    /// reads and writes the OS clipboard through `App`; the script driver
+    /// and unit tests have no `App`, so they keep their clipboard here.
+    pub text_clipboard: Option<String>,
 }
 
 impl UiState {
@@ -771,14 +803,22 @@ impl UiState {
             captions_focused: false,
             caption_edit_request: None,
             caption_edit_block: None,
-            caption_text: String::new(),
-            caption_font: String::new(),
+            caption_text: TextInput::default(),
             caption_color: String::new(),
             caption_color_target: CaptionColorTarget::Text,
+            caption_font_picker_open: false,
+            caption_fonts: Vec::new(),
+            caption_font_query: String::new(),
+            caption_font_scroll: 0.0,
+            caption_font_picker_bounds: Arc::new(Mutex::new(None)),
+            caption_color_picker: None,
+            caption_color_picker_bounds: Arc::new(Mutex::new(None)),
+            caption_caption_open: true,
             caption_style_open: true,
             caption_shadow_open: false,
             caption_transform_open: false,
             caption_field_bounds: Arc::new(Mutex::new(HashMap::new())),
+            text_clipboard: None,
         }
     }
 

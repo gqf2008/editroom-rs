@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Captions UI (issue 35) offscreen E2E: drives the real offscreen
+# Captions UI (issues 35 + 40) offscreen E2E: drives the real offscreen
 # editroom-app window through `--script` against a generated 4 s clip and a
 # fake whisper CLI (no real model, no network, no window focus needed), so
 # caption blocks appear from a transcript without a transcription service.
 # Covers:
 #   - the timeline's C1 caption track (blocks, click selection, header focus,
-#     hide/show, delete track menu path through the same core the UI runs)
-#   - the caption inspector: Caption text field (double-click edit, live
-#     typing, Esc rollback, Enter commit), Style / Shadow / Transform
-#     sections, Style Reset and the collapsible headers
+#     hide/show, delete track, block/row right-click menu)
+#   - the caption inspector: the multi-line Caption text field (cursor,
+#     selection, clipboard, newlines, Enter commit, Esc rollback, CAPTION
+#     section fold), the Font picker popover and search, the colour palette
+#     swatches, Style / Shadow / Transform sections, live slider preview +
+#     one-step release, Style Reset and the collapsible headers
 #   - English, Simplified Chinese and Japanese layouts (i18n), each from the
 #     same saved project
 #
 #   scripts/e2e-captions-ui.sh
 #   CARGO_JOBS=2 scripts/e2e-captions-ui.sh
-#   E2E_OUT_DIR=docs/evidence/p2/captions-ui7 scripts/e2e-captions-ui.sh
+#   E2E_OUT_DIR=docs/evidence/p2/captions-ui9 scripts/e2e-captions-ui.sh
 #
 # Writes <E2E_OUT_DIR>/e2e.log and <E2E_OUT_DIR>/shots/*.png. The settings
 # file is isolated under the work tree's target dir via
@@ -26,7 +28,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo" || exit 1
 . "$repo/scripts/lib/target-dir.sh"
 jobs="${CARGO_JOBS:-2}"
-out="${E2E_OUT_DIR:-docs/evidence/p2/captions-ui7}"
+out="${E2E_OUT_DIR:-docs/evidence/p2/captions-ui9}"
 shots="$out/shots"
 head_sha="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 out_rel="${out#"$repo"/}"
@@ -140,6 +142,59 @@ assert captions.blocks.0.text="quick brown fox"
 caption-cancel
 assert captions.blocks.0.text="quick brown"
 assert ui.text_focus=none
+# Issue 40: the multi-line Caption text field. Cursor movement, Shift
+# selection, copy/paste/select-all, an explicit newline (Shift+Enter) and
+# Esc rolling the draft back; then plain Enter commits the newline-typed
+# words as one undo step.
+caption-edit 0
+assert ui.text_focus=caption_text
+assert ui.caption_text_cursor=11
+assert ui.caption_text_selection=null
+assert ui.caption_text_lines=1
+key shift-home
+assert ui.caption_text_selection=[0,11]
+key cmd-c
+key cmd-a
+assert ui.caption_text_selection=[0,11]
+key right
+assert ui.caption_text_selection=null
+assert ui.caption_text_cursor=11
+key cmd-v
+assert ui.caption_text="quick brownquick brown"
+assert captions.blocks.0.text="quick brownquick brown"
+key cmd-a
+key backspace
+assert ui.caption_text=""
+key cmd-v
+assert ui.caption_text="quick brown"
+assert captions.blocks.0.text="quick brown"
+key end
+key shift-enter
+assert ui.caption_text_lines=2
+assert ui.caption_text_cursor=12
+key up
+assert ui.caption_text_cursor=0
+key down
+assert ui.caption_text_cursor=12
+key escape
+assert ui.text_focus=none
+assert ui.caption_text="quick brown"
+assert captions.blocks.0.text="quick brown"
+caption-edit 0
+key end
+key shift-enter
+key f->f
+key o->o
+key x->x
+assert ui.caption_text_lines=2
+assert ui.caption_text_cursor=15
+assert captions.blocks.0.text="quick brown fox"
+shot 08_caption_multiline_en
+key enter
+assert ui.text_focus=none
+assert captions.blocks.0.text="quick brown fox"
+key cmd-z
+assert captions.blocks.0.text="quick brown"
 # Style, Shadow and Transform: values through the backend and the panels
 # unfolded to show every row.
 caption-style size 88
@@ -163,6 +218,20 @@ assert captions.style.x=0.3
 assert captions.style.y=0.6
 seek 0.4
 shot 03_caption_panels_en
+# Issue 40: a caption slider previews its draft live while dragged (the
+# snapshot style follows the knob, no per-frame undo step) and releases as
+# one undo step (Size was 88 above; the drag goes up and Undo puts it back).
+caption-slider-down size 0.2
+assert ui.slider_draft.id=caption-size
+assert-min captions.style.size=30
+caption-slider-move size 0.9
+assert-min captions.style.size=300
+shot 12_caption_slider_drag_en
+caption-slider-up size 0.9
+assert ui.slider_draft=null
+assert-min captions.style.size=300
+key cmd-z
+assert captions.style.size=88
 # Scrolled down: the Shadow and Transform rows below the style section.
 inspector-scroll 420
 shot 04_caption_shadow_transform_en
@@ -173,6 +242,86 @@ assert ui.captions_focused=true
 assert ui.caption_selection_count=0
 assert ui.caption_inspector=true
 shot 05_caption_style_focus_en
+# Issue 40: the Font picker popover (system/loaded families, search,
+# unknown family kept, System clears) and the colour palette popover.
+caption-select 0
+caption-font-open
+assert ui.caption_font_picker.open=true
+assert ui.text_focus=caption_font_search
+assert-min ui.caption_font_picker.fonts=1
+caption-font-search zzz-no-such-font
+assert ui.caption_font_picker.matches=0
+shot 09_caption_font_picker_en
+caption-font-search helv
+caption-font-pick "Helvetica Neue"
+assert ui.caption_font_picker.open=false
+assert ui.text_focus=none
+assert captions.style.font_name="Helvetica Neue"
+caption-font-open
+assert ui.caption_font_picker.open=true
+caption-font-pick "No Such Font"
+assert captions.style.font_name="No Such Font"
+assert ui.caption_font_picker.open=false
+caption-font-open
+assert ui.caption_font_picker.open=true
+key escape
+assert ui.caption_font_picker.open=false
+caption-font-open
+caption-font-pick system
+assert captions.style.font_name=null
+caption-color-open text
+assert ui.caption_color_picker=text
+shot 10_caption_palette_en
+caption-color-pick text 2
+assert ui.caption_color_picker=null
+assert captions.style.text_color.0=1
+assert captions.style.text_color.1=0.84
+assert captions.style.text_color.2=0.25
+caption-color-open outline
+caption-color-pick outline 0
+assert captions.style.outline_color.0=1
+assert captions.style.outline_color.1=1
+assert captions.style.outline_color.2=1
+# Back to the earlier colours for the saved project.
+caption-style color "#FFE066"
+caption-style outline_color "#000000"
+# Issue 40: the caption block right-click menu (Edit Caption / Delete
+# Caption(s) / Remove Captions from Clip / track items) through the same
+# cores the lanes right-click runs.
+caption-menu 0
+assert ui.context_menu.kind=caption
+assert ui.context_menu.items.0.id=caption-edit
+assert ui.context_menu.items.1.id=caption-delete
+assert ui.context_menu.items.2.id=caption-remove-clip
+assert ui.context_menu.items.3.id=caption-hidden
+assert ui.context_menu.items.4.id=caption-delete-track
+shot 11_caption_context_menu_en
+caption-menu-pick caption-edit
+assert ui.context_menu=null
+assert ui.text_focus=caption_text
+assert ui.caption_edit_request=null
+assert ui.caption_selection_count=1
+key escape
+assert ui.text_focus=none
+caption-menu 0
+caption-menu-pick caption-delete
+assert captions.count=2
+key cmd-z
+assert-min captions.count=3
+caption-menu 0
+caption-menu-pick caption-remove-clip
+assert captions.present=false
+key cmd-z
+assert captions.present=true
+assert-min captions.count=3
+# The CAPTION section folds/unfolds like the other inspector sections.
+caption-select 0
+assert ui.caption_sections.caption=true
+caption-section caption false
+assert ui.caption_sections.caption=false
+shot 13_caption_section_folded_en
+caption-section caption true
+assert ui.caption_sections.caption=true
 save $room
 assert-exists $room
 SCRIPT

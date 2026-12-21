@@ -2334,6 +2334,22 @@ impl Backend for EditorBackend {
             .map_err(|error| error.to_string())
     }
 
+    fn remove_captions_from_clip(&mut self, clip_view_id: u64) -> Result<usize, String> {
+        let clip = self
+            .ids
+            .clip_by_view
+            .get(&clip_view_id)
+            .copied()
+            .ok_or_else(|| format!("unknown clip {clip_view_id}"))?;
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| "no project is open".to_string())?;
+        editor
+            .remove_captions_from_clip(clip)
+            .map_err(|error| error.to_string())
+    }
+
     fn set_caption_text(&mut self, block_id: &str, text: &str) -> Result<(), String> {
         let block = captions::block_by_id(self, block_id)
             .ok_or_else(|| format!("no caption block {block_id:?}"))?;

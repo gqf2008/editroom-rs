@@ -73,6 +73,12 @@ image = { workspace = true, features = ["png"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["x11", "wayland"] }
 
+[dev-dependencies]
+# GPUI's headless test window (dispatch-order tests for the popup cards that
+# stop mouse-down propagation). No new crate: the spikes already build GPUI
+# with `test-support`; the product build never enables it.
+gpui = { workspace = true, features = ["test-support"] }
+
 # Windows executable icon (Explorer/taskbar): build.rs compiles AppIcon.rc
 # with the same crate and version gpui 0.3.0 already builds with on Windows
 # (MIT; already in Cargo.lock, no new download). Windows targets only —

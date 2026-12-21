@@ -1037,26 +1037,36 @@ fn fit_caption_label(
     size: f32,
     weight: gpui::FontWeight,
 ) -> String {
+    truncate_label(text, max_w, |probe| {
+        text_width(window, probe, size, weight, false)
+    })
+}
+
+/// The pure truncation behind [`fit_caption_label`]: whole characters up to
+/// `max_w` with a trailing `…` when cut, guaranteed never to measure wider
+/// than `max_w` (so the label stays inside the block). Falls back to the
+/// ellipsis alone, or nothing, when even that does not fit.
+fn truncate_label(text: &str, max_w: f32, mut width_of: impl FnMut(&str) -> f32) -> String {
     if max_w <= 0.0 {
         return String::new();
     }
-    if text_width(window, text, size, weight, false) <= max_w {
+    if width_of(text) <= max_w {
         return text.to_string();
     }
     let ellipsis = "…";
-    let mut shown: String = String::new();
+    let mut shown = String::new();
     for ch in text.chars() {
         let mut probe = shown.clone();
         probe.push(ch);
         probe.push_str(ellipsis);
-        if text_width(window, &probe, size, weight, false) > max_w {
+        if width_of(&probe) > max_w {
             break;
         }
         shown.push(ch);
     }
     if shown.is_empty() {
         // Not even one character fits: show the ellipsis alone when it does.
-        if text_width(window, ellipsis, size, weight, false) <= max_w {
+        if width_of(ellipsis) <= max_w {
             return ellipsis.to_string();
         }
         return String::new();
@@ -1298,5 +1308,23 @@ mod tests {
         assert_eq!(other.timeline.clips[0].fade_in, 0.25);
         assert_eq!(other.timeline.clips[0].fade_out, 0.5);
         assert_eq!(other.timeline.clips[0].gain_db, -3.0);
+    }
+    #[test]
+    fn caption_labels_truncate_with_an_ellipsis_inside_the_block() {
+        // A fixed 10 pt per character stand-in for the text measurement.
+        let measure = |s: &str| s.chars().count() as f32 * 10.0;
+        assert_eq!(truncate_label("short", 100.0, measure), "short");
+        // "hello w…" is 8 chars = 80 pt; adding the next char would be 90 +
+        // the ellipsis = 100? 9 chars = 90 fits, so "hello wor…" (10 chars =
+        // 100) also fits exactly; 11 chars (110) does not.
+        assert_eq!(truncate_label("hello world", 100.0, measure), "hello wor…");
+        assert_eq!(truncate_label("hello world", 95.0, measure), "hello wo…");
+        // Multibyte characters count as whole characters.
+        assert_eq!(truncate_label("字幕字幕字幕", 50.0, measure), "字幕字幕…");
+        // Not even one character plus the ellipsis: the ellipsis alone, and
+        // when even that does not fit, nothing.
+        assert_eq!(truncate_label("abc", 15.0, measure), "…");
+        assert_eq!(truncate_label("abc", 5.0, measure), "");
+        assert_eq!(truncate_label("abc", 0.0, measure), "");
     }
 }

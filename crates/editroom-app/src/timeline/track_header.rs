@@ -165,7 +165,15 @@ pub fn track_menu_items(track: &TrackView, tracks: &[TrackView]) -> Vec<MenuItem
 /// Track. Built as a pure list so the entries can be tested without a
 /// window.
 pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem> {
-    let mut items = vec![MenuItem::Entry(
+    vec![
+        caption_hidden_entry(hidden),
+        MenuItem::Separator,
+        caption_delete_track_entry(),
+    ]
+}
+
+fn caption_hidden_entry(hidden: bool) -> MenuItem {
+    MenuItem::Entry(
         MenuEntry::new(
             "caption-hidden",
             i18n::t(if hidden {
@@ -175,12 +183,63 @@ pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem> {
             }),
         )
         .action(UiAction::CaptionHidden(!hidden)),
-    )];
-    items.push(MenuItem::Separator);
-    items.push(MenuItem::Entry(
+    )
+}
+
+fn caption_delete_track_entry() -> MenuItem {
+    MenuItem::Entry(
         MenuEntry::new("caption-delete-track", i18n::t(Key::MenuDeleteCaptionTrack))
             .action(UiAction::CaptionRemoveTrack),
-    ));
+    )
+}
+
+/// The caption row's right-click menu (`TimelineCanvas.menu(for:)`,
+/// `TimelineCanvas.swift:1156–1170`): on a block — Edit Caption, Delete
+/// Caption(s) (plural while several blocks are picked), Remove Captions from
+/// Clip (when the block's clip is known), a separator, then Show/Hide
+/// Captions and Delete Caption Track; on empty track — just the track items.
+/// The caller has already picked the block when it was not selected
+/// (original: `if !model.captionSelection.contains(b.id) {
+/// model.selectCaptions([b.id]) }`), so `selection_count` is the label's
+/// plural rule.
+pub fn caption_block_menu_items(
+    block_id: &str,
+    clip_id: Option<u64>,
+    hidden: bool,
+    selection_count: usize,
+) -> Vec<MenuItem> {
+    let mut items = vec![
+        MenuItem::Entry(
+            MenuEntry::new("caption-edit", i18n::t(Key::MenuEditCaption))
+                .action(UiAction::CaptionEditBlock(block_id.to_string())),
+        ),
+        MenuItem::Entry(
+            MenuEntry::new(
+                "caption-delete",
+                i18n::t(if selection_count > 1 {
+                    Key::MenuDeleteCaptions
+                } else {
+                    Key::MenuDeleteCaption
+                }),
+            )
+            .action(UiAction::CaptionDeleteSelected),
+        ),
+    ];
+    if let Some(clip_id) = clip_id {
+        items.push(MenuItem::Entry(
+            MenuEntry::new(
+                "caption-remove-clip",
+                i18n::t(Key::MenuRemoveCaptionsFromClip),
+            )
+            .action(UiAction::CaptionRemoveFromClip(clip_id)),
+        ));
+    }
+    items.push(MenuItem::Separator);
+    // Original TimelineCanvas.swift:1156–1170: the block items, one
+    // separator, then Show/Hide Captions and Delete Caption Track (no second
+    // separator — the track header's own menu has that one).
+    items.push(caption_hidden_entry(hidden));
+    items.push(caption_delete_track_entry());
     items
 }
 
@@ -817,5 +876,59 @@ mod tests {
             .collect();
         assert_eq!(entries.len(), 5);
         assert!(entries[0].checked, "no duck target is the default");
+    }
+    #[test]
+    fn caption_row_menu_offers_block_items_and_track_items() {
+        let menu = caption_block_menu_items("b1", Some(7), false, 1);
+        let entries: Vec<&MenuEntry> = menu
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Entry(entry) => Some(entry),
+                MenuItem::Separator => None,
+            })
+            .collect();
+        assert_eq!(
+            entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            vec![
+                "caption-edit",
+                "caption-delete",
+                "caption-remove-clip",
+                "caption-hidden",
+                "caption-delete-track"
+            ]
+        );
+        assert_eq!(entries[0].label, i18n::t(Key::MenuEditCaption));
+        assert_eq!(
+            entries[0].action,
+            Some(UiAction::CaptionEditBlock("b1".to_string()))
+        );
+        assert_eq!(entries[1].label, i18n::t(Key::MenuDeleteCaption));
+        assert_eq!(entries[1].action, Some(UiAction::CaptionDeleteSelected));
+        assert_eq!(entries[2].label, i18n::t(Key::MenuRemoveCaptionsFromClip));
+        assert_eq!(entries[2].action, Some(UiAction::CaptionRemoveFromClip(7)));
+        assert_eq!(entries[3].label, i18n::t(Key::MenuHideCaptions));
+        assert_eq!(entries[4].action, Some(UiAction::CaptionRemoveTrack));
+        assert_eq!(
+            menu.iter()
+                .filter(|item| matches!(item, MenuItem::Separator))
+                .count(),
+            1,
+            "one separator after the block items, then both track items"
+        );
+        assert!(matches!(menu[3], MenuItem::Separator));
+        assert!(matches!(menu[4], MenuItem::Entry(ref e) if e.id == "caption-hidden"));
+        assert!(matches!(menu[5], MenuItem::Entry(ref e) if e.id == "caption-delete-track"));
+        // Several picked blocks: the Delete label turns plural; a hidden
+        // track offers Show Captions.
+        let plural = caption_block_menu_items("b1", Some(7), true, 2);
+        let delete = entry(&plural, "caption-delete");
+        assert_eq!(delete.label, i18n::t(Key::MenuDeleteCaptions));
+        assert_eq!(
+            entry(&plural, "caption-hidden").label,
+            i18n::t(Key::MenuShowCaptions)
+        );
+        // Without a clip id the Remove Captions from Clip entry is omitted.
+        let no_clip = caption_block_menu_items("b1", None, false, 1);
+        assert!(!ids(&no_clip).contains(&"caption-remove-clip"));
     }
 }

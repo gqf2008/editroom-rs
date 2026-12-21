@@ -309,6 +309,12 @@ fn lanes_row(
                 this.on_lanes_down(event, window, cx)
             }),
         )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                this.on_lanes_right_down(event, cx)
+            }),
+        )
         .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
             this.on_lanes_move(event, window, cx)
         }))

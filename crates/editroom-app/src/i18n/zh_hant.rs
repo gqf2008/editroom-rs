@@ -667,5 +667,11 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusCaptionEditFailed => "字幕編輯失敗：{}",
         Key::StatusCaptionColorInvalid => "無效顏色 {}：請使用 #RRGGBB 或 #RRGGBBAA",
         Key::SettingsDocAppMediaLayout => "媒體面板的顯示方式：thumbnails（預設）或 list。",
+        Key::MenuEditCaption => "編輯字幕",
+        Key::MenuDeleteCaption => "刪除字幕",
+        Key::MenuDeleteCaptions => "刪除字幕",
+        Key::MenuRemoveCaptionsFromClip => "從片段移除字幕",
+        Key::InspectorCaptionSearchFonts => "搜尋字型",
+        Key::InspectorCaptionNoFontsMatch => "沒有符合的字型",
     }
 }

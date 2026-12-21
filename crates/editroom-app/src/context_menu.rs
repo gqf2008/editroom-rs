@@ -13,7 +13,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{Bounds, Context, Pixels, SharedString, div, prelude::*, px};
+use gpui::{
+    Bounds, Context, InteractiveElement, MouseButton, MouseDownEvent, Pixels, SharedString, div,
+    prelude::*, px,
+};
 
 use crate::content::{UiAction, Workspace, action_listener};
 use crate::theme;
@@ -106,6 +109,15 @@ impl OpenMenu {
             items,
             open_submenu: None,
             bounds: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Drops the bounds recorded by the previous frame. Called at the start
+    /// of every overlay render so only this frame's cards are checked by the
+    /// click-outside handlers (no growth, no stale submenu position).
+    pub fn clear_bounds(&self) {
+        if let Ok(mut bounds) = self.bounds.lock() {
+            bounds.clear();
         }
     }
 }
@@ -246,14 +258,46 @@ fn card_body(
     card
 }
 
+/// Stops a left/right mouse-down on a popup card from reaching the controls
+/// painted underneath it. GPUI's hit test collects every overlapping hitbox
+/// unless `.occlude()` cuts it, and popup cards deliberately avoid `.occlude()`
+/// (it breaks root-level move/up drags, Wave 6/7). Instead the card root
+/// listens in the bubble phase: its rows' mouse-down listeners run first
+/// (recording their pending click), then this guard stops propagation before
+/// the lanes / inspector / root handlers see the press.
+pub(crate) fn block_popup_mouse_down<E: InteractiveElement>(
+    element: E,
+    cx: &mut Context<Workspace>,
+) -> E {
+    element
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_: &mut Workspace, _: &MouseDownEvent, _w, cx| {
+                cx.stop_propagation();
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|_: &mut Workspace, _: &MouseDownEvent, _w, cx| {
+                cx.stop_propagation();
+            }),
+        )
+}
+
 /// The open context menu as an overlay: the card at the clamped pointer and,
 /// when an entry with a submenu is expanded, its submenu card beside the
 /// row. Both cards record their bounds so a click outside closes the menu.
 pub fn overlay(menu: &OpenMenu, viewport: (f32, f32), cx: &mut Context<Workspace>) -> gpui::Div {
+    // Only this frame's cards count for click-outside: clear what the
+    // previous frame recorded before the new cards paint their bounds.
+    menu.clear_bounds();
     let height = items_height(&menu.items) + CARD_PADDING * 2.0;
     let (x, y) = clamp_anchor(menu.anchor, viewport, height, 6.0);
-    let mut cards = div();
-    cards = cards.child(
+    // The cards are positioned in window coordinates; the wrapper fills the
+    // window so the absolute cards lay out inside the root's relative box
+    // (a zero-sized static flex item let the cards vanish in GPUI's paint).
+    let mut cards = div().absolute().top_0().left_0().size_full();
+    cards = cards.child(block_popup_mouse_down(
         div()
             .absolute()
             .left(px(x))
@@ -267,7 +311,8 @@ pub fn overlay(menu: &OpenMenu, viewport: (f32, f32), cx: &mut Context<Workspace
             .flex_col()
             .child(bounds_canvas(menu.bounds.clone()))
             .child(card_body(menu.kind, &menu.items, 0, cx)),
-    );
+        cx,
+    ));
     if let Some(index) = menu.open_submenu
         && let Some(MenuItem::Entry(entry)) = menu.items.get(index)
         && !entry.submenu.is_empty()
@@ -282,7 +327,7 @@ pub fn overlay(menu: &OpenMenu, viewport: (f32, f32), cx: &mut Context<Workspace
         if sy + sub_height + 6.0 > viewport.1.max(sub_height) {
             sy = (viewport.1 - sub_height - 6.0).max(6.0);
         }
-        cards = cards.child(
+        cards = cards.child(block_popup_mouse_down(
             div()
                 .absolute()
                 .left(px(sx))
@@ -296,7 +341,8 @@ pub fn overlay(menu: &OpenMenu, viewport: (f32, f32), cx: &mut Context<Workspace
                 .flex_col()
                 .child(bounds_canvas(menu.bounds.clone()))
                 .child(card_body(menu.kind, &entry.submenu, 1000, cx)),
-        );
+            cx,
+        ));
     }
     cards
 }
@@ -353,6 +399,25 @@ mod tests {
             items_height(&[MenuItem::Separator, MenuItem::Entry(parent)]),
             35.0
         );
+    }
+
+    #[test]
+    fn clearing_bounds_drops_the_previous_frames_cards() {
+        let menu = OpenMenu::new("caption", (10.0, 10.0), Vec::new());
+        let card = Bounds {
+            origin: point(px(10.0), px(10.0)),
+            size: size(px(MENU_WIDTH), px(80.0)),
+        };
+        menu.bounds.lock().unwrap().push(card);
+        menu.bounds.lock().unwrap().push(card);
+        assert_eq!(menu.bounds.lock().unwrap().len(), 2);
+        menu.clear_bounds();
+        assert!(menu.bounds.lock().unwrap().is_empty());
+        assert!(!point_in_any(
+            &menu.bounds.lock().unwrap(),
+            px(20.0),
+            px(20.0)
+        ));
     }
 
     #[test]

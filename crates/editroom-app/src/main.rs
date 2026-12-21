@@ -36,6 +36,7 @@ mod preview;
 mod script;
 mod settings_ui;
 mod state;
+mod text_input;
 mod theme;
 mod timeline;
 mod tooltip;
