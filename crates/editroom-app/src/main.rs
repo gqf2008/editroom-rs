@@ -346,9 +346,10 @@ fn main() {
             })
             .detach();
         }
-        cx.activate(true);
         // The Dock icon for a bare binary (the `.app` bundle uses AppIcon.icns).
+        // Set before activating so the Dock does not flash the generic icon.
         app_icon::install_dock_icon();
+        cx.activate(true);
 
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let opened = cx.open_window(
