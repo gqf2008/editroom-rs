@@ -108,13 +108,29 @@ impl Folder {
     ///
     /// Files keep `path`'s own spelling: the folder as given and the relative
     /// parts under it, so files and folder always line up.
+    ///
+    /// Unreadable folders and entries are skipped and logged to stderr; use
+    /// [`Folder::media_files_reporting`] to get them back as a list.
     pub fn media_files(path: &str) -> Vec<String> {
+        let (files, unreadable) = Self::media_files_reporting(path);
+        for warning in &unreadable {
+            eprintln!("editroom-project: {warning}");
+        }
+        files
+    }
+
+    /// Like [`Folder::media_files`], and also returns what could not be
+    /// read: each unreadable folder or entry as a message naming the path
+    /// and the error (what [`Folder::media_files`] only logs to stderr).
+    /// The files are the same and in the same order.
+    pub fn media_files_reporting(path: &str) -> (Vec<String>, Vec<String>) {
         let root = path.trim_end_matches('/');
         let root = if root.is_empty() { path } else { root };
         let mut files = Vec::new();
-        collect_media_files(root, &mut files);
+        let mut unreadable = Vec::new();
+        collect_media_files(root, &mut files, &mut unreadable);
         files.sort_by(|a, b| by_path(a, b));
-        files
+        (files, unreadable)
     }
 }
 
@@ -181,13 +197,13 @@ fn entry_hidden(metadata: &std::fs::Metadata, name: &str) -> bool {
 /// Walks `dir` (under `root`, spelled as given) collecting regular media
 /// files. Hidden entries and package directories are skipped; directories
 /// are walked recursively, symlinks are not followed (`DirEntry::metadata`
-/// reports the link itself), unreadable entries are logged to stderr and
-/// skipped.
-fn collect_media_files(dir: &str, out: &mut Vec<String>) {
+/// reports the link itself), unreadable folders and entries are pushed to
+/// `unreadable` (the caller logs them or returns them) and skipped.
+fn collect_media_files(dir: &str, out: &mut Vec<String>, unreadable: &mut Vec<String>) {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) => {
-            eprintln!("editroom-project: cannot read folder {dir}: {error}");
+            unreadable.push(format!("cannot read folder {dir}: {error}"));
             return;
         }
     };
@@ -195,7 +211,7 @@ fn collect_media_files(dir: &str, out: &mut Vec<String>) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                eprintln!("editroom-project: cannot read a folder entry in {dir}: {error}");
+                unreadable.push(format!("cannot read a folder entry in {dir}: {error}"));
                 continue;
             }
         };
@@ -203,7 +219,7 @@ fn collect_media_files(dir: &str, out: &mut Vec<String>) {
         let metadata = match entry.metadata() {
             Ok(metadata) => metadata,
             Err(error) => {
-                eprintln!("editroom-project: cannot inspect {dir}/{name}: {error}");
+                unreadable.push(format!("cannot inspect {dir}/{name}: {error}"));
                 continue;
             }
         };
@@ -217,7 +233,7 @@ fn collect_media_files(dir: &str, out: &mut Vec<String>) {
         };
         if metadata.is_dir() {
             if !Folder::is_package(&child) {
-                collect_media_files(&child, out);
+                collect_media_files(&child, out, unreadable);
             }
         } else if metadata.is_file() && is_media_path(Path::new(&child)) {
             out.push(child);
@@ -544,6 +560,51 @@ mod tests {
             "media files in subfolders, no hidden files, punctuation-only or package contents"
         );
         assert!(Folder::media_files(&dir.join("Missing").to_string_lossy()).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn media_files_reporting_returns_unreadable_subfolders() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("unreadable");
+        let root = dir.join("Media");
+        let locked = root.join("Locked");
+        std::fs::create_dir_all(&locked).expect("dirs");
+        std::fs::write(root.join("clip.mov"), "x").expect("write");
+        std::fs::write(locked.join("inside.mov"), "x").expect("write inside");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))
+            .expect("lock subfolder");
+        if std::fs::read_dir(&locked).is_ok() {
+            // Running as a user that can still read the folder (root): skip.
+            let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+            let _ = std::fs::remove_dir_all(&dir);
+            eprintln!("SKIPPED: permissions did not lock the folder (running as root?)");
+            return;
+        }
+        let root_text = root.to_string_lossy().into_owned();
+        let (files, unreadable) = Folder::media_files_reporting(&root_text);
+        // The logging wrapper scans the same tree (still locked here).
+        let plain = Folder::media_files(&root_text);
+        let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+        assert_eq!(
+            files,
+            vec![root.join("clip.mov").to_string_lossy().into_owned()],
+            "readable files still come back"
+        );
+        assert_eq!(
+            plain, files,
+            "media_files is the same scan, minus the warnings"
+        );
+        assert_eq!(unreadable.len(), 1, "{unreadable:?}");
+        assert!(
+            unreadable[0].contains("cannot read folder"),
+            "{unreadable:?}"
+        );
+        assert!(
+            unreadable[0].contains(&locked.to_string_lossy().into_owned()),
+            "{unreadable:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

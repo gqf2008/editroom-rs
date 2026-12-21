@@ -2086,6 +2086,59 @@ fn import_media_folder_skips_hidden_files_and_packages() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
+#[test]
+fn import_media_folder_reports_unreadable_subfolders_in_warnings() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("folder-unreadable");
+    let folder = dir.join("B-roll");
+    let locked = folder.join("Locked");
+    fs::create_dir_all(&locked).expect("dirs");
+    write_wav(&folder.join("a.wav"));
+    write_wav(&locked.join("inside.wav"));
+    // Only the subfolder is unreadable: 0o000 denies read_dir on Unix.
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("lock subfolder");
+    if fs::read_dir(&locked).is_ok() {
+        let _ = fs::set_permissions(&locked, fs::Permissions::from_mode(0o755));
+        let _ = fs::remove_dir_all(&dir);
+        eprintln!("SKIPPED: permissions did not lock the folder (running as root?)");
+        return;
+    }
+    let mut engine = new_engine(None);
+    let raw = call(
+        &mut engine,
+        "import_media",
+        json!({"paths": [folder.display().to_string()]}),
+    );
+    // Restore before asserting so a failure leaves a removable tree.
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("unlock");
+    let result = raw.unwrap_or_else(|error| panic!("import_media failed: {}", error.message));
+    let names: Vec<&str> = result["imported"]
+        .as_array()
+        .expect("imported")
+        .iter()
+        .filter_map(|value| value["name"].as_str())
+        .collect();
+    assert_eq!(names, ["a"], "readable files still import: {names:?}");
+    assert_eq!(result["failed"], json!([]));
+    let warnings = result["warnings"].as_array().expect("warnings array");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let warning = warnings[0].as_str().expect("warning text");
+    assert!(warning.contains("cannot read folder"), "{warning}");
+    assert!(
+        warning.contains(&locked.display().to_string()),
+        "the warning names the unreadable folder: {warning}"
+    );
+    // A readable folder reports an empty warnings list.
+    let clean = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [dir.display().to_string()]}),
+    );
+    assert_eq!(clean["warnings"], json!([]));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn import_media_folder_refuses_nesting_deeper_than_32_levels() {
     let dir = scratch("folder-depth");

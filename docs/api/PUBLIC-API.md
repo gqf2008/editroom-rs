@@ -2146,6 +2146,7 @@ pub(crate) struct WindowAudioReader
  pub fn make_room_for_transitions(&mut self, ids: &[ClipId])
  pub fn marker_list(&self) -> Vec<&Marker>
  pub fn markers(&self) -> &[Marker]
+ pub fn media_files_reporting(path: &str) -> (Vec<String>, Vec<String>)
  pub fn media_files(path: &str) -> Vec<String>
  pub fn mid_point(&self) -> f64
  pub fn mid_range(&self) -> (f64, f64)
