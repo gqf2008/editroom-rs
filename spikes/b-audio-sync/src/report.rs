@@ -39,8 +39,11 @@ impl Report {
             .iter()
             .map(|frame| (frame.t_vis - frame.t_heard) * 1000.0)
             .collect();
-        let refresh_ms =
-            (outcome.interval_ms.summary().n > 20).then_some(outcome.interval_ms.summary().p50);
+        // The measured frame interval (p50, whole run including warm-up):
+        // any interval sample is enough, so a short live window still
+        // reports its measured refresh instead of null.
+        let intervals = outcome.interval_ms.summary();
+        let refresh_ms = (intervals.n > 0).then_some(intervals.p50);
         let callbacks = clock.callbacks();
         let callback_frames = clock.callback_frames();
         let callback_jitter = Summary::of(&clock.callback_jitter());
@@ -304,9 +307,9 @@ impl Report {
         !self.outcome.never_painted && !self.outcome.timed_out
     }
 
-    /// The measured refresh interval (p50 frame interval) in live mode: the
-    /// display link's cadence, not a timer period. `None` in timer mode or
-    /// with too few frames.
+    /// The measured refresh interval (p50 frame interval, whole run including
+    /// warm-up) in live mode: the display link's cadence, not a timer period.
+    /// `None` in timer mode or when fewer than two frames gave no interval.
     fn live_refresh_ms(&self) -> Option<f64> {
         if self.args.mode == crate::args::Mode::Live {
             self.refresh_ms
@@ -351,10 +354,10 @@ mod tests {
     use crate::stats::{Samples, Summary};
     use crate::view::Frame;
 
-    fn report(mode: Mode) -> Report {
+    fn report_with(mode: Mode, interval_samples: &[f64]) -> Report {
         let mut interval_ms = Samples::default();
-        for _ in 0..25 {
-            interval_ms.push(1000.0 / 60.0);
+        for sample in interval_samples {
+            interval_ms.push(*sample);
         }
         let live = mode == Mode::Live;
         Report {
@@ -404,8 +407,12 @@ mod tests {
             callback_jitter: Summary::default(),
             callback_frames: 256,
             errors: vec![1.0],
-            refresh_ms: Some(1000.0 / 60.0),
+            refresh_ms: (!interval_samples.is_empty()).then_some(1000.0 / 60.0),
         }
+    }
+
+    fn report(mode: Mode) -> Report {
+        report_with(mode, &vec![1000.0 / 60.0; 25])
     }
 
     #[test]
@@ -428,6 +435,21 @@ mod tests {
         ] {
             assert!(timer.contains(expected), "missing {expected} in {timer}");
         }
+    }
+
+    #[test]
+    fn short_live_window_still_reports_the_measured_refresh() {
+        // One frame interval is enough: the old n > 20 threshold left these
+        // fields null for live windows shorter than ~0.35 s.
+        let short = report_with(Mode::Live, &[1000.0 / 60.0]).to_json();
+        assert!(short.contains("\"refresh_ms\":16.667"), "{short}");
+        assert!(short.contains("\"refresh_hz\":60.00"), "{short}");
+        // No interval sample at all (a single frame) is the only null case.
+        let single = report_with(Mode::Live, &[]).to_json();
+        assert!(single.contains("\"refresh_ms\":null"), "{single}");
+        assert!(single.contains("\"refresh_hz\":null"), "{single}");
+        let timer = report_with(Mode::Timer, &[1000.0 / 60.0]).to_json();
+        assert!(timer.contains("\"refresh_ms\":null"), "{timer}");
     }
 
     #[test]

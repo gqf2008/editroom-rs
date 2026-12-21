@@ -114,7 +114,7 @@ beeps-wav    live        -   exit 2       -       -       -       -        -    
 （这三列的样本包含预热，误差统计不包含）；
 `offset` 是 `--reference` 给出时量到的解码起点偏移（毫秒，负数表示解码比源文件早开始）。
 `exit 2` 的行是 `live` 模式在锁屏会话里跑不起来，不是测量结果。
-issue 22 起 `RESULT_ROW` 末尾多一列 `lead`：`live` 模式本次实际使用的提前量（ms），`timer` 模式为 `-`；上面两张带 `interval` 列的历史表是加列之前的 15 列输出（数字原样保留）。
+issue 22 起 `RESULT_ROW` 末尾多一列 `lead`：`live` 模式本次实际使用的提前量（ms），`timer` 模式为 `-`；上面三张带 `interval` 列的历史表是加列之前的 15 列输出（数字原样保留）。
 
 这一轮的完整输出在 `docs/evidence/spike-b-run.log`；它存下的一帧在 `docs/evidence/spike-b-timer-frame.png`。
 
@@ -178,10 +178,13 @@ beeps-wav    live     1800    +3.88    3.91    4.06    4.09    4.11     0.02    
 - `spikes/b-audio-sync/src/lead.rs`：`--lead-ms` 给定时始终用给定值（`live_lead_source = "flag"`）；
   否则用 `live` 帧间隔（相邻两帧完成时刻之差）最近 31 帧的中位数的一半作为 lead（`"measured"`），
   至少 5 帧样本才替换；样本不足时用 4.167 ms 兜底（`"default"`）。60 Hz → 8.33 ms，30 Hz → 16.67 ms；
-  中位数抗偶发迟到帧与 ±抖动。测量窗口内每一帧实际用的 lead 都被记下，报告里的 `live_lead_ms` 取其中位数。
+  中位数抗偶发迟到帧与 ±抖动。测量窗口内每一帧实际用的 lead 及其来源（flag/measured/default）都被记下；报告里的
+  `live_lead_ms` 取测量窗口内每帧所用 lead 的中位数，`live_lead_source` 取该中位数所在帧的来源（不会再出现 lead 是兜底值、
+  来源却是末尾估计器状态的不一致；测量窗口内没有帧时才回退到估计器当前值）。
 - 报告新增一行 `live:    lead … ms (measured|flag|default) · measured refresh … ms (… Hz)`；
   `RESULT_JSON` 新增 `live_lead_source`（`"flag"`/`"measured"`/`"default"`/`null`）、`refresh_ms`、`refresh_hz`
-  （`live` 模式下实测帧间隔的中位数与刷新率；`timer` 模式下为 `null`），原有 `live_lead_ms` 改为实际使用的 lead；
+  （`live` 模式下取 `interval_ms` 的 p50，即**整个运行（含预热）**的帧间隔中位数与刷新率，只要有至少一个帧间隔样本就有值；
+  `timer` 模式下为 `null`），原有 `live_lead_ms` 改为实际使用的 lead；
   `RESULT_ROW` 末尾追加第 16 列 `lead`（`timer` 为 `-`），既有的 `interval` 列在 `live` 模式下就是实测刷新间隔（ms p50）。
   `run_all.sh` 的表头与说明同步；`docs/evidence/p2/wave4-tools/check-spike-tables.py` 仍按历史 15 列日志核对未改动的历史表。
 - 单测（`cargo test -p editroom-spike-b-audio`）：60/30/120 Hz 常量间隔、抖动与迟到帧下的中位数、
