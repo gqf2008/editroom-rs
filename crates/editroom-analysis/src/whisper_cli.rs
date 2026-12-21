@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::cache::{create_private_dir, default_cache_dir, fnv1a64, unique_stamp};
+use crate::cancel::CancelToken;
 use crate::config::{
     AnalysisConfig, SETTINGS_WHISPER_BIN, SETTINGS_WHISPER_ENABLED, SETTINGS_WHISPER_MODEL,
     disabled_reason,
@@ -29,7 +30,7 @@ use crate::error::{AnalysisError, Result};
 use crate::provider::{Provider, ProviderStatus, TranscriptRequest};
 use crate::tags::{
     CommandOutput, WHISPER_PLACEHOLDERS, contains_placeholder, executable_name,
-    expand_placeholders, is_executable, path_dirs, run_command, run_command_status,
+    expand_placeholders, is_executable, path_dirs, run_command_cancellable, run_command_status,
     static_path_identity, tail_of,
 };
 
@@ -397,6 +398,14 @@ impl Provider for WhisperCli {
     }
 
     fn transcribe(&self, request: &TranscriptRequest) -> Result<Transcript> {
+        self.transcribe_with_cancel(request, &CancelToken::new())
+    }
+
+    fn transcribe_with_cancel(
+        &self,
+        request: &TranscriptRequest,
+        cancel: &CancelToken,
+    ) -> Result<Transcript> {
         let status = self.status();
         if !status.available {
             return Err(AnalysisError::Unavailable(
@@ -404,6 +413,9 @@ impl Provider for WhisperCli {
                     .reason
                     .unwrap_or_else(|| "whisper CLI unavailable".to_owned()),
             ));
+        }
+        if cancel.is_cancelled() {
+            return Err(AnalysisError::Cancelled);
         }
         let resolved = self
             .resolved
@@ -445,6 +457,7 @@ impl Provider for WhisperCli {
                 deadline,
                 self.config.timeout,
                 EXTRACT_WINDOW,
+                cancel,
             )?;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -459,8 +472,17 @@ impl Provider for WhisperCli {
                 after_secs: self.config.timeout.as_secs_f64(),
             });
         }
+        if cancel.is_cancelled() {
+            return Err(AnalysisError::Cancelled);
+        }
         let args = self.build_args(&cli_request, &work_dir, &output_base);
-        let output = match run_command(&resolved.program, &args, remaining, self.name()) {
+        let output = match run_command_cancellable(
+            &resolved.program,
+            &args,
+            remaining,
+            self.name(),
+            Some(cancel),
+        ) {
             Err(AnalysisError::Timeout { provider, .. }) => {
                 // Report the configured budget, not the remainder the CLI got.
                 return Err(AnalysisError::Timeout {
@@ -711,6 +733,7 @@ fn extract_audio_input(
     deadline: Instant,
     timeout: Duration,
     window: Duration,
+    cancel: &CancelToken,
 ) -> Result<PathBuf> {
     let info = match editroom_media::probe(asset_path) {
         Ok(info) => info,
@@ -750,6 +773,9 @@ fn extract_audio_input(
     let mut scratch: Vec<u8> = Vec::new();
     let mut empty_windows = 0u32;
     while window_start < total {
+        if cancel.is_cancelled() {
+            return Err(AnalysisError::Cancelled);
+        }
         if Instant::now() >= deadline {
             let message = format!(
                 "audio extraction of {} exceeded the {} s wall-clock limit (analysis.whisperTimeoutSecs) at {:.0} s of source",
@@ -1513,6 +1539,39 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    /// Writes an executable script atomically: a private temp file in the same
+    /// folder, chmod 0755 (Unix), then rename over `path`. Writing the final
+    /// path in place and exec'ing it immediately can hit ETXTBSY ("Text file
+    /// busy") on virtiofs when a concurrent child inherited the write fd.
+    fn write_executable_script(path: &std::path::Path, body: &str) {
+        use std::io::Write as _;
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("script");
+        let temp = parent.join(format!(
+            ".{name}.tmp-{}-{}",
+            std::process::id(),
+            NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        {
+            let mut file = std::fs::File::create(&temp).expect("script temp creates");
+            file.write_all(body.as_bytes()).expect("script writes");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&temp)
+                .expect("script metadata")
+                .permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&temp, permissions).expect("script chmod");
+        }
+        std::fs::rename(&temp, path).expect("script rename");
+    }
+
     #[test]
     fn parses_whisper_cpp_json_with_tokens() {
         let json = r#"{
@@ -1950,6 +2009,7 @@ mod tests {
             Instant::now() + Duration::from_secs(60),
             Duration::from_secs(60),
             Duration::from_secs(1),
+            &CancelToken::new(),
         )
         .expect("extraction succeeds");
         assert_eq!(extracted, dir.join("audio.wav"));
@@ -2000,6 +2060,7 @@ mod tests {
             Instant::now() + Duration::from_secs(60),
             Duration::from_secs(60),
             Duration::from_millis(500),
+            &CancelToken::new(),
         )
         .expect("extraction succeeds");
         let (_rate, channels, _data, out) = read_wav_i16(&extracted);
@@ -2035,6 +2096,7 @@ mod tests {
             Instant::now(),
             Duration::from_secs(300),
             Duration::from_secs(1),
+            &CancelToken::new(),
         )
         .expect_err("expired deadline must time out");
         match &error {
@@ -2052,21 +2114,13 @@ mod tests {
         // Through the provider: a zero timeout never spawns the fake CLI.
         let counter = dir.join("calls.txt");
         let script = dir.join("fake-whisper-cli");
-        std::fs::write(
+        write_executable_script(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\nexit 0\n",
                 counter.display()
             ),
-        )
-        .expect("script");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&script).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&script, permissions).unwrap();
-        }
+        );
         let model = dir.join("model.bin");
         std::fs::write(&model, b"model").expect("model");
         let provider = WhisperCli::new(WhisperCliConfig {
@@ -2107,21 +2161,13 @@ mod tests {
         write_pcm_wav(&media, 8000, 1, &vec![16384_i16; 2000]);
         let counter = dir.join("calls.txt");
         let script = dir.join("slow-whisper-cli");
-        std::fs::write(
+        write_executable_script(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\nprintf '%s\\n' \"started\" >> \"{}\"\nsleep 10\n",
                 counter.display()
             ),
-        )
-        .expect("script");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&script).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&script, permissions).unwrap();
-        }
+        );
         let model = dir.join("model.bin");
         std::fs::write(&model, b"model").expect("model");
         let provider = WhisperCli::new(WhisperCliConfig {
@@ -2263,6 +2309,7 @@ mod tests {
             far,
             Duration::from_secs(60),
             Duration::from_secs(60),
+            &CancelToken::new(),
         )
         .expect("one-window extraction");
         let windowed_path = extract_audio_input(
@@ -2271,6 +2318,7 @@ mod tests {
             far,
             Duration::from_secs(60),
             Duration::from_secs(2),
+            &CancelToken::new(),
         )
         .expect("2 s-window extraction");
         let (_, _, _, whole) = read_wav_i16(&whole_path);
@@ -2342,14 +2390,7 @@ mod tests {
         std::fs::create_dir_all(&model_dir).expect("model dir");
         std::fs::write(model_dir.join("model.bin"), b"weights-v1").expect("model");
         let program = dir.join("whisper-ctranslate2");
-        std::fs::write(&program, b"#!/bin/sh\nexit 0\n").expect("program");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&program, permissions).unwrap();
-        }
+        write_executable_script(&program, "#!/bin/sh\nexit 0\n");
         let config = |flavor, model: PathBuf| WhisperCliConfig {
             program: Some(program.clone()),
             model: Some(model),

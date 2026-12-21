@@ -331,6 +331,7 @@ define_keys! {
     SettingsDocAppFilmstrips,
     SettingsDocAppSnapping,
     SettingsDocAppSkimming,
+    SettingsDocAppPlayFromSkimmer,
     SettingsDocAppLanguage,
     SettingsDocExportFcpxmlEnabled,
     McpStartLabel,
@@ -668,6 +669,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 610);
+        assert_eq!(Key::ALL.len(), 611);
     }
 }

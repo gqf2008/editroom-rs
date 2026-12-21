@@ -132,6 +132,12 @@ pub mod app {
     /// original's View › Skimming).
     pub const SKIMMING: &str = "app.skimming";
 
+    /// Space while skimming plays from where the skimmer is (on, the
+    /// default, as in Final Cut) instead of from the playhead (the
+    /// original's `EditorModel.playFromSkimmerKey`, Settings › Shortcuts
+    /// under Play / Pause). Read per play so an edit is hot-reloaded.
+    pub const PLAY_FROM_SKIMMER: &str = "app.playFromSkimmer";
+
     /// Interface language: `system` (the default, follows the OS preferred
     /// languages), `en`, `zh-Hans`, `zh-Hant` or `ja`. Environment variables
     /// never switch it (the Owner's file-based switch rule); the app resolves
@@ -318,6 +324,12 @@ pub fn all() -> &'static [Key] {
                 kind: Kind::Bool,
                 default: Value::Bool(true),
                 doc: "Preview frames while hovering the timeline.",
+            },
+            Key {
+                name: app::PLAY_FROM_SKIMMER,
+                kind: Kind::Bool,
+                default: Value::Bool(true),
+                doc: "Space while skimming plays from the skimmer; off plays from the playhead.",
             },
             Key {
                 name: app::LANGUAGE,

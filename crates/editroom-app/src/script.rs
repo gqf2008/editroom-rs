@@ -1046,7 +1046,13 @@ pub mod runner {
                     other => {
                         let result = run_step(cx, handle, other);
                         match result {
-                            Ok(()) => wait_idle(cx, Duration::from_secs(180)).await,
+                            // 300 s: a full 1080x1920 composed export runs the
+                            // CPU compositor in the debug app for every
+                            // timeline frame (the range export now composes
+                            // only its own span, issue 25); under parallel
+                            // machine load the 7.5 s e2e timeline alone took
+                            // ~100 s, so the old 180 s budget was marginal.
+                            Ok(()) => wait_idle(cx, Duration::from_secs(300)).await,
                             Err(error) => Err(error),
                         }
                     }

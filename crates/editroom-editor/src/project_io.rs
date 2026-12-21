@@ -122,8 +122,15 @@ impl Editor {
     /// file's folder and captures the revision. [`SavePrepared::write`] does
     /// the blocking serialise + fsync + rename on a worker thread and
     /// [`Editor::finish_save`] applies the result back on the editor thread.
+    ///
+    /// A relative `path` is resolved against the project's current file
+    /// folder when it has one, or the user's home directory otherwise —
+    /// never the process working directory (Finder launches the app with
+    /// `/` as cwd). An absolute path is used as given; with neither a
+    /// project file nor a home directory a relative path is refused.
     pub fn prepare_save(&self, path: &Path) -> Result<SavePrepared, EditorError> {
-        let path = std::path::absolute(path)?;
+        let home = if path.is_absolute() { None } else { home_dir() };
+        let path = resolve_save_path(self.project_path.as_deref(), home.as_deref(), path)?;
         if let Ok(metadata) = std::fs::metadata(&path)
             && !metadata.is_file()
         {
@@ -183,6 +190,65 @@ impl SavePrepared {
     pub fn write(self) -> Result<SavePrepared, EditorError> {
         write_project_atomic(&self.project, &self.path).map(|()| self)
     }
+}
+
+/// The user's home directory: `$HOME` on Unix and macOS, `%USERPROFILE%` on
+/// Windows (falling back to `$HOME`); empty values count as unset. Same rule
+/// as `editroom_magic::history::home_dir` (which this crate cannot reach:
+/// its dependency list is limited to project/media/export/render).
+fn home_dir() -> Option<PathBuf> {
+    let non_empty = |value: Option<std::ffi::OsString>| value.filter(|value| !value.is_empty());
+    if cfg!(windows) {
+        non_empty(std::env::var_os("USERPROFILE"))
+            .or_else(|| non_empty(std::env::var_os("HOME")))
+            .map(PathBuf::from)
+    } else {
+        non_empty(std::env::var_os("HOME")).map(PathBuf::from)
+    }
+}
+
+/// The Save As path rule: an absolute `path` is kept; a relative one is
+/// joined to the folder of `project_path` when the project already has a
+/// file, else to `home` — never the process cwd (Finder starts apps with
+/// `/`, where `foo.room` is not writable). A relative path with neither a
+/// project file nor a home directory is an error naming the path. Pure so
+/// the rule is tested without changing the process environment or cwd.
+fn resolve_save_path(
+    project_path: Option<&Path>,
+    home: Option<&Path>,
+    path: &Path,
+) -> Result<PathBuf, EditorError> {
+    if path.is_absolute() {
+        return Ok(std::path::absolute(path)?);
+    }
+    // Windows drive-relative forms like `C:foo.room` have a prefix but no
+    // root: `is_absolute()` is false and joining them to a base would
+    // re-introduce the process cwd (or fail). Refuse them explicitly
+    // instead of guessing a directory.
+    if matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(_))
+    ) {
+        return Err(EditorError::Unsupported(format!(
+            "cannot resolve the drive-relative save path {}: use an absolute path with a root",
+            path.display()
+        )));
+    }
+    let base = project_path
+        .and_then(Path::parent)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            home.filter(|dir| !dir.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+        });
+    let Some(base) = base else {
+        return Err(EditorError::Unsupported(format!(
+            "cannot resolve the relative save path {}: the project has no file yet and the home directory is unknown",
+            path.display()
+        )));
+    };
+    Ok(std::path::absolute(base.join(path))?)
 }
 
 /// The project's title: the file name without its extension.
@@ -266,5 +332,164 @@ mod tests {
             editor.project_path().is_none(),
             "the failed save changed nothing"
         );
+    }
+
+    /// Platform-native absolute paths so the resolution tests hold on Unix
+    /// and Windows alike (`/work/...` is relative on Windows).
+    fn platform_paths() -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        // (project file, home, absolute save target, project file at root)
+        if cfg!(windows) {
+            (
+                PathBuf::from(r"C:\work\films\sub\film.room"),
+                PathBuf::from(r"C:\home\tester"),
+                PathBuf::from(r"C:\elsewhere\out.room"),
+                PathBuf::from(r"C:\film.room"),
+            )
+        } else {
+            (
+                PathBuf::from("/work/films/sub/film.room"),
+                PathBuf::from("/home/tester"),
+                PathBuf::from("/elsewhere/out.room"),
+                PathBuf::from("/film.room"),
+            )
+        }
+    }
+
+    #[test]
+    fn resolve_save_path_uses_project_folder_home_and_never_cwd() {
+        let (project, home, absolute, root_project) = platform_paths();
+        let project = project.as_path();
+        let home = home.as_path();
+        let abs = |path: PathBuf| std::path::absolute(&path).expect("absolute");
+        // Absolute paths are kept as given ('.' components normalised).
+        assert_eq!(
+            resolve_save_path(Some(project), Some(home), &absolute).expect("absolute"),
+            abs(absolute.clone())
+        );
+        // A relative path beside an existing project file resolves against
+        // its folder, not cwd and not home.
+        let project_dir = project.parent().expect("project folder");
+        assert_eq!(
+            resolve_save_path(Some(project), Some(home), Path::new("out.room")).expect("project"),
+            abs(project_dir.join("out.room"))
+        );
+        // `..` is kept for the OS to resolve (so symlinked parents behave
+        // the way the kernel does) but the result is absolute.
+        assert_eq!(
+            resolve_save_path(Some(project), Some(home), Path::new("../other.room"))
+                .expect("parent"),
+            abs(project_dir.join("../other.room"))
+        );
+        // No project file yet: the home directory is the base.
+        assert_eq!(
+            resolve_save_path(None, Some(home), Path::new("new.room")).expect("home"),
+            abs(home.join("new.room"))
+        );
+        // A project file at the filesystem root has a usable parent.
+        assert_eq!(
+            resolve_save_path(
+                Some(root_project.as_path()),
+                Some(home),
+                Path::new("x.room")
+            )
+            .expect("root"),
+            abs(root_project.parent().expect("root parent").join("x.room"))
+        );
+        // With neither a project file nor a home directory a relative path
+        // is refused with a clear error; empty home counts as unset.
+        for home in [None, Some(Path::new(""))] {
+            let error = resolve_save_path(None, home, Path::new("foo.room"))
+                .expect_err("no base for a relative path");
+            assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+            assert!(error.to_string().contains("foo.room"), "{error}");
+        }
+        // An absolute path never needs a base.
+        assert!(
+            resolve_save_path(None, None, &absolute).is_ok(),
+            "absolute paths do not consult home"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drive_relative_save_paths_are_refused() {
+        // `C:foo.room` has a prefix but no root: joining it to a base would
+        // resolve against the process cwd of that drive.
+        let project = Path::new(r"C:\work\film.room");
+        let home = Path::new(r"C:\Users\tester");
+        let error = resolve_save_path(Some(project), Some(home), Path::new(r"C:foo.room"))
+            .expect_err("drive-relative path");
+        assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+        assert!(error.to_string().contains("C:foo.room"), "{error}");
+        assert!(
+            resolve_save_path(None, Some(home), Path::new(r"C:foo.room")).is_err(),
+            "also refused without a project file"
+        );
+        // A rooted absolute path on a drive is still accepted.
+        assert!(
+            resolve_save_path(Some(project), Some(home), Path::new(r"D:\output\out.room")).is_ok()
+        );
+    }
+
+    #[test]
+    fn saving_a_relative_path_writes_beside_the_project_file() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().expect("cwd").join("target"));
+        let dir = base
+            .join("editroom-editor-tests")
+            .join(format!("save-relative-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project_dir = dir.join("project");
+        std::fs::create_dir_all(&project_dir).expect("scratch dir");
+        let mut editor = Editor::empty();
+        editor.project_path = Some(project_dir.join("film.room"));
+        let name = format!("out-{}.room", std::process::id());
+        let prepared = editor
+            .prepare_save(Path::new(&name))
+            .expect("relative save resolves");
+        let expected = project_dir.join(&name);
+        assert_eq!(prepared.path(), expected);
+        prepared.write().expect("write");
+        assert!(expected.is_file(), "written beside the project file");
+        assert!(
+            !std::env::current_dir().expect("cwd").join(&name).exists(),
+            "never resolved against the process cwd"
+        );
+        // An absolute target stays where it points.
+        let absolute = dir.join("absolute.room");
+        let prepared = editor
+            .prepare_save(&absolute)
+            .expect("absolute save resolves");
+        assert_eq!(prepared.path(), absolute);
+        prepared.write().expect("write absolute");
+        assert!(absolute.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relative_save_without_a_project_file_targets_home() {
+        let editor = Editor::empty();
+        let name = format!("editroom-save-home-{}.room", std::process::id());
+        match home_dir() {
+            Some(home) => {
+                let prepared = editor.prepare_save(Path::new(&name)).expect("resolves");
+                let expected = std::path::absolute(home.join(&name)).expect("absolute");
+                assert_eq!(prepared.path(), expected);
+                assert_ne!(
+                    prepared.path(),
+                    std::path::absolute(std::env::current_dir().expect("cwd").join(&name))
+                        .expect("absolute cwd"),
+                    "cwd is not the base"
+                );
+                assert!(!prepared.path().exists(), "the test never writes");
+            }
+            None => {
+                assert!(
+                    editor.prepare_save(Path::new(&name)).is_err(),
+                    "no home directory: a relative save is refused"
+                );
+            }
+        }
     }
 }

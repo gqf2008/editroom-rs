@@ -217,7 +217,7 @@ fn relative_to(from: &Path, to: &Path) -> PathBuf {
 }
 
 #[test]
-fn relative_paths_for_save_and_open_are_resolved_from_the_current_folder() {
+fn relative_save_resolves_beside_the_project_file_and_open_from_the_current_folder() {
     let Some(fixtures) = fixtures() else {
         eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
@@ -231,32 +231,55 @@ fn relative_paths_for_save_and_open_are_resolved_from_the_current_folder() {
         .append_to_timeline(&imported.added, Default::default())
         .expect("clips");
 
-    let cwd = std::env::current_dir().expect("cwd");
+    // Establish the project file with an absolute path first.
     let absolute_room = dir.join("cut.room");
-    let relative_room = relative_to(&cwd, &absolute_room);
-    assert!(relative_room.is_relative());
-    editor.save(&relative_room).expect("save relative");
-
+    editor.save(&absolute_room).expect("save absolute");
     assert_eq!(editor.title(), "cut");
+    assert_eq!(editor.project_path(), Some(absolute_room.as_path()));
     assert_eq!(
-        editor.project_path(),
-        Some(
-            std::path::absolute(&relative_room)
-                .expect("absolute")
-                .as_path()
-        ),
-        "the saved path is absolute"
-    );
-    let asset = &editor.project().assets[0];
-    assert_eq!(
-        asset.relative_path.as_deref(),
+        editor.project().assets[0].relative_path.as_deref(),
         Some("media/clip1.mp4"),
         "relativePath is computed from the absolute project folder"
     );
     assert!(absolute_room.is_file());
 
+    // A relative Save As now resolves against the project's current file
+    // folder — not the process cwd (issue 30).
+    editor
+        .save(Path::new("cut-next.room"))
+        .expect("save relative");
+    let beside = dir.join("cut-next.room");
+    assert_eq!(editor.title(), "cut-next");
+    assert_eq!(editor.project_path(), Some(beside.as_path()));
+    assert!(beside.is_file(), "relative save landed beside the project");
+    assert_eq!(
+        editor.project().assets[0].relative_path.as_deref(),
+        Some("media/clip1.mp4"),
+        "relativePath follows the new project folder"
+    );
+
+    // `..` is kept for the OS: a project in a subfolder saving "../up.room"
+    // lands one folder up, and the saved path resolves to that file.
+    let nested = dir.join("nested");
+    std::fs::create_dir_all(&nested).expect("nested folder");
+    editor
+        .save(&nested.join("film.room"))
+        .expect("save in subfolder");
+    editor.save(Path::new("../up.room")).expect("save with ..");
+    let up = dir.join("up.room");
+    assert!(up.is_file(), ".. resolved by the OS when written");
+    assert_eq!(
+        std::fs::canonicalize(editor.project_path().expect("project path")).expect("canonical"),
+        std::fs::canonicalize(&up).expect("canonical"),
+        "the stored project path names the same file"
+    );
+
+    // Opening a relative path still resolves from the process cwd.
+    let cwd = std::env::current_dir().expect("cwd");
+    let relative_room = relative_to(&cwd, &beside);
+    assert!(relative_room.is_relative());
     let opened = Editor::open(&relative_room).expect("open relative");
-    assert_eq!(opened.title(), "cut");
+    assert_eq!(opened.title(), "cut-next");
     assert_eq!(
         opened.project_path(),
         Some(

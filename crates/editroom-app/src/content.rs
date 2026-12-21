@@ -3021,7 +3021,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.handle_key_core(&event.keystroke, Some(window));
+        self.handle_key_core(&event.keystroke, Some(window), Some(&mut *cx));
         cx.notify();
     }
 
@@ -3031,8 +3031,31 @@ impl Workspace {
         &mut self,
         keystroke: &gpui::Keystroke,
         window: Option<&mut Window>,
+        app: Option<&mut gpui::App>,
     ) {
         if self.ui.unsaved.is_open() {
+            // The original alert's "Don't Save" key equivalent
+            // (⌘D, `EditorModel.swift:3097-3099`) runs Discard, unless a
+            // dialog or a focused text field owns the keyboard right now.
+            if self.ui.dialog.is_none()
+                && self.ui.text_focus == TextFocus::None
+                && confirm_discard_keystroke(keystroke)
+            {
+                match self.discard_pending() {
+                    // With a window and app in hand the exit runs right here,
+                    // on the same `perform_exit` as the Discard button's
+                    // `UiAction::ConfirmDiscard` handler. The script driver
+                    // passes neither: park the exit in `pending_exit` so the
+                    // next render performs it.
+                    DiscardOutcome::Exit(exit) => match (window, app) {
+                        (Some(window), Some(app)) => Self::perform_exit(exit, window, app),
+                        _ => self.pending_exit = Some(exit),
+                    },
+                    DiscardOutcome::Action(action) => self.confirm_discard_core(action),
+                    DiscardOutcome::Nothing => {}
+                }
+                return;
+            }
             match keystroke.key.as_str() {
                 "escape" => {
                     self.ui.unsaved.cancel();
@@ -3908,10 +3931,12 @@ impl Workspace {
         self.backend.snapshot().transport.position
     }
 
-    /// Ends skimming: the viewer returns to the playhead's frame.
+    /// Ends skimming: the viewer returns to the playhead's frame and a skim
+    /// scrub snippet still sounding is silenced.
     pub(crate) fn clear_skim(&mut self) {
         if self.ui.skim_time.take().is_some() {
             self.backend.with(|backend| backend.set_skim(None));
+            self.backend.with(|backend| backend.stop_scrub());
         }
     }
 
@@ -5734,6 +5759,24 @@ pub(crate) fn relocate_open_folder(old: &str, new: &str, open: &str) -> Option<S
 fn text_input_consumes(typing_target: TextFocus, platform_shortcut: bool) -> bool {
     typing_target != TextFocus::None
         && (typing_target == TextFocus::DialogPath || !platform_shortcut)
+}
+
+/// Whether a keystroke is the unsaved panel's Discard shortcut: ⌘D on
+/// macOS, Ctrl+D on Linux/Windows (the original alert's "Don't Save" key
+/// equivalent `d` + `.command`, `EditorModel.swift:3097-3099`).
+fn confirm_discard_keystroke(keystroke: &gpui::Keystroke) -> bool {
+    if !keystroke.key.eq_ignore_ascii_case("d") {
+        return false;
+    }
+    let modifiers = keystroke.modifiers;
+    if modifiers.alt || modifiers.shift {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        modifiers.platform && !modifiers.control
+    } else {
+        modifiers.control && !modifiers.platform
+    }
 }
 
 /// Maps a keystroke to the command whose shortcut it matches, on the shared
@@ -8120,8 +8163,32 @@ pub(crate) fn hover_lanes_skim(
     if ui.skim_time == next {
         return false;
     }
+    let previous = ui.skim_time;
     ui.skim_time = next;
     backend.with(|backend| backend.set_skim(next));
+    // The original `EditorModel.skim(to:)` also plays the 80 ms scrub snippet
+    // at each new skimmer position with audio scrubbing on
+    // (`EditorModel.swift:1288-1303`, guarded by `audioScrub && !isPlaying`);
+    // leaving skimming / turning Skim off silences it. The backend's
+    // `scrub_audio` re-reads `app.audioScrubbing`, shares the one output
+    // stream with playhead scrubbing and throttles to `MIN_SCRUB_INTERVAL`.
+    // Scripted runs (`--script hover`) keep their documented semantics: only
+    // the skimmer preview moves, no audio stream is opened or snippet played
+    // (the script has its own `scrub` verb), so a user setting
+    // `app.audioScrubbing = true` cannot change what `hover` does under test.
+    if !ui.script_mode {
+        match next {
+            Some(time) if ui.audio_scrubbing => {
+                backend.with(|backend| backend.scrub_audio(time));
+            }
+            Some(_) => {}
+            None => {
+                if previous.is_some() {
+                    backend.with(|backend| backend.stop_scrub());
+                }
+            }
+        }
+    }
     true
 }
 
@@ -8282,7 +8349,7 @@ fn point_in(bounds: Bounds<Pixels>, x: Pixels, y: Pixels) -> bool {
 impl Workspace {
     /// Runs one keystroke through the real key handler.
     pub(crate) fn script_key(&mut self, keystroke: &gpui::Keystroke) {
-        self.handle_key_core(keystroke, None);
+        self.handle_key_core(keystroke, None, None);
     }
 
     /// Runs one command of the shared table by id.
@@ -9261,8 +9328,11 @@ impl Workspace {
     }
 
     pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String> {
+        // Script `save` keeps CLI cwd semantics (like `--save`/`open`):
+        // resolve relative paths before `Editor::save`'s Save As rule.
+        let resolved = crate::cli::resolve_from_cwd(path)?;
         self.backend
-            .with(|backend| backend.save_to(Some(path)))
+            .with(|backend| backend.save_to(Some(&resolved)))
             .map(|_| ())
     }
 
@@ -10033,6 +10103,80 @@ mod tests {
     }
 
     #[test]
+    fn hovering_the_lanes_scrubs_while_skimming_and_stops_when_it_ends() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        struct Probe {
+            playing: Arc<AtomicBool>,
+            scrubs: Arc<std::sync::Mutex<Vec<f64>>>,
+            stops: Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn is_playing(&self) -> bool {
+                self.playing.load(Ordering::SeqCst)
+            }
+            fn set_skim(&mut self, _to: Option<f64>) {}
+            fn scrub_audio(&mut self, at: f64) {
+                self.scrubs.lock().unwrap().push(at);
+            }
+            fn stop_scrub(&mut self) {
+                self.stops.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let playing = Arc::new(AtomicBool::new(false));
+        let scrubs: Arc<std::sync::Mutex<Vec<f64>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let stops = Arc::new(AtomicUsize::new(0));
+        let handle = BackendHandle::new(Box::new(Probe {
+            playing: Arc::clone(&playing),
+            scrubs: Arc::clone(&scrubs),
+            stops: Arc::clone(&stops),
+        }));
+        let mut ui = UiState::new();
+        ui.audio_scrubbing = true;
+        // Each new skim frame asks for a scrub at that time; hovering the same
+        // frame again is a no-op (no second request -> nothing piles up; the
+        // backend also throttles to MIN_SCRUB_INTERVAL).
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.01));
+        assert!(!hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.0));
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 4.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0]);
+        assert_eq!(stops.load(Ordering::SeqCst), 0);
+        // Turning Skim off clears the skimmer and silences the snippet.
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 5.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        // With `app.audioScrubbing` off a new skim position stays silent.
+        ui.skimming = true;
+        ui.audio_scrubbing = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 6.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0]);
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        // Starting playback clears the skimmer and stops the snippet.
+        ui.audio_scrubbing = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 7.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
+        playing.store(true, Ordering::SeqCst);
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 2);
+        // Scripted `hover` keeps its semantics: the skimmer preview moves
+        // but no scrub is requested (nor stopped) even with scrubbing on.
+        playing.store(false, Ordering::SeqCst);
+        ui.script_mode = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.5));
+        assert_eq!(ui.skim_time, Some(8.5));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 9.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
     fn text_focus_consumes_keys_that_would_otherwise_run_commands() {
         // Search focus: plain arrows/Home/End/⌫ stay in the text field …
         for target in [
@@ -10178,6 +10322,171 @@ mod tests {
             exit_workspace(&[true], 0).discard_pending(),
             DiscardOutcome::Nothing
         );
+    }
+
+    /// The platform's Discard shortcut: ⌘D on macOS, Ctrl+D elsewhere.
+    fn confirm_discard_key() -> gpui::Keystroke {
+        let mut modifiers = gpui::Modifiers::default();
+        if cfg!(target_os = "macos") {
+            modifiers.platform = true;
+        } else {
+            modifiers.control = true;
+        }
+        gpui::Keystroke {
+            modifiers,
+            key: "d".to_string(),
+            key_char: Some("d".to_string()),
+        }
+    }
+
+    /// A backend that records `save_to` paths, for the script `save` rule.
+    struct SaveProbe {
+        snapshot: crate::view_model::WorkspaceView,
+        saved: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    }
+
+    impl crate::backend::Backend for SaveProbe {
+        fn snapshot(&mut self) -> crate::view_model::WorkspaceView {
+            self.snapshot.clone()
+        }
+        fn save_to(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+            let path = path.ok_or_else(|| "no path".to_string())?.to_path_buf();
+            self.saved.lock().expect("saved").push(path.clone());
+            Ok(path)
+        }
+    }
+
+    #[test]
+    fn script_save_resolves_relative_paths_from_the_process_cwd() {
+        let saved = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut base = crate::backend::EditorBackend::new(editroom_editor::Editor::empty());
+        let snapshot = base.snapshot();
+        let mut ws = editor_workspace(SaveProbe {
+            snapshot,
+            saved: saved.clone(),
+        });
+        ws.script_save(Path::new("rel-script.room"))
+            .expect("script save");
+        let cwd = std::env::current_dir().expect("cwd");
+        assert_eq!(
+            saved.lock().expect("saved").as_slice(),
+            &[cwd.join("rel-script.room")],
+            "script save resolves relative paths against the process cwd"
+        );
+        // An absolute path is passed through unchanged.
+        #[cfg(not(windows))]
+        let absolute = PathBuf::from("/abs/out.room");
+        #[cfg(windows)]
+        let absolute = PathBuf::from(r"C:\abs\out.room");
+        ws.script_save(&absolute).expect("absolute save");
+        assert_eq!(
+            saved.lock().expect("saved").as_slice(),
+            &[cwd.join("rel-script.room"), absolute]
+        );
+    }
+
+    #[test]
+    fn unsaved_panel_discard_has_a_keyboard_path() {
+        // A dirty tab with a pending close: ⌘D / Ctrl+D discards (same path
+        // as the Discard button) and closes the tab.
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        assert!(ws.ui.unsaved.is_open());
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::CloseTabId(1)));
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(!ws.ui.unsaved.is_open(), "the panel closed");
+        assert_eq!(
+            ws.tabs.iter().map(|slot| slot.id).collect::<Vec<_>>(),
+            vec![2]
+        );
+
+        // Pending exits without a window/app (the script driver): Discard
+        // closes the panel and parks the exit in `pending_exit` for the
+        // next render. With a real window the same branch calls
+        // `perform_exit` synchronously, as UiAction::ConfirmDiscard does.
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
+        assert!(ws.ui.unsaved.is_open());
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(!ws.ui.unsaved.is_open());
+        assert_eq!(ws.pending_exit, Some(WindowExit::Close));
+
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::QuitApp), None);
+        assert!(ws.ui.unsaved.is_open());
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(!ws.ui.unsaved.is_open());
+        assert_eq!(ws.pending_exit, Some(WindowExit::Quit));
+
+        // Escape still cancels and Enter is still Save (never Discard).
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        ws.handle_key_core(
+            &gpui::Keystroke {
+                modifiers: gpui::Modifiers::default(),
+                key: "escape".to_string(),
+                key_char: None,
+            },
+            None,
+            None,
+        );
+        assert!(!ws.ui.unsaved.is_open(), "Escape cancels");
+        assert_eq!(ws.tabs.len(), 2, "nothing was discarded");
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        ws.handle_key_core(
+            &gpui::Keystroke {
+                modifiers: gpui::Modifiers::default(),
+                key: "enter".to_string(),
+                key_char: None,
+            },
+            None,
+            None,
+        );
+        // Enter = Save: a project without a file opens the Save As dialog.
+        assert!(matches!(
+            ws.ui.dialog,
+            Some(DialogState {
+                kind: DialogKind::SaveAs,
+                ..
+            })
+        ));
+        assert_eq!(ws.tabs.len(), 2, "Save does not discard");
+
+        // A focused text field or an open dialog owns the keyboard: the
+        // shortcut must not discard behind it.
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
+        ws.ui.text_focus = TextFocus::Search;
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(ws.ui.unsaved.is_open(), "focused text keeps the panel");
+        assert_eq!(ws.pending_exit, None);
+        ws.ui.text_focus = TextFocus::None;
+        ws.ui.dialog = Some(DialogState {
+            kind: DialogKind::Open,
+            text: String::new(),
+        });
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(ws.ui.unsaved.is_open(), "an open dialog keeps the panel");
+        assert_eq!(ws.pending_exit, None);
+
+        // Without the panel open, the shortcut does nothing to a dirty tab
+        // and a bare 'd' (or other modifiers) is not Discard either.
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert_eq!(ws.tabs.len(), 2, "no panel, no discard");
+        ws.request_close_tab_core(1);
+        let bare = gpui::Keystroke {
+            modifiers: gpui::Modifiers::default(),
+            key: "d".to_string(),
+            key_char: Some("d".to_string()),
+        };
+        ws.handle_key_core(&bare, None, None);
+        assert!(ws.ui.unsaved.is_open(), "plain d does nothing");
+        let mut shift = confirm_discard_key();
+        shift.modifiers.shift = true;
+        ws.handle_key_core(&shift, None, None);
+        assert!(ws.ui.unsaved.is_open(), "⇧ included is not the shortcut");
     }
 
     #[test]
@@ -10841,7 +11150,7 @@ mod tests {
             key: key.to_string(),
             key_char: (key.chars().count() == 1).then(|| key.to_string()),
         };
-        ws.handle_key_core(&keystroke, None);
+        ws.handle_key_core(&keystroke, None, None);
     }
 
     fn marker_row(ws: &mut Workspace, id: editroom_editor::MarkerId) -> editroom_editor::MarkerRow {
@@ -14306,7 +14615,7 @@ mod tests {
             key: "s".to_string(),
             key_char: Some("s".to_string()),
         };
-        ws.handle_key_core(&keystroke, None);
+        ws.handle_key_core(&keystroke, None, None);
         assert_eq!(ws.ui.caption_text, "hi theres");
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi theres");
         // Enter commits one undo step and leaves the field.

@@ -292,11 +292,8 @@ pub(super) fn scrub_audio(backend: &mut EditorBackend, at: f64) {
         backend.scrub_status = "off".to_string();
         return;
     }
-    if backend
-        .scrub_last_play
-        .is_some_and(|last| last.elapsed() < MIN_SCRUB_INTERVAL)
-    {
-        // Coalesce rapid drag events: skip this decode/restart.
+    if !should_play_scrub(backend.scrub_last_play, std::time::Instant::now()) {
+        // Coalesce rapid drag/skim events: skip this decode/restart.
         return;
     }
     if backend.scrub.is_none() && backend.scrub_unavailable.is_none() {
@@ -331,7 +328,15 @@ pub(super) fn scrub_audio(backend: &mut EditorBackend, at: f64) {
     };
 }
 
-/// Silences a snippet in flight when the playhead drag ends.
+/// Whether a scrub request at `now` is due: the first one always is, later
+/// ones at most once per [`MIN_SCRUB_INTERVAL`] (rapid playhead drags and
+/// skim moves coalesce into one decode/restart instead of piling up).
+fn should_play_scrub(last_play: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last_play.is_none_or(|last| now.saturating_duration_since(last) >= MIN_SCRUB_INTERVAL)
+}
+
+/// Silences a snippet in flight when the playhead drag ends (and when
+/// skimming ends, see `content.rs`).
 pub(super) fn stop_scrub(backend: &mut EditorBackend) {
     if let Some(audio) = &backend.scrub {
         audio.stop();
@@ -433,6 +438,25 @@ mod tests {
                 &"device unplugged"
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn scrub_requests_are_throttled_to_one_per_min_interval() {
+        use std::time::Instant;
+        let t0 = Instant::now();
+        assert!(should_play_scrub(None, t0), "the first scrub plays");
+        assert!(
+            !should_play_scrub(Some(t0), t0 + Duration::from_millis(1)),
+            "a request 1 ms later is coalesced"
+        );
+        assert!(
+            !should_play_scrub(Some(t0), t0 + MIN_SCRUB_INTERVAL - Duration::from_millis(1)),
+            "just under the interval is still coalesced"
+        );
+        assert!(
+            should_play_scrub(Some(t0), t0 + MIN_SCRUB_INTERVAL),
+            "at the interval the next snippet plays"
         );
     }
 

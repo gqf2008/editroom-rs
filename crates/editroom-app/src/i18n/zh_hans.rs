@@ -188,7 +188,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOpenTitle => "打开项目",
         Key::DialogOpenHint => "输入 .room 或 .cutplay 文件的路径（Enter 打开，Esc 取消）",
         Key::DialogSaveAsTitle => "项目另存为",
-        Key::DialogSaveAsHint => "输入保存 .room 项目的路径（Enter 保存，Esc 取消）",
+        Key::DialogSaveAsHint => {
+            "输入保存 .room 项目的路径——相对路径按工程文件所在目录解析，新工程按主目录解析（Enter 保存，Esc 取消）"
+        }
         Key::DialogImportTitle => "导入媒体",
         Key::DialogImportHint => "媒体或文件夹路径（多个用 ';' 分隔）（Enter 导入，Esc 取消）",
         Key::DialogRelinkTitle => "重新链接缺失媒体",
@@ -322,6 +324,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppFilmstrips => "在视频片段上显示胶片条。",
         Key::SettingsDocAppSnapping => "将拖动的边缘吸附到播放头、标记和片段边缘。",
         Key::SettingsDocAppSkimming => "悬停在时间线上时预览画面。",
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "略览时按空格从略览位置开始播放；关闭则从播放头开始播放。"
+        }
         Key::SettingsDocAppLanguage => "界面语言：system（跟随系统）、en、zh-Hans、zh-Hant 或 ja。",
         Key::SettingsDocExportFcpxmlEnabled => "在导出面板的格式菜单中提供 FCPXML 时间线。",
         Key::McpStartLabel => "启动本地 MCP 服务器",

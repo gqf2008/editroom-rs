@@ -194,7 +194,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOpenTitle => "Open Project",
         Key::DialogOpenHint => "Path to a .room or .cutplay file (Enter to open, Esc to cancel)",
         Key::DialogSaveAsTitle => "Save Project As",
-        Key::DialogSaveAsHint => "Path to save the .room project to (Enter to save, Esc to cancel)",
+        Key::DialogSaveAsHint => {
+            "Path to save the .room project to — relative paths resolve beside the project file, or in your home folder for a new project (Enter to save, Esc to cancel)"
+        }
         Key::DialogImportTitle => "Import Media",
         Key::DialogImportHint => {
             "Media or folder path(s), separated by ';' (Enter to import, Esc to cancel)"
@@ -374,6 +376,9 @@ pub(super) fn tr(key: Key) -> &'static str {
             "Snap dragged edges to the playhead, markers and clip edges."
         }
         Key::SettingsDocAppSkimming => "Preview frames while hovering the timeline.",
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "Space while skimming plays from the skimmer; off plays from the playhead."
+        }
         Key::SettingsDocAppLanguage => {
             "The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja."
         }

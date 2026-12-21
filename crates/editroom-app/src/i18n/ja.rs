@@ -198,7 +198,9 @@ pub(super) fn tr(key: Key) -> &'static str {
             ".room または .cutplay ファイルのパス（Enter で開く、Esc でキャンセル）"
         }
         Key::DialogSaveAsTitle => "プロジェクトを別名で保存",
-        Key::DialogSaveAsHint => ".room プロジェクトの保存先パス（Enter で保存、Esc でキャンセル）",
+        Key::DialogSaveAsHint => {
+            ".room プロジェクトの保存先パス——相対パスはプロジェクトファイルのあるフォルダー（新規プロジェクトはホームフォルダー）から解決（Enter で保存、Esc でキャンセル）"
+        }
         Key::DialogImportTitle => "メディアをインポート",
         Key::DialogImportHint => {
             "メディアまたはフォルダのパス（';' 区切り）（Enter でインポート、Esc でキャンセル）"
@@ -379,6 +381,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         }
         Key::SettingsDocAppSkimming => {
             "タイムラインにカーソルを合わせるとフレームをプレビューします。"
+        }
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "スキミング中にスペースキーを押すとスキマー位置から再生します。オフの場合は再生ヘッドから再生します。"
         }
         Key::SettingsDocAppLanguage => {
             "インターフェース言語：system（OS に追従）、en、zh-Hans、zh-Hant、ja。"

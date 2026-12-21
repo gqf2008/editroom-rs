@@ -715,9 +715,9 @@ impl EditorBackend {
         if let Some(job) = self.composed_export.take() {
             job.shutdown(Duration::from_secs(2));
         }
-        // Dropping the search job cancels the analysis worker between assets.
+        // Dropping the search job cancels the analysis worker and its child.
         self.search_job = None;
-        // Dropping the caption job cancels its worker between assets too.
+        // Dropping the caption job cancels its worker and its child too.
         self.captions = captions::CaptionState::default();
         self.synced_revision = editor.revision();
         self.playback_error = None;
@@ -990,12 +990,29 @@ impl EditorBackend {
     }
 
     fn start_playback(&mut self) {
-        // Playing while skimming starts from the skimmer and clears it: the
-        // original's `playFromSkimmer` default (`EditorModel.play`: "Space
-        // while skimming plays from where the skimmer is, the default, as in
-        // Final Cut").
+        // Hot-read the `app.playFromSkimmer` switch on every play: on (the
+        // default, as in Final Cut) playback starts from the skimmer, off
+        // from the playhead (the original `EditorModel.play` /
+        // `playFromSkimmerKey`).
+        let from_skimmer = editroom_settings::Settings::current()
+            .bool(editroom_settings::keys::app::PLAY_FROM_SKIMMER);
+        self.start_playback_with(from_skimmer);
+    }
+
+    /// [`EditorBackend::start_playback`] with the `app.playFromSkimmer`
+    /// decision passed in (tests drive both branches without touching the
+    /// settings file). The skimmer is always cleared; any skim scrub snippet
+    /// still sounding is stopped.
+    fn start_playback_with(&mut self, play_from_skimmer: bool) {
+        // Playing while skimming clears the skimmer: on plays from where the
+        // skimmer is (the original's default), off stays on the playhead
+        // (`engine.seek(to: playhead)`: the viewer returns to the playhead's
+        // frame because the skimmer is gone).
+        scrub::stop_scrub(self);
         if let Some(skim) = self.skim_time.take() {
-            self.playhead = skim;
+            if play_from_skimmer {
+                self.playhead = skim;
+            }
             self.frame_key = None;
         }
         let Some(editor) = self.editor.as_ref() else {
@@ -1064,6 +1081,10 @@ impl EditorBackend {
 
     /// Stops the player, cancels any export and drops the editor (its drop
     /// joins the worker pool and an in-flight export within its budget).
+    /// Running search/caption analysis is cancelled too: dropping the jobs
+    /// fires their [`editroom_analysis::CancelToken`], which kills a
+    /// whisper/tagger child that is already running within milliseconds
+    /// (issue 15) instead of leaving it until `analysis.whisperTimeoutSecs`.
     pub fn shutdown(&mut self) {
         self.playing = false;
         if let Some(playback) = &self.playback {
@@ -1071,12 +1092,18 @@ impl EditorBackend {
         }
         self.playback = None;
         self.export = None;
+        if let Some(audio) = self.scrub.take() {
+            audio.stop();
+        }
         if let Some(mut worker) = self.preview.take() {
             worker.shutdown();
         }
         if let Some(job) = self.composed_export.take() {
             job.shutdown(Duration::from_secs(2));
         }
+        // Dropping these jobs cancels their workers and any running child.
+        self.search_job = None;
+        self.captions = captions::CaptionState::default();
         if let Some(editor) = self.editor.take() {
             drop_editor_in_background(editor);
         }
@@ -1644,7 +1671,10 @@ impl Backend for EditorBackend {
             .unwrap_or(0.0);
         let target = to.clamp(0.0, duration);
         self.playhead = target;
-        self.skim_time = None;
+        if self.skim_time.take().is_some() {
+            // A seek ends skimming; its scrub snippet must stop with it.
+            scrub::stop_scrub(self);
+        }
         if self.playing {
             if let Some(playback) = &self.playback {
                 playback.seek(secs_duration(target));
@@ -2052,6 +2082,9 @@ impl Backend for EditorBackend {
         let prepared = editor
             .prepare_save(&target)
             .map_err(|error| format!("cannot save {}: {error}", target.display()))?;
+        // Report the resolved target (a relative Save As path lands beside
+        // the project file or in the home folder, not in the process cwd).
+        let resolved = prepared.path().to_path_buf();
         let rx = spawn_io("editroom-io-save", move || {
             let path = prepared.path().to_path_buf();
             let result = prepared
@@ -2063,8 +2096,8 @@ impl Backend for EditorBackend {
             }
         })?;
         self.io = Some(rx);
-        self.status = Some(format!("Saving {}…", target.display()));
-        Ok(target)
+        self.status = Some(format!("Saving {}…", resolved.display()));
+        Ok(resolved)
     }
 
     fn take_events(&mut self) -> Vec<BackendEvent> {
@@ -2835,6 +2868,83 @@ fn empty_view() -> WorkspaceView {
         search: crate::view_model::SearchView::default(),
         magic: crate::view_model::MagicView::default(),
         captions: crate::view_model::CaptionsView::default(),
+    }
+}
+
+/// Shared helpers for the cancellation tests in `search.rs` and
+/// `captions.rs` (issue 15): a fake whisper CLI that records its own PID and
+/// its `sleep` grandchild's PID, then blocks, plus PID liveness polls.
+#[cfg(all(test, unix))]
+pub(in crate::backend) mod cancel_test_support {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    /// A fake CLI that records its own PID and a blocking `sleep 60`
+    /// grandchild's PID in `pid_file`, then waits (never finishes inside a
+    /// test). The script ends in `wait`, so killing the process group is
+    /// what removes both processes.
+    pub(in crate::backend) fn blocking_cli(dir: &Path, name: &str, pid_file: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(name);
+        let body = format!(
+            "#!/bin/sh\necho $$ > \"{pids}\"\nsleep 60 &\necho $! >> \"{pids}\"\nwait\n",
+            pids = pid_file.display()
+        );
+        std::fs::write(&script, body).expect("write fake cli");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        script
+    }
+
+    /// Whether a PID is still alive (`kill -0` exits 0). A reaped process
+    /// fails with ESRCH; a zombie (not yet reaped) still answers `kill -0`,
+    /// so the poll in [`assert_pids_gone`] doubles as the "no zombie" check.
+    pub(in crate::backend) fn pid_alive(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .arg("-0")
+            .arg(pid.to_string())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    /// Waits up to 10 s for the fake CLI to write its own and its
+    /// grandchild's PID (so the whole group runs before a cancel).
+    pub(in crate::backend) fn wait_for_pids(pid_file: &Path) -> Vec<u32> {
+        let started = Instant::now();
+        loop {
+            let pids: Vec<u32> = std::fs::read_to_string(pid_file)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.trim().parse::<u32>().ok())
+                .collect();
+            if pids.len() >= 2 {
+                return pids;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the fake CLI did not start (pids: {pids:?})"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Asserts every PID is gone within 5 s of a cancel (the process-group
+    /// kill leaves no grandchild behind; the killed child is reaped).
+    pub(in crate::backend) fn assert_pids_gone(pids: &[u32]) {
+        let started = Instant::now();
+        loop {
+            let alive: Vec<u32> = pids.iter().copied().filter(|pid| pid_alive(*pid)).collect();
+            if alive.is_empty() {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "processes {alive:?} still alive after the cancel"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
@@ -4047,10 +4157,13 @@ mod tests {
         f.backend.seek(0.5);
         assert_eq!(f.backend.skim_time, None);
         // Space while skimming plays from the skimmer (the original's default
-        // `playFromSkimmer = true`) and clears it.
+        // `playFromSkimmer = true`) and clears it. Driven through
+        // `start_playback_with(true)` rather than `toggle_play`, whose hot-read
+        // of the user's `app.playFromSkimmer` setting would make this test
+        // depend on the real settings file.
         f.backend.seek(0.5);
         f.backend.set_skim(Some(2.5));
-        Backend::toggle_play(&mut f.backend);
+        f.backend.start_playback_with(true);
         assert_eq!(f.backend.skim_time, None);
         assert!(
             (f.backend.playhead - 2.5).abs() < 1e-9,
@@ -4064,6 +4177,43 @@ mod tests {
         assert_eq!(f.backend.skim_time, None);
         assert!((f.backend.playhead - 1.0).abs() < 1e-9);
         Backend::pause(&mut f.backend);
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn play_from_skimmer_switches_between_skimmer_and_playhead() {
+        let mut f = fixture("play-from-skimmer");
+        // The `app.playFromSkimmer` setting (default on) picks where Space
+        // starts playback while skimming: the skimmer (on) or the playhead
+        // (off). Both branches clear the skimmer.
+        f.backend.seek(1.5);
+        let _ = f.backend.snapshot();
+        f.backend.set_skim(Some(3.5));
+        f.backend.start_playback_with(false);
+        assert_eq!(f.backend.skim_time, None);
+        assert!(
+            (f.backend.playhead - 1.5).abs() < 1e-9,
+            "playFromSkimmer off keeps the playhead: {}",
+            f.backend.playhead
+        );
+        Backend::pause(&mut f.backend);
+        f.backend.seek(1.5);
+        f.backend.set_skim(Some(3.5));
+        f.backend.start_playback_with(true);
+        assert_eq!(f.backend.skim_time, None);
+        assert!(
+            (f.backend.playhead - 3.5).abs() < 1e-9,
+            "playFromSkimmer on starts from the skimmer: {}",
+            f.backend.playhead
+        );
+        Backend::pause(&mut f.backend);
+        // The settings key exists with the original's default (true); the
+        // hot-read path in `start_playback` uses `Settings::current()` on
+        // every play.
+        let key = editroom_settings::keys::lookup(editroom_settings::keys::app::PLAY_FROM_SKIMMER)
+            .expect("app.playFromSkimmer is a known settings key");
+        assert_eq!(key.kind, editroom_settings::Kind::Bool);
+        assert_eq!(key.default, editroom_settings::Value::Bool(true));
         f.backend.shutdown();
     }
 

@@ -1,0 +1,8 @@
+start 2026-12-21 12:34:46 +0800
+12:34  up 21 days,  2:21, 1 user, load averages: 4.55 7.20 11.06
+HEAD d3f75524a77863aa688f1ec47597e6d15ff0506d
+status_porcelain:
+lock:
+locked
+end 2026-12-21 12:37:35 +0800
+12:37  up 21 days,  2:24, 1 user, load averages: 9.63 7.75 10.53
