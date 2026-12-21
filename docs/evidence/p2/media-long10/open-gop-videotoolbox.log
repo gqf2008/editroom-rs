@@ -1,0 +1,9 @@
+
+running 3 tests
+test open_gop_hevc_fixture_builds_here ... ignored, needs ffmpeg with libx265 producing an open-GOP CRA; run to verify the fixture environment
+test open_gop_hevc_seek_before_a_cra_returns_the_covering_frame ... ok
+VideoToolbox open-GOP: hardware backend engaged for /Volumes/DataExt/tmp/cargo-targets/media-long10-6779e4db/editroom-media-tests/open-gop-hevc.mp4; 4 targets matched the software covering frames (min PSNR 99.0 dB)
+test open_gop_hevc_seek_before_a_cra_returns_the_covering_frame_on_videotoolbox ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 10 filtered out; finished in 1.05s
+
