@@ -191,7 +191,7 @@ pub(crate) fn disabled_reason(switch: &str) -> String
 pub(crate) fn executable_name(name: &str) -> String
 pub(crate) fn expand_placeholders(template: &str, vars: &[(&str, &str)]) -> String
 pub(crate) fn fnv1a64(bytes: &[u8]) -> u64
-pub(crate) fn http_post_json(
+pub(crate) fn http_post_json_cancellable(
 pub(crate) fn is_cjk_char(ch: char) -> bool
 pub(crate) fn is_executable(path: &Path) -> bool
 pub(crate) fn join_words<'a>(words: impl IntoIterator<Item

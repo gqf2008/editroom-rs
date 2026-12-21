@@ -12,81 +12,14 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{scratch, shell_script};
+use common::{assert_pids_gone, blocking_cli, scratch, shell_script, wait_for_pids};
 use editroom_analysis::{
-    CancelToken, CliFlavor, ExternalCmdTagger, Outcome, TagRequest, TagStore, Tagger,
-    TranscriptRequest, TranscriptStore, WhisperCli, WhisperCliConfig,
+    AnalysisError, CancelToken, CliFlavor, ExternalCmdTagger, Outcome, TagRequest, TagStore,
+    Tagger, TranscriptRequest, TranscriptStore, WhisperCli, WhisperCliConfig,
 };
-
-/// A fake CLI that records its own PID and a blocking grandchild's PID, then
-/// blocks for a minute (never finishes inside the test).
-fn blocking_cli(path: &Path, pid_file: &Path) -> PathBuf {
-    let body = format!(
-        "echo $$ > \"{pid}\"\nsleep 60 &\necho $! >> \"{pid}\"\nwait\n",
-        pid = pid_file.display()
-    );
-    shell_script(path, &body)
-}
-
-fn written_pids(pid_file: &Path) -> Vec<u32> {
-    std::fs::read_to_string(pid_file)
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| line.trim().parse::<u32>().ok())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Waits up to `budget` for the fake CLI to have written both PIDs.
-fn wait_for_pids(pid_file: &Path, budget: Duration) -> Vec<u32> {
-    let started = Instant::now();
-    loop {
-        let pids = written_pids(pid_file);
-        if pids.len() >= 2 {
-            return pids;
-        }
-        assert!(
-            started.elapsed() < budget,
-            "the fake CLI did not start within {budget:?} (pids: {pids:?})"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// Whether a PID is still alive (`kill -0` exits 0). A reaped process fails
-/// with ESRCH; a zombie (not yet reaped) still answers `kill -0`, so the
-/// poll below doubles as the "no zombie" check.
-fn pid_alive(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .arg("-0")
-        .arg(pid.to_string())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-/// Asserts every PID is gone within `budget` (the process group kill leaves
-/// no grandchild behind; the killed child is reaped by `run_command`).
-fn assert_pids_gone(pids: &[u32], budget: Duration) {
-    let started = Instant::now();
-    loop {
-        let alive: Vec<u32> = pids.iter().copied().filter(|pid| pid_alive(*pid)).collect();
-        if alive.is_empty() {
-            return;
-        }
-        assert!(
-            started.elapsed() < budget,
-            "processes {alive:?} still alive {budget:?} after cancel"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
 
 fn whisper_config(dir: &Path, script: &Path) -> WhisperCliConfig {
     let model = dir.join("model.bin");
@@ -218,5 +151,55 @@ fn cancel_stops_the_child_before_a_tagger_call_starts() {
         !counter.exists(),
         "an already-cancelled token must not spawn the tagger"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A loopback tagger endpoint that accepts the connection, signals the test
+/// and then stays silent (a slow/dripping endpoint): the read loop must see
+/// the cancel token within a poll step instead of waiting out the 120 s
+/// read timeout.
+#[test]
+fn cancelling_a_stalled_http_tagger_returns_cancelled_within_seconds() {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    let dir = scratch("cancel-http-tagger");
+    let media = dir.join("clip.mp4");
+    std::fs::write(&media, b"fake video").expect("media");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    let (accepted_tx, accepted_rx) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let _ = accepted_tx.send(());
+        // Stay silent until the client drops the connection (after the
+        // cancel), bounded so a regression cannot hang the test for long.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+        let mut buf = [0_u8; 256];
+        let _ = stream.read(&mut buf);
+    });
+    let tagger = ExternalCmdTagger::http(format!("http://{addr}/tag"));
+    assert!(tagger.available(), "{:?}", tagger.status());
+    let request = TagRequest::new(&media);
+    let cancel = CancelToken::new();
+    let worker_cancel = cancel.clone();
+    let worker = std::thread::spawn(move || tagger.tag_with_cancel(&request, &worker_cancel));
+    accepted_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the HTTP tagger connected to the loopback endpoint");
+    let cancelled_at = Instant::now();
+    cancel.cancel();
+    let result = worker.join().expect("worker thread");
+    let after_cancel = cancelled_at.elapsed();
+    assert!(
+        matches!(result, Err(AnalysisError::Cancelled)),
+        "a cancelled HTTP tagger call returns Cancelled, got {result:?}"
+    );
+    assert!(
+        after_cancel < Duration::from_secs(5),
+        "the cancelled HTTP tagger call returned in {after_cancel:?}, not within seconds \
+         (the tagger timeout is 120 s)"
+    );
+    server.join().expect("server thread");
     let _ = std::fs::remove_dir_all(&dir);
 }

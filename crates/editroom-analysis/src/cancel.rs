@@ -12,10 +12,15 @@
 //! (Unix) / process tree (Windows) with the same helper the timeout uses, so
 //! a cancelled child is gone within milliseconds.
 //!
-//! Not covered by the token: provider construction (`WhisperCli::new`
-//! probing `<program> --help` is already bounded to 3 s per candidate) and
-//! the loopback HTTP tagger (bounded by its own read timeout; the token is
-//! checked before and after the round trip).
+//! The loopback HTTP tagger read loop polls the token every 50 ms alongside
+//! its total timeout budget, so a stalled endpoint is cancelled too. Not
+//! covered by the token: provider construction (`WhisperCli::new` probing
+//! `<program> --help` is already bounded to 3 s per candidate).
+//!
+//! Same limitation as the timeout path: the stdout/stderr reader threads are
+//! not joined, so a grandchild that escaped the process group (or a pipe it
+//! keeps inherited and open) can keep a reader thread resident until that
+//! pipe closes; the worker thread and the killed child are not blocked on it.
 //!
 //! No behaviour switch lives here: a token only does something when the
 //! caller that owns the worker cancels it.

@@ -859,10 +859,17 @@ impl Tagger for ExternalCmdTagger {
                     "times": times,
                     "frames": request.frames,
                 });
-                // The HTTP endpoint is loopback-only and every read is bounded
-                // by `timeout`; the token is checked before and after the
-                // round trip (a blocked local endpoint still ends at `timeout`).
-                http_post_json(url, &payload.to_string(), *timeout, &self.name)?
+                // The HTTP endpoint is loopback-only; the read loop polls
+                // the cancel token every 50 ms alongside its total `timeout`
+                // budget, so a stalled/dripping local endpoint is cancelled
+                // within milliseconds too.
+                http_post_json_cancellable(
+                    url,
+                    &payload.to_string(),
+                    *timeout,
+                    &self.name,
+                    Some(cancel),
+                )?
             }
         };
         if cancel.is_cancelled() {
@@ -1058,6 +1065,9 @@ pub(crate) fn run_command_status_cancellable(
     provider: &str,
     cancel: Option<&CancelToken>,
 ) -> Result<(CommandOutput, bool)> {
+    if cancel.is_some_and(CancelToken::is_cancelled) {
+        return Err(AnalysisError::Cancelled);
+    }
     let mut command = Command::new(program);
     command
         .args(args)
@@ -1473,22 +1483,53 @@ pub(crate) fn parse_loopback_http_url(url: &str) -> Result<LocalHttpEndpoint> {
     })
 }
 
+/// How often the HTTP read loop wakes to check the cancel token (also the
+/// per-read socket timeout, so a stalled endpoint cannot pin the thread for
+/// the whole `timeout`).
+const HTTP_CANCEL_POLL: Duration = Duration::from_millis(50);
+
 /// POSTs `body` as JSON to a local loopback `http://` endpoint and returns
 /// the body of a 2xx response. Only plain HTTP to a loopback address is
 /// accepted; the response body is read with a 4 MiB cap, chunked transfer
 /// decoding works on bytes (so multi-byte UTF-8 split across chunks stays
 /// intact) and a non-2xx status becomes a provider error carrying the body.
-pub(crate) fn http_post_json(
+///
+/// `timeout` is the total budget for connecting, writing and reading the
+/// response; with an optional cancel token the read loop wakes every
+/// [`HTTP_CANCEL_POLL`] (50 ms) so a cancelled call returns
+/// [`AnalysisError::Cancelled`] within one poll step even while a slow or
+/// dripping loopback endpoint is sending nothing. A cancellation error is
+/// returned instead of an I/O / provider error once the token fired.
+pub(crate) fn http_post_json_cancellable(
     url: &str,
     body: &str,
     timeout: Duration,
     provider: &str,
+    cancel: Option<&CancelToken>,
 ) -> Result<String> {
+    if cancel.is_some_and(CancelToken::is_cancelled) {
+        return Err(AnalysisError::Cancelled);
+    }
     let endpoint = parse_loopback_http_url(url)?;
-    let mut stream = TcpStream::connect_timeout(&endpoint.addr, timeout)
+    // One deadline for connect + write + read: `timeout` is the whole call's
+    // budget, not a per-operation timeout.
+    let deadline = Instant::now() + timeout;
+    let remaining = || deadline.saturating_duration_since(Instant::now());
+    if remaining().is_zero() {
+        return Err(AnalysisError::Io(format!(
+            "connect {url}: timed out after {:.2} s",
+            timeout.as_secs_f64()
+        )));
+    }
+    let mut stream = TcpStream::connect_timeout(&endpoint.addr, remaining())
         .map_err(|error| AnalysisError::Io(format!("connect {}: {error}", endpoint.addr)))?;
-    let _ = stream.set_read_timeout(Some(timeout));
-    let _ = stream.set_write_timeout(Some(timeout));
+    if remaining().is_zero() {
+        return Err(AnalysisError::Io(format!(
+            "write {url}: timed out after {:.2} s",
+            timeout.as_secs_f64()
+        )));
+    }
+    let _ = stream.set_write_timeout(Some(remaining()));
     let request = format!(
         "POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         endpoint.path,
@@ -1502,19 +1543,48 @@ pub(crate) fn http_post_json(
     let mut response = Vec::new();
     let mut chunk = [0_u8; 8192];
     loop {
-        let read = stream
-            .read(&mut chunk)
-            .map_err(|error| AnalysisError::Io(format!("read {url}: {error}")))?;
-        if read == 0 {
-            break;
+        if cancel.is_some_and(CancelToken::is_cancelled) {
+            return Err(AnalysisError::Cancelled);
         }
-        if response.len().saturating_add(read) > MAX_HTTP_RESPONSE_BYTES {
-            return Err(AnalysisError::Provider {
-                provider: provider.to_owned(),
-                message: format!("HTTP response exceeds the {MAX_HTTP_RESPONSE_BYTES} byte limit"),
-            });
+        let left = remaining();
+        if left.is_zero() {
+            return Err(AnalysisError::Io(format!(
+                "read {url}: timed out after {:.2} s",
+                timeout.as_secs_f64()
+            )));
         }
-        response.extend_from_slice(&chunk[..read]);
+        let _ = stream.set_read_timeout(Some(left.min(HTTP_CANCEL_POLL)));
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                if response.len().saturating_add(read) > MAX_HTTP_RESPONSE_BYTES {
+                    return Err(AnalysisError::Provider {
+                        provider: provider.to_owned(),
+                        message: format!(
+                            "HTTP response exceeds the {MAX_HTTP_RESPONSE_BYTES} byte limit"
+                        ),
+                    });
+                }
+                response.extend_from_slice(&chunk[..read]);
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                // No bytes this poll step: the loop re-checks the token and
+                // the total deadline.
+            }
+            Err(error) => {
+                if cancel.is_some_and(CancelToken::is_cancelled) {
+                    return Err(AnalysisError::Cancelled);
+                }
+                return Err(AnalysisError::Io(format!("read {url}: {error}")));
+            }
+        }
     }
     let header_end = response
         .windows(4)

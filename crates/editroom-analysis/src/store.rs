@@ -71,10 +71,13 @@ impl TranscriptStore {
         self.transcribe_with_cancel(provider, request, &CancelToken::new())
     }
 
-    /// [`TranscriptStore::transcribe`] with an external cancel token: the
-    /// provider's running child (whisper CLI) is killed and the outcome is
-    /// `Failed` with the cancellation text as soon as `cancel` fires. A
-    /// cancelled call writes nothing to the cache.
+    /// [`TranscriptStore::transcribe`] with an external cancel token: a
+    /// provider that observes the token (the built-in ones all do) kills its
+    /// running child and returns `Cancelled`, surfaced here as `Failed` with
+    /// the cancellation text. A call that returns that cancellation error
+    /// writes nothing to the cache. A provider that does not observe the
+    /// token (the default trait method only checks it before running) can
+    /// still finish and cache its result after `cancel` fired.
     pub fn transcribe_with_cancel(
         &self,
         provider: &dyn Provider,
@@ -178,10 +181,13 @@ impl TagStore {
         self.tag_with_cancel(tagger, request, &CancelToken::new())
     }
 
-    /// [`TagStore::tag`] with an external cancel token: a running tagger
-    /// command is killed and the outcome is `Failed` with the cancellation
-    /// text as soon as `cancel` fires. A cancelled call writes nothing to the
-    /// cache.
+    /// [`TagStore::tag`] with an external cancel token: a tagger that
+    /// observes the token (the built-in command / HTTP backends do) stops and
+    /// returns `Cancelled`, surfaced here as `Failed` with the cancellation
+    /// text. A call that returns that cancellation error writes nothing to
+    /// the cache. A tagger that does not observe the token (the default trait
+    /// method only checks it before running) can still finish and cache its
+    /// result after `cancel` fired.
     pub fn tag_with_cancel(
         &self,
         tagger: &dyn Tagger,
