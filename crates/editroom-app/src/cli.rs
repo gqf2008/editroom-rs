@@ -107,11 +107,34 @@ pub fn apply_actions(editor: &mut Editor, args: &Args) -> Result<(), String> {
             .map_err(|error| format!("trim clip {}: {error}", trim.clip))?;
     }
     if let Some(path) = &args.save {
+        // CLI `--save` keeps cwd semantics (as `--open` does): relative
+        // paths resolve against the process cwd before `Editor::save`,
+        // unlike the Save As dialog's project-folder / HOME rule (issue 30).
+        let resolved = resolve_from_cwd(path)?;
         editor
-            .save(path)
-            .map_err(|error| format!("save {}: {error}", path.display()))?;
+            .save(&resolved)
+            .map_err(|error| format!("save {}: {error}", resolved.display()))?;
+        eprintln!("editroom-app: saved {}", resolved.display());
     }
     Ok(())
+}
+
+/// Resolves a CLI `--save` / script `save` path: relative paths are taken
+/// from the process cwd (like `--open`), not the Save As dialog's rule.
+pub(crate) fn resolve_from_cwd(path: &Path) -> Result<PathBuf, String> {
+    let cwd = std::env::current_dir()
+        .map_err(|error| format!("cannot read the current directory: {error}"))?;
+    Ok(resolve_against_cwd(&cwd, path))
+}
+
+/// Pure core of [`resolve_from_cwd`]: absolute paths stay; relative paths
+/// are joined to `cwd`. `cwd` is passed so the rule is unit-testable.
+fn resolve_against_cwd(cwd: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    }
 }
 
 /// Runs a headless invocation: applies the edits, then -- when `--export` is
@@ -604,5 +627,73 @@ mod tests {
             "{}",
             unsaved.display()
         );
+    }
+
+    #[test]
+    fn cli_save_relative_paths_resolve_from_the_process_cwd() {
+        let cwd = Path::new("/a/cwd");
+        assert_eq!(
+            resolve_against_cwd(cwd, Path::new("rel.room")),
+            PathBuf::from("/a/cwd/rel.room")
+        );
+        assert_eq!(
+            resolve_against_cwd(cwd, Path::new("sub/../rel.room")),
+            PathBuf::from("/a/cwd/sub/../rel.room"),
+            "the OS resolves `..` later; the base is the cwd"
+        );
+        let absolute = Path::new("/elsewhere/out.room");
+        assert_eq!(resolve_against_cwd(cwd, absolute), absolute);
+        // A real relative `--save` through `apply_actions`: the file lands
+        // under the actual cwd, not beside the open project's file or HOME.
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base
+            .join("editroom-app-tests")
+            .join(format!("cli-relative-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let actual_cwd = std::env::current_dir().expect("cwd");
+        // A path relative to the process cwd that names a scratch file.
+        let target = dir.join("rel-cli.room");
+        let relative = relative_path_between(&actual_cwd, &target);
+        assert!(relative.is_relative(), "{relative:?}");
+        let args = Args {
+            save: Some(relative.clone()),
+            ..Default::default()
+        };
+        let mut editor = Editor::empty();
+        apply_actions(&mut editor, &args).expect("relative --save");
+        assert!(target.is_file(), "saved at cwd-relative path {target:?}");
+        let saved_path = editor.project_path().expect("project path");
+        assert!(
+            saved_path.is_absolute(),
+            "the project path is absolute: {saved_path:?}"
+        );
+        assert!(
+            saved_path.starts_with(&actual_cwd),
+            "resolved from the process cwd ({actual_cwd:?}): {saved_path:?}"
+        );
+        assert_eq!(
+            std::fs::canonicalize(saved_path).expect("canonical saved"),
+            std::fs::canonicalize(&target).expect("canonical target"),
+            "same file as the cwd-relative path"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lexical relative path from `from` to `to` (both absolute).
+    fn relative_path_between(from: &Path, to: &Path) -> PathBuf {
+        let from: Vec<_> = from.components().collect();
+        let to: Vec<_> = to.components().collect();
+        let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+        let mut out = PathBuf::new();
+        for _ in shared..from.len() {
+            out.push("..");
+        }
+        for part in &to[shared..] {
+            out.push(part.as_os_str());
+        }
+        out
     }
 }

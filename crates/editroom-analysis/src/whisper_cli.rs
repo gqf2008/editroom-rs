@@ -1539,6 +1539,39 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    /// Writes an executable script atomically: a private temp file in the same
+    /// folder, chmod 0755 (Unix), then rename over `path`. Writing the final
+    /// path in place and exec'ing it immediately can hit ETXTBSY ("Text file
+    /// busy") on virtiofs when a concurrent child inherited the write fd.
+    fn write_executable_script(path: &std::path::Path, body: &str) {
+        use std::io::Write as _;
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("script");
+        let temp = parent.join(format!(
+            ".{name}.tmp-{}-{}",
+            std::process::id(),
+            NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        {
+            let mut file = std::fs::File::create(&temp).expect("script temp creates");
+            file.write_all(body.as_bytes()).expect("script writes");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&temp)
+                .expect("script metadata")
+                .permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&temp, permissions).expect("script chmod");
+        }
+        std::fs::rename(&temp, path).expect("script rename");
+    }
+
     #[test]
     fn parses_whisper_cpp_json_with_tokens() {
         let json = r#"{
@@ -2081,21 +2114,13 @@ mod tests {
         // Through the provider: a zero timeout never spawns the fake CLI.
         let counter = dir.join("calls.txt");
         let script = dir.join("fake-whisper-cli");
-        std::fs::write(
+        write_executable_script(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{}\"\nexit 0\n",
                 counter.display()
             ),
-        )
-        .expect("script");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&script).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&script, permissions).unwrap();
-        }
+        );
         let model = dir.join("model.bin");
         std::fs::write(&model, b"model").expect("model");
         let provider = WhisperCli::new(WhisperCliConfig {
@@ -2136,21 +2161,13 @@ mod tests {
         write_pcm_wav(&media, 8000, 1, &vec![16384_i16; 2000]);
         let counter = dir.join("calls.txt");
         let script = dir.join("slow-whisper-cli");
-        std::fs::write(
+        write_executable_script(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\nprintf '%s\\n' \"started\" >> \"{}\"\nsleep 10\n",
                 counter.display()
             ),
-        )
-        .expect("script");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&script).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&script, permissions).unwrap();
-        }
+        );
         let model = dir.join("model.bin");
         std::fs::write(&model, b"model").expect("model");
         let provider = WhisperCli::new(WhisperCliConfig {
@@ -2373,14 +2390,7 @@ mod tests {
         std::fs::create_dir_all(&model_dir).expect("model dir");
         std::fs::write(model_dir.join("model.bin"), b"weights-v1").expect("model");
         let program = dir.join("whisper-ctranslate2");
-        std::fs::write(&program, b"#!/bin/sh\nexit 0\n").expect("program");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&program, permissions).unwrap();
-        }
+        write_executable_script(&program, "#!/bin/sh\nexit 0\n");
         let config = |flavor, model: PathBuf| WhisperCliConfig {
             program: Some(program.clone()),
             model: Some(model),

@@ -36,15 +36,38 @@ pub fn fresh_subdir(base: &Path, prefix: &str) -> PathBuf {
 }
 
 /// Writes an executable `#!/bin/sh` script (the fake whisper/tagger CLIs).
+///
+/// The content goes to a private temporary file in the same folder, is made
+/// executable there and is then renamed over `path` atomically. Writing the
+/// final path in place could leave it visible to an exec while still open
+/// for writing, which the kernel rejects with `ETXTBSY` ("Text file busy");
+/// on virtiofs (Linux containers) the window is wide enough to fail the
+/// tagger tests now and then.
 #[cfg(unix)]
 pub fn shell_script(path: &Path, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).expect("script writes");
-    let mut permissions = std::fs::metadata(path)
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("script");
+    let temp = parent.join(format!(
+        ".{name}.tmp-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    {
+        use std::io::Write as _;
+        let mut file = std::fs::File::create(&temp).expect("script temp creates");
+        file.write_all(format!("#!/bin/sh\n{body}\n").as_bytes())
+            .expect("script writes");
+    }
+    let mut permissions = std::fs::metadata(&temp)
         .expect("script metadata")
         .permissions();
     permissions.set_mode(0o755);
-    std::fs::set_permissions(path, permissions).expect("script chmod");
+    std::fs::set_permissions(&temp, permissions).expect("script chmod");
+    std::fs::rename(&temp, path).expect("script rename");
     path.to_path_buf()
 }
 

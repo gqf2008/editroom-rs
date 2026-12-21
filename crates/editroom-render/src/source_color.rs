@@ -293,7 +293,7 @@ impl SourceColor {
 
     /// Bakes the source conversion into a 33³ RGB cube the compositor looks
     /// up per pixel (`None` for standard). The table is computed once per
-    /// ([`SourceColor`], [`LogCamera`]) and cached process-wide (the preview
+    /// ([`SourceColor`], [`LogCamera`]) and cached per thread (the preview
     /// hot path constructs a compositor per frame, which must not re-bake
     /// 35,937 grid points each time); the same cube is cloned out of the
     /// cache. The cache is bounded at 40 entries (cleared past that, like the
@@ -314,13 +314,11 @@ impl SourceColor {
             LogCamera::default()
         };
         let key = (self, camera.bits());
-        if let Ok(cache) = baked_cache().lock()
-            && let Some(baked) = cache.get(&key)
-        {
-            return Some(baked.clone());
+        if let Some(baked) = with_baked_cache(|cache| cache.get(&key).cloned()) {
+            return Some(baked);
         }
         let baked = self.bake_uncached(camera)?;
-        if let Ok(mut cache) = baked_cache().lock() {
+        with_baked_cache(|cache| {
             // Bounded like the original `SourceColor.cube(_:)`: past 40 cubes
             // (dragging a Log clip's exposure/temperature creates a new
             // camera key per value) the cache is cleared instead of growing
@@ -329,7 +327,7 @@ impl SourceColor {
                 cache.clear();
             }
             cache.insert(key, baked.clone());
-        }
+        });
         Some(baked)
     }
 
@@ -435,13 +433,22 @@ impl LogCamera {
     }
 }
 
-/// Process-wide cache of baked source-colour cubes, keyed by
-/// ([`SourceColor`], `LogCamera` bits).
-type BakedCache = std::sync::Mutex<std::collections::HashMap<(SourceColor, [u64; 3]), BakedGrade>>;
+/// Cache of baked source-colour cubes, keyed by ([`SourceColor`],
+/// [`LogCamera`] bits), private to the calling thread.
+///
+/// Thread-local rather than a shared mutex: the per-frame lookup takes no
+/// lock, and a thread clearing the cache past 40 entries (an export, a
+/// preview worker, a test) can never evict another thread's entries.
+type BakedCache = std::collections::HashMap<(SourceColor, [u64; 3]), BakedGrade>;
 
-fn baked_cache() -> &'static BakedCache {
-    static CACHE: std::sync::OnceLock<BakedCache> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+thread_local! {
+    static BAKED_CACHE: std::cell::RefCell<BakedCache> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Runs `f` with this thread's baked-cube cache.
+fn with_baked_cache<R>(f: impl FnOnce(&mut BakedCache) -> R) -> R {
+    BAKED_CACHE.with(|cache| f(&mut cache.borrow_mut()))
 }
 
 /// Rec.2020 → Rec.709 linear primaries (both D65, computed from the CIE
@@ -928,22 +935,21 @@ mod tests {
             last = Some((camera, baked));
         }
         let (camera, baked) = last.expect("last camera");
-        let cache = baked_cache().lock().expect("cache lock");
+        let (len, contains, sample) = with_baked_cache(|cache| {
+            (
+                cache.len(),
+                cache.contains_key(&(SourceColor::AppleLog, camera.bits())),
+                cache
+                    .get(&(SourceColor::AppleLog, camera.bits()))
+                    .map(|cube| cube.sample([0.5, 0.5, 0.5])),
+            )
+        });
+        assert!(len <= 40, "bake cache stays bounded: {len} entries");
         assert!(
-            cache.len() <= 40,
-            "bake cache stays bounded: {} entries",
-            cache.len()
-        );
-        assert!(
-            cache.contains_key(&(SourceColor::AppleLog, camera.bits())),
+            contains,
             "the most recent camera cube survives (the cache clears before inserting)"
         );
-        assert_eq!(
-            cache
-                .get(&(SourceColor::AppleLog, camera.bits()))
-                .map(|cube| cube.sample([0.5, 0.5, 0.5])),
-            Some(baked.sample([0.5, 0.5, 0.5]))
-        );
+        assert_eq!(sample, Some(baked.sample([0.5, 0.5, 0.5])));
     }
 
     #[test]
@@ -1018,11 +1024,10 @@ mod tests {
     fn bake_is_cached_per_source_color_and_camera() {
         let first = SourceColor::Hlg.bake().expect("HLG bakes");
         assert!(
-            baked_cache()
-                .lock()
-                .map(|cache| cache.contains_key(&(SourceColor::Hlg, LogCamera::default().bits())))
-                .unwrap_or(false),
-            "bake inserts into the process-wide cache"
+            with_baked_cache(
+                |cache| cache.contains_key(&(SourceColor::Hlg, LogCamera::default().bits()))
+            ),
+            "bake inserts into this thread's cache"
         );
         let second = SourceColor::Hlg.bake().expect("cached bake");
         assert_eq!(first.dimension(), second.dimension());
@@ -1035,12 +1040,9 @@ mod tests {
             assert_eq!(first.sample(rgb), second.sample(rgb));
         }
         let pq = SourceColor::Pq.bake().expect("PQ bakes");
-        assert!(
-            baked_cache()
-                .lock()
-                .map(|cache| cache.contains_key(&(SourceColor::Pq, LogCamera::default().bits())))
-                .unwrap_or(false)
-        );
+        assert!(with_baked_cache(
+            |cache| cache.contains_key(&(SourceColor::Pq, LogCamera::default().bits()))
+        ));
         assert_ne!(first.sample([0.5, 0.5, 0.5]), pq.sample([0.5, 0.5, 0.5]));
         assert!(SourceColor::Standard.bake().is_none());
         let log = SourceColor::AppleLog.bake().expect("Apple Log bakes");
@@ -1057,12 +1059,9 @@ mod tests {
         let exposed = SourceColor::AppleLog
             .bake_with_camera(camera)
             .expect("camera bake");
-        assert!(
-            baked_cache()
-                .lock()
-                .map(|cache| cache.contains_key(&(SourceColor::AppleLog, camera.bits())))
-                .unwrap_or(false)
-        );
+        assert!(with_baked_cache(
+            |cache| cache.contains_key(&(SourceColor::AppleLog, camera.bits()))
+        ));
         assert_ne!(exposed.sample([0.5, 0.5, 0.5]), log.sample([0.5, 0.5, 0.5]));
         // Non-Log colours ignore the camera (the neutral cube is reused).
         let hlg_camera = SourceColor::Hlg

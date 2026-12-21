@@ -1890,6 +1890,9 @@ impl Backend for EditorBackend {
         let prepared = editor
             .prepare_save(&target)
             .map_err(|error| format!("cannot save {}: {error}", target.display()))?;
+        // Report the resolved target (a relative Save As path lands beside
+        // the project file or in the home folder, not in the process cwd).
+        let resolved = prepared.path().to_path_buf();
         let rx = spawn_io("editroom-io-save", move || {
             let path = prepared.path().to_path_buf();
             let result = prepared
@@ -1901,8 +1904,8 @@ impl Backend for EditorBackend {
             }
         })?;
         self.io = Some(rx);
-        self.status = Some(format!("Saving {}…", target.display()));
-        Ok(target)
+        self.status = Some(format!("Saving {}…", resolved.display()));
+        Ok(resolved)
     }
 
     fn take_events(&mut self) -> Vec<BackendEvent> {

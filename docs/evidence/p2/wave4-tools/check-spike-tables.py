@@ -8,6 +8,8 @@ Sources
   unlocked session (2026-12-19, wave3-onscreen):
       docs/evidence/p2/wave3-onscreen/logs/spike-a/{run_all.out.txt,spike-a-*.log}
       docs/evidence/p2/wave3-onscreen/logs/spike-b/{run_all.out.txt,spike-b-*.log}
+  built-in speaker follow-up (2026-12-20, wave4-avsync-builtin):
+      docs/evidence/p2/wave4-avsync-builtin/spike-b-live-builtin.log
 
     python3 docs/evidence/p2/wave4-tools/check-spike-tables.py          # verify, exit 0/1
     python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --print  # print the generated rows
@@ -199,6 +201,90 @@ def spike_b(problems: list[str], show: bool) -> None:
             problems.append(f"spike-b live RESULT_JSON: {key} table {got[key]} vs json {value}")
 
 
+def spike_b_builtin(problems: list[str], show: bool) -> None:
+    """The built-in-speaker follow-up table in spikes/b-audio-sync/README.md
+    against docs/evidence/p2/wave4-avsync-builtin/spike-b-live-builtin.log:
+    every cell equals the log's RESULT_ROW (the first column is the input
+    fixture name, which the run label `beeps-wav-builtin-live` starts with)
+    and the numbers agree with the log's RESULT_JSON within the run_all
+    rounding half-step."""
+    readme = ROOT / "spikes/b-audio-sync/README.md"
+    log = ROOT / "docs/evidence/p2/wave4-avsync-builtin/spike-b-live-builtin.log"
+    header = "input mode frames mean p50 p95 p99 max drift latency cb draw render interval offset".split()
+    rows = table_rows(log)
+    if len(rows) != 1:
+        problems.append(f"spike-b builtin: expected one RESULT_ROW in {log}, found {len(rows)}")
+        return
+    row = rows[0]
+    if show:
+        print("== spike B builtin (RESULT_ROW order) ==")
+        print("| " + " | ".join(row) + " |")
+    if len(row) != len(header):
+        problems.append(f"spike-b builtin: RESULT_ROW has {len(row)} cells, expected {len(header)}")
+        return
+    # The README's `input` column names the fixture; the log's run label is
+    # the fixture name plus the fixed `-builtin-live` suffix
+    # (`beeps-wav-builtin-live` for input `beeps-wav`).
+    candidates: list[list[list[str]]] = []
+    for block in code_blocks(readme):
+        if block and tokens(block[0]) == header:
+            candidates.append([tokens(line) for line in block[1:]])
+    for table in markdown_tables(readme):
+        if table and table[0] == header:
+            candidates.append(table[1:])
+    matched = False
+    best = None
+    for table in candidates:
+        for got in table:
+            if len(got) != len(row):
+                continue
+            same_tail = got[1:] == row[1:]
+            label_ok = got[0] == row[0] or (
+                bool(got[0]) and row[0].removesuffix("-builtin-live") == got[0]
+            )
+            if same_tail and label_ok:
+                matched = True
+                break
+            if best is None:
+                best = got
+        if matched:
+            break
+    if not matched:
+        problems.append(f"spike-b builtin: table rows in {readme} differ from the log")
+        if best is not None:
+            for name, a, b in zip(header, best, row):
+                if a != b:
+                    problems.append(f"  {name}: readme {a!r} vs log {b!r}")
+        else:
+            problems.append(f"  no {len(header)}-column table with header {header!r} in {readme}")
+    # RESULT_JSON must agree with the table's numbers.
+    j = json_rows(log).get((row[0], row[1]))
+    if j is None:
+        problems.append(f"spike-b builtin RESULT_JSON: no entry for {row[0]} {row[1]}")
+        return
+    got = dict(zip(header, row))
+    if got["frames"] != str(j["frames"]):
+        problems.append(f"spike-b builtin RESULT_JSON: frames {got['frames']!r} vs {j['frames']}")
+    if got["cb"] != str(j["buffer_frames"]):
+        problems.append(f"spike-b builtin RESULT_JSON: cb {got['cb']!r} vs {j['buffer_frames']}")
+    e = j["sync_error_ms"]
+    numeric = {
+        "mean": e["mean"],
+        "p50": e["abs_p50"],
+        "p95": e["abs_p95"],
+        "p99": e["abs_p99"],
+        "max": e["abs_max"],
+        "drift": j["drift_ms"],
+        "latency": j["latency_ms"],
+        "interval": j["interval_ms"]["p50"],
+    }
+    for key, value in numeric.items():
+        if abs(float(got[key]) - value) > 0.006:
+            problems.append(
+                f"spike-b builtin RESULT_JSON: {key} table {got[key]} vs json {value}"
+            )
+
+
 def architecture(problems: list[str]) -> None:
     """The on-screen summary table in docs/ARCHITECTURE.md §5, checked cell
     by cell against the unlocked Spike A RESULT_JSON rows."""
@@ -259,6 +345,7 @@ def main() -> int:
     problems: list[str] = []
     spike_a(problems, show)
     spike_b(problems, show)
+    spike_b_builtin(problems, show)
     architecture(problems)
     if show:
         return 0

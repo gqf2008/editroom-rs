@@ -88,8 +88,11 @@ pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool {
 pub fn decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> Result<String> {
     let abs = std::path::absolute(path)
         .map_err(|e| RenderError::Decode(format!("resolving {}: {e}", path.display())))?;
+    // Ask for the level explicitly: the `Output #` stream summary with the
+    // decoder's pixel format is an `info`-level line, and the default level
+    // is not something to rely on.
     let output = Command::new(ffmpeg)
-        .args(["-hide_banner", "-nostdin", "-i"])
+        .args(["-hide_banner", "-loglevel", "info", "-nostdin", "-i"])
         .arg(&abs)
         .args(["-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"])
         .output()
@@ -102,6 +105,20 @@ pub fn decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> Result<String> {
         )));
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
+    parse_output_video_pix_fmt(&stderr).ok_or_else(|| {
+        RenderError::Decode(format!(
+            "could not read the decoder output pixel format for {}",
+            abs.display()
+        ))
+    })
+}
+
+/// Reads the decoder's output pixel format from `ffmpeg -loglevel info`
+/// stderr: the `Video:` stream line inside the `Output #` section, e.g.
+/// `Stream #0:0: Video: wrapped_avframe, yuva420p, 320x240, q=2-31` →
+/// `yuva420p`; `Stream #0:0: Video: rawvideo (BGRA / 0x41524742), bgra` →
+/// `bgra`. `None` when no output video stream is described.
+fn parse_output_video_pix_fmt(stderr: &str) -> Option<String> {
     let mut in_output = false;
     for line in stderr.lines() {
         if line.starts_with("Output #") {
@@ -120,14 +137,11 @@ pub fn decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> Result<String> {
                 .unwrap_or("")
                 .trim();
             if !format.is_empty() {
-                return Ok(format.to_string());
+                return Some(format.to_string());
             }
         }
     }
-    Err(RenderError::Decode(format!(
-        "could not read the decoder output pixel format for {}",
-        abs.display()
-    )))
+    None
 }
 
 /// Reads the first video stream's codec, pixel format, size and any
@@ -738,5 +752,47 @@ mod tests {
         let ffmpeg = require_ffmpeg();
         let err = decode_frame_with_alpha(Path::new("/nonexistent/editroom.mov"), 0.0, &ffmpeg);
         assert!(matches!(err, Err(RenderError::Decode(_))));
+    }
+    #[test]
+    fn output_video_pix_fmt_is_parsed_from_explicit_info_stderr() {
+        // Real ffmpeg 8.x `-loglevel info` shape: decoder output shown as
+        // `wrapped_avframe` with the output pixel format after the comma.
+        let wrapped = concat!(
+            "Input #0, mov,mp4, from 'clip.mov':\n",
+            "  Duration: 00:00:01.00\n",
+            "Output #0, null, to 'pipe:':\n",
+            "  Metadata:\n    encoder         : Lavf61.7.100\n",
+            "  Stream #0:0: Video: wrapped_avframe, yuva420p, 320x240, q=2-31, 30 fps, 30 tbn\n"
+        );
+        assert_eq!(
+            parse_output_video_pix_fmt(wrapped).as_deref(),
+            Some("yuva420p")
+        );
+        // The rawvideo/BGRA pipe output shape (with the parentheses before
+        // the comma) resolves to the pixel format after the comma.
+        let bgra = concat!(
+            "Output #0, rawvideo, to 'pipe:':\n",
+            "  Stream #0:0: Video: rawvideo (BGRA / 0x41524742), bgra, 320x240, q=2-31\n"
+        );
+        assert_eq!(parse_output_video_pix_fmt(bgra).as_deref(), Some("bgra"));
+        // A progressive suffix is stripped at the parenthesis.
+        let h264 = concat!(
+            "Output #0, null, to 'pipe:':\n",
+            "  Stream #0:0: Video: h264 (High), yuv420p(progressive), 640x360\n"
+        );
+        assert_eq!(parse_output_video_pix_fmt(h264).as_deref(), Some("yuv420p"));
+        // Input lines and audio-only outputs are not the decoder's format.
+        let audio_only = concat!(
+            "Input #0, wav, from 'tone.wav':\n",
+            "  Stream #0:0: Audio: pcm_s16le, 48000 Hz, stereo\n",
+            "Output #0, null, to 'pipe:':\n",
+            "  Stream #0:0: Audio: pcm_s16le, 48000 Hz, stereo\n"
+        );
+        assert_eq!(parse_output_video_pix_fmt(audio_only), None);
+        assert_eq!(
+            parse_output_video_pix_fmt("Stream #0:0: Video: h264, yuv420p"),
+            None
+        );
+        assert_eq!(parse_output_video_pix_fmt(""), None);
     }
 }

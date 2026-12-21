@@ -297,14 +297,13 @@ impl MediaProvider {
     }
 }
 
-/// Process-wide cache of HEVC decoder-output pixel formats, keyed by
-/// (absolute path, file size, mtime nanos): probing spawns ffmpeg once per
-/// file rather than once per provider (every preview revision creates a
-/// provider). Bounded: cleared past 128 entries.
-fn hevc_decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> std::result::Result<String, String> {
-    use std::sync::{Mutex, OnceLock};
-    type Cache = Mutex<HashMap<(PathBuf, u64, u128), std::result::Result<String, String>>>;
-    static CACHE: OnceLock<Cache> = OnceLock::new();
+/// Key of the HEVC decoder-output pixel-format cache: (absolute media path,
+/// file size, mtime nanos, absolute ffmpeg path). The ffmpeg path is part
+/// of the key so two ffmpeg builds (or a replaced binary) do not share a
+/// decoder's answer.
+type HevcOutputCacheKey = (PathBuf, u64, u128, PathBuf);
+
+fn hevc_cache_key(path: &Path, ffmpeg: &Path) -> HevcOutputCacheKey {
     let meta = std::fs::metadata(path).ok();
     let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
     let mtime = meta
@@ -313,25 +312,53 @@ fn hevc_decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> std::result::Resul
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let key = (
-        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
-        size,
-        mtime,
-    );
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let media = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let ffmpeg = std::path::absolute(ffmpeg).unwrap_or_else(|_| ffmpeg.to_path_buf());
+    (media, size, mtime, ffmpeg)
+}
+
+/// Looks `key` up in `cache`, else runs `probe` and stores only a
+/// successful result: a transient failure (busy subprocess, missing file, a
+/// broken ffmpeg path) is retried on the next call instead of sticking.
+/// Bounded: cleared past 128 entries.
+fn cached_hevc_output_pix_fmt<F>(
+    cache: &std::sync::Mutex<HashMap<HevcOutputCacheKey, String>>,
+    key: HevcOutputCacheKey,
+    probe: F,
+) -> std::result::Result<String, String>
+where
+    F: FnOnce() -> std::result::Result<String, String>,
+{
     if let Ok(guard) = cache.lock()
         && let Some(hit) = guard.get(&key)
     {
-        return hit.clone();
+        return Ok(hit.clone());
     }
-    let result = crate::alpha::decoder_output_pix_fmt(path, ffmpeg).map_err(|e| e.to_string());
-    if let Ok(mut guard) = cache.lock() {
+    let result = probe();
+    if let Ok(value) = &result
+        && let Ok(mut guard) = cache.lock()
+    {
         if guard.len() >= 128 {
             guard.clear();
         }
-        guard.insert(key, result.clone());
+        guard.insert(key, value.clone());
     }
     result
+}
+
+/// Process-wide cache of HEVC decoder-output pixel formats, keyed by
+/// (absolute media path, file size, mtime nanos, absolute ffmpeg path):
+/// probing spawns ffmpeg once per file and ffmpeg build rather than once
+/// per provider (every preview revision creates a provider). Only
+/// successful probes are cached; past 128 entries the cache clears.
+fn hevc_decoder_output_pix_fmt(path: &Path, ffmpeg: &Path) -> std::result::Result<String, String> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<HevcOutputCacheKey, String>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = hevc_cache_key(path, ffmpeg);
+    cached_hevc_output_pix_fmt(cache, key, || {
+        crate::alpha::decoder_output_pix_fmt(path, ffmpeg).map_err(|e| e.to_string())
+    })
 }
 
 /// The source-time window a reversed layer needs from its file: the
@@ -1039,5 +1066,70 @@ mod tests {
             buffered.get(10, 10)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hevc_output_format_cache_skips_errors_and_keys_the_ffmpeg_path() {
+        type Cache = std::sync::Mutex<HashMap<HevcOutputCacheKey, String>>;
+        let cache: Cache = std::sync::Mutex::new(HashMap::new());
+        let key = |ffmpeg: &str| {
+            (
+                PathBuf::from("/media/clip.mov"),
+                10,
+                1,
+                PathBuf::from(ffmpeg),
+            )
+        };
+        let mut probes = 0;
+        // A successful probe is cached: the second lookup does not probe.
+        let first = cached_hevc_output_pix_fmt(&cache, key("/opt/a/ffmpeg"), || {
+            probes += 1;
+            Ok("yuv420p".to_string())
+        });
+        assert_eq!(first.as_deref(), Ok("yuv420p"));
+        let second = cached_hevc_output_pix_fmt(&cache, key("/opt/a/ffmpeg"), || {
+            probes += 1;
+            Ok("should not run".to_string())
+        });
+        assert_eq!(probes, 1);
+        assert_eq!(second.as_deref(), Ok("yuv420p"));
+        // A transient error is NOT cached: the next call probes again and
+        // can succeed.
+        let third = cached_hevc_output_pix_fmt(&cache, key("/opt/b/ffmpeg"), || {
+            probes += 1;
+            Err("busy".to_string())
+        });
+        assert_eq!(probes, 2);
+        assert!(third.is_err());
+        let fourth = cached_hevc_output_pix_fmt(&cache, key("/opt/b/ffmpeg"), || {
+            probes += 1;
+            Ok("yuva420p".to_string())
+        });
+        assert_eq!(probes, 3);
+        assert_eq!(fourth.as_deref(), Ok("yuva420p"));
+        // The ffmpeg path is part of the key: another binary probes again.
+        let other = cached_hevc_output_pix_fmt(&cache, key("/usr/bin/ffmpeg"), || {
+            probes += 1;
+            Ok("yuvj420p".to_string())
+        });
+        assert_eq!(probes, 4);
+        assert_eq!(other.as_deref(), Ok("yuvj420p"));
+        assert_eq!(cache.lock().expect("cache").len(), 3);
+        // The cache key separates two ffmpeg paths for the same file.
+        assert_ne!(
+            hevc_cache_key(Path::new("/media/clip.mov"), Path::new("/opt/a/ffmpeg")),
+            hevc_cache_key(Path::new("/media/clip.mov"), Path::new("/opt/b/ffmpeg"))
+        );
+        // Bounded: past 128 entries the cache clears instead of growing.
+        for i in 0..140u64 {
+            let k = (
+                PathBuf::from(format!("/media/{i}.mov")),
+                i,
+                u128::from(i),
+                PathBuf::from("/opt/ffmpeg"),
+            );
+            let _ = cached_hevc_output_pix_fmt(&cache, k, || Ok("yuv420p".to_string()));
+        }
+        assert!(cache.lock().expect("cache").len() <= 128);
     }
 }

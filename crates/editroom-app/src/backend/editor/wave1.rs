@@ -1501,6 +1501,21 @@ pub(super) fn run_provider_check(
     settings: &ProviderSettings,
     name: &str,
 ) -> Result<String, String> {
+    run_provider_check_with(settings, name, probe_local_endpoint)
+}
+
+/// [`run_provider_check`] with the TCP probe injected (production uses
+/// [`probe_local_endpoint`]; tests pass a fake so no loopback socket is
+/// touched — a local proxy or network extension answering loopback connects
+/// would otherwise make the tests fail on some machines).
+pub(super) fn run_provider_check_with<P>(
+    settings: &ProviderSettings,
+    name: &str,
+    probe: P,
+) -> Result<String, String>
+where
+    P: FnOnce(&str) -> Result<Duration, String>,
+{
     settings
         .build(name)
         .map(|_| ())
@@ -1510,7 +1525,7 @@ pub(super) fn run_provider_check(
     }
     match settings.base_url.as_deref() {
         Some(base) if editroom_magic::http::is_local_endpoint(base) => {
-            let elapsed = probe_local_endpoint(base).map_err(|error| {
+            let elapsed = probe(base).map_err(|error| {
                 crate::tf!(
                     crate::i18n::t(crate::i18n::Key::MagicCheckConnectError),
                     base,
@@ -1634,12 +1649,32 @@ pub(super) fn probe_addresses(
     per_address: Duration,
     budget: Duration,
 ) -> Result<Duration, String> {
+    probe_addresses_with(addresses, per_address, budget, |address, timeout| {
+        std::net::TcpStream::connect_timeout(&address, timeout).map(|_| ())
+    })
+}
+
+/// [`probe_addresses`] with the connect step injected: `connect` gets each
+/// address and its per-attempt timeout (`per_address` clipped to the
+/// remaining budget) and reports `Ok(())` as a connection. Production
+/// passes `TcpStream::connect_timeout`; tests pass a fake so refusal,
+/// timeout, fallback and budget-exhaustion messages are asserted without
+/// touching a real loopback port.
+pub(super) fn probe_addresses_with<F>(
+    addresses: &[std::net::SocketAddr],
+    per_address: Duration,
+    budget: Duration,
+    mut connect: F,
+) -> Result<Duration, String>
+where
+    F: FnMut(std::net::SocketAddr, Duration) -> std::io::Result<()>,
+{
     if addresses.is_empty() {
         return Err("resolved to no address".to_string());
     }
     let started = std::time::Instant::now();
     let mut last_error = String::new();
-    for address in addresses {
+    for &address in addresses {
         let elapsed = started.elapsed();
         if elapsed >= budget {
             return Err(format!(
@@ -1649,8 +1684,8 @@ pub(super) fn probe_addresses(
         }
         let remaining = budget.saturating_sub(elapsed);
         let timeout = per_address.min(remaining).max(Duration::from_millis(1));
-        match std::net::TcpStream::connect_timeout(address, timeout) {
-            Ok(_) => return Ok(started.elapsed()),
+        match connect(address, timeout) {
+            Ok(()) => return Ok(started.elapsed()),
             Err(error) => last_error = format!("{address}: {error}"),
         }
     }
@@ -2170,103 +2205,111 @@ pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> ser
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
 
-    /// A loopback address nothing listens on, for the whole test.
-    ///
-    /// The port is taken from below every platform's default ephemeral range
-    /// (macOS and Windows hand out 49152–65535 to `bind(0)`, Linux
-    /// 32768–60999) and verified free by binding it first (a dev-machine
-    /// service on the candidate makes the next one be tried). No parallel
-    /// test's `TcpListener::bind("127.0.0.1:0")` can be handed such a port,
-    /// so the address stays closed. The earlier "drop this test's own
-    /// ephemeral listener, then expect the port closed" version relied on
-    /// nobody being re-assigned a released port, which no kernel promises
-    /// (Linux picks ephemeral ports from a random offset).
-    ///
-    /// Each call gets its own candidates: the two probe tests run side by
-    /// side, and one test's connect must never land inside the other's
-    /// verification bind on the same port.
-    ///
-    /// A candidate must both accept a bind on 127.0.0.1 AND refuse a connect
-    /// once that probe listener is dropped: a bind alone is not proof the
-    /// port is closed — macOS ControlCenter (AirPlay Receiver) listens on
-    /// `*:7000` while `bind(127.0.0.1:7000)` still succeeds, so the old
-    /// bind-only probe picked 7000 and the "closed" endpoint answered
-    /// ("reachable in 0 ms", 2 of ~250 flake-hunt runs).
-    fn closed_loopback_addr() -> std::net::SocketAddr {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static CALLS: AtomicU32 = AtomicU32::new(0);
-        const LOWEST: u32 = 1024;
-        const SPAN: u32 = 30_000; // 1024..=31023, below 32768 on every platform
-        const CANDIDATES_PER_CALL: u32 = 64;
-        let call = CALLS.fetch_add(1, Ordering::Relaxed);
-        let pid = std::process::id();
-        (0..CANDIDATES_PER_CALL)
-            .map(|attempt| {
-                let step = (call * CANDIDATES_PER_CALL + attempt).wrapping_mul(7919);
-                let port = LOWEST + pid.wrapping_add(step) % SPAN;
-                std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port as u16))
-            })
-            .find(|addr| {
-                // The listener is dropped at the end of this statement, before
-                // the connect below sees the port.
-                let bound = TcpListener::bind(addr).is_ok();
-                bound
-                    && std::net::TcpStream::connect_timeout(addr, Duration::from_millis(50))
-                        .is_err()
-            })
-            .expect("a free loopback port below the ephemeral range")
+    fn fake_addr(port: u16) -> std::net::SocketAddr {
+        std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port))
     }
 
     #[test]
-    fn closed_loopback_addr_is_really_closed_and_distinct_per_call() {
-        let a = closed_loopback_addr();
-        let b = closed_loopback_addr();
-        assert_ne!(a, b, "each call gets its own candidate set");
-        for addr in [a, b] {
-            assert_eq!(addr.ip(), std::net::Ipv4Addr::LOCALHOST);
-            assert!(
-                std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_err(),
-                "{addr} answers a connect: not a closed port"
-            );
-        }
-    }
-
-    #[test]
-    fn probe_addresses_tries_every_resolved_address_within_the_budget() {
-        // Stays bound for the whole test: a held port cannot be taken.
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let open = listener.local_addr().expect("addr");
-        let closed = closed_loopback_addr();
-        // Only a closed address: the error names it (connection refused).
-        let err = probe_addresses(
-            &[closed],
+    fn probe_addresses_with_reports_refusal_timeout_fallback_and_budget() {
+        let first = fake_addr(41001);
+        let second = fake_addr(41002);
+        // Connection refused: the error names the address and the OS error.
+        let err = probe_addresses_with(
+            &[first],
             Duration::from_millis(200),
             Duration::from_millis(500),
-        );
-        let err = err.expect_err("a closed address is an error");
-        assert!(err.contains(&closed.to_string()), "{err}");
-        // A closed address first, an open one second: iteration continues to
-        // the second address and succeeds.
-        let ok = probe_addresses(
-            &[closed, open],
+            |_, _| {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionRefused,
+                    "connection refused",
+                ))
+            },
+        )
+        .expect_err("refused");
+        assert!(err.contains(&first.to_string()), "{err}");
+        assert!(err.contains("connection refused"), "{err}");
+        // A timed-out connect: same wording with the timeout error.
+        let err = probe_addresses_with(
+            &[first],
+            Duration::from_millis(50),
+            Duration::from_millis(500),
+            |_, _| {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "timed out",
+                ))
+            },
+        )
+        .expect_err("timeout");
+        assert!(err.contains(&first.to_string()), "{err}");
+        assert!(err.contains("timed out"), "{err}");
+        // The first address refuses, the second succeeds: every address is
+        // tried in order, with the per-address timeout handed to connect.
+        let mut calls = Vec::new();
+        let mut timeouts = Vec::new();
+        let ok = probe_addresses_with(
+            &[first, second],
             Duration::from_millis(200),
             Duration::from_millis(800),
+            |address, timeout| {
+                calls.push(address);
+                timeouts.push(timeout);
+                if address == first {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::ConnectionRefused,
+                        "connection refused",
+                    ))
+                } else {
+                    Ok(())
+                }
+            },
         );
         assert!(ok.is_ok(), "second address opened: {ok:?}");
-        // An empty list and a zero budget are refused, never panic.
+        assert_eq!(calls, vec![first, second], "tried in order");
+        assert_eq!(timeouts[0], Duration::from_millis(200));
+        // An empty list is refused, never panics.
         assert!(
-            probe_addresses(&[], Duration::from_millis(10), Duration::from_millis(10)).is_err()
-        );
-        assert!(
-            probe_addresses(
-                &[closed, open],
-                Duration::from_millis(50),
-                Duration::from_millis(0)
+            probe_addresses_with(
+                &[],
+                Duration::from_millis(10),
+                Duration::from_millis(10),
+                |_, _| Ok(())
             )
             .is_err()
         );
+        // A zero budget is exhausted before the first connect runs.
+        let mut attempted = false;
+        let err = probe_addresses_with(
+            &[first, second],
+            Duration::from_millis(50),
+            Duration::ZERO,
+            |_, _| {
+                attempted = true;
+                Ok(())
+            },
+        )
+        .expect_err("zero budget");
+        assert!(!attempted, "no connect when the budget is already spent");
+        assert!(err.contains("probe budget (0 ms) exhausted"), "{err}");
+        // A budget that runs out after the first address reports the
+        // exhausted budget and keeps the last error.
+        let err = probe_addresses_with(
+            &[first, second],
+            Duration::from_millis(1),
+            Duration::from_millis(1),
+            |_, _| {
+                std::thread::sleep(Duration::from_millis(10));
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionRefused,
+                    "first refused",
+                ))
+            },
+        )
+        .expect_err("budget exhausted");
+        assert!(err.contains("probe budget (1 ms) exhausted"), "{err}");
+        assert!(err.contains(&first.to_string()), "{err}");
+        assert!(err.contains("first refused"), "{err}");
     }
 
     #[test]
@@ -2336,35 +2379,67 @@ mod tests {
 
     #[test]
     fn run_provider_check_validates_configuration_and_probes_local_endpoints() {
-        // Stays bound until the end: a held port cannot be taken by a
-        // parallel test; the closed endpoint never relies on a released one.
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let addr = listener.local_addr().expect("addr");
-        let closed = closed_loopback_addr();
+        // A fake probe: no loopback socket is touched, so an intercepting
+        // proxy/network extension answering loopback connects cannot break
+        // the test. The probes below assert the messages callers see.
         let mut settings = ProviderSettings::default();
-        assert!(
-            run_provider_check(&settings, "local")
-                .expect("local")
-                .contains("local rules")
-        );
+        let mut probed = Vec::new();
+        let ok = run_provider_check_with(&settings, "local", |url| {
+            probed.push(url.to_string());
+            Ok(Duration::from_millis(1))
+        })
+        .expect("local");
+        assert!(ok.contains("local rules"), "{ok}");
+        assert!(probed.is_empty(), "the local rules provider is not probed");
         // Remote endpoints are off by default: the build refuses with the
         // reason instead of contacting anything.
-        let err = run_provider_check(&settings, "openai-compat").unwrap_err();
+        let err = run_provider_check_with(&settings, "openai-compat", |_| {
+            panic!("a configuration error must not probe")
+        })
+        .unwrap_err();
         assert!(err.contains("remote"), "{err}");
         settings.remote_enabled = true;
-        let err = run_provider_check(&settings, "openai-compat").unwrap_err();
+        let err = run_provider_check_with(&settings, "openai-compat", |_| {
+            panic!("a missing key must not probe")
+        })
+        .unwrap_err();
         assert!(err.contains("OPENAI_API_KEY"), "{err}");
         settings.remote_enabled = false;
-        settings.base_url = Some(format!("http://{addr}/v1"));
-        let ok = run_provider_check(&settings, "openai-compat").expect("local endpoint");
+        // A local endpoint that answers: reachable with the elapsed time.
+        let base = "http://127.0.0.1:11434/v1";
+        settings.base_url = Some(base.to_string());
+        let ok = run_provider_check_with(&settings, "openai-compat", |url| {
+            assert_eq!(url, base);
+            Ok(Duration::from_millis(2))
+        })
+        .expect("local endpoint");
         assert!(ok.contains("reachable"), "{ok}");
-        // An endpoint nothing listens on is a connectivity error.
-        settings.base_url = Some(format!("http://{closed}/v1"));
-        let err = run_provider_check(&settings, "openai-compat").unwrap_err();
+        assert!(ok.contains(base), "{ok}");
+        // A local endpoint that refuses: the connectivity error names the
+        // URL and the underlying probe error.
+        let err = run_provider_check_with(&settings, "openai-compat", |url| {
+            assert_eq!(url, base);
+            Err(format!("{url}: connection refused"))
+        })
+        .unwrap_err();
         assert!(err.contains("connectivity error"), "{err}");
-        assert!(err.contains(&closed.to_string()), "{err}");
-        assert!(run_provider_check(&settings, "unknown-provider").is_err());
-        drop(listener);
+        assert!(err.contains(base), "{err}");
+        assert!(err.contains("connection refused"), "{err}");
+        // An unknown provider is refused before any probe.
+        let err = run_provider_check_with(&settings, "unknown-provider", |_| {
+            panic!("an unknown provider must not probe")
+        })
+        .unwrap_err();
+        assert!(!err.is_empty());
+        // A remote (non-local) endpoint is never contacted.
+        let remote = "https://example.invalid/v1";
+        settings.base_url = Some(remote.to_string());
+        settings.remote_enabled = false;
+        let err = run_provider_check_with(&settings, "openai-compat", |_| {
+            panic!("a remote endpoint must never be probed")
+        })
+        .unwrap_err();
+        assert!(err.contains("remote"), "{err}");
     }
 
     #[test]

@@ -1,0 +1,2 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.53s
+e2e-p2 OK: 118 script steps, export 442868 bytes, 10 screenshots

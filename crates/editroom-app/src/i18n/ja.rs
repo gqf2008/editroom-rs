@@ -198,7 +198,9 @@ pub(super) fn tr(key: Key) -> &'static str {
             ".room または .cutplay ファイルのパス（Enter で開く、Esc でキャンセル）"
         }
         Key::DialogSaveAsTitle => "プロジェクトを別名で保存",
-        Key::DialogSaveAsHint => ".room プロジェクトの保存先パス（Enter で保存、Esc でキャンセル）",
+        Key::DialogSaveAsHint => {
+            ".room プロジェクトの保存先パス——相対パスはプロジェクトファイルのあるフォルダー（新規プロジェクトはホームフォルダー）から解決（Enter で保存、Esc でキャンセル）"
+        }
         Key::DialogImportTitle => "メディアをインポート",
         Key::DialogImportHint => {
             "メディアのパス（';' 区切り）（Enter でインポート、Esc でキャンセル）"

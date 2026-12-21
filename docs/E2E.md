@@ -42,6 +42,11 @@ cargo build -p editroom-app --features evidence -j 4
   再进入脚本模式，与普通 CLI 共用 `capture.rs` 的参数解析。`--export-vertical`（原版同名 flag）
   让导出面板以 Vertical 9:16 打开并把裁剪中心设为 (0.3, 0.5)；`--export-reframe X,Y`（扩展）
   指定初始裁剪中心（0..1，越界拒绝）。
+- Save As 对话框路径：绝对路径照用；相对路径按工程当前文件所在目录解析（新工程还没有文件时
+  按用户主目录：Linux/macOS 用 `$HOME`，Windows 用 `%USERPROFILE%`，没有时回退 `$HOME`），
+  **不按进程 cwd**（Finder 启动应用的 cwd 常为 `/`）；主目录也不可用时拒绝并报错；
+  对话框提示与四语言文案同步说明该规则。CLI `--save` 与脚本 `save` 仍是 **cwd 相对**
+  （与 `--open` 相同），`--save` 在 stderr 打印解析后的绝对路径；`--open` / 脚本 `open` 也仍按 cwd 相对。
 - 退出码：0 全部步骤成功；1 某步失败/窗口打不开；2 脚本解析错误或参数错误。
   失败时 stderr 打 `editroom-app: script [NN] FAIL: <原因>` 并停在失败步骤。
 - `--script` 模式下窗口忽略真实的 OS 鼠标事件（拖动/悬停/点击都只走脚本动词）：真实窗口开在桌面上时，
@@ -51,6 +56,8 @@ cargo build -p editroom-app --features evidence -j 4
   离屏 `shot` / `--capture` 只读 GPUI 内容，所以 PNG 不含原生按钮，标题栏左侧留空属预期；
   `screencapture -l` 的真窗口图里能看到它们。点红按钮关闭窗口、⌘Q / Quit 菜单退出都经过未保存面板
   （Save / Discard / Cancel）：有脏标签时关窗被拒并弹面板，Save 完成后关窗/退出，Discard 直接关，Cancel 留在窗口；
+  面板的键盘路径与按钮同一逻辑：Enter = Save、Escape = Cancel、⌘D（Linux/Windows Ctrl+D）= Discard
+  （原版 “Don't Save” 的 keyEquivalent；有焦点文本框或路径对话框时不抢占键盘）；
   干净的工程直接关窗/退出（最后一个窗口关闭后进程退出）。退出在拿到窗口/App 的路径上同步执行
   （不依赖下一帧渲染），窗口最小化/隐藏/被遮挡时 ⌘Q 与 Quit 菜单仍走未保存面板并退出。
   已知限制：GPUI 0.3.0 的 macOS 平台没有实现 `applicationShouldTerminate:`，Dock 菜单 Quit、注销/关机等
@@ -195,7 +202,8 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 `09_export_wav`、`10_export_fcpxml`。
 
 > 分辨率说明：E2E 导出按工程序列 1920×1080 做缩到 1080×1920 的竖向合成，
-> 在 debug 版 app 里逐帧 CPU 合成，range 导出要跑完整条 7.5 s 时间线的合成；
+> 在 debug 版 app 里逐帧 CPU 合成；range 导出只合成 in/out 范围（2 s，60 帧），
+> 不再合成整条 7.5 s 时间线再裁剪（issue 25）；
 > 这不是播放/合成性能基准（性能数字见 §4 的 release 基准）。
 
 ### 3.1 `scripts/e2e-wave4.sh`（Wave 4 界面 E2E）

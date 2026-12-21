@@ -1,0 +1,6 @@
+   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/small-fixes8/crates/editroom-render)
+   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/small-fixes8/crates/editroom-editor)
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/small-fixes8/crates/editroom-magic)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/small-fixes8/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 20.92s
+e2e-p2 OK: 118 script steps, export 442868 bytes, 10 screenshots
