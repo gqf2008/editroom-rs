@@ -10,8 +10,10 @@
 //! alongside the video.
 //!
 //! The render is a stream ([`render_audio_to`] / [`render_audio_wav`]):
-//! clips are decoded a window at a time (uncompressed PCM sources; a
-//! compressed clip or a voice-isolated one is decoded whole), mixed chunk by
+//! clips are decoded a window at a time (uncompressed PCM sources by
+//! seeking window by window, compressed sources and voice-isolated clips
+//! by streaming forward through `editroom_media::ClipAudioReader` and the
+//! streaming voice isolation of `editroom_audio::enhance`), mixed chunk by
 //! chunk, and the interim mix between the measurement and the gain/limiter
 //! pass lives in memory only up to [`MIX_MEMORY_CAP_BYTES`] and then in a
 //! scratch file — so the peak memory of an export does not grow with the
@@ -532,6 +534,7 @@ pub fn write_wav_pcm24(
 
 /// One clip's PCM source as the streaming mixer reads it: where its audio is
 /// and how it is aligned, without the decoded samples.
+#[derive(Clone)]
 struct ClipSource {
     path: String,
     /// `source_start.max(0.0)`, the source second clip-local frame 0 is at.
@@ -566,10 +569,11 @@ impl ClipSource {
         self.start + frame as f64 / 48_000.0
     }
 
-    /// The whole clip decoded in one call — the original `render_audio`
-    /// path: decode `[source_start, source_start + span)`, align to the
-    /// requested start, trim/pad to the clip's frame count, then voice
-    /// isolation if the clip has it.
+    /// The whole clip decoded in one call — the pre-streaming `render_audio`
+    /// path, kept as the unit tests' reference: decode `[source_start,
+    /// source_start + span)`, align to the requested start, trim/pad to the
+    /// clip's frame count, then voice isolation if the clip has it.
+    #[cfg(test)]
     fn decode_whole(&self) -> Result<Vec<f32>> {
         let from = Duration::from_secs_f64(self.start);
         let to = Duration::from_secs_f64((self.start + self.span).max(0.0));
@@ -580,6 +584,15 @@ impl ClipSource {
             samples = editroom_audio::enhance::mix_voice_isolation(&samples, amount);
         }
         Ok(samples)
+    }
+
+    /// Opens the streaming reader for this clip: the same source span,
+    /// start alignment and frame count as [`ClipSource::decode_whole`], in
+    /// playback order and a bounded chunk at a time (used for compressed
+    /// sources and voice-isolated clips).
+    fn reader(&self) -> Result<editroom_media::ClipAudioReader> {
+        editroom_media::ClipAudioReader::open(Path::new(&self.path), self.start, self.span, 48_000)
+            .map_err(|error| ExportError::Audio(format!("decoding {}: {error}", self.path)))
     }
 
     /// Decodes clip-local frames `[w_from, w_from + w_frames)` with a
@@ -652,13 +665,10 @@ fn align_and_trim(
 
 /// One clip's PCM as the streaming mixer reads it.
 enum DecodeKind {
-    /// The whole clip decoded up front: compressed sources, whose mid-stream
-    /// seeks are not sample-exact, and voice-isolated clips, whose spectral
-    /// enhancement runs over the whole clip.
-    Whole { pcm: Vec<f32> },
-    /// An uncompressed PCM source decoded a window at a time, the window
-    /// cached until the mixer moves past it. `step` is the source-grid
-    /// alignment in output frames (see [`ClipSource::decode_window`]).
+    /// An uncompressed PCM source without voice isolation, decoded a
+    /// window at a time by seeking to each window, the window cached until
+    /// the mixer moves past it. `step` is the source-grid alignment in
+    /// output frames (see [`ClipSource::decode_window`]).
     Windowed {
         step: usize,
         cache: Vec<f32>,
@@ -666,19 +676,337 @@ enum DecodeKind {
         cache_frames: usize,
         touch: u64,
     },
+    /// A compressed source (AAC, MP3, FLAC, …) or a voice-isolated clip:
+    /// decoded forward in playback order through
+    /// `editroom_media::ClipAudioReader`, a bounded window at a time, so
+    /// the clip never has to be in memory at once.
+    Sequential { stream: SequentialStream },
+}
+
+/// What produces a [`SequentialStream`]'s clip frames in order.
+enum Producer {
+    /// A compressed source streamed forward by the clip reader / resampler.
+    Compressed {
+        reader: Option<Box<editroom_media::ClipAudioReader>>,
+    },
+    /// A voice-isolated clip: three streaming passes over the clip (noise
+    /// profile, level, isolated mix) so the spectral enhancement never
+    /// holds the whole clip.
+    Isolated(Box<IsolatedState>),
+}
+
+/// The streaming voice-isolation passes of one clip (issue 21).
+struct IsolatedState {
+    mixer: Option<editroom_audio::enhance::VoiceIsolationMixer>,
+    reader: Option<editroom_media::ClipAudioReader>,
+    input_done: bool,
+    pending: Vec<f32>,
+    pending_head: usize,
+}
+
+impl IsolatedState {
+    /// Runs pass 1 (noise profile) and pass 2 (level) over the clip, then
+    /// opens the pass-3 input and the mixer. Bounded memory throughout.
+    fn start(source: &ClipSource, amount: f64, cancel: &AtomicBool) -> Result<IsolatedState> {
+        use editroom_audio::enhance::{
+            NoiseProfiler, VoiceIsolationMixer, VoiceLevel, VoiceLevelAnalyzer,
+        };
+        fn decode_pass(
+            source: &ClipSource,
+            cancel: &AtomicBool,
+            mut on_chunk: impl FnMut(&[f32]),
+        ) -> Result<()> {
+            let mut reader = source.reader()?;
+            loop {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(ExportError::Cancelled);
+                }
+                match reader.next_chunk(48_000) {
+                    Ok(Some(chunk)) => on_chunk(&chunk),
+                    Ok(None) => return Ok(()),
+                    Err(error) => {
+                        return Err(ExportError::Audio(format!(
+                            "decoding {}: {error}",
+                            source.path
+                        )));
+                    }
+                }
+            }
+        }
+        let mut profiler = NoiseProfiler::new(source.want_frames);
+        decode_pass(source, cancel, |chunk| profiler.push(chunk))?;
+        let profile = profiler.finish();
+        let mut analyzer = VoiceLevelAnalyzer::new(&profile);
+        decode_pass(source, cancel, |chunk| analyzer.push(chunk))?;
+        let level: VoiceLevel = analyzer.finish();
+        let mixer = VoiceIsolationMixer::new(&profile, &level, amount);
+        Ok(IsolatedState {
+            mixer: Some(mixer),
+            reader: Some(source.reader()?),
+            input_done: false,
+            pending: Vec::new(),
+            pending_head: 0,
+        })
+    }
+
+    /// Up to `max_frames` mixed clip frames in order (empty at the end).
+    fn next(&mut self, max_frames: usize, cancel: &AtomicBool) -> Result<Vec<f32>> {
+        loop {
+            let available = (self.pending.len() - self.pending_head) / 2;
+            if available >= max_frames || self.input_done {
+                break;
+            }
+            if cancel.load(Ordering::SeqCst) {
+                return Err(ExportError::Cancelled);
+            }
+            let chunk = match self.reader.as_mut() {
+                Some(reader) => reader.next_chunk(48_000).map_err(|error| {
+                    ExportError::Audio(format!("decoding voice isolation clip: {error}"))
+                })?,
+                None => None,
+            };
+            match chunk {
+                Some(samples) => {
+                    let out = self
+                        .mixer
+                        .as_mut()
+                        .expect("mixer is open while the input is")
+                        .push(&samples);
+                    self.pending.extend_from_slice(&out);
+                }
+                None => {
+                    self.input_done = true;
+                    self.reader = None;
+                    if let Some(mixer) = self.mixer.take() {
+                        let tail = mixer.finish();
+                        self.pending.extend_from_slice(&tail);
+                    }
+                }
+            }
+        }
+        let available = (self.pending.len() - self.pending_head) / 2;
+        let take = available.min(max_frames);
+        let start = self.pending_head;
+        let out = self.pending[start..start + take * 2].to_vec();
+        self.pending_head += take * 2;
+        if self.pending_head >= self.pending.len() {
+            self.pending.clear();
+            self.pending_head = 0;
+        } else if self.pending_head >= 65_536 {
+            self.pending.drain(..self.pending_head);
+            self.pending_head = 0;
+        }
+        Ok(out)
+    }
+}
+
+impl Producer {
+    fn new(source: &ClipSource, cancel: &AtomicBool) -> Result<Producer> {
+        if let Some(amount) = source.voice_isolation {
+            Ok(Producer::Isolated(Box::new(IsolatedState::start(
+                source, amount, cancel,
+            )?)))
+        } else {
+            Ok(Producer::Compressed {
+                reader: Some(Box::new(source.reader()?)),
+            })
+        }
+    }
+
+    fn next(&mut self, max_frames: usize, cancel: &AtomicBool) -> Result<Vec<f32>> {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ExportError::Cancelled);
+        }
+        match self {
+            Producer::Compressed { reader } => {
+                let Some(open) = reader.as_mut() else {
+                    return Ok(Vec::new());
+                };
+                match open.next_chunk(max_frames) {
+                    Ok(Some(chunk)) => Ok(chunk),
+                    Ok(None) => {
+                        *reader = None;
+                        Ok(Vec::new())
+                    }
+                    Err(error) => {
+                        *reader = None;
+                        Err(ExportError::Audio(format!(
+                            "decoding compressed clip: {error}"
+                        )))
+                    }
+                }
+            }
+            Producer::Isolated(state) => state.next(max_frames, cancel),
+        }
+    }
+}
+
+/// A clip's PCM produced forward in order (compressed sources and
+/// voice-isolated clips), with a bounded window on hand so the mixer's
+/// reads — which move forward with at most a small overlap — never decode
+/// more than one [`DECODE_WINDOW_FRAMES`] window ahead of where they are.
+/// A read that jumps backwards past the window restarts from the clip's
+/// first frame (the mixer does not do that in normal operation).
+///
+/// The producer (the reader's file handles, and for a voice-isolated clip
+/// the two analysis passes) is built lazily on the first read, and dropped
+/// once the clip's frames have all been produced: a project with hundreds
+/// of compressed or isolated clips never holds more open readers than the
+/// tracks the mix is actually reading, and never opens one for a muted or
+/// unsoloed track (the mixer does not read those).
+struct SequentialStream {
+    source: ClipSource,
+    producer: Option<Producer>,
+    /// Frames `[cache_start, produced)` (interleaved stereo): everything
+    /// produced since the last read, at most one decode window plus the
+    /// current request.
+    cache: Vec<f32>,
+    cache_start: usize,
+    /// Next absolute clip frame the producer will hand out.
+    produced: usize,
+    /// Mixer tick of the last read (LRU order for `ClipDecoders::evict`).
+    touch: u64,
+}
+
+impl SequentialStream {
+    fn new(source: ClipSource) -> SequentialStream {
+        SequentialStream {
+            source,
+            producer: None,
+            cache: Vec::new(),
+            cache_start: 0,
+            produced: 0,
+            touch: 0,
+        }
+    }
+
+    fn cache_bytes(&self) -> usize {
+        self.cache.capacity() * 4
+    }
+
+    /// Restarts from the clip's first frame; the producer is rebuilt on the
+    /// next read that needs it.
+    fn restart(&mut self) {
+        self.producer = None;
+        self.cache = Vec::new();
+        self.cache_start = 0;
+        self.produced = 0;
+    }
+
+    /// Hands out the next up to `step` frames from the (lazily built)
+    /// producer.
+    fn next_chunk(&mut self, step: usize, cancel: &AtomicBool) -> Result<Vec<f32>> {
+        if self.producer.is_none() {
+            self.producer = Some(Producer::new(&self.source, cancel)?);
+        }
+        self.producer
+            .as_mut()
+            .expect("just built above")
+            .next(step, cancel)
+    }
+
+    /// Advances the producer to `target`, discarding the frames before it.
+    fn discard_until(&mut self, target: usize, cancel: &AtomicBool) -> Result<()> {
+        let drop_frames = target
+            .saturating_sub(self.cache_start)
+            .min(self.cache.len() / 2);
+        if drop_frames > 0 {
+            self.cache.drain(..drop_frames * 2);
+            self.cache_start += drop_frames;
+        }
+        while self.produced < target {
+            let step = (target - self.produced).min(DECODE_WINDOW_FRAMES);
+            let chunk = self.next_chunk(step, cancel)?;
+            if chunk.is_empty() {
+                break;
+            }
+            self.produced += chunk.len() / 2;
+            self.cache = Vec::new();
+            self.cache_start = self.produced;
+        }
+        Ok(())
+    }
+
+    /// Reads clip-local frames `[from, from + want)` into `out` (zeros past
+    /// the clip's end), producing them in order as needed.
+    fn read(&mut self, from: usize, out: &mut [f32], cancel: &AtomicBool) -> Result<()> {
+        out.fill(0.0);
+        let want = out.len() / 2;
+        let frames = self.source.want_frames;
+        if from >= frames || want == 0 {
+            return Ok(());
+        }
+        let need_end = from.saturating_add(want).min(frames);
+        if from < self.cache_start {
+            self.restart();
+        }
+        if from > self.produced {
+            self.discard_until(from, cancel)?;
+            if from > self.produced {
+                return Ok(());
+            }
+        }
+        let have_end = self.produced.min(need_end);
+        if have_end > from {
+            let src = (from - self.cache_start) * 2;
+            let len = (have_end - from) * 2;
+            out[..len].copy_from_slice(&self.cache[src..src + len]);
+        }
+        while self.produced < need_end {
+            let step = (need_end - self.produced).min(DECODE_WINDOW_FRAMES);
+            let chunk = self.next_chunk(step, cancel)?;
+            if chunk.is_empty() {
+                break;
+            }
+            let chunk_frames = chunk.len() / 2;
+            let chunk_start = self.produced;
+            self.produced += chunk_frames;
+            if chunk_start >= from {
+                let dst = (chunk_start - from) * 2;
+                if dst < out.len() {
+                    let take = chunk.len().min(out.len() - dst);
+                    out[dst..dst + take].copy_from_slice(&chunk[..take]);
+                }
+            } else {
+                let skip = (from - chunk_start) * 2;
+                if skip < chunk.len() {
+                    let take = (chunk.len() - skip).min(out.len());
+                    out[..take].copy_from_slice(&chunk[skip..skip + take]);
+                }
+            }
+            self.cache.extend_from_slice(&chunk);
+        }
+        // Drop what no later (forward) read can need: keep from `from` on.
+        if from > self.cache_start {
+            let drop_frames = (from - self.cache_start).min(self.cache.len() / 2);
+            self.cache.drain(..drop_frames * 2);
+            self.cache_start += drop_frames;
+        }
+        if self.produced >= frames {
+            // The clip is fully produced: release its decoder/file handles
+            // and its window cache (the last pieces cannot be read again by
+            // the forward-only mixer; a later backward read would restart).
+            self.cache = Vec::new();
+            self.cache_start = self.produced;
+            self.producer = None;
+        }
+        Ok(())
+    }
 }
 
 /// The [`editroom_audio::ClipPcmSource`] over the plan's clips: windowed
-/// decoders for uncompressed PCM clips, whole-clip decodes for the rest,
-/// with the cached windows bounded by [`MAX_CACHED_PCM_BYTES`]. A decode
-/// error is stored in `error` (the trait's read cannot fail) and checked by
-/// the render loop right after the chunk that hit it.
-struct ClipDecoders {
+/// decoders for uncompressed PCM clips, sequential streaming decoders for
+/// compressed sources and voice-isolated clips, with the cached windows
+/// bounded by [`MAX_CACHED_PCM_BYTES`]. A decode error is stored in
+/// `error` (the trait's read cannot fail) and checked by the render loop
+/// right after the chunk that hit it.
+struct ClipDecoders<'a> {
     sources: Vec<Vec<ClipSource>>,
     clips: Vec<Vec<ClipDecoder>>,
     tick: u64,
     cache_bytes: usize,
     error: Option<ExportError>,
+    cancel: &'a AtomicBool,
 }
 
 struct ClipDecoder {
@@ -690,8 +1018,8 @@ struct ClipDecoder {
 /// PCM: windowed decodes of PCM are bit-identical to one whole decode
 /// (`tests/streaming_audio.rs` checks 48 kHz, 44.1 kHz, 8 kHz and
 /// longer-than-a-window clips at non-grid starts). Anything else — AAC,
-/// MP3, FLAC, a probe failure — is `None` and is decoded whole, exactly as
-/// before.
+/// MP3, FLAC, a probe failure — is `None` and streams forward through a
+/// [`SequentialStream`] instead.
 fn pcm_source_rate(path: &str) -> Option<u32> {
     editroom_media::probe(Path::new(path))
         .ok()
@@ -721,8 +1049,8 @@ fn source_grid_step(rate: u32) -> usize {
     (48_000 / g) as usize
 }
 
-impl ClipDecoders {
-    fn new(plan: &AudioRenderPlan, cancel: &AtomicBool) -> Result<ClipDecoders> {
+impl<'a> ClipDecoders<'a> {
+    fn new(plan: &AudioRenderPlan, cancel: &'a AtomicBool) -> Result<ClipDecoders<'a>> {
         let mut sources = Vec::with_capacity(plan.tracks.len());
         let mut clips = Vec::with_capacity(plan.tracks.len());
         for track in &plan.tracks {
@@ -747,8 +1075,13 @@ impl ClipDecoders {
                         touch: 0,
                     }
                 } else {
-                    DecodeKind::Whole {
-                        pcm: source.decode_whole()?,
+                    // Compressed sources (mid-stream seeks are not
+                    // sample-exact) and voice-isolated clips (the spectral
+                    // enhancement is a whole-clip process) stream forward
+                    // through `editroom_media::ClipAudioReader` instead of
+                    // being decoded whole into memory (issue 21).
+                    DecodeKind::Sequential {
+                        stream: SequentialStream::new(source.clone()),
                     }
                 };
                 track_clips.push(ClipDecoder {
@@ -766,6 +1099,7 @@ impl ClipDecoders {
             tick: 0,
             cache_bytes: 0,
             error: None,
+            cancel,
         })
     }
 
@@ -781,11 +1115,19 @@ impl ClipDecoders {
         if from >= frames || want == 0 {
             return Ok(());
         }
-        let need_end = from.saturating_add(want).min(frames);
-        if let DecodeKind::Whole { pcm } = &self.clips[track][clip].kind {
-            out[..(need_end - from) * 2].copy_from_slice(&pcm[from * 2..need_end * 2]);
-            return Ok(());
+        if let DecodeKind::Sequential { stream } = &mut self.clips[track][clip].kind {
+            let cancel = self.cancel;
+            self.tick += 1;
+            let tick = self.tick;
+            stream.touch = tick;
+            let before = stream.cache_bytes();
+            let result = stream.read(from, out, cancel);
+            let after = stream.cache_bytes();
+            self.cache_bytes = self.cache_bytes.saturating_sub(before) + after;
+            self.evict(track, clip);
+            return result;
         }
+        let need_end = from.saturating_add(want).min(frames);
         let mut pos = from;
         while pos < need_end {
             let (step, cache_start, cache_frames) = match &self.clips[track][clip].kind {
@@ -795,7 +1137,7 @@ impl ClipDecoders {
                     cache_frames,
                     ..
                 } => (*step, *cache_start, *cache_frames),
-                DecodeKind::Whole { .. } => unreachable!("handled above"),
+                DecodeKind::Sequential { .. } => unreachable!("handled above"),
             };
             if cache_frames > 0 && pos >= cache_start && pos < cache_start + cache_frames {
                 // A cache hit: copy the covered part of the request.
@@ -839,8 +1181,12 @@ impl ClipDecoders {
         Ok(())
     }
 
-    /// Drops the least recently used window caches while they hold more
-    /// than [`MAX_CACHED_PCM_BYTES`].
+    /// Drops the least recently used window caches — PCM seek windows and
+    /// the sequential (compressed / voice-isolated) streams' produced
+    /// windows alike — while they hold more than [`MAX_CACHED_PCM_BYTES`].
+    /// A sequential stream whose window is dropped forgets its cached
+    /// frames: a later read that needs them restarts from the clip's first
+    /// frame (exact, just slower; the forward-only mixer rarely needs it).
     fn evict(&mut self, keep_track: usize, keep_clip: usize) {
         while self.cache_bytes > MAX_CACHED_PCM_BYTES {
             let mut oldest: Option<(u64, usize, usize)> = None;
@@ -849,36 +1195,45 @@ impl ClipDecoders {
                     if t == keep_track && c == keep_clip {
                         continue;
                     }
-                    if let DecodeKind::Windowed {
-                        touch,
-                        cache_frames,
-                        ..
-                    } = &clip.kind
-                        && *cache_frames > 0
-                        && oldest.is_none_or(|(t0, _, _)| *touch < t0)
-                    {
-                        oldest = Some((*touch, t, c));
+                    let (touch, has_cache) = match &clip.kind {
+                        DecodeKind::Windowed {
+                            touch,
+                            cache_frames,
+                            ..
+                        } => (*touch, *cache_frames > 0),
+                        DecodeKind::Sequential { stream } => {
+                            (stream.touch, !stream.cache.is_empty())
+                        }
+                    };
+                    if has_cache && oldest.is_none_or(|(t0, _, _)| touch < t0) {
+                        oldest = Some((touch, t, c));
                     }
                 }
             }
             let Some((_, t, c)) = oldest else {
                 break;
             };
-            if let DecodeKind::Windowed {
-                cache,
-                cache_frames,
-                ..
-            } = &mut self.clips[t][c].kind
-            {
-                self.cache_bytes -= cache.capacity() * 4;
-                *cache = Vec::new();
-                *cache_frames = 0;
+            match &mut self.clips[t][c].kind {
+                DecodeKind::Windowed {
+                    cache,
+                    cache_frames,
+                    ..
+                } => {
+                    self.cache_bytes -= cache.capacity() * 4;
+                    *cache = Vec::new();
+                    *cache_frames = 0;
+                }
+                DecodeKind::Sequential { stream } => {
+                    self.cache_bytes -= stream.cache.capacity() * 4;
+                    stream.cache = Vec::new();
+                    stream.cache_start = stream.produced;
+                }
             }
         }
     }
 }
 
-impl editroom_audio::ClipPcmSource for ClipDecoders {
+impl editroom_audio::ClipPcmSource for ClipDecoders<'_> {
     fn clip_frames(&mut self, track: usize, clip: usize) -> usize {
         self.clips[track][clip].frames
     }
@@ -1388,9 +1743,9 @@ pub fn render_audio_wav_pcm24(
 /// mix is 1.29 GiB, and the interim store spills to the **system temp
 /// directory** (`std::env::temp_dir()`) when the mix outgrows
 /// [`MIX_MEMORY_CAP_BYTES`]. It is kept for callers that want the samples
-/// (tests; the desktop shell's own export path); anything writing a file
-/// should use [`render_audio_wav`] / [`render_audio_to`] with the output
-/// folder as `scratch_dir`.
+/// (tests, tools); everything that writes a file uses [`render_audio_wav`]
+/// / [`render_audio_to`] with the output folder as `scratch_dir` (the
+/// desktop shell's composed export included, issue 21).
 ///
 /// The reference for "the streaming export equals the pre-Wave-4
 /// whole-buffer implementation" lives in `tests/streaming_audio.rs`
@@ -1556,6 +1911,47 @@ mod tests {
             );
         }
         let _ = std::fs::remove_file(&wav);
+    }
+
+    #[test]
+    fn mix_store_spills_to_the_given_scratch_dir_and_removes_the_file() {
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::path::PathBuf::from(base)
+            .join("editroom-export-tests")
+            .join(format!("mix-store-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let mut store = MixStore::new();
+        // 5 x 8 MiB = 40 MiB: past the 32 MiB in-memory cap, so the mix
+        // spills into the caller's scratch directory (never the system temp).
+        let chunk = vec![0.25_f32; 1_048_576 * 2];
+        for _ in 0..5 {
+            store.push(&chunk, Some(&dir)).expect("push");
+        }
+        let spill = store.spill.as_ref().expect("spilled past the cap");
+        assert_eq!(
+            spill.path.parent(),
+            Some(dir.as_path()),
+            "the scratch file lives in the given directory"
+        );
+        assert!(spill.path.is_file());
+        let size = std::fs::metadata(&spill.path).expect("stat").len();
+        assert_eq!(size, 40 * 1024 * 1024);
+        let spill_path = spill.path.clone();
+        drop(store);
+        assert!(
+            !spill_path.exists(),
+            "dropping the store removes its scratch file"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

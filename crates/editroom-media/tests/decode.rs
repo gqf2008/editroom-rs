@@ -271,3 +271,128 @@ fn thumbnail_is_sized_and_not_blank() {
     assert!(distinct_colors(&thumb, 3) > 16, "thumbnail looks blank");
     assert_pts_close(thumb.pts, Duration::from_secs(5), 30.0, "thumbnail pts");
 }
+
+/// Issue 17: an open-GOP HEVC stream (libx265 `open-gop=1`) starts a GOP
+/// with a CRA picture whose dts can be at or before a target while its pts
+/// is after it, with leading (RASL) pictures between the previous keyframe
+/// and the CRA in presentation order. Seeking to a target before the CRA
+/// must land on the previous keyframe and decode forward to the frame that
+/// covers the target — not jump to the CRA (which is later than the target).
+///
+/// Fixture: `common::open_gop_hevc_clip()` — skipped with a printed reason
+/// (stderr, `--nocapture`) when the machine's ffmpeg/libx265 cannot produce
+/// an open-GOP stream; `open_gop_hevc_fixture_builds_here` (ignored) asserts
+/// the fixture environment by hand. Timestamps from ffprobe (6 decimals)
+/// are compared with a half-frame tolerance so rounding can never flake.
+#[test]
+fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame() {
+    let Some(clip) = common::open_gop_hevc_clip() else {
+        return;
+    };
+    let fps = 30.0;
+    let half_frame = Duration::from_secs_f64(0.5 / fps);
+    // Sequential reference: every frame's pts and pixel hash.
+    let mut sequential = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
+    let mut hashes = std::collections::HashMap::new();
+    let mut frames: Vec<(Duration, u64)> = Vec::new();
+    while let Some(frame) = sequential.next_frame().unwrap() {
+        hashes.insert(frame.pts, common::frame_hash(&frame));
+        frames.push((frame.pts, common::frame_hash(&frame)));
+    }
+    frames.sort_by_key(|(pts, _)| *pts);
+    let cra = Duration::from_secs_f64(clip.cra_pts);
+    let previous_keyframe = Duration::from_secs_f64(clip.previous_keyframe_pts);
+    assert!(
+        previous_keyframe + half_frame < cra,
+        "fixture keyframes: previous {previous_keyframe:?}, CRA {cra:?}"
+    );
+
+    // Targets strictly between the previous keyframe and the CRA, and in
+    // particular inside the (dts(CRA), pts(CRA)) window — there FFmpeg's
+    // dts-based backward seek picks the CRA, which lies *after* the target.
+    let span = (cra - previous_keyframe).as_secs_f64();
+    let mut targets = vec![
+        Duration::from_secs_f64(clip.previous_keyframe_pts + span * 0.25),
+        Duration::from_secs_f64(clip.previous_keyframe_pts + span * 0.5),
+    ];
+    for back in [0.15_f64, 0.05] {
+        targets.push(Duration::from_secs_f64(clip.cra_pts - back));
+    }
+    for target in targets {
+        let expected = frames
+            .iter()
+            .rev()
+            .find(|(pts, _)| *pts <= target)
+            .map(|(pts, _)| *pts)
+            .expect("a frame covers the target");
+        assert!(
+            expected + half_frame <= cra,
+            "the covering frame {expected:?} must lie before the CRA {cra:?}"
+        );
+        assert!(
+            expected + half_frame >= previous_keyframe,
+            "the covering frame {expected:?} must lie at or after the previous keyframe {previous_keyframe:?}"
+        );
+
+        // frame_at: returns the covering frame with the sequential pixels.
+        let mut decoder = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
+        let frame = decoder.frame_at(target).expect("frame_at succeeds");
+        assert_eq!(
+            frame.pts, expected,
+            "frame_at({target:?}) returned pts {:?}, expected {expected:?} (CRA is {cra:?})",
+            frame.pts
+        );
+        assert_eq!(
+            common::frame_hash(&frame),
+            hashes[&expected],
+            "frame_at({target:?}) pixels differ from the sequential decode"
+        );
+
+        // seek: decoding resumes at the keyframe at or before the target in
+        // presentation time, and decoding forward reaches the covering frame.
+        let mut decoder = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
+        decoder.seek(target).unwrap();
+        let mut frame = decoder.next_frame().unwrap().expect("a frame after seek");
+        assert!(
+            frame.pts <= target + half_frame,
+            "seek({target:?}) resumed at pts {:?}, after the target",
+            frame.pts
+        );
+        assert!(
+            frame.pts.abs_diff(previous_keyframe) <= half_frame,
+            "seek({target:?}) resumed at pts {:?}, expected the previous keyframe {previous_keyframe:?}",
+            frame.pts
+        );
+        while frame.pts < expected {
+            frame = decoder
+                .next_frame()
+                .unwrap()
+                .expect("decoding forward after seek");
+        }
+        assert_eq!(frame.pts, expected);
+        assert_eq!(common::frame_hash(&frame), hashes[&expected]);
+
+        // frame_at at the CRA still lands on it (with the sequential pixels).
+        let cra_frame = frames
+            .iter()
+            .map(|(pts, _)| *pts)
+            .min_by_key(|pts| pts.abs_diff(cra))
+            .expect("a frame near the CRA");
+        assert!(cra_frame.abs_diff(cra) <= half_frame);
+        let after = decoder.frame_at(cra).unwrap();
+        assert_eq!(after.pts, cra_frame, "the CRA itself still decodes");
+        assert_eq!(common::frame_hash(&after), hashes[&cra_frame]);
+    }
+}
+
+/// Verifies on demand that this machine's ffmpeg/libx265 still produces the
+/// open-GOP fixture (the test above skips, printing the reason, when it
+/// cannot). Run by hand:
+/// `cargo test -p editroom-media --test decode -- --ignored --exact open_gop_hevc_fixture_builds_here --nocapture`
+#[test]
+#[ignore = "needs ffmpeg with libx265 producing an open-GOP CRA; run to verify the fixture environment"]
+fn open_gop_hevc_fixture_builds_here() {
+    let clip = common::open_gop_hevc_clip()
+        .expect("this machine must provide a libx265 open-GOP HEVC fixture");
+    assert!(clip.cra_pts > clip.previous_keyframe_pts);
+}

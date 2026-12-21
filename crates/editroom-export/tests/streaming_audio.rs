@@ -502,9 +502,9 @@ fn streaming_render_matches_the_whole_buffer_render_for_compressed_and_voice_iso
     let wav = dir.join("short.wav");
     write_tone_wav(&wav, 3.0, 48_000, 2, 600.0);
 
-    // A compressed clip (decoded whole: mid-stream seeks of AAC are not
-    // sample-exact) and a voice-isolated clip (the spectral enhancement runs
-    // over the whole clip), plus a normal PCM clip beside them.
+    // A compressed clip (streamed forward through the clip reader: mid-stream
+    // seeks of AAC are not sample-exact) and a voice-isolated clip (three
+    // streaming passes over the clip), plus a normal PCM clip beside them.
     let mut compressed = clip(&m4a, 0.0, 6.0, 0.5);
     compressed.gain_db = 1.0;
     compressed.fade_out = 0.5;
@@ -734,14 +734,14 @@ fn streaming_render_matches_the_legacy_render_for_limiter_compressed_and_voice_c
     );
     assert_streaming_equals_legacy("pcm44-limit", &plan_44_limit, &dir);
 
-    // Voice isolation (whole-clip spectral enhancement).
+    // Voice isolation (streamed through the three passes).
     let mut voice = clip(&wav_short, 0.5, 2.5, 0.0);
     voice.voice_isolation = Some(80.0);
     voice.gain_db = -2.0;
     let plan_voice = plan(3.0, Some(-14.0), false, vec![track(vec![voice], 0.0, None)]);
     assert_streaming_equals_legacy("voice-isolation", &plan_voice, &dir);
 
-    // Compressed source (AAC): decoded whole by both implementations.
+    // Compressed source (AAC): streamed forward by the streaming render.
     if let Some(ffmpeg) = common::ffmpeg_or_skip() {
         let m4a = common::gen_audio(&ffmpeg, &dir, 8.0);
         let mut compressed = clip(&m4a, 0.5, 6.5, 0.25);
@@ -757,6 +757,96 @@ fn streaming_render_matches_the_legacy_render_for_limiter_compressed_and_voice_c
     } else {
         eprintln!("skipping the AAC legacy comparison: no ffmpeg on this machine");
     }
+}
+
+/// Issue 21: the streaming render must match the pre-Wave-4 whole-buffer
+/// implementation for the clips it used to decode whole — compressed sources
+/// (AAC, MP3, FLAC) and voice-isolated clips — including clips longer than
+/// one 10 s decode window, where the streaming decoders and the three-pass
+/// voice isolation run their bounded-memory paths.
+#[test]
+fn streaming_render_matches_the_legacy_render_for_long_compressed_and_voice_clips() {
+    let Some(ffmpeg) = common::ffmpeg_or_skip() else {
+        eprintln!("skipping: no ffmpeg on this machine");
+        return;
+    };
+    let dir = common::case_dir("streaming-legacy-long");
+    let seconds = "12.5";
+
+    let mut compared = 0;
+    // Compressed fixtures: 12.5 s of 44.1 kHz stereo noise+tone per codec.
+    let codecs: [(&str, &str, &[&str]); 3] = [
+        ("long-aac.m4a", "aac", &["-c:a", "aac", "-b:a", "128k"]),
+        (
+            "long-mp3.mp3",
+            "libmp3lame",
+            &["-c:a", "libmp3lame", "-b:a", "128k"],
+        ),
+        ("long-flac.flac", "flac", &["-c:a", "flac"]),
+    ];
+    for (name, encoder, args) in codecs {
+        let path = dir.join(name);
+        let mut command = std::process::Command::new(&ffmpeg);
+        command
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=d=12.5:r=44100:c=pink:a=0.15:s=5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=330:sample_rate=44100:duration=12.5",
+                "-filter_complex",
+                "[0:a][1:a]amix=inputs=2:normalize=0,pan=stereo|c0=c0|c1=0.8*c0",
+            ])
+            .args(args)
+            .args(["-ar", "44100", "-t", seconds])
+            .arg(&path);
+        let status = command.status();
+        if !status.is_ok_and(|status| status.success()) {
+            eprintln!("skipping {name} ({encoder}): this ffmpeg cannot encode it");
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        // The clip spans more than one 10 s decode window and starts
+        // off-grid at 44.1 kHz, with gain and fades.
+        let mut clip_plan = clip(&path, 0.25, 11.5, 0.3);
+        clip_plan.gain_db = 1.0;
+        clip_plan.fade_in = 0.4;
+        clip_plan.fade_out = 0.6;
+        let p = plan(
+            12.0,
+            Some(-14.0),
+            false,
+            vec![track(vec![clip_plan], 0.0, None)],
+        );
+        assert_streaming_equals_legacy(name, &p, &dir);
+        compared += 1;
+    }
+    assert!(compared > 0, "no compressed fixture could be generated");
+
+    // A 12.2 s voice-isolated clip (three passes over more than one 10 s
+    // window) plus a second voice-isolated clip that starts mid-stream.
+    let wav = dir.join("long-tone.wav");
+    write_tone_wav(&wav, 13.0, 48_000, 2, 440.0);
+    let mut voice = clip(&wav, 0.0, 12.2, 0.2);
+    voice.voice_isolation = Some(80.0);
+    voice.gain_db = -1.5;
+    voice.fade_in = 0.3;
+    let mut voice_tail = clip(&wav, 12.0, 0.9, 0.5);
+    voice_tail.voice_isolation = Some(35.0);
+    let p_voice = plan(
+        12.2,
+        Some(-14.0),
+        false,
+        vec![track(vec![voice, voice_tail], 0.0, None)],
+    );
+    assert_streaming_equals_legacy("long-voice-isolation", &p_voice, &dir);
 }
 
 #[test]

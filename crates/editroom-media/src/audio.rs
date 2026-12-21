@@ -117,11 +117,17 @@ pub fn decode_audio_stereo(
     })
 }
 
-/// One decoded, resampled span of audio and where it sits in the source.
-pub(crate) struct Chunk {
-    pub(crate) start: Duration,
-    pub(crate) rate: u32,
-    pub(crate) samples: Vec<f32>,
+/// One decoded, resampled span of audio and where it sits in the source,
+/// handed out by [`AudioStream::next_chunk`]: interleaved f32 samples at
+/// `rate` in the source's channel count.
+pub struct AudioChunk {
+    /// Source time of the first sample in `samples`.
+    pub start: Duration,
+    /// Sample rate of `samples` (the rate requested from
+    /// [`AudioStream::next_chunk`]).
+    pub rate: u32,
+    /// Interleaved samples: `frames * source_channels` values.
+    pub samples: Vec<f32>,
     /// Whether `start` is a real timestamp from the decoded frame (false
     /// for the resampler's flush output, which has no pts of its own).
     pub(crate) has_pts: bool,
@@ -131,7 +137,7 @@ pub(crate) struct Chunk {
 /// time of the first kept sample (sample-accurate: lossy seeks can start a
 /// frame early, and the caller reports the truth via `Pcm::start`).
 fn keep_within(
-    chunk: &Chunk,
+    chunk: &AudioChunk,
     from: Duration,
     to: Duration,
     channels: usize,
@@ -250,7 +256,7 @@ impl Buckets {
         }
     }
 
-    fn push_chunk(&mut self, chunk: &Chunk, from: Duration, to: Duration) {
+    fn push_chunk(&mut self, chunk: &AudioChunk, from: Duration, to: Duration) {
         let rate = f64::from(chunk.rate);
         let window_end = to.saturating_sub(from).as_secs_f64();
         // Samples before `from` are skipped (a seek lands on the codec frame
@@ -315,8 +321,9 @@ impl Buckets {
 
 /// One audio stream of a file, decodable span by span: open, seek, pull
 /// resampled f32 chunks. Owns all FFmpeg resources; deterministic drop.
-/// The player's mixer holds one per audible clip.
-pub(crate) struct AudioStream {
+/// The player's mixer holds one per audible clip, and `editroom-export`
+/// streams compressed clips with it through [`ClipAudioReader`].
+pub struct AudioStream {
     input: ffmpeg::format::context::Input,
     decoder: ffmpeg::codec::decoder::audio::Audio,
     stream_index: usize,
@@ -339,7 +346,7 @@ pub(crate) struct AudioStream {
 }
 
 impl AudioStream {
-    pub(crate) fn open(path: &Path) -> Result<AudioStream> {
+    pub fn open(path: &Path) -> Result<AudioStream> {
         if !path.is_file() {
             return Err(Error::NotFound(path.to_path_buf()));
         }
@@ -391,10 +398,20 @@ impl AudioStream {
         })
     }
 
+    /// The source's sample rate (before resampling).
+    pub fn source_rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// The source's channel count (chunks keep this layout).
+    pub fn channels(&self) -> u16 {
+        self.channels
+    }
+
     /// Repositions the demuxer to the audio packet at or before `to` and
     /// resets the decoder. Sample-accurate placement happens on decode by
     /// trimming against packet timestamps.
-    pub(crate) fn seek(&mut self, to: Duration) -> Result<()> {
+    pub fn seek(&mut self, to: Duration) -> Result<()> {
         let target = self.ticks_of(to.as_secs_f64());
         // ffmpeg-next only exposes a format-level seek (default stream); for
         // an audio-only file that is this stream, for a video file it is the
@@ -440,7 +457,7 @@ impl AudioStream {
     /// callers trim that pre-roll against `from`. Every later chunk, and
     /// the resampler's flush output (which has no pts at all), is kept
     /// monotonic from the cursor.
-    pub(crate) fn next_chunk(&mut self, out_rate: u32) -> Result<Option<Chunk>> {
+    pub fn next_chunk(&mut self, out_rate: u32) -> Result<Option<AudioChunk>> {
         let mut chunk = match self.pull(out_rate)? {
             Some(chunk) => chunk,
             None => return Ok(None),
@@ -459,7 +476,7 @@ impl AudioStream {
 
     /// The raw pull: packets → decoder → resampler, plus the end-of-stream
     /// flush of what the resampler still holds.
-    fn pull(&mut self, out_rate: u32) -> Result<Option<Chunk>> {
+    fn pull(&mut self, out_rate: u32) -> Result<Option<AudioChunk>> {
         if !self.flushed {
             while let Some((stream, packet)) = self.input.packets().next() {
                 if stream.index() != self.stream_index {
@@ -511,7 +528,7 @@ impl AudioStream {
     /// Collects every decoded frame ready now, converts it to f32 at
     /// `out_rate` and returns it as one chunk (or `None` when the decoder
     /// needs more input).
-    fn drain(&mut self, out_rate: u32) -> Result<Option<Chunk>> {
+    fn drain(&mut self, out_rate: u32) -> Result<Option<AudioChunk>> {
         let mut converted: Vec<f32> = Vec::new();
         let mut first_pts: Option<i64> = None;
         loop {
@@ -576,7 +593,7 @@ impl AudioStream {
             return Ok(None);
         }
         let start = self.secs_of_ticks(first_pts.unwrap_or(0));
-        Ok(Some(Chunk {
+        Ok(Some(AudioChunk {
             start,
             rate: out_rate,
             samples: converted,
@@ -584,12 +601,12 @@ impl AudioStream {
         }))
     }
 
-    fn chunk_from(&self, frame: &ffmpeg::frame::Audio) -> Chunk {
+    fn chunk_from(&self, frame: &ffmpeg::frame::Audio) -> AudioChunk {
         let count = frame.samples() * usize::from(frame.channels());
         let bytes = frame.data(0);
         // SAFETY: as in `drain` — the plane holds `count` interleaved f32.
         let values = unsafe { std::slice::from_raw_parts(bytes.as_ptr().cast::<f32>(), count) };
-        Chunk {
+        AudioChunk {
             // No pts on flush output; `next_chunk` clamps this to the cursor.
             start: Duration::ZERO,
             rate: frame.rate(),
@@ -629,7 +646,7 @@ fn layout_for(channels: u16) -> ChannelLayout {
 /// Output is always exactly `(to − from)` worth of interleaved frames at
 /// `rate`/`channels` (silence past the end of the file), converted to the
 /// requested channel count.
-pub(crate) struct ClipAudioReader {
+pub(crate) struct WindowAudioReader {
     stream: AudioStream,
     rate: u32,
     channels: u16,
@@ -638,10 +655,10 @@ pub(crate) struct ClipAudioReader {
     buffered_start: Option<Duration>,
 }
 
-impl ClipAudioReader {
-    pub(crate) fn open(path: &Path, rate: u32, channels: u16) -> Result<ClipAudioReader> {
+impl WindowAudioReader {
+    pub(crate) fn open(path: &Path, rate: u32, channels: u16) -> Result<WindowAudioReader> {
         let stream = AudioStream::open(path)?;
-        Ok(ClipAudioReader {
+        Ok(WindowAudioReader {
             stream,
             rate,
             channels,
@@ -759,6 +776,221 @@ fn convert_channels(samples: &[f32], from: usize, to: usize) -> Vec<f32> {
     out
 }
 
+/// Streams one clip's decoded PCM in playback order, a bounded amount at a
+/// time: the export mixer's reader for sources whose mid-stream seeks are
+/// not sample-exact (AAC, MP3, FLAC, …) and for clips processed over several
+/// passes (voice isolation).
+///
+/// It opens the source once, seeks to the clip's start and decodes forward,
+/// so the samples are exactly the ones `decode_audio_stereo` produces over
+/// the clip's whole source span, followed by the clip alignment: trimmed to
+/// `source_start`, zero-padded when the source's first sample starts late,
+/// and zero-padded to exactly [`frames`](ClipAudioReader::frames) stereo
+/// frames. Output is interleaved stereo f32 at `sample_rate` (48 kHz in the
+/// exporter). Memory is one decoder chunk plus the samples not yet returned,
+/// whatever the clip's length (issue 21).
+pub struct ClipAudioReader {
+    stream: AudioStream,
+    source_channels: usize,
+    from: Duration,
+    to: Duration,
+    rate: u32,
+    frames: usize,
+    /// Where the first contributed sample of the source really sits (the
+    /// `Pcm::start` of a whole decode), or `from` once the stream ends
+    /// without contributing anything.
+    started: Option<Duration>,
+    /// Alignment shift in output frames, decided once `started` is known:
+    /// positive pads leading zeros, negative drops decoded frames.
+    shift: Option<i64>,
+    leading_zeros: usize,
+    skip_raw: usize,
+    /// Converted stereo samples not yet emitted and the read cursor into it.
+    pending: Vec<f32>,
+    pending_pos: usize,
+    emitted: usize,
+    done: bool,
+}
+
+impl ClipAudioReader {
+    /// Opens `path` for the clip that spans `source_span` source seconds
+    /// from `source_start`, as stereo at `sample_rate` (the same span and
+    /// alignment the exporter's whole-clip decode uses).
+    pub fn open(
+        path: &Path,
+        source_start: f64,
+        source_span: f64,
+        sample_rate: u32,
+    ) -> Result<ClipAudioReader> {
+        if sample_rate == 0 {
+            return Err(Error::Audio("sample_rate must be > 0".to_owned()));
+        }
+        let start = source_start.max(0.0);
+        let span = source_span.max(0.0);
+        let from = Duration::from_secs_f64(start);
+        let to = Duration::from_secs_f64((start + span).max(0.0));
+        let frames = (span * f64::from(sample_rate)).round() as usize;
+        let mut stream = AudioStream::open(path)?;
+        let source_channels = usize::from(stream.channels);
+        stream.seek(from)?;
+        Ok(ClipAudioReader {
+            stream,
+            source_channels,
+            from,
+            to,
+            rate: sample_rate,
+            frames,
+            started: None,
+            shift: None,
+            leading_zeros: 0,
+            skip_raw: 0,
+            pending: Vec::new(),
+            pending_pos: 0,
+            emitted: 0,
+            done: false,
+        })
+    }
+
+    /// The clip's PCM length in stereo frames at the reader's sample rate.
+    pub fn frames(&self) -> usize {
+        self.frames
+    }
+
+    /// The next chunk of aligned clip frames (interleaved stereo at the
+    /// reader's sample rate), at most `max_frames` frames; `None` once all
+    /// [`frames`](ClipAudioReader::frames) have been returned.
+    pub fn next_chunk(&mut self, max_frames: usize) -> Result<Option<Vec<f32>>> {
+        if max_frames == 0 || self.emitted >= self.frames {
+            return Ok(None);
+        }
+        let mut out: Vec<f32> = Vec::new();
+        loop {
+            self.settle_shift()?;
+            if out.len() / 2 >= max_frames || self.emitted >= self.frames {
+                break;
+            }
+            let room = (max_frames - out.len() / 2).min(self.frames - self.emitted);
+            if self.leading_zeros > 0 {
+                let take = self.leading_zeros.min(room);
+                out.extend(std::iter::repeat_n(0.0_f32, take * 2));
+                self.leading_zeros -= take;
+                self.emitted += take;
+                continue;
+            }
+            if self.skip_raw > 0 {
+                let available = self.pending_frames();
+                if available == 0 {
+                    if self.done {
+                        self.skip_raw = 0;
+                    } else {
+                        self.decode_more()?;
+                    }
+                    continue;
+                }
+                let take = self.skip_raw.min(available);
+                self.pending_pos += take * 2;
+                self.skip_raw -= take;
+                self.compact_pending();
+                continue;
+            }
+            let available = self.pending_frames();
+            if available > 0 {
+                let take = available.min(room);
+                let start = self.pending_pos;
+                out.extend_from_slice(&self.pending[start..start + take * 2]);
+                self.pending_pos += take * 2;
+                self.emitted += take;
+                self.compact_pending();
+                continue;
+            }
+            if self.done {
+                // Past the source's end: silence to the clip's frame count.
+                out.extend(std::iter::repeat_n(0.0_f32, room * 2));
+                self.emitted += room;
+                continue;
+            }
+            self.decode_more()?;
+        }
+        if out.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(out))
+        }
+    }
+
+    /// True once every clip frame has been returned.
+    pub fn is_finished(&self) -> bool {
+        self.emitted >= self.frames
+    }
+
+    fn pending_frames(&self) -> usize {
+        (self.pending.len() - self.pending_pos) / 2
+    }
+
+    fn compact_pending(&mut self) {
+        if self.pending_pos > 0
+            && (self.pending_pos >= self.pending.len() || self.pending_pos >= 8192)
+        {
+            self.pending.drain(..self.pending_pos);
+            self.pending_pos = 0;
+        }
+    }
+
+    /// Computes the alignment shift once the first contributing sample's
+    /// time is known (or the stream ended without any): the whole-clip
+    /// decode's `align_and_trim` step.
+    fn settle_shift(&mut self) -> Result<()> {
+        while self.shift.is_none() && self.started.is_none() && !self.done {
+            self.decode_more()?;
+        }
+        if self.shift.is_none() {
+            let started = self.started.unwrap_or(self.from);
+            let delta = started.as_secs_f64() - self.from.as_secs_f64();
+            let shift = (delta * f64::from(self.rate)).round() as i64;
+            self.shift = Some(shift);
+            if shift > 0 {
+                self.leading_zeros = shift as usize;
+            } else if shift < 0 {
+                self.skip_raw = (-shift) as usize;
+            }
+        }
+        Ok(())
+    }
+
+    /// Pulls one more decoded chunk and appends what it contributes to the
+    /// clip's span — the same trimming (`keep_within`) and channel
+    /// conversion as the whole-clip decode.
+    fn decode_more(&mut self) -> Result<()> {
+        if self.done {
+            return Ok(());
+        }
+        let Some(chunk) = self.stream.next_chunk(self.rate)? else {
+            self.done = true;
+            return Ok(());
+        };
+        if chunk.start >= self.to {
+            self.done = true;
+            return Ok(());
+        }
+        let (kept, first) = keep_within(&chunk, self.from, self.to, self.source_channels);
+        if !kept.is_empty() && self.started.is_none() {
+            self.started = Some(first);
+        }
+        if !kept.is_empty() {
+            let converted = convert_channels(&kept, self.source_channels, 2);
+            self.pending.extend_from_slice(&converted);
+        }
+        let frames = chunk.samples.len() / self.source_channels.max(1);
+        let chunk_end = chunk.start
+            + Duration::try_from_secs_f64(frames as f64 / f64::from(chunk.rate))
+                .unwrap_or(Duration::ZERO);
+        if chunk_end >= self.to {
+            self.done = true;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod reader_tests {
     use super::*;
@@ -842,7 +1074,7 @@ mod reader_tests {
         let to = Duration::from_millis(600);
         let mut samples = vec![9.0_f32; 32]; // pre-roll, must not be counted
         samples.extend(std::iter::repeat_n(0.5_f32, 40)); // 40 ms after `from`
-        let chunk = Chunk {
+        let chunk = AudioChunk {
             start: Duration::from_millis(468),
             rate: 1000,
             samples,
@@ -861,7 +1093,7 @@ mod reader_tests {
         assert!(waveform.rms.iter().all(|rms| (rms - 0.5).abs() < 1e-6));
     }
 
-    /// `ClipAudioReader` seeks to an AAC frame boundary and must trim the
+    /// `WindowAudioReader` seeks to an AAC frame boundary and must trim the
     /// pre-roll of the frame covering `from` before slicing the window: a
     /// window starting at 1.5 s (inside a frame) has to match the whole-file
     /// decode at 1.5 s, not at 1.5 s minus the 512 pre-roll samples.
@@ -873,7 +1105,7 @@ mod reader_tests {
         let rate = 16_000u32;
         let whole = decode_audio(&path, Duration::ZERO, Duration::from_secs(4), rate)
             .expect("whole decode");
-        let mut reader = ClipAudioReader::open(&path, rate, 1).expect("open reader");
+        let mut reader = WindowAudioReader::open(&path, rate, 1).expect("open reader");
         // Sequential read first (buffers the tail), then a jump to 1.5 s.
         let first = reader.read_window(Duration::ZERO, Duration::from_millis(500));
         assert_eq!(first.len(), 8_000);
@@ -904,7 +1136,7 @@ mod reader_tests {
         }
         assert!(
             best.0.abs() <= 1,
-            "ClipAudioReader window is shifted by {} samples (mean error {:.5})",
+            "WindowAudioReader window is shifted by {} samples (mean error {:.5})",
             best.0,
             best.1
         );

@@ -10,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::audio::ClipAudioReader;
+use crate::audio::WindowAudioReader;
 use crate::clock::TransportClock;
 use crate::frame::BgraFrame;
 use crate::mix::mix_segment;
@@ -763,7 +763,7 @@ pub(crate) fn audio_loop(shared: Arc<EngineShared>) {
         .load(Ordering::SeqCst)
         .min((capacity.saturating_sub(AUDIO_BLOCK_FRAMES * 2)) as u64);
 
-    let mut readers: HashMap<String, ClipAudioReader> = HashMap::new();
+    let mut readers: HashMap<String, WindowAudioReader> = HashMap::new();
     let mut frames_written: u64 = 0;
     let mut anchor_us: u64 = 0;
     let mut seen_seek_gen = shared.seek_gen.load(Ordering::SeqCst);
@@ -812,7 +812,7 @@ pub(crate) fn audio_loop(shared: Arc<EngineShared>) {
                 |clip, from, to| match readers.get_mut(&clip.id) {
                     Some(reader) => reader.read_window(from, to),
                     None => {
-                        let opened = ClipAudioReader::open(
+                        let opened = WindowAudioReader::open(
                             &clip.path,
                             rate,
                             u16::try_from(channels).unwrap_or(2),

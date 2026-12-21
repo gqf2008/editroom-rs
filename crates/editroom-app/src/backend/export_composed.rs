@@ -10,9 +10,10 @@
 //!    the CPU compositor (grade/LUT, transitions, text, overlays, freezes,
 //!    speed ramps, reverse, fades, reframe crop) into a temporary H.264
 //!    video-only file (atomic, overwrite-protected, cancellable).
-//! 2. `editroom_export::render_audio` mixes the audio tracks (gains, fade
-//!    curves, EQ, mute/solo, duck-under, loudness target + true-peak
-//!    limiter) into a float WAV.
+//! 2. `editroom_export::render_audio_wav` mixes the audio tracks (gains,
+//!    fade curves, EQ, mute/solo, duck-under, loudness target + true-peak
+//!    limiter) straight into a float WAV beside the output, with its interim
+//!    mix scratch in the output folder too.
 //! 3. `ffmpeg` muxes video + audio into the requested container (mp4, mov,
 //!    mkv, or webm via VP9/Opus), applying the in/out range when asked and
 //!    the quality bitrate for web re-encodes; the final file is written to a
@@ -30,8 +31,8 @@ use std::time::{Duration, Instant};
 
 use editroom_audio::FadeCurve as AudioFadeCurve;
 use editroom_export::{
-    AudioClipPlan, AudioRenderPlan, AudioTrackPlan, locate_ffmpeg, render_audio,
-    render_audio_wav_pcm24, write_wav_f32,
+    AudioClipPlan, AudioRenderPlan, AudioTrackPlan, locate_ffmpeg, render_audio_wav,
+    render_audio_wav_pcm24,
 };
 use editroom_project::{ClipKind, FadeCurve, MediaKind, Project, TrackKind};
 use editroom_render::{
@@ -414,13 +415,25 @@ fn run_export(
     let mut audio_written = false;
     if request.include_audio && has_audio_clips {
         let plan = audio_plan(&project, range_start, range_end, &request)?;
-        let (samples, _audio_report) =
-            render_audio(&plan, cancel).map_err(|error| match error {
-                editroom_export::ExportError::Cancelled => "export cancelled".to_string(),
-                other => format!("audio mix failed: {other}"),
-            })?;
-        write_wav_f32(&temp_audio, &samples, 48_000, 2)
-            .map_err(|error| format!("cannot write the mixed audio: {error}"))?;
+        // Stream the mix straight into the temporary WAV beside the output
+        // (never collected into one Vec: a long timeline's mix does not fit
+        // in memory), with the interim mix's scratch file in the output
+        // folder too (never the system temp dir). The temporary is removed
+        // on failure or cancellation by `temps`.
+        render_audio_wav(
+            &plan,
+            cancel,
+            &temp_audio,
+            output.parent(),
+            &mut |fraction| {
+                let milli = 720 + (fraction.clamp(0.0, 1.0) * 60.0) as u32;
+                set_progress(state, milli);
+            },
+        )
+        .map_err(|error| match error {
+            editroom_export::ExportError::Cancelled => "export cancelled".to_string(),
+            other => format!("audio mix failed: {other}"),
+        })?;
         audio_written = true;
     }
     if cancel.load(Ordering::SeqCst) {
@@ -1532,6 +1545,120 @@ mod tests {
         assert_eq!(map_curve(None), AudioFadeCurve::Linear);
         assert_eq!(map_curve(Some(FadeCurve::EaseIn)), AudioFadeCurve::EaseIn);
         assert_eq!(map_curve(Some(FadeCurve::Smooth)), AudioFadeCurve::Smooth);
+    }
+
+    /// Issue 21: the composed (video container) export streams its audio mix
+    /// through `render_audio_wav` into the temporary beside the output, with
+    /// the interim mix's scratch in the output folder too, and leaves neither
+    /// temporary nor scratch behind. Needs ffmpeg; skipped with a reason
+    /// when absent.
+    #[test]
+    fn composed_export_streams_the_audio_mix_beside_the_output_and_cleans_up() {
+        let Some(ffmpeg) = editroom_export::locate_ffmpeg() else {
+            eprintln!("skipping: no ffmpeg on this machine");
+            return;
+        };
+        let dir = scratch_dir("composed-audio");
+        let source = dir.join("source.mp4");
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x240:rate=30:d=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000:duration=1",
+                "-filter_complex",
+                "[1:a]pan=stereo|c0=c0|c1=c0[a]",
+                "-map",
+                "0:v",
+                "-map",
+                "[a]",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "30",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-t",
+                "1",
+            ])
+            .arg(&source)
+            .status();
+        if !status.is_ok_and(|status| status.success()) {
+            eprintln!("skipping: this ffmpeg cannot generate the fixture");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let mut project = Project::new(320, 240, 30.0);
+        let asset_id = editroom_project::Marker::new(0.0, "").id;
+        project.assets.push(editroom_project::MediaAsset {
+            id: asset_id,
+            path: source.to_string_lossy().into_owned(),
+            relative_path: None,
+            playable_path: None,
+            name: "source".into(),
+            kind: MediaKind::Video,
+            duration: 1.0,
+            width: 320,
+            height: 240,
+            fps: 30.0,
+            has_audio: true,
+            bookmark: None,
+            other: Default::default(),
+        });
+        let video_track = project.video_tracks[0].id;
+        project.clips.push(editroom_project::Clip {
+            id: editroom_project::Marker::new(0.0, "").id,
+            track_id: video_track,
+            kind: ClipKind::Video,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 1.0,
+            ..Default::default()
+        });
+        let audio_track = project.audio_tracks[0].id;
+        project.clips.push(editroom_project::Clip {
+            id: editroom_project::Marker::new(1.0, "").id,
+            track_id: audio_track,
+            kind: ClipKind::Audio,
+            asset_id: Some(asset_id),
+            start: 0.0,
+            duration: 1.0,
+            ..Default::default()
+        });
+        let output = dir.join("out.mp4");
+        let req = ExportRequest {
+            output: output.clone(),
+            overwrite: true,
+            loudness: Some(-14.0),
+            ..Default::default()
+        };
+        let job = start(project, None, req, Vec::new()).expect("start composed export");
+        let summary = job.wait().expect("composed export succeeds").clone();
+        assert!(summary.audio, "the export includes the mixed audio");
+        assert_eq!(summary.container, "mp4");
+        assert!(output.is_file() && summary.bytes > 0);
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name != "source.mp4" && name != "out.mp4")
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

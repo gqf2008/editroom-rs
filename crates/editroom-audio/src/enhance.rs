@@ -27,7 +27,7 @@ use rustfft::{Fft, FftPlanner};
 
 use crate::eq::Biquad;
 use crate::fade::db_to_linear;
-use crate::limiter::limit_aligned;
+use crate::limiter::{AlignedLimiter, limit_aligned};
 
 /// Analysis frame size and hop for the STFT (75 % overlap, Hann window).
 const N: usize = 1024;
@@ -473,6 +473,728 @@ pub fn band_profile(voice: &[f32]) -> [f64; 7] {
     out
 }
 
+// ---------------------------------------------------------------------------
+// Streaming voice isolation (issue 21).
+//
+// `mix_voice_isolation` works on one whole clip buffer: the noise profile
+// is the average of the quietest frames anywhere in the clip, and the
+// polish dynamics use the clip's overall level. A long or compressed export
+// clip must not be decoded whole into memory, so the same arithmetic is
+// split into three passes over a re-readable source (each pass feeds any
+// chunking of the clip's stereo 48 kHz samples, in order):
+//
+// 1. [`NoiseProfiler`] -> [`NoiseProfile`]: the STFT frames' mid-channel
+//    power, keeping only the quietest [`RESERVOIR`] frames.
+// 2. [`VoiceLevelAnalyzer`] -> [`VoiceLevel`]: the noise-masked STFT voice
+//    through the polish EQ chain, accumulating the level (and whether the
+//    clip is silent, which makes the whole output silence).
+// 3. [`VoiceIsolationMixer`]: the same voice, then the polish dynamics and
+//    limiter, mixed with `original - voice` at the requested amount.
+//
+// The passes run the same operations in the same order on the same values
+// as the whole-clip functions, so the streamed output is bit-identical to
+// `mix_voice_isolation` (checked by the `streaming_*` tests below).
+// ---------------------------------------------------------------------------
+
+/// A clip's stationary noise profile (see [`NoiseProfiler`]).
+#[derive(Clone, Debug)]
+pub struct NoiseProfile {
+    noise: Vec<f32>,
+    total_frames: usize,
+}
+
+impl NoiseProfile {
+    /// The clip length in frames the profile was computed for.
+    pub fn frames(&self) -> usize {
+        self.total_frames
+    }
+}
+
+/// A rolling stereo input window for the STFT frames, one frame at a time.
+/// STFT frame `f` reads original samples `[f*HOP - N, f*HOP)`; samples
+/// outside `[0, total)` are zero (the whole-clip functions' padding).
+struct StreamStft {
+    forward: Arc<dyn Fft<f32>>,
+    inverse: Arc<dyn Fft<f32>>,
+    window: Vec<f32>,
+    total_frames: usize,
+    stft_frames: usize,
+    next_frame: usize,
+    input_base: usize,
+    /// Read cursor into `input` (samples): frames are dropped by moving the
+    /// cursor and compacting occasionally instead of draining the whole
+    /// buffer on every STFT frame.
+    input_head: usize,
+    input: Vec<f32>,
+}
+
+impl StreamStft {
+    fn new(total_frames: usize) -> StreamStft {
+        let stft = Stft::new(total_frames);
+        StreamStft {
+            forward: stft.forward,
+            inverse: stft.inverse,
+            window: stft.window,
+            total_frames,
+            stft_frames: stft.frames,
+            next_frame: 0,
+            input_base: 0,
+            input_head: 0,
+            input: Vec::new(),
+        }
+    }
+
+    fn pushed_end(&self) -> usize {
+        self.input_base + (self.input.len() - self.input_head) / 2
+    }
+
+    fn push(&mut self, samples: &[f32]) {
+        self.input.extend_from_slice(samples);
+    }
+
+    /// Original sample `orig` (frame index relative to the clip start) of
+    /// channel `ch`; zero outside the clip or beyond what was pushed yet.
+    fn sample(&self, orig: isize, ch: usize) -> f32 {
+        if orig < 0 {
+            return 0.0;
+        }
+        let frame = orig as usize;
+        if frame >= self.total_frames || frame < self.input_base {
+            return 0.0;
+        }
+        self.input
+            .get(self.input_head + (frame - self.input_base) * 2 + ch)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    /// Drops the input samples no later frame can read.
+    fn drop_consumed(&mut self) {
+        let next_start = (self.next_frame * HOP).saturating_sub(N);
+        let keep_from = next_start.min(self.pushed_end()).max(self.input_base);
+        if keep_from > self.input_base {
+            let advance = (keep_from - self.input_base) * 2;
+            self.input_head += advance;
+            self.input_base = keep_from;
+            if self.input_head >= self.input.len() {
+                self.input.clear();
+                self.input_head = 0;
+            } else if self.input_head >= 8192 && self.input_head * 2 >= self.input.len() {
+                self.input.drain(..self.input_head);
+                self.input_head = 0;
+            }
+        }
+    }
+}
+
+/// Pass 1: builds the stationary noise profile of a clip streamed in
+/// chunks — the same reservoir of the quietest STFT frames as
+/// `noise_profile`.
+pub struct NoiseProfiler {
+    stft: StreamStft,
+    reservoir: Vec<(f32, Vec<f32>)>,
+    mid: Vec<Complex32>,
+}
+
+impl NoiseProfiler {
+    /// Starts a profile for a clip of `frames` frames (48 kHz stereo).
+    pub fn new(frames: usize) -> NoiseProfiler {
+        NoiseProfiler {
+            stft: StreamStft::new(frames),
+            reservoir: Vec::with_capacity(RESERVOIR),
+            mid: vec![Complex32::new(0.0, 0.0); N],
+        }
+    }
+
+    /// Feeds the next original clip samples (interleaved stereo, any chunk
+    /// size that is a whole number of frames).
+    pub fn push(&mut self, samples: &[f32]) {
+        self.stft.push(samples);
+        self.advance(false);
+    }
+
+    /// Ends the clip and returns the profile.
+    pub fn finish(mut self) -> NoiseProfile {
+        self.advance(true);
+        let bins = N / 2 + 1;
+        let mut noise = vec![0.0_f32; bins];
+        if !self.reservoir.is_empty() {
+            for (_, power) in &self.reservoir {
+                for (dst, p) in noise.iter_mut().zip(power) {
+                    *dst += *p;
+                }
+            }
+            let count = self.reservoir.len() as f32;
+            for value in &mut noise {
+                *value /= count;
+            }
+        }
+        NoiseProfile {
+            noise,
+            total_frames: self.stft.total_frames,
+        }
+    }
+
+    fn advance(&mut self, flush: bool) {
+        let bins = N / 2 + 1;
+        while self.stft.next_frame < self.stft.stft_frames {
+            let frame = self.stft.next_frame;
+            if !flush && frame * HOP > self.stft.pushed_end() {
+                break;
+            }
+            for i in 0..N {
+                let orig = (frame * HOP) as isize - N as isize + i as isize;
+                let mid = (self.stft.sample(orig, 0) + self.stft.sample(orig, 1)) * 0.5;
+                self.mid[i] = Complex32::new(mid * self.stft.window[i], 0.0);
+            }
+            self.stft.forward.process(&mut self.mid);
+            let mut power = vec![0.0_f32; bins];
+            let mut energy = 0.0_f32;
+            for k in 0..bins {
+                power[k] = self.mid[k].norm_sqr();
+                energy += power[k];
+            }
+            if self.reservoir.len() < RESERVOIR {
+                self.reservoir.push((energy, power));
+            } else {
+                let (worst_index, worst_energy) = self.reservoir.iter().enumerate().fold(
+                    (0usize, f32::NEG_INFINITY),
+                    |best, (i, (e, _))| {
+                        if *e > best.1 { (i, *e) } else { best }
+                    },
+                );
+                if energy < worst_energy {
+                    self.reservoir[worst_index] = (energy, power);
+                }
+            }
+            self.stft.next_frame += 1;
+            self.stft.drop_consumed();
+        }
+    }
+}
+
+/// The polish EQ chain applied per channel, streaming: exactly the tone
+/// stage of `polish` (5 biquads, non-finite values zeroed).
+struct PolishChain {
+    chain: [Biquad; 5],
+    state: [[(f64, f64); 5]; 2],
+}
+
+impl PolishChain {
+    fn new() -> PolishChain {
+        PolishChain {
+            chain: [
+                Biquad::high_pass(100.0, 0.7, 48_000.0),
+                Biquad::bell(500.0, 2.5, 1.0, 48_000.0),
+                Biquad::bell(1400.0, 5.5, 1.2, 48_000.0),
+                Biquad::bell(3200.0, 4.0, 1.0, 48_000.0),
+                Biquad::shelf(true, 7000.0, 4.0, 1.0, 48_000.0),
+            ],
+            state: [[(0.0, 0.0); 5]; 2],
+        }
+    }
+
+    /// One voice sample of channel `ch`: returns the `toned` f32 written to
+    /// the whole-buffer `toned` array and the f64 value `polish` sums into
+    /// `sum_sq` (before the f32 cast).
+    fn step(&mut self, ch: usize, sample: f32) -> (f32, f64) {
+        let mut x = f64::from(sample);
+        for (s, biquad) in self.chain.iter().enumerate() {
+            let (z1, z2) = &mut self.state[ch][s];
+            x = biquad.step(x, z1, z2);
+        }
+        if !x.is_finite() {
+            x = 0.0;
+        }
+        (x as f32, x)
+    }
+}
+
+/// Streams the noise-masked voice (`isolate_voice`) a chunk at a time and
+/// hands out `(original_l, original_r, voice_l, voice_r)` frames in order.
+struct VoicePipeline {
+    stft: StreamStft,
+    noise: Vec<f32>,
+    prev_gain: Vec<f32>,
+    gain: Vec<f32>,
+    spec_l: Vec<Complex32>,
+    spec_r: Vec<Complex32>,
+    raw: Vec<f32>,
+    acc_l: Vec<f32>,
+    acc_r: Vec<f32>,
+    weight: Vec<f32>,
+    acc_base: usize,
+    high_pass: Biquad,
+    low_pass: Biquad,
+    band_state: [(f64, f64, f64, f64); 2],
+    /// Pushed original samples not yet paired with their voice output.
+    orig: Vec<f32>,
+    orig_head: usize,
+    orig_base: usize,
+    emitted: usize,
+}
+
+impl VoicePipeline {
+    fn new(profile: &NoiseProfile) -> VoicePipeline {
+        let bins = N / 2 + 1;
+        VoicePipeline {
+            stft: StreamStft::new(profile.total_frames),
+            noise: profile.noise.clone(),
+            prev_gain: vec![1.0_f32; bins],
+            gain: vec![1.0_f32; bins],
+            spec_l: vec![Complex32::new(0.0, 0.0); N],
+            spec_r: vec![Complex32::new(0.0, 0.0); N],
+            raw: vec![0.0_f32; bins],
+            acc_l: Vec::new(),
+            acc_r: Vec::new(),
+            weight: Vec::new(),
+            acc_base: 0,
+            high_pass: Biquad::high_pass(100.0, 0.7, 48_000.0),
+            low_pass: Biquad::low_pass(9000.0, 0.7, 48_000.0),
+            band_state: [(0.0, 0.0, 0.0, 0.0); 2],
+            orig: Vec::new(),
+            orig_head: 0,
+            orig_base: 0,
+            emitted: 0,
+        }
+    }
+
+    fn push(&mut self, samples: &[f32], on_frame: &mut dyn FnMut(f32, f32, f32, f32)) {
+        self.orig.extend_from_slice(samples);
+        self.stft.push(samples);
+        self.advance(false, on_frame);
+    }
+
+    fn finish(mut self, on_frame: &mut dyn FnMut(f32, f32, f32, f32)) {
+        self.advance(true, on_frame);
+        debug_assert_eq!(self.emitted, self.stft.total_frames);
+    }
+
+    fn advance(&mut self, flush: bool, on_frame: &mut dyn FnMut(f32, f32, f32, f32)) {
+        let bins = N / 2 + 1;
+        while self.stft.next_frame < self.stft.stft_frames {
+            let frame = self.stft.next_frame;
+            if !flush && frame * HOP > self.stft.pushed_end() {
+                break;
+            }
+            for i in 0..N {
+                let orig = (frame * HOP) as isize - N as isize + i as isize;
+                let window = self.stft.window[i];
+                self.spec_l[i] = Complex32::new(self.stft.sample(orig, 0) * window, 0.0);
+                self.spec_r[i] = Complex32::new(self.stft.sample(orig, 1) * window, 0.0);
+            }
+            self.stft.forward.process(&mut self.spec_l);
+            self.stft.forward.process(&mut self.spec_r);
+            // Raw mask from the mid power against the noise profile.
+            for k in 0..bins {
+                let mid = (self.spec_l[k] + self.spec_r[k]) * 0.5;
+                let power = mid.norm_sqr();
+                let n = self.noise[k] * OVER_SUBTRACT;
+                self.raw[k] = if power > 0.0 {
+                    ((power - n) / power).clamp(GAIN_FLOOR, 1.0)
+                } else {
+                    GAIN_FLOOR
+                };
+            }
+            // Smooth over neighbouring bins and over time.
+            for k in 0..bins {
+                let lo = k.saturating_sub(1);
+                let hi = (k + 1).min(bins - 1);
+                let smooth = (self.raw[lo] + self.raw[k] + self.raw[hi]) / 3.0;
+                let g = 0.5 * self.prev_gain[k] + 0.5 * smooth;
+                self.gain[k] = g;
+                self.prev_gain[k] = g;
+            }
+            // Apply the mask symmetrically over the full spectrum.
+            for k in 0..bins {
+                self.spec_l[k] *= self.gain[k];
+                self.spec_r[k] *= self.gain[k];
+                if k > 0 && k < N / 2 {
+                    self.spec_l[N - k] *= self.gain[k];
+                    self.spec_r[N - k] *= self.gain[k];
+                }
+            }
+            self.stft.inverse.process(&mut self.spec_l);
+            self.stft.inverse.process(&mut self.spec_r);
+            debug_assert_eq!(self.acc_base, frame * HOP);
+            if self.acc_l.len() < N {
+                self.acc_l.resize(N, 0.0);
+                self.acc_r.resize(N, 0.0);
+                self.weight.resize(N, 0.0);
+            }
+            let scale = 1.0 / N as f32;
+            for i in 0..N {
+                let w = self.stft.window[i];
+                self.acc_l[i] += self.spec_l[i].re * scale * w;
+                self.acc_r[i] += self.spec_r[i].re * scale * w;
+                self.weight[i] += w * w;
+            }
+            // Padded indices below (frame + 1) * HOP can no longer receive
+            // contributions: emit the original samples they cover.
+            for j in 0..HOP {
+                let padded = self.acc_base + j;
+                let orig = padded as isize - N as isize;
+                if orig >= 0 && (orig as usize) < self.stft.total_frames {
+                    let w = self.weight[j];
+                    let (vl, vr) = if w > 1e-4 {
+                        (self.acc_l[j] / w, self.acc_r[j] / w)
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    let xl = f64::from(vl);
+                    let (zl1, zl2, zl3, zl4) = &mut self.band_state[0];
+                    let vl = self
+                        .low_pass
+                        .step(self.high_pass.step(xl, zl1, zl2), zl3, zl4)
+                        as f32;
+                    let xr = f64::from(vr);
+                    let (zr1, zr2, zr3, zr4) = &mut self.band_state[1];
+                    let vr = self
+                        .low_pass
+                        .step(self.high_pass.step(xr, zr1, zr2), zr3, zr4)
+                        as f32;
+                    let frame_index = orig as usize;
+                    debug_assert_eq!(frame_index, self.orig_base);
+                    let head = self.orig_head;
+                    let ol = self.orig.get(head).copied().unwrap_or(0.0);
+                    let or = self.orig.get(head + 1).copied().unwrap_or(0.0);
+                    self.orig_head += 2;
+                    self.orig_base += 1;
+                    if self.orig_head >= 8192 {
+                        self.orig.drain(..self.orig_head);
+                        self.orig_head = 0;
+                    }
+                    self.emitted += 1;
+                    on_frame(ol, or, vl, vr);
+                }
+            }
+            self.acc_l.drain(..HOP);
+            self.acc_r.drain(..HOP);
+            self.weight.drain(..HOP);
+            self.acc_base += HOP;
+            self.stft.next_frame += 1;
+            self.stft.drop_consumed();
+        }
+    }
+}
+
+/// The level measurement pass 3 needs (see [`VoiceLevelAnalyzer`]).
+#[derive(Clone, Debug)]
+pub struct VoiceLevel {
+    rms_db: Option<f64>,
+    degenerate: bool,
+    total_frames: usize,
+}
+
+impl VoiceLevel {
+    /// The clip length in frames.
+    pub fn frames(&self) -> usize {
+        self.total_frames
+    }
+
+    /// Whether the voice stem is silent or non-finite: the whole output is
+    /// silence (as in `enhance_stems`).
+    pub fn is_degenerate(&self) -> bool {
+        self.degenerate
+    }
+}
+
+/// Pass 2: streams the clip and measures what `polish` needs from the
+/// whole voice stem — its EQ'd level and whether the stem is degenerate.
+pub struct VoiceLevelAnalyzer {
+    pipeline: VoicePipeline,
+    eq: PolishChain,
+    sum_sq: f64,
+    any_nonzero: bool,
+    all_finite: bool,
+    total_frames: usize,
+}
+
+impl VoiceLevelAnalyzer {
+    /// Starts pass 2 for the clip `profile` describes.
+    pub fn new(profile: &NoiseProfile) -> VoiceLevelAnalyzer {
+        VoiceLevelAnalyzer {
+            pipeline: VoicePipeline::new(profile),
+            eq: PolishChain::new(),
+            sum_sq: 0.0,
+            any_nonzero: false,
+            all_finite: true,
+            total_frames: profile.total_frames,
+        }
+    }
+
+    /// Feeds the next original clip samples (the same clip, in order).
+    pub fn push(&mut self, samples: &[f32]) {
+        let eq = &mut self.eq;
+        let sum_sq = &mut self.sum_sq;
+        let any_nonzero = &mut self.any_nonzero;
+        let all_finite = &mut self.all_finite;
+        self.pipeline.push(samples, &mut |_ol, _or, vl, vr| {
+            for (ch, voice) in [vl, vr].into_iter().enumerate() {
+                *any_nonzero |= voice != 0.0;
+                *all_finite &= voice.is_finite();
+                let (_, x) = eq.step(ch, voice);
+                *sum_sq += x * x;
+            }
+        });
+    }
+
+    /// Ends the clip and returns the measured level.
+    pub fn finish(mut self) -> VoiceLevel {
+        let eq = &mut self.eq;
+        let sum_sq = &mut self.sum_sq;
+        let any_nonzero = &mut self.any_nonzero;
+        let all_finite = &mut self.all_finite;
+        self.pipeline.finish(&mut |_ol, _or, vl, vr| {
+            for (ch, voice) in [vl, vr].into_iter().enumerate() {
+                *any_nonzero |= voice != 0.0;
+                *all_finite &= voice.is_finite();
+                let (_, x) = eq.step(ch, voice);
+                *sum_sq += x * x;
+            }
+        });
+        let rms_db = if self.sum_sq > 0.0 {
+            Some((10.0 * (self.sum_sq / (self.total_frames * 2) as f64).log10()).max(-120.0))
+        } else {
+            None
+        };
+        VoiceLevel {
+            rms_db,
+            degenerate: !self.any_nonzero || !self.all_finite,
+            total_frames: self.total_frames,
+        }
+    }
+}
+
+/// The polish dynamics state (thresholds from the clip's level).
+struct Dynamics {
+    threshold_db: f64,
+    expand_db: f64,
+    ratio: f64,
+    attack: f64,
+    release: f64,
+    follow_power: f64,
+    gain_db: f64,
+}
+
+impl Dynamics {
+    fn new(rms_db: f64) -> Dynamics {
+        Dynamics {
+            threshold_db: (rms_db + 6.0).min(0.0),
+            expand_db: rms_db - 24.0,
+            ratio: 3.0,
+            attack: (-1.0_f64 / (0.004 * 48_000.0)).exp(),
+            release: (-1.0_f64 / (0.12 * 48_000.0)).exp(),
+            follow_power: 0.0,
+            gain_db: 0.0,
+        }
+    }
+
+    /// One stereo frame of `toned` -> the polished frame (before limiting).
+    fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
+        let mut level_power = 0.0_f64;
+        for x in [left, right] {
+            let x = f64::from(x);
+            level_power += x * x;
+        }
+        level_power *= 0.5;
+        self.follow_power = if level_power > self.follow_power {
+            level_power + (self.follow_power - level_power) * self.attack
+        } else {
+            level_power + (self.follow_power - level_power) * self.release
+        };
+        let level_db = if self.follow_power > 0.0 {
+            (10.0 * self.follow_power.log10()).max(-120.0)
+        } else {
+            -120.0
+        };
+        let target_db = if level_db > self.threshold_db {
+            (self.threshold_db - level_db) * (1.0 - 1.0 / self.ratio)
+        } else if level_db < self.expand_db {
+            (level_db - self.expand_db) * 0.5
+        } else {
+            0.0
+        };
+        self.gain_db = if target_db < self.gain_db {
+            target_db + (self.gain_db - target_db) * self.attack
+        } else {
+            target_db + (self.gain_db - target_db) * self.release
+        };
+        let g = db_to_linear(self.gain_db) as f32;
+        (left * g, right * g)
+    }
+}
+
+/// The polish/limit/mix stage of pass 3.
+struct MixStage {
+    eq: PolishChain,
+    dynamics: Option<Dynamics>,
+    limiter: Option<AlignedLimiter>,
+    lim_in: Vec<f32>,
+    pending: Vec<(f32, f32, f32, f32)>,
+    pending_head: usize,
+    bg: f64,
+}
+
+impl MixStage {
+    fn mix_frame(
+        &self,
+        original: (f32, f32),
+        voice: (f32, f32),
+        polished: (f32, f32),
+        out: &mut Vec<f32>,
+    ) {
+        // `EnhanceStems::voice_isolation_mix` = mix(0.0, 1.0, bg):
+        // voice*0.0 + polished*1.0 + (original - voice)*bg, in f64.
+        let rest_l = original.0 - voice.0;
+        let rest_r = original.1 - voice.1;
+        let l = (f64::from(voice.0) * 0.0
+            + f64::from(polished.0) * 1.0
+            + f64::from(rest_l) * self.bg) as f32;
+        let r = (f64::from(voice.1) * 0.0
+            + f64::from(polished.1) * 1.0
+            + f64::from(rest_r) * self.bg) as f32;
+        out.push(l);
+        out.push(r);
+    }
+
+    fn flush_limiter(&mut self, out: &mut Vec<f32>) {
+        if self.lim_in.is_empty() {
+            return;
+        }
+        let chunk = std::mem::take(&mut self.lim_in);
+        let limited = self
+            .limiter
+            .as_mut()
+            .expect("limiter exists with dynamics")
+            .push(&chunk);
+        self.lim_in = Vec::with_capacity(chunk.capacity().max(8192));
+        self.mix_limited(&limited, out);
+    }
+
+    fn mix_limited(&mut self, limited: &[f32], out: &mut Vec<f32>) {
+        for frame in limited.as_chunks::<2>().0 {
+            let (ol, or, vl, vr) = self.pending[self.pending_head];
+            self.pending_head += 1;
+            self.mix_frame((ol, or), (vl, vr), (frame[0], frame[1]), out);
+        }
+        if self.pending_head >= 8192 {
+            self.pending.drain(..self.pending_head);
+            self.pending_head = 0;
+        }
+    }
+
+    fn frame(&mut self, ol: f32, or: f32, vl: f32, vr: f32, out: &mut Vec<f32>) {
+        let (tl, _) = self.eq.step(0, vl);
+        let (tr, _) = self.eq.step(1, vr);
+        match self.dynamics.as_mut() {
+            Some(dynamics) => {
+                let (pl, pr) = dynamics.process(tl, tr);
+                self.pending.push((ol, or, vl, vr));
+                self.lim_in.push(pl);
+                self.lim_in.push(pr);
+                if self.lim_in.len() / 2 >= 4096 {
+                    self.flush_limiter(out);
+                }
+            }
+            None => {
+                // `polish` with no measurable level returns the EQ'd `toned`
+                // (no dynamics, no limiter).
+                self.mix_frame((ol, or), (vl, vr), (tl, tr), out);
+            }
+        }
+    }
+}
+
+/// Pass 3: streams the original clip and returns the voice-isolation mix
+/// (`mix_voice_isolation(original, amount)`) in order, a chunk at a time.
+/// Output can lag the input by the limiter's look-ahead; `finish` returns
+/// the rest, so the total is exactly the clip length.
+pub struct VoiceIsolationMixer {
+    pipeline: Option<VoicePipeline>,
+    stage: MixStage,
+    total_frames: usize,
+    emitted_frames: usize,
+}
+
+impl VoiceIsolationMixer {
+    /// Starts pass 3 with the profile and level from passes 1 and 2 and the
+    /// isolation `amount` (0…100, as [`mix_voice_isolation`]).
+    pub fn new(profile: &NoiseProfile, level: &VoiceLevel, amount: f64) -> VoiceIsolationMixer {
+        let bg = 1.0 - amount.clamp(0.0, 100.0) / 100.0;
+        let degenerate = level.degenerate;
+        let dynamics = level.rms_db.map(Dynamics::new);
+        VoiceIsolationMixer {
+            pipeline: if degenerate {
+                None
+            } else {
+                Some(VoicePipeline::new(profile))
+            },
+            stage: MixStage {
+                eq: PolishChain::new(),
+                limiter: dynamics.as_ref().map(|_| AlignedLimiter::new(-1.0)),
+                dynamics,
+                lim_in: Vec::new(),
+                pending: Vec::new(),
+                pending_head: 0,
+                bg,
+            },
+            total_frames: profile.total_frames,
+            emitted_frames: 0,
+        }
+    }
+
+    /// Feeds the next original clip samples; returns the mixed frames that
+    /// are complete now (interleaved stereo).
+    pub fn push(&mut self, samples: &[f32]) -> Vec<f32> {
+        if self.pipeline.is_none() {
+            self.emitted_frames += samples.len() / 2;
+            return vec![0.0_f32; samples.len()];
+        }
+        let mut out = Vec::with_capacity(samples.len());
+        {
+            let stage = &mut self.stage;
+            let out_ref = &mut out;
+            self.pipeline
+                .as_mut()
+                .expect("checked above")
+                .push(samples, &mut |ol, or, vl, vr| {
+                    stage.frame(ol, or, vl, vr, out_ref);
+                });
+        }
+        self.emitted_frames += out.len() / 2;
+        out
+    }
+
+    /// Ends the clip and returns the remaining mixed frames.
+    pub fn finish(mut self) -> Vec<f32> {
+        let mut out = Vec::new();
+        if self.pipeline.is_some() {
+            {
+                let stage = &mut self.stage;
+                let out_ref = &mut out;
+                let pipeline = self.pipeline.take().expect("checked above");
+                pipeline.finish(&mut |ol, or, vl, vr| {
+                    stage.frame(ol, or, vl, vr, out_ref);
+                });
+            }
+            if self.stage.limiter.is_some() {
+                self.stage.flush_limiter(&mut out);
+                let tail = self
+                    .stage
+                    .limiter
+                    .as_mut()
+                    .expect("limiter exists")
+                    .finish();
+                self.stage.mix_limited(&tail, &mut out);
+            }
+        }
+        self.emitted_frames += out.len() / 2;
+        debug_assert_eq!(self.emitted_frames, self.total_frames);
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -681,5 +1403,90 @@ mod tests {
         assert!(profile[3].abs() < 0.5, "1 kHz band {}", profile[3]);
         assert!(profile[0] < profile[3] - 10.0, "125 Hz band {}", profile[0]);
         assert!(profile[6] < profile[3] - 10.0, "8 kHz band {}", profile[6]);
+    }
+
+    /// Feeds `samples` through the three streaming passes in `chunk_frames`
+    /// chunks and returns the mix.
+    fn stream_voice_isolation(samples: &[f32], amount: f64, chunk_frames: usize) -> Vec<f32> {
+        let frames = samples.len() / 2;
+        let mut profiler = NoiseProfiler::new(frames);
+        for chunk in samples.chunks(chunk_frames * 2) {
+            profiler.push(chunk);
+        }
+        let profile = profiler.finish();
+        let mut analyzer = VoiceLevelAnalyzer::new(&profile);
+        for chunk in samples.chunks(chunk_frames * 2) {
+            analyzer.push(chunk);
+        }
+        let level = analyzer.finish();
+        let mut mixer = VoiceIsolationMixer::new(&profile, &level, amount);
+        let mut out = Vec::new();
+        for chunk in samples.chunks(chunk_frames * 2) {
+            out.extend(mixer.push(chunk));
+        }
+        out.extend(mixer.finish());
+        assert_eq!(out.len(), samples.len(), "streamed output length");
+        out
+    }
+
+    fn assert_stream_matches_whole(label: &str, samples: &[f32], amount: f64) {
+        let whole = mix_voice_isolation(samples, amount);
+        for chunk_frames in [1usize, 4_096, 65_536, samples.len().max(2)] {
+            let streamed = stream_voice_isolation(samples, amount, chunk_frames);
+            let first = streamed
+                .iter()
+                .zip(&whole)
+                .position(|(a, b)| a.to_bits() != b.to_bits());
+            assert!(
+                first.is_none(),
+                "{label} amount {amount} chunk {chunk_frames}: sample {first:?} differs ({:?} vs {:?})",
+                first.map(|i| streamed[i]),
+                first.map(|i| whole[i])
+            );
+        }
+    }
+
+    /// The three-pass streaming voice isolation (issues 21) is bit-identical
+    /// to the whole-clip `mix_voice_isolation`, at any chunking, including
+    /// clips longer than a few seconds (rolling STFT/overlap-add buffers),
+    /// both the dynamics/limiter path and the silent path.
+    #[test]
+    fn streaming_voice_isolation_matches_the_whole_clip_mix() {
+        let short = voice_over_noise(0.05);
+        for amount in [0.0, 60.0, 100.0] {
+            assert_stream_matches_whole("voice-over-noise", &short, amount);
+        }
+
+        // 12.5 s: speech bursts over noise, crossing many STFT frames and
+        // the limiter's look-ahead.
+        let frames = (12.5 * RATE) as usize;
+        let mut long_signal = noise(frames, 0.04, 0xabcd_ef01);
+        for (i, sample) in long_signal.iter_mut().enumerate() {
+            let t = (i / 2) as f64 / RATE;
+            let speaking = (t % 3.0) < 1.2;
+            if speaking {
+                let v = (2.0 * PI * 440.0 * t).sin() * 0.3 + (2.0 * PI * 1320.0 * t).sin() * 0.15;
+                *sample += v as f32;
+            }
+        }
+        assert_stream_matches_whole("long", &long_signal, 80.0);
+
+        // Loud passage then a quiet tail: exercises the expander branch.
+        let loud_until = (1.5 * RATE) as usize;
+        let mut dynamic = vec![0.0_f32; 5 * RATE as usize * 2];
+        let quiet_amp = 0.4 * 10.0_f64.powf(-40.0 / 20.0);
+        for (i, sample) in dynamic.iter_mut().enumerate() {
+            let frame = i / 2;
+            let t = frame as f64 / RATE;
+            let amp = if frame < loud_until { 0.4 } else { quiet_amp };
+            *sample = ((2.0 * PI * 1000.0 * t).sin() * amp) as f32;
+        }
+        assert_stream_matches_whole("dynamics", &dynamic, 70.0);
+
+        // Silence stays silent through all three passes.
+        let silence = vec![0.0_f32; 4_800 * 2];
+        let streamed = stream_voice_isolation(&silence, 100.0, 1_000);
+        assert!(streamed.iter().all(|v| *v == 0.0));
+        assert_eq!(streamed, mix_voice_isolation(&silence, 100.0));
     }
 }
