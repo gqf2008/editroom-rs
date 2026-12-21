@@ -13,9 +13,10 @@
 - 机器：Mac16,12 · Apple M4（10 逻辑核）· 16 GB · macOS 27.2.1（26B131）· Darwin 27.2.0 arm64；
   Rust 1.100.0（`rust-toolchain.toml`）；FFmpeg 8.1；Release 构建。
 - 目标目录（worktree 自己的外盘 target）：`/Volumes/DataExt/tmp/cargo-targets/unlocked11-e2e74662`。
-- **会话始终未锁屏**：每轮前后用 `ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -`
-  查 `CGSSessionScreenIsLocked`（见 `logs/session.log`、`i18n-panels/capture.log`），全程没有出现
-  锁屏；没有改任何系统设置、默认音频设备、语言或 Dock，没有终止或修改 ToDesk。
+- **全部上屏任务期间会话未锁屏**：每轮前后用 `ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -`
+  查 `CGSSessionScreenIsLocked`（见 `logs/session.log`、`i18n-panels/capture.log`），18:28–19:03 的
+  Spike B / i18n / Spike A 测量与截图期间都没有出现锁屏；19:20:56 复查时**会话已经锁屏**（此后只剩离屏的
+  门禁命令，无上屏任务）。没有改任何系统设置、默认音频设备、语言或 Dock，没有终止或修改 ToDesk。
 - **默认输出设备在测量前就是内置「MacBook Air扬声器」**（设备 113，48000 Hz · 2 ch，latency 7.58 ms =
   buffer 256 + device 60 + safety 48 帧；`logs/audio-device-start.txt`），**不是** 12-19 那轮的
   ToDesk Virtual Audio。测量没有切换默认输出。系统输出音量 `true`（静音）；没有耳听验证。
@@ -47,7 +48,7 @@ spike-b-audio --json --label beeps-wav-live-u11-r<N> --mode live \
 
 | 轮次 | 刷新状态 | 帧数 | lead ms（来源） | mean | p50 | p95 | p99 | max | drift | 备注 |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| r1 | —（看门狗结束） | 0 | — | — | — | — | — | — | — | 退出码 2，`measured 0.00 s`，无 `RESULT_ROW` |
+| r1 | —（看门狗结束） | — | — | — | — | — | — | — | — | 退出码 2，`measured 0.00 s`，无 `RESULT_ROW` |
 | r2 | 60 Hz（漏刷新） | 2671 | 8.34 (measured) | +10.99 | 8.27 | 16.60 | 16.62 | 16.64 | 8.36 | interval p50 16.69、p95 33.43；约 1/5 拍被跳过 |
 | r3 | **30 Hz** | 1800 | 16.66 (measured) | +16.50 | 16.53 | 16.62 | 16.64 | 16.65 | 0.03 | 干净 30 Hz 轮 |
 | r4 | 60 Hz（漏刷新） | 2820 | 8.33 (measured) | +10.51 | 8.30 | 16.62 | 16.63 | 16.65 | 8.36 | interval p50 16.68、p95 33.39 |
@@ -173,7 +174,27 @@ PANELS_NO_IMPORT=1 EDITROOM_APP=<release evidence editroom-app> \
 
 ## 4. 命令与退出码
 
-（待填：见下）
+门禁在全部测量与证据完成后运行，不与测量并发；`CARGO_TARGET_DIR` 指向本 worktree 自己的外盘 target
+`/Volumes/DataExt/tmp/cargo-targets/unlocked11-e2e74662`（`logs/gates/summary-worktree-target.txt`），
+smoke 用 `scripts/lib/target-dir.sh` 的同一目录（`logs/gates/smoke.log`，`summary.txt`）。日志在
+`logs/gates/`。
+
+| 命令 | 退出码 | 记录 |
+| --- | ---: | --- |
+| `cargo fmt --all -- --check` | 0 | |
+| `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | |
+| `cargo test --workspace -j 3` | 0 | 78 个 `test result: ok` 段、0 failed |
+| `cargo build -p editroom-app --features evidence -j 3` | 0 | |
+| `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | |
+| `scripts/api-snapshot.sh --check` | 0 | Public API snapshot up to date |
+| `python3 scripts/dup-ledger.py --check` | 0 | no unlisted duplicates |
+| `python3 scripts/dup-ledger.py --selftest` | 0 | selftest ok |
+| `CARGO_JOBS=3 scripts/smoke.sh`（临时 `.media/demo`、`.media/voice.wav` 链接到主仓库的测试素材，跑完删除） | 0 | `SMOKE OK: window rendered a non-blank frame`（2940×1846，202094 colours） |
+| `python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --check` | 0 | `spike tables: all rows match the logs`（新增 Spike B 2026-12-21 表与 Spike A 软解表） |
+
+更早一轮同样全部 0（`summary.txt`，其中 fmt/clippy/test 当时用继承的共享 `_direct` 目录；随后改用
+本 worktree 自己的 target 目录重跑，见上）。解锁/锁屏与负载记录在 `logs/session.log`、
+`i18n-panels/capture.log`。
 
 ## 5. 未验证 / 限制汇总
 
