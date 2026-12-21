@@ -417,8 +417,11 @@ fn run_export(
     overwrite: bool,
     cleanup_room: bool,
 ) -> Result<Value> {
-    save_project_atomic(project, room_path)?;
-    let mut editor = Editor::open(room_path)?;
+    // `--save`/`--export` take relative paths from the process cwd; the
+    // room file is opened by absolute path (`Editor::open` refuses relative).
+    let room_path = std::path::absolute(room_path)?;
+    save_project_atomic(project, &room_path)?;
+    let mut editor = Editor::open(&room_path)?;
     apply_project_loudness(&mut editor, project);
     let options = composed_export_options(&editor, overwrite)?;
     let job = editor.start_composed_export(export_path.to_path_buf(), options)?;
@@ -432,14 +435,14 @@ fn run_export(
         Err(error) => {
             drop(editor);
             if cleanup_room {
-                let _ = std::fs::remove_file(room_path);
+                let _ = std::fs::remove_file(&room_path);
             }
             return Err(MagicError::Export(error.to_string()));
         }
     };
     drop(editor);
     if cleanup_room {
-        let _ = std::fs::remove_file(room_path);
+        let _ = std::fs::remove_file(&room_path);
     }
     eprintln!(
         "editroom-magic: exported {} ({:.2}s)",
@@ -512,6 +515,9 @@ fn run_inner(args: &[String]) -> Result<()> {
             "--open <project.room> is required (or --providers / --help)".to_string(),
         ));
     };
+    // The CLI takes relative paths from its process cwd; resolve them here
+    // because `Editor::open` refuses relative paths (issue 41).
+    let open_path = std::path::absolute(&open_path)?;
     let mut project = Project::load(&open_path)?;
     if let Some(folder) = open_path.parent() {
         project.resolve_moved_media(folder);

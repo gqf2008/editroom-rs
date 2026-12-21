@@ -447,7 +447,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "import_media",
             "Import media",
-            "Adds files (or every media file in folders) to the library. Each file is probed once; unreadable files are reported in `failed` and the rest still import. Paths may be relative or ~/...; they are resolved to absolute paths and returned as such in `path`.",
+            "Adds files (or every media file in folders) to the library. Each file is probed once; unreadable files are reported in `failed` and the rest still import. A folder that cannot be read is reported in `warnings` (its readable files still import); a missing path or an unreadable root folder is an error. Paths may be relative or ~/...; they are resolved to absolute paths and returned as such in `path`.",
             json!({"paths": strings("Paths of files or folders (relative, absolute, or ~/...); resolved to absolute paths.")}),
             &["paths"],
             false,

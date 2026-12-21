@@ -48,7 +48,9 @@ OPTIONS:
   --warmup <S>        seconds ignored before measuring starts (default 3)
   --interval-ms <S>   timer mode frame period (default 16.6667 = 60 Hz)
   --lead-ms <S>       live mode: how far ahead of the clock the playhead is drawn
-                      (default: half a refresh, the middle of the frame's time on screen)
+                      (default: half the median frame interval measured while
+                      running — the middle of the frame's time on screen;
+                      4.167 ms until enough frames are seen)
   --buffer <N>        audio frames per callback asked from cpal (default 256, 0 = device default)
   --gain <0..1>       beep amplitude (default 0.02, quiet; 0.25 to listen)
   --png <PATH>        save one rendered frame as PNG (timer mode)
@@ -138,6 +140,11 @@ impl Args {
         }
         if !(0.0..=1.0).contains(&args.gain) {
             bail!("--gain must be between 0 and 1");
+        }
+        if let Some(lead) = args.lead_ms
+            && (!lead.is_finite() || lead < 0.0)
+        {
+            bail!("--lead-ms must be a non-negative number");
         }
         Ok(args)
     }

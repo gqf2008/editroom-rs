@@ -24,6 +24,9 @@
 #
 # Outputs under $env:CARGO_TARGET_DIR\dist (or target\dist):
 #   Editroom\Editroom.exe + the FFmpeg DLLs + ffmpeg.exe/ffprobe.exe + LICENSE files
+#   + Editroom.ico (crates/editroom-app/assets/app-icon/AppIcon.ico). A native
+#   Windows build also embeds the same .ico into Editroom.exe via build.rs
+#   (embed-resource); that embedding has NOT been run on a Windows machine.
 #   Editroom-<version>-windows-x64.zip
 
 param(
@@ -74,6 +77,18 @@ $stage = Join-Path $dist "Editroom"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item $exe (Join-Path $stage "Editroom.exe")
+
+# A loose .ico beside the exe does NOT change the Explorer/taskbar icon of
+# Editroom.exe (that comes only from the icon resource embedded by build.rs
+# in a native Windows build, or from a shortcut / "Change icon"). Ship it as
+# the icon file for shortcuts and as a reference copy of the embedded icon.
+# Not verified on Windows yet (docs/PLATFORM.md §3.3).
+$ico = Join-Path $repo "crates\editroom-app\assets\app-icon\AppIcon.ico"
+if (-not (Test-Path $ico)) {
+    Write-Error "package-windows: missing app icon at $ico"
+    exit 1
+}
+Copy-Item $ico (Join-Path $stage "Editroom.ico")
 
 # Bundled LGPL FFmpeg runtime DLLs (never GPL libs such as libx264/x265), and
 # the ffmpeg/ffprobe command-line tools beside Editroom.exe: locate_ffmpeg()

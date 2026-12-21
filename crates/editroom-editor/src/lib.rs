@@ -79,7 +79,7 @@ pub use folders::{
 };
 pub use import::{ImportOutcome, LibraryItem};
 pub use preview::PreviewFrame;
-pub use project_io::{PROJECT_EXTENSIONS, SavePrepared, is_project_file};
+pub use project_io::{PROJECT_EXTENSIONS, SavePrepared, is_project_file, resolve_open_path};
 pub use timeline_map::{ClipRow, MarkerRow, TimelineSnapshot, TrackRow};
 pub use visuals::{ClipVisuals, Filmstrip, StillFrame};
 

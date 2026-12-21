@@ -1894,6 +1894,7 @@ impl Engine {
         let existing: HashSet<AssetId> = self.project().assets.iter().map(|a| a.id).collect();
         let mut paths: Vec<PathBuf> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
         for raw in &raw_paths {
             if raw.trim().is_empty() {
                 return Err(ToolError::new("paths must not contain empty strings"));
@@ -1905,7 +1906,7 @@ impl Engine {
                 continue;
             }
             if resolved.is_dir() {
-                collect_media_files(&resolved, &mut paths)?;
+                collect_media_files(&resolved, &mut paths, &mut warnings)?;
             } else {
                 paths.push(resolved);
             }
@@ -1938,6 +1939,7 @@ impl Engine {
         let mut extra = Map::new();
         extra.insert("imported".into(), json!(imported));
         extra.insert("failed".into(), json!(failed));
+        extra.insert("warnings".into(), json!(warnings));
         Ok(self.edit_result(extra, &labels, changed))
     }
 
@@ -6218,20 +6220,29 @@ fn payload_duration(asset: &MediaAsset, fps: f64) -> f64 {
 }
 
 /// Collects the media files under `dir` with the project's folder rules
-/// (`Folder::media_files`: hidden files, macOS hidden flags and package
-/// contents skipped) — the same scan the app's folder import uses. The tool's
-/// own limits stay here: nesting deeper than 32 levels below `dir` and more
-/// than 10000 files across the call are refused.
+/// (`Folder::media_files_reporting`: hidden files, macOS hidden flags and
+/// package contents skipped) — the same scan the app's folder import uses.
+/// The tool's own limits stay here: nesting deeper than 32 levels below `dir`
+/// and more than 10000 files across the call are refused.
 ///
 /// `dir` itself must be readable (a failure is a tool error); an unreadable
-/// subfolder is logged to stderr by `Folder::media_files` and skipped, as in
-/// the app's folder import.
-fn collect_media_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), ToolError> {
+/// subfolder or entry is skipped, logged to stderr and pushed to `warnings`
+/// so the tool result reports it by name.
+fn collect_media_files(
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    warnings: &mut Vec<String>,
+) -> Result<(), ToolError> {
     std::fs::read_dir(dir)
         .map_err(|error| ToolError::new(format!("reading {} failed: {error}", dir.display())))?;
     let root = dir.to_string_lossy();
     let root_depth = dir.components().count();
-    for file in editroom_project::Folder::media_files(&root) {
+    let (files, unreadable) = editroom_project::Folder::media_files_reporting(&root);
+    for warning in unreadable {
+        eprintln!("editroom-mcp: {warning}");
+        warnings.push(warning);
+    }
+    for file in files {
         let path = PathBuf::from(&file);
         // A file directly in `dir` sits at 1 component below it; 32 nested
         // folders means 32 directory levels (33 components with the file).

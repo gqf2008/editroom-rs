@@ -121,6 +121,9 @@ fn main() {
         .unwrap_or_else(std::env::temp_dir)
         .join("editroom-analysis-tests")
         .join("stress");
+    // `Editor::open` requires an absolute path: a relative CARGO_TARGET_DIR
+    // must not reach it unresolved.
+    let scratch_base = std::path::absolute(&scratch_base).expect("absolute stress scratch");
     std::fs::create_dir_all(&scratch_base).expect("stress scratch");
     let room = scratch_base.join(format!(
         "stress-{}-{}.room",

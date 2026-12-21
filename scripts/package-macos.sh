@@ -15,7 +15,10 @@
 #   smoke artifact, NOT a distributable release: a release has to carry an
 #   LGPL-only FFmpeg build (AGENTS.md §11, ARCHITECTURE.md §8).
 # - The signature is ad-hoc (`codesign -s -`), not notarized.
-# - No app icon is bundled yet (the window chrome draws its own icons).
+# - The app icon (Editroom AppIcon, MIT; crates/editroom-app/assets/app-icon/)
+#   is built into Contents/Resources/AppIcon.icns with `iconutil -c icns`
+#   from the checked-in AppIcon.appiconset and referenced by
+#   CFBundleIconFile in Info.plist.
 #
 # Exit code is the script's own (no pipes on cargo/hdiutil/codesign).
 
@@ -65,6 +68,24 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/editroom-app"
 chmod 755 "$app/Contents/MacOS/editroom-app"
 
+# AppIcon.icns from the checked-in AppIcon.appiconset (iconutil wants the 1x
+# entries named icon_<size>.png; the asset catalog spells them @1x).
+iconset_src="$repo/crates/editroom-app/assets/app-icon/AppIcon.appiconset"
+iconset="$dist/AppIcon.iconset"
+rm -rf "$iconset"
+mkdir -p "$iconset"
+for size in 16x16 32x32 128x128 256x256 512x512; do
+  cp "$iconset_src/icon_${size}@1x.png" "$iconset/icon_${size}.png" || { echo "package-macos: missing icon $iconset_src/icon_${size}@1x.png" >&2; rm -rf "$iconset"; exit 1; }
+  cp "$iconset_src/icon_${size}@2x.png" "$iconset/icon_${size}@2x.png" || { echo "package-macos: missing icon $iconset_src/icon_${size}@2x.png" >&2; rm -rf "$iconset"; exit 1; }
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+status=$?
+rm -rf "$iconset"
+if [ "$status" -ne 0 ] || [ ! -s "$app/Contents/Resources/AppIcon.icns" ]; then
+  echo "package-macos: iconutil failed to build AppIcon.icns (exit $status)"
+  exit 1
+fi
+
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -74,6 +95,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>editroom-app</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>io.editroomrs.Editroom</string>
   <key>CFBundleInfoDictionaryVersion</key>

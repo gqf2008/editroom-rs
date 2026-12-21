@@ -706,6 +706,7 @@ pub fn icon(name: Icon, size: f32, color: gpui::Hsla) -> impl IntoElement
 pub fn init_from_settings()
 pub fn ink(alpha: f32) -> Hsla
 pub fn inspector_panel(
+pub fn install_dock_icon()
 pub fn is_audio(kind: ClipKind) -> bool
 pub fn is_language_choice(text: &str) -> bool
 pub fn is_media_layout(text: &str) -> bool
@@ -808,6 +809,7 @@ pub fn value_text(value: &Value) -> String
 pub fn viewer_picture_size(
 pub fn viewer_zoom_label(zoom: Option<f64>) -> String
 pub fn visible_line_window(lines: &[(usize, usize)], cursor: usize) -> (usize, usize)
+pub fn window_icon() -> Option<Arc<image::RgbaImage>>
 pub fn with_export_extension(path: &str, extension: &str) -> String
 pub fn with_tooltip<E: StatefulInteractiveElement>(element: E, text: impl Into<SharedString>) -> E
 pub fn wrapped_lines(
@@ -1495,6 +1497,7 @@ pub fn marker_label_width(name: &str) -> f64
 pub fn marquee(
 pub fn media_timeline(project: &Project) -> Timeline
 pub fn probe_asset(path: &Path) -> Result<MediaAsset, EditorError>
+pub fn resolve_open_path(
 pub fn retain_existing(timeline: &TimelineSnapshot, selection: &mut Vec<ClipId>)
 pub fn scan_import_paths(paths: &[PathBuf], known: &HashSet<String>) -> ImportScanPlan
 pub fn scrub_time(
@@ -2098,6 +2101,11 @@ pub(crate) struct StatsLog
 pub(crate) struct TransportClock
 pub(crate) struct WindowAudioReader
 
+## editroom-platform
+
+pub fn png_size(png: &[u8]) -> Option<(u32, u32)>
+pub fn set_macos_dock_icon_png(png: &[u8]) -> bool
+
 ## editroom-project
 
  pub const ALL: [EqualizerPreset; 5]
@@ -2248,6 +2256,7 @@ pub(crate) struct WindowAudioReader
  pub fn make_room_for_transitions(&mut self, ids: &[ClipId])
  pub fn marker_list(&self) -> Vec<&Marker>
  pub fn markers(&self) -> &[Marker]
+ pub fn media_files_reporting(path: &str) -> (Vec<String>, Vec<String>)
  pub fn media_files(path: &str) -> Vec<String>
  pub fn mid_point(&self) -> f64
  pub fn mid_range(&self) -> (f64, f64)

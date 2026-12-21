@@ -1,0 +1,31 @@
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.32s
+     Running unittests src/main.rs (/Volumes/DataExt/tmp/cargo-targets/misc9-354df8f3/debug/build/editroom-spike-b-audio/4ce8ee8ae36e1980/out/spike_b_audio-4ce8ee8ae36e1980)
+
+running 24 tests
+test pcm::tests::at_is_silent_instead_of_panicking ... ok
+test audio::tests::heard_time_is_anchored_to_the_callback ... ok
+test audio::tests::heard_time_extrapolates_past_u32_nanoseconds ... ok
+test lead::tests::too_few_samples_keep_the_fallback_until_measured ... ok
+test lead::tests::invalid_intervals_are_ignored ... ok
+test lead::tests::explicit_lead_ms_overrides_the_measurement ... ok
+test lead::tests::lead_is_half_the_median_frame_interval ... ok
+test lead::tests::measurement_follows_a_refresh_rate_change ... ok
+test pcm::tests::at_selects_the_channel_and_wraps_at_the_end ... ok
+test pcm::tests::only_eagain_and_eof_are_retryable ... ok
+test pcm::tests::start_offset_needs_a_common_rate ... ok
+test lead::tests::jitter_and_late_frames_do_not_move_the_median ... ok
+test report::tests::result_row_appends_the_lead_column ... ok
+test report::tests::json_records_the_measured_refresh_and_lead ... ok
+test report::tests::short_live_window_still_reports_the_measured_refresh ... ok
+test stats::tests::no_samples_give_zeroes ... ok
+test stats::tests::percentiles_of_an_even_run ... ok
+test stats::tests::percentiles_of_an_odd_run ... ok
+test stats::tests::samples_summarise_in_the_order_they_came ... ok
+test view::tests::median_lead_source_follows_the_majority_median_frames ... ok
+test view::tests::short_live_window_reports_the_source_of_the_median_lead ... ok
+test pcm::tests::start_offset_finds_untrimmed_priming ... ok
+test pcm::tests::start_offset_is_zero_for_the_same_audio ... ok
+test audio::tests::jitter_list_never_grows ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

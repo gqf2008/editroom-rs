@@ -2,6 +2,23 @@
 
 > 重大决策留痕：背景、选项、结论、理由。按时间倒序。Owner 的硬约束优先于这里的任何一条。
 
+## D-019 · 2026-12-21 · `Editor::open` 要求绝对路径（issue 41）
+
+- **背景**：`Editor::open` 用 `std::path::absolute(path)` 解析参数，相对路径因此按**进程 cwd** 解析——Finder 启动应用时 cwd 常为 `/`，
+  app 的 Open 对话框输入相对路径会落到 `/` 下；Wave 8 的 #30 只把 Save As 改成了「工程文件目录 → `$HOME`」，打开路径仍按 cwd。
+- **选项**：(a) 保持 cwd 相对，只在 app 层转换；(b) `Editor::open` 拒绝相对路径，调用方按自己明确的 base 解析（app 用新增的
+  `resolve_open_path`：当前工程文件目录 → `$HOME`，与 Save As 同规则；CLI `--open`、脚本 `open`、`editroom-magic --open` 保持各自
+  已文档化的 cwd 语义，显式解析并在 stderr 打印解析结果）；(c) 在 `Editor::open` 内隐式使用某个全局状态（cwd/环境变量）做缺省。
+- **结论**：(b)。`Editor::open` 只接受绝对路径（相对路径返回 `Unsupported` 错误并说明交给调用方解析）；`resolve_open_path` 是公开 helper，
+  与 `resolve_save_path` 共用 `resolve_project_path` 核心（拒绝 Windows 盘符相对路径与无 base 的相对路径）；app 的
+  `PendingAction::OpenProject` 在新建 tab 前解析，`open_path_core` 兜底；CLI/脚本/magic 的 cwd 语义与 stderr 输出不变；
+  MCP 的 `open_project`/`--project` 本就把参数显式绝对化，契约不变。Open 对话框四语文案与 `docs/E2E.md` 同步。
+- **理由**：打开工程不应隐式依赖进程 cwd；`Editor::open` 是 workspace 内部 API（`editroom-editor` 仅本仓消费），
+  用户可见的 CLI/脚本/MCP 契约保持不变（CLI/脚本仍 cwd 相对且 stderr 打印解析路径），无需 Owner 预先授权（评审同意此判断）。
+  代价是测试/示例里把环境变量或 CLI 路径直接传 `Editor::open` 的调用方须先 `std::path::absolute`（已修三处）。
+- **验证**：`project_io` 单测、`tests/project_files.rs` 集成测试、app `content.rs`/`cli.rs` 测试与 `cargo test --workspace`；
+  未在 Windows 实机跑盘符相对路径测试。
+
 ## D-018 · 2026-12-20 · 国际化：`app.language` 文件开关 + app 层翻译表 + `sys-locale`
 
 - **背景**：Owner 要求增加国际化，首期支持简体中文、繁体中文（台湾用语）、日文、英文。Owner 铁律：行为开关禁止环境变量，一律写设置文件、热加载、界面可见。
