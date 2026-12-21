@@ -26,14 +26,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use editroom_analysis::provider::ProviderStatus;
 use editroom_analysis::{
-    AnalysisConfig, AssetTags, MatchSource, Outcome, SearchEntry, SearchIndex, SearchOptions,
-    TagRequest, TagStore, Transcript, TranscriptRequest, TranscriptStore,
+    AnalysisConfig, AssetTags, CancelToken, MatchSource, Outcome, SearchEntry, SearchIndex,
+    SearchOptions, TagRequest, TagStore, Transcript, TranscriptRequest, TranscriptStore,
 };
 use editroom_project::{ClipId as ProjectClipId, MediaKind};
 
@@ -82,15 +82,17 @@ enum SearchMsg {
 }
 
 /// The background index build in flight. Dropping it (project reset, new
-/// build) asks the worker to stop between assets.
+/// build, shutdown) asks the worker to stop: the token is checked between
+/// assets and inside the blocking provider call, so a whisper/tagger child
+/// that is already running is killed within milliseconds (issue 15).
 pub(super) struct SearchJob {
     rx: Receiver<SearchMsg>,
-    cancel: Arc<AtomicBool>,
+    cancel: CancelToken,
 }
 
 impl Drop for SearchJob {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.cancel.cancel();
     }
 }
 
@@ -212,8 +214,8 @@ fn start_build(
         return;
     }
     let (tx, rx) = mpsc::channel();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let worker_cancel = Arc::clone(&cancel);
+    let cancel = CancelToken::new();
+    let worker_cancel = cancel.clone();
     let spawned = std::thread::Builder::new()
         .name("editroom-search".into())
         .spawn(move || run_worker(config, assets, tx, worker_cancel));
@@ -242,6 +244,7 @@ pub(super) fn transcribe_serialised(
     store: &TranscriptStore,
     provider: &dyn editroom_analysis::Provider,
     request: &TranscriptRequest,
+    cancel: &CancelToken,
 ) -> Outcome<Transcript> {
     type Locks = HashMap<(PathBuf, PathBuf), std::sync::Weak<Mutex<()>>>;
     static LOCKS: OnceLock<Mutex<Locks>> = OnceLock::new();
@@ -266,11 +269,36 @@ pub(super) fn transcribe_serialised(
             }
         }
     };
-    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Wait for the per-asset lock in small steps so a cancelled worker does
+    // not sit behind the other worker's transcription.
+    let _guard = loop {
+        match lock.try_lock() {
+            Ok(guard) => break guard,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if cancel.is_cancelled() {
+                    return cancelled_outcome(provider.name());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    };
+    if cancel.is_cancelled() {
+        return cancelled_outcome(provider.name());
+    }
     if let Some(hit) = store.cached(provider, request) {
         return Outcome::Ready(hit);
     }
-    store.transcribe(provider, request)
+    store.transcribe_with_cancel(provider, request, cancel)
+}
+
+/// The outcome of a call stopped by its [`CancelToken`] (the workers check
+/// the token again before logging or publishing it).
+fn cancelled_outcome(provider: &str) -> Outcome<Transcript> {
+    Outcome::Failed {
+        provider: provider.to_owned(),
+        error: editroom_analysis::AnalysisError::Cancelled.to_string(),
+    }
 }
 
 /// The worker: build the providers (may run `<program> --help`), index the
@@ -279,7 +307,7 @@ fn run_worker(
     config: AnalysisConfig,
     assets: Vec<SearchAsset>,
     tx: mpsc::Sender<SearchMsg>,
-    cancel: Arc<AtomicBool>,
+    cancel: CancelToken,
 ) {
     let whisper = config.whisper_cli();
     let whisper_status = editroom_analysis::Provider::status(&whisper);
@@ -345,9 +373,10 @@ fn run_worker(
         return;
     }
 
-    // Phase 2: fresh analysis, one asset at a time, cancellable between steps.
+    // Phase 2: fresh analysis, one asset at a time, cancellable between
+    // steps and inside a running child (issue 15).
     for asset in &assets {
-        if cancel.load(Ordering::SeqCst) {
+        if cancel.is_cancelled() {
             return;
         }
         let do_transcript = needs_transcript.contains(&asset.asset_id);
@@ -360,9 +389,12 @@ fn run_worker(
         let mut notes = Vec::new();
         if do_transcript {
             let request = TranscriptRequest::new(&asset.path);
-            match transcribe_serialised(&transcripts, &whisper, &request) {
+            match transcribe_serialised(&transcripts, &whisper, &request, &cancel) {
                 Outcome::Ready(value) => transcript = Some(value),
                 other => {
+                    if cancel.is_cancelled() {
+                        return;
+                    }
                     let line = format!(
                         "{}: transcription: {}",
                         asset.name,
@@ -373,14 +405,17 @@ fn run_worker(
                 }
             }
         }
-        if cancel.load(Ordering::SeqCst) {
+        if cancel.is_cancelled() {
             return;
         }
         if do_tags {
             let request = TagRequest::new(&asset.path).duration(asset.duration);
-            match tags_store.tag(&tagger, &request) {
+            match tags_store.tag_with_cancel(&tagger, &request, &cancel) {
                 Outcome::Ready(value) => tags = Some(value),
                 other => {
+                    if cancel.is_cancelled() {
+                        return;
+                    }
                     let line = format!(
                         "{}: tagging: {}",
                         asset.name,
@@ -717,7 +752,7 @@ mod tests {
             asset("a3", "silent.mp4", MediaKind::Video, false),
         ];
         let (tx, rx) = mpsc::channel();
-        run_worker(config, assets, tx, Arc::new(AtomicBool::new(false)));
+        run_worker(config, assets, tx, CancelToken::new());
         let mut messages = rx.try_iter().collect::<Vec<_>>();
         let index = match messages.remove(0) {
             SearchMsg::Index {
@@ -782,7 +817,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         backend.search_job = Some(SearchJob {
             rx,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: CancelToken::new(),
         });
         // Cached state first: tags for the image, transcript for the audio.
         tx.send(SearchMsg::Index {
@@ -933,7 +968,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         backend.search_job = Some(SearchJob {
             rx,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: CancelToken::new(),
         });
         backend.search_total = 3;
         backend.search_pending = 3; // what start_build sets before `Index`
@@ -995,7 +1030,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<SearchMsg>();
         backend.search_job = Some(SearchJob {
             rx,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: CancelToken::new(),
         });
         drop(tx);
         poll_job(&mut backend);
@@ -1013,7 +1048,7 @@ mod tests {
     #[test]
     fn transcribe_serialised_runs_one_provider_call_for_concurrent_workers() {
         use editroom_analysis::{Provider, TranscriptRequest, TranscriptStore, Word};
-        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::{Barrier, Mutex, mpsc};
 
         struct SlowProvider {
@@ -1076,7 +1111,7 @@ mod tests {
             let barrier = Arc::clone(&barrier);
             handles.push(std::thread::spawn(move || {
                 barrier.wait();
-                transcribe_serialised(&store, provider.as_ref(), &request)
+                transcribe_serialised(&store, provider.as_ref(), &request, &CancelToken::new())
             }));
         }
         entered_rx
@@ -1099,5 +1134,145 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A fake whisper CLI that records its PID and a blocking grandchild's
+    /// PID, then blocks (never finishes inside the test).
+    #[cfg(unix)]
+    fn blocking_cli(dir: &std::path::Path, name: &str, pid_file: &std::path::Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(name);
+        let body = format!(
+            "#!/bin/sh\necho $$ > \"{pids}\"\nsleep 60 &\necho $! >> \"{pids}\"\nwait\n",
+            pids = pid_file.display()
+        );
+        std::fs::write(&script, body).expect("write fake cli");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        script
+    }
+
+    #[cfg(unix)]
+    fn pid_alive(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .arg("-0")
+            .arg(pid.to_string())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_a_running_search_kills_the_whisper_child_and_ends_the_worker() {
+        use editroom_analysis::CliFlavor;
+        use std::time::{Duration, Instant};
+        let dir = scratch_dir("cancel-whisper");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"fake wav").expect("media");
+        let model = dir.join("model.bin");
+        std::fs::write(&model, b"model").expect("model");
+        let pid_file = dir.join("pids");
+        let script = blocking_cli(&dir, "slow-whisper", &pid_file);
+        let config = AnalysisConfig {
+            whisper_bin: Some(script.clone()),
+            whisper_model: Some(model),
+            whisper_flavor: Some(CliFlavor::WhisperCpp),
+            whisper_language: Some("en".into()),
+            whisper_timeout: std::time::Duration::from_secs(300),
+            cache_dir: Some(dir.join("cache")),
+            tagger_enabled: false,
+            ..AnalysisConfig::default()
+        };
+        let assets = vec![SearchAsset {
+            asset_id: "a1".into(),
+            name: "voice.wav".into(),
+            path: media.clone(),
+            kind: MediaKind::Audio,
+            duration: 2.0,
+            has_audio: true,
+        }];
+        let (tx, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        let worker_cancel = cancel.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            run_worker(config, assets, tx, worker_cancel);
+            let _ = done_tx.send(());
+        });
+        // The cached-state Index message arrives before the provider runs.
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(SearchMsg::Index { pending, .. }) => assert_eq!(pending, 1),
+            _ => panic!("the worker sends its Index message first"),
+        }
+        // Wait for the fake CLI to write its own and its grandchild's PID.
+        let started = Instant::now();
+        let pids: Vec<u32> = loop {
+            let pids: Vec<u32> = std::fs::read_to_string(&pid_file)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.trim().parse::<u32>().ok())
+                .collect();
+            if pids.len() >= 2 {
+                break pids;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the fake whisper did not start in time (pids: {pids:?})"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let cancelled_at = Instant::now();
+        cancel.cancel();
+        done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the worker returns within seconds of the cancel (not at the 300 s timeout)");
+        assert!(
+            cancelled_at.elapsed() < Duration::from_secs(5),
+            "the cancelled search returned in {:?}",
+            cancelled_at.elapsed()
+        );
+        worker.join().expect("worker thread");
+        // Both the script and its `sleep` grandchild are gone (no zombie:
+        // the killed child is reaped by the wait loop).
+        let started = Instant::now();
+        loop {
+            let alive: Vec<u32> = pids.iter().copied().filter(|pid| pid_alive(*pid)).collect();
+            if alive.is_empty() {
+                break;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "processes {alive:?} still alive after the cancel"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // A cancelled asset publishes no failure note.
+        let mut notes_seen = 0usize;
+        while let Ok(message) = rx.try_recv() {
+            if let SearchMsg::Update { notes, .. } = message {
+                notes_seen += notes.len();
+            }
+        }
+        assert_eq!(
+            notes_seen, 0,
+            "the cancelled asset must not be reported as a failure"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_the_search_job_cancels_its_token() {
+        let (_tx, rx) = mpsc::channel::<SearchMsg>();
+        let cancel = CancelToken::new();
+        let job = SearchJob {
+            rx,
+            cancel: cancel.clone(),
+        };
+        assert!(!cancel.is_cancelled());
+        drop(job);
+        assert!(cancel.is_cancelled(), "dropping the job fires the token");
     }
 }

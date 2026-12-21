@@ -688,9 +688,9 @@ impl EditorBackend {
         if let Some(job) = self.composed_export.take() {
             job.shutdown(Duration::from_secs(2));
         }
-        // Dropping the search job cancels the analysis worker between assets.
+        // Dropping the search job cancels the analysis worker and its child.
         self.search_job = None;
-        // Dropping the caption job cancels its worker between assets too.
+        // Dropping the caption job cancels its worker and its child too.
         self.captions = captions::CaptionState::default();
         self.synced_revision = editor.revision();
         self.playback_error = None;
@@ -887,6 +887,10 @@ impl EditorBackend {
 
     /// Stops the player, cancels any export and drops the editor (its drop
     /// joins the worker pool and an in-flight export within its budget).
+    /// Running search/caption analysis is cancelled too: dropping the jobs
+    /// fires their [`editroom_analysis::CancelToken`], which kills a
+    /// whisper/tagger child that is already running within milliseconds
+    /// (issue 15) instead of leaving it until `analysis.whisperTimeoutSecs`.
     pub fn shutdown(&mut self) {
         self.playing = false;
         if let Some(playback) = &self.playback {
@@ -894,12 +898,18 @@ impl EditorBackend {
         }
         self.playback = None;
         self.export = None;
+        if let Some(audio) = self.scrub.take() {
+            audio.stop();
+        }
         if let Some(mut worker) = self.preview.take() {
             worker.shutdown();
         }
         if let Some(job) = self.composed_export.take() {
             job.shutdown(Duration::from_secs(2));
         }
+        // Dropping these jobs cancels their workers and any running child.
+        self.search_job = None;
+        self.captions = captions::CaptionState::default();
         if let Some(editor) = self.editor.take() {
             drop_editor_in_background(editor);
         }
