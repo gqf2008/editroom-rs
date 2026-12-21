@@ -396,3 +396,168 @@ fn open_gop_hevc_fixture_builds_here() {
         .expect("this machine must provide a libx265 open-GOP HEVC fixture");
     assert!(clip.cra_pts > clip.previous_keyframe_pts);
 }
+
+/// Issue 41: the open-GOP HEVC seek rewind lives in `VideoDecoder` and is
+/// backend-agnostic, but it had only been exercised on the software decoder.
+/// When VideoToolbox engages for the same open-GOP fixture (the HEVC
+/// hardware decoder on this Mac), seeking before a CRA must land on the
+/// previous keyframe and decode forward to the frame covering the target,
+/// exactly like the software backend; the hardware pixels are compared to
+/// the software decode of that frame (PSNR, not bit-exact: the hardware
+/// path round-trips through NV12). When VideoToolbox does not engage (no
+/// device, unsupported input, or the decoder refuses the stream) the test
+/// prints the reason and returns rather than faking a pass — the software
+/// test above still covers the seek logic.
+#[test]
+fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame_on_videotoolbox() {
+    let Some(clip) = common::open_gop_hevc_clip() else {
+        return;
+    };
+    let fps = 30.0;
+    let half_frame = Duration::from_secs_f64(0.5 / fps);
+    // Software reference: every frame's pts and pixels, in presentation
+    // order (sorted by pts; the software decoder hands frames out in order,
+    // but sorting keeps the reference independent of that).
+    let mut sequential = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
+    let mut reference: Vec<(Duration, editroom_media::BgraFrame)> = Vec::new();
+    while let Some(frame) = sequential.next_frame().unwrap() {
+        reference.push((frame.pts, frame));
+    }
+    reference.sort_by_key(|(pts, _)| *pts);
+    assert!(reference.len() > 60, "a 4 s 30 fps fixture has ~120 frames");
+
+    fn assert_hw_frame_matches(
+        frame: &editroom_media::BgraFrame,
+        expected: &editroom_media::BgraFrame,
+        context: &str,
+    ) -> f64 {
+        assert_eq!(
+            (frame.width, frame.height),
+            (expected.width, expected.height),
+            "{context}: hw frame size differs from software"
+        );
+        let Some(db) = common::psnr(frame, expected) else {
+            return f64::INFINITY;
+        };
+        assert!(
+            db >= 35.0,
+            "{context}: hw vs sw PSNR {db:.1} dB (expected the same picture)"
+        );
+        db
+    }
+    let mut min_psnr = f64::INFINITY;
+    let mut mut_check = |db: f64| {
+        if db < min_psnr {
+            min_psnr = db;
+        }
+    };
+
+    let mut decoder = match VideoDecoder::open(&clip.path, VideoBackend::VideoToolbox) {
+        Ok(decoder) => decoder,
+        Err(error) => {
+            eprintln!("skipping VideoToolbox open-GOP test: open failed: {error}");
+            return;
+        }
+    };
+    // The first frame settles whether the decoder actually engaged the
+    // hardware (some decoders only call get_format on the first frame).
+    let _ = decoder
+        .frame_at(Duration::from_secs_f64(0.5))
+        .expect("hw frame");
+    if decoder.backend() != VideoBackend::VideoToolbox {
+        eprintln!(
+            "skipping VideoToolbox open-GOP test: hardware backend did not engage: {:?}",
+            decoder.fallback_reason()
+        );
+        return;
+    }
+
+    let cra = Duration::from_secs_f64(clip.cra_pts);
+    let previous_keyframe = Duration::from_secs_f64(clip.previous_keyframe_pts);
+    let span = (cra - previous_keyframe).as_secs_f64();
+    let mut targets = vec![
+        Duration::from_secs_f64(clip.previous_keyframe_pts + span * 0.25),
+        Duration::from_secs_f64(clip.previous_keyframe_pts + span * 0.5),
+    ];
+    for back in [0.15_f64, 0.05] {
+        targets.push(Duration::from_secs_f64(clip.cra_pts - back));
+    }
+    let targets_count = targets.len();
+    for target in targets {
+        let (expected_pts, expected_frame) = reference
+            .iter()
+            .rev()
+            .find(|(pts, _)| *pts <= target)
+            .map(|(pts, frame)| (*pts, frame))
+            .expect("a frame covers the target");
+        assert!(
+            expected_pts + half_frame <= cra,
+            "the covering frame {expected_pts:?} must lie before the CRA {cra:?}"
+        );
+        let context = format!("VideoToolbox target {target:?}");
+
+        // frame_at: the covering frame, with the software decode's picture.
+        let mut decoder = VideoDecoder::open(&clip.path, VideoBackend::VideoToolbox).unwrap();
+        let frame = decoder.frame_at(target).expect("frame_at succeeds");
+        assert_eq!(
+            decoder.backend(),
+            VideoBackend::VideoToolbox,
+            "{context}: fell back to software: {:?}",
+            decoder.fallback_reason()
+        );
+        assert_eq!(
+            frame.pts, expected_pts,
+            "{context}: frame_at returned pts {:?}, expected {expected_pts:?} (CRA is {cra:?})",
+            frame.pts
+        );
+        mut_check(assert_hw_frame_matches(&frame, expected_frame, &context));
+
+        // seek: resumes at the previous keyframe and decodes forward to the
+        // covering frame.
+        let mut decoder = VideoDecoder::open(&clip.path, VideoBackend::VideoToolbox).unwrap();
+        decoder.seek(target).unwrap();
+        let mut frame = decoder.next_frame().unwrap().expect("a frame after seek");
+        assert!(
+            frame.pts <= target + half_frame,
+            "{context}: seek resumed at pts {:?}, after the target",
+            frame.pts
+        );
+        assert!(
+            frame.pts.abs_diff(previous_keyframe) <= half_frame,
+            "{context}: seek resumed at pts {:?}, expected the previous keyframe {previous_keyframe:?}",
+            frame.pts
+        );
+        while frame.pts < expected_pts {
+            frame = decoder
+                .next_frame()
+                .unwrap()
+                .expect("decoding forward after seek");
+        }
+        assert_eq!(
+            frame.pts, expected_pts,
+            "{context}: decoding forward after seek passed the covering frame"
+        );
+        mut_check(assert_hw_frame_matches(&frame, expected_frame, &context));
+
+        // The CRA itself still decodes after the rewind.
+        let cra_frame = reference
+            .iter()
+            .min_by_key(|(pts, _)| pts.abs_diff(cra))
+            .expect("a frame near the CRA");
+        assert!(cra_frame.0.abs_diff(cra) <= half_frame);
+        let after = decoder.frame_at(cra).unwrap();
+        assert_eq!(
+            after.pts, cra_frame.0,
+            "{context}: frame_at(CRA) returned pts {:?}, expected {:?}",
+            after.pts, cra_frame.0
+        );
+        mut_check(assert_hw_frame_matches(&after, &cra_frame.1, &context));
+    }
+    eprintln!(
+        "VideoToolbox open-GOP: hardware backend engaged for {}; {} targets matched the software \
+         covering frames (min PSNR {:.1} dB)",
+        clip.path.display(),
+        targets_count,
+        if min_psnr.is_finite() { min_psnr } else { 99.0 }
+    );
+}
