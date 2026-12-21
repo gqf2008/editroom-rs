@@ -7,7 +7,7 @@
 //! error. `Key::ALL`, the test-only exhaustive list and the enum itself are
 //! generated from the same macro invocation, so `ALL` cannot silently miss a
 //! variant (the `key_table_is_exhaustive` test pins both directions).
-//! `settings.doc.*` keys mirror the 26 settings keys one to one (tested in
+//! `settings.doc.*` keys mirror the settings keys one to one (tested in
 //! `mod.rs`).
 
 macro_rules! define_keys {
@@ -198,6 +198,20 @@ define_keys! {
     ExportFailed,
     ExportEnterPath,
     ExportNoFrame,
+    ExportFormatWav,
+    ExportFormatFcpxml,
+    ExportWavSummary,
+    ExportXmlNote,
+    ExportXmlSummaryTitle,
+    ExportXmlSummaryVideo,
+    ExportXmlSummaryAudio,
+    ExportXmlSummaryEdits,
+    ExportXmlSummaryEditsMarkers,
+    ExportXmlSummaryNote,
+    ExportXmlVersion,
+    ExportXmlClips,
+    ExportNoAudio,
+    ExportNothingOnTimeline,
     DialogOpenTitle,
     DialogOpenHint,
     DialogSaveAsTitle,
@@ -283,6 +297,7 @@ define_keys! {
     SettingsAreaMcp,
     SettingsAreaAnalysis,
     SettingsAreaApp,
+    SettingsAreaExport,
     SettingsAreaOther,
     SettingsCredentialsLabel,
     SettingsCredProvided,
@@ -315,6 +330,7 @@ define_keys! {
     SettingsDocAppSnapping,
     SettingsDocAppSkimming,
     SettingsDocAppLanguage,
+    SettingsDocExportFcpxmlEnabled,
     McpStartLabel,
     McpEndpoint,
     StatusSettingOn,
@@ -639,6 +655,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 581);
+        assert_eq!(Key::ALL.len(), 597);
     }
 }

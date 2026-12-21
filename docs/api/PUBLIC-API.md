@@ -217,11 +217,14 @@ pub(crate) struct LocalHttpEndpoint
  pub fn cancel(&mut self)
  pub fn cancel(&self)
  pub fn checked(mut self, checked: bool) -> Self
+ pub fn clamp_to_available_formats(&mut self, fcpxml_enabled: bool)
  pub fn clip(&self, id: ClipId) -> Option<&ClipView>
  pub fn container_key(&self) -> &'static str
  pub fn crops(&self, project_width: u32, project_height: u32) -> bool
  pub fn discard(&mut self) -> Option<PendingAction>
+ pub fn effective_format(&self, fcpxml_enabled: bool) -> usize
  pub fn enabled(mut self, enabled: bool) -> Self
+ pub fn format_key(&self, fcpxml_enabled: bool) -> &'static str
  pub fn from_locale(locale: &str) -> Option<Lang>
  pub fn in_caption_row(&self, content_y: f32) -> bool
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
@@ -247,6 +250,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self
  pub fn on_error(
  pub fn open() -> Result<ScrubAudio, String>
+ pub fn output_extension(&self, fcpxml_enabled: bool) -> &'static str
  pub fn output_size(&self, project_width: u32, project_height: u32) -> (u32, u32)
  pub fn output(&self) -> &Path
  pub fn palette(self) -> &'static Palette
@@ -715,6 +719,7 @@ pub fn value_matches(actual: &serde_json::Value, expected: &str) -> bool
 pub fn value_text(value: &Value) -> String
 pub fn viewer_picture_size(
 pub fn viewer_zoom_label(zoom: Option<f64>) -> String
+pub fn with_export_extension(path: &str, extension: &str) -> String
 pub mod demo;
 pub mod editor;
 pub mod export_composed;
@@ -1463,12 +1468,14 @@ pub fn paths_same(a: &Path, b: &Path) -> bool
 pub fn plan_with(project: &Project, ffmpeg: &Path, options: &ExportOptions) -> Result<ExportPlan>
 pub fn plan(project: &Project, ffmpeg: &Path) -> Result<ExportPlan>
 pub fn render_audio_to(
+pub fn render_audio_wav_pcm24(
 pub fn render_audio_wav(
 pub fn render_audio(
 pub fn render_frames(plan: &AudioRenderPlan) -> usize
 pub fn videotoolbox_quality(codec: ExportCodec, quality: ExportQuality) -> u32
 pub fn vp9_crf(quality: ExportQuality) -> u32
 pub fn write_wav_f32(
+pub fn write_wav_pcm24(
 pub struct AudioClipPlan
 pub struct AudioRenderPlan
 pub struct AudioRenderReport
@@ -1481,6 +1488,7 @@ pub struct MediaSummary
 pub struct Reframe
 pub struct StreamSummary
 pub struct WavFileWriter
+pub struct WavPcm24Writer
 pub trait AudioSink
 pub type Result<T>
 pub use audio::
@@ -2232,8 +2240,10 @@ pub enum TransitionKind
 pub enum ZoomMode
 pub fn caption_words_in_clip(
 pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error>
+pub fn export_fcpxml(project: &Project, title: &str, path: &Path) -> std::io::Result<()>
 pub fn fade_gain(
 pub fn folder_name(path: &str) -> String
+pub fn generate(project: &Project, title: &str) -> String
 pub fn is_built_in_look(name: &str) -> bool
 pub fn render_plan(project: &Project) -> RenderPlan
 pub fn serialize<S: Serializer>(uuid: &Uuid, serializer: S) -> Result<S::Ok, S::Error>
@@ -2241,6 +2251,7 @@ pub mod captions;
 pub mod effects;
 pub mod error;
 pub mod export;
+pub mod fcpxml;
 pub mod folders;
 pub mod grade;
 pub mod history;
@@ -2636,6 +2647,7 @@ pub(crate) struct TextCache
  pub const AUDIO_SCRUBBING: &str
  pub const BASE_URL: &str
  pub const CACHE_DIR: &str
+ pub const FCPXML_ENABLED: &str
  pub const FILMSTRIPS: &str
  pub const HISTORY_ENABLED: &str
  pub const LANGUAGE: &str
@@ -2702,6 +2714,7 @@ pub fn contains(name: &str) -> bool
 pub fn lookup(name: &str) -> Option<&'static Key>
 pub mod analysis
 pub mod app
+pub mod export
 pub mod keys;
 pub mod magic
 pub mod mcp

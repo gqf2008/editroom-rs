@@ -624,6 +624,7 @@ fn snapshot_holds_every_key_at_one_instant() {
             "app.audioScrubbing": false, "app.filmstrips": true, "app.skimming": true,
             "app.snapping": true, "app.theme": "dark", "app.language": "system",
             "app.mediaLayout": "thumbnails",
+            "export.fcpxmlEnabled": false,
             "magic.allowInsecureHttp": false, "magic.baseUrl": "", "magic.historyEnabled": true,
             "magic.model": "", "magic.remoteEnabled": true, "magic.timeoutSeconds": 120,
             "mcp.allowDownload": false, "mcp.port": 47920,

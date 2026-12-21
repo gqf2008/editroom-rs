@@ -41,7 +41,7 @@ use crate::state::{
 };
 use crate::theme;
 use crate::view_model::{
-    ExportPhase, MARKER_TINTS, MarkerView, TrackId as ViewTrackId, WorkspaceView,
+    ClipKind, ExportPhase, MARKER_TINTS, MarkerView, TrackId as ViewTrackId, WorkspaceView,
 };
 use crate::{cli, inspector, library, preview, timeline, widgets};
 
@@ -482,6 +482,16 @@ impl Workspace {
         self.ui.skimming = snap.bool(keys::app::SKIMMING);
         self.ui.filmstrips = snap.bool(keys::app::FILMSTRIPS);
         self.ui.audio_scrubbing = snap.bool(keys::app::AUDIO_SCRUBBING);
+        // export.fcpxmlEnabled: the FCPXML format disappears (falls back to
+        // video) the moment the switch is turned off, hot like the rest.
+        let fcpxml_enabled = snap.bool(keys::export::FCPXML_ENABLED);
+        let before = self.ui.export_opts.format;
+        self.ui
+            .export_opts
+            .clamp_to_available_formats(fcpxml_enabled);
+        if self.ui.export_opts.format != before || before == 2 {
+            self.follow_export_extension_with(fcpxml_enabled);
+        }
         self.ui.media_layout = MediaLibraryLayout::parse(&snap.string(keys::app::MEDIA_LAYOUT));
         // app.theme: re-read with the last known OS appearance; the render
         // loop refreshes the OS appearance itself every frame.
@@ -1544,7 +1554,10 @@ impl Workspace {
             // Crop-centre steppers: 0.05 a step, clamped so the crop window
             // stays inside the picture (the same limits the drag uses).
             let snapshot = self.backend.snapshot();
-            let probe = self.ui.export_opts.to_request(PathBuf::new(), false);
+            let probe =
+                self.ui
+                    .export_opts
+                    .to_request(PathBuf::new(), false, fcpxml_export_enabled());
             let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
             let (pa, oa) = (
                 snapshot.project_width as f64 / snapshot.project_height.max(1) as f64,
@@ -1568,29 +1581,66 @@ impl Workspace {
             }
             return;
         }
-        let opts = &mut self.ui.export_opts;
+        let fcpxml_enabled = fcpxml_export_enabled();
         let cycle = |value: usize, len: usize, delta: i32| -> usize {
             ((value as i32 + delta).rem_euclid(len as i32)) as usize
         };
-        match field {
-            0 => opts.container = cycle(opts.container, 4, delta),
-            1 => opts.select_shape(cycle(opts.shape, 4, delta)),
-            2 => {
-                const HEIGHTS: [Option<u32>; 6] = [
-                    None,
-                    Some(2160),
-                    Some(1440),
-                    Some(1080),
-                    Some(720),
-                    Some(480),
-                ];
-                let idx = HEIGHTS.iter().position(|h| *h == opts.height).unwrap_or(0);
-                opts.height = HEIGHTS[cycle(idx, HEIGHTS.len(), delta)];
+        let mut format_changed = false;
+        {
+            let opts = &mut self.ui.export_opts;
+            opts.clamp_to_available_formats(fcpxml_enabled);
+            match field {
+                0 => {
+                    // The Format menu: the video containers, then WAV Audio,
+                    // then FCPXML Timeline when export.fcpxmlEnabled is on.
+                    let count = if fcpxml_enabled { 6 } else { 5 };
+                    let current = match opts.format {
+                        1 => 4,
+                        2 => 5,
+                        _ => opts.container.min(3),
+                    };
+                    let next = cycle(current, count, delta);
+                    if next < 4 {
+                        opts.format = 0;
+                        opts.container = next;
+                    } else if next == 4 {
+                        opts.format = 1;
+                    } else {
+                        opts.format = 2;
+                    }
+                    format_changed = true;
+                }
+                1 if opts.format == 0 => opts.select_shape(cycle(opts.shape, 4, delta)),
+                2 if opts.format == 0 => {
+                    const HEIGHTS: [Option<u32>; 6] = [
+                        None,
+                        Some(2160),
+                        Some(1440),
+                        Some(1080),
+                        Some(720),
+                        Some(480),
+                    ];
+                    let idx = HEIGHTS.iter().position(|h| *h == opts.height).unwrap_or(0);
+                    opts.height = HEIGHTS[cycle(idx, HEIGHTS.len(), delta)];
+                }
+                3 if opts.format == 0 => opts.quality = cycle(opts.quality, 2, delta),
+                4 if opts.format != 2 => opts.loudness = cycle(opts.loudness, 4, delta),
+                _ => {}
             }
-            3 => opts.quality = cycle(opts.quality, 2, delta),
-            4 => opts.loudness = cycle(opts.loudness, 4, delta),
-            _ => {}
         }
+        if format_changed {
+            self.follow_export_extension_with(fcpxml_enabled);
+        }
+    }
+
+    /// Keeps the export path's extension in step with the **effective**
+    /// format (after the `export.fcpxmlEnabled` gate): the video container,
+    /// `.wav` for WAV Audio or `.fcpxml` for FCPXML Timeline (the original's
+    /// `settings.fileExtension` pinned after the name). Never leaves a
+    /// `.fcpxml` path behind for a video export.
+    fn follow_export_extension_with(&mut self, fcpxml_enabled: bool) {
+        let extension = self.ui.export_opts.output_extension(fcpxml_enabled);
+        self.ui.export_path = state::with_export_extension(&self.ui.export_path, extension);
     }
 
     pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction) {
@@ -2323,6 +2373,13 @@ impl Workspace {
         if self.ui.text_focus == TextFocus::MagicPrompt {
             self.set_text_focus_core(TextFocus::None);
         }
+        // FCPXML is only offered while export.fcpxmlEnabled is on (the
+        // original ExportSheet's setUp falls back to MP4). The setting is
+        // read hot: an external edit applies on the next open/render.
+        let fcpxml_enabled = fcpxml_export_enabled();
+        self.ui
+            .export_opts
+            .clamp_to_available_formats(fcpxml_enabled);
         if self.ui.export_path.trim().is_empty() {
             let path = self
                 .backend
@@ -2330,6 +2387,7 @@ impl Workspace {
                 .unwrap_or_else(|| cli::default_export_path(None, "Untitled"));
             self.ui.export_path = path.display().to_string();
         }
+        self.follow_export_extension_with(fcpxml_enabled);
         // `--export-vertical` is the original's flag: the sheet opens on the
         // vertical shape with its crop centred at (0.3, 0.5)
         // (ExportSheet.swift:366). `--export-reframe X,Y` (our extension) then
@@ -2360,6 +2418,19 @@ impl Workspace {
     }
 
     fn start_export_from_panel_core(&mut self) {
+        let fcpxml_enabled = fcpxml_export_enabled();
+        self.start_export_from_panel_core_with(fcpxml_enabled);
+    }
+
+    /// The export-sheet Start path with the `export.fcpxmlEnabled` value
+    /// supplied. Clamps the format first so a switch turned off while FCPXML
+    /// was selected falls back to video *and* rewrites the path extension
+    /// before the overwrite check and the request are built.
+    fn start_export_from_panel_core_with(&mut self, fcpxml_enabled: bool) {
+        self.ui
+            .export_opts
+            .clamp_to_available_formats(fcpxml_enabled);
+        self.follow_export_extension_with(fcpxml_enabled);
         let raw = self.ui.export_path.trim().trim_matches('"').to_string();
         if raw.is_empty() {
             self.set_toast(i18n::t(Key::StatusGiveOutputPath));
@@ -2372,7 +2443,7 @@ impl Workspace {
             self.ui.export_overwrite = Some(path);
             return;
         }
-        let _ = self.begin_export_core(path, false);
+        let _ = self.begin_export_core_with(path, false, fcpxml_enabled);
     }
 
     fn begin_export(&mut self, path: PathBuf, overwrite: bool, cx: &mut Context<Self>) {
@@ -2381,7 +2452,55 @@ impl Workspace {
     }
 
     fn begin_export_core(&mut self, path: PathBuf, overwrite: bool) -> Result<(), String> {
-        let request = self.ui.export_opts.to_request(path, overwrite);
+        let fcpxml_enabled = fcpxml_export_enabled();
+        self.begin_export_core_with(path, overwrite, fcpxml_enabled)
+    }
+
+    fn begin_export_core_with(
+        &mut self,
+        path: PathBuf,
+        overwrite: bool,
+        fcpxml_enabled: bool,
+    ) -> Result<(), String> {
+        self.ui
+            .export_opts
+            .clamp_to_available_formats(fcpxml_enabled);
+        // Keep both the sheet's path field and the requested target in step
+        // with the effective format (a stale FCPXML selection with the
+        // switch off becomes the video container, never `.fcpxml`).
+        let extension = self.ui.export_opts.output_extension(fcpxml_enabled);
+        self.ui.export_path = state::with_export_extension(&self.ui.export_path, extension);
+        let path_text = path.to_string_lossy().into_owned();
+        let path = PathBuf::from(state::with_export_extension(&path_text, extension));
+        // The original ExportSheet's start() checks: a WAV needs sound on
+        // the timeline and an FCPXML export needs clips. Report them as the
+        // visible failure toast instead of starting a doomed job.
+        let failure = {
+            let snapshot = self.backend.snapshot();
+            match self.ui.export_opts.format_key(fcpxml_enabled) {
+                "wav"
+                    if !snapshot
+                        .timeline
+                        .clips
+                        .iter()
+                        .any(|clip| clip.kind == ClipKind::Audio) =>
+                {
+                    Some(i18n::t(Key::ExportNoAudio).to_string())
+                }
+                "fcpxml" if snapshot.timeline.clips.is_empty() => {
+                    Some(i18n::t(Key::ExportNothingOnTimeline).to_string())
+                }
+                _ => None,
+            }
+        };
+        if let Some(message) = failure {
+            self.set_toast(crate::tf!(i18n::t(Key::StatusExportStartFailed), &message));
+            return Err(message);
+        }
+        let request = self
+            .ui
+            .export_opts
+            .to_request(path, overwrite, fcpxml_enabled);
         let result = self
             .backend
             .with(|backend| backend.start_export_request(request));
@@ -3587,7 +3706,10 @@ impl Workspace {
     fn reframe_layout(&self) -> Option<(Bounds<Pixels>, state::ReframeGeometry, (f64, f64))> {
         let bounds = (*self.ui.reframe_bounds.lock().ok()?)?;
         let snapshot = self.backend.snapshot();
-        let probe = self.ui.export_opts.to_request(PathBuf::new(), false);
+        let probe = self
+            .ui
+            .export_opts
+            .to_request(PathBuf::new(), false, fcpxml_export_enabled());
         let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
         if !probe.crops(snapshot.project_width, snapshot.project_height) {
             return None;
@@ -6793,6 +6915,195 @@ fn confirm_overlay(
         )
 }
 
+/// Whether the file-based `export.fcpxmlEnabled` switch currently offers
+/// FCPXML Timeline (hot-reloaded on every read).
+fn fcpxml_export_enabled() -> bool {
+    editroom_settings::Settings::current().bool(editroom_settings::keys::export::FCPXML_ENABLED)
+}
+
+/// The export range in timeline seconds, mirroring the backend's
+/// `export_range` (in/out points clamped to the timeline when range-only is
+/// on; the whole timeline otherwise).
+fn export_output_range(
+    range_only: bool,
+    duration: f64,
+    in_point: Option<f64>,
+    out_point: Option<f64>,
+) -> (f64, f64) {
+    let duration = if duration.is_finite() && duration > 0.0 {
+        duration
+    } else {
+        0.0
+    };
+    if !range_only {
+        return (0.0, duration);
+    }
+    let in_point = in_point.filter(|value| value.is_finite());
+    let out_point = out_point.filter(|value| value.is_finite());
+    let start = in_point.unwrap_or(0.0).clamp(0.0, duration);
+    let end = out_point.unwrap_or(duration).clamp(start, duration);
+    (start, end)
+}
+
+/// What the export sheet's summaries count for the *effective* export: the
+/// whole timeline, or the project cropped to the in/out range (the original
+/// `settings.output(project)`), so the FCPXML summary matches the XML and the
+/// WAV size uses the same range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ExportSummaryStats {
+    duration: f64,
+    video_clips: usize,
+    audio_clips: usize,
+    markers: usize,
+}
+
+impl ExportSummaryStats {
+    fn clip_count(&self) -> usize {
+        self.video_clips + self.audio_clips
+    }
+}
+
+fn export_summary_stats(
+    range_only: bool,
+    timeline_duration: f64,
+    range: (f64, f64),
+    clips: impl Iterator<Item = (f64, f64, bool)>,
+    markers: impl Iterator<Item = f64>,
+) -> ExportSummaryStats {
+    if !range_only {
+        let mut stats = ExportSummaryStats {
+            duration: if timeline_duration.is_finite() && timeline_duration > 0.0 {
+                timeline_duration
+            } else {
+                0.0
+            },
+            video_clips: 0,
+            audio_clips: 0,
+            markers: 0,
+        };
+        for (_, _, is_audio) in clips {
+            if is_audio {
+                stats.audio_clips += 1;
+            } else {
+                stats.video_clips += 1;
+            }
+        }
+        stats.markers = markers.count();
+        return stats;
+    }
+    let (range_start, range_end) = range;
+    if range_end.partial_cmp(&range_start) != Some(std::cmp::Ordering::Greater) {
+        return ExportSummaryStats {
+            duration: 0.0,
+            video_clips: 0,
+            audio_clips: 0,
+            markers: 0,
+        };
+    }
+    let mut stats = ExportSummaryStats {
+        duration: 0.0,
+        video_clips: 0,
+        audio_clips: 0,
+        markers: 0,
+    };
+    for (start, duration, is_audio) in clips {
+        let end = start + duration;
+        // `Project::cropped`'s retain rule for clips.
+        if end <= range_start + 1e-6 || start >= range_end - 1e-6 {
+            continue;
+        }
+        if is_audio {
+            stats.audio_clips += 1;
+        } else {
+            stats.video_clips += 1;
+        }
+        let cropped_end = end.min(range_end).max(range_start) - range_start;
+        if cropped_end > stats.duration {
+            stats.duration = cropped_end;
+        }
+    }
+    // `Project::cropped` keeps markers inside [range_start, range_end].
+    stats.markers = markers
+        .filter(|time| *time >= range_start && *time <= range_end)
+        .count();
+    stats
+}
+
+/// The original `RangeReadout.length(_:)`: `4.5s`, `12s`, then `m:ss`.
+fn range_length_label(seconds: f64) -> String {
+    let seconds = if seconds.is_finite() && seconds > 0.0 {
+        seconds
+    } else {
+        0.0
+    };
+    if seconds < 60.0 {
+        if seconds < 10.0 {
+            format!("{seconds:.1}s")
+        } else {
+            format!("{}s", seconds.round() as i64)
+        }
+    } else {
+        crate::timeline::geometry::short_time(seconds)
+    }
+}
+
+/// The original `InspectorView.fpsLabel(_:)`: `30 fps`, `23.98 fps`.
+fn fps_label(fps: f64) -> String {
+    let number = if (fps - fps.round()).abs() < 0.001 {
+        format!("{}", fps.round() as i64)
+    } else {
+        format!("{fps:.2}")
+    };
+    format!("{number} fps")
+}
+
+/// The original `ExportSheet.estimatedSize` for WAV: 48 kHz · 24-bit · 2ch
+/// × the output duration, shown as `~N MB` / `~N.N GB` (at least `~1 MB`).
+fn wav_estimated_size(duration: f64) -> String {
+    let duration = if duration.is_finite() && duration > 0.0 {
+        duration
+    } else {
+        0.0
+    };
+    let bits_per_second = 48_000.0 * 24.0 * 2.0;
+    let megabytes = bits_per_second * duration / 8.0 / 1_000_000.0;
+    if megabytes >= 1000.0 {
+        format!("~{:.1} GB", megabytes / 1000.0)
+    } else {
+        format!("~{:.0} MB", megabytes.max(1.0))
+    }
+}
+
+/// The black waveform placeholder the original shows for the audio-only WAV
+/// preview (`PreviewPlayerBox(showsVideo: false)`): a black box with a
+/// waveform glyph, no picture and no crop overlay.
+fn export_wav_placeholder() -> gpui::Div {
+    const BARS: [f32; 13] = [
+        8.0, 14.0, 22.0, 12.0, 30.0, 18.0, 10.0, 26.0, 34.0, 16.0, 24.0, 12.0, 7.0,
+    ];
+    let mut box_div = div()
+        .w(px(state::EXPORT_PREVIEW_W))
+        .h(px(state::EXPORT_PREVIEW_H))
+        .rounded(px(9.0))
+        .bg(gpui::hsla(0.0, 0.0, 0.0, 1.0))
+        .border_1()
+        .border_color(rgb(theme::p().sheet_field_stroke))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(4.0));
+    for height in BARS {
+        box_div = box_div.child(
+            div()
+                .w(px(3.0))
+                .h(px(height))
+                .rounded(px(2.0))
+                .bg(rgb(theme::p().text_faint)),
+        );
+    }
+    box_div
+}
+
 /// The export sheet: output path, the Wave-1 options (container, quality,
 /// shape/size, loudness target, true peak, in/out range, audio), the crop
 /// preview (the project frame with the crop window the export keeps, the
@@ -6806,7 +7117,19 @@ fn export_overlay(
 ) -> gpui::Div {
     let focused = ui.text_focus == TextFocus::ExportPath;
     let o = &ui.export_opts;
+    // export.fcpxmlEnabled is a hot-reloaded settings switch: FCPXML only
+    // appears in the Format menu while it is on (the original's
+    // `fcpxmlExportEnabled`).
+    let fcpxml_enabled = fcpxml_export_enabled();
+    let format = o.effective_format(fcpxml_enabled);
+    let is_video = format == 0;
+    let is_xml = format == 2;
     let container_label = ["MP4", "MOV", "MKV", "WebM"][o.container.min(3)];
+    let format_label = match format {
+        1 => i18n::t(Key::ExportFormatWav).to_string(),
+        2 => i18n::t(Key::ExportFormatFcpxml).to_string(),
+        _ => container_label.to_string(),
+    };
     let shape_label = match o.shape {
         1 => i18n::t(Key::ExportShapeVertical).to_string(),
         2 => i18n::t(Key::ExportShapeSquare).to_string(),
@@ -6836,11 +7159,12 @@ fn export_overlay(
         None => i18n::t(Key::ExportPeakDefault).to_string(),
         Some(v) => format!("{v:.1} dBTP"),
     };
-    let has_range = snapshot.transport.duration > 0.0;
     // The output shape the crop preview draws: the same math the export runs.
-    let probe = o.to_request(PathBuf::new(), false);
+    // Only video formats crop: WAV is sound and FCPXML references the
+    // sequence as it stands (the original shows no reframe overlay there).
+    let probe = o.to_request(PathBuf::new(), false, fcpxml_enabled);
     let (out_w, out_h) = probe.output_size(snapshot.project_width, snapshot.project_height);
-    let crops = probe.crops(snapshot.project_width, snapshot.project_height);
+    let crops = is_video && probe.crops(snapshot.project_width, snapshot.project_height);
     let project_aspect = snapshot.project_width as f64 / snapshot.project_height.max(1) as f64;
     let crop_aspect = out_w as f64 / out_h.max(1) as f64;
     let geometry = state::reframe_geometry(
@@ -6852,8 +7176,129 @@ fn export_overlay(
     );
     let crop_x_label = format!("{:.2}", geometry.center.0);
     let crop_y_label = format!("{:.2}", geometry.center.1);
-    let preview = export_crop_preview(snapshot, ui, geometry, crops, cx);
-    let summary = if crops {
+    let video_tracks = snapshot
+        .timeline
+        .tracks
+        .iter()
+        .filter(|track| track.kind == crate::view_model::TrackKind::Video)
+        .count();
+    let audio_tracks = snapshot
+        .timeline
+        .tracks
+        .iter()
+        .filter(|track| track.kind == crate::view_model::TrackKind::Audio)
+        .count();
+    // The summary counts follow the export's own range: with Range: In→Out
+    // the project is cropped first, so the FCPXML box counts exactly what the
+    // XML contains and the WAV size uses the clipped duration.
+    let range = export_output_range(
+        o.range_only,
+        snapshot.timeline.duration,
+        snapshot.in_point,
+        snapshot.out_point,
+    );
+    let stats = export_summary_stats(
+        o.range_only,
+        snapshot.timeline.duration,
+        range,
+        snapshot
+            .timeline
+            .clips
+            .iter()
+            .map(|clip| (clip.start, clip.duration, clip.kind == ClipKind::Audio)),
+        snapshot.timeline.markers.iter().map(|marker| marker.time),
+    );
+    // The FCPXML summary box (the original ExportSheet's xmlSummaryBox): what
+    // the XML carries and what it cannot carry.
+    let xml_summary = div()
+        .w(px(state::EXPORT_PREVIEW_W))
+        .h(px(state::EXPORT_PREVIEW_H))
+        .p(px(12.0))
+        .rounded(px(9.0))
+        .bg(rgb(theme::p().sheet_field))
+        .border_1()
+        .border_color(rgb(theme::p().sheet_field_stroke))
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::p().sheet_label))
+                        .child(i18n::t(Key::ExportXmlSummaryTitle)),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::p().sheet_label))
+                        .child(SharedString::from(range_length_label(stats.duration))),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(11.0))
+                .text_color(rgb(theme::p().text))
+                .child(SharedString::from(crate::tf!(
+                    i18n::t(Key::ExportXmlSummaryVideo),
+                    video_tracks,
+                    stats.video_clips
+                ))),
+        )
+        .child(
+            div()
+                .text_size(px(11.0))
+                .text_color(rgb(theme::p().text))
+                .child(SharedString::from(crate::tf!(
+                    i18n::t(Key::ExportXmlSummaryAudio),
+                    audio_tracks,
+                    stats.audio_clips
+                ))),
+        )
+        .child(
+            div()
+                .text_size(px(11.0))
+                .text_color(rgb(theme::p().text))
+                .child(SharedString::from(if stats.markers > 0 {
+                    crate::tf!(i18n::t(Key::ExportXmlSummaryEditsMarkers), stats.markers)
+                } else {
+                    i18n::t(Key::ExportXmlSummaryEdits).to_string()
+                })),
+        )
+        .child(
+            div()
+                .text_size(px(10.0))
+                .text_color(rgb(theme::p().text_dim))
+                .child(i18n::t(Key::ExportXmlSummaryNote)),
+        );
+    let preview_box: gpui::AnyElement = if is_xml {
+        xml_summary.into_any_element()
+    } else if !is_video {
+        export_wav_placeholder().into_any_element()
+    } else {
+        export_crop_preview(snapshot, ui, geometry, crops, cx).into_any_element()
+    };
+    let summary = if is_xml {
+        format!(
+            "{} · {}×{} · {} · {}",
+            i18n::t(Key::ExportXmlVersion),
+            snapshot.project_width,
+            snapshot.project_height,
+            fps_label(snapshot.transport.fps),
+            crate::tf!(i18n::t(Key::ExportXmlClips), stats.clip_count())
+        )
+    } else if !is_video {
+        format!(
+            "{} · {}",
+            i18n::t(Key::ExportWavSummary),
+            wav_estimated_size(stats.duration)
+        )
+    } else if crops {
         crate::tf!(
             i18n::t(Key::ExportOutputCrop),
             out_w,
@@ -6869,13 +7314,58 @@ fn export_overlay(
         .flex_col()
         .gap(px(6.0))
         .w(px(state::EXPORT_PREVIEW_W))
-        .child(preview)
+        .child(preview_box)
         .child(
             div()
                 .text_size(px(10.0))
                 .text_color(rgb(theme::p().text_dim))
                 .child(SharedString::from(summary)),
         );
+
+    let toggles = div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .when(!is_xml, |row| {
+            row.child(
+                div()
+                    .w(px(i18n::export_label_width(86.0)))
+                    .text_size(px(11.0))
+                    .text_color(rgb(theme::p().text_dim))
+                    .child(i18n::t(Key::ExportTruePeak)),
+            )
+            .child(card_button(
+                &peak_label,
+                "export-peak",
+                UiAction::ExportToggle(2),
+                false,
+                cx,
+            ))
+        })
+        .child(card_button(
+            if o.range_only {
+                i18n::t(Key::ExportRangeInOut)
+            } else {
+                i18n::t(Key::ExportRangeWhole)
+            },
+            "export-range",
+            UiAction::ExportToggle(0),
+            o.range_only,
+            cx,
+        ))
+        .when(is_video, |row| {
+            row.child(card_button(
+                if o.include_audio {
+                    i18n::t(Key::ExportAudioOn)
+                } else {
+                    i18n::t(Key::ExportAudioOff)
+                },
+                "export-audio",
+                UiAction::ExportToggle(1),
+                o.include_audio,
+                cx,
+            ))
+        });
 
     let mut options = div()
         .flex()
@@ -6887,100 +7377,68 @@ fn export_overlay(
                 .id("export-field")
                 .on_click(action_listener(cx, UiAction::Focus(TextFocus::ExportPath))),
         )
-        .child(option_row(
-            i18n::t(Key::ExportFormat),
-            container_label,
-            0,
-            cx,
-        ))
-        .child(option_row(
-            i18n::t(Key::ExportResolution),
-            &shape_label,
-            1,
-            cx,
-        ))
-        // Custom shape sizes itself with the W/H steppers below, so the
-        // Height option is only shown for the other shapes.
-        .when(o.shape != 3, |card| {
-            card.child(option_row(i18n::t(Key::ExportHeight), &height_label, 2, cx))
-        })
-        // The crop centre (the original export sheet's reframe): shown only
-        // when the output crops the sequence's picture.
-        .when(crops, |card| {
+        .child(option_row(i18n::t(Key::ExportFormat), &format_label, 0, cx))
+        .when(is_video, |card| {
             card.child(option_row(
-                i18n::t(Key::ExportCropCentreX),
-                &crop_x_label,
-                5,
+                i18n::t(Key::ExportResolution),
+                &shape_label,
+                1,
                 cx,
             ))
+            // Custom shape sizes itself with the W/H steppers below, so the
+            // Height option is only shown for the other shapes.
+            .when(o.shape != 3, |card| {
+                card.child(option_row(i18n::t(Key::ExportHeight), &height_label, 2, cx))
+            })
+            // The crop centre (the original export sheet's reframe): shown
+            // only when the output crops the sequence's picture.
+            .when(crops, |card| {
+                card.child(option_row(
+                    i18n::t(Key::ExportCropCentreX),
+                    &crop_x_label,
+                    5,
+                    cx,
+                ))
+                .child(option_row(
+                    i18n::t(Key::ExportCropCentreY),
+                    &crop_y_label,
+                    6,
+                    cx,
+                ))
+            })
             .child(option_row(
-                i18n::t(Key::ExportCropCentreY),
-                &crop_y_label,
-                6,
+                i18n::t(Key::ExportQuality),
+                quality_label,
+                3,
                 cx,
             ))
         })
-        .child(option_row(
-            i18n::t(Key::ExportQuality),
-            quality_label,
-            3,
-            cx,
-        ))
-        .child(option_row(
-            i18n::t(Key::ExportLoudness),
-            loudness_label,
-            4,
-            cx,
-        ))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .w(px(i18n::export_label_width(86.0)))
-                        .text_size(px(11.0))
-                        .text_color(rgb(theme::p().text_dim))
-                        .child(i18n::t(Key::ExportTruePeak)),
-                )
-                .child(card_button(
-                    &peak_label,
-                    "export-peak",
-                    UiAction::ExportToggle(2),
-                    false,
-                    cx,
-                ))
-                .child(card_button(
-                    if o.range_only {
-                        i18n::t(Key::ExportRangeInOut)
-                    } else {
-                        i18n::t(Key::ExportRangeWhole)
-                    },
-                    "export-range",
-                    UiAction::ExportToggle(0),
-                    o.range_only,
-                    cx,
-                ))
-                .child(card_button(
-                    if o.include_audio {
-                        i18n::t(Key::ExportAudioOn)
-                    } else {
-                        i18n::t(Key::ExportAudioOff)
-                    },
-                    "export-audio",
-                    UiAction::ExportToggle(1),
-                    o.include_audio,
-                    cx,
-                )),
-        )
-        .child(
-            div()
-                .text_size(px(10.0))
-                .text_color(rgb(theme::p().text_faint))
-                .child(i18n::t(Key::ExportComposedNote)),
-        );
-    if o.shape == 3 {
+        .when(!is_xml, |card| {
+            card.child(option_row(
+                i18n::t(Key::ExportLoudness),
+                loudness_label,
+                4,
+                cx,
+            ))
+        })
+        .child(toggles)
+        .when(is_xml, |card| {
+            card.child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(rgb(theme::p().text_faint))
+                    .child(i18n::t(Key::ExportXmlNote)),
+            )
+        })
+        .when(is_video, |card| {
+            card.child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(rgb(theme::p().text_faint))
+                    .child(i18n::t(Key::ExportComposedNote)),
+            )
+        });
+    if is_video && o.shape == 3 {
         options = options.child(
             div()
                 .flex()
@@ -7016,7 +7474,6 @@ fn export_overlay(
                 )),
         );
     }
-    let _ = has_range;
     match &snapshot.export {
         Some(export) => {
             let progress = export.progress.clamp(0.0, 1.0) as f32;
@@ -8367,9 +8824,25 @@ impl Workspace {
     }
 
     pub(crate) fn script_export_set(&mut self, field: &str, value: &str) -> Result<(), String> {
+        let fcpxml_enabled = fcpxml_export_enabled();
         let o = &mut self.ui.export_opts;
+        o.clamp_to_available_formats(fcpxml_enabled);
         match field {
+            "format" => {
+                o.format = match value {
+                    "video" => 0,
+                    "wav" => 1,
+                    "fcpxml" if fcpxml_enabled => 2,
+                    "fcpxml" => {
+                        return Err(
+                            "fcpxml export is disabled: turn on export.fcpxmlEnabled first".into(),
+                        );
+                    }
+                    other => return Err(format!("unknown format {other:?}")),
+                };
+            }
             "container" => {
+                o.format = 0;
                 o.container = match value {
                     "mp4" => 0,
                     "mov" => 1,
@@ -8455,6 +8928,10 @@ impl Workspace {
                 }
             }
             other => return Err(format!("unknown export option {other:?}")),
+        }
+        if matches!(field, "container" | "format") {
+            let extension = self.ui.export_opts.output_extension(fcpxml_enabled);
+            self.ui.export_path = state::with_export_extension(&self.ui.export_path, extension);
         }
         Ok(())
     }
@@ -8675,13 +9152,18 @@ impl Workspace {
         };
         let export_state = {
             let view = self.backend.snapshot();
-            let probe = self
-                .ui
-                .export_opts
-                .to_request(std::path::PathBuf::new(), false);
+            let fcpxml_enabled = fcpxml_export_enabled();
+            let probe =
+                self.ui
+                    .export_opts
+                    .to_request(std::path::PathBuf::new(), false, fcpxml_enabled);
             let (out_w, out_h) = probe.output_size(view.project_width, view.project_height);
+            let format_key = self.ui.export_opts.format_key(fcpxml_enabled);
+            let extension = self.ui.export_opts.output_extension(fcpxml_enabled);
             serde_json::json!({
                 "open": self.ui.export_open,
+                "format": format_key,
+                "extension": extension,
                 "container": self.ui.export_opts.container_key(),
                 "shape": self.ui.export_opts.shape_key(),
                 "quality": self.ui.export_opts.quality_key(),
@@ -11597,6 +12079,188 @@ mod tests {
                     && (track.gain_db - 3.0).abs() < 1e-9)
         );
     }
+    #[test]
+    fn export_format_switches_the_path_extension_and_wav_needs_audio() {
+        let mut ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
+        ws.ui.export_path = "/tmp/Cut.mp4".into();
+        ws.script_export_set("format", "wav").expect("format wav");
+        assert_eq!(ws.ui.export_opts.format_key(true), "wav");
+        assert_eq!(ws.ui.export_opts.output_extension(true), "wav");
+        assert_eq!(ws.ui.export_path, "/tmp/Cut.wav");
+        ws.script_export_set("container", "webm")
+            .expect("container webm");
+        assert_eq!(ws.ui.export_opts.format_key(true), "video");
+        assert_eq!(ws.ui.export_opts.container_key(), "webm");
+        assert_eq!(ws.ui.export_path, "/tmp/Cut.webm");
+        // Unknown options are refused by name.
+        let error = ws.script_export_set("format", "bmp").unwrap_err();
+        assert!(error.contains("unknown format"), "{error}");
+        let error = ws.script_export_set("container", "avi").unwrap_err();
+        assert!(error.contains("unknown container"), "{error}");
+        // WAV on a timeline with no audio is refused before a job starts and
+        // reported in the visible status line.
+        ws.ui.export_path = "/tmp/Cut.wav".into();
+        ws.script_export_set("format", "wav").expect("format wav");
+        let error = ws
+            .script_export("/tmp/Cut.wav".into(), true)
+            .expect_err("WAV without audio must fail");
+        assert!(!error.is_empty());
+        assert!(ws.ui.status.is_some(), "the failure is shown in the toast");
+        assert!(
+            ws.backend.snapshot().export.is_none(),
+            "no export job started"
+        );
+        // FCPXML of an empty timeline is refused the same way once the
+        // switch is on; the format is gated by export.fcpxmlEnabled, which
+        // the isolated E2E settings file turns on (`scripts/e2e-p2.sh`).
+        if editroom_settings::Settings::current()
+            .bool(editroom_settings::keys::export::FCPXML_ENABLED)
+        {
+            ws.script_export_set("format", "fcpxml")
+                .expect("format fcpxml");
+            assert_eq!(ws.ui.export_path, "/tmp/Cut.fcpxml");
+            let error = ws
+                .script_export("/tmp/Cut.fcpxml".into(), true)
+                .expect_err("FCPXML of an empty timeline must fail");
+            assert!(!error.is_empty());
+            assert!(ws.backend.snapshot().export.is_none());
+        }
+    }
+    #[test]
+    fn export_summary_stats_follow_the_range_and_labels_match_the_original() {
+        let clips = [
+            (0.0, 2.5, false), // video clip 1
+            (4.5, 2.0, false), // video clip 2
+            (0.0, 3.0, true),  // audio clip
+            (0.0, 7.5, false), // text clip
+        ];
+        let markers = [2.0, 6.0];
+        // Whole timeline: everything is counted.
+        let whole = export_summary_stats(
+            false,
+            7.5,
+            (0.0, 7.5),
+            clips.iter().copied(),
+            markers.iter().copied(),
+        );
+        assert_eq!(
+            whole,
+            ExportSummaryStats {
+                duration: 7.5,
+                video_clips: 3,
+                audio_clips: 1,
+                markers: 2,
+            }
+        );
+        // Range: In→Out (1..3 s) counts only what survives Project::cropped:
+        // video clip 1 and the text clip, the audio clip, and the marker at
+        // 2 s — exactly what the FCPXML contains. The duration is the range.
+        let range = export_output_range(true, 7.5, Some(1.0), Some(3.0));
+        assert_eq!(range, (1.0, 3.0));
+        let clipped = export_summary_stats(
+            true,
+            7.5,
+            range,
+            clips.iter().copied(),
+            markers.iter().copied(),
+        );
+        assert_eq!(
+            clipped,
+            ExportSummaryStats {
+                duration: 2.0,
+                video_clips: 2,
+                audio_clips: 1,
+                markers: 1,
+            }
+        );
+        assert_eq!(clipped.clip_count(), 3);
+        // Whole timeline ignores an in/out range; no in/out keeps the whole
+        // timeline too.
+        assert_eq!(
+            export_output_range(false, 7.5, Some(1.0), Some(3.0)),
+            (0.0, 7.5)
+        );
+        assert_eq!(export_output_range(true, 7.5, None, None), (0.0, 7.5));
+        // Clipping rules of Project::cropped: a clip ending at the range
+        // start and one starting at the range end are dropped; a clip that
+        // spans past the range end is clipped to it; markers at both ends are
+        // kept, one just outside is not.
+        let edge = export_summary_stats(
+            true,
+            10.0,
+            (4.0, 6.0),
+            vec![(0.0, 4.0, false), (5.0, 1.0, true), (6.0, 1.0, false)].into_iter(),
+            vec![4.0, 6.0, 6.01].into_iter(),
+        );
+        assert_eq!(
+            edge,
+            ExportSummaryStats {
+                duration: 2.0,
+                video_clips: 0,
+                audio_clips: 1,
+                markers: 2,
+            }
+        );
+        // Labels match the original RangeReadout.length / fpsLabel /
+        // estimatedSize.
+        assert_eq!(range_length_label(2.0), "2.0s");
+        assert_eq!(range_length_label(4.5), "4.5s");
+        assert_eq!(range_length_label(12.4), "12s");
+        assert_eq!(range_length_label(65.0), "1:05");
+        assert_eq!(fps_label(30.0), "30 fps");
+        assert_eq!(fps_label(23.976), "23.98 fps");
+        assert_eq!(wav_estimated_size(2.0), "~1 MB");
+        assert_eq!(wav_estimated_size(0.0), "~1 MB");
+        assert_eq!(wav_estimated_size(360.0), "~104 MB");
+        assert_eq!(wav_estimated_size(4000.0), "~1.2 GB");
+    }
+
+    #[test]
+    fn hot_disabling_fcpxml_clamps_the_format_and_path_before_the_overwrite_check() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("editroom-app-tests"));
+        let dir = base.join("editroom-app-tests").join(format!(
+            "export-hot-disable-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let mp4 = dir.join("Cut.mp4");
+        std::fs::write(&mp4, b"old").expect("seed mp4");
+        let mut ws = editor_workspace(EditorBackend::new(editroom_editor::Editor::empty()));
+        // The sheet was left on FCPXML; the switch is now off (hot): the
+        // Start path must fall back to video, rewrite the path to `.mp4`,
+        // and ask about replacing the `.mp4` (not the `.fcpxml`).
+        ws.ui.export_opts.container = 0;
+        ws.ui.export_opts.format = 2;
+        ws.ui.export_path = dir.join("Cut.fcpxml").display().to_string();
+        ws.start_export_from_panel_core_with(false);
+        assert_eq!(ws.ui.export_opts.format, 0);
+        assert_eq!(ws.ui.export_opts.format_key(false), "video");
+        assert_eq!(ws.ui.export_path, mp4.display().to_string());
+        assert_eq!(ws.ui.export_overwrite.as_deref(), Some(mp4.as_path()));
+        assert!(
+            ws.backend.snapshot().export.is_none(),
+            "the overwrite confirmation must come before any job"
+        );
+        // With the switch on the same selection stays FCPXML and its
+        // extension is `.fcpxml` (no overwrite prompt for a missing file).
+        ws.ui.export_overwrite = None;
+        ws.ui.export_opts.format = 2;
+        ws.ui.export_path = dir.join("Cut.fcpxml").display().to_string();
+        ws.start_export_from_panel_core_with(true);
+        assert_eq!(ws.ui.export_opts.format, 2);
+        assert_eq!(
+            ws.ui.export_path,
+            dir.join("Cut.fcpxml").display().to_string()
+        );
+        assert!(ws.ui.export_overwrite.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A scratch project for the library menu tests: a linked folder
     /// "B-roll" holding "a" and "Drone/b", a loose file "loose", and clips
@@ -12547,6 +13211,8 @@ mod tests {
                 empty: false,
                 project_width: 1920,
                 project_height: 1080,
+                in_point: None,
+                out_point: None,
                 ready: true,
                 decode_failures: 0,
                 library: Vec::new(),

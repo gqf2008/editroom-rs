@@ -145,6 +145,13 @@ pub mod app {
     pub const MEDIA_LAYOUT: &str = "app.mediaLayout";
 }
 
+/// The export sheet: `export.*`.
+pub mod export {
+    /// Offer FCPXML Timeline in the export sheet's Format menu. Off by
+    /// default (the original's `fcpxmlExportEnabled`, Settings › General).
+    pub const FCPXML_ENABLED: &str = "export.fcpxmlEnabled";
+}
+
 /// One key of the table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Key {
@@ -158,7 +165,7 @@ pub struct Key {
     pub doc: &'static str,
 }
 
-/// Every key of this version, grouped by area (Magic, MCP, analysis, app).
+/// Every key of this version, grouped by area (Magic, MCP, analysis, app, export).
 pub fn all() -> &'static [Key] {
     static TABLE: LazyLock<Vec<Key>> = LazyLock::new(|| {
         vec![
@@ -323,6 +330,12 @@ pub fn all() -> &'static [Key] {
                 kind: Kind::String,
                 default: Value::String("thumbnails".to_string()),
                 doc: "How the Media panel shows its items: thumbnails (the default) or list.",
+            },
+            Key {
+                name: export::FCPXML_ENABLED,
+                kind: Kind::Bool,
+                default: Value::Bool(false),
+                doc: "Offer FCPXML Timeline in the export sheet's Format menu.",
             },
         ]
     });

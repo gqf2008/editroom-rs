@@ -29,6 +29,7 @@ mod edit;
 pub mod effects;
 pub mod error;
 pub mod export;
+pub mod fcpxml;
 pub mod folders;
 pub mod grade;
 pub mod history;

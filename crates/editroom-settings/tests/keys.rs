@@ -87,6 +87,7 @@ fn the_initial_key_table_is_the_documented_one() {
                 Kind::String,
                 Value::String("thumbnails".to_string())
             ),
+            ("export.fcpxmlEnabled", Kind::Bool, Value::Bool(false)),
         ]
     );
 }
@@ -121,6 +122,7 @@ fn every_constant_is_in_the_table_and_names_its_key() {
         keys::app::SKIMMING,
         keys::app::LANGUAGE,
         keys::app::MEDIA_LAYOUT,
+        keys::export::FCPXML_ENABLED,
     ]
     .to_vec();
     for name in &names {

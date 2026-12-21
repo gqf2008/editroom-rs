@@ -76,8 +76,8 @@ mod run;
 
 pub use audio::{
     AUDIO_MIX_ENCODER, AudioClipPlan, AudioRenderPlan, AudioRenderReport, AudioSink,
-    AudioTrackPlan, WavFileWriter, render_audio, render_audio_to, render_audio_wav, render_frames,
-    write_wav_f32,
+    AudioTrackPlan, WavFileWriter, WavPcm24Writer, render_audio, render_audio_to, render_audio_wav,
+    render_audio_wav_pcm24, render_frames, write_wav_f32, write_wav_pcm24,
 };
 pub use error::{ExportError, Result};
 pub use ffmpeg::{MediaSummary, StreamSummary, ffprobe, locate_ffmpeg};
