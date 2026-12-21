@@ -1152,66 +1152,70 @@ impl Editor {
     /// for added items and drops the caches of changed ones. A locate plan
     /// is re-validated against the document first; when that fails nothing
     /// changes.
+    ///
+    /// The plan is applied to a staged copy first: one that leaves the
+    /// document as it is (a background Sync that found nothing, a Reload
+    /// with no change, or a locate plan that no longer validates) does not
+    /// touch the undo history, the revision or an open live edit. The
+    /// original commits the live edit only inside its "the synced project
+    /// differs" branch (`EditorModel.swift:1781–1782`), so an empty sync
+    /// landing in the middle of caption typing or a slider drag never
+    /// splits that live session into two undo steps (issue 43). A plan that
+    /// does change the document settles the open live edit as its own
+    /// earlier step (the original `mutate`'s `commitLive`) and records the
+    /// change as the next one.
     pub fn apply_folder_plan(&mut self, plan: FolderPlan) -> Result<FolderApplied, EditorError> {
-        self.commit_live();
         let before = self.project.clone();
+        let mut staged = self.project.clone();
+        let mut unreadable = self.unreadable.clone();
         let project_dir = self
             .project_path
             .as_ref()
             .and_then(|path| path.parent().map(|dir| dir.to_string_lossy().into_owned()));
-        match plan.kind {
-            PlanKind::Sync(sync) => {
-                let mut outcome = apply_sync_plan(&mut self.project, sync, &mut self.unreadable);
-                let changed = self.changed_since(before, LABEL_SYNC_FOLDERS);
-                for id in &outcome.new_assets {
-                    self.request_thumbnail(*id, THUMBNAIL_WIDTH);
-                }
-                for id in &outcome.invalidate {
-                    self.visuals.invalidate_asset(*id);
-                }
-                let mut touched = outcome.new_assets.clone();
-                touched.extend(outcome.invalidate.iter().copied());
-                self.refresh_stamps(&touched);
-                outcome.changed = changed;
-                Ok(FolderApplied::Sync(outcome))
-            }
-            PlanKind::Reload(reload) => {
-                let mut outcome =
-                    apply_reload_plan(&mut self.project, reload, &mut self.unreadable);
-                let changed = self.changed_since(before, LABEL_RELOAD_FOLDER);
-                for id in &outcome.sync.new_assets {
-                    self.request_thumbnail(*id, THUMBNAIL_WIDTH);
-                }
-                for id in &outcome.sync.invalidate {
-                    self.visuals.invalidate_asset(*id);
-                }
-                let mut touched = outcome.sync.new_assets.clone();
-                touched.extend(outcome.sync.invalidate.iter().copied());
-                self.refresh_stamps(&touched);
-                outcome.sync.changed = changed;
-                Ok(FolderApplied::Reload(outcome))
-            }
-            PlanKind::Locate(locate) => {
-                let mut outcome = apply_locate_plan(
-                    &mut self.project,
+        let (label, mut applied) = match plan.kind {
+            PlanKind::Sync(sync) => (
+                LABEL_SYNC_FOLDERS,
+                FolderApplied::Sync(apply_sync_plan(&mut staged, sync, &mut unreadable)),
+            ),
+            PlanKind::Reload(reload) => (
+                LABEL_RELOAD_FOLDER,
+                FolderApplied::Reload(apply_reload_plan(&mut staged, reload, &mut unreadable)),
+            ),
+            PlanKind::Locate(locate) => (
+                LABEL_LOCATE_FOLDER,
+                FolderApplied::Sync(apply_locate_plan(
+                    &mut staged,
                     project_dir.as_deref(),
                     locate,
-                    &mut self.unreadable,
-                )?;
-                let changed = self.changed_since(before, LABEL_LOCATE_FOLDER);
-                for id in &outcome.new_assets {
-                    self.request_thumbnail(*id, THUMBNAIL_WIDTH);
-                }
-                for id in &outcome.invalidate {
-                    self.visuals.invalidate_asset(*id);
-                }
-                let mut touched = outcome.new_assets.clone();
-                touched.extend(outcome.invalidate.iter().copied());
-                self.refresh_stamps(&touched);
-                outcome.changed = changed;
-                Ok(FolderApplied::Sync(outcome))
-            }
+                    &mut unreadable,
+                )?),
+            ),
+        };
+        if staged == before {
+            // Nothing in the document changed: keep the paths the failed
+            // probes recorded (they are not part of the document) and leave
+            // the project, the undo history and any open live edit alone.
+            self.unreadable = unreadable;
+            return Ok(applied);
         }
+        self.commit_live();
+        self.project = staged;
+        self.unreadable = unreadable;
+        let sync = match &mut applied {
+            FolderApplied::Sync(outcome) => outcome,
+            FolderApplied::Reload(outcome) => &mut outcome.sync,
+        };
+        sync.changed = self.changed_since(before, label);
+        for id in &sync.new_assets {
+            self.request_thumbnail(*id, THUMBNAIL_WIDTH);
+        }
+        for id in &sync.invalidate {
+            self.visuals.invalidate_asset(*id);
+        }
+        let mut touched = sync.new_assets.clone();
+        touched.extend(sync.invalidate.iter().copied());
+        self.refresh_stamps(&touched);
+        Ok(applied)
     }
 
     /// Imports files and folders into the media library (original

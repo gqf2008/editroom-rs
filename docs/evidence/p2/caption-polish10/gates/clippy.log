@@ -1,0 +1,10 @@
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-export)
+    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-media)
+    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-render)
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-editor)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-magic)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-analysis)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-mcp)
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 5.72s
+CLIPPY_EXIT=0

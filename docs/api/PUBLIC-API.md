@@ -291,6 +291,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn parse(text: &str) -> Option<Choice>
  pub fn parse(text: &str) -> Self
  pub fn pending(&self) -> Option<&PendingAction>
+ pub fn place_cursor(&mut self, pos: usize, extend: bool)
  pub fn play(&self, samples: Vec<f32>)
  pub fn poll(&self) -> Vec<PreviewResult>
  pub fn pps(&self, lane_width: f32, duration: f64) -> f64
@@ -352,6 +353,9 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn caption_slider_move_core(
  pub(crate) fn caption_slider_release_core(
  pub(crate) fn caption_slider_start_core(
+ pub(crate) fn caption_text_down_core(&mut self, x: f32, y: f32, extend: bool) -> bool
+ pub(crate) fn caption_text_drag_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn caption_text_mouse_down(
  pub(crate) fn clear_hover_gain(&mut self)
  pub(crate) fn clear_skim(&mut self)
  pub(crate) fn close_caption_color_picker_core(&mut self)
@@ -918,7 +922,9 @@ pub use handle::BackendHandle;
 pub use key::Key;
 pub use real::RealBackend;
 pub(crate) const BLEND_KEYS: [&str; 18]
+pub(crate) const CAPTION_TEXT_BORDER: f32
 pub(crate) const CAPTION_TEXT_LINE_HEIGHT: f32
+pub(crate) const CAPTION_TEXT_PAD_X: f32
 pub(crate) const CAPTION_TEXT_PAD_Y: f32
 pub(crate) const CAPTION_TEXT_WRAP_WIDTH: f32
 pub(crate) const FONT_PICKER_HEIGHT: f32
@@ -930,6 +936,9 @@ pub(crate) const PALETTE_PICKER_WIDTH: f32
 pub(crate) const TAB_GAP: f32
 pub(crate) const TAB_MAX_WIDTH: f32
 pub(crate) const TAB_MIN_WIDTH: f32
+pub(crate) const TAB_MORE_CHEVRON: f32
+pub(crate) const TAB_MORE_GAP: f32
+pub(crate) const TAB_MORE_PAD_X: f32
 pub(crate) const TAB_MORE_WIDTH: f32
 pub(crate) const TAB_NEW_WIDTH: f32
 pub(crate) const TITLEBAR_GAP: f32
@@ -952,6 +961,7 @@ pub(crate) fn caption_font_overlay(
 pub(crate) fn caption_hit<'a>(
 pub(crate) fn caption_line_pieces(
 pub(crate) fn caption_swatch_key(target: CaptionColorTarget) -> &'static str
+pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: f32) -> usize
 pub(crate) fn clear_transient_ui(ui: &mut UiState)
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
 pub(crate) fn describe_plan(
@@ -974,11 +984,15 @@ pub(crate) fn relocate_open_folder(old: &str, new: &str, open: &str) -> Option<S
 pub(crate) fn resolve_from_cwd(path: &Path) -> Result<PathBuf, String>
 pub(crate) fn single_tab_cluster_bounds(window_width: f32) -> (f32, f32)
 pub(crate) fn single_tab_cluster_width() -> f32
+pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32
+pub(crate) fn tab_more_label(hidden: usize) -> String
 pub(crate) fn tab_row_ideal_width(tab_widths: &[f32]) -> f32
 pub(crate) fn tab_row_min_width(tab_count: usize) -> f32
 pub(crate) fn tab_strip_bounds(window_width: f32, right_group_width: f32) -> (f32, f32)
 pub(crate) fn tab_strip_hidden_indices(from: usize, to: usize, tab_count: usize) -> Vec<usize>
+pub(crate) fn tab_strip_visible_range_measured(
 pub(crate) fn tab_strip_visible_range(
+pub(crate) fn tab_strip_window_range(
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
 pub(crate) fn track_gain_drag_db(start_db: f64, dx: f32) -> f64
 pub(crate) fn track_gain_edit_text(db: f64) -> String

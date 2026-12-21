@@ -1,0 +1,26 @@
+issue 43 (team/caption-polish10) evidence provenance
+date: 2026-12-21 16:08:16 +0800
+worktree: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10
+branch: team/caption-polish10
+HEAD: 2f6ad7d5853f4613128c57d08b82c5e2d2c7e599
+code HEAD when the gates/E2E ran: e26766aa6fed58a938641d783cd80cf44fb3ae58
+merged main: 12714c0 (evidence-only; parent merge 3e22fff media-long10)
+toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09)
+machine: Darwin 27.2.0 arm64 Apple M4
+tracked changes outside docs/evidence/p2/caption-polish10 during gates: 0
+code diff between code HEAD and this HEAD (crates/, scripts/, docs/api, docs/DUPLICATES.tsv): 0 lines (none; only docs/evidence/gates changed)
+
+logs (all run with the code at e26766a and a clean tracked tree outside docs/evidence/p2/caption-polish10/):
+  fmt.log             cargo fmt --all -- --check                                    FMT_EXIT=0
+  clippy.log          cargo clippy --workspace --all-targets -j 3 -- -D warnings     CLIPPY_EXIT=0
+  test.log            cargo test --workspace -j 3                                  TEST_EXIT=0  (1435 passed / 0 failed / 10 ignored, 77 suites)
+  build-evidence.log  cargo build -p editroom-app --features evidence -j 3          BUILD_EVIDENCE_EXIT=0
+  clippy-evidence.log cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings  CLIPPY_EVIDENCE_EXIT=0
+  api-snapshot.log    scripts/api-snapshot.sh --check                             API_EXIT=0
+  dup-ledger.log      python3 scripts/dup-ledger.py --check                       DUP_EXIT=0
+  dup-selftest.log    python3 scripts/dup-ledger.py --selftest                    SELFTEST_EXIT=0
+  smoke.log           CARGO_JOBS=3 scripts/smoke.sh (temporary .media symlink, removed)  SMOKE_EXIT=0
+  e2e-run1.log        CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/caption-polish10 bash scripts/e2e-captions-ui.sh  -> PASS 13 shots (en/zh-Hans/ja exit 0, stdout 0 bytes)
+  e2e-run2.log        (second invocation) PASS 13 shots
+  e2e-run3.log        (third invocation) PASS 13 shots
+  e2e.log             full log of invocation 3 (the one whose shots/ are kept); git HEAD: e26766a; lock state: locked

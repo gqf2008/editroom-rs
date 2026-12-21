@@ -712,6 +712,12 @@ pub struct UiState {
     /// mouse-down tells a press inside the focused field / open popover
     /// from a click outside it (which blurs / commits / closes).
     pub caption_field_bounds: Arc<Mutex<HashMap<&'static str, Bounds<Pixels>>>>,
+    /// The tab strip's laid-out content box width (points), recorded by the
+    /// last paint. The overflow split uses this measured box — so it follows
+    /// the real window size and right-hand pill group, CJK labels included —
+    /// once a frame has painted; before that the modeled `tab_strip_bounds`
+    /// allowance stands in.
+    pub tab_strip_width: Arc<Mutex<Option<f32>>>,
     /// The last text copied/cut from the caption text field. The real app
     /// reads and writes the OS clipboard through `App`; the script driver
     /// and unit tests have no `App`, so they keep their clipboard here.
@@ -818,6 +824,7 @@ impl UiState {
             caption_shadow_open: false,
             caption_transform_open: false,
             caption_field_bounds: Arc::new(Mutex::new(HashMap::new())),
+            tab_strip_width: Arc::new(Mutex::new(None)),
             text_clipboard: None,
         }
     }

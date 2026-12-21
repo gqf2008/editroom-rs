@@ -274,6 +274,11 @@ enum DragState {
         origin: (f64, f64),
         base: Vec<String>,
     },
+    /// A press in the focused caption text field (issue 43): the press placed
+    /// the cursor (and, with ⇧, extended the selection); pointer moves move
+    /// the cursor to the hit offset while the anchor stays put, selecting.
+    /// Ends on mouse-up (or a release over the lanes).
+    CaptionText,
     Scrub,
     Move {
         clips: Vec<editroom_editor::ClipId>,
@@ -1903,6 +1908,93 @@ impl Workspace {
         self.ui.caption_text.set_text(block.text.clone());
         self.ui.caption_edit_block = Some(block.id.clone());
         self.ui.caption_edit_request = None;
+    }
+
+    /// Mouse-down on the focused caption text field (issue 43): the press
+    /// point (window coordinates) becomes a byte offset through the field's
+    /// last painted bounds and the same wrap / visible-line geometry the
+    /// inspector paints. A plain click places the cursor there (collapsing a
+    /// selection); ⇧-click extends the selection from its anchor (or the old
+    /// cursor). The press also arms a drag so pointer moves select.
+    pub(crate) fn caption_text_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button != MouseButton::Left || self.ui.script_mode {
+            return;
+        }
+        if self.caption_text_down_core(
+            f32::from(event.position.x),
+            f32::from(event.position.y),
+            event.modifiers.shift,
+        ) {
+            cx.notify();
+        }
+    }
+
+    /// [`Workspace::caption_text_mouse_down`] without the GPUI types (also
+    /// drives the tests). Returns true when the press hit the focused caption
+    /// text field.
+    pub(crate) fn caption_text_down_core(&mut self, x: f32, y: f32, extend: bool) -> bool {
+        if self.ui.text_focus != TextFocus::CaptionText {
+            return false;
+        }
+        let Some(bounds) = self
+            .ui
+            .caption_field_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.get("caption-text-field").copied())
+        else {
+            return false;
+        };
+        if !point_in(bounds, px(x), px(y)) {
+            return false;
+        }
+        let offset = self.caption_text_offset_at(&self.ui.caption_text, bounds, x, y);
+        self.ui.caption_text.place_cursor(offset, extend);
+        self.drag = DragState::CaptionText;
+        true
+    }
+
+    /// One pointer move during a caption text selection drag: place the
+    /// cursor at the offset under `(x, y)` while keeping the press / ⇧
+    /// anchor, so the selection follows the pointer (the hit clamps to the
+    /// field's first/last visible rows and line ends). Returns true when the
+    /// cursor or selection moved.
+    pub(crate) fn caption_text_drag_core(&mut self, x: f32, y: f32) -> bool {
+        if !matches!(self.drag, DragState::CaptionText) {
+            return false;
+        }
+        let Some(bounds) = self
+            .ui
+            .caption_field_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.get("caption-text-field").copied())
+        else {
+            return false;
+        };
+        let offset = self.caption_text_offset_at(&self.ui.caption_text, bounds, x, y);
+        let before = (self.ui.caption_text.cursor, self.ui.caption_text.anchor);
+        self.ui.caption_text.place_cursor(offset, true);
+        (self.ui.caption_text.cursor, self.ui.caption_text.anchor) != before
+    }
+
+    /// The byte offset under window point `(x, y)` for the caption text
+    /// field laid out at `bounds` (field-relative through
+    /// `inspector::caption_text_hit`).
+    fn caption_text_offset_at(
+        &self,
+        input: &text_input::TextInput,
+        bounds: Bounds<Pixels>,
+        x: f32,
+        y: f32,
+    ) -> usize {
+        let rel_x = x - f32::from(bounds.origin.x);
+        let rel_y = y - f32::from(bounds.origin.y);
+        inspector::caption_text_hit(input, rel_x, rel_y)
     }
 
     /// A double-click on a caption block (or the script driver): pick it,
@@ -4258,6 +4350,7 @@ impl Workspace {
             return self.splitter_move_core(px_x, px_y, window_height);
         }
         match &self.drag {
+            DragState::CaptionText => self.caption_text_drag_core(px_x, px_y),
             DragState::Slider { id, action, bounds } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
                 self.ui.slider_draft = Some((id.to_string(), ratio));
@@ -4358,6 +4451,9 @@ impl Workspace {
                 self.finish_marker_drag_core(id, moved);
             }
             DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. } => {}
+            // The caption text drag already applied every move; releasing
+            // just ends it (the selection stays as the last move left it).
+            DragState::CaptionText => {}
             other => {
                 self.drag = other;
             }
@@ -5865,6 +5961,15 @@ impl Workspace {
             self.marker_drag_move_core(f64::from(f32::from(x)), snapping);
             return;
         }
+        // A caption text selection drag keeps extending while the pointer
+        // crosses the lanes: the lanes area has its own move listener (it
+        // runs ahead of the root's, which also delivers the same move), so
+        // the drag is routed here too — idempotent with the root handler,
+        // and the hit clamps to the last visible row / line end.
+        if matches!(self.drag, DragState::CaptionText) {
+            self.caption_text_drag_core(f32::from(x), f32::from(y));
+            return;
+        }
         let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
         };
@@ -5974,7 +6079,8 @@ impl Workspace {
             | DragState::VerticalSplit { .. }
             | DragState::HorizontalSplit { .. }
             | DragState::NewTrackZone { .. }
-            | DragState::CaptionMarquee { .. } => {}
+            | DragState::CaptionMarquee { .. }
+            | DragState::CaptionText => {}
             DragState::None => {
                 // Skimming previews the frame under the pointer on its own
                 // skimmer line; the playhead stays put (the original
@@ -6018,6 +6124,15 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels) {
+        // A caption text selection drag released over (or outside) the
+        // lanes ends here: the lanes area's own mouse-up / mouse-up-out
+        // listeners run before the root's (which also ends it), so this is
+        // idempotent with the root handler and the selection stays as the
+        // last move left it.
+        if matches!(self.drag, DragState::CaptionText) {
+            self.drag = DragState::None;
+            return;
+        }
         // GPUI's mouse-up-out (capture) and mouse-up (bubble) on the lanes
         // fire for releases anywhere, including while a root-level drag
         // (inspector slider/wheel, crop window, track gain pill, splitters)
@@ -6714,6 +6829,8 @@ impl Render for Workspace {
                 &tab_chips,
                 self.active_tab,
                 f32::from(window.viewport_size().width),
+                &self.ui,
+                window,
                 cx,
             ))
             .child(upper_row(
@@ -6821,17 +6938,27 @@ pub(crate) const TAB_MIN_WIDTH: f32 = 84.0;
 pub(crate) const TAB_MAX_WIDTH: f32 = 190.0;
 pub(crate) const TAB_GAP: f32 = 4.0;
 pub(crate) const TAB_NEW_WIDTH: f32 = 24.0;
-/// The "N more tabs" button's width allowance when splitting the strip
-/// (original `TabStrip.moreWidth = 124`).
+/// Fallback width for the "N more tabs" button when its label cannot be
+/// measured (no text system, or unit tests): the original
+/// `TabStrip.moreWidth = 124`. The real strip measures the button from its
+/// localized label (`tab_more_button_width`).
 pub(crate) const TAB_MORE_WIDTH: f32 = 124.0;
+/// The "N more tabs" button's fixed chrome around its label (see
+/// `tab_more_button`): its 10 pt side padding, the 5 pt gap and the 7.5 pt
+/// chevron. Only the label width is text.
+pub(crate) const TAB_MORE_PAD_X: f32 = 10.0;
+pub(crate) const TAB_MORE_GAP: f32 = 5.0;
+pub(crate) const TAB_MORE_CHEVRON: f32 = 7.5;
 /// Conservative allowance for the right-hand pill group (Search, MCP,
 /// Settings, Magic, Export, their gaps and paddings): the group measures
 /// ≈389 pt in English (Search starts ≈679 pt at the 1080 pt minimum width);
-/// 400 leaves margin for the widest language. Only the layout test uses
-/// this number: the flex layout itself bounds the tab content box without
-/// relying on it, and the single-tab cluster (≤ 246 pt) clears the pills
-/// with the minimum-width margin the test pins.
-#[allow(dead_code)] // pinned by the tab-strip layout test
+/// 400 leaves margin for the widest language. The flex layout itself bounds
+/// the tab content box without relying on it: the real strip records its
+/// measured box width (`UiState::tab_strip_width`, `tab_strip_window_range`)
+/// and this number is the model used for the first frame before anything
+/// has painted, plus the tab-strip layout test (which pins that the
+/// single-tab cluster, ≤ 246 pt, clears the pills at the minimum width).
+#[allow(dead_code)] // first-frame fallback of `tab_strip_window_range`; pinned by the layout test
 pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32 = 400.0;
 
 /// The horizontal extent of the title bar's tab-strip content box for a
@@ -6884,22 +7011,24 @@ pub(crate) fn tab_row_min_width(tab_count: usize) -> f32 {
 /// when even their min-width forms fit with the + button; otherwise a run of
 /// `fit` min-width tabs that always contains the active tab (the last ones,
 /// or the run ending at the active tab when it is further left). The rest go
-/// into the "N more tabs" menu, whose button counts toward the width.
+/// into the "N more tabs" menu, whose button counts toward the width:
+/// `more_width` is that button's actual width for this overflow (the caller
+/// measures it; see [`tab_strip_visible_range_measured`]).
 #[allow(dead_code)] // pure model of the strip layout, pinned by tests
 pub(crate) fn tab_strip_visible_range(
     available_width: f32,
     tab_count: usize,
     active: usize,
+    more_width: f32,
 ) -> (usize, usize) {
     if tab_count == 0 {
         return (0, 0);
     }
     let per = TAB_MIN_WIDTH + TAB_GAP;
-    let need_all = tab_count as f32 * per + TAB_NEW_WIDTH;
-    if need_all <= available_width {
+    if tab_row_min_width(tab_count) <= available_width {
         return (0, tab_count);
     }
-    let room = available_width - TAB_NEW_WIDTH - TAB_MORE_WIDTH - 4.0;
+    let room = available_width - TAB_NEW_WIDTH - more_width - TAB_GAP;
     let fit = (((room / per).floor() as isize).max(1) as usize).min(tab_count);
     let front = active.min(tab_count - 1);
     let mut from = tab_count.saturating_sub(fit);
@@ -6908,6 +7037,130 @@ pub(crate) fn tab_strip_visible_range(
     }
     let to = (from + fit).min(tab_count);
     (from, to)
+}
+
+/// [`tab_strip_visible_range`] with the "N more tabs" button's width
+/// measured for the label it will show: `more_width_for(hidden)` is the
+/// capsule width for that many hidden tabs (both its digits and, in
+/// English, its plural change with the count). The hidden count and the
+/// width are a small fixed point: the width only grows with more hidden
+/// tabs, so starting from one hidden tab the count can only grow until it
+/// agrees with itself — the run that shows the most tabs for the measured
+/// button. Monotone in the width, so a narrower label (English) shows more
+/// tabs than a wider one (CJK), never needing the old 124 pt guess.
+///
+/// Convergence needs `more_width_for` to be nondecreasing in the hidden
+/// count (digits / plural only widen the label; debug builds assert it):
+/// then `fit` is nonincreasing and `hidden_{k+1} = tab_count - fit(hidden_k)`
+/// is nondecreasing and bounded by `tab_count - 1`, so the loop reaches a
+/// fixed point in at most `tab_count` steps (in practice 1–3; the label
+/// width only steps at digit / plural boundaries).
+#[allow(dead_code)] // pure model of the strip layout, pinned by tests
+pub(crate) fn tab_strip_visible_range_measured(
+    available_width: f32,
+    tab_count: usize,
+    active: usize,
+    mut more_width_for: impl FnMut(usize) -> f32,
+) -> (usize, usize) {
+    if tab_count == 0 || tab_row_min_width(tab_count) <= available_width {
+        return (0, tab_count);
+    }
+    let mut hidden = 1usize;
+    let mut range = (0, tab_count);
+    let mut previous_width = f32::NEG_INFINITY;
+    for _ in 0..=tab_count {
+        let width = more_width_for(hidden);
+        debug_assert!(
+            width >= previous_width,
+            "more_width_for must be nondecreasing in the hidden count for the fixed point to converge ({previous_width} -> {width} at {hidden})"
+        );
+        previous_width = width;
+        range = tab_strip_visible_range(available_width, tab_count, active, width);
+        let next = tab_count - (range.1 - range.0);
+        if next == hidden {
+            return range;
+        }
+        if next == 0 {
+            // Defensive: a zero-width button let everything fit.
+            return (0, tab_count);
+        }
+        hidden = next.clamp(1, tab_count - 1);
+    }
+    debug_assert!(false, "the measured-button split did not converge");
+    range
+}
+
+/// The "N more tabs" button's width for its localized `label`: the fixed
+/// chrome ([`TAB_MORE_PAD_X`], [`TAB_MORE_GAP`], [`TAB_MORE_CHEVRON`]) plus
+/// the label shaped with the font the button paints with (11.5 pt, MEDIUM,
+/// the UI family with the active language's CJK fallbacks). When shaping
+/// fails the old fixed allowance ([`TAB_MORE_WIDTH`]) stands in, so the
+/// split stays conservative.
+pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32 {
+    let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+    let font = gpui::Font {
+        family: SharedString::from(theme::SANS),
+        fallbacks: crate::widgets::ui_fallbacks(),
+        weight: gpui::FontWeight::MEDIUM,
+        ..Default::default()
+    };
+    let run = gpui::TextRun {
+        len: crate::widgets::text_run_len(label),
+        font,
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let measured = window
+        .text_system()
+        .shape_text(
+            SharedString::from(label.to_string()),
+            px(11.5),
+            &[run],
+            None,
+            None,
+        )
+        .ok()
+        .and_then(|lines| lines.first().map(|line| f32::from(line.width())))
+        .filter(|width| width.is_finite() && *width > 0.0);
+    chrome + measured.unwrap_or(TAB_MORE_WIDTH - chrome)
+}
+
+/// The "N more tabs" label for `hidden` hidden tabs (the same text the
+/// button paints).
+pub(crate) fn tab_more_label(hidden: usize) -> String {
+    crate::tf!(
+        i18n::t_plural(Key::TabMoreTabsOne, Key::TabMoreTabsOther, hidden),
+        hidden
+    )
+}
+
+/// The tab strip's visible range in the real window: the tab strip's
+/// measured content box width from the last paint when there is one (the
+/// flex item's box already excludes the traffic lights and the actual
+/// right-hand pill group, whatever language they are in), falling back to
+/// the modeled [`tab_strip_bounds`] allowance before the first frame; and
+/// the "N more tabs" button measured from the label it will show.
+pub(crate) fn tab_strip_window_range(
+    ui: &UiState,
+    window: &mut Window,
+    window_width: f32,
+    tab_count: usize,
+    active: usize,
+) -> (usize, usize) {
+    let (_, fallback) = tab_strip_bounds(window_width, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
+    let available = ui
+        .tab_strip_width
+        .lock()
+        .ok()
+        .and_then(|width| *width)
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .unwrap_or(fallback);
+    tab_strip_visible_range_measured(available, tab_count, active, |hidden| {
+        let label = tab_more_label(hidden);
+        tab_more_button_width(window, &label)
+    })
 }
 
 /// The tab indices the strip hides for a shown range `(from, to)` of
@@ -6933,11 +7186,14 @@ pub(crate) fn tab_strip_hidden_indices(from: usize, to: usize, tab_count: usize)
 ///
 /// An editor-backed project shows the project's title there (with a dot
 /// while it has unsaved changes); the demo shell keeps the app name.
+#[allow(clippy::too_many_arguments)]
 fn title_bar(
     snapshot: &WorkspaceView,
     tabs: &[TabChip],
     active_tab: usize,
     window_width: f32,
+    ui: &UiState,
+    window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let title = if snapshot.editable {
@@ -6979,6 +7235,23 @@ fn title_bar(
                 .items_center()
                 .justify_center()
                 .overflow_hidden()
+                .child({
+                    // Records the box's real laid-out width for the next
+                    // frame's overflow split (`tab_strip_window_range`): the
+                    // flex layout already excludes the traffic lights and
+                    // the right-hand pill group, so this is the measured
+                    // budget instead of the fixed model.
+                    let width_slot = ui.tab_strip_width.clone();
+                    widgets::canvas_of(move |bounds, _window, _cx| {
+                        if let Ok(mut slot) = width_slot.lock() {
+                            *slot = Some(f32::from(bounds.size.width));
+                        }
+                    })
+                    .size_full()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                })
                 .when(tabs.len() > 1, |content| {
                     // The TabStrip (original `UI/TabStrip.swift`): the active
                     // tab is a pill, the others just their names; each has a
@@ -6989,17 +7262,12 @@ fn title_bar(
                     // strip shows a contiguous run that keeps the active tab
                     // and puts the rest behind the "N more tabs" button and
                     // its switch menu (`tab_strip_visible_range`).
-                    let (_, available) =
-                        tab_strip_bounds(window_width, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
-                    let (from, to) = tab_strip_visible_range(available, tabs.len(), active_tab);
+                    let (from, to) =
+                        tab_strip_window_range(ui, window, window_width, tabs.len(), active_tab);
                     let hidden = tab_strip_hidden_indices(from, to, tabs.len());
                     let mut row = content.gap(px(TAB_GAP));
                     if !hidden.is_empty() {
-                        let count = hidden.len();
-                        let label = crate::tf!(
-                            i18n::t_plural(Key::TabMoreTabsOne, Key::TabMoreTabsOther, count),
-                            count
-                        );
+                        let label = tab_more_label(hidden.len());
                         row = row.child(tab_more_button(label, hidden, cx));
                     }
                     for (index, chip) in tabs.iter().enumerate().skip(from).take(to - from) {
@@ -12095,39 +12363,174 @@ mod tests {
     #[test]
     fn tab_strip_splits_overflowing_tabs_and_always_keeps_the_active_one() {
         let (_, width) = tab_strip_bounds(theme::WINDOW_MIN_WIDTH, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
-        // Five min-width tabs + the + button fit: everything is shown.
-        assert_eq!(tab_strip_visible_range(width, 5, 2), (0, 5));
+        // With the 124 pt fallback button width: five min-width tabs + the +
+        // button fit: everything is shown.
+        assert_eq!(tab_strip_visible_range(width, 5, 2, TAB_MORE_WIDTH), (0, 5));
         assert!(tab_strip_hidden_indices(0, 5, 5).is_empty());
         // Six overflow: four min-width tabs, the more-tabs button and +.
-        assert_eq!(tab_strip_visible_range(width, 6, 0), (0, 4));
+        assert_eq!(tab_strip_visible_range(width, 6, 0, TAB_MORE_WIDTH), (0, 4));
         assert_eq!(tab_strip_hidden_indices(0, 4, 6), vec![4, 5]);
         // The active tab is kept: at the end, the run ending at it.
-        assert_eq!(tab_strip_visible_range(width, 6, 5), (2, 6));
+        assert_eq!(tab_strip_visible_range(width, 6, 5, TAB_MORE_WIDTH), (2, 6));
         assert_eq!(tab_strip_hidden_indices(2, 6, 6), vec![0, 1]);
-        assert_eq!(tab_strip_visible_range(width, 6, 2), (2, 6));
+        assert_eq!(tab_strip_visible_range(width, 6, 2, TAB_MORE_WIDTH), (2, 6));
         // Active further left than the last run: the run ends at it.
-        assert_eq!(tab_strip_visible_range(width, 6, 1), (0, 4));
+        assert_eq!(tab_strip_visible_range(width, 6, 1, TAB_MORE_WIDTH), (0, 4));
         assert_eq!(tab_strip_hidden_indices(0, 4, 6), vec![4, 5]);
         // Empty strip.
-        assert_eq!(tab_strip_visible_range(width, 0, 0), (0, 0));
-        // For any width, count and active index the shown range is a
-        // non-empty contiguous run containing the active tab, and the
-        // hidden list is exactly the complement.
+        assert_eq!(tab_strip_visible_range(width, 0, 0, TAB_MORE_WIDTH), (0, 0));
+        // For any width, count, active index and measured more-button width
+        // the shown range is a non-empty contiguous run containing the active
+        // tab, and the hidden list is exactly the complement.
         for w in [0.0_f32, 60.0, 120.0, width, 2000.0] {
-            for count in 1..=24usize {
-                for active in 0..count {
-                    let (from, to) = tab_strip_visible_range(w, count, active);
-                    assert!(from <= active && active < to, "w={w} n={count} a={active}");
-                    assert!(to - from >= 1);
-                    assert!(to <= count);
-                    let hidden = tab_strip_hidden_indices(from, to, count);
-                    assert_eq!(hidden.len(), count - (to - from));
-                    assert!(hidden.iter().all(|&i| i < from || i >= to));
+            for more in [TAB_MORE_WIDTH, 64.0_f32, 96.0] {
+                for count in 1..=24usize {
+                    for active in 0..count {
+                        let (from, to) = tab_strip_visible_range(w, count, active, more);
+                        assert!(
+                            from <= active && active < to,
+                            "w={w} more={more} n={count} a={active}"
+                        );
+                        assert!(to - from >= 1);
+                        assert!(to <= count);
+                        let hidden = tab_strip_hidden_indices(from, to, count);
+                        assert_eq!(hidden.len(), count - (to - from));
+                        assert!(hidden.iter().all(|&i| i < from || i >= to));
+                    }
                 }
             }
         }
         // Narrower than one min tab + more button: still shows the active one.
-        assert_eq!(tab_strip_visible_range(100.0, 5, 3), (3, 4));
+        assert_eq!(tab_strip_visible_range(100.0, 5, 3, TAB_MORE_WIDTH), (3, 4));
+    }
+
+    /// The real title bar records its flex box width on paint (so the split
+    /// uses the measured content box instead of the fixed right-group
+    /// allowance) and measures the "N more tabs" label with the window's
+    /// text system.
+    #[gpui::test]
+    async fn tab_strip_records_its_measured_box_and_button_width(cx: &mut gpui::TestAppContext) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            for index in 1..6u64 {
+                ws.tabs.push(TabSlot {
+                    id: index + 1,
+                    backend: Some(exit_probe(false)),
+                    ui: Some(UiState::new()),
+                    title: format!("Tab {index}"),
+                    dirty: false,
+                });
+            }
+        });
+        cx.run_until_parked();
+        let window_width = cx.update(|window, _| f32::from(window.viewport_size().width));
+        let strip_width = view.read_with(cx, |ws, _| *ws.ui.tab_strip_width.lock().unwrap());
+        let strip_width = strip_width.expect("the tab strip's box width is recorded by paint");
+        assert!(strip_width > 0.0);
+        assert!(
+            strip_width
+                < window_width
+                    - TITLEBAR_PADDING_LEFT
+                    - TITLEBAR_PADDING_RIGHT
+                    - TITLEBAR_TRAFFIC_LIGHTS_INSET,
+            "the recorded box excludes the side paddings, the traffic lights and the pills"
+        );
+        let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+        let (one, many, range, expected) = cx.update(|window, app| {
+            let one = tab_more_button_width(window, &tab_more_label(1));
+            let many = tab_more_button_width(window, &tab_more_label(23));
+            let range = view.read_with(&*app, |ws, _| {
+                tab_strip_window_range(&ws.ui, window, window_width, 6, 0)
+            });
+            let hidden = 6 - (range.1 - range.0);
+            let expected = tab_strip_visible_range(
+                strip_width,
+                6,
+                0,
+                tab_more_button_width(window, &tab_more_label(hidden)),
+            );
+            (one, many, range, expected)
+        });
+        assert!(
+            one > chrome,
+            "the shaped label width is added to the fixed chrome: {one} > {chrome}"
+        );
+        assert!(
+            one < TAB_MORE_WIDTH,
+            "the measured English button ({one}) is narrower than the old 124 pt allowance"
+        );
+        assert!(many >= one, "more hidden tabs do not shrink the label");
+        // The live range is the pure split on the measured box and measured
+        // button: a contiguous run keeping the active tab.
+        assert_eq!(range, expected);
+        assert_eq!(range.0, 0);
+        assert!(range.1 > 0 && range.1 <= 6);
+    }
+
+    #[test]
+    fn tab_strip_splits_with_measured_more_button_widths() {
+        let (_, width) = tab_strip_bounds(theme::WINDOW_MIN_WIDTH, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
+        // Label width measured from the real text: English "N more tabs" is
+        // narrower than the old 124 pt guess (chrome 32.5 + ~31.5 pt label),
+        // so a sixth tab fits; a wider CJK label ("还有 2 个标签页" /
+        // "他に 2 個のタブ") does not.
+        let english = 64.0_f32;
+        let cjk = 96.0_f32;
+        assert_eq!(
+            tab_strip_visible_range(width, 6, 0, english),
+            (0, 5),
+            "the measured English button fits five tabs where 124 pt fit four"
+        );
+        assert_eq!(tab_strip_visible_range(width, 6, 0, TAB_MORE_WIDTH), (0, 4));
+        assert_eq!(
+            tab_strip_visible_range(width, 6, 0, cjk),
+            (0, 4),
+            "a wider CJK button keeps four"
+        );
+        // The active tab still anchors the run at the measured widths.
+        assert_eq!(tab_strip_visible_range(width, 6, 5, english), (1, 6));
+        assert_eq!(tab_strip_visible_range(width, 6, 2, english), (1, 6));
+        assert_eq!(tab_strip_visible_range(width, 6, 0, cjk), (0, 4));
+        // With a constant button the measured split is the single-pass split,
+        // for every width, count and active tab (narrow and wide windows).
+        for w in [0.0_f32, 60.0, 120.0, 200.0, 536.0, 900.0, 2000.0] {
+            for count in 1..=24usize {
+                for active in 0..count {
+                    for more in [TAB_MORE_WIDTH, english, cjk] {
+                        assert_eq!(
+                            tab_strip_visible_range_measured(w, count, active, |_| more),
+                            tab_strip_visible_range(w, count, active, more),
+                            "w={w} n={count} a={active} more={more}"
+                        );
+                        let (from, to) =
+                            tab_strip_visible_range_measured(w, count, active, |_| more);
+                        assert!(from <= active && active < to);
+                        assert!(to <= count && to > from);
+                    }
+                }
+            }
+        }
+        // A count-dependent label (the digits widen it): 20 tabs in 932.5 pt
+        // would show 9 with the narrow 72.5 pt button (11 hidden), but 11
+        // hidden tabs measure 150 pt, which only fits 8 — the fixed point
+        // settles on 8 shown rather than the optimistic one-shot 9.
+        let digits = |hidden: usize| if hidden >= 10 { 150.0 } else { 72.5 };
+        assert_eq!(tab_strip_visible_range(932.5, 20, 0, 72.5), (0, 9));
+        assert_eq!(
+            tab_strip_visible_range_measured(932.5, 20, 0, digits),
+            (0, 8)
+        );
+        // Monotone in the button width: a wider label never shows more tabs.
+        for w in [300.0_f32, 536.0, 800.0] {
+            for count in [6usize, 12, 20] {
+                let narrow = tab_strip_visible_range_measured(w, count, 0, |_| english);
+                let wide = tab_strip_visible_range_measured(w, count, 0, |_| cjk);
+                assert!(
+                    wide.1 - wide.0 <= narrow.1 - narrow.0,
+                    "w={w} n={count}: cjk {wide:?} vs en {narrow:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -17309,5 +17712,169 @@ mod tests {
         ws.script_caption_slider("down", "x", 0.5).expect("down x");
         assert!(ws.script_caption_slider("down", "x", 0.4).is_err());
         ws.script_caption_slider("up", "x", 0.5).expect("up x");
+    }
+
+    /// Issue 43: the focused caption text field takes the mouse — a click
+    /// places the cursor, a drag selects, ⇧-click extends, and a press
+    /// outside still blurs and commits. Driven by real GPUI TestWindow
+    /// events so the hit-testing, the root bubble order and the bounds from
+    /// the last paint are all exercised.
+    #[gpui::test]
+    async fn caption_text_field_mouse_click_drag_and_shift_click_selects(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.focus_caption_text_core();
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the focused caption text field was painted")
+        });
+        let origin_x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X;
+        let line_y = f32::from(bounds.origin.y)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        // One display line "hello world": the painter's wrap widths put the
+        // boundaries at 22.2 ("hel"), 29.6 ("hell"), 37.0 ("hello"), 40.4
+        // ("hello "), 47.8 ("hello w"), 55.2 ("hello wo"), 62.6 ("hello wor"),
+        // 70.0 ("hello worl") pt inside the text area (ASCII 7.4, space 3.4).
+        let at = |dx: f32| gpui::point(px(origin_x + dx), px(line_y));
+        let left = gpui::MouseButton::Left;
+        let plain = gpui::Modifiers::default();
+        let shift = gpui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+
+        // A plain press places the cursor between "hel" and "lo world".
+        cx.simulate_mouse_down(at(22.9), left, plain);
+        let down = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                matches!(ws.drag, DragState::CaptionText),
+                ws.ui.text_focus,
+                ws.ui.caption_selection.clone(),
+                ws.backend.with(|backend| backend.selection()),
+            )
+        });
+        assert_eq!(down.0, 3, "the press places the cursor at the hit offset");
+        assert_eq!(down.1, None, "a press starts collapsed");
+        assert!(down.2, "the press arms a selection drag");
+        assert_eq!(down.3, TextFocus::CaptionText, "focus stays in the field");
+        assert_eq!(down.4, vec!["b1".to_string()], "caption pick is untouched");
+        assert!(down.5.is_empty(), "no clip is selected by the press");
+        // Dragging to after "hello wo" selects the range between them.
+        cx.simulate_mouse_move(at(53.2), Some(left), plain);
+        let dragged = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        });
+        assert_eq!(dragged.0, 8);
+        assert_eq!(dragged.1, Some((3, 8)));
+        assert_eq!(dragged.2.as_deref(), Some("lo wo"));
+        // Dragging back left keeps the press anchor at 3 (the cursor is the
+        // moving end).
+        cx.simulate_mouse_move(at(37.7), Some(left), plain);
+        let back = view.read_with(cx, |ws, _| {
+            (ws.ui.caption_text.cursor, ws.ui.caption_text.selection())
+        });
+        assert_eq!(back.0, 5);
+        assert_eq!(back.1, Some((3, 5)));
+        // Releasing ends the drag and leaves the selection in place.
+        cx.simulate_mouse_up(at(37.7), left, plain);
+        let up = view.read_with(cx, |ws, _| {
+            (
+                matches!(ws.drag, DragState::None),
+                ws.ui.caption_text.selection(),
+                ws.ui.text_focus,
+            )
+        });
+        assert!(up.0, "mouse-up ends the drag");
+        assert_eq!(up.1, Some((3, 5)));
+        assert_eq!(up.2, TextFocus::CaptionText);
+        // ⇧-click extends the existing selection from its anchor to 9.
+        cx.simulate_mouse_down(at(63.6), left, shift);
+        cx.simulate_mouse_up(at(63.6), left, shift);
+        let extended = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        });
+        assert_eq!(extended.0, 9);
+        assert_eq!(extended.1, Some((3, 9)));
+        assert_eq!(extended.2.as_deref(), Some("lo wor"));
+        // A plain click collapses the selection; ⇧-click after it selects
+        // from the old cursor (no anchor yet).
+        cx.simulate_mouse_down(at(15.5), left, plain);
+        cx.simulate_mouse_up(at(15.5), left, plain);
+        cx.simulate_mouse_down(at(40.9), left, shift);
+        cx.simulate_mouse_up(at(40.9), left, shift);
+        let shift_click = view.read_with(cx, |ws, _| {
+            (ws.ui.caption_text.cursor, ws.ui.caption_text.selection())
+        });
+        assert_eq!(shift_click.0, 6);
+        assert_eq!(
+            shift_click.1,
+            Some((2, 6)),
+            "⇧-click extends from the cursor"
+        );
+        // Typing edits live as before (the selection (2, 6) "llo " is
+        // replaced); a press outside the field blurs and commits what was
+        // typed (one undo step) without selecting a clip.
+        view.update(cx, |ws, cx| {
+            ws.ui.caption_text.insert("!");
+            ws.caption_text_typed_core();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |ws, _| {
+                ws.backend.snapshot().captions.blocks[0].text.clone()
+            }),
+            "he!world"
+        );
+        cx.simulate_mouse_down(gpui::point(px(20.0), px(10.0)), left, plain);
+        cx.simulate_mouse_up(gpui::point(px(20.0), px(10.0)), left, plain);
+        let blurred = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.text_focus,
+                ws.ui.caption_edit_block.clone(),
+                ws.ui.caption_text.text.clone(),
+                matches!(ws.drag, DragState::None),
+                ws.ui.caption_selection.clone(),
+            )
+        });
+        assert_eq!(blurred.0, TextFocus::None, "a press elsewhere blurs");
+        assert_eq!(blurred.1, None, "blur commits the caption text edit");
+        assert_eq!(blurred.2, "", "the buffer is cleared after the commit");
+        assert!(blurred.3, "no drag is left behind");
+        assert_eq!(blurred.4, vec!["b1".to_string()]);
+        // The blur commit is one undo step: Undo puts the original words back.
+        view.update(cx, |ws, _| {
+            ws.backend.with(|backend| backend.undo());
+        });
+        assert_eq!(
+            view.read_with(cx, |ws, _| {
+                ws.backend.snapshot().captions.blocks[0].text.clone()
+            }),
+            "hello world",
+            "the blur commit was one undo step"
+        );
     }
 }
