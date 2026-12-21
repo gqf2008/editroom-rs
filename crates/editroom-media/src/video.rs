@@ -808,6 +808,16 @@ mod tests {
         let second = dir.join(format!(".{stem}-b.mp4"));
         let list = dir.join(format!(".{stem}.txt"));
         let encode = |path: &std::path::Path, size: &str, matrix: &str| -> bool {
+            // Convert RGB → YUV with an explicit output matrix
+            // (`scale=out_color_matrix=...:out_range=tv`) and mark the
+            // stream with the same matrix/range: the `-colorspace` flag
+            // alone only tags the stream, and before FFmpeg 7 the swscale
+            // RGB→YUV conversion kept its own default matrix (apt FFmpeg
+            // 6.1.1: `-colorspace bt709` did not change the conversion, so
+            // the decoded red came out wrong). With both sides pinned the
+            // fixture means the same on FFmpeg 6.x and 8.x, and the test's
+            // scaler-rebuild counter still sees the metadata change
+            // (`-colorspace`, written into the H.264 VUI).
             std::process::Command::new(ffmpeg)
                 .args([
                     "-y",
@@ -820,6 +830,10 @@ mod tests {
                 ])
                 .arg(format!("color=c=red:s={size}:r=30:d=1"))
                 .args([
+                    "-vf",
+                    &format!(
+                        "format=rgb24,scale=out_color_matrix={matrix}:out_range=tv,format=yuv420p"
+                    ),
                     "-c:v",
                     "libx264",
                     "-preset",
@@ -836,6 +850,8 @@ mod tests {
                     "bt709",
                     "-color_trc",
                     "bt709",
+                    "-color_range",
+                    "tv",
                     "-an",
                 ])
                 .arg(path)
@@ -889,7 +905,11 @@ mod tests {
     /// `g <= 4` bound and the rebuild counter both catch.
     #[test]
     fn a_mid_stream_colour_change_rebuilds_the_scaler() {
-        let Some(path) = concat_fixture("colour-change.mp4", "64x64", "smpte170m") else {
+        // `v2`: the fixture now pins the RGB→YUV matrix with the scale
+        // filter (see `build_two_segment_concat`); a stale `-v1` file
+        // generated under the old FFmpeg version-dependent behaviour is
+        // never reused.
+        let Some(path) = concat_fixture("colour-change-v2.mp4", "64x64", "smpte170m") else {
             return;
         };
         let mut decoder = VideoDecoder::open(&path, VideoBackend::Software).expect("open");
