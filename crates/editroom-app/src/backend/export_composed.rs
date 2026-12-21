@@ -365,11 +365,7 @@ fn run_export(
     // 180 s script budget on a busy machine, issue 25). The compositor
     // starts at `range_start`, and the audio mix and mux below use the same
     // range, so the temporary video already begins at 0 s.
-    let render_range = if request.range_only {
-        Some((range_start, range_end))
-    } else {
-        None
-    };
+    let render_range = composed_render_range(request.range_only, range_start, range_end);
     let render_options = RenderExportOptions {
         ffmpeg: Some(ffmpeg.clone()),
         encoder: None,
@@ -474,6 +470,13 @@ fn run_export(
         encoder: report.encoder,
     };
     Ok(summary)
+}
+
+/// The range handed to the compositor: the in/out range when the range
+/// option is on (the compositor renders only those timeline frames), else
+/// `None` for the whole timeline.
+fn composed_render_range(range_only: bool, range_start: f64, range_end: f64) -> Option<(f64, f64)> {
+    range_only.then_some((range_start, range_end))
 }
 
 /// The export range in timeline seconds: the in/out points when `range_only`
@@ -1529,5 +1532,14 @@ mod tests {
         assert_eq!(map_curve(None), AudioFadeCurve::Linear);
         assert_eq!(map_curve(Some(FadeCurve::EaseIn)), AudioFadeCurve::EaseIn);
         assert_eq!(map_curve(Some(FadeCurve::Smooth)), AudioFadeCurve::Smooth);
+    }
+
+    #[test]
+    fn range_exports_hand_the_in_out_span_to_the_compositor() {
+        // The compositor gets the range (it renders only
+        // `range_start + frame_time(i)`), never the whole timeline.
+        assert_eq!(composed_render_range(true, 1.0, 3.0), Some((1.0, 3.0)));
+        assert_eq!(composed_render_range(false, 1.0, 3.0), None);
+        assert_eq!(composed_render_range(false, 0.0, 7.5), None);
     }
 }
