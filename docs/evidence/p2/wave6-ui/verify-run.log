@@ -1,0 +1,22 @@
+== session 1: track header keys, gain pill, clip grade (slider + wheel), fade handle, gain line, marker panel + drag, splitters ==
+PASS track header M (A1 muted)
+PASS track header S (A2 solo)
+PASS track header eye (V1 hidden)
+PASS track header lock (V2 locked)
+PASS gain pill drag +20px -> track gainDB 3.0
+PASS inspector Exposure slider commits (0.2..2.0)
+PASS inspector Shadows wheel commits
+PASS fade handle drag +30px -> snapFrame fadeIn 1.1333
+PASS gain line drag +15px -> gainDB -26.9
+PASS marker drag -> time 2.0
+PASS vertical splitter drag +40 => boundary 314 -> 354
+PASS horizontal splitter drag -30 => clip top 766 -> 736
+PASS no sticky splitter after release => clip top stays 736
+== session 2: + Video / + Audio zones ==
+PASS + Video zone adds a video track (2 -> 3)
+PASS + Audio zone adds an audio track (2 -> 3)
+== session 3: export panel crop window drag (issue 7 regression guard) ==
+crop window border x0=457 center=513 y=405
+PASS export crop window drag +40 => border [457, 570] -> [497, 610]
+PASS export crop drag ends on release => border [497, 610]
+== verify complete ==

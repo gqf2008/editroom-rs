@@ -161,3 +161,39 @@ P1-1：流式抽音频在每个落在解码帧中间的 60 s 窗口边界重复�
 - **P2（已修）**：面板焦点转移统一走 `set_text_focus_core`（打开对话框/导出/侧面板先关面板）；tint 表单一来源 `view_model::MARKER_TINTS` 并加 round-trip/顺序测试；色值对齐原版；窄面板 ja 删除文案截断；`root_mouse_move_core` 传 `platform`（⌘ 关吸附跨分隔条带一致）；`splitter_down_core` 走 `root_mouse_down_core` 关面板；零帧率 Add Marker 先结算 live；清理残留错位注释与不可达的 lanes Marker 臂。
 - **合并**：与 `team/ui-wire6` 均改 `content.rs`/`state.rs`/`backend*.rs`/`i18n/*`；`team/ui-marker6` 两次普通 merge 吸收 main（`f0e04e8`、`8903559`），两套逻辑并存；i18n Key 并集 496；`docs/api/PUBLIC-API.md` 重生成。
 - **未验证/限制（记 issue 34）**：自动提交仍为「面板会话/拖动释放」粒度（无原版 0.8 s 空闲提交）；真上屏窗口鼠标拖动与 ja 窄面板仅离屏 E2E + 单测验证；`hit_test` 仅标尺命中 marker（轨道内淡线不可点）。
+
+## 追加：Wave 7 — issues 34–37（`library-track7` → `19cbc09`、`captions-engine7` → `c0257fa`、`ui-polish7` → `946aeb7`、`export-formats7` → `586156e`、`captions-ui7` → `e62f2bc`）
+
+Owner 目标：做完 issues 34–38。四路并行 + 字幕 UI 收尾一路，每路独立评审、P0/P1 退修、干净 main 门禁后合并推送（`19cbc09` → `c0257fa` → `946aeb7` → `586156e` → `e62f2bc`，各带证据提交）。
+
+### `team/library-track7`（issue 36；分支 HEAD `3878b92`）— ACCEPT WITH CHANGES → 修复 → ACCEPT
+- 引擎：typed `Project.folders`/`hiddenMedia`（原版键、relativePath stamp/resolve、prune）、`MediaTree`、`remove_assets`/`remove_folder`、`reload_assets`（clip 拟合、失败保留）；复用既有 `rename_track`/`remove_track`/`set_duck`/`match_sequence`；4 个 Project helper 收紧 `pub(crate)`。
+- app：通用自绘 `context_menu`（库项/文件夹/面板/轨道头、一级子菜单、边界翻转、Esc/点外面关闭）；库项菜单（Locate…/Add to Timeline/Match Sequence to Clip/Show in Finder/Reload from Disk/Delete 含 clip 使用确认与一步 undo）、文件夹树/面包屑/过滤/删除、`app.mediaLayout` 设置键（thumbnails/list）、轨道头显示名/双击内联重命名 `TextFocus::TrackName`/右键菜单（Rename/Clear Name/Duck Under 子菜单/Add/Delete Track）、`reveal.rs`（Unix `open -R`、Windows `/select,"…"`、Linux `xdg-open`→`gio open`，`OsString`、`spawn`+reaper）；`Key` 540→538（删 2 未用 key）。
+- 评审：P1 文件夹内搜索未限定子树；P1 内联重命名点标尺/分隔条/marker 面板后被中断且丢草稿；P2 Esc 被文本焦点截胡、确认删除面板不拦下層、Windows 引号、reload 后静帧/搜索缓存、MediaTree 重复等。修复 `b859181` 后复核发现 `.occlude()` 加到 `export_overlay` 挡住根 mouse-move/up 导致导出裁剪框拖动失效（P0，issue 7 回归）+ P1 聚焦空搜索框被当成搜索；修复 `3878b92`（去掉 export_overlay occlude、`search_active` 只看查询）→ ACCEPT。
+- 未做：文件夹磁盘操作（Locate…/Reload Folder from Disk/导入文件夹/bookmark/syncFolders）记 issue 39；列表行/搜索 `place` 行视觉未真窗口核对。
+
+### `team/captions-engine7`（issue 35 引擎/渲染/转写；分支 HEAD `23a5c22`）— ACCEPT WITH CHANGES → 修复 → 复核 P0 → 修复 → ACCEPT
+- 编辑器 `set_caption_style`/`reset_caption_style`（保留 shadow/x/y）/`set_captions_hidden`/`set_caption_text`/`remove_caption_track`，样式/文本共用 live key `"caption"`（`end_live_edit` 一步）；app 转写 worker（复用 `editroom_analysis` whisper + `TranscriptStore` 缓存、has_audio 跳过、离线重扫、与 Search 进程内 single-flight、部分失败进 notes）；`CaptionsView`/`CaptionStatusView`；预览 4 元组缓存键含 caption overlay；导出 `RenderSpec.captions`/`ComposedExportOptions.caption_blocks`（app 视频导出 + MCP）；`script caption-*` 动词与 `script_state.captions`。
+- 评审：P1 字幕画在 reframe 裁剪前并按画布坐标算（竖屏/方形字号 1.78× 且被裁、reframe 偏移字幕出画）；P1 对齐锚点/帧内夹紧/0.86W 按词换行缺失；P2 TextCache 64 整帧可达 2GB、Reset 语义、live 合并、失败 notes、无音轨/重复转写、导出旧 blocks、shadow 脚本。修复 `a5dfde4`/`980421f`/`d669e35` 后复核发现 `composite_region` 给 `composite_image` 调用方重复加 `bx0/by0`（P0：带 mask/绿幕/颗粒/投影的层被错位裁切）+ 离线资产恢复在线不重扫（P2）；修复 `291fe0d`（`image.get(x-left, y-top)` + 2 个回归测试）/`71c14c9`，合并 main `23a5c22` → ACCEPT。
+
+### `team/ui-polish7`（issues 34 + 37 非导出；分支 HEAD `9dfa6e8`）— ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（含两轮残余/P1）
+- issue 34：gain 线 hover 高亮 + 双击归 0 dB；fade/gain 拖动气泡；GainPill 单击输入 dB（`TextFocus::TrackGain`，3 pt 容差、`,`/`−` 清洗、0.1 取整、−60…+12 clamp）；marker 改名 0.8 s 空闲自动提交（现有 33 ms tick + 注入时钟）；`switch_tab`/关 tab 清理（`clear_transient_ui`、`discard_live_edit` 回滚半截 marker 拖动、每标签 `media_folder` 保留）。
+- issue 37：预览缩放菜单（Fit/25/50/100/200%，per-tab，`project.width*zoom/scale_factor`，放大可滚动，时间线 zoomToFit 不受影响）；TabStrip 关闭/新建/右键 Close Tab/Close Others（`PendingAction::CloseTabId/CloseOthers`，复用未保存/SaveAs 流程，单标签也显示 `+`/`✕`/右键，单标签标题窗口居中 190 pt 截断）；Key +2。
+- 评审：P1 TabStrip 越界盖右侧 pills 并抢点击；P2 Fit pill stopPropagation、单标签 +/✕、气泡按下即现、hover 随滚动/缩放、切 tab 拖动语义、toast 0 基、模态互斥。修复 `ac36490`；残余 P2 修复 `47b6587` 后复核发现单标签标题左偏 174pt（P1）→ 修复 `30691ec`（全宽居中 + 像素实测 1469.5 vs 1470）→ ACCEPT；再合 main `5a8828c`、`9dfa6e8` 双向 diff 复核 ACCEPT（Key 540）。
+
+### `team/export-formats7`（issue 37 导出；分支 HEAD `0599c9a`）— ACCEPT WITH CHANGES（无 P0/P1，7 P2）→ 修复 → 三轮合并 main 复核 ACCEPT
+- `editroom-project::fcpxml` 逐行移植 `FCPXMLExporter.swift`（resources/formats/assets/media-rep（Foundation 百分号编码 + NFD，新增固定版本 `unicode-normalization = "=0.1.26"`）、链接音视频合并 asset-clip、lane/gap/转场/title/solid/transform/timeMap/marker、30 fps 容差 quirk）；`editroom-export` 24-bit PCM 写出（48 kHz 立体声流式、半帧/超写守卫、−1.0→−8388608、取消、4 GiB 守卫、响度/true-peak/range）；`export.fcpxmlEnabled` 设置键（默认 false，Settings 开关，热加载）、`ExportUiOptions/ExportRequest.format`、面板格式轮转/条件行/摘要（FCPXML 按 range 裁剪统计+时长/fps；WAV 波形占位+大小估算）/扩展名随有效格式（含热关闭先 clamp）、`export_composed` 分派（视频导出仍带字幕）、`script export-set format`、e2e-p2 +14 步（WAV 头/ffprobe/ebur128、FCPXML XML 校验）与证据。
+- 评审 P2：media-rep 反斜杠/NFD 与 Swift 不一致、FCPXML 摘要全量统计、WAV 预览显示视频帧、WavPcm24Writer 非整帧畸形/跨块半帧、热关 FCPXML 扩展名顺序、E2E 文档步骤区间/虚假断言、24-bit 满幅负端 1 LSB。修复 `f73cbde…ac73cbd` 复核 ACCEPT；合并 main `12cd264`/`4ba56a1`、`8e19a33`/`cfc5e6c`/`557c8d6`、`a7c2150`/`0599c9a`（Key 554→556）均复核 ACCEPT。
+- 未验证：FCPXML 未在 Final Cut Pro/Resolve 实机打开；Windows 路径/覆盖未实机；24-bit 未与 AVAssetWriter 逐样本比对。
+
+### `team/captions-ui7`（issue 35 UI；分支 HEAD `d9783ef`）— ACCEPT WITH CHANGES → 修复 → 复核新 P1 → 修复 → ACCEPT
+- 时间线 C1 字幕轨（`YLayout::with_captions`/`TimelineGeometry` 字幕行 30+1 位于视频区上方、`HitTarget::CaptionRow`、lanes 画块/选中/hidden/截断/空轨提示、`header_cells` 驱动轨道头列与 lanes 逐段对齐、C1 头眼睛/点击聚焦/右键菜单）；交互（单击/⇧/空白清空+框选/双击选中+seek 中点+聚焦文本框/点 clip 释放/Delete 删所选字幕词一步 undo、选择状态与 undo/切 tab/块消失同步）；检查器 Caption 文本 live 编辑（Enter/失焦提交、Esc `discard_live_edit`）、Style（Font/Weight/Size 对数 28..400/Tracking/Align/Words/Text/Highlight/Outline 颜色/Style Reset 保留 shadow/x/y/状态行+notes）、Shadow/Transform 折叠区与 reset；i18n +41 keys（合并 export 后总 597）；script 动词 9 个 + `ui.caption_*`；`scripts/e2e-captions-ui.sh` 假 whisper 离屏 7 张（en/zh-Hans/ja）证据 `docs/evidence/p2/captions-ui7/`。
+- 评审：P1 轨道头列重复 corner（26pt）+ 定高单元被 flex 压缩 → C1 头比行低 19.5pt、A 行偏 16–28.5pt（证据截图可见）；P2 改字中动样式合并 undo 且 Esc 失效、Font/Color Apply 用未聚焦陈旧缓冲/错目标、点别处不 blur 字幕字段。修复 `33cf4f2`（`header_cells` 由 YLayout 产出、去 corner、全 `flex_none`，实测 0 px 偏差）/`38f3927`（`commit_caption_text_edit_if_focused`、`CaptionColorApply(target)`+聚焦守卫、`caption_field_bounds` click-outside blur）/`2e8ffde`；复核发现新 P1：真实鼠标双击字幕块时同事件冒泡到 root 的 click-outside blur 清掉刚聚焦的文本框（`in_timeline` 跳过 lane/ruler 内 blur）→ 修复 `2493f89` + 证据刷新 `d9783ef` → ACCEPT。合并 main `4bf2a63`（Key 597、caption mock `in_point/out_point`、PUBLIC-API 重生成）。
+
+### 最终门禁
+- 各合并后干净 main 门禁：`19cbc09` 1198 passed → `c0257fa` 1225 → `946aeb7` 1243 → `586156e` 1264 → `e62f2bc` 1282 passed / 0 failed / 4 ignored，10/10 exit 0，已推送 `origin/main`（`ec2dc44`）。
+
+## 追加：issue 38 — Linux Xvfb 真窗口真实输入验证（`docs/evidence/p2/wave6-ui/`）
+- macOS 本机 ToDesk 远控会话的 session defaultTap 拦截所有合成鼠标（本轮再测 postToPid / annotated / hid 三种，均到不了 GPUI 窗口），不终止远控；改在 colima 容器 Xvfb 1600×1000 上用 `xdotool`（XTEST）操作正常模式（非 `--script`）的 `editroom-app --features evidence`（源码 `main` `ec2dc44`），按 Ctrl+S 落盘读回项目 JSON 断言 + 根窗口截图像素测量。
+- 17/17 PASS：轨道头 M/S/眼/锁（muted/solo/hidden/locked）、增益药丸拖 +20px→gainDB 3.0、Exposure 滑块拖→0.94、Shadows 色轮→{0.517,−0.742}、淡入手柄 +30px→fadeIn 1.1333、增益线 +15px→−26.9 dB、标记面板+名字标签拖动→time 2.0、竖向分隔条 +40px（边界 314→354）、横向分隔条 −30px（片段顶 766→736）且松手不粘滞、`+ 视频`/`+ 音频` 各加一轨、导出 Vertical 裁剪框拖 +40px（457/570→497/610）且松手不粘滞。
+- 证据：`docs/evidence/p2/wave6-ui/{REPORT.md,verify.sh,prep.sh,verify.log,verify-run.log,shots/*.png}`。残余：macOS 原生窗口层的真鼠标复验仍需人工（issue 32 同因）；字幕 UI 鼠标交互不在 issue 38 清单内（离屏 e2e + core 测试覆盖）。
