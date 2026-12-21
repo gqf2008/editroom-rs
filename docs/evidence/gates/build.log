@@ -1,10 +1,3 @@
-   Compiling editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-project)
-   Compiling editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync)
-   Compiling editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-export)
-   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
-   Compiling editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-render)
-   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-editor)
-   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
-   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
    Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 41.02s
+   Compiling editroom-platform v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-platform)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 13.36s
