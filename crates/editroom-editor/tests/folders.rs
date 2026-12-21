@@ -1083,3 +1083,95 @@ fn a_planned_folder_move_is_skipped_when_the_folder_was_removed_meanwhile() {
     assert!(editor.project().assets.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_noop_sync_plan_does_not_split_an_open_live_edit() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("noop-sync-live-edit");
+    let folder = dir.join("B-roll");
+    copy_fixture(&fixtures.clip1, &folder, "a.mp4");
+    let mut editor = Editor::empty();
+    editor.import_folder(&folder);
+    // A live edit is open (marker rename): its first half is not yet an
+    // undo step.
+    let marker = editor.add_marker(1.0, "Cue").expect("marker");
+    let id = marker.id;
+    editor.rename_marker(id, "One");
+    assert_eq!(labels(&editor), ["Import", "Add Marker"]);
+    // Nothing changed on disk: the worker's Sync plan is empty. Applying it
+    // must leave the open session alone (the original commits the live edit
+    // only when the synced project differs, EditorModel.swift:1781–1782).
+    let context = editor.folder_job_context();
+    let plan = context
+        .plan(&editroom_editor::FolderJob::Sync)
+        .expect("plan");
+    let applied = editor.apply_folder_plan(plan).expect("apply");
+    let editroom_editor::FolderApplied::Sync(outcome) = applied else {
+        panic!("a sync plan applies as a sync");
+    };
+    assert!(!outcome.changed, "nothing changed on disk");
+    assert_eq!(
+        labels(&editor),
+        ["Import", "Add Marker"],
+        "no new undo step"
+    );
+    // The session is still open: a second rename joins it, and the whole
+    // session commits as ONE step.
+    editor.rename_marker(id, "Two");
+    editor.end_live_edit();
+    assert_eq!(labels(&editor), ["Import", "Add Marker", "Rename Marker"]);
+    assert!(editor.undo());
+    assert_eq!(
+        editor.project().markers()[0].name,
+        "Cue",
+        "one undo goes back before the whole live session"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_changing_sync_plan_commits_an_open_live_edit_as_its_own_earlier_step() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("changing-sync-live-edit");
+    let folder = dir.join("B-roll");
+    copy_fixture(&fixtures.clip1, &folder, "a.mp4");
+    let mut editor = Editor::empty();
+    editor.import_folder(&folder);
+    let marker = editor.add_marker(1.0, "Cue").expect("marker");
+    let id = marker.id;
+    editor.rename_marker(id, "One");
+    // A new file appears while the live edit is open: the sync does change
+    // the document, so the live edit is settled as its own earlier step and
+    // the sync change is the next one (the original's `mutate`).
+    copy_fixture(&fixtures.clip2, &folder, "b.mp4");
+    let context = editor.folder_job_context();
+    let plan = context
+        .plan(&editroom_editor::FolderJob::Sync)
+        .expect("plan");
+    let applied = editor.apply_folder_plan(plan).expect("apply");
+    let editroom_editor::FolderApplied::Sync(outcome) = applied else {
+        panic!("a sync plan applies as a sync");
+    };
+    assert!(outcome.changed, "the new file came in");
+    assert_eq!(outcome.added, 1);
+    assert_eq!(
+        labels(&editor),
+        ["Import", "Add Marker", "Rename Marker", "Sync Folders"]
+    );
+    assert!(editor.undo(), "undo the sync change");
+    assert_eq!(editor.project().assets.len(), 1);
+    assert_eq!(
+        editor.project().markers()[0].name,
+        "One",
+        "the live edit was committed as its own step"
+    );
+    assert!(editor.undo(), "undo the committed live edit");
+    assert_eq!(editor.project().markers()[0].name, "Cue");
+    let _ = std::fs::remove_dir_all(&dir);
+}
