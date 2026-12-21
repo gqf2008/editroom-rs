@@ -764,11 +764,14 @@ fn apply_sync_plan(
         ..Default::default()
     };
     for (old, new) in folder_moves {
+        // The folder must still be linked in the live document and still be
+        // missing on disk (the user may have removed it from the project, or
+        // restored a directory at the old path, while the worker scanned).
         let still_linked = project
             .folders
             .as_ref()
             .is_some_and(|folders| folders.iter().any(|folder| folder.path == old));
-        if !still_linked {
+        if !still_linked || Folder::is_folder(&old) {
             continue;
         }
         project.move_paths(&old, &new);
@@ -846,6 +849,12 @@ fn apply_sync_plan(
     }
     for asset in added {
         if project.assets.iter().any(|a| a.path == asset.path) {
+            continue;
+        }
+        // The folder the file was found in must still be linked: if the user
+        // deleted the folder (or undid its import) while the worker scanned,
+        // its files must not come back as loose items.
+        if project.linked_folder(&asset.path).is_none() {
             continue;
         }
         if project.is_hidden(&asset.path) {

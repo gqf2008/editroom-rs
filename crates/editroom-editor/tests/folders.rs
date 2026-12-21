@@ -1017,3 +1017,69 @@ fn folder_job_plan_and_apply_match_the_synchronous_methods() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_planned_sync_does_not_add_or_move_files_after_their_folder_is_removed() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("sync-plan-removed-folder");
+    let folder = dir.join("B-roll");
+    copy_fixture(&fixtures.clip1, &folder, "a.mp4");
+    let mut editor = Editor::empty();
+    editor.import_folder(&folder);
+    // A new file appears; the worker plans the sync and finds it.
+    copy_fixture(&fixtures.clip2, &folder, "b.mp4");
+    let context = editor.folder_job_context();
+    let plan = context
+        .plan(&editroom_editor::FolderJob::Sync)
+        .expect("plan");
+    // The user deletes the folder from the project before the plan applies.
+    editor
+        .remove_folder(&path_text(&folder))
+        .expect("remove folder");
+    assert!(editor.project().assets.is_empty());
+    let applied = editor.apply_folder_plan(plan).expect("apply");
+    let editroom_editor::FolderApplied::Sync(outcome) = applied else {
+        panic!("a sync plan applies as a sync");
+    };
+    assert_eq!(outcome.added, 0, "no file comes back as a loose item");
+    assert!(outcome.new_assets.is_empty());
+    assert!(
+        editor.project().assets.is_empty(),
+        "the removed folder's files stay out of the library"
+    );
+    assert!(editor.project().folders.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_planned_folder_move_is_skipped_when_the_folder_was_removed_meanwhile() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("sync-plan-removed-move");
+    let folder = dir.join("B-roll");
+    copy_fixture(&fixtures.clip1, &folder, "a.mp4");
+    let mut editor = Editor::empty();
+    editor.import_folder(&folder);
+    let new = dir.join("Moved");
+    std::fs::rename(&folder, &new).expect("move folder");
+    let context = editor.folder_job_context();
+    let plan = context
+        .plan(&editroom_editor::FolderJob::Sync)
+        .expect("plan");
+    editor
+        .remove_folder(&path_text(&folder))
+        .expect("remove folder");
+    let applied = editor.apply_folder_plan(plan).expect("apply");
+    let editroom_editor::FolderApplied::Sync(outcome) = applied else {
+        panic!("a sync plan applies as a sync");
+    };
+    assert_eq!(outcome.folders_relocated, 0);
+    assert!(editor.project().folders.is_none());
+    assert!(editor.project().assets.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
