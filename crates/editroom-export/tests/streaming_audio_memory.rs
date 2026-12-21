@@ -13,6 +13,9 @@
 //! window is 10 s (the RSS delta is measured in
 //! docs/evidence/p2/wave4-export/REPORT.md §3).
 
+#[allow(dead_code)]
+mod common;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -105,6 +108,15 @@ fn write_tone_wav(path: &Path, seconds: f64) {
 }
 
 fn plan_for(wav: &Path, seconds: f64, tracks: usize) -> AudioRenderPlan {
+    plan_for_with_target(wav, seconds, tracks, Some(-14.0))
+}
+
+fn plan_for_with_target(
+    wav: &Path,
+    seconds: f64,
+    tracks: usize,
+    target_lufs: Option<f64>,
+) -> AudioRenderPlan {
     let clips: Vec<AudioClipPlan> = (0..tracks)
         .map(|_| AudioClipPlan {
             path: wav.to_string_lossy().into_owned(),
@@ -139,10 +151,92 @@ fn plan_for(wav: &Path, seconds: f64, tracks: usize) -> AudioRenderPlan {
         sample_rate: 48_000,
         channels: 2,
         total: seconds,
-        target_lufs: Some(-14.0),
+        target_lufs,
         true_peak_db: -1.5,
         force_limit: false,
         tracks,
+    }
+}
+
+/// `tracks` flat (no ducking, no loudness target) clips of `seconds` from
+/// source time `source_start`: the plan the legacy bit-exactness comparison
+/// uses, where a region's samples must not depend on the rest of the plan.
+fn raw_plan(path: &Path, seconds: f64, source_start: f64, tracks: usize) -> AudioRenderPlan {
+    let track: Vec<AudioClipPlan> = (0..tracks)
+        .map(|_| AudioClipPlan {
+            path: path.to_string_lossy().into_owned(),
+            timeline_start: 0.0,
+            duration: seconds,
+            clip_start: 0.0,
+            clip_duration: seconds,
+            source_start,
+            speed: 1.0,
+            gain_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            fade_in_curve: FadeCurve::Linear,
+            fade_out_curve: FadeCurve::Linear,
+            eq: None,
+            voice_isolation: None,
+        })
+        .collect();
+    let tracks: Vec<AudioTrackPlan> = (0..tracks)
+        .map(|i| AudioTrackPlan {
+            gain_db: 0.0,
+            muted: false,
+            solo: false,
+            duck_under: None,
+            duck_db: -12.0,
+            clips: vec![track[i].clone()],
+        })
+        .collect();
+    AudioRenderPlan {
+        sample_rate: 48_000,
+        channels: 2,
+        total: seconds,
+        target_lufs: None,
+        true_peak_db: -1.5,
+        force_limit: false,
+        tracks,
+    }
+}
+
+/// `clips` overlapping clips of `seconds` on one track (the LRU-budget
+/// shape): every clip reads the same source from its first frame.
+fn overlapping_plan(path: &Path, clips: usize, seconds: f64) -> AudioRenderPlan {
+    let clips: Vec<AudioClipPlan> = (0..clips)
+        .map(|_| AudioClipPlan {
+            path: path.to_string_lossy().into_owned(),
+            timeline_start: 0.0,
+            duration: seconds,
+            clip_start: 0.0,
+            clip_duration: seconds,
+            source_start: 0.0,
+            speed: 1.0,
+            gain_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            fade_in_curve: FadeCurve::Linear,
+            fade_out_curve: FadeCurve::Linear,
+            eq: None,
+            voice_isolation: None,
+        })
+        .collect();
+    AudioRenderPlan {
+        sample_rate: 48_000,
+        channels: 2,
+        total: seconds,
+        target_lufs: None,
+        true_peak_db: -1.5,
+        force_limit: false,
+        tracks: vec![AudioTrackPlan {
+            gain_db: 0.0,
+            muted: false,
+            solo: false,
+            duck_under: None,
+            duck_db: -12.0,
+            clips,
+        }],
     }
 }
 
@@ -205,6 +299,17 @@ fn gen_aac(dir: &Path, seconds: f64) -> Option<PathBuf> {
     if path.is_file() {
         return Some(path);
     }
+    // Encode to a private name, then rename into place: the final name only
+    // ever holds a complete fixture (two test processes sharing one target
+    // directory cannot truncate each other's cached file).
+    let temp = dir.join(format!(
+        "tone-aac-{seconds:.0}s.{}-{}.m4a",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
     let status = std::process::Command::new(ffmpeg)
         .args([
             "-y",
@@ -230,14 +335,22 @@ fn gen_aac(dir: &Path, seconds: f64) -> Option<PathBuf> {
             "-t",
             &seconds.to_string(),
         ])
-        .arg(&path)
+        .arg(&temp)
         .status();
-    if status.is_ok_and(|status| status.success()) && path.is_file() {
-        Some(path)
-    } else {
-        let _ = std::fs::remove_file(&path);
-        None
+    if status.is_ok_and(|status| status.success()) && temp.is_file() {
+        let _ = std::fs::rename(&temp, &path);
     }
+    let _ = std::fs::remove_file(&temp);
+    if path.is_file() { Some(path) } else { None }
+}
+
+/// Cached long AAC fixtures shared between runs (external target dir):
+/// generating 30 min / 1 h takes ~25 s / ~65 s, so the evidence tests keep
+/// them after a run instead of re-encoding every time.
+fn long_fixtures_dir() -> PathBuf {
+    let dir = common::scratch().join("long-aac-fixtures");
+    std::fs::create_dir_all(&dir).expect("fixture dir");
+    dir
 }
 
 fn scratch() -> PathBuf {
@@ -335,42 +448,6 @@ fn audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration() {
     // alive between chunks are counted in the 48 MiB sequential-window
     // budget (LRU eviction) instead of growing with the clip count, and a
     // clip's window and reader are released when it finishes.
-    fn overlapping_plan(path: &Path, clips: usize, seconds: f64) -> AudioRenderPlan {
-        let clips: Vec<AudioClipPlan> = (0..clips)
-            .map(|_| AudioClipPlan {
-                path: path.to_string_lossy().into_owned(),
-                timeline_start: 0.0,
-                duration: seconds,
-                clip_start: 0.0,
-                clip_duration: seconds,
-                source_start: 0.0,
-                speed: 1.0,
-                gain_db: 0.0,
-                fade_in: 0.0,
-                fade_out: 0.0,
-                fade_in_curve: FadeCurve::Linear,
-                fade_out_curve: FadeCurve::Linear,
-                eq: None,
-                voice_isolation: None,
-            })
-            .collect();
-        AudioRenderPlan {
-            sample_rate: 48_000,
-            channels: 2,
-            total: seconds,
-            target_lufs: None,
-            true_peak_db: -1.5,
-            force_limit: false,
-            tracks: vec![AudioTrackPlan {
-                gain_db: 0.0,
-                muted: false,
-                solo: false,
-                duck_under: None,
-                duck_db: -12.0,
-                clips,
-            }],
-        }
-    }
     if let Some(aac2) = gen_aac(&dir, 2.0) {
         // 400 overlapping 2 s clips: 400 x 0.38 MiB of windows would be
         // ~150 MiB uncached; with the 48 MiB budget the live peak stays
@@ -431,6 +508,88 @@ fn audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// (byte offset of the samples, byte length) of the `data` chunk in a
+/// float WAV written by `render_audio_wav`.
+fn float_wav_data(path: &Path) -> (u64, u64) {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).expect("open wav");
+    let mut header = [0u8; 12];
+    file.read_exact(&mut header).expect("wav header");
+    assert_eq!(&header[0..4], b"RIFF");
+    assert_eq!(&header[8..12], b"WAVE");
+    let mut pos = 12u64;
+    loop {
+        file.seek(SeekFrom::Start(pos)).expect("seek chunk");
+        let mut chunk = [0u8; 8];
+        file.read_exact(&mut chunk).expect("chunk header");
+        let size = u64::from(u32::from_le_bytes(chunk[4..8].try_into().unwrap()));
+        if &chunk[0..4] == b"data" {
+            return (pos + 8, size);
+        }
+        pos += 8 + size + (size & 1);
+    }
+}
+
+/// Reads `frames` stereo frames starting at `start_frame` from a float WAV.
+fn read_wav_frames(path: &Path, start_frame: usize, frames: usize) -> Vec<f32> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (offset, len) = float_wav_data(path);
+    assert!(
+        (start_frame + frames) * 2 * 4 <= len as usize,
+        "wav read [{start_frame}, {}) past the data chunk ({len} bytes)",
+        start_frame + frames
+    );
+    let mut file = std::fs::File::open(path).expect("open wav");
+    file.seek(SeekFrom::Start(offset + (start_frame * 2 * 4) as u64))
+        .expect("seek data");
+    let mut bytes = vec![0u8; frames * 2 * 4];
+    file.read_exact(&mut bytes).expect("read frames");
+    bytes
+        .chunks_exact(4)
+        .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+        .collect()
+}
+
+/// Peak absolute sample of one second of the WAV at `at_secs` (a quick
+/// check that the written file has content where it should).
+fn wav_second_peak(path: &Path, at_secs: f64) -> f32 {
+    let start = (at_secs * 48_000.0).round() as usize;
+    read_wav_frames(path, start, 48_000)
+        .into_iter()
+        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+}
+
+/// Asserts two sample slices are identical down to the f32 bit pattern.
+fn assert_samples_bit_equal(label: &str, actual: &[f32], expected: &[f32]) {
+    assert_eq!(actual.len(), expected.len(), "{label}: length");
+    if let Some(index) = actual
+        .iter()
+        .zip(expected)
+        .position(|(a, b)| a.to_bits() != b.to_bits())
+    {
+        panic!(
+            "{label}: sample {index} differs ({:?} vs {:?})",
+            actual[index], expected[index]
+        );
+    }
+}
+
+/// Checks the written WAV of a long render: every expected frame is there,
+/// and the start, middle and end seconds are not silent.
+fn assert_long_output(label: &str, path: &Path, frames: usize, seconds: f64) {
+    let (_, len) = float_wav_data(path);
+    assert_eq!(
+        len as usize,
+        frames * 2 * 4,
+        "{label}: the data chunk holds every stereo f32 frame"
+    );
+    for at in [0.5, seconds / 2.0, seconds - 2.0] {
+        let peak = wav_second_peak(path, at);
+        println!("MEM_WAV_PEAK {label} at {at:.1}s: {peak:.4}");
+        assert!(peak > 1e-3, "{label}: the output is silent at {at:.1}s");
+    }
+}
+
 /// Evidence run for issue 21 (not part of the default suite: it writes a
 /// 10 min x 2 track mix, ~2.3 GB of interim scratch and WAV on the external
 /// disk, and takes tens of seconds). Run alone to see the live-bytes bound
@@ -463,5 +622,281 @@ fn ten_minute_compressed_two_track_export_stays_bounded() {
         })
         .collect();
     assert!(leftovers.is_empty(), "scratch files left: {leftovers:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Issue 41 — 30 min compressed-source evidence run (not in the default
+/// suite: it encodes a 30 min AAC fixture and writes ~660 MiB of float WAV
+/// plus a spill file to the external target directory; run alone under
+/// `/usr/bin/time -l` for the process RSS):
+///
+///   cargo test -p editroom-export --test streaming_audio_memory -- --ignored \
+///     --exact thirty_minute_compressed_two_track_export_stays_bounded --nocapture
+#[test]
+#[ignore]
+fn thirty_minute_compressed_two_track_export_stays_bounded() {
+    let _guard = scratch_lock().lock().expect("lock");
+    let dir = scratch();
+    let Some(aac) = gen_aac(&long_fixtures_dir(), 1800.0) else {
+        eprintln!("skipping: no ffmpeg to generate the 30 min compressed fixture");
+        return;
+    };
+    let label = "audio-1800s-aac-2tracks";
+    let m = measure(label, &plan_for(&aac, 1800.0, 2), &dir);
+    assert!(
+        m.peak_mib < 64.0,
+        "30 min x 2 compressed tracks peaked at {:.1} MiB (bound 64 MiB)",
+        m.peak_mib
+    );
+    assert_long_output(
+        label,
+        &dir.join(format!("{label}.wav")),
+        1800 * 48_000,
+        1800.0,
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(".editroom-mix-"))
+        })
+        .collect();
+    assert!(leftovers.is_empty(), "scratch files left: {leftovers:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Issue 41 — 1 h compressed-source evidence run (not in the default suite:
+/// it encodes a 1 h AAC fixture and writes ~1.3 GiB of float WAV plus a
+/// spill file to the external target directory; run alone under
+/// `/usr/bin/time -l` for the process RSS):
+///
+///   cargo test -p editroom-export --test streaming_audio_memory -- --ignored \
+///     --exact one_hour_compressed_two_track_export_stays_bounded --nocapture
+#[test]
+#[ignore]
+fn one_hour_compressed_two_track_export_stays_bounded() {
+    let _guard = scratch_lock().lock().expect("lock");
+    let dir = scratch();
+    let Some(aac) = gen_aac(&long_fixtures_dir(), 3600.0) else {
+        eprintln!("skipping: no ffmpeg to generate the 1 h compressed fixture");
+        return;
+    };
+    let label = "audio-3600s-aac-2tracks";
+    let m = measure(label, &plan_for(&aac, 3600.0, 2), &dir);
+    assert!(
+        m.peak_mib < 64.0,
+        "1 h x 2 compressed tracks peaked at {:.1} MiB (bound 64 MiB)",
+        m.peak_mib
+    );
+    assert_long_output(
+        label,
+        &dir.join(format!("{label}.wav")),
+        3600 * 48_000,
+        3600.0,
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(".editroom-mix-"))
+        })
+        .collect();
+    assert!(leftovers.is_empty(), "scratch files left: {leftovers:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Issue 41 — bit-for-bit consistency of long compressed exports against
+/// the legacy whole-buffer render. The 30 min plan is compared in full; the
+/// 1 h plan in sampled fashion (its first 120 s against the legacy render
+/// of a 120 s plan, and a 120 s source slice at 3480 s streaming vs
+/// legacy). Not in the default suite: the full 30 min legacy render holds
+/// the decoded clips and track buffers in memory (~3.5 GiB) and the run
+/// writes ~2 GiB of float WAV to the external target directory.
+///
+///   cargo test -p editroom-export --test streaming_audio_memory -- --ignored \
+///     --exact long_compressed_export_matches_the_legacy_whole_buffer_render --nocapture
+#[test]
+#[ignore]
+fn long_compressed_export_matches_the_legacy_whole_buffer_render() {
+    let _guard = scratch_lock().lock().expect("lock");
+    let dir = scratch();
+    let cancel = AtomicBool::new(false);
+
+    // 30 min: whole plan, raw mix (no loudness target and no ducking, so
+    // every sample is a pure function of the clips), streaming vs legacy.
+    if let Some(aac) = gen_aac(&long_fixtures_dir(), 1800.0) {
+        let plan = raw_plan(&aac, 1800.0, 0.0, 2);
+        let out = dir.join("raw-1800.wav");
+        let report = render_audio_wav(&plan, &cancel, &out, Some(&dir), &mut |_| {})
+            .expect("streaming 30 min render");
+        assert_eq!(report.frames, 1800 * 48_000);
+        let (legacy, legacy_report) =
+            common::legacy_render_audio(&plan, &cancel).expect("legacy 30 min render");
+        assert_eq!(legacy_report.frames, report.frames);
+        assert_eq!(legacy.len(), report.frames * 2);
+        let mut checked = 0usize;
+        let step = 10 * 48_000;
+        while checked < report.frames {
+            let frames = (report.frames - checked).min(step);
+            let streamed = read_wav_frames(&out, checked, frames);
+            assert_samples_bit_equal(
+                &format!("30 min raw frames [{}, {})", checked, checked + frames),
+                &streamed,
+                &legacy[checked * 2..(checked + frames) * 2],
+            );
+            checked += frames;
+        }
+        println!(
+            "MEM_CONSISTENCY {{\"case\":\"30min\",\"scope\":\"full\",\"frames\":{},\"bit_exact\":true}}",
+            report.frames
+        );
+        drop(legacy);
+        let _ = std::fs::remove_file(&out);
+    } else {
+        eprintln!("skipping the 30 min legacy comparison: no ffmpeg");
+    }
+
+    // 1 h: the whole plan is too large for the legacy whole-buffer render
+    // (decoded clips + track buffers ~7 GiB), so sample it: the first
+    // 120 s of the 1 h stream vs the legacy render of a 120 s plan (both
+    // decode the source from 0), and a 120 s slice starting at 3480 s
+    // streamed vs legacy (both seek to the slice start).
+    if let Some(aac) = gen_aac(&long_fixtures_dir(), 3600.0) {
+        let plan = raw_plan(&aac, 3600.0, 0.0, 2);
+        let out = dir.join("raw-3600.wav");
+        let report = render_audio_wav(&plan, &cancel, &out, Some(&dir), &mut |_| {})
+            .expect("streaming 1 h render");
+        assert_eq!(report.frames, 3600 * 48_000);
+        let (offset, len) = float_wav_data(&out);
+        assert_eq!(len as usize, report.frames * 2 * 4, "1 h data chunk");
+        let _ = offset;
+
+        // The legacy reference plan is 125 s long and its first 120 s are
+        // compared: a plan that ends exactly at 120 s trims/pads its last
+        // few frames (the 44.1 kHz -> 48 kHz resample of a standalone span
+        // comes out ~17 frames short of `want_frames` and is zero-padded),
+        // while the long decode is mid-stream there. Comparing the first
+        // 120 s of a 125 s plan puts the span boundary after the window.
+        let prefix_seconds = 120.0;
+        let legacy_seconds = 125.0;
+        let legacy_prefix_plan = raw_plan(&aac, legacy_seconds, 0.0, 2);
+        let (legacy_prefix, _) = common::legacy_render_audio(&legacy_prefix_plan, &cancel)
+            .expect("legacy 125 s prefix reference");
+        assert!(legacy_prefix.len() >= 120 * 48_000 * 2);
+        let streamed_prefix = read_wav_frames(&out, 0, 120 * 48_000);
+        assert_samples_bit_equal(
+            "1 h prefix 0..120 s",
+            &streamed_prefix,
+            &legacy_prefix[..120 * 48_000 * 2],
+        );
+        println!(
+            "MEM_CONSISTENCY {{\"case\":\"60min\",\"scope\":\"prefix\",\"seconds\":120,\"range\":[0,120],\"legacy_plan_seconds\":125,\"bit_exact\":true}}"
+        );
+        // Informational: how far an exact 120 s plan's render agrees with
+        // the 1 h output's first 120 s (expected: all but the last ~17
+        // frames, where the short span is zero-padded).
+        let short_plan = raw_plan(&aac, prefix_seconds, 0.0, 2);
+        let (legacy_short, _) =
+            common::legacy_render_audio(&short_plan, &cancel).expect("legacy 120 s plan");
+        let short_differing = streamed_prefix
+            .iter()
+            .zip(&legacy_short)
+            .filter(|(a, b)| a.to_bits() != b.to_bits())
+            .count();
+        println!(
+            "MEM_CONSISTENCY_SHORT_PLAN {{\"differing_samples\":{short_differing},\"total_samples\":{}}}",
+            legacy_short.len()
+        );
+        drop(legacy_prefix);
+        drop(legacy_short);
+
+        let tail_start = 3480.0;
+        let tail_plan = raw_plan(&aac, prefix_seconds, tail_start, 2);
+        let tail_out = dir.join("raw-tail.wav");
+        let tail_report = render_audio_wav(&tail_plan, &cancel, &tail_out, Some(&dir), &mut |_| {})
+            .expect("streaming 120 s tail slice");
+        let (legacy_tail, _) =
+            common::legacy_render_audio(&tail_plan, &cancel).expect("legacy 120 s tail slice");
+        let streamed_tail = read_wav_frames(&tail_out, 0, tail_report.frames);
+        assert_samples_bit_equal("1 h 3480..3600 s slice", &streamed_tail, &legacy_tail);
+        println!(
+            "MEM_CONSISTENCY {{\"case\":\"60min\",\"scope\":\"slice\",\"seconds\":120,\"range\":[3480,3600],\"bit_exact\":true}}"
+        );
+
+        // Does the long continuously-decoded output's tail match the
+        // seek-decoded slice? Informational: an AAC seek may restart the
+        // decoder's overlap state, which would make the bits differ.
+        let long_tail = read_wav_frames(&out, (tail_start * 48_000.0) as usize, tail_report.frames);
+        let differing = long_tail
+            .iter()
+            .zip(&legacy_tail)
+            .filter(|(a, b)| a.to_bits() != b.to_bits())
+            .count();
+        println!(
+            "MEM_CONSISTENCY_TAIL {{\"long_vs_seek_differing_samples\":{differing},\"total_samples\":{}}}",
+            legacy_tail.len()
+        );
+        let legacy_tail_peak = legacy_tail
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        assert!(legacy_tail_peak > 1e-3, "the 3480..3600 s slice is silent");
+        let _ = std::fs::remove_file(&out);
+        let _ = std::fs::remove_file(&tail_out);
+    } else {
+        eprintln!("skipping the 1 h legacy comparison: no ffmpeg");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Issue 41 — the LRU eviction / restart measurement for sequential
+/// (compressed / voice-isolated) streams. 120 overlapping 20 s AAC clips
+/// hold ~46 MiB of windows (under the 48 MiB budget: no eviction); 140
+/// clips hold ~54 MiB so the budget evicts ~14 streams every chunk. Before
+/// the eviction kept the mixer's 1–2 frame overlap, every evicted stream
+/// restarted from its first frame on the next chunk (re-decoding up to
+/// `position` seconds per stream — O(duration²)); the per-clip cost of the
+/// 140-clip plan is compared with the 120-clip plan. Not in the default
+/// suite: it renders ~5200 clip-seconds.
+///
+///   cargo test -p editroom-export --test streaming_audio_memory -- --ignored \
+///     --exact sequential_window_eviction_restart_cost_is_measured --nocapture
+#[test]
+#[ignore]
+fn sequential_window_eviction_restart_cost_is_measured() {
+    let _guard = scratch_lock().lock().expect("lock");
+    let dir = scratch();
+    let Some(aac) = gen_aac(&dir, 20.0) else {
+        eprintln!("skipping: no ffmpeg to generate the 20 s compressed fixture");
+        return;
+    };
+    let base = measure(
+        "audio-20s-aac-120clips-no-evict",
+        &overlapping_plan(&aac, 120, 20.0),
+        &dir,
+    );
+    let evicted = measure(
+        "audio-20s-aac-140clips-evicted",
+        &overlapping_plan(&aac, 140, 20.0),
+        &dir,
+    );
+    let per_clip_base_us = base.millis * 1000 / 120;
+    let per_clip_evicted_us = evicted.millis * 1000 / 140;
+    println!(
+        "MEM_EVICT_JSON {{\"seconds\":20,\"clips_no_evict\":120,\"clips_evicting\":140,\"millis_no_evict\":{},\"millis_evicting\":{},\"per_clip_no_evict_us\":{per_clip_base_us},\"per_clip_evicting_us\":{per_clip_evicted_us},\"ratio_evicting_over_no_evict\":{:.2},\"peak_no_evict_mib\":{:.1},\"peak_evicting_mib\":{:.1}}}",
+        base.millis,
+        evicted.millis,
+        per_clip_evicted_us as f64 / per_clip_base_us.max(1) as f64,
+        base.peak_mib,
+        evicted.peak_mib,
+    );
+    assert!(
+        evicted.peak_mib < 80.0,
+        "140 overlapping 20 s compressed clips peaked at {:.1} MiB (bound 80 MiB)",
+        evicted.peak_mib
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
