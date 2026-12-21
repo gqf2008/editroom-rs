@@ -869,10 +869,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Writes an executable script atomically (temp + chmod + rename) so
+    /// exec never sees the file open for writing (ETXTBSY on virtiofs).
+    fn write_executable_script(path: &std::path::Path, body: &str) {
+        use std::io::Write as _;
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("script");
+        let temp = parent.join(format!(
+            ".{name}.tmp-{}-{}",
+            std::process::id(),
+            NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        {
+            let mut file = std::fs::File::create(&temp).expect("script temp creates");
+            file.write_all(body.as_bytes()).expect("script writes");
+        }
+        let mut permissions = std::fs::metadata(&temp)
+            .expect("script metadata")
+            .permissions();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o755);
+        }
+        std::fs::set_permissions(&temp, permissions).expect("script chmod");
+        std::fs::rename(&temp, path).expect("script rename");
+    }
+
     /// A fake whisper.cpp CLI writing `WHISPER_CPP_JSON` to its `-of` base and
     /// counting every invocation in `counter`.
     fn fake_whisper(dir: &std::path::Path, counter: &std::path::Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let script = dir.join("fake-whisper-cli");
         let json = r#"{"transcription":[{"offsets":{"from":0,"to":900},"text":"quick brown","tokens":[{"text":" quick","t0":0,"t1":400},{"text":" brown","t0":450,"t1":900}]}]}"#;
         let body = format!(
@@ -880,8 +909,7 @@ mod tests {
             counter.display(),
             json.replace('\'', "'\\''"),
         );
-        std::fs::write(&script, body).expect("write fake whisper");
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        write_executable_script(&script, &body);
         script
     }
 

@@ -709,9 +709,30 @@ fn fake_ffmpeg(dir: &Path, names: &[&str]) -> PathBuf {
     let body = format!(
         "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = -encoders ]; then\n    cat <<'LIST'\n{list}LIST\n    exit 0\n  fi\ndone\nexit 1\n"
     );
-    std::fs::write(&path, body).expect("fake ffmpeg writes");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    // Atomic temp + chmod + rename: an exec never sees the file open for
+    // writing (ETXTBSY on virtiofs).
+    {
+        use std::io::Write as _;
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let temp = dir.join(format!(
+            ".ffmpeg.tmp-{}-{}",
+            std::process::id(),
+            NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        {
+            let mut file = std::fs::File::create(&temp).expect("fake ffmpeg temp");
+            file.write_all(body.as_bytes()).expect("fake ffmpeg writes");
+        }
+        let mut permissions = std::fs::metadata(&temp)
+            .expect("fake ffmpeg metadata")
+            .permissions();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o755);
+        }
+        std::fs::set_permissions(&temp, permissions).expect("chmod");
+        std::fs::rename(&temp, &path).expect("fake ffmpeg rename");
+    }
     path
 }
 

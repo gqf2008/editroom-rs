@@ -1595,8 +1595,23 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).expect("tmp dir");
         let script = dir.join("slow-ffmpeg");
-        std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").expect("write script");
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        // Atomic write + chmod + rename: no exec of a half-written script
+        // (ETXTBSY on virtiofs).
+        {
+            use std::io::Write as _;
+            let temp = dir.join(format!(".slow-ffmpeg.tmp-{}", std::process::id()));
+            {
+                let mut file = std::fs::File::create(&temp).expect("write script temp");
+                file.write_all(b"#!/bin/sh\nexec sleep 30\n")
+                    .expect("write script");
+            }
+            let mut permissions = std::fs::metadata(&temp)
+                .expect("script metadata")
+                .permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&temp, permissions).expect("chmod");
+            std::fs::rename(&temp, &script).expect("script rename");
+        }
         let started = Instant::now();
         let err =
             query_encoders(&script, Duration::from_millis(200), 'V').expect_err("must time out");
