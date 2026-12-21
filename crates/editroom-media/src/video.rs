@@ -338,9 +338,10 @@ impl VideoDecoder {
                 * 1_000_000.0)
                 .floor() as i64;
             if self.seek_micros(rewind_micros, None).is_err() {
-                // The demuxer refused to seek further back: leave the
-                // decoder where it is and let the next read decode forward
-                // from the current position (the documented fallback).
+                // The demuxer refused to seek further back: keep the frame
+                // already decoded and let the next read continue from there
+                // (the documented fallback).
+                self.ready.push_front(frame);
                 return Ok(());
             }
             // Drop the probe and decode the earlier position's first frame.
