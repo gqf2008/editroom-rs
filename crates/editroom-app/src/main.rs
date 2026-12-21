@@ -16,6 +16,7 @@
 #![recursion_limit = "256"]
 
 mod actions;
+mod app_icon;
 mod backend;
 // Argument parsing stays in every build; the offscreen render itself is
 // evidence-only (`Window::render_to_image` is behind GPUI's test support).
@@ -346,6 +347,8 @@ fn main() {
             .detach();
         }
         cx.activate(true);
+        // The Dock icon for a bare binary (the `.app` bundle uses AppIcon.icns).
+        app_icon::install_dock_icon();
 
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let opened = cx.open_window(
@@ -355,6 +358,8 @@ fn main() {
                     px(theme::WINDOW_MIN_WIDTH),
                     px(theme::WINDOW_MIN_HEIGHT),
                 )),
+                // X11 window icon (GPUI 0.3.0 reads this field on X11 only).
+                icon: app_icon::window_icon(),
                 titlebar: Some(TitlebarOptions {
                     title: Some("editroom-rs".into()),
                     // The shell draws the 52pt title bar's background (and

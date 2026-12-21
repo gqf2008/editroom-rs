@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/editroom-app",
+    "crates/editroom-platform",
     "crates/editroom-editor",
     "crates/editroom-media",
     "crates/editroom-export",
@@ -27,6 +28,9 @@ authors = ["editroom-rs contributors"]
 
 [workspace.dependencies]
 editroom-media = { path = "crates/editroom-media" }
+# Tiny platform shims that need unsafe/Objective-C (the macOS Dock icon) so
+# editroom-app can stay `#![forbid(unsafe_code)]`.
+editroom-platform = { path = "crates/editroom-platform" }
 editroom-export = { path = "crates/editroom-export" }
 editroom-project = { path = "crates/editroom-project" }
 editroom-editor = { path = "crates/editroom-editor" }

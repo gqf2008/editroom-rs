@@ -638,6 +638,7 @@ pub fn icon(name: Icon, size: f32, color: gpui::Hsla) -> impl IntoElement
 pub fn init_from_settings()
 pub fn ink(alpha: f32) -> Hsla
 pub fn inspector_panel(
+pub fn install_dock_icon()
 pub fn is_audio(kind: ClipKind) -> bool
 pub fn is_language_choice(text: &str) -> bool
 pub fn is_media_layout(text: &str) -> bool
@@ -735,6 +736,7 @@ pub fn value_matches(actual: &serde_json::Value, expected: &str) -> bool
 pub fn value_text(value: &Value) -> String
 pub fn viewer_picture_size(
 pub fn viewer_zoom_label(zoom: Option<f64>) -> String
+pub fn window_icon() -> Option<Arc<image::RgbaImage>>
 pub fn with_export_extension(path: &str, extension: &str) -> String
 pub mod demo;
 pub mod editor;
@@ -1994,6 +1996,11 @@ pub(crate) struct RingBuffer
 pub(crate) struct StatsLog
 pub(crate) struct TransportClock
 pub(crate) struct WindowAudioReader
+
+## editroom-platform
+
+pub fn png_size(png: &[u8]) -> Option<(u32, u32)>
+pub fn set_macos_dock_icon_png(png: &[u8]) -> bool
 
 ## editroom-project
 

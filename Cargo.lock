@@ -1471,9 +1471,11 @@ dependencies = [
  "editroom-export",
  "editroom-magic",
  "editroom-media",
+ "editroom-platform",
  "editroom-project",
  "editroom-render",
  "editroom-settings",
+ "embed-resource",
  "gpui",
  "gpui_platform",
  "image",
@@ -1550,6 +1552,15 @@ dependencies = [
  "cpal",
  "ffmpeg-next",
  "libc",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "editroom-platform"
+version = "0.1.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
 ]
 
