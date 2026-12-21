@@ -431,3 +431,44 @@ fn decode_audio_windows_match_a_whole_decode_across_aac_frame_boundaries() {
         "windows gave {summed_len} frames, the whole decode {whole_frames}"
     );
 }
+
+/// The public streaming audio API (issue 21): `AudioStream` opens a
+/// stream, seeks and hands out resampled chunks; `ClipAudioReader` streams
+/// a clip's aligned stereo PCM in order, a bounded chunk at a time, and
+/// reports its exact frame count.
+#[test]
+fn public_streaming_audio_api_reads_a_clip_in_order() {
+    let Some(clips) = std_clips() else { return };
+    let mut stream = editroom_media::AudioStream::open(&clips.music).expect("open stream");
+    assert!(stream.channels() > 0, "source channels");
+    assert!(stream.source_rate() > 0, "source rate");
+    stream.seek(Duration::from_secs(1)).expect("seek");
+    let chunk = stream
+        .next_chunk(48_000)
+        .expect("next chunk")
+        .expect("a chunk after seeking to 1 s of a 20 s file");
+    assert_eq!(chunk.rate, 48_000);
+    assert!(!chunk.samples.is_empty());
+    assert!(
+        chunk.start <= Duration::from_millis(1_100),
+        "chunk at 1 s starts at {:?}",
+        chunk.start
+    );
+
+    // 0.5 s .. 2.5 s of the compressed (AAC) file at 48 kHz stereo.
+    let mut reader =
+        editroom_media::ClipAudioReader::open(&clips.music, 0.5, 2.0, 48_000).expect("open reader");
+    assert_eq!(reader.frames(), 96_000);
+    let mut total = 0usize;
+    while let Some(chunk) = reader.next_chunk(10_000).expect("next chunk") {
+        assert!(!chunk.is_empty(), "no empty chunks before the end");
+        assert!(chunk.len() / 2 <= 10_000, "chunk respects max_frames");
+        total += chunk.len() / 2;
+    }
+    assert_eq!(total, 96_000, "every clip frame is yielded once");
+    assert!(reader.is_finished());
+    assert!(
+        reader.next_chunk(10_000).expect("past the end").is_none(),
+        "no chunks after the clip's frames"
+    );
+}
