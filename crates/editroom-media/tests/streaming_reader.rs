@@ -111,7 +111,7 @@ fn assert_matches_whole(label: &str, path: &Path) {
 }
 
 /// The streaming clip reader yields the same bits as the whole-clip decode
-/// + alignment for PCM (44.1 kHz, 48 kHz, 8 kHz) and for the compressed
+/// with alignment, for PCM (44.1 kHz, 48 kHz, 8 kHz) and for the compressed
 /// codecs the exporter used to decode whole (AAC, MP3, FLAC), across chunk
 /// sizes and clips that start mid-stream or end past the file.
 #[test]
