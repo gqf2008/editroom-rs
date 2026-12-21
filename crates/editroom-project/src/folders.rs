@@ -127,7 +127,7 @@ pub const PACKAGE_EXTENSIONS: &[&str] = &[
     "action",
     "band",
     "bundle",
-    "dSYM",
+    "dsym",
     "fcpbundle",
     "framework",
     "imovielibrary",
