@@ -1,10 +1,11 @@
     Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-media)
-    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-audio)
-    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-export)
+    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-project)
+    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-settings)
     Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-analysis)
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-export)
     Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-render)
     Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-editor)
     Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-magic)
     Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-mcp)
     Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-export-path8/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 6.84s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 11.81s

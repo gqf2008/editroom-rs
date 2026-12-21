@@ -173,37 +173,43 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; fini
 
 ## 4. 门禁与命令（worktree 根目录）
 
-`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/media-export-path8/gates scripts/gates.sh`（评审 P2 修复后的干净树 HEAD `b0ce089`，
+合并 `main`（`6e9ab8d`，含 `audio-cancel-skim8`/`small-fixes8`/`folders-disk8`）后的合并提交 `da62398`：
+冲突只有两处——`crates/editroom-app/src/backend/export_composed.rs`（保留本分支的 issue 21 测试与 main 的
+`range_exports_hand_the_in_out_span_to_the_compositor` 测试；#25 的 `composed_render_range`/mux range 与 #21 的
+`render_audio_wav` 流式混音都在）和 `docs/api/PUBLIC-API.md`（在合并树上用 `scripts/api-snapshot.sh` 重新生成，
+同时含 folders 的 `FolderJob*` 与本分支的 `AudioStream`/`AudioChunk`/`ClipAudioReader`、流式 voice-isolation 项）。
+`video.rs` 自动合并且同时保留 #19 的 `scale=out_color_matrix/out_range` 夹具与 #17 的 open-GOP 回退 seek；
+`editroom-media` 的 `bookmark` 模块与流式音频公开 API 并存。合并没有改动本分支的音频/视频行为，`memory.log` 未重测变化。
+
+`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/media-export-path8/gates scripts/gates.sh`（合并后干净树 HEAD `da62398`，
 10 条门禁全 0）：
 
 ```text
-gates @ 2026-12-21 12:37:23 +0800 · HEAD b0ce089 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
-build            exit=0   12s  cargo build --workspace -j 3
-test             exit=0  136s  cargo test --workspace -j 3
-clippy           exit=0    7s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
-fmt              exit=0    3s  cargo fmt --all -- --check
-build-evidence   exit=0    4s  cargo build -p editroom-app --features evidence -j 3
-clippy-evidence  exit=0    3s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
+gates @ 2026-12-21 13:05:42 +0800 · HEAD da62398 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+build            exit=0    1s  cargo build --workspace -j 3
+test             exit=0  259s  cargo test --workspace -j 3
+clippy           exit=0   12s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
+fmt              exit=0    1s  cargo fmt --all -- --check
+build-evidence   exit=0   23s  cargo build -p editroom-app --features evidence -j 3
+clippy-evidence  exit=0    4s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
 api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
-dup-ledger       exit=0    2s  python3 scripts/dup-ledger.py --check
-dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
+dup-ledger       exit=0    1s  python3 scripts/dup-ledger.py --check
+dup-selftest     exit=0    1s  python3 scripts/dup-ledger.py --selftest
 smoke            exit=0    8s  scripts/smoke.sh
 summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
 GATES GREEN
 ```
 
-完整输出见 `gates/`（`summary.txt` + 各 `*.log`；`test.log` 约 118 KiB）。相关结果：
-`streaming_audio.rs` 9 passed；`streaming_audio_memory.rs` 1 passed + 1 ignored（10 min 证据测试在 `--ignored` 下手动跑，
-`memory.log`）；`streaming_clip_budget.rs` 2 passed；`streaming_reader.rs` 1 passed；`editroom-media` lib 40 passed、
-`decode.rs` 11 passed + 1 ignored（open-GOP 夹具手动检查）、`audio.rs` 15 passed、`player.rs` 7 passed；
-`editroom-audio` lib 62 passed（含 `streaming_voice_isolation_matches_the_whole_clip_mix`）；`editroom-app` 242 passed
-（含 `composed_export_streams_the_audio_mix_beside_the_output_and_cleans_up` 与
-`wav_export_writes_48k_24bit_stereo_pcm_for_the_range`）。索引门禁：api-snapshot 与 dup-ledger 均 0。
+完整输出见 `gates/`（`summary.txt` + 各 `*.log`）。合并树上相关结果：`streaming_audio.rs` 9 passed；
+`streaming_audio_memory.rs` 1 passed + 1 ignored；`streaming_clip_budget.rs` 2 passed；`streaming_reader.rs` 1 passed；
+`editroom-media` lib 40 passed、`decode.rs` 11 passed + 1 ignored、`audio.rs` 15 passed、`player.rs` 7 passed；
+`editroom-audio` lib 62 passed（含 `streaming_voice_isolation_matches_the_whole_clip_mix`）；`editroom-app` 265 passed
+（含 `composed_export_streams_the_audio_mix_beside_the_output_and_cleans_up`、main 的
+`range_exports_hand_the_in_out_span_to_the_compositor` 与 `wav_export_writes_48k_24bit_stereo_pcm_for_the_range`）。
 
-过程记录（此前一轮门禁）：新加的 `editroom-media` 单元测试把整段参考缓冲（>1 MiB）带进了与 `pool::tests` 相同的
-lib 测试二进制，触发 `steady_playback_allocates_no_frame_buffers` 的全局 ≥1 MiB 分配计数（6 次）——已移到独立集成
-测试二进制 `crates/editroom-media/tests/streaming_reader.rs`（提交 `d7d1007`）；另一次 `clippy` 因 doc 注释以 `+`
-开头被判 markdown 列表（提交 `338ff54`）后修正。评审 P2 修复后的这一轮（`b0ce089`）一次全绿。
+评审修复轮（合并前 `b0ce089`）同样是 10/10 全 0，摘要与日志曾在 `gates/` 中（现由合并树这一轮覆盖）。
+过程记录：更早一轮 `test` 曾因新增的 `editroom-media` 单元测试 >1 MiB 分配污染 `pool::tests` 计数失败（移到独立
+集成测试 `streaming_reader.rs`，`d7d1007`），另一轮 `clippy` 因 doc 注释以 `+` 开头失败（`338ff54`），均已修正。
 
 ## 5. 未验证 / 风险
 
