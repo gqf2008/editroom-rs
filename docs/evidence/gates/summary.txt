@@ -1,14 +1,14 @@
-gates @ 2026-12-21 15:11:35 +0800 · HEAD b7ee11a · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+gates @ 2026-12-21 15:50:14 +0800 · HEAD 35698f5 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94
-build            exit=0   10s  cargo build --workspace -j 8
-test             exit=0   98s  cargo test --workspace -j 8
-clippy           exit=0    5s  cargo clippy --workspace --all-targets -j 8 -- -D warnings
-fmt              exit=0    1s  cargo fmt --all -- --check
-build-evidence   exit=0   10s  cargo build -p editroom-app --features evidence -j 8
-clippy-evidence  exit=0    2s  cargo clippy -p editroom-app --features evidence --all-targets -j 8 -- -D warnings
-api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
+build            exit=0   11s  cargo build --workspace -j 8
+test             exit=0  168s  cargo test --workspace -j 8
+clippy           exit=0    7s  cargo clippy --workspace --all-targets -j 8 -- -D warnings
+fmt              exit=0    2s  cargo fmt --all -- --check
+build-evidence   exit=0    4s  cargo build -p editroom-app --features evidence -j 8
+clippy-evidence  exit=0    1s  cargo clippy -p editroom-app --features evidence --all-targets -j 8 -- -D warnings
+api-snapshot     exit=0    1s  scripts/api-snapshot.sh --check
 dup-ledger       exit=0    1s  python3 scripts/dup-ledger.py --check
 dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
-smoke            exit=0    5s  scripts/smoke.sh
+smoke            exit=0    9s  scripts/smoke.sh
 summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
 GATES GREEN
