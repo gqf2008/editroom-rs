@@ -111,7 +111,7 @@
 - **multi**（修复后轮，18 个运行，恰好 1/2/4 个解码器）：1/2/4 路全成功；硬解 1080p H.264
   262→632→1212 fps、4K H.264 120→249→354、4K HEVC 153→322→356（进程 CPU 9.8–29.5%，
   RSS 42–258 MiB）；软解 1080p H.264 1383→1444→1424、4K H.264 404→402→391、4K HEVC
-  282→323→323（CPU 709–976%）；4 路时 4K RSS 软解 1.43–1.72 GiB vs 硬解 0.19–0.25 GiB。
+  282→323→323（CPU 709–976%）；4 路时 4K RSS 软解 1.40–1.68 GiB vs 硬解 0.19–0.25 GiB。
 
 关键观察：
 - **硬件 engaged、CPU 低一个量级**：10 s 片源只解码 + 颜色转换，VideoToolbox 进程 CPU 38–52%
@@ -126,7 +126,7 @@
   解码器；1/2/4 路都成功（4 路也没触发 VideoToolbox 会话上限）；硬解合计吞吐随路数上升
   （1080p H.264 262 → 632 → 1212 fps；4K H.264 120 → 249 → 354；4K HEVC 153 → 322 → 356），
   进程 CPU 仅 9.8–29.5%，RSS 42–258 MiB；软解 1 路就吃满 CPU（709–921%）且多路几乎不涨，
-  4K 4 路峰值 RSS 1.43–1.72 GiB vs 硬解 0.19–0.25 GiB。
+  4K 4 路峰值 RSS 1.40–1.68 GiB vs 硬解 0.19–0.25 GiB。
 - **seek**（修复 P1-1 后重测；此前 CPU/reach 混入了后台解码线程）：硬解 `seek_call`
   0.03–0.07 ms vs 软解 5.4–29.4 ms（软件 frame-thread flush 代价）；到目标帧 `reach` 硬解更慢
   （1080p H.264 126 vs 37 ms、HEVC 1080p 77 vs 53、4K H.264 314 vs 118、HEVC 4K30 186 vs 174、
@@ -313,8 +313,9 @@ SetupFailed 与 NoFrames 分类、只有前两者算硬解失败），以及原�
   脚本非 0 退出；`spike5-tables.py` 拒绝列数不对、模式列非法、格式不对/不允许的失败行。
 - **P2-3（已改）**：XPC CPU 范围从两份日志重算为 0.03–1.11%（非 multi 0.03–0.55%、multi
   0.37–1.11%）；README / ARCHITECTURE / REPORT / R7 全部同步。
-- **P2-4（已改）**：multi RSS 按修复后日志重算并与所有文档一致：4 路 4K 软解 1.43–1.72 GiB vs
-  硬解 0.19–0.25 GiB；全部 multi 42–258 MiB（硬解）vs 131–1725 MiB（软解）。
+- **P2-4（已改）**：multi RSS 按修复后日志重算并与所有文档一致：4 路 4K 软解 1430.8–1724.6 MiB
+  ÷ 1024 = 1.40–1.68 GiB vs 硬解 194.9–258.3 MiB ÷ 1024 = 0.19–0.25 GiB（GiB 统一按 /1024 换算）；
+  全部 multi 42–258 MiB（硬解）vs 131–1725 MiB（软解）。
 - **P2-5（已修）**：`MultiTotals` 记录各 worker 的 open-time 标记（OR），`Report::hw_engaged_at_open`
   的 multi 分支改读它（不再读 `decode` 的默认值）；README 说明 open-time 为 false 是 VideoToolbox
   在第一帧才 `get_format` 的正常现象，以逐帧计数为准。
