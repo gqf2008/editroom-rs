@@ -2476,19 +2476,12 @@ impl Backend for EditorBackend {
         if self.editor.is_none() || self.io.is_some() || self.media_io.is_some() {
             return;
         }
-        // A project with no linked folders has nothing to sync. Skipping the
-        // no-op job also keeps its empty plan from reaching
-        // `Editor::apply_folder_plan`, which commits an open live edit: a
-        // caption text session split there became two undo steps (the
-        // once-seen E2E `cmd-z` restoring "quick brown f"; issue 43).
-        let has_folders = self
-            .editor
-            .as_ref()
-            .and_then(|editor| editor.project().folders.as_ref())
-            .is_some_and(|folders| !folders.is_empty());
-        if !has_folders {
-            return;
-        }
+        // Always run the Sync job, even with no linked folders: its plan
+        // also follows directly imported files renamed or moved on disk (by
+        // bookmark) and adopts same-stem replacements (plan_sync steps 2/4),
+        // and the job's completion is the refresh point for the folder
+        // status / media view. A plan that changes nothing no longer commits
+        // an open live edit (`Editor::apply_folder_plan`, issue 43).
         if let Err(error) = self.start_folder_job(editroom_editor::FolderJob::Sync) {
             eprintln!("editroom-app: folder sync not started: {error}");
         }
@@ -4589,52 +4582,156 @@ mod tests {
         f.backend.shutdown();
     }
 
-    /// Issue 43 (root cause of the once-seen E2E `cmd-z` flake): a completed
-    /// folder Sync job — even with nothing to sync — calls
-    /// `Editor::apply_folder_plan`, which commits any open live edit. A
-    /// caption text typing session split there becomes two undo steps, so
-    /// Undo restores an intermediate draft ("quick brown f" instead of
-    /// "quick brown"). Window activation must therefore not start a sync job
-    /// when the project has no linked folders.
+    /// Issue 43: a background folder Sync job that changes nothing (the
+    /// window-activation path) must not commit an open live edit as its own
+    /// step — otherwise Undo over a caption text session lands on an
+    /// intermediate draft (the once-seen E2E `cmd-z` restoring
+    /// "quick brown f"). The fix sits in `Editor::apply_folder_plan` (a
+    /// no-op plan is applied to a staged copy and leaves the live session
+    /// alone); this drives the real worker path end to end.
     #[test]
-    fn sync_folders_without_linked_folders_starts_no_job() {
+    fn a_noop_folder_sync_job_does_not_split_an_open_live_edit() {
+        fn wait_media(backend: &mut EditorBackend) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while backend.media_io.is_some() && std::time::Instant::now() < deadline {
+                backend.refresh();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(backend.media_io.is_none(), "the sync worker finished");
+        }
         let mut backend = EditorBackend::new(Editor::empty());
+        backend.add_marker(1.0);
+        let marker = backend.editor.as_ref().expect("editor").project().markers()[0].id;
+        backend.rename_marker(marker, "One").expect("rename");
+        // Window activation starts the Sync job; nothing on disk changed, so
+        // its plan is empty. Completing it must leave the session open.
         backend.sync_folders();
-        assert!(
-            backend.media_io.is_none(),
-            "a project with no linked folders starts no folder sync job"
+        assert!(backend.media_io.is_some(), "the sync job starts");
+        wait_media(&mut backend);
+        let history: Vec<String> = backend
+            .editor
+            .as_ref()
+            .expect("editor")
+            .history()
+            .labels()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(history, ["Add Marker"], "the no-op sync records nothing");
+        // The second half of the rename joins the same session, so the
+        // whole typing is ONE undo step.
+        backend.rename_marker(marker, "Two").expect("rename again");
+        backend.end_live_edit();
+        let history: Vec<String> = backend
+            .editor
+            .as_ref()
+            .expect("editor")
+            .history()
+            .labels()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(history, ["Add Marker", "Rename Marker"]);
+        backend.undo();
+        assert_eq!(
+            backend.timeline().expect("timeline").markers[0].name,
+            "Marker 1",
+            "one undo goes back before the whole live session"
         );
-        assert!(backend.script_is_idle(), "and nothing is left to wait for");
     }
 
+    /// The app-side guard removed in review P2-1 would have been wrong: the
+    /// Sync job also follows directly imported media renamed on disk (by
+    /// bookmark — plan_sync step 2), which does not depend on linked
+    /// folders. Window activation must still relink it.
+    #[cfg(target_os = "macos")]
     #[test]
-    fn an_empty_folder_sync_plan_splits_an_open_live_edit_like_the_e2e_flake() {
-        // The mechanism the skip above avoids: without it, an activation
-        // sync's empty plan commits the live edit mid-session and the next
-        // edit starts a second session, so one Undo lands on the draft.
-        let mut editor = Editor::empty();
-        let marker = editor.add_marker(1.0, "Cue").expect("marker");
-        let id = marker.id;
-        editor.rename_marker(id, "One");
-        let plan = editor
-            .folder_job_context()
-            .plan(&editroom_editor::FolderJob::Sync)
-            .expect("sync plan");
-        editor.apply_folder_plan(plan).expect("apply empty sync");
-        editor.rename_marker(id, "Two");
-        editor.end_live_edit();
-        assert_eq!(
-            editor.project().markers()[0].name,
-            "Two",
-            "both renames are in the document"
+    fn window_activation_sync_relinks_directly_imported_media_without_linked_folders() {
+        fn tiny_wav() -> Vec<u8> {
+            let samples = vec![0u8; 160];
+            let data_len = samples.len() as u32;
+            let mut out = Vec::new();
+            out.extend_from_slice(b"RIFF");
+            out.extend_from_slice(&(36 + data_len).to_le_bytes());
+            out.extend_from_slice(b"WAVEfmt ");
+            out.extend_from_slice(&16u32.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&8000u32.to_le_bytes());
+            out.extend_from_slice(&16000u32.to_le_bytes());
+            out.extend_from_slice(&2u16.to_le_bytes());
+            out.extend_from_slice(&16u16.to_le_bytes());
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&data_len.to_le_bytes());
+            out.extend_from_slice(&samples);
+            out
+        }
+        fn wait_media(backend: &mut EditorBackend) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while backend.media_io.is_some() && std::time::Instant::now() < deadline {
+                backend.refresh();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(backend.media_io.is_none(), "the media worker finished");
+        }
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!(
+            "editroom-app-direct-file-sync-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let before = dir.join("clip.wav");
+        std::fs::write(&before, tiny_wav()).expect("wav");
+        let mut backend = EditorBackend::new(Editor::empty());
+        // A directly imported file: no linked folder at all.
+        backend
+            .import(std::slice::from_ref(&before))
+            .expect("start import");
+        wait_media(&mut backend);
+        let view = backend.refresh();
+        assert!(view.folders.is_empty(), "no linked folder");
+        assert_eq!(view.library.len(), 1);
+        let id = backend.editor.as_ref().expect("editor").project().assets[0].id;
+        assert!(
+            backend
+                .editor
+                .as_ref()
+                .expect("editor")
+                .project()
+                .asset(id)
+                .is_some_and(|asset| asset.bookmark.is_some()),
+            "the imported file carries a bookmark"
         );
-        assert!(editor.undo());
-        assert_eq!(
-            editor.project().markers()[0].name,
-            "One",
-            "Undo lands on the draft committed by the empty sync"
+        // The user renames it on disk, then comes back to the window.
+        let renamed = dir.join("clip-renamed.wav");
+        std::fs::rename(&before, &renamed).expect("rename");
+        backend.sync_folders();
+        assert!(
+            backend.media_io.is_some(),
+            "window activation still starts the Sync job without linked folders"
         );
-        assert!(editor.undo());
-        assert_eq!(editor.project().markers()[0].name, "Cue");
+        wait_media(&mut backend);
+        let view = backend.refresh();
+        let asset = backend
+            .editor
+            .as_ref()
+            .expect("editor")
+            .project()
+            .asset(id)
+            .expect("same item")
+            .clone();
+        assert_eq!(
+            asset.path,
+            editroom_project::folders::standardized_path(&renamed.to_string_lossy()),
+            "the directly imported item follows the rename"
+        );
+        assert_eq!(asset.name, "clip-renamed", "its default name follows too");
+        assert_eq!(view.library.len(), 1, "no second item, no offline copy");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
