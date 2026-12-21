@@ -521,6 +521,10 @@ struct StreamStft {
     stft_frames: usize,
     next_frame: usize,
     input_base: usize,
+    /// Read cursor into `input` (samples): frames are dropped by moving the
+    /// cursor and compacting occasionally instead of draining the whole
+    /// buffer on every STFT frame.
+    input_head: usize,
     input: Vec<f32>,
 }
 
@@ -535,12 +539,13 @@ impl StreamStft {
             stft_frames: stft.frames,
             next_frame: 0,
             input_base: 0,
+            input_head: 0,
             input: Vec::new(),
         }
     }
 
     fn pushed_end(&self) -> usize {
-        self.input_base + self.input.len() / 2
+        self.input_base + (self.input.len() - self.input_head) / 2
     }
 
     fn push(&mut self, samples: &[f32]) {
@@ -558,7 +563,7 @@ impl StreamStft {
             return 0.0;
         }
         self.input
-            .get((frame - self.input_base) * 2 + ch)
+            .get(self.input_head + (frame - self.input_base) * 2 + ch)
             .copied()
             .unwrap_or(0.0)
     }
@@ -568,9 +573,16 @@ impl StreamStft {
         let next_start = (self.next_frame * HOP).saturating_sub(N);
         let keep_from = next_start.min(self.pushed_end()).max(self.input_base);
         if keep_from > self.input_base {
-            let drop = (keep_from - self.input_base) * 2;
-            self.input.drain(..drop);
+            let advance = (keep_from - self.input_base) * 2;
+            self.input_head += advance;
             self.input_base = keep_from;
+            if self.input_head >= self.input.len() {
+                self.input.clear();
+                self.input_head = 0;
+            } else if self.input_head >= 8192 && self.input_head * 2 >= self.input.len() {
+                self.input.drain(..self.input_head);
+                self.input_head = 0;
+            }
         }
     }
 }
