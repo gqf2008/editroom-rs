@@ -2,8 +2,10 @@
 """Issue 5 tables: generated from the raw logs and checked against the READMEs.
 
 Sources (copies of the spikes' own results logs):
-  logs/spike-a-hw.log        spikes/a-video-to-gpui/run_hw.sh output
-  logs/spike-c-timeline.log  spikes/c-timeline/run_all.sh output
+  logs/spike-a-hw-unlocked.log     unlocked round: decode / offscreen /
+                                   60 Hz 10 s / 60 s long / on-screen realtime
+  logs/spike-a-hw-seek-multi.log   fixed binary (locked session): seek + multi
+  logs/spike-c-timeline.log        spikes/c-timeline/run_all.sh output
 
   python3 docs/evidence/p2/spike5/spike5-tables.py --print   # markdown tables
   python3 docs/evidence/p2/spike5/spike5-tables.py --check   # verify the READMEs
