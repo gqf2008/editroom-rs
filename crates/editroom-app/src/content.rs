@@ -144,6 +144,12 @@ pub enum UiAction {
     /// Delete a folder in the Media panel: asks first when timeline clips
     /// use items in it.
     DeleteFolder(String),
+    /// Open the Locate Folder dialog for a missing linked folder (its old
+    /// path).
+    LocateFolderStart(String),
+    /// Reload Folder from Disk: syncs the linked folder with the disk and
+    /// probes its items again.
+    ReloadFolder(String),
     /// Go back one folder in the Media panel (or to the top).
     LibraryFolderUp,
     /// Switch the Media panel's layout to index 0 (thumbnails) or 1 (list).
@@ -682,6 +688,7 @@ impl Workspace {
                     self.save_as_after.cancel();
                 }
                 self.ui.dialog = None;
+                self.ui.locate_folder = None;
                 self.set_text_focus_core(TextFocus::None);
                 cx.notify();
             }
@@ -1004,6 +1011,14 @@ impl Workspace {
             }
             UiAction::DeleteFolder(path) => {
                 self.delete_folder_or_confirm_core(&path);
+                cx.notify();
+            }
+            UiAction::LocateFolderStart(path) => {
+                self.start_locate_folder_core(&path);
+                cx.notify();
+            }
+            UiAction::ReloadFolder(path) => {
+                self.reload_folder_core(&path);
                 cx.notify();
             }
             UiAction::SetMediaLayout(index) => {
@@ -2629,6 +2644,40 @@ impl Workspace {
                     }
                 }
             }
+            DialogKind::LocateFolder => {
+                let Some(old) = self.ui.locate_folder.take() else {
+                    self.set_toast(i18n::t(Key::StatusLocateFolderCancelled));
+                    return;
+                };
+                if raw.is_empty() {
+                    self.set_toast(i18n::t(Key::StatusLocateFolderCancelled));
+                    return;
+                }
+                let absolute =
+                    std::path::absolute(Path::new(&raw)).unwrap_or_else(|_| PathBuf::from(&raw));
+                let new_text =
+                    editroom_project::folders::standardized_path(&absolute.to_string_lossy());
+                match self
+                    .backend
+                    .with(|backend| backend.locate_folder(&old, Path::new(&new_text)))
+                {
+                    Ok(()) => {
+                        // The Media panel stays inside the folder at the same
+                        // place when it moved with it (original relinkFolder).
+                        if let Some(open) = self.ui.media_folder.clone()
+                            && let Some(moved) = relocate_open_folder(&old, &new_text, &open)
+                        {
+                            self.ui.media_folder = Some(moved);
+                        }
+                        self.normalize_media_folder_core();
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusFolderLocated), new_text));
+                    }
+                    Err(error) => {
+                        eprintln!("editroom-app: locate folder failed: {error}");
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusLocateFolderFailed), error));
+                    }
+                }
+            }
         }
     }
 
@@ -3096,6 +3145,7 @@ impl Workspace {
                 if self.ui.dialog.is_some() {
                     self.save_as_after.cancel();
                     self.ui.dialog = None;
+                    self.ui.locate_folder = None;
                 } else if self.ui.export_open && target == TextFocus::ExportPath {
                     self.ui.export_open = false;
                 }
@@ -3923,6 +3973,43 @@ impl Workspace {
         };
         if let Ok(mut bounds) = menu.bounds.lock() {
             bounds.clear();
+        }
+    }
+
+    /// Opens the Locate Folder dialog for a missing linked folder: the old
+    /// path is remembered for the backend call and the path field takes the
+    /// keyboard.
+    pub(crate) fn start_locate_folder_core(&mut self, path: &str) {
+        self.close_popups_core();
+        self.ui.locate_folder = Some(path.to_string());
+        self.ui.dialog = Some(DialogState {
+            kind: DialogKind::LocateFolder,
+            text: String::new(),
+        });
+        self.set_text_focus_core(TextFocus::DialogPath);
+    }
+
+    /// Reload Folder from Disk: syncs the folder with the disk and probes its
+    /// items again (`Backend::reload_folder`); reports the outcome and backs
+    /// the Media panel's open folder out if it is gone.
+    pub(crate) fn reload_folder_core(&mut self, path: &str) {
+        match self.backend.with(|backend| backend.reload_folder(path)) {
+            Ok(_) => self.set_toast(i18n::t(Key::StatusFolderReloaded)),
+            Err(error) => {
+                eprintln!("editroom-app: reload folder failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusReloadFolderFailed), error));
+            }
+        }
+        self.normalize_media_folder_core();
+        if let Some(selected) = self.ui.selected_library
+            && !self
+                .backend
+                .snapshot()
+                .library
+                .iter()
+                .any(|item| item.id == selected)
+        {
+            self.ui.selected_library = None;
         }
     }
 
@@ -5507,31 +5594,69 @@ impl Workspace {
         if dropped.is_empty() {
             return;
         }
-        if let Some(project) = dropped
-            .iter()
-            .find(|path| editroom_editor::is_project_file(path))
-        {
-            let project = project.clone();
-            self.request_action(PendingAction::OpenProject(project), cx);
-            return;
-        }
-        let media: Vec<PathBuf> = dropped
-            .iter()
-            .filter(|path| editroom_editor::import::is_media_path(path) || path.is_file())
-            .cloned()
-            .collect();
-        if media.is_empty() {
-            self.set_status(i18n::t(Key::StatusNoMediaInDrop), cx);
-            return;
-        }
-        match self.backend.with(|backend| backend.import(&media)) {
-            Ok(()) => self.set_status(i18n::t(Key::StatusImporting), cx),
-            Err(error) => {
-                eprintln!("editroom-app: import failed: {error}");
-                self.set_status(crate::tf!(i18n::t(Key::StatusImportFailed), error), cx);
+        match drop_target(dropped) {
+            DropTarget::Project(project) => {
+                self.request_action(PendingAction::OpenProject(project), cx);
+            }
+            DropTarget::Import(paths) => {
+                match self.backend.with(|backend| backend.import(&paths)) {
+                    Ok(()) => self.set_status(i18n::t(Key::StatusImporting), cx),
+                    Err(error) => {
+                        eprintln!("editroom-app: import failed: {error}");
+                        self.set_status(crate::tf!(i18n::t(Key::StatusImportFailed), error), cx);
+                    }
+                }
+            }
+            DropTarget::Nothing => {
+                self.set_status(i18n::t(Key::StatusNoMediaInDrop), cx);
             }
         }
     }
+}
+
+/// What dropped paths ask the shell to do: a project file opens; media files,
+/// other files, and folders are imported (folders as linked folders, see
+/// `Editor::import`); anything else reports that no media was dropped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DropTarget {
+    Project(PathBuf),
+    Import(Vec<PathBuf>),
+    Nothing,
+}
+
+pub(crate) fn drop_target(dropped: &[PathBuf]) -> DropTarget {
+    if let Some(project) = dropped
+        .iter()
+        .find(|path| editroom_editor::is_project_file(path))
+    {
+        return DropTarget::Project(project.clone());
+    }
+    let media: Vec<PathBuf> = dropped
+        .iter()
+        .filter(|path| {
+            editroom_editor::import::is_media_path(path) || path.is_file() || path.is_dir()
+        })
+        .cloned()
+        .collect();
+    if media.is_empty() {
+        DropTarget::Nothing
+    } else {
+        DropTarget::Import(media)
+    }
+}
+
+/// Where an open Media folder sits after the linked folder holding it moved
+/// from `old` to `new` (original `relinkFolder`: `new + open.dropFirst(old.count)`);
+/// `None` when the open folder is elsewhere.
+pub(crate) fn relocate_open_folder(old: &str, new: &str, open: &str) -> Option<String> {
+    let old = old.trim_end_matches('/');
+    let open_trimmed = open.trim_end_matches('/');
+    if open_trimmed == old {
+        return Some(new.to_string());
+    }
+    open.strip_prefix(old)
+        .filter(|rest| rest.starts_with('/'))
+        .map(|rest| format!("{new}{rest}"))
 }
 
 /// Whether a keystroke while `typing_target` is focused belongs to the text
@@ -6724,6 +6849,10 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
         DialogKind::Relink => (
             i18n::t(Key::DialogRelinkTitle),
             i18n::t(Key::DialogRelinkHint),
+        ),
+        DialogKind::LocateFolder => (
+            i18n::t(Key::DialogLocateFolderTitle),
+            i18n::t(Key::DialogLocateFolderHint),
         ),
     };
     let focused = ui.text_focus == TextFocus::DialogPath;
@@ -12553,6 +12682,230 @@ mod tests {
             .expect("remove");
         ws.normalize_media_folder_core();
         assert_eq!(ws.ui.media_folder, None);
+    }
+
+    /// A minimal valid PCM WAV (0.1 s of silence at 8 kHz mono): enough for
+    /// the editor's probe without an ffmpeg binary.
+    fn tiny_wav() -> Vec<u8> {
+        let samples = vec![0u8; 160];
+        let data_len = samples.len() as u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&8000u32.to_le_bytes());
+        out.extend_from_slice(&16000u32.to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(&samples);
+        out
+    }
+
+    /// A scratch project with a linked folder "Old" holding "a.wav" and
+    /// "Sub/b.wav", saved as `cut.room`: returns the workspace, the scratch
+    /// dir and "Old"'s path on disk.
+    fn folder_workspace(name: &str) -> (Workspace, std::path::PathBuf, std::path::PathBuf) {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = base.join(format!(
+            "editroom-app-folders8-{name}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("Old");
+        std::fs::create_dir_all(folder.join("Sub")).expect("scratch dirs");
+        for path in [folder.join("a.wav"), folder.join("Sub/b.wav")] {
+            std::fs::write(&path, tiny_wav()).expect("write wav");
+        }
+        let mut editor = editroom_editor::Editor::empty();
+        let imported = editor.import_folder(&folder);
+        assert!(imported.failed.is_empty(), "{:?}", imported.failed);
+        assert_eq!(imported.added.len(), 2, "both wav files import");
+        let room = dir.join("cut.room");
+        editor.save(&room).expect("save fixture");
+        let mut backend = EditorBackend::new(editor);
+        let _ = backend.snapshot();
+        (editor_workspace(backend), dir, folder)
+    }
+
+    #[test]
+    fn folder_locate_dialog_relocates_the_folder_and_keeps_the_open_subfolder() {
+        let (mut ws, dir, old) = folder_workspace("locate");
+        let snap = ws.backend.snapshot();
+        assert_eq!(snap.folders.len(), 1);
+        assert!(!snap.folders[0].missing);
+        let old_text = snap.folders[0].path.clone();
+        ws.ui.media_folder = Some(format!("{old_text}/Sub"));
+
+        // The folder moves on disk: the panel shows it missing.
+        let new = dir.join("New");
+        std::fs::rename(&old, &new).expect("move folder");
+        assert!(ws.backend.snapshot().folders[0].missing);
+
+        // Locate… opens the dialog; an empty path cancels without changing
+        // anything.
+        ws.start_locate_folder_core(&old_text);
+        assert!(matches!(
+            ws.ui.dialog.as_ref().map(|dialog| dialog.kind),
+            Some(DialogKind::LocateFolder)
+        ));
+        assert_eq!(ws.ui.text_focus, TextFocus::DialogPath);
+        ws.submit_dialog_core();
+        assert!(ws.ui.dialog.is_none());
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusLocateFolderCancelled))
+        );
+        assert_eq!(ws.backend.snapshot().folders[0].path, old_text);
+
+        // A path that is not a folder is refused with an error toast.
+        ws.start_locate_folder_core(&old_text);
+        ws.ui.dialog.as_mut().expect("dialog").text = dir.join("Nope").display().to_string();
+        ws.submit_dialog_core();
+        let status = ws.ui.status.clone().expect("error toast");
+        assert!(status.contains("not a folder"), "{status}");
+        assert_eq!(ws.backend.snapshot().folders[0].path, old_text);
+
+        // The folder's new path relocates it and everything in it; the
+        // open Media subfolder follows.
+        ws.start_locate_folder_core(&old_text);
+        ws.ui.dialog.as_mut().expect("dialog").text = new.display().to_string();
+        ws.submit_dialog_core();
+        let new_text = editroom_project::folders::standardized_path(&new.to_string_lossy());
+        let expected = crate::tf!(i18n::t(Key::StatusFolderLocated), &new_text);
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        let snap = ws.backend.snapshot();
+        assert_eq!(snap.folders[0].path, new_text);
+        assert!(!snap.folders[0].missing);
+        assert!(
+            snap.library
+                .iter()
+                .any(|item| item.path == format!("{new_text}/a.wav"))
+        );
+        assert!(
+            snap.library
+                .iter()
+                .any(|item| item.path == format!("{new_text}/Sub/b.wav"))
+        );
+        assert!(snap.library.iter().all(|item| !item.offline));
+        assert_eq!(ws.ui.media_folder, Some(format!("{new_text}/Sub")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relocate_open_folder_maps_only_folders_inside_the_moved_one() {
+        assert_eq!(
+            relocate_open_folder("/m/Old", "/m/New", "/m/Old"),
+            Some("/m/New".to_string())
+        );
+        assert_eq!(
+            relocate_open_folder("/m/Old", "/m/New", "/m/Old/Sub"),
+            Some("/m/New/Sub".to_string())
+        );
+        assert_eq!(
+            relocate_open_folder("/m/Old/", "/m/New", "/m/Old/Sub"),
+            Some("/m/New/Sub".to_string())
+        );
+        assert_eq!(relocate_open_folder("/m/Old", "/m/New", "/m/Oldish"), None);
+        assert_eq!(relocate_open_folder("/m/Old", "/m/New", "/m/Other"), None);
+    }
+
+    #[test]
+    fn reload_folder_action_brings_new_files_in_and_drops_deleted_ones() {
+        let (mut ws, dir, folder) = folder_workspace("reload");
+        let folder_text = ws.backend.snapshot().folders[0].path.clone();
+        let before = ws.backend.snapshot().library.len();
+        assert_eq!(before, 2);
+        std::fs::write(folder.join("c.wav"), tiny_wav()).expect("write c");
+        ws.reload_folder_core(&folder_text);
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusFolderReloaded))
+        );
+        let snap = ws.backend.snapshot();
+        assert_eq!(snap.library.len(), 3, "c came in");
+        assert!(
+            snap.library
+                .iter()
+                .any(|item| item.path == format!("{folder_text}/c.wav"))
+        );
+
+        std::fs::remove_file(folder.join("c.wav")).expect("delete c");
+        ws.reload_folder_core(&folder_text);
+        assert_eq!(ws.backend.snapshot().library.len(), 2, "c left again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reload_folder_failure_shows_an_error_toast() {
+        struct Probe;
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn reload_folder(&mut self, _folder: &str) -> Result<usize, String> {
+                Err("boom".into())
+            }
+        }
+        let mut ws = editor_workspace(Probe);
+        ws.reload_folder_core("/m/B-roll");
+        let expected = crate::tf!(i18n::t(Key::StatusReloadFolderFailed), "boom");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn dropped_folders_and_files_are_imported_and_projects_open() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = base.join(format!("editroom-app-drop8-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("B-roll");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = dir.join("clip.wav");
+        std::fs::write(&file, tiny_wav()).expect("file");
+        let project = dir.join("cut.room");
+        std::fs::write(&project, b"{}").expect("project");
+
+        assert_eq!(
+            drop_target(std::slice::from_ref(&folder)),
+            DropTarget::Import(vec![folder.clone()]),
+            "a dropped folder is imported as a linked folder"
+        );
+        assert_eq!(
+            drop_target(&[file.clone(), folder.clone()]),
+            DropTarget::Import(vec![file.clone(), folder.clone()])
+        );
+        assert_eq!(
+            drop_target(&[project.clone()]),
+            DropTarget::Project(project.clone())
+        );
+        assert_eq!(
+            drop_target(&[project.clone(), folder.clone()]),
+            DropTarget::Project(project),
+            "a project file opens instead of importing"
+        );
+        // A media path is handed to the importer even when it is gone (the
+        // probe reports it); something neither media nor a file or folder is
+        // not a drop of media.
+        assert_eq!(
+            drop_target(std::slice::from_ref(&dir.join("missing.mov"))),
+            DropTarget::Import(vec![dir.join("missing.mov")])
+        );
+        assert_eq!(
+            drop_target(std::slice::from_ref(&dir.join("missing.txt"))),
+            DropTarget::Nothing
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

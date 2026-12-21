@@ -196,11 +196,15 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogSaveAsTitle => "Save Project As",
         Key::DialogSaveAsHint => "Path to save the .room project to (Enter to save, Esc to cancel)",
         Key::DialogImportTitle => "Import Media",
-        Key::DialogImportHint => "Media path(s), separated by ';' (Enter to import, Esc to cancel)",
+        Key::DialogImportHint => {
+            "Media or folder path(s), separated by ';' (Enter to import, Esc to cancel)"
+        }
         Key::DialogRelinkTitle => "Relink Missing Media",
         Key::DialogRelinkHint => {
             "Path to the media file to relink (Enter to relink, Esc to cancel)"
         }
+        Key::DialogLocateFolderTitle => "Locate Folder",
+        Key::DialogLocateFolderHint => "Where the folder is now (Enter to locate, Esc to cancel)",
         Key::DialogOverwriteTitle => "Replace Existing File?",
         Key::DialogOverwriteBody => "{} already exists. Replace it?",
         Key::DialogUnsavedTitle => "Unsaved Changes",
@@ -405,6 +409,11 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusRelinkCancelledPath => "Relink cancelled: no path given",
         Key::StatusRelinked => "Relinked to {}",
         Key::StatusRelinkFailed => "Relink failed: {}",
+        Key::StatusLocateFolderCancelled => "Locate folder cancelled: no path given",
+        Key::StatusFolderLocated => "Folder located at {}",
+        Key::StatusLocateFolderFailed => "Locate folder failed: {}",
+        Key::StatusFolderReloaded => "Folder reloaded from disk",
+        Key::StatusReloadFolderFailed => "Reload folder failed: {}",
         Key::StatusOpening => "Opening {}…",
         Key::StatusOpenFailed => "Open failed: {}",
         Key::StatusMarkerDeleted => "Marker deleted",
@@ -626,6 +635,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MenuLocate => "Locate…",
         Key::MenuShowInFinder => "Show in Finder",
         Key::MenuReloadFromDisk => "Reload from Disk",
+        Key::MenuReloadFolder => "Reload Folder from Disk",
         Key::MenuDelete => "Delete",
         Key::MenuOpenFolder => "Open",
         Key::MenuDeleteFolder => "Delete Folder",

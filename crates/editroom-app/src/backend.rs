@@ -411,6 +411,17 @@ pub trait Backend: Send {
     fn remove_folder(&mut self, _folder: &str) -> Result<usize, String> {
         Err("removing a folder needs an open project (New ⌘N or Open ⌘O)".into())
     }
+    /// Reload Folder from Disk: syncs the linked folder with the disk and
+    /// probes its items again (`Editor::reload_folder`, one undo step).
+    /// Returns how many items were reloaded.
+    fn reload_folder(&mut self, _folder: &str) -> Result<usize, String> {
+        Err("reloading a folder needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Points a linked folder whose path went missing at where it is now
+    /// (`Editor::locate_folder`, one undo step).
+    fn locate_folder(&mut self, _old: &str, _new: &Path) -> Result<(), String> {
+        Err("locating a folder needs an open project (New ⌘N or Open ⌘O)".into())
+    }
     /// Match Sequence to Clip: sets the sequence's frame size and rate to a
     /// video's (`Editor::match_sequence`, one undo step).
     fn match_sequence(&mut self, _library_id: LibraryItemId) -> Result<(), String> {

@@ -427,6 +427,10 @@ impl VisualCache {
 /// Produced on a worker thread and applied on the UI thread by `poll_io`.
 enum IoDone {
     Import {
+        /// Linked folders (scanned on the worker) to link and take files from.
+        folders: Vec<editroom_editor::FolderScan>,
+        /// Files (and package folders) handed in directly.
+        direct_files: Vec<PathBuf>,
         assets: Vec<editroom_project::MediaAsset>,
         failed: Vec<(PathBuf, EditorError)>,
     },
@@ -643,6 +647,22 @@ impl EditorBackend {
         }
     }
 
+    /// Drops the cached still frame, composed preview and playback frame,
+    /// and marks the search index stale, so the next frame re-decodes from
+    /// the files as they are now (original clears `sourcePreview` after a
+    /// reload or relink).
+    fn reset_media_view(&mut self) {
+        self.frame_key = None;
+        self.cache.still = None;
+        self.cache.play = None;
+        self.preview_requested = None;
+        self.preview_image = None;
+        self.preview_failed = None;
+        self.composed_revision = None;
+        self.search_stale = true;
+        self.search_dirty = true;
+    }
+
     fn reset_with(&mut self, editor: Editor) {
         self.stop_playback();
         if let Some(mut worker) = self.preview.take() {
@@ -736,25 +756,46 @@ impl EditorBackend {
         };
         self.io = None;
         match done {
-            IoDone::Import { assets, failed } => {
+            IoDone::Import {
+                folders,
+                direct_files,
+                assets,
+                failed,
+            } => {
                 let Some(editor) = self.editor.as_mut() else {
                     return;
                 };
-                let outcome = editor.import_probed(assets, failed);
-                if outcome.failed.is_empty() {
+                let outcome = editor.import_scanned(folders, direct_files, assets, failed);
+                self.offline_revision = None;
+                if outcome.failed.is_empty() && outcome.empty_folders.is_empty() {
                     self.status = Some(format!("Imported {} file(s)", outcome.added.len()));
                     self.events.push(BackendEvent::Imported {
                         count: outcome.added.len(),
                         failed: 0,
                     });
                 } else {
-                    let mut msg =
-                        format!("{} file(s) could not be imported:", outcome.failed.len());
-                    for (path, error) in &outcome.failed {
-                        eprintln!("editroom-app: import failed {}: {error}", path.display());
-                        msg.push_str(&format!("\n{}: {error}", path.display()));
+                    let mut msg = String::new();
+                    if !outcome.failed.is_empty() {
+                        msg.push_str(&format!(
+                            "{} file(s) could not be imported:",
+                            outcome.failed.len()
+                        ));
+                        for (path, error) in &outcome.failed {
+                            eprintln!("editroom-app: import failed {}: {error}", path.display());
+                            msg.push_str(&format!("\n{}: {error}", path.display()));
+                        }
+                        self.failures += outcome.failed.len();
                     }
-                    self.failures += outcome.failed.len();
+                    for path in &outcome.empty_folders {
+                        eprintln!("editroom-app: import: no media in {path}");
+                        if !msg.is_empty() {
+                            msg.push('\n');
+                        }
+                        msg.push_str(&format!(
+                            "There's no media in “{}”.",
+                            editroom_project::folders::folder_name(path)
+                        ));
+                    }
                     self.status = Some(msg);
                     self.events.push(BackendEvent::Imported {
                         count: outcome.added.len(),
@@ -1520,25 +1561,72 @@ impl Backend for EditorBackend {
     }
 
     fn import(&mut self, paths: &[PathBuf]) -> Result<(), String> {
-        if self.editor.is_none() {
+        let Some(editor) = self.editor.as_ref() else {
             return Err("no project is open".into());
-        }
+        };
         if self.io.is_some() {
             return Err("a file operation is already running".into());
         }
+        // Files already in the library are not probed again.
+        let known: HashSet<String> = editor
+            .project()
+            .assets
+            .iter()
+            .map(|asset| asset.path.clone())
+            .collect();
         let paths = paths.to_vec();
-        // Probing (ffprobe) runs here, on a worker thread; the results are
-        // applied to the Editor on the UI thread in refresh().
+        // Scanning folders and probing (ffprobe) runs here, on a worker
+        // thread; the results are applied to the Editor on the UI thread in
+        // refresh().
         let rx = spawn_io("editroom-io-import", move || {
-            let mut assets = Vec::new();
-            let mut failed = Vec::new();
+            let mut folders: Vec<editroom_editor::FolderScan> = Vec::new();
+            let mut direct_files: Vec<PathBuf> = Vec::new();
+            let mut probe_paths: Vec<String> = Vec::new();
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut failed: Vec<(PathBuf, EditorError)> = Vec::new();
             for path in paths {
-                match editroom_editor::import::probe_asset(&path) {
-                    Ok(asset) => assets.push(asset),
-                    Err(error) => failed.push((path, error)),
+                let absolute = match std::path::absolute(&path) {
+                    Ok(absolute) => {
+                        editroom_project::folders::standardized_path(&absolute.to_string_lossy())
+                    }
+                    Err(error) => {
+                        failed.push((path, EditorError::Io(error)));
+                        continue;
+                    }
+                };
+                if editroom_project::Folder::is_folder(&absolute)
+                    && !editroom_project::Folder::is_package(&absolute)
+                {
+                    let files = editroom_project::Folder::media_files(&absolute);
+                    for file in &files {
+                        if !known.contains(file) && seen.insert(file.clone()) {
+                            probe_paths.push(file.clone());
+                        }
+                    }
+                    folders.push(editroom_editor::FolderScan {
+                        path: absolute,
+                        files,
+                    });
+                } else {
+                    if !known.contains(&absolute) && seen.insert(absolute.clone()) {
+                        probe_paths.push(absolute.clone());
+                    }
+                    direct_files.push(PathBuf::from(absolute));
                 }
             }
-            IoDone::Import { assets, failed }
+            let mut assets = Vec::new();
+            for file in probe_paths {
+                match editroom_editor::import::probe_asset(Path::new(&file)) {
+                    Ok(asset) => assets.push(asset),
+                    Err(error) => failed.push((PathBuf::from(file), error)),
+                }
+            }
+            IoDone::Import {
+                folders,
+                direct_files,
+                assets,
+                failed,
+            }
         })?;
         self.io = Some(rx);
         self.status = Some("Importing…".into());
@@ -2178,16 +2266,74 @@ impl Backend for EditorBackend {
         // and playback frame, and marks the search index stale, so the next
         // frame re-decodes from the file as it is now even when the probed
         // metadata did not change (original clears `sourcePreview`).
-        self.frame_key = None;
-        self.cache.still = None;
-        self.cache.play = None;
-        self.preview_requested = None;
-        self.preview_image = None;
-        self.preview_failed = None;
-        self.composed_revision = None;
-        self.search_stale = true;
-        self.search_dirty = true;
+        self.reset_media_view();
         Ok(outcome.reloaded)
+    }
+
+    fn reload_folder(&mut self, folder: &str) -> Result<usize, String> {
+        let (reloaded, messages) = {
+            let editor = self
+                .editor
+                .as_mut()
+                .ok_or_else(|| "no project is open".to_string())?;
+            let outcome = editor
+                .reload_folder(folder)
+                .map_err(|error| error.to_string())?;
+            let mut messages: Vec<String> = Vec::new();
+            for (path, error) in &outcome.sync.failed {
+                eprintln!(
+                    "editroom-app: folder reload: {} failed: {error}",
+                    path.display()
+                );
+                messages.push(format!("{}: {error}", path.display()));
+            }
+            for (id, error) in &outcome.reload.failed {
+                let name = editor
+                    .project()
+                    .asset(*id)
+                    .map(|asset| asset.name.clone())
+                    .unwrap_or_else(|| id.to_string());
+                eprintln!("editroom-app: reload {name} failed: {error}");
+                messages.push(format!("{name}: {error}"));
+            }
+            (outcome.reload.reloaded, messages)
+        };
+        self.offline_revision = None;
+        if !messages.is_empty() {
+            let message = messages.join("; ");
+            self.status = Some(message.clone());
+            return Err(message);
+        }
+        self.reset_media_view();
+        Ok(reloaded)
+    }
+
+    fn locate_folder(&mut self, old: &str, new: &Path) -> Result<(), String> {
+        let (failed, selected_gone) = {
+            let editor = self
+                .editor
+                .as_mut()
+                .ok_or_else(|| "no project is open".to_string())?;
+            let outcome = editor
+                .locate_folder(old, new)
+                .map_err(|error| error.to_string())?;
+            let selected_gone = self
+                .library_selected
+                .is_some_and(|selected| editor.project().asset(selected).is_none());
+            (outcome.failed, selected_gone)
+        };
+        self.offline_revision = None;
+        self.reset_media_view();
+        if selected_gone {
+            self.library_selected = None;
+        }
+        for (path, error) in &failed {
+            eprintln!(
+                "editroom-app: locate folder: {} failed: {error}",
+                path.display()
+            );
+        }
+        Ok(())
     }
 
     fn remove_folder(&mut self, folder: &str) -> Result<usize, String> {
@@ -2700,6 +2846,80 @@ mod tests {
         assert!(backend.composed_revision.is_none());
         assert!(backend.search_stale, "the search index is rebuilt");
         assert!(backend.search_dirty);
+    }
+
+    #[test]
+    fn backend_imports_a_folder_in_the_background_and_reports_empty_ones() {
+        fn tiny_wav() -> Vec<u8> {
+            let samples = vec![0u8; 160];
+            let data_len = samples.len() as u32;
+            let mut out = Vec::new();
+            out.extend_from_slice(b"RIFF");
+            out.extend_from_slice(&(36 + data_len).to_le_bytes());
+            out.extend_from_slice(b"WAVEfmt ");
+            out.extend_from_slice(&16u32.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&8000u32.to_le_bytes());
+            out.extend_from_slice(&16000u32.to_le_bytes());
+            out.extend_from_slice(&2u16.to_le_bytes());
+            out.extend_from_slice(&16u16.to_le_bytes());
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&data_len.to_le_bytes());
+            out.extend_from_slice(&samples);
+            out
+        }
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!(
+            "editroom-app-backend-folders8-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("B-roll");
+        std::fs::create_dir_all(&folder).expect("dir");
+        std::fs::write(folder.join("a.wav"), tiny_wav()).expect("wav");
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend
+            .import(std::slice::from_ref(&folder))
+            .expect("start import");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while backend.io.is_some() && std::time::Instant::now() < deadline {
+            backend.refresh();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(backend.io.is_none(), "the import finished");
+        let view = backend.refresh();
+        assert_eq!(view.folders.len(), 1, "the folder is linked");
+        assert_eq!(view.library.len(), 1, "its wav is in the library");
+        assert!(view.library[0].path.ends_with("/B-roll/a.wav"));
+        assert_eq!(
+            backend.reload_folder(&view.folders[0].path),
+            Ok(1),
+            "folder reload probes its item"
+        );
+
+        // An empty folder: nothing is linked and the status says why.
+        let empty = dir.join("Empty");
+        std::fs::create_dir_all(&empty).expect("empty");
+        backend
+            .import(std::slice::from_ref(&empty))
+            .expect("start empty import");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while backend.io.is_some() && std::time::Instant::now() < deadline {
+            backend.refresh();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let view = backend.refresh();
+        assert_eq!(view.folders.len(), 1, "the empty folder was not linked");
+        let status = view.status.expect("status");
+        assert!(status.contains("There's no media in"), "{status}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

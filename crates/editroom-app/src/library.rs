@@ -140,16 +140,32 @@ pub fn asset_menu_items(item: &LibraryItemView) -> Vec<MenuItem> {
     items
 }
 
-/// The right-click menu for a folder row (`LibraryView.swift:635–656`):
-/// Open, Show in Finder (when the folder is on disk) and Delete Folder. The
-/// original's Locate… (missing folder) and Reload Folder from Disk (disk
-/// scan / re-link) are not implemented (tracked in `docs/issues/README.md`).
-pub fn folder_menu_items(path: &str, missing: bool) -> Vec<MenuItem> {
-    let mut items = vec![MenuItem::Entry(
+/// The right-click menu for a folder row (`LibraryView.swift:630–656`): a
+/// missing linked folder offers Locate… first; every folder Open; a folder
+/// that is on disk Reload Folder from Disk and Show in Finder; Delete Folder
+/// last.
+///
+/// `linked_root`: the folder is one of the project's linked folders (only
+/// those can be located again; a subfolder of a missing one has nothing to
+/// re-point).
+pub fn folder_menu_items(path: &str, missing: bool, linked_root: bool) -> Vec<MenuItem> {
+    let mut items = Vec::new();
+    if missing && linked_root {
+        items.push(MenuItem::Entry(
+            MenuEntry::new("locate", i18n::t(Key::MenuLocate))
+                .action(UiAction::LocateFolderStart(path.into())),
+        ));
+        items.push(MenuItem::Separator);
+    }
+    items.push(MenuItem::Entry(
         MenuEntry::new("open", i18n::t(Key::MenuOpenFolder))
             .action(UiAction::OpenFolder(path.into())),
-    )];
+    ));
     if !missing {
+        items.push(MenuItem::Entry(
+            MenuEntry::new("reload-folder", i18n::t(Key::MenuReloadFolder))
+                .action(UiAction::ReloadFolder(path.into())),
+        ));
         items.push(MenuItem::Entry(
             MenuEntry::new("reveal", i18n::t(Key::MenuShowInFinder))
                 .action(UiAction::RevealFolder(path.into())),
@@ -308,6 +324,24 @@ pub fn library_panel(
                             i18n::t(Key::LibraryFolderMissingNamed),
                             root.name()
                         ))),
+                )
+                .child(
+                    div()
+                        .id("library-folder-locate")
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .flex_none()
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::p().button))
+                        .flex()
+                        .items_center()
+                        .text_size(px(10.5))
+                        .text_color(rgb(theme::p().text))
+                        .child(i18n::t(Key::MenuLocate))
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::LocateFolderStart(root.path.clone()),
+                        )),
                 ),
         );
     }
@@ -589,6 +623,7 @@ fn folder_right_click(
     cx: &mut Context<Workspace>,
     path: String,
     missing: bool,
+    linked_root: bool,
 ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     cx.listener(
         move |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
@@ -596,7 +631,7 @@ fn folder_right_click(
                 "folder",
                 f32::from(event.position.x),
                 f32::from(event.position.y),
-                folder_menu_items(&path, missing),
+                folder_menu_items(&path, missing, linked_root),
             );
             // Keep the grid's own right-click (panel menu) from replacing it.
             cx.stop_propagation();
@@ -613,6 +648,7 @@ fn folder_tile(
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
     let missing = folder_missing(tree, folder, folders);
+    let linked_root = folders.iter().any(|view| view.path == folder);
     let count = tree.count_under(folder);
     let path = folder.to_string();
     let path2 = folder.to_string();
@@ -623,7 +659,10 @@ fn folder_tile(
         .flex_col()
         .gap(px(5.0))
         .on_click(folder_click(cx, path))
-        .on_mouse_down(MouseButton::Right, folder_right_click(cx, path2, missing))
+        .on_mouse_down(
+            MouseButton::Right,
+            folder_right_click(cx, path2, missing, linked_root),
+        )
         .child(folder_art(missing, theme::GRID_TILE_WIDTH))
         .child(
             div()
@@ -654,6 +693,7 @@ fn folder_row(
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
     let missing = folder_missing(tree, folder, folders);
+    let linked_root = folders.iter().any(|view| view.path == folder);
     let count = tree.count_under(folder);
     let path = folder.to_string();
     let path2 = folder.to_string();
@@ -667,7 +707,10 @@ fn folder_row(
         .rounded(px(7.0))
         .flex_none()
         .on_click(folder_click(cx, path))
-        .on_mouse_down(MouseButton::Right, folder_right_click(cx, path2, missing))
+        .on_mouse_down(
+            MouseButton::Right,
+            folder_right_click(cx, path2, missing, linked_root),
+        )
         .child(folder_art(missing, 48.0))
         .child(
             div()
@@ -989,7 +1032,7 @@ mod tests {
 
     #[test]
     fn folder_and_panel_menus_match_the_original_entries() {
-        let menu = folder_menu_items("/media/B-roll", false);
+        let menu = folder_menu_items("/media/B-roll", false, true);
         let ids: Vec<&str> = menu
             .iter()
             .filter_map(|item| match item {
@@ -997,10 +1040,14 @@ mod tests {
                 MenuItem::Separator => None,
             })
             .collect();
-        assert_eq!(ids, ["open", "reveal", "delete"]);
+        assert_eq!(ids, ["open", "reload-folder", "reveal", "delete"]);
         assert_eq!(
             entry(&menu, "open").action,
             Some(UiAction::OpenFolder("/media/B-roll".into()))
+        );
+        assert_eq!(
+            entry(&menu, "reload-folder").action,
+            Some(UiAction::ReloadFolder("/media/B-roll".into()))
         );
         assert_eq!(
             entry(&menu, "reveal").action,
@@ -1010,10 +1057,26 @@ mod tests {
             entry(&menu, "delete").action,
             Some(UiAction::DeleteFolder("/media/B-roll".into()))
         );
-        // A missing folder has nothing to reveal.
-        let missing = folder_menu_items("/media/Gone", true);
-        assert!(missing.iter().all(|item| match item {
-            MenuItem::Entry(entry) => entry.id != "reveal",
+        // A missing linked folder offers Locate… first and has nothing to
+        // reload or reveal.
+        let missing = folder_menu_items("/media/Gone", true, true);
+        let ids: Vec<&str> = missing
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Entry(entry) => Some(entry.id.as_str()),
+                MenuItem::Separator => None,
+            })
+            .collect();
+        assert_eq!(ids, ["locate", "open", "delete"]);
+        assert_eq!(
+            entry(&missing, "locate").action,
+            Some(UiAction::LocateFolderStart("/media/Gone".into()))
+        );
+        assert_eq!(missing[1], MenuItem::Separator);
+        // A subfolder of a missing folder (not a linked root) has no Locate.
+        let nested = folder_menu_items("/media/Gone/Sub", true, false);
+        assert!(nested.iter().all(|item| match item {
+            MenuItem::Entry(entry) => entry.id != "locate" && entry.id != "reload-folder",
             MenuItem::Separator => true,
         }));
 
