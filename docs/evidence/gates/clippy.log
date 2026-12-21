@@ -1,15 +1,6 @@
-    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-project)
-    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-media)
-    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-audio)
-    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-settings)
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Checking editroom-platform v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-platform)
-    Checking editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui)
-    Checking editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/b-audio-sync)
-    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-export)
-    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
-    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-render)
     Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-editor)
     Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
     Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 5.67s
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 4.34s
