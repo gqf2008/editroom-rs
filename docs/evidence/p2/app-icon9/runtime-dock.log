@@ -36,3 +36,14 @@ The app process was killed afterwards; no editroom-app process is left running.
 
 ## Result
 PASS: the Dock shows the bundled AppIcon for the unbundled debug binary (editroom_platform::set_macos_dock_icon_png).
+
+## Re-run after the review polish (af15298: install_dock_icon before activate)
+# 2026-12-21 14:53 +0800, HEAD af15298, debug binary rebuilt (15s), autohide=1 before/after
+launch: EDITROOM_SETTINGS_PATH=<tmp>/settings.json debug/editroom-app (pid 11798)
+CGWindowList on-screen window owned by editroom-app: window 76276 name=editroom-rs
+stderr (app.log): 0 bytes
+Dock temporarily autohide=false + 'killall Dock' for the capture, restored to true + 'killall Dock'
+right after; 'defaults read com.apple.dock autohide' -> 1.
+screencapture -x -o -l 76274 dock-with-app.png (300700 B); crop dock-icon.png (220x180):
+orange filmstrip + horse AppIcon tile with the running dot -> PASS.
+App process killed; no editroom-app left running.
