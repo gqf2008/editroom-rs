@@ -1,7 +1,5 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 0.22s
-2026-12-21 15:13:43.996 editroom-app[43105:146454473] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
-[swscaler @ 0x7c6e47c000] No accelerated colorspace conversion found from yuv420p to bgra.
-[swscaler @ 0x7c6abf0000] No accelerated colorspace conversion found from yuv420p to bgra.
-editroom-app: command playPause failed: commands need an open project (New ⌘N or Open ⌘O)
-editroom-app: captured 2940x1846 px, 202095 colours -> /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/evidence/editroom-app-window.png
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.31s
+[swscaler @ 0x791377c000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x7913f00000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/evidence/editroom-app-window.png
 SMOKE OK: window rendered a non-blank frame
