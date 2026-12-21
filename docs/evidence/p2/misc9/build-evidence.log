@@ -1,3 +1,1 @@
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/misc9/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 1m 29s
-build_rc=0
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.62s

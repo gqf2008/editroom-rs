@@ -1,1 +1,1 @@
-fmt rc=0
+fmt rc=0 (gates fmt.log, no output)

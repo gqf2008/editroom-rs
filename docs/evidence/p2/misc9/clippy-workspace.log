@@ -1,2 +1,7 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 1.61s
-rc=0
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/misc9/crates/editroom-mcp)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/misc9/crates/editroom-magic)
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/misc9/crates/editroom-app)
+    Checking editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/misc9/spikes/b-audio-sync)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/misc9/crates/editroom-analysis)
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/misc9/crates/editroom-editor)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 9.95s

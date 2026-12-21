@@ -1,9 +1,32 @@
 # misc9 — issue 22 与 issue 41（两项小修）· 2026-12-21
 
-分支 `team/misc9`（基线 `main` `c3ab77e`）；机器 Mac16,12 · Apple M4 · 10 核 · 16 GB · macOS 27.2.1 · Rust 1.100.0 · FFmpeg 8.1。
-测量与会话：构建/测试期间另有三路 worktree 在并行编译（load ≈ 30，未隔离负载）；`live`/`timer` 短跑时
-`ioreg IOConsoleUsers` 没有 `CGSSessionScreenIsLocked`（会话未锁屏），但这不是 60 s 的上屏测量（见「未验证」）。
-证据目录内日志均为本次运行的原始输出（除 `fmt.txt` 为单行退出码）。
+分支 `team/misc9`（基线 `main` `c3ab77e`），已吸收 `main` `96bd8bd`（caption-export9、ui-shell9 合并）。
+机器 Mac16,12 · Apple M4 · 10 核 · 16 GB · macOS 27.2.1 · Rust 1.100.0 · FFmpeg 8.1。
+构建/测试期间另有并行编译（load 高，未隔离负载）；`live`/`timer` 短跑时会话未锁屏，但这不是 60 s 的上屏同步测量（见「未验证」）。
+
+## 评审 P2 处置（review of HEAD a21606b，ACCEPT WITH CHANGES，无 P0/P1）
+
+- **P2-1**（`view.rs`）：不再用估计器末尾状态做 `live_lead_source`。`count` 在更新估计器前记下每帧的 `(lead_ms, source)`；
+  测量窗口内无帧时才回退到估计器当前值。`summarize_lead_used` 按 `Summary::p50` 同一秩取中位帧的 lead 与来源。
+  新增 `view::tests::{short_live_window_reports_the_source_of_the_median_lead, median_lead_source_follows_the_majority_median_frames}`。
+- **P2-2**（`report.rs` / README）：`refresh_ms` 阈值由 `n > 20` 改为 `n > 0`（只要有一个帧间隔样本；`timer` 字段仍为 `null`），
+  短 live 窗口仍报实测刷新率；README 明确 `refresh_ms`/`refresh_hz` 是**整个运行（含预热）** `interval_ms` 的 p50，
+  `live_lead_ms` 是测量窗口内每帧所用 lead 的中位数、来源取该中位帧。新增 `report::tests::short_live_window_still_reports_the_measured_refresh`。
+- **P2-3**（`docs/ARCHITECTURE.md:382/:440/:441`）：补注历史运行用的是 issue 22 之前写死的 4.167 ms lead，现缺省为实测帧间隔中位数的一半（指向 spike B README）。
+- **P2-4**（`spikes/b-audio-sync/README.md`）：「上面两张带 `interval` 列的历史表」→「上面三张」。
+- **P2-5**：`editroom-analysis/examples/stress.rs`、`editroom-editor/examples/integration_evidence.rs`、`editroom-magic/src/apply.rs` 测试
+  在 `Editor::open` 前用 `std::path::absolute` 绝对化环境变量/CLI 传入的目录。
+- **P2-6**：`docs/decisions.md` 新增 **D-019**（`Editor::open` 要求绝对路径：背景、选项、结论、理由；workspace 内部 API，
+  用户可见 CLI/脚本/MCP 契约不变，评审认为无需 Owner 预先授权）。
+- `docs/issues/README.md` 第 22/41 行留给 Leader 回填，本分支未动。
+
+## 合并 main 与冲突处置
+
+`git merge --no-ff main`（main=`96bd8bd`）在 merge commit `7c14dce` 自动合并，**无文本冲突**；合并后核对：
+`resolve_open_path` / `media_files_reporting` 仍在 `docs/api/PUBLIC-API.md`，`scripts/api-snapshot.sh --check` rc 0（重新生成检查通过），
+app `content.rs` 的 `resolve_open_target`/`script_open` 与 main 新改动并存，i18n key 仍 611。合并后第一次 gates 在 clippy 失败：
+新测试的 `&vec![...; 25]`（`clippy::useless_vec`）与 `view.rs` 顶层 `Summary` 未用（只在测试用）；`5978a4e` 修复
+（`&[...; 25]`、`Summary` 移入测试模块），随后干净树重跑 gates 10/10 全 0。
 
 ## 提交
 
@@ -12,7 +35,12 @@
 | `a164638` | `fix(spike-b): derive the live lead from the measured refresh interval (issue 22)` |
 | `4fc1ceb` | `fix(editor): resolve project open paths without the process cwd (issue 41)` |
 | `95d1c46` | `fix(mcp): report unreadable import folders in warnings (issue 41)` |
-| （本文件所在提交） | `docs(evidence): misc9 gates and spike B short run evidence (issues 22, 41)` |
+| `38d1abd` | `docs(evidence): misc9 gates and spike B short run evidence (issues 22, 41)` |
+| `a21606b` | `docs(evidence): refresh the workspace clippy log without null padding` |
+| `9aaf604` | `fix(misc9): address review P2s for issue 22 and 41` |
+| `7c14dce` | `merge: main (96bd8bd: caption-export9, ui-shell9) into team/misc9` |
+| `5978a4e` | `fix(spike-b): satisfy clippy on the P2 tests and keep Summary test-only` |
+| （本文件所在提交） | `docs(evidence): misc9 P2 fixes, main merge and clean-tree gates (issues 22, 41)` |
 
 ## 1. issue 22 — Spike B `live` lead 按实测刷新间隔推导
 
@@ -27,10 +55,12 @@
   `--lead-ms` 给定时恒用给定值（`flag`）；否则用 `live` 相邻帧完成时刻差（最近 31 帧）的中位数的一半（`measured`），
   少于 5 个有效间隔时用 4.167 ms 兜底（`default`）；非有限/非正间隔忽略；中位数抗迟到帧与抖动。
   60 Hz → 8.33 ms，30 Hz → 16.67 ms。
-- `view.rs`：每帧用 `state.lead.lead()`；`count` 记下该帧实际使用的 lead（在更新估计器之前）并按测量窗口收集；
-  `Outcome.live_lead_ms` = 测量窗口内所用 lead 的中位数，新增 `Outcome.live_lead_source`；readout 追加 `lead … (source)`。
+- `view.rs`：每帧用 `state.lead.lead()`；`count` 在更新估计器之前记下该帧实际使用的 `(lead_ms, source)` 并按测量窗口收集；
+  `Outcome.live_lead_ms` = 测量窗口内所用 lead 的中位数，`Outcome.live_lead_source` = 该中位帧的来源（`summarize_lead_used`）；
+  readout 追加 `lead … (source)`。
 - `report.rs`：新增 `live:` 行（lead / source / 实测 refresh ms 与 Hz）；`RESULT_JSON` 的 `live_lead_ms` 改为实际值，
-  新增 `live_lead_source`（`flag`/`measured`/`default`/`null`）、`refresh_ms`、`refresh_hz`（仅 `live` 有值，`timer` 为 `null`）；
+  新增 `live_lead_source`（`flag`/`measured`/`default`/`null`）、`refresh_ms`、`refresh_hz`（仅 `live` 有值，`timer` 为 `null`；
+  `interval_ms` 有任一间隔样本即报，是整个运行含预热的 p50）；
   `RESULT_ROW` 末尾追加第 16 列 `lead`（`timer` 为 `-`）；`RESULT_ROW` 既有 `interval` 列在 `live` 下即实测帧间隔 p50。
   `run_all.sh` 表头/说明/失败行同步到 16 列；`--lead-ms` 负值/非有限值拒绝（`args.rs`）。
 - `README.md`：更新 lead 机制说明与列说明，新增「live lead 的推导（issue 22，2026-12-21）」一节；
@@ -39,12 +69,14 @@
 
 **红→绿**：
 - 红（基线代码）`:96 args.lead_ms.unwrap_or(1000.0 / 240.0) / 1000.0` — 30 Hz 时 lead 仍 4.167 ms。
-- 绿：`cargo test -p editroom-spike-b-audio` 21/21 通过（`spike-b-unit-tests.log`），新增 8 个测试：
+- 绿：`cargo test -p editroom-spike-b-audio` 24/24 通过（`spike-b-unit-tests.log`，P2 后重跑），新增 11 个测试：
   `lead::tests::{lead_is_half_the_median_frame_interval, jitter_and_late_frames_do_not_move_the_median,
   too_few_samples_keep_the_fallback_until_measured, explicit_lead_ms_overrides_the_measurement,
-  measurement_follows_a_refresh_rate_change, invalid_intervals_are_ignored}` 与
-  `report::tests::{json_records_the_measured_refresh_and_lead, result_row_appends_the_lead_column}`。
-- 离屏/短跑逻辑验证（不当作上屏同步结论）：
+  measurement_follows_a_refresh_rate_change, invalid_intervals_are_ignored}`、
+  `report::tests::{json_records_the_measured_refresh_and_lead, result_row_appends_the_lead_column,
+  short_live_window_still_reports_the_measured_refresh}` 与
+  `view::tests::{short_live_window_reports_the_source_of_the_median_lead, median_lead_source_follows_the_majority_median_frames}`。
+- 离屏/短跑逻辑验证（P2 之前于 14:26 跑，行为在短窗口之外的字段不变；不当作上屏同步结论）：
   - `spike-b-timer-short.log`：`--mode timer --seconds 3 --warmup 1 --gain 0 --json` rc=0；
     `RESULT_ROW …|16.68|-|-`（16 列，后两列 `offset`/`lead` 为 `-`）；`RESULT_JSON` 中 `live_lead_ms/live_lead_source/refresh_ms/refresh_hz` 全 `null`。
   - `spike-b-live-short.log`：`--mode live --seconds 3 --warmup 1 --gain 0 --json` rc=0，101 帧；
@@ -108,27 +140,17 @@ app 的文件夹导入也用 `Folder::media_files`（须保持 stderr 日志行�
 - `editroom-mcp engine::tests::import_media_folder_reports_unreadable_subfolders_in_warnings`（可读 `a.wav` 导入、`failed=[]`、
   `warnings=[[cannot read folder … Locked …]]`；解锁后再导入可读目录 `warnings=[]`）
 
-## 门禁（本 worktree）
+## 门禁（合并后干净树；HEAD `5978a4e`，uncommitted files: 0）
 
-| 命令 | 结果 | 日志 |
-| --- | --- | --- |
-| `cargo fmt --all -- --check` | rc 0 | `fmt.txt` |
-| `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | rc 0 | `clippy-workspace.log` |
-| `cargo test --workspace -j 3` | rc 0（70 个 `test result: ok`，0 failed） | `test-workspace.log` |
-| `cargo build -p editroom-app --features evidence -j 3` | rc 0 | `build-evidence.log` |
-| `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | rc 0 | `clippy-evidence.log` |
-| `scripts/api-snapshot.sh --check` | rc 0 | `api-snapshot.txt` |
-| `scripts/dup-ledger.py --check` | rc 0（1 条台账有效） | `dup-ledger.txt` |
-| `scripts/dup-ledger.py --selftest` | rc 0 | `dup-ledger-selftest.txt` |
-| `CARGO_JOBS=3 scripts/smoke.sh`（临时 `.media` 符号链接，跑完删除） | rc 0（2940x1846，非空白） | `smoke.log` |
-| `python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --check` | rc 0（历史表全部匹配） | `check-spike-tables.txt` |
-| `cargo test -p editroom-spike-b-audio -j 3`（独立一次，21 tests） | rc 0 | `spike-b-unit-tests.log` |
-| `cargo build -p editroom-spike-b-audio -j 3` | rc 0 | `build-spike-b.log` |
+`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/misc9 scripts/gates.sh` → `GATES GREEN`，summary 10/10 exit 0（`summary.txt`）：
+build=0、test=0（`test-workspace.log`，74 个 `test result: ok`，0 failed）、clippy=0（`clippy-workspace.log`，本次实际 Checking
+editroom-{mcp,magic,app,analysis,editor} 与 spike-b 后 Finished，非 75 字节缓存命中）、fmt=0（`fmt.txt`）、build-evidence=0、
+clippy-evidence=0、api-snapshot=0、dup-ledger=0、dup-selftest=0、smoke=0（临时 `.media` 符号链接已删）。`build.log` 为 build 门禁输出。
+另：`python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --check` rc 0（`check-spike-tables.txt`，README P2 编辑后重跑）；
+`cargo test -p editroom-spike-b-audio -j 3` 24/24（`spike-b-unit-tests.log`）。`docs/api/PUBLIC-API.md` 两处新增
+（`resolve_open_path`、`media_files_reporting`）已入库并通过 api-snapshot。
 
-说明：全量 `cargo test --workspace -j 3` 的**第一次**运行在 `editroom-media` 的
-`pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames` 失败（16 allocations >= 1 MiB，阈值 ≤8）——
-这是 `docs/REVIEW-P4.md` 已记录的既有并行分配计数 flake（两个分配计数测试共享 crate 级计数，本分支未改 `editroom-media`）；
-单独重跑该测试通过，随后完整 `cargo test --workspace -j 3` 全部通过（`test-workspace.log`）。构建期间机器另有 3 路并行编译（load 高）。
+门禁前第一次合并后跑 gates 曾因上述 clippy 两处失败（`build.log` 前的临时日志未入库），修复 `5978a4e` 后由上面的干净树门禁覆盖。
 
 ## 未验证 / 注意
 
@@ -140,3 +162,5 @@ app 的文件夹导入也用 `Folder::media_files`（须保持 stderr 日志行�
   MCP/folders 不可读目录测试是 `#[cfg(unix)]`，root 下自动 SKIPPED。Linux/Windows 未实机。
 - app 的 Open 对话框只做了逻辑/探针测试与 i18n 文案更新，未拍真窗口截图；`smoke.sh` 覆盖窗口渲染未变。
 - `check-spike-tables.py` 仍按历史 15 列日志核对历史表；新 16 列 `RESULT_ROW` 由 `report::tests` 覆盖，本次没有往 README 塞新表。
+- `docs/issues/README.md` 的 issue 22/41 行未改（留给 Leader 回填）；`docs/FULL-PARITY.md` 的 issue 41 残余行也未改。
+- 合并 `main` `96bd8bd` 后没有在 Windows 上实跑；Linux/Windows 仍只做静态核对。
