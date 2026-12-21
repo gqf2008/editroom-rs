@@ -215,3 +215,14 @@
 - [x] **issue 39**（`team/folders-disk8`，合并 `6e9ab8d`）：`Locate…`、`Reload Folder from Disk`、拖入/选择导入（隐藏文件/包过滤）、bookmark 解析（macOS NSURL，`/private/...` 归一）、打开/激活 `syncFolders`；backend `io`/`media_io` 双槽按序轮询 + 守卫；MCP `import_media` 可读根检查；i18n +13 keys（合并后 Key 611）
 - [x] 独立评审：四路均 ACCEPT WITH CHANGES（小项合集无 P0/P1）→ 修复 → 复核 ACCEPT，合并 main 后两路复审 ACCEPT；干净 main 门禁 10/10（`8acb61b` 1296 → `6e9ab8d` 1348 → `bc23f9d` 1357 passed / 0 failed / 6 ignored）
 - [ ] 残余（issue 41）：`Editor::open` cwd 相对路径；MCP 不可读子文件夹只记 warning；文件夹激活同步/Locate/Reload 真窗口实拍；Windows/Linux bookmark 路径回退实机；30 min/1 h 压缩源音频导出；open-GOP VideoToolbox；顺序流重开性能；SIGKILL 残留溢出文件
+
+## 17. Wave 9 — issue 40 残余、issues 22/41、应用图标（2026-12-21）
+
+- [x] **issue 40 字幕 UI**（`team/captions-ui9`，合并 `b7ee11a`）：多行 `TextInput`（光标/选区/剪贴板/1–4 行）、FontPicker 弹层、12 色色板+hex、字幕块右键菜单（Edit/Delete Caption(s)/Remove Captions from Clip/Show·Hide/Delete Track）、标签省略号截断、`CAPTION` 折叠、滑杆 live 预览+松手一步 undo；`remove_captions_from_clip`；修复共享 `context_menu::overlay` 不可见与弹层 mouse-down 穿透
+- [x] **issue 40 导出/取帧**（`team/caption-export9`，合并 `61c4afc`）：`editroom-analysis::captions` 共享管线；`editroom-magic` 合成导出、app headless `--export`（有可见字幕块切合成导出并保留 in/out 范围，否则简单路径）、MCP `get_frame` 接字幕
+- [x] **issue 40 界面外壳**（`team/ui-shell9`，合并 `a85c90e`）：tooltip 机制（轨道头 M/S/眼/锁、C1 眼、预览缩放）+ hover_bg；TabStrip “N more tabs” 溢出菜单；文件夹 `is_dir` `DirCache`；reveal 测试与 Linux 裸相对路径修复；离屏视觉 7 图
+- [x] **issue 22**（`team/misc9`，合并 `3fedf99`）：Spike B live lead = 实测帧间隔中位数/2（`--lead-ms` 覆盖），逐帧来源、JSON `live_lead_source`/`refresh_ms`/`refresh_hz`、`RESULT_ROW` 第 16 列
+- [x] **issue 41**（同上，部分）：`Editor::open` 拒绝相对路径 + `resolve_open_path`（D-019），CLI/脚本 `--open` 保持 cwd 语义；MCP `import_media` `warnings` 回报不可读子目录；剩余见 issues 41/43
+- [x] **应用图标**（`team/app-icon9`，合并 `29d1b9e`）：原版 AppIcon 资产（MIT）入库；`editroom-platform` 设 macOS Dock 图标；`WindowOptions.icon`（X11）；打包 `.icns`/`CFBundleIconFile`、Linux 真实 png、Windows `AppIcon.ico`（exe 内嵌仅原生 Windows 构建，未实机）；PLATFORM §3.3/§3.4
+- [x] 独立评审：五路均 ACCEPT / ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（caption-export9 2 P2；ui-shell9 P2；misc9 P2；captions-ui9 P1 点击穿透 + P2；app-icon P2 打磨）；逐路合并 main 门禁 10/10（`61c4afc` 1366 → `a85c90e` 1380 → `3fedf99` 1397 → `29d1b9e` 1402 → `b7ee11a` 1423 passed / 0 failed / 6 ignored）；i18n 合并后 Key 623
+- [ ] 残余（issues 42–43）：`editroom-media` pool 并行测试 `BIG_ALLOCATIONS` flake；字幕文本框鼠标定位/拖选；弹层下层 hover；E2E `cmd-z` 偶发未复现；真窗口鼠标验证（弹层/菜单/输入/剪贴板/tooltip/溢出菜单）归 issue 32/38；overflow 固定宽度预算；headless/get_frame 同步转写无调用级超时；30 min/1 h 压缩源；spike B 60 s 重测；Linux/Windows 图标与 reveal 实机

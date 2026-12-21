@@ -229,3 +229,35 @@ Owner 目标：继续推进。四路并行（分析取消/skim、小项合集、
 
 ### 最终门禁
 - 逐次合并后干净 main 门禁：`8acb61b` 1296 passed → `a32d86c` → `6e9ab8d` 1348 passed → `bc23f9d` 1357 passed / 0 failed / 6 ignored，10/10 exit 0；证据 `docs/evidence/gates/`（`eb7638f`、随本轮文档提交）。
+
+## 追加：Wave 9 — issue 40 残余（字幕 UI、导出/取帧、界面外壳）、issue 22/41、以及应用图标（2026-12-21）
+
+Owner 目标：继续推进（期间 Owner 直接要求「app 加个图标」）。五路并行（字幕导出/取帧、界面外壳、misc、字幕 UI、应用图标），每路独立评审、P0/P1/P2 退修后复核 ACCEPT，逐路 `--no-ff` 合并到 main，干净 main 门禁 10/10 后推送 `origin/main`。
+
+### `team/caption-export9`（issue 40 导出/取帧；分支 HEAD `aef9796`，合并 `61c4afc`）— ACCEPT WITH CHANGES（无 P0/P1，2 P2）→ 修复 → ACCEPT
+- `editroom-analysis::captions`：共享转写/排版管线（`caption_transcripts[_with]`、`caption_blocks[_with]`），替换 MCP 私有 `caption_transcripts`；`Editor::render_preview_at_with_captions`（`caption_overlay` → `RenderSpec::captions`，预览缓存键含 overlay）。
+- MCP `get_frame` 绘制字幕（工具仅改描述）；magic `composed_export_options` 带工程 `caption_blocks`（两条 `--export` 路径，隐藏轨跳过不加载转写）；app headless `--export` 有可见字幕块时走合成导出（保留 in/out 范围），否则原简单路径。
+- 评审 P2：缓存转写 + provider 不可用时误报「无字幕」（magic 文案 / MCP note）→ 仅在 `blocks.is_empty()` 提示；headless 补 in/out 范围与「无转写回退简单路径」测试（红→绿）；修 `b24975b` + 证据 `aef9796` → ACCEPT；门禁 1366 passed。
+
+### `team/ui-shell9`（issue 40 界面外壳；分支 HEAD `8523d2b`，合并 `a85c90e`）— ACCEPT（无 P0/P1）→ P2 修复 → 复核 ACCEPT
+- 新增 `tooltip.rs`（复用 GPUI `StatefulInteractiveElement::tooltip`/`prepaint_tooltip`，不新建覆盖层、无 occlude）+ `widgets::hover_bg`；接入轨道头 M/S/眼/锁、C1 眼睛、预览 Fit；TabStrip “N more tabs” 溢出菜单（移植原版可见段算法，复用 `context_menu`，`UiAction::SwitchTab`）；`folder_cache::DirCache` 缓存链接文件夹 `is_dir` 并在各刷新点失效（切 tab/导入/文件夹作业/激活/OpenFolder 等）；reveal 补 Linux/Windows 命令构造测试并修 Linux 裸相对文件名 `xdg-open ""` → `.`；离屏视觉证据 7 图 `docs/evidence/p2/ui-shell9/`。
+- P2 修复 `7b26b12`：切 tab 关闭活动 tab 同步清后端文件夹缓存、`Imported` 事件刷新 UI 缓存、溢出菜单 `menu_stays_open` 规则、tooltip 守卫补查 `.occlude_mouse(`；干净树门禁证据 `8523d2b`（1371 passed）→ 复核 ACCEPT；合并 main 后门禁 1380 passed。
+
+### `team/misc9`（issues 22、41；分支 HEAD `4a195aa`，合并 `3fedf99`）— ACCEPT WITH CHANGES（无 P0/P1）→ 修复 → 复核 ACCEPT
+- issue 22：`spikes/b-audio-sync/src/lead.rs` `LeadEstimator`——未显式 `--lead-ms` 时 lead = 最近 31 帧间隔中位数的一半（≥5 样本，否则 4.167 ms 兜底，flag 始终覆盖）；逐帧记录 `(lead, source)`，`live_lead_ms` 为测量窗口内中位帧的 lead、`live_lead_source` 取该帧来源；`refresh_ms`/`refresh_hz` 任意 live 样本即出值；`RESULT_ROW` 末尾追加第 16 列 lead（timer `-`），JSON 末尾新增字段；历史 15 列表与数字未改；`run_all.sh`/README/ARCHITECTURE 同步。
+- issue 41：`Editor::open` 要求绝对路径，新增公开 `resolve_open_path`（与 `resolve_save_path` 共用核心：工程目录 → home，绝不 cwd）；app 打开前解析、失败不建 tab；CLI/脚本 `--open` 保持 cwd 语义并 stderr 打印；`editroom-magic --open` 绝对化；`DialogOpenHint` 四语更新；`docs/decisions.md` D-019。MCP `import_media` 结果新增恒存在 `warnings`（不可读子目录/条目，同时 stderr）；`Folder::media_files_reporting` 保持单一扫描逻辑。
+- 评审 P2：短 live 窗口 `live_lead_source` 取中位帧来源（与 `live_lead_ms` 一致）、短窗口 refresh 字段、ARCHITECTURE 同步、README「三张」、示例路径 `absolute()`、D-019；修 `9aaf604` → 合 main `7c14dce` → clippy `5978a4e` → 证据 `4a195aa` → 复核 ACCEPT；合并 main 后门禁 1397 passed。
+
+### `team/app-icon9`（Owner 要求「app 加个图标」；分支 HEAD `85f9dba`，合并 `29d1b9e`）— ACCEPT（无 P0/P1）→ P2 打磨
+- 原版 AppIcon 全套（10 PNG + `Contents.json`，与原版逐字节一致，MIT 许可随附）入库 `crates/editroom-app/assets/app-icon/`，派生 48 px 与 `AppIcon.ico`（零依赖生成脚本 `scripts/gen-app-icon-ico.py --check`）。
+- 新小 crate `editroom-platform`（唯一 `unsafe`：`NSApplication::setApplicationIconImage`，app 保持 `#![forbid(unsafe_code)]`；依赖全为 Cargo.lock 已有精确版本，无新下载）；app 内嵌 512/256 PNG，启动时在 `activate` 前设 Dock 图标，`WindowOptions.icon`（X11）；`build.rs` 仅在原生 Windows 构建用 `embed-resource` 嵌入 `.ico`（交叉编译不嵌入，已注明）。
+- 打包：`package-macos.sh` 用 `iconutil -c icns` 生成 `AppIcon.icns` + `CFBundleIconFile`（实跑打包 exit 0、反解 10 尺寸、codesign/DMG 校验通过）；`package-linux.sh` 用真实 256 px 图标替换渐占位图并装 hicolor；`package-windows.ps1` 附带 `Editroom.ico`（注释说明图标实际来自 exe 内嵌资源）。Dock 截图证据 `docs/evidence/p2/app-icon9/`（裸启动显示 AppIcon；临时改 Dock autohide 已恢复为 1）；干净树门禁 1362 passed → 合并 main 后门禁 1402 passed。
+- P2 打磨 `f328ddd`/`af15298`/`5f2f0c1`：生成脚本可执行位、Dock 图标调用移到 activate 之前、交叉编译/松散 ico 注释与 PLATFORM 同步。未验证：Linux 打包未重跑实拍、Windows 实机、Wayland 忽略窗口图标。
+
+### `team/captions-ui9`（issue 40 字幕 UI；分支 HEAD `9870229`，合并 `b7ee11a`）— ACCEPT WITH CHANGES（1 P1 + P2）→ 修复 → 两轮合 main → 复核 ACCEPT
+- 新增可复用 `text_input::TextInput`（←/→/Home/End/↑/↓、Shift 选区、⌘/Ctrl A/C/X/V、Shift+Enter 换行、Enter 提交、Esc 回滚、1–4 行折行随光标滚动）；FontPicker 弹层（搜索/滚动/System/✓/预览）；12 色色板 + hex；字幕块右键菜单（Edit/Delete Caption(s)/Remove Captions from Clip/Show·Hide/Delete Track）；标签省略号截断；`CAPTION` 段折叠；字幕滑杆拖动中 live 预览、松手一步 undo（拖前先提交文本编辑，两步 undo 分离；较 issue 文字「非拖动中实时预览」更贴原版）；`editroom-editor::remove_captions_from_clip`（按关联组、只统计有字幕的 clip、一步 undo）。
+- **共享缺陷修复**：`context_menu::overlay` 卡片原在零尺寸非定位 flex 子项里，GPUI 实际不绘制——所有右键菜单打开但不可见；改为满窗绝对 wrapper（不加 `.occlude()`）。字幕 E2E 截图 sha 发现。
+- 评审：P1 弹层/右键菜单卡片不拦截 mouse-down，点击穿透到下层（「Delete Caption」被 lanes 空白点清选择而静默失效；字体弹层点行带动下方 Size 滑杆）→ 共享 `block_popup_mouse_down`（bubble 阶段 stop_propagation，无 `.occlude()`）+ 真实 GPUI `TestWindow` 派发测试与源码守卫；P2 逐项修复：`OpenMenu::clear_bounds` 每帧清空、字幕弹层纳入 `close_popups_core` 与模态互斥、过期注释、`remove_captions_from_clip` 计数、块菜单分隔线 parity、粘贴仅在无 App 时回退内部剪贴板、dim 色板目标在 core/脚本双重拒绝、干净树门禁证据。修复 `5c06e2a` → 合 main `dead112`（96bd8bd）→ `7f4f398`（452efa2，Cargo.toml 两侧保留、PUBLIC-API 重生成、Key 623）→ `9870229` → 复核 ACCEPT。未做：文本框鼠标定位/拖选；残余见 issue 43；E2E 一次 `cmd-z` 偶发未复现（REPORT §5 留痕）。
+
+### 最终门禁
+- 逐次合并后干净 main 门禁：`61c4afc` 1366 passed → `a85c90e` 1380 → `3fedf99` 1397 → `29d1b9e` 1402 → `b7ee11a` 1423 passed / 0 failed / 6 ignored，10/10 exit 0（`123a8bb` 推送）；`editroom-media` pool 并行 flake 观察记 issue 42。
