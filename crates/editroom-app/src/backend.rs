@@ -459,6 +459,10 @@ pub trait Backend: Send {
     /// background (original `didBecomeActive` / `resume` `syncFolders`); a
     /// silent no-op when nothing is open or another media job is running.
     fn sync_folders(&mut self) {}
+    /// Drops the cached "is this linked folder a directory?" answers so the
+    /// next snapshot re-probes the disk (folder switches and refresh points;
+    /// the per-frame snapshot itself is cached).
+    fn invalidate_folder_status(&mut self) {}
     /// Match Sequence to Clip: sets the sequence's frame size and rate to a
     /// video's (`Editor::match_sequence`, one undo step).
     fn match_sequence(&mut self, _library_id: LibraryItemId) -> Result<(), String> {

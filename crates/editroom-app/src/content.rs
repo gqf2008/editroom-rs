@@ -1002,6 +1002,11 @@ impl Workspace {
                 cx.notify();
             }
             UiAction::OpenFolder(path) => {
+                // Opening a folder is a folder switch: re-probe its subtree
+                // (the rows it shows) and the linked roots on the next frame.
+                self.ui.dir_cache.forget_under(&path);
+                self.backend
+                    .with(|backend| backend.invalidate_folder_status());
                 self.ui.media_folder = Some(path);
                 self.ui.selected_library = None;
                 if self.ui.text_focus == TextFocus::Search {
@@ -4011,11 +4016,21 @@ impl Workspace {
         self.set_text_focus_core(TextFocus::DialogPath);
     }
 
+    /// A folder-state refresh point: drops the Media panel's cached folder
+    /// probes and asks the backend to re-probe linked folders on its next
+    /// snapshot (folder switches, reloads/syncs and the tests).
+    pub(crate) fn refresh_folder_status_core(&mut self) {
+        self.ui.dir_cache.invalidate();
+        self.backend
+            .with(|backend| backend.invalidate_folder_status());
+    }
+
     /// Reload Folder from Disk: starts scanning the folder and probing its
     /// items in the background (`Backend::reload_folder`); the outcome
     /// arrives as a `BackendEvent::Folder` (`FolderEvent::Reloaded` /
     /// `Failed`) and is handled by [`Self::handle_folder_event_core`].
     pub(crate) fn reload_folder_core(&mut self, path: &str) {
+        self.refresh_folder_status_core();
         match self.backend.with(|backend| backend.reload_folder(path)) {
             Ok(()) => self.set_toast(i18n::t(Key::StatusReloadingFolder)),
             Err(error) => {
@@ -4029,6 +4044,7 @@ impl Workspace {
     /// folders and media up to date with the disk in the background
     /// (original `didBecomeActive` → `syncFolders`).
     pub(crate) fn on_window_activated_core(&mut self) {
+        self.refresh_folder_status_core();
         self.backend.with(|backend| backend.sync_folders());
     }
 
@@ -4036,6 +4052,8 @@ impl Workspace {
     /// the localized toast (warnings are listed; the applied changes stand).
     pub(crate) fn handle_folder_event_core(&mut self, event: crate::backend::FolderEvent) {
         use crate::backend::FolderEvent;
+        // Every folder job result is a refresh point for the folder rows.
+        self.refresh_folder_status_core();
         match event {
             FolderEvent::Synced { warnings } => {
                 if !warnings.is_empty() {
@@ -4202,6 +4220,7 @@ impl Workspace {
     /// Backs the open Media folder up to the nearest ancestor that still
     /// exists (the original walks up when the open folder disappears).
     pub(crate) fn normalize_media_folder_core(&mut self) {
+        self.refresh_folder_status_core();
         let Some(open) = self.ui.media_folder.clone() else {
             return;
         };
@@ -4233,6 +4252,7 @@ impl Workspace {
         let Some(open) = self.ui.media_folder.clone() else {
             return;
         };
+        self.refresh_folder_status_core();
         let snapshot = self.backend.snapshot();
         let tree = library::media_tree(&snapshot.folders, &snapshot.library);
         let trail = tree.trail(&open);
@@ -9691,6 +9711,9 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
     }
     ui.context_menu = None;
     ui.pending_delete = None;
+    // Folder rows re-probe the disk after a tab switch (the folder may have
+    // changed while another tab was in front).
+    ui.dir_cache.invalidate();
     ui.viewer_zoom_menu_open = false;
     if let Ok(mut bounds) = ui.viewer_zoom_menu_bounds.lock() {
         *bounds = None;
@@ -13156,9 +13179,16 @@ mod tests {
         let old_text = snap.folders[0].path.clone();
         ws.ui.media_folder = Some(format!("{old_text}/Sub"));
 
-        // The folder moves on disk: the panel shows it missing.
+        // The folder moves on disk: the cached probe keeps the old answer
+        // until a refresh point (folder switch / refresh / sync) invalidates
+        // it, then the snapshot re-probes and shows the folder missing.
         let new = dir.join("New");
         std::fs::rename(&old, &new).expect("move folder");
+        assert!(
+            !ws.backend.snapshot().folders[0].missing,
+            "steady-state snapshots read the cached folder probe"
+        );
+        ws.refresh_folder_status_core();
         assert!(ws.backend.snapshot().folders[0].missing);
 
         // Locate… opens the dialog; an empty path cancels without changing
