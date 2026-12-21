@@ -890,12 +890,14 @@ pub(super) fn overlay_key(backend: &EditorBackend) -> u64
 pub(super) fn overlay(backend: &EditorBackend) -> Option<CaptionOverlay>
 pub(super) fn player_stats(backend: &EditorBackend) -> Option<PlayerStatsView>
 pub(super) fn poll_magic_check(backend: &mut EditorBackend)
+pub(super) fn probe_addresses_with<F>(
 pub(super) fn probe_addresses(
 pub(super) fn probe_local_endpoint(url: &str) -> Result<Duration, String>
 pub(super) fn refresh_captions_with_config(
 pub(super) fn refresh_captions(backend: &mut EditorBackend, revision: u64)
 pub(super) fn refresh_search(
 pub(super) fn relink(
+pub(super) fn run_provider_check_with<P>(
 pub(super) fn run_provider_check(
 pub(super) fn script_is_idle(backend: &EditorBackend) -> bool
 pub(super) fn script_state(backend: &EditorBackend, view: &WorkspaceView) -> serde_json::Value
