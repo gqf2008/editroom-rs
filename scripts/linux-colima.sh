@@ -48,10 +48,13 @@
 #      refuses GPL encoders). /opt/ffmpeg stays LGPL-only; Ubuntu's apt
 #      `ffmpeg` CLI (GPL, 6.1.1) is still installed but is no longer the
 #      fixture builder — the gates export FFMPEG_BIN=/usr/local/bin/ffmpeg
-#      (FFmpeg 8.1.4): FFmpeg 6.1.1 does not apply `-colorspace bt709` to the
-#      RGB→YUV conversion, so a fixture produced by it is bt601 inside a
-#      bt709 tag and editroom-media's mid-stream colour-change test reads
-#      green 24 for red (observed 2026-12-20; with 8.1.4 it passes);
+#      (FFmpeg 8.1.4): FFmpeg 6.1.1 was observed on 2026-12-20 to produce
+#      editroom-media's old mid-stream colour-change fixture as bt601 YUV
+#      inside a bt709 tag (the `-colorspace` flag only tagged the stream).
+#      The fixture builder now pins the RGB→YUV matrix with
+#      `scale=out_color_matrix` (issue 19); FFmpeg 6.x has not been
+#      re-verified, and if it passes the 8.1.4 FFMPEG_BIN requirement can be
+#      simplified;
 #   4. rsync this worktree to $LINUX_DIR/vm/src (no .git / target / .media);
 #   5. run, inside the container, each gate with its own log and exit code:
 #      cargo fetch / fmt --check / build / test --no-fail-fast / clippy /
