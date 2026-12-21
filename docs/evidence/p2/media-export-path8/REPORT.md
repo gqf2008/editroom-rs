@@ -134,8 +134,36 @@ MEM_JSON {"case":"audio-600s-aac-2tracks","seconds":600,"tracks":2,"peak_mib":36
 
 ## 4. 门禁与命令（worktree 根目录）
 
-完整输出在 `docs/evidence/p2/media-export-path8/gates/`（`summary.txt` 每条门禁的退出码，各 `*.log` 为该门禁输出）；
-最终结果见 `gates/summary.txt`。
+`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/media-export-path8/gates scripts/gates.sh`（干净树 HEAD `338ff54`，
+10 条门禁全 0）：
+
+```text
+gates @ 2026-12-21 12:20:57 +0800 · HEAD 338ff54 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+build            exit=0    0s  cargo build --workspace -j 3
+test             exit=0  128s  cargo test --workspace -j 3
+clippy           exit=0    9s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
+fmt              exit=0    1s  cargo fmt --all -- --check
+build-evidence   exit=0    0s  cargo build -p editroom-app --features evidence -j 3
+clippy-evidence  exit=0    1s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
+api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
+dup-ledger       exit=0    1s  python3 scripts/dup-ledger.py --check
+dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
+smoke            exit=0    8s  scripts/smoke.sh
+summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
+GATES GREEN
+```
+
+完整输出见 `gates/`（`summary.txt` + 各 `*.log`；`test.log` 118 KiB）。其中相关结果：
+`streaming_audio.rs` 9 passed；`streaming_audio_memory.rs` 1 passed（`--ignored` 的 10 min 证据测试不在默认套件）；
+`streaming_reader.rs` 1 passed；`editroom-media` lib 40 passed、`decode.rs` 11 passed（含 open-GOP 新测试）、
+`audio.rs` 15 passed、`player.rs` 7 passed；`editroom-audio` lib 含 `streaming_voice_isolation_matches_the_whole_clip_mix`；
+`editroom-app` 含 `composed_export_streams_the_audio_mix_beside_the_output_and_cleans_up` 与
+`wav_export_writes_48k_24bit_stereo_pcm_for_the_range`。
+
+过程记录（第一次门禁运行 `test` 失败）：新加的 `editroom-media` 单元测试把整段参考缓冲（>1 MiB）带进了与
+`pool::tests` 相同的 lib 测试二进制，触发 `steady_playback_allocates_no_frame_buffers` 的全局 ≥1 MiB 分配计数
+（6 次）——已把该测试移到独立集成测试二进制 `crates/editroom-media/tests/streaming_reader.rs`（提交 `d7d1007`），
+第二次运行的 `clippy` 因 doc 注释以 `+` 开头被判 markdown 列表（提交 `338ff54`）后修正，第三次 `GATES GREEN`。
 
 ## 5. 未验证 / 风险
 
