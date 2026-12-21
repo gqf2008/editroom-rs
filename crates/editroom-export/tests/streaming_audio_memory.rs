@@ -771,9 +771,8 @@ fn long_compressed_export_matches_the_legacy_whole_buffer_render() {
         let report = render_audio_wav(&plan, &cancel, &out, Some(&dir), &mut |_| {})
             .expect("streaming 1 h render");
         assert_eq!(report.frames, 3600 * 48_000);
-        let (offset, len) = float_wav_data(&out);
+        let (_, len) = float_wav_data(&out);
         assert_eq!(len as usize, report.frames * 2 * 4, "1 h data chunk");
-        let _ = offset;
 
         // The legacy reference plan is 125 s long and its first 120 s are
         // compared: a plan that ends exactly at 120 s trims/pads its last
@@ -854,8 +853,8 @@ fn long_compressed_export_matches_the_legacy_whole_buffer_render() {
 
 /// Issue 41 — the LRU eviction / restart measurement for sequential
 /// (compressed / voice-isolated) streams. 120 overlapping 20 s AAC clips
-/// hold ~46 MiB of windows (under the 48 MiB budget: no eviction); 140
-/// clips hold ~54 MiB so the budget evicts ~14 streams every chunk. Before
+/// hold 120 x 384,008 B = 43.9 MiB of windows (under the 48 MiB budget); 140
+/// clips hold 51.3 MiB, over the budget, so it evicts. Before
 /// the eviction kept the mixer's 1–2 frame overlap, every evicted stream
 /// restarted from its first frame on the next chunk (re-decoding up to
 /// `position` seconds per stream — O(duration²)); the per-clip cost of the

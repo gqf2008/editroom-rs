@@ -147,6 +147,7 @@ pub fn probe(file: &Path, ffmpeg: &Path) -> MediaSummary {
 /// (`6b4c2c2:crates/editroom-export/src/audio.rs`), kept verbatim as the
 /// reference the streaming render is proven bit-identical to. Only `Result`
 /// is mapped to `Err(String)` so the test file needs no crate-internal type.
+#[allow(dead_code)] // only the binaries that compare against the legacy path call it
 #[allow(clippy::too_many_lines)]
 pub fn legacy_render_audio(
     plan: &AudioRenderPlan,
