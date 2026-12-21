@@ -876,11 +876,15 @@ impl Engine {
         // analysis cache or a local whisper run, laid out by
         // `CaptionLayout::blocks`) go through the same overlay the preview
         // and the composed export draw; a hidden track draws nothing.
+        // The unavailable note is only for a frame that actually has no
+        // captions: cached transcripts with the provider currently unavailable
+        // still draw, and must not be labelled "unavailable".
         let (caption_blocks, caption_note) = {
             let project = self.project();
             if project.captions.as_ref().is_some_and(|track| !track.hidden) {
                 let (blocks, unavailable) = editroom_analysis::caption_blocks(project);
-                (Some(blocks), unavailable)
+                let note = if blocks.is_empty() { unavailable } else { None };
+                (Some(blocks), note)
             } else {
                 (None, None)
             }

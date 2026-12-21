@@ -232,6 +232,32 @@ fn magic_composed_export_draws_captions_and_honours_hidden() {
     let drawn = bright_pixels(&ffmpeg, &out, 0.2);
     assert!(drawn > 20, "caption pixels in the export: {drawn}");
 
+    // The provider becomes unavailable (the CLI is no longer executable)
+    // while its transcript stays in the cache: the export still draws the
+    // cached captions and does not claim they were omitted.
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = std::fs::metadata(&script)
+            .expect("script metadata")
+            .permissions();
+        permissions.set_mode(0o644);
+        std::fs::set_permissions(&script, permissions).expect("script chmod");
+    }
+    let cached_out = dir.join("cached.mp4");
+    let result = export(&room, &cached_out, &settings);
+    assert!(
+        result.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !stderr.contains("without captions") && !stderr.contains("transcripts unavailable"),
+        "cached captions were not omitted: {stderr}"
+    );
+    let cached = bright_pixels(&ffmpeg, &cached_out, 0.2);
+    assert!(cached > 20, "cached caption pixels: {cached}");
+
     // The same project with a hidden caption track exports no caption pixels.
     let hidden_room = dir.join("hidden.room");
     caption_project(&clip, true)

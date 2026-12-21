@@ -390,9 +390,17 @@ fn composed_export_options(editor: &Editor, overwrite: bool) -> Result<ComposedE
     let mut options =
         ComposedExportOptions::from_settings(editor.export_settings(), editor.project())?;
     options.overwrite = overwrite;
-    if editor.project().captions.is_some() {
+    // A hidden caption track draws nothing (caption_overlay returns None):
+    // no transcripts are loaded for it, and a visible track whose blocks came
+    // from the cache is never described as "without captions" even when the
+    // provider itself is unavailable now.
+    if let Some(track) = editor.project().captions.as_ref()
+        && !track.hidden
+    {
         let (blocks, unavailable) = editroom_analysis::caption_blocks(editor.project());
-        if let Some(reason) = unavailable {
+        if blocks.is_empty()
+            && let Some(reason) = unavailable
+        {
             eprintln!(
                 "editroom-magic: captions: transcripts unavailable ({reason}); exporting without captions"
             );

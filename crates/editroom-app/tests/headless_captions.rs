@@ -252,3 +252,116 @@ fn headless_export_draws_captions_and_honours_hidden() {
     let hidden = bright_pixels(&ffmpeg, &hidden_out, 0.2);
     assert_eq!(hidden, 0, "hidden track draws no captions: {hidden}");
 }
+
+/// Settings pointing the analysis provider at the fake whisper CLI (with a
+/// fresh cache directory under `dir`).
+fn whisper_settings(dir: &Path, script: &Path, model: &Path) -> PathBuf {
+    let settings = dir.join("settings.json");
+    std::fs::write(
+        &settings,
+        serde_json::to_string(&serde_json::json!({
+            "analysis.whisperBin": script.display().to_string(),
+            "analysis.whisperModel": model.display().to_string(),
+            "analysis.whisperFlavor": "whisper-cpp",
+            "analysis.whisperLanguage": "en",
+            "analysis.cacheDir": dir.join("analysis-cache").display().to_string(),
+        }))
+        .expect("settings JSON"),
+    )
+    .expect("write settings");
+    settings
+}
+
+#[test]
+fn headless_export_with_captions_keeps_the_in_out_range() {
+    let Some(ffmpeg) = find_ffmpeg() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = scratch("range");
+    let clip = make_clip(&ffmpeg, &dir);
+    let model = dir.join("model.bin");
+    std::fs::write(&model, b"model").expect("model");
+    let script = fake_whisper(&dir);
+    let settings = whisper_settings(&dir, &script, &model);
+
+    let mut project = caption_project(&clip, false);
+    project.in_point = Some(0.4);
+    project.out_point = Some(1.2);
+    let room = dir.join("range.room");
+    project.save(&room).expect("save room");
+    let out = dir.join("range.mp4");
+    let result = export(&room, &out, &settings);
+    assert!(
+        result.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        result.stdout.is_empty(),
+        "stdout stays clean: {:?}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    // The composed path carries the project's in/out range over: the export
+    // lasts out − in (0.8 s), not the 2 s clip.
+    let info = editroom_media::probe(&out).expect("probe the export");
+    let duration = info.duration.as_secs_f64();
+    assert!(
+        (duration - 0.8).abs() < 0.2,
+        "in/out range preserved: {duration:.3}s (expected ~0.8s)"
+    );
+    // The captions still draw inside the ranged export (export t=0.2 is
+    // timeline 0.6, inside the 0–1.5 s caption).
+    let drawn = bright_pixels(&ffmpeg, &out, 0.2);
+    assert!(drawn > 20, "caption pixels in the ranged export: {drawn}");
+}
+
+#[test]
+fn headless_export_without_transcripts_falls_back_to_the_simple_path() {
+    let Some(ffmpeg) = find_ffmpeg() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = scratch("no-transcripts");
+    let clip = make_clip(&ffmpeg, &dir);
+    // A visible caption track, an empty cache and a provider that cannot run.
+    let settings = dir.join("settings.json");
+    std::fs::write(
+        &settings,
+        serde_json::to_string(&serde_json::json!({
+            "analysis.whisperBin": dir.join("no-such-whisper").display().to_string(),
+            "analysis.whisperModel": dir.join("no-such-model.bin").display().to_string(),
+            "analysis.whisperFlavor": "whisper-cpp",
+            "analysis.cacheDir": dir.join("analysis-cache").display().to_string(),
+        }))
+        .expect("settings JSON"),
+    )
+    .expect("write settings");
+    let room = dir.join("no-transcript.room");
+    caption_project(&clip, false)
+        .save(&room)
+        .expect("save room");
+    let out = dir.join("no-transcript.mp4");
+    let result = export(&room, &out, &settings);
+    assert!(
+        result.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        result.stdout.is_empty(),
+        "stdout stays clean: {:?}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("transcripts unavailable") && stderr.contains("exporting without captions"),
+        "the fallback explains why no captions were drawn: {stderr}"
+    );
+    assert!(out.is_file(), "the simple export path still wrote the file");
+    assert_eq!(
+        bright_pixels(&ffmpeg, &out, 0.2),
+        0,
+        "no transcript words means no caption pixels"
+    );
+}

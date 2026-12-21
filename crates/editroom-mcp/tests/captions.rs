@@ -139,8 +139,8 @@ impl Session {
         serde_json::from_str(text).unwrap_or(Value::Null)
     }
 
-    /// `get_frame`'s PNG, base64-decoded.
-    fn get_frame_png(&mut self, time: f64) -> Vec<u8> {
+    /// `get_frame`'s PNG (base64-decoded) and its text note.
+    fn get_frame(&mut self, time: f64) -> (Vec<u8>, String) {
         let id = self.next_id;
         self.next_id += 1;
         let reply = self.exchange(json!({
@@ -156,9 +156,11 @@ impl Session {
         assert_eq!(content[0]["type"], json!("image"));
         assert_eq!(content[0]["mimeType"], json!("image/png"));
         let data = content[0]["data"].as_str().expect("base64 data");
-        base64::engine::general_purpose::STANDARD
+        let png = base64::engine::general_purpose::STANDARD
             .decode(data)
-            .expect("valid base64")
+            .expect("valid base64");
+        let text = content[1]["text"].as_str().unwrap_or("").to_owned();
+        (png, text)
     }
 }
 
@@ -231,11 +233,15 @@ fn get_frame_draws_captions_and_hides_them_with_the_track() {
         .to_owned();
 
     // Before captions: a black frame.
-    let plain = stdio.get_frame_png(0.3);
+    let (plain, plain_text) = stdio.get_frame(0.3);
     assert_eq!(
         bright_pixels(&plain),
         0,
         "no caption pixels before the caption track exists"
+    );
+    assert!(
+        !plain_text.contains("transcripts unavailable"),
+        "no caption track means no transcript note: {plain_text}"
     );
 
     let captioned = stdio.call(
@@ -252,15 +258,41 @@ fn get_frame_draws_captions_and_hides_them_with_the_track() {
         "{captioned}"
     );
 
-    let frame = stdio.get_frame_png(0.3);
+    let (frame, frame_text) = stdio.get_frame(0.3);
     assert!(
         bright_pixels(&frame) > 20,
         "caption pixels: {}",
         bright_pixels(&frame)
     );
+    assert!(
+        !frame_text.contains("transcripts unavailable"),
+        "a frame with drawn captions is not labelled unavailable: {frame_text}"
+    );
+
+    // The provider becomes unavailable (the CLI is no longer executable)
+    // while its transcript stays in the cache: the frame still draws the
+    // cached captions and the note must not claim they are unavailable.
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = std::fs::metadata(&script)
+            .expect("script metadata")
+            .permissions();
+        permissions.set_mode(0o644);
+        std::fs::set_permissions(&script, permissions).expect("script chmod");
+    }
+    let (cached, cached_text) = stdio.get_frame(0.3);
+    assert!(
+        bright_pixels(&cached) > 20,
+        "cached caption pixels: {}",
+        bright_pixels(&cached)
+    );
+    assert!(
+        !cached_text.contains("transcripts unavailable"),
+        "cached transcripts are not unavailable: {cached_text}"
+    );
 
     stdio.call("set_captions", json!({"hidden": true}));
-    let hidden = stdio.get_frame_png(0.3);
+    let (hidden, _) = stdio.get_frame(0.3);
     assert_eq!(
         bright_pixels(&hidden),
         0,
