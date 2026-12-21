@@ -938,13 +938,17 @@ pub(super) struct SearchJob
  pub fn differs(&self, other: &MeterReading) -> bool
  pub fn equalizer(self) -> Equalizer
  pub fn finish(&mut self) -> Vec<f32>
+ pub fn finish(mut self) -> NoiseProfile
  pub fn finish(mut self) -> Option<LoudnessResult>
+ pub fn finish(mut self) -> Vec<f32>
+ pub fn finish(mut self) -> VoiceLevel
  pub fn flush(&mut self) -> Vec<f32>
  pub fn frames(&self) -> u64
  pub fn frames(&self) -> usize
  pub fn from_key(key: &str) -> Option<FadeCurve>
  pub fn high_pass(hz: f64, q: f64, rate: f64) -> Biquad
  pub fn is_bar_start(&self, beat: usize) -> bool
+ pub fn is_degenerate(&self) -> bool
  pub fn key(self) -> Option<&'static str>
  pub fn key(self) -> String
  pub fn label(self) -> &'static str
@@ -960,6 +964,9 @@ pub(super) struct SearchJob
  pub fn new(ceiling_db: f64) -> PeakLimiter
  pub fn new(channels: u16, rate: u32) -> Option<LoudnessMeter>
  pub fn new(channels: usize, rate: f64) -> EqualizerFilter
+ pub fn new(frames: usize) -> NoiseProfiler
+ pub fn new(profile: &NoiseProfile, level: &VoiceLevel, amount: f64) -> VoiceIsolationMixer
+ pub fn new(profile: &NoiseProfile) -> VoiceLevelAnalyzer
  pub fn new(samples: Vec<f32>) -> ScrubBuffer
  pub fn new(start: f64, duration: f64, pcm: Vec<f32>) -> MixClip
  pub fn next_chunk(&mut self, frames: usize) -> Vec<f32>
@@ -1061,6 +1068,8 @@ pub struct MixClip
 pub struct MixTimeline
 pub struct MixTrack
 pub struct MusicAnalysis
+pub struct NoiseProfile
+pub struct NoiseProfiler
 pub struct NormalizePlan
 pub struct PeakLimiter
 pub struct ScrubBuffer
@@ -1069,6 +1078,9 @@ pub struct StreamClip
 pub struct StreamMixer<'a, S: ClipPcmSource + ?Sized>
 pub struct StreamTrack
 pub struct TruePeakDetector
+pub struct VoiceIsolationMixer
+pub struct VoiceLevel
+pub struct VoiceLevelAnalyzer
 pub trait ClipPcmSource
 pub type Loudness
 pub use beat::
@@ -1797,6 +1809,7 @@ pub(crate) trait WorkerHandler: Send + 'static
 
  pub fn as_f64(&self) -> f64
  pub fn backend(&self) -> VideoBackend
+ pub fn channels(&self) -> u16
  pub fn duration(&self) -> Duration
  pub fn fallback_reason(&self) -> Option<&str>
  pub fn fallback_reason(&self) -> Option<String>
@@ -1804,9 +1817,15 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub fn frame_at(&mut self, to: Duration) -> Result<BgraFrame>
  pub fn frame_revision(&self) -> u64
  pub fn frame(&self) -> Option<Arc<BgraFrame>>
+ pub fn frames(&self) -> usize
  pub fn info(&self) -> &MediaInfo
+ pub fn is_finished(&self) -> bool
  pub fn is_playing(&self) -> bool
+ pub fn next_chunk(&mut self, max_frames: usize) -> Result<Option<Vec<f32>>>
+ pub fn next_chunk(&mut self, out_rate: u32) -> Result<Option<AudioChunk>>
  pub fn next_frame(&mut self) -> Result<Option<BgraFrame>>
+ pub fn open(
+ pub fn open(path: &Path) -> Result<AudioStream>
  pub fn open(path: &std::path::Path, backend: VideoBackend) -> Result<VideoDecoder>
  pub fn open(timeline: &Timeline, options: PlayerOptions) -> Result<Player>
  pub fn pause(&self)
@@ -1821,6 +1840,7 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub fn seek(&self, to: Duration)
  pub fn set_timeline(&self, timeline: &Timeline) -> Result<()>
  pub fn shutdown(&self)
+ pub fn source_rate(&self) -> u32
  pub fn stats(&self) -> PlayerStats
  pub fn stop(&self)
  pub(crate) const DEFAULT_OUTPUT_DEVICE: u32
@@ -1842,17 +1862,14 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub(crate) fn new(capacity_frames: usize, channels: usize) -> RingBuffer
  pub(crate) fn new(max_per_bucket: usize) -> FramePool
  pub(crate) fn new(media: MediaClock) -> TransportClock
- pub(crate) fn next_chunk(&mut self, out_rate: u32) -> Result<Option<Chunk>>
  pub(crate) fn next_frame_into(
  pub(crate) fn on_callback(&self, frames: u64)
- pub(crate) fn open(path: &Path, rate: u32, channels: u16) -> Result<ClipAudioReader>
- pub(crate) fn open(path: &Path) -> Result<AudioStream>
+ pub(crate) fn open(path: &Path, rate: u32, channels: u16) -> Result<WindowAudioReader>
  pub(crate) fn percentiles(&self) -> (Duration, Duration, Duration, u64)
  pub(crate) fn position(&self, running: &AtomicBool) -> Duration
  pub(crate) fn put(&self, width: u32, height: u32, data: Vec<u8>)
  pub(crate) fn read_window(&mut self, from: Duration, to: Duration) -> Vec<f32>
  pub(crate) fn read(&self, out: &mut [f32]) -> usize
- pub(crate) fn seek(&mut self, to: Duration) -> Result<()>
  pub(crate) fn set_cap(&self, position: Duration)
  pub(crate) fn space(&self) -> usize
  pub(crate) fn start_segment(&self, position: Duration, running: &AtomicBool)
@@ -1862,6 +1879,8 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub(crate) fn unsupported_count(&self) -> u64
  pub(crate) fn videotoolbox() -> Result<HwDeviceGuard, String>
  pub(crate) fn write(&self, samples: &[f32]) -> usize
+ pub(super) fn ffmpeg_bin() -> Option<PathBuf>
+ pub(super) fn write_wav(path: &Path, rate: u32, channels: u16, samples: &[i16])
 pub enum ClipMedia
 pub enum Error
 pub enum VideoBackend
@@ -1874,8 +1893,11 @@ pub fn filmstrip(
 pub fn probe(path: &Path) -> Result<MediaInfo>
 pub fn thumbnail(path: &std::path::Path, at: Duration, max_width: u32) -> Result<BgraFrame>
 pub fn waveform(
+pub struct AudioChunk
 pub struct AudioInfo
+pub struct AudioStream
 pub struct BgraFrame
+pub struct ClipAudioReader
 pub struct MediaInfo
 pub struct OutputDeviceInfo
 pub struct Pcm
@@ -1912,10 +1934,7 @@ pub(crate) fn mix_segment(
 pub(crate) fn pixel_format_name(format: ffmpeg::format::Pixel) -> String
 pub(crate) fn spawn(shared: Arc<EngineShared>) -> Vec<JoinHandle<()>>
 pub(crate) fn video_loop(shared: Arc<EngineShared>)
-pub(crate) struct AudioStream
 pub(crate) struct BackendReport
-pub(crate) struct Chunk
-pub(crate) struct ClipAudioReader
 pub(crate) struct Clock
 pub(crate) struct EngineShared
 pub(crate) struct FramePool
@@ -1924,6 +1943,7 @@ pub(crate) struct Latency
 pub(crate) struct RingBuffer
 pub(crate) struct StatsLog
 pub(crate) struct TransportClock
+pub(crate) struct WindowAudioReader
 
 ## editroom-project
 
