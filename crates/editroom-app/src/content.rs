@@ -144,6 +144,12 @@ pub enum UiAction {
     /// Delete a folder in the Media panel: asks first when timeline clips
     /// use items in it.
     DeleteFolder(String),
+    /// Open the Locate Folder dialog for a missing linked folder (its old
+    /// path).
+    LocateFolderStart(String),
+    /// Reload Folder from Disk: syncs the linked folder with the disk and
+    /// probes its items again.
+    ReloadFolder(String),
     /// Go back one folder in the Media panel (or to the top).
     LibraryFolderUp,
     /// Switch the Media panel's layout to index 0 (thumbnails) or 1 (list).
@@ -391,6 +397,9 @@ pub struct Workspace {
     /// Fallback for an approved close-window / quit when no window handle is
     /// known yet; every user-facing path performs the exit synchronously.
     pending_exit: Option<WindowExit>,
+    /// Window activation observer: coming back to the foreground triggers a
+    /// background `syncFolders` (original `didBecomeActive`).
+    activation_observer: Option<gpui::Subscription>,
 }
 
 /// An approved exit. It is performed immediately where a `Window`/`App` is in
@@ -463,6 +472,7 @@ impl Workspace {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         };
         workspace.sync_settings_from_file();
         workspace
@@ -682,6 +692,7 @@ impl Workspace {
                     self.save_as_after.cancel();
                 }
                 self.ui.dialog = None;
+                self.ui.locate_folder = None;
                 self.set_text_focus_core(TextFocus::None);
                 cx.notify();
             }
@@ -1004,6 +1015,14 @@ impl Workspace {
             }
             UiAction::DeleteFolder(path) => {
                 self.delete_folder_or_confirm_core(&path);
+                cx.notify();
+            }
+            UiAction::LocateFolderStart(path) => {
+                self.start_locate_folder_core(&path);
+                cx.notify();
+            }
+            UiAction::ReloadFolder(path) => {
+                self.reload_folder_core(&path);
                 cx.notify();
             }
             UiAction::SetMediaLayout(index) => {
@@ -2629,6 +2648,30 @@ impl Workspace {
                     }
                 }
             }
+            DialogKind::LocateFolder => {
+                let Some(old) = self.ui.locate_folder.take() else {
+                    self.set_toast(i18n::t(Key::StatusLocateFolderCancelled));
+                    return;
+                };
+                if raw.is_empty() {
+                    self.set_toast(i18n::t(Key::StatusLocateFolderCancelled));
+                    return;
+                }
+                let absolute =
+                    std::path::absolute(Path::new(&raw)).unwrap_or_else(|_| PathBuf::from(&raw));
+                let new_text =
+                    editroom_project::folders::standardized_path(&absolute.to_string_lossy());
+                match self
+                    .backend
+                    .with(|backend| backend.locate_folder(&old, Path::new(&new_text)))
+                {
+                    Ok(()) => self.set_toast(i18n::t(Key::StatusRelocatingFolder)),
+                    Err(error) => {
+                        eprintln!("editroom-app: locate folder failed: {error}");
+                        self.set_toast(crate::tf!(i18n::t(Key::StatusLocateFolderFailed), error));
+                    }
+                }
+            }
         }
     }
 
@@ -2961,6 +3004,9 @@ impl Workspace {
                         let _ = self.ui.unsaved.request(action, true);
                     }
                 }
+                crate::backend::BackendEvent::Folder(event) => {
+                    self.handle_folder_event_core(event);
+                }
                 crate::backend::BackendEvent::OpenFailed(_)
                 | crate::backend::BackendEvent::Imported { .. } => {}
             }
@@ -2975,7 +3021,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.handle_key_core(&event.keystroke, Some(window));
+        self.handle_key_core(&event.keystroke, Some(window), Some(&mut *cx));
         cx.notify();
     }
 
@@ -2985,8 +3031,31 @@ impl Workspace {
         &mut self,
         keystroke: &gpui::Keystroke,
         window: Option<&mut Window>,
+        app: Option<&mut gpui::App>,
     ) {
         if self.ui.unsaved.is_open() {
+            // The original alert's "Don't Save" key equivalent
+            // (⌘D, `EditorModel.swift:3097-3099`) runs Discard, unless a
+            // dialog or a focused text field owns the keyboard right now.
+            if self.ui.dialog.is_none()
+                && self.ui.text_focus == TextFocus::None
+                && confirm_discard_keystroke(keystroke)
+            {
+                match self.discard_pending() {
+                    // With a window and app in hand the exit runs right here,
+                    // on the same `perform_exit` as the Discard button's
+                    // `UiAction::ConfirmDiscard` handler. The script driver
+                    // passes neither: park the exit in `pending_exit` so the
+                    // next render performs it.
+                    DiscardOutcome::Exit(exit) => match (window, app) {
+                        (Some(window), Some(app)) => Self::perform_exit(exit, window, app),
+                        _ => self.pending_exit = Some(exit),
+                    },
+                    DiscardOutcome::Action(action) => self.confirm_discard_core(action),
+                    DiscardOutcome::Nothing => {}
+                }
+                return;
+            }
             match keystroke.key.as_str() {
                 "escape" => {
                     self.ui.unsaved.cancel();
@@ -3096,6 +3165,7 @@ impl Workspace {
                 if self.ui.dialog.is_some() {
                     self.save_as_after.cancel();
                     self.ui.dialog = None;
+                    self.ui.locate_folder = None;
                 } else if self.ui.export_open && target == TextFocus::ExportPath {
                     self.ui.export_open = false;
                 }
@@ -3861,10 +3931,12 @@ impl Workspace {
         self.backend.snapshot().transport.position
     }
 
-    /// Ends skimming: the viewer returns to the playhead's frame.
+    /// Ends skimming: the viewer returns to the playhead's frame and a skim
+    /// scrub snippet still sounding is silenced.
     pub(crate) fn clear_skim(&mut self) {
         if self.ui.skim_time.take().is_some() {
             self.backend.with(|backend| backend.set_skim(None));
+            self.backend.with(|backend| backend.stop_scrub());
         }
     }
 
@@ -3923,6 +3995,113 @@ impl Workspace {
         };
         if let Ok(mut bounds) = menu.bounds.lock() {
             bounds.clear();
+        }
+    }
+
+    /// Opens the Locate Folder dialog for a missing linked folder: the old
+    /// path is remembered for the backend call and the path field takes the
+    /// keyboard.
+    pub(crate) fn start_locate_folder_core(&mut self, path: &str) {
+        self.close_popups_core();
+        self.ui.locate_folder = Some(path.to_string());
+        self.ui.dialog = Some(DialogState {
+            kind: DialogKind::LocateFolder,
+            text: String::new(),
+        });
+        self.set_text_focus_core(TextFocus::DialogPath);
+    }
+
+    /// Reload Folder from Disk: starts scanning the folder and probing its
+    /// items in the background (`Backend::reload_folder`); the outcome
+    /// arrives as a `BackendEvent::Folder` (`FolderEvent::Reloaded` /
+    /// `Failed`) and is handled by [`Self::handle_folder_event_core`].
+    pub(crate) fn reload_folder_core(&mut self, path: &str) {
+        match self.backend.with(|backend| backend.reload_folder(path)) {
+            Ok(()) => self.set_toast(i18n::t(Key::StatusReloadingFolder)),
+            Err(error) => {
+                eprintln!("editroom-app: reload folder failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusReloadFolderFailed), error));
+            }
+        }
+    }
+
+    /// The window came to the foreground: ask the backend to bring linked
+    /// folders and media up to date with the disk in the background
+    /// (original `didBecomeActive` → `syncFolders`).
+    pub(crate) fn on_window_activated_core(&mut self) {
+        self.backend.with(|backend| backend.sync_folders());
+    }
+
+    /// One finished background folder job: updates the Media panel and shows
+    /// the localized toast (warnings are listed; the applied changes stand).
+    pub(crate) fn handle_folder_event_core(&mut self, event: crate::backend::FolderEvent) {
+        use crate::backend::FolderEvent;
+        match event {
+            FolderEvent::Synced { warnings } => {
+                if !warnings.is_empty() {
+                    self.set_toast(crate::tf!(
+                        i18n::t(Key::StatusFolderSyncedWarnings),
+                        warnings.join("; ")
+                    ));
+                }
+                self.normalize_media_folder_core();
+                self.clear_gone_library_selection_core();
+            }
+            FolderEvent::Reloaded { warnings, .. } => {
+                if warnings.is_empty() {
+                    self.set_toast(i18n::t(Key::StatusFolderReloaded));
+                } else {
+                    self.set_toast(crate::tf!(
+                        i18n::t(Key::StatusFolderReloadedWarnings),
+                        warnings.join("; ")
+                    ));
+                }
+                self.normalize_media_folder_core();
+                self.clear_gone_library_selection_core();
+            }
+            FolderEvent::Located { old, new, warnings } => {
+                let new_text = editroom_project::folders::standardized_path(&new.to_string_lossy());
+                // The Media panel stays inside the folder at the same place
+                // when it moved with it (original relinkFolder).
+                if let Some(open) = self.ui.media_folder.clone()
+                    && let Some(moved) = relocate_open_folder(&old, &new_text, &open)
+                {
+                    self.ui.media_folder = Some(moved);
+                }
+                self.normalize_media_folder_core();
+                self.clear_gone_library_selection_core();
+                if warnings.is_empty() {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusFolderLocated), new_text));
+                } else {
+                    self.set_toast(crate::tf!(
+                        i18n::t(Key::StatusFolderLocatedWarnings),
+                        new_text,
+                        warnings.join("; ")
+                    ));
+                }
+            }
+            FolderEvent::Failed { reload, error } => {
+                if reload {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusReloadFolderFailed), error));
+                } else {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusLocateFolderFailed), error));
+                }
+            }
+        }
+    }
+
+    /// Drops the library selection when the selected item left the library
+    /// (e.g. a sync removed a file deleted from a linked folder).
+    fn clear_gone_library_selection_core(&mut self) {
+        if let Some(selected) = self.ui.selected_library
+            && !self
+                .backend
+                .snapshot()
+                .library
+                .iter()
+                .any(|item| item.id == selected)
+        {
+            self.ui.selected_library = None;
         }
     }
 
@@ -5507,31 +5686,69 @@ impl Workspace {
         if dropped.is_empty() {
             return;
         }
-        if let Some(project) = dropped
-            .iter()
-            .find(|path| editroom_editor::is_project_file(path))
-        {
-            let project = project.clone();
-            self.request_action(PendingAction::OpenProject(project), cx);
-            return;
-        }
-        let media: Vec<PathBuf> = dropped
-            .iter()
-            .filter(|path| editroom_editor::import::is_media_path(path) || path.is_file())
-            .cloned()
-            .collect();
-        if media.is_empty() {
-            self.set_status(i18n::t(Key::StatusNoMediaInDrop), cx);
-            return;
-        }
-        match self.backend.with(|backend| backend.import(&media)) {
-            Ok(()) => self.set_status(i18n::t(Key::StatusImporting), cx),
-            Err(error) => {
-                eprintln!("editroom-app: import failed: {error}");
-                self.set_status(crate::tf!(i18n::t(Key::StatusImportFailed), error), cx);
+        match drop_target(dropped) {
+            DropTarget::Project(project) => {
+                self.request_action(PendingAction::OpenProject(project), cx);
+            }
+            DropTarget::Import(paths) => {
+                match self.backend.with(|backend| backend.import(&paths)) {
+                    Ok(()) => self.set_status(i18n::t(Key::StatusImporting), cx),
+                    Err(error) => {
+                        eprintln!("editroom-app: import failed: {error}");
+                        self.set_status(crate::tf!(i18n::t(Key::StatusImportFailed), error), cx);
+                    }
+                }
+            }
+            DropTarget::Nothing => {
+                self.set_status(i18n::t(Key::StatusNoMediaInDrop), cx);
             }
         }
     }
+}
+
+/// What dropped paths ask the shell to do: a project file opens; media files,
+/// other files, and folders are imported (folders as linked folders, see
+/// `Editor::import`); anything else reports that no media was dropped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DropTarget {
+    Project(PathBuf),
+    Import(Vec<PathBuf>),
+    Nothing,
+}
+
+pub(crate) fn drop_target(dropped: &[PathBuf]) -> DropTarget {
+    if let Some(project) = dropped
+        .iter()
+        .find(|path| editroom_editor::is_project_file(path))
+    {
+        return DropTarget::Project(project.clone());
+    }
+    let media: Vec<PathBuf> = dropped
+        .iter()
+        .filter(|path| {
+            editroom_editor::import::is_media_path(path) || path.is_file() || path.is_dir()
+        })
+        .cloned()
+        .collect();
+    if media.is_empty() {
+        DropTarget::Nothing
+    } else {
+        DropTarget::Import(media)
+    }
+}
+
+/// Where an open Media folder sits after the linked folder holding it moved
+/// from `old` to `new` (original `relinkFolder`: `new + open.dropFirst(old.count)`);
+/// `None` when the open folder is elsewhere.
+pub(crate) fn relocate_open_folder(old: &str, new: &str, open: &str) -> Option<String> {
+    let old = old.trim_end_matches('/');
+    let open_trimmed = open.trim_end_matches('/');
+    if open_trimmed == old {
+        return Some(new.to_string());
+    }
+    open.strip_prefix(old)
+        .filter(|rest| rest.starts_with('/'))
+        .map(|rest| format!("{new}{rest}"))
 }
 
 /// Whether a keystroke while `typing_target` is focused belongs to the text
@@ -5542,6 +5759,24 @@ impl Workspace {
 fn text_input_consumes(typing_target: TextFocus, platform_shortcut: bool) -> bool {
     typing_target != TextFocus::None
         && (typing_target == TextFocus::DialogPath || !platform_shortcut)
+}
+
+/// Whether a keystroke is the unsaved panel's Discard shortcut: ⌘D on
+/// macOS, Ctrl+D on Linux/Windows (the original alert's "Don't Save" key
+/// equivalent `d` + `.command`, `EditorModel.swift:3097-3099`).
+fn confirm_discard_keystroke(keystroke: &gpui::Keystroke) -> bool {
+    if !keystroke.key.eq_ignore_ascii_case("d") {
+        return false;
+    }
+    let modifiers = keystroke.modifiers;
+    if modifiers.alt || modifiers.shift {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        modifiers.platform && !modifiers.control
+    } else {
+        modifiers.control && !modifiers.platform
+    }
 }
 
 /// Maps a keystroke to the command whose shortcut it matches, on the shared
@@ -5601,6 +5836,18 @@ impl Render for Workspace {
                     .update(cx, |this, cx| this.on_window_should_close(cx))
                     .unwrap_or(true)
             });
+        }
+        if self.activation_observer.is_none() {
+            // Back from another app: catch up with the disk (original
+            // NSApplication.didBecomeActiveNotification → syncFolders). The
+            // observer fires on deactivation too, so check the window state.
+            self.activation_observer =
+                Some(cx.observe_window_activation(window, |this, window, cx| {
+                    if window.is_window_active() {
+                        this.on_window_activated_core();
+                        cx.notify();
+                    }
+                }));
         }
         // app.theme: the resolved palette for this frame — `system` follows
         // the window's OS appearance (the original `AppTheme.resolved`).
@@ -6724,6 +6971,10 @@ fn dialog_overlay(dialog: &DialogState, ui: &UiState, cx: &mut Context<Workspace
         DialogKind::Relink => (
             i18n::t(Key::DialogRelinkTitle),
             i18n::t(Key::DialogRelinkHint),
+        ),
+        DialogKind::LocateFolder => (
+            i18n::t(Key::DialogLocateFolderTitle),
+            i18n::t(Key::DialogLocateFolderHint),
         ),
     };
     let focused = ui.text_focus == TextFocus::DialogPath;
@@ -7912,8 +8163,32 @@ pub(crate) fn hover_lanes_skim(
     if ui.skim_time == next {
         return false;
     }
+    let previous = ui.skim_time;
     ui.skim_time = next;
     backend.with(|backend| backend.set_skim(next));
+    // The original `EditorModel.skim(to:)` also plays the 80 ms scrub snippet
+    // at each new skimmer position with audio scrubbing on
+    // (`EditorModel.swift:1288-1303`, guarded by `audioScrub && !isPlaying`);
+    // leaving skimming / turning Skim off silences it. The backend's
+    // `scrub_audio` re-reads `app.audioScrubbing`, shares the one output
+    // stream with playhead scrubbing and throttles to `MIN_SCRUB_INTERVAL`.
+    // Scripted runs (`--script hover`) keep their documented semantics: only
+    // the skimmer preview moves, no audio stream is opened or snippet played
+    // (the script has its own `scrub` verb), so a user setting
+    // `app.audioScrubbing = true` cannot change what `hover` does under test.
+    if !ui.script_mode {
+        match next {
+            Some(time) if ui.audio_scrubbing => {
+                backend.with(|backend| backend.scrub_audio(time));
+            }
+            Some(_) => {}
+            None => {
+                if previous.is_some() {
+                    backend.with(|backend| backend.stop_scrub());
+                }
+            }
+        }
+    }
     true
 }
 
@@ -8074,7 +8349,7 @@ fn point_in(bounds: Bounds<Pixels>, x: Pixels, y: Pixels) -> bool {
 impl Workspace {
     /// Runs one keystroke through the real key handler.
     pub(crate) fn script_key(&mut self, keystroke: &gpui::Keystroke) {
-        self.handle_key_core(keystroke, None);
+        self.handle_key_core(keystroke, None, None);
     }
 
     /// Runs one command of the shared table by id.
@@ -9053,8 +9328,11 @@ impl Workspace {
     }
 
     pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String> {
+        // Script `save` keeps CLI cwd semantics (like `--save`/`open`):
+        // resolve relative paths before `Editor::save`'s Save As rule.
+        let resolved = crate::cli::resolve_from_cwd(path)?;
         self.backend
-            .with(|backend| backend.save_to(Some(path)))
+            .with(|backend| backend.save_to(Some(&resolved)))
             .map(|_| ())
     }
 
@@ -9521,6 +9799,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         }
     }
 
@@ -9824,6 +10103,80 @@ mod tests {
     }
 
     #[test]
+    fn hovering_the_lanes_scrubs_while_skimming_and_stops_when_it_ends() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        struct Probe {
+            playing: Arc<AtomicBool>,
+            scrubs: Arc<std::sync::Mutex<Vec<f64>>>,
+            stops: Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn is_playing(&self) -> bool {
+                self.playing.load(Ordering::SeqCst)
+            }
+            fn set_skim(&mut self, _to: Option<f64>) {}
+            fn scrub_audio(&mut self, at: f64) {
+                self.scrubs.lock().unwrap().push(at);
+            }
+            fn stop_scrub(&mut self) {
+                self.stops.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let playing = Arc::new(AtomicBool::new(false));
+        let scrubs: Arc<std::sync::Mutex<Vec<f64>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let stops = Arc::new(AtomicUsize::new(0));
+        let handle = BackendHandle::new(Box::new(Probe {
+            playing: Arc::clone(&playing),
+            scrubs: Arc::clone(&scrubs),
+            stops: Arc::clone(&stops),
+        }));
+        let mut ui = UiState::new();
+        ui.audio_scrubbing = true;
+        // Each new skim frame asks for a scrub at that time; hovering the same
+        // frame again is a no-op (no second request -> nothing piles up; the
+        // backend also throttles to MIN_SCRUB_INTERVAL).
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.01));
+        assert!(!hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 3.0));
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 4.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0]);
+        assert_eq!(stops.load(Ordering::SeqCst), 0);
+        // Turning Skim off clears the skimmer and silences the snippet.
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 5.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        // With `app.audioScrubbing` off a new skim position stays silent.
+        ui.skimming = true;
+        ui.audio_scrubbing = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 6.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0]);
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        // Starting playback clears the skimmer and stops the snippet.
+        ui.audio_scrubbing = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 7.0));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
+        playing.store(true, Ordering::SeqCst);
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 2);
+        // Scripted `hover` keeps its semantics: the skimmer preview moves
+        // but no scrub is requested (nor stopped) even with scrubbing on.
+        playing.store(false, Ordering::SeqCst);
+        ui.script_mode = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.5));
+        assert_eq!(ui.skim_time, Some(8.5));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 9.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
     fn text_focus_consumes_keys_that_would_otherwise_run_commands() {
         // Search focus: plain arrows/Home/End/⌫ stay in the text field …
         for target in [
@@ -9901,6 +10254,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         }
     }
 
@@ -9968,6 +10322,171 @@ mod tests {
             exit_workspace(&[true], 0).discard_pending(),
             DiscardOutcome::Nothing
         );
+    }
+
+    /// The platform's Discard shortcut: ⌘D on macOS, Ctrl+D elsewhere.
+    fn confirm_discard_key() -> gpui::Keystroke {
+        let mut modifiers = gpui::Modifiers::default();
+        if cfg!(target_os = "macos") {
+            modifiers.platform = true;
+        } else {
+            modifiers.control = true;
+        }
+        gpui::Keystroke {
+            modifiers,
+            key: "d".to_string(),
+            key_char: Some("d".to_string()),
+        }
+    }
+
+    /// A backend that records `save_to` paths, for the script `save` rule.
+    struct SaveProbe {
+        snapshot: crate::view_model::WorkspaceView,
+        saved: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    }
+
+    impl crate::backend::Backend for SaveProbe {
+        fn snapshot(&mut self) -> crate::view_model::WorkspaceView {
+            self.snapshot.clone()
+        }
+        fn save_to(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+            let path = path.ok_or_else(|| "no path".to_string())?.to_path_buf();
+            self.saved.lock().expect("saved").push(path.clone());
+            Ok(path)
+        }
+    }
+
+    #[test]
+    fn script_save_resolves_relative_paths_from_the_process_cwd() {
+        let saved = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut base = crate::backend::EditorBackend::new(editroom_editor::Editor::empty());
+        let snapshot = base.snapshot();
+        let mut ws = editor_workspace(SaveProbe {
+            snapshot,
+            saved: saved.clone(),
+        });
+        ws.script_save(Path::new("rel-script.room"))
+            .expect("script save");
+        let cwd = std::env::current_dir().expect("cwd");
+        assert_eq!(
+            saved.lock().expect("saved").as_slice(),
+            &[cwd.join("rel-script.room")],
+            "script save resolves relative paths against the process cwd"
+        );
+        // An absolute path is passed through unchanged.
+        #[cfg(not(windows))]
+        let absolute = PathBuf::from("/abs/out.room");
+        #[cfg(windows)]
+        let absolute = PathBuf::from(r"C:\abs\out.room");
+        ws.script_save(&absolute).expect("absolute save");
+        assert_eq!(
+            saved.lock().expect("saved").as_slice(),
+            &[cwd.join("rel-script.room"), absolute]
+        );
+    }
+
+    #[test]
+    fn unsaved_panel_discard_has_a_keyboard_path() {
+        // A dirty tab with a pending close: ⌘D / Ctrl+D discards (same path
+        // as the Discard button) and closes the tab.
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        assert!(ws.ui.unsaved.is_open());
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::CloseTabId(1)));
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(!ws.ui.unsaved.is_open(), "the panel closed");
+        assert_eq!(
+            ws.tabs.iter().map(|slot| slot.id).collect::<Vec<_>>(),
+            vec![2]
+        );
+
+        // Pending exits without a window/app (the script driver): Discard
+        // closes the panel and parks the exit in `pending_exit` for the
+        // next render. With a real window the same branch calls
+        // `perform_exit` synchronously, as UiAction::ConfirmDiscard does.
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
+        assert!(ws.ui.unsaved.is_open());
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(!ws.ui.unsaved.is_open());
+        assert_eq!(ws.pending_exit, Some(WindowExit::Close));
+
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::QuitApp), None);
+        assert!(ws.ui.unsaved.is_open());
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(!ws.ui.unsaved.is_open());
+        assert_eq!(ws.pending_exit, Some(WindowExit::Quit));
+
+        // Escape still cancels and Enter is still Save (never Discard).
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        ws.handle_key_core(
+            &gpui::Keystroke {
+                modifiers: gpui::Modifiers::default(),
+                key: "escape".to_string(),
+                key_char: None,
+            },
+            None,
+            None,
+        );
+        assert!(!ws.ui.unsaved.is_open(), "Escape cancels");
+        assert_eq!(ws.tabs.len(), 2, "nothing was discarded");
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        ws.handle_key_core(
+            &gpui::Keystroke {
+                modifiers: gpui::Modifiers::default(),
+                key: "enter".to_string(),
+                key_char: None,
+            },
+            None,
+            None,
+        );
+        // Enter = Save: a project without a file opens the Save As dialog.
+        assert!(matches!(
+            ws.ui.dialog,
+            Some(DialogState {
+                kind: DialogKind::SaveAs,
+                ..
+            })
+        ));
+        assert_eq!(ws.tabs.len(), 2, "Save does not discard");
+
+        // A focused text field or an open dialog owns the keyboard: the
+        // shortcut must not discard behind it.
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
+        ws.ui.text_focus = TextFocus::Search;
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(ws.ui.unsaved.is_open(), "focused text keeps the panel");
+        assert_eq!(ws.pending_exit, None);
+        ws.ui.text_focus = TextFocus::None;
+        ws.ui.dialog = Some(DialogState {
+            kind: DialogKind::Open,
+            text: String::new(),
+        });
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(ws.ui.unsaved.is_open(), "an open dialog keeps the panel");
+        assert_eq!(ws.pending_exit, None);
+
+        // Without the panel open, the shortcut does nothing to a dirty tab
+        // and a bare 'd' (or other modifiers) is not Discard either.
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert_eq!(ws.tabs.len(), 2, "no panel, no discard");
+        ws.request_close_tab_core(1);
+        let bare = gpui::Keystroke {
+            modifiers: gpui::Modifiers::default(),
+            key: "d".to_string(),
+            key_char: Some("d".to_string()),
+        };
+        ws.handle_key_core(&bare, None, None);
+        assert!(ws.ui.unsaved.is_open(), "plain d does nothing");
+        let mut shift = confirm_discard_key();
+        shift.modifiers.shift = true;
+        ws.handle_key_core(&shift, None, None);
+        assert!(ws.ui.unsaved.is_open(), "⇧ included is not the shortcut");
     }
 
     #[test]
@@ -10620,6 +11139,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         };
         (ws, ids)
     }
@@ -10630,7 +11150,7 @@ mod tests {
             key: key.to_string(),
             key_char: (key.chars().count() == 1).then(|| key.to_string()),
         };
-        ws.handle_key_core(&keystroke, None);
+        ws.handle_key_core(&keystroke, None, None);
     }
 
     fn marker_row(ws: &mut Workspace, id: editroom_editor::MarkerId) -> editroom_editor::MarkerRow {
@@ -12555,6 +13075,367 @@ mod tests {
         assert_eq!(ws.ui.media_folder, None);
     }
 
+    /// A minimal valid PCM WAV (0.1 s of silence at 8 kHz mono): enough for
+    /// the editor's probe without an ffmpeg binary.
+    fn tiny_wav() -> Vec<u8> {
+        let samples = vec![0u8; 160];
+        let data_len = samples.len() as u32;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&8000u32.to_le_bytes());
+        out.extend_from_slice(&16000u32.to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(&samples);
+        out
+    }
+
+    /// Drains backend events until a folder job finishes (bounded), feeds the
+    /// folder event to the workspace and returns it.
+    fn wait_for_folder_event(ws: &mut Workspace) -> crate::backend::FolderEvent {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let _ = ws.backend.snapshot();
+            let events = ws.backend.with(|backend| backend.take_events());
+            for event in events {
+                if let crate::backend::BackendEvent::Folder(folder) = event {
+                    ws.handle_folder_event_core(folder.clone());
+                    return folder;
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the folder job did not finish in time"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// A scratch project with a linked folder "Old" holding "a.wav" and
+    /// "Sub/b.wav", saved as `cut.room`: returns the workspace, the scratch
+    /// dir and "Old"'s path on disk.
+    fn folder_workspace(name: &str) -> (Workspace, std::path::PathBuf, std::path::PathBuf) {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = base.join(format!(
+            "editroom-app-folders8-{name}-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("Old");
+        std::fs::create_dir_all(folder.join("Sub")).expect("scratch dirs");
+        for path in [folder.join("a.wav"), folder.join("Sub/b.wav")] {
+            std::fs::write(&path, tiny_wav()).expect("write wav");
+        }
+        let mut editor = editroom_editor::Editor::empty();
+        let imported = editor.import_folder(&folder);
+        assert!(imported.failed.is_empty(), "{:?}", imported.failed);
+        assert_eq!(imported.added.len(), 2, "both wav files import");
+        let room = dir.join("cut.room");
+        editor.save(&room).expect("save fixture");
+        let mut backend = EditorBackend::new(editor);
+        let _ = backend.snapshot();
+        (editor_workspace(backend), dir, folder)
+    }
+
+    #[test]
+    fn folder_locate_dialog_relocates_the_folder_and_keeps_the_open_subfolder() {
+        let (mut ws, dir, old) = folder_workspace("locate");
+        let snap = ws.backend.snapshot();
+        assert_eq!(snap.folders.len(), 1);
+        assert!(!snap.folders[0].missing);
+        let old_text = snap.folders[0].path.clone();
+        ws.ui.media_folder = Some(format!("{old_text}/Sub"));
+
+        // The folder moves on disk: the panel shows it missing.
+        let new = dir.join("New");
+        std::fs::rename(&old, &new).expect("move folder");
+        assert!(ws.backend.snapshot().folders[0].missing);
+
+        // Locate… opens the dialog; an empty path cancels without changing
+        // anything.
+        ws.start_locate_folder_core(&old_text);
+        assert!(matches!(
+            ws.ui.dialog.as_ref().map(|dialog| dialog.kind),
+            Some(DialogKind::LocateFolder)
+        ));
+        assert_eq!(ws.ui.text_focus, TextFocus::DialogPath);
+        ws.submit_dialog_core();
+        assert!(ws.ui.dialog.is_none());
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusLocateFolderCancelled))
+        );
+        assert_eq!(ws.backend.snapshot().folders[0].path, old_text);
+
+        // A path that is not a folder is refused with an error toast (the
+        // worker plans the relocation in the background).
+        ws.start_locate_folder_core(&old_text);
+        ws.ui.dialog.as_mut().expect("dialog").text = dir.join("Nope").display().to_string();
+        ws.submit_dialog_core();
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusRelocatingFolder)),
+            "the waiting toast shows while the worker plans"
+        );
+        let failure = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(
+                failure,
+                crate::backend::FolderEvent::Failed { reload: false, .. }
+            ),
+            "{failure:?}"
+        );
+        let status = ws.ui.status.clone().expect("error toast");
+        assert!(status.contains("not a folder"), "{status}");
+        assert_eq!(ws.backend.snapshot().folders[0].path, old_text);
+
+        // The folder's new path relocates it and everything in it; the
+        // open Media subfolder follows.
+        ws.start_locate_folder_core(&old_text);
+        ws.ui.dialog.as_mut().expect("dialog").text = new.display().to_string();
+        ws.submit_dialog_core();
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusRelocatingFolder))
+        );
+        let event = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(event, crate::backend::FolderEvent::Located { .. }),
+            "{event:?}"
+        );
+        let new_text = editroom_project::folders::standardized_path(&new.to_string_lossy());
+        let expected = crate::tf!(i18n::t(Key::StatusFolderLocated), &new_text);
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        let snap = ws.backend.snapshot();
+        assert_eq!(snap.folders[0].path, new_text);
+        assert!(!snap.folders[0].missing);
+        assert!(
+            snap.library
+                .iter()
+                .any(|item| item.path == format!("{new_text}/a.wav"))
+        );
+        assert!(
+            snap.library
+                .iter()
+                .any(|item| item.path == format!("{new_text}/Sub/b.wav"))
+        );
+        assert!(snap.library.iter().all(|item| !item.offline));
+        assert_eq!(ws.ui.media_folder, Some(format!("{new_text}/Sub")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relocate_open_folder_maps_only_folders_inside_the_moved_one() {
+        assert_eq!(
+            relocate_open_folder("/m/Old", "/m/New", "/m/Old"),
+            Some("/m/New".to_string())
+        );
+        assert_eq!(
+            relocate_open_folder("/m/Old", "/m/New", "/m/Old/Sub"),
+            Some("/m/New/Sub".to_string())
+        );
+        assert_eq!(
+            relocate_open_folder("/m/Old/", "/m/New", "/m/Old/Sub"),
+            Some("/m/New/Sub".to_string())
+        );
+        assert_eq!(relocate_open_folder("/m/Old", "/m/New", "/m/Oldish"), None);
+        assert_eq!(relocate_open_folder("/m/Old", "/m/New", "/m/Other"), None);
+    }
+
+    #[test]
+    fn reload_folder_action_brings_new_files_in_and_drops_deleted_ones() {
+        let (mut ws, dir, folder) = folder_workspace("reload");
+        let folder_text = ws.backend.snapshot().folders[0].path.clone();
+        let before = ws.backend.snapshot().library.len();
+        assert_eq!(before, 2);
+        std::fs::write(folder.join("c.wav"), tiny_wav()).expect("write c");
+        ws.reload_folder_core(&folder_text);
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusReloadingFolder)),
+            "the waiting toast shows while the worker scans"
+        );
+        let event = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(event, crate::backend::FolderEvent::Reloaded { reloaded: 3, ref warnings, .. } if warnings.is_empty()),
+            "{event:?}"
+        );
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusFolderReloaded))
+        );
+        let snap = ws.backend.snapshot();
+        assert_eq!(snap.library.len(), 3, "c came in");
+        assert!(
+            snap.library
+                .iter()
+                .any(|item| item.path == format!("{folder_text}/c.wav"))
+        );
+
+        std::fs::remove_file(folder.join("c.wav")).expect("delete c");
+        ws.reload_folder_core(&folder_text);
+        let event = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(event, crate::backend::FolderEvent::Reloaded { reloaded: 2, ref warnings, .. } if warnings.is_empty()),
+            "{event:?}"
+        );
+        assert_eq!(ws.backend.snapshot().library.len(), 2, "c left again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reload_folder_failure_shows_an_error_toast() {
+        struct Probe;
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn reload_folder(&mut self, _folder: &str) -> Result<(), String> {
+                Err("boom".into())
+            }
+        }
+        let mut ws = editor_workspace(Probe);
+        ws.reload_folder_core("/m/B-roll");
+        let expected = crate::tf!(i18n::t(Key::StatusReloadFolderFailed), "boom");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn folder_events_show_localized_toasts() {
+        struct Probe;
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+        }
+        use crate::backend::FolderEvent;
+
+        // Reloaded with warnings: success plus the failed items listed.
+        let mut ws = editor_workspace(Probe);
+        ws.handle_folder_event_core(FolderEvent::Reloaded {
+            folder: "/m/B".into(),
+            reloaded: 2,
+            warnings: vec!["a.mov: bad".into()],
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusFolderReloadedWarnings), "a.mov: bad");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+
+        // Located with warnings: new path and warnings.
+        ws.handle_folder_event_core(FolderEvent::Located {
+            old: "/m/Old".into(),
+            new: "/m/New".into(),
+            warnings: vec!["b.mov: bad".into()],
+        });
+        let expected = crate::tf!(
+            i18n::t(Key::StatusFolderLocatedWarnings),
+            "/m/New",
+            "b.mov: bad"
+        );
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+
+        // A background sync's warnings.
+        ws.handle_folder_event_core(FolderEvent::Synced {
+            warnings: vec!["c.mov: bad".into()],
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusFolderSyncedWarnings), "c.mov: bad");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+
+        // Failures name the operation.
+        ws.handle_folder_event_core(FolderEvent::Failed {
+            reload: true,
+            error: "boom".into(),
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusReloadFolderFailed), "boom");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+        ws.handle_folder_event_core(FolderEvent::Failed {
+            reload: false,
+            error: "nope".into(),
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusLocateFolderFailed), "nope");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn window_activation_asks_the_backend_for_a_background_sync() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            syncs: Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn sync_folders(&mut self) {
+                self.syncs.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let syncs = Arc::new(AtomicUsize::new(0));
+        let mut ws = editor_workspace(Probe {
+            syncs: Arc::clone(&syncs),
+        });
+        ws.on_window_activated_core();
+        assert_eq!(syncs.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn dropped_folders_and_files_are_imported_and_projects_open() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::SeqCst);
+        let dir = base.join(format!("editroom-app-drop8-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("B-roll");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = dir.join("clip.wav");
+        std::fs::write(&file, tiny_wav()).expect("file");
+        let project = dir.join("cut.room");
+        std::fs::write(&project, b"{}").expect("project");
+
+        assert_eq!(
+            drop_target(std::slice::from_ref(&folder)),
+            DropTarget::Import(vec![folder.clone()]),
+            "a dropped folder is imported as a linked folder"
+        );
+        assert_eq!(
+            drop_target(&[file.clone(), folder.clone()]),
+            DropTarget::Import(vec![file.clone(), folder.clone()])
+        );
+        assert_eq!(
+            drop_target(std::slice::from_ref(&project)),
+            DropTarget::Project(project.clone())
+        );
+        assert_eq!(
+            drop_target(&[project.clone(), folder.clone()]),
+            DropTarget::Project(project),
+            "a project file opens instead of importing"
+        );
+        // A media path is handed to the importer even when it is gone (the
+        // probe reports it); something neither media nor a file or folder is
+        // not a drop of media.
+        assert_eq!(
+            drop_target(std::slice::from_ref(&dir.join("missing.mov"))),
+            DropTarget::Import(vec![dir.join("missing.mov")])
+        );
+        assert_eq!(
+            drop_target(std::slice::from_ref(&dir.join("missing.txt"))),
+            DropTarget::Nothing
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn track_rename_commits_cancels_blurs_and_clears() {
         let mut ws = timeline_workspace("rename-track");
@@ -13734,7 +14615,7 @@ mod tests {
             key: "s".to_string(),
             key_char: Some("s".to_string()),
         };
-        ws.handle_key_core(&keystroke, None);
+        ws.handle_key_core(&keystroke, None, None);
         assert_eq!(ws.ui.caption_text, "hi theres");
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi theres");
         // Enter commits one undo step and leaves the field.

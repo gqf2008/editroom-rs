@@ -17,7 +17,7 @@
 //! The labels are this crate's own: the original's undo stack carries none
 //! (its menu just says Undo). They read as "Undo Split", "Undo Import", …
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -226,6 +226,14 @@ pub struct Editor {
     /// any other edit, or at `undo`/`redo` — and only when the document
     /// differs from the snapshot (original `EditorModel.live`/`commitLive`).
     live: Option<LiveEdit>,
+    /// Files in linked folders that could not be read when a folder was
+    /// scanned: not tried again by `sync_folders` until the editor is closed
+    /// (original `EditorModel.unreadable`, EditorModel.swift:115,1657).
+    pub(crate) unreadable: HashSet<String>,
+    /// The size and modification time of each library item's file as it was
+    /// last probed, so re-importing a file that changed on disk probes it
+    /// again (original `MediaStore`'s file stamps / `reopenReturned`).
+    pub(crate) stamps: HashMap<AssetId, crate::folders::FileStamp>,
 }
 
 /// What one [`Editor::reload_assets`] did.
@@ -272,6 +280,8 @@ impl Editor {
             export_settings: ExportSettings::default(),
             preview: None,
             live: None,
+            unreadable: HashSet::new(),
+            stamps: HashMap::new(),
         }
     }
 
@@ -315,50 +325,8 @@ impl Editor {
 
     // ---- Media library / import
 
-    /// Imports files into the media library: each is probed once and added
-    /// as a library item named after its file; a file that can't be read is
-    /// reported in `failed` on its own and does not stop the rest. A file
-    /// already in the library is not added twice — its item is in `added`.
-    ///
-    /// This blocks while it probes (tens of milliseconds a file); the
-    /// posters are made in the background ([`Editor::request_thumbnail`] is
-    /// queued for every picture item). When anything was added, the whole
-    /// call is one undo step, labelled [`IMPORT_LABEL`]; an import that
-    /// added nothing changes nothing.
-    ///
-    /// Unlike the original, where imports are never undone ("the library
-    /// isn't undone", `EditorModel.undo`), an undo here takes the items
-    /// out again with everything else in the step.
-    pub fn import(&mut self, paths: &[PathBuf]) -> ImportOutcome {
-        // Probe first (the shell does this on its own thread and calls
-        // `import_probed`), then apply the probed assets in one step.
-        let mut assets = Vec::with_capacity(paths.len());
-        let mut failed = Vec::new();
-        for path in paths {
-            match std::path::absolute(path) {
-                Ok(absolute) => {
-                    if let Some(known) = self
-                        .project
-                        .assets
-                        .iter()
-                        .find(|asset| Path::new(&asset.path) == absolute)
-                    {
-                        assets.push(known.clone());
-                        continue;
-                    }
-                }
-                Err(error) => {
-                    failed.push((path.clone(), EditorError::Io(error)));
-                    continue;
-                }
-            }
-            match probe_asset(path) {
-                Ok(asset) => assets.push(asset),
-                Err(error) => failed.push((path.clone(), error)),
-            }
-        }
-        self.import_probed(assets, failed)
-    }
+    // Imports (files and folders) live in `folders.rs` beside the folder
+    // scan and sync; `Editor::import` there does the original `importFiles`.
 
     /// Applies already-probed library items from a background import thread:
     /// an asset whose path is already in the library is not added twice.
@@ -373,6 +341,7 @@ impl Editor {
         let mut outcome = ImportOutcome {
             added: Vec::new(),
             failed,
+            ..Default::default()
         };
         for asset in assets {
             let known = self
@@ -435,6 +404,9 @@ impl Editor {
             )));
         }
         let path_text = absolute.to_string_lossy().into_owned();
+        // The bookmark follows the item to its new file (original
+        // `relink`: `found.bookmark = Bookmark.make(fresh.path)`).
+        let bookmark = editroom_media::bookmark::make(&path_text);
         self.edit(LABEL_RELINK, |project| {
             let index = project
                 .assets
@@ -451,10 +423,11 @@ impl Editor {
             item.height = fresh.height;
             item.fps = fresh.fps;
             item.has_audio = fresh.has_audio;
-            item.bookmark = None;
+            item.bookmark = bookmark;
             Ok(())
         })?;
         self.visuals.invalidate_asset(asset);
+        self.refresh_stamps(&[asset]);
         Ok(())
     }
 
@@ -474,62 +447,21 @@ impl Editor {
     /// waveforms of the reloaded items are dropped.
     pub fn reload_assets(&mut self, assets: &[AssetId]) -> ReloadOutcome {
         let mut outcome = ReloadOutcome::default();
-        let existing: Vec<AssetId> = assets
-            .iter()
-            .copied()
-            .filter(|id| {
-                self.project
-                    .asset(*id)
-                    .is_some_and(|asset| Path::new(&asset.path).exists())
-            })
-            .collect();
-        let mut fresh = Vec::new();
-        for id in existing {
-            let Some(asset) = self.project.asset(id) else {
-                continue;
-            };
-            match probe_asset(Path::new(&asset.path)) {
-                Ok(probed) => fresh.push((id, probed)),
-                Err(error) => outcome.failed.push((id, error)),
-            }
-        }
+        let (fresh, failed) = crate::folders::probe_reload(&self.project, assets);
+        outcome.failed = failed;
         if fresh.is_empty() {
             return outcome;
         }
         let ids: Vec<AssetId> = fresh.iter().map(|(id, _)| *id).collect();
         let result = self.edit(LABEL_RELOAD_MEDIA, |project| {
-            let mut changed = false;
-            for (id, probed) in &fresh {
-                let Some(index) = project.assets.iter().position(|item| item.id == *id) else {
-                    continue;
-                };
-                let asset = &mut project.assets[index];
-                if asset.playable_path != probed.playable_path
-                    || asset.duration != probed.duration
-                    || asset.width != probed.width
-                    || asset.height != probed.height
-                    || asset.fps != probed.fps
-                    || asset.has_audio != probed.has_audio
-                {
-                    asset.playable_path = probed.playable_path.clone();
-                    asset.duration = probed.duration;
-                    asset.width = probed.width;
-                    asset.height = probed.height;
-                    asset.fps = probed.fps;
-                    asset.has_audio = probed.has_audio;
-                    changed = true;
-                }
-            }
-            if changed {
-                project.fit_clips_to_media(&ids);
-            }
-            Ok(())
+            Ok(crate::folders::apply_reload(project, &fresh))
         });
         match result {
-            Ok(()) => {
-                for id in &ids {
+            Ok(applied) => {
+                for id in &applied {
                     self.visuals.invalidate_asset(*id);
                 }
+                self.refresh_stamps(&ids);
                 outcome.reloaded = fresh.len();
             }
             Err(error) => {
@@ -2598,7 +2530,7 @@ impl Editor {
     }
 
     /// Records `before` as an undo step if the document moved from it.
-    fn changed_since(&mut self, before: Project, label: &str) -> bool {
+    pub(crate) fn changed_since(&mut self, before: Project, label: &str) -> bool {
         if self.project == before {
             return false;
         }
@@ -2612,7 +2544,7 @@ impl Editor {
     /// document differs from it (original `EditorModel.commitLive`). A live
     /// session that returned to its starting value records nothing; the
     /// dirty flag was already put back by [`Editor::edit_live`].
-    fn commit_live(&mut self) {
+    pub(crate) fn commit_live(&mut self) {
         let Some(live) = self.live.take() else {
             return;
         };

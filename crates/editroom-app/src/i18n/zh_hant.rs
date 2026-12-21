@@ -188,11 +188,15 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOpenTitle => "開啟專案",
         Key::DialogOpenHint => "輸入 .room 或 .cutplay 檔案的路徑（Enter 開啟，Esc 取消）",
         Key::DialogSaveAsTitle => "專案另存新檔",
-        Key::DialogSaveAsHint => "輸入儲存 .room 專案的路徑（Enter 儲存，Esc 取消）",
+        Key::DialogSaveAsHint => {
+            "輸入儲存 .room 專案的路徑——相對路徑依專案檔案所在資料夾解析，新專案依主目錄解析（Enter 儲存，Esc 取消）"
+        }
         Key::DialogImportTitle => "匯入媒體",
-        Key::DialogImportHint => "媒體路徑（多個以 ';' 分隔）（Enter 匯入，Esc 取消）",
+        Key::DialogImportHint => "媒體或資料夾路徑（多個以 ';' 分隔）（Enter 匯入，Esc 取消）",
         Key::DialogRelinkTitle => "重新連結遺失媒體",
         Key::DialogRelinkHint => "輸入要重新連結的媒體檔案路徑（Enter 重新連結，Esc 取消）",
+        Key::DialogLocateFolderTitle => "定位資料夾",
+        Key::DialogLocateFolderHint => "輸入資料夾目前的位置（Enter 定位，Esc 取消）",
         Key::DialogOverwriteTitle => "取代現有檔案？",
         Key::DialogOverwriteBody => "{} 已存在。要取代嗎？",
         Key::DialogUnsavedTitle => "未儲存的變更",
@@ -320,6 +324,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppFilmstrips => "在視訊片段上顯示膠片條。",
         Key::SettingsDocAppSnapping => "將拖曳的邊緣吸附到播放頭、標記和片段邊緣。",
         Key::SettingsDocAppSkimming => "懸停在時間軸上時預覽畫面。",
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "略覽時按空白鍵從略覽位置開始播放；關閉則從播放頭開始播放。"
+        }
         Key::SettingsDocAppLanguage => "介面語言：system（跟隨系統）、en、zh-Hans、zh-Hant 或 ja。",
         Key::SettingsDocExportFcpxmlEnabled => "在匯出面板的格式選單中提供 FCPXML 時間軸。",
         Key::McpStartLabel => "啟動本機 MCP 伺服器",
@@ -351,6 +358,16 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusRelinkCancelledPath => "已取消重新連結：未提供路徑",
         Key::StatusRelinked => "已重新連結到 {}",
         Key::StatusRelinkFailed => "重新連結失敗：{}",
+        Key::StatusLocateFolderCancelled => "已取消定位資料夾：未提供路徑",
+        Key::StatusFolderLocated => "資料夾已定位至 {}",
+        Key::StatusLocateFolderFailed => "定位資料夾失敗：{}",
+        Key::StatusFolderReloaded => "資料夾已從磁碟重新載入",
+        Key::StatusReloadFolderFailed => "重新載入資料夾失敗：{}",
+        Key::StatusRelocatingFolder => "正在重新定位資料夾…",
+        Key::StatusReloadingFolder => "正在從磁碟重新載入資料夾…",
+        Key::StatusFolderReloadedWarnings => "資料夾已從磁碟重新載入，但有警告：{}",
+        Key::StatusFolderLocatedWarnings => "資料夾已定位至 {} — 警告：{}",
+        Key::StatusFolderSyncedWarnings => "資料夾同步警告：{}",
         Key::StatusOpening => "正在開啟 {}…",
         Key::StatusOpenFailed => "開啟失敗：{}",
         Key::StatusMarkerDeleted => "已刪除標記",
@@ -560,6 +577,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MenuLocate => "定位…",
         Key::MenuShowInFinder => "在 Finder 中顯示",
         Key::MenuReloadFromDisk => "從磁碟重新載入",
+        Key::MenuReloadFolder => "從磁碟重新載入資料夾",
         Key::MenuDelete => "刪除",
         Key::MenuOpenFolder => "開啟",
         Key::MenuDeleteFolder => "刪除資料夾",

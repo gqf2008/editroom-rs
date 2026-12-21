@@ -48,7 +48,38 @@ pub enum BackendEvent {
     OpenFailed(String),
     Saved(PathBuf),
     SaveFailed(String),
-    Imported { count: usize, failed: usize },
+    Imported {
+        count: usize,
+        failed: usize,
+    },
+    /// A background folder job (sync, Reload Folder from Disk, Locate
+    /// Folder) finished or failed; the shell turns it into its localized
+    /// toast and keeps the Media panel in step.
+    Folder(FolderEvent),
+}
+
+/// The outcome of one background folder operation, as the shell sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FolderEvent {
+    /// A background `syncFolders` finished (no toast unless it has
+    /// warnings).
+    Synced { warnings: Vec<String> },
+    /// Reload Folder from Disk applied its changes; `warnings` lists files
+    /// that could not be scanned/probed (the operation still succeeded).
+    Reloaded {
+        folder: String,
+        reloaded: usize,
+        warnings: Vec<String>,
+    },
+    /// Locate Folder applied its changes; `warnings` lists files that could
+    /// not be scanned/probed.
+    Located {
+        old: String,
+        new: PathBuf,
+        warnings: Vec<String>,
+    },
+    /// The job could not be started/applied (nothing changed).
+    Failed { reload: bool, error: String },
 }
 
 /// The interface between the editor's data and the visible shell. Mutators
@@ -90,7 +121,7 @@ pub trait Backend: Send {
     /// Plays a short scrub snippet at `at` (audio scrubbing while the
     /// playhead is dragged; the switch is read from the settings file).
     fn scrub_audio(&mut self, _at: Seconds) {}
-    /// Silences a scrub snippet in flight (playhead released).
+    /// Silences a scrub snippet in flight (playhead released, skim ended, playback started).
     fn stop_scrub(&mut self) {}
 
     // -- media ---------------------------------------------------------------
@@ -411,6 +442,23 @@ pub trait Backend: Send {
     fn remove_folder(&mut self, _folder: &str) -> Result<usize, String> {
         Err("removing a folder needs an open project (New ⌘N or Open ⌘O)".into())
     }
+    /// Reload Folder from Disk: starts scanning the folder and probing its
+    /// items in the background; the outcome arrives as
+    /// [`BackendEvent::Folder`] (`FolderEvent::Reloaded` / `Failed`), one
+    /// undo step when applied.
+    fn reload_folder(&mut self, _folder: &str) -> Result<(), String> {
+        Err("reloading a folder needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Locate Folder: starts the relocation in the background; the outcome
+    /// arrives as [`BackendEvent::Folder`] (`FolderEvent::Located` /
+    /// `Failed`), one undo step when applied.
+    fn locate_folder(&mut self, _old: &str, _new: &Path) -> Result<(), String> {
+        Err("locating a folder needs an open project (New ⌘N or Open ⌘O)".into())
+    }
+    /// Brings linked folders and media up to date with the disk in the
+    /// background (original `didBecomeActive` / `resume` `syncFolders`); a
+    /// silent no-op when nothing is open or another media job is running.
+    fn sync_folders(&mut self) {}
     /// Match Sequence to Clip: sets the sequence's frame size and rate to a
     /// video's (`Editor::match_sequence`, one undo step).
     fn match_sequence(&mut self, _library_id: LibraryItemId) -> Result<(), String> {

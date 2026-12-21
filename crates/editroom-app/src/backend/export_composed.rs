@@ -360,13 +360,20 @@ fn run_export(
     if let Some(path) = &project_path {
         protected.push(path.clone());
     }
+    // An in/out range renders only the requested span: composing the whole
+    // timeline and trimming in the mux step rendered ~4× more 1080x1920
+    // frames than the export contains (the e2e range export took over the
+    // 180 s script budget on a busy machine, issue 25). The compositor
+    // starts at `range_start`, and the audio mix and mux below use the same
+    // range, so the temporary video already begins at 0 s.
+    let render_range = composed_render_range(request.range_only, range_start, range_end);
     let render_options = RenderExportOptions {
         ffmpeg: Some(ffmpeg.clone()),
         encoder: None,
         audio_encoder: None,
         container: RenderContainer::Mp4,
         audio: None,
-        range: None,
+        range: render_range,
         reframe: None,
         overwrite: true,
         protected_paths: protected,
@@ -444,7 +451,7 @@ fn run_export(
         &temp_final,
         container,
         range_len,
-        if request.range_only { range_start } else { 0.0 },
+        request.range_only,
         web_quality,
         out_w,
         out_h,
@@ -476,6 +483,13 @@ fn run_export(
         encoder: report.encoder,
     };
     Ok(summary)
+}
+
+/// The range handed to the compositor: the in/out range when the range
+/// option is on (the compositor renders only those timeline frames), else
+/// `None` for the whole timeline.
+fn composed_render_range(range_only: bool, range_start: f64, range_end: f64) -> Option<(f64, f64)> {
+    range_only.then_some((range_start, range_end))
 }
 
 /// The export range in timeline seconds: the in/out points when `range_only`
@@ -731,7 +745,7 @@ fn mux(
     output: &Path,
     container: &str,
     range_len: f64,
-    range_start: f64,
+    reencode_range: bool,
     web_quality: bool,
     out_w: u32,
     out_h: u32,
@@ -745,7 +759,7 @@ fn mux(
         output,
         container,
         range_len,
-        range_start,
+        reencode_range,
         web_quality,
         out_w,
         out_h,
@@ -790,9 +804,10 @@ fn h264_encoder_args(encoder: &str, bitrate: u64) -> Vec<String> {
 /// Builds the final mux/encode argument list. Pure over `available` encoders
 /// so the range/quality container choices are unit-testable.
 ///
-/// An in/out range (`range_start > 0` or a shortened length) with an H.264
-/// container re-encodes the video instead of stream-copying: copying would
-/// only cut at the previous keyframe and drop the requested range edge.
+/// The composed video (and the mixed audio) already cover exactly the
+/// requested range, so there is no input seek here: `-t range_len` trims
+/// the output. An in/out range with an H.264 container still re-encodes
+/// (rather than stream-copying) so the range's edges are exact.
 #[allow(clippy::too_many_arguments)]
 fn build_mux_args(
     video: &Path,
@@ -800,7 +815,7 @@ fn build_mux_args(
     output: &Path,
     container: &str,
     range_len: f64,
-    range_start: f64,
+    reencode_range: bool,
     web_quality: bool,
     out_w: u32,
     out_h: u32,
@@ -814,10 +829,6 @@ fn build_mux_args(
         "error".into(),
         "-nostdin".into(),
     ];
-    if range_start > 0.0 {
-        args.push("-ss".into());
-        args.push(format!("{range_start:.6}"));
-    }
     args.push("-i".into());
     args.push(video.display().to_string());
     if let Some(audio) = audio {
@@ -826,8 +837,7 @@ fn build_mux_args(
     }
     let bpp = if web_quality { 0.085 } else { 0.2 };
     let bitrate = (f64::from(out_w) * f64::from(out_h) * fps.min(60.0) * bpp) as u64;
-    let range_trim = range_start > 0.0;
-    let reencode = web_quality || range_trim;
+    let reencode = web_quality || reencode_range;
     let h264 = || -> Result<Option<&'static str>, String> {
         if !reencode {
             return Ok(None);
@@ -1453,7 +1463,7 @@ mod tests {
             out,
             "mp4",
             7.5,
-            0.0,
+            false,
             false,
             1920,
             1080,
@@ -1474,7 +1484,7 @@ mod tests {
             out,
             "mp4",
             2.0,
-            1.0,
+            true,
             false,
             1920,
             1080,
@@ -1482,11 +1492,17 @@ mod tests {
             &available,
         )
         .expect("range args");
-        // A range re-encodes instead of stream-copying (exact range edges).
+        // The composed video already starts at the range start: no input
+        // seek, the length comes from -t, and a range still re-encodes
+        // instead of stream-copying (exact range edges).
+        assert!(
+            !ranged.windows(2).any(|w| w[0] == "-ss"),
+            "no input seek: the compose step rendered only the range"
+        );
         assert!(
             ranged
                 .windows(2)
-                .any(|w| w[0] == "-ss" && w[1] == "1.000000")
+                .any(|w| w[0] == "-t" && w[1] == "2.000000")
         );
         assert!(
             ranged
@@ -1497,7 +1513,7 @@ mod tests {
 
         // Web quality re-encodes too; mkv range also avoids copy.
         let web = build_mux_args(
-            video, None, out, "mkv", 7.5, 0.0, true, 1920, 1080, 30.0, &available,
+            video, None, out, "mkv", 7.5, false, true, 1920, 1080, 30.0, &available,
         )
         .expect("web args");
         assert!(
@@ -1513,7 +1529,7 @@ mod tests {
                 out,
                 "mp4",
                 2.0,
-                1.0,
+                true,
                 false,
                 1920,
                 1080,
@@ -1643,5 +1659,14 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn range_exports_hand_the_in_out_span_to_the_compositor() {
+        // The compositor gets the range (it renders only
+        // `range_start + frame_time(i)`), never the whole timeline.
+        assert_eq!(composed_render_range(true, 1.0, 3.0), Some((1.0, 3.0)));
+        assert_eq!(composed_render_range(false, 1.0, 3.0), None);
+        assert_eq!(composed_render_range(false, 0.0, 7.5), None);
     }
 }

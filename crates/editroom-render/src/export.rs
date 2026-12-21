@@ -1042,6 +1042,45 @@ mod tests {
         Frame::from_bgra(width, height, output.stdout[..expected].to_vec()).expect("frame")
     }
 
+    /// Decodes every frame of `path` (BGRA rawvideo from ffmpeg) for
+    /// content assertions on a small exported fixture.
+    fn decode_all_frames(ffmpeg: &Path, path: &Path, width: u32, height: u32) -> Vec<Frame> {
+        let output = Command::new(ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
+            .arg(path)
+            .args(["-f", "rawvideo", "-pix_fmt", "bgra", "-"])
+            .output()
+            .expect("decode export");
+        assert!(
+            output.status.success(),
+            "decoding {} failed: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let frame_bytes = width as usize * height as usize * 4;
+        assert!(output.stdout.len() >= frame_bytes, "no frame decoded");
+        output
+            .stdout
+            .chunks_exact(frame_bytes)
+            .map(|chunk| Frame::from_bgra(width, height, chunk.to_vec()).expect("frame"))
+            .collect()
+    }
+
+    /// Mean R, G, B in 0..=1 over a frame.
+    fn frame_mean_rgb(frame: &Frame) -> (f64, f64, f64) {
+        let (mut r, mut g, mut b) = (0.0f64, 0.0f64, 0.0f64);
+        for y in 0..frame.height {
+            for x in 0..frame.width {
+                let pixel = frame.get(x, y);
+                r += f64::from(pixel.r);
+                g += f64::from(pixel.g);
+                b += f64::from(pixel.b);
+            }
+        }
+        let n = f64::from(frame.width.max(1) * frame.height.max(1));
+        (r / n, g / n, b / n)
+    }
+
     fn bright_pixels(frame: &Frame) -> usize {
         let mut count = 0;
         for y in 0..frame.height {
@@ -1556,8 +1595,23 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).expect("tmp dir");
         let script = dir.join("slow-ffmpeg");
-        std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").expect("write script");
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        // Atomic write + chmod + rename: no exec of a half-written script
+        // (ETXTBSY on virtiofs).
+        {
+            use std::io::Write as _;
+            let temp = dir.join(format!(".slow-ffmpeg.tmp-{}", std::process::id()));
+            {
+                let mut file = std::fs::File::create(&temp).expect("write script temp");
+                file.write_all(b"#!/bin/sh\nexec sleep 30\n")
+                    .expect("write script");
+            }
+            let mut permissions = std::fs::metadata(&temp)
+                .expect("script metadata")
+                .permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&temp, permissions).expect("chmod");
+            std::fs::rename(&temp, &script).expect("script rename");
+        }
         let started = Instant::now();
         let err =
             query_encoders(&script, Duration::from_millis(200), 'V').expect_err("must time out");
@@ -1954,5 +2008,57 @@ mod tests {
         )
         .expect_err("missing ffmpeg");
         assert!(matches!(err, RenderError::Export(_)));
+    }
+
+    /// An in/out range export composes the frames at
+    /// `range_start + frame_time(i)` for `i in 0..frames` — not the
+    /// timeline's frames from 0 (issue 25's range-limited compose). A
+    /// red-then-green solid timeline exported over 0.5..1.5 s at 10 fps
+    /// must give five red frames followed by five green ones.
+    #[test]
+    fn range_export_composes_the_requested_span_not_the_timeline_start() {
+        let ffmpeg = require_ffmpeg();
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-render-range-export-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let mut spec = RenderSpec::new(64, 48, 10.0);
+        spec.duration = 2.0;
+        let mut red = RenderLayer::solid("red", Rgba::new(1.0, 0.0, 0.0, 1.0), 0.0, 1.0);
+        red.transform.opacity = 1.0;
+        let mut green = RenderLayer::solid("green", Rgba::new(0.0, 1.0, 0.0, 1.0), 1.0, 1.0);
+        green.transform.opacity = 1.0;
+        spec.layers.push(red);
+        spec.layers.push(green);
+
+        let out = dir.join("range.mp4");
+        let mut options = options_for(&ffmpeg);
+        options.overwrite = true;
+        options.range = Some((0.5, 1.5));
+        let cancel = AtomicBool::new(false);
+        let report = export_composed(&spec, &mut NoFrames, &out, &options, &mut |_| {}, &cancel)
+            .expect("range export");
+        assert_eq!(report.frames, 10, "0.5..1.5 s at 10 fps is 10 frames");
+
+        let frames = decode_all_frames(&ffmpeg, &out, 64, 48);
+        assert_eq!(frames.len(), 10, "range export has 10 frames");
+        for (index, frame) in frames.iter().enumerate() {
+            let (r, g, b) = frame_mean_rgb(frame);
+            let timeline = 0.5 + index as f64 / 10.0;
+            if index < 5 {
+                assert!(
+                    r > 0.8 && g < 0.2 && b < 0.2,
+                    "frame {index} (timeline {timeline:.2}s) must be the red segment: ({r:.2}, {g:.2}, {b:.2})"
+                );
+            } else {
+                assert!(
+                    g > 0.8 && r < 0.2 && b < 0.2,
+                    "frame {index} (timeline {timeline:.2}s) must be the green segment: ({r:.2}, {g:.2}, {b:.2})"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

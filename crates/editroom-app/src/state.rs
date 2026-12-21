@@ -449,6 +449,8 @@ pub enum DialogKind {
     SaveAs,
     Import,
     Relink,
+    /// Link a missing linked folder to where it is now (Locate…).
+    LocateFolder,
 }
 
 #[derive(Clone, Debug)]
@@ -581,6 +583,8 @@ pub struct UiState {
     pub magic_prompt: String,
     /// The library item a Relink dialog is for.
     pub relink_library: Option<u64>,
+    /// The linked folder (its old path) a Locate Folder dialog is for.
+    pub locate_folder: Option<String>,
     /// Slider and colour-wheel bounds recorded by the last paint, keyed by
     /// stable ids, so clicks/drags map pointer positions to values.
     pub slider_bounds: Arc<Mutex<HashMap<&'static str, Bounds<Pixels>>>>,
@@ -733,6 +737,7 @@ impl UiState {
             text_color: String::new(),
             magic_prompt: String::new(),
             relink_library: None,
+            locate_folder: None,
             slider_bounds: Arc::new(Mutex::new(HashMap::new())),
             wheel_bounds: Arc::new(Mutex::new(HashMap::new())),
             slider_draft: None,

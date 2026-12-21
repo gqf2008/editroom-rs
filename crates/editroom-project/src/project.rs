@@ -256,18 +256,13 @@ impl Project {
     /// (original `Project.stampRelativePaths(projectDir:)`,
     /// `Project.swift:555–573`). Linked folders are stamped the same way.
     pub fn stamp_relative_paths(&mut self, project_dir: impl AsRef<Path>) {
-        let base = path_components(&project_dir.as_ref().to_string_lossy());
+        let dir = project_dir.as_ref().to_string_lossy();
         for asset in &mut self.assets {
-            let file = path_components(&asset.path);
-            let shared = shared_prefix(&base, &file);
-            let relative = join_relative(&base, &file, shared);
-            asset.relative_path = Some(relative);
+            asset.relative_path = Some(relative_path(&dir, &asset.path));
         }
         if let Some(folders) = &mut self.folders {
             for folder in folders {
-                let dir = path_components(&folder.path);
-                let shared = shared_prefix(&base, &dir);
-                folder.relative_path = Some(join_relative(&base, &dir, shared));
+                folder.relative_path = Some(relative_path(&dir, &folder.path));
             }
         }
     }
@@ -330,7 +325,7 @@ impl Project {
     /// Everything at `old` (a file or folder) is now at `new`: library items,
     /// folders and hidden files under it are pointed there
     /// (original `Project.movePaths(from:to:)`, `MediaFolders.swift:92`).
-    pub(crate) fn move_paths(&mut self, old: &str, new: &str) {
+    pub fn move_paths(&mut self, old: &str, new: &str) {
         if old == new {
             return;
         }
@@ -373,7 +368,7 @@ impl Project {
 
     /// The folder brought in whole that holds `path`, if any (the innermost
     /// when they are nested) (original `Project.linkedFolder(holding:)`).
-    pub(crate) fn linked_folder(&self, path: &str) -> Option<&Folder> {
+    pub fn linked_folder(&self, path: &str) -> Option<&Folder> {
         self.folders
             .as_ref()?
             .iter()
@@ -383,19 +378,66 @@ impl Project {
 
     /// Whether a file in a linked folder was taken out of the project
     /// (original `Project.isHidden(_:)`). Used by the folder tree's tests and
-    /// kept for the folder disk scan (issue 39).
-    #[allow(dead_code)]
-    pub(crate) fn is_hidden(&self, path: &str) -> bool {
+    /// the folder disk scan (issue 39).
+    pub fn is_hidden(&self, path: &str) -> bool {
         self.hidden_media
             .as_ref()
             .is_some_and(|hidden| hidden.iter().any(|h| Folder::contains(h, path)))
+    }
+
+    /// Starts following a folder brought in whole (original
+    /// `EditorModel.linkFolder`, `EditorModel.swift:1744–1758`):
+    ///
+    /// - everything left out of it comes back (`hiddenMedia` entries inside
+    ///   it or holding it are dropped);
+    /// - a folder already inside a linked folder is not linked again
+    ///   (`(None, true)`);
+    /// - linked folders inside it become part of it;
+    /// - otherwise a new [`Folder`] with `bookmark` is added (`(Some(folder),
+    ///   false)`).
+    pub fn link_folder(&mut self, path: &str, bookmark: Option<String>) -> (Option<Folder>, bool) {
+        if let Some(hidden) = &mut self.hidden_media {
+            hidden.retain(|h| !(Folder::contains(path, h) || Folder::contains(h, path)));
+            if hidden.is_empty() {
+                self.hidden_media = None;
+            }
+        }
+        if self.linked_folder(path).is_some() {
+            return (None, true);
+        }
+        let mut folder = Folder::new(path);
+        folder.bookmark = bookmark;
+        let mut list: Vec<Folder> = self
+            .folders
+            .take()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|existing| !Folder::contains(path, &existing.path))
+            .collect();
+        list.push(folder.clone());
+        self.folders = Some(list);
+        (Some(folder), false)
+    }
+
+    /// Brings a file (or package) back into the project when it was left out
+    /// of a linked folder: the `hiddenMedia` entries holding it are dropped
+    /// (original `importFiles`'s `hiddenMedia?.removeAll { contains($0, path) }`,
+    /// `EditorModel.swift:1633`).
+    pub fn unhide_path(&mut self, path: &str) {
+        let Some(hidden) = &mut self.hidden_media else {
+            return;
+        };
+        hidden.retain(|h| !Folder::contains(h, path));
+        if hidden.is_empty() {
+            self.hidden_media = None;
+        }
     }
 
     /// Linked folders with nothing left in the project are let go
     /// (original `Project.pruneFolders`). Hidden files outside every
     /// remaining folder don't matter any more and are dropped too; an empty
     /// list is stored as none.
-    pub(crate) fn prune_folders(&mut self) {
+    pub fn prune_folders(&mut self) {
         let Some(folders) = self.folders.take() else {
             return;
         };
@@ -963,7 +1005,7 @@ fn join_dir_component(dir: &str, relative: &str) -> String {
 
 /// The path rebuilt from its lexical components: `/a/b` for absolute, `a/b`
 /// (possibly leading `..`) for relative.
-fn standardized(path: &str) -> String {
+pub(crate) fn standardized(path: &str) -> String {
     let absolute = path.starts_with('/');
     let joined = path_components(path).join("/");
     if absolute {
@@ -971,6 +1013,16 @@ fn standardized(path: &str) -> String {
     } else {
         joined
     }
+}
+
+/// `path` as seen from the folder `project_dir` (original
+/// `stampRelativePaths`): shared leading components drop out and `..` climbs
+/// out of the rest of `project_dir`.
+pub(crate) fn relative_path(project_dir: &str, path: &str) -> String {
+    let base = path_components(project_dir);
+    let target = path_components(path);
+    let shared = shared_prefix(&base, &target);
+    join_relative(&base, &target, shared)
 }
 
 #[cfg(test)]

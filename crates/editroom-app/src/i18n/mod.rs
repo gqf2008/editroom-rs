@@ -506,6 +506,7 @@ pub fn settings_doc_key(name: &str) -> Option<Key> {
         "app.filmstrips" => Key::SettingsDocAppFilmstrips,
         "app.snapping" => Key::SettingsDocAppSnapping,
         "app.skimming" => Key::SettingsDocAppSkimming,
+        "app.playFromSkimmer" => Key::SettingsDocAppPlayFromSkimmer,
         "app.language" => Key::SettingsDocAppLanguage,
         "export.fcpxmlEnabled" => Key::SettingsDocExportFcpxmlEnabled,
         "app.mediaLayout" => Key::SettingsDocAppMediaLayout,
@@ -951,7 +952,7 @@ mod tests {
                 key.name
             );
         }
-        assert_eq!(editroom_settings::keys::all().len(), 28);
+        assert_eq!(editroom_settings::keys::all().len(), 29);
         assert!(settings_doc_key("future.key").is_none());
     }
 

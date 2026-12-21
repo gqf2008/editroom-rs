@@ -21,12 +21,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use editroom_analysis::provider::ProviderStatus;
-use editroom_analysis::{AnalysisConfig, Outcome, TranscriptRequest, TranscriptStore};
+use editroom_analysis::{AnalysisConfig, CancelToken, Outcome, TranscriptRequest, TranscriptStore};
 use editroom_project::captions::{CaptionLayout, TranscriptWord};
 use editroom_project::{AssetId, CaptionBlock, Project};
 use editroom_render::CaptionOverlay;
@@ -78,15 +76,17 @@ enum CaptionMsg {
 }
 
 /// The background caption worker in flight. Dropping it asks the worker to
-/// stop between assets.
+/// stop: the token is checked between assets and inside the blocking
+/// whisper call, so a running whisper child is killed within milliseconds
+/// (issue 15).
 pub(super) struct CaptionJob {
     rx: Receiver<CaptionMsg>,
-    cancel: Arc<AtomicBool>,
+    cancel: CancelToken,
 }
 
 impl Drop for CaptionJob {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.cancel.cancel();
     }
 }
 
@@ -226,8 +226,13 @@ fn run_worker(
     config: AnalysisConfig,
     assets: Vec<CaptionAsset>,
     tx: mpsc::Sender<CaptionMsg>,
-    cancel: Arc<AtomicBool>,
+    cancel: CancelToken,
 ) {
+    // A worker cancelled before it started (job dropped right after spawn)
+    // must not run the provider `<program> --help` probes.
+    if cancel.is_cancelled() {
+        return;
+    }
     let provider = config.whisper_cli();
     let status = editroom_analysis::Provider::status(&provider);
     let cache_dir = config
@@ -264,11 +269,11 @@ fn run_worker(
     }
 
     for asset in pending {
-        if cancel.load(Ordering::SeqCst) {
+        if cancel.is_cancelled() {
             return;
         }
         let request = TranscriptRequest::new(&asset.path);
-        match super::search::transcribe_serialised(&store, &provider, &request) {
+        match super::search::transcribe_serialised(&store, &provider, &request, &cancel) {
             Outcome::Ready(transcript) => {
                 if tx
                     .send(CaptionMsg::Update {
@@ -282,6 +287,9 @@ fn run_worker(
                 }
             }
             other => {
+                if cancel.is_cancelled() {
+                    return;
+                }
                 let reason = other.reason().unwrap_or("unavailable").to_owned();
                 let line = format!("{}: transcription: {reason}", asset.name);
                 eprintln!("editroom-app: captions: {line}");
@@ -364,8 +372,8 @@ pub(super) fn refresh_captions_with_config(
             };
             if !assets.is_empty() {
                 let (tx, rx) = mpsc::channel();
-                let cancel = Arc::new(AtomicBool::new(false));
-                let worker_cancel = Arc::clone(&cancel);
+                let cancel = CancelToken::new();
+                let worker_cancel = cancel.clone();
                 let spawned = std::thread::Builder::new()
                     .name("editroom-captions".into())
                     .spawn(move || run_worker(config, assets, tx, worker_cancel));
@@ -733,6 +741,10 @@ pub(super) fn caption_block_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::backend::editor::cancel_test_support::{
+        assert_pids_gone, blocking_cli, wait_for_pids,
+    };
     use editroom_analysis::Provider as _;
     use editroom_project::captions::{CaptionStyle, CaptionTrack};
     use editroom_project::{Clip, ClipKind, MediaAsset, MediaKind};
@@ -869,10 +881,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Writes an executable script atomically (temp + chmod + rename) so
+    /// exec never sees the file open for writing (ETXTBSY on virtiofs).
+    fn write_executable_script(path: &std::path::Path, body: &str) {
+        use std::io::Write as _;
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("script");
+        let temp = parent.join(format!(
+            ".{name}.tmp-{}-{}",
+            std::process::id(),
+            NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        {
+            let mut file = std::fs::File::create(&temp).expect("script temp creates");
+            file.write_all(body.as_bytes()).expect("script writes");
+        }
+        let mut permissions = std::fs::metadata(&temp)
+            .expect("script metadata")
+            .permissions();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o755);
+        }
+        std::fs::set_permissions(&temp, permissions).expect("script chmod");
+        std::fs::rename(&temp, path).expect("script rename");
+    }
+
     /// A fake whisper.cpp CLI writing `WHISPER_CPP_JSON` to its `-of` base and
     /// counting every invocation in `counter`.
     fn fake_whisper(dir: &std::path::Path, counter: &std::path::Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let script = dir.join("fake-whisper-cli");
         let json = r#"{"transcription":[{"offsets":{"from":0,"to":900},"text":"quick brown","tokens":[{"text":" quick","t0":0,"t1":400},{"text":" brown","t0":450,"t1":900}]}]}"#;
         let body = format!(
@@ -880,8 +921,7 @@ mod tests {
             counter.display(),
             json.replace('\'', "'\\''"),
         );
-        std::fs::write(&script, body).expect("write fake whisper");
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        write_executable_script(&script, &body);
         script
     }
 
@@ -923,7 +963,7 @@ mod tests {
             config.clone(),
             vec![asset("voice", media.clone())],
             tx,
-            Arc::new(AtomicBool::new(false)),
+            CancelToken::new(),
         );
         let messages: Vec<CaptionMsg> = rx.try_iter().collect();
         let (status, pending, index_words) = match &messages[0] {
@@ -963,7 +1003,7 @@ mod tests {
             config.clone(),
             vec![asset("voice", media.clone())],
             tx,
-            Arc::new(AtomicBool::new(false)),
+            CancelToken::new(),
         );
         let messages: Vec<CaptionMsg> = rx.try_iter().collect();
         match &messages[0] {
@@ -1022,7 +1062,7 @@ mod tests {
             config.clone(),
             vec![asset("voice2", media2.clone())],
             tx,
-            Arc::new(AtomicBool::new(false)),
+            CancelToken::new(),
         );
         let messages: Vec<CaptionMsg> = rx.try_iter().collect();
         match &messages[0] {
@@ -1050,12 +1090,7 @@ mod tests {
             ..AnalysisConfig::default()
         };
         let (tx, rx) = mpsc::channel();
-        run_worker(
-            config,
-            vec![asset("voice", media)],
-            tx,
-            Arc::new(AtomicBool::new(false)),
-        );
+        run_worker(config, vec![asset("voice", media)], tx, CancelToken::new());
         let messages: Vec<CaptionMsg> = rx.try_iter().collect();
         match &messages[0] {
             CaptionMsg::Index {
@@ -1196,7 +1231,7 @@ mod tests {
             key: Some(key),
             job: Some(CaptionJob {
                 rx,
-                cancel: Arc::new(AtomicBool::new(false)),
+                cancel: CancelToken::new(),
             }),
             total: 1,
             pending: 1,
@@ -1297,7 +1332,7 @@ mod tests {
         backend.captions = CaptionState {
             job: Some(CaptionJob {
                 rx,
-                cancel: Arc::new(AtomicBool::new(false)),
+                cancel: CancelToken::new(),
             }),
             total: 1,
             pending: 1,
@@ -1412,5 +1447,97 @@ mod tests {
         assert_eq!(state.notes.len(), 2);
         assert!(state.notes[0].contains("no audio"));
         assert!(state.notes[1].contains("model crashed"));
+    }
+
+    #[cfg(unix)]
+    fn slow_whisper_config(dir: &std::path::Path, script: PathBuf) -> AnalysisConfig {
+        let model = dir.join("model.bin");
+        std::fs::write(&model, b"model").expect("model");
+        AnalysisConfig {
+            whisper_bin: Some(script),
+            whisper_model: Some(model),
+            whisper_flavor: Some(editroom_analysis::CliFlavor::WhisperCpp),
+            whisper_language: Some("en".into()),
+            whisper_timeout: std::time::Duration::from_secs(300),
+            cache_dir: Some(dir.join("cache")),
+            ..AnalysisConfig::default()
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_the_caption_job_cancels_its_running_whisper_child() {
+        use std::time::{Duration, Instant};
+        let dir = scratch("cancel-caption-job");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"fake wav").expect("media");
+        let pid_file = dir.join("pids");
+        let script = blocking_cli(&dir, "slow-whisper-cli", &pid_file);
+        let config = slow_whisper_config(&dir, script);
+        let (tx, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        let worker_cancel = cancel.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            run_worker(config, vec![asset("voice", media)], tx, worker_cancel);
+            let _ = done_tx.send(());
+        });
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(CaptionMsg::Index { pending, .. }) => assert_eq!(pending, 1),
+            _ => panic!("the worker sends its Index message first"),
+        }
+        let job = CaptionJob { rx, cancel };
+        let pids = wait_for_pids(&pid_file);
+        let cancelled_at = Instant::now();
+        drop(job);
+        done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("dropping the job stops the worker within seconds of the cancel");
+        assert!(cancelled_at.elapsed() < Duration::from_secs(5));
+        worker.join().expect("worker thread");
+        assert_pids_gone(&pids);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backend_shutdown_cancels_a_running_caption_worker_and_kills_its_child() {
+        let dir = scratch("cancel-on-shutdown");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"fake wav").expect("media");
+        let project = project_with_captioned_audio(&media);
+        let room = dir.join("captions.room");
+        project.save(&room).expect("save project");
+        let editor = editroom_editor::Editor::open(&room).expect("open project");
+        let mut backend = EditorBackend::new(editor);
+        let pid_file = dir.join("pids");
+        let script = blocking_cli(&dir, "slow-whisper-cli", &pid_file);
+        let config = slow_whisper_config(&dir, script);
+        let revision = backend.editor.as_ref().expect("editor").revision();
+        refresh_captions_with_config(&mut backend, revision, config);
+        assert!(
+            backend.captions.job.is_some(),
+            "the caption worker is running"
+        );
+        let pids = wait_for_pids(&pid_file);
+        let started = std::time::Instant::now();
+        backend.shutdown();
+        assert!(backend.captions.job.is_none());
+        assert_pids_gone(&pids);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_caption_worker_cancelled_before_it_starts_sends_nothing() {
+        let (tx, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        run_worker(AnalysisConfig::default(), Vec::new(), tx, cancel);
+        assert!(
+            rx.try_iter().next().is_none(),
+            "a worker cancelled before it starts returns before probing the provider \
+             and sends no Index message"
+        );
     }
 }

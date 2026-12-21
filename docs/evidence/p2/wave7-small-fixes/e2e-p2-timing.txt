@@ -1,0 +1,55 @@
+issue 25 - e2e-p2.sh two-export / range-export timing and provenance
+====================================================================
+machine: Apple M4 (Mac16,12), macOS 27.2; debug editroom-app (evidence feature)
+cmd: CARGO_JOBS=3 E2E_OUT_DIR=<external dir> scripts/e2e-p2.sh
+
+Diagnosis (before the fix)
+--------------------------
+docs/evidence/p2/wave4-wincontrols/ holds the original failure:
+  main baseline binary two-export run timed out at the second export:
+  timeout 180 s, `time` 205.62s user / 3:26.99 total
+  (two-export-baseline-main.{log,time,script.txt}).
+Cause: the in/out range export also composed the full 7.5 s timeline
+(225 frames at 1080x1920) and trimmed it in mux with -ss/-t; after the
+fix it composes only the 2 s range (60 frames).
+Reproduction on the main binary (worktree target, 2026-12-21 11:35, unlocked):
+  same two-export script (open final.room -> export full -> open -> range
+  export): both exports succeeded; `time` 4:40.19 total (227.90 user,
+  85% cpu) with 3 parallel cargo jobs running on the same machine;
+  exp1 written ~+105 s, exp2 ~+175 s. The second export was CPU-bound,
+  not hung; the 180 s wait budget was exceeded under load.
+
+Runs on the worktree binary
+---------------------------
+History (kept for context; superseded by runs 3/4 below):
+- run1 (e2e-p2-run1.log; DIRTY TREE: HEAD 677bfb9 with 20 uncommitted files,
+  unlocked session, 2026-12-21 12:00:59-12:04:34):
+  wall 3:35 (from e2e.log header + file mtime; no `time` wrapper was run);
+  out_vertical 12:03:37, out_range 12:04:32; exit 0. Loadavg not recorded;
+  other worktree cargo compiles were active in this session.
+- run2 (e2e-p2-run2.log, e2e-p2-run2.time.txt, clean tree at 36fd8a9,
+  unlocked session, 12:04:43-12:07:35):
+  `time` raw: 165.55s user 7.80s system 100% cpu 2:53.06 total;
+  out_vertical 12:06:44, out_range 12:07:32 (48 s apart incl. open+shots+
+  setIn/setOut); exit 0. Loadavg not recorded.
+
+Clean-tree reruns after review fixes (2026-12-21; screen locked from 12:21:49,
+e2e-p2 uses an offscreen window + render_to_image so it runs while locked,
+see docs/E2E.md §5; lock state recorded as "locked" in each e2e.log):
+- run3 (e2e-p2-run3.log + .provenance/.stdout/.time/.rc.txt):
+  HEAD ba94cb9, status_porcelain empty (clean), session locked;
+  loadavg start 9.56 9.07 12.82 / end 4.78 7.29 11.12;
+  `time` 263.09s user 7.76s sys 101% cpu 4:26.20 total (includes a 20.92 s
+  incremental build in stdout.txt); e2e-p2 OK: 118 script steps, export
+  442868 bytes, 10 screenshots; e2e rc=0.
+- run4 (e2e-p2-run4.log + .provenance/.stdout/.time/.rc.txt):
+  HEAD d3f7552 (adds only docs/api/PUBLIC-API.md snapshot), clean tree, locked;
+  loadavg start 4.55 7.20 11.06 / end 9.63 7.75 10.53;
+  `time` 146.58s user 3.55s sys 88% cpu 2:48.88 total; build 0.53 s;
+  e2e-p2 OK: 118 script steps, export 442868 bytes, 10 screenshots; e2e rc=0.
+
+All four runs exited 0; the first two ran unlocked, the clean-tree review
+reruns ran while the desktop session was locked. The source paths touched
+by the review fixes (CLI/script cwd-relative save, unsaved-panel keyboard
+discard, composed_render_range helper) are covered by unit tests and the
+same 118-step script.

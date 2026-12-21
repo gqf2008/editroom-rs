@@ -77,6 +77,7 @@ fn the_initial_key_table_is_the_documented_one() {
             ("app.filmstrips", Kind::Bool, Value::Bool(true)),
             ("app.snapping", Kind::Bool, Value::Bool(true)),
             ("app.skimming", Kind::Bool, Value::Bool(true)),
+            ("app.playFromSkimmer", Kind::Bool, Value::Bool(true)),
             (
                 "app.language",
                 Kind::String,
@@ -120,6 +121,7 @@ fn every_constant_is_in_the_table_and_names_its_key() {
         keys::app::FILMSTRIPS,
         keys::app::SNAPPING,
         keys::app::SKIMMING,
+        keys::app::PLAY_FROM_SKIMMER,
         keys::app::LANGUAGE,
         keys::app::MEDIA_LAYOUT,
         keys::export::FCPXML_ENABLED,

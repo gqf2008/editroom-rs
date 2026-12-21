@@ -188,11 +188,15 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOpenTitle => "打开项目",
         Key::DialogOpenHint => "输入 .room 或 .cutplay 文件的路径（Enter 打开，Esc 取消）",
         Key::DialogSaveAsTitle => "项目另存为",
-        Key::DialogSaveAsHint => "输入保存 .room 项目的路径（Enter 保存，Esc 取消）",
+        Key::DialogSaveAsHint => {
+            "输入保存 .room 项目的路径——相对路径按工程文件所在目录解析，新工程按主目录解析（Enter 保存，Esc 取消）"
+        }
         Key::DialogImportTitle => "导入媒体",
-        Key::DialogImportHint => "媒体路径（多个用 ';' 分隔）（Enter 导入，Esc 取消）",
+        Key::DialogImportHint => "媒体或文件夹路径（多个用 ';' 分隔）（Enter 导入，Esc 取消）",
         Key::DialogRelinkTitle => "重新链接缺失媒体",
         Key::DialogRelinkHint => "输入要重新链接的媒体文件路径（Enter 重新链接，Esc 取消）",
+        Key::DialogLocateFolderTitle => "定位文件夹",
+        Key::DialogLocateFolderHint => "输入文件夹现在的位置（Enter 定位，Esc 取消）",
         Key::DialogOverwriteTitle => "替换现有文件？",
         Key::DialogOverwriteBody => "{} 已存在。要替换吗？",
         Key::DialogUnsavedTitle => "未保存的更改",
@@ -320,6 +324,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppFilmstrips => "在视频片段上显示胶片条。",
         Key::SettingsDocAppSnapping => "将拖动的边缘吸附到播放头、标记和片段边缘。",
         Key::SettingsDocAppSkimming => "悬停在时间线上时预览画面。",
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "略览时按空格从略览位置开始播放；关闭则从播放头开始播放。"
+        }
         Key::SettingsDocAppLanguage => "界面语言：system（跟随系统）、en、zh-Hans、zh-Hant 或 ja。",
         Key::SettingsDocExportFcpxmlEnabled => "在导出面板的格式菜单中提供 FCPXML 时间线。",
         Key::McpStartLabel => "启动本地 MCP 服务器",
@@ -351,6 +358,16 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusRelinkCancelledPath => "已取消重新链接：未提供路径",
         Key::StatusRelinked => "已重新链接到 {}",
         Key::StatusRelinkFailed => "重新链接失败：{}",
+        Key::StatusLocateFolderCancelled => "已取消定位文件夹：未填写路径",
+        Key::StatusFolderLocated => "文件夹已定位到 {}",
+        Key::StatusLocateFolderFailed => "定位文件夹失败：{}",
+        Key::StatusFolderReloaded => "文件夹已从磁盘重新载入",
+        Key::StatusReloadFolderFailed => "重新载入文件夹失败：{}",
+        Key::StatusRelocatingFolder => "正在重新定位文件夹…",
+        Key::StatusReloadingFolder => "正在从磁盘重新载入文件夹…",
+        Key::StatusFolderReloadedWarnings => "文件夹已从磁盘重新载入，但有警告：{}",
+        Key::StatusFolderLocatedWarnings => "文件夹已定位到 {} — 警告：{}",
+        Key::StatusFolderSyncedWarnings => "文件夹同步警告：{}",
         Key::StatusOpening => "正在打开 {}…",
         Key::StatusOpenFailed => "打开失败：{}",
         Key::StatusMarkerDeleted => "已删除标记",
@@ -560,6 +577,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MenuLocate => "定位…",
         Key::MenuShowInFinder => "在访达中显示",
         Key::MenuReloadFromDisk => "从磁盘重新载入",
+        Key::MenuReloadFolder => "从磁盘重新载入文件夹",
         Key::MenuDelete => "删除",
         Key::MenuOpenFolder => "打开",
         Key::MenuDeleteFolder => "删除文件夹",

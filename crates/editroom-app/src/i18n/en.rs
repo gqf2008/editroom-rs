@@ -194,13 +194,19 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOpenTitle => "Open Project",
         Key::DialogOpenHint => "Path to a .room or .cutplay file (Enter to open, Esc to cancel)",
         Key::DialogSaveAsTitle => "Save Project As",
-        Key::DialogSaveAsHint => "Path to save the .room project to (Enter to save, Esc to cancel)",
+        Key::DialogSaveAsHint => {
+            "Path to save the .room project to — relative paths resolve beside the project file, or in your home folder for a new project (Enter to save, Esc to cancel)"
+        }
         Key::DialogImportTitle => "Import Media",
-        Key::DialogImportHint => "Media path(s), separated by ';' (Enter to import, Esc to cancel)",
+        Key::DialogImportHint => {
+            "Media or folder path(s), separated by ';' (Enter to import, Esc to cancel)"
+        }
         Key::DialogRelinkTitle => "Relink Missing Media",
         Key::DialogRelinkHint => {
             "Path to the media file to relink (Enter to relink, Esc to cancel)"
         }
+        Key::DialogLocateFolderTitle => "Locate Folder",
+        Key::DialogLocateFolderHint => "Where the folder is now (Enter to locate, Esc to cancel)",
         Key::DialogOverwriteTitle => "Replace Existing File?",
         Key::DialogOverwriteBody => "{} already exists. Replace it?",
         Key::DialogUnsavedTitle => "Unsaved Changes",
@@ -370,6 +376,9 @@ pub(super) fn tr(key: Key) -> &'static str {
             "Snap dragged edges to the playhead, markers and clip edges."
         }
         Key::SettingsDocAppSkimming => "Preview frames while hovering the timeline.",
+        Key::SettingsDocAppPlayFromSkimmer => {
+            "Space while skimming plays from the skimmer; off plays from the playhead."
+        }
         Key::SettingsDocAppLanguage => {
             "The interface language: system (follows the OS), en, zh-Hans, zh-Hant or ja."
         }
@@ -405,6 +414,16 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusRelinkCancelledPath => "Relink cancelled: no path given",
         Key::StatusRelinked => "Relinked to {}",
         Key::StatusRelinkFailed => "Relink failed: {}",
+        Key::StatusLocateFolderCancelled => "Locate folder cancelled: no path given",
+        Key::StatusFolderLocated => "Folder located at {}",
+        Key::StatusLocateFolderFailed => "Locate folder failed: {}",
+        Key::StatusFolderReloaded => "Folder reloaded from disk",
+        Key::StatusReloadFolderFailed => "Reload folder failed: {}",
+        Key::StatusRelocatingFolder => "Relocating folder…",
+        Key::StatusReloadingFolder => "Reloading folder from disk…",
+        Key::StatusFolderReloadedWarnings => "Folder reloaded from disk, with warnings: {}",
+        Key::StatusFolderLocatedWarnings => "Folder located at {} — warnings: {}",
+        Key::StatusFolderSyncedWarnings => "Folder sync warnings: {}",
         Key::StatusOpening => "Opening {}…",
         Key::StatusOpenFailed => "Open failed: {}",
         Key::StatusMarkerDeleted => "Marker deleted",
@@ -626,6 +645,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MenuLocate => "Locate…",
         Key::MenuShowInFinder => "Show in Finder",
         Key::MenuReloadFromDisk => "Reload from Disk",
+        Key::MenuReloadFolder => "Reload Folder from Disk",
         Key::MenuDelete => "Delete",
         Key::MenuOpenFolder => "Open",
         Key::MenuDeleteFolder => "Delete Folder",
