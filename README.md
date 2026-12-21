@@ -61,6 +61,7 @@ P1 验收证据与说明见 [`docs/evidence/p1/`](docs/evidence/p1/README.md)：
 | crate / 目录 | 内容 |
 | --- | --- |
 | `crates/editroom-app` | GPUI 桌面壳：`backend/editor.rs`（`Editor` + `Playback` 快照映射、后台 import/open/save）、`content.rs`（命令表、键位、时间线鼠标、对话框、未保存确认、导出/覆盖确认）、`cli.rs`（脚本化链与 headless 导出）、`capture.rs`（`Args` 与离屏截图）、`backend/real.rs`（`--demo` 的 demo 外壳） |
+| `crates/editroom-platform` | app 的平台垫片：需要 `unsafe`/Objective-C 的 macOS Dock 图标设置（`editroom-app` 保持 `forbid(unsafe_code)`）；其他平台 no-op |
 | `crates/editroom-editor` | 界面无关的编辑器内核：文档会话、撤销栈、媒体缓存、工程存取、导出任务 |
 | `crates/editroom-project` | 工程文档模型与剪辑操作，JSON 与原版 `.room`/`.cutplay` 互读 |
 | `crates/editroom-media` | 媒体引擎（探测、解码、播放、波形） |
@@ -78,3 +79,5 @@ P1 验收证据与说明见 [`docs/evidence/p1/`](docs/evidence/p1/README.md)：
 ## 许可证
 
 MIT。编解码只用 FFmpeg（LGPL-2.1+，动态链接或独立进程），不链接任何 GPL 组件；义务清单见 `docs/ARCHITECTURE.md` §8。
+应用图标来自原版 Editroom 的 `AppIcon.appiconset`（MIT，Copyright (c) 2026 Wonder Assembly LLC），
+来源与许可全文见 `crates/editroom-app/assets/app-icon/README.md`。

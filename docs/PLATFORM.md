@@ -276,7 +276,9 @@ CARGO_JOBS=4 scripts/package-macos.sh
 
 流程：`cargo build --release -p editroom-app -j "${CARGO_JOBS:-4}"` → 组装 `Editroom.app`
 （`Contents/MacOS/editroom-app`、`Contents/Info.plist`（bundle id `io.editroomrs.Editroom`，版本取自
-`Cargo.toml`）、`PkgInfo`）→ `codesign --force --sign -`（ad-hoc）+ `codesign --verify --deep --strict` →
+`Cargo.toml`，`CFBundleIconFile=AppIcon`）、`PkgInfo`、`Contents/Resources/AppIcon.icns`——由
+`crates/editroom-app/assets/app-icon/AppIcon.appiconset/` 的 10 张 PNG 经 `iconutil -c icns` 生成，需要
+`Contents/Resources` 先于 Info.plist/签名就位）→ `codesign --force --sign -`（ad-hoc）+ `codesign --verify --deep --strict` →
 `hdiutil create -volname "Editroom <ver>" -srcfolder <stage> -format UDZO` 生成 DMG（含 `Applications` 软链）到
 `$CARGO_TARGET_DIR/dist/` → 打印 app/DMG 路径、字节数与 sha256。退出码直接用各命令自身的（无管道）。
 
@@ -289,7 +291,7 @@ CARGO_JOBS=4 scripts/package-macos.sh
   `codesign --verify --deep --strict` 退出码 0（`Signature=adhoc`，`TeamIdentifier=not set`）；`plutil -lint` OK。
 - 运行冒烟：DMG 外解出的 `Editroom.app/Contents/MacOS/editroom-app --new --import .media/clip-a.mp4 --append --export out.mp4`
   退出码 0，stdout 0 字节，导出 `h264 1280x720 + aac 12.0s`、424,162 字节。
-- **限制（不要当作发布包）**：签名是 ad-hoc，未做 Developer ID / 公证；无 app 图标（`Contents/Resources` 为空）；
+- **限制（不要当作发布包）**：签名是 ad-hoc，未做 Developer ID / 公证；
   `otool -L` 显示链接的是构建机 Homebrew FFmpeg（`/opt/homebrew/opt/ffmpeg/lib/libav*`，**GPL 构建**），
   按 `ARCHITECTURE.md §8` 发布包必须换成本仓库自建的 LGPL-only FFmpeg（并解决动态库打包/`@rpath`）；
   未验证打包后的窗口 GUI 截图（只跑了 headless `--export`）。DMG 留在外盘 target 目录，不入库。
@@ -304,8 +306,9 @@ REQUIRE_APPIMAGE=1 scripts/package-linux.sh                   # 没有 appimaget
 
 流程：`cargo build --release -p editroom-app` → 组装 `Editroom-<ver>-<arch>.AppDir/`：
 `usr/bin/editroom-app`、`AppRun`（设置 `LD_LIBRARY_PATH=$here/usr/lib` 并 exec）、`editroom-app.desktop`、
-`editroom-app.png`（256×256 占位图标，由 python3 标准库生成，仓库暂时没有图标素材）、`usr/lib/`（`ldd` 找到的
-非系统前缀共享库，例如自定义 FFmpeg，连同 `ldd-<arch>.txt` 记录）→ `tar -czf` 成
+`editroom-app.png` 与 `usr/share/icons/hicolor/256x256/apps/editroom-app.png`（256×256，拷贝自
+`crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png`，不再是 python 占位图）、
+`usr/lib/`（`ldd` 找到的非系统前缀共享库，例如自定义 FFmpeg，连同 `ldd-<arch>.txt` 记录）→ `tar -czf` 成
 `Editroom-<ver>-linux-<arch>.tar.gz` → 若 `appimagetool` 在 PATH 或 `APPIMAGETOOL` 指定则
 `ARCH=<arch> appimagetool <AppDir> <AppImage>`；没有则打印获取与运行命令（不自动下载）。
 
@@ -317,16 +320,44 @@ x264/x265）；`usr/bin/` 另带 LGPL 的 `ffmpeg`/`ffprobe` CLI（`FFMPEG_CLI_P
 exit 0（h264 320x180，StreamCopy remux；包内 CLI 另测 `-c:v libopenh264` exit 0）、打包窗口在 Xvfb 下开窗并
 抓到非空白根窗口图（`linux-package-window.jpg`，`YMAX=224`）。**AppImage 未产出**（容器无 `appimagetool`，
 未下载未固定的二进制）；运行期需要 FUSE（未验证）。**限制**：打包的 CLI 动态依赖系统的 `libopenh264.so.7`
-（`/lib/aarch64-linux-gnu/`，系统前缀未收进 AppDir）；release 二进制带 303 MB debuginfo；图标是占位图。
+（`/lib/aarch64-linux-gnu/`，系统前缀未收进 AppDir）；release 二进制带 303 MB debuginfo。图标已在
+`team/app-icon9` 换成真实 AppIcon（256 px，另加 hicolor 目录），但**该轮的 `package-linux.sh` 改动没有在容器里重跑**。
 早期 172 真机尝试（退出码 101，缺系统开发库）记录保留在上方 / `docs/evidence/p2/platform/linux.log`。
 
 ### 3.3 Windows：`scripts/package-windows.ps1`（草稿，未运行）
 
 PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-windows-msvc` → 在
-`$CARGO_TARGET_DIR\dist\Editroom\` 组装 `Editroom.exe` + FFmpeg DLL（从 `-FfmpegDir`/`FFMPEG_DIR` 的 `bin\` 拷贝
+`$CARGO_TARGET_DIR\dist\Editroom\` 组装 `Editroom.exe` + `Editroom.ico`（拷贝自
+`crates/editroom-app/assets/app-icon/AppIcon.ico`）+ FFmpeg DLL（从 `-FfmpegDir`/`FFMPEG_DIR` 的 `bin\` 拷贝
 `avcodec-*.dll` 等）与许可证文件 → `Compress-Archive` 成 zip 并打印 sha256。
+`editroom-app/build.rs` 在原生 Windows 构建上通过 `embed-resource`（固定 `=3.0.12`，gpui 0.3.0 在 Windows 上
+已用的同一版本；仅 `target_os = "windows"` 的 build-dependency）把 `AppIcon.rc`/`AppIcon.ico` 嵌进
+`Editroom.exe`（Explorer/任务栏图标）；macOS/Linux 构建不编译也不执行它。**exe 嵌入未在 Windows 实机验证**。
 2026-12-19：脚本补拷贝 `bin\ffmpeg.exe`/`bin\ffprobe.exe` 到 `Editroom.exe` 旁（`locate_ffmpeg()` 先找那里），且若该 CLI 是 GPL/nonfree 构建则拒绝捆绑。**没有在 Windows/PowerShell 上执行过**，也不含 MSI/Inno Setup 安装器（后续可用 WiX/Inno 包装该目录）。
 参数与前置条件见脚本头注与 §2。
+
+### 3.4 应用图标（AppIcon）
+
+图标素材：原版 Editroom 的 `Assets.xcassets/AppIcon.appiconset/`（MIT，Copyright (c) 2026 Wonder Assembly LLC）
+逐字节拷贝到 `crates/editroom-app/assets/app-icon/AppIcon.appiconset/`（含 `Contents.json` 的尺寸/2x 映射）；
+来源、许可与派生文件（`icon_48x48.png`、`AppIcon.ico`）见该目录的 `README.md` 与 `LICENSE-Editroom.txt`。
+
+各入口：
+
+- macOS `.app`：`Contents/Resources/AppIcon.icns` + `CFBundleIconFile=AppIcon`（`scripts/package-macos.sh`，
+  脚本内 `iconutil -c icns` 从 iconset 生成，可复现）。
+- macOS 运行时 Dock（`cargo run -p editroom-app`，非 bundle）：启动时调用
+  `editroom-platform::set_macos_dock_icon_png`（`-[NSApplication setApplicationIconImage:]`，内嵌 512 px PNG）。
+  该调用需要 `unsafe`/Objective-C，放在新 crate `crates/editroom-platform`，`editroom-app` 保持
+  `#![forbid(unsafe_code)]`；非 macOS 为 no-op。
+- X11 窗口图标：`WindowOptions.icon`（GPUI 0.3.0 仅 X11 读取），内嵌 256 px PNG（`app_icon::window_icon`）；
+  Wayland/macOS 忽略该字段。
+- Linux 包：256 px PNG → AppDir `editroom-app.png` + `usr/share/icons/hicolor/256x256/apps/editroom-app.png`。
+- Windows：`AppIcon.ico`（16/32/48/64/128/256，`scripts/gen-app-icon-ico.py` 生成，`--check` 可验证）放在
+  `Editroom.exe` 旁；原生 Windows 构建由 `build.rs` 嵌入 exe。
+
+验证证据：`docs/evidence/p2/app-icon9/REPORT.md`（macOS 打包实跑、icns 反解、plist/codesign/DMG、运行时 Dock
+图标与未验证项）。
 
 ## 4. 未验证项（汇总）
 
@@ -338,6 +369,8 @@ PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-wi
   `package-windows.ps1` 从未运行；`GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%`
   路径只有 windows-gnu `cargo check` 与宿主机单测。
 - macOS：打包产物的 GUI 窗口显示（只有 headless 导出冒烟）；发布所需的 LGPL FFmpeg 与公证未做。
+- 应用图标：Linux 打包换成真实图标后未在容器重跑；Wayland 的窗口图标被 GPUI 忽略（按设计，无操作）；
+  Windows 的 `.ico` 附带与 `build.rs` exe 嵌入未在 Windows 实机验证；Linux X11 窗口图标未在 Linux 窗口里截图核对。
 - 三平台发布包的 LGPL 合规（打包自带 LGPL FFmpeg、附许可证文本与源码获取方式）尚未落实；Linux 包的 OpenH264
   依赖与许可口径未定。
 - 跨路遗留（非本路文件）：`content.rs` 脚本 `cmd` 键在非 macOS 不匹配、`editor.rs`/`scrub.rs` 无声卡关开关不重置、
