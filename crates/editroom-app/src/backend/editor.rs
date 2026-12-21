@@ -748,16 +748,16 @@ impl EditorBackend {
     }
 
     /// Applies completed background file operations on the UI thread. The
-    /// document slot (`io`: open/save) and the media slot (`media_io`:
-    /// import, folder jobs) are polled independently so a save can finish
-    /// while a folder scan or import is still running.
+    /// document slot (`io`: open/save) is handled first: a finished Open
+    /// installs a new session and drops any media-job receiver of the old
+    /// one, so the media slot (`media_io`: import, folder jobs) is polled
+    /// only afterwards — a result from before the open can never be applied
+    /// to the new project. A save finishes alongside a running media worker.
     fn poll_io(&mut self) {
-        let doc_done = Self::try_recv_io(&mut self.io, "document");
-        let media_done = Self::try_recv_io(&mut self.media_io, "media/folder");
-        if let Some(done) = doc_done {
+        if let Some(done) = Self::try_recv_io(&mut self.io, "document") {
             self.apply_io_done(done);
         }
-        if let Some(done) = media_done {
+        if let Some(done) = Self::try_recv_io(&mut self.media_io, "media/folder") {
             self.apply_io_done(done);
         }
     }
@@ -952,7 +952,7 @@ impl EditorBackend {
         let Some(editor) = self.editor.as_ref() else {
             return Err("no project is open".into());
         };
-        if self.media_io.is_some() {
+        if self.io.is_some() || self.media_io.is_some() {
             return Err("a file operation is already running".into());
         }
         let context = editor.folder_job_context();
@@ -1495,11 +1495,12 @@ impl EditorBackend {
             let frame_ok = !has_video || frame_image.is_some();
             pending == 0
                 && self.io.is_none()
+                && self.media_io.is_none()
                 && running
                 && frame_ok
                 && self.playhead > self.play_started + 0.02
         } else {
-            pending == 0 && self.io.is_none()
+            pending == 0 && self.io.is_none() && self.media_io.is_none()
         };
 
         let mut inspector = inspector_state(&clips, &tracks);
@@ -1704,7 +1705,9 @@ impl Backend for EditorBackend {
         let Some(editor) = self.editor.as_ref() else {
             return Err("no project is open".into());
         };
-        if self.media_io.is_some() {
+        // A document operation (open/save) is in flight: refuse, like the
+        // folder jobs do, so an import can never land on another session.
+        if self.io.is_some() || self.media_io.is_some() {
             return Err("a file operation is already running".into());
         }
         // Files already in the library are not probed again.
@@ -3127,6 +3130,118 @@ mod tests {
             "the concurrent folder change stays unsaved"
         );
         assert_eq!(backend.project_path(), Some(room.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_open_in_flight_refuses_media_jobs_and_wins_over_a_same_frame_result() {
+        fn tiny_wav() -> Vec<u8> {
+            let samples = vec![0u8; 160];
+            let data_len = samples.len() as u32;
+            let mut out = Vec::new();
+            out.extend_from_slice(b"RIFF");
+            out.extend_from_slice(&(36 + data_len).to_le_bytes());
+            out.extend_from_slice(b"WAVEfmt ");
+            out.extend_from_slice(&16u32.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&8000u32.to_le_bytes());
+            out.extend_from_slice(&16000u32.to_le_bytes());
+            out.extend_from_slice(&2u16.to_le_bytes());
+            out.extend_from_slice(&16u16.to_le_bytes());
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&data_len.to_le_bytes());
+            out.extend_from_slice(&samples);
+            out
+        }
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!(
+            "editroom-app-backend-folders8-open-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let folder = dir.join("B-roll");
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(folder.join("a.wav"), tiny_wav()).expect("wav");
+        let room = dir.join("cut.room");
+        let mut saved = Editor::empty();
+        saved.save(&room).expect("write project");
+        drop(saved);
+
+        // While an Open is in flight, import and folder jobs are refused
+        // (the open worker replaces the session when it finishes).
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.open(&room).expect("open starts");
+        assert!(backend.io.is_some(), "the open worker is in flight");
+        let error = backend
+            .import(std::slice::from_ref(&folder))
+            .expect_err("import refused during open");
+        assert!(error.contains("file operation"), "{error}");
+        let error = backend
+            .reload_folder(&folder.to_string_lossy())
+            .expect_err("reload refused during open");
+        assert!(error.contains("file operation"), "{error}");
+        let error = backend
+            .locate_folder("/no/old", &dir)
+            .expect_err("locate refused during open");
+        assert!(error.contains("file operation"), "{error}");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while backend.io.is_some() && std::time::Instant::now() < deadline {
+            backend.refresh();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(backend.io.is_none(), "the open finished");
+
+        // Both a finished Open and a finished media job ready in the same
+        // frame: the open installs its project first and drops the media
+        // receiver, so the old project's import never touches the new one.
+        let opened = Editor::open(&room).expect("open fixture");
+        let folder_text = editroom_project::folders::standardized_path(&folder.to_string_lossy());
+        let (doc_tx, doc_rx) = mpsc::channel();
+        doc_tx
+            .send(IoDone::Open {
+                path: room.clone(),
+                result: Box::new(Ok(opened)),
+            })
+            .expect("queue open");
+        let (media_tx, media_rx) = mpsc::channel();
+        media_tx
+            .send(IoDone::Import {
+                scan: editroom_editor::ImportScanPlan {
+                    folders: vec![editroom_editor::FolderScan {
+                        path: folder_text,
+                        files: vec![],
+                    }],
+                    ..Default::default()
+                },
+            })
+            .expect("queue import");
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.io = Some(doc_rx);
+        backend.media_io = Some(media_rx);
+        let view = backend.refresh();
+        assert_eq!(view.project_name, "cut", "the opened project is installed");
+        assert!(
+            view.folders.is_empty(),
+            "the stale import result was dropped with the old session"
+        );
+        assert!(
+            backend
+                .editor
+                .as_ref()
+                .expect("editor")
+                .project()
+                .folders
+                .is_none()
+        );
+        assert!(backend.media_io.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
