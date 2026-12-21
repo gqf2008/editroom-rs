@@ -1,6 +1,6 @@
-# Captions UI (issue 35) offscreen E2E — 2026-12-21 15:02:04 +0800
+# Captions UI (issue 35) offscreen E2E — 2026-12-21 15:08:55 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9
-git HEAD: dead1128e489132eeefc372ee90ccb85574d92fc
+git HEAD: 7f4f3982b016c5ba7266b07ae0d704e50df66df1
 tracked changes outside docs/evidence/p2/captions-ui9: 0
 app: /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/en.txt
@@ -472,6 +472,7 @@ shot 06_caption_zh_hans
 ## run 2 (zh-Hans)
 exit=0
 --- stderr ---
+editroom-app: opening /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/captions.room
 editroom-app: script /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/zh_hans.txt: 8 step(s), captures -> docs/evidence/p2/captions-ui9/shots
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "caption-select"
@@ -499,6 +500,7 @@ shot 07_caption_ja
 ## run 3 (ja)
 exit=0
 --- stderr ---
+editroom-app: opening /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/captions.room
 editroom-app: script /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/ja.txt: 8 step(s), captures -> docs/evidence/p2/captions-ui9/shots
 editroom-app: script [00] ok: "setting-set"
 editroom-app: script [01] ok: "caption-select"
@@ -529,6 +531,6 @@ stdout bytes: 0
 13_caption_section_folded_en.png 687638 bytes sha256=190a5b45229cd73c515eb8c5863ca8c1c02615792dfe35caeb79a9230b94d287
 
 ## repo state at capture
-HEAD: dead1128e489132eeefc372ee90ccb85574d92fc
+HEAD: 7f4f3982b016c5ba7266b07ae0d704e50df66df1
 tracked changes outside docs/evidence/p2/captions-ui9: 0
 worktree diff sha256 (outside docs/evidence/p2/captions-ui9): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

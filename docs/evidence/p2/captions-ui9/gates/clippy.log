@@ -1,6 +1,15 @@
-    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-editor)
+    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-media)
+    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-project)
+    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-audio)
+    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-settings)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-app)
+    Checking editroom-platform v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-platform)
+    Checking editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/spikes/a-video-to-gpui)
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-export)
+    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-render)
     Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-analysis)
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-editor)
     Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-magic)
     Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-mcp)
-    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 10.44s
+    Checking editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/spikes/b-audio-sync)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 6.23s
