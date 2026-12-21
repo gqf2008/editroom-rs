@@ -203,12 +203,14 @@ pub(super) fn tr(key: Key) -> &'static str {
         }
         Key::DialogImportTitle => "メディアをインポート",
         Key::DialogImportHint => {
-            "メディアのパス（';' 区切り）（Enter でインポート、Esc でキャンセル）"
+            "メディアまたはフォルダのパス（';' 区切り）（Enter でインポート、Esc でキャンセル）"
         }
         Key::DialogRelinkTitle => "見つからないメディアを再リンク",
         Key::DialogRelinkHint => {
             "再リンクするメディアファイルのパス（Enter で再リンク、Esc でキャンセル）"
         }
+        Key::DialogLocateFolderTitle => "フォルダを特定",
+        Key::DialogLocateFolderHint => "フォルダの現在のパス（Enter で特定、Esc でキャンセル）",
         Key::DialogOverwriteTitle => "既存のファイルを置き換えますか？",
         Key::DialogOverwriteBody => "{} は既に存在します。置き換えますか？",
         Key::DialogUnsavedTitle => "未保存の変更",
@@ -418,6 +420,18 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusRelinkCancelledPath => "再リンクをキャンセル：パスが未入力",
         Key::StatusRelinked => "{} に再リンクしました",
         Key::StatusRelinkFailed => "再リンクに失敗しました：{}",
+        Key::StatusLocateFolderCancelled => "フォルダの特定をキャンセル：パスが未入力",
+        Key::StatusFolderLocated => "フォルダを {} に特定しました",
+        Key::StatusLocateFolderFailed => "フォルダの特定に失敗しました：{}",
+        Key::StatusFolderReloaded => "フォルダをディスクから再読み込みしました",
+        Key::StatusReloadFolderFailed => "フォルダの再読み込みに失敗しました：{}",
+        Key::StatusRelocatingFolder => "フォルダを再配置しています…",
+        Key::StatusReloadingFolder => "フォルダをディスクから再読み込みしています…",
+        Key::StatusFolderReloadedWarnings => {
+            "フォルダをディスクから再読み込みしました（警告あり）：{}"
+        }
+        Key::StatusFolderLocatedWarnings => "フォルダを {} に特定しました（警告：{}）",
+        Key::StatusFolderSyncedWarnings => "フォルダ同期の警告：{}",
         Key::StatusOpening => "{} を開いています…",
         Key::StatusOpenFailed => "開くのに失敗しました：{}",
         Key::StatusMarkerDeleted => "マーカーを削除しました",
@@ -643,6 +657,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::MenuLocate => "見つける…",
         Key::MenuShowInFinder => "Finder で表示",
         Key::MenuReloadFromDisk => "ディスクから再読み込み",
+        Key::MenuReloadFolder => "フォルダをディスクから再読み込み",
         Key::MenuDelete => "削除",
         Key::MenuOpenFolder => "開く",
         Key::MenuDeleteFolder => "フォルダを削除",

@@ -220,6 +220,8 @@ define_keys! {
     DialogImportHint,
     DialogRelinkTitle,
     DialogRelinkHint,
+    DialogLocateFolderTitle,
+    DialogLocateFolderHint,
     DialogOverwriteTitle,
     DialogOverwriteBody,
     DialogUnsavedTitle,
@@ -359,6 +361,16 @@ define_keys! {
     StatusRelinkCancelledPath,
     StatusRelinked,
     StatusRelinkFailed,
+    StatusLocateFolderCancelled,
+    StatusFolderLocated,
+    StatusLocateFolderFailed,
+    StatusFolderReloaded,
+    StatusReloadFolderFailed,
+    StatusRelocatingFolder,
+    StatusReloadingFolder,
+    StatusFolderReloadedWarnings,
+    StatusFolderLocatedWarnings,
+    StatusFolderSyncedWarnings,
     StatusOpening,
     StatusOpenFailed,
     StatusMarkerDeleted,
@@ -562,6 +574,7 @@ define_keys! {
     MenuLocate,
     MenuShowInFinder,
     MenuReloadFromDisk,
+    MenuReloadFolder,
     MenuDelete,
     MenuOpenFolder,
     MenuDeleteFolder,
@@ -656,6 +669,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 598);
+        assert_eq!(Key::ALL.len(), 611);
     }
 }

@@ -2051,3 +2051,56 @@ fn audio_export_runs_as_a_job_and_echoes_only_effective_settings() {
     );
     ok(&mut engine, "clear_in_out", json!({}));
 }
+
+#[test]
+fn import_media_folder_skips_hidden_files_and_packages() {
+    let dir = scratch("folder-rules");
+    let folder = dir.join("B-roll");
+    fs::create_dir_all(folder.join("Drone")).expect("dirs");
+    fs::create_dir_all(folder.join("Player.app/Contents")).expect("app bundle");
+    write_wav(&folder.join("a.wav"));
+    write_wav(&folder.join("Drone/b.wav"));
+    write_wav(&folder.join(".hidden.wav"));
+    write_wav(&folder.join("Player.app/Contents/inside.wav"));
+    fs::write(folder.join("notes.txt"), b"not media").expect("notes");
+    let mut engine = new_engine(None);
+    let result = ok(
+        &mut engine,
+        "import_media",
+        json!({"paths": [folder.display().to_string()]}),
+    );
+    let names: Vec<&str> = result["imported"]
+        .as_array()
+        .expect("imported")
+        .iter()
+        .filter_map(|value| value["name"].as_str())
+        .collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        ["a", "b"],
+        "hidden files and package contents are skipped: {names:?}"
+    );
+    assert_eq!(result["failed"], json!([]));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn import_media_folder_refuses_nesting_deeper_than_32_levels() {
+    let dir = scratch("folder-depth");
+    let mut deep = dir.join("D");
+    for index in 0..34 {
+        deep = deep.join(format!("l{index}"));
+    }
+    fs::create_dir_all(&deep).expect("deep dirs");
+    write_wav(&deep.join("bottom.wav"));
+    let mut engine = new_engine(None);
+    let message = err(
+        &mut engine,
+        "import_media",
+        json!({"paths": [dir.display().to_string()]}),
+    );
+    assert!(message.contains("deeper than 32 levels"), "{message}");
+    let _ = fs::remove_dir_all(&dir);
+}

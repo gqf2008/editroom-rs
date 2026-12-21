@@ -10,6 +10,7 @@
 //! step; every one of its methods returns `Error::Unimplemented` until then.
 
 mod audio;
+pub mod bookmark;
 mod clock;
 mod engine;
 mod error;

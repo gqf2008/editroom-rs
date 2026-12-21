@@ -337,6 +337,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn focus_captions_core(&mut self)
  pub(crate) fn follow_lanes_drag_outside(
  pub(crate) fn handle_action(
+ pub(crate) fn handle_folder_event_core(&mut self, event: crate::backend::FolderEvent)
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
  pub(crate) fn inspector_wheel_down(
@@ -363,6 +364,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn on_ruler_up(
  pub(crate) fn on_settings_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
  pub(crate) fn on_timeline_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
+ pub(crate) fn on_window_activated_core(&mut self)
  pub(crate) fn open_context_menu_core(
  pub(crate) fn open_marker_panel_core(&mut self, id: editroom_editor::MarkerId) -> bool
  pub(crate) fn open_new_tab(&mut self)
@@ -375,6 +377,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn release_captions_core(&mut self)
  pub(crate) fn reload_asset_core(&mut self, id: u64)
+ pub(crate) fn reload_folder_core(&mut self, path: &str)
  pub(crate) fn remove_caption_track_core(&mut self)
  pub(crate) fn rename_track_core(&mut self, id: u64, name: &str)
  pub(crate) fn request_caption_edit_core(&mut self, block_id: &str)
@@ -453,6 +456,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn set_viewer_zoom_core(&mut self, zoom: Option<f64>)
  pub(crate) fn splitter_down_core(&mut self, vertical: bool, x: f32, y: f32)
  pub(crate) fn splitter_move_core(&mut self, x: f32, y: f32, window_height: f32) -> bool
+ pub(crate) fn start_locate_folder_core(&mut self, path: &str)
  pub(crate) fn start_track_rename_core(&mut self, id: u64)
  pub(crate) fn submit_dialog_core(&mut self)
  pub(crate) fn switch_tab(&mut self, index: usize)
@@ -548,6 +552,7 @@ pub enum ExitStep
 pub enum ExportPhase
 pub enum FadeTarget
 pub enum FlowStep
+pub enum FolderEvent
 pub enum GradeField
 pub enum HeaderCellKind
 pub enum Hit
@@ -616,7 +621,7 @@ pub fn fade_label_width(base: f32) -> f32
 pub fn fade_row(
 pub fn fallback_families(lang: Lang) -> &'static [&'static str]
 pub fn fmt_text(template: &str, args: &[Val]) -> String
-pub fn folder_menu_items(path: &str, missing: bool) -> Vec<MenuItem>
+pub fn folder_menu_items(path: &str, missing: bool, linked_root: bool) -> Vec<MenuItem>
 pub fn follow_language(choice: &str, current: Lang, system_locales: &[String]) -> LanguageFollow
 pub fn gain_pill(text: &str) -> gpui::Div
 pub fn grade_row(icon: Icon, label: &'static str, value: &str, needle: f32) -> impl IntoElement
@@ -842,6 +847,7 @@ pub(crate) const TITLEBAR_PADDING_LEFT: f32
 pub(crate) const TITLEBAR_PADDING_RIGHT: f32
 pub(crate) const TITLEBAR_RIGHT_GROUP_ALLOWANCE: f32
 pub(crate) const TITLEBAR_TRAFFIC_LIGHTS_INSET: f32
+pub(crate) enum DropTarget
 pub(crate) fn add_track_command(audio: bool) -> &'static str
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn bubble_rect(
@@ -850,6 +856,7 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState)
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
 pub(crate) fn describe_plan(
 pub(crate) fn describe(lang: Lang, edit: &MagicEdit, project: Option<&Project>) -> String
+pub(crate) fn drop_target(dropped: &[PathBuf]) -> DropTarget
 pub(crate) fn edit_label(lang: Lang, edit: &MagicEdit) -> String
 pub(crate) fn format_gain_db_bubble(db: f64) -> String
 pub(crate) fn hover_lanes_skim(
@@ -862,6 +869,7 @@ pub(crate) fn parse_blend_mode(name: &str) -> Option<BlendMode>
 pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)>
 pub(crate) fn parse_track_gain_text(text: &str) -> Option<f64>
 pub(crate) fn quit_app(cx: &mut App)
+pub(crate) fn relocate_open_folder(old: &str, new: &str, open: &str) -> Option<String>
 pub(crate) fn resolve_from_cwd(path: &Path) -> Result<PathBuf, String>
 pub(crate) fn single_tab_cluster_bounds(window_width: f32) -> (f32, f32)
 pub(crate) fn single_tab_cluster_width() -> f32
@@ -1107,6 +1115,7 @@ pub use mixer::
  pub fn add_track(&mut self, kind: TrackKind) -> Result<TrackId, EditorError>
  pub fn all_captioned(&self, selection: &[ClipId]) -> bool
  pub fn append_to_timeline(
+ pub fn apply_folder_plan(&mut self, plan: FolderPlan) -> Result<FolderApplied, EditorError>
  pub fn apply_project(
  pub fn audio_levels(&self, clip: ClipId) -> Option<(f64, f64)>
  pub fn backend(&self) -> Option<VideoBackend>
@@ -1150,6 +1159,7 @@ pub use mixer::
  pub fn finish_group(self, timeline: &TimelineSnapshot) -> Vec<TrimEdit>
  pub fn finish_save(&mut self, prepared: SavePrepared)
  pub fn finish(self) -> Option<TrimEdit>
+ pub fn folder_job_context(&self) -> FolderJobContext
  pub fn for_timeline(
  pub fn frame(&self) -> Option<&StillFrame>
  pub fn frame(&self) -> Option<Arc<BgraFrame>>
@@ -1157,7 +1167,9 @@ pub use mixer::
  pub fn from_settings(
  pub fn group(&self) -> &[ClipId]
  pub fn history(&self) -> &History
+ pub fn import_folder(&mut self, path: &Path) -> ImportOutcome
  pub fn import_probed(
+ pub fn import_scanned(
  pub fn import(&mut self, paths: &[PathBuf]) -> ImportOutcome
  pub fn in_caption_row(&self, view_y: f64) -> bool
  pub fn intersects(&self, other: &Rect) -> bool
@@ -1168,6 +1180,7 @@ pub use mixer::
  pub fn kind(&self) -> TrimKind
  pub fn last_job_error(&self) -> Option<&JobError>
  pub fn library(&self) -> Vec<LibraryItem<'_>>
+ pub fn locate_folder(&mut self, old: &str, new: &Path) -> Result<SyncOutcome, EditorError>
  pub fn match_sequence(&mut self, asset: AssetId) -> Result<(), EditorError>
  pub fn matchable_asset(&self, selection: &[ClipId]) -> Option<AssetId>
  pub fn mean_abs_diff(&self, other: &PreviewFrame) -> Option<f64>
@@ -1185,6 +1198,7 @@ pub use mixer::
  pub fn path(&self) -> &Path
  pub fn pause(&self)
  pub fn pending_jobs(&self) -> usize
+ pub fn plan(&self, job: &FolderJob) -> Result<FolderPlan, EditorError>
  pub fn play(&self) -> Result<(), EditorError>
  pub fn poll_jobs(&mut self) -> usize
  pub fn position(&self) -> Duration
@@ -1196,6 +1210,7 @@ pub use mixer::
  pub fn redo(&mut self) -> bool
  pub fn relink(&mut self, asset: AssetId, path: &Path) -> Result<(), EditorError>
  pub fn reload_assets(&mut self, assets: &[AssetId]) -> ReloadOutcome
+ pub fn reload_folder(&mut self, folder: &str) -> Result<ReloadFolderOutcome, EditorError>
  pub fn remove_assets(&mut self, assets: &[AssetId]) -> Result<usize, EditorError>
  pub fn remove_caption_track(&mut self) -> Result<(), EditorError>
  pub fn remove_folder(&mut self, folder: &str) -> Result<usize, EditorError>
@@ -1266,6 +1281,7 @@ pub use mixer::
  pub fn stats(&self) -> PlayerStats
  pub fn sticky_trim(
  pub fn stop(&self)
+ pub fn sync_folders(&mut self) -> SyncOutcome
  pub fn sync_timeline(&mut self, project: &Project) -> Result<(), EditorError>
  pub fn time(&self, x: f64) -> f64
  pub fn timeline_snapshot(&self) -> TimelineSnapshot
@@ -1283,6 +1299,8 @@ pub use mixer::
  pub fn with_kind(mut self, kind: TrimKind) -> TrimDrag
  pub fn write(self) -> Result<SavePrepared, EditorError>
  pub fn x(&self, t: f64) -> f64
+ pub(crate) fn changed_since(&mut self, before: Project, label: &str) -> bool
+ pub(crate) fn commit_live(&mut self)
  pub(crate) fn finish(&self, outcome: Result<ExportReport, EditorError>)
  pub(crate) fn forget_where(&mut self, keep: impl Fn(&JobKey) -> bool)
  pub(crate) fn from_frames(frames: Vec<BgraFrame>, max_frames: usize, height: u32) -> Filmstrip
@@ -1291,6 +1309,7 @@ pub use mixer::
  pub(crate) fn new() -> Visuals
  pub(crate) fn new(output: PathBuf) -> ExportState
  pub(crate) fn put_waveform_for_test(
+ pub(crate) fn refresh_stamps(&mut self, ids: &[AssetId])
  pub(crate) fn shutdown(&mut self, deadline: Instant)
  pub(crate) fn shutdown(&self, deadline: Instant)
  pub(crate) fn start(results: Sender<JobResult>) -> Pool
@@ -1310,14 +1329,12 @@ pub const FADE_HANDLE_OVERLAP: f64
 pub const FADE_HANDLE_TOP: f64
 pub const FINE_SNAP_PIXELS: f64
 pub const GAIN_LINE_HIT: f64
-pub const IMAGE_EXTENSIONS: &[&str]
 pub const IMPORT_LABEL: &str
 pub const MARKER_HIT_LEAD: f64
 pub const MARKER_HIT_LEFT: f64
 pub const MARKER_LABEL_ADVANCE: f64
 pub const MAX_PIXELS_PER_SECOND: f64
 pub const MAX_ROW_HEIGHT: f64
-pub const MEDIA_EXTENSIONS: &[&str]
 pub const MIN_PIXELS_PER_SECOND: f64
 pub const MIN_ROW_HEIGHT: f64
 pub const NEW_TRACK_ZONE_HEIGHT: f64
@@ -1337,6 +1354,8 @@ pub const TRANSFORM_ROTATION_LIMIT: f64
 pub const VIDEO_AUDIO_DIVIDER_HEIGHT: f64
 pub enum Edge
 pub enum EditorError
+pub enum FolderApplied
+pub enum FolderJob
 pub enum HitTarget
 pub enum MenuLocation
 pub enum ShellRequest
@@ -1356,14 +1375,13 @@ pub fn gain_db(norm: f64) -> f64
 pub fn gain_norm(db: f64) -> f64
 pub fn half_frame(fps: f64) -> f64
 pub fn hit_test(
-pub fn is_image_path(path: &Path) -> bool
-pub fn is_media_path(path: &Path) -> bool
 pub fn is_project_file(path: &Path) -> bool
 pub fn marker_label_width(name: &str) -> f64
 pub fn marquee(
 pub fn media_timeline(project: &Project) -> Timeline
 pub fn probe_asset(path: &Path) -> Result<MediaAsset, EditorError>
 pub fn retain_existing(timeline: &TimelineSnapshot, selection: &mut Vec<ClipId>)
+pub fn scan_import_paths(paths: &[PathBuf], known: &HashSet<String>) -> ImportScanPlan
 pub fn scrub_time(
 pub fn selectable_group(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<ClipId>
 pub fn snap_frame(fps: f64, t: f64) -> f64
@@ -1375,6 +1393,7 @@ pub mod composed;
 pub mod document;
 pub mod error;
 pub mod export_job;
+pub mod folders;
 pub mod import;
 pub mod interaction;
 pub mod playback;
@@ -1392,17 +1411,23 @@ pub struct ComposedExportOptions
 pub struct Editor
 pub struct ExportJob
 pub struct Filmstrip
+pub struct FolderJobContext
+pub struct FolderPlan
+pub struct FolderScan
 pub struct ImportOutcome
+pub struct ImportScanPlan
 pub struct JobError
 pub struct LibraryItem<'a>
 pub struct MarkerRow
 pub struct Playback
 pub struct PreviewFrame
 pub struct Rect
+pub struct ReloadFolderOutcome
 pub struct ReloadOutcome
 pub struct RowGeometry
 pub struct SavePrepared
 pub struct StillFrame
+pub struct SyncOutcome
 pub struct TimelineGeometry
 pub struct TimelineSnapshot
 pub struct TimelineTarget
@@ -1417,8 +1442,10 @@ pub use document::
 pub use editroom_export::
 pub use editroom_media::
 pub use editroom_project::
+pub use editroom_project::folders::
 pub use error::EditorError;
 pub use export_job::ExportJob;
+pub use folders::
 pub use import::
 pub use preview::PreviewFrame;
 pub use project_io::
@@ -1431,25 +1458,32 @@ pub(crate) enum JobKey
 pub(crate) enum JobResult
 pub(crate) enum VisualKind
 pub(crate) enum VisualOutput
+pub(crate) fn apply_reload(project: &mut Project, fresh: &[(AssetId, MediaAsset)]) -> Vec<AssetId>
 pub(crate) fn drain<T>(receiver: &Receiver<T>) -> Vec<T>
 pub(crate) fn fail_next_spawn()
+pub(crate) fn file_stamp(path: &Path) -> Option<FileStamp>
+pub(crate) fn fill_missing_bookmarks(project: &mut Project)
 pub(crate) fn fresh_id() -> AssetId
 pub(crate) fn is_freeze(clip: &editroom_project::Clip) -> bool
 pub(crate) fn join_all(threads: Vec<Tracked>, deadline: Instant) -> usize
 pub(crate) fn join_one(thread: Tracked, deadline: Instant) -> bool
 pub(crate) fn linked_in_order(
+pub(crate) fn probe_reload(project: &Project, assets: &[AssetId]) -> ReloadProbe
+pub(crate) fn probe_replacing(path: &Path, old: &MediaAsset) -> Result<MediaAsset, EditorError>
 pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked
 pub(crate) fn try_spawn(
 pub(crate) fn unlocked_in_order(
 pub(crate) fn write_project_atomic(project: &Project, path: &Path) -> Result<(), EditorError>
 pub(crate) struct ExitSignal
 pub(crate) struct ExportState
+pub(crate) struct FileStamp
 pub(crate) struct FrameJob
 pub(crate) struct Pool
 pub(crate) struct PreviewCache
 pub(crate) struct Tracked
 pub(crate) struct VisualJob
 pub(crate) struct Visuals
+pub(crate) type ReloadProbe
 
 ## editroom-export
 
@@ -1874,6 +1908,9 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub(crate) fn unsupported_count(&self) -> u64
  pub(crate) fn videotoolbox() -> Result<HwDeviceGuard, String>
  pub(crate) fn write(&self, samples: &[f32]) -> usize
+ pub(super) fn make(path: &str) -> Option<String>
+ pub(super) fn normalize_resolved_path(path: &str) -> String
+ pub(super) fn resolve(bookmark: &str) -> Option<String>
 pub enum ClipMedia
 pub enum Error
 pub enum VideoBackend
@@ -1883,9 +1920,12 @@ pub fn default_output_device() -> Result<OutputDeviceInfo>
 pub fn default_output_format() -> Result<(u32, u16)>
 pub fn engine_capability() -> &'static str
 pub fn filmstrip(
+pub fn make(path: &str) -> Option<String>
 pub fn probe(path: &Path) -> Result<MediaInfo>
+pub fn resolve(bookmark: &str) -> Option<String>
 pub fn thumbnail(path: &std::path::Path, at: Duration, max_width: u32) -> Result<BgraFrame>
 pub fn waveform(
+pub mod bookmark;
 pub struct AudioInfo
 pub struct BgraFrame
 pub struct MediaInfo
@@ -2059,12 +2099,15 @@ pub(crate) struct TransportClock
  pub fn is_captioned(&self) -> bool
  pub fn is_empty(&self) -> bool
  pub fn is_finite(&self) -> bool
+ pub fn is_folder(path: &str) -> bool
  pub fn is_freeze(&self) -> bool
  pub fn is_graded(&self) -> bool
+ pub fn is_hidden(&self, path: &str) -> bool
  pub fn is_identity(&self) -> bool
  pub fn is_locked(&self, track_id: crate::TrackId) -> bool
  pub fn is_neutral(&self) -> bool
  pub fn is_none(&self) -> bool
+ pub fn is_package(path: &str) -> bool
  pub fn is_ramped(&self) -> bool
  pub fn is_reversed(&self) -> bool
  pub fn is_transformable(&self) -> bool
@@ -2077,17 +2120,21 @@ pub(crate) struct TransportClock
  pub fn level_gains(
  pub fn level_offset(level: f64) -> f64
  pub fn limit(&self) -> usize
+ pub fn link_folder(&mut self, path: &str, bookmark: Option<String>) -> (Option<Folder>, bool)
+ pub fn linked_folder(&self, path: &str) -> Option<&Folder>
  pub fn load(path: impl AsRef<Path>) -> Result<Project, EditError>
  pub fn look_label(&self) -> String
  pub fn make_room_for_transitions(&mut self, ids: &[ClipId])
  pub fn marker_list(&self) -> Vec<&Marker>
  pub fn markers(&self) -> &[Marker]
+ pub fn media_files(path: &str) -> Vec<String>
  pub fn mid_point(&self) -> f64
  pub fn mid_range(&self) -> (f64, f64)
  pub fn midtones_at(&self, x: f64) -> Option<f64>
  pub fn mirrored(&self, length: f64) -> SpeedRamp
  pub fn mix(&self) -> (f64, f64)
  pub fn move_clips(
+ pub fn move_paths(&mut self, old: &str, new: &str)
  pub fn name(&self, folder: &str) -> String
  pub fn name(&self) -> String
  pub fn new() -> History
@@ -2112,6 +2159,7 @@ pub(crate) struct TransportClock
  pub fn preset(&self) -> Option<EqualizerPreset>
  pub fn previous_touching<'a>(&'a self, clip: &Clip) -> Option<&'a Clip>
  pub fn progress(&self, t: f64) -> f64
+ pub fn prune_folders(&mut self)
  pub fn pull_left(&mut self, track: TrackId, from: f64, by: f64) -> f64
  pub fn push(&mut self, project: &Project, label: impl Into<String>)
  pub fn redo(&mut self, project: &mut Project) -> Option<&str>
@@ -2210,6 +2258,7 @@ pub(crate) struct TransportClock
  pub fn trim_tail_to(&mut self, t: f64)
  pub fn trim_tail(&mut self, clip_id: ClipId, to: f64) -> Result<(), EditError>
  pub fn undo(&mut self, project: &mut Project) -> Option<&str>
+ pub fn unhide_path(&mut self, path: &str)
  pub fn unlink(&mut self, ids: &[ClipId])
  pub fn url(&self) -> &str
  pub fn uses_source(&self) -> bool
@@ -2222,19 +2271,18 @@ pub(crate) struct TransportClock
  pub(crate) fn check_trim(
  pub(crate) fn ensure_track(&self, track_id: TrackId, kind: TrackKind) -> Result<(), EditError>
  pub(crate) fn index_of(&self, clip_id: ClipId) -> Option<usize>
- pub(crate) fn is_hidden(&self, path: &str) -> bool
- pub(crate) fn linked_folder(&self, path: &str) -> Option<&Folder>
  pub(crate) fn linked(&self, ids: &[ClipId]) -> Vec<ClipId>
  pub(crate) fn min_clip_duration(&self) -> f64
- pub(crate) fn move_paths(&mut self, old: &str, new: &str)
- pub(crate) fn prune_folders(&mut self)
  pub(crate) fn split_ids(&mut self, ids: &[ClipId], t: f64) -> Vec<ClipId>
  pub(crate) fn unlocked(&self, ids: &[ClipId]) -> Vec<ClipId>
  pub(crate) fn update_track(
 pub const BUILT_IN_LOOKS: &[&str]
 pub const DEFAULT_LIMIT: usize
+pub const IMAGE_EXTENSIONS: &[&str]
 pub const MAX_PROJECT_BYTES: u64
+pub const MEDIA_EXTENSIONS: &[&str]
 pub const MIN_CLIP: f64
+pub const PACKAGE_EXTENSIONS: &[&str]
 pub const RETIRED_LOOKS: &[&str]
 pub enum BlendMode
 pub enum CaptionAlign
@@ -2260,8 +2308,12 @@ pub fn fade_gain(
 pub fn folder_name(path: &str) -> String
 pub fn generate(project: &Project, title: &str) -> String
 pub fn is_built_in_look(name: &str) -> bool
+pub fn is_image_path(path: &Path) -> bool
+pub fn is_media_path(path: &Path) -> bool
+pub fn relative_path_from(project_dir: &str, path: &str) -> String
 pub fn render_plan(project: &Project) -> RenderPlan
 pub fn serialize<S: Serializer>(uuid: &Uuid, serializer: S) -> Result<S::Ok, S::Error>
+pub fn standardized_path(path: &str) -> String
 pub mod captions;
 pub mod effects;
 pub mod error;
@@ -2365,6 +2417,8 @@ pub(crate) fn default_height() -> u32
 pub(crate) fn default_speed() -> f64
 pub(crate) fn default_width() -> u32
 pub(crate) fn new_clip(
+pub(crate) fn relative_path(project_dir: &str, path: &str) -> String
+pub(crate) fn standardized(path: &str) -> String
 
 ## editroom-render
 

@@ -30,6 +30,11 @@ fn dropping_the_editor_ends_its_threads() {
         eprintln!("SKIPPED: no ffmpeg on this machine");
         return;
     }
+    // macOS Foundation lazily starts two process-wide threads the first time
+    // a bookmark is made (imports make one for each file, see
+    // editroom_media::bookmark); they are the platform's, not the editor's
+    // workers, so pay that one-time cost before counting.
+    let _ = editroom_media::bookmark::make("/");
     let before = thread_count();
     let mut editor = editor_with_sequence();
     let during = thread_count();

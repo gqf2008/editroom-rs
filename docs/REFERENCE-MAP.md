@@ -132,7 +132,7 @@ Rust 版要自己造这一层（见 `ARCHITECTURE.md` 的媒体引擎一节）�
 | `Model/ZoomMove.swift` | 222 | 推拉镜头与轴向移动的关键帧插值 | Foundation | **保留** |
 | `Model/Captions.swift` | 314 | 字幕轨、样式、对齐、增删改 | Foundation | **保留** |
 | `Model/Equalizer.swift` | 113 | EQ 三段参数与预设 | Foundation | **保留** |
-| `Model/MediaFolders.swift` | 210 | 链接文件夹、安全书签（`Bookmark`）、媒体文件枚举 | Foundation, UniformTypeIdentifiers | **部分不可移植**：目录扫描与移动处理**保留**；安全书签替换为各平台的路径授权（macOS 书签 API 保留在平台层，Windows/Linux 用普通路径） |
+| `Model/MediaFolders.swift` | 210 | 链接文件夹、安全书签（`Bookmark`）、媒体文件枚举 | Foundation, UniformTypeIdentifiers | **部分不可移植**：目录扫描与移动处理**保留**（`editroom-project::folders`）；书签在 macOS 用 `NSURL` minimal bookmark（`editroom-media::bookmark`，base64 与 `bookmark` 字段同原版 JSON），Windows/Linux 无对应机制返回 `None`，降级为路径与 `relativePath` 解析（issue 39） |
 | `Model/Workspace.swift` | 173 | 多标签工作区、面板布局、自动保存 | SwiftUI, AppKit, Combine | **保留**（状态）+ GPUI |
 | `Model/PromisedMedia.swift` | 165 | 拖放中的「承诺媒体」占位 | AppKit | **替换为** GPUI 拖放事件 |
 | `Model/SourcePreview.swift` | 101 | 媒体库悬停预览状态 | Foundation, CoreGraphics | **保留** |
