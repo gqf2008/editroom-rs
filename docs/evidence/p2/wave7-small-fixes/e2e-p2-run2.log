@@ -1,0 +1,374 @@
+# P2 UI E2E — 2026-12-21 12:04:43 +0800
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/small-fixes8
+git HEAD: 36fd8a9598026f1d2c1e94c903f2900dd2d16f96
+uncommitted files: 0
+E2E_OUT_DIR: /Volumes/DataExt/tmp/smallfix-e2e-p2-run2
+app: /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/debug/editroom-app
+script: /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/e2e.txt
+settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/settings.json
+shots: /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots
+lock state: unlocked
+
+## script
+
+# i18n: pin the interface language so status/snapshot checks stay English on
+# any host OS language (app.language is a settings file key).
+setting-set app.language en
+assert ui.i18n.language=en
+# initial project: clip1 (4s V1), clip2 (2s V1), tone (3s A1)
+save /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/base.room
+assert clip_count=3
+search clip1
+assert search.query=clip1
+assert search.degraded=true
+assert search.hit_count=1
+search ""
+shot 01_initial
+select 0
+command snapping
+drag-edge 0 tail 2.5
+assert clips.0.duration=2.5
+assert clips.0.start=0
+shot 02_after_trim
+drag-clip 1 0.5
+assert clips.1.start=4.5
+click-clip 1
+seek 5
+key cmd-k
+assert clip_count=4
+key cmd-z
+assert clip_count=3
+key shift-cmd-z
+assert clip_count=4
+# sticky trim: dragging clip 1's tail 0.2 s left (5.0 -> 4.8) carries the
+# touching following clip (clip 3, v2b) to 4.8; undo restores both.
+command sticky
+drag-edge 1 tail 4.8
+assert clips.1.duration=0.3
+assert clips.3.start=4.8
+key cmd-z
+assert clips.1.duration=0.5
+assert clips.3.start=5
+command sticky
+select 0
+seek 1
+shot 03_before_grade
+grade exposure 0.8
+assert grade.exposure=0.8
+look "Golden hour"
+assert grade.look=Golden hour
+compare-shot 03_before_grade 0.2
+shot 04_after_grade
+select 1
+seek 5
+command addDissolve
+assert clips.3.transition=dissolve
+seek 0
+command addText
+assert clip_count=5
+assert clips.4.kind=text
+assert clips.4.start=0
+assert clips.4.duration=5
+drag-edge 4 tail 7.5
+assert clips.4.duration=7.5
+seek 1.5
+shot 05_transition_text
+prompt add a marker at 0:02 Intro
+assert magic.planned=true
+assert magic.steps=1
+shot 06_magic_preview
+magic-apply
+assert marker_count=1
+assert markers.0.time=2
+assert magic.planned=false
+save /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/final.room
+assert-exists /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/final.room
+command export
+assert ui.export.format=video
+assert ui.export.extension=mp4
+shot 07_export_sheet
+key escape
+export-set shape vertical
+export-set loudness -14
+export-set container mp4
+export /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_vertical.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_vertical.mp4
+open /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/final.room
+assert clip_count=5
+select 0
+assert grade.exposure=0.8
+assert clips.3.transition=dissolve
+assert marker_count=1
+shot 08_final
+# in/out range export (1..3 s): the range path must re-encode (not copy).
+seek 1
+command setIn
+seek 3
+command setOut
+export-set range inout
+export /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_range.mp4
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_range.mp4
+# WAV Audio format: 48 kHz 24-bit stereo PCM of the in/out range (1..3 s),
+# with the loudness target from the sheet (-14 LUFS) and WAV's -1.1 dBTP
+# ceiling. The path extension follows the format.
+export-set format wav
+assert ui.export.format=wav
+assert ui.export.extension=wav
+export /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_audio.wav
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_audio.wav
+# FCPXML Timeline: hidden in the Format menu until the file-based
+# export.fcpxmlEnabled switch is on (Settings panel; no env switch).
+setting-set export.fcpxmlEnabled true
+assert ui.settings.values.export.fcpxmlEnabled=true
+export-set format fcpxml
+assert ui.export.format=fcpxml
+assert ui.export.extension=fcpxml
+export /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_timeline.fcpxml
+assert export.state=done
+assert-exists /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_timeline.fcpxml
+# The WAV and FCPXML export sheets render their own option sets (no
+# resolution/shape/quality/crop rows, no crop frame; WAV summary / FCPXML
+# summary box instead of the reframe preview).
+command export
+assert ui.export.open=true
+export-set format wav
+assert ui.export.format=wav
+assert ui.export.crops=false
+shot 09_export_wav
+export-set format fcpxml
+assert ui.export.format=fcpxml
+assert ui.export.crops=false
+shot 10_export_fcpxml
+key escape
+
+## run
+exit=0
+--- stderr ---
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/e2e.txt: 118 step(s), captures -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "save"
+editroom-app: script [03] ok: "assert"
+editroom-app: script [04] ok: "search"
+editroom-app: script [05] ok: "assert"
+editroom-app: script [06] ok: "assert"
+editroom-app: script [07] ok: "assert"
+editroom-app: script [08] ok: "search"
+editroom-app: script shot 01_initial: 2940x1846 px, 26783 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/01_initial.png
+editroom-app: script [09] ok: "shot"
+editroom-app: script [10] ok: "select"
+editroom-app: script [11] ok: "command"
+editroom-app: script [12] ok: "drag-edge"
+editroom-app: script [13] ok: "assert"
+editroom-app: script [14] ok: "assert"
+editroom-app: script shot 02_after_trim: 2940x1846 px, 26349 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/02_after_trim.png
+editroom-app: script [15] ok: "shot"
+editroom-app: script [16] ok: "drag-clip"
+editroom-app: script [17] ok: "assert"
+editroom-app: script [18] ok: "click-clip"
+editroom-app: script [19] ok: "seek"
+editroom-app: script [20] ok: "key"
+editroom-app: script [21] ok: "assert"
+editroom-app: script [22] ok: "key"
+editroom-app: script [23] ok: "assert"
+editroom-app: script [24] ok: "key"
+editroom-app: script [25] ok: "assert"
+editroom-app: script [26] ok: "command"
+editroom-app: script [27] ok: "drag-edge"
+editroom-app: script [28] ok: "assert"
+editroom-app: script [29] ok: "assert"
+editroom-app: script [30] ok: "key"
+editroom-app: script [31] ok: "assert"
+editroom-app: script [32] ok: "assert"
+editroom-app: script [33] ok: "command"
+editroom-app: script [34] ok: "select"
+editroom-app: script [35] ok: "seek"
+editroom-app: script shot 03_before_grade: 2940x1846 px, 22836 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/03_before_grade.png
+editroom-app: script [36] ok: "shot"
+editroom-app: script [37] ok: "grade"
+editroom-app: script [38] ok: "assert"
+editroom-app: script [39] ok: "look"
+editroom-app: script [40] ok: "assert"
+editroom-app: script compare-shot 03_before_grade: mean abs diff 2.035 (min 0.2)
+editroom-app: script [41] ok: "compare-shot"
+editroom-app: script shot 04_after_grade: 2940x1846 px, 16674 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/04_after_grade.png
+editroom-app: script [42] ok: "shot"
+editroom-app: script [43] ok: "select"
+editroom-app: script [44] ok: "seek"
+editroom-app: script [45] ok: "command"
+editroom-app: script [46] ok: "assert"
+editroom-app: script [47] ok: "seek"
+editroom-app: script [48] ok: "command"
+editroom-app: script [49] ok: "assert"
+editroom-app: script [50] ok: "assert"
+editroom-app: script [51] ok: "assert"
+editroom-app: script [52] ok: "assert"
+editroom-app: script [53] ok: "drag-edge"
+editroom-app: script [54] ok: "assert"
+editroom-app: script [55] ok: "seek"
+editroom-app: script shot 05_transition_text: 2940x1846 px, 17379 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/05_transition_text.png
+editroom-app: script [56] ok: "shot"
+editroom-app: script [57] ok: "prompt"
+editroom-app: script [58] ok: "assert"
+editroom-app: script [59] ok: "assert"
+editroom-app: script shot 06_magic_preview: 2940x1846 px, 10378 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/06_magic_preview.png
+editroom-app: script [60] ok: "shot"
+editroom-app: script [61] ok: "magic-apply"
+editroom-app: script [62] ok: "assert"
+editroom-app: script [63] ok: "assert"
+editroom-app: script [64] ok: "assert"
+editroom-app: script [65] ok: "save"
+editroom-app: script [66] ok: "assert-exists"
+editroom-app: script [67] ok: "command"
+editroom-app: script [68] ok: "assert"
+editroom-app: script [69] ok: "assert"
+editroom-app: script shot 07_export_sheet: 2940x1846 px, 13849 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/07_export_sheet.png
+editroom-app: script [70] ok: "shot"
+editroom-app: script [71] ok: "key"
+editroom-app: script [72] ok: "export-set"
+editroom-app: script [73] ok: "export-set"
+editroom-app: script [74] ok: "export-set"
+editroom-app: script [75] ok: "export"
+editroom-app: script [76] ok: "assert"
+editroom-app: script [77] ok: "assert-exists"
+editroom-app: script [78] ok: "open"
+editroom-app: script [79] ok: "assert"
+editroom-app: script [80] ok: "select"
+editroom-app: script [81] ok: "assert"
+editroom-app: script [82] ok: "assert"
+editroom-app: script [83] ok: "assert"
+editroom-app: script shot 08_final: 2940x1846 px, 20327 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/08_final.png
+editroom-app: script [84] ok: "shot"
+editroom-app: script [85] ok: "seek"
+editroom-app: script [86] ok: "command"
+editroom-app: script [87] ok: "seek"
+editroom-app: script [88] ok: "command"
+editroom-app: script [89] ok: "export-set"
+editroom-app: script [90] ok: "export"
+editroom-app: script [91] ok: "assert"
+editroom-app: script [92] ok: "assert-exists"
+editroom-app: script [93] ok: "export-set"
+editroom-app: script [94] ok: "assert"
+editroom-app: script [95] ok: "assert"
+editroom-app: script [96] ok: "export"
+editroom-app: script [97] ok: "assert"
+editroom-app: script [98] ok: "assert-exists"
+editroom-app: script [99] ok: "setting-set"
+editroom-app: script [100] ok: "assert"
+editroom-app: script [101] ok: "export-set"
+editroom-app: script [102] ok: "assert"
+editroom-app: script [103] ok: "assert"
+editroom-app: script [104] ok: "export"
+editroom-app: script [105] ok: "assert"
+editroom-app: script [106] ok: "assert-exists"
+editroom-app: script [107] ok: "command"
+editroom-app: script [108] ok: "assert"
+editroom-app: script [109] ok: "export-set"
+editroom-app: script [110] ok: "assert"
+editroom-app: script [111] ok: "assert"
+editroom-app: script shot 09_export_wav: 2940x1846 px, 5389 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/09_export_wav.png
+editroom-app: script [112] ok: "shot"
+editroom-app: script [113] ok: "export-set"
+editroom-app: script [114] ok: "assert"
+editroom-app: script [115] ok: "assert"
+editroom-app: script shot 10_export_fcpxml: 2940x1846 px, 5403 colours -> /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/10_export_fcpxml.png
+editroom-app: script [116] ok: "shot"
+editroom-app: script [117] ok: "key"
+editroom-app: stats: no player open
+editroom-app: script OK (118 step(s))
+--- end stderr ---
+stdout bytes: 0
+
+## exported file
+-rw-r--r--@ 1 sqb  staff  442868 12月 21 12:06 /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_vertical.mp4
+index=0
+codec_name=h264
+codec_type=video
+width=1080
+height=1920
+index=1
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+format_name=mov,mp4,m4a,3gp,3g2,mj2
+duration=7.500000
+size=442868
+measured integrated loudness: -14.0 LUFS (target -14)
+
+## range export (in=1s out=3s)
+-rw-r--r--@ 1 sqb  staff  432850 12月 21 12:07 /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_range.mp4
+index=0
+codec_name=h264
+codec_type=video
+width=1080
+height=1920
+index=1
+codec_name=aac
+codec_type=audio
+duration=2.000000
+size=432850
+range export: duration=2.000000 dims=1080,1920 audio=aac
+
+## WAV audio export (format wav, range 1..3 s)
+-rw-r--r--@ 1 sqb  staff  576044 12月 21 12:07 /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_audio.wav
+index=0
+codec_name=pcm_s24le
+codec_type=audio
+sample_rate=48000
+channels=2
+bits_per_sample=24
+format_name=wav
+duration=2.000000
+size=576044
+wav export: codec=pcm_s24le rate=48000 channels=2 duration=2.000000
+wav measured integrated loudness: -14.0 LUFS (target -14)
+
+## FCPXML timeline export (format fcpxml, range 1..3 s)
+-rw-r--r--@ 1 sqb  staff  2427 12月 21 12:07 /Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/out_timeline.fcpxml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+    <resources>
+        <format id="r1" name="FFVideoFormat1080p30" frameDuration="1001/30000s" width="1920" height="1080" colorSpace="1-1-1 (Rec. 709)"/>
+        <format id="r2" frameDuration="1001/30000s" width="320" height="180"/>
+        <asset id="r3" name="clip1" start="0s" duration="1001/250s" hasVideo="1" format="r2">
+            <media-rep kind="original-media" src="file:///Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/clip1.mp4"/>
+        </asset>
+        <asset id="r4" name="tone" start="0s" duration="3003/1000s" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="original-media" src="file:///Volumes/DataExt/tmp/cargo-targets/small-fixes8-b3a281e2/e2e-p2/tone.wav"/>
+        </asset>
+        <effect id="r5" name="Basic Title" uid=".../Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti"/>
+    </resources>
+    <library>
+        <event name="out_timeline">
+            <project name="out_timeline">
+                <sequence format="r1" duration="1001/500s" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                    <spine>
+                        <asset-clip ref="r3" offset="0s" name="clip1" duration="3003/2000s" start="1001/1000s" format="r2">
+                            <asset-clip ref="r4" lane="-1" offset="1001/1000s" name="tone" duration="1001/500s" start="1001/1000s" role="dialogue"/>
+                            <title ref="r5" lane="1" offset="1001/1000s" name="Text" duration="1001/500s" start="0s">
+                                <text>
+                                    <text-style ref="ts_A122FEEE">Text</text-style>
+                                </text>
+                                <text-style-def id="ts_A122FEEE">
+                                    <text-style font="Helvetica" fontSize="110" fontColor="1 1 1 1" bold="1" alignment="center"/>
+                                </text-style-def>
+                            </title>
+                            <marker start="1001/500s" duration="1001/30000s" value="Intro"/>
+
+## screenshots
+-rw-r--r--@ 1 sqb  staff  631990 12月 21 12:04 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/01_initial.png
+-rw-r--r--@ 1 sqb  staff  652961 12月 21 12:04 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/02_after_trim.png
+-rw-r--r--@ 1 sqb  staff  625717 12月 21 12:04 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/03_before_grade.png
+-rw-r--r--@ 1 sqb  staff  595938 12月 21 12:04 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/04_after_grade.png
+-rw-r--r--@ 1 sqb  staff  605737 12月 21 12:04 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/05_transition_text.png
+-rw-r--r--@ 1 sqb  staff  760615 12月 21 12:04 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/06_magic_preview.png
+-rw-r--r--@ 1 sqb  staff  681871 12月 21 12:04 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/07_export_sheet.png
+-rw-r--r--@ 1 sqb  staff  665052 12月 21 12:06 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/08_final.png
+-rw-r--r--@ 1 sqb  staff  468703 12月 21 12:07 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/09_export_wav.png
+-rw-r--r--@ 1 sqb  staff  540821 12月 21 12:07 /Volumes/DataExt/tmp/smallfix-e2e-p2-run2/shots/10_export_fcpxml.png
+shot_count=10

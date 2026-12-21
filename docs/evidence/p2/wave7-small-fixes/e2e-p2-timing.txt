@@ -1,0 +1,31 @@
+issue 25 - e2e-p2.sh two-export / range-export timing (2026-12-21, unlocked session)
+==============================================================================
+machine: Apple M4 (Mac16,12), macOS 27.2; session unlocked (no CGSSessionScreenIsLocked)
+build: debug editroom-app (evidence feature), commit 36fd8a9 (range export composes only the range)
+cmd:   CARGO_JOBS=3 E2E_OUT_DIR=<external dir> scripts/e2e-p2.sh
+
+run 1 (E2E_OUT_DIR=/Volumes/DataExt/tmp/smallfix-e2e-p2-run1)
+  header time 12:00:59, e2e.log written 12:04:34 -> wall 3:35
+  out_vertical.mp4 mtime 12:03:37 (full 7.5 s timeline, 225 frames at 1080x1920)
+  out_range.mp4    mtime 12:04:32 (in/out 1..3 s -> 2 s, 60 frames)
+  result: e2e-p2 OK: 118 script steps, export 442868 bytes, 10 screenshots, rc=0
+
+run 2 (E2E_OUT_DIR=/Volumes/DataExt/tmp/smallfix-e2e-p2-run2)
+  header time 12:04:43, e2e.log written 12:07:35; `time` 2:53.06 total (165.55 user 7.80 sys)
+  out_vertical.mp4 mtime 12:06:44
+  out_range.mp4    mtime 12:07:32 (48 s after the full export, including open+shots+setIn/setOut)
+  result: e2e-p2 OK: 118 script steps, export 442868 bytes, 10 screenshots, rc=0
+
+before the fix (issue evidence docs/evidence/p2/wave4-wincontrols/):
+  baseline main binary two-export run: timeout 180 s at the second export,
+  time: 205.62s user / 3:26.99 total (two-export-baseline-main.{log,time,script.txt})
+  reason: the range export also composed the full 7.5 s timeline (225 frames)
+  and trimmed it in mux with -ss/-t; after the fix it composes 2 s (60 frames).
+
+diagnosis reproduction on main binary (worktree target, 2026-12-21 11:35, unlocked):
+  same two-export script (open final.room -> export full -> open -> range export):
+  both exports succeeded; `time` 4:40.19 total (227.90 user, 85% cpu) with 3 parallel
+  cargo jobs running on the same machine; exp1 written at +~105 s, exp2 at +~175 s.
+  So the failure was not a hang: a full composed export is CPU-bound and the
+  in/out range export then rendered the whole timeline again, exceeding the
+  180 s wait_idle budget on a loaded session.
