@@ -226,3 +226,14 @@
 - [x] **应用图标**（`team/app-icon9`，合并 `29d1b9e`）：原版 AppIcon 资产（MIT）入库；`editroom-platform` 设 macOS Dock 图标；`WindowOptions.icon`（X11）；打包 `.icns`/`CFBundleIconFile`、Linux 真实 png、Windows `AppIcon.ico`（exe 内嵌仅原生 Windows 构建，未实机）；PLATFORM §3.3/§3.4
 - [x] 独立评审：五路均 ACCEPT / ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（caption-export9 2 P2；ui-shell9 P2；misc9 P2；captions-ui9 P1 点击穿透 + P2；app-icon P2 打磨）；逐路合并 main 门禁 10/10（`61c4afc` 1366 → `a85c90e` 1380 → `3fedf99` 1397 → `29d1b9e` 1402 → `b7ee11a` 1423 passed / 0 failed / 6 ignored）；i18n 合并后 Key 623
 - [ ] 残余（issues 42–43）：`editroom-media` pool 并行测试 `BIG_ALLOCATIONS` flake；字幕文本框鼠标定位/拖选；弹层下层 hover；E2E `cmd-z` 偶发未复现；真窗口鼠标验证（弹层/菜单/输入/剪贴板/tooltip/溢出菜单）归 issue 32/38；overflow 固定宽度预算；headless/get_frame 同步转写无调用级超时；30 min/1 h 压缩源；spike B 60 s 重测；Linux/Windows 图标与 reveal 实机
+
+## 18. Wave 10 — issue 42、issue 43 残余、issue 5 剩余 spike（2026-12-21）
+
+- [x] **issue 42**（`team/media-flake10`，合并 `35698f5`）：分配计数测试迁入独立集成测试二进制 `tests/pool_allocations.rs` 并互斥串行；50 轮 ×2 与 workspace ×3 稳定
+- [x] **issue 43 界面**（`team/caption-polish10`，合并 `f304013`）：字幕文本框鼠标点击定位/拖选/Shift 点击；TabStrip 溢出按实测宽度求解（首帧/失败回退常量）；E2E `cmd-z` 根因修复（`apply_folder_plan` 仅确有变化时 `commit_live()`，空 Sync 不拆 live 编辑；直接导入素材改名激活重链接回归测试）
+- [x] **issue 43/41 媒体**（`team/media-long10`，合并 `3e22fff`）：30 min / 1 h 压缩源导出证据（活字节 36.3 MiB 恒定、RSS 63.5/73.1 MiB、30 min 全量逐位一致）；VideoToolbox open-GOP 验证；顺序流淘汰保留 mixer 2 帧 overlap 尾部（分配降 8.6–9.5×）
+- [x] **issue 5 ③ 硬解 spike**（`team/spike5`，合并 `77a9538`）：Spike A 加 `--hwaccel videotoolbox`、seek、multi（1/2/4 路）；修正后全部 `hw_engaged=yes`/`sw_frames=0`/`background_decoders=0`；吞吐/CPU/RSS/seek/并发数字 + 70 s 不循环片源 60 s 播放 0 丢帧
+- [x] **issue 5 ④ 时间线画布 spike**（同上）：`spikes/c-timeline` 500 片段 3+3 轨，live 上屏 frame p95 1.07/1.33 ms、60.0 fps（≤20 ms 达标）
+- [ ] **issue 5 ②** 音频延迟物理校准（issue 3 / §9 U2）仍待办（需物理设备/人工）
+- [x] 独立评审：四路均 ACCEPT / ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（spike5 评审发现并修正 seek/multi 后台解码线程污染 P1 与重测）；逐路合并 main 门禁 10/10（`35698f5` 1423 → `f304013` 1435 → `3e22fff` 1426 → `77a9538` 1452 passed / 0 failed / 10 ignored）
+- [ ] 残余（issue 44）：文本框无拖动自动滚动/双击选词；TabStrip 一帧滞后与每帧 shaping；顺序流 overlap 常量与 mixer 耦合测试；`no-evict` 标签名；PSNR identical 哨兵；1 h 整段一致性；硬解仅 macOS/单次非空载；Spike C 为合成画布；真窗口鼠标（ToDesk 限制，issue 32/38）；Linux/Windows 实机项

@@ -261,3 +261,31 @@ Owner 目标：继续推进（期间 Owner 直接要求「app 加个图标」）
 
 ### 最终门禁
 - 逐次合并后干净 main 门禁：`61c4afc` 1366 passed → `a85c90e` 1380 → `3fedf99` 1397 → `29d1b9e` 1402 → `b7ee11a` 1423 passed / 0 failed / 6 ignored，10/10 exit 0（`123a8bb` 推送）；`editroom-media` pool 并行 flake 观察记 issue 42。
+
+## 追加：Wave 10 — issue 42、issue 43 界面/媒体残余、issue 5 剩余 spike（2026-12-21）
+
+Owner 目标：继续推进。四路并行（media flake、字幕/溢出/E2E cmd-z、长时音频与视频硬件验证、硬解与时间线画布 spike），每路独立评审、P1/P2 退修后复核 ACCEPT，逐路 `--no-ff` 合并到 main，干净 main 门禁 10/10 后推送 `origin/main`。
+
+### `team/media-flake10`（issue 42；分支 HEAD `4ae9c27`，合并 `35698f5`）— ACCEPT（无 P0/P1，P3 备注）
+- 根治 `editroom-media` pool 并行 flake：`steady_playback_allocates_no_frame_buffers` 与 `seeking_past_a_long_gop_recycles_the_skipped_frames` 原样搬入独立集成测试二进制 `crates/editroom-media/tests/pool_allocations.rs`（计数 `#[global_allocator]` 只在该进程生效，两测试 `OnceLock<Mutex<()>>` 串行；断言/阈值未变），`pool.rs` 留 3 个 FramePool 白盒测试，夹具复用 `tests/common::extra_clip`。
+- 证据 `docs/evidence/p2/media-flake10/`：50 轮循环 ×2（`pool_allocations` 与 `editroom-media --lib`）0 失败、workspace test ×3（1423 passed）、干净树门禁 10/10；合并 main 后门禁 1423 passed。
+
+### `team/caption-polish10`（issue 43 界面；分支 HEAD `646e8cf`，合并 `f304013`）— ACCEPT WITH CHANGES（P1 + P2 回归）→ 修复 → 复核 ACCEPT
+- 字幕文本框鼠标：`caption_text_hit` 与绘制共用几何/折行/滚动窗口，点击定位光标、拖动与 Shift 点击选区（`DragState::CaptionText`，无 `.occlude()`/`stop_propagation`，脚本模式早退）；真实 `TestWindow` 与纯几何测试。
+- TabStrip 溢出：`canvas_of` 记录实际 tab strip 宽度 + `shape_text` 实测 “N more tabs” 宽度（`tab_strip_visible_range_measured` 定点求解，仅首帧/测量失败回退 400/124 常量）。
+- E2E `cmd-z` 偶发根因：`apply_folder_plan` 顶部无条件 `commit_live()`，空 Sync plan 完成时拆开 live 输入；修复为先把 plan 应用到暂存副本、文档确有变化才 `commit_live()`（同原版 `EditorModel.swift:1781-1782`）；app 侧「无链接文件夹跳过 Sync」的过度修法撤回（`plan_sync` 步骤 2/4 仍负责直接导入素材的 bookmark 重定位/同 stem 替换）并补回归测试。
+- 评审 P1/P2 修复 `80a56f5`/`8df2757`/`d272238`；并入 main `69aa644`/`3e22fff`/`12714c0`；干净树门禁 10/10（1435 passed / 10 ignored），E2E 三次独立日志 PASS（13 shots）；合并 main 后门禁 1435 passed。
+
+### `team/media-long10`（issues 41、43 媒体；分支 HEAD `2530759`，合并 `3e22fff`）— ACCEPT（无 P0/P1，4 条 P2 建议记 issue 44）
+- 30 min / 1 h 压缩源（AAC 44.1 kHz×2，−14 LUFS）导出证据：活字节峰值恒定 36.3 MiB，进程 RSS 63.5 / 73.1 MiB，输出 659.18 / 1318.36 MiB，−14.0 LUFS / −6.03 dBTP；30 min 全量 86.4M 帧与旧整段实现逐位一致，1 h 前缀/尾段抽样一致（整段 legacy ~7 GiB 未跑，口径写明）；并发负载已记录。
+- open-GOP HEVC VideoToolbox：硬件后端 engaged，4 个 CRA 前目标与软件 pts/像素一致。
+- 顺序流淘汰修复（`bc3f92a`）：LRU 淘汰清空窗口导致 mixer 1–2 帧 forward 重叠被误判向后越窗 `restart()`，保留 2 帧尾部（`SEQUENTIAL_OVERLAP_FRAMES`），淘汰跳过只剩尾部的流；120/140 个 20 s AAC 分配降 8.6–9.5×，两单测红→绿。
+- SIGKILL 临时文件清理评估后不做（并发导出/用户文件/删除规则保守，REPORT §4）；`legacy_render_audio` 移入 `tests/common`；干净树门禁 10/10（1426 passed / 10 ignored）；合并 main 后门禁 1426 passed。
+
+### `team/spike5`（issue 5 剩余三项；分支 HEAD `916c383`，合并 `77a9538`）— ACCEPT WITH CHANGES（P1 测量污染 + P2）→ 修复/重测 → 复核 ACCEPT WITH CHANGES（单位）→ 修复
+- `spikes/a-video-to-gpui` 加 `--hwaccel software|videotoolbox`（调用序列同 `editroom-media/src/hw.rs`）、逐帧 hw/sw 计数（静默回退 exit 3）、`--mode seek`/`--mode multi --streams 1/2/4`、readback 计时、峰值 RSS、XPC CPU、窗口丢帧；`RESULT_ROW` 追加 4 列（16 列）、`RESULT_JSON` 新字段；历史解析兼容（`run_all.sh`、`check-spike-tables.py` 仍绿）。
+- 评审 P1：`seek`/`multi` 分支判断在 `Decoder::spawn` 之后，多起一个全速后台解码线程（multi 实际 2/3/5 路、seek CPU 被污染）→ 分支前移、`spawns_pipeline_decoder` 单测、`background_decoders` 必须为 0 并纳入 `spike5-tables.py` 校验；重测 seek（10 组）与 multi（18 组）。修正后：seek 调用 0.03–0.07 ms vs 软 5.4–29.4 ms（reach 硬解更慢，CPU 9.1–13.5% vs 464–816%）；multi 硬 1080p H.264 262→632→1212 fps、4K H.264 120→249→354、4K HEVC 153→322→356，CPU 9.8–29.5%，RSS 42–258 MiB（软 4 路 4K 1.40–1.68 GiB），1/2/4 路均成功；单解码器模式（decode/offscreen/60 s/realtime）沿用解锁轮次日志（47 条 RESULT_JSON 与旧日志逐键相同）。
+- `spikes/c-timeline`（新独立 crate，无新外部依赖）：3 视频 + 3 音频轨、500 片段（标尺/片段/标签/filmstrip/波形/字幕行/标记/拖动播放头）；live 上屏 frame p95 1.07/1.33 ms、60.0 fps → 满足 §6「500 片段 p95 ≤ 20 ms」；离屏 unpaced p95 0.20/0.28 ms、60 Hz grid 1.44/1.92 ms 单列不混用。
+- 片源：`gen_media.sh --long`（70 s 不循环 1080p30/4K30 H.264+HEVC）与 `--open-gop` 夹具；60 s 播放全 30.0 fps、`dropped_window=0`，三个 P1 片源硬解上屏 realtime 1800/1800 0 丢帧。
+- 修复 `35aa3b0`/`8ec3d0a`/`1f4d8f1`/`0f40b96`/`916c383`（含脚本失败行列位、仅 exit 2 重试、XPC 0.03–1.11%、RSS GiB 换算 1.40–1.68、`HwVerdict`、`MultiTotals` open 标记等）；干净树门禁 10/10（1443 passed），`spike5-tables.py --check` 7 表逐格一致。未做：② 音频延迟物理校准（issue 3/U2）。
+- 合并 main 后门禁：`77a9538` 1452 passed / 0 failed / 10 ignored。
