@@ -223,8 +223,10 @@ beeps-wav    live     1800    +3.88    3.91    4.06    4.09    4.11     0.02    
 
 列同上面 `run_all.sh` 的表（`mean` 带符号，`p50/p95/p99/max` 是 |误差| 分位，`drift` = 末十分之一均值 −
 初十分之一均值，单位 ms；`interval` 是 `live` 帧间隔的 p50；`lead` 是测量窗口内逐帧所用 lead 的中位数，
-来源都是 `measured`）；`刷新率 Hz` 与 `interval p50` 取自 `RESULT_JSON` 的 `refresh_hz` / `interval_ms.p50`，
-其余格与 `RESULT_ROW` 逐字一致。每格由 `docs/evidence/p2/wave4-tools/check-spike-tables.py` 对照日志核对。
+来源都是 `measured`）；`刷新率 Hz`、`interval p50` 与 `lead`（括号内是来源）取自 `RESULT_JSON` 的 `refresh_hz` /
+`interval_ms.p50` / `live_lead_ms` / `live_lead_source`（r3 的 `live_lead_ms` = 16.665 → 显示 16.66，`RESULT_ROW`
+末列是 16.67），其余格与 `RESULT_ROW` 逐字一致。每格由 `docs/evidence/p2/wave4-tools/check-spike-tables.py`
+对照日志核对。
 
 读数：
 
@@ -239,11 +241,12 @@ beeps-wav    live     1800    +3.88    3.91    4.06    4.09    4.11     0.02    
   30 Hz 出现的外部原因仍未查（issue 22 残余 / issue 43）；本会话的 5 次运行里 r2/r3/r4/r5 分别观察到 60/30/60/60 Hz，
   同一台机器同一会话内两种刷新状态都出现了。
 - **r2 / r4 是 60 Hz 但有漏刷新**：窗口内只出了 2671 / 2820 帧（名义 3600），`interval` p95/p99 都约 33.4–33.5 ms——
-  约五分之一的拍被跳过（两拍才来一帧）。误差因此呈双峰：p50 8.3（正常帧）而 p95/p99/max 16.6（漏拍后补上的帧），
+  约五分之一到四分之一的拍被跳过（两拍才来一帧；r2 25.8%、r4 21.7%）。误差因此呈双峰：p50 8.3（正常帧）而 p95/p99/max 16.6（漏拍后补上的帧），
   首末十分之一的均值差被漏拍分布拉成 8.36 ms（**不是时钟漂移**；r5 的 drift 是 0.01 ms）。lead 仍取到 8.33/8.34 ms
   （中位数对双周期不敏感）。这两行说明：**刷新回调被跳过时，单帧误差可到一帧（16.7 ms）**；r5 的 p95 8.3 ms 只代表
   不丢拍的状态。漏拍的原因没有定位（同时有另一个会话的进程，load 2.5–6.3）。
-- 音频侧照旧稳定：每轮 12 207–12 212 次回调，回调间隔 jitter p95 0.016–0.020 ms、max 0.071–0.092 ms。
+- 音频侧照旧稳定：每轮 12 207–12 212 次回调，回调间隔 jitter p95 0.016–0.020 ms、max 0.071–0.089 ms
+  （r2 0.078、r3 0.089、r4 0.072、r5 0.071）。
 - 这四行**不覆盖**物理校准（issue 3 / §9 U2 仍未做）和显示管线固有延迟（`nextDrawable`/present + 一帧在屏停留）；
   「听到」仍是 CoreAudio 属性算出来的值（本次 364 帧 = 7.583 ms），没有耳听验证。
 

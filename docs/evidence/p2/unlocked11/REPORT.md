@@ -55,7 +55,7 @@ spike-b-audio --json --label beeps-wav-live-u11-r<N> --mode live \
 | r5 | **60 Hz** | 3600 | 8.33 (measured) | +8.27 | 8.29 | 8.31 | 8.32 | 8.32 | 0.01 | 干净 60 Hz 轮 |
 
 - 设备：全部 `device = MacBook Air扬声器`（内置扬声器）、48000 Hz、256 帧回调、`latency_ms` 7.583、
-  12107–12212 次回调、回调 jitter p95 0.016–0.020 ms / max 0.071–0.092 ms。
+  12207–12212 次回调、回调 jitter p95 0.016–0.020 ms / max 0.071–0.089 ms（r2 0.078、r3 0.089、r4 0.072、r5 0.071）。
 - **r5（干净 60 Hz）**：lead 由运行时实测帧间隔的中位数（16.67 ms）的一半得到 8.33 ms（`measured`），
   mean +8.27 ms = lead − 0.06，|e| p50 8.29 / p95 8.31 / p99 8.32 / max 8.32，60 s drift +0.01 ms；
   3600 帧 = 每拍一帧。
@@ -109,9 +109,10 @@ h264-4kp30 232 s、hevc-4kp30 413 s，由 10 s 片源从主仓库复制使脚本
   软解离屏 60 Hz 模拟（42.7 / 125.6 / 143.9%、14.2 / 41.9 / 48.0 ms，CPU 口径相同）同量级。
 - **lateness**（时间线时钟 − 新帧 pts）：0.8 / 31.5 / 15.4 ms（三种相位；p95 1.0 / 31.6 / 15.4），都在 30 Hz
   一帧 33.3 ms 之内；不含显示管线固有延迟。
-- **没有拿到 60 Hz 刷新下的软解 60 s 上屏**：用 System Events 把 spike 窗口设为 frontmost 的短试（`logs/probes/`）
-  里 `window_active_ratio` 升到 0.78–1.0、`interval` p50 回到 16.67 ms（60 Hz），但焦点会被别的应用抢回，
-  一次 60 s 试跑（`probes/spike-a-activation-probe-5.log`）是混合的 40.9 回调/s、活跃 0.54，未作为结果。
+- **没有拿到 60 Hz 刷新下的软解 60 s 上屏**：用 System Events 把 spike 窗口设为 frontmost 的短试（`logs/probes/`，
+  这些试跑不在 `logs/session.log` 的正式轮记录里）里 `window_active_ratio` 升到 0.78–1.0、`interval` p50 回到
+  16.67 ms（60 Hz），但焦点会被别的应用抢回：一次 60 s 试跑（`probes/spike-a-activation-probe-5.log`）是混合的
+  40.9 回调/s、活跃 0.54（该轮 `shown 1799` 帧，也佐证当时会话解锁、窗口可绘制），未作为结果。
   没有改任何系统设置；这三个 30 Hz 轮已作为正式结果记录，不把它说成 60 Hz。
 - 已写入 `spikes/a-video-to-gpui/README.md`「软解 60 s 上屏 `realtime`（2026-12-21，issue 5 ①/③ 补全）」、
   `docs/ARCHITECTURE.md` §5/§9 U1；`check-spike-tables.py` 新增 `spike_a_soft_live()` 对 `RESULT_JSON` 逐格核对
@@ -161,7 +162,7 @@ PANELS_NO_IMPORT=1 EDITROOM_APP=<release evidence editroom-app> \
 - **限制 2（zh-Hant 带素材窗口的字体阻塞，如实记录）**：第一次尝试（带 `--import .media/clip-a.mp4
   --append` 的项目窗口）时，zh-Hant 启动后的**首帧**两次卡在 CoreText
   `TFontCascade::CreateFallback → TDownloadableFontManager::Download → DownloadFontsForProperties`
-  （`libFontRegistryUI`，等 fontd 的可下载字体查询：采样栈停在 `CFMessagePortSendRequest`），
+  （`libFontRegistryUI`，等 fontd 的可下载字体查询：采样栈停在 `CFMessagePortSendRequest`；**未保留采样文本**，仅记录当时 `sample` 输出的符号名），
   `script` 头行未输出（app 日志 0 字节），窗口不绘制；en / zh-Hans / ja 与空项目 zh-Hant 都能正常起窗。
   当时 80 s 内未返回，进程被计数超时终止；原因未查、**未改产品代码**。疑似 zh-Hant fallback 列表里
   未安装的 `Hiragino Sans CNS`（macOS 可下载字体）在带素材窗口的某个字符串上被 CoreText 触发下载查询

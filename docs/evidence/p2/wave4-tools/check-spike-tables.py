@@ -495,6 +495,82 @@ def spike_a_soft_live(problems: list[str], show: bool) -> None:
         problems.append(f"spike-a soft live: no table with header {header!r} in {readme}")
 
 
+def architecture_unlocked11(problems: list[str], show: bool) -> None:
+    """The two new subset tables in docs/ARCHITECTURE.md §5 (2026-12-21
+    unlocked rerun: Spike B live 60/30 Hz and Spike A software realtime)
+    checked cell by cell against the same logs the full README tables use."""
+    doc = ROOT / "docs/ARCHITECTURE.md"
+    base = ROOT / "docs/evidence/p2/unlocked11/logs"
+    tables = markdown_tables(doc)
+
+    def check(name: str, header: list[str], want: list[list[str]]) -> None:
+        found = False
+        for table in tables:
+            if table and table[0] == header:
+                found = True
+                if table[1:] == want:
+                    return
+                for a, b in zip(table[1:], want):
+                    if a != b:
+                        problems.append(f"architecture {name}: table {a}\n  log: {b}")
+                if len(table) - 1 != len(want):
+                    problems.append(f"architecture {name}: table has {len(table)-1} rows, logs {len(want)}")
+        if not found:
+            problems.append(f"architecture {name}: no table with header {header!r}")
+
+    # Spike B live subset: r5, r3, r2, r4
+    b_header = ["轮次", "刷新状态", "帧数", "lead ms（来源）", "mean", "p95", "max", "drift"]
+    state = {"r5": "60 Hz", "r3": "30 Hz", "r2": "60 Hz，漏刷新", "r4": "60 Hz，漏刷新"}
+    b_want: list[list[str]] = []
+    for r in ("r5", "r3", "r2", "r4"):
+        log = base / f"spike-b-live-{r}.log"
+        objs = json_rows(log)
+        rows = table_rows(log)
+        if len(objs) != 1 or len(rows) != 1:
+            problems.append(f"architecture spike-b unlocked11: {log.name}: expected 1 RESULT_JSON and 1 RESULT_ROW")
+            continue
+        j = next(iter(objs.values()))
+        row = rows[0]  # label|mode|frames|mean|p50|p95|p99|max|drift|latency|... (RESULT_ROW)
+        drift = row[8]
+        if not drift.startswith(("-", "+")):
+            drift = "+" + drift
+        b_want.append([
+            r, state[r], row[2],
+            f"{j['live_lead_ms']:.2f} ({j['live_lead_source']})",
+            row[3], row[5], row[7], drift,
+        ])
+    if show:
+        print("== ARCHITECTURE spike B subset ==")
+        for row in b_want:
+            print("| " + " | ".join(row) + " |")
+    check("spike-b unlocked11", b_header, b_want)
+
+    # Spike A software realtime subset
+    a_header = ["片源", "刷新回调 fps", "interval p50 ms", "窗口活跃", "显示帧率", "进程 CPU%",
+                "每帧 CPU ms", "shown / received / dropped", "lateness p50 / p95 / max ms"]
+    a_want: list[list[str]] = []
+    for clip in ("h264-1080p30-70s", "h264-4kp30-70s", "hevc-4kp30-70s"):
+        log = base / f"spike-a-soft-live-{clip}.log"
+        objs = [o for o in json_rows(log).values() if o.get("mode") == "realtime"]
+        if len(objs) != 1:
+            problems.append(f"architecture spike-a soft live: {log.name}: expected 1 realtime RESULT_JSON")
+            continue
+        j = objs[0]
+        late = j["lateness_ms"]
+        a_want.append([
+            clip, f"{j['vsync_fps']:.2f}", f"{j['interval_ms']['p50']:.2f}",
+            f"{j['window_active_ratio']:.2f}", f"{j['display_fps']:.2f}",
+            f"{j['cpu_process_pct']:.0f}", f"{j['cpu_ms_per_frame']:.1f}",
+            f"{j['shown']} / {j['received']} / {j['dropped']}",
+            f"{late['p50']:.1f} / {late['p95']:.1f} / {late['max']:.1f}",
+        ])
+    if show:
+        print("== ARCHITECTURE spike A software subset ==")
+        for row in a_want:
+            print("| " + " | ".join(row) + " |")
+    check("spike-a soft live", a_header, a_want)
+
+
 def main() -> int:
     show = "--print" in sys.argv
     problems: list[str] = []
@@ -504,6 +580,7 @@ def main() -> int:
     spike_b_unlocked11(problems, show)
     spike_a_soft_live(problems, show)
     architecture(problems)
+    architecture_unlocked11(problems, show)
     if show:
         return 0
     if problems:

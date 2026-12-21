@@ -43,3 +43,7 @@ after h264-4kp30-70s: session=unlocked load=2.53 9.17 9.91
 run hevc-4kp30-70s attempt=1 18:58:31 session=unlocked load=2.53 9.17 9.91
 after hevc-4kp30-70s: session=unlocked load=3.42 8.07 9.43
 === end 2026-12-21T18:59:33+0800
+=== lock re-check after all on-screen work (review follow-up)
+2026-12-21T19:36:21+0800 locked (CGSSessionScreenIsLocked present)
+note: 19:20:56 re-check (recorded before this line was added) was locked; all on-screen runs (18:28-19:03) were unlocked.
+note: logs/probes/* are exploratory activation probes, not in this session.log; probe-5 (60 s) painted shown=1799 frames (unlocked, window drawable).
