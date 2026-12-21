@@ -1,0 +1,5 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_settings.txt: 4 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/captures
+editroom-app: script [00] ok: "panel"
+editroom-app: script [01] ok: "assert"
+editroom-app: script MARK en_settings_ready
+editroom-app: script [02] ok: "mark"

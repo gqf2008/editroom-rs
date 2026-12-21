@@ -1,0 +1,5 @@
+command addMarker
+command new
+wait 400
+mark zh-Hant_unsaved_ready
+wait 60000

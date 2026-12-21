@@ -1,0 +1,13 @@
+en_mcp.png	2940x1846	341114 B	YAVG=16.5	colors=727
+en_settings.png	2940x1846	459205 B	YAVG=18.0	colors=836
+en_unsaved.png	2940x1846	297475 B	YAVG=15.7	colors=770
+ja_mcp.png	2940x1846	373567 B	YAVG=16.6	colors=2048
+ja_settings.png	2940x1846	504432 B	YAVG=18.1	colors=2166
+ja_unsaved.png	2940x1846	328110 B	YAVG=15.7	colors=2089
+zh-Hans_mcp.png	2940x1846	359090 B	YAVG=16.6	colors=2045
+zh-Hans_settings.png	2940x1846	464754 B	YAVG=17.9	colors=787
+zh-Hans_unsaved.png	2940x1846	308872 B	YAVG=15.6	colors=2088
+zh-Hant_mcp.png	2940x1846	364181 B	YAVG=16.6	colors=2044
+zh-Hant_settings.png	2940x1846	481043 B	YAVG=18.0	colors=2121
+zh-Hant_unsaved.png	2940x1846	311845 B	YAVG=15.7	colors=2087
+total=4593688 bytes

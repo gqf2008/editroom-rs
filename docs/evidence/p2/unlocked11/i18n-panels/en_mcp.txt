@@ -1,0 +1,4 @@
+panel mcp
+assert ui.panel=mcp
+mark en_mcp_ready
+wait 60000

@@ -1,0 +1,68 @@
+=== capture-panels 2026-12-21T18:34:55+0800 session=unlocked
+HEAD e525f7e uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664  
+app /Volumes/DataExt/tmp/cargo-targets/unlocked11-e2e74662/release/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+SHOT OK en_settings: window 78955 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_settings.png 2940x1846px 590911 bytes sha256=db577cdd341a8472133d06f578b781755acfae856d9a10194d26db0782dd1ee6 stable=yes (captures=2)
+after en_settings: session=unlocked
+SHOT OK en_mcp: window 78966 bounds 1460x917+5+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_mcp.png 2940x1846px 486090 bytes sha256=395df896c5cb1ad1fbd26f336cae68ef6ecb272341267fa68fd6cbf03384f364 stable=yes (captures=2)
+after en_mcp: session=unlocked
+SHOT OK en_unsaved: window 78975 bounds 1460x917+5+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_unsaved.png 2940x1846px 458019 bytes sha256=31514d3b174eef37ed8f830d76beb1828ee2849287f05f4d682da02c85d3b629 stable=yes (captures=2)
+after en_unsaved: session=unlocked
+SHOT OK zh-Hans_settings: window 78986 bounds 1452x911+9+39 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_settings.png 2940x1846px 594740 bytes sha256=79542940052f43ebe28dc758433158ed550bd73a463d681d5079d9d46b633b49 stable=yes (captures=2)
+after zh-Hans_settings: session=unlocked
+SHOT OK zh-Hans_mcp: window 78995 bounds 1458x917+6+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_mcp.png 2940x1846px 494245 bytes sha256=bf6dd897808e6348fb7f4db58db1d7fddaf3068dd4e08f8384ba8567473694de stable=yes (captures=2)
+after zh-Hans_mcp: session=unlocked
+SHOT OK zh-Hans_unsaved: window 79004 bounds 1450x911+10+39 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_unsaved.png 2940x1846px 460008 bytes sha256=5fbebb0235864cedcdeb7bd4077bb0de96b0a1faa7a9363ebd351109855c191b stable=yes (captures=2)
+after zh-Hans_unsaved: session=unlocked
+FAIL: timed out waiting for MARK zh-Hant_settings_ready (see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_settings.app.log)
+after zh-Hant_settings: session=unlocked
+SHOT OK zh-Hant_mcp: window 79019 bounds 1466x921+2+34 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_mcp.png 2940x1846px 492763 bytes sha256=400e6dcfad84b1665a57e3c82eaa9dfffe8ab22d4ae7732d8b0473b06bbc54f8 stable=yes (captures=2)
+after zh-Hant_mcp: session=unlocked
+FAIL zh-Hant_unsaved: no window (see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_unsaved.app.log)
+after zh-Hant_unsaved: session=unlocked
+SHOT OK ja_settings: window 79059 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_settings.png 2940x1846px 621352 bytes sha256=712c23e16bed92bc93740e1ab33847ecbd2e5926fcb79e863a4b3827197d86d6 stable=yes (captures=2)
+after ja_settings: session=unlocked
+SHOT OK ja_mcp: window 79068 bounds 1460x917+5+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_mcp.png 2940x1846px 507930 bytes sha256=be65644ee45afa24d7d3c7d1fa79ac47b4d2e5fbbb2e781029fea4d713734303 stable=yes (captures=2)
+after ja_mcp: session=unlocked
+SHOT OK ja_unsaved: window 79069 bounds 1448x909+11+40 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_unsaved.png 2940x1846px 476108 bytes sha256=2f9eff54b79d9eec398a0385527f66b234eafab14ffcd96c7c57c2a02bd119e8 stable=yes (captures=2)
+after ja_unsaved: session=unlocked
+end: session=unlocked 18:38  up 21 days,  8:25, 1 user, load averages: 3.05 3.61 3.32
+PANELS FAILED
+=== capture-panels 2026-12-21T18:38:57+0800 session=unlocked
+HEAD e525f7e uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664  
+app /Volumes/DataExt/tmp/cargo-targets/unlocked11-e2e74662/release/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+SHOT OK en_settings: window 79078 bounds 1460x917+5+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_settings.png 2940x1846px 590911 bytes sha256=db577cdd341a8472133d06f578b781755acfae856d9a10194d26db0782dd1ee6 stable=yes (captures=2)
+after en_settings: session=unlocked
+SHOT OK en_mcp: window 79089 bounds 1460x917+5+36 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_mcp.png 2940x1846px 486090 bytes sha256=395df896c5cb1ad1fbd26f336cae68ef6ecb272341267fa68fd6cbf03384f364 stable=yes (captures=2)
+after en_mcp: session=unlocked
+SHOT OK en_unsaved: window 79098 bounds 1458x915+6+37 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_unsaved.png 2940x1846px 458019 bytes sha256=31514d3b174eef37ed8f830d76beb1828ee2849287f05f4d682da02c85d3b629 stable=yes (captures=2)
+after en_unsaved: session=unlocked
+SHOT OK zh-Hans_settings: window 79109 bounds 1450x911+10+39 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_settings.png 2940x1846px 594740 bytes sha256=79542940052f43ebe28dc758433158ed550bd73a463d681d5079d9d46b633b49 stable=yes (captures=2)
+after zh-Hans_settings: session=unlocked
+SHOT OK zh-Hans_mcp: window 79118 bounds 1450x911+10+39 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_mcp.png 2940x1846px 494245 bytes sha256=bf6dd897808e6348fb7f4db58db1d7fddaf3068dd4e08f8384ba8567473694de stable=yes (captures=2)
+after zh-Hans_mcp: session=unlocked
+SHOT OK zh-Hans_unsaved: window 79129 bounds 1458x915+6+37 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_unsaved.png 2940x1846px 460008 bytes sha256=5fbebb0235864cedcdeb7bd4077bb0de96b0a1faa7a9363ebd351109855c191b stable=yes (captures=2)
+after zh-Hans_unsaved: session=unlocked
+FAIL: the app exited before MARK zh-Hant_settings_ready: 
+after zh-Hant_settings: session=unlocked
+FAIL zh-Hant_mcp: no window (see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_mcp.app.log)
+after zh-Hant_mcp: session=unlocked
+FAIL zh-Hant_unsaved: no window (see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_unsaved.app.log)
+after zh-Hant_unsaved: session=unlocked
+SHOT OK ja_settings: window 79191 bounds 1472x923+-1+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_settings.png 2940x1846px 626704 bytes sha256=c7878007eea0e19c24a84c360b812a09c556c848068b70ef956031125161e8b0 stable=yes (captures=2)
+after ja_settings: session=unlocked
+SHOT FAIL ja_mcp: screencapture -l 79202 failed (session locked, or no Screen Recording permission)
+after ja_mcp: session=unlocked
+SHOT OK ja_unsaved: window 79210 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_unsaved.png 2940x1846px 476108 bytes sha256=2f9eff54b79d9eec398a0385527f66b234eafab14ffcd96c7c57c2a02bd119e8 stable=yes (captures=2)
+after ja_unsaved: session=unlocked
+end: session=unlocked 18:41  up 21 days,  8:28, 1 user, load averages: 10.10 5.02 3.86
+PANELS FAILED
+=== capture-panels 2026-12-21T18:42:01+0800 session=unlocked
+HEAD e525f7e uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664  
+app /Volumes/DataExt/tmp/cargo-targets/unlocked11-e2e74662/release/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+FAIL: timed out waiting for MARK zh-Hant_settings_ready (see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_settings.app.log)
+FAIL zh-Hant_settings (attempt 1): no MARK (stalled or exited; see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_settings.app.log)
+RETRY zh-Hant_settings: attempt 1 failed
+FAIL: timed out waiting for MARK zh-Hant_settings_ready (see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_settings.app.log)
+FAIL zh-Hant_settings (attempt 2): no MARK (stalled or exited; see /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_settings.app.log)
+RETRY zh-Hant_settings: attempt 2 failed
+after zh-Hant_settings: session=unlocked
