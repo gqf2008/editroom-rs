@@ -70,15 +70,17 @@
 
 ## 4. 命令与结果
 
-（以下命令均在 worktree `/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9`，target `/Volumes/DataExt/tmp/cargo-targets/ui-shell9-0b26a0f5`；日志留在外盘 `/Volumes/DataExt/tmp/ui-shell9-*.log` 与本节记录）
+**干净树门禁记录：`docs/evidence/p2/ui-shell9/gates/`**（`summary.txt` + 每个 gate 的原始日志：`build.log`、`test.log`、`clippy.log`、`fmt.log`、`build-evidence.log`、`clippy-evidence.log`、`api-snapshot.log`、`dup-ledger.log`、`dup-selftest.log`、`smoke.log`）。`summary.txt` 记录：`HEAD 7b26b12 · uncommitted files: 0 · rustc 1.100.0`，10/10 gate 退出码 0（`GATES GREEN`），`test.log` 为 70 个 test binary/doc-test 全 ok（合计 1371 passed；`test.log` 中逐项 `test result: ok`）。
+
+（以下命令均在 worktree `/Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9`，target `/Volumes/DataExt/tmp/cargo-targets/ui-shell9-0b26a0f5`）
 
 | 命令 | 退出码 | 结果 |
 | --- | --- | --- |
 | `cargo fmt --all -- --check` | 0 | 无格式差异 |
 | `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | Finished in 1m 40s，无警告 |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | Finished in 11.12s，无警告 |
-| `cargo test -p editroom-app -j 3` | 0 | 277 passed; 0 failed（含新增测试；首次跑出 `folder_locate_dialog…` 依赖每帧 stat 的断言，已按缓存语义改为在 refresh 点后断言——见 §2） |
-| `cargo test --workspace -j 3` | 0（第二轮） | 70 个 test binary/doc-test 全 ok；首轮唯一失败是 `editroom-media pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames`（该测试用进程级 `BIG_ALLOCATIONS` 计数，并行其它测试的 ≥1 MiB 分配会混入；单测与 `-p editroom-media --lib` 44 个测试重跑均通过，第二轮 workspace 全绿）——与本次改动无关的既有并行 flake，未改动该 crate |
+| `cargo test -p editroom-app -j 3` | 0 | 279 passed; 0 failed（含 P2 修复新增的 2 个测试；首次跑出 `folder_locate_dialog…` 依赖每帧 stat 的断言，已按缓存语义改为在 refresh 点后断言——见 §2） |
+| `cargo test --workspace -j 3` | 0（干净树门禁一次通过，`gates/test.log`） | 70 个 test binary/doc-test 全 ok（1371 passed）；早前一轮唯一失败是 `editroom-media pool::tests::seeking_past_a_long_gop_recycles_the_skipped_frames`（该测试用进程级 `BIG_ALLOCATIONS` 计数，并行其它测试的 ≥1 MiB 分配会混入；单测与 `-p editroom-media --lib` 44 个测试重跑均通过）——与本次改动无关的既有并行 flake，未改动该 crate |
 | `cargo build -p editroom-app --features evidence -j 3` | 0 | `run.sh` 内执行；日志 `e2e.log` 第 10 行 `cargo build ... exit=0` |
 | `CARGO_JOBS=3 bash docs/evidence/p2/ui-shell9/run.sh` | 0 | 37 script steps OK；7 张 PNG（2940×1846，296–576 KB）；stdout 0 字节 |
 | `scripts/api-snapshot.sh --check` | 0 | 已重生成 `docs/api/PUBLIC-API.md`（+22 行：DirCache/Tooltip/Tab overflow 公开项）并入库 |
