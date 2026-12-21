@@ -412,7 +412,7 @@ mod tests {
     }
 
     fn report(mode: Mode) -> Report {
-        report_with(mode, &vec![1000.0 / 60.0; 25])
+        report_with(mode, &[1000.0 / 60.0; 25])
     }
 
     #[test]

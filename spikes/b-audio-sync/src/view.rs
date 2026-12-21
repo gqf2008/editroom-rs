@@ -16,7 +16,7 @@ use gpui_platform::application;
 use crate::args::{Args, Mode};
 use crate::audio::{Clock, DeviceInfo, Latency};
 use crate::lead::{LeadEstimator, LeadSource};
-use crate::stats::{Samples, Summary};
+use crate::stats::Samples;
 
 actions!(spike, [Quit]);
 
@@ -574,6 +574,7 @@ fn spawn_watchdog(cx: &mut App, shared: Arc<Mutex<RunState>>, deadline: Instant,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stats::Summary;
 
     #[test]
     fn short_live_window_reports_the_source_of_the_median_lead() {
