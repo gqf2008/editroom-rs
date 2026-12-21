@@ -1,0 +1,20 @@
+# Session and load at the two measurement rounds (issue 5, team/spike5).
+# `CGSSessionScreenIsLocked` absent = unlocked
+# (ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -).
+# The load lines are copied from the `uptime` output around each run round.
+
+== spike-c-timeline run start 2026-12-21 16:31:13 CST
+uptime: 16:31  up 21 days,  6:17, 1 user, load averages: 2.20 7.52 11.09
+CGSSessionScreenIsLocked: None
+== spike-c-timeline run end 2026-12-21 16:33:17 CST
+uptime: 16:33  up 21 days,  6:19, 1 user, load averages: 2.58 6.03 10.03
+CGSSessionScreenIsLocked: None
+run_all.sh exit: 0 (12 runs; logs/spike-c-timeline.log has 3 LIVE_ATTEMPT ... attempt=1 lines, 0 failures)
+
+== run_hw.sh start 2026-12-21 16:34:29 CST
+16:34  up 21 days,  6:21, 1 user, load averages: 5.49 6.11 9.72
+CGSSessionScreenIsLocked: None
+== run_hw.sh end 2026-12-21 16:52:18 CST
+16:52  up 21 days,  6:38, 1 user, load averages: 1.92 2.73 5.28
+CGSSessionScreenIsLocked: None
+run_hw.sh exit: 0 (75 runs; logs/spike-a-hw.log has 3 LIVE_ATTEMPT ... attempt=1 lines, 0 failures)
