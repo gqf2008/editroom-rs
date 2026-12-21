@@ -39,6 +39,10 @@ pub struct TimelineSnapshot {
     /// The in and out points (`Project::inPoint` / `outPoint`).
     pub in_point: Option<f64>,
     pub out_point: Option<f64>,
+    /// Whether the project has a caption track (`Project.captions`): the
+    /// timeline draws the C1 row above the video tracks when it does
+    /// (`TimelineLayout.captionY`, `TimelineLayout.swift:25–43`).
+    pub captions: bool,
 }
 
 /// One track's header and row.
@@ -202,6 +206,7 @@ pub fn snapshot(project: &Project) -> TimelineSnapshot {
         markers,
         in_point: project.in_point,
         out_point: project.out_point,
+        captions: project.captions.is_some(),
     }
 }
 

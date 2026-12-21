@@ -48,6 +48,10 @@ pub struct YLayout {
     pub audio_zone_y: f32,
     pub row_height: f32,
     pub content_height: f32,
+    /// The caption track's row top (content y 0), `Some` only when the
+    /// project has a caption track (`TimelineLayout.captionY`, above the
+    /// video zone with its own 1 pt gap: `TimelineLayout.captionSpace`).
+    pub caption_y: Option<f32>,
 }
 
 impl YLayout {
@@ -59,10 +63,31 @@ impl YLayout {
     /// follows the last video row's gap. Both sides are locked together by
     /// `y_layout_matches_interaction_geometry` below.
     pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self {
+        Self::with_captions(video_tracks, audio_tracks, row_height, false)
+    }
+
+    /// [`YLayout::new`] plus the caption track's row at the top when
+    /// `captions` is true (`TimelineLayout.init(project:rowHeight:)`,
+    /// `TimelineLayout.swift:38–59`): 30 pt row + 1 pt gap before the video
+    /// zone, shifting every row below it down. `false` gives exactly the
+    /// caption-less layout.
+    pub fn with_captions(
+        video_tracks: usize,
+        audio_tracks: usize,
+        row_height: f32,
+        captions: bool,
+    ) -> Self {
         use editroom_editor::interaction::{
-            NEW_TRACK_ZONE_HEIGHT, ROW_GAP, VIDEO_AUDIO_DIVIDER_HEIGHT,
+            CAPTION_ROW_HEIGHT, NEW_TRACK_ZONE_HEIGHT, ROW_GAP, VIDEO_AUDIO_DIVIDER_HEIGHT,
         };
         let mut y = 0.0_f32;
+        let caption_y = if captions {
+            let top = y;
+            y += CAPTION_ROW_HEIGHT as f32 + ROW_GAP as f32;
+            Some(top)
+        } else {
+            None
+        };
         let video_zone_y = y;
         y += NEW_TRACK_ZONE_HEIGHT as f32;
         let mut track_y = Vec::with_capacity(video_tracks + audio_tracks);
@@ -85,6 +110,18 @@ impl YLayout {
             audio_zone_y,
             row_height,
             content_height: y,
+            caption_y,
+        }
+    }
+
+    /// Whether a lanes-local y (content pixels, below the ruler and before
+    /// scroll) is on the caption track's row. Always false without captions.
+    #[allow(dead_code)]
+    pub fn in_caption_row(&self, content_y: f32) -> bool {
+        use editroom_editor::interaction::CAPTION_ROW_HEIGHT;
+        match self.caption_y {
+            Some(top) => content_y >= top && content_y < top + CAPTION_ROW_HEIGHT as f32,
+            None => false,
         }
     }
 
@@ -352,6 +389,67 @@ mod tests {
                 layout.content_height as f64, geometry.content_height,
                 "content height includes the + Audio zone"
             );
+        }
+    }
+
+    #[test]
+    fn y_layout_caption_row_matches_the_original_and_interaction_geometry() {
+        let plain = YLayout::new(2, 2, 56.0);
+        assert_eq!(plain.caption_y, None);
+        let layout = YLayout::with_captions(2, 2, 56.0, true);
+        assert_eq!(layout.caption_y, Some(0.0));
+        // Everything shifts down by captionRow 30 + gap 1 (TimelineLayout).
+        assert_eq!(layout.video_zone_y, plain.video_zone_y + 31.0);
+        assert_eq!(layout.divider_y, plain.divider_y + 31.0);
+        assert_eq!(layout.audio_zone_y, plain.audio_zone_y + 31.0);
+        assert_eq!(layout.content_height, plain.content_height + 31.0);
+        for (i, top) in plain.track_y.iter().enumerate() {
+            assert_eq!(layout.track_top(i), top + 31.0);
+        }
+        assert!(layout.in_caption_row(0.0));
+        assert!(layout.in_caption_row(29.5));
+        assert!(!layout.in_caption_row(30.0));
+        assert!(!plain.in_caption_row(0.0));
+        // Locked together with the interaction layout, captions included.
+        use editroom_editor::interaction::{ROW_GAP, TimelineGeometry};
+        for row_height in [30.0_f32, 54.0, 62.0, 110.0] {
+            let mut project = editroom_editor::Project::new(1920, 1080, 30.0);
+            project.captions = Some(editroom_project::captions::CaptionTrack::default());
+            let snapshot = editroom_editor::timeline_map::snapshot(&project);
+            let video = snapshot
+                .tracks
+                .iter()
+                .filter(|t| t.kind == editroom_project::TrackKind::Video)
+                .count();
+            let audio = snapshot.tracks.len() - video;
+            let layout = YLayout::with_captions(video, audio, row_height, snapshot.captions);
+            let geometry = TimelineGeometry::for_timeline(&snapshot, 100.0, row_height as f64);
+            assert_eq!(
+                layout.caption_y.map(f64::from),
+                geometry.caption_y,
+                "caption row at row_height {row_height}"
+            );
+            let track_rows: Vec<_> = geometry
+                .rows
+                .iter()
+                .filter(|row| row.track.is_some())
+                .collect();
+            assert_eq!(track_rows.len(), layout.track_y.len());
+            for (i, row) in track_rows.iter().enumerate() {
+                assert_eq!(layout.track_top(i) as f64, row.y, "row {i} top");
+                assert_eq!(layout.row_height as f64, row.height);
+            }
+            let last_video = geometry
+                .rows
+                .iter()
+                .rfind(|row| row.track.is_some() && row.kind == editroom_project::TrackKind::Video)
+                .expect("video rows");
+            assert_eq!(
+                layout.divider_y as f64,
+                last_video.y + last_video.height + ROW_GAP
+            );
+            assert_eq!(layout.audio_zone_y as f64, geometry.new_audio_zone_y);
+            assert_eq!(layout.content_height as f64, geometry.content_height);
         }
     }
 
