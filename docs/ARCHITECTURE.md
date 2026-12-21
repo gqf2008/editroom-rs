@@ -385,6 +385,77 @@ UI 线程在 4K60 下每 16.7 ms 里忙约 4.0–4.2 ms，余量很大；
   见 `spikes/b-audio-sync/README.md`「live lead 的推导」。）
   测量时默认输出设备是 ToDesk Virtual Audio（`output muted:true`，未改系统设置），**不是内置扬声器**；也没有做物理校准（§9 U2 不变）。
 
+### 硬解（VideoToolbox）与 60 s 不循环片源（2026-12-21，issue 5 ③）
+
+同一台机器（Mac16,12 · Apple M4 · 10 核 · 16 GB · macOS 27.2.1，Release 构建，FFmpeg 8.1，Rust 1.100.0），
+测量分两轮（见 `docs/evidence/p2/spike5/logs/session.log`、`REPORT.md` §0/§8）：**解锁轮**
+（16:34–16:52，`run_hw.sh` 全矩阵，会话已解锁、显示器 60 Hz、load 5.49 → 1.92）的
+decode / offscreen / 60 Hz 模拟播放 / 60 s 长片源 / 上屏 realtime（各只有一个管线解码器），
+以及 **seek/multi 修复后轮**（17:17–17:19，`SPIKE_SKIP_SHORT=1 SPIKE_SKIP_LONG=1`，锁屏会话，
+load 1.52 → 7.77，28 个无窗口运行，`background_decoders=0`）。锁屏下 60 s 离屏 paced 会被系统
+合并计时器（实测 16.6 fps）、`realtime` 触发看门狗，所以这两组沿用解锁轮。测量期间本路不编译，
+机器非空载（WindowServer / Edge / Lark 等常驻），每个运行 1 次；日志
+`docs/evidence/p2/spike5/logs/spike-a-hw-unlocked.log`、`spike-a-hw-seek-multi.log`；表格由
+`docs/evidence/p2/spike5/spike5-tables.py` 对日志逐格核对。完整表、口径与复现命令在
+`spikes/a-video-to-gpui/README.md`「硬解（VideoToolbox）与 60 s 不循环片源」。
+
+- **硬件后端真正 engaged**：所有 VideoToolbox 运行 `hw_engaged=yes`、`sw_frames=0`（逐帧按
+  `AV_PIX_FMT_VIDEOTOOLBOX` 计数；请求了硬解却拿不到硬件帧会以退出码 3 失败、不出结果行）。
+  `VTDecoderXPCService` 的 CPU 只有 0.03–1.11%（39 个硬解运行：非 multi 0.03–0.55%，multi
+  0.37–1.11%；系统共享服务，近似读数），进程 CPU 已包含解码 CPU。
+- **CPU 与吞吐**（10 s 片源，软解 → 硬解）：只解码 + 颜色转换的进程 CPU 569–705% →
+  38–52%；60 Hz 模拟播放 1080p30 27.5–36.6% → 9.2–15.2%、4K30 78.6–89.0% → 34.4–41.3%、
+  4K60 155.5–177.0% → 54.5–56.8%；窗口内丢帧率都是 0.000%、0 overrun。
+  单路只解码吞吐软解更高（1080p H.264 822 vs 251 fps，软解吃满多核、硬解单路线程在等
+  VideoToolbox），但解码 + sws + pack + `paint_image` + 读回的离屏全管线 4K 硬解更快
+  （4K30 HEVC 69.0 vs 35.8 fps、4K60 H.264 50.2 vs 36.0、4K60 HEVC 59.8 vs 33.8），进程 CPU
+  120–143% vs 547–735%。
+- **多路并发**：1/2/4 路全部成功（4 路未触及 VideoToolbox 会话上限；`background_decoders=0`，
+  恰好 N 个解码器）；硬解合计吞吐随路数上升（1080p H.264 262 → 632 → 1212 fps，4K H.264
+  120 → 249 → 354，4K HEVC 153 → 322 → 356），进程 CPU 只有 9.8–29.5%，峰值 RSS 42–258 MiB；
+  软解 1 路就吃满 CPU（709–921%）且多路几乎不涨（1080p H.264 1383 → 1444 → 1424 fps、4K H.264
+  404 → 402 → 391、4K HEVC 282 → 323 → 323），4 路时 4K 峰值 RSS 1.40–1.68 GiB vs 硬解
+  0.19–0.25 GiB。
+- **seek**（裸 FFmpeg seek，20 目标/片）：硬解 seek 调用 0.03–0.07 ms vs 软解 5.4–29.4 ms；
+  到目标帧 `reach` p50 硬解更慢：1080p H.264 126 vs 37 ms、HEVC 1080p 77 vs 53、4K H.264
+  314 vs 118、HEVC 4K30 186 vs 174、open-GOP 夹具 92 vs 51 ms；进程 CPU 硬解 9.1–13.5% vs
+  软解 464–816%；峰值 RSS 39–93 vs 115–452 MiB；10 组 200 目标 0 失败；HEVC 片源（x265
+  默认 open-GOP）每片 1 个 `uncovered`（CRA 落点，软硬一致；产品的回退见 §4.1 / issue 17）。
+- **60 s 不循环播放**（70 s 片源；码率约是 10 s 片源的 2.5 倍，见 spike README「片源」）：
+  离屏 60 Hz 网格 8 个运行全部 30.0 fps、0 overrun、`dropped_window=0`（丢帧率 0.000%，显示
+  1799–1801 帧），CPU 硬解 23.3–37.9% vs 软解 42.7–143.9%；上屏 `realtime` 60 s（三个 P1 片源，
+  硬解，解锁会话）都是 30.0 fps、`shown=1800 / dropped=0`、窗口活跃 100%、CPU
+  22.3 / 36.0 / 37.5%（1080p H.264 / 4K30 H.264 / 4K30 HEVC）。
+- **内存**：只解码 10 s 片源峰值 RSS 硬解 79–257 MiB vs 软解 162–540 MiB；离屏 4K 硬解
+  454–514 MiB vs 软解 804–860 MiB；60 s 播放硬解 215–582 MiB vs 软解 320–923 MiB；
+  seek 39–93 vs 115–452 MiB；multi 42–258 vs 131–1725 MiB。
+
+### 时间线画布（Spike C，2026-12-21，issue 5 ④）
+
+同一台机器，会话**已解锁**（16:31:13 → 16:33:17），`SPIKE_JOBS=4 SPIKE_SECONDS=8 spikes/c-timeline/run_all.sh`
+（rc=0；机器非空载，load 2.20 → 2.58）。原始日志 `docs/evidence/p2/spike5/logs/spike-c-timeline.log`，
+表格由 `docs/evidence/p2/spike5/spike5-tables.py` 与 `spikes/c-timeline/README.md` 逐格核对。
+画布（`spikes/c-timeline`，独立 crate，用与产品时间线相同的 GPUI 原语）：3 视频轨 + 3 音频轨、
+500 个片段（整条 344.1 s；normal 视图 60 s 视口跟着播放头滚动，一帧约 93 个可见片段 / 626 quad /
+56 条文字；full 视图 500 片段 / 1598 quad），带标尺、片段矩形与标签、filmstrip 示意格、波形示意柱、
+字幕行、标记、播放头（每帧拖动）。
+
+| 配置（500 片段，3+3 轨） | 模式 | fps | frame p50 / p95 / max ms | render_to_image p95 ms | 进程 CPU% |
+| --- | --- | ---: | --- | ---: | ---: |
+| normal | 离屏不限速（含读回） | 416.2 | 0.12 / 0.20 / 0.42 | 3.41 | 75 |
+| full | 离屏不限速（含读回） | 355.1 | 0.24 / 0.28 / 0.53 | 2.95 | 77 |
+| normal | 离屏 60 Hz 网格 | 60.0 | 0.83 / 1.44 / 2.51 | – | 12 |
+| full | 离屏 60 Hz 网格 | 60.0 | 1.15 / 1.92 / 2.86 | – | 13 |
+| normal | **live 上屏**（60 Hz 刷新回调） | 60.0 | 0.62 / 1.07 / 1.62 | – | 11 |
+| full | **live 上屏** | 60.0 | 0.77 / 1.33 / 2.08 | – | 13 |
+
+1000 片段（余量）：离屏 normal/full p95 0.14 / 0.41 ms，60 Hz 网格 normal 1.37 ms，
+live normal 0.98 ms / 60.0 fps（full 视图一帧 3062 quad）。`frame` 是 render 开始到画布画完
+（GPUI 布局 + 场景构建 + 文字 shaping），`render_to_image` 是 GPU 渲染 + 像素读回（只在离屏不限速，
+测量开销）。**§6 的「500 个片段时拖动播放头 ≥ 50 fps（帧时间 p95 ≤ 20 ms）」满足**（上屏
+live 三行 frame p95 1.07–1.33 ms、60.0 fps，窗口活跃 100%、帧间隔 p95 16.69 ms）。离屏数字
+不外推成上屏结论；未测：产品真实时间线（P1 落地后同口径复测）、CJK 文字、极端缩放、Windows/Linux。
+
 ## 6. 分期路线图与可度量验收标准
 
 每期的「完成」都要求：行为达成 + 四门禁全绿 + 证据入库 + 未验证项写明（`AGENTS.md` §10）。
@@ -405,6 +476,15 @@ P1 的数字验收之前先做四项前置，顺序见表后。
 ③ 硬解 spike——FFmpeg 的 VideoToolbox 后端：seek、多路解码、丢帧率，对照 §5 的软解基线；
 ④ 时间线画布 spike（R4）——500 个片段下的帧时间。
 验收用的片源换成 ≥ 60 s、不循环的（Phase 0 的片源只有 10 s，循环处要重新打开文件）。
+
+**前置进度（2026-12-21，`team/spike5`；issue 5）**：① 上屏补测完成（§5「上屏（2026-12-19 解锁会话补测）」）；
+② 音频延迟的物理校准仍未做（§9 U2、issue 3，需要物理设备 / 人工）；③ 硬解 spike 完成
+（§5「硬解（VideoToolbox）与 60 s 不循环片源」、`spikes/a-video-to-gpui/README.md`、
+`docs/evidence/p2/spike5/`）；④ 时间线画布 spike 完成（§5「时间线画布（Spike C）」、
+`spikes/c-timeline/README.md`）；验收片源已换成 70 s 不循环（`gen_media.sh --long`，60 s 播放
+走不到片尾；§5「硬解…」）。因此 P1 的「硬解 60 秒播放丢帧率 < 0.5%」与「500 个片段拖动播放头
+≥ 50 fps（帧时间 p95 ≤ 20 ms）」已有实测基线；② 未做意味着音画绝对对齐的物理口径仍未校准，
+P1 音频验收的「同步误差」仍只能按 §4.4 的口径读，须在 P1 数字验收前补做。
 
 
 ## 7. 明确跨平台做不到的，以及回退
@@ -445,6 +525,7 @@ P1 的数字验收之前先做四项前置，顺序见表后。
 | R1 | GPU 合成器（P2）是最大的移植风险：原版 478 行的 `AVVideoCompositing` + CoreImage 要换成自研管线 | P2 排期 | P1 期间先做 wgpu / Metal 的 LUT + 混合模式原型 spike |
 | R2 | GPUI 0.3.0 仍是 pre-1.0，每个版本都可能破坏 API | 升级成本 | 版本钉死；升级当作独立任务，先跑 spike 与门禁 |
 | R3 | Windows / Linux 的零拷贝显示路径需要 GPUI 暴露设备或图集接口 | 这两个平台可能长期停在 CPU 上传 | P2 评估「子窗口交换链」与「向 GPUI 提 PR」 |
-| R4 | 时间线画布性能：GPUI 里画上千个片段没测过 | 交互流畅度 | P1 的四项前置里排第四（§6），在它之前先锁住播放的基线 |
+| R4 | ~~时间线画布性能：GPUI 里画上千个片段没测过~~ **已测（2026-12-21，Spike C，§5）**：3 视频轨 + 3 音频轨、500 个片段、拖动播放头，live 上屏 `frame` p95 1.07–1.33 ms（60.0 fps，窗口活跃 100%），离屏 p95 0.20–0.28 ms、60 Hz 网格 1.44–1.92 ms，全部满足 p95 ≤ 20 ms；1000 个片段也测了（full 视图 3062 quad，p95 0.41 ms 离屏 / 1.37 ms 网格）。**未验证**：产品时间线（P1 实现后用同一口径复测；spike 是模拟画布、同一组 GPUI 原语）、CJK 文字、极端缩放、Windows/Linux | 交互流畅度 | P1 数字验收的「500 个片段 ≥ 50 fps」已有基线；P1 时间线落地后用 `spikes/c-timeline/` 同口径复测 |
 | R5 | 跨平台字体与文本排版（标题、字幕）与原版 CoreText 不一致 | 导出像素对齐 | P1 末评估 `cosmic-text` / `swash` |
 | R6 | 帧缓冲没有池化：spike 每帧新分配一块 BGRA（4K 33 MB），4K60 下约 2 GB/s 的分配器流量没有单独计量（评审 A-8） | P1 播放器的帧率与抖动 | P1 播放器的前置项：按分辨率分档的帧池，帧不再被引用时归还；量出分配器开销 |
+| R7 | 硬解只在 macOS 的 VideoToolbox 上实测（§5）：D3D11VA / DXVA2 / VAAPI / NVDEC 没有机器；spike 未逐帧比对硬解与软解像素（产品 `editroom-media` 的测试有 PSNR ≥ 40 dB 比对）；`VTDecoderXPCService` 的 CPU 是系统共享服务的近似读数（实测 0.03–1.11%） | P1 多平台硬解 | 在 Windows / Linux 机器上跑硬解 spike 与 PSNR 比对（并入 U3）；P1 播放器切换后端时跑同一组测试 |

@@ -1,0 +1,547 @@
+log: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/results/spike-a-hw-20261221-171716.log
+== spike-a-video · seek · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      software (630 frames decoded in system memory)
+rss:     peak 115 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 0 uncovered (first frame already past the target)
+seek_reach_ms     mean 34.31, p50 37.32, p95 50.13, p99 51.38, max 51.38   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 5.66, p50 5.44, p95 7.92, p99 11.48, max 11.48   (demux seek + decoder flush only)
+frames per seek   31.5   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 764.4 over the timed seeks (0.69 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW h264-1080p30|seek|-|-|764|-|-|-|-|-|-|-|software|-|-|115.3
+RESULT_JSON {"label":"h264-1080p30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":630,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":115.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":0,"frames_decoded":630,"frames_per_seek_mean":31.50,"seek_call_ms":{"n":20,"mean":5.656,"p50":5.441,"p95":7.922,"p99":11.484,"max":11.484},"reach_ms":{"n":20,"mean":34.308,"p50":37.320,"p95":50.128,"p99":51.378,"max":51.378},"cpu_pct":764.35,"wall_s":0.686,"background_decoders":0}}
+== spike-a-video · seek · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      videotoolbox requested, ENGAGED (630 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 42 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.5   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 0 uncovered (first frame already past the target)
+seek_reach_ms     mean 121.94, p50 126.31, p95 219.66, p99 227.44, max 227.44   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 0.05, p50 0.06, p95 0.08, p99 0.08, max 0.08   (demux seek + decoder flush only)
+frames per seek   31.5   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 12.1 over the timed seeks (2.44 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW h264-1080p30|seek|-|-|12|-|-|-|-|-|-|-|videotoolbox|yes|-|41.8
+RESULT_JSON {"label":"h264-1080p30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":630,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":41.8,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.50,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":0,"frames_decoded":630,"frames_per_seek_mean":31.50,"seek_call_ms":{"n":20,"mean":0.053,"p50":0.063,"p95":0.077,"p99":0.079,"max":0.079},"reach_ms":{"n":20,"mean":121.940,"p50":126.313,"p95":219.663,"p99":227.440,"max":227.440},"cpu_pct":12.10,"wall_s":2.439,"background_decoders":0}}
+== spike-a-video · seek · hevc-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+hw:      software (572 frames decoded in system memory)
+rss:     peak 126 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 1 uncovered (first frame already past the target)
+seek_reach_ms     mean 55.14, p50 53.18, p95 87.39, p99 89.26, max 89.26   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 10.36, p50 10.49, p95 12.69, p99 13.78, max 13.78   (demux seek + decoder flush only)
+frames per seek   28.6   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 464.7 over the timed seeks (1.10 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW hevc-1080p30|seek|-|-|465|-|-|-|-|-|-|-|software|-|-|126.2
+RESULT_JSON {"label":"hevc-1080p30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-1080p30.mp4","codec":"hevc","profile":"HEVC Main","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":11749,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":572,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":126.2,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":1,"frames_decoded":572,"frames_per_seek_mean":28.60,"seek_call_ms":{"n":20,"mean":10.356,"p50":10.492,"p95":12.690,"p99":13.781,"max":13.781},"reach_ms":{"n":20,"mean":55.141,"p50":53.179,"p95":87.388,"p99":89.261,"max":89.261},"cpu_pct":464.72,"wall_s":1.103,"background_decoders":0}}
+== spike-a-video · seek · hevc-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+hw:      videotoolbox requested, ENGAGED (572 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 39 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.5   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 1 uncovered (first frame already past the target)
+seek_reach_ms     mean 91.02, p50 77.36, p95 168.20, p99 176.04, max 176.04   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 0.03, p50 0.03, p95 0.05, p99 0.06, max 0.06   (demux seek + decoder flush only)
+frames per seek   28.6   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 13.3 over the timed seeks (1.82 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW hevc-1080p30|seek|-|-|13|-|-|-|-|-|-|-|videotoolbox|yes|-|38.6
+RESULT_JSON {"label":"hevc-1080p30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-1080p30.mp4","codec":"hevc","profile":"HEVC Main","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":11749,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":572,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":38.6,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.54,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":1,"frames_decoded":572,"frames_per_seek_mean":28.60,"seek_call_ms":{"n":20,"mean":0.033,"p50":0.034,"p95":0.052,"p99":0.057,"max":0.057},"reach_ms":{"n":20,"mean":91.020,"p50":77.360,"p95":168.202,"p99":176.036,"max":176.036},"cpu_pct":13.33,"wall_s":1.820,"background_decoders":0}}
+== spike-a-video · seek · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      software (630 frames decoded in system memory)
+rss:     peak 395 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 0 uncovered (first frame already past the target)
+seek_reach_ms     mean 114.35, p50 118.29, p95 173.79, p99 176.33, max 176.33   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 18.90, p50 18.91, p95 24.35, p99 31.77, max 31.77   (demux seek + decoder flush only)
+frames per seek   31.5   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 816.2 over the timed seeks (2.29 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW h264-4kp30|seek|-|-|816|-|-|-|-|-|-|-|software|-|-|395.3
+RESULT_JSON {"label":"h264-4kp30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":630,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":395.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":0,"frames_decoded":630,"frames_per_seek_mean":31.50,"seek_call_ms":{"n":20,"mean":18.899,"p50":18.907,"p95":24.346,"p99":31.768,"max":31.768},"reach_ms":{"n":20,"mean":114.346,"p50":118.293,"p95":173.792,"p99":176.330,"max":176.330},"cpu_pct":816.24,"wall_s":2.287,"background_decoders":0}}
+== spike-a-video · seek · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      videotoolbox requested, ENGAGED (630 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 93 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.4   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 0 uncovered (first frame already past the target)
+seek_reach_ms     mean 272.56, p50 314.24, p95 464.33, p99 465.60, max 465.60   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 0.06, p50 0.07, p95 0.08, p99 0.09, max 0.09   (demux seek + decoder flush only)
+frames per seek   31.5   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 9.1 over the timed seeks (5.45 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW h264-4kp30|seek|-|-|9|-|-|-|-|-|-|-|videotoolbox|yes|-|93.0
+RESULT_JSON {"label":"h264-4kp30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":630,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":93.0,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.36,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":0,"frames_decoded":630,"frames_per_seek_mean":31.50,"seek_call_ms":{"n":20,"mean":0.064,"p50":0.074,"p95":0.085,"p99":0.085,"max":0.085},"reach_ms":{"n":20,"mean":272.563,"p50":314.238,"p95":464.332,"p99":465.598,"max":465.598},"cpu_pct":9.08,"wall_s":5.451,"background_decoders":0}}
+== spike-a-video · seek · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      software (572 frames decoded in system memory)
+rss:     peak 452 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 1 uncovered (first frame already past the target)
+seek_reach_ms     mean 165.40, p50 173.91, p95 259.69, p99 266.41, max 266.41   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 28.93, p50 29.35, p95 36.55, p99 39.75, max 39.75   (demux seek + decoder flush only)
+frames per seek   28.6   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 589.9 over the timed seeks (3.31 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW hevc-4kp30|seek|-|-|590|-|-|-|-|-|-|-|software|-|-|452.3
+RESULT_JSON {"label":"hevc-4kp30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":572,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":452.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":1,"frames_decoded":572,"frames_per_seek_mean":28.60,"seek_call_ms":{"n":20,"mean":28.933,"p50":29.352,"p95":36.549,"p99":39.748,"max":39.748},"reach_ms":{"n":20,"mean":165.401,"p50":173.911,"p95":259.685,"p99":266.412,"max":266.412},"cpu_pct":589.86,"wall_s":3.308,"background_decoders":0}}
+== spike-a-video · seek · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      videotoolbox requested, ENGAGED (572 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 80 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.4   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 1 uncovered (first frame already past the target)
+seek_reach_ms     mean 185.54, p50 185.83, p95 327.30, p99 355.91, max 355.91   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 0.04, p50 0.05, p95 0.06, p99 0.06, max 0.06   (demux seek + decoder flush only)
+frames per seek   28.6   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 10.7 over the timed seeks (3.71 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW hevc-4kp30|seek|-|-|11|-|-|-|-|-|-|-|videotoolbox|yes|-|79.8
+RESULT_JSON {"label":"hevc-4kp30","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":572,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":79.8,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.40,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":1,"frames_decoded":572,"frames_per_seek_mean":28.60,"seek_call_ms":{"n":20,"mean":0.041,"p50":0.048,"p95":0.058,"p99":0.065,"max":0.065},"reach_ms":{"n":20,"mean":185.545,"p50":185.825,"p95":327.302,"p99":355.908,"max":355.908},"cpu_pct":10.72,"wall_s":3.711,"background_decoders":0}}
+== spike-a-video · seek · hevc-1080p30-opengop ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+hw:      software (572 frames decoded in system memory)
+rss:     peak 126 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 1 uncovered (first frame already past the target)
+seek_reach_ms     mean 54.98, p50 50.65, p95 86.53, p99 88.86, max 88.86   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 10.23, p50 10.14, p95 12.46, p99 13.38, max 13.38   (demux seek + decoder flush only)
+frames per seek   28.6   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 464.1 over the timed seeks (1.10 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW hevc-1080p30-opengop|seek|-|-|464|-|-|-|-|-|-|-|software|-|-|126.1
+RESULT_JSON {"label":"hevc-1080p30-opengop","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-1080p30-opengop.mp4","codec":"hevc","profile":"HEVC Main","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":11749,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":572,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":126.1,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":1,"frames_decoded":572,"frames_per_seek_mean":28.60,"seek_call_ms":{"n":20,"mean":10.229,"p50":10.144,"p95":12.464,"p99":13.377,"max":13.377},"reach_ms":{"n":20,"mean":54.982,"p50":50.651,"p95":86.530,"p99":88.863,"max":88.863},"cpu_pct":464.11,"wall_s":1.100,"background_decoders":0}}
+== spike-a-video · seek · hevc-1080p30-opengop ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 11749 kbps
+hw:      videotoolbox requested, ENGAGED (572 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 39 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.6   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+seek targets      20 spread over the clip and shuffled; 0 failed, 1 uncovered (first frame already past the target)
+seek_reach_ms     mean 89.47, p50 91.75, p95 184.80, p99 186.67, max 186.67   (seek call + flush + decode until the first frame at or after the target)
+seek_call_ms      mean 0.03, p50 0.04, p95 0.05, p99 0.05, max 0.05   (demux seek + decoder flush only)
+frames per seek   28.6   (from the landing keyframe to the target frame, mean)
+cpu_pct           process 13.5 over the timed seeks (1.79 s), one core = 100%
+background_decoders 0   (pipeline decoder threads alive during the seeks; must be 0)
+RESULT_ROW hevc-1080p30-opengop|seek|-|-|13|-|-|-|-|-|-|-|videotoolbox|yes|-|38.9
+RESULT_JSON {"label":"hevc-1080p30-opengop","mode":"seek","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-1080p30-opengop.mp4","codec":"hevc","profile":"HEVC Main","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":11749,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":572,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":38.9,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.55,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"seek":{"targets":20,"failures":0,"uncovered":1,"frames_decoded":572,"frames_per_seek_mean":28.60,"seek_call_ms":{"n":20,"mean":0.033,"p50":0.039,"p95":0.050,"p99":0.055,"max":0.055},"reach_ms":{"n":20,"mean":89.467,"p50":91.748,"p95":184.800,"p99":186.672,"max":186.672},"cpu_pct":13.50,"wall_s":1.789,"background_decoders":0}}
+== spike-a-video · multi · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      software (5533 frames decoded in system memory)
+rss:     peak 131 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         1383.2   (5533 frames across 1 streams in 4.00 s)
+per-stream fps    1383.2
+streams ok        1/1   (24 clip passes started)
+cpu_pct           process 859.9, decoder threads (sum) 7.0 over the measured window, one core = 100%
+decode_ms/frame   0.64   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 1 streams above decode)
+RESULT_ROW h264-1080p30|multi|-|1383.2|860|7.0|6.2|-|-|-|-|-|software|-|-|131.3
+RESULT_JSON {"label":"h264-1080p30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":5533,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":131.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":1,"streams_ok":1,"window_s":4.000,"frames":5533,"fps":1383.250,"per_stream_frames":[5533],"per_stream_errors":[],"passes":24,"decode_ms_per_frame":0.643,"process_cpu_pct":859.92,"thread_cpu_pct_sum":7.01,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      software (5777 frames decoded in system memory)
+rss:     peak 309 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         1444.2   (5777 frames across 2 streams in 4.00 s)
+per-stream fps    702.0 / 742.2
+streams ok        2/2   (25 clip passes started)
+cpu_pct           process 962.2, decoder threads (sum) 8.9 over the measured window, one core = 100%
+decode_ms/frame   1.27   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 2 streams above decode)
+RESULT_ROW h264-1080p30|multi|-|1444.2|962|8.9|6.7|-|-|-|-|-|software|-|-|309.3
+RESULT_JSON {"label":"h264-1080p30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":5777,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":309.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":2,"streams_ok":2,"window_s":4.000,"frames":5777,"fps":1444.250,"per_stream_frames":[2808,2969],"per_stream_errors":[],"passes":25,"decode_ms_per_frame":1.274,"process_cpu_pct":962.21,"thread_cpu_pct_sum":8.91,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      software (5694 frames decoded in system memory)
+rss:     peak 541 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         1423.5   (5694 frames across 4 streams in 4.00 s)
+per-stream fps    345.2 / 356.8 / 372.2 / 349.2
+streams ok        4/4   (25 clip passes started)
+cpu_pct           process 976.2, decoder threads (sum) 9.8 over the measured window, one core = 100%
+decode_ms/frame   2.66   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 4 streams above decode)
+RESULT_ROW h264-1080p30|multi|-|1423.5|976|9.8|6.9|-|-|-|-|-|software|-|-|540.7
+RESULT_JSON {"label":"h264-1080p30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":5694,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":540.7,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":4,"streams_ok":4,"window_s":4.000,"frames":5694,"fps":1423.500,"per_stream_frames":[1381,1427,1489,1397],"per_stream_errors":[],"passes":25,"decode_ms_per_frame":2.662,"process_cpu_pct":976.23,"thread_cpu_pct_sum":9.82,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      videotoolbox requested, ENGAGED (1049 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 42 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.5   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         262.2   (1049 frames across 1 streams in 4.00 s)
+per-stream fps    262.2
+streams ok        1/1   (5 clip passes started)
+cpu_pct           process 14.1, decoder threads (sum) 9.9 over the measured window, one core = 100%
+decode_ms/frame   3.65   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 1 streams above decode)
+RESULT_ROW h264-1080p30|multi|-|262.2|14|9.9|0.5|-|-|-|-|-|videotoolbox|yes|-|41.6
+RESULT_JSON {"label":"h264-1080p30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":1049,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":41.6,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.55,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":1,"streams_ok":1,"window_s":4.000,"frames":1049,"fps":262.250,"per_stream_frames":[1049],"per_stream_errors":[],"passes":5,"decode_ms_per_frame":3.654,"process_cpu_pct":14.11,"thread_cpu_pct_sum":9.87,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      videotoolbox requested, ENGAGED (2526 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 69 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       1.1   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         631.5   (2526 frames across 2 streams in 4.00 s)
+per-stream fps    315.5 / 316.0
+streams ok        2/2   (12 clip passes started)
+cpu_pct           process 28.1, decoder threads (sum) 19.8 over the measured window, one core = 100%
+decode_ms/frame   3.05   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 2 streams above decode)
+RESULT_ROW h264-1080p30|multi|-|631.5|28|19.8|0.4|-|-|-|-|-|videotoolbox|yes|-|68.6
+RESULT_JSON {"label":"h264-1080p30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":2526,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":68.6,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":1.11,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":2,"streams_ok":2,"window_s":4.000,"frames":2526,"fps":631.500,"per_stream_frames":[1262,1264],"per_stream_errors":[],"passes":12,"decode_ms_per_frame":3.052,"process_cpu_pct":28.07,"thread_cpu_pct_sum":19.83,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-1080p30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 1920x1080 YUV420P @30.00 fps, 10.00 s, 300 frames, 13152 kbps
+hw:      videotoolbox requested, ENGAGED (4849 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 92 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.9   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         1212.2   (4849 frames across 4 streams in 4.00 s)
+per-stream fps    303.0 / 303.0 / 303.2 / 303.0
+streams ok        4/4   (24 clip passes started)
+cpu_pct           process 29.5, decoder threads (sum) 21.6 over the measured window, one core = 100%
+decode_ms/frame   3.17   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 4 streams above decode)
+RESULT_ROW h264-1080p30|multi|-|1212.2|30|21.6|0.2|-|-|-|-|-|videotoolbox|yes|-|92.2
+RESULT_JSON {"label":"h264-1080p30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-1080p30.mp4","codec":"h264","profile":"H264 High","width":1920,"height":1080,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":13152,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":4849,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":92.2,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.93,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":4,"streams_ok":4,"window_s":4.000,"frames":4849,"fps":1212.250,"per_stream_frames":[1212,1212,1213,1212],"per_stream_errors":[],"passes":24,"decode_ms_per_frame":3.171,"process_cpu_pct":29.53,"thread_cpu_pct_sum":21.62,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      software (1616 frames decoded in system memory)
+rss:     peak 389 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         404.0   (1616 frames across 1 streams in 4.00 s)
+per-stream fps    404.0
+streams ok        1/1   (7 clip passes started)
+cpu_pct           process 920.6, decoder threads (sum) 4.9 over the measured window, one core = 100%
+decode_ms/frame   2.26   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 1 streams above decode)
+RESULT_ROW h264-4kp30|multi|-|404.0|921|4.9|22.8|-|-|-|-|-|software|-|-|389.3
+RESULT_JSON {"label":"h264-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":1616,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":389.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":1,"streams_ok":1,"window_s":4.000,"frames":1616,"fps":404.000,"per_stream_frames":[1616],"per_stream_errors":[],"passes":7,"decode_ms_per_frame":2.256,"process_cpu_pct":920.57,"thread_cpu_pct_sum":4.92,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      software (1609 frames decoded in system memory)
+rss:     peak 806 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         402.2   (1609 frames across 2 streams in 4.00 s)
+per-stream fps    202.2 / 200.0
+streams ok        2/2   (8 clip passes started)
+cpu_pct           process 970.9, decoder threads (sum) 6.8 over the measured window, one core = 100%
+decode_ms/frame   4.57   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 2 streams above decode)
+RESULT_ROW h264-4kp30|multi|-|402.2|971|6.8|24.2|-|-|-|-|-|software|-|-|806.2
+RESULT_JSON {"label":"h264-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":1609,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":806.2,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":2,"streams_ok":2,"window_s":4.000,"frames":1609,"fps":402.250,"per_stream_frames":[809,800],"per_stream_errors":[],"passes":8,"decode_ms_per_frame":4.571,"process_cpu_pct":970.94,"thread_cpu_pct_sum":6.76,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      software (1563 frames decoded in system memory)
+rss:     peak 1431 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         390.8   (1563 frames across 4 streams in 4.00 s)
+per-stream fps    95.2 / 101.2 / 94.2 / 100.0
+streams ok        4/4   (8 clip passes started)
+cpu_pct           process 977.8, decoder threads (sum) 5.6 over the measured window, one core = 100%
+decode_ms/frame   9.69   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 4 streams above decode)
+RESULT_ROW h264-4kp30|multi|-|390.8|978|5.6|25.0|-|-|-|-|-|software|-|-|1430.8
+RESULT_JSON {"label":"h264-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":1563,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":1430.8,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":4,"streams_ok":4,"window_s":4.000,"frames":1563,"fps":390.750,"per_stream_frames":[381,405,377,400],"per_stream_errors":[],"passes":8,"decode_ms_per_frame":9.693,"process_cpu_pct":977.77,"thread_cpu_pct_sum":5.59,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      videotoolbox requested, ENGAGED (478 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 77 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.4   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         119.5   (478 frames across 1 streams in 4.00 s)
+per-stream fps    119.5
+streams ok        1/1   (2 clip passes started)
+cpu_pct           process 9.8, decoder threads (sum) 7.6 over the measured window, one core = 100%
+decode_ms/frame   8.11   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 1 streams above decode)
+RESULT_ROW h264-4kp30|multi|-|119.5|10|7.6|0.8|-|-|-|-|-|videotoolbox|yes|-|77.5
+RESULT_JSON {"label":"h264-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":478,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":77.5,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.37,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":1,"streams_ok":1,"window_s":4.000,"frames":478,"fps":119.500,"per_stream_frames":[478],"per_stream_errors":[],"passes":2,"decode_ms_per_frame":8.109,"process_cpu_pct":9.83,"thread_cpu_pct_sum":7.65,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      videotoolbox requested, ENGAGED (996 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 137 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.7   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         249.0   (996 frames across 2 streams in 4.00 s)
+per-stream fps    124.5 / 124.5
+streams ok        2/2   (6 clip passes started)
+cpu_pct           process 20.3, decoder threads (sum) 16.2 over the measured window, one core = 100%
+decode_ms/frame   7.67   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 2 streams above decode)
+RESULT_ROW h264-4kp30|multi|-|249.0|20|16.2|0.8|-|-|-|-|-|videotoolbox|yes|-|136.9
+RESULT_JSON {"label":"h264-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":996,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":136.9,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.68,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":2,"streams_ok":2,"window_s":4.000,"frames":996,"fps":249.000,"per_stream_frames":[498,498],"per_stream_errors":[],"passes":6,"decode_ms_per_frame":7.669,"process_cpu_pct":20.26,"thread_cpu_pct_sum":16.16,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · h264-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    h264 (H264 High) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 43979 kbps
+hw:      videotoolbox requested, ENGAGED (1417 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 195 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.9   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         354.2   (1417 frames across 4 streams in 4.00 s)
+per-stream fps    88.5 / 88.8 / 88.5 / 88.5
+streams ok        4/4   (8 clip passes started)
+cpu_pct           process 26.7, decoder threads (sum) 20.9 over the measured window, one core = 100%
+decode_ms/frame   11.01   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 4 streams above decode)
+RESULT_ROW h264-4kp30|multi|-|354.2|27|20.9|0.8|-|-|-|-|-|videotoolbox|yes|-|194.9
+RESULT_JSON {"label":"h264-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/h264-4kp30.mp4","codec":"h264","profile":"H264 High","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":43979,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":1417,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":194.9,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.89,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":4,"streams_ok":4,"window_s":4.000,"frames":1417,"fps":354.250,"per_stream_frames":[354,355,354,354],"per_stream_errors":[],"passes":8,"decode_ms_per_frame":11.011,"process_cpu_pct":26.74,"thread_cpu_pct_sum":20.92,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      software (1128 frames decoded in system memory)
+rss:     peak 444 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         282.0   (1128 frames across 1 streams in 4.00 s)
+per-stream fps    282.0
+streams ok        1/1   (5 clip passes started)
+cpu_pct           process 708.7, decoder threads (sum) 1.3 over the measured window, one core = 100%
+decode_ms/frame   3.31   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 1 streams above decode)
+RESULT_ROW hevc-4kp30|multi|-|282.0|709|1.3|25.1|-|-|-|-|-|software|-|-|444.2
+RESULT_JSON {"label":"hevc-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":1128,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":444.2,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":1,"streams_ok":1,"window_s":4.000,"frames":1128,"fps":282.000,"per_stream_frames":[1128],"per_stream_errors":[],"passes":5,"decode_ms_per_frame":3.305,"process_cpu_pct":708.68,"thread_cpu_pct_sum":1.34,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      software (1292 frames decoded in system memory)
+rss:     peak 911 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         323.0   (1292 frames across 2 streams in 4.00 s)
+per-stream fps    162.5 / 160.5
+streams ok        2/2   (6 clip passes started)
+cpu_pct           process 954.4, decoder threads (sum) 2.4 over the measured window, one core = 100%
+decode_ms/frame   5.92   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 2 streams above decode)
+RESULT_ROW hevc-4kp30|multi|-|323.0|954|2.4|29.6|-|-|-|-|-|software|-|-|911.3
+RESULT_JSON {"label":"hevc-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":1292,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":911.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":2,"streams_ok":2,"window_s":4.000,"frames":1292,"fps":323.000,"per_stream_frames":[650,642],"per_stream_errors":[],"passes":6,"decode_ms_per_frame":5.922,"process_cpu_pct":954.36,"thread_cpu_pct_sum":2.38,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      software (1292 frames decoded in system memory)
+rss:     peak 1725 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+multi_fps         323.0   (1292 frames across 4 streams in 4.00 s)
+per-stream fps    81.0 / 82.0 / 80.0 / 80.0
+streams ok        4/4   (8 clip passes started)
+cpu_pct           process 976.5, decoder threads (sum) 2.9 over the measured window, one core = 100%
+decode_ms/frame   11.89   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 4 streams above decode)
+RESULT_ROW hevc-4kp30|multi|-|323.0|977|2.9|30.2|-|-|-|-|-|software|-|-|1724.6
+RESULT_JSON {"label":"hevc-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"software","hw_engaged":false,"hw_frames":0,"sw_frames":1292,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":1724.6,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":null,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":4,"streams_ok":4,"window_s":4.000,"frames":1292,"fps":323.000,"per_stream_frames":[324,328,320,320],"per_stream_errors":[],"passes":8,"decode_ms_per_frame":11.888,"process_cpu_pct":976.54,"thread_cpu_pct_sum":2.86,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      videotoolbox requested, ENGAGED (613 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 86 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.5   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         153.2   (613 frames across 1 streams in 4.00 s)
+per-stream fps    153.2
+streams ok        1/1   (3 clip passes started)
+cpu_pct           process 12.6, decoder threads (sum) 9.7 over the measured window, one core = 100%
+decode_ms/frame   6.27   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 1 streams above decode)
+RESULT_ROW hevc-4kp30|multi|-|153.2|13|9.7|0.8|-|-|-|-|-|videotoolbox|yes|-|85.7
+RESULT_JSON {"label":"hevc-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":613,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":85.7,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.49,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":1,"streams_ok":1,"window_s":4.000,"frames":613,"fps":153.250,"per_stream_frames":[613],"per_stream_errors":[],"passes":3,"decode_ms_per_frame":6.268,"process_cpu_pct":12.62,"thread_cpu_pct_sum":9.71,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      videotoolbox requested, ENGAGED (1286 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 148 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.9   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         321.5   (1286 frames across 2 streams in 4.00 s)
+per-stream fps    160.8 / 160.8
+streams ok        2/2   (6 clip passes started)
+cpu_pct           process 23.6, decoder threads (sum) 18.1 over the measured window, one core = 100%
+decode_ms/frame   5.98   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 2 streams above decode)
+RESULT_ROW hevc-4kp30|multi|-|321.5|24|18.1|0.7|-|-|-|-|-|videotoolbox|yes|-|148.0
+RESULT_JSON {"label":"hevc-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":1286,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":148.0,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.85,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":2,"streams_ok":2,"window_s":4.000,"frames":1286,"fps":321.500,"per_stream_frames":[643,643],"per_stream_errors":[],"passes":6,"decode_ms_per_frame":5.981,"process_cpu_pct":23.55,"thread_cpu_pct_sum":18.13,"background_decoders":0,"hw_engaged_at_open":false}}
+== spike-a-video · multi · hevc-4kp30 ==
+machine: os: macos
+machine: arch: aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+machine: ffmpeg: libavcodec 62.28.100
+clip:    hevc (HEVC Main) 3840x2160 YUV420P @30.00 fps, 10.00 s, 300 frames, 40536 kbps
+hw:      videotoolbox requested, ENGAGED (1423 hardware frames, 0 software frames; open-time hw format: no; reason: none)
+rss:     peak 258 MiB (whole process lifetime, getrusage)
+xpc_cpu_pct       0.9   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)
+--------------------------------------------------------------------------------
+multi_fps         355.8   (1423 frames across 4 streams in 4.00 s)
+per-stream fps    89.0 / 88.8 / 89.0 / 89.0
+streams ok        4/4   (8 clip passes started)
+cpu_pct           process 26.7, decoder threads (sum) 20.5 over the measured window, one core = 100%
+decode_ms/frame   11.08   (send_packet + receive_frame, all streams, mean)
+background_decoders 0   (pipeline decoder threads alive during the window; must be 0 — exactly the 4 streams above decode)
+RESULT_ROW hevc-4kp30|multi|-|355.8|27|20.5|0.8|-|-|-|-|-|videotoolbox|yes|-|258.3
+RESULT_JSON {"label":"hevc-4kp30","mode":"multi","input":"/Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5/spikes/a-video-to-gpui/.media/hevc-4kp30.mp4","codec":"hevc","profile":"HEVC Main","width":3840,"height":2160,"pix_fmt":"YUV420P","fps":30.000,"duration_s":10.000,"frames":300,"bit_rate_kbps":40536,"measured_s":0.000,"shown":0,"dropped":0,"dropped_window":0,"drop_rate_pct":0.000,"received":0,"display_fps":0.000,"vsync_fps":0.000,"decoded_fps":0.000,"decode_unblocked_fps":0.000,"cpu_process_pct":0.00,"cpu_machine_pct":0.00,"cpu_decoder_thread_pct":0.00,"cpu_decoder_thread_scope":"decoder thread, measured window","logical_cpus":10,"pace_hz":0.000,"ticks":0,"repeats":0,"skipped":0,"overruns":0,"late_ticks":0,"cpu_ms_per_frame":0.000,"scale_factor":0.00,"refresh_hz":null,"canvas_px":[0,0],"window_active_ratio":null,"first_frame_ms":null,"timed_out":false,"never_painted":false,"decode_ms_per_frame":0.000,"threads":0,"decode_wall_s":0.000,"decode_blocked_pct":0.00,"decode_errors":0,"hwaccel":"videotoolbox","hw_engaged":true,"hw_frames":1423,"sw_frames":0,"hw_engaged_at_open":false,"hw_error":null,"peak_rss_mib":258.3,"hw_verdict":"engaged","hw_failed":false,"xpc_service_cpu_pct":0.92,"sws_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"readback_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pack_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"alloc_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"paint_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"frame_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"pipeline_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"lateness_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"multi":{"streams":4,"streams_ok":4,"window_s":4.000,"frames":1423,"fps":355.750,"per_stream_frames":[356,355,356,356],"per_stream_errors":[],"passes":8,"decode_ms_per_frame":11.077,"process_cpu_pct":26.65,"thread_cpu_pct_sum":20.50,"background_decoders":0,"hw_engaged_at_open":false}}

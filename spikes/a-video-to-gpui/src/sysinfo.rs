@@ -39,6 +39,103 @@ pub fn ffmpeg_version() -> String {
     )
 }
 
+/// Total CPU time consumed so far by every system `VTDecoderXPCService`
+/// process (macOS only; `None` elsewhere or when libproc yields no such
+/// process). VideoToolbox decodes in that XPC service, not in the caller, so
+/// a hardware run's own-process CPU excludes it. The service is shared
+/// system-wide, so a delta assumes no other VideoToolbox client is active
+/// during the window.
+#[cfg(target_os = "macos")]
+pub fn videotoolbox_service_cpu() -> Option<Duration> {
+    // PROC_ALL_PIDS from libproc.h.
+    const PROC_ALL_PIDS: u32 = 1;
+    const CAPACITY: usize = 8192;
+    let mut pids = [0i32; CAPACITY];
+    // SAFETY: the buffer is valid for CAPACITY i32 values; proc_listpids
+    // writes at most that many bytes and returns the number written.
+    let bytes = unsafe {
+        libc::proc_listpids(
+            PROC_ALL_PIDS,
+            0,
+            pids.as_mut_ptr().cast(),
+            (CAPACITY * std::mem::size_of::<i32>()) as i32,
+        )
+    };
+    if bytes <= 0 {
+        return None;
+    }
+    let count = (bytes as usize / std::mem::size_of::<i32>()).min(CAPACITY);
+    let mut path = [0u8; 1024];
+    let mut total_nanos: u64 = 0;
+    let mut found = false;
+    for &pid in &pids[..count] {
+        if pid <= 0 {
+            continue;
+        }
+        // SAFETY: path is a writable buffer of 1024 bytes; proc_pidpath
+        // returns the number of bytes it wrote (0 when the pid is gone).
+        let len = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        if len <= 0 {
+            continue;
+        }
+        let path_str = String::from_utf8_lossy(&path[..len as usize]);
+        if !path_str.contains("VTDecoderXPCService") {
+            continue;
+        }
+        let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_taskinfo>() as i32;
+        // SAFETY: info is a zeroed proc_taskinfo and size its byte size;
+        // proc_pidinfo fills it or returns a different size.
+        let got = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTASKINFO,
+                0,
+                (&mut info as *mut libc::proc_taskinfo).cast(),
+                size,
+            )
+        };
+        if got == size {
+            // pti_total_user / pti_total_system are nanoseconds (proc_info.h).
+            total_nanos = total_nanos
+                .saturating_add(info.pti_total_user)
+                .saturating_add(info.pti_total_system);
+            found = true;
+        }
+    }
+    found.then(|| Duration::from_nanos(total_nanos))
+}
+
+/// Not macOS: VideoToolbox does not exist here.
+#[cfg(not(target_os = "macos"))]
+pub fn videotoolbox_service_cpu() -> Option<Duration> {
+    None
+}
+
+/// Peak resident set size of the process (`getrusage(RUSAGE_SELF).ru_maxrss`)
+/// in MiB. macOS reports `ru_maxrss` in bytes, Linux in kilobytes; 0 on
+/// platforms without `getrusage`. This is a whole-life peak, not a window.
+pub fn peak_rss_mib() -> f64 {
+    #[cfg(unix)]
+    // SAFETY: getrusage writes a plain struct; a zeroed rusage is a valid out-pointer.
+    unsafe {
+        let mut usage: libc::rusage = std::mem::zeroed();
+        if libc::getrusage(libc::RUSAGE_SELF, &mut usage) != 0 {
+            return 0.0;
+        }
+        let bytes = if cfg!(target_os = "macos") {
+            usage.ru_maxrss as f64
+        } else {
+            usage.ru_maxrss as f64 * 1024.0
+        };
+        bytes / (1024.0 * 1024.0)
+    }
+    #[cfg(not(unix))]
+    {
+        0.0
+    }
+}
+
 /// CPU time (user + system) consumed by the whole process so far.
 ///
 /// Unix: `getrusage(RUSAGE_SELF)` (user + system). Windows: kernel32

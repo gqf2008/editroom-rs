@@ -1,0 +1,288 @@
+== spike-c-timeline · offscreen · offscreen-normal-100 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 100 clips, 70.8 s; 8 markers, 16 captions
+view:    normal (60.0 s visible following the playhead) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 0%
+run:     warm-up 2.0 s, measured 8.00 s, unpaced (render_to_image every frame)
+cpu window 6.27 s of CPU over 8.00 s wall (first to last counted frame)
+display_fps       450.5   (3604 frames in 8.00 s)
+first_frame_ms    160   (process start to first painted frame)
+painted:          4503 paint callbacks; last frame drew 93 clips, 649 quads, 59 text labels
+cpu_pct           process 78.4 over the measured window, one core = 100%
+cpu_ms_per_frame  1.74   (process CPU per frame counted)
+rss:              peak 139 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)       3604     0.11     0.11     0.14     0.20     0.40
+render_to_image      3604     2.11     2.05     2.46     3.18     4.26
+frame+render         3604     2.22     2.16     2.59     3.32     4.41
+interval             3603     2.22     2.16     2.59     3.32     4.42
+budget:           frame p95 0.14 ms <= 20 ms and 450.5 fps >= 50: PASS
+RESULT_ROW offscreen-normal-100|offscreen|100|normal|-|450.5|0.11|0.14|0.20|0.40|2.46|78|1.7|139.1
+RESULT_JSON {"label":"offscreen-normal-100","mode":"offscreen","clips":100,"view":"normal","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":3604,"display_fps":450.500,"overruns":0,"late_ticks":0,"cpu_process_pct":78.37,"cpu_ms_per_frame":1.740,"peak_rss_mib":139.1,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":3604,"mean":0.112,"p50":0.108,"p95":0.139,"p99":0.198,"max":0.399},"render_ms":{"n":3604,"mean":2.106,"p50":2.051,"p95":2.458,"p99":3.177,"max":4.260},"total_ms":{"n":3604,"mean":2.219,"p50":2.159,"p95":2.586,"p99":3.317,"max":4.410},"interval_ms":{"n":3603,"mean":2.220,"p50":2.161,"p95":2.587,"p99":3.318,"max":4.416},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":0.000,"first_frame_ms":159.626,"timed_out":false,"never_painted":false,"paint_callbacks":4503,"last_frame_clips":93,"last_frame_quads":649,"last_frame_labels":59}
+== spike-c-timeline · offscreen · offscreen-full-100 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 100 clips, 70.8 s; 8 markers, 16 captions
+view:    full (whole timeline in view) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 0%
+run:     warm-up 2.0 s, measured 8.00 s, unpaced (render_to_image every frame)
+cpu window 5.99 s of CPU over 8.00 s wall (first to last counted frame)
+display_fps       426.6   (3413 frames in 8.00 s)
+first_frame_ms    114   (process start to first painted frame)
+painted:          4320 paint callbacks; last frame drew 100 clips, 620 quads, 45 text labels
+cpu_pct           process 74.8 over the measured window, one core = 100%
+cpu_ms_per_frame  1.75   (process CPU per frame counted)
+rss:              peak 137 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)       3413     0.11     0.11     0.14     0.20     0.41
+render_to_image      3413     2.23     2.19     2.71     4.16     5.47
+frame+render         3413     2.34     2.30     2.83     4.28     5.66
+interval             3412     2.34     2.30     2.84     4.28     5.67
+budget:           frame p95 0.14 ms <= 20 ms and 426.6 fps >= 50: PASS
+RESULT_ROW offscreen-full-100|offscreen|100|full|-|426.6|0.11|0.14|0.20|0.41|2.71|75|1.8|137.3
+RESULT_JSON {"label":"offscreen-full-100","mode":"offscreen","clips":100,"view":"full","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":3413,"display_fps":426.625,"overruns":0,"late_ticks":0,"cpu_process_pct":74.84,"cpu_ms_per_frame":1.754,"peak_rss_mib":137.3,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":3413,"mean":0.112,"p50":0.106,"p95":0.140,"p99":0.199,"max":0.412},"render_ms":{"n":3413,"mean":2.231,"p50":2.191,"p95":2.705,"p99":4.163,"max":5.473},"total_ms":{"n":3413,"mean":2.343,"p50":2.300,"p95":2.834,"p99":4.280,"max":5.661},"interval_ms":{"n":3412,"mean":2.344,"p50":2.300,"p95":2.841,"p99":4.281,"max":5.669},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":0.000,"first_frame_ms":113.866,"timed_out":false,"never_painted":false,"paint_callbacks":4320,"last_frame_clips":100,"last_frame_quads":620,"last_frame_labels":45}
+== spike-c-timeline · offscreen · offscreen-normal-500 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 500 clips, 344.1 s; 8 markers, 16 captions
+view:    normal (60.0 s visible following the playhead) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 0%
+run:     warm-up 2.0 s, measured 8.00 s, unpaced (render_to_image every frame)
+cpu window 5.99 s of CPU over 8.00 s wall (first to last counted frame)
+display_fps       416.2   (3330 frames in 8.00 s)
+first_frame_ms    118   (process start to first painted frame)
+painted:          4213 paint callbacks; last frame drew 93 clips, 626 quads, 56 text labels
+cpu_pct           process 74.9 over the measured window, one core = 100%
+cpu_ms_per_frame  1.80   (process CPU per frame counted)
+rss:              peak 139 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)       3330     0.13     0.12     0.20     0.27     0.42
+render_to_image      3330     2.27     2.08     3.41     6.53    16.07
+frame+render         3330     2.40     2.20     3.55     6.71    16.45
+interval             3329     2.40     2.20     3.55     6.71    16.46
+budget:           frame p95 0.20 ms <= 20 ms and 416.2 fps >= 50: PASS
+RESULT_ROW offscreen-normal-500|offscreen|500|normal|-|416.2|0.12|0.20|0.27|0.42|3.41|75|1.8|138.7
+RESULT_JSON {"label":"offscreen-normal-500","mode":"offscreen","clips":500,"view":"normal","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":3330,"display_fps":416.250,"overruns":0,"late_ticks":0,"cpu_process_pct":74.94,"cpu_ms_per_frame":1.800,"peak_rss_mib":138.7,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":3330,"mean":0.126,"p50":0.117,"p95":0.199,"p99":0.271,"max":0.424},"render_ms":{"n":3330,"mean":2.274,"p50":2.076,"p95":3.411,"p99":6.532,"max":16.066},"total_ms":{"n":3330,"mean":2.400,"p50":2.199,"p95":3.551,"p99":6.711,"max":16.447},"interval_ms":{"n":3329,"mean":2.402,"p50":2.201,"p95":3.553,"p99":6.713,"max":16.458},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":0.000,"first_frame_ms":118.040,"timed_out":false,"never_painted":false,"paint_callbacks":4213,"last_frame_clips":93,"last_frame_quads":626,"last_frame_labels":56}
+== spike-c-timeline · offscreen · offscreen-full-500 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 500 clips, 344.1 s; 8 markers, 16 captions
+view:    full (whole timeline in view) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 0%
+run:     warm-up 2.0 s, measured 8.00 s, unpaced (render_to_image every frame)
+cpu window 6.15 s of CPU over 8.00 s wall (first to last counted frame)
+display_fps       355.1   (2841 frames in 8.00 s)
+first_frame_ms    117   (process start to first painted frame)
+painted:          3560 paint callbacks; last frame drew 500 clips, 1598 quads, 21 text labels
+cpu_pct           process 76.9 over the measured window, one core = 100%
+cpu_ms_per_frame  2.17   (process CPU per frame counted)
+rss:              peak 132 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)       2841     0.24     0.24     0.28     0.37     0.53
+render_to_image      2841     2.57     2.50     2.95     3.59    12.06
+frame+render         2841     2.81     2.74     3.21     3.85    12.40
+interval             2840     2.82     2.74     3.22     3.85    12.41
+budget:           frame p95 0.28 ms <= 20 ms and 355.1 fps >= 50: PASS
+RESULT_ROW offscreen-full-500|offscreen|500|full|-|355.1|0.24|0.28|0.37|0.53|2.95|77|2.2|132.4
+RESULT_JSON {"label":"offscreen-full-500","mode":"offscreen","clips":500,"view":"full","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":2841,"display_fps":355.125,"overruns":0,"late_ticks":0,"cpu_process_pct":76.90,"cpu_ms_per_frame":2.165,"peak_rss_mib":132.4,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":2841,"mean":0.241,"p50":0.241,"p95":0.283,"p99":0.367,"max":0.528},"render_ms":{"n":2841,"mean":2.574,"p50":2.505,"p95":2.951,"p99":3.592,"max":12.059},"total_ms":{"n":2841,"mean":2.815,"p50":2.737,"p95":3.215,"p99":3.845,"max":12.404},"interval_ms":{"n":2840,"mean":2.816,"p50":2.739,"p95":3.219,"p99":3.847,"max":12.414},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":0.000,"first_frame_ms":116.673,"timed_out":false,"never_painted":false,"paint_callbacks":3560,"last_frame_clips":500,"last_frame_quads":1598,"last_frame_labels":21}
+== spike-c-timeline · offscreen · offscreen-normal-1000 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 1000 clips, 693.9 s; 8 markers, 16 captions
+view:    normal (60.0 s visible following the playhead) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 0%
+run:     warm-up 2.0 s, measured 8.00 s, unpaced (render_to_image every frame)
+cpu window 6.32 s of CPU over 8.00 s wall (first to last counted frame)
+display_fps       457.0   (3656 frames in 8.00 s)
+first_frame_ms    116   (process start to first painted frame)
+painted:          4552 paint callbacks; last frame drew 93 clips, 625 quads, 55 text labels
+cpu_pct           process 79.0 over the measured window, one core = 100%
+cpu_ms_per_frame  1.73   (process CPU per frame counted)
+rss:              peak 140 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)       3656     0.11     0.11     0.14     0.20     0.45
+render_to_image      3656     2.07     2.07     2.37     2.69     4.81
+frame+render         3656     2.19     2.19     2.52     2.87     4.97
+interval             3655     2.19     2.19     2.52     2.88     4.98
+budget:           frame p95 0.14 ms <= 20 ms and 457.0 fps >= 50: PASS
+RESULT_ROW offscreen-normal-1000|offscreen|1000|normal|-|457.0|0.11|0.14|0.20|0.45|2.37|79|1.7|140.0
+RESULT_JSON {"label":"offscreen-normal-1000","mode":"offscreen","clips":1000,"view":"normal","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":3656,"display_fps":457.000,"overruns":0,"late_ticks":0,"cpu_process_pct":78.98,"cpu_ms_per_frame":1.728,"peak_rss_mib":140.0,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":3656,"mean":0.112,"p50":0.112,"p95":0.138,"p99":0.205,"max":0.455},"render_ms":{"n":3656,"mean":2.075,"p50":2.072,"p95":2.372,"p99":2.691,"max":4.808},"total_ms":{"n":3656,"mean":2.187,"p50":2.187,"p95":2.519,"p99":2.874,"max":4.972},"interval_ms":{"n":3655,"mean":2.188,"p50":2.188,"p95":2.520,"p99":2.876,"max":4.978},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":0.000,"first_frame_ms":115.573,"timed_out":false,"never_painted":false,"paint_callbacks":4552,"last_frame_clips":93,"last_frame_quads":625,"last_frame_labels":55}
+== spike-c-timeline · offscreen · offscreen-full-1000 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 1000 clips, 693.9 s; 8 markers, 16 captions
+view:    full (whole timeline in view) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 0%
+run:     warm-up 2.0 s, measured 8.00 s, unpaced (render_to_image every frame)
+cpu window 6.04 s of CPU over 7.99 s wall (first to last counted frame)
+display_fps       326.5   (2612 frames in 8.00 s)
+first_frame_ms    121   (process start to first painted frame)
+painted:          3283 paint callbacks; last frame drew 1000 clips, 3062 quads, 21 text labels
+cpu_pct           process 75.6 over the measured window, one core = 100%
+cpu_ms_per_frame  2.32   (process CPU per frame counted)
+rss:              peak 131 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)       2612     0.35     0.36     0.41     0.48     0.68
+render_to_image      2612     2.71     2.61     3.15     3.44     5.46
+frame+render         2612     3.06     2.96     3.54     3.84     5.92
+interval             2611     3.06     2.96     3.54     3.85     5.93
+budget:           frame p95 0.41 ms <= 20 ms and 326.5 fps >= 50: PASS
+RESULT_ROW offscreen-full-1000|offscreen|1000|full|-|326.5|0.36|0.41|0.48|0.68|3.15|76|2.3|131.0
+RESULT_JSON {"label":"offscreen-full-1000","mode":"offscreen","clips":1000,"view":"full","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":2612,"display_fps":326.500,"overruns":0,"late_ticks":0,"cpu_process_pct":75.59,"cpu_ms_per_frame":2.315,"peak_rss_mib":131.0,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":2612,"mean":0.354,"p50":0.362,"p95":0.408,"p99":0.481,"max":0.682},"render_ms":{"n":2612,"mean":2.706,"p50":2.609,"p95":3.147,"p99":3.441,"max":5.463},"total_ms":{"n":2612,"mean":3.061,"p50":2.957,"p95":3.537,"p99":3.841,"max":5.924},"interval_ms":{"n":2611,"mean":3.062,"p50":2.958,"p95":3.541,"p99":3.849,"max":5.931},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":0.000,"first_frame_ms":121.218,"timed_out":false,"never_painted":false,"paint_callbacks":3283,"last_frame_clips":1000,"last_frame_quads":3062,"last_frame_labels":21}
+== spike-c-timeline · offscreen · paced60-normal-500 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 500 clips, 344.1 s; 8 markers, 16 captions
+view:    normal (60.0 s visible following the playhead) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 100%
+run:     warm-up 2.0 s, measured 8.00 s, 60 Hz emulated refresh grid; 0 overruns (a tick due while the previous frame was not done), 1 late ticks
+cpu window 0.96 s of CPU over 7.98 s wall (first to last counted frame)
+display_fps       60.0   (480 frames in 8.00 s)
+first_frame_ms    178   (process start to first painted frame)
+painted:          602 paint callbacks; last frame drew 93 clips, 626 quads, 56 text labels
+cpu_pct           process 12.0 over the measured window, one core = 100%
+cpu_ms_per_frame  2.00   (process CPU per frame counted)
+rss:              peak 101 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)        480     0.85     0.83     1.44     2.21     2.51
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame+render            0     0.00     0.00     0.00     0.00     0.00
+interval              479    16.67    16.67    16.71    16.79    16.87
+budget:           frame p95 1.44 ms <= 20 ms and 60.0 fps >= 50: PASS
+RESULT_ROW paced60-normal-500|offscreen|500|normal|60Hz|60.0|0.83|1.44|2.21|2.51|-|12|2.0|101.4
+RESULT_JSON {"label":"paced60-normal-500","mode":"offscreen","clips":500,"view":"normal","visible_seconds":60.00,"pace_hz":60.000,"measured_s":8.000,"frames":480,"display_fps":60.000,"overruns":0,"late_ticks":1,"cpu_process_pct":12.01,"cpu_ms_per_frame":2.001,"peak_rss_mib":101.4,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":480,"mean":0.849,"p50":0.834,"p95":1.441,"p99":2.211,"max":2.513},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"total_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":479,"mean":16.667,"p50":16.666,"p95":16.710,"p99":16.787,"max":16.872},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":1.000,"first_frame_ms":178.167,"timed_out":false,"never_painted":false,"paint_callbacks":602,"last_frame_clips":93,"last_frame_quads":626,"last_frame_labels":56}
+== spike-c-timeline · offscreen · paced60-full-500 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 500 clips, 344.1 s; 8 markers, 16 captions
+view:    full (whole timeline in view) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 100%
+run:     warm-up 2.0 s, measured 8.00 s, 60 Hz emulated refresh grid; 0 overruns (a tick due while the previous frame was not done), 1 late ticks
+cpu window 1.05 s of CPU over 7.98 s wall (first to last counted frame)
+display_fps       60.0   (480 frames in 8.00 s)
+first_frame_ms    144   (process start to first painted frame)
+painted:          602 paint callbacks; last frame drew 500 clips, 1598 quads, 21 text labels
+cpu_pct           process 13.2 over the measured window, one core = 100%
+cpu_ms_per_frame  2.19   (process CPU per frame counted)
+rss:              peak 103 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)        480     1.13     1.15     1.92     2.60     2.86
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame+render            0     0.00     0.00     0.00     0.00     0.00
+interval              479    16.67    16.67    17.43    17.60    18.14
+budget:           frame p95 1.92 ms <= 20 ms and 60.0 fps >= 50: PASS
+RESULT_ROW paced60-full-500|offscreen|500|full|60Hz|60.0|1.15|1.92|2.60|2.86|-|13|2.2|102.9
+RESULT_JSON {"label":"paced60-full-500","mode":"offscreen","clips":500,"view":"full","visible_seconds":60.00,"pace_hz":60.000,"measured_s":8.000,"frames":480,"display_fps":60.000,"overruns":0,"late_ticks":1,"cpu_process_pct":13.17,"cpu_ms_per_frame":2.194,"peak_rss_mib":102.9,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":480,"mean":1.127,"p50":1.153,"p95":1.915,"p99":2.597,"max":2.865},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"total_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":479,"mean":16.667,"p50":16.665,"p95":17.427,"p99":17.604,"max":18.141},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":1.000,"first_frame_ms":143.729,"timed_out":false,"never_painted":false,"paint_callbacks":602,"last_frame_clips":500,"last_frame_quads":1598,"last_frame_labels":21}
+== spike-c-timeline · offscreen · paced60-normal-1000 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 1000 clips, 693.9 s; 8 markers, 16 captions
+view:    normal (60.0 s visible following the playhead) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 100%
+run:     warm-up 2.0 s, measured 8.00 s, 60 Hz emulated refresh grid; 0 overruns (a tick due while the previous frame was not done), 1 late ticks
+cpu window 0.93 s of CPU over 7.98 s wall (first to last counted frame)
+display_fps       60.0   (480 frames in 8.00 s)
+first_frame_ms    149   (process start to first painted frame)
+painted:          602 paint callbacks; last frame drew 93 clips, 625 quads, 55 text labels
+cpu_pct           process 11.6 over the measured window, one core = 100%
+cpu_ms_per_frame  1.94   (process CPU per frame counted)
+rss:              peak 102 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)        480     0.83     0.83     1.37     1.81     2.35
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame+render            0     0.00     0.00     0.00     0.00     0.00
+interval              479    16.67    16.66    17.42    17.61    17.66
+budget:           frame p95 1.37 ms <= 20 ms and 60.0 fps >= 50: PASS
+RESULT_ROW paced60-normal-1000|offscreen|1000|normal|60Hz|60.0|0.83|1.37|1.81|2.35|-|12|1.9|101.6
+RESULT_JSON {"label":"paced60-normal-1000","mode":"offscreen","clips":1000,"view":"normal","visible_seconds":60.00,"pace_hz":60.000,"measured_s":8.000,"frames":480,"display_fps":60.000,"overruns":0,"late_ticks":1,"cpu_process_pct":11.61,"cpu_ms_per_frame":1.935,"peak_rss_mib":101.6,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":480,"mean":0.830,"p50":0.832,"p95":1.370,"p99":1.814,"max":2.349},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"total_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":479,"mean":16.666,"p50":16.665,"p95":17.420,"p99":17.608,"max":17.665},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":1.000,"first_frame_ms":149.438,"timed_out":false,"never_painted":false,"paint_callbacks":602,"last_frame_clips":93,"last_frame_quads":625,"last_frame_labels":55}
+LIVE_ATTEMPT label=live-normal-500 attempt=1 16:32:46
+== spike-c-timeline · live · live-normal-500 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 500 clips, 344.1 s; 8 markers, 16 captions
+view:    normal (60.0 s visible following the playhead) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 100%
+run:     warm-up 2.0 s, measured 8.00 s, display refresh driven
+display_fps       60.0   (480 frames in 8.00 s)
+first_frame_ms    107   (process start to first painted frame)
+painted:          599 paint callbacks; last frame drew 93 clips, 626 quads, 56 text labels
+cpu_pct           process 10.9 over the measured window, one core = 100%
+cpu_ms_per_frame  1.81   (process CPU per frame counted)
+rss:              peak 96 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)        480     0.62     0.62     1.07     1.49     1.62
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame+render            0     0.00     0.00     0.00     0.00     0.00
+interval              479    16.67    16.67    16.69    16.70    16.71
+budget:           frame p95 1.07 ms <= 20 ms and 60.0 fps >= 50: PASS
+RESULT_ROW live-normal-500|live|500|normal|-|60.0|0.62|1.07|1.49|1.62|-|11|1.8|96.3
+RESULT_JSON {"label":"live-normal-500","mode":"live","clips":500,"view":"normal","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":480,"display_fps":60.000,"overruns":0,"late_ticks":0,"cpu_process_pct":10.87,"cpu_ms_per_frame":1.812,"peak_rss_mib":96.3,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":480,"mean":0.615,"p50":0.623,"p95":1.073,"p99":1.494,"max":1.622},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"total_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":479,"mean":16.667,"p50":16.667,"p95":16.691,"p99":16.704,"max":16.712},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":1.000,"first_frame_ms":106.951,"timed_out":false,"never_painted":false,"paint_callbacks":599,"last_frame_clips":93,"last_frame_quads":626,"last_frame_labels":56}
+LIVE_ATTEMPT label=live-full-500 attempt=1 16:32:56
+== spike-c-timeline · live · live-full-500 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 500 clips, 344.1 s; 8 markers, 16 captions
+view:    full (whole timeline in view) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 100%
+run:     warm-up 2.0 s, measured 8.00 s, display refresh driven
+display_fps       60.0   (480 frames in 8.00 s)
+first_frame_ms    99   (process start to first painted frame)
+painted:          599 paint callbacks; last frame drew 500 clips, 1598 quads, 21 text labels
+cpu_pct           process 12.8 over the measured window, one core = 100%
+cpu_ms_per_frame  2.13   (process CPU per frame counted)
+rss:              peak 98 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)        480     0.87     0.77     1.33     2.04     2.08
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame+render            0     0.00     0.00     0.00     0.00     0.00
+interval              479    16.67    16.67    16.69    16.70    16.72
+budget:           frame p95 1.33 ms <= 20 ms and 60.0 fps >= 50: PASS
+RESULT_ROW live-full-500|live|500|full|-|60.0|0.77|1.33|2.04|2.08|-|13|2.1|97.9
+RESULT_JSON {"label":"live-full-500","mode":"live","clips":500,"view":"full","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":480,"display_fps":60.000,"overruns":0,"late_ticks":0,"cpu_process_pct":12.79,"cpu_ms_per_frame":2.132,"peak_rss_mib":97.9,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":480,"mean":0.872,"p50":0.766,"p95":1.326,"p99":2.036,"max":2.083},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"total_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":479,"mean":16.667,"p50":16.666,"p95":16.691,"p99":16.705,"max":16.721},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":1.000,"first_frame_ms":99.096,"timed_out":false,"never_painted":false,"paint_callbacks":599,"last_frame_clips":500,"last_frame_quads":1598,"last_frame_labels":21}
+LIVE_ATTEMPT label=live-normal-1000 attempt=1 16:33:06
+== spike-c-timeline · live · live-normal-1000 ==
+machine: os: macos aarch64
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+timeline: 6 tracks (3 video + 3 audio), 1000 clips, 693.9 s; 8 markers, 16 captions
+view:    normal (60.0 s visible following the playhead) · canvas 1440x878 px · scale 2x · refresh 60.0 Hz · window active 100%
+run:     warm-up 2.0 s, measured 8.00 s, display refresh driven
+display_fps       60.0   (480 frames in 8.00 s)
+first_frame_ms    113   (process start to first painted frame)
+painted:          599 paint callbacks; last frame drew 93 clips, 625 quads, 55 text labels
+cpu_pct           process 5.9 over the measured window, one core = 100%
+cpu_ms_per_frame  0.99   (process CPU per frame counted)
+rss:              peak 97 MiB (whole process lifetime, getrusage)
+--------------------------------------------------------------------------------
+stage ms          frames     mean      p50      p95      p99      max
+frame (canvas)        480     0.36     0.17     0.98     1.31     1.61
+render_to_image         0     0.00     0.00     0.00     0.00     0.00
+frame+render            0     0.00     0.00     0.00     0.00     0.00
+interval              479    16.67    16.67    16.68    16.69    16.70
+budget:           frame p95 0.98 ms <= 20 ms and 60.0 fps >= 50: PASS
+RESULT_ROW live-normal-1000|live|1000|normal|-|60.0|0.17|0.98|1.31|1.61|-|6|1.0|96.6
+RESULT_JSON {"label":"live-normal-1000","mode":"live","clips":1000,"view":"normal","visible_seconds":60.00,"pace_hz":0.000,"measured_s":8.000,"frames":480,"display_fps":60.000,"overruns":0,"late_ticks":0,"cpu_process_pct":5.93,"cpu_ms_per_frame":0.989,"peak_rss_mib":96.6,"budget_ms":20.0,"budget_ok":true,"frame_ms":{"n":480,"mean":0.356,"p50":0.169,"p95":0.981,"p99":1.307,"max":1.612},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"total_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":479,"mean":16.667,"p50":16.667,"p95":16.682,"p99":16.692,"max":16.703},"scale_factor":2.00,"refresh_hz":60.000,"canvas_px":[1440,878],"window_active_ratio":1.000,"first_frame_ms":113.294,"timed_out":false,"never_painted":false,"paint_callbacks":599,"last_frame_clips":93,"last_frame_quads":625,"last_frame_labels":55}

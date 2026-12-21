@@ -14,6 +14,7 @@
 
 mod args;
 mod decoder;
+mod modes;
 mod report;
 mod stats;
 mod sysinfo;
@@ -31,6 +32,11 @@ use decoder::{Decoder, Probe, Sink};
 /// The window never painted a frame (or the run hit its deadline), so the
 /// numbers on screen are not a measurement.
 const EXIT_NOTHING_PAINTED: i32 = 2;
+
+/// VideoToolbox was requested but the decoder never produced hardware
+/// frames (or the device could not be created): the run is not a hardware
+/// measurement and prints no RESULT_ROW.
+const EXIT_HW_NOT_ENGAGED: i32 = 3;
 
 fn main() -> ExitCode {
     let code = match run() {
@@ -59,6 +65,48 @@ fn run() -> anyhow::Result<i32> {
         .as_ref()
         .map_or(args.size, |probe| (probe.width, probe.height));
 
+    // `seek` and `multi` open their own decoders inside `modes` (one per
+    // stream for multi). They must run BEFORE the shared pipeline decoder
+    // is spawned: spawning it as well ran an extra decode_loop at full speed
+    // on the same file (Sink::Discard, no back-pressure), so multi actually
+    // decoded with N+1 decoders and seek was timed against a busy machine.
+    if matches!(args.mode, Mode::Seek | Mode::Multi) {
+        let path = args.input.clone().context("--input is required")?;
+        let extra = match args.mode {
+            Mode::Seek => {
+                let probe_ref = probe.as_ref().context("probing the input clip")?;
+                report::Extra::Seek(modes::run_seek(
+                    &args,
+                    &path,
+                    probe_ref.duration_s,
+                    probe_ref.fps,
+                )?)
+            }
+            // run() only takes this branch for seek and multi.
+            _ => report::Extra::Multi(modes::run_multi(&args, &path)?),
+        };
+        let report = report::Report::new(
+            args.clone(),
+            probe,
+            None,
+            Default::default(),
+            extra,
+            started,
+        );
+        report.print();
+        if report.hw_failed() {
+            eprintln!(
+                "spike-a-video: --hwaccel videotoolbox did not engage; this is not a hardware measurement"
+            );
+            return Ok(EXIT_HW_NOT_ENGAGED);
+        }
+        println!("{}", report.to_row());
+        if args.json {
+            println!("RESULT_JSON {}", report.to_json());
+        }
+        return Ok(0);
+    }
+
     // Decoded frames cross a bounded queue whenever the UI shows them.
     let (sink, rx) = match args.mode {
         Mode::Realtime | Mode::Max => {
@@ -69,9 +117,11 @@ fn run() -> anyhow::Result<i32> {
             let (tx, rx) = mpsc::sync_channel(args.queue);
             (Sink::Queue(tx), Some(rx))
         }
-        Mode::Decode | Mode::Upload | Mode::Offscreen => (Sink::Discard, None),
+        Mode::Decode | Mode::Seek | Mode::Multi | Mode::Upload | Mode::Offscreen => {
+            (Sink::Discard, None)
+        }
     };
-    let decoder = if probe.is_some() {
+    let decoder = if probe.is_some() && spawns_pipeline_decoder(args.mode) {
         Some(Decoder::spawn(&args, sink)?)
     } else {
         None
@@ -104,7 +154,14 @@ fn finish(
         Some(decoder) => decoder.finish(),
         None => Default::default(),
     };
-    let report = report::Report::new(args.clone(), probe, window, decode, started);
+    let report = report::Report::new(
+        args.clone(),
+        probe,
+        window,
+        decode,
+        report::Extra::None,
+        started,
+    );
     report.print();
     // A run that measured nothing gets no result row: scripts must not
     // mistake it for a measurement.
@@ -118,9 +175,46 @@ fn finish(
         eprintln!("spike-a-video: the run ended on its watchdog, not on its measured window");
         return EXIT_NOTHING_PAINTED;
     }
+    if report.hw_failed() {
+        eprintln!(
+            "spike-a-video: --hwaccel videotoolbox did not engage; this is not a hardware measurement"
+        );
+        return EXIT_HW_NOT_ENGAGED;
+    }
     println!("{}", report.to_row());
     if args.json {
         println!("RESULT_JSON {}", report.to_json());
     }
     0
+}
+
+/// Modes that run the shared decoder thread (`Decoder::spawn` feeding a
+/// sink). `seek` and `multi` open their decoders themselves and must not
+/// additionally start the pipeline decoder.
+fn spawns_pipeline_decoder(mode: Mode) -> bool {
+    matches!(
+        mode,
+        Mode::Decode | Mode::Offscreen | Mode::Realtime | Mode::Max
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_streaming_modes_spawn_the_pipeline_decoder() {
+        for mode in [Mode::Seek, Mode::Multi] {
+            assert!(
+                !spawns_pipeline_decoder(mode),
+                "{mode:?} must not spawn the background pipeline decoder"
+            );
+        }
+        for mode in [Mode::Decode, Mode::Offscreen, Mode::Realtime, Mode::Max] {
+            assert!(
+                spawns_pipeline_decoder(mode),
+                "{mode:?} needs the pipeline decoder"
+            );
+        }
+    }
 }

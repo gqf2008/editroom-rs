@@ -1,0 +1,40 @@
+# Session and load at the measurement rounds (issue 5, team/spike5).
+# `CGSSessionScreenIsLocked` absent = unlocked; true = locked screen
+# (ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -).
+# Load lines are the `uptime` output around each round.
+
+== spike-c-timeline run start 2026-12-21 16:31:13 CST
+uptime: 16:31  up 21 days,  6:17, 1 user, load averages: 2.20 7.52 11.09
+CGSSessionScreenIsLocked: None
+== spike-c-timeline run end 2026-12-21 16:33:17 CST
+uptime: 16:33  up 21 days,  6:19, 1 user, load averages: 2.58 6.03 10.03
+CGSSessionScreenIsLocked: None
+run_all.sh exit: 0 (12 runs; logs/spike-c-timeline.log has 3 LIVE_ATTEMPT ... attempt=1 lines, 0 failures)
+
+== hardware unlocked round (pre-P1-1-fix binary) start 2026-12-21 16:34:29 CST
+16:34  up 21 days,  6:21, 1 user, load averages: 5.49 6.11 9.72
+CGSSessionScreenIsLocked: None
+== hardware unlocked round end 2026-12-21 16:52:18 CST
+16:52  up 21 days,  6:38, 1 user, load averages: 1.92 2.73 5.28
+CGSSessionScreenIsLocked: None
+run_hw.sh exit: 0 (75 runs; 3 LIVE_ATTEMPT ... attempt=1 lines, 0 failures).
+Used for: decode / offscreen / 10 s 60 Hz paced / 60 s offscreen paced / realtime
+(logs/spike-a-hw-unlocked.log: 47 runs). Its seek/multi runs were invalidated by
+P1-1 (an extra background decoder) and are not used.
+
+== locked full rerun (fixed binary; DISCARDED) 17:05:49 CST
+CGSSessionScreenIsLocked: True
+Stopped after the 64 short-matrix runs: the 60 s offscreen paced runs in the
+locked session were throttled by system timer coalescing (16.6 fps, 158 late
+ticks, lateness p95 7.4 s) and realtime hits the watchdog (exit 2). None of
+this log's numbers are used.
+
+== hardware seek/multi round (fixed binary, locked session) start 2026-12-21 17:17:15 CST
+17:17  up 21 days,  7:03, 1 user, load averages: 1.52 2.89 3.74
+CGSSessionScreenIsLocked: True
+== hardware seek/multi round end 2026-12-21 17:19:12 CST
+17:19  up 21 days,  7:05, 1 user, load averages: 7.77 4.70 4.33
+CGSSessionScreenIsLocked: True
+run_hw.sh exit: 0 (SPIKE_SKIP_SHORT=1 SPIKE_SKIP_LONG=1; 28 runs: 10 seek + 18 multi;
+every seek/multi RESULT_JSON has background_decoders=0; logs/spike-a-hw-seek-multi.log).
+Headless modes: the locked screen does not affect them.

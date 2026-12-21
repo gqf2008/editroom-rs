@@ -23,7 +23,7 @@ use smallvec::SmallVec;
 use crate::args::{Args, Mode};
 use crate::decoder::DecodedFrame;
 use crate::stats::Samples;
-use crate::sysinfo::process_cpu_time;
+use crate::sysinfo::{process_cpu_time, videotoolbox_service_cpu};
 
 actions!(spike, [Quit]);
 
@@ -52,6 +52,8 @@ pub struct FrameSamples {
     pub sws: Samples,
     /// Packing time of the frames that were shown, as reported by the decoder.
     pub pack: Samples,
+    /// Hardware readback time of the frames that were shown (0 for software).
+    pub readback: Samples,
 }
 
 /// How the frames reached (or failed to reach) the screen.
@@ -74,10 +76,14 @@ pub struct Outcome {
     pub vsyncs: u64,
     pub shown: u64,
     pub dropped: u64,
+    /// Frames superseded before display inside the measured window only.
+    pub dropped_window: u64,
     pub received: u64,
     pub samples: FrameSamples,
     /// Process CPU time and wall time spent inside the measured window.
     pub cpu_window: Option<(Duration, Duration)>,
+    /// CPU of the system's VTDecoderXPCService processes over that window.
+    pub xpc_cpu: Option<Duration>,
     pub first_paint: Option<Instant>,
     pub pace_fps: f64,
     /// Paced runs: ticks whose frame was still being produced when the next tick fell due.
@@ -93,6 +99,7 @@ struct FrameMeta {
     done: Instant,
     sws_ms: f64,
     pack_ms: f64,
+    readback_ms: f64,
 }
 
 /// A frame chosen for this refresh.
@@ -110,6 +117,7 @@ impl From<DecodedFrame> for Shown {
                 done: frame.done,
                 sws_ms: frame.sws_ms,
                 pack_ms: frame.pack_ms,
+                readback_ms: frame.readback_ms,
             },
         }
     }
@@ -142,6 +150,9 @@ pub struct RunState {
     /// CPU at the first counted paint; `cpu_last` / `wall_last` at the newest.
     cpu_first: Option<Duration>,
     cpu_last: Duration,
+    xpc_first: Option<Duration>,
+    xpc_last: Option<Duration>,
+    xpc_sampled_at: Option<Instant>,
     wall_first: Option<Instant>,
     wall_last: Instant,
 
@@ -150,6 +161,12 @@ pub struct RunState {
     pub shown: u64,
     /// Frames that were due but were replaced by a newer one before any paint.
     pub dropped: u64,
+    /// The same, counted only inside the measured window (whole process
+    /// life otherwise): the drop rate of playback.
+    pub dropped_window: u64,
+    /// Drops counted by the select of the current paint, folded into
+    /// `dropped_window` when that paint is inside the measured window.
+    drops_this_select: u64,
     pub vsyncs: u64,
     pub samples: FrameSamples,
     active_frames: u64,
@@ -201,11 +218,16 @@ impl RunState {
             last_counted: false,
             cpu_first: None,
             cpu_last: Duration::ZERO,
+            xpc_first: None,
+            xpc_last: None,
+            xpc_sampled_at: None,
             wall_first: None,
             wall_last: Instant::now(),
             received: 0,
             shown: 0,
             dropped: 0,
+            dropped_window: 0,
+            drops_this_select: 0,
             vsyncs: 0,
             samples: FrameSamples::default(),
             active_frames: 0,
@@ -232,6 +254,7 @@ impl RunState {
 
     /// Decides which image this refresh shows. `None` keeps the current one.
     fn select(&mut self, now: Instant) -> Option<Shown> {
+        self.drops_this_select = 0;
         match self.args.mode {
             Mode::Upload => Some(self.synthetic_frame()),
             Mode::Realtime => self.select_realtime(now, Duration::ZERO),
@@ -244,7 +267,7 @@ impl RunState {
                 (Some(_), Some(interval)) => self.select_realtime(now, interval / 2),
                 (Some(_), None) => self.select_newest(),
             },
-            Mode::Decode => None,
+            Mode::Decode | Mode::Seek | Mode::Multi => None,
         }
     }
 
@@ -269,6 +292,7 @@ impl RunState {
                 done,
                 sws_ms: 0.0,
                 pack_ms: 0.0,
+                readback_ms: 0.0,
             },
         }
     }
@@ -280,6 +304,7 @@ impl RunState {
             self.received += 1;
             if newest.replace(frame).is_some() {
                 self.dropped += 1;
+                self.drops_this_select += 1;
             }
         }
         newest.map(Shown::from)
@@ -315,6 +340,7 @@ impl RunState {
             if frame.pts <= self.timeline_clock(now) + lead.as_secs_f64() {
                 if due.is_some() {
                     self.dropped += 1;
+                    self.drops_this_select += 1;
                 }
                 due = Some(frame);
             } else {
@@ -354,14 +380,30 @@ impl RunState {
             return false;
         }
         self.last_counted = true;
+        self.dropped_window += self.drops_this_select;
         self.vsyncs += 1;
         self.active_frames += u64::from(window_active);
         let cpu = process_cpu_time();
         if self.cpu_first.is_none() {
             self.cpu_first = Some(cpu);
             self.wall_first = Some(started);
+            if self.args.hwaccel == crate::args::HwAccel::VideoToolbox {
+                self.xpc_first = videotoolbox_service_cpu();
+                self.xpc_last = self.xpc_first;
+                self.xpc_sampled_at = Some(started);
+            }
         }
         self.cpu_last = cpu;
+        // Scanning the process table costs a few hundred microseconds, so
+        // the service is sampled twice a second, not every frame.
+        if self.args.hwaccel == crate::args::HwAccel::VideoToolbox
+            && self
+                .xpc_sampled_at
+                .is_none_or(|at| started.duration_since(at) >= Duration::from_millis(500))
+        {
+            self.xpc_last = videotoolbox_service_cpu();
+            self.xpc_sampled_at = Some(started);
+        }
         self.wall_last = started;
         if let Some(previous) = self.previous_paint.replace(started) {
             self.samples.interval.push(millis(started - previous));
@@ -383,6 +425,7 @@ impl RunState {
         }
         self.samples.sws.push(shown.sws_ms);
         self.samples.pack.push(shown.pack_ms);
+        self.samples.readback.push(shown.readback_ms);
         self.shown += 1;
         false
     }
@@ -452,6 +495,7 @@ impl RunState {
             vsyncs: self.vsyncs,
             shown: self.shown,
             dropped: self.dropped,
+            dropped_window: self.dropped_window,
             received: self.received,
             samples: self.samples.clone(),
             cpu_window: self.cpu_first.zip(self.wall_first).map(|(cpu, wall)| {
@@ -460,6 +504,10 @@ impl RunState {
                     self.wall_last.duration_since(wall),
                 )
             }),
+            xpc_cpu: self
+                .xpc_first
+                .zip(self.xpc_last)
+                .map(|(before, after)| after.saturating_sub(before)),
             first_paint: self.first_paint,
             pace_fps: self.pace_fps,
             missed: self.missed,
