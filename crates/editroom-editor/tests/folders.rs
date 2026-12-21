@@ -519,6 +519,16 @@ fn locating_a_folder_moves_its_items_and_restamps_relative_paths() {
         .find(|asset| asset.path.ends_with("/Old/a.mp4"))
         .expect("a")
         .id;
+    let b_id = editor
+        .project()
+        .assets
+        .iter()
+        .find(|asset| asset.path.ends_with("/Old/Drone/b.wav"))
+        .expect("b")
+        .id;
+    // b is taken out of the folder by hand: its path is left out
+    // (`hiddenMedia`) and must follow the folder when it is located.
+    editor.remove_assets(&[b_id]).expect("hide b");
     editor
         .append_to_timeline(&[a_id], Default::default())
         .expect("clip");
@@ -565,13 +575,16 @@ fn locating_a_folder_moves_its_items_and_restamps_relative_paths() {
         project
             .assets
             .iter()
-            .any(|asset| asset.path.ends_with("/New/Drone/b.wav"))
+            .any(|asset| asset.path.ends_with("/New/c.mp4"))
     );
     assert!(
-        project
-            .assets
-            .iter()
-            .any(|asset| asset.path.ends_with("/New/c.mp4"))
+        !project.assets.iter().any(|asset| asset.path.ends_with("/b.wav")),
+        "the hidden file stays out of the library"
+    );
+    assert_eq!(
+        project.hidden_media,
+        Some(vec![path_text(&new.join("Drone/b.wav"))]),
+        "hiddenMedia follows the moved folder"
     );
     assert_eq!(project.clips.len(), 2, "the clip still points at a");
     assert_eq!(
