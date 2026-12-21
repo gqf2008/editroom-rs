@@ -1,0 +1,24 @@
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-magic)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 21.44s
+     Running tests/headless_captions.rs (/Volumes/DataExt/tmp/cargo-targets/caption-export9-08c76cb7/debug/build/editroom-app/9ba5010df956b117/out/headless_captions-9ba5010df956b117)
+
+running 1 test
+test headless_export_draws_captions_and_honours_hidden ... FAILED
+
+failures:
+
+---- headless_export_draws_captions_and_honours_hidden stdout ----
+
+thread 'headless_export_draws_captions_and_honours_hidden' (145318126) panicked at crates/editroom-app/tests/headless_captions.rs:236:5:
+caption pixels in the export: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    headless_export_draws_captions_and_honours_hidden
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+
+error: test failed, to rerun pass `-p editroom-app --test headless_captions`
+RC=101

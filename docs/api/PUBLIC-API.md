@@ -112,6 +112,10 @@ pub enum Outcome<T>
 pub enum TaggerBackend
 pub enum TagKind
 pub fn aliases(name: &str) -> &'static [&'static str]
+pub fn caption_blocks_with(
+pub fn caption_blocks(project: &Project) -> (Vec<CaptionBlock>, Option<String>)
+pub fn caption_transcripts_with(
+pub fn caption_transcripts(project: &Project) -> (CaptionTranscripts, Option<String>)
 pub fn contact_sheet(path: &Path, options: &ContactSheetOptions) -> Result<ContactSheet>
 pub fn default_cache_dir() -> PathBuf
 pub fn detect_program_in(dirs: &[PathBuf]) -> Option<(PathBuf, CliFlavor)>
@@ -128,6 +132,7 @@ pub fn tokens(text: &str) -> Vec<String>
 pub fn transcript_mentions(transcript: &Transcript, phrase: &str, typing: bool) -> bool
 pub mod cache;
 pub mod cancel;
+pub mod captions;
 pub mod config;
 pub mod contact_sheet;
 pub mod error;
@@ -168,11 +173,13 @@ pub struct WhisperCliConfig
 pub struct Word
 pub trait Provider
 pub trait Tagger
+pub type CaptionTranscripts
 pub type Result<T>
 pub type TagResult
 pub type TranscribeResult
 pub use cache::
 pub use cancel::CancelToken;
+pub use captions::
 pub use config::AnalysisConfig;
 pub use contact_sheet::
 pub use crate::config::WHISPER_ENV_VARS;
@@ -1232,6 +1239,7 @@ pub use mixer::
  pub fn rename_track(&mut self, track: TrackId, name: &str) -> Result<(), EditorError>
  pub fn render_plan_with(&self, settings: &ExportSettings) -> RenderPlan
  pub fn render_plan(&self) -> RenderPlan
+ pub fn render_preview_at_with_captions(
  pub fn render_preview_at(&mut self, t: f64) -> Result<PreviewFrame, EditorError>
  pub fn request_filmstrip(&mut self, clip: ClipId, max_frames: usize, height: u32)
  pub fn request_frame(&mut self, t: f64)

@@ -1,0 +1,5 @@
+clippy=0
+test=0
+evidence-build=0
+evidence-clippy=0
+smoke=0
