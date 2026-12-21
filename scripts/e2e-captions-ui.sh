@@ -29,7 +29,10 @@ jobs="${CARGO_JOBS:-2}"
 out="${E2E_OUT_DIR:-docs/evidence/p2/captions-ui7}"
 shots="$out/shots"
 head_sha="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
-dirty="$(git status --porcelain 2>/dev/null | grep -v '^??' | wc -l | tr -d ' ')"
+out_rel="${out#"$repo"/}"
+# Tracked changes outside this evidence directory (the logs and shots it
+# rewrites live here, so they are not part of the tree's state).
+dirty="$(git status --porcelain 2>/dev/null | grep -v '^??' | grep -v " $out_rel/" | wc -l | tr -d ' ')"
 mkdir -p "$shots"
 rm -f "$shots"/*.png
 
@@ -199,7 +202,7 @@ log="$out/e2e.log"
   echo "# Captions UI (issue 35) offscreen E2E — $(date '+%Y-%m-%d %H:%M:%S %z')"
   echo "cwd: $repo"
   echo "git HEAD: $head_sha"
-  echo "uncommitted tracked files: $dirty"
+  echo "tracked changes outside $out_rel: $dirty"
   echo "app: $app"
   echo "script: $script"
   echo "settings file (isolated): $settings_path"
@@ -280,8 +283,8 @@ done
   echo
   echo "## repo state at capture"
   echo "HEAD: $(git rev-parse HEAD 2>/dev/null || echo unknown)"
-  echo "tracked changes: $(git status --porcelain 2>/dev/null | grep -v '^??' | wc -l | tr -d ' ')"
-  echo "worktree diff sha256: $(git diff 2>/dev/null | shasum -a 256 | cut -d' ' -f1)"
+  echo "tracked changes outside $out_rel: $(git status --porcelain 2>/dev/null | grep -v '^??' | grep -v " $out_rel/" | wc -l | tr -d ' ')"
+  echo "worktree diff sha256 (outside $out_rel): $(git diff -- . ":!$out_rel" 2>/dev/null | shasum -a 256 | cut -d' ' -f1)"
 } >> "$log"
 
 if [ "$fail" -ne 0 ]; then
