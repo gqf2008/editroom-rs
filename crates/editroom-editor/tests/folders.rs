@@ -216,6 +216,7 @@ fn reload_folder_brings_in_new_files_and_drops_deleted_unused_ones() {
     let steps = labels(&editor).len();
     let outcome = editor.reload_folder(&path_text(&folder)).expect("reload");
     assert_eq!(outcome.sync.added, 1);
+    assert!(outcome.sync.changed, "the new file changed the document");
     assert!(outcome.sync.new_assets.len() == 1);
     assert_eq!(labels(&editor).len(), steps + 1, "one undo step");
     assert_eq!(
@@ -639,5 +640,380 @@ fn project_folders_link_and_unhide_rules_hold_through_import() {
         "the hidden entry is dropped"
     );
     assert_eq!(editor.project().folders.as_ref().map(Vec::len), Some(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn importing_a_parent_and_its_child_together_does_not_call_the_child_empty() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("parent-child-import");
+    let parent = dir.join("B-roll");
+    let child = parent.join("Drone");
+    copy_fixture(&fixtures.clip1, &parent, "a.mp4");
+    copy_fixture(&fixtures.voice, &child, "b.wav");
+    let empty = dir.join("Empty");
+    std::fs::create_dir_all(&empty).expect("empty");
+    let mut editor = Editor::empty();
+    // Child before parent (the order that used to merge the child away and
+    // then report it as having no media), plus a genuinely empty folder.
+    let outcome = editor.import(&[child.clone(), parent.clone(), empty.clone()]);
+    assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+    assert_eq!(
+        outcome.empty_folders,
+        [path_text(&empty)],
+        "only the truly empty folder is reported"
+    );
+    let folders = editor.project().folders.as_ref().expect("folders");
+    assert_eq!(folders.len(), 1, "the child merged into the parent");
+    assert_eq!(folders[0].path, path_text(&parent));
+    assert_eq!(editor.project().assets.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reimporting_a_changed_file_refreshes_its_metadata_in_the_same_step() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("reimport-changed");
+    let media = copy_fixture(&fixtures.clip1, &dir, "clip.mp4");
+    let mut editor = Editor::empty();
+    let imported = editor.import(std::slice::from_ref(&media));
+    let id = *imported.added.first().expect("imported");
+    let asset = editor.project().asset(id).expect("asset");
+    assert!((asset.duration - 4.0).abs() < 0.2, "{}", asset.duration);
+    assert_eq!(labels(&editor), ["Import"]);
+
+    // The file is replaced by a 6 s clip of the same kind.
+    std::fs::copy(&fixtures.clip3, &media).expect("replace file");
+    let again = editor.import(std::slice::from_ref(&media));
+    assert_eq!(again.added, [id], "same library item");
+    assert!(again.failed.is_empty());
+    let asset = editor.project().asset(id).expect("asset");
+    assert!(
+        (asset.duration - 6.0).abs() < 0.2,
+        "metadata refreshed from the changed file: {}",
+        asset.duration
+    );
+    assert_eq!(
+        labels(&editor),
+        ["Import", "Import"],
+        "the refresh is part of the import step"
+    );
+    // One undo brings the old metadata back.
+    assert!(editor.undo());
+    let asset = editor.project().asset(id).expect("asset");
+    assert!((asset.duration - 4.0).abs() < 0.2, "{}", asset.duration);
+
+    // Unchanged file: re-importing changes nothing and records no step.
+    let steps = labels(&editor).len();
+    let unchanged = editor.import(std::slice::from_ref(&media));
+    assert_eq!(unchanged.added, [id]);
+    assert_eq!(labels(&editor).len(), steps);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reimporting_a_returned_file_refreshes_it_after_it_came_back_changed() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("reimport-offline-back");
+    let media = copy_fixture(&fixtures.clip1, &dir, "clip.mp4");
+    let mut editor = Editor::empty();
+    let id = *editor
+        .import(std::slice::from_ref(&media))
+        .added
+        .first()
+        .unwrap();
+    std::fs::remove_file(&media).expect("file goes away");
+    // While it is gone the item is still returned, unchanged.
+    let offline = editor.import(std::slice::from_ref(&media));
+    assert_eq!(offline.added, [id]);
+    assert!((editor.project().asset(id).unwrap().duration - 4.0).abs() < 0.2);
+    // It comes back as another (longer) clip: the returned item is probed
+    // again and refreshed.
+    std::fs::copy(&fixtures.clip3, &media).expect("restore file");
+    let returned = editor.import(std::slice::from_ref(&media));
+    assert_eq!(returned.added, [id]);
+    let asset = editor.project().asset(id).expect("asset");
+    assert!(
+        (asset.duration - 6.0).abs() < 0.2,
+        "metadata refreshed when the file came back changed: {}",
+        asset.duration
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn locate_refuses_an_unknown_still_present_linked_or_occupied_folder() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("locate-guards");
+    let old = dir.join("Old");
+    let other = dir.join("Other");
+    copy_fixture(&fixtures.clip1, &old, "a.mp4");
+    copy_fixture(&fixtures.voice, &other, "o.wav");
+    let mut editor = Editor::empty();
+    editor.import(&[old.clone(), other.clone()]);
+    assert_eq!(editor.project().folders.as_ref().map(Vec::len), Some(2));
+
+    let error = editor
+        .locate_folder("/no/such/linked-folder", &dir)
+        .expect_err("unknown folder");
+    assert!(
+        error.to_string().contains("is not a linked folder"),
+        "{error}"
+    );
+
+    let target = dir.join("Target");
+    std::fs::create_dir_all(&target).expect("target");
+    // A linked folder that is still on disk cannot be located.
+    let error = editor
+        .locate_folder(&path_text(&other), &target)
+        .expect_err("not missing");
+    assert!(
+        error.to_string().contains("is not a missing folder"),
+        "{error}"
+    );
+
+    // The old folder moves on disk: now it is missing and can be located.
+    let moved = dir.join("Moved");
+    std::fs::rename(&old, &moved).expect("move old");
+    // ... but not onto another linked folder's path.
+    let error = editor
+        .locate_folder(&path_text(&old), &other)
+        .expect_err("already linked");
+    assert!(
+        error.to_string().contains("is already a linked folder"),
+        "{error}"
+    );
+    // ... and not onto a folder holding media of the project.
+    let occupied = dir.join("Occupied");
+    std::fs::create_dir_all(&occupied).expect("occupied");
+    let loose = copy_fixture(&fixtures.clip2, &occupied, "loose.mp4");
+    let loose_import = editor.import(std::slice::from_ref(&loose));
+    assert!(loose_import.failed.is_empty());
+    let error = editor
+        .locate_folder(&path_text(&old), &occupied)
+        .expect_err("media already there");
+    assert!(error.to_string().contains("already holds media"), "{error}");
+    // Nothing changed in those refused attempts.
+    let folders = editor.project().folders.as_ref().expect("folders");
+    assert!(folders.iter().any(|folder| folder.path == path_text(&old)));
+    // The valid target still works.
+    let outcome = editor
+        .locate_folder(&path_text(&old), &moved)
+        .expect("locate");
+    assert!(outcome.changed);
+    let folders = editor.project().folders.as_ref().expect("folders");
+    assert!(
+        folders
+            .iter()
+            .any(|folder| folder.path == path_text(&moved))
+    );
+    assert!(
+        !folders.iter().any(|folder| folder.path == path_text(&old)),
+        "the folder moved to its new path"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sync_changed_flag_follows_the_document() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("sync-changed-flag");
+    let folder = dir.join("B-roll");
+    copy_fixture(&fixtures.clip1, &folder, "a.mp4");
+    let mut editor = Editor::empty();
+    let imported = editor.import_folder(&folder);
+    assert_eq!(imported.added.len(), 1);
+    let quiet = editor.sync_folders();
+    assert!(!quiet.changed, "nothing changed on disk");
+    let b = copy_fixture(&fixtures.clip2, &folder, "b.mp4");
+    let added = editor.sync_folders();
+    assert!(added.changed, "a new file came in");
+    assert_eq!(added.added, 1);
+    std::fs::remove_file(&b).expect("delete b");
+    let removed = editor.sync_folders();
+    assert!(removed.changed, "the deleted file left the library");
+    assert_eq!(removed.removed, 1);
+    let quiet = editor.sync_folders();
+    assert!(!quiet.changed);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sync_follows_a_rename_under_the_tmp_spelling() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = std::path::PathBuf::from("/tmp").join(format!(
+        "editroom-folders8-tmp-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let folder = dir.join("B-roll");
+    let before = copy_fixture(&fixtures.clip1, &folder, "clip.mp4");
+    let folder_text = path_text(&folder);
+    assert!(folder_text.starts_with("/tmp/"), "{folder_text}");
+    let mut editor = Editor::empty();
+    let imported = editor.import_folder(&folder);
+    let id = *imported.added.first().expect("imported");
+    std::fs::rename(&before, folder.join("renamed.mp4")).expect("rename");
+    let outcome = editor.sync_folders();
+    assert_eq!(outcome.assets_relocated, 1, "{outcome:?}");
+    let asset = editor.project().asset(id).expect("same item");
+    assert_eq!(asset.path, path_text(&folder.join("renamed.mp4")));
+    assert!(
+        !asset.path.starts_with("/private/"),
+        "the resolved path keeps the /tmp spelling: {}",
+        asset.path
+    );
+    assert!(
+        editroom_project::Folder::contains(&folder_text, &asset.path),
+        "the item still sits inside its linked folder: {}",
+        asset.path
+    );
+    assert_eq!(
+        editor.project().folders.as_ref().unwrap()[0].path,
+        folder_text
+    );
+    assert_eq!(editor.project().assets.len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scan_import_plan_skips_known_items_and_reports_probe_failures() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("scan-import-plan");
+    let folder = dir.join("B-roll");
+    let a = copy_fixture(&fixtures.clip1, &folder, "a.mp4");
+    let broken = copy_fixture(&fixtures.broken, &folder, "broken.mp4");
+    let loose = copy_fixture(&fixtures.voice, &dir, "loose.wav");
+    let missing = dir.join("missing.mp4");
+    let known: std::collections::HashSet<String> = [path_text(&a)].into_iter().collect();
+    let plan = editroom_editor::scan_import_paths(
+        &[folder.clone(), loose.clone(), missing.clone()],
+        &known,
+    );
+    assert_eq!(plan.folders.len(), 1);
+    assert_eq!(plan.folders[0].path, path_text(&folder));
+    assert_eq!(plan.folders[0].files, [path_text(&a), path_text(&broken)]);
+    assert_eq!(plan.direct_files.len(), 2);
+    assert!(
+        plan.assets
+            .iter()
+            .all(|asset| asset.path == path_text(&loose)),
+        "the known file is not probed again; the loose wav is"
+    );
+    assert_eq!(plan.assets.len(), 1);
+    let failed_paths: Vec<String> = plan
+        .failed
+        .iter()
+        .map(|(path, _)| path_text(path))
+        .collect();
+    assert!(
+        failed_paths.contains(&path_text(&broken)),
+        "{failed_paths:?}"
+    );
+    assert!(
+        failed_paths.contains(&path_text(&missing)),
+        "{failed_paths:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn folder_job_plan_and_apply_match_the_synchronous_methods() {
+    let Some(fixtures) = fixtures() else {
+        eprintln!("SKIPPED: no ffmpeg on this machine");
+        return;
+    };
+    let dir = case_dir("plan-apply");
+    let folder = dir.join("B-roll");
+    copy_fixture(&fixtures.clip1, &folder, "a.mp4");
+    let mut sync_editor = Editor::empty();
+    sync_editor.import_folder(&folder);
+    let mut plan_editor = Editor::empty();
+    plan_editor.import_folder(&folder);
+    // A new file and a broken one appear in the folder.
+    copy_fixture(&fixtures.clip2, &folder, "b.mp4");
+    std::fs::write(folder.join("broken.mp4"), b"not media").expect("broken");
+
+    // Synchronous path.
+    let sync_outcome = sync_editor
+        .reload_folder(&path_text(&folder))
+        .expect("reload");
+    // Worker-shaped path: plan from a context snapshot, apply on the UI thread.
+    let context = plan_editor.folder_job_context();
+    let plan = context
+        .plan(&editroom_editor::FolderJob::Reload {
+            folder: path_text(&folder),
+        })
+        .expect("plan");
+    let applied = plan_editor.apply_folder_plan(plan).expect("apply");
+    let editroom_editor::FolderApplied::Reload(plan_outcome) = applied else {
+        panic!("a reload plan applies as a reload");
+    };
+    assert_eq!(plan_outcome.reload.reloaded, sync_outcome.reload.reloaded);
+    assert_eq!(plan_outcome.sync.added, sync_outcome.sync.added);
+    assert_eq!(plan_outcome.sync.changed, sync_outcome.sync.changed);
+    assert_eq!(
+        plan_outcome.sync.failed.len(),
+        sync_outcome.sync.failed.len(),
+        "the broken file is a warning in both paths"
+    );
+    assert_eq!(plan_outcome.sync.failed.len(), 1);
+    // Same library and folders (the newly probed item gets its own random
+    // id in each editor, so compare what the document holds by path).
+    let signature = |editor: &Editor| {
+        let mut assets: Vec<(String, String, u64, bool)> = editor
+            .project()
+            .assets
+            .iter()
+            .map(|asset| {
+                (
+                    asset.path.clone(),
+                    asset.name.clone(),
+                    asset.duration.to_bits(),
+                    asset.bookmark.is_some(),
+                )
+            })
+            .collect();
+        assets.sort();
+        let folders: Vec<String> = editor
+            .project()
+            .folders
+            .as_ref()
+            .map(|list| list.iter().map(|folder| folder.path.clone()).collect())
+            .unwrap_or_default();
+        (assets, folders, editor.project().hidden_media.clone())
+    };
+    assert_eq!(signature(&plan_editor), signature(&sync_editor));
+    assert_eq!(
+        plan_editor.history().labels().last(),
+        Some("Reload Folder"),
+        "the applied plan is one undo step"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

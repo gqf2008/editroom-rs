@@ -17,7 +17,7 @@
 //! The labels are this crate's own: the original's undo stack carries none
 //! (its menu just says Undo). They read as "Undo Split", "Undo Import", …
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -230,6 +230,10 @@ pub struct Editor {
     /// scanned: not tried again by `sync_folders` until the editor is closed
     /// (original `EditorModel.unreadable`, EditorModel.swift:115,1657).
     pub(crate) unreadable: HashSet<String>,
+    /// The size and modification time of each library item's file as it was
+    /// last probed, so re-importing a file that changed on disk probes it
+    /// again (original `MediaStore`'s file stamps / `reopenReturned`).
+    pub(crate) stamps: HashMap<AssetId, crate::folders::FileStamp>,
 }
 
 /// What one [`Editor::reload_assets`] did.
@@ -277,6 +281,7 @@ impl Editor {
             preview: None,
             live: None,
             unreadable: HashSet::new(),
+            stamps: HashMap::new(),
         }
     }
 
@@ -422,6 +427,7 @@ impl Editor {
             Ok(())
         })?;
         self.visuals.invalidate_asset(asset);
+        self.refresh_stamps(&[asset]);
         Ok(())
     }
 
@@ -448,14 +454,14 @@ impl Editor {
         }
         let ids: Vec<AssetId> = fresh.iter().map(|(id, _)| *id).collect();
         let result = self.edit(LABEL_RELOAD_MEDIA, |project| {
-            crate::folders::apply_reload(project, &fresh);
-            Ok(())
+            Ok(crate::folders::apply_reload(project, &fresh))
         });
         match result {
-            Ok(()) => {
-                for id in &ids {
+            Ok(applied) => {
+                for id in &applied {
                     self.visuals.invalidate_asset(*id);
                 }
+                self.refresh_stamps(&ids);
                 outcome.reloaded = fresh.len();
             }
             Err(error) => {

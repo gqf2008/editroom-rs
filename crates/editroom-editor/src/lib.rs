@@ -73,7 +73,10 @@ pub use composed::ComposedExportOptions;
 pub use document::{Edge, Editor, ReloadOutcome, TimelineTarget, TrackSwitch, standard_fps};
 pub use error::EditorError;
 pub use export_job::ExportJob;
-pub use folders::{FolderScan, ReloadFolderOutcome, SyncOutcome};
+pub use folders::{
+    FolderApplied, FolderJob, FolderJobContext, FolderPlan, FolderScan, ImportScanPlan,
+    ReloadFolderOutcome, SyncOutcome, scan_import_paths,
+};
 pub use import::{ImportOutcome, LibraryItem};
 pub use preview::PreviewFrame;
 pub use project_io::{PROJECT_EXTENSIONS, SavePrepared, is_project_file};

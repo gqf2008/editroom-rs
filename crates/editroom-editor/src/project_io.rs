@@ -65,21 +65,34 @@ impl Editor {
         // original load's step, before the document is clean).
         crate::folders::fill_missing_bookmarks(&mut editor.project);
         editor.dirty = false;
+        let existing_ids: Vec<_> = editor.project.assets.iter().map(|asset| asset.id).collect();
+        editor.refresh_stamps(&existing_ids);
         // What the original does as soon as a project loads (`load`'s
         // `Task { await syncFolders() }`, EditorModel.swift:3248): find
         // moved folders/files by bookmark, adopt replacements, drop unused
         // files deleted from linked folders and bring in new ones. The
         // editor's undo stack starts empty; a sync that changed the document
         // marks it dirty, as in the original.
-        let before_sync = editor.project.clone();
-        let sync = crate::folders::sync_project(&mut editor.project, &mut editor.unreadable);
-        if editor.project != before_sync {
-            editor.dirty = true;
-            editor.revision += 1;
-        }
-        for id in &sync.invalidate {
-            editor.visuals.invalidate_asset(*id);
-        }
+        let sync = match editor
+            .folder_job_context()
+            .plan(&crate::folders::FolderJob::Sync)
+        {
+            Ok(plan) => match editor.apply_folder_plan(plan) {
+                Ok(crate::folders::FolderApplied::Sync(outcome)) => outcome,
+                _ => crate::folders::SyncOutcome::default(),
+            },
+            Err(error) => {
+                eprintln!("editroom-editor: folder sync failed: {error}");
+                crate::folders::SyncOutcome::default()
+            }
+        };
+        // Opening starts with an empty undo stack: the sync that runs at
+        // open is part of opening, not an undoable edit (original `load`).
+        editor.history = crate::History::new();
+        let mut touched: Vec<_> = existing_ids;
+        touched.extend(sync.new_assets.iter().copied());
+        touched.extend(sync.invalidate.iter().copied());
+        editor.refresh_stamps(&touched);
         let assets: Vec<_> = editor
             .project
             .assets
