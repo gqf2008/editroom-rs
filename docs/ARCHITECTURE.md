@@ -456,6 +456,55 @@ live normal 0.98 ms / 60.0 fps（full 视图一帧 3062 quad）。`frame` 是 re
 live 三行 frame p95 1.07–1.33 ms、60.0 fps，窗口活跃 100%、帧间隔 p95 16.69 ms）。离屏数字
 不外推成上屏结论；未测：产品真实时间线（P1 落地后同口径复测）、CJK 文字、极端缩放、Windows/Linux。
 
+### 解锁会话复测（2026-12-21）：Spike B `live` 的 60/30 Hz（issue 22 残余）与 Spike A 软解 60 s 上屏（issue 5 补全）
+
+同一台机器（Mac16,12 · Apple M4 · 10 核 · 16 GB · macOS 27.2.1，Release 构建，FFmpeg 8.1，Rust 1.100.0），
+会话**已解锁**（每轮前后 `CGSSessionScreenIsLocked` 都不存在），默认输出设备是内置「MacBook Air扬声器」
+（48000 Hz · 2 ch；latency 7.58 ms = buffer 256 + device 60 + safety 48 帧；**不是** ToDesk Virtual Audio，
+测量没有切换默认设备），机器非空载、测量期间本路不编译（每轮 load 见日志）。用 issue 22 之后按实测帧间隔
+中位数的一半推导 lead 的二进制跑 `--mode live --seconds 60 --warmup 5` 共 5 次（r1 被看门狗按期限结束、
+`measured 0.00 s`、退出码 2、无结果行；r2–r5 是 60.0 s 窗口）。证据：`docs/evidence/p2/unlocked11/REPORT.md` §1、
+`docs/evidence/p2/unlocked11/logs/spike-b-live-r{1..5}.log`；表由 `docs/evidence/p2/wave4-tools/check-spike-tables.py`
+逐格核对。
+
+| 轮次 | 刷新状态 | 帧数 | lead ms（来源） | mean | p95 | max | drift |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+| r5 | 60 Hz | 3600 | 8.33 (measured) | +8.27 | 8.31 | 8.32 | +0.01 |
+| r3 | 30 Hz | 1800 | 16.66 (measured) | +16.50 | 16.62 | 16.65 | +0.03 |
+| r2 | 60 Hz，漏刷新 | 2671 | 8.34 (measured) | +10.99 | 16.60 | 16.64 | 8.36 |
+| r4 | 60 Hz，漏刷新 | 2820 | 8.33 (measured) | +10.51 | 16.62 | 16.65 | 8.36 |
+
+（单位 ms；mean 带符号，p95/max 是 |误差|，drift = 末十分之一均值 − 初十分之一均值；四行 `live_lead_source`
+都是 `measured`，回调 jitter p95 0.016–0.020 ms。）
+
+- **干净的 60 Hz 轮（r5）**：每拍一帧 3600 帧，lead 自动取到 8.33 ms（16.67/2），mean +8.27（lead − 0.06）、
+  |e| p50 8.29 / p95 8.31 / p99 8.32 / max 8.32、drift +0.01 ms——误差贴着帧中点，与 12-19 那轮固定 4.17 ms
+  lead（mean +4.02）不是同一口径。
+- **干净的 30 Hz 轮（r3）**：1800 帧（interval p50 33.33 ms），lead 16.66 ms（33.33/2），mean +16.50（lead − 0.17）、
+  p95 16.62、max 16.65、drift +0.03 ms——issue 22 的 30 Hz 分支第一次在 60 s 上屏测量里实测到。
+- **r2 / r4**：60 Hz 但窗口内约五分之一的拍被跳过（2671 / 2820 帧，interval p95 ≈ 33.4 ms），误差双峰
+  （p50 ≈ 8.3、p95 ≈ 16.6 ms），drift 8.36 ms 是漏拍分布在首末十分之一造成的、不是时钟漂移；刷新回调被跳过时
+  单帧误差可到一帧（16.7 ms）。漏拍原因未定位。30 Hz 状态的外部原因仍未查（issue 43）。
+
+**Spike A 软解 60 s 上屏 `realtime`（issue 5 ①/③ 补全）**：spike5 的上屏 `realtime` 60 s 只有 VideoToolbox；
+2026-12-21 解锁会话用同三个 70 s 片源补了软件解码（`--hwaccel software --mode realtime --seconds 60 --warmup 2`，
+每片 1 次，load 3.56→2.69 / 2.69→2.53 / 2.53→3.42；日志 `docs/evidence/p2/unlocked11/logs/spike-a-soft-live-*.log`；
+完整表在 spike A README「软解 60 s 上屏」）：
+
+| 片源 | 刷新回调 fps | interval p50 ms | 窗口活跃 | 显示帧率 | 进程 CPU% | 每帧 CPU ms | shown / received / dropped | lateness p50 / p95 / max ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| h264-1080p30-70s | 32.98 | 33.33 | 0.18 | 29.98 | 41 | 13.6 | 1799 / 1862 / 1 | 0.8 / 1.0 / 1.2 |
+| h264-4kp30-70s | 30.38 | 33.33 | 0.03 | 30.00 | 123 | 41.1 | 1800 / 1862 / 0 | 31.5 / 31.6 / 31.7 |
+| hevc-4kp30-70s | 30.37 | 33.33 | 0.03 | 30.00 | 143 | 47.8 | 1800 / 1862 / 0 | 15.4 / 15.4 / 15.6 |
+
+- 三次都是解锁会话的真窗口（`timed_out=false`、`never_painted=false`），但**实测刷新回调约 30 Hz**
+  （`vsync_fps` 30.4–33.0、`interval` p50 33.33 ms；`refresh_hz` 字段仍报显示器 60 Hz），且**窗口不是 key/前台窗口**
+  （`window_active_ratio` 0.03–0.18，前台是别的应用）——**不是** spike5 硬解 60 s 行的 60 Hz / `window_active_ratio=1.0`
+  口径，不能直接并排。30 Hz 刷新下三个片源都稳在 30.0 fps（窗口内丢帧 0–1 帧），CPU 41 / 123 / 143%、
+  每帧 CPU 13.6 / 41.1 / 47.8 ms（整进程、窗口内、一核 = 100%），与 spike5 软解离屏 60 Hz 模拟同量级
+  （42.7 / 125.6 / 143.9%）。**60 Hz 刷新下的软解 60 s 上屏本轮没有拿到**（焦点被别的应用抢回；把 spike 窗口设为
+  frontmost 的试跑里 `interval` p50 回到 16.67 ms，但焦点不能保持，混跑未作为结果）。
+
 ## 6. 分期路线图与可度量验收标准
 
 每期的「完成」都要求：行为达成 + 四门禁全绿 + 证据入库 + 未验证项写明（`AGENTS.md` §10）。
@@ -519,8 +568,8 @@ P1 音频验收的「同步误差」仍只能按 §4.4 的口径读，须在 P1 
 
 | # | 事项 | 影响 | 计划 |
 | --- | --- | --- | --- |
-| U1 | ~~真实上屏的同步与帧率没测到~~ **已补测（2026-12-19 解锁会话）**：Spike A `realtime` 四档 30.0 fps、`max` 1080p 60.0 / 4K 58.4–58.5 fps、`upload` 60.0 fps；Spike B `live` 60 Hz 逐拍 3600 帧，mean +4.02 ms（含 4.17 ms 设计 lead，当时为固定缺省；issue 22 后缺省为实测帧间隔中位数的一半，见 `spikes/b-audio-sync/README.md`）、p95 4.14 ms、drift −0.12 ms。见 §5「上屏（2026-12-19 解锁会话补测）」与 `docs/evidence/p2/wave3-onscreen/REPORT.md`。**仍未验证**：每个运行只有 1 次、机器非空载；显示管线固有延迟（`nextDrawable`/present + 一帧在屏停留）没有测；ProMotion 帧节奏没有测；锁屏轮次的离屏数字仍不能外推成上屏结论 | P1 的「丢帧率 / 同步误差 p95 ≤ 1 帧」已有上屏基线可用 | 剩余项随 P1 的重复测量补齐（多轮出入、显示延迟）；解锁状态下直接跑两个 spike 的 `run_all.sh` 复现 |
-| U2 | **音频输出延迟的绝对值没有物理验证**：7.58 ms 来自 CoreAudio 属性（2026-12-20 已在内置扬声器上用设备时钟 `live` 实测 mean +3.88 ms、drift +0.02 ms，latency 7.58 ms 取自 CoreAudio 属性，`docs/evidence/p2/wave4-avsync-builtin/`；仍未做物理校准、无耳听验证，且该轮刷新回调为 30 Hz、lead 固定 4.17 ms——issue 22 之前的固定缺省，现缺省为实测帧间隔中位数的一半），换设备（蓝牙 150–300 ms）要重新读；Windows / Linux 上设备延迟和安全偏移目前按 0 计（§4.4）。Spike B 的同步误差对时钟模型的常量偏差不敏感，所以「p95 2 ms」说的是抖动，不是绝对对齐 | 音画常量偏移可能差一个缓冲（±5 ms） | P1：用虚拟音频设备或手机录像做一次端到端校准；补 WASAPI / ALSA 的延迟查询 |
+| U1 | ~~真实上屏的同步与帧率没测到~~ **已补测（2026-12-19 解锁会话）**：Spike A `realtime` 四档 30.0 fps、`max` 1080p 60.0 / 4K 58.4–58.5 fps、`upload` 60.0 fps；Spike B `live` 60 Hz 逐拍 3600 帧，mean +4.02 ms（含 4.17 ms 设计 lead，当时为固定缺省；issue 22 后缺省为实测帧间隔中位数的一半，见 `spikes/b-audio-sync/README.md`）、p95 4.14 ms、drift −0.12 ms。见 §5「上屏（2026-12-19 解锁会话补测）」与 `docs/evidence/p2/wave3-onscreen/REPORT.md`。**仍未验证**：每个运行只有 1 次、机器非空载；显示管线固有延迟（`nextDrawable`/present + 一帧在屏停留）没有测；ProMotion 帧节奏没有测；锁屏轮次的离屏数字仍不能外推成上屏结论 | P1 的「丢帧率 / 同步误差 p95 ≤ 1 帧」已有上屏基线可用 | **2026-12-21 解锁复测**（`docs/evidence/p2/unlocked11/REPORT.md` §1–§2）：Spike B `live` 60 s 在 issue 22 的实测 lead 下拿到干净 60 Hz 轮（r5：3600 帧，lead 8.33 ms，mean +8.27、p95 8.31、drift +0.01 ms）与 30 Hz 轮（r3：1800 帧，lead 16.66 ms，mean +16.50、p95 16.62、drift +0.03 ms），另两轮 60 Hz 漏刷新（2671/2820 帧、单帧误差到 16.6 ms）；输出设备是内置 MacBook Air扬声器（latency 7.58 ms）；Spike A 软解 60 s 上屏 `realtime` 三个 P1 片源在 30 Hz 刷新回调 / 窗口非前台（`window_active_ratio` 0.03–0.18）下都是 30.0 fps、丢帧 0–1，CPU 41 / 123 / 143%——60 Hz 刷新下的软解上屏没有本轮数据；剩余项随 P1 的重复测量补齐（多轮出入、显示延迟、漏刷新原因）；解锁状态下直接跑两个 spike 的 `run_all.sh` 复现 |
+| U2 | **音频输出延迟的绝对值没有物理验证**：7.58 ms 来自 CoreAudio 属性（2026-12-20 已在内置扬声器上用设备时钟 `live` 实测 mean +3.88 ms、drift +0.02 ms，latency 7.58 ms 取自 CoreAudio 属性，`docs/evidence/p2/wave4-avsync-builtin/`；仍未做物理校准、无耳听验证，且该轮刷新回调为 30 Hz、lead 固定 4.17 ms——issue 22 之前的固定缺省，现缺省为实测帧间隔中位数的一半），2026-12-21 解锁复测用的就是内置扬声器（默认输出本来就是它，未切换；latency 7.58 ms = 364 帧属性读数），30 Hz 与 60 Hz 的干净轮 lead 实测 16.66 / 8.33 ms、误差贴着 lead；仍是属性读数，无耳听/物理校准。换设备（蓝牙 150–300 ms）要重新读；Windows / Linux 上设备延迟和安全偏移目前按 0 计（§4.4）。Spike B 的同步误差对时钟模型的常量偏差不敏感，所以「p95 2 ms」说的是抖动，不是绝对对齐 | 音画常量偏移可能差一个缓冲（±5 ms） | P1：用虚拟音频设备或手机录像做一次端到端校准；补 WASAPI / ALSA 的延迟查询 |
 | U3 | Windows / Linux 全部未验证（没有机器） | 硬解、字体、窗口行为都可能不同；Linux 需要的 `x11` / `wayland` 特性（`AGENTS.md` §11 第 7 条）只按 GPUI 源码核对过 | P1 结束前在两台机器上各跑一遍门禁与 Spike A |
 | R1 | GPU 合成器（P2）是最大的移植风险：原版 478 行的 `AVVideoCompositing` + CoreImage 要换成自研管线 | P2 排期 | P1 期间先做 wgpu / Metal 的 LUT + 混合模式原型 spike |
 | R2 | GPUI 0.3.0 仍是 pre-1.0，每个版本都可能破坏 API | 升级成本 | 版本钉死；升级当作独立任务，先跑 spike 与门禁 |

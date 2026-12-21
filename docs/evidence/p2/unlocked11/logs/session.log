@@ -32,3 +32,14 @@ before: unlocked
 round 5 rc=0
 after: unlocked
 18:33  up 21 days,  8:20, 1 user, load averages: 2.69 3.46 3.04
+=== spike-a soft realtime 2026-12-21T18:56:26+0800
+binary /Volumes/DataExt/tmp/cargo-targets/unlocked11-e2e74662/release/spike-a-video sha256=ea70fc3ad554187cfad7ec80c9c02216e04a767f8e6816bb5619d84cb925ec79
+session before: unlocked
+18:56  up 21 days,  8:42, 1 user, load averages: 3.56 12.72 11.11
+run h264-1080p30-70s attempt=1 18:56:26 session=unlocked load=3.56 12.72 11.11
+after h264-1080p30-70s: session=unlocked load=2.69 10.69 10.46
+run h264-4kp30-70s attempt=1 18:57:29 session=unlocked load=2.69 10.69 10.46
+after h264-4kp30-70s: session=unlocked load=2.53 9.17 9.91
+run hevc-4kp30-70s attempt=1 18:58:31 session=unlocked load=2.53 9.17 9.91
+after hevc-4kp30-70s: session=unlocked load=3.42 8.07 9.43
+=== end 2026-12-21T18:59:33+0800

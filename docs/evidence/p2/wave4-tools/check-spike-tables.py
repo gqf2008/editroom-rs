@@ -433,12 +433,16 @@ def spike_b_unlocked11(problems: list[str], show: bool) -> None:
 def spike_a_soft_live(problems: list[str], show: bool) -> None:
     """The 2026-12-21 software-decode on-screen realtime 60 s rows (70 s
     clips) appended to spikes/a-video-to-gpui/README.md, against
-    docs/evidence/p2/unlocked11/logs/spike-a-soft-live-*.log."""
+    docs/evidence/p2/unlocked11/logs/spike-a-soft-live-*.log. The runs took
+    place with the display link delivering ~30 Hz paint callbacks and the
+    window not the key window (window_active_ratio < 1), so both the callback
+    rate (vsync_fps) and the active ratio are table columns."""
     readme = ROOT / "spikes/a-video-to-gpui/README.md"
     base = ROOT / "docs/evidence/p2/unlocked11/logs"
-    header = ["片源", "后端", "模式", "刷新率 Hz", "显示帧率", "进程 CPU%",
-              "每帧 CPU ms", "shown / received / dropped", "窗口内丢帧率",
-              "lateness p50 / p95 / max ms", "首帧 ms", "窗口活跃"]
+    header = ["片源", "后端", "模式", "刷新回调 fps", "interval p50 ms", "refresh_hz",
+              "窗口活跃", "显示帧率", "进程 CPU%", "每帧 CPU ms",
+              "shown / received / dropped", "窗口内丢帧率",
+              "lateness p50 / p95 / max ms", "首帧 ms"]
     want: list[list[str]] = []
     for clip in ("h264-1080p30-70s", "h264-4kp30-70s", "hevc-4kp30-70s"):
         log = base / f"spike-a-soft-live-{clip}.log"
@@ -450,22 +454,27 @@ def spike_a_soft_live(problems: list[str], show: bool) -> None:
             problems.append(f"spike-a soft live: {log.name}: expected 1 realtime RESULT_JSON, found {len(objs)}")
             continue
         j = objs[0]
-        if j.get("hwaccel") != "software":
-            problems.append(f"spike-a soft live: {clip}: hwaccel {j.get('hwaccel')!r}")
-        if j.get("window_active_ratio") != 1.0 or j.get("timed_out") or j.get("never_painted"):
-            problems.append(f"spike-a soft live: {clip}: not an active, complete on-screen run "
-                            f"(active={j.get('window_active_ratio')}, timed_out={j.get('timed_out')}, "
-                            f"never_painted={j.get('never_painted')})")
+        if j.get("hwaccel") != "software" or j.get("hw_frames") != 0 or j.get("sw_frames", 0) <= 0:
+            problems.append(f"spike-a soft live: {clip}: not a software-decoded run "
+                            f"(hwaccel={j.get('hwaccel')!r}, hw_frames={j.get('hw_frames')}, "
+                            f"sw_frames={j.get('sw_frames')})")
+        if j.get("timed_out") or j.get("never_painted"):
+            problems.append(f"spike-a soft live: {clip}: incomplete on-screen run "
+                            f"(timed_out={j.get('timed_out')}, never_painted={j.get('never_painted')})")
         if j.get("measured_s") != 60.0:
             problems.append(f"spike-a soft live: {clip}: measured_s {j.get('measured_s')}")
+        if j.get("duration_s") != 70.0:
+            problems.append(f"spike-a soft live: {clip}: duration_s {j.get('duration_s')} (not the 70 s clip)")
         late = j["lateness_ms"]
         want.append([
-            clip, "软件", "realtime", f"{j['refresh_hz']:.1f}", f"{j['display_fps']:.1f}",
-            f"{j['cpu_process_pct']:.0f}", f"{j['cpu_ms_per_frame']:.1f}",
+            clip, "软件", "realtime", f"{j['vsync_fps']:.2f}", f"{j['interval_ms']['p50']:.2f}",
+            f"{j['refresh_hz']:.1f}", f"{j['window_active_ratio']:.2f}",
+            f"{j['display_fps']:.3f}", f"{j['cpu_process_pct']:.0f}",
+            f"{j['cpu_ms_per_frame']:.1f}",
             f"{j['shown']} / {j['received']} / {j['dropped']}",
-            f"{j['drop_rate_pct']:.2f}%",
+            f"{j['drop_rate_pct']:.3f}%",
             f"{late['p50']:.1f} / {late['p95']:.1f} / {late['max']:.1f}",
-            f"{j['first_frame_ms']:.0f}", f"{j['window_active_ratio']:.2f}",
+            f"{j['first_frame_ms']:.0f}",
         ])
     if show:
         print("== spike A software realtime 60 s (2026-12-21) ==")
