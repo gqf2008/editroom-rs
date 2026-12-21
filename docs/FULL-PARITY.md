@@ -200,3 +200,18 @@
 - [x] **issue 38**（`docs/evidence/p2/wave6-ui/`）：Linux Xvfb + xdotool/XTEST 真实 X11 输入（正常模式窗口）17/17 断言通过——轨道头 M/S/眼/锁、增益药丸、Exposure 滑块、Shadows 色轮、fade/gain 拖动、标记面板+拖动、两条分隔条（松手不粘滞）、+视频/+音频、导出裁剪框拖动（松手不粘滞）；macOS 合成鼠标被 ToDesk 远控会话拦截（issue 32 同因）
 - [x] 独立评审：五路均 ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（含 `export_overlay` occlude 回归 P0、`composite_region` 重复偏移 P0、字幕裁剪/锚点 P1×2、轨道头对齐 P1、双击聚焦 P1、TabStrip 越界/标题居中 P1）；干净 main 门禁逐轮 10/10（最终 `ec2dc44` 前 `e62f2bc`：1282 passed / 0 failed / 4 ignored）
 - [ ] 未做/后续（issues 39–40）：文件夹磁盘操作（Locate…/Reload Folder from Disk/导入文件夹/bookmark/syncFolders）；字幕文本框单行/无光标选区、Font 文本框/颜色 hex 替代原版选择器、字幕块右键菜单、滑杆草稿而非 live 预览；`editroom-magic` CLI/headless `--export`/MCP `get_frame` 未接字幕；tooltip/hover 样式与 “N more tabs” 溢出菜单；FCPXML 未在 FCP/Final Cut/Resolve 实机打开、Windows 实机；macOS 原生窗口层真鼠标人工复验（issue 32/38）
+
+## 16. Wave 8 — issues 15/16、17/21、14/18/19/20/23/25/30/31、39（2026-12-21）
+
+- [x] **issue 15**（`team/audio-cancel-skim8`，合并 `8acb61b`）：`CancelToken` 贯穿 whisper/tagger provider、store 与等待循环（杀进程组/taskkill、回收）；HTTP tagger 50 ms 轮询 token、共享 deadline、取消优先；app 丢弃 `SearchJob`/`CaptionJob` 并在构建 provider 前查 token
+- [x] **issue 16**（同上）：skim 经 `ScrubAudio` 限频出声（`app.audioScrubbing`）；新增 `app.playFromSkimmer` 设置键（默认 true、热加载、面板；设置 29 键）
+- [x] **issue 17**（`team/media-export-path8`，合并 `bc23f9d`）：open-GOP HEVC seek 回退到前一个关键帧（初始落点 + 最多 4 次回退）；open-GOP 夹具测试（缓存命中校验、非 open-GOP 重建）
+- [x] **issue 21**（同上）：app 合成导出走 `render_audio_wav` 流式 + 输出目录 scratch；`editroom-media` 公开 `AudioStream`/`AudioChunk`/`ClipAudioReader`；压缩源顺序流式解码、voice-isolation 三趟流式（逐位一致）；惰性 reader/读完释放、顺序窗口计入 48 MiB LRU
+- [x] **issue 14**（`team/small-fixes8`，合并 `a32d86c`）：`probe_addresses_with`/`run_provider_check_with` 可注入，测试不再用 loopback 端口
+- [x] **issue 18**（同上）：cube 缓存 thread-local；HEVC 输出缓存 key 含 ffmpeg 路径且只缓存 Ok；显式 `-loglevel info`
+- [x] **issue 19**（同上）：换色夹具显式 `out_color_matrix`/`out_range`；**issue 20**（同上）：假 CLI 脚本原子 rename
+- [x] **issue 23**（同上）：`check-spike-tables.py` 覆盖内置扬声器表；**issue 25**（同上）：range 导出只合成请求区间（红/绿内容测试，e2e-p2 干净树 exit 0）
+- [x] **issue 30**（同上）：Save As 相对路径按工程目录/`$HOME` 解析（CLI `--save` 保持 cwd）；**issue 31**（同上）：⌘D/Ctrl+D Discard
+- [x] **issue 39**（`team/folders-disk8`，合并 `6e9ab8d`）：`Locate…`、`Reload Folder from Disk`、拖入/选择导入（隐藏文件/包过滤）、bookmark 解析（macOS NSURL，`/private/...` 归一）、打开/激活 `syncFolders`；backend `io`/`media_io` 双槽按序轮询 + 守卫；MCP `import_media` 可读根检查；i18n +13 keys（合并后 Key 611）
+- [x] 独立评审：四路均 ACCEPT WITH CHANGES（小项合集无 P0/P1）→ 修复 → 复核 ACCEPT，合并 main 后两路复审 ACCEPT；干净 main 门禁 10/10（`8acb61b` 1296 → `6e9ab8d` 1348 → `bc23f9d` 1357 passed / 0 failed / 6 ignored）
+- [ ] 残余（issue 41）：`Editor::open` cwd 相对路径；MCP 不可读子文件夹只记 warning；文件夹激活同步/Locate/Reload 真窗口实拍；Windows/Linux bookmark 路径回退实机；30 min/1 h 压缩源音频导出；open-GOP VideoToolbox；顺序流重开性能；SIGKILL 残留溢出文件

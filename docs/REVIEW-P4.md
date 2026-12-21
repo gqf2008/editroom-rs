@@ -197,3 +197,35 @@ Owner 目标：做完 issues 34–38。四路并行 + 字幕 UI 收尾一路，�
 - macOS 本机 ToDesk 远控会话的 session defaultTap 拦截所有合成鼠标（本轮再测 postToPid / annotated / hid 三种，均到不了 GPUI 窗口），不终止远控；改在 colima 容器 Xvfb 1600×1000 上用 `xdotool`（XTEST）操作正常模式（非 `--script`）的 `editroom-app --features evidence`（源码 `main` `ec2dc44`），按 Ctrl+S 落盘读回项目 JSON 断言 + 根窗口截图像素测量。
 - 17/17 PASS：轨道头 M/S/眼/锁（muted/solo/hidden/locked）、增益药丸拖 +20px→gainDB 3.0、Exposure 滑块拖→0.94、Shadows 色轮→{0.517,−0.742}、淡入手柄 +30px→fadeIn 1.1333、增益线 +15px→−26.9 dB、标记面板+名字标签拖动→time 2.0、竖向分隔条 +40px（边界 314→354）、横向分隔条 −30px（片段顶 766→736）且松手不粘滞、`+ 视频`/`+ 音频` 各加一轨、导出 Vertical 裁剪框拖 +40px（457/570→497/610）且松手不粘滞。
 - 证据：`docs/evidence/p2/wave6-ui/{REPORT.md,verify.sh,prep.sh,verify.log,verify-run.log,shots/*.png}`。残余：macOS 原生窗口层的真鼠标复验仍需人工（issue 32 同因）；字幕 UI 鼠标交互不在 issue 38 清单内（离屏 e2e + core 测试覆盖）。
+
+## 追加：Wave 8 — issues 14–16、17–21、23、25、30、31、39（2026-12-21）
+
+Owner 目标：继续推进。四路并行（分析取消/skim、小项合集、文件夹磁盘操作、音频导出/HEVC seek），每路独立评审、P0/P1（及 P2）退修后复核 ACCEPT，合并 `--no-ff` 到 main，干净 main 门禁 10/10 后推送 `origin/main`。证据/文档回填见 `docs/issues/README.md`（残余并入 issue 41）。
+
+### `team/audio-cancel-skim8`（issues 15、16；分支 HEAD `5b3c853`，合并 `8acb61b`）— ACCEPT WITH CHANGES → 修复 → ACCEPT
+- `editroom-analysis`：新增 `CancelToken` 并贯穿 whisper/tagger provider、store 与等待循环（杀进程组 / Windows `taskkill`、回收无僵尸）；HTTP tagger 读循环 50 ms 轮询 token、共享 deadline、取消优先；`AnalysisError::Cancelled`；取消的调用不写缓存。app：关闭/重建/重置/取消时丢弃 `SearchJob`/`CaptionJob`，构建 provider 前先查 token；`transcribe_serialised`。
+- app：开 `app.audioScrubbing` 时 skim（`hover_lanes_skim`）经现有 `ScrubAudio` 限频出声（`--script` hover 保持静音）；新增 `app.playFromSkimmer` 设置键（默认 true、热加载、Settings 面板，设置共 29 键、Key 598），`start_playback_with(bool)` 决定从 skimmer 还是播放头起播。
+- 评审：P1 测试依赖真实用户设置（`app.playFromSkimmer=false` 时 rc 101）→ 测试改用 `start_playback_with(true)`；P2 HTTP cancel 覆盖、取消优先于返回、脚本 hover 静音、docs/helper 修正。修复 `176618f`/`113fb85`/`5b3c853` → ACCEPT。门禁 1296 passed。
+
+### `team/small-fixes8`（issues 14、18、19、20、23、25、30、31；分支 HEAD `309045d`，合并 `a32d86c`）— ACCEPT WITH CHANGES（无 P0/P1，9 P2）→ 修复 → ACCEPT
+- #30：`project_io::resolve_save_path`——Save As 相对路径按工程文件所在目录或 `$HOME` 解析（绝不按 cwd），拒绝 Windows 盘符相对路径；CLI/脚本 `--save` 保持 cwd 语义，stderr 打印解析后的路径；docs/E2E 同步。
+- #31：未保存面板 ⌘D/Ctrl+D 经同步 `perform_exit`（与 Discard 按钮同一路径）；`handle_key_core(window, app)` 签名。
+- #14：`probe_addresses_with`/`run_provider_check_with` 可注入 connect 闭包，探测测试用假 probe、不再依赖 loopback 端口。
+- #18：cube 缓存 thread-local（40 条）；HEVC 输出格式缓存 key 含 ffmpeg 绝对路径且只缓存 Ok；解析显式 `-loglevel info` + 单测。 #19：换色夹具显式 `scale=out_color_matrix=…:out_range=tv`。 #20：假 CLI 脚本先写临时文件再 chmod + rename（共享 helper + 其余四处），修 virtiofs `Text file busy`。
+- #23：`check-spike-tables.py` 覆盖内置扬声器表（读 `spike-b-live-builtin.log` 的 `RESULT_ROW`/`RESULT_JSON` 逐格核对，标签精确/后缀规则；README 漂移 `+0.02`→`0.02` 对齐）。
+- #25：根因是 range 导出仍合成整条时间线 → 只合成请求区间（`t = range_start + frame_time(i)`）、mux 不再 seek；真实 ffmpeg 红/绿内容测试；脚本等待 180→300 s；干净树 e2e-p2 run3/run4 exit 0（锁屏走离屏路径，provenance 已记录），证据 `docs/evidence/p2/wave7-small-fixes/`。
+- 评审 P2：Windows 测试路径与 `C:foo.room`、CLI `--save` cwd 语义、range 内容断言、#31 同步路径、#23 标签规则、证据 provenance 等；修复 `c5b635e…309045d` → ACCEPT；门禁 + `check-spike-tables --check` + e2e-p2 ×2.
+
+### `team/folders-disk8`（issue 39；分支 HEAD `612039a`，合并 main `75aab12`，合入 main `6e9ab8d`）— ACCEPT WITH CHANGES → 多轮修复 → ACCEPT
+- `editroom-project/src/folders.rs`：`Folder::media_files`、`is_package`/UF_HIDDEN/包过滤；`editroom-editor/src/folders.rs`：`locate_folder`、`reload_folder`、`sync_folders`、后台 `FolderJobContext::plan`/`apply_folder_plan`（应用前按当前状态重校验）、`scan_import_paths`、`validate_locate`、stamps/reopenReturned；`editroom-media/src/bookmark.rs`：macOS NSURL bookmark（复用 `objc2-foundation =0.3.2`，新增 `base64 =0.22.1`），`normalize_resolved_path` 把 `/private/{tmp,var,etc}` 归一到 `/{tmp,var,etc}`。
+- app：backend `io`/`media_io` 双槽，`poll_io` 先应用文档 I/O 再处理媒体作业，Open 成功丢弃旧 receiver，import/folder job 守卫 `io.is_some() || media_io.is_some()`，`--capture` ready 要求两槽皆空；`DialogKind::LocateFolder` + 缺失 banner/等待/警告 toast、`observe_window_activation` 触发的同步；library 文件夹交互；MCP `import_media` 用 `Folder::media_files` 并报不可读根目录；i18n +13 keys（合并后 Key 611）；`editroom-editor/tests/folders.rs`。
+- 评审：P1 bookmark `/private/tmp|var` 拼写、P1 UI 线程扫描 → plan/apply + 后台；第二轮 P1 `poll_io` 顺序/Open 竞态 → 先 io 后 media + 守卫；另修 stale sync plan 复核、`--capture` ready、`/private/etc`、MCP 不可读根目录。`612039a` ACCEPT；合 main `1d10b93` 冲突（Key 610/598→611、docs/I18N、PUBLIC-API 重生成）`75aab12` 复审 ACCEPT；干净 main 门禁 1348 passed / 0 failed / 4 ignored。
+
+### `team/media-export-path8`（issues 17、21；分支 HEAD `b6d00a7`，合并 main `da62398`/`7b1d020`，合入 main `bc23f9d`）— ACCEPT WITH CHANGES（无 P0/P1，6 P2）→ 修复 → ACCEPT
+- #21：app 合成导出音频改走 `render_audio_wav` 流式（混音 scratch 落输出目录，成功/错误/取消清理）；`editroom-media` 公开 `AudioStream`/`AudioChunk`/`ClipAudioReader`；`editroom-export` 去掉 `DecodeKind::Whole`，压缩源（AAC/MP3/FLAC）顺序流式解码（10 s 窗口）、voice-isolation 三趟流式（`editroom-audio` 新增 `NoiseProfiler`/`VoiceLevelAnalyzer`/`VoiceIsolationMixer`），与旧整段实现逐位一致（legacy 对比 12 s+ AAC/MP3/FLAC/voice-isolation）；读取器/分析惰性建立、片段读完释放；顺序窗口计入 48 MiB LRU 预算。证据 `docs/evidence/p2/media-export-path8/`：600 s AAC×2 活字节 36.3 MiB、进程最大 RSS 57,769,984 B≈55.1 MiB、WAV 219.73 MiB、−14.0 LUFS；400 重叠 2 s AAC 峰值 65.2 MiB、400 个 1 s 片段 9.4 MiB。
+- #17：`VideoDecoder` seek 探测落点首帧；若在目标之后（open-GOP CRA 前目标：dts ≤ 目标而 pts > 目标）回退到前一个关键帧（初始落点 + 最多 `MAX_REWINDS=4` 次回退）；open-GOP 夹具缓存命中时也校验、非 open-GOP 删除重建；解码测试按半帧容差比较。
+- 评审 P2：惰性 reader/释放/muted 不打开（新 `streaming_clip_budget.rs`）、顺序缓存释放与记账、REPORT 数字与 `memory.log` 逐字一致（RSS 57,769,984 B）、夹具重校验/容差/`#[ignore]` 夹具测试、`MAX_REWINDS` off-by-one、voice-isolation 重复实现分工声明 + `StreamStft::drop_consumed` 游标化；修复 `49ad19c`/`00536ad`/`884091e`/`b0ce089`/`b6d00a7` → ACCEPT；合 main（`export_composed.rs` 测试冲突保留双方：#25 range 导出 + #21 流式音频；PUBLIC-API 重生成）`da62398` 复审 ACCEPT；干净 main 门禁 1357 passed / 0 failed / 6 ignored。
+- 未验证（issue 41）：SIGKILL 残留溢出文件为已知限制；30 min/1 h 压缩源未单跑；open-GOP 仅软件后端实测（VideoToolbox 未测）；顺序流向后越窗/被淘汰后重开为防御路径未测性能；app 导出测试仅 1 s 源。
+
+### 最终门禁
+- 逐次合并后干净 main 门禁：`8acb61b` 1296 passed → `a32d86c` → `6e9ab8d` 1348 passed → `bc23f9d` 1357 passed / 0 failed / 6 ignored，10/10 exit 0；证据 `docs/evidence/gates/`（`eb7638f`、随本轮文档提交）。
