@@ -1,8 +1,9 @@
 # Issue 35 — 字幕 UI 收尾（C1 轨、字幕检查器、文字编辑、E2E 证据）
 
 分支 `team/captions-ui7`（worktree `/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui7`，基点 main `4c75fef`）。
-提交：`a14c874`（时间线 C1 行的几何/布局）、`423fefb`（字幕轨 UI、检查器、文字编辑、i18n、脚本动词与证据脚本），
-以及随后只含本目录的证据提交。
+提交：`a14c874`（时间线 C1 行的几何/布局）、`423fefb`（字幕轨 UI、检查器、文字编辑、i18n、脚本动词与证据脚本）、
+`83ba176`（首版证据）；**`4bf2a63` 合并 main `98c7c70`**（export-formats7：WAV/FCPXML 导出与设置键，设置总数 28；冲突见 §6）
+与 `7969e43`（证据脚本的干净树判定排除自身证据目录），以及随后刷新本目录的提交。
 
 机器/会话：Mac16,12 · macOS 27.2.1 · Apple M4 · Rust 1.100.0；worktree 自己的 target
 `/Volumes/DataExt/tmp/cargo-targets/captions-ui7-0b9cc157`（`scripts/lib/target-dir.sh` 计算，未 export 其他 target）；
@@ -22,7 +23,7 @@
 | 检查器 Shadow 段：默认折叠+marked（`shows_shadow`）、右 eye 开关、Color/Opacity/Blur/Distance/Angle（180°→None）、字段编辑自动 `on=true`、Reset→`shadow=None` | ✅ | `inspector.rs`（`caption_slider_*`、`caption_slider_row`、`caption_color_row`）、`actions.rs` |
 | 检查器 Transform 段：默认折叠+marked（x 或 y≠restY）、X/Y 像素相对静止位置（`X=(across−restX)·W`、`Y=(y−restY)·H`，0→None、写回 `rest + px/size`）、Reset | ✅ | `inspector.rs`、`actions.rs` |
 | 所有样式编辑走 `Backend::set_caption_style`；离散控件各一步 undo（`set_caption_style` 后 `end_live_edit`），滑杆拖动中草稿预览、松手提交一步；失败 toast+stderr | ✅ | `content.rs`、`inspector.rs` |
-| i18n：41 个新 key × en / zh-Hans / zh-Hant / ja（总 581），`docs/I18N.md` 同步与未翻译清单（provider reason/notes 原样） | ✅ | `crates/editroom-app/src/i18n/*`、`docs/I18N.md` |
+| i18n：41 个新 key × en / zh-Hans / zh-Hant / ja（总 597 = main 556 + 字幕 41；设置键说明 28 条不变），`docs/I18N.md` 同步与未翻译清单（provider reason/notes 原样） | ✅ | `crates/editroom-app/src/i18n/*`、`docs/I18N.md` |
 | `--script`：`caption-select` / `caption-toggle` / `caption-focus` / `caption-edit` / `caption-type` / `caption-commit` / `caption-cancel` / `caption-delete` / `caption-section`；`ui.text_focus` 与 `ui.caption_*`、`ui.caption_selection_count`、`ui.caption_sections`、`ui.caption_inspector` | ✅ | `crates/editroom-app/src/script.rs`、`content.rs`、`docs/E2E.md` |
 | 离屏证据：`scripts/e2e-captions-ui.sh`（假 whisper CLI + 生成 4 s 片源，run 1 英文、run 2 简中、run 3 日文），7 张 PNG + `e2e.log` | ✅ | 本目录 `shots/`、`e2e.log` |
 
@@ -65,7 +66,7 @@
   - `caption_transient_state_clears_and_style_changes_are_discrete_steps`（`clear_transient_ui`、离散样式各一步 undo、Style Reset 保留 shadow/x/y、Font Apply、颜色 hex 目标与非法颜色 toast）
   - `caption_script_verbs_drive_selection_focus_edit_and_delete`（新脚本动词 + `script_ui_state`）
 - `crates/editroom-app/src/script.rs`：`parses_the_caption_interaction_verbs`。
-- i18n：`Key::COUNT` 581 与四语非空/占位符一致测试（既有 `every_key_has_a_non_empty_translation_in_all_four_languages`、`placeholder_signatures_match_english_in_every_language`、`key_table_is_exhaustive`）全部通过。
+- i18n：`Key::COUNT` 597 与四语非空/占位符一致测试（既有 `every_key_has_a_non_empty_translation_in_all_four_languages`、`placeholder_signatures_match_english_in_every_language`、`key_table_is_exhaustive`）全部通过。
 
 ## 3. 离屏证据
 
@@ -79,22 +80,25 @@
   `04_caption_shadow_transform_en`（滚动到 Shadow/Transform，Opacity 60% / Blur 14 / Distance 10 / Angle 30° / X 442 / Y −194）、
   `05_caption_style_focus_en`（点 C1 头后的标题 `Captions` 与无单选状态）、
   `06_caption_zh_hans`、`07_caption_ja`。
-- 日志头部记录 `HEAD: 423fefb…`、`tracked changes: 0`（干净树）、`stdout bytes: 0`（三次运行）、lock state `unlocked`（离屏渲染不依赖锁屏状态）；`## shots` 段记录每张 PNG 的字节数与 sha256。
+- 日志头部记录 `HEAD: 7969e43…`、`tracked changes outside docs/evidence/p2/captions-ui7: 0`（证据目录之外的树干净）、`stdout bytes: 0`（三次运行）、lock state `unlocked`（离屏渲染不依赖锁屏状态）；`## shots` 段记录每张 PNG 的字节数与 sha256。
 
-## 4. 验收门禁（worktree 根，HEAD `423fefb`，日志在 `gates/`）
+## 4. 验收门禁（worktree 根，合并 main 后 HEAD `7969e43`，日志在 `gates/`）
 
 | 命令 | 退出码 | 日志 |
 | --- | --- | --- |
 | `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
 | `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
-| `cargo test --workspace -j 3` | 0 | `gates/test.log`（66 个 test binary 全部 `test result: ok`，0 failed） |
+| `cargo test --workspace -j 3` | 0 | `gates/test.log`（66 个 test binary 全部 `test result: ok`，0 failed，合计 1278 passed） |
 | `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/evidence-build.log` |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/evidence-clippy.log` |
 | `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log` |
 | `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log`（`no unlisted duplicates, 1 ledger row(s) valid`） |
 | `CARGO_JOBS=3 scripts/smoke.sh` | 0 | `gates/smoke.log`（`SMOKE OK: window rendered a non-blank frame`，2940×1846，19183 colours） |
 
-红→绿记录（首次同组门禁的失败项，均为流程问题而非功能缺陷，已修复后重跑）：
+合并 main 后重跑：8 条命令全部 0（同上表，`gates/` 为合并后 HEAD 的日志）；`scripts/e2e-captions-ui.sh` 在
+合并后的干净树 (`7969e43`) 重跑 PASS（7 张 PNG sha256 与合并前一致，`e2e.log` 已刷新 HEAD/树状态）。
+
+红→绿记录（合并前首次门禁的失败项，均为流程问题而非功能缺陷，已修复后重跑）：
 - `cargo fmt --check` 失败：`script.rs` 新增的 `CaptionSection` 变体/分发未格式化 → `cargo fmt --all` 后 commit `423fefb` 包含格式化结果；
 - `api-snapshot.sh --check` 失败：新增的 `pub(crate) fn script_caption_section` 未进快照 → 重新生成 `docs/api/PUBLIC-API.md`（2695 行）；
 - `scripts/smoke.sh` 退出码 5：worktree 下 `.media/demo` 测试片源缺失（git-ignored，由 `scripts/gen-demo-media.sh` 生成；与共享 target 残留二进制无关）→ 生成片源后重跑为 0；
@@ -113,3 +117,13 @@
 - **状态文案**：Listening 只显示原版提示句，不展示 done/total；Unavailable/Error 用本地化标签包住后端英文 reason，`notes` 标题本地化、正文原样（已在 `docs/I18N.md` 未翻译清单注明）。
 - **i18n 译文**由模型生成并按 `docs/I18N.md` 词表对齐，未经母语者人工校对（同全项目声明）。
 - **多块删除在真实后端上的一步 undo**：由 mock 断言调用序列（`end_live_edit` 前后各一次 + 逐块 `set_caption_text(id,"")`），依赖 `captions::block_by_id` 在首块删词重排版后仍能按 id 解析其余块（id 由首词源时间+clip 组成，未受影响）；未用真实 whisper 后端做端到端 undo 层数断言。
+
+## 6. 合并 main `98c7c70`（merge commit `4bf2a63`）
+
+- 冲突（2 处文本 + 1 处合并后编译错误）：
+  - `crates/editroom-app/src/i18n/key.rs`：`Key::ALL.len()` pin，取 **597**（main 556 + 字幕 41）；枚举体/四语 `match` 自动合并（两边 key 都保留，穷尽 match 编译校验）。
+  - `docs/I18N.md`：`key.rs` 表行取 **597**；main 的 28 条设置 key 说明/导出格式覆盖段与字幕覆盖段并存。
+  - `crates/editroom-app/src/content.rs`（合并后编译错误）：main 给 `WorkspaceView` 加了 `in_point`/`out_point`，测试用 `CaptionMock::snapshot` 的初始化补 `None`。
+- 自动合并无冲突且已核对并存：`script.rs`（新增 `caption-select`/`caption-toggle`/`caption-focus`/`caption-edit`/`caption-type`/`caption-commit`/`caption-cancel`/`caption-delete`/`caption-section` 与 main 的 `export-set format` 等三套动词）；`content.rs`（导出面板/格式/摘要/预览/热关闭 + 字幕 UI/`ui.caption_*`/`clear_transient_ui`/`run_command_core` Delete 分流/render `command_enabled_for_ui`；`export_overlay` 仍无 `.occlude()`，源码守卫测试通过；Esc 顺序/弹层互斥未变）；`docs/E2E.md`（字幕动词表 + export 格式覆盖表都在）；`state.rs`/`view_model.rs`/`backend/editor.rs`/`document.rs`/`export_composed.rs`/`editroom-render` 等。
+- `docs/api/PUBLIC-API.md`：合并后重新生成（2708 行）并随 merge 提交。
+- `docs/I18N.md` 里 `I18N` 键数 597，设置 key 说明仍 28（`i18n/mod.rs` 测试 `keys::all().len() == 28` 通过）。
