@@ -104,7 +104,7 @@ test result: FAILED. 0 passed; 1 failed
 | 60 s voice-isolation × 1 轨（新） | 30.7 MiB | 三趟流式处理，片段不进内存 |
 | 600 s (10 min) AAC 44.1 kHz × 2 轨（`--ignored` 证据测试） | 36.3 MiB 活字节；进程最大 RSS **55,901,056 B ≈ 55.2 MiB** | 输出 WAV 219.73 MiB，28.8M 帧，−14.0 LUFS 归一 |
 
-`MEM_JSON` 原始行：
+原始输出（`memory.log`，直接运行测试二进制 + `/usr/bin/time -l`）：
 
 ```text
 MEM_JSON {"case":"audio-120s-aac-2tracks","seconds":120,"tracks":2,"peak_mib":36.3,"millis":2487,"allocs":137007,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.82)}
