@@ -1,0 +1,19 @@
+    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-media)
+    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-project)
+    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-audio)
+    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-settings)
+   Compiling gpui_platform_apple v0.3.0
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-app)
+    Checking editroom-platform v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-platform)
+    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-export)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-analysis)
+    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-render)
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-editor)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-magic)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/crates/editroom-mcp)
+    Checking gpui_platform_macos v0.3.0
+    Checking gpui_platform v0.3.0
+    Checking editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/spikes/a-video-to-gpui)
+    Checking editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-polish10/spikes/b-audio-sync)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 23.06s
+CLIPPY_EXIT=0
