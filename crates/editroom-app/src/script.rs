@@ -54,6 +54,15 @@
 //! caption-hidden <bool>           show/hide the caption track
 //! caption-text <index|id> <text>  replace one caption block's text
 //! caption-remove-track            remove the caption track and every fix
+//! caption-select <index|id>       pick one caption block (clears clip picks)
+//! caption-toggle <index|id>       ⇧-click a caption block (adds or removes it)
+//! caption-focus                   click the caption header: show caption style
+//! caption-edit <index|id>         double-click a caption: pick, seek, focus text
+//! caption-type <text>             type into the focused caption text field
+//! caption-commit                  Enter in the caption text field
+//! caption-cancel                  Esc in the caption text field (rolls back)
+//! caption-delete                  Delete the picked captions' words
+//! caption-section <style|shadow|transform> <bool>  fold/unfold a caption panel section
 //! transition-direction <dir>      wipe direction action
 //! transition-softness <0..0.95>   wipe softness action
 //! export-cancel <path>            start a composed export and cancel it at once
@@ -83,17 +92,37 @@ pub enum ScriptStep {
     Click(f32, f32),
     Drag(f32, f32, f32, f32),
     ClickClip(usize),
-    DragEdge { index: usize, head: bool, to: f64 },
-    DragClip { index: usize, delta: f64 },
-    DragMarker { index: usize, to: f64 },
+    DragEdge {
+        index: usize,
+        head: bool,
+        to: f64,
+    },
+    DragClip {
+        index: usize,
+        delta: f64,
+    },
+    DragMarker {
+        index: usize,
+        to: f64,
+    },
     Select(usize),
-    Grade { field: String, value: f64 },
-    Wheel { kind: String, x: f64, y: f64 },
+    Grade {
+        field: String,
+        value: f64,
+    },
+    Wheel {
+        kind: String,
+        x: f64,
+        y: f64,
+    },
     Look(Option<String>),
     Lut(Option<String>),
     TransitionKind(String),
     TransitionDuration(f64),
-    Prompt { text: String, apply: bool },
+    Prompt {
+        text: String,
+        apply: bool,
+    },
     MagicApply,
     MagicCheck(String),
     Seek(f64),
@@ -101,36 +130,99 @@ pub enum ScriptStep {
     Mark(String),
     Scrub(f64),
     Search(String),
-    ExportSet { field: String, value: String },
+    ExportSet {
+        field: String,
+        value: String,
+    },
     ReframeDrag(f32, f32),
-    Export { path: PathBuf, overwrite: bool },
+    Export {
+        path: PathBuf,
+        overwrite: bool,
+    },
     Save(PathBuf),
     Open(PathBuf),
     SettingToggle(String),
-    SettingSet { key: String, value: String },
+    SettingSet {
+        key: String,
+        value: String,
+    },
     SettingReset(String),
-    SettingExternal { key: String, value: String },
+    SettingExternal {
+        key: String,
+        value: String,
+    },
     TabNew,
     TabSwitch(usize),
-    TextSet { field: String, value: String },
-    TransformSet { field: String, value: String },
-    CaptionStyleSet { field: String, value: String },
+    TextSet {
+        field: String,
+        value: String,
+    },
+    TransformSet {
+        field: String,
+        value: String,
+    },
+    CaptionStyleSet {
+        field: String,
+        value: String,
+    },
     CaptionStyleReset,
     CaptionHidden(bool),
-    CaptionText { block: String, text: String },
+    CaptionText {
+        block: String,
+        text: String,
+    },
     CaptionRemoveTrack,
+    /// Pick one caption block (index or id); `toggle` is ⇧-click.
+    CaptionSelect {
+        block: String,
+        toggle: bool,
+    },
+    /// The caption header's click: the inspector shows the caption style.
+    CaptionFocus,
+    /// Double-click a caption block: pick it, seek to its middle and focus
+    /// the inspector's text field.
+    CaptionEdit {
+        block: String,
+    },
+    /// Replace the focused caption text field's buffer as if typed (drives
+    /// the live text edit).
+    CaptionType(String),
+    /// Enter in the caption text field.
+    CaptionCommit,
+    /// Esc in the caption text field (rolls the live typing back).
+    CaptionCancel,
+    /// Delete the picked captions' words (one undo step).
+    CaptionDelete,
+    /// Fold or unfold one caption inspector section (`style` / `shadow` /
+    /// `transform`).
+    CaptionSection {
+        name: String,
+        open: bool,
+    },
     TransitionDirection(String),
     TransitionSoftness(f64),
     ExportCancel(PathBuf),
-    Relink { index: usize, path: PathBuf },
+    Relink {
+        index: usize,
+        path: PathBuf,
+    },
     Wait(u64),
     Panel(String),
     InspectorScroll(f64),
     SettingsScroll(f32),
     Shot(String),
-    CompareShot { name: String, min: f64 },
-    Assert { path: String, expected: String },
-    AssertMin { path: String, expected: f64 },
+    CompareShot {
+        name: String,
+        min: f64,
+    },
+    Assert {
+        path: String,
+        expected: String,
+    },
+    AssertMin {
+        path: String,
+        expected: f64,
+    },
     AssertExists(PathBuf),
 }
 
@@ -472,6 +564,40 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 ScriptStep::CaptionText { block, text }
             }
             "caption-remove-track" => ScriptStep::CaptionRemoveTrack,
+            "caption-select" => {
+                need(2)?;
+                ScriptStep::CaptionSelect {
+                    block: tokens[1].clone(),
+                    toggle: false,
+                }
+            }
+            "caption-toggle" => {
+                need(2)?;
+                ScriptStep::CaptionSelect {
+                    block: tokens[1].clone(),
+                    toggle: true,
+                }
+            }
+            "caption-focus" => ScriptStep::CaptionFocus,
+            "caption-edit" => {
+                need(2)?;
+                ScriptStep::CaptionEdit {
+                    block: tokens[1].clone(),
+                }
+            }
+            "caption-type" => ScriptStep::CaptionType(rest_raw.trim_matches('"').to_string()),
+            "caption-commit" => ScriptStep::CaptionCommit,
+            "caption-cancel" => ScriptStep::CaptionCancel,
+            "caption-delete" => ScriptStep::CaptionDelete,
+            "caption-section" => {
+                need(3)?;
+                let open = crate::settings_ui::parse_bool(&tokens[2])
+                    .map_err(|error| format!("line {line_no}: {error}"))?;
+                ScriptStep::CaptionSection {
+                    name: tokens[1].to_ascii_lowercase(),
+                    open,
+                }
+            }
             "transition-direction" => {
                 need(2)?;
                 ScriptStep::TransitionDirection(tokens[1].clone())
@@ -1011,6 +1137,14 @@ pub mod runner {
             ScriptStep::CaptionHidden(_) => "caption-hidden",
             ScriptStep::CaptionText { .. } => "caption-text",
             ScriptStep::CaptionRemoveTrack => "caption-remove-track",
+            ScriptStep::CaptionSelect { .. } => "caption-select",
+            ScriptStep::CaptionFocus => "caption-focus",
+            ScriptStep::CaptionEdit { .. } => "caption-edit",
+            ScriptStep::CaptionType(_) => "caption-type",
+            ScriptStep::CaptionCommit => "caption-commit",
+            ScriptStep::CaptionCancel => "caption-cancel",
+            ScriptStep::CaptionDelete => "caption-delete",
+            ScriptStep::CaptionSection { .. } => "caption-section",
             ScriptStep::TransitionDirection(_) => "transition-direction",
             ScriptStep::TransitionSoftness(_) => "transition-softness",
             ScriptStep::ExportCancel(_) => "export-cancel",
@@ -1118,6 +1252,19 @@ pub mod runner {
                 ScriptStep::CaptionHidden(hidden) => ws.script_caption_hidden(*hidden),
                 ScriptStep::CaptionText { block, text } => ws.script_caption_text(block, text),
                 ScriptStep::CaptionRemoveTrack => ws.script_caption_remove_track(),
+                ScriptStep::CaptionSelect { block, toggle } => {
+                    ws.script_caption_select(block, *toggle)
+                }
+                ScriptStep::CaptionFocus => {
+                    ws.script_caption_focus();
+                    Ok(())
+                }
+                ScriptStep::CaptionEdit { block } => ws.script_caption_edit(block),
+                ScriptStep::CaptionType(text) => ws.script_caption_type(text),
+                ScriptStep::CaptionCommit => ws.script_caption_commit(),
+                ScriptStep::CaptionCancel => ws.script_caption_cancel(),
+                ScriptStep::CaptionDelete => ws.script_caption_delete(),
+                ScriptStep::CaptionSection { name, open } => ws.script_caption_section(name, *open),
                 ScriptStep::TransitionDirection(direction) => {
                     ws.script_transition_direction(direction)
                 }
@@ -1321,5 +1468,36 @@ caption-remove-track
         assert!(value_matches(&serde_json::json!("done"), "done"));
         assert!(!value_matches(&serde_json::json!("done"), "running"));
         assert!(value_matches(&serde_json::json!(null), "null"));
+    }
+
+    #[test]
+    fn parses_the_caption_interaction_verbs() {
+        let steps = parse_script(
+            "caption-select 0\ncaption-toggle 1\ncaption-focus\ncaption-edit 0\ncaption-type hello world\ncaption-commit\ncaption-cancel\ncaption-delete\ncaption-section shadow true\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            steps,
+            vec![
+                ScriptStep::CaptionSelect {
+                    block: "0".into(),
+                    toggle: false
+                },
+                ScriptStep::CaptionSelect {
+                    block: "1".into(),
+                    toggle: true
+                },
+                ScriptStep::CaptionFocus,
+                ScriptStep::CaptionEdit { block: "0".into() },
+                ScriptStep::CaptionType("hello world".into()),
+                ScriptStep::CaptionCommit,
+                ScriptStep::CaptionCancel,
+                ScriptStep::CaptionDelete,
+                ScriptStep::CaptionSection {
+                    name: "shadow".into(),
+                    open: true
+                },
+            ]
+        );
     }
 }

@@ -653,6 +653,53 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusTrackRenameFailed => "トラック名の変更に失敗しました：{}",
         Key::StatusTrackDeleteFailed => "トラックの削除に失敗しました：{}",
         Key::StatusDuckFailed => "ダッキングの設定に失敗しました：{}",
+        Key::TimelineCaptionLabel => "キャプション",
+        Key::TimelineCaptionListening => "話している内容を聞き取り中…",
+        Key::CaptionStatusListening => "キャプション付きクリップの音声を聞き取り中…",
+        Key::CaptionStatusUnavailable => "キャプションを利用できません：{}",
+        Key::CaptionStatusError => "文字起こしに失敗しました：{}",
+        Key::CaptionStatusNoSpeech => "キャプション付きクリップに音声はありません",
+        Key::CaptionNotesLabel => "文字起こしメモ",
+        Key::MenuShowCaptions => "キャプションを表示",
+        Key::MenuHideCaptions => "キャプションを隠す",
+        Key::MenuDeleteCaptionTrack => "キャプショントラックを削除",
+        Key::InspectorCaptionTitle => "キャプション",
+        Key::InspectorCaptionTitleOne => "キャプション",
+        Key::InspectorCaptionTitleMany => "{} 件のキャプション",
+        Key::InspectorCaptionSectionCaption => "キャプション",
+        Key::InspectorCaptionSectionStyle => "スタイル",
+        Key::InspectorCaptionSectionShadow => "シャドウ",
+        Key::InspectorCaptionSectionTransform => "トランスフォーム",
+        Key::InspectorCaptionNote => {
+            "修正はこのクリップが使われているすべての場所に適用されます。削除するとキャプションからこれらの単語が取り除かれます。"
+        }
+        Key::InspectorCaptionFont => "フォント",
+        Key::InspectorCaptionFontSystem => "システム",
+        Key::InspectorCaptionWeight => "ウェイト",
+        Key::InspectorCaptionTracking => "トラッキング",
+        Key::InspectorCaptionAlign => "配置",
+        Key::InspectorCaptionLeft => "左",
+        Key::InspectorCaptionCenter => "中央",
+        Key::InspectorCaptionRight => "右",
+        Key::InspectorCaptionWords => "単語",
+        Key::InspectorCaptionWordsTogether => "まとめて",
+        Key::InspectorCaptionWordsAsSaid => "話したとおり",
+        Key::InspectorCaptionWordsHelp => {
+            "キャプションをまとめて表示するか、話したとおりに単語ごとに表示します"
+        }
+        Key::InspectorCaptionText => "テキスト",
+        Key::InspectorCaptionHighlight => "単語ハイライト",
+        Key::InspectorCaptionColor => "カラー",
+        Key::InspectorCaptionBlur => "ぼかし",
+        Key::InspectorCaptionDistance => "距離",
+        Key::InspectorCaptionAngle => "角度",
+        Key::InspectorCaptionAngleHelp => "影の方向：0° 上、90° 右、180° 下",
+        Key::InspectorCaptionAxisX => "X",
+        Key::InspectorCaptionAxisY => "Y",
+        Key::StatusCaptionEditFailed => "キャプションの編集に失敗しました：{}",
+        Key::StatusCaptionColorInvalid => {
+            "色が無効です {}：#RRGGBB または #RRGGBBAA を使用してください"
+        }
         Key::SettingsDocAppMediaLayout => {
             "メディアパネルの表示形式：thumbnails（既定）または list。"
         }

@@ -21,7 +21,7 @@ use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::UiState;
 use crate::theme;
-use crate::view_model::TimelineView;
+use crate::view_model::{CaptionsView, TimelineView};
 use crate::widgets::{self, text_action, toggle_chip, tool_key};
 
 fn rgb(hex: u32) -> gpui::Hsla {
@@ -35,8 +35,10 @@ pub fn panel_pps(lane_width: f32, state: &UiState, duration: f64) -> f64 {
 }
 
 /// The whole panel, `state.timeline_height` tall.
+#[allow(clippy::too_many_arguments)]
 pub fn timeline_panel(
     timeline: &TimelineView,
+    captions: &CaptionsView,
     state: &UiState,
     playhead: f64,
     enabled: &[(&'static str, bool)],
@@ -51,7 +53,7 @@ pub fn timeline_panel(
         .overflow_hidden()
         .child(toolbar(state, enabled, cx))
         .child(widgets::hairline())
-        .child(body(timeline, state, playhead, cx))
+        .child(body(timeline, captions, state, playhead, cx))
 }
 
 fn command_on(enabled: &[(&'static str, bool)], id: &str) -> bool {
@@ -149,6 +151,7 @@ fn toolbar(
 /// the 176 header column and the 15 bar), so their time↔x maps agree.
 fn body(
     timeline: &TimelineView,
+    captions: &CaptionsView,
     state: &UiState,
     playhead: f64,
     cx: &mut Context<Workspace>,
@@ -190,10 +193,11 @@ fn body(
                 .flex()
                 .child(track_header::track_header_column(
                     &timeline.tracks,
+                    captions,
                     state,
                     cx,
                 ))
-                .child(lanes_row(timeline, state, playhead, cx))
+                .child(lanes_row(timeline, captions, state, playhead, cx))
                 .child(vertical_bar(lanes_visible.max(1.0))),
         )
         .child(horizontal_bar(timeline, state))
@@ -264,19 +268,26 @@ fn ruler_row(
 /// clip clicks, cut-tool clicks, edge trim drags, marquee selection.
 fn lanes_row(
     timeline: &TimelineView,
+    captions: &CaptionsView,
     state: &UiState,
     playhead: f64,
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
     let timeline = timeline.clone();
+    let captions = captions.clone();
     let state = state.clone();
     let bounds_slot = state.lane_bounds.clone();
     let canvas = widgets::canvas_of(move |bounds, window, cx| {
         if let Ok(mut slot) = bounds_slot.lock() {
             *slot = Some(bounds);
         }
-        let content =
-            lanes::lanes_content(&timeline, &state, f32::from(bounds.size.width), playhead);
+        let content = lanes::lanes_content(
+            &timeline,
+            &captions,
+            &state,
+            f32::from(bounds.size.width),
+            playhead,
+        );
         lanes::paint_lanes(bounds, &content, window, cx);
     });
     div()

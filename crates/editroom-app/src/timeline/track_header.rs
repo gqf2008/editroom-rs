@@ -21,7 +21,7 @@ use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::{TextFocus, UiState};
 use crate::theme;
-use crate::view_model::{TrackKind, TrackView};
+use crate::view_model::{CaptionsView, TrackKind, TrackView};
 use crate::widgets::{self, MiniKeyContent};
 
 fn rgb(hex: u32) -> gpui::Hsla {
@@ -162,6 +162,110 @@ pub fn track_menu_items(track: &TrackView, tracks: &[TrackView]) -> Vec<MenuItem
         ));
     }
     items
+}
+
+/// The caption track's header menu (`CaptionHeader.contextMenu`,
+/// `TimelinePanel.swift:546–550`): Show/Hide Captions, then Delete Caption
+/// Track. Built as a pure list so the entries can be tested without a
+/// window.
+pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem> {
+    let mut items = vec![MenuItem::Entry(
+        MenuEntry::new(
+            "caption-hidden",
+            i18n::t(if hidden {
+                Key::MenuShowCaptions
+            } else {
+                Key::MenuHideCaptions
+            }),
+        )
+        .action(UiAction::CaptionHidden(!hidden)),
+    )];
+    items.push(MenuItem::Separator);
+    items.push(MenuItem::Entry(
+        MenuEntry::new("caption-delete-track", i18n::t(Key::MenuDeleteCaptionTrack))
+            .action(UiAction::CaptionRemoveTrack),
+    ));
+    items
+}
+
+/// The caption track's header: C1, its eye, and a click shows the caption
+/// style in the inspector (`CaptionHeader`, `TimelinePanel.swift:513–551`).
+/// The eye toggles `hidden` (one Editor undo step); right-click opens
+/// Show/Hide Captions and Delete Caption Track.
+fn caption_header(
+    captions: &CaptionsView,
+    state: &UiState,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let hidden = captions.hidden;
+    let focused = state.captions_focused || !state.caption_selection.is_empty();
+    let menu_items = caption_menu_items(hidden);
+    div()
+        .id("caption-header")
+        .h(px(theme::CAPTION_ROW_HEIGHT + 1.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(3.0))
+        .pl(px(12.0))
+        .pr(px(6.0))
+        .bg(rgb(theme::p().panel))
+        .border_b_1()
+        .border_color(theme::ink(theme::p().stroke_alpha))
+        .on_click(action_listener(cx, UiAction::CaptionFocusHeader))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(
+                move |this: &mut Workspace, event: &MouseDownEvent, _w, cx| {
+                    this.open_context_menu_core(
+                        "caption",
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                        menu_items.clone(),
+                    );
+                    cx.notify();
+                },
+            ),
+        )
+        .child(
+            div()
+                .w(px(24.0))
+                .flex_none()
+                .text_size(px(11.5))
+                .font_family(theme::MONO)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(if hidden {
+                    theme::p().text_faint
+                } else {
+                    theme::p().text
+                }))
+                .child("C1"),
+        )
+        .child(
+            widgets::mini_key(MiniKeyContent::Icon(Icon::Eye, hidden))
+                .id("caption-eye")
+                .on_click(
+                    cx.listener(move |this: &mut Workspace, _: &ClickEvent, _w, cx| {
+                        // The header's click focuses the inspector; the eye only
+                        // toggles the track.
+                        cx.stop_propagation();
+                        this.caption_hidden_core(!hidden);
+                        cx.notify();
+                    }),
+                ),
+        )
+        .child(
+            div()
+                .pl(px(4.0))
+                .text_size(px(10.5))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(if focused {
+                    theme::p().text
+                } else {
+                    theme::p().text_dim
+                }))
+                .child(i18n::t(Key::TimelineCaptionLabel)),
+        )
 }
 
 /// One track's header cell: 56pt + hairline (mock `.head` h56). The M / S /
@@ -438,6 +542,7 @@ fn divider_band() -> impl IntoElement {
 /// bands: corner, + Video, V2…, divider, A1…, + Audio.
 pub fn track_header_column(
     tracks: &[TrackView],
+    captions: &CaptionsView,
     state: &UiState,
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
@@ -451,13 +556,16 @@ pub fn track_header_column(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .child(corner())
-        .child(add_zone(
-            i18n::t(Key::TimelineAddVideo),
-            crate::content::add_track_command(false),
-            "track-add-video",
-            cx,
-        ));
+        .child(corner());
+    if captions.present {
+        col = col.child(caption_header(captions, state, cx));
+    }
+    col = col.child(add_zone(
+        i18n::t(Key::TimelineAddVideo),
+        crate::content::add_track_command(false),
+        "track-add-video",
+        cx,
+    ));
     let mut divider_drawn = false;
     for track in tracks {
         if track.kind == TrackKind::Audio && !divider_drawn {
@@ -517,6 +625,33 @@ mod tests {
                 MenuItem::Separator => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn caption_menu_offers_show_hide_and_delete_track() {
+        let hide = caption_menu_items(false);
+        assert_eq!(ids(&hide), ["caption-hidden", "caption-delete-track"]);
+        assert_eq!(
+            entry(&hide, "caption-hidden").label,
+            i18n::t(Key::MenuHideCaptions)
+        );
+        assert_eq!(
+            entry(&hide, "caption-hidden").action,
+            Some(UiAction::CaptionHidden(true))
+        );
+        assert_eq!(
+            entry(&hide, "caption-delete-track").action,
+            Some(UiAction::CaptionRemoveTrack)
+        );
+        let show = caption_menu_items(true);
+        assert_eq!(
+            entry(&show, "caption-hidden").label,
+            i18n::t(Key::MenuShowCaptions)
+        );
+        assert_eq!(
+            entry(&show, "caption-hidden").action,
+            Some(UiAction::CaptionHidden(false))
+        );
     }
 
     #[test]

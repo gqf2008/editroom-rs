@@ -9,7 +9,9 @@ use crate::i18n::{self, Key};
 use crate::state::UiState;
 use crate::theme;
 use crate::timeline::geometry::{XMap, YLayout};
-use crate::view_model::{ClipKind, ClipView, TimelineView, TrackKind};
+use crate::view_model::{
+    CaptionBlockView, CaptionStatusView, CaptionsView, ClipKind, ClipView, TimelineView, TrackKind,
+};
 use crate::widgets;
 
 use editroom_editor::interaction::RULER_HEIGHT as INTERACTION_RULER_HEIGHT;
@@ -56,6 +58,19 @@ pub struct LanesContent {
     pub skim: Option<f64>,
     /// The value bubble a fade or gain drag shows (original `bubble`).
     pub bubble: Option<DragBubble>,
+    /// The caption track's row (only when the project has a caption track).
+    pub captions: Option<CaptionsLanes>,
+}
+
+/// What the caption track draws: its blocks, the hidden flag and the
+/// structured transcription status (for the empty note).
+#[derive(Clone)]
+pub struct CaptionsLanes {
+    pub hidden: bool,
+    pub blocks: Vec<CaptionBlockView>,
+    pub status: CaptionStatusView,
+    /// Selected block ids (`UiState::caption_selection`).
+    pub selected: Vec<String>,
 }
 
 /// The value bubble a fade or gain drag shows (original `TimelineCanvas`
@@ -191,6 +206,120 @@ pub fn paint_lanes(
             quad_bounds(left, y, width, 1.0),
             theme::ink(theme::p().stroke_alpha),
         ));
+    }
+
+    // The caption track: its lane and blocks of words (`TimelineCanvas.draw`
+    // / `drawCaptions`, TimelineCanvas.swift:1445–1451, 1669–1704).
+    if let (Some(cap), Some(cy)) = (&content.captions, content.layout.caption_y) {
+        let lane_y = top + cy - scroll_y;
+        let lane_h = editroom_editor::interaction::CAPTION_ROW_HEIGHT as f32;
+        if lane_y + lane_h > top && lane_y < top + height {
+            // Hidden: the lane and blocks dim like the original's 40% blend.
+            let dim = if cap.hidden { 0.4 } else { 1.0 };
+            window.paint_quad(gpui::fill(
+                quad_bounds(left, lane_y, width, lane_h),
+                rgb(theme::p().lane).opacity(dim),
+            ));
+            window.paint_quad(gpui::fill(
+                quad_bounds(left, lane_y + lane_h, width, 1.0),
+                theme::ink(theme::p().stroke_alpha),
+            ));
+            if cap.blocks.is_empty() {
+                let note: Option<String> = match &cap.status {
+                    CaptionStatusView::Listening { .. } => {
+                        Some(i18n::t(Key::TimelineCaptionListening).to_string())
+                    }
+                    CaptionStatusView::NoSpeech | CaptionStatusView::Ready => {
+                        Some(i18n::t(Key::CaptionStatusNoSpeech).to_string())
+                    }
+                    CaptionStatusView::Unavailable { reason } => {
+                        Some(crate::tf!(i18n::t(Key::CaptionStatusUnavailable), reason))
+                    }
+                    CaptionStatusView::Error { reason } => {
+                        Some(crate::tf!(i18n::t(Key::CaptionStatusError), reason))
+                    }
+                    CaptionStatusView::Off => None,
+                };
+                if let Some(note) = note {
+                    let note_h = 11.5 * 1.2;
+                    widgets::paint_text(
+                        window,
+                        cx,
+                        &note,
+                        gpui::point(px(left + 12.0), px(lane_y + (lane_h - note_h) / 2.0)),
+                        11.5,
+                        false,
+                        gpui::FontWeight::NORMAL,
+                        rgb(theme::p().hint),
+                    );
+                }
+            } else {
+                let alpha = if cap.hidden { 0.45 } else { 1.0 };
+                for b in &cap.blocks {
+                    let full_x = left + content.map.x(b.start);
+                    let full_w = (((b.end - b.start) * content.map.pps) as f32).max(2.0);
+                    if full_x + full_w < left - 4.0 || full_x > left + width + 4.0 {
+                        continue;
+                    }
+                    // insetBy(dx: min(0.5, w/4), dy: 3): the block's rounded
+                    // body inside the caption row.
+                    let dx = 0.5_f32.min(full_w / 4.0);
+                    let r = (
+                        full_x + dx,
+                        lane_y + 3.0,
+                        (full_w - 2.0 * dx).max(0.0),
+                        (lane_h - 6.0).max(0.0),
+                    );
+                    let radius = 5.0_f32.min(r.2 / 2.0).max(0.0);
+                    window.paint_quad(gpui::quad(
+                        quad_bounds(r.0, r.1, r.2, r.3),
+                        corners(radius),
+                        rgb(theme::p().text_clip).opacity(alpha),
+                        gpui::Edges::default(),
+                        gpui::transparent_black(),
+                        gpui::BorderStyle::default(),
+                    ));
+                    // The words, from the visible left edge + 6pt, cut to
+                    // fit the block (the original clips the text to the
+                    // block's rounded rect; the canvas has no text clip, so
+                    // an overlong label is truncated with an ellipsis).
+                    if r.2 > 18.0 {
+                        let text_x = r.0.max(left) + 6.0;
+                        let max_w = (r.0 + r.2 - text_x - 2.0).max(0.0);
+                        if max_w > 0.0 {
+                            let label = fit_caption_label(
+                                window,
+                                &b.text,
+                                max_w,
+                                10.5,
+                                gpui::FontWeight::MEDIUM,
+                            );
+                            let text_h = 10.5 * 1.2;
+                            widgets::paint_text(
+                                window,
+                                cx,
+                                &label,
+                                gpui::point(px(text_x), px(r.1 + (r.3 - text_h) / 2.0)),
+                                10.5,
+                                false,
+                                gpui::FontWeight::MEDIUM,
+                                gpui::white().opacity(0.92 * alpha),
+                            );
+                        }
+                    }
+                    if cap.selected.iter().any(|id| id == &b.id) {
+                        window.paint_quad(gpui::quad(
+                            quad_bounds(r.0, r.1, r.2, r.3),
+                            corners(radius),
+                            gpui::transparent_black(),
+                            gpui::Edges::all(px(1.5)),
+                            rgb(theme::p().text),
+                            gpui::BorderStyle::default(),
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     // An empty timeline says how to fill it, across V1.
@@ -897,9 +1026,49 @@ fn text_width(
         .unwrap_or(text.chars().count() as f32 * size * 0.55)
 }
 
+/// Truncates one caption block's label to the block's width: whole UTF-8
+/// characters up to `max_w`, ending in an ellipsis when cut (the original
+/// clips the text to the block's rounded rect; GPUI cannot clip text to an
+/// arbitrary path without a mask, so the label is cut instead).
+fn fit_caption_label(
+    window: &mut Window,
+    text: &str,
+    max_w: f32,
+    size: f32,
+    weight: gpui::FontWeight,
+) -> String {
+    if max_w <= 0.0 {
+        return String::new();
+    }
+    if text_width(window, text, size, weight, false) <= max_w {
+        return text.to_string();
+    }
+    let ellipsis = "…";
+    let mut shown: String = String::new();
+    for ch in text.chars() {
+        let mut probe = shown.clone();
+        probe.push(ch);
+        probe.push_str(ellipsis);
+        if text_width(window, &probe, size, weight, false) > max_w {
+            break;
+        }
+        shown.push(ch);
+    }
+    if shown.is_empty() {
+        // Not even one character fits: show the ellipsis alone when it does.
+        if text_width(window, ellipsis, size, weight, false) <= max_w {
+            return ellipsis.to_string();
+        }
+        return String::new();
+    }
+    shown.push_str(ellipsis);
+    shown
+}
+
 /// Builds the lanes content from a snapshot and the UI state for a lane width.
 pub fn lanes_content(
     timeline: &TimelineView,
+    captions: &CaptionsView,
     state: &UiState,
     lane_width: f32,
     playhead: f64,
@@ -933,7 +1102,7 @@ pub fn lanes_content(
             duration: timeline.duration,
         },
         map: XMap::new(pps, state.scroll_x_seconds),
-        layout: YLayout::new(video, audio, theme::TRACK_ROW_HEIGHT),
+        layout: YLayout::with_captions(video, audio, theme::TRACK_ROW_HEIGHT, captions.present),
         scroll_y: state.scroll_y,
         playhead,
         empty: timeline.clips.is_empty(),
@@ -945,6 +1114,12 @@ pub fn lanes_content(
         ripple_preview: state.ripple_preview,
         skim: state.skim_time,
         bubble: drag_bubble(state),
+        captions: captions.present.then(|| CaptionsLanes {
+            hidden: captions.hidden,
+            blocks: captions.blocks.clone(),
+            status: captions.status.clone(),
+            selected: state.caption_selection.clone(),
+        }),
     }
 }
 
@@ -1088,7 +1263,7 @@ mod tests {
             duration: 4.0,
         };
         let mut state = UiState::new();
-        let before = lanes_content(&timeline, &state, 800.0, 0.0);
+        let before = lanes_content(&timeline, &CaptionsView::default(), &state, 800.0, 0.0);
         assert_eq!(before.timeline.clips[0].gain_db, -3.0);
         assert_eq!(before.timeline.clips[0].fade_in, 0.25);
         assert_eq!(before.timeline.clips[0].fade_out, 0.5);
@@ -1103,7 +1278,7 @@ mod tests {
             clip: 7,
             gain_db: -30.0,
         });
-        let preview = lanes_content(&timeline, &state, 800.0, 0.0);
+        let preview = lanes_content(&timeline, &CaptionsView::default(), &state, 800.0, 0.0);
         assert_eq!(preview.timeline.clips[0].fade_in, 1.25);
         assert_eq!(preview.timeline.clips[0].fade_out, 2.0);
         assert_eq!(preview.timeline.clips[0].gain_db, -30.0);
@@ -1119,7 +1294,7 @@ mod tests {
             clip: 8,
             gain_db: 6.0,
         });
-        let other = lanes_content(&timeline, &state, 800.0, 0.0);
+        let other = lanes_content(&timeline, &CaptionsView::default(), &state, 800.0, 0.0);
         assert_eq!(other.timeline.clips[0].fade_in, 0.25);
         assert_eq!(other.timeline.clips[0].fade_out, 0.5);
         assert_eq!(other.timeline.clips[0].gain_db, -3.0);

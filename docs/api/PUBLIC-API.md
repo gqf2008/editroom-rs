@@ -223,6 +223,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn discard(&mut self) -> Option<PendingAction>
  pub fn enabled(mut self, enabled: bool) -> Self
  pub fn from_locale(locale: &str) -> Option<Lang>
+ pub fn in_caption_row(&self, content_y: f32) -> bool
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
  pub fn is_audio(self) -> bool
  pub fn is_cancelled(&self) -> bool
@@ -285,13 +286,21 @@ pub(crate) struct LocalHttpEndpoint
  pub fn track_top(&self, track: usize) -> f32
  pub fn video_count(&self) -> usize
  pub fn wait(&self) -> Result<&ExportSummary, &str>
+ pub fn with_captions(
  pub fn with<R>(&self, f: impl FnOnce(&mut dyn Backend) -> R) -> R
  pub fn x(&self, t: f64) -> f32
  pub struct ScriptRun
+ pub(crate) fn apply_caption_style_change_core(&mut self, change: CaptionStyleChange)
  pub(crate) fn apply_inspector_action(&mut self, action: InspectorAction)
  pub(crate) fn begin_track_gain_edit_core(&mut self, track: ViewTrackId, db: f64)
+ pub(crate) fn cancel_caption_text_edit_core(&mut self)
  pub(crate) fn cancel_track_gain_edit_core(&mut self)
  pub(crate) fn cancel_track_rename_core(&mut self)
+ pub(crate) fn caption_color_apply_core(&mut self)
+ pub(crate) fn caption_focus_color_core(&mut self, target: CaptionColorTarget)
+ pub(crate) fn caption_font_apply_core(&mut self)
+ pub(crate) fn caption_hidden_core(&mut self, hidden: bool)
+ pub(crate) fn caption_reset_style_core(&mut self)
  pub(crate) fn clear_hover_gain(&mut self)
  pub(crate) fn clear_skim(&mut self)
  pub(crate) fn close_context_menu_core(&mut self)
@@ -299,6 +308,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn close_tab_by_id_core(&mut self, tab_id: u64)
  pub(crate) fn close_tab_menu_core(&mut self)
  pub(crate) fn close_viewer_zoom_menu_core(&mut self)
+ pub(crate) fn commit_caption_text_edit_core(&mut self)
  pub(crate) fn commit_track_gain_edit_core(&mut self)
  pub(crate) fn commit_track_rename_core(&mut self)
  pub(crate) fn confirm_delete_core(&mut self)
@@ -306,9 +316,12 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn delete_asset_or_confirm_core(&mut self, id: u64)
  pub(crate) fn delete_folder_or_confirm_core(&mut self, path: &str)
  pub(crate) fn delete_marker_core(&mut self, id: editroom_editor::MarkerId)
+ pub(crate) fn delete_selected_captions_core(&mut self)
  pub(crate) fn duck_track_core(&mut self, track: u64, under: Option<u64>, amount: Option<f64>)
  pub(crate) fn finish_track_gain_drag(&mut self, track: ViewTrackId, start_db: f64, db: f64)
  pub(crate) fn fit_pill_press_core(&mut self)
+ pub(crate) fn focus_caption_text_core(&mut self)
+ pub(crate) fn focus_captions_core(&mut self)
  pub(crate) fn follow_lanes_drag_outside(
  pub(crate) fn handle_action(
  pub(crate) fn handle_key_core(
@@ -347,8 +360,11 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn release_captions_core(&mut self)
  pub(crate) fn reload_asset_core(&mut self, id: u64)
+ pub(crate) fn remove_caption_track_core(&mut self)
  pub(crate) fn rename_track_core(&mut self, id: u64, name: &str)
+ pub(crate) fn request_caption_edit_core(&mut self, block_id: &str)
  pub(crate) fn request_close_others_core(&mut self, keep_id: u64)
  pub(crate) fn request_close_tab_core(&mut self, tab_id: u64)
  pub(crate) fn reset_clip_gain_core(&mut self, clip: editroom_editor::ClipId)
@@ -361,11 +377,19 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn ruler_up_core(&mut self)
  pub(crate) fn run_command_core(&mut self, id: &'static str, window: Option<&mut Window>)
  pub(crate) fn run_command(
+ pub(crate) fn script_caption_cancel(&mut self) -> Result<(), String>
+ pub(crate) fn script_caption_commit(&mut self) -> Result<(), String>
+ pub(crate) fn script_caption_delete(&mut self) -> Result<(), String>
+ pub(crate) fn script_caption_edit(&mut self, block: &str) -> Result<(), String>
+ pub(crate) fn script_caption_focus(&mut self)
  pub(crate) fn script_caption_hidden(&mut self, hidden: bool) -> Result<(), String>
  pub(crate) fn script_caption_remove_track(&mut self) -> Result<(), String>
  pub(crate) fn script_caption_reset_style(&mut self) -> Result<(), String>
+ pub(crate) fn script_caption_section(&mut self, name: &str, open: bool) -> Result<(), String>
+ pub(crate) fn script_caption_select(
  pub(crate) fn script_caption_style(&mut self, field: &str, value: &str) -> Result<(), String>
  pub(crate) fn script_caption_text(&mut self, block: &str, text: &str) -> Result<(), String>
+ pub(crate) fn script_caption_type(&mut self, text: &str) -> Result<(), String>
  pub(crate) fn script_click_clip(&mut self, index: usize) -> Result<(), String>
  pub(crate) fn script_click(&mut self, x: f32, y: f32) -> Result<(), String>
  pub(crate) fn script_command(&mut self, id: &'static str)
@@ -410,6 +434,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn script_transition_softness(&mut self, softness: f64) -> Result<(), String>
  pub(crate) fn script_ui_state(&self) -> serde_json::Value
  pub(crate) fn script_wheel(&mut self, kind: &str, x: f64, y: f64) -> Result<(), String>
+ pub(crate) fn select_captions_core(&mut self, ids: Vec<String>)
  pub(crate) fn select_marker_row_core(&mut self, view: u64) -> bool
  pub(crate) fn set_marker_tint_core(&mut self, tint: u8)
  pub(crate) fn set_viewer_zoom_core(&mut self, zoom: Option<f64>)
@@ -418,8 +443,10 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn start_track_rename_core(&mut self, id: u64)
  pub(crate) fn submit_dialog_core(&mut self)
  pub(crate) fn switch_tab(&mut self, index: usize)
+ pub(crate) fn sync_caption_state_from_snapshot(&mut self, view: &WorkspaceView)
  pub(crate) fn sync_marker_panel_from_snapshot(
  pub(crate) fn sync_settings_from_file(&mut self)
+ pub(crate) fn take_caption_edit_request_core(&mut self)
  pub(crate) fn tick_marker_idle_commit(&mut self, now: std::time::Instant) -> bool
  pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str)
  pub(crate) fn toggle_submenu_core(&mut self, index: usize)
@@ -430,6 +457,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn track_switch_core(
 pub const ALERT: u32
 pub const AMBER: Palette
+pub const CAPTION_ROW_HEIGHT: f32
 pub const CARD_PADDING: f32
 pub const CREDENTIAL_ENV: [&str; 3]
 pub const CURVE_BOX_WIDTH: f32
@@ -494,7 +522,11 @@ pub const WINDOW_MIN_WIDTH: f32
 pub const WINDOW_WIDTH: f32
 pub enum BackendChoice
 pub enum BackendEvent
+pub enum CaptionColorTarget
+pub enum CaptionSection
+pub enum CaptionSlider
 pub enum CaptionStatusView
+pub enum CaptionStyleChange
 pub enum Choice
 pub enum ClipKind
 pub enum DeleteTarget
@@ -530,6 +562,7 @@ pub enum WheelKind
 pub fn a1_gain_db(index: usize) -> f32
 pub fn action_listener(
 pub fn apply_actions(editor: &mut Editor, args: &Args) -> Result<(), String>
+pub fn apply_caption_style_change(style: &mut CaptionStyle, change: &CaptionStyleChange)
 pub fn area_label(key: &str) -> &'static str
 pub fn asset_menu_items(item: &LibraryItemView) -> Vec<MenuItem>
 pub fn asset_path(asset: &DemoAsset) -> PathBuf
@@ -538,6 +571,13 @@ pub fn build_editor(args: &Args) -> Result<Editor, String>
 pub fn build_scrub_window(project: &Project, at: f64) -> (Vec<f32>, usize)
 pub fn c(hex: u32) -> Hsla
 pub fn canvas_of(
+pub fn caption_inspector_shown(
+pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem>
+pub fn caption_slider_change(
+pub fn caption_slider_ratio(
+pub fn caption_slider_text(
+pub fn caption_slider_value_range(
+pub fn caption_slider_value(
 pub fn choice() -> Choice
 pub fn clamp_anchor(
 pub fn color_wheel(knob: (f32, f32)) -> impl IntoElement
@@ -616,6 +656,7 @@ pub fn parse_bool(text: &str) -> Result<bool, String>
 pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String>
 pub fn parse_value(key: &str, text: &str) -> Result<Value, String>
 pub fn pill_prominent(text: impl Into<SharedString>) -> gpui::Div
+pub fn plain_caption_style(style: &CaptionStyle) -> CaptionStyle
 pub fn plan_exit(dirty_tabs: &[usize], active_tab: usize) -> ExitStep
 pub fn point_in_any(bounds: &[Bounds<Pixels>], x: Pixels, y: Pixels) -> bool
 pub fn preview_panel(
@@ -692,6 +733,7 @@ pub mod track_header;
 pub struct Args
 pub struct BackendHandle(Arc<Mutex<Box<dyn Backend>>>);
 pub struct CaptionBlockView
+pub struct CaptionsLanes
 pub struct CaptionsView
 pub struct CaptionWordView
 pub struct CaptureRun
@@ -786,6 +828,7 @@ pub(crate) const TITLEBAR_TRAFFIC_LIGHTS_INSET: f32
 pub(crate) fn add_track_command(audio: bool) -> &'static str
 pub(crate) fn bgra_to_render(frame: &BgraFrame) -> Option<Arc<RenderImage>>
 pub(crate) fn bubble_rect(
+pub(crate) fn caption_hit<'a>(
 pub(crate) fn clear_transient_ui(ui: &mut UiState)
 pub(crate) fn color_to_hex(color: (f64, f64, f64, f64)) -> String
 pub(crate) fn describe_plan(
@@ -1056,6 +1099,8 @@ pub use mixer::
  pub fn can_redo(&self) -> bool
  pub fn can_undo(&self) -> bool
  pub fn cancel(&self)
+ pub fn caption_rect_content(&self, start: f64, end: f64) -> Option<Rect>
+ pub fn caption_rect(&self, start: f64, end: f64) -> Option<Rect>
  pub fn clear_grade(&mut self, clip: ClipId) -> Result<(), EditorError>
  pub fn clear_in_out(&mut self)
  pub fn clear_markers(&mut self)
@@ -1094,6 +1139,7 @@ pub use mixer::
  pub fn history(&self) -> &History
  pub fn import_probed(
  pub fn import(&mut self, paths: &[PathBuf]) -> ImportOutcome
+ pub fn in_caption_row(&self, view_y: f64) -> bool
  pub fn intersects(&self, other: &Rect) -> bool
  pub fn is_cancelled(&self) -> bool
  pub fn is_dirty(&self) -> bool
@@ -1232,6 +1278,7 @@ pub use mixer::
  pub(crate) fn submit_visual(&mut self, job: VisualJob)
  pub(crate) fn wait_until(&self, deadline: Instant) -> bool
  pub(crate) fn with_project(project: Project) -> Editor
+pub const CAPTION_ROW_HEIGHT: f64
 pub const CLIP_EDGE_MAX_HIT: f64
 pub const CLIP_EDGE_MIN_HIT: f64
 pub const DEFAULT_PIXELS_PER_SECOND: f64

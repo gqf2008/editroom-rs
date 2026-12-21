@@ -6,7 +6,8 @@
 
 use std::path::PathBuf;
 
-use editroom_project::FadeCurve;
+use editroom_project::captions::CaptionAlign;
+use editroom_project::{CaptionStyle, FadeCurve, Rgba, TextShadow};
 
 /// A numeric grade field the inspector's sliders edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +204,160 @@ pub enum InspectorAction {
     Unsupported(&'static str),
 }
 
+/// One edit of the caption track's style (the inspector's Caption panel,
+/// `InspectorView.swift:120–275`: `model.setCaptionStyle { ... }`). The
+/// change is applied to the snapshot's current style by
+/// [`apply_caption_style_change`] and the whole style goes back through
+/// `Backend::set_caption_style`, like the original's closures.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CaptionStyleChange {
+    /// Font family; `None` (or empty) is the heavy system font.
+    Font(Option<String>),
+    /// The weight segment: true is Bold (`bold = None`, the default), false
+    /// is Regular (`bold = Some(false)`) — the original's
+    /// `$0.bold = i == 1 ? nil : false`.
+    Bold(bool),
+    /// Point size, rounded to a whole point (range `CaptionStyle::SIZE_RANGE`).
+    Size(f64),
+    /// Letter spacing %, rounded to 0.1 and `None` at 0.
+    Tracking(Option<f64>),
+    /// Alignment; Center is `None` (the default).
+    Align(CaptionAlign),
+    /// Words appear as they are said (`Some(true)`) or the caption shows
+    /// whole (`None`).
+    Reveal(bool),
+    TextColor(Rgba),
+    Highlight(bool),
+    HighlightColor(Rgba),
+    Outline(bool),
+    OutlineColor(Rgba),
+    /// The shadow section's eye: toggles `shadow.on` (creating the default
+    /// shadow, off, when there is none).
+    ShadowToggle,
+    /// A shadow field edit: creates the shadow with `on = true` when there
+    /// is none (the original `var v = s.shadow ?? TextShadow(); v.on = true`).
+    ShadowColor(Rgba),
+    ShadowOpacity(f64),
+    ShadowBlur(f64),
+    ShadowDistance(f64),
+    /// Degrees clockwise from up; 180 (straight down) is `None`.
+    ShadowAngle(Option<f64>),
+    /// Shadow › Reset: removes the shadow (`shadow = None`).
+    ShadowReset,
+    /// The caption's across position as a fraction (None clears the move).
+    X(Option<f64>),
+    /// The caption's y as a fraction.
+    Y(f64),
+    /// Transform › Reset: `x = None`, `y = restY`.
+    TransformReset,
+}
+
+/// Applies one caption style change to `style` (the original inspector's
+/// `setCaptionStyle` closures, including their rounding and nil-at-default
+/// rules). Pure so the inspector, the script driver and the tests agree on
+/// every field.
+pub fn apply_caption_style_change(style: &mut CaptionStyle, change: &CaptionStyleChange) {
+    let rest_y = CaptionStyle::default().y;
+    match change {
+        CaptionStyleChange::Font(name) => {
+            let name = name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("system"))
+                .map(str::to_owned);
+            style.font_name = name;
+        }
+        CaptionStyleChange::Bold(bold) => style.bold = if *bold { None } else { Some(false) },
+        CaptionStyleChange::Size(size) => {
+            style.size = size
+                .round()
+                .clamp(CaptionStyle::SIZE_RANGE.0, CaptionStyle::SIZE_RANGE.1);
+        }
+        CaptionStyleChange::Tracking(tracking) => {
+            style.tracking = tracking
+                .map(|v| (v * 10.0).round() / 10.0)
+                .map(|v| {
+                    v.clamp(
+                        CaptionStyle::TRACKING_RANGE.0,
+                        CaptionStyle::TRACKING_RANGE.1,
+                    )
+                })
+                .filter(|v| v.abs() >= 0.05);
+        }
+        CaptionStyleChange::Align(align) => {
+            style.align = if *align == CaptionAlign::Center {
+                None
+            } else {
+                Some(*align)
+            };
+        }
+        CaptionStyleChange::Reveal(on) => style.reveal = on.then_some(true),
+        CaptionStyleChange::TextColor(color) => style.text_color = *color,
+        CaptionStyleChange::Highlight(on) => style.highlight = *on,
+        CaptionStyleChange::HighlightColor(color) => style.highlight_color = *color,
+        CaptionStyleChange::Outline(on) => style.outline = *on,
+        CaptionStyleChange::OutlineColor(color) => style.outline_color = *color,
+        CaptionStyleChange::ShadowToggle => {
+            let mut v = style.shadow.clone().unwrap_or(TextShadow {
+                on: false,
+                ..TextShadow::default()
+            });
+            v.on = !v.on;
+            style.shadow = Some(v);
+        }
+        CaptionStyleChange::ShadowColor(color) => {
+            let v = shadow_on(style);
+            v.color = *color;
+        }
+        CaptionStyleChange::ShadowOpacity(opacity) => {
+            let v = shadow_on(style);
+            v.opacity = (opacity * 100.0).round() / 100.0;
+            v.opacity = v.opacity.clamp(0.0, 1.0);
+        }
+        CaptionStyleChange::ShadowBlur(blur) => {
+            let v = shadow_on(style);
+            v.blur = blur.round().clamp(0.0, 400.0);
+        }
+        CaptionStyleChange::ShadowDistance(distance) => {
+            let v = shadow_on(style);
+            v.distance = distance.round().clamp(0.0, 400.0);
+        }
+        CaptionStyleChange::ShadowAngle(angle) => {
+            let v = shadow_on(style);
+            v.angle = angle
+                .map(|a| a.round())
+                .filter(|a| (*a - 180.0).abs() > 0.5);
+        }
+        CaptionStyleChange::ShadowReset => style.shadow = None,
+        CaptionStyleChange::X(x) => style.x = x.map(|v| v.clamp(0.0, 1.0)),
+        CaptionStyleChange::Y(y) => style.y = y.clamp(0.1, 0.95),
+        CaptionStyleChange::TransformReset => {
+            style.x = None;
+            style.y = rest_y;
+        }
+    }
+}
+
+/// The shadow a field edit works on: the existing one, or a default with
+/// `on = true` (the original's `var v = s.shadow ?? TextShadow(); v.on = true`).
+fn shadow_on(style: &mut CaptionStyle) -> &mut TextShadow {
+    let shadow = style.shadow.get_or_insert_with(TextShadow::default);
+    shadow.on = true;
+    shadow
+}
+
+/// The caption style with everything but shadow/x/y back to how captions
+/// first had it — the original's `plainStyle` (the Style section's Reset
+/// enablement and `reset_caption_style`'s result).
+pub fn plain_caption_style(style: &CaptionStyle) -> CaptionStyle {
+    CaptionStyle {
+        shadow: style.shadow.clone(),
+        x: style.x,
+        y: style.y,
+        ..CaptionStyle::default()
+    }
+}
+
 /// The export sheet's request to the backend.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportRequest {
@@ -311,6 +466,23 @@ impl Default for ExportRequest {
     }
 }
 
+/// The caption panel's sliders (`InspectorView.swift:150–240`: Style › Size
+/// and Tracking, the Shadow section's Opacity/Blur/Distance/Angle and the
+/// Transform section's X/Y). Their ranges and conversions depend on the
+/// current style and the project size, so the pure math lives in
+/// `inspector::caption_slider_*`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptionSlider {
+    Size,
+    Tracking,
+    ShadowOpacity,
+    ShadowBlur,
+    ShadowDistance,
+    ShadowAngle,
+    X,
+    Y,
+}
+
 /// A slider drag's identity: which slider is being dragged and its bounds,
 /// so pointer positions can be mapped to values across mouse-move events.
 #[derive(Clone, Debug, PartialEq)]
@@ -344,6 +516,7 @@ pub enum SliderAction {
     TransformY,
     TransformRotation,
     Opacity,
+    Caption(CaptionSlider),
 }
 
 #[cfg(test)]

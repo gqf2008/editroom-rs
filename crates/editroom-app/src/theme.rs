@@ -542,6 +542,8 @@ pub const TRACK_DIVIDER: f32 = 9.0;
 pub const TRACK_HEADER_WIDTH: f32 = 176.0;
 /// Row height of a track (real screenshot: V1 band ≈ 54pt).
 pub const TRACK_ROW_HEIGHT: f32 = 54.0;
+/// The caption track's row (`TimelineLayout.captionRow`, `TimelineLayout.swift:33`).
+pub const CAPTION_ROW_HEIGHT: f32 = 30.0;
 /// The scroll/zoom bar slots (RangeBarStyle.thickness, TimelinePanel.swift:199).
 pub const RANGE_BAR_THICKNESS: f32 = 15.0;
 

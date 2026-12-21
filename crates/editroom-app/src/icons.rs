@@ -61,6 +61,8 @@ pub enum Icon {
     CurveDown,
     /// The Magic wand in the title bar.
     Wand,
+    /// The inspector's caption-bubble glyph (`captions.bubble`).
+    Captions,
 }
 
 /// A stroke builder with the family's round caps and joins.
@@ -395,6 +397,25 @@ fn paint_icon(
             b.line_to(p(11.0, 4.0));
             b.move_to(p(8.0, 4.0));
             b.line_to(p(8.0, 9.5));
+            if let Ok(path) = b.build() {
+                window.paint_path(path, color);
+            }
+        }
+        Icon::Captions => {
+            // captions.bubble: a speech bubble with two lines of words.
+            let mut b = stroke_builder(STROKE * s);
+            b.move_to(p(2.0, 2.5));
+            b.line_to(p(14.0, 2.5));
+            b.line_to(p(14.0, 10.5));
+            b.line_to(p(8.0, 10.5));
+            b.line_to(p(5.5, 13.5));
+            b.line_to(p(5.5, 10.5));
+            b.line_to(p(2.0, 10.5));
+            b.close();
+            b.move_to(p(4.5, 5.5));
+            b.line_to(p(11.5, 5.5));
+            b.move_to(p(4.5, 8.0));
+            b.line_to(p(9.5, 8.0));
             if let Ok(path) = b.build() {
                 window.paint_path(path, color);
             }

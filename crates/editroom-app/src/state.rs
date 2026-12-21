@@ -349,6 +349,25 @@ pub enum TextFocus {
     TrackGain,
     /// A track header's inline name editor (double-click / Name Track…).
     TrackName,
+    /// The selected caption's text field (the inspector's Caption section).
+    CaptionText,
+    /// The caption font field (Style › Font).
+    CaptionFont,
+    /// One of the caption colour hex fields (`UiState::caption_color_target`
+    /// says which).
+    CaptionColor,
+}
+
+/// Which caption colour the inspector's hex field edits
+/// (`InspectorView.swift:172–177`: Text, Word highlight, Outline, and the
+/// Shadow section's Colour).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CaptionColorTarget {
+    #[default]
+    Text,
+    Highlight,
+    Outline,
+    Shadow,
 }
 
 /// One Settings-panel text edit in progress (the key and what has been typed
@@ -564,6 +583,32 @@ pub struct UiState {
     /// The tab menu's laid-out bounds (window coordinates), recorded by the
     /// last paint so a click outside closes it.
     pub tab_menu_bounds: Arc<Mutex<Option<Bounds<Pixels>>>>,
+    /// Captions picked on the caption track (`CaptionBlockView::id`); picking
+    /// clips or clicking the track's header clears them (original
+    /// `EditorModel.captionSelection`).
+    pub caption_selection: Vec<String>,
+    /// The caption track's header was clicked: the inspector shows the
+    /// caption style (original `EditorModel.captionsFocused`).
+    pub captions_focused: bool,
+    /// A caption to retype: the inspector puts its text field on it (original
+    /// `EditorModel.captionEditRequest`; consumed when the field takes focus).
+    pub caption_edit_request: Option<String>,
+    /// The caption block the text field is editing (original
+    /// `CaptionTextField.editing`: the words retyped are that block's however
+    /// the text changes) and the text typed so far.
+    pub caption_edit_block: Option<String>,
+    pub caption_text: String,
+    /// The caption font field's draft while `TextFocus::CaptionFont` is set.
+    pub caption_font: String,
+    /// The caption colour hex field's draft while `TextFocus::CaptionColor`
+    /// is set, and which colour it edits.
+    pub caption_color: String,
+    pub caption_color_target: CaptionColorTarget,
+    /// The caption inspector's open sections: Style starts open, Shadow and
+    /// Transform folded by default (`InspectorSection(..., collapsedByDefault: true)`).
+    pub caption_style_open: bool,
+    pub caption_shadow_open: bool,
+    pub caption_transform_open: bool,
 }
 
 impl UiState {
@@ -645,6 +690,17 @@ impl UiState {
             viewer_zoom_menu_bounds: Arc::new(Mutex::new(None)),
             tab_menu: None,
             tab_menu_bounds: Arc::new(Mutex::new(None)),
+            caption_selection: Vec::new(),
+            captions_focused: false,
+            caption_edit_request: None,
+            caption_edit_block: None,
+            caption_text: String::new(),
+            caption_font: String::new(),
+            caption_color: String::new(),
+            caption_color_target: CaptionColorTarget::Text,
+            caption_style_open: true,
+            caption_shadow_open: false,
+            caption_transform_open: false,
         }
     }
 
