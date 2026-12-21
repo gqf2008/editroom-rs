@@ -1,12 +1,17 @@
-MEM_JSON {"case":"audio-30s-2tracks","seconds":30,"tracks":2,"peak_mib":32.9,"millis":214,"allocs":11652,"output_mib":10.99,"frames":1440000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
-MEM_JSON {"case":"audio-120s-2tracks","seconds":120,"tracks":2,"peak_mib":46.8,"millis":940,"allocs":46446,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
-MEM_JSON {"case":"audio-120s-1track","seconds":120,"tracks":1,"peak_mib":42.4,"millis":952,"allocs":23402,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
-MEM_SUMMARY {"peak_30s_2t_mib":32.9,"peak_120s_2t_mib":46.8,"peak_120s_1t_mib":42.4,"growth_2t_mib":13.9,"mix_120s_2t_mib":43.9,"millis_120s_2t":940}
-MEM_JSON {"case":"audio-120s-aac-2tracks","seconds":120,"tracks":2,"peak_mib":36.3,"millis":1602,"allocs":137009,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.82)}
-MEM_JSON {"case":"audio-60s-voice-1track","seconds":60,"tracks":1,"peak_mib":30.7,"millis":2763,"allocs":152912,"output_mib":21.97,"frames":2880000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.89)}
-test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 7.59s
+# streaming_audio_memory (default suite), run 2026-12-21 12:35:30 +0800
+MEM_JSON {"case":"audio-30s-2tracks","seconds":30,"tracks":2,"peak_mib":32.9,"millis":210,"allocs":11652,"output_mib":10.99,"frames":1440000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_JSON {"case":"audio-120s-2tracks","seconds":120,"tracks":2,"peak_mib":46.8,"millis":903,"allocs":46446,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_JSON {"case":"audio-120s-1track","seconds":120,"tracks":1,"peak_mib":42.4,"millis":790,"allocs":23402,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-13.32)}
+MEM_SUMMARY {"peak_30s_2t_mib":32.9,"peak_120s_2t_mib":46.8,"peak_120s_1t_mib":42.4,"growth_2t_mib":13.9,"mix_120s_2t_mib":43.9,"millis_120s_2t":903}
+MEM_JSON {"case":"audio-120s-aac-2tracks","seconds":120,"tracks":2,"peak_mib":36.3,"millis":950,"allocs":137009,"output_mib":43.95,"frames":5760000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.82)}
+MEM_JSON {"case":"audio-2s-aac-400clips-open","seconds":2,"tracks":1,"peak_mib":65.2,"millis":1373,"allocs":619540,"output_mib":0.73,"frames":96000,"normalized":false,"after_lufs":None,"peak_dbtp":None}
+MEM_JSON {"case":"audio-1s-aac-400clips-finished","seconds":1,"tracks":1,"peak_mib":9.4,"millis":622,"allocs":235234,"output_mib":0.37,"frames":48000,"normalized":false,"after_lufs":None,"peak_dbtp":None}
+MEM_JSON {"case":"audio-60s-voice-1track","seconds":60,"tracks":1,"peak_mib":30.7,"millis":1027,"allocs":152912,"output_mib":21.97,"frames":2880000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.89)}
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 6.89s
+
+# streaming_audio_memory --ignored --exact ten_minute_compressed_two_track_export_stays_bounded
 MEM_MAX_SINGLE audio-600s-aac-2tracks: 8.0 MiB
-MEM_JSON {"case":"audio-600s-aac-2tracks","seconds":600,"tracks":2,"peak_mib":36.3,"millis":8113,"allocs":684900,"output_mib":219.73,"frames":28800000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.51)}
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 16.54s
-       16.57 real        15.76 user         1.03 sys
-            57901056  maximum resident set size
+MEM_JSON {"case":"audio-600s-aac-2tracks","seconds":600,"tracks":2,"peak_mib":36.3,"millis":4628,"allocs":684900,"output_mib":219.73,"frames":28800000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.51)}
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 8.66s
+        8.68 real         9.06 user         0.46 sys
+            57769984  maximum resident set size
