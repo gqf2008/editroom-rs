@@ -1,5 +1,3 @@
-   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-editor)
-   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
-   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 18.77s
+   Compiling editroom-spike-c-timeline v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/c-timeline)
+   Compiling editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/spikes/a-video-to-gpui)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 6.10s
