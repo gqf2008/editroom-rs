@@ -813,12 +813,29 @@ impl EditorBackend {
     }
 
     fn start_playback(&mut self) {
-        // Playing while skimming starts from the skimmer and clears it: the
-        // original's `playFromSkimmer` default (`EditorModel.play`: "Space
-        // while skimming plays from where the skimmer is, the default, as in
-        // Final Cut").
+        // Hot-read the `app.playFromSkimmer` switch on every play: on (the
+        // default, as in Final Cut) playback starts from the skimmer, off
+        // from the playhead (the original `EditorModel.play` /
+        // `playFromSkimmerKey`).
+        let from_skimmer = editroom_settings::Settings::current()
+            .bool(editroom_settings::keys::app::PLAY_FROM_SKIMMER);
+        self.start_playback_with(from_skimmer);
+    }
+
+    /// [`EditorBackend::start_playback`] with the `app.playFromSkimmer`
+    /// decision passed in (tests drive both branches without touching the
+    /// settings file). The skimmer is always cleared; any skim scrub snippet
+    /// still sounding is stopped.
+    fn start_playback_with(&mut self, play_from_skimmer: bool) {
+        // Playing while skimming clears the skimmer: on plays from where the
+        // skimmer is (the original's default), off stays on the playhead
+        // (`engine.seek(to: playhead)`: the viewer returns to the playhead's
+        // frame because the skimmer is gone).
+        scrub::stop_scrub(self);
         if let Some(skim) = self.skim_time.take() {
-            self.playhead = skim;
+            if play_from_skimmer {
+                self.playhead = skim;
+            }
             self.frame_key = None;
         }
         let Some(editor) = self.editor.as_ref() else {
@@ -1472,7 +1489,10 @@ impl Backend for EditorBackend {
             .unwrap_or(0.0);
         let target = to.clamp(0.0, duration);
         self.playhead = target;
-        self.skim_time = None;
+        if self.skim_time.take().is_some() {
+            // A seek ends skimming; its scrub snippet must stop with it.
+            scrub::stop_scrub(self);
+        }
         if self.playing {
             if let Some(playback) = &self.playback {
                 playback.seek(secs_duration(target));
@@ -3531,6 +3551,43 @@ mod tests {
         assert_eq!(f.backend.skim_time, None);
         assert!((f.backend.playhead - 1.0).abs() < 1e-9);
         Backend::pause(&mut f.backend);
+        f.backend.shutdown();
+    }
+
+    #[test]
+    fn play_from_skimmer_switches_between_skimmer_and_playhead() {
+        let mut f = fixture("play-from-skimmer");
+        // The `app.playFromSkimmer` setting (default on) picks where Space
+        // starts playback while skimming: the skimmer (on) or the playhead
+        // (off). Both branches clear the skimmer.
+        f.backend.seek(1.5);
+        let _ = f.backend.snapshot();
+        f.backend.set_skim(Some(3.5));
+        f.backend.start_playback_with(false);
+        assert_eq!(f.backend.skim_time, None);
+        assert!(
+            (f.backend.playhead - 1.5).abs() < 1e-9,
+            "playFromSkimmer off keeps the playhead: {}",
+            f.backend.playhead
+        );
+        Backend::pause(&mut f.backend);
+        f.backend.seek(1.5);
+        f.backend.set_skim(Some(3.5));
+        f.backend.start_playback_with(true);
+        assert_eq!(f.backend.skim_time, None);
+        assert!(
+            (f.backend.playhead - 3.5).abs() < 1e-9,
+            "playFromSkimmer on starts from the skimmer: {}",
+            f.backend.playhead
+        );
+        Backend::pause(&mut f.backend);
+        // The settings key exists with the original's default (true); the
+        // hot-read path in `start_playback` uses `Settings::current()` on
+        // every play.
+        let key = editroom_settings::keys::lookup(editroom_settings::keys::app::PLAY_FROM_SKIMMER)
+            .expect("app.playFromSkimmer is a known settings key");
+        assert_eq!(key.kind, editroom_settings::Kind::Bool);
+        assert_eq!(key.default, editroom_settings::Value::Bool(true));
         f.backend.shutdown();
     }
 

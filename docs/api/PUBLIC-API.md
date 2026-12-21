@@ -10,6 +10,7 @@
  pub fn cache(&self) -> &JsonCache
  pub fn cached(
  pub fn cached(&self, tagger: &dyn Tagger, request: &TagRequest) -> Option<AssetTags>
+ pub fn cancel(&self)
  pub fn command_with_args(
  pub fn command(program: impl Into<PathBuf>) -> Self
  pub fn config(&self) -> &WhisperCliConfig
@@ -30,6 +31,7 @@
  pub fn http(url: impl Into<String>) -> Self
  pub fn into_result(self) -> Result<T>
  pub fn invalidate(&self, namespace: &str, key: &str) -> Result<()>
+ pub fn is_cancelled(&self) -> bool
  pub fn is_empty(&self) -> bool
  pub fn is_failed(&self) -> bool
  pub fn is_unavailable(&self) -> bool
@@ -41,6 +43,7 @@
  pub fn load() -> Self
  pub fn matching_with(&self, word: &str, typing: bool) -> Vec<Tag>
  pub fn matching(&self, word: &str) -> Vec<Tag>
+ pub fn new() -> Self
  pub fn new(asset_path: &Path, provider: &str, version: &str) -> Result<Self>
  pub fn new(asset_path: impl Into<PathBuf>) -> Self
  pub fn new(config: WhisperCliConfig) -> Self
@@ -63,12 +66,14 @@
  pub fn shows(&self, word: &str, typing: bool) -> bool
  pub fn snippet(&self, phrase: &str, typing: bool) -> Option<TranscriptSnippet>
  pub fn speech(&self, gap: f64) -> Vec<TimeRange>
+ pub fn tag_with_cancel(
  pub fn tag(&self, tagger: &dyn Tagger, request: &TagRequest) -> TagResult
  pub fn tagger_status(&self) -> &ProviderStatus
  pub fn tagger(&self) -> ExternalCmdTagger
  pub fn text(&self) -> String
  pub fn times(mut self, times: Vec<f64>) -> Self
  pub fn top(&self, n: usize) -> Vec<String>
+ pub fn transcribe_with_cancel(
  pub fn transcribe(
  pub fn unavailable(provider: impl Into<String>, reason: impl Into<String>) -> Self
  pub fn unavailable(reason: impl Into<String>) -> Self
@@ -122,6 +127,7 @@ pub fn singular(word: &str) -> String
 pub fn tokens(text: &str) -> Vec<String>
 pub fn transcript_mentions(transcript: &Transcript, phrase: &str, typing: bool) -> bool
 pub mod cache;
+pub mod cancel;
 pub mod config;
 pub mod contact_sheet;
 pub mod error;
@@ -134,6 +140,7 @@ pub mod whisper_cli;
 pub struct AnalysisConfig
 pub struct AssetFingerprint
 pub struct AssetTags
+pub struct CancelToken
 pub struct ContactSheet
 pub struct ContactSheetOptions
 pub struct ExternalCmdTagger
@@ -165,6 +172,7 @@ pub type Result<T>
 pub type TagResult
 pub type TranscribeResult
 pub use cache::
+pub use cancel::CancelToken;
 pub use config::AnalysisConfig;
 pub use contact_sheet::
 pub use crate::config::WHISPER_ENV_VARS;
@@ -192,8 +200,9 @@ pub(crate) fn parse_loopback_http_url(url: &str) -> Result<LocalHttpEndpoint>
 pub(crate) fn parse_timestamp(text: &str) -> Option<f64>
 pub(crate) fn path_dirs() -> Vec<PathBuf>
 pub(crate) fn round_time(value: f64) -> f64
+pub(crate) fn run_command_cancellable(
+pub(crate) fn run_command_status_cancellable(
 pub(crate) fn run_command_status(
-pub(crate) fn run_command(
 pub(crate) fn split_words(text: &str, start: f64, end: f64) -> Vec<Word>
 pub(crate) fn static_path_identity(path: &Path) -> Option<String>
 pub(crate) fn tagger_on_path(dirs: &[PathBuf]) -> Option<PathBuf>
@@ -2656,6 +2665,7 @@ pub(crate) struct TextCache
  pub const LANGUAGE: &str
  pub const MEDIA_LAYOUT: &str
  pub const MODEL: &str
+ pub const PLAY_FROM_SKIMMER: &str
  pub const PORT: &str
  pub const REMOTE_ENABLED: &str
  pub const SKIMMING: &str

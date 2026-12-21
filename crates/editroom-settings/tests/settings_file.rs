@@ -622,6 +622,7 @@ fn snapshot_holds_every_key_at_one_instant() {
             "analysis.taggerEnabled": true, "analysis.whisperFlavor": "", "analysis.whisperLanguage": "",
             "analysis.whisperTimeoutSecs": 300.0, "analysis.cacheDir": "",
             "app.audioScrubbing": false, "app.filmstrips": true, "app.skimming": true,
+            "app.playFromSkimmer": true,
             "app.snapping": true, "app.theme": "dark", "app.language": "system",
             "app.mediaLayout": "thumbnails",
             "export.fcpxmlEnabled": false,
