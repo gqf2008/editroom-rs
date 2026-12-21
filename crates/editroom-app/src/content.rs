@@ -4531,10 +4531,27 @@ impl Workspace {
         // button stops propagation so its row's draft survives the click),
         // font and colour drop focus so a later Apply or style edit never
         // reads a stale buffer.
-        if matches!(
-            self.ui.text_focus,
-            TextFocus::CaptionText | TextFocus::CaptionFont | TextFocus::CaptionColor
-        ) {
+        //
+        // A press in the timeline (lanes or ruler) is left to those handlers:
+        // `lanes_down_clicks_core` / `ruler_down_core` commit and clear an
+        // older field themselves, and a caption double-click focuses the text
+        // field during that same mouse-down — blurring here, after the lanes
+        // handler has run (bubble order), would immediately clear the focus
+        // and draft it just set.
+        let in_timeline = [&self.ui.lane_bounds, &self.ui.ruler_bounds]
+            .into_iter()
+            .any(|slot| {
+                slot.lock()
+                    .ok()
+                    .and_then(|bounds| *bounds)
+                    .is_some_and(|bounds| point_in(bounds, x, y))
+            });
+        if !in_timeline
+            && matches!(
+                self.ui.text_focus,
+                TextFocus::CaptionText | TextFocus::CaptionFont | TextFocus::CaptionColor
+            )
+        {
             let key = match self.ui.text_focus {
                 TextFocus::CaptionText => "caption-text-field",
                 TextFocus::CaptionFont => "caption-font-field",
@@ -13926,8 +13943,10 @@ mod tests {
         ws.focus_caption_text_core();
         ws.ui.caption_text = "blur words".into();
         ws.caption_text_typed_core();
+        // The inspector field's bounds sit to the right of the 800x800 lane
+        // area (window coords), like the real panel.
         let text_box = Bounds {
-            origin: gpui::point(px(100.0), px(100.0)),
+            origin: gpui::point(px(1000.0), px(100.0)),
             size: gpui::size(px(200.0), px(22.0)),
         };
         ws.ui
@@ -13936,14 +13955,14 @@ mod tests {
             .unwrap()
             .insert("caption-text-field", text_box);
         // A press inside the field keeps the cursor and the draft.
-        ws.root_mouse_down_core(px(150.0), px(110.0));
+        ws.root_mouse_down_core(px(1050.0), px(110.0));
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
         assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
         assert_eq!(ws.ui.caption_text, "blur words");
-        // A press on another control (e.g. the Bold button) blurs and
-        // commits the typed words as one undo step; a style edit after that
-        // is a second step.
-        ws.root_mouse_down_core(px(600.0), px(300.0));
+        // A press on another control outside the field and outside the
+        // timeline (e.g. the Bold button) blurs and commits the typed words
+        // as one undo step; a style edit after that is a second step.
+        ws.root_mouse_down_core(px(900.0), px(300.0));
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.ui.caption_edit_block, None);
         assert_eq!(ws.ui.caption_text, "");
@@ -13958,7 +13977,7 @@ mod tests {
         // Font and colour fields drop focus on a press outside their own
         // recorded bounds (and keep it inside), without changing the style.
         let font_box = Bounds {
-            origin: gpui::point(px(400.0), px(100.0)),
+            origin: gpui::point(px(1000.0), px(100.0)),
             size: gpui::size(px(150.0), px(22.0)),
         };
         ws.ui
@@ -13968,24 +13987,79 @@ mod tests {
             .insert("caption-font-field", font_box);
         ws.ui.text_focus = TextFocus::CaptionFont;
         ws.ui.caption_font = "Helvetica".into();
-        ws.root_mouse_down_core(px(450.0), px(110.0));
+        ws.root_mouse_down_core(px(1050.0), px(110.0));
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionFont);
-        ws.root_mouse_down_core(px(200.0), px(600.0));
+        ws.root_mouse_down_core(px(900.0), px(600.0));
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
         ws.caption_focus_color_core(CaptionColorTarget::Highlight);
         ws.ui.caption_field_bounds.lock().unwrap().insert(
             "caption-highlight-color-field",
             Bounds {
-                origin: gpui::point(px(500.0), px(200.0)),
+                origin: gpui::point(px(1000.0), px(200.0)),
                 size: gpui::size(px(100.0), px(22.0)),
             },
         );
-        ws.root_mouse_down_core(px(550.0), px(210.0));
+        ws.root_mouse_down_core(px(1050.0), px(210.0));
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionColor);
-        ws.root_mouse_down_core(px(10.0), px(10.0));
+        ws.root_mouse_down_core(px(900.0), px(10.0));
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert!(ws.backend.snapshot().captions.style.highlight);
+    }
+
+    #[test]
+    fn caption_double_click_focus_survives_the_same_event_root_mouse_down() {
+        let mut ws = two_captions();
+        // The lanes handler runs first (bubble), then the root's handler
+        // gets the same press: a double-click on the caption block focuses
+        // the text field inside `lanes_down_clicks_core`, and the root's
+        // click-elsewhere blur must not clear it because the press is in the
+        // lanes area.
+        ws.lanes_down_clicks_core(px(300.0), px(15.0), false, false, 2);
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        ws.root_mouse_down_core(px(300.0), px(15.0));
+        assert_eq!(
+            ws.ui.text_focus,
+            TextFocus::CaptionText,
+            "a caption double-click keeps the text field focused"
+        );
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
+        assert_eq!(ws.ui.caption_text, "hello world");
+        assert_eq!(ws.ui.caption_edit_request, None);
+        // Typing in the focused field edits the caption live.
+        ws.ui.caption_text.push_str(" now");
+        ws.caption_text_typed_core();
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "hello world now"
+        );
+        // The next press in the lanes is handled by the lanes handler (which
+        // commits and clears the old focus itself); the root's blur also
+        // stays out of the timeline.
+        ws.lanes_down_clicks_core(px(600.0), px(15.0), false, false, 1);
+        ws.root_mouse_down_core(px(600.0), px(15.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.ui.caption_selection, vec!["b2".to_string()]);
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "hello world now"
+        );
+        // A press on the ruler is also timeline (ruler_down_core owns the
+        // blur); the root handler leaves a focused caption field alone.
+        ws.focus_caption_text_core();
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        *ws.ui.ruler_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(0.0), px(0.0)),
+            size: gpui::size(px(800.0), px(26.0)),
+        });
+        ws.root_mouse_down_core(px(300.0), px(10.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        // ...while a click in the inspector (outside the timeline bounds)
+        // still blurs and commits.
+        ws.root_mouse_down_core(px(900.0), px(300.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
     }
 
     #[test]

@@ -172,10 +172,15 @@ fn body(
                 .flex_none()
                 .flex()
                 .child(
+                    // The corner over the header column: the ruler's bottom
+                    // hairline continues across it (the header column below
+                    // no longer draws its own corner).
                     div()
                         .w(px(theme::TRACK_HEADER_WIDTH))
                         .flex_none()
-                        .bg(rgb(theme::p().panel)),
+                        .bg(rgb(theme::p().panel))
+                        .border_b_1()
+                        .border_color(theme::ink(theme::p().stroke_alpha)),
                 )
                 .child(ruler_row(timeline, state, playhead, cx))
                 .child(

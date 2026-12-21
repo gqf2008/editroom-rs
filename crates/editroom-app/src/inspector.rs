@@ -597,24 +597,32 @@ fn caption_button(
     }
 }
 
-/// The caption rows' Apply button: applies while its field still holds
-/// focus, so its press stops propagation and the root's click-elsewhere blur
-/// does not clear the draft first. `action` carries the field/target it
-/// applies, and an unfocused Apply is a no-op.
+/// The caption rows' Apply button: enabled only while its own field holds
+/// focus (an unfocused Apply would be a no-op, so it is dimmed and inert).
+/// Enabled, its press stops propagation so the root's click-elsewhere blur
+/// does not clear the draft before the click applies it; disabled, it does
+/// not stop propagation, so pressing it blurs any other focused field like
+/// any other click outside.
 fn caption_apply_button(
     label: &'static str,
     id: &'static str,
+    enabled: bool,
     action: UiAction,
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
-    small_button(label, id, false, cx)
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|_: &mut Workspace, _: &MouseDownEvent, _w, cx| {
-                cx.stop_propagation();
-            }),
-        )
-        .on_click(action_listener(cx, action))
+    let button = small_button(label, id, false, cx);
+    if enabled {
+        button
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_: &mut Workspace, _: &MouseDownEvent, _w, cx| {
+                    cx.stop_propagation();
+                }),
+            )
+            .on_click(action_listener(cx, action))
+    } else {
+        button.opacity(0.4)
+    }
 }
 
 /// One caption colour row (`captionColorRow`, `InspectorView.swift:180–202`):
@@ -713,6 +721,7 @@ fn caption_color_row(
         .child(caption_apply_button(
             i18n::t(Key::CommonApply),
             apply_id,
+            focused,
             UiAction::CaptionColorApply(target),
             cx,
         ));
@@ -896,6 +905,7 @@ fn caption_body(
                 .child(caption_apply_button(
                     i18n::t(Key::CommonApply),
                     "caption-font-apply",
+                    font_focused,
                     UiAction::CaptionFontApply,
                     cx,
                 )),
