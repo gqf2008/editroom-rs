@@ -15,6 +15,7 @@ use gpui_platform::application;
 
 use crate::args::{Args, Mode};
 use crate::audio::{Clock, DeviceInfo, Latency};
+use crate::lead::{LeadEstimator, LeadSource};
 use crate::stats::Samples;
 
 actions!(spike, [Quit]);
@@ -40,8 +41,12 @@ pub struct Outcome {
     pub draw_ms: Samples,
     pub render_ms: Samples,
     pub interval_ms: Samples,
-    /// Live mode: how far ahead of "now" the playhead is drawn.
+    /// Live mode: how far ahead of "now" the playhead was drawn (median of
+    /// the leads used in the measured window).
     pub live_lead_ms: Option<f64>,
+    /// Live mode: where that lead came from (`--lead-ms`, measured refresh
+    /// interval, or the fallback before enough frames were seen).
+    pub live_lead_source: Option<LeadSource>,
     pub never_painted: bool,
     pub timed_out: bool,
 }
@@ -63,8 +68,11 @@ struct RunState {
     interval_ms: Samples,
     /// Smoothed render time; timer mode aims the playhead this far ahead.
     render_ema_ms: f64,
-    live_lead: Duration,
-    live_lead_ms: Option<f64>,
+    /// Live mode lead: half the measured frame interval unless `--lead-ms`.
+    lead: LeadEstimator,
+    /// Live mode: the lead each measured frame was drawn with (ms) and
+    /// where it came from at that moment.
+    live_lead_used: Vec<(f64, LeadSource)>,
     png: Option<PathBuf>,
     png_saved: bool,
     timed_out: bool,
@@ -91,9 +99,10 @@ where
     F: FnOnce(Outcome) -> i32 + 'static,
 {
     let is_live = args.mode == Mode::Live;
-    // Without a measurement of the display pipeline, aim at the middle of the
-    // frame's time on screen: half a refresh ahead at an assumed 120 Hz.
-    let live_lead = Duration::from_secs_f64(args.lead_ms.unwrap_or(1000.0 / 240.0) / 1000.0);
+    // Aim at the middle of the frame's time on screen: half a refresh ahead.
+    // `--lead-ms` fixes it; otherwise the run measures its own frame interval
+    // (falling back to half a 120 Hz frame until there are samples).
+    let lead = LeadEstimator::new(args.lead_ms);
     let deadline = Instant::now() + args.hard_deadline();
     let interval = Duration::from_secs_f64(args.interval_ms / 1000.0);
     let png = args.png.clone();
@@ -105,8 +114,8 @@ where
         describe_latency(latency)
     );
     let shared = Arc::new(Mutex::new(RunState {
-        live_lead_ms: is_live.then_some(live_lead.as_secs_f64() * 1000.0),
-        live_lead,
+        lead,
+        live_lead_used: Vec::new(),
         args,
         clock,
         shown: 0.0,
@@ -226,7 +235,7 @@ impl Render for SpikeView {
         let (fraction, readout, shown) = {
             let mut state = self.shared.lock().expect("run state poisoned");
             // What will be heard in the middle of this frame's time on screen.
-            state.shown = state.clock.heard_seconds(now + state.live_lead);
+            state.shown = state.clock.heard_seconds(now + state.lead.lead());
             (
                 fraction(state.shown),
                 state.refresh_readout(now),
@@ -271,6 +280,21 @@ impl Render for SpikeView {
 /// Where the playhead stands inside the current second (0..1).
 fn fraction(shown: f64) -> f32 {
     shown.rem_euclid(1.0) as f32
+}
+
+/// The lead to report for a live run: the median of the per-frame leads used
+/// in the measured window (the same rank `Summary::of(...).p50` picks) and
+/// the source of that median frame. `None` when no frame was measured.
+fn summarize_lead_used(used: &[(f64, LeadSource)]) -> Option<(f64, LeadSource)> {
+    if used.is_empty() {
+        return None;
+    }
+    let mut sorted = used.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let index = ((sorted.len() as f64 - 1.0) * 0.5)
+        .round()
+        .clamp(0.0, (sorted.len() - 1) as f64) as usize;
+    Some(sorted[index])
 }
 
 /// One second of timeline: ten ticks, the beep window, and the playhead.
@@ -377,14 +401,22 @@ impl RunState {
             self.ended.get_or_insert(until);
             return;
         }
+        // The lead this frame was drawn with, before the interval below can
+        // update it for the next frame; its source is recorded with it so a
+        // short window cannot report a lead and a source from different frames.
+        let lead_used = (self.lead.lead_ms(), self.lead.source());
         if let Some(previous) = self.previous.replace(ready) {
-            self.interval_ms
-                .push((ready - previous).as_secs_f64() * 1000.0);
+            let interval_ms = (ready - previous).as_secs_f64() * 1000.0;
+            self.interval_ms.push(interval_ms);
+            self.lead.observe(interval_ms);
         }
         if ready < from {
             return;
         }
         self.measure_from.get_or_insert(from);
+        if self.args.mode == Mode::Live {
+            self.live_lead_used.push(lead_used);
+        }
         self.frames.push(Frame {
             t_vis: shown,
             t_heard: heard,
@@ -409,8 +441,16 @@ impl RunState {
         let measured = self.measure_from.map_or(0.0, |from| {
             now.saturating_duration_since(from).as_secs_f64()
         });
+        let lead = match self.args.mode {
+            Mode::Live => format!(
+                " · lead {:.2} ms ({})",
+                self.lead.lead_ms(),
+                self.lead.source().name()
+            ),
+            Mode::Timer => String::new(),
+        };
         self.readout = format!(
-            "{} · {} mode · {} frames in {:.1} s · {:.1} fps · draw {:.2} ms · render {:.2} ms",
+            "{} · {} mode · {} frames in {:.1} s · {:.1} fps · draw {:.2} ms · render {:.2} ms{}",
             self.caption,
             self.args.mode.name(),
             self.frames.len(),
@@ -422,11 +462,24 @@ impl RunState {
             },
             self.draw_ms.summary().p50,
             self.render_ms.summary().p50,
+            lead,
         );
         self.readout.clone()
     }
 
     fn outcome(&self) -> Outcome {
+        let live = self.args.mode == Mode::Live;
+        // The lead actually used in the measured window and the source of
+        // that median frame; before any measured frame, the estimator's
+        // current lead and source stand in for the report.
+        let mut live_lead_ms = None;
+        let mut live_lead_source = None;
+        if live {
+            let (lead_ms, source) = summarize_lead_used(&self.live_lead_used)
+                .unwrap_or((self.lead.lead_ms(), self.lead.source()));
+            live_lead_ms = Some(lead_ms);
+            live_lead_source = Some(source);
+        }
         Outcome {
             frames: self.frames.clone(),
             measured_s: self
@@ -436,7 +489,8 @@ impl RunState {
             draw_ms: self.draw_ms.clone(),
             render_ms: self.render_ms.clone(),
             interval_ms: self.interval_ms.clone(),
-            live_lead_ms: self.live_lead_ms,
+            live_lead_ms,
+            live_lead_source,
             never_painted: self.first_frame.is_none(),
             timed_out: self.timed_out,
         }
@@ -515,4 +569,47 @@ fn spawn_watchdog(cx: &mut App, shared: Arc<Mutex<RunState>>, deadline: Instant,
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::Summary;
+
+    #[test]
+    fn short_live_window_reports_the_source_of_the_median_lead() {
+        // Two frames drawn with the fallback and one with the measured
+        // lead: the median lead is the fallback, so its source must be the
+        // fallback too — not the estimator's final (measured) state.
+        let used = [
+            (4.1667, LeadSource::Fallback),
+            (4.1667, LeadSource::Fallback),
+            (8.3333, LeadSource::Measured),
+        ];
+        let (lead, source) = summarize_lead_used(&used).expect("frames");
+        assert!((lead - 4.1667).abs() < 1e-9, "{lead}");
+        assert_eq!(source, LeadSource::Fallback);
+        assert_eq!(
+            lead,
+            Summary::of(&[4.1667, 4.1667, 8.3333]).p50,
+            "the reported lead is the same median the summary reports"
+        );
+    }
+
+    #[test]
+    fn median_lead_source_follows_the_majority_median_frames() {
+        let mut used = vec![(8.3333, LeadSource::Measured); 5];
+        used.extend([(4.1667, LeadSource::Fallback); 2]);
+        let (lead, source) = summarize_lead_used(&used).expect("frames");
+        assert!((lead - 8.3333).abs() < 1e-9, "{lead}");
+        assert_eq!(source, LeadSource::Measured);
+
+        // A flag run reports the flag source and value.
+        let flagged = vec![(4.167, LeadSource::Flag); 3];
+        assert_eq!(
+            summarize_lead_used(&flagged),
+            Some((4.167, LeadSource::Flag))
+        );
+        assert_eq!(summarize_lead_used(&[]), None);
+    }
 }

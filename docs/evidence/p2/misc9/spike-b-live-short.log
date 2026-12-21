@@ -1,0 +1,23 @@
+== spike-b-audio · live · misc9-live-short ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   spikes/b-audio-sync/.media/beeps-48000.wav · 48000 Hz · 2 ch · 10.00 s (decoded with FFmpeg)
+device:  MacBook Air扬声器 · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           7.58   (buffer 256 + device 60 + safety 48 frames)
+run:     frame period 33.14 ms · warm-up 1.0 s · measured 3.00 s · 101 frames · 806 audio callbacks
+live:    lead 16.661 ms (measured) · measured refresh 33.14 ms (30.2 Hz)
+------------------------------------------------------------------------------------
+sync_error_ms        mean +13.21 · |e| p50 16.43 · p95 16.53 · p99 16.55 · max 16.56
+                     (playhead time minus audio heard at paint: the lead drawn on purpose is 16.66 ms — half the median measured frame interval; add the display pipeline's own delay)
+drift_ms             +8.252   (mean error of the last tenth minus the first tenth of the window)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                      0     0.00     0.00     0.00     0.00     0.00
+render                    0     0.00     0.00     0.00     0.00     0.00
+frame interval          154    25.81    33.14    33.49    45.41    68.51
+callback jitter         805    -0.00    -0.00     0.02     0.03     0.06
+RESULT_ROW misc9-live-short|live|101|+13.21|16.43|16.53|16.55|16.56|8.25|7.58|256|-|-|33.14|-|16.66
+RESULT_JSON {"label":"misc9-live-short","mode":"live","measured_s":3.000,"frames":101,"callbacks":806,"device":"MacBook Air扬声器","sample_rate":48000,"buffer_frames":256,"latency_frames":364,"latency_ms":7.583,"decode_offset_ms":null,"sync_error_ms":{"mean":13.215,"abs_p50":16.426,"abs_p95":16.531,"abs_p99":16.551,"abs_max":16.559},"drift_ms":8.2517,"draw_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"render_ms":{"n":0,"mean":0.000,"p50":0.000,"p95":0.000,"p99":0.000,"max":0.000},"interval_ms":{"n":154,"mean":25.814,"p50":33.138,"p95":33.488,"p99":45.414,"max":68.512},"callback_jitter_ms":{"n":805,"mean":-0.000,"p50":-0.000,"p95":0.020,"p99":0.031,"max":0.065},"live_lead_ms":16.661,"live_lead_source":"measured","refresh_ms":33.138,"refresh_hz":30.18,"timed_out":false,"never_painted":false}
+live_rc=0

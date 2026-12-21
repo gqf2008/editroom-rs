@@ -186,7 +186,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ExportNoAudio => "時間軸上沒有音訊。",
         Key::ExportNothingOnTimeline => "時間軸上沒有任何內容。",
         Key::DialogOpenTitle => "開啟專案",
-        Key::DialogOpenHint => "輸入 .room 或 .cutplay 檔案的路徑（Enter 開啟，Esc 取消）",
+        Key::DialogOpenHint => {
+            "輸入 .room 或 .cutplay 檔案的路徑——相對路徑依目前專案檔案所在資料夾解析，新專案依主目錄解析（Enter 開啟，Esc 取消）"
+        }
         Key::DialogSaveAsTitle => "專案另存新檔",
         Key::DialogSaveAsHint => {
             "輸入儲存 .room 專案的路徑——相對路徑依專案檔案所在資料夾解析，新專案依主目錄解析（Enter 儲存，Esc 取消）"

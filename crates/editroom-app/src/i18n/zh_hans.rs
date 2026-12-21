@@ -186,7 +186,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ExportNoAudio => "时间线上没有音频。",
         Key::ExportNothingOnTimeline => "时间线上没有任何内容。",
         Key::DialogOpenTitle => "打开项目",
-        Key::DialogOpenHint => "输入 .room 或 .cutplay 文件的路径（Enter 打开，Esc 取消）",
+        Key::DialogOpenHint => {
+            "输入 .room 或 .cutplay 文件的路径——相对路径按当前工程文件所在目录解析，新工程按主目录解析（Enter 打开，Esc 取消）"
+        }
         Key::DialogSaveAsTitle => "项目另存为",
         Key::DialogSaveAsHint => {
             "输入保存 .room 项目的路径——相对路径按工程文件所在目录解析，新工程按主目录解析（Enter 保存，Esc 取消）"

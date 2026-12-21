@@ -42,11 +42,14 @@ cargo build -p editroom-app --features evidence -j 4
   再进入脚本模式，与普通 CLI 共用 `capture.rs` 的参数解析。`--export-vertical`（原版同名 flag）
   让导出面板以 Vertical 9:16 打开并把裁剪中心设为 (0.3, 0.5)；`--export-reframe X,Y`（扩展）
   指定初始裁剪中心（0..1，越界拒绝）。
-- Save As 对话框路径：绝对路径照用；相对路径按工程当前文件所在目录解析（新工程还没有文件时
+- Save As / Open 对话框路径：绝对路径照用；相对路径按工程当前文件所在目录解析（新工程还没有文件时
   按用户主目录：Linux/macOS 用 `$HOME`，Windows 用 `%USERPROFILE%`，没有时回退 `$HOME`），
   **不按进程 cwd**（Finder 启动应用的 cwd 常为 `/`）；主目录也不可用时拒绝并报错；
-  对话框提示与四语言文案同步说明该规则。CLI `--save` 与脚本 `save` 仍是 **cwd 相对**
-  （与 `--open` 相同），`--save` 在 stderr 打印解析后的绝对路径；`--open` / 脚本 `open` 也仍按 cwd 相对。
+  两个对话框的提示与四语言文案同步说明该规则。`Editor::open` 本体要求绝对路径（相对路径直接报错，
+  不再按 cwd 解析）：应用内打开经 `resolve_open_path` 按上一条规则解析；CLI `--open`、脚本 `open` 与
+  `editroom-magic --open` 显式按 **cwd 相对**解析，`--open` / 脚本 `open` 在 stderr 打印解析后的绝对路径
+  （`editroom-app: opening <abs>`）。CLI `--save` 与脚本 `save` 仍是 **cwd 相对**，`--save` 在 stderr
+  打印解析后的绝对路径。
 - 退出码：0 全部步骤成功；1 某步失败/窗口打不开；2 脚本解析错误或参数错误。
   失败时 stderr 打 `editroom-app: script [NN] FAIL: <原因>` 并停在失败步骤。
 - `--script` 模式下窗口忽略真实的 OS 鼠标事件（拖动/悬停/点击都只走脚本动词）：真实窗口开在桌面上时，
@@ -127,7 +130,7 @@ FCPXML 导出为 FCPXML 1.10（event 以输出文件名命名、media-rep 引用
 | `setting-toggle/-set/-reset/-external <key> [value]` | Settings 面板写路径 / 直接写 JSON（热加载） |
 | `export <path> [--overwrite]` | 按当前面板选项做合成导出；目标已存在且无 `--overwrite` 时拒绝 |
 | `save <path>` | `Editor::save`（后台线程） |
-| `open <path>` | 打开 `.room` 工程 |
+| `open <path>` | 打开 `.room` 工程（相对路径按进程 cwd 解析，同 `--open`，stderr 打印解析后的绝对路径） |
 | `wait <ms>` | 等待（期间仍绘帧） |
 | `shot <name>` | 当前窗口离屏抓帧写 `<capture-dir>/<name>.png`；颜色数 <12 判空白失败 |
 | `compare-shot <name> <min>` | 当前帧与 `<capture-dir>/<name>.png` 的平均绝对像素差（每 4 个 RGBA 像素取样，取 RGB 三通道均值）须 ≥ min |

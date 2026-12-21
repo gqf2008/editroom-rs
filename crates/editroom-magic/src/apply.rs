@@ -258,6 +258,9 @@ mod tests {
         let dir = base
             .join("editroom-magic-apply-tests")
             .join(Uuid::new_v4().to_string());
+        // `Editor::open` requires an absolute path even when CARGO_TARGET_DIR
+        // is relative.
+        let dir = std::path::absolute(&dir).expect("absolute scratch dir");
         std::fs::create_dir_all(&dir).expect("scratch dir");
         let room = dir.join("base.room");
         project.save(&room).expect("save base project");

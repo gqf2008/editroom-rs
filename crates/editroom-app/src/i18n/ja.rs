@@ -195,7 +195,7 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ExportNothingOnTimeline => "タイムラインに何もありません。",
         Key::DialogOpenTitle => "プロジェクトを開く",
         Key::DialogOpenHint => {
-            ".room または .cutplay ファイルのパス（Enter で開く、Esc でキャンセル）"
+            ".room または .cutplay ファイルのパス——相対パスは開いているプロジェクトファイルのフォルダ、新規プロジェクトではホームフォルダから解決します（Enter で開く、Esc でキャンセル）"
         }
         Key::DialogSaveAsTitle => "プロジェクトを別名で保存",
         Key::DialogSaveAsHint => {

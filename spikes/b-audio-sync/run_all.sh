@@ -38,7 +38,7 @@ run() { # run <label> <args...>
     grep -E "^RESULT_ROW " "$log" | tail -1
   else
     # A run that measured nothing prints no row of its own.
-    echo "RESULT_ROW $label|$mode|-|exit $status|-|-|-|-|-|-|-" | tee -a "$log"
+    echo "RESULT_ROW $label|$mode|-|exit $status|-|-|-|-|-|-|-|-|-|-|-|-" | tee -a "$log"
   fi
 }
 
@@ -54,11 +54,12 @@ echo
 echo "full reports: $log"
 echo "sync error = playhead time minus the audio heard the moment the frame is ready (ms); |e| percentiles"
 echo "latency    = buffer + device latency + safety offset read from the audio device (ms)"
-echo "cb frames  = frames per audio callback; draw/render/interval = p50 ms; exit N = the run could not be made (2 = live mode got no refresh callbacks)"
+echo "cb frames  = frames per audio callback; draw/render/interval = p50 ms; lead = live-mode lead used (ms; half the"
+echo "             measured frame interval unless --lead-ms), '-' in timer mode; exit N = the run could not be made (2 = live mode got no refresh callbacks)"
 echo
-printf '%-12s %-6s %6s %8s %7s %7s %7s %7s %8s %8s %5s %7s %7s %8s %8s\n' \
-  input mode frames mean 'p50' p95 p99 max drift latency cb draw render interval offset
-grep -E "^RESULT_ROW " "$log" | sed 's/^RESULT_ROW //' | while IFS='|' read -r label mode frames mean p50 p95 p99 max drift latency cb draw render interval offset; do
-  printf '%-12s %-6s %6s %8s %7s %7s %7s %7s %8s %8s %5s %7s %7s %8s %8s\n' \
-    "$label" "$mode" "$frames" "$mean" "$p50" "$p95" "$p99" "$max" "$drift" "$latency" "$cb" "$draw" "$render" "$interval" "$offset"
+printf '%-12s %-6s %6s %8s %7s %7s %7s %7s %8s %8s %5s %7s %7s %8s %8s %7s\n' \
+  input mode frames mean 'p50' p95 p99 max drift latency cb draw render interval offset lead
+grep -E "^RESULT_ROW " "$log" | sed 's/^RESULT_ROW //' | while IFS='|' read -r label mode frames mean p50 p95 p99 max drift latency cb draw render interval offset lead; do
+  printf '%-12s %-6s %6s %8s %7s %7s %7s %7s %8s %8s %5s %7s %7s %8s %8s %7s\n' \
+    "$label" "$mode" "$frames" "$mean" "$p50" "$p95" "$p99" "$max" "$drift" "$latency" "$cb" "$draw" "$render" "$interval" "$offset" "$lead"
 done

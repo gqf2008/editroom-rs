@@ -1,0 +1,7 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.47s
+2026-12-21 14:51:21.779 editroom-app[8330:146166555] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+2026-12-21 14:51:21.785 editroom-app[8330:146166555] error messaging the mach port for IMKCFRunLoopWakeUpReliable
+[swscaler @ 0x76a1584000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x76a17d0000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/misc9-354df8f3/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame

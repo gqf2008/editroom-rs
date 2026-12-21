@@ -91,6 +91,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let media_dir = arg(&args, "--media-dir").ok_or("missing --media-dir")?;
     let work_dir = arg(&args, "--work-dir").ok_or("missing --work-dir")?;
     let out_dir = arg(&args, "--out-dir").ok_or("missing --out-dir")?;
+    // `Editor::open` requires an absolute path; resolve a relative argument
+    // against the CLI's cwd here.
+    let work_dir = std::path::absolute(&work_dir)?;
     fs::create_dir_all(&work_dir)?;
     fs::create_dir_all(&out_dir)?;
     let ffmpeg = locate_ffmpeg().ok_or("ffmpeg not found")?;

@@ -78,7 +78,9 @@ heard(X)     = (submitted(X) − 缓冲帧数 − 设备延迟 − 安全偏移)
 读的时候必须用输出作用域，默认输出设备的选择器是 `'dOut'`。
 
 定时模式下，播放头显示的时刻取 `heard(这一帧完成的时刻)`：完成时刻事先不知道，用最近几帧渲染时间的滑动平均去预测。
-`live` 模式下取 `heard(绘制时刻 + 提前量)`（`--lead-ms`，默认 4.17 ms，用来抵消显示管线的一部分延迟）。
+`live` 模式下取 `heard(绘制时刻 + 提前量)`：`--lead-ms` 给定时用给定值；缺省按**运行时实测的帧间隔**推导——
+最近 31 帧间隔的中位数的一半（一帧在屏幕上停留时间的中点），样本不足 5 帧时先用 4.167 ms 兜底（issue 22）。
+用来抵消显示管线的一部分延迟。
 
 **同步误差 = 播放头显示的时间线时刻 − 该帧完成那一刻实际听到的时刻**（毫秒）。正数表示画面比声音早，负数表示晚。
 
@@ -112,6 +114,7 @@ beeps-wav    live        -   exit 2       -       -       -       -        -    
 （这三列的样本包含预热，误差统计不包含）；
 `offset` 是 `--reference` 给出时量到的解码起点偏移（毫秒，负数表示解码比源文件早开始）。
 `exit 2` 的行是 `live` 模式在锁屏会话里跑不起来，不是测量结果。
+issue 22 起 `RESULT_ROW` 末尾多一列 `lead`：`live` 模式本次实际使用的提前量（ms），`timer` 模式为 `-`；上面三张带 `interval` 列的历史表是加列之前的 15 列输出（数字原样保留）。
 
 这一轮的完整输出在 `docs/evidence/spike-b-run.log`；它存下的一帧在 `docs/evidence/spike-b-timer-frame.png`。
 
@@ -138,7 +141,8 @@ beeps-wav    live     3600    +4.02    4.02    4.14    4.14    9.39    -0.12    
 - **这一行由 GPUI 的刷新回调驱动、真上屏**（60 Hz，`interval` p50 16.67 ms、p95 16.85、p99 17.00、max 43.76；
   60.00 s 里 3600 帧 = 每拍一帧，11833 次音频回调）。
 - **误差的定义与 `timer` 相同**（播放头时刻 − 该帧画出来那一刻 `heard(X)`），但 `live` 画的是 `heard(绘制时刻 + lead)`：
-  `--lead-ms` 默认 1000/240 = **4.17 ms**（预期 120 Hz 屏一帧停留时间的中点；本机实际 60 Hz）。
+  `--lead-ms` 默认 1000/240 = **4.17 ms**（预期 120 Hz 屏一帧停留时间的中点；本机实际 60 Hz）。这是该轮时的固定缺省；
+  issue 22 后缺省改为按实测刷新间隔推导（见「live lead 的推导」），这行历史数字不变。
   所以 **mean +4.02 ms 基本就是那 4.17 ms 的故意提前量**（比 lead 小 0.15 ms）；|误差| p50 4.02、p95 4.14、p99 4.14、max 9.39 ms，
   60 s 内 drift −0.12 ms。把它理解成「播放头比 `heard(now)` 领先 4 ms 整」即可；屏幕上真实看到的时刻还要再加显示管线的固有延迟
   （`nextDrawable`/present + 一帧在屏的停留），这一项没有测。
@@ -161,9 +165,35 @@ beeps-wav    live     1800    +3.88    3.91    4.06    4.09    4.11     0.02    
 
 - 表里的 `input` 列是片源名 `beeps-wav`；该轮日志的 run 标签是 `beeps-wav-builtin-live`（`RESULT_ROW` 首列 = 片源名 + 固定后缀 `-builtin-live`，脚本按这个后缀精确匹配），其余各格与 `RESULT_ROW` 逐字一致（`drift` 的 `+0.02` 已改为与 `RESULT_ROW` 相同的 `0.02`）。
 - 设备延迟 364 帧 = 7.583 ms（buffer 256 + device 60 + safety 48；CoreAudio 属性读数），11847 次回调、jitter p95 0.02 ms、max 0.119 ms，drift +0.016 ms。
-- **刷新率本轮是 30 Hz**（1800 帧/60 s，`interval` p50 33.32 ms），不是 12-19 的 60 Hz；`--lead-ms` 缺省仍是写死的 4.167 ms
+- **刷新率本轮是 30 Hz**（1800 帧/60 s，`interval` p50 33.32 ms），不是 12-19 的 60 Hz；`--lead-ms` 缺省当时仍是写死的 4.167 ms
   （按 120 Hz 中点），所以 mean +3.88 ms ≈ lead − 0.29；30 Hz 的中点应是 16.7 ms，本轮不是帧中点对齐。原因未查，见 issue 22。
 - 没有耳听验证；绝对物理校准（issue 3 / §9 U2）仍未做。新表由 `check-spike-tables.py` 对照 `spike-b-live-builtin.log` 的 `RESULT_ROW` / `RESULT_JSON` 逐格核对（此前由独立评审人工核对；issue 23 已把本节纳入脚本）。
+
+## live lead 的推导（issue 22，2026-12-21）
+
+`live` 模式的播放头画在 `heard(绘制时刻 + lead)` 上。旧实现把缺省 lead 写死为 4.167 ms（120 Hz 一帧的中点），
+2026-12-20 内置扬声器那轮刷新回调是 30 Hz（interval 33.32 ms）时帧中点是 16.7 ms，mean +3.88 ms 不是中点对齐。
+现在不改历史数字，只改测量程序：
+
+- `spikes/b-audio-sync/src/lead.rs`：`--lead-ms` 给定时始终用给定值（`live_lead_source = "flag"`）；
+  否则用 `live` 帧间隔（相邻两帧完成时刻之差）最近 31 帧的中位数的一半作为 lead（`"measured"`），
+  至少 5 帧样本才替换；样本不足时用 4.167 ms 兜底（`"default"`）。60 Hz → 8.33 ms，30 Hz → 16.67 ms；
+  中位数抗偶发迟到帧与 ±抖动。测量窗口内每一帧实际用的 lead 及其来源（flag/measured/default）都被记下；报告里的
+  `live_lead_ms` 取测量窗口内每帧所用 lead 的中位数，`live_lead_source` 取该中位数所在帧的来源（不会再出现 lead 是兜底值、
+  来源却是末尾估计器状态的不一致；测量窗口内没有帧时才回退到估计器当前值）。
+- 报告新增一行 `live:    lead … ms (measured|flag|default) · measured refresh … ms (… Hz)`；
+  `RESULT_JSON` 新增 `live_lead_source`（`"flag"`/`"measured"`/`"default"`/`null`）、`refresh_ms`、`refresh_hz`
+  （`live` 模式下取 `interval_ms` 的 p50，即**整个运行（含预热）**的帧间隔中位数与刷新率，只要有至少一个帧间隔样本就有值；
+  `timer` 模式下为 `null`），原有 `live_lead_ms` 改为实际使用的 lead；
+  `RESULT_ROW` 末尾追加第 16 列 `lead`（`timer` 为 `-`），既有的 `interval` 列在 `live` 模式下就是实测刷新间隔（ms p50）。
+  `run_all.sh` 的表头与说明同步；`docs/evidence/p2/wave4-tools/check-spike-tables.py` 仍按历史 15 列日志核对未改动的历史表。
+- 单测（`cargo test -p editroom-spike-b-audio`）：60/30/120 Hz 常量间隔、抖动与迟到帧下的中位数、
+  少于 5 帧时兜底并随后切到实测、`--lead-ms` 覆盖、刷新率变化后滚动窗口跟随、非有限/非正间隔忽略。
+- 本轮没有在解锁会话里重测 `live`（不把可能锁屏的会话当上屏证据），所以不新增 60/30 Hz 的实测数字；
+  30 Hz 刷新状态的原因仍待查。下次解锁会话直接跑
+  `spike-b-audio --json --mode live --input … --seconds 60`，在 `RESULT_JSON` 的 `live_lead_ms` / `live_lead_source` /
+  `refresh_ms` / `refresh_hz` 和 `RESULT_ROW` 的 `lead` 列即可看到推导结果；需要固定提前量时仍传 `--lead-ms`。
+- 证据：`docs/evidence/p2/misc9/`（单测日志、`check-spike-tables.py --check` 输出、门禁摘要）。
 
 ## 读数
 
