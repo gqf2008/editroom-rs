@@ -5,7 +5,12 @@
 //! A no-op on every other platform: `embed-resource` is a build-dependency
 //! only for Windows targets and the call is `cfg(windows)`-gated, so macOS
 //! and Linux builds neither build the crate nor run the resource compiler.
-//! (Not yet exercised on a real Windows machine; see docs/PLATFORM.md §3.3.)
+//!
+//! NOTE: `cfg!(windows)` in a build script is the HOST platform. Cross-
+//! compiling from macOS/Linux with `--target x86_64-pc-windows-msvc` does
+//! NOT embed the icon (the resource compiler is not available on the host);
+//! only a native Windows build embeds it. See docs/PLATFORM.md §3.3.
+//! (Not yet exercised on a real Windows machine.)
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");

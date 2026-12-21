@@ -78,9 +78,11 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item $exe (Join-Path $stage "Editroom.exe")
 
-# App icon beside the exe (Explorer/taskbar fallback when the icon resource
-# was not embedded); build.rs embeds the same .ico into Editroom.exe on a
-# native Windows build. Not verified on Windows yet (docs/PLATFORM.md §3.3).
+# A loose .ico beside the exe does NOT change the Explorer/taskbar icon of
+# Editroom.exe (that comes only from the icon resource embedded by build.rs
+# in a native Windows build, or from a shortcut / "Change icon"). Ship it as
+# the icon file for shortcuts and as a reference copy of the embedded icon.
+# Not verified on Windows yet (docs/PLATFORM.md §3.3).
 $ico = Join-Path $repo "crates\editroom-app\assets\app-icon\AppIcon.ico"
 if (-not (Test-Path $ico)) {
     Write-Error "package-windows: missing app icon at $ico"

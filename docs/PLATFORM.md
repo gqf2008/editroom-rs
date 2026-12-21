@@ -332,7 +332,10 @@ PowerShell 草稿：`cargo build --release -p editroom-app --target x86_64-pc-wi
 `avcodec-*.dll` 等）与许可证文件 → `Compress-Archive` 成 zip 并打印 sha256。
 `editroom-app/build.rs` 在原生 Windows 构建上通过 `embed-resource`（固定 `=3.0.12`，gpui 0.3.0 在 Windows 上
 已用的同一版本；仅 `target_os = "windows"` 的 build-dependency）把 `AppIcon.rc`/`AppIcon.ico` 嵌进
-`Editroom.exe`（Explorer/任务栏图标）；macOS/Linux 构建不编译也不执行它。**exe 嵌入未在 Windows 实机验证**。
+`Editroom.exe`（Explorer/任务栏图标）；macOS/Linux 构建不编译也不执行它。build.rs 里的 `cfg!(windows)` 是
+**宿主**平台：从 macOS/Linux 交叉编译 `--target x86_64-pc-windows-msvc` 不会嵌入图标（只有原生 Windows 构建会）；
+旁边的 `Editroom.ico` 不会改变 exe 自身的 Explorer/任务栏图标，只给快捷方式/“更改图标”用。
+**exe 嵌入未在 Windows 实机验证**。
 2026-12-19：脚本补拷贝 `bin\ffmpeg.exe`/`bin\ffprobe.exe` 到 `Editroom.exe` 旁（`locate_ffmpeg()` 先找那里），且若该 CLI 是 GPL/nonfree 构建则拒绝捆绑。**没有在 Windows/PowerShell 上执行过**，也不含 MSI/Inno Setup 安装器（后续可用 WiX/Inno 包装该目录）。
 参数与前置条件见脚本头注与 §2。
 
