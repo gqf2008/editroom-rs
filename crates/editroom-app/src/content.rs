@@ -373,6 +373,15 @@ struct TabSlot {
     dirty: bool,
 }
 
+// Test-only: GPUI render tests render a real `Workspace` in parallel with
+// the unit tests that expect the process-wide English default. While set
+// (on the rendering thread), `Workspace::render` keeps its hands off the
+// process-wide settings-driven theme and language globals.
+#[cfg(test)]
+thread_local! {
+    static TEST_RENDER_KEEPS_GLOBALS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The root view's state. It pulls from the backend each render and lays out
 /// the whole window.
 pub struct Workspace {
@@ -503,6 +512,10 @@ impl Workspace {
     /// external edit of the file moves the stamp, so the next render shows
     /// the new value without a restart.
     pub(crate) fn sync_settings_from_file(&mut self) {
+        #[cfg(test)]
+        if TEST_RENDER_KEEPS_GLOBALS.with(|flag| flag.get()) {
+            return;
+        }
         let snap = editroom_settings::Settings::current().snapshot();
         if self.settings_stamp == Some(snap.stamp) {
             return;
@@ -1311,8 +1324,7 @@ impl Workspace {
         if self.ui.text_focus == TextFocus::TrackName {
             self.commit_track_rename_core();
         }
-        self.close_context_menu_core();
-        self.close_tab_menu_core();
+        self.close_popups_core();
         self.toggle_viewer_zoom_menu_core();
     }
 
@@ -1324,8 +1336,7 @@ impl Workspace {
             if self.popups_blocked_by_modal() {
                 return;
             }
-            self.close_context_menu_core();
-            self.close_tab_menu_core();
+            self.close_popups_core();
             self.ui.viewer_zoom_menu_open = true;
         }
     }
@@ -1353,8 +1364,7 @@ impl Workspace {
         if self.ui.text_focus == TextFocus::TrackName {
             self.commit_track_rename_core();
         }
-        self.close_context_menu_core();
-        self.close_viewer_zoom_menu_core();
+        self.close_popups_core();
         self.ui.tab_menu = Some(state::TabMenuState { tab_id, x, y });
     }
 
@@ -1366,12 +1376,15 @@ impl Workspace {
         }
     }
 
-    /// Closes any open popup menu (combo boxes, tab context menu): opening
-    /// another overlay takes the foreground.
+    /// Closes any open popup menu (context menu, viewer zoom, tab context
+    /// menu, caption font picker / colour palette): opening another overlay
+    /// or modal takes the foreground, so no popup may paint over it.
     fn close_popups_core(&mut self) {
         self.close_context_menu_core();
         self.close_viewer_zoom_menu_core();
         self.close_tab_menu_core();
+        self.close_caption_font_picker_core();
+        self.close_caption_color_picker_core();
     }
 
     /// Opens a new empty project in a tab of its own (File › New).
@@ -2140,13 +2153,15 @@ impl Workspace {
         }
     }
 
-    /// Applies one caption style change to the snapshot's style through
-    /// `Backend::set_caption_style` and closes the live session so the edit
-    /// is an undo step of its own (every caption style control in this app
-    /// is a discrete step; the original's live slider drags are previewed by
-    /// the slider's draft and committed on release, like the other
-    /// inspector sliders). An open caption text edit is committed first so
-    /// the words and the style never merge into one undo step.
+    /// Applies one discrete caption style change to the snapshot's style
+    /// through `Backend::set_caption_style` and closes the live session so
+    /// the edit is an undo step of its own. Caption slider drags are the
+    /// exception: they preview live through the backend's live caption
+    /// session and commit once on release (`caption_slider_start_core` /
+    /// `caption_slider_move_core` / `caption_slider_release_core`), closer
+    /// to the original's live `onEditing` → `commitLive`. An open caption
+    /// text edit is committed first so the words and the style never merge
+    /// into one undo step.
     pub(crate) fn apply_caption_style_change_core(&mut self, change: CaptionStyleChange) {
         self.commit_caption_text_edit_if_focused();
         let view = self.backend.snapshot();
@@ -2189,10 +2204,8 @@ impl Workspace {
         if self.popups_blocked_by_modal() {
             return;
         }
-        self.close_context_menu_core();
-        self.close_viewer_zoom_menu_core();
-        self.close_tab_menu_core();
-        self.close_caption_color_picker_core();
+        self.close_popups_core();
+        self.close_marker_panel_core();
         self.ui.caption_fonts = fonts;
         self.ui.caption_font_query.clear();
         self.ui.caption_font_scroll = 0.0;
@@ -2231,19 +2244,31 @@ impl Workspace {
         self.close_caption_font_picker_core();
     }
 
-    /// Opens or closes a caption colour row's palette popover.
+    /// Whether a caption colour row's swatch is inert because the part it
+    /// colours is off (`InspectorView.swift`'s dimmed well): Word highlight
+    /// and Outline are only pickable while their eye is on.
+    pub(crate) fn caption_color_target_dim(&self, target: CaptionColorTarget) -> bool {
+        let style = self.backend.snapshot().captions.style;
+        match target {
+            CaptionColorTarget::Highlight => !style.highlight,
+            CaptionColorTarget::Outline => !style.outline,
+            CaptionColorTarget::Text | CaptionColorTarget::Shadow => false,
+        }
+    }
+
+    /// Opens or closes a caption colour row's palette popover. Opening takes
+    /// the foreground (like the other popovers): menus, the marker panel and
+    /// the font picker close first; a dimmed target cannot open.
     pub(crate) fn toggle_caption_color_picker_core(&mut self, target: CaptionColorTarget) {
         if self.ui.caption_color_picker == Some(target) {
             self.close_caption_color_picker_core();
             return;
         }
-        if self.popups_blocked_by_modal() {
+        if self.popups_blocked_by_modal() || self.caption_color_target_dim(target) {
             return;
         }
-        self.close_context_menu_core();
-        self.close_viewer_zoom_menu_core();
-        self.close_tab_menu_core();
-        self.close_caption_font_picker_core();
+        self.close_popups_core();
+        self.close_marker_panel_core();
         self.ui.caption_color_picker = Some(target);
     }
 
@@ -3178,6 +3203,7 @@ impl Workspace {
             let action = self.ui.unsaved.save().expect("pending action");
             let binding = self.current_binding();
             self.save_as_after.arm(action, binding);
+            self.close_popups_core();
             self.ui.dialog = Some(DialogState {
                 kind: DialogKind::SaveAs,
                 text: String::new(),
@@ -3695,11 +3721,15 @@ impl Workspace {
     }
 
     /// Pastes into the caption text field (⌘V), replacing any selection.
+    /// The shell's internal clipboard is only the fallback when there is no
+    /// GPUI app (unit tests / script driver); in the real app a non-text
+    /// system clipboard pastes nothing rather than stale internal text.
     fn caption_paste_core(&mut self, app: Option<&mut gpui::App>) {
-        let system = app
-            .and_then(|app| app.read_from_clipboard())
-            .and_then(|item| item.text());
-        let pasted = system.or_else(|| self.ui.text_clipboard.clone());
+        let (has_app, system) = match app {
+            Some(app) => (true, app.read_from_clipboard().and_then(|item| item.text())),
+            None => (false, None),
+        };
+        let pasted = caption_paste_text(has_app, system, self.ui.text_clipboard.clone());
         if let Some(text) = pasted
             && self.ui.caption_text.insert(&text)
         {
@@ -4395,8 +4425,7 @@ impl Workspace {
         if self.ui.track_gain_edit.is_some() {
             self.commit_track_gain_edit_core();
         }
-        self.close_viewer_zoom_menu_core();
-        self.close_tab_menu_core();
+        self.close_popups_core();
         self.ui.context_menu = Some(OpenMenu::new(kind, (x, y), items));
     }
 
@@ -6379,10 +6408,16 @@ impl Render for Workspace {
         }
         // app.theme: the resolved palette for this frame — `system` follows
         // the window's OS appearance (the original `AppTheme.resolved`).
-        theme::sync_from_settings(matches!(
-            window.appearance(),
-            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-        ));
+        #[cfg(test)]
+        let keep_globals = TEST_RENDER_KEEPS_GLOBALS.with(|flag| flag.get());
+        #[cfg(not(test))]
+        let keep_globals = false;
+        if !keep_globals {
+            theme::sync_from_settings(matches!(
+                window.appearance(),
+                gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+            ));
+        }
         self.sync_settings_from_file();
         // Keep the app-global backend handle (menus, quit shutdown, the E2E
         // driver's state/idle reads) pointing at the active tab.
@@ -9200,6 +9235,9 @@ impl Workspace {
             other => return Err(format!("unknown panel {other:?}")),
         };
         self.ui.settings_scroll = 0.0;
+        if self.ui.panel != Panel::None {
+            self.close_popups_core();
+        }
         Ok(())
     }
 
@@ -9713,6 +9751,12 @@ impl Workspace {
     pub(crate) fn script_caption_color_open(&mut self, target: &str) -> Result<(), String> {
         let target = caption_color_target_from_key(target)
             .ok_or_else(|| format!("unknown caption colour target {target:?}"))?;
+        if self.caption_color_target_dim(target) {
+            return Err(format!(
+                "the {} colour swatch is dimmed while its part is off",
+                target.key()
+            ));
+        }
         if self.ui.caption_color_picker != Some(target) {
             self.toggle_caption_color_picker_core(target);
         }
@@ -10065,6 +10109,7 @@ impl Workspace {
     pub(crate) fn script_magic_prompt(&mut self, prompt: &str, apply: bool) -> Result<(), String> {
         self.ui.magic_prompt = prompt.to_string();
         self.ui.panel = Panel::Magic;
+        self.close_popups_core();
         self.backend.with(|backend| backend.magic_plan(prompt))?;
         if apply {
             self.backend.with(|backend| backend.magic_apply())?;
@@ -10571,6 +10616,17 @@ fn static_setting_key(name: &str) -> Result<&'static str, String> {
         .find(|key| key.name == name)
         .map(|key| key.name)
         .ok_or_else(|| format!("{name:?} is not a settings key"))
+}
+
+/// The text a caption paste inserts: with a GPUI app only the system
+/// clipboard counts (a non-text clipboard pastes nothing); without one
+/// (unit tests / the script driver) the shell's own clipboard is used.
+fn caption_paste_text(
+    has_app: bool,
+    system: Option<String>,
+    internal: Option<String>,
+) -> Option<String> {
+    if has_app { system } else { internal }
 }
 
 /// The style change that writes `color` into one caption colour field.
@@ -15806,12 +15862,12 @@ mod tests {
                 size: gpui::size(px(150.0), px(28.0)),
             },
         );
+        ws.script_caption_font_open(vec!["Helvetica".into()]);
+        assert!(ws.ui.caption_font_picker_open);
         *ws.ui.caption_font_picker_bounds.lock().unwrap() = Some(Bounds {
             origin: gpui::point(px(1000.0), px(100.0)),
             size: gpui::size(px(260.0), px(360.0)),
         });
-        ws.script_caption_font_open(vec!["Helvetica".into()]);
-        assert!(ws.ui.caption_font_picker_open);
         ws.root_mouse_down_core(px(1050.0), px(150.0));
         assert!(
             ws.ui.caption_font_picker_open,
@@ -15830,11 +15886,11 @@ mod tests {
                 size: gpui::size(px(18.0), px(18.0)),
             },
         );
+        ws.script_caption_color_open("text").expect("open palette");
         *ws.ui.caption_color_picker_bounds.lock().unwrap() = Some(Bounds {
             origin: gpui::point(px(1000.0), px(124.0)),
             size: gpui::size(px(168.0), px(64.0)),
         });
-        ws.script_caption_color_open("text").expect("open palette");
         ws.root_mouse_down_core(px(1050.0), px(150.0));
         assert_eq!(ws.ui.caption_color_picker, Some(CaptionColorTarget::Text));
         ws.root_mouse_down_core(px(900.0), px(600.0));
@@ -16091,6 +16147,492 @@ mod tests {
             crate::text_input::visible_line_window(&lines, ws.ui.caption_text.cursor);
         assert_eq!((first, last), (0, 4));
         key(&mut ws, "escape", false, false);
+    }
+
+    #[test]
+    fn caption_color_palette_refuses_dimmed_highlight_and_outline_targets() {
+        let mut ws = two_captions();
+        // Highlight and outline start on: the palette opens.
+        ws.script_caption_color_open("highlight")
+            .expect("highlight on opens");
+        assert_eq!(
+            ws.ui.caption_color_picker,
+            Some(CaptionColorTarget::Highlight)
+        );
+        ws.close_caption_color_picker_core();
+        // Turning a part off dims its swatch: the script call is refused
+        // and the UI toggle is a no-op.
+        ws.apply_caption_style_change_core(CaptionStyleChange::Highlight(false));
+        assert!(ws.script_caption_color_open("highlight").is_err());
+        assert_eq!(ws.ui.caption_color_picker, None);
+        ws.toggle_caption_color_picker_core(CaptionColorTarget::Highlight);
+        assert_eq!(ws.ui.caption_color_picker, None);
+        // Outline the same; Text is always available.
+        ws.apply_caption_style_change_core(CaptionStyleChange::Outline(false));
+        assert!(ws.script_caption_color_open("outline").is_err());
+        assert_eq!(ws.ui.caption_color_picker, None);
+        ws.script_caption_color_open("text")
+            .expect("text always opens");
+        assert_eq!(ws.ui.caption_color_picker, Some(CaptionColorTarget::Text));
+        // Turning highlight back on makes it pickable again.
+        ws.close_caption_color_picker_core();
+        ws.apply_caption_style_change_core(CaptionStyleChange::Highlight(true));
+        ws.script_caption_color_open("highlight")
+            .expect("highlight on opens again");
+        assert_eq!(
+            ws.ui.caption_color_picker,
+            Some(CaptionColorTarget::Highlight)
+        );
+    }
+
+    #[test]
+    fn caption_popovers_and_other_overlays_are_mutually_exclusive() {
+        let mut ws = two_captions();
+        // A context menu gives way to the font picker and back.
+        assert!(ws.lanes_right_down_core(px(300.0), px(15.0)));
+        assert!(ws.ui.context_menu.is_some());
+        ws.script_caption_font_open(vec!["Arial".into()]);
+        assert!(ws.ui.caption_font_picker_open);
+        assert!(ws.ui.context_menu.is_none());
+        ws.script_caption_color_open("text").expect("open palette");
+        assert_eq!(ws.ui.caption_color_picker, Some(CaptionColorTarget::Text));
+        assert!(!ws.ui.caption_font_picker_open);
+        assert!(ws.lanes_right_down_core(px(300.0), px(15.0)));
+        assert!(ws.ui.context_menu.is_some());
+        assert_eq!(ws.ui.caption_color_picker, None);
+        ws.script_caption_color_open("text").expect("open palette");
+        assert!(ws.ui.context_menu.is_none());
+        ws.script_caption_font_open(vec!["Arial".into()]);
+        assert!(ws.lanes_right_down_core(px(300.0), px(15.0)));
+        assert!(ws.ui.context_menu.is_some());
+        assert!(!ws.ui.caption_font_picker_open);
+        // Opening a dialog or a side panel closes the popovers.
+        ws.close_context_menu_core();
+        ws.script_caption_font_open(vec!["Arial".into()]);
+        ws.start_locate_folder_core("/tmp/missing");
+        assert!(ws.ui.dialog.is_some());
+        assert!(!ws.ui.caption_font_picker_open);
+        ws.ui.dialog = None;
+        ws.ui.text_focus = TextFocus::None;
+        ws.script_caption_color_open("text").expect("open palette");
+        ws.script_panel("search").expect("open search panel");
+        assert_eq!(ws.ui.caption_color_picker, None);
+        // The marker panel and the caption popovers exclude each other.
+        let (mut ws, ids) = marker_workspace(&[("Cue", 2.0)]);
+        assert!(ws.open_marker_panel_core(ids[0]));
+        ws.script_caption_color_open("text").expect("open palette");
+        assert_eq!(ws.ui.caption_color_picker, Some(CaptionColorTarget::Text));
+        assert_eq!(ws.ui.editing_marker, None, "marker panel closed");
+        ws.script_caption_font_open(vec!["Arial".into()]);
+        assert!(ws.ui.caption_font_picker_open);
+        assert_eq!(ws.ui.caption_color_picker, None);
+        assert!(ws.open_marker_panel_core(ids[0]));
+        assert!(!ws.ui.caption_font_picker_open);
+        assert_eq!(ws.ui.caption_color_picker, None);
+        assert!(ws.ui.editing_marker.is_some());
+    }
+
+    #[test]
+    fn caption_paste_does_not_fall_back_to_stale_internal_text_with_an_app() {
+        assert_eq!(
+            caption_paste_text(true, None, Some("stale".into())),
+            None,
+            "a non-text system clipboard pastes nothing in the real app"
+        );
+        assert_eq!(
+            caption_paste_text(true, Some("os".into()), Some("stale".into())),
+            Some("os".into())
+        );
+        assert_eq!(
+            caption_paste_text(false, None, Some("internal".into())),
+            Some("internal".into()),
+            "the script / unit-test path has no App and keeps its own clipboard"
+        );
+    }
+
+    /// Keeps the process-wide language/theme globals untouched while a real
+    /// `Workspace` render test runs in parallel with the other unit tests.
+    struct KeepRenderGlobals(bool);
+
+    impl KeepRenderGlobals {
+        fn enter() -> Self {
+            let previous = TEST_RENDER_KEEPS_GLOBALS.with(|flag| flag.replace(true));
+            Self(previous)
+        }
+    }
+
+    impl Drop for KeepRenderGlobals {
+        fn drop(&mut self) {
+            TEST_RENDER_KEEPS_GLOBALS.with(|flag| flag.set(self.0));
+        }
+    }
+
+    /// A real GPUI test window holding a two-caption workspace (the headless
+    /// TestWindow renders and dispatches mouse events like the app).
+    fn caption_test_window(
+        cx: &mut gpui::TestAppContext,
+        setup: impl FnOnce(&mut Workspace),
+    ) -> (gpui::Entity<Workspace>, &mut gpui::VisualTestContext) {
+        cx.add_window_view(|_window, cx| {
+            let mut ws = two_captions();
+            setup(&mut ws);
+            ws.focus_handle = Some(cx.focus_handle());
+            ws
+        })
+    }
+
+    fn bounds_contains(bounds: Bounds<Pixels>, x: f32, y: f32) -> bool {
+        let lx = f32::from(bounds.origin.x);
+        let ly = f32::from(bounds.origin.y);
+        x >= lx
+            && x < lx + f32::from(bounds.size.width)
+            && y >= ly
+            && y < ly + f32::from(bounds.size.height)
+    }
+
+    /// The overlap rectangle of two bounds as `(x0, y0, x1, y1)`, if any.
+    fn intersect_bounds(a: Bounds<Pixels>, b: Bounds<Pixels>) -> Option<(f32, f32, f32, f32)> {
+        let ax0 = f32::from(a.origin.x);
+        let ay0 = f32::from(a.origin.y);
+        let ax1 = ax0 + f32::from(a.size.width);
+        let ay1 = ay0 + f32::from(a.size.height);
+        let bx0 = f32::from(b.origin.x);
+        let by0 = f32::from(b.origin.y);
+        let bx1 = bx0 + f32::from(b.size.width);
+        let by1 = by0 + f32::from(b.size.height);
+        let x0 = ax0.max(bx0);
+        let y0 = ay0.max(by0);
+        let x1 = ax1.min(bx1);
+        let y1 = ay1.min(by1);
+        (x0 < x1 && y0 < y1).then_some((x0, y0, x1, y1))
+    }
+
+    #[gpui::test]
+    async fn context_menu_row_click_does_not_reach_the_lanes_under_it(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |_| {});
+        view.update(cx, |ws, cx| {
+            ws.script_caption_menu("0")
+                .expect("open caption block menu");
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (card, lane, selection, selected_clips) = view.read_with(cx, |ws, _| {
+            let card = ws
+                .ui
+                .context_menu
+                .as_ref()
+                .and_then(|menu| menu.bounds.lock().ok().and_then(|b| b.first().copied()))
+                .expect("menu card bounds recorded");
+            let lane = ws.ui.lane_bounds.lock().unwrap().expect("lane bounds");
+            let selected = ws.backend.with(|backend| backend.selection());
+            (card, lane, ws.ui.caption_selection.clone(), selected)
+        });
+        assert_eq!(selection, vec!["b1".to_string()]);
+        assert!(selected_clips.is_empty());
+        assert!(view.read_with(cx, |ws, _| ws.ui.context_menu.is_some()));
+        // The block menu: Edit, Delete, Remove, separator, Hide, Delete Track.
+        // Row 1 (Delete Caption) sits 6 pt inside the card plus one 26 pt row,
+        // at a point over the V1 clip row below the caption track.
+        let click_x = f32::from(card.origin.x) + 100.0;
+        let click_y = f32::from(card.origin.y) + 6.0 + 26.0 + 13.0;
+        assert!(
+            bounds_contains(lane, click_x, click_y),
+            "menu row at ({click_x}, {click_y}) must overlap the lanes {lane:?}"
+        );
+        let over_caption_row = view.read_with(cx, |ws, _| {
+            let Some((lx, ly, width)) = ws.lanes_local(px(click_x), px(click_y)) else {
+                return true;
+            };
+            let Some(snapshot) = ws.backend.with(|backend| backend.timeline()) else {
+                return true;
+            };
+            let geometry = ws.geometry_for(&snapshot, width);
+            let _ = lx;
+            geometry.in_caption_row(ly)
+        });
+        assert!(
+            !over_caption_row,
+            "the row must overlap a clip row, where an unstoppable mouse-down would change selection"
+        );
+        // Mouse-down on the row: the row's pending click is recorded, the
+        // card root stops propagation, so the lanes never see the press and
+        // the caption selection stays b1 (no clip selection, no drag).
+        cx.simulate_mouse_down(
+            gpui::point(px(click_x), px(click_y)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        let after_down = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_selection.clone(),
+                ws.backend.with(|backend| backend.selection()),
+                matches!(ws.drag, DragState::None),
+                ws.ui.context_menu.is_some(),
+            )
+        });
+        assert_eq!(
+            after_down.0,
+            vec!["b1".to_string()],
+            "the lanes click-through must not clear the caption selection"
+        );
+        assert!(
+            after_down.1.is_empty(),
+            "the lanes click-through must not select a clip"
+        );
+        assert!(after_down.2, "no lane drag starts under the menu");
+        assert!(
+            after_down.3,
+            "the menu stays open until the click completes"
+        );
+        // Mouse-up fires the row's on_click: Delete Caption removes b1 (one
+        // block left, b2) and closes the menu.
+        cx.simulate_mouse_up(
+            gpui::point(px(click_x), px(click_y)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        let after_up = view.read_with(cx, |ws, _| {
+            let blocks: Vec<String> = ws
+                .backend
+                .snapshot()
+                .captions
+                .blocks
+                .into_iter()
+                .map(|block| block.id)
+                .collect();
+            (
+                blocks,
+                ws.ui.context_menu.is_some(),
+                ws.backend.with(|backend| backend.selection()),
+            )
+        });
+        assert_eq!(
+            after_up.0,
+            vec!["b2".to_string()],
+            "the Delete Caption row action fired and removed b1"
+        );
+        assert!(!after_up.1, "the action closes the menu");
+        assert!(after_up.2.is_empty(), "no clip was selected");
+    }
+
+    #[gpui::test]
+    async fn font_picker_row_click_does_not_press_the_size_slider_under_it(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.apply_caption_style_change_core(CaptionStyleChange::Font(Some("Arial".to_string())));
+        });
+        cx.run_until_parked();
+        view.update(cx, |ws, cx| {
+            ws.script_caption_font_open(vec!["Arial".into(), "Helvetica".into()]);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (card, slider) = view.read_with(cx, |ws, _| {
+            let card = ws
+                .ui
+                .caption_font_picker_bounds
+                .lock()
+                .unwrap()
+                .expect("font picker card bounds");
+            let slider = ws
+                .ui
+                .slider_bounds
+                .lock()
+                .unwrap()
+                .get("caption-size")
+                .copied()
+                .expect("size slider bounds");
+            (card, slider)
+        });
+        // The popover's first row sits under the 34 pt search row and is 28 pt
+        // tall; pick a point inside both that row and the Size slider beneath
+        // the card (the row click must win, the slider must not start a drag).
+        let row0 = Bounds {
+            origin: gpui::point(card.origin.x, card.origin.y + px(34.0)),
+            size: gpui::size(card.size.width, px(inspector::FONT_PICKER_ROW_HEIGHT)),
+        };
+        let (x0, y0, x1, y1) =
+            intersect_bounds(row0, slider).expect("font row overlaps the size slider");
+        let click_x = (x0 + x1) / 2.0;
+        let click_y = (y0 + y1) / 2.0;
+        let size_before = view.read_with(cx, |ws, _| ws.backend.snapshot().captions.style.size);
+        cx.simulate_mouse_down(
+            gpui::point(px(click_x), px(click_y)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        let after_down = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_font_picker_open,
+                ws.ui.slider_draft.is_some(),
+                matches!(ws.drag, DragState::None),
+                ws.backend.snapshot().captions.style.font_name,
+                ws.backend.snapshot().captions.style.size,
+            )
+        });
+        assert!(
+            after_down.0,
+            "the press is a row click; the picker stays open until mouse-up"
+        );
+        assert!(!after_down.1, "the Size slider must not start a draft drag");
+        assert!(after_down.2, "no slider drag starts under the popover");
+        assert_eq!(after_down.3.as_deref(), Some("Arial"));
+        assert_eq!(after_down.4, size_before);
+        cx.simulate_mouse_up(
+            gpui::point(px(click_x), px(click_y)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        let after_up = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_font_picker_open,
+                ws.ui.slider_draft.is_some(),
+                matches!(ws.drag, DragState::None),
+                ws.backend.snapshot().captions.style.font_name,
+                ws.backend.snapshot().captions.style.size,
+            )
+        });
+        assert!(!after_up.0, "picking System closes the font picker");
+        assert_eq!(
+            after_up.3, None,
+            "the first row picked the System font (None)"
+        );
+        assert!(!after_up.1, "no slider draft is left behind");
+        assert!(after_up.2, "no slider drag is left behind");
+        assert_eq!(
+            after_up.4, size_before,
+            "the Size slider was not pressed by the click"
+        );
+    }
+
+    #[gpui::test]
+    async fn palette_swatch_click_does_not_reach_the_colour_swatch_under_it(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            let (r, g, b, a) = inspector::parse_hex_color("#FFE066").expect("hex");
+            ws.apply_caption_style_change_core(CaptionStyleChange::TextColor(
+                editroom_project::Rgba { r, g, b, a },
+            ));
+        });
+        cx.run_until_parked();
+        view.update(cx, |ws, cx| {
+            ws.script_caption_color_open("text").expect("open palette");
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (card, highlight_swatch) = view.read_with(cx, |ws, _| {
+            let card = ws
+                .ui
+                .caption_color_picker_bounds
+                .lock()
+                .unwrap()
+                .expect("palette card bounds");
+            let swatch = *ws
+                .ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-highlight-color-swatch")
+                .expect("highlight swatch bounds");
+            (card, swatch)
+        });
+        // The palette's 8 pt padding starts the 6x2 grid of 22 pt swatches;
+        // pick a point inside both slot 0 (first row, first column) and the
+        // Word highlight swatch painted underneath the popover (it opens its
+        // own palette via on_click; it must not see the press).
+        let slot0 = Bounds {
+            origin: gpui::point(card.origin.x + px(8.0), card.origin.y + px(8.0)),
+            size: gpui::size(px(22.0), px(22.0)),
+        };
+        let (x0, y0, x1, y1) =
+            intersect_bounds(slot0, highlight_swatch).expect("slot 0 overlaps highlight swatch");
+        let click_x = (x0 + x1) / 2.0;
+        let click_y = (y0 + y1) / 2.0;
+        cx.simulate_mouse_down(
+            gpui::point(px(click_x), px(click_y)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        let still_open = view.read_with(cx, |ws, _| {
+            ws.ui.caption_color_picker == Some(CaptionColorTarget::Text)
+        });
+        assert!(still_open, "the palette stays open until mouse-up");
+        cx.simulate_mouse_up(
+            gpui::point(px(click_x), px(click_y)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        let after_up = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_color_picker,
+                ws.backend.snapshot().captions.style.text_color,
+            )
+        });
+        assert_eq!(
+            after_up.0, None,
+            "the text swatch pick closes the palette and must not open the highlight palette"
+        );
+        assert_eq!(
+            after_up.1,
+            editroom_project::Rgba::WHITE,
+            "slot 0 (#FFFFFF) was applied to the text colour"
+        );
+    }
+
+    #[test]
+    fn popup_card_roots_stop_mouse_down_without_occlude() {
+        fn function_source<'a>(src: &'a str, needle: &str) -> &'a str {
+            let start = src
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing {needle:?}"));
+            let open = start
+                + src[start..]
+                    .find('{')
+                    .unwrap_or_else(|| panic!("no body for {needle:?}"));
+            let mut depth = 0usize;
+            for (offset, byte) in src.as_bytes()[open..].iter().enumerate() {
+                match byte {
+                    b'{' => depth += 1,
+                    b'}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return &src[start..=open + offset];
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            panic!("unclosed body for {needle:?}");
+        }
+        let menu_src = include_str!("context_menu.rs");
+        let helper = function_source(menu_src, "pub(crate) fn block_popup_mouse_down");
+        assert!(helper.contains("MouseButton::Left"));
+        assert!(helper.contains("MouseButton::Right"));
+        assert!(helper.contains("cx.stop_propagation()"));
+        assert!(!helper.contains(".occlude()"));
+        let overlay = function_source(menu_src, "pub fn overlay(");
+        assert_eq!(
+            overlay.matches("block_popup_mouse_down(").count(),
+            2,
+            "the main card and the submenu card both stop mouse-down"
+        );
+        assert!(!overlay.contains(".occlude()"));
+        let inspector_src = include_str!("inspector.rs");
+        let font = function_source(inspector_src, "pub(crate) fn caption_font_overlay");
+        assert!(font.contains("block_popup_mouse_down("));
+        assert!(!font.contains(".occlude()"));
+        let palette = function_source(inspector_src, "pub(crate) fn caption_color_overlay");
+        assert!(palette.contains("block_popup_mouse_down("));
+        assert!(!palette.contains(".occlude()"));
     }
 
     #[test]

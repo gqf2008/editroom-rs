@@ -119,7 +119,7 @@ FCPXML 导出为 FCPXML 1.10（event 以输出文件名命名、media-rep 引用
 | `caption-font-open` / `caption-font-close` | 打开/关闭字幕字体选择器弹层（打开时从窗口的 `all_font_names()` 取系统/已加载字体、聚焦搜索框；原版 `FontPicker`） |
 | `caption-font-search <query>` | 在打开的字体选择器搜索框里输入过滤词（不区分大小写，含 System 标签） |
 | `caption-font-pick <family\|system>` | 选择字体家族（`system` 或空 = `font_name = None`，未知家族名照写、按钮仍显示）；一步 undo 并关弹层 |
-| `caption-color-open <target>` / `caption-color-close` | 打开/关闭字幕颜色行的色板弹层（`target` = `text\|highlight\|outline\|shadow`） |
+| `caption-color-open <target>` / `caption-color-close` | 打开/关闭字幕颜色行的色板弹层（`target` = `text\|highlight\|outline\|shadow`；Word highlight / Outline 的开关关闭（变暗）时打开会被拒绝，对应真实界面里不可点的色块） |
 | `caption-color-pick <target> <index>` | 在已打开的色板里选色块（`actions::CAPTION_PALETTE` 序号，一步 undo 并关弹层） |
 | `caption-slider-down <field> <ratio>` / `caption-slider-move <field> <ratio>` / `caption-slider-up <field> <ratio>` | 字幕滑杆拖动三阶段（`field` = `size\|tracking\|shadow_opacity\|shadow_blur\|shadow_distance\|shadow_angle\|x\|y`，`ratio` 0..1）：down 开始 live 样式预览（同时提交打开的字幕文本编辑），move 每步走 live `set_caption_style` 但不记 undo，up 应用最终值并 `end_live_edit` 提交为**一步** undo |
 | `prompt <text> [--apply]` | Magic 规划（`--apply` 同时确认应用） |

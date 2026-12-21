@@ -68,3 +68,9 @@ image = { workspace = true, features = ["png"] }
 # sources; not yet exercised on a Linux machine.)
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["x11", "wayland"] }
+
+[dev-dependencies]
+# GPUI's headless test window (dispatch-order tests for the popup cards that
+# stop mouse-down propagation). No new crate: the spikes already build GPUI
+# with `test-support`; the product build never enables it.
+gpui = { workspace = true, features = ["test-support"] }

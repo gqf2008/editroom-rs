@@ -2216,13 +2216,22 @@ impl Editor {
         self.edit_project(LABEL_CAPTIONS, |project| Ok(project.add_captions(&targets)))
     }
 
-    /// Takes captions off one clip and what is linked to it (original
-    /// `EditorModel.removeCaptions(from: [b.clipID])`: the linked group's
-    /// sound targets lose their captions; the caption track goes when no
-    /// captioned clip is left). One undo step; returns how many clips lost
-    /// their captions (0 records no step).
+    /// Takes captions off one clip and the linked sound clips that have
+    /// them (original `EditorModel.removeCaptions(from: [b.clipID])`: the
+    /// linked group's caption targets lose their captions; the caption track
+    /// goes when no captioned clip is left). One undo step; returns how many
+    /// clips actually lost captions (0 records no step).
     pub fn remove_captions_from_clip(&mut self, clip: ClipId) -> Result<usize, EditorError> {
-        let targets = self.project.caption_targets(&[clip]);
+        let targets: Vec<ClipId> = self
+            .project
+            .caption_targets(&[clip])
+            .into_iter()
+            .filter(|id| {
+                self.project
+                    .clip(*id)
+                    .is_some_and(|c| c.captioned == Some(true))
+            })
+            .collect();
         if targets.is_empty() {
             return Ok(0);
         }
@@ -3679,10 +3688,23 @@ mod tests {
         assert!(editor.undo());
         assert!(editor.project().captions.is_some());
         assert_eq!(editor.project().clip(clip).unwrap().captioned, Some(true));
-        // A clip that has no captions is a no-op (no undo step).
+        // A clip that has no captions (or is not in the project) is a
+        // no-op (no undo step, no track change).
         let other = ClipId::new_v4();
         assert_eq!(editor.remove_captions_from_clip(other).expect("no-op"), 0);
+        let plain = ClipId::new_v4();
+        let track = editor.project.audio_tracks[0].id;
+        editor.project.clips.push(Clip {
+            id: plain,
+            track_id: track,
+            kind: ClipKind::Audio,
+            start: 5.0,
+            duration: 1.0,
+            ..Clip::default()
+        });
+        assert_eq!(editor.remove_captions_from_clip(plain).expect("no-op"), 0);
         assert_eq!(editor.history().labels().count(), before);
+        assert_eq!(editor.project().clip(plain).unwrap().captioned, None);
     }
 
     #[test]

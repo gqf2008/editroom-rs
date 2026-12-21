@@ -165,7 +165,15 @@ pub fn track_menu_items(track: &TrackView, tracks: &[TrackView]) -> Vec<MenuItem
 /// Track. Built as a pure list so the entries can be tested without a
 /// window.
 pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem> {
-    let mut items = vec![MenuItem::Entry(
+    vec![
+        caption_hidden_entry(hidden),
+        MenuItem::Separator,
+        caption_delete_track_entry(),
+    ]
+}
+
+fn caption_hidden_entry(hidden: bool) -> MenuItem {
+    MenuItem::Entry(
         MenuEntry::new(
             "caption-hidden",
             i18n::t(if hidden {
@@ -175,13 +183,14 @@ pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem> {
             }),
         )
         .action(UiAction::CaptionHidden(!hidden)),
-    )];
-    items.push(MenuItem::Separator);
-    items.push(MenuItem::Entry(
+    )
+}
+
+fn caption_delete_track_entry() -> MenuItem {
+    MenuItem::Entry(
         MenuEntry::new("caption-delete-track", i18n::t(Key::MenuDeleteCaptionTrack))
             .action(UiAction::CaptionRemoveTrack),
-    ));
-    items
+    )
 }
 
 /// The caption row's right-click menu (`TimelineCanvas.menu(for:)`,
@@ -226,7 +235,11 @@ pub fn caption_block_menu_items(
         ));
     }
     items.push(MenuItem::Separator);
-    items.extend(caption_menu_items(hidden));
+    // Original TimelineCanvas.swift:1156–1170: the block items, one
+    // separator, then Show/Hide Captions and Delete Caption Track (no second
+    // separator — the track header's own menu has that one).
+    items.push(caption_hidden_entry(hidden));
+    items.push(caption_delete_track_entry());
     items
 }
 
@@ -875,9 +888,12 @@ mod tests {
             menu.iter()
                 .filter(|item| matches!(item, MenuItem::Separator))
                 .count(),
-            2,
-            "one after the block items and one before Delete Caption Track"
+            1,
+            "one separator after the block items, then both track items"
         );
+        assert!(matches!(menu[3], MenuItem::Separator));
+        assert!(matches!(menu[4], MenuItem::Entry(ref e) if e.id == "caption-hidden"));
+        assert!(matches!(menu[5], MenuItem::Entry(ref e) if e.id == "caption-delete-track"));
         // Several picked blocks: the Delete label turns plural; a hidden
         // track offers Show Captions.
         let plural = caption_block_menu_items("b1", Some(7), true, 2);

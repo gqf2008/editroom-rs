@@ -29,6 +29,7 @@ use crate::actions::{
     WheelKind,
 };
 use crate::content::{CaptionSection, UiAction, Workspace, action_listener};
+use crate::context_menu::block_popup_mouse_down;
 use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::{CaptionColorTarget, TextFocus, UiState};
@@ -1131,55 +1132,57 @@ pub(crate) fn caption_font_overlay(
         }
         list = list.child(rows);
     }
-    div()
-        .id("caption-font-picker-card")
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .w(px(FONT_PICKER_WIDTH))
-        .h(px(FONT_PICKER_HEIGHT))
-        .rounded(px(8.0))
-        .bg(rgb(theme::p().panel))
-        .border_1()
-        .border_color(theme::ink(theme::p().stroke_alpha))
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .child(widgets::bounds_slot(ui.caption_font_picker_bounds.clone()))
-        .child(
-            div()
-                .id("caption-font-search")
-                .flex_none()
-                .h(px(34.0))
-                .px(px(10.0))
-                .border_b_1()
-                .border_color(theme::ink(theme::p().stroke_alpha))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(crate::icons::icon(
-                    Icon::Search,
-                    11.0,
-                    rgb(theme::p().text_faint),
-                ))
-                .child(
-                    div()
-                        .id("caption-font-search-field")
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(11.5))
-                        .text_color(search_color)
-                        .child(SharedString::from(query_shown))
-                        .on_click(action_listener(
-                            cx,
-                            UiAction::Focus(TextFocus::CaptionFontSearch),
-                        )),
-                ),
-        )
-        .child(list)
+    block_popup_mouse_down(
+        div()
+            .id("caption-font-picker-card")
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(FONT_PICKER_WIDTH))
+            .h(px(FONT_PICKER_HEIGHT))
+            .rounded(px(8.0))
+            .bg(rgb(theme::p().panel))
+            .border_1()
+            .border_color(theme::ink(theme::p().stroke_alpha))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(widgets::bounds_slot(ui.caption_font_picker_bounds.clone()))
+            .child(
+                div()
+                    .id("caption-font-search")
+                    .flex_none()
+                    .h(px(34.0))
+                    .px(px(10.0))
+                    .border_b_1()
+                    .border_color(theme::ink(theme::p().stroke_alpha))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(crate::icons::icon(
+                        Icon::Search,
+                        11.0,
+                        rgb(theme::p().text_faint),
+                    ))
+                    .child(
+                        div()
+                            .id("caption-font-search-field")
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(search_color)
+                            .child(SharedString::from(query_shown))
+                            .on_click(action_listener(
+                                cx,
+                                UiAction::Focus(TextFocus::CaptionFontSearch),
+                            )),
+                    ),
+            )
+            .child(list),
+        cx,
+    )
 }
-
 /// The caption colour palette popover card (rendered at the window root):
 /// six columns of swatches; clicking one applies it and closes the card.
 pub(crate) fn caption_color_overlay(
@@ -1243,7 +1246,7 @@ pub(crate) fn caption_color_overlay(
         card = card.child(row);
         index += 6;
     }
-    card
+    block_popup_mouse_down(card, cx)
 }
 
 /// A section header row of the caption inspector: the fold toggle (chevron,
