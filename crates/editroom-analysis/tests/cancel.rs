@@ -154,10 +154,12 @@ fn cancel_stops_the_child_before_a_tagger_call_starts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A loopback tagger endpoint that accepts the connection, signals the test
-/// and then stays silent (a slow/dripping endpoint): the read loop must see
-/// the cancel token within a poll step instead of waiting out the 120 s
-/// read timeout.
+/// A loopback tagger endpoint that reads the request, signals the test and
+/// then stays silent and open (a stalled endpoint): the read loop must see
+/// the cancel token through its 50 ms read-timeout polls instead of waiting
+/// out the 120 s tagger timeout. The server never closes the connection
+/// before the client does, so the client cannot see an early EOF that would
+/// turn the result into a provider error.
 #[test]
 fn cancelling_a_stalled_http_tagger_returns_cancelled_within_seconds() {
     use std::io::Read;
@@ -168,15 +170,32 @@ fn cancelling_a_stalled_http_tagger_returns_cancelled_within_seconds() {
     std::fs::write(&media, b"fake video").expect("media");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let addr = listener.local_addr().expect("local addr");
-    let (accepted_tx, accepted_rx) = std::sync::mpsc::channel();
+    let (request_tx, request_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept");
-        let _ = accepted_tx.send(());
-        // Stay silent until the client drops the connection (after the
-        // cancel), bounded so a regression cannot hang the test for long.
         let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
-        let mut buf = [0_u8; 256];
-        let _ = stream.read(&mut buf);
+        // Consume the request head, then signal: from here on the client is
+        // waiting for a response with only its 50 ms read-timeout polls.
+        let mut request = Vec::new();
+        let mut buf = [0_u8; 512];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            match stream.read(&mut buf) {
+                Ok(0) => return,
+                Ok(read) => request.extend_from_slice(&buf[..read]),
+                Err(_) => return,
+            }
+        }
+        let _ = request_tx.send(());
+        // Hold the connection open and send nothing until the client closes
+        // it (after its cancel) or the bounded read times out.
+        let mut sink = [0_u8; 64];
+        loop {
+            match stream.read(&mut sink) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
     });
     let tagger = ExternalCmdTagger::http(format!("http://{addr}/tag"));
     assert!(tagger.available(), "{:?}", tagger.status());
@@ -184,9 +203,13 @@ fn cancelling_a_stalled_http_tagger_returns_cancelled_within_seconds() {
     let cancel = CancelToken::new();
     let worker_cancel = cancel.clone();
     let worker = std::thread::spawn(move || tagger.tag_with_cancel(&request, &worker_cancel));
-    accepted_rx
+    request_rx
         .recv_timeout(Duration::from_secs(10))
-        .expect("the HTTP tagger connected to the loopback endpoint");
+        .expect("the HTTP tagger sent its request to the loopback endpoint");
+    // Let the client sit in the 50 ms read-timeout poll loop at least twice
+    // before cancelling, so the cancel is observed through that branch and
+    // not before the first read.
+    std::thread::sleep(Duration::from_millis(120));
     let cancelled_at = Instant::now();
     cancel.cancel();
     let result = worker.join().expect("worker thread");

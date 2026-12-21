@@ -1498,9 +1498,29 @@ const HTTP_CANCEL_POLL: Duration = Duration::from_millis(50);
 /// response; with an optional cancel token the read loop wakes every
 /// [`HTTP_CANCEL_POLL`] (50 ms) so a cancelled call returns
 /// [`AnalysisError::Cancelled`] within one poll step even while a slow or
-/// dripping loopback endpoint is sending nothing. A cancellation error is
-/// returned instead of an I/O / provider error once the token fired.
+/// dripping loopback endpoint is sending nothing.
+///
+/// Cancellation takes precedence: if the token has fired by the time the
+/// call would return, `Cancelled` is returned instead of the payload, a
+/// connect/write/read I/O error, a malformed-response provider error or a
+/// non-2xx status.
 pub(crate) fn http_post_json_cancellable(
+    url: &str,
+    body: &str,
+    timeout: Duration,
+    provider: &str,
+    cancel: Option<&CancelToken>,
+) -> Result<String> {
+    let result = http_post_json_inner(url, body, timeout, provider, cancel);
+    if cancel.is_some_and(CancelToken::is_cancelled) {
+        return Err(AnalysisError::Cancelled);
+    }
+    result
+}
+
+/// The body of [`http_post_json_cancellable`] (the caller re-checks the
+/// token on the way out so cancellation wins over a success or any error).
+fn http_post_json_inner(
     url: &str,
     body: &str,
     timeout: Duration,
@@ -1512,8 +1532,12 @@ pub(crate) fn http_post_json_cancellable(
     }
     let endpoint = parse_loopback_http_url(url)?;
     // One deadline for connect + write + read: `timeout` is the whole call's
-    // budget, not a per-operation timeout.
-    let deadline = Instant::now() + timeout;
+    // budget, not a per-operation timeout. Capped like the whisper deadline
+    // so an absurd timeout cannot overflow `Instant`.
+    let now = Instant::now();
+    let deadline = now
+        .checked_add(timeout)
+        .unwrap_or(now + Duration::from_secs(30 * 24 * 60 * 60));
     let remaining = || deadline.saturating_duration_since(Instant::now());
     if remaining().is_zero() {
         return Err(AnalysisError::Io(format!(
