@@ -194,7 +194,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOpenTitle => "Open Project",
         Key::DialogOpenHint => "Path to a .room or .cutplay file (Enter to open, Esc to cancel)",
         Key::DialogSaveAsTitle => "Save Project As",
-        Key::DialogSaveAsHint => "Path to save the .room project to (Enter to save, Esc to cancel)",
+        Key::DialogSaveAsHint => {
+            "Path to save the .room project to — relative paths resolve beside the project file, or in your home folder for a new project (Enter to save, Esc to cancel)"
+        }
         Key::DialogImportTitle => "Import Media",
         Key::DialogImportHint => "Media path(s), separated by ';' (Enter to import, Esc to cancel)",
         Key::DialogRelinkTitle => "Relink Missing Media",

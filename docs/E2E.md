@@ -42,6 +42,9 @@ cargo build -p editroom-app --features evidence -j 4
   再进入脚本模式，与普通 CLI 共用 `capture.rs` 的参数解析。`--export-vertical`（原版同名 flag）
   让导出面板以 Vertical 9:16 打开并把裁剪中心设为 (0.3, 0.5)；`--export-reframe X,Y`（扩展）
   指定初始裁剪中心（0..1，越界拒绝）。
+- Save As 路径：绝对路径照用；相对路径按工程当前文件所在目录解析（新工程还没有文件时按 `$HOME`，
+  Linux/Windows 用 `%USERPROFILE%`/`$HOME`），**不按进程 cwd**（Finder 启动应用的 cwd 常为 `/`）；
+  两者都不可用时拒绝并在状态栏报错；对话框提示与四语言文案同步说明该规则。
 - 退出码：0 全部步骤成功；1 某步失败/窗口打不开；2 脚本解析错误或参数错误。
   失败时 stderr 打 `editroom-app: script [NN] FAIL: <原因>` 并停在失败步骤。
 - `--script` 模式下窗口忽略真实的 OS 鼠标事件（拖动/悬停/点击都只走脚本动词）：真实窗口开在桌面上时，

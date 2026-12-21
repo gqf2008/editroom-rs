@@ -188,7 +188,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::DialogOpenTitle => "開啟專案",
         Key::DialogOpenHint => "輸入 .room 或 .cutplay 檔案的路徑（Enter 開啟，Esc 取消）",
         Key::DialogSaveAsTitle => "專案另存新檔",
-        Key::DialogSaveAsHint => "輸入儲存 .room 專案的路徑（Enter 儲存，Esc 取消）",
+        Key::DialogSaveAsHint => {
+            "輸入儲存 .room 專案的路徑——相對路徑依專案檔案所在資料夾解析，新專案依主目錄解析（Enter 儲存，Esc 取消）"
+        }
         Key::DialogImportTitle => "匯入媒體",
         Key::DialogImportHint => "媒體路徑（多個以 ';' 分隔）（Enter 匯入，Esc 取消）",
         Key::DialogRelinkTitle => "重新連結遺失媒體",
