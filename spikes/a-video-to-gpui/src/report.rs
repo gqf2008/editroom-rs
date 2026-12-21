@@ -3,14 +3,25 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use crate::args::{Args, Mode, size_name};
+use crate::args::{Args, HwAccel, Mode, size_name};
 use crate::decoder::{DecodeTotals, Probe};
-use crate::stats::Summary;
+use crate::modes::{MultiTotals, SeekTotals};
+use crate::stats::{Samples, Summary};
 use crate::sysinfo;
 use crate::view::{Environment, FrameSamples, Outcome};
 
+/// Mode-specific totals for the headless `seek` and `multi` modes.
+pub enum Extra {
+    None,
+    Seek(SeekTotals),
+    Multi(MultiTotals),
+}
+
 /// Everything one run measured.
 pub struct Report {
+    extra: Extra,
+    /// Whole-life peak RSS (`getrusage`), MiB — see `sysinfo::peak_rss_mib`.
+    peak_rss_mib: f64,
     args: Args,
     probe: Option<Probe>,
     env: Environment,
@@ -19,6 +30,7 @@ pub struct Report {
     vsyncs: u64,
     shown: u64,
     dropped: u64,
+    dropped_window: u64,
     received: u64,
     samples: FrameSamples,
     decode: DecodeTotals,
@@ -40,6 +52,9 @@ pub struct Report {
     late_ticks: u64,
     /// No frame was ever painted.
     never_painted: bool,
+    /// CPU of the system's VTDecoderXPCService processes over the window.
+    xpc_cpu: Option<Duration>,
+    xpc_wall: Option<Duration>,
 }
 
 impl Report {
@@ -49,9 +64,15 @@ impl Report {
         probe: Option<Probe>,
         window: Option<Outcome>,
         decode: DecodeTotals,
+        extra: Extra,
         started: Instant,
     ) -> Self {
         let logical_cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let view_xpc = window.as_ref().and_then(|outcome| outcome.xpc_cpu);
+        let view_wall = window
+            .as_ref()
+            .and_then(|outcome| outcome.cpu_window)
+            .map(|(_, wall)| wall);
         let headless_env = Environment {
             scale_factor: 0.0,
             refresh_hz: None,
@@ -65,6 +86,7 @@ impl Report {
             vsyncs,
             shown,
             dropped,
+            dropped_window,
             received,
             samples,
             cpu_process_pct,
@@ -84,6 +106,7 @@ impl Report {
                     outcome.vsyncs,
                     outcome.shown,
                     outcome.dropped,
+                    outcome.dropped_window,
                     outcome.received,
                     outcome.samples,
                     pct(cpu, wall),
@@ -102,6 +125,7 @@ impl Report {
                 0,
                 decode.frames,
                 0,
+                0,
                 decode.frames,
                 FrameSamples::default(),
                 pct(decode.process_cpu, decode.wall),
@@ -112,13 +136,23 @@ impl Report {
                 0,
             ),
         };
+        let (xpc_cpu, xpc_wall) = match &extra {
+            Extra::Seek(seek) => (seek.xpc_cpu, Some(seek.wall)),
+            Extra::Multi(multi) => (multi.xpc_cpu, Some(multi.window_wall)),
+            Extra::None => (view_xpc.or(decode.xpc_cpu), view_wall.or(Some(decode.wall))),
+        };
         Self {
+            extra,
+            xpc_cpu,
+            xpc_wall,
+            peak_rss_mib: sysinfo::peak_rss_mib(),
             probe,
             env,
             measured_s,
             vsyncs,
             shown,
             dropped,
+            dropped_window,
             received,
             samples,
             cpu_process_pct,
@@ -140,6 +174,17 @@ impl Report {
     fn cpu_ms_per_frame(&self) -> f64 {
         if self.shown > 0 && self.measured_s > 0.0 {
             self.cpu_process_pct * 10.0 * self.measured_s / self.shown as f64
+        } else {
+            0.0
+        }
+    }
+
+    /// Drop rate of playback over the measured window: frames superseded
+    /// before display divided by (shown + those).
+    fn drop_rate_pct(&self) -> f64 {
+        let due = self.shown + self.dropped_window;
+        if due > 0 {
+            self.dropped_window as f64 / due as f64 * 100.0
         } else {
             0.0
         }
@@ -230,6 +275,76 @@ impl Report {
         self.env.timed_out
     }
 
+    fn hw_requested(&self) -> bool {
+        self.args.hwaccel == HwAccel::VideoToolbox
+    }
+
+    fn hw_frames(&self) -> u64 {
+        match &self.extra {
+            Extra::Seek(seek) => seek.hw_frames,
+            Extra::Multi(multi) => multi.hw_frames,
+            Extra::None => self.decode.hw_frames,
+        }
+    }
+
+    fn sw_frames(&self) -> u64 {
+        match &self.extra {
+            Extra::Seek(seek) => seek.sw_frames,
+            Extra::Multi(multi) => multi.sw_frames,
+            Extra::None => self.decode.sw_frames,
+        }
+    }
+
+    fn hw_error(&self) -> Option<&str> {
+        match &self.extra {
+            Extra::Seek(seek) => seek.hw_error.as_deref(),
+            Extra::Multi(multi) => multi.hw_error.as_deref(),
+            Extra::None => self.decode.hw_error.as_deref(),
+        }
+    }
+
+    fn hw_engaged_at_open(&self) -> bool {
+        match &self.extra {
+            Extra::Seek(seek) => seek.hw_engaged_at_open,
+            Extra::Multi(_) => self.decode.hw_engaged_at_open,
+            Extra::None => self.decode.hw_engaged_at_open,
+        }
+    }
+
+    /// True when hardware was requested and hardware frames really came
+    /// back. A silent fallback to software is not hardware.
+    fn hw_engaged(&self) -> bool {
+        self.hw_requested() && self.hw_frames() > 0
+    }
+
+    /// Hardware was asked for but never engaged (or failed): the run must
+    /// not print numbers that would read as hardware measurements.
+    pub fn hw_failed(&self) -> bool {
+        self.hw_requested() && (self.hw_error().is_some() || self.hw_frames() == 0)
+    }
+
+    /// CPU of the system's VTDecoderXPCService processes over the same
+    /// window, one core = 100 %. `None` when no service process was seen.
+    fn xpc_cpu_pct(&self) -> Option<f64> {
+        let cpu = self.xpc_cpu?;
+        let wall = self.xpc_wall?;
+        if wall.as_secs_f64() > 0.0 {
+            Some(pct(cpu, wall))
+        } else {
+            None
+        }
+    }
+
+    /// Hardware readback samples of the frames shown (GUI) or decoded
+    /// (headless); 0-length for software runs.
+    fn readback(&self) -> &Samples {
+        if self.samples.readback.summary().n > 0 {
+            &self.samples.readback
+        } else {
+            &self.decode.readback
+        }
+    }
+
     pub fn never_painted(&self) -> bool {
         self.never_painted
     }
@@ -275,6 +390,54 @@ impl Report {
                     .window_active_ratio
                     .map_or("n/a".to_string(), |ratio| format!("{:.0}%", ratio * 100.0)),
             );
+        }
+        if self.hw_requested() {
+            println!(
+                "hw:      videotoolbox requested, {} ({} hardware frames, {} software frames; open-time hw format: {}; reason: {})",
+                if self.hw_engaged() {
+                    "ENGAGED"
+                } else {
+                    "NOT ENGAGED"
+                },
+                self.hw_frames(),
+                self.sw_frames(),
+                if self.hw_engaged_at_open() {
+                    "yes"
+                } else {
+                    "no"
+                },
+                self.hw_error().unwrap_or("none"),
+            );
+        } else {
+            println!(
+                "hw:      software ({} frames decoded in system memory)",
+                self.sw_frames()
+            );
+        }
+        println!(
+            "rss:     peak {:.0} MiB (whole process lifetime, getrusage)",
+            self.peak_rss_mib
+        );
+        if self.hw_requested() {
+            match self.xpc_cpu_pct() {
+                Some(value) => println!(
+                    "xpc_cpu_pct       {value:.1}   (VTDecoderXPCService system processes over the same window, one core = 100%; shared service, approximate; the process CPU above excludes it)"
+                ),
+                None => {
+                    println!("xpc_cpu_pct       n/a     (no VTDecoderXPCService process observed)")
+                }
+            }
+        }
+        match &self.extra {
+            Extra::Seek(seek) => {
+                self.print_seek(seek);
+                return;
+            }
+            Extra::Multi(multi) => {
+                self.print_multi(multi);
+                return;
+            }
+            Extra::None => {}
         }
         println!(
             "run:     warm-up {:.1} s, measured {:.2} s, frame threads {}, queue {}",
@@ -326,6 +489,14 @@ impl Report {
             println!(
                 "vsync_fps         {:.1}   (paint callbacks per second)",
                 self.vsync_fps()
+            );
+        }
+        if self.args.mode == Mode::Realtime || self.pace_fps > 0.0 {
+            println!(
+                "drop_rate         {:.2}%   ({} frames dropped inside the measured window of {} shown + dropped due; `dropped` above counts the whole process)",
+                self.drop_rate_pct(),
+                self.dropped_window,
+                self.shown
             );
         }
         if self.args.mode.needs_window()
@@ -389,6 +560,7 @@ impl Report {
             );
         }
         line("sws_scale", self.sws().summary());
+        line("readback", self.readback().summary());
         line("pack", self.pack().summary());
         line("alloc (upload)", self.samples.alloc.summary());
         line("paint_image", self.samples.paint.summary());
@@ -412,7 +584,76 @@ impl Report {
         }
     }
 
-    /// One pipe-separated line for `run_all.sh`'s table.
+    fn print_seek(&self, seek: &SeekTotals) {
+        println!("{:-<80}", "");
+        println!(
+            "seek targets      {} spread over the clip and shuffled; {} failed, {} uncovered (first frame already past the target)",
+            seek.targets, seek.failures, seek.uncovered
+        );
+        let reach = seek.reach.summary();
+        println!(
+            "seek_reach_ms     mean {:.2}, p50 {:.2}, p95 {:.2}, p99 {:.2}, max {:.2}   (seek call + flush + decode until the first frame at or after the target)",
+            reach.mean, reach.p50, reach.p95, reach.p99, reach.max
+        );
+        let call = seek.seek_call.summary();
+        println!(
+            "seek_call_ms      mean {:.2}, p50 {:.2}, p95 {:.2}, p99 {:.2}, max {:.2}   (demux seek + decoder flush only)",
+            call.mean, call.p50, call.p95, call.p99, call.max
+        );
+        if reach.n > 0 {
+            println!(
+                "frames per seek   {:.1}   (from the landing keyframe to the target frame, mean)",
+                seek.frames_decoded as f64 / reach.n as f64
+            );
+        }
+        println!(
+            "cpu_pct           process {:.1} over the timed seeks ({:.2} s), one core = 100%",
+            pct(seek.process_cpu, seek.wall),
+            seek.wall.as_secs_f64()
+        );
+    }
+
+    fn print_multi(&self, multi: &MultiTotals) {
+        println!("{:-<80}", "");
+        let window = multi.window_s.max(1e-9);
+        println!(
+            "multi_fps         {:.1}   ({} frames across {} streams in {:.2} s)",
+            multi.frames as f64 / window,
+            multi.frames,
+            multi.streams,
+            multi.window_s
+        );
+        let per: Vec<String> = multi
+            .per_stream_frames
+            .iter()
+            .map(|frames| format!("{:.1}", *frames as f64 / window))
+            .collect();
+        println!("per-stream fps    {}", per.join(" / "));
+        println!(
+            "streams ok        {}/{}   ({} clip passes started)",
+            multi.streams_ok, multi.streams, multi.passes
+        );
+        for error in &multi.per_stream_errors {
+            println!("stream error:     {error}");
+        }
+        println!(
+            "cpu_pct           process {:.1}, decoder threads (sum) {:.1} over the measured window, one core = 100%",
+            pct(multi.process_cpu, multi.window_wall),
+            pct(multi.thread_cpu, multi.window_wall)
+        );
+        if multi.frames > 0 {
+            println!(
+                "decode_ms/frame   {:.2}   (send_packet + receive_frame, all streams, mean)",
+                multi.decode_s * 1000.0 / multi.frames as f64
+            );
+        }
+    }
+
+    /// One pipe-separated line for the run scripts' tables.
+    ///
+    /// The first twelve columns are the Phase 0 format; the last four were
+    /// appended for the hardware-decode spike: `hwaccel`, `hw_engaged`,
+    /// `readback` (p50 ms) and `peak_rss_mib` (whole-life peak).
     pub fn to_row(&self) -> String {
         let p50 = |s: Summary| -> String {
             if s.n == 0 {
@@ -421,31 +662,78 @@ impl Report {
                 format!("{:.2}", s.p50)
             }
         };
-        let fps = if self.args.mode == Mode::Decode {
-            self.decoded_fps()
+        let pace = if self.pace_fps > 0.0 {
+            format!("{}Hz", self.pace_fps as u32)
         } else {
-            self.display_fps()
+            "-".to_string()
         };
-        format!(
-            "RESULT_ROW {}|{}|{}|{:.1}|{:.0}|{}|{:.1}|{}|{}|{}|{}|{}",
-            self.args.label,
-            self.args.mode.name(),
-            if self.pace_fps > 0.0 {
-                format!("{}Hz", self.pace_fps as u32)
-            } else {
-                "-".to_string()
-            },
-            fps,
-            self.cpu_process_pct,
-            self.cpu_decoder_pct
-                .map_or("n/a".to_string(), |pct| format!("{pct:.1}")),
-            self.cpu_ms_per_frame(),
-            p50(self.sws().summary()),
-            p50(self.pack().summary()),
-            p50(self.samples.paint.summary()),
-            p50(self.samples.frame.summary()),
-            p50(self.samples.render.summary()),
-        )
+        let hw_engaged = if !self.hw_requested() {
+            "-".to_string()
+        } else if self.hw_engaged() {
+            "yes".to_string()
+        } else {
+            "no".to_string()
+        };
+        match &self.extra {
+            Extra::Seek(seek) => format!(
+                "RESULT_ROW {}|{}|{}|-|{:.0}|-|-|-|-|-|-|-|{}|{}|-|{:.1}",
+                self.args.label,
+                self.args.mode.name(),
+                pace,
+                pct(seek.process_cpu, seek.wall),
+                self.args.hwaccel.name(),
+                hw_engaged,
+                self.peak_rss_mib,
+            ),
+            Extra::Multi(multi) => {
+                let window = multi.window_s.max(1e-9);
+                let cpu_ms_per_frame = if multi.frames > 0 {
+                    multi.process_cpu.as_secs_f64() * 1000.0 / multi.frames as f64
+                } else {
+                    0.0
+                };
+                format!(
+                    "RESULT_ROW {}|{}|{}|{:.1}|{:.0}|{:.1}|{:.1}|-|-|-|-|-|{}|{}|-|{:.1}",
+                    self.args.label,
+                    self.args.mode.name(),
+                    pace,
+                    multi.frames as f64 / window,
+                    pct(multi.process_cpu, multi.window_wall),
+                    pct(multi.thread_cpu, multi.window_wall),
+                    cpu_ms_per_frame,
+                    self.args.hwaccel.name(),
+                    hw_engaged,
+                    self.peak_rss_mib,
+                )
+            }
+            Extra::None => {
+                let fps = if self.args.mode == Mode::Decode {
+                    self.decoded_fps()
+                } else {
+                    self.display_fps()
+                };
+                format!(
+                    "RESULT_ROW {}|{}|{}|{:.1}|{:.0}|{}|{:.1}|{}|{}|{}|{}|{}|{}|{}|{}|{:.1}",
+                    self.args.label,
+                    self.args.mode.name(),
+                    pace,
+                    fps,
+                    self.cpu_process_pct,
+                    self.cpu_decoder_pct
+                        .map_or("n/a".to_string(), |pct| format!("{pct:.1}")),
+                    self.cpu_ms_per_frame(),
+                    p50(self.sws().summary()),
+                    p50(self.pack().summary()),
+                    p50(self.samples.paint.summary()),
+                    p50(self.samples.frame.summary()),
+                    p50(self.samples.render.summary()),
+                    self.args.hwaccel.name(),
+                    hw_engaged,
+                    p50(self.readback().summary()),
+                    self.peak_rss_mib,
+                )
+            }
+        }
     }
 
     /// One compact JSON object on a single line, prefixed so scripts can grep it.
@@ -483,10 +771,12 @@ impl Report {
         }
         let _ = write!(
             out,
-            ",\"measured_s\":{:.3},\"shown\":{},\"dropped\":{},\"received\":{},\"display_fps\":{:.3},\"vsync_fps\":{:.3},\"decoded_fps\":{:.3},\"decode_unblocked_fps\":{:.3}",
+            ",\"measured_s\":{:.3},\"shown\":{},\"dropped\":{},\"dropped_window\":{},\"drop_rate_pct\":{:.3},\"received\":{},\"display_fps\":{:.3},\"vsync_fps\":{:.3},\"decoded_fps\":{:.3},\"decode_unblocked_fps\":{:.3}",
             self.measured_s,
             self.shown,
             self.dropped,
+            self.dropped_window,
+            self.drop_rate_pct(),
             self.received,
             self.display_fps(),
             self.vsync_fps(),
@@ -532,6 +822,28 @@ impl Report {
             self.blocked_pct(),
             self.decode.errors
         );
+        let _ = write!(
+            out,
+            ",\"hwaccel\":\"{}\",\"hw_engaged\":{},\"hw_frames\":{},\"sw_frames\":{},\"hw_engaged_at_open\":{},\"hw_error\":{},\"peak_rss_mib\":{:.1}",
+            self.args.hwaccel.name(),
+            self.hw_engaged(),
+            self.hw_frames(),
+            self.sw_frames(),
+            self.hw_engaged_at_open(),
+            match self.hw_error() {
+                Some(reason) => json_string(reason),
+                None => "null".to_string(),
+            },
+            self.peak_rss_mib
+        );
+        let _ = write!(
+            out,
+            ",\"xpc_service_cpu_pct\":{}",
+            match self.xpc_cpu_pct() {
+                Some(value) => format!("{value:.2}"),
+                None => "null".to_string(),
+            }
+        );
         let mut summary = |name: &str, s: Summary| {
             let _ = write!(
                 out,
@@ -540,6 +852,7 @@ impl Report {
             );
         };
         summary("sws_ms", self.sws().summary());
+        summary("readback_ms", self.readback().summary());
         summary("pack_ms", self.pack().summary());
         summary("alloc_ms", self.samples.alloc.summary());
         summary("paint_ms", self.samples.paint.summary());
@@ -548,6 +861,65 @@ impl Report {
         summary("interval_ms", self.samples.interval.summary());
         summary("pipeline_ms", self.samples.pipeline.summary());
         summary("lateness_ms", self.samples.lateness.summary());
+        let summary_json = |s: Summary| -> String {
+            format!(
+                "{{\"n\":{},\"mean\":{:.3},\"p50\":{:.3},\"p95\":{:.3},\"p99\":{:.3},\"max\":{:.3}}}",
+                s.n, s.mean, s.p50, s.p95, s.p99, s.max
+            )
+        };
+        match &self.extra {
+            Extra::Seek(seek) => {
+                let frames_per_seek = if seek.reach.summary().n > 0 {
+                    seek.frames_decoded as f64 / seek.reach.summary().n as f64
+                } else {
+                    0.0
+                };
+                let _ = write!(
+                    out,
+                    ",\"seek\":{{\"targets\":{},\"failures\":{},\"uncovered\":{},\"frames_decoded\":{},\"frames_per_seek_mean\":{:.2},\"seek_call_ms\":{},\"reach_ms\":{},\"cpu_pct\":{:.2},\"wall_s\":{:.3}}}",
+                    seek.targets,
+                    seek.failures,
+                    seek.uncovered,
+                    seek.frames_decoded,
+                    frames_per_seek,
+                    summary_json(seek.seek_call.summary()),
+                    summary_json(seek.reach.summary()),
+                    pct(seek.process_cpu, seek.wall),
+                    seek.wall.as_secs_f64()
+                );
+            }
+            Extra::Multi(multi) => {
+                let window = multi.window_s.max(1e-9);
+                let per_stream: Vec<String> =
+                    multi.per_stream_frames.iter().map(u64::to_string).collect();
+                let errors: Vec<String> = multi
+                    .per_stream_errors
+                    .iter()
+                    .map(|error| json_string(error))
+                    .collect();
+                let decode_ms = if multi.frames > 0 {
+                    multi.decode_s * 1000.0 / multi.frames as f64
+                } else {
+                    0.0
+                };
+                let _ = write!(
+                    out,
+                    ",\"multi\":{{\"streams\":{},\"streams_ok\":{},\"window_s\":{:.3},\"frames\":{},\"fps\":{:.3},\"per_stream_frames\":[{}],\"per_stream_errors\":[{}],\"passes\":{},\"decode_ms_per_frame\":{:.3},\"process_cpu_pct\":{:.2},\"thread_cpu_pct_sum\":{:.2}}}",
+                    multi.streams,
+                    multi.streams_ok,
+                    multi.window_s,
+                    multi.frames,
+                    multi.frames as f64 / window,
+                    per_stream.join(","),
+                    errors.join(","),
+                    multi.passes,
+                    decode_ms,
+                    pct(multi.process_cpu, multi.window_wall),
+                    pct(multi.thread_cpu, multi.window_wall)
+                );
+            }
+            Extra::None => {}
+        }
         out.push('}');
         out
     }

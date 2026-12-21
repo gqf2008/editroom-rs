@@ -79,7 +79,7 @@ echo "cpu/f ms process CPU per frame shown;  sws pack paint frame render: p50 mi
 echo
 printf '%-22s %-10s %-6s %8s %7s %8s %9s %7s %7s %7s %7s %7s\n' \
   clip mode pace fps cpu% 'dec-thr%' 'cpu/f ms' sws pack paint frame render
-grep -E "^RESULT_ROW " "$log" | sed 's/^RESULT_ROW //' | while IFS='|' read -r label mode pace fps cpu decoder per_frame sws pack paint frame render; do
+grep -E "^RESULT_ROW " "$log" | sed 's/^RESULT_ROW //' | while IFS='|' read -r label mode pace fps cpu decoder per_frame sws pack paint frame render rest; do
   printf '%-22s %-10s %-6s %8s %7s %8s %9s %7s %7s %7s %7s %7s\n' \
     "$label" "$mode" "$pace" "$fps" "$cpu" "$decoder" "$per_frame" "$sws" "$pack" "$paint" "$frame" "$render"
 done
