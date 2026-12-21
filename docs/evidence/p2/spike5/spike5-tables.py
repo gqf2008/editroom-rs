@@ -22,7 +22,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 HERE = Path(__file__).resolve().parent
-HW_LOG = HERE / "logs/spike-a-hw.log"
+# Two hardware-matrix logs (see docs/evidence/p2/spike5/REPORT.md §2/§8):
+#  - unlocked round (16:34-16:52, pre-fix binary): decode, offscreen unpaced,
+#    10 s 60 Hz paced, 60 s offscreen paced, on-screen realtime — modes whose
+#    single pipeline decoder P1-1 did not change;
+#  - locked round (fixed binary, SPIKE_SKIP_SHORT=1 SPIKE_SKIP_LONG=1): the
+#    corrected seek and multi runs (28 runs; background_decoders must be 0).
+HW_UNLOCKED_LOG = HERE / "logs/spike-a-hw-unlocked.log"
+HW_SEEK_MULTI_LOG = HERE / "logs/spike-a-hw-seek-multi.log"
 C_LOG = HERE / "logs/spike-c-timeline.log"
 README_A = ROOT / "spikes/a-video-to-gpui/README.md"
 README_C = ROOT / "spikes/c-timeline/README.md"
@@ -45,6 +52,98 @@ def parse_log(path: Path) -> tuple[list[dict], list[dict]]:
         elif line.startswith("RESULT_JSON "):
             objects.append(json.loads(line[len("RESULT_JSON "):]))
     return rows, objects
+
+
+HW_MODES = {"decode", "offscreen", "seek", "multi", "realtime"}
+TIMELINE_MODES = {"offscreen", "live"}
+
+
+def _cells_problems(path: Path, allowed_modes: set[str], expected_rows: int,
+                    problems: list[str]) -> list[tuple[str, list[str]]]:
+    rows = []
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.startswith("RESULT_ROW "):
+            continue
+        cells = line[len("RESULT_ROW "):].split("|")
+        if len(cells) != len(ROW_COLUMNS):
+            problems.append(f"{path.name} line {number}: RESULT_ROW has {len(cells)} cells, "
+                            f"expected {len(ROW_COLUMNS)}: {line[:120]}")
+            continue
+        if cells[1] not in allowed_modes:
+            problems.append(f"{path.name} line {number}: bad mode column {cells[1]!r} "
+                            f"(a shifted failure row?): {line[:120]}")
+            continue
+        if any("exit" in cell for cell in cells):
+            problems.append(f"{path.name} line {number}: a failed run row is present: "
+                            f"{line[:120]}")
+            continue
+        rows.append((cells[0], cells))
+    if len(rows) != expected_rows:
+        problems.append(f"{path.name}: expected {expected_rows} RESULT_ROW lines, found {len(rows)}")
+    return rows
+
+
+def validate_unlocked_log(path: Path, problems: list[str]) -> list[dict]:
+    """decode / offscreen / realtime only, 47 runs, 16 columns, no exit rows."""
+    _cells_problems(path, {"decode", "offscreen", "realtime"}, 47, problems)
+    objects = parse_log(path)[1]
+    if len(objects) != 47:
+        problems.append(f"{path.name}: expected 47 RESULT_JSON lines, found {len(objects)}")
+    labels = [o["label"] for o in objects]
+    if sum(1 for o in objects if o.get("mode") == "realtime") != 3:
+        problems.append(f"{path.name}: expected 3 realtime runs")
+    for obj in objects:
+        if obj.get("mode") in ("seek", "multi"):
+            problems.append(f"{path.name}: unexpected {obj['mode']} run {labels}")
+    return objects
+
+
+def validate_seek_multi_log(path: Path, problems: list[str]) -> list[dict]:
+    """Corrected seek (10) + multi (18) runs: no background decoder, no exit
+    rows, all hardware rows engaged."""
+    _cells_problems(path, {"seek", "multi"}, 28, problems)
+    objects = parse_log(path)[1]
+    if len(objects) != 28:
+        problems.append(f"{path.name}: expected 28 RESULT_JSON lines, found {len(objects)}")
+    modes = {}
+    for obj in objects:
+        mode = obj.get("mode")
+        modes[mode] = modes.get(mode, 0) + 1
+        block = obj.get(mode, {})
+        if block.get("background_decoders") != 0:
+            problems.append(
+                f"{path.name} {obj['label']} {mode} {obj['hwaccel']}: "
+                f"background_decoders={block.get('background_decoders')!r} (must be 0)"
+            )
+        if obj.get("hwaccel") == "videotoolbox":
+            if obj.get("hw_engaged") is not True or obj.get("hw_frames", 0) == 0:
+                problems.append(f"{path.name} {obj['label']} {mode}: hardware not engaged")
+            if obj.get("sw_frames") != 0:
+                problems.append(f"{path.name} {obj['label']} {mode}: software frames present")
+    if modes.get("seek") != 10 or modes.get("multi") != 18:
+        problems.append(f"{path.name}: expected 10 seek + 18 multi, found {modes}")
+    return objects
+
+
+def validate_timeline_log(path: Path, problems: list[str]) -> None:
+    rows = 0
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.startswith("RESULT_ROW "):
+            continue
+        rows += 1
+        cells = line[len("RESULT_ROW "):].split("|")
+        if len(cells) != 14:
+            problems.append(f"timeline log line {number}: RESULT_ROW has {len(cells)} cells, "
+                            f"expected 14: {line[:120]}")
+            continue
+        if cells[1] not in TIMELINE_MODES:
+            problems.append(f"timeline log line {number}: bad mode column {cells[1]!r}: "
+                            f"{line[:120]}")
+        if any("exit" in cell for cell in cells):
+            problems.append(f"timeline log line {number}: a failed run row is present: "
+                            f"{line[:120]}")
+    if rows == 0:
+        problems.append("timeline log has no RESULT_ROW lines")
 
 
 def find_object(objects: list[dict], label: str, mode: str, hw: str, pace: float,
@@ -154,7 +253,7 @@ def hw_multi_table(objects: list[dict]) -> list[str]:
     return table(header, out)
 
 
-def long_playback_table(objects: list[dict]) -> list[str]:
+def long_playback_table(objects: list[dict], live_objects: list[dict]) -> list[str]:
     header = ["片源", "后端", "模式", "节奏", "显示帧率", "进程 CPU%", "每帧 CPU ms",
               "shown / received / dropped", "窗口内丢帧率", "重叠 p50 / p95 / max ms", "首帧 ms"]
     labels = ["h264-1080p30-70s", "hevc-1080p30-70s", "h264-4kp30-70s", "hevc-4kp30-70s"]
@@ -168,13 +267,8 @@ def long_playback_table(objects: list[dict]) -> list[str]:
                         f"{j['cpu_process_pct']:.1f}", f"{j['cpu_ms_per_frame']:.1f}",
                         f"{j['shown']} / {j['received']} / {j['dropped']}",
                         f"{j['drop_rate_pct']:.2f}%", late, f"{j['first_frame_ms']:.0f}"])
-    # On-screen (live realtime) rows when the log has them (unlocked session).
-    try:
-        live_objects = [o for o in objects
-                        if o.get("mode") == "realtime" and o.get("hwaccel") == "videotoolbox"
-                        and o.get("label", "").endswith("-70s")]
-    except AttributeError:
-        live_objects = []
+    if len(live_objects) != 3:
+        raise KeyError(f"expected 3 realtime 60 s runs, found {len(live_objects)}")
     for j in sorted(live_objects, key=lambda o: labels.index(o["label"])):
         lateness = j["lateness_ms"]
         late = " / ".join(f"{lateness[k]:.1f}" for k in ("p50", "p95", "max"))
@@ -265,8 +359,16 @@ def check(readme: Path, name: str, table_lines: list[str], problems: list[str]) 
             problems.append(f"  readme has {len(got)} rows, the log {len(want)}")
 
 
-def build() -> dict[str, tuple[Path, str, list[str]]]:
-    hw_rows, hw_objects = parse_log(HW_LOG)
+def build(problems: list[str] | None = None) -> dict[str, tuple[Path, str, list[str]]]:
+    check_problems: list[str] = [] if problems is None else problems
+    unlocked_objects = validate_unlocked_log(HW_UNLOCKED_LOG, check_problems)
+    seek_multi_objects = validate_seek_multi_log(HW_SEEK_MULTI_LOG, check_problems)
+    validate_timeline_log(C_LOG, check_problems)
+    hw_rows, unlocked_rows_objects = parse_log(HW_UNLOCKED_LOG)
+    seek_rows, _ = parse_log(HW_SEEK_MULTI_LOG)
+    hw_rows = hw_rows + seek_rows
+    hw_objects = unlocked_objects + seek_multi_objects
+    live_objects = [o for o in unlocked_objects if o.get("mode") == "realtime"]
     c_raw = timeline_rows(C_LOG)
     _, c_objects = parse_log(C_LOG)
     return {
@@ -274,21 +376,22 @@ def build() -> dict[str, tuple[Path, str, list[str]]]:
         "hw-paced": (README_A, "硬解 60 Hz 模拟播放", hw_paced_table(hw_objects)),
         "hw-seek": (README_A, "硬解 seek", hw_seek_table(hw_objects)),
         "hw-multi": (README_A, "硬解多路", hw_multi_table(hw_objects)),
-        "long-playback": (README_A, "60 s 不循环播放", long_playback_table(hw_objects)),
+        "long-playback": (README_A, "60 s 不循环播放",
+                          long_playback_table(hw_objects, live_objects)),
         "timeline": (README_C, "时间线画布", timeline_table_from_rows(c_raw)),
         "timeline-detail": (README_C, "时间线画布明细", timeline_detail_table(c_objects)),
     }
 
 
 def main() -> int:
-    tables = build()
+    problems: list[str] = []
+    tables = build(problems)
     if "--print" in sys.argv:
         for name, (_, title, lines) in tables.items():
             print(f"== {name}: {title} ==")
             print("\n".join(lines))
             print()
         return 0
-    problems: list[str] = []
     for name, (readme, title, lines) in tables.items():
         check(readme, f"{name} ({title})", lines, problems)
     if problems:

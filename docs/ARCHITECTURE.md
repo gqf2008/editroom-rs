@@ -388,17 +388,21 @@ UI 线程在 4K60 下每 16.7 ms 里忙约 4.0–4.2 ms，余量很大；
 ### 硬解（VideoToolbox）与 60 s 不循环片源（2026-12-21，issue 5 ③）
 
 同一台机器（Mac16,12 · Apple M4 · 10 核 · 16 GB · macOS 27.2.1，Release 构建，FFmpeg 8.1，Rust 1.100.0），
-会话**已解锁**（`CGSSessionScreenIsLocked` 在整轮前后都不存在，显示器 60 Hz），命令
-`SPIKE_JOBS=4 SPIKE_SECONDS=6 SPIKE_MULTI_SECONDS=4 SPIKE_LONG_SECONDS=60 SPIKE_SKIP_BUILD=1 spikes/a-video-to-gpui/run_hw.sh`
-（rc=0）。测量期间本路不编译，但机器非空载（WindowServer / Edge / Lark 等常驻；load 5.49 → 1.92），
-每个运行 1 次；原始日志 `docs/evidence/p2/spike5/logs/spike-a-hw.log`、会话记录
-`docs/evidence/p2/spike5/logs/session.log`；表格由 `docs/evidence/p2/spike5/spike5-tables.py`
-对日志逐格核对。完整表、口径与复现命令在 `spikes/a-video-to-gpui/README.md`
-「硬解（VideoToolbox）与 60 s 不循环片源」。
+测量分两轮（见 `docs/evidence/p2/spike5/logs/session.log`、`REPORT.md` §0/§8）：**解锁轮**
+（16:34–16:52，`run_hw.sh` 全矩阵，会话已解锁、显示器 60 Hz、load 5.49 → 1.92）的
+decode / offscreen / 60 Hz 模拟播放 / 60 s 长片源 / 上屏 realtime（各只有一个管线解码器），
+以及 **seek/multi 修复后轮**（17:17–17:19，`SPIKE_SKIP_SHORT=1 SPIKE_SKIP_LONG=1`，锁屏会话，
+load 1.52 → 7.77，28 个无窗口运行，`background_decoders=0`）。锁屏下 60 s 离屏 paced 会被系统
+合并计时器（实测 16.6 fps）、`realtime` 触发看门狗，所以这两组沿用解锁轮。测量期间本路不编译，
+机器非空载（WindowServer / Edge / Lark 等常驻），每个运行 1 次；日志
+`docs/evidence/p2/spike5/logs/spike-a-hw-unlocked.log`、`spike-a-hw-seek-multi.log`；表格由
+`docs/evidence/p2/spike5/spike5-tables.py` 对日志逐格核对。完整表、口径与复现命令在
+`spikes/a-video-to-gpui/README.md`「硬解（VideoToolbox）与 60 s 不循环片源」。
 
 - **硬件后端真正 engaged**：所有 VideoToolbox 运行 `hw_engaged=yes`、`sw_frames=0`（逐帧按
   `AV_PIX_FMT_VIDEOTOOLBOX` 计数；请求了硬解却拿不到硬件帧会以退出码 3 失败、不出结果行）。
-  `VTDecoderXPCService` 的 CPU 只有 0.03–0.49%（系统共享服务，近似读数），进程 CPU 已包含解码 CPU。
+  `VTDecoderXPCService` 的 CPU 只有 0.03–1.11%（39 个硬解运行：非 multi 0.03–0.55%，multi
+  0.37–1.11%；系统共享服务，近似读数），进程 CPU 已包含解码 CPU。
 - **CPU 与吞吐**（10 s 片源，软解 → 硬解）：只解码 + 颜色转换的进程 CPU 569–705% →
   38–52%；60 Hz 模拟播放 1080p30 27.5–36.6% → 9.2–15.2%、4K30 78.6–89.0% → 34.4–41.3%、
   4K60 155.5–177.0% → 54.5–56.8%；窗口内丢帧率都是 0.000%、0 overrun。
@@ -406,21 +410,25 @@ UI 线程在 4K60 下每 16.7 ms 里忙约 4.0–4.2 ms，余量很大；
   VideoToolbox），但解码 + sws + pack + `paint_image` + 读回的离屏全管线 4K 硬解更快
   （4K30 HEVC 69.0 vs 35.8 fps、4K60 H.264 50.2 vs 36.0、4K60 HEVC 59.8 vs 33.8），进程 CPU
   120–143% vs 547–735%。
-- **多路并发**：1/2/4 路全部成功（4 路未触及 VideoToolbox 会话上限）；硬解合计吞吐随路数上升
-  （1080p H.264 413 → 778 → 1045 fps，4K H.264 143 → 245 → 308，4K HEVC 191 → 274 → 303），
-  进程 CPU 38–71%；软解 2–4 路被 CPU 堵住（850–953%），4K 4 路峰值 RSS 1.7–2.2 GiB vs 硬解
-  0.3–0.5 GiB。
-- **seek**（裸 FFmpeg seek，20 目标/片）：硬解 seek 调用 0.02–0.03 ms vs 软解 9.8–55.6 ms；
-  到目标帧 `reach` p50：HEVC 1080p 52 vs 88 ms、HEVC 4K30 189 vs 365 ms、4K H.264 258 vs 262 ms、
-  1080p H.264 85 vs 63 ms；10 组 200 目标 0 失败；HEVC 片源（x265 默认 open-GOP）每片 1 个
-  `uncovered`（CRA 落点，软硬一致；产品的回退见 §4.1 / issue 17）。
+- **多路并发**：1/2/4 路全部成功（4 路未触及 VideoToolbox 会话上限；`background_decoders=0`，
+  恰好 N 个解码器）；硬解合计吞吐随路数上升（1080p H.264 262 → 632 → 1212 fps，4K H.264
+  120 → 249 → 354，4K HEVC 153 → 322 → 356），进程 CPU 只有 9.8–29.5%，峰值 RSS 42–258 MiB；
+  软解 1 路就吃满 CPU（709–921%）且多路几乎不涨（1080p H.264 1383 → 1444 → 1424 fps、4K H.264
+  404 → 402 → 391、4K HEVC 282 → 323 → 323），4 路时 4K 峰值 RSS 1.43–1.72 GiB vs 硬解
+  0.19–0.25 GiB。
+- **seek**（裸 FFmpeg seek，20 目标/片）：硬解 seek 调用 0.03–0.07 ms vs 软解 5.4–29.4 ms；
+  到目标帧 `reach` p50 硬解更慢：1080p H.264 126 vs 37 ms、HEVC 1080p 77 vs 53、4K H.264
+  314 vs 118、HEVC 4K30 186 vs 174、open-GOP 夹具 92 vs 51 ms；进程 CPU 硬解 9.1–13.5% vs
+  软解 464–816%；峰值 RSS 39–93 vs 115–452 MiB；10 组 200 目标 0 失败；HEVC 片源（x265
+  默认 open-GOP）每片 1 个 `uncovered`（CRA 落点，软硬一致；产品的回退见 §4.1 / issue 17）。
 - **60 s 不循环播放**（70 s 片源；码率约是 10 s 片源的 2.5 倍，见 spike README「片源」）：
   离屏 60 Hz 网格 8 个运行全部 30.0 fps、0 overrun、`dropped_window=0`（丢帧率 0.000%，显示
   1799–1801 帧），CPU 硬解 23.3–37.9% vs 软解 42.7–143.9%；上屏 `realtime` 60 s（三个 P1 片源，
   硬解，解锁会话）都是 30.0 fps、`shown=1800 / dropped=0`、窗口活跃 100%、CPU
   22.3 / 36.0 / 37.5%（1080p H.264 / 4K30 H.264 / 4K30 HEVC）。
 - **内存**：只解码 10 s 片源峰值 RSS 硬解 79–257 MiB vs 软解 162–540 MiB；离屏 4K 硬解
-  454–514 MiB vs 软解 804–860 MiB；60 s 播放硬解 215–582 MiB vs 软解 320–923 MiB。
+  454–514 MiB vs 软解 804–860 MiB；60 s 播放硬解 215–582 MiB vs 软解 320–923 MiB；
+  seek 39–93 vs 115–452 MiB；multi 42–258 vs 131–1725 MiB。
 
 ### 时间线画布（Spike C，2026-12-21，issue 5 ④）
 
@@ -519,5 +527,5 @@ P1 音频验收的「同步误差」仍只能按 §4.4 的口径读，须在 P1 
 | R3 | Windows / Linux 的零拷贝显示路径需要 GPUI 暴露设备或图集接口 | 这两个平台可能长期停在 CPU 上传 | P2 评估「子窗口交换链」与「向 GPUI 提 PR」 |
 | R4 | ~~时间线画布性能：GPUI 里画上千个片段没测过~~ **已测（2026-12-21，Spike C，§5）**：3 视频轨 + 3 音频轨、500 个片段、拖动播放头，live 上屏 `frame` p95 1.07–1.33 ms（60.0 fps，窗口活跃 100%），离屏 p95 0.20–0.28 ms、60 Hz 网格 1.44–1.92 ms，全部满足 p95 ≤ 20 ms；1000 个片段也测了（full 视图 3062 quad，p95 0.41 ms 离屏 / 1.37 ms 网格）。**未验证**：产品时间线（P1 实现后用同一口径复测；spike 是模拟画布、同一组 GPUI 原语）、CJK 文字、极端缩放、Windows/Linux | 交互流畅度 | P1 数字验收的「500 个片段 ≥ 50 fps」已有基线；P1 时间线落地后用 `spikes/c-timeline/` 同口径复测 |
 | R5 | 跨平台字体与文本排版（标题、字幕）与原版 CoreText 不一致 | 导出像素对齐 | P1 末评估 `cosmic-text` / `swash` |
-| R7 | 硬解只在 macOS 的 VideoToolbox 上实测（§5）：D3D11VA / DXVA2 / VAAPI / NVDEC 没有机器；spike 未逐帧比对硬解与软解像素（产品 `editroom-media` 的测试有 PSNR ≥ 40 dB 比对）；`VTDecoderXPCService` 的 CPU 是系统共享服务的近似读数（实测 0.03–0.49%） | P1 多平台硬解 | 在 Windows / Linux 机器上跑硬解 spike 与 PSNR 比对（并入 U3）；P1 播放器切换后端时跑同一组测试 |
 | R6 | 帧缓冲没有池化：spike 每帧新分配一块 BGRA（4K 33 MB），4K60 下约 2 GB/s 的分配器流量没有单独计量（评审 A-8） | P1 播放器的帧率与抖动 | P1 播放器的前置项：按分辨率分档的帧池，帧不再被引用时归还；量出分配器开销 |
+| R7 | 硬解只在 macOS 的 VideoToolbox 上实测（§5）：D3D11VA / DXVA2 / VAAPI / NVDEC 没有机器；spike 未逐帧比对硬解与软解像素（产品 `editroom-media` 的测试有 PSNR ≥ 40 dB 比对）；`VTDecoderXPCService` 的 CPU 是系统共享服务的近似读数（实测 0.03–1.11%） | P1 多平台硬解 | 在 Windows / Linux 机器上跑硬解 spike 与 PSNR 比对（并入 U3）；P1 播放器切换后端时跑同一组测试 |

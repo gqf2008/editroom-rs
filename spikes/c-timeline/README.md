@@ -96,7 +96,7 @@ BIN="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys
 ## 结果
 
 机器：Mac16,12 · Apple M4（10 核）· 16 GB · macOS 27.2.1 · Release 构建 · Rust 1.100.0。
-窗口 1440×820 pt、scale factor 2（画布 1440×878 px = 720×439 pt 的内容区）。
+`--size 1440×820` 是**像素口径**（按假定 2× 缩放换算）：窗口打开为 720×462 pt（内容区 + 标题/状态栏）；实测画布 720×439 pt = 1440×878 px（scale factor 2）。
 
 会话状态：**已解锁**（`ioreg … IOConsoleUsers` 的 `CGSSessionScreenIsLocked` 在整轮开始
 16:31:13 与结束 16:33:17 都不存在）；`live` 三个运行 `refresh_hz=60.0`、
@@ -144,8 +144,8 @@ BIN="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys
 | live-full-500 | 500 / 1598 / 21 | 480 | 16.67 / 16.69 | 1.33 | PASS | 1440×878 | 100% |
 | live-normal-1000 | 93 / 625 / 55 | 480 | 16.67 / 16.68 | 0.98 | PASS | 1440×878 | 100% |
 
-（`paced60-*` 的「窗口活跃 100%」是离屏模式下 `window.is_window_active()` 的读数：离屏步骤
-在定时器里跑，窗口没有被系统置为活跃也无妨；它不计入预算。）
+（`paced60-*` 的「窗口活跃 100%」是离屏运行时 `window.is_window_active()` 的读数（本轮窗口
+在前台）；离屏的帧时间不依赖它，它也不计入预算。）
 
 ## 读数
 

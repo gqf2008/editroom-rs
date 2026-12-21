@@ -66,7 +66,8 @@ spikes/a-video-to-gpui/run_hw.sh                         # 软解 vs VideoToolbo
 ```
 
 `run_hw.sh` 默认短运行量 6 秒（预热 1 秒）、多路运行 4 秒（预热 1 秒）、长片源运行量 60 秒
-（预热 2 秒）；`SPIKE_SKIP_LONG=1` 跳过 60 秒部分，`SPIKE_SKIP_LIVE=1` 跳过上屏 realtime，
+（预热 2 秒）；`SPIKE_SKIP_SHORT=1` 跳过 10 s 片源的 decode/offscreen/60 Hz 部分，
+`SPIKE_SKIP_LONG=1` 跳过 60 秒部分（连同上屏 realtime），`SPIKE_SKIP_LIVE=1` 只跳过上屏 realtime，
 `SPIKE_SKIP_BUILD=1` 复用已构建的 release 二进制。完整报告与 `RESULT_ROW` / `RESULT_JSON`
 落在 `spikes/a-video-to-gpui/results/spike-a-hw-<时间戳>.log`；`live`（上屏）运行被遮挡触发
 看门狗（退出码 2）时会丢弃该次并重试（日志里记 `LIVE_ATTEMPT`）。
@@ -266,7 +267,8 @@ spikes/a-video-to-gpui/run_hw.sh                         # 软解 vs VideoToolbo
 ```
 
 `run_hw.sh` 用同一个 release 二进制、同一套报告格式跑五组（`SPIKE_SECONDS=6`、
-`SPIKE_MULTI_SECONDS=4`、`SPIKE_LONG_SECONDS=60` 为默认值）：
+`SPIKE_MULTI_SECONDS=4`、`SPIKE_LONG_SECONDS=60` 为默认值；有非看门狗失败（退出码 1/3 等）时脚本以非 0 退出，
+只有 `realtime` 的退出码 2（看门狗/遮挡）会重试并保留 `exit 2` 行）：
 
 1. 六个 10 s 片源（1080p30 / 4K30 / 4K60 × H.264 / HEVC）× 软解 / VideoToolbox 的 `decode`
    与 `offscreen`（不限速，每帧 `render_to_image`）；
@@ -309,7 +311,8 @@ M=spikes/a-video-to-gpui/.media
   测量窗口内的 CPU 时间 / 墙钟，一核 = 100%；`解码线程%` 是调用 libavcodec 的那个线程。
   macOS 的 VideoToolbox 还会起系统 `VTDecoderXPCService` 进程解码，硬解运行多一行
   `xpc_cpu_pct`（同一窗口内所有 `VTDecoderXPCService` 进程 CPU 之和 / 墙钟，共享服务、近似）；
-  实测 0.03–0.49%，可忽略，但如实列出（`RESULT_JSON` 的 `xpc_service_cpu_pct`）。
+  实测 0.03–1.11%（非 multi 0.03–0.55%、multi 0.37–1.11%），可忽略，但如实列出
+  （`RESULT_JSON` 的 `xpc_service_cpu_pct`）。
 - **seek**：`到达` = 从调用 `avformat_seek_file`（回退到 ≤ 目标的关键帧）起，经
   `avcodec_flush_buffers`，解到第一个 pts ≥ 目标帧的时间；`仅 seek 调用` 只是 demux seek +
   flush；`未覆盖` 数「seek 后第一帧的 pts 已超过目标一个帧时长以上」的目标。这个模式量的是
@@ -320,18 +323,36 @@ M=spikes/a-video-to-gpui/.media
 - **60 s 播放**的 `窗口内丢帧率` = `dropped_window` /（`shown` + `dropped_window`），只数测量
   窗口内被更新帧顶替、没画出来的帧；`dropped` 仍按整个进程生命周期（含预热）计。
 - `峰值 RSS MiB`：`getrusage(RUSAGE_SELF).ru_maxrss`，整个进程生命周期峰值（不是窗口内）。
+- **`seek` / `multi` 不启动管线的后台解码线程**：主程序在这两个模式下不 `Decoder::spawn`；
+  报告与 `RESULT_JSON` 的 `background_decoders` 必须是 0（`spike5-tables.py` 逐条校验）。
+  `--mode multi --streams N` 里恰好是 N 个解码器（每路一个线程），不是 N+1 个。
 - `RESULT_ROW` 在 Phase 0 的 12 列后追加 4 列：`hwaccel|hw_engaged|readback|rss`。
 
 ### 结果
 
 机器：Mac16,12 · Apple M4（10 核）· 16 GB · macOS 27.2.1 · Release 构建 · FFmpeg 8.1
-（`libavcodec 62.28.100`）· Rust 1.100.0；**会话已解锁**（`CGSSessionScreenIsLocked` 在整轮
-开始 16:34:30 与结束都不存在，见 `docs/evidence/p2/spike5/logs/session.log`）；显示器 60 Hz。
-命令：`SPIKE_JOBS=4 SPIKE_SECONDS=6 SPIKE_MULTI_SECONDS=4 SPIKE_LONG_SECONDS=60 SPIKE_SKIP_BUILD=1 spikes/a-video-to-gpui/run_hw.sh`
-（rc=0）。原始日志：`docs/evidence/p2/spike5/logs/spike-a-hw.log`（整份报告 + `RESULT_ROW` +
-`RESULT_JSON`）。并发负载：测量期间本路不编译；机器**非空载**（别的应用进程：WindowServer、
-Edge、Lark 等），`uptime` load average 5.49（开始）→ 1.92（结束，见 session.log）；除上屏 realtime 外每个运行
-1 次。表格由 `docs/evidence/p2/spike5/spike5-tables.py` 从日志生成并逐格核对。
+（`libavcodec 62.28.100`）· Rust 1.100.0。测量分两轮（`docs/evidence/p2/spike5/logs/session.log`、
+`docs/evidence/p2/spike5/REPORT.md` §0）：
+
+- **解锁轮**（2026-12-21 16:34:29–16:52:18，修复 P1-1 之前的二进制）：
+  `SPIKE_JOBS=4 SPIKE_SECONDS=6 SPIKE_MULTI_SECONDS=4 SPIKE_LONG_SECONDS=60 SPIKE_SKIP_BUILD=1 spikes/a-video-to-gpui/run_hw.sh`
+  （rc=0）。`decode` / `offscreen` / 10 s 60 Hz 模拟播放 / 60 s 长片源模拟播放 / 上屏 `realtime`
+  各只有一个管线解码器（P1-1 修复只去掉 `seek` / `multi` 多出来的后台解码器），数字不受影响；
+  会话**已解锁**（`CGSSessionScreenIsLocked` 在开始与结束都不存在），显示器 60 Hz，`uptime`
+  load 5.49 → 1.92；日志 `docs/evidence/p2/spike5/logs/spike-a-hw-unlocked.log`（从
+  `results/spike-a-hw-20261221-163430.log` 逐字摘录、去掉已被取代的 seek/multi 段，47 个运行：
+  12 decode + 32 offscreen（含 8 个 60 s 长片源）+ 3 realtime）。
+- **seek / multi 修复后轮**（2026-12-21 17:17:15–17:19:12，修复后的二进制）：
+  `SPIKE_SKIP_SHORT=1 SPIKE_SKIP_LONG=1` 只重测受 P1-1 影响的 `seek`（10 个运行）与 `multi`
+  （18 个运行）——都是无窗口模式，**锁屏会话**（`CGSSessionScreenIsLocked=true`）不影响；
+  `uptime` load 1.52 → 7.77；日志 `docs/evidence/p2/spike5/logs/spike-a-hw-seek-multi.log`
+  （28 个运行；每个 `seek`/`multi` 的 `background_decoders` 都是 0）。为什么没在锁屏下重测
+  60 s 离屏 paced：那需要 GPUI 窗口刷新，锁屏会话里系统会合并计时器（实测只有 16.6 fps、
+  late ticks 158、lateness p95 7.4 s），不能作为测量；上屏 `realtime` 在锁屏下触发看门狗
+  （exit 2、无数值）。这两组沿用解锁轮（同样只有一个管线解码器，不受 P1-1 影响）。
+
+并发负载：测量期间本路不编译；机器**非空载**（别的应用进程：WindowServer、Edge、Lark 等），
+每个运行 1 次。表格由 `docs/evidence/p2/spike5/spike5-tables.py` 从两份日志生成并逐格核对。
 
 #### 10 s 片源：吞吐、每帧时间、CPU、内存（软解 vs VideoToolbox）
 
@@ -393,39 +414,39 @@ Edge、Lark 等），`uptime` load average 5.49（开始）→ 1.92（结束，�
 
 | 片源 | 后端 | 目标数 | 到达 p50 / p95 / max ms | 仅 seek 调用 p50 ms | 每次解码帧数 | 失败 | 未覆盖 | 硬件 / 软件帧 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| h264-1080p30 | 软件 | 20 | 62.8 / 104.6 / 125.1 | 9.80 | 31.5 | 0 | 0 | 0 / 630 |
-| h264-1080p30 | VideoToolbox | 20 | 85.1 / 131.1 / 139.4 | 0.02 | 31.5 | 0 | 0 | 630 / 0 |
-| hevc-1080p30 | 软件 | 20 | 88.4 / 144.8 / 146.2 | 16.88 | 28.6 | 0 | 1 | 0 / 572 |
-| hevc-1080p30 | VideoToolbox | 20 | 52.0 / 91.2 / 102.2 | 0.02 | 28.6 | 0 | 1 | 572 / 0 |
-| h264-4kp30 | 软件 | 20 | 261.9 / 511.3 / 526.1 | 40.61 | 31.5 | 0 | 0 | 0 / 630 |
-| h264-4kp30 | VideoToolbox | 20 | 257.9 / 382.0 / 384.8 | 0.03 | 31.5 | 0 | 0 | 630 / 0 |
-| hevc-4kp30 | 软件 | 20 | 365.3 / 569.3 / 715.4 | 55.55 | 28.6 | 0 | 1 | 0 / 572 |
-| hevc-4kp30 | VideoToolbox | 20 | 188.9 / 296.9 / 316.5 | 0.02 | 28.6 | 0 | 1 | 572 / 0 |
-| hevc-1080p30-opengop | 软件 | 20 | 117.9 / 182.3 / 199.3 | 20.27 | 28.6 | 0 | 1 | 0 / 572 |
-| hevc-1080p30-opengop | VideoToolbox | 20 | 60.6 / 98.2 / 101.5 | 0.02 | 28.6 | 0 | 1 | 572 / 0 |
+| h264-1080p30 | 软件 | 20 | 37.3 / 50.1 / 51.4 | 5.44 | 31.5 | 0 | 0 | 0 / 630 |
+| h264-1080p30 | VideoToolbox | 20 | 126.3 / 219.7 / 227.4 | 0.06 | 31.5 | 0 | 0 | 630 / 0 |
+| hevc-1080p30 | 软件 | 20 | 53.2 / 87.4 / 89.3 | 10.49 | 28.6 | 0 | 1 | 0 / 572 |
+| hevc-1080p30 | VideoToolbox | 20 | 77.4 / 168.2 / 176.0 | 0.03 | 28.6 | 0 | 1 | 572 / 0 |
+| h264-4kp30 | 软件 | 20 | 118.3 / 173.8 / 176.3 | 18.91 | 31.5 | 0 | 0 | 0 / 630 |
+| h264-4kp30 | VideoToolbox | 20 | 314.2 / 464.3 / 465.6 | 0.07 | 31.5 | 0 | 0 | 630 / 0 |
+| hevc-4kp30 | 软件 | 20 | 173.9 / 259.7 / 266.4 | 29.35 | 28.6 | 0 | 1 | 0 / 572 |
+| hevc-4kp30 | VideoToolbox | 20 | 185.8 / 327.3 / 355.9 | 0.05 | 28.6 | 0 | 1 | 572 / 0 |
+| hevc-1080p30-opengop | 软件 | 20 | 50.7 / 86.5 / 88.9 | 10.14 | 28.6 | 0 | 1 | 0 / 572 |
+| hevc-1080p30-opengop | VideoToolbox | 20 | 91.7 / 184.8 / 186.7 | 0.04 | 28.6 | 0 | 1 | 572 / 0 |
 
 #### 多路并发解码（1 / 2 / 4 路同时解）
 
 | 片源 | 后端 | 路数 | 成功路数 | 合计 fps | 每路 fps | 进程 CPU% | 解码线程 CPU% 和 | 每帧解码 ms | 硬件 / 软件帧 | 峰值 RSS MiB |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| h264-1080p30 | 软件 | 1 | 1 | 494.2 | 494.2 | 918.8 | 4.9 | 1.8 | 0 / 1977 | 303 |
-| h264-1080p30 | 软件 | 2 | 2 | 679.8 | 340.2 / 339.5 | 953.1 | 6.3 | 2.7 | 0 / 2719 | 385 |
-| h264-1080p30 | 软件 | 4 | 4 | 744.8 | 198.0 / 177.2 / 177.8 / 191.8 | 943.4 | 8.0 | 4.9 | 0 / 2979 | 623 |
-| h264-1080p30 | VideoToolbox | 1 | 1 | 412.8 | 412.8 | 45.5 | 5.3 | 2.4 | 1651 / 0 | 98 |
-| h264-1080p30 | VideoToolbox | 2 | 2 | 778.0 | 389.0 / 389.0 | 61.5 | 11.5 | 2.5 | 3112 / 0 | 110 |
-| h264-1080p30 | VideoToolbox | 4 | 4 | 1045.0 | 261.2 / 261.5 / 261.0 / 261.2 | 61.3 | 15.6 | 3.7 | 4180 / 0 | 139 |
-| h264-4kp30 | 软件 | 1 | 1 | 203.2 | 203.2 | 858.0 | 4.1 | 4.5 | 0 / 813 | 852 |
-| h264-4kp30 | 软件 | 2 | 2 | 182.5 | 90.0 / 92.5 | 934.9 | 4.5 | 10.3 | 0 / 730 | 1248 |
-| h264-4kp30 | 软件 | 4 | 4 | 199.8 | 50.5 / 49.8 / 49.5 / 50.0 | 933.0 | 2.1 | 19.9 | 0 / 799 | 1743 |
-| h264-4kp30 | VideoToolbox | 1 | 1 | 143.0 | 143.0 | 48.6 | 3.7 | 6.8 | 572 / 0 | 280 |
-| h264-4kp30 | VideoToolbox | 2 | 2 | 244.5 | 122.2 / 122.2 | 51.6 | 7.4 | 7.9 | 978 / 0 | 322 |
-| h264-4kp30 | VideoToolbox | 4 | 4 | 307.8 | 76.8 / 77.0 / 77.0 / 77.0 | 37.8 | 7.2 | 12.8 | 1231 / 0 | 412 |
-| hevc-4kp30 | 软件 | 1 | 1 | 95.2 | 95.2 | 798.4 | 1.0 | 10.0 | 0 / 381 | 1009 |
-| hevc-4kp30 | 软件 | 2 | 2 | 124.2 | 60.5 / 63.8 | 857.1 | 1.6 | 15.2 | 0 / 497 | 1369 |
-| hevc-4kp30 | 软件 | 4 | 4 | 154.0 | 39.2 / 38.5 / 37.8 / 38.5 | 874.8 | 1.8 | 25.8 | 0 / 616 | 2153 |
-| hevc-4kp30 | VideoToolbox | 1 | 1 | 190.5 | 190.5 | 51.6 | 4.3 | 5.1 | 762 / 0 | 320 |
-| hevc-4kp30 | VideoToolbox | 2 | 2 | 274.2 | 137.0 / 137.2 | 71.4 | 12.5 | 7.1 | 1097 / 0 | 373 |
-| hevc-4kp30 | VideoToolbox | 4 | 4 | 303.0 | 75.8 / 75.8 / 75.8 / 75.8 | 45.8 | 9.1 | 13.1 | 1212 / 0 | 468 |
+| h264-1080p30 | 软件 | 1 | 1 | 1383.2 | 1383.2 | 859.9 | 7.0 | 0.6 | 0 / 5533 | 131 |
+| h264-1080p30 | 软件 | 2 | 2 | 1444.2 | 702.0 / 742.2 | 962.2 | 8.9 | 1.3 | 0 / 5777 | 309 |
+| h264-1080p30 | 软件 | 4 | 4 | 1423.5 | 345.2 / 356.8 / 372.2 / 349.2 | 976.2 | 9.8 | 2.7 | 0 / 5694 | 541 |
+| h264-1080p30 | VideoToolbox | 1 | 1 | 262.2 | 262.2 | 14.1 | 9.9 | 3.7 | 1049 / 0 | 42 |
+| h264-1080p30 | VideoToolbox | 2 | 2 | 631.5 | 315.5 / 316.0 | 28.1 | 19.8 | 3.1 | 2526 / 0 | 69 |
+| h264-1080p30 | VideoToolbox | 4 | 4 | 1212.2 | 303.0 / 303.0 / 303.2 / 303.0 | 29.5 | 21.6 | 3.2 | 4849 / 0 | 92 |
+| h264-4kp30 | 软件 | 1 | 1 | 404.0 | 404.0 | 920.6 | 4.9 | 2.3 | 0 / 1616 | 389 |
+| h264-4kp30 | 软件 | 2 | 2 | 402.2 | 202.2 / 200.0 | 970.9 | 6.8 | 4.6 | 0 / 1609 | 806 |
+| h264-4kp30 | 软件 | 4 | 4 | 390.8 | 95.2 / 101.2 / 94.2 / 100.0 | 977.8 | 5.6 | 9.7 | 0 / 1563 | 1431 |
+| h264-4kp30 | VideoToolbox | 1 | 1 | 119.5 | 119.5 | 9.8 | 7.7 | 8.1 | 478 / 0 | 78 |
+| h264-4kp30 | VideoToolbox | 2 | 2 | 249.0 | 124.5 / 124.5 | 20.3 | 16.2 | 7.7 | 996 / 0 | 137 |
+| h264-4kp30 | VideoToolbox | 4 | 4 | 354.2 | 88.5 / 88.8 / 88.5 / 88.5 | 26.7 | 20.9 | 11.0 | 1417 / 0 | 195 |
+| hevc-4kp30 | 软件 | 1 | 1 | 282.0 | 282.0 | 708.7 | 1.3 | 3.3 | 0 / 1128 | 444 |
+| hevc-4kp30 | 软件 | 2 | 2 | 323.0 | 162.5 / 160.5 | 954.4 | 2.4 | 5.9 | 0 / 1292 | 911 |
+| hevc-4kp30 | 软件 | 4 | 4 | 323.0 | 81.0 / 82.0 / 80.0 / 80.0 | 976.5 | 2.9 | 11.9 | 0 / 1292 | 1725 |
+| hevc-4kp30 | VideoToolbox | 1 | 1 | 153.2 | 153.2 | 12.6 | 9.7 | 6.3 | 613 / 0 | 86 |
+| hevc-4kp30 | VideoToolbox | 2 | 2 | 321.5 | 160.8 / 160.8 | 23.6 | 18.1 | 6.0 | 1286 / 0 | 148 |
+| hevc-4kp30 | VideoToolbox | 4 | 4 | 355.8 | 89.0 / 88.8 / 89.0 / 89.0 | 26.6 | 20.5 | 11.1 | 1423 / 0 | 258 |
 
 #### 60 s 不循环播放（70 s 片源）与上屏 realtime
 
@@ -444,7 +465,8 @@ Edge、Lark 等），`uptime` load average 5.49（开始）→ 1.92（结束，�
 | hevc-4kp30-70s | VideoToolbox | realtime | - | 30.0 | 37.5 | 12.5 | 1800 / 1862 / 0 | 0.00% | 8.3 / 8.4 / 12.6 | 153 |
 
 `offscreen 60Hz` 是 70 s 片源上模拟 60 Hz 网格播放 60 秒（预热 2 s）；`realtime` 是**真实上屏**
-（解锁会话，显示器 60 Hz，按片源 30 fps 播放 60 秒）。`窗口内丢帧率` 与 `首帧 ms`
+（解锁会话，显示器 60 Hz，按片源 30 fps 播放 60 秒），只跑 P1 验收点名的三个片源
+（1080p30 H.264 与 4K30 H.264/HEVC）；1080p30 HEVC 只出现在上面的离屏 60 Hz 行，不重复上屏。`窗口内丢帧率` 与 `首帧 ms`
 （进程启动到第一帧）如上。`显示帧率` 为测量窗口内不同帧数 / 窗口秒数；`重叠` 是时间线时钟 −
 新帧 pts 的滞后。70 s 片源的码率约是 10 s 片源的 2.5 倍（见「片源」一节），这是比 §5 的
 10 s 片源更重的负载。
@@ -463,24 +485,28 @@ Edge、Lark 等），`uptime` load average 5.49（开始）→ 1.92（结束，�
     547–735%。4K 上软解把整机 CPU 吃满后吞吐塌下来，硬解反而更快。
   - `解码线程%` 的口径：硬解单线程（`thread_count=1`），等 VideoToolbox 的墙钟时间也在它的
     循环里；软解是调用 libavcodec 的主线程，libavcodec 的 frame 线程工作算在进程数字里。
-  - `VTDecoderXPCService` 的 CPU 0.03–0.49%（系统共享服务、近似读数），不是大头；进程 CPU
-    已经包含解码的 CPU。
+  - `VTDecoderXPCService` 的 CPU 0.03–1.11%（39 个硬解运行：非 multi 0.03–0.55%，
+    multi 0.37–1.11%；系统共享服务、近似读数），不是大头；进程 CPU 已经包含解码的 CPU。
 - **60 Hz 模拟播放（10 s 片源）**：六组全部 30.0 / 60.0 fps、0 overrun、窗口内丢帧率 0.000%、
   重叠在名义范围内；CPU：1080p30 9.2–15.2%（软解 27.5–36.6%）、4K30 34.4–41.3%（78.6–89.0%）、
   4K60 54.5–56.8%（155.5–177.0%）；每显示一帧的进程 CPU 硬解 3.1–13.8 ms vs 软解 9.2–29.7 ms；
   峰值 RSS 硬解 213–563 MiB vs 软解 283–860 MiB（4K 省约 300 MiB）。
-- **seek（裸 FFmpeg seek，20 目标）**：硬解 `seek_call` 0.02–0.03 ms vs 软解 9.8–55.6 ms
-  （软解的 `avcodec_flush_buffers` 要等 frame 线程，代价随分辨率涨）；到目标帧的 `reach`：
-  HEVC 硬解快（1080p 52 vs 88 ms p50；4K 189 vs 365 ms），4K H.264 接近（258 vs 262 ms），
-  1080p H.264 硬解慢一些（85 vs 63 ms）。每次 seek 平均解 28.6–31.5 帧（2 s GOP 内落到目标）。
-  10 组 200 个目标 0 失败；HEVC 片源（x265 默认 open-GOP）每片 1 个 `uncovered`（seek 落在
-  CRA 上、首帧 pts 已过目标），软硬解一致，是裸 FFmpeg seek 对 open-GOP 的落点特性；产品
+- **seek（裸 FFmpeg seek，20 目标）**：硬解 `seek_call` 0.03–0.07 ms vs 软解 5.4–29.4 ms
+  （软解的 `avcodec_flush_buffers` 要等 frame 线程，代价随分辨率涨）；到目标帧的 `reach`
+  硬解都更慢：1080p H.264 126 vs 37 ms p50、HEVC 1080p 77 vs 53、4K H.264 314 vs 118、
+  HEVC 4K30 186 vs 174、open-GOP 夹具 92 vs 51 ms p50（硬解单线程解 29–32 帧，每帧等
+  VideoToolbox 往返）。每次 seek 平均解 28.6–31.5 帧（2 s GOP 内落到目标）；10 组 200 个
+  目标 0 失败；进程 CPU 硬解 9.1–13.5% vs 软解 464–816%；峰值 RSS 硬解 39–93 MiB vs
+  软解 115–452 MiB。HEVC 片源（x265 默认 open-GOP）每片 1 个 `uncovered`（seek 落在 CRA 上、
+  首帧 pts 已过目标），软硬解一致，是裸 FFmpeg seek 对 open-GOP 的落点特性；产品
   `VideoDecoder` 有回退一个 GOP 的逻辑（issue 17，media-long10 已有硬解验证）。
-- **多路并发**：1/2/4 路全部成功，4 路也没有碰到 VideoToolbox 会话上限（每路都是硬件帧）。
-  硬解合计吞吐随路数上升：1080p H.264 413 → 778 → 1045 fps，4K H.264 143 → 245 → 308，
-  4K HEVC 191 → 274 → 303；进程 CPU 38–71%。软解在 2–4 路被 CPU 限制（CPU 850–953%），
-  4K H.264 合计吞吐几乎不涨（203 → 183 → 200 fps），且 4 路时峰值 RSS 1.7–2.2 GiB
-  （硬解 0.3–0.5 GiB）。
+- **多路并发**：1/2/4 路全部成功，4 路也没有碰到 VideoToolbox 会话上限（每路都是硬件帧，
+  报告 `streams ok N/N`；`background_decoders=0`，即恰好 N 个解码器）。硬解合计吞吐随路数
+  上升：1080p H.264 262 → 632 → 1212 fps，4K H.264 120 → 249 → 354，4K HEVC 153 → 322 → 356；
+  进程 CPU 只有 9.8–29.5%（解码线程之和 7.7–21.6%）；峰值 RSS 42–258 MiB。软解在 1 路就已
+  吃满 CPU（709–921%）且多路几乎不涨：1080p H.264 1383 → 1444 → 1424 fps、4K H.264
+  404 → 402 → 391、4K HEVC 282 → 323 → 323；4 路时 4K 峰值 RSS 1.43–1.72 GiB
+  （硬解 0.19–0.25 GiB）。
 - **60 s 不循环播放（70 s 片源）**：
   - `offscreen` 60 Hz 网格 8 个运行全部 30.0 fps（60 s 内显示 1799–1801 帧，名义 1800）、
     0 overrun、**窗口内丢帧率 0.000%**（`dropped_window=0`）；CPU 硬解 23.3–37.9% vs 软解
@@ -513,9 +539,12 @@ Edge、Lark 等），`uptime` load average 5.49（开始）→ 1.92（结束，�
   夹具只是显式化）；seek 的 `uncovered` 见上。
 - 只测了 4 路并发（没触发上限，硬件实际能开多少路没探到边界）；10 s 片源的
   `decode`/`offscreen` 每个运行量 6 s（预热 1 s），`multi` 4 s（预热 1 s），长片源 60 s（预热 2 s）。
-- 上屏（live）在共享桌面会被别的窗口遮挡触发看门狗（exit 2 无数值）：`run_hw.sh` 对
-  `realtime` 最多重试 5 次并记 `LIVE_ATTEMPT`；入库这轮 3 个上屏运行都是一次成功
-  （日志里 3 行 `LIVE_ATTEMPT … attempt=1`，无失败行）。音画同步与绝对对齐不在此 spike
+- 上屏（live）与 60 s 离屏 paced 依赖 GPUI 窗口刷新，**锁屏会话下会失效**：锁屏时 60 s 离屏
+  paced 实测被系统合并计时器到 16.6 fps（late ticks 158、lateness p95 7.4 s），`realtime`
+  触发看门狗（exit 2、无数值）。所以这两组只来自解锁轮（16:34–16:52）；修复后的 seek/multi
+  轮是锁屏下跑的无窗口模式（不受影响）。`run_hw.sh` 对 `realtime` 的退出码 2 最多重试 5 次
+  并记 `LIVE_ATTEMPT`，退出码 1/3 等真实失败不重试、直接记失败行并非 0 退出；解锁轮 3 个上屏
+  运行都是一次成功（`LIVE_ATTEMPT … attempt=1`，无失败行）。音画同步与绝对对齐不在此 spike
   （issue 3 / §9 U2 仍未做）。
 
 ## 读数

@@ -6,11 +6,17 @@
 物理校准，issue 3）需要物理设备 / 人工，本分支**不做**，留在 issue。
 
 原始证据（本目录）：
-- `logs/spike-a-hw.log` — `spikes/a-video-to-gpui/run_hw.sh` 整份输出（每个运行的完整报告 +
-  `RESULT_ROW` + `RESULT_JSON`）；
-- `logs/spike-c-timeline.log` — `spikes/c-timeline/run_all.sh` 整份输出（同样的格式）；
-- `logs/session.log` — 两轮测量开始 / 结束时的 `uptime` 与 `CGSSessionScreenIsLocked`；
-- `spike5-tables.py` — 从这两个日志生成 README 里的表并逐格核对（`--print` / `--check`）；
+- `logs/spike-a-hw-unlocked.log` — 解锁轮（16:34–16:52）`run_hw.sh` 输出里 decode / offscreen /
+  60 Hz 10 s / 60 s 长片源 / 上屏 realtime 的逐字摘录（47 个运行；这些模式各只有一个管线
+  解码器，不受 P1-1 修复影响；其 seek/multi 段已被取代、未收录）；
+- `logs/spike-a-hw-seek-multi.log` — 修复后轮（17:17–17:19，锁屏会话，`SPIKE_SKIP_SHORT=1
+  SPIKE_SKIP_LONG=1`）的 `run_hw.sh` 整份输出（28 个运行：seek 10 + multi 18；每个 run 的
+  `background_decoders` 都是 0）；
+- `logs/spike-c-timeline.log` — `spikes/c-timeline/run_all.sh` 整份输出；
+- `logs/session.log` — 三轮（时间线画布、解锁硬解轮、锁屏 seek/multi 轮）开始 / 结束时的
+  `uptime` 与 `CGSSessionScreenIsLocked`；
+- `spike5-tables.py` — 从这些日志生成 README 里的 7 张表并逐格核对；同时校验日志本身
+  （16/14 列、模式列合法、拒绝格式不对的失败行、seek/multi 的 `background_decoders == 0`）；
 - `gates/` — 最终门禁日志（见 §7）。
 
 ## 0. 机器、会话与口径
@@ -19,20 +25,27 @@
   macOS 27.2.1（26B131）· Darwin 27.2.0 arm64；Rust 1.100.0（`rust-toolchain.toml`）；FFmpeg 8.1
   （Homebrew，`libavcodec 62.28.100`，硬件加速 `videotoolbox`）；Release 构建；
   `CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/spike5-cac8591c`。
-- 会话：两轮都在**已解锁**会话里测（`ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json
-  -o - -` 的 `CGSSessionScreenIsLocked` 键不存在，见 `logs/session.log`）；显示器 60 Hz。
-  `live`（上屏）运行 `refresh_hz=60.0`、`window_active_ratio=1.0`。
+- 会话（`ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -` 的
+  `CGSSessionScreenIsLocked`，见 `logs/session.log`）：
+  - 时间线画布轮（16:31:13–16:33:17）与解锁硬解轮（16:34:29–16:52:18）：**已解锁**，显示器
+    60 Hz；`live`（上屏）运行 `refresh_hz=60.0`、`window_active_ratio=1.0`。
+  - 修复后 seek/multi 轮（17:17:15–17:19:12）：**锁屏**（`CGSSessionScreenIsLocked=true`）；
+    只跑无窗口的 seek/multi（锁屏不影响）。锁屏下 60 s 离屏 paced 会被系统合并计时器（实测
+    16.6 fps、late ticks 158、lateness p95 7.4 s）、上屏 realtime 触发看门狗（exit 2、无数值），
+    所以这两组没有在锁屏下重测，沿用解锁轮（它们只有一个管线解码器，P1-1 修复不影响其数字）。
 - 并发负载：测量期间本路不编译；机器**非空载**（别的应用常驻：`ps` 快照里 WindowServer ~34%、
   Microsoft Edge 各进程合计 ~35%、Lark ~5% 等），`uptime` load average：
   - 时间线画布轮：2.20（16:31:13）→ 2.58（16:33:17）；
-  - 硬解轮：2.23（16:34:30）→ 1.92（16:52:18）。
-  数字不是空载基线；每个运行只做 1 次（`live` 被遮挡触发看门狗时丢弃重试，日志里记 `LIVE_ATTEMPT`）。
+  - 解锁硬解轮：5.49（16:34:29）→ 1.92（16:52:18）；
+  - 锁屏 seek/multi 修复后轮：1.52（17:17:15）→ 7.77（17:19:12）。
+  数字不是空载基线；每个运行只做 1 次（`live` 被遮挡触发看门狗（只对退出码 2）时丢弃重试，
+  日志里记 `LIVE_ATTEMPT`）。
 - 口径（AGENTS.md §11）：每个百分数都写明测量窗口还是整个生命周期、进程还是线程；
   离屏数字不外推成上屏结论；量播放代价时解码跟着播放节奏（有界队列节流）。
   - Spike A 的 `进程 CPU%` / `解码线程%`：测量窗口（窗口模式：第一帧到最后一帧；只解码：
     预热后窗口）内 CPU 时间 / 墙钟，一核 = 100%；`峰值 RSS` 是整个进程生命周期（`getrusage`）。
     硬解另列 `VTDecoderXPCService` CPU%（同一窗口内系统上所有该服务进程 CPU 之和 / 墙钟，近似；
-    实测 0.03–0.49%，可忽略）。
+    39 个硬解运行实测 0.03–1.11%，非 multi 0.03–0.55%、multi 0.37–1.11%，可忽略）。
   - `丢弃率`（`drop_rate_pct`）= 测量窗口内被更新帧顶替没画出的帧 /（已显示 + 这些帧），
     与 spike 原有的 `dropped`（整个进程生命周期，含预热）分开。
   - Spike C 的 `frame` = render 开始到画布 paint 回调返回（GPUI 布局 + 场景构建 + 文字 shaping +
@@ -57,9 +70,16 @@
 - `--hwaccel software|videotoolbox`（默认 software）。VideoToolbox 路径与 `editroom-media/src/hw.rs`
   相同的调用序列（见 §1）；每帧 `av_hwframe_transfer_data` 回读单独计 `readback`。
 - **engaged 校验**：逐帧按像素格式数 `hw_frames` / `sw_frames`（报告 `hw:` 行、`RESULT_JSON`
-  `hw_engaged`/`hw_frames`/`sw_frames`/`hw_error`/`hw_engaged_at_open`）；`--hwaccel videotoolbox`
-  没拿到硬件帧（或设备上下文失败）→ 退出码 3、不打印 `RESULT_ROW`。本轮所有 VideoToolbox 运行
-  都是 `hw_engaged=yes`、`sw_frames=0`（没有静默回退）。
+  `hw_engaged`/`hw_frames`/`sw_frames`/`hw_error`/`hw_engaged_at_open`/`hw_verdict`/`hw_failed`）；
+  `HwVerdict` 把 `Fallback`（硬解请求但解出的全是软件帧）与 `SetupFailed`（设备上下文失败）
+  归为退出码 3（不打印 `RESULT_ROW`），`NoFrames`（什么都没解出来，例如所有 seek 失败）**不**
+  误判为硬解回退（`report.rs` 的 `hw_verdict` 单测覆盖）。本轮所有 VideoToolbox 运行都是
+  `hw_engaged=yes`、`sw_frames=0`（没有静默回退）；`hw_engaged_at_open` 是 false（FFmpeg 的
+  VideoToolbox 解码器在第一帧才调 `get_format`，以逐帧计数为准；multi 的该字段来自各 worker
+  的 open 标记 OR）。
+- **seek / multi 不启动管线后台解码器**：`main.rs` 在 `Decoder::spawn` 之前先处理 `Seek|Multi`，
+  并有 `spawns_pipeline_decoder(mode)` 单测；`decoder.rs` 用 `LIVE_DECODER_THREADS` 计数，
+  seek/multi 的报告与 JSON 记 `background_decoders`（必须 0，`spike5-tables.py` 逐条校验）。
 - `--mode seek --seeks N`：N 个目标均匀铺在 `[0.25, duration-0.25]`，固定种子 LCG 打乱
   （可复现、前后跳）；`reach_ms` = `avformat_seek_file`（回退到 ≤ 目标的关键帧）+
   `avcodec_flush_buffers` + 解到第一个 pts ≥ 目标的帧；另记 `seek_call_ms`（不含解码）、
@@ -74,44 +94,51 @@
   `VTDecoderXPCService` 进程 CPU 时间之和的窗口差（硬解才采样，500 ms 限频）。
 
 结果摘要（完整表见 `spikes/a-video-to-gpui/README.md`「硬解（VideoToolbox）与 60 s 不循环片源」；
-下面每一格都取自 `logs/spike-a-hw.log`，`spike5-tables.py --check` 核对）：
+下面每一格都取自两份日志，`spike5-tables.py --check` 核对）：
 
-- **engaged**：75 个运行（含 60 s 播放 11 个）的 VideoToolbox 行全部 `hw_engaged=yes`、
-  `sw_frames=0`；`xpc_service_cpu_pct` 0.03–0.49%。
-- **10 s 片源 decode / offscreen**（完整 24 行见 README 表）：decode 硬解 CPU 38–52% vs 软解
+- **engaged**：共 75 个运行（解锁轮 47 + 修复后 seek/multi 轮 28），其中 39 个是 VideoToolbox
+  运行（其余 36 个是软解；软解行 `hwaccel=software`、`hw_engaged` 列 `-`），全部 `hw_engaged=yes`、
+  `sw_frames=0`；`xpc_service_cpu_pct` 0.03–1.11%（非 multi 0.03–0.55%、multi 0.37–1.11%）。
+- **10 s 片源 decode / offscreen**（解锁轮，完整 24 行）：decode 硬解 CPU 38–52% vs 软解
   569–705%；offscreen 4K 硬解 50–69 fps vs 软解 34–39 fps（CPU 120–143% vs 547–735%）。
-- **10 s 片源 60 Hz 模拟播放**：30.0 / 60.0 fps、0 overrun、窗口内丢帧率 0.000%；CPU 硬解
-  9.2–56.8% vs 软解 27.5–177.0%；RSS 硬解 213–563 vs 软解 283–860 MiB。
-- **seek**：硬解 seek_call 0.02–0.03 ms vs 软解 9.8–55.6 ms；reach p50 硬解 HEVC 52 / 189 ms vs
-  软解 88 / 365 ms，1080p H.264 85 vs 63 ms；10 组 200 目标 0 失败；HEVC 每片 `uncovered=1`
-  （软硬一致）。
-- **multi**：1/2/4 路全成功；硬解 1080p H.264 413→778→1045 fps、4K H.264 143→245→308、
-  4K HEVC 191→274→303（进程 CPU 38–71%）；软解 4 路 RSS 1.7–2.2 GiB vs 硬解 0.3–0.5 GiB。
+- **10 s 片源 60 Hz 模拟播放**（解锁轮）：30.0 / 60.0 fps、0 overrun、窗口内丢帧率 0.000%；
+  CPU 硬解 9.2–56.8% vs 软解 27.5–177.0%；RSS 硬解 213–563 vs 软解 283–860 MiB。
+- **seek**（修复后轮，10 个运行）：硬解 seek_call 0.03–0.07 ms vs 软解 5.4–29.4 ms；reach p50
+  硬解更慢（1080p H.264 126 vs 37 ms、HEVC 1080p 77 vs 53、4K H.264 314 vs 118、HEVC 4K30
+  186 vs 174、open-GOP 夹具 92 vs 51）；进程 CPU 硬解 9.1–13.5% vs 软解 464–816%；RSS 硬解
+  39–93 vs 软解 115–452 MiB；10 组 200 目标 0 失败；HEVC 每片 `uncovered=1`（软硬一致）；
+  `background_decoders=0`。
+- **multi**（修复后轮，18 个运行，恰好 1/2/4 个解码器）：1/2/4 路全成功；硬解 1080p H.264
+  262→632→1212 fps、4K H.264 120→249→354、4K HEVC 153→322→356（进程 CPU 9.8–29.5%，
+  RSS 42–258 MiB）；软解 1080p H.264 1383→1444→1424、4K H.264 404→402→391、4K HEVC
+  282→323→323（CPU 709–976%）；4 路时 4K RSS 软解 1.43–1.72 GiB vs 硬解 0.19–0.25 GiB。
 
 关键观察：
 - **硬件 engaged、CPU 低一个量级**：10 s 片源只解码 + 颜色转换，VideoToolbox 进程 CPU 38–52%
   （软解 576–705%）；60 Hz 模拟播放的 CPU 也约为软解的一半到三分之一（1080p30 9–15% vs 27–37%；
-  4K30 34–41% vs 79–89%；4K60 55–57% vs 156–177%）。XPC 服务 CPU 只有 0.03–0.49%。
+  4K30 34–41% vs 79–89%；4K60 55–57% vs 156–177%）。XPC 服务 CPU 只有 0.03–1.11%。
 - **单路吞吐（只解码 + 颜色转换）软解更快，但帧到 GPUI 的离屏全管线硬解在 4K 上更快**：
   单路 `decode` 软解 1080p H.264 822 fps vs 硬解 251 fps（软解多线程吃满 705% CPU；硬解延迟受限，
   见多路一节）——但在 `offscreen`（解码 + sws + pack + `paint_image` + 读回）4K30 H.264 软解
   38.7 fps vs 硬解 58.2 fps、4K30 HEVC 35.8 vs 69.0、4K60 H.264 36.0 vs 50.2、4K60 HEVC 33.8 vs 59.8：
   软解在 4K 上把 CPU 吃满（609–735%）后吞吐塌下来，硬解只要 120–143%。
-- **多路并发**：1/2/4 路都成功（4 路也没触发 VideoToolbox 会话上限）；硬解合计吞吐随路数上升
-  （1080p H.264 413 → 778 → 1045 fps；4K H.264 143 → 245 → 308；4K HEVC 191 → 274 → 303），
-  进程 CPU 仅 38–71%；软解在 2–4 路被 CPU 堵住（874–953%），4K 4 路峰值 RSS 1.7–2.2 GiB vs
-  硬解 0.4–0.5 GiB。
-- **seek**：硬解 `seek_call` 0.02–0.03 ms vs 软解 9.8–55.6 ms（软件 frame-thread flush 代价）；
-  到目标帧 `reach` 硬解在 HEVC / 4K 更快（HEVC 4K30 p50 189 vs 365 ms），1080p H.264 略慢
-  （85 vs 63 ms）。每次解 ~29–32 帧（2 s GOP 的平均）；10 组 200 个目标 0 失败。HEVC 片源
-  （x265 默认 open-GOP）各 1 个目标 `uncovered`，软硬解一致（裸 FFmpeg seek 的 CRA 落点特性；
-  产品解码器有回退逻辑）。
+- **多路并发**（修复 P1-1 后重测；此前的 multi 实际是 N+1 个解码器，数字已作废）：恰好 N 个
+  解码器；1/2/4 路都成功（4 路也没触发 VideoToolbox 会话上限）；硬解合计吞吐随路数上升
+  （1080p H.264 262 → 632 → 1212 fps；4K H.264 120 → 249 → 354；4K HEVC 153 → 322 → 356），
+  进程 CPU 仅 9.8–29.5%，RSS 42–258 MiB；软解 1 路就吃满 CPU（709–921%）且多路几乎不涨，
+  4K 4 路峰值 RSS 1.43–1.72 GiB vs 硬解 0.19–0.25 GiB。
+- **seek**（修复 P1-1 后重测；此前 CPU/reach 混入了后台解码线程）：硬解 `seek_call`
+  0.03–0.07 ms vs 软解 5.4–29.4 ms（软件 frame-thread flush 代价）；到目标帧 `reach` 硬解更慢
+  （1080p H.264 126 vs 37 ms、HEVC 1080p 77 vs 53、4K H.264 314 vs 118、HEVC 4K30 186 vs 174、
+  open-GOP 夹具 92 vs 51 ms p50）。每次解 ~29–32 帧（2 s GOP 的平均）；10 组 200 个目标 0 失败。
+  HEVC 片源（x265 默认 open-GOP）各 1 个目标 `uncovered`，软硬解一致（裸 FFmpeg seek 的 CRA
+  落点特性；产品解码器有回退逻辑）。
 - **60 s 不循环播放**：`offscreen` 60 Hz 网格 8 个运行全部 30.0 fps、0 overrun、窗口内丢帧率 0.000%（`dropped_window=0`，
 显示 1799–1801 帧 / 60 s）；CPU 硬解 23.3–37.9% vs 软解 42.7–143.9%。上屏 `realtime` 60 s
 （解锁会话、60 Hz、硬解）三个 P1 片源全部 30.0 fps、`shown=1800 / dropped=0`、丢帧率 0.000%、
 `window_active_ratio=1.0`，CPU 22.3 / 36.0 / 37.5%，首帧 144–153 ms。
 - **内存**：只解码 10 s 片源峰值 RSS 硬解 79–257 MiB vs 软解 162–540 MiB；`offscreen` 4K 硬解
-  454–514 MiB vs 软解 804–860 MiB。
+  454–514 MiB vs 软解 804–860 MiB；seek 39–93 vs 115–452 MiB；multi 42–258 vs 131–1725 MiB。
 
 ## 3. 时间线画布 spike（R4，issue 5 ④）
 
@@ -164,6 +191,8 @@ live normal p95 0.98 ms、60.0 fps。full 视图 1000 片段一帧 3062 quad。
   （`x265 open-gop=1:keyint=60`；按包检查 5 个关键帧里 4 个后面跟着 pts 更小的 leading pictures）。
   事实上 x265 默认就是 open-GOP，`hevc-1080p30.mp4` / `hevc-4kp30.mp4` 也有同样的 leading
   pictures（按包检查 4/4），所以 seek 表里两类 HEVC 片源都有 `uncovered=1`。
+- 上屏 `realtime` 只跑 P1 验收点名的三个片源（1080p30 H.264 与 4K30 H.264/HEVC）；
+  1080p30 HEVC 只出现在离屏 60 Hz 行，不重复上屏。
 - 60 s 播放结果（完整表见 README「60 s 不循环播放」）：offscreen 60 Hz 网格 8 个运行（4 片源 ×
   软/硬）全部 30.0 fps、0 overrun、`dropped_window=0`（丢帧率 0.000%）、显示 1799–1801 帧 /
   60 s；CPU 硬解 23.3–37.9% vs 软解 42.7–143.9%；每帧 CPU 硬解 7.8–12.6 ms vs 软解 14.2–48.0 ms；
@@ -182,7 +211,8 @@ live normal p95 0.98 ms、60.0 fps。full 视图 1000 片段一帧 3062 quad。
   小节；§6 前置进度（①④③完成、② U2 未做）；§9 R4 更新为已测、R7 新增（其它平台硬解 / 未逐帧
   比对像素 / XPC CPU 近似）。
 - `docs/issues/README.md` 第 5 行：更新为 ③④与长片源已完成、② 延迟校准（issue 3）留待办。
-- 证据：本目录（`REPORT.md`、`logs/`、`spike5-tables.py`、`gates/`）。
+- 证据：本目录（`REPORT.md`、`logs/spike-a-hw-unlocked.log`、`logs/spike-a-hw-seek-multi.log`、
+  `logs/spike-c-timeline.log`、`logs/session.log`、`spike5-tables.py`、`gates/`）。
 - 复用结论与登记：`docs/DUPLICATES.tsv` 未新增条目（`scripts/dup-ledger.py --check` 绿；新 spike
   的 `sysinfo.rs` / `report.rs` / `view.rs` 与 Spike A 的对应文件行集合相似度 < 0.8）。
 
@@ -192,18 +222,28 @@ live normal p95 0.98 ms、60.0 fps。full 视图 1000 片段一帧 3062 quad。
   录像，本分支不涉及；P1 的绝对音画对齐口径仍待该项。
 - 硬解只测了 macOS VideoToolbox；D3D11VA / DXVA2 / VAAPI / NVDEC 没有机器。spike 没有逐帧比对
   硬解与软解像素（产品 `editroom-media` 的测试有 PSNR ≥ 40 dB 比对）。
-- 测量时机器非空载（WindowServer / Edge / Lark 等常驻；load 2.2–…），每个运行 1 次，没有多轮
-  出入统计；硬解与软解的数字只在本轮内可比，不能与 §5 的旧轮次直接比。
+- 测量时机器非空载（WindowServer / Edge / Lark 等常驻；三轮 load 2.2–2.6 / 5.49–1.92 /
+  1.52–7.77），每个运行 1 次，没有多轮出入统计；硬解与软解的数字只在本轮内可比，不能与 §5 的
+  旧轮次直接比。
+- **锁屏会话不能用 GPUI 窗口量长时间播放**：修复后轮在锁屏会话里；无窗口的 seek/multi 不受
+  影响，但 60 s 离屏 paced 实测被系统合并计时器到 16.6 fps（late ticks 158、lateness p95 7.4 s），
+  上屏 `realtime` 5 次尝试都触发看门狗（exit 2、无数值）。因此 60 s 长片源与上屏 `realtime`
+  两组只来自解锁轮（16:34–16:52；那两种模式各只有一个管线解码器，P1-1 修复不影响其数字），
+  seek/multi 来自修复后轮。锁屏轮丢弃的 60 s 数据没有进入任何表。
 - 上屏（live）测量在共享的解锁桌面里会被别的窗口遮挡：早先两轮矩阵里个别 live 运行触发看门狗
-  （exit 2、无数字）被丢弃重跑；`run_all.sh` / `run_hw.sh` 对 live 运行最多重试 5 次并在日志
-  记 `LIVE_ATTEMPT`。入库这轮日志里没有失败的 live 尝试（都是 attempt=1）。
+  （exit 2、无数字）被丢弃重跑；`run_all.sh` / `run_hw.sh` **只对退出码 2** 重试（最多 5 次，
+  日志记 `LIVE_ATTEMPT`）；退出码 1/3 等真实失败立即记格式正确的失败行、不重试、脚本非 0 退出。
+  入库的解锁轮 3 个上屏运行都是一次成功（`LIVE_ATTEMPT … attempt=1`，无失败行）。
 - Spike C 的画布是合成模型（同样的 GPUI 原语、近似元素集合），不是产品时间线；产品的拖拽命中
   测试、选中高亮、转场、增益线、缩略图位图等未纳入。P1 时间线实现后用 `spikes/c-timeline/`
   同口径复测。CJK / 长文本排版、极端缩放（片段占满视口）、> 1000 片段未测。
 - 硬解的 60 s 播放只测了 `offscreen --pace-fps 60`（模拟网格）与三个 P1 片源的 `live realtime`
   （上屏，30 fps）；离屏的丢帧率是「窗口内被顶替的帧」，不等于上屏 present 丢帧（上屏用
   `realtime` 的 shown/dropped）。
-- `VTDecoderXPCService` CPU 是系统共享服务的近似读数（按进程路径匹配、窗口前后采样；实测很小）。
+- `VTDecoderXPCService` CPU 是系统共享服务的近似读数（按进程路径匹配、窗口前后采样；39 个硬解
+  运行 0.03–1.11%，非 multi 0.03–0.55%、multi 0.37–1.11%）。
+- 修复 P1-1 之前测的 seek/multi（CPU、RSS、reach、xpc、per-stream fps）已被修复后轮取代；
+  解锁轮日志已去掉 seek/multi 段，避免误用。
 - 70 s 片源码率比 10 s 高约 2.5 倍（内容原因）；没有重新生成固定码率的长片源。
 
 ## 7. 门禁与复现
@@ -245,3 +285,40 @@ python3 docs/evidence/p2/spike5/spike5-tables.py --check
 （`modes.rs`）；`editroom-spike-c-timeline` 的 `model::tests::*`（3 个：500 片段/6 轨顺序与平衡、
 确定性、可见片段剔除）、`report::tests::*`（2 个百分位）、`args::tests::*`（3 个默认与校验）、
 `view::tests::time_labels_are_minutes_and_tenths`（1 个）。
+
+## 8. 审阅修订（2026-12-21，ACCEPT WITH CHANGES 响应）
+
+- **P1-1（已修并重测）**：`main.rs` 原来在 `Seek|Multi` 分支之前就 `Decoder::spawn` 了管线解码器
+  （`Sink::Discard`、无背压），导致 seek 期间有额外解码线程、multi 实际是 N+1 个解码器。修复：
+  把 `Seek|Multi` 分支移到管线解码器之前，并加 `spawns_pipeline_decoder(mode)` 守卫与单测；
+  `decoder.rs` 加 `LIVE_DECODER_THREADS` 计数，seek/multi 报告与 JSON 记 `background_decoders`
+  （必须 0，`spike5-tables.py` 校验）。seek（10）与 multi（18）已用修复后二进制在锁屏轮重测
+  （锁屏不影响无窗口模式），数字见 §2/README 表。
+- **P2-2（已修）**：`run_hw.sh` 的 `run`/`run_live` 在 `shift 2` 后取模式用了 `$1`（得到
+  `--mode`），现改为 `$2`；失败行改成正确列位（16 列：`label|mode|-|exit N|-…`；c-timeline
+  14 列：`label|mode|-|-|-|exit N|-…`）；重试只针对 live 的退出码 2，退出码 1/3 立即记失败行并让
+  脚本非 0 退出；`spike5-tables.py` 拒绝列数不对、模式列非法、格式不对/不允许的失败行。
+- **P2-3（已改）**：XPC CPU 范围从两份日志重算为 0.03–1.11%（非 multi 0.03–0.55%、multi
+  0.37–1.11%）；README / ARCHITECTURE / REPORT / R7 全部同步。
+- **P2-4（已改）**：multi RSS 按修复后日志重算并与所有文档一致：4 路 4K 软解 1.43–1.72 GiB vs
+  硬解 0.19–0.25 GiB；全部 multi 42–258 MiB（硬解）vs 131–1725 MiB（软解）。
+- **P2-5（已修）**：`MultiTotals` 记录各 worker 的 open-time 标记（OR），`Report::hw_engaged_at_open`
+  的 multi 分支改读它（不再读 `decode` 的默认值）；README 说明 open-time 为 false 是 VideoToolbox
+  在第一帧才 `get_format` 的正常现象，以逐帧计数为准。
+- **P2-6（已处理）**：修复后提交到干净树，再在干净树（未提交文件 0）上跑
+  `LOG_DIR=docs/evidence/p2/spike5/gates CARGO_JOBS=3 scripts/gates.sh`，`gates/summary.txt` 记录
+  HEAD 与未提交计数；`gates/check-spike5-tables.log` 记录 `spike5-tables.py --check` 输出（见 §7）。
+- **P2-7（已修）**：`run_hw.sh` 删除未用的 `p1` 数组；README / REPORT 说明上屏 realtime 只跑
+  §6 点名的三个片源（1080p30 H.264、4K30 H.264/HEVC），1080p30 HEVC 只在离屏 60 Hz 行。
+- **P2-8（已修）**：`docs/ARCHITECTURE.md` §9 的 R7 移到 R6 之后（R4→R5→R6→R7）。
+- **P2-9（已改）**：`spikes/c-timeline` 的 `--size` 说明改为像素口径（按假定 2× 除后开窗：
+  1440×820 → 720×462 pt；画布实测 720×439 pt = 1440×878 px），README 同步；删除对 paced60
+  活跃比率的错误括注。
+- **P2-10（已修）**：`decoder.rs::readback_hw_frame` 复制 `pts` / `best_effort_timestamp` /
+  `duration`（与 `editroom-media/src/hw.rs` 一致）。
+- **P2-11（已修）**：`report.rs` 新增 `HwVerdict`（`Engaged` / `Fallback` / `SetupFailed` /
+  `NoFrames`）与单测：只有 `Fallback`/`SetupFailed` 触发退出码 3；`NoFrames`（例如 seek 全部
+  失败、没解出任何帧）不再被误判为硬解回退。JSON 新增 `hw_verdict` / `hw_failed`。
+- **P3（已改）**：REPORT §2 写明「75 个运行中 39 个是 VideoToolbox 运行（其余 36 个软解）」。
+- 复现命令见 §7；两轮日志的拆分与原因见 §0 / §6。
+
