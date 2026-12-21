@@ -1546,9 +1546,11 @@ dependencies = [
 name = "editroom-media"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "cpal",
  "ffmpeg-next",
  "libc",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

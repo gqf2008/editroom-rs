@@ -20,3 +20,16 @@ libc = { workspace = true }
 # crate and version the P0 audio spike validated; the P1 player (step 2)
 # needs it for playback, so this is not a new supply-chain surface.
 cpal = { workspace = true }
+
+# macOS: folders and media find their file again after a rename or move
+# (original `Bookmark`, MediaFolders.swift:66) as NSURL minimal bookmarks
+# through objc2-foundation 0.3.2 — already in Cargo.lock at this exact
+# version (GPUI/cpal, MIT) and base64 0.22.1 (editroom-mcp, MIT OR
+# Apache-2.0), so no new download. The `unsafe` ObjC glue stays in this
+# crate, which already owns platform FFI; other crates keep
+# `#![forbid(unsafe_code)]`. Linux and Windows have no bookmark equivalent:
+# `make`/`resolve` return `None` and the editor falls back to paths and
+# `relativePath`.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSURL", "NSData", "NSError", "NSString", "NSArray"] }
+base64 = "=0.22.1"
