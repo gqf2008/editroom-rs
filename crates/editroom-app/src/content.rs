@@ -39,6 +39,7 @@ use crate::state::{
     CaptionColorTarget, DeleteConfirm, DeleteTarget, DialogKind, DialogState, FadePreview,
     GainPreview, MediaLibraryLayout, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
 };
+use crate::text_input;
 use crate::theme;
 use crate::view_model::{
     ClipKind, ExportPhase, MARKER_TINTS, MarkerView, TrackId as ViewTrackId, WorkspaceView,
@@ -191,22 +192,41 @@ pub enum UiAction {
     CaptionHidden(bool),
     /// Delete the caption track (the C1 header's menu).
     CaptionRemoveTrack,
-    /// Commit the caption font field's draft (its Apply button).
-    CaptionFontApply,
+    /// Open or close the caption font picker popover (the Style › Font
+    /// button, the original `FontPicker`).
+    CaptionFontPicker,
+    /// Pick a font family from the open picker ("" is the system font).
+    CaptionPickFont(String),
     /// Commit one caption colour hex field's draft (its Apply button carries
     /// the colour it edits, so a click never writes another field's draft).
     CaptionColorApply(CaptionColorTarget),
     /// Focus one caption colour hex field (`Text` / `Word highlight` /
     /// `Outline` / shadow `Color`).
     CaptionFocusColor(CaptionColorTarget),
+    /// Open or close a caption colour row's palette popover.
+    CaptionColorPicker(CaptionColorTarget),
+    /// Pick a swatch of the open colour palette (`actions::CAPTION_PALETTE`
+    /// index).
+    CaptionPickSwatch(CaptionColorTarget, u8),
+    /// The caption block menu's Edit Caption: pick the block, seek to its
+    /// middle and focus the inspector's text field.
+    CaptionEditBlock(String),
+    /// The caption block menu's Delete Caption(s): empty the picked blocks'
+    /// words (one undo step).
+    CaptionDeleteSelected,
+    /// The caption block menu's Remove Captions from Clip: take captions
+    /// off the block's clip (and its linked twin), one undo step.
+    CaptionRemoveFromClip(u64),
     /// Toggle one caption inspector section open or closed.
     CaptionToggleSection(CaptionSection),
 }
 
-/// Which caption inspector section a click folds or unfolds (Style starts
-/// open; Shadow and Transform fold by default, like the original).
+/// Which caption inspector section a click folds or unfolds (Caption and
+/// Style start open; Shadow and Transform fold by default, like the
+/// original).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaptionSection {
+    Caption,
     Style,
     Shadow,
     Transform,
@@ -657,15 +677,16 @@ impl Workspace {
                         _ => {}
                     }
                 }
-                // Caption fields seed from the caption track's style / the
-                // picked block, like the title fields above.
-                if focus == TextFocus::CaptionFont && self.ui.text_focus != TextFocus::CaptionFont {
-                    let style = self.backend.snapshot().captions.style;
-                    self.ui.caption_font = style.font_name.unwrap_or_default();
-                }
+                // The caption text field seeds from the picked block and
+                // starts a caption live session (see `focus_caption_text_core`).
                 if focus == TextFocus::CaptionText {
                     self.focus_caption_text_core();
                     cx.notify();
+                    return;
+                }
+                if focus == TextFocus::CaptionFontSearch && !self.ui.caption_font_picker_open {
+                    // The font picker's search field only exists while its
+                    // popover is open.
                     return;
                 }
                 if focus == TextFocus::LutPath
@@ -1113,8 +1134,17 @@ impl Workspace {
                 self.remove_caption_track_core();
                 cx.notify();
             }
-            UiAction::CaptionFontApply => {
-                self.caption_font_apply_core();
+            UiAction::CaptionFontPicker => {
+                if self.ui.caption_font_picker_open {
+                    self.close_caption_font_picker_core();
+                } else {
+                    let fonts = window.text_system().all_font_names();
+                    self.open_caption_font_picker_core(fonts);
+                }
+                cx.notify();
+            }
+            UiAction::CaptionPickFont(family) => {
+                self.caption_pick_font_core(&family);
                 cx.notify();
             }
             UiAction::CaptionColorApply(target) => {
@@ -1125,8 +1155,31 @@ impl Workspace {
                 self.caption_focus_color_core(target);
                 cx.notify();
             }
+            UiAction::CaptionColorPicker(target) => {
+                self.toggle_caption_color_picker_core(target);
+                cx.notify();
+            }
+            UiAction::CaptionPickSwatch(target, index) => {
+                self.caption_pick_swatch_core(target, usize::from(index));
+                cx.notify();
+            }
+            UiAction::CaptionEditBlock(id) => {
+                self.caption_edit_block_core(&id);
+                cx.notify();
+            }
+            UiAction::CaptionDeleteSelected => {
+                self.delete_selected_captions_core();
+                cx.notify();
+            }
+            UiAction::CaptionRemoveFromClip(clip) => {
+                self.remove_captions_from_clip_core(clip);
+                cx.notify();
+            }
             UiAction::CaptionToggleSection(section) => {
                 match section {
+                    CaptionSection::Caption => {
+                        self.ui.caption_caption_open = !self.ui.caption_caption_open
+                    }
                     CaptionSection::Style => {
                         self.ui.caption_style_open = !self.ui.caption_style_open
                     }
@@ -1772,7 +1825,7 @@ impl Workspace {
                 .with(|backend| backend.seek((block.start + block.end) / 2.0));
         }
         self.backend.with(|backend| backend.end_live_edit());
-        self.ui.caption_text = block.text.clone();
+        self.ui.caption_text.set_text(block.text.clone());
         self.ui.caption_edit_block = Some(block.id.clone());
         self.ui.caption_edit_request = None;
     }
@@ -1831,7 +1884,7 @@ impl Workspace {
                 .with(|backend| backend.seek((block.start + block.end) / 2.0));
         }
         self.backend.with(|backend| backend.end_live_edit());
-        self.ui.caption_text = block.text.clone();
+        self.ui.caption_text.set_text(block.text.clone());
         self.ui.caption_edit_block = Some(id);
     }
 
@@ -1845,7 +1898,7 @@ impl Workspace {
         let Some(id) = self.ui.caption_edit_block.clone() else {
             return;
         };
-        let text = self.ui.caption_text.clone();
+        let text = self.ui.caption_text.text.clone();
         if text.trim().is_empty() {
             return;
         }
@@ -1865,8 +1918,8 @@ impl Workspace {
         let Some(id) = self.ui.caption_edit_block.take() else {
             return;
         };
-        let text = self.ui.caption_text.clone();
-        self.ui.caption_text.clear();
+        let text = self.ui.caption_text.text.clone();
+        self.ui.caption_text.set_text("");
         if text.trim().is_empty() {
             self.backend.with(|backend| backend.discard_live_edit());
             match self
@@ -1894,10 +1947,11 @@ impl Workspace {
             self.backend.with(|backend| backend.discard_live_edit());
         }
         let view = self.backend.snapshot();
-        self.ui.caption_text = self
-            .caption_single_block(&view)
-            .map(|b| b.text)
-            .unwrap_or_default();
+        self.ui.caption_text.set_text(
+            self.caption_single_block(&view)
+                .map(|b| b.text)
+                .unwrap_or_default(),
+        );
         self.set_text_focus_core(TextFocus::None);
     }
 
@@ -1946,6 +2000,97 @@ impl Workspace {
         }
     }
 
+    /// The style a caption slider's `ratio` asks for, computed against the
+    /// current snapshot style (the drag's draft value 0…1 -> change).
+    fn caption_slider_style(
+        &self,
+        action: crate::actions::CaptionSlider,
+        ratio: f64,
+    ) -> Option<(editroom_project::CaptionStyle, CaptionStyleChange)> {
+        let view = self.backend.snapshot();
+        if !view.captions.present {
+            return None;
+        }
+        let change = inspector::caption_slider_change(
+            action,
+            ratio.clamp(0.0, 1.0),
+            &view.captions.style,
+            f64::from(view.project_width),
+            f64::from(view.project_height),
+        );
+        let mut style = view.captions.style.clone();
+        crate::actions::apply_caption_style_change(&mut style, &change);
+        Some((style, change))
+    }
+
+    /// Writes the slider's draft style through the backend's live caption
+    /// session (no undo step is recorded until the release). Errors are
+    /// reported once per failed write, like every other caption edit.
+    fn caption_slider_write_live(&mut self, style: editroom_project::CaptionStyle) {
+        if let Err(error) = self
+            .backend
+            .with(|backend| backend.set_caption_style(style))
+        {
+            eprintln!("editroom-app: caption style failed: {error}");
+            self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+        } else {
+            self.clear_toast_after_edit();
+        }
+    }
+
+    /// A caption slider drag starts: any open caption text edit is committed
+    /// first (so the words and the style never share a step), the previous
+    /// live session closes, and the draft value is applied live so the
+    /// preview follows the knob immediately.
+    pub(crate) fn caption_slider_start_core(
+        &mut self,
+        action: crate::actions::CaptionSlider,
+        ratio: f64,
+    ) {
+        self.commit_caption_text_edit_if_focused();
+        self.backend.with(|backend| backend.end_live_edit());
+        self.caption_slider_move_core(action, ratio);
+    }
+
+    /// One drag move: apply the draft style live (the editor coalesces it
+    /// into the open `"caption"` live session; no `end_live_edit`, so no
+    /// per-frame undo step).
+    pub(crate) fn caption_slider_move_core(
+        &mut self,
+        action: crate::actions::CaptionSlider,
+        ratio: f64,
+    ) {
+        let Some((style, _)) = self.caption_slider_style(action, ratio) else {
+            return;
+        };
+        self.caption_slider_write_live(style);
+    }
+
+    /// The drag releases: apply the final ratio and close the live session
+    /// so the whole drag is one undo step (original `onEditing` →
+    /// `commitLive`). A press released at the same value records no step.
+    pub(crate) fn caption_slider_release_core(
+        &mut self,
+        action: crate::actions::CaptionSlider,
+        ratio: f64,
+    ) {
+        if let Some((style, _)) = self.caption_slider_style(action, ratio) {
+            let result = self
+                .backend
+                .with(|backend| backend.set_caption_style(style));
+            self.backend.with(|backend| backend.end_live_edit());
+            match result {
+                Ok(()) => self.clear_toast_after_edit(),
+                Err(error) => {
+                    eprintln!("editroom-app: caption style failed: {error}");
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+                }
+            }
+        } else {
+            self.backend.with(|backend| backend.end_live_edit());
+        }
+    }
+
     /// The C1 eye / menu: shows or hides the caption track (one undo step).
     pub(crate) fn caption_hidden_core(&mut self, hidden: bool) {
         self.commit_caption_text_edit_if_focused();
@@ -1972,7 +2117,7 @@ impl Workspace {
                 self.ui.captions_focused = false;
                 self.ui.caption_edit_request = None;
                 self.ui.caption_edit_block = None;
-                self.ui.caption_text.clear();
+                self.ui.caption_text.set_text("");
                 self.clear_toast_after_edit();
             }
             Err(error) => {
@@ -2036,18 +2181,124 @@ impl Workspace {
         }
     }
 
-    /// The caption font field's Apply / Enter: an empty (or "System") field
-    /// goes back to the heavy system font (`font_name = None`). Only the
-    /// focused field's draft is applied; clicking Apply without the field
-    /// focused is a no-op instead of writing an empty stale buffer over the
-    /// current family.
-    pub(crate) fn caption_font_apply_core(&mut self) {
-        if self.ui.text_focus != TextFocus::CaptionFont {
+    /// Opens the caption font picker popover with the platform's font
+    /// families (original `FontPicker`: System first, then the families),
+    /// resets its search and scroll and puts the keyboard in the search
+    /// field.
+    pub(crate) fn open_caption_font_picker_core(&mut self, fonts: Vec<String>) {
+        if self.popups_blocked_by_modal() {
             return;
         }
-        let name = self.ui.caption_font.trim().to_string();
-        let change = CaptionStyleChange::Font(if name.is_empty() { None } else { Some(name) });
+        self.close_context_menu_core();
+        self.close_viewer_zoom_menu_core();
+        self.close_tab_menu_core();
+        self.close_caption_color_picker_core();
+        self.ui.caption_fonts = fonts;
+        self.ui.caption_font_query.clear();
+        self.ui.caption_font_scroll = 0.0;
+        self.ui.caption_font_picker_open = true;
+        self.set_text_focus_core(TextFocus::CaptionFontSearch);
+    }
+
+    /// Closes the caption font picker popover (a pick, Esc, or a click
+    /// outside it) and drops its search field's focus.
+    pub(crate) fn close_caption_font_picker_core(&mut self) {
+        self.ui.caption_font_picker_open = false;
+        self.ui.caption_font_query.clear();
+        self.ui.caption_font_scroll = 0.0;
+        if let Ok(mut bounds) = self.ui.caption_font_picker_bounds.lock() {
+            *bounds = None;
+        }
+        if self.ui.text_focus == TextFocus::CaptionFontSearch {
+            self.ui.text_focus = TextFocus::None;
+        }
+    }
+
+    /// Picks a font family in the picker (original `FontPicker.onPick`):
+    /// "" / "System" goes back to the heavy system font (`font_name = None`);
+    /// any other name is the family, even when the platform does not list
+    /// it (the unknown name stays shown on the button). One undo step; the
+    /// popover closes.
+    pub(crate) fn caption_pick_font_core(&mut self, family: &str) {
+        let name = family.trim();
+        let change =
+            CaptionStyleChange::Font(if name.is_empty() || name.eq_ignore_ascii_case("system") {
+                None
+            } else {
+                Some(name.to_string())
+            });
         self.apply_caption_style_change_core(change);
+        self.close_caption_font_picker_core();
+    }
+
+    /// Opens or closes a caption colour row's palette popover.
+    pub(crate) fn toggle_caption_color_picker_core(&mut self, target: CaptionColorTarget) {
+        if self.ui.caption_color_picker == Some(target) {
+            self.close_caption_color_picker_core();
+            return;
+        }
+        if self.popups_blocked_by_modal() {
+            return;
+        }
+        self.close_context_menu_core();
+        self.close_viewer_zoom_menu_core();
+        self.close_tab_menu_core();
+        self.close_caption_font_picker_core();
+        self.ui.caption_color_picker = Some(target);
+    }
+
+    /// Closes the caption colour palette popover.
+    pub(crate) fn close_caption_color_picker_core(&mut self) {
+        self.ui.caption_color_picker = None;
+        if let Ok(mut bounds) = self.ui.caption_color_picker_bounds.lock() {
+            *bounds = None;
+        }
+    }
+
+    /// Picks a palette swatch for `target` (the open palette's row click):
+    /// applies the colour as one undo step (original `ColorPicker` onChange
+    /// with `settles: true`) and closes the palette.
+    pub(crate) fn caption_pick_swatch_core(&mut self, target: CaptionColorTarget, index: usize) {
+        if self.ui.caption_color_picker != Some(target) {
+            return;
+        }
+        let Some((color, _)) = crate::actions::caption_palette_color(index) else {
+            return;
+        };
+        let change = caption_color_change(target, color);
+        self.apply_caption_style_change_core(change);
+        self.close_caption_color_picker_core();
+    }
+
+    /// The caption block menu's Edit Caption (original context menu): pick
+    /// the block, move the playhead to its middle and focus the inspector's
+    /// text field.
+    pub(crate) fn caption_edit_block_core(&mut self, block_id: &str) {
+        self.request_caption_edit_core(block_id);
+        self.take_caption_edit_request_core();
+    }
+
+    /// The caption block menu's Remove Captions from Clip (original
+    /// `EditorModel.removeCaptions(from: [b.clipID])`): takes captions off
+    /// the block's clip (and what is linked to it), one undo step. The
+    /// caption track goes when no captioned clip is left; the caption UI
+    /// state is cleared to match.
+    pub(crate) fn remove_captions_from_clip_core(&mut self, clip_view_id: u64) {
+        self.commit_caption_text_edit_if_focused();
+        match self
+            .backend
+            .with(|backend| backend.remove_captions_from_clip(clip_view_id))
+        {
+            Ok(_) => {
+                let view = self.backend.snapshot();
+                self.sync_caption_state_from_snapshot(&view);
+                self.clear_toast_after_edit();
+            }
+            Err(error) => {
+                eprintln!("editroom-app: remove captions from clip failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+            }
+        }
     }
 
     /// Seeds the caption colour hex field from the track style and focuses
@@ -2090,12 +2341,7 @@ impl Workspace {
             return;
         };
         let color = editroom_project::Rgba { r, g, b, a };
-        let change = match target {
-            CaptionColorTarget::Text => CaptionStyleChange::TextColor(color),
-            CaptionColorTarget::Highlight => CaptionStyleChange::HighlightColor(color),
-            CaptionColorTarget::Outline => CaptionStyleChange::OutlineColor(color),
-            CaptionColorTarget::Shadow => CaptionStyleChange::ShadowColor(color),
-        };
+        let change = caption_color_change(target, color);
         self.apply_caption_style_change_core(change);
     }
 
@@ -2112,10 +2358,12 @@ impl Workspace {
             self.ui.caption_edit_block = None;
             if matches!(
                 self.ui.text_focus,
-                TextFocus::CaptionText | TextFocus::CaptionFont | TextFocus::CaptionColor
+                TextFocus::CaptionText | TextFocus::CaptionFontSearch | TextFocus::CaptionColor
             ) {
                 self.ui.text_focus = TextFocus::None;
             }
+            self.close_caption_font_picker_core();
+            self.close_caption_color_picker_core();
             return;
         }
         let clip_selected = view.timeline.clips.iter().any(|clip| clip.selected);
@@ -2139,7 +2387,7 @@ impl Workspace {
             // The caption vanished (undo, a delete, a fix): drop the edit
             // without touching the document.
             self.ui.caption_edit_block = None;
-            self.ui.caption_text.clear();
+            self.ui.caption_text.set_text("");
             if self.ui.text_focus == TextFocus::CaptionText {
                 self.ui.text_focus = TextFocus::None;
             }
@@ -3081,7 +3329,9 @@ impl Workspace {
         // coexist with an open popup.
         if (self.ui.context_menu.is_some()
             || self.ui.viewer_zoom_menu_open
-            || self.ui.tab_menu.is_some())
+            || self.ui.tab_menu.is_some()
+            || self.ui.caption_font_picker_open
+            || self.ui.caption_color_picker.is_some())
             && keystroke.key.eq_ignore_ascii_case("escape")
             && !keystroke.modifiers.platform
             && !keystroke.modifiers.control
@@ -3090,6 +3340,8 @@ impl Workspace {
             self.close_context_menu_core();
             self.close_viewer_zoom_menu_core();
             self.close_tab_menu_core();
+            self.close_caption_font_picker_core();
+            self.close_caption_color_picker_core();
             return;
         }
         let typing_target = if self.ui.dialog.is_some() {
@@ -3097,10 +3349,32 @@ impl Workspace {
         } else {
             self.ui.text_focus
         };
-        if text_input_consumes(
-            typing_target,
-            keystroke.modifiers.platform || keystroke.modifiers.control,
-        ) {
+        // Clipboard shortcuts in the caption text field (⌘/Ctrl C, X, V, A)
+        // edit the buffer instead of reaching the timeline's clip copy/cut/
+        // paste/select-all commands.
+        let command_mod = keystroke.modifiers.platform || keystroke.modifiers.control;
+        if typing_target == TextFocus::CaptionText && command_mod && !keystroke.modifiers.alt {
+            match keystroke.key.to_ascii_lowercase().as_str() {
+                "a" => {
+                    self.ui.caption_text.select_all();
+                    return;
+                }
+                "c" => {
+                    self.caption_copy_core(app);
+                    return;
+                }
+                "x" => {
+                    self.caption_cut_core(app);
+                    return;
+                }
+                "v" => {
+                    self.caption_paste_core(app);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if text_input_consumes(typing_target, command_mod) {
             let _ = self.edit_text_core(typing_target, keystroke, window);
             return;
         }
@@ -3143,6 +3417,9 @@ impl Workspace {
         keystroke: &gpui::Keystroke,
         window: Option<&mut Window>,
     ) -> bool {
+        if target == TextFocus::CaptionText {
+            return self.edit_caption_text_key(keystroke);
+        }
         let key = keystroke.key.as_str();
         match key {
             "escape" => {
@@ -3221,18 +3498,18 @@ impl Workspace {
                         // Enter keeps the typed track name.
                         self.commit_track_rename_core();
                     }
-                    TextFocus::CaptionText => {
-                        // Enter submits the field: commit the words (one
-                        // undo step) and leave the field (original
-                        // CaptionTextField.onSubmit → blur → commit).
-                        self.set_text_focus_core(TextFocus::None);
-                        self.commit_caption_text_edit_core();
-                    }
-                    TextFocus::CaptionFont => {
-                        // Apply while the field still holds focus (an
-                        // unfocused Apply is a no-op), then leave it.
-                        self.caption_font_apply_core();
-                        self.set_text_focus_core(TextFocus::None);
+                    TextFocus::CaptionFontSearch => {
+                        // Original FontList: Enter picks the first match.
+                        let system = i18n::t(Key::InspectorCaptionFontSystem);
+                        let choices = inspector::caption_font_choices(
+                            &self.ui.caption_fonts,
+                            &self.ui.caption_font_query,
+                            system,
+                        );
+                        if let Some(first) = choices.first() {
+                            let family = first.clone();
+                            self.caption_pick_font_core(&family);
+                        }
                     }
                     TextFocus::CaptionColor => {
                         let target = self.ui.caption_color_target;
@@ -3253,8 +3530,8 @@ impl Workspace {
                 if target == TextFocus::MarkerName {
                     self.sync_marker_name_edit();
                 }
-                if target == TextFocus::CaptionText {
-                    self.caption_text_typed_core();
+                if target == TextFocus::CaptionFontSearch {
+                    self.ui.caption_font_scroll = 0.0;
                 }
                 true
             }
@@ -3266,8 +3543,8 @@ impl Workspace {
                     if target == TextFocus::MarkerName {
                         self.sync_marker_name_edit();
                     }
-                    if target == TextFocus::CaptionText {
-                        self.caption_text_typed_core();
+                    if target == TextFocus::CaptionFontSearch {
+                        self.ui.caption_font_scroll = 0.0;
                     }
                     return true;
                 }
@@ -3286,13 +3563,147 @@ impl Workspace {
                     if target == TextFocus::MarkerName {
                         self.sync_marker_name_edit();
                     }
-                    if target == TextFocus::CaptionText {
-                        self.caption_text_typed_core();
+                    if target == TextFocus::CaptionFontSearch {
+                        self.ui.caption_font_scroll = 0.0;
                     }
                     return true;
                 }
                 false
             }
+        }
+    }
+
+    /// One keystroke in the caption text field (`TextFocus::CaptionText`).
+    /// Cursor movement, selection, newlines (⇧↩) and editing operate on the
+    /// multi-line `TextInput`; every edit that changes the buffer runs the
+    /// live `set_caption_text` path. Plain ↩ keeps the original `.onSubmit`
+    /// commit, Esc discards the draft (original `onExitCommand`), and ⇧+↑/
+    /// ↓/←/→/Home/End extend the selection.
+    fn edit_caption_text_key(&mut self, keystroke: &gpui::Keystroke) -> bool {
+        let key = keystroke.key.as_str();
+        let extend = keystroke.modifiers.shift;
+        let command_mod = keystroke.modifiers.platform || keystroke.modifiers.control;
+        match key {
+            "escape" => {
+                self.cancel_caption_text_edit_core();
+                true
+            }
+            "enter" => {
+                if extend && !command_mod {
+                    // ⇧↩ inserts a line break (plain ↩ submits, as the
+                    // original CaptionTextField's `.onSubmit` does).
+                    if self.ui.caption_text.insert("\n") {
+                        self.caption_text_typed_core();
+                    }
+                } else if !command_mod {
+                    self.set_text_focus_core(TextFocus::None);
+                    self.commit_caption_text_edit_core();
+                } else {
+                    return false;
+                }
+                true
+            }
+            "left" | "right" if !command_mod => {
+                let left = key == "left";
+                self.ui.caption_text.move_horizontal(left, extend);
+                true
+            }
+            "home" | "end" if !command_mod => {
+                let start = key == "home";
+                self.ui.caption_text.move_line_edge(start, extend);
+                true
+            }
+            "up" | "down" if !command_mod && !keystroke.modifiers.alt => {
+                let lines = self.caption_text_lines();
+                self.ui
+                    .caption_text
+                    .move_vertical(key == "down", extend, &lines);
+                true
+            }
+            "backspace" if !command_mod => {
+                if self.ui.caption_text.backspace() {
+                    self.caption_text_typed_core();
+                }
+                true
+            }
+            "delete" if !command_mod => {
+                if self.ui.caption_text.delete_forward() {
+                    self.caption_text_typed_core();
+                }
+                true
+            }
+            "space" if !command_mod => {
+                if self.ui.caption_text.insert(" ") {
+                    self.caption_text_typed_core();
+                }
+                true
+            }
+            _ => {
+                if command_mod {
+                    // Other ⌘/Ctrl shortcuts (⌘Z undo, ⌘S save, …) are the
+                    // shell's commands; copy/cut/paste/select-all were
+                    // handled before the text-input check.
+                    return false;
+                }
+                if let Some(text) = &keystroke.key_char
+                    && !text.chars().any(|c| c.is_control())
+                    && self.ui.caption_text.insert(text)
+                {
+                    self.caption_text_typed_core();
+                    return true;
+                }
+                false
+            }
+        }
+    }
+
+    /// The caption text field's display lines (the same wrap the inspector
+    /// paints).
+    fn caption_text_lines(&self) -> Vec<(usize, usize)> {
+        text_input::wrapped_lines(
+            &self.ui.caption_text.text,
+            inspector::CAPTION_TEXT_WRAP_WIDTH,
+            inspector::caption_char_width,
+        )
+    }
+
+    /// Copies the caption text field's selection (⌘C). The real app writes
+    /// the OS clipboard; without an `App` (script driver, unit tests) the
+    /// shell's own clipboard buffer stands in.
+    fn caption_copy_core(&mut self, app: Option<&mut gpui::App>) {
+        let Some(selected) = self.ui.caption_text.selected_text().map(str::to_string) else {
+            return;
+        };
+        self.ui.text_clipboard = Some(selected.clone());
+        if let Some(app) = app {
+            app.write_to_clipboard(gpui::ClipboardItem::new_string(selected));
+        }
+    }
+
+    /// Cuts the caption text field's selection (⌘X).
+    fn caption_cut_core(&mut self, app: Option<&mut gpui::App>) {
+        if self.ui.caption_text.selection().is_none() {
+            return;
+        }
+        if let Some(cut) = self.ui.caption_text.cut() {
+            self.ui.text_clipboard = Some(cut.clone());
+            if let Some(app) = app {
+                app.write_to_clipboard(gpui::ClipboardItem::new_string(cut));
+            }
+            self.caption_text_typed_core();
+        }
+    }
+
+    /// Pastes into the caption text field (⌘V), replacing any selection.
+    fn caption_paste_core(&mut self, app: Option<&mut gpui::App>) {
+        let system = app
+            .and_then(|app| app.read_from_clipboard())
+            .and_then(|item| item.text());
+        let pasted = system.or_else(|| self.ui.text_clipboard.clone());
+        if let Some(text) = pasted
+            && self.ui.caption_text.insert(&text)
+        {
+            self.caption_text_typed_core();
         }
     }
 
@@ -3310,8 +3721,8 @@ impl Workspace {
             TextFocus::MarkerName => Some(&mut self.ui.marker_name),
             TextFocus::TrackGain => self.ui.track_gain_edit.as_mut().map(|(_, text)| text),
             TextFocus::TrackName => Some(&mut self.ui.track_name),
-            TextFocus::CaptionText => Some(&mut self.ui.caption_text),
-            TextFocus::CaptionFont => Some(&mut self.ui.caption_font),
+            TextFocus::CaptionText => None,
+            TextFocus::CaptionFontSearch => Some(&mut self.ui.caption_font_query),
             TextFocus::CaptionColor => Some(&mut self.ui.caption_color),
             TextFocus::None => None,
         }
@@ -3338,6 +3749,9 @@ impl Workspace {
         let ratio = slider_ratio_at(bounds, x);
         self.drag = DragState::Slider { id, action, bounds };
         self.ui.slider_draft = Some((id.to_string(), ratio));
+        if let SliderAction::Caption(caption_action) = action {
+            self.caption_slider_start_core(caption_action, ratio);
+        }
         cx.notify();
     }
 
@@ -3373,6 +3787,28 @@ impl Workspace {
             gpui::ScrollDelta::Lines(p) => p.y * 24.0,
         };
         self.ui.inspector_scroll = (self.ui.inspector_scroll - delta).clamp(0.0, 900.0);
+        cx.notify();
+    }
+
+    /// Scrolls the open caption font picker's list, clamped to its filtered
+    /// content height (the list is windowed like the original LazyVStack).
+    pub(crate) fn on_caption_font_scroll(
+        &mut self,
+        event: &gpui::ScrollEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let delta = match event.delta {
+            gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
+            gpui::ScrollDelta::Lines(p) => p.y * 24.0,
+        };
+        let choices = inspector::caption_font_choices(
+            &self.ui.caption_fonts,
+            &self.ui.caption_font_query,
+            i18n::t(Key::InspectorCaptionFontSystem),
+        );
+        let content = choices.len() as f32 * inspector::FONT_PICKER_ROW_HEIGHT;
+        let max = (content - inspector::FONT_PICKER_LIST_HEIGHT).max(0.0);
+        self.ui.caption_font_scroll = (self.ui.caption_font_scroll - delta).clamp(0.0, max);
         cx.notify();
     }
 
@@ -3693,9 +4129,17 @@ impl Workspace {
             return self.splitter_move_core(px_x, px_y, window_height);
         }
         match &self.drag {
-            DragState::Slider { id, bounds, .. } => {
+            DragState::Slider { id, action, bounds } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
                 self.ui.slider_draft = Some((id.to_string(), ratio));
+                if let SliderAction::Caption(caption_action) = action {
+                    // The original inspector's caption sliders call
+                    // `setCaptionStyle(live: true)` while dragging: the
+                    // snapshot (and the preview) follow the draft, and the
+                    // editor's live session keeps it one undo step when the
+                    // drag releases.
+                    self.caption_slider_move_core(*caption_action, ratio);
+                }
                 true
             }
             DragState::Wheel { kind, bounds } => {
@@ -3740,18 +4184,10 @@ impl Workspace {
                 self.ui.slider_draft = None;
                 let _ = id;
                 if let SliderAction::Caption(caption_action) = action {
-                    // A caption slider's units depend on the track style and
-                    // the project size: resolve the change against the
-                    // current snapshot and apply it (one undo step).
-                    let view = self.backend.snapshot();
-                    let change = inspector::caption_slider_change(
-                        caption_action,
-                        ratio,
-                        &view.captions.style,
-                        f64::from(view.project_width),
-                        f64::from(view.project_height),
-                    );
-                    self.apply_caption_style_change_core(change);
+                    // A caption slider previewed live during the drag: the
+                    // release applies the final value and closes the live
+                    // session, so the whole drag is one undo step.
+                    self.caption_slider_release_core(caption_action, ratio);
                 } else {
                     let action = inspector::slider_action_value(action, ratio);
                     self.apply_inspector_action(action);
@@ -4728,12 +5164,11 @@ impl Workspace {
         if !in_timeline
             && matches!(
                 self.ui.text_focus,
-                TextFocus::CaptionText | TextFocus::CaptionFont | TextFocus::CaptionColor
+                TextFocus::CaptionText | TextFocus::CaptionColor
             )
         {
             let key = match self.ui.text_focus {
                 TextFocus::CaptionText => "caption-text-field",
-                TextFocus::CaptionFont => "caption-font-field",
                 TextFocus::CaptionColor => match self.ui.caption_color_target {
                     CaptionColorTarget::Text => "caption-text-color-field",
                     CaptionColorTarget::Highlight => "caption-highlight-color-field",
@@ -4753,6 +5188,48 @@ impl Workspace {
                 // set_text_focus_core commits an open caption text edit
                 // (blur commits) and clears the focus.
                 self.set_text_focus_core(TextFocus::None);
+            }
+        }
+        // The caption font / colour palettes close on a click outside their
+        // card and their anchor button (inside stays open for the rows; the
+        // font button's own click toggles it).
+        if self.ui.caption_font_picker_open {
+            let inside_card = self
+                .ui
+                .caption_font_picker_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| *bounds)
+                .is_some_and(|bounds| point_in(bounds, x, y));
+            let inside_button = self
+                .ui
+                .caption_field_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| bounds.get("caption-font-picker").copied())
+                .is_some_and(|bounds| point_in(bounds, x, y));
+            if !inside_card && !inside_button {
+                self.close_caption_font_picker_core();
+            }
+        }
+        if let Some(target) = self.ui.caption_color_picker {
+            let inside_card = self
+                .ui
+                .caption_color_picker_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| *bounds)
+                .is_some_and(|bounds| point_in(bounds, x, y));
+            let swatch_key = caption_swatch_key(target);
+            let inside_swatch = self
+                .ui
+                .caption_field_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| bounds.get(swatch_key).copied())
+                .is_some_and(|bounds| point_in(bounds, x, y));
+            if !inside_card && !inside_swatch {
+                self.close_caption_color_picker_core();
             }
         }
         // A click anywhere else commits an open gain-pill text edit (the
@@ -4863,6 +5340,57 @@ impl Workspace {
             event.click_count,
         );
         cx.notify();
+    }
+
+    /// A right-click on the lanes: on the caption track it opens the
+    /// caption block / row menu (`TimelineCanvas.menu(for:)`,
+    /// `TimelineCanvas.swift:1156–1170`); elsewhere the click bubbles to
+    /// the root's menu-closing handler as before.
+    pub(crate) fn on_lanes_right_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if event.button != MouseButton::Right || self.ui.script_mode {
+            return;
+        }
+        if self.lanes_right_down_core(event.position.x, event.position.y) {
+            cx.notify();
+        }
+    }
+
+    /// The caption row's right-click state machine without a GPUI context
+    /// (also drives the tests and the script driver). Returns true when a
+    /// menu was opened.
+    pub(crate) fn lanes_right_down_core(&mut self, x: Pixels, y: Pixels) -> bool {
+        let Some((lx, ly, width)) = self.lanes_local(x, y) else {
+            return false;
+        };
+        let Some(snapshot) = self.backend.with(|backend| backend.timeline()) else {
+            return false;
+        };
+        let geometry = self.geometry_for(&snapshot, width);
+        if !geometry.in_caption_row(ly) {
+            return false;
+        }
+        let view = self.backend.snapshot();
+        let blocks = view.captions.blocks.clone();
+        let hit = caption_hit(&geometry, &blocks, lx, ly).cloned();
+        let items = if let Some(block) = hit {
+            // Original: a right-click on a block that is not picked picks it
+            // alone (`selectCaptions([b.id])`); an already picked block keeps
+            // a multi-selection (the Delete label turns plural).
+            if !self.ui.caption_selection.contains(&block.id) {
+                self.select_captions_core(vec![block.id.clone()]);
+            }
+            let count = self.ui.caption_selection.len();
+            crate::timeline::track_header::caption_block_menu_items(
+                &block.id,
+                block.clip_id,
+                view.captions.hidden,
+                count,
+            )
+        } else {
+            crate::timeline::track_header::caption_menu_items(view.captions.hidden)
+        };
+        self.open_context_menu_core("caption", f32::from(x), f32::from(y), items);
+        true
     }
 
     /// A press on the caption track (`TimelineCanvas.swift:561–585`): a
@@ -6098,11 +6626,22 @@ impl Render for Workspace {
         if let Some(confirm) = self.ui.pending_delete.clone() {
             root = root.child(delete_confirm_overlay(&confirm, cx));
         }
+        let viewport = {
+            let size = window.viewport_size();
+            (f32::from(size.width), f32::from(size.height))
+        };
+        if self.ui.caption_font_picker_open {
+            root = root.child(inspector::caption_font_overlay(
+                &snapshot.captions.style,
+                &self.ui,
+                viewport,
+                cx,
+            ));
+        }
+        if self.ui.caption_color_picker.is_some() {
+            root = root.child(inspector::caption_color_overlay(&self.ui, viewport, cx));
+        }
         if let Some(menu) = self.ui.context_menu.clone() {
-            let viewport = {
-                let size = window.viewport_size();
-                (f32::from(size.width), f32::from(size.height))
-            };
             root = root.child(crate::context_menu::overlay(&menu, viewport, cx));
         }
         root
@@ -8996,7 +9535,7 @@ impl Workspace {
         if self.ui.text_focus != TextFocus::CaptionText {
             return Err("no caption text field is focused (caption-edit first)".to_string());
         }
-        self.ui.caption_text = text.to_string();
+        self.ui.caption_text.set_text(text);
         self.caption_text_typed_core();
         Ok(())
     }
@@ -9025,14 +9564,244 @@ impl Workspace {
     /// `transform`), the header's click.
     pub(crate) fn script_caption_section(&mut self, name: &str, open: bool) -> Result<(), String> {
         match name {
+            "caption" => self.ui.caption_caption_open = open,
             "style" => self.ui.caption_style_open = open,
             "shadow" => self.ui.caption_shadow_open = open,
             "transform" => self.ui.caption_transform_open = open,
             other => {
                 return Err(format!(
-                    "unknown caption section {other:?} (style, shadow or transform)"
+                    "unknown caption section {other:?} (caption, style, shadow or transform)"
                 ));
             }
+        }
+        Ok(())
+    }
+
+    /// Opens the caption block / row context menu at a block (snapshot
+    /// index or id) or `blank` for the empty caption track: the same core
+    /// the lanes right-click runs.
+    pub(crate) fn script_caption_menu(&mut self, block: &str) -> Result<(), String> {
+        let bounds = self
+            .ui
+            .lane_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| *bounds)
+            .ok_or_else(|| "the lanes are not laid out yet".to_string())?;
+        let snapshot = self
+            .backend
+            .with(|backend| backend.timeline())
+            .ok_or_else(|| "no project timeline".to_string())?;
+        let geometry = self.geometry_for(&snapshot, f32::from(bounds.size.width));
+        let caption_top = geometry
+            .caption_y
+            .ok_or_else(|| "no caption track".to_string())?;
+        let row_center = caption_top + editroom_editor::interaction::CAPTION_ROW_HEIGHT / 2.0
+            - geometry.scroll_y;
+        let (wx, wy) = if block == "blank" {
+            let lx = geometry.x(snapshot.duration + 10.0);
+            (
+                bounds.origin.x + px(lx as f32),
+                bounds.origin.y + px(row_center as f32),
+            )
+        } else {
+            let id = self.script_caption_block_id(block)?;
+            let view = self.backend.snapshot();
+            let target = view
+                .captions
+                .blocks
+                .iter()
+                .find(|b| b.id == id)
+                .ok_or_else(|| format!("no caption block {block:?}"))?;
+            let rect = geometry
+                .caption_rect(target.start, target.end)
+                .ok_or_else(|| "no caption rect".to_string())?;
+            (
+                bounds.origin.x + px((rect.x + rect.width / 2.0) as f32),
+                bounds.origin.y
+                    + px(
+                        (rect.y + rect.height / 2.0 - editroom_editor::interaction::RULER_HEIGHT)
+                            as f32,
+                    ),
+            )
+        };
+        if self.lanes_right_down_core(wx, wy) {
+            Ok(())
+        } else {
+            Err("the right-click point is not on the caption track".to_string())
+        }
+    }
+
+    /// Runs one entry of the open caption context menu by its id (the row
+    /// click's action), after closing the menu. Only caption entries are
+    /// accepted so the script cannot accidentally run an unrelated menu.
+    pub(crate) fn script_caption_menu_pick(&mut self, entry_id: &str) -> Result<(), String> {
+        let menu = self
+            .ui
+            .context_menu
+            .clone()
+            .ok_or_else(|| "no context menu is open".to_string())?;
+        let entry = menu
+            .items
+            .iter()
+            .find_map(|item| match item {
+                crate::context_menu::MenuItem::Entry(entry) if entry.id == entry_id => Some(entry),
+                _ => None,
+            })
+            .ok_or_else(|| format!("no context menu entry {entry_id:?}"))?;
+        if !entry.enabled {
+            return Err(format!("the {entry_id:?} entry is disabled"));
+        }
+        let action = entry
+            .action
+            .clone()
+            .ok_or_else(|| format!("the {entry_id:?} entry runs nothing"))?;
+        self.close_context_menu_core();
+        match action {
+            UiAction::CaptionEditBlock(id) => self.caption_edit_block_core(&id),
+            UiAction::CaptionDeleteSelected => self.delete_selected_captions_core(),
+            UiAction::CaptionRemoveFromClip(clip) => self.remove_captions_from_clip_core(clip),
+            UiAction::CaptionHidden(hidden) => self.caption_hidden_core(hidden),
+            UiAction::CaptionRemoveTrack => self.remove_caption_track_core(),
+            other => return Err(format!("not a caption menu action: {other:?}")),
+        }
+        Ok(())
+    }
+
+    /// Opens the caption font picker with the given families (the script
+    /// runner passes the window's `all_font_names()`; tests pass a fixed
+    /// list).
+    pub(crate) fn script_caption_font_open(&mut self, fonts: Vec<String>) {
+        self.open_caption_font_picker_core(fonts);
+    }
+
+    pub(crate) fn script_caption_font_close(&mut self) -> Result<(), String> {
+        if !self.ui.caption_font_picker_open {
+            return Err("the caption font picker is not open".to_string());
+        }
+        self.close_caption_font_picker_core();
+        Ok(())
+    }
+
+    /// Types into the open font picker's search field (clears the scroll so
+    /// the filtered list starts at the top).
+    pub(crate) fn script_caption_font_search(&mut self, query: &str) -> Result<(), String> {
+        if !self.ui.caption_font_picker_open {
+            return Err(
+                "the caption font picker is not open (caption-font-open first)".to_string(),
+            );
+        }
+        self.ui.caption_font_query = query.to_string();
+        self.ui.caption_font_scroll = 0.0;
+        self.set_text_focus_core(TextFocus::CaptionFontSearch);
+        Ok(())
+    }
+
+    /// Picks a font family from the open picker ("" or `system` = the
+    /// system font), the same core as clicking a row.
+    pub(crate) fn script_caption_font_pick(&mut self, family: &str) -> Result<(), String> {
+        if !self.ui.caption_font_picker_open {
+            return Err(
+                "the caption font picker is not open (caption-font-open first)".to_string(),
+            );
+        }
+        self.caption_pick_font_core(family);
+        Ok(())
+    }
+
+    /// Opens a caption colour row's palette popover.
+    pub(crate) fn script_caption_color_open(&mut self, target: &str) -> Result<(), String> {
+        let target = caption_color_target_from_key(target)
+            .ok_or_else(|| format!("unknown caption colour target {target:?}"))?;
+        if self.ui.caption_color_picker != Some(target) {
+            self.toggle_caption_color_picker_core(target);
+        }
+        if self.ui.caption_color_picker != Some(target) {
+            return Err("the caption colour palette could not open".to_string());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn script_caption_color_close(&mut self) -> Result<(), String> {
+        if self.ui.caption_color_picker.is_none() {
+            return Err("no caption colour palette is open".to_string());
+        }
+        self.close_caption_color_picker_core();
+        Ok(())
+    }
+
+    /// Picks a palette swatch for the open colour popover (the same core as
+    /// clicking a swatch).
+    pub(crate) fn script_caption_color_pick(
+        &mut self,
+        target: &str,
+        index: usize,
+    ) -> Result<(), String> {
+        let target = caption_color_target_from_key(target)
+            .ok_or_else(|| format!("unknown caption colour target {target:?}"))?;
+        if self.ui.caption_color_picker != Some(target) {
+            return Err(format!(
+                "the {target:?} colour palette is not open (caption-color-open first)"
+            ));
+        }
+        if index >= crate::actions::CAPTION_PALETTE.len() {
+            return Err(format!(
+                "palette index {index} out of range ({})",
+                crate::actions::CAPTION_PALETTE.len()
+            ));
+        }
+        self.caption_pick_swatch_core(target, index);
+        Ok(())
+    }
+
+    /// Drives one caption slider drag: `down` starts the live style
+    /// preview, `move` updates it (live, no undo step), `up` commits the
+    /// final value and closes the live session (one undo step).
+    pub(crate) fn script_caption_slider(
+        &mut self,
+        phase: &str,
+        field: &str,
+        ratio: f64,
+    ) -> Result<(), String> {
+        let action = crate::actions::CaptionSlider::from_key(field)
+            .ok_or_else(|| format!("unknown caption slider {field:?}"))?;
+        if !ratio.is_finite() {
+            return Err(format!("bad slider ratio {ratio}"));
+        }
+        let ratio = ratio.clamp(0.0, 1.0);
+        let row_id = action.row_id();
+        let active = self
+            .ui
+            .slider_draft
+            .as_ref()
+            .is_some_and(|(key, _)| key == row_id);
+        match phase {
+            "down" => {
+                if active {
+                    return Err(format!("a {row_id} drag is already active"));
+                }
+                self.caption_slider_start_core(action, ratio);
+                self.ui.slider_draft = Some((row_id.to_string(), ratio));
+            }
+            "move" => {
+                if !active {
+                    return Err(format!(
+                        "no {row_id} drag is active (caption-slider-down first)"
+                    ));
+                }
+                self.caption_slider_move_core(action, ratio);
+                self.ui.slider_draft = Some((row_id.to_string(), ratio));
+            }
+            "up" => {
+                if !active {
+                    return Err(format!(
+                        "no {row_id} drag is active (caption-slider-down first)"
+                    ));
+                }
+                self.caption_slider_release_core(action, ratio);
+                self.ui.slider_draft = None;
+            }
+            other => return Err(format!("unknown caption slider phase {other:?}")),
         }
         Ok(())
     }
@@ -9532,6 +10301,52 @@ impl Workspace {
                 "crops": probe.crops(view.project_width, view.project_height),
             })
         };
+        let caption_text_selection = self
+            .ui
+            .caption_text
+            .selection()
+            .map(|(start, end)| serde_json::json!([start, end]))
+            .unwrap_or(serde_json::Value::Null);
+        let caption_text_lines = text_input::wrapped_lines(
+            &self.ui.caption_text.text,
+            inspector::CAPTION_TEXT_WRAP_WIDTH,
+            inspector::caption_char_width,
+        )
+        .len();
+        let caption_font_matches = inspector::caption_font_choices(
+            &self.ui.caption_fonts,
+            &self.ui.caption_font_query,
+            i18n::t(Key::InspectorCaptionFontSystem),
+        )
+        .len();
+        let caption_palette: Vec<String> = (0..crate::actions::CAPTION_PALETTE.len())
+            .filter_map(|index| crate::actions::caption_palette_color(index).map(|(_, hex)| hex))
+            .collect();
+        let slider_draft = self.ui.slider_draft.as_ref().map(|(id, ratio)| {
+            serde_json::json!({
+                "id": id,
+                "ratio": ratio,
+            })
+        });
+        let context_menu = self.ui.context_menu.as_ref().map(|menu| {
+            let items = menu
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::context_menu::MenuItem::Entry(entry) => Some(serde_json::json!({
+                        "id": entry.id,
+                        "label": entry.label,
+                        "enabled": entry.enabled,
+                        "checked": entry.checked,
+                    })),
+                    crate::context_menu::MenuItem::Separator => None,
+                })
+                .collect::<Vec<_>>();
+            serde_json::json!({
+                "kind": menu.kind,
+                "items": items,
+            })
+        });
         serde_json::json!({
             "snapping": self.ui.snapping,
             "skimming": self.ui.skimming,
@@ -9597,6 +10412,8 @@ impl Workspace {
                 "text": format!("#{:06X}", crate::theme::p().text),
             },
             "skim_time": self.ui.skim_time,
+            "slider_draft": slider_draft,
+            "context_menu": context_menu,
             "marker_panel": self.ui.editing_marker.is_some(),
             "marker_name": self.ui.marker_name,
             "status": self.ui.status,
@@ -9615,7 +10432,7 @@ impl Workspace {
                 TextFocus::TrackGain => "track_gain",
                 TextFocus::TrackName => "track_name",
                 TextFocus::CaptionText => "caption_text",
-                TextFocus::CaptionFont => "caption_font",
+                TextFocus::CaptionFontSearch => "caption_font_search",
                 TextFocus::CaptionColor => "caption_color",
             },
             "caption_selection": self.ui.caption_selection,
@@ -9623,8 +10440,18 @@ impl Workspace {
             "captions_focused": self.ui.captions_focused,
             "caption_edit_request": self.ui.caption_edit_request,
             "caption_edit_block": self.ui.caption_edit_block,
-            "caption_text": self.ui.caption_text,
-            "caption_font": self.ui.caption_font,
+            "caption_text": self.ui.caption_text.text,
+            "caption_text_cursor": self.ui.caption_text.cursor,
+            "caption_text_selection": caption_text_selection,
+            "caption_text_lines": caption_text_lines,
+            "caption_font_picker": {
+                "open": self.ui.caption_font_picker_open,
+                "query": self.ui.caption_font_query,
+                "fonts": self.ui.caption_fonts.len(),
+                "matches": caption_font_matches,
+            },
+            "caption_color_picker": self.ui.caption_color_picker.map(|t| t.key()),
+            "caption_palette": caption_palette,
             "caption_color": self.ui.caption_color,
             "caption_color_target": match self.ui.caption_color_target {
                 CaptionColorTarget::Text => "text",
@@ -9633,6 +10460,7 @@ impl Workspace {
                 CaptionColorTarget::Shadow => "shadow",
             },
             "caption_sections": {
+                "caption": self.ui.caption_caption_open,
                 "style": self.ui.caption_style_open,
                 "shadow": self.ui.caption_shadow_open,
                 "transform": self.ui.caption_transform_open,
@@ -9705,10 +10533,21 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
     ui.captions_focused = false;
     ui.caption_edit_request = None;
     ui.caption_edit_block = None;
-    ui.caption_text.clear();
-    ui.caption_font.clear();
+    ui.caption_text.set_text("");
     ui.caption_color.clear();
     ui.caption_color_target = CaptionColorTarget::Text;
+    ui.caption_font_picker_open = false;
+    ui.caption_fonts.clear();
+    ui.caption_font_query.clear();
+    ui.caption_font_scroll = 0.0;
+    if let Ok(mut bounds) = ui.caption_font_picker_bounds.lock() {
+        *bounds = None;
+    }
+    ui.caption_color_picker = None;
+    if let Ok(mut bounds) = ui.caption_color_picker_bounds.lock() {
+        *bounds = None;
+    }
+    ui.caption_caption_open = true;
     ui.caption_style_open = true;
     ui.caption_shadow_open = false;
     ui.caption_transform_open = false;
@@ -9732,6 +10571,41 @@ fn static_setting_key(name: &str) -> Result<&'static str, String> {
         .find(|key| key.name == name)
         .map(|key| key.name)
         .ok_or_else(|| format!("{name:?} is not a settings key"))
+}
+
+/// The style change that writes `color` into one caption colour field.
+pub(crate) fn caption_color_change(
+    target: CaptionColorTarget,
+    color: editroom_project::Rgba,
+) -> CaptionStyleChange {
+    match target {
+        CaptionColorTarget::Text => CaptionStyleChange::TextColor(color),
+        CaptionColorTarget::Highlight => CaptionStyleChange::HighlightColor(color),
+        CaptionColorTarget::Outline => CaptionStyleChange::OutlineColor(color),
+        CaptionColorTarget::Shadow => CaptionStyleChange::ShadowColor(color),
+    }
+}
+
+/// The element id / recorded bounds key of a caption colour row's swatch
+/// button (the palette popover's anchor).
+pub(crate) fn caption_swatch_key(target: CaptionColorTarget) -> &'static str {
+    match target {
+        CaptionColorTarget::Text => "caption-text-color-swatch",
+        CaptionColorTarget::Highlight => "caption-highlight-color-swatch",
+        CaptionColorTarget::Outline => "caption-outline-color-swatch",
+        CaptionColorTarget::Shadow => "caption-shadow-color-swatch",
+    }
+}
+
+/// Parses the script/UI key of a caption colour target.
+pub(crate) fn caption_color_target_from_key(key: &str) -> Option<CaptionColorTarget> {
+    Some(match key {
+        "text" => CaptionColorTarget::Text,
+        "highlight" => CaptionColorTarget::Highlight,
+        "outline" => CaptionColorTarget::Outline,
+        "shadow" => CaptionColorTarget::Shadow,
+        _ => return None,
+    })
 }
 
 /// The caption block under a lanes-local point (`TimelineCanvas.captionHit`,
@@ -14274,11 +15148,15 @@ mod tests {
         fn set_caption_text(&mut self, block_id: &str, text: &str) -> Result<(), String> {
             self.begin_live();
             self.calls.push(format!("text:{block_id}={text}"));
+            // Like the project's caption fixer (`Project.set_caption_text`):
+            // the words are split on whitespace and kept at the original
+            // words' slots, so a newline becomes a word break.
+            let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
             if let Some(block) = self.blocks.iter_mut().find(|b| b.id == block_id) {
-                if text.trim().is_empty() {
+                if normalized.is_empty() {
                     self.blocks.retain(|b| b.id != block_id);
                 } else {
-                    block.text = text.to_string();
+                    block.text = normalized;
                 }
                 Ok(())
             } else {
@@ -14336,6 +15214,22 @@ mod tests {
             self.calls.push("remove_track".into());
             self.end_live();
             Ok(())
+        }
+
+        fn remove_captions_from_clip(&mut self, clip_view_id: u64) -> Result<usize, String> {
+            if !self.present {
+                return Err("no caption track".into());
+            }
+            self.begin_live();
+            self.calls.push(format!("remove_clip:{clip_view_id}"));
+            let before = self.blocks.len();
+            self.blocks.retain(|b| b.clip_id != Some(clip_view_id));
+            if self.blocks.is_empty() {
+                self.present = false;
+                self.hidden = false;
+            }
+            self.end_live();
+            Ok(usize::from(before != self.blocks.len()))
         }
 
         fn end_live_edit(&mut self) {
@@ -14484,7 +15378,7 @@ mod tests {
         assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
         assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
-        assert_eq!(ws.ui.caption_text, "hello world");
+        assert_eq!(ws.ui.caption_text.text, "hello world");
         assert_eq!(ws.ui.caption_edit_request, None, "taken by the field");
         assert!((ws.backend.snapshot().transport.position - 1.5).abs() < 1e-9);
         // A request on its own is kept until the field shows that block,
@@ -14497,17 +15391,17 @@ mod tests {
         assert_eq!(ws.ui.caption_edit_request, None);
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
         assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b2"));
-        assert_eq!(ws.ui.caption_text, "again");
+        assert_eq!(ws.ui.caption_text.text, "again");
         assert!((ws.backend.snapshot().transport.position - 3.0).abs() < 1e-9);
         // Clicking the text field (focus without a request) focuses and
         // seeds it too.
         ws.ui.text_focus = TextFocus::None;
         ws.ui.caption_edit_block = None;
-        ws.ui.caption_text.clear();
+        ws.ui.caption_text.set_text("");
         ws.focus_caption_text_core();
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
         assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b2"));
-        assert_eq!(ws.ui.caption_text, "again");
+        assert_eq!(ws.ui.caption_text.text, "again");
     }
 
     #[test]
@@ -14603,10 +15497,10 @@ mod tests {
         ws.focus_caption_text_core();
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
         assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
-        assert_eq!(ws.ui.caption_text, "hello world");
+        assert_eq!(ws.ui.caption_text.text, "hello world");
         assert!((ws.backend.snapshot().transport.position - 1.5).abs() < 1e-9);
         // Typing edits the block at once (live set_caption_text).
-        ws.ui.caption_text = "hi there".into();
+        ws.ui.caption_text.set_text("hi there");
         ws.caption_text_typed_core();
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi there");
         // Keystrokes reach the buffer through the shared text-field path.
@@ -14616,24 +15510,24 @@ mod tests {
             key_char: Some("s".to_string()),
         };
         ws.handle_key_core(&keystroke, None, None);
-        assert_eq!(ws.ui.caption_text, "hi theres");
+        assert_eq!(ws.ui.caption_text.text, "hi theres");
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi theres");
         // Enter commits one undo step and leaves the field.
         press_key(&mut ws, "enter");
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.ui.caption_edit_block, None);
-        assert_eq!(ws.ui.caption_text, "");
+        assert_eq!(ws.ui.caption_text.text, "");
         ws.backend.with(|backend| backend.undo());
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
         // Esc throws the live typing away and restores the block.
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "changed".into();
+        ws.ui.caption_text.set_text("changed");
         ws.caption_text_typed_core();
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "changed");
         press_key(&mut ws, "escape");
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
-        assert_eq!(ws.ui.caption_text, "hello world");
+        assert_eq!(ws.ui.caption_text.text, "hello world");
         // Whitespace alone is not sent while typing; Enter on an empty
         // field discards the live text and leaves the words out.
         ws.focus_caption_text_core();
@@ -14642,7 +15536,7 @@ mod tests {
             view.captions.blocks.len()
         };
         assert_eq!(calls_before, 2);
-        ws.ui.caption_text = "   ".into();
+        ws.ui.caption_text.set_text("   ");
         ws.caption_text_typed_core();
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
         press_key(&mut ws, "enter");
@@ -14653,20 +15547,20 @@ mod tests {
         assert_eq!(ws.backend.snapshot().captions.blocks.len(), 2);
         // Leaving the field by clicking elsewhere commits it (blur).
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "blurred".into();
+        ws.ui.caption_text.set_text("blurred");
         ws.caption_text_typed_core();
         ws.set_text_focus_core(TextFocus::None);
         assert_eq!(ws.ui.caption_edit_block, None);
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blurred");
         // Leaving the caption text edit on a tab switch commits as well.
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "switched".into();
+        ws.ui.caption_text.set_text("switched");
         ws.caption_text_typed_core();
         ws.commit_caption_text_edit_core();
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "switched");
         ws.select_captions_core(vec!["b1".into()]);
         clear_transient_ui(&mut ws.ui);
-        assert!(ws.ui.caption_text.is_empty());
+        assert!(ws.ui.caption_text.text.is_empty());
         assert!(ws.ui.caption_selection.is_empty());
     }
 
@@ -14704,39 +15598,86 @@ mod tests {
         assert!(!style.reveals());
         assert_eq!(style.x, Some(0.3));
         assert_eq!(style.shadow.as_ref().map(|s| s.opacity), Some(0.4));
-        // A font name "System" (or empty) clears the font — through the
-        // focused field; an unfocused Apply is a no-op (never writes an
-        // empty buffer over the current family).
-        ws.ui.caption_font = "Helvetica Neue".into();
-        ws.caption_font_apply_core();
-        assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
-        ws.ui.text_focus = TextFocus::CaptionFont;
-        ws.ui.caption_font = "Helvetica Neue".into();
-        ws.caption_font_apply_core();
+        // The font picker: opening loads the families and focuses the
+        // search; the search filters case-insensitively (System first);
+        // picking a family applies it as one undo step and closes; System
+        // (or blank) goes back to the heavy system font; an unknown family
+        // name is kept as given (the button still shows it).
+        ws.script_caption_font_open(vec![
+            "Arial".into(),
+            "Helvetica".into(),
+            "Helvetica Neue".into(),
+        ]);
+        assert!(ws.ui.caption_font_picker_open);
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionFontSearch);
+        assert_eq!(
+            inspector::caption_font_choices(&ws.ui.caption_fonts, "helv", "System"),
+            vec!["Helvetica".to_string(), "Helvetica Neue".to_string()]
+        );
+        assert_eq!(
+            inspector::caption_font_choices(&ws.ui.caption_fonts, "", "System"),
+            vec![
+                String::new(),
+                "Arial".to_string(),
+                "Helvetica".to_string(),
+                "Helvetica Neue".to_string()
+            ]
+        );
+        ws.caption_pick_font_core("Helvetica Neue");
         assert_eq!(
             ws.backend.snapshot().captions.style.font_name.as_deref(),
             Some("Helvetica Neue")
         );
-        // The focused field with "System" (or blank) goes back to the
-        // heavy system font.
-        ws.ui.caption_font = "  System ".into();
-        ws.caption_font_apply_core();
+        assert!(!ws.ui.caption_font_picker_open);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        ws.script_caption_font_open(vec!["Arial".into()]);
+        ws.script_caption_font_pick("No Such Font")
+            .expect("unknown family");
+        assert_eq!(
+            ws.backend.snapshot().captions.style.font_name.as_deref(),
+            Some("No Such Font")
+        );
+        ws.script_caption_font_open(vec![]);
+        ws.script_caption_font_pick("system").expect("system font");
         assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
-        ws.ui.text_focus = TextFocus::CaptionFont;
-        ws.ui.caption_font = "Helvetica Neue".into();
-        ws.caption_font_apply_core();
+        // The open picker's Esc closes it without changing the font.
+        ws.script_caption_font_open(vec!["Arial".into()]);
+        assert!(ws.ui.caption_font_picker_open);
+        press_key(&mut ws, "escape");
+        assert!(!ws.ui.caption_font_picker_open);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        // The colour palette: a swatch applies its colour to the open
+        // target and closes; the palette's own colour values are exposed.
+        ws.script_caption_color_open("text").expect("open palette");
+        assert_eq!(ws.ui.caption_color_picker, Some(CaptionColorTarget::Text));
+        assert_eq!(
+            crate::actions::caption_palette_color(2).map(|(_, hex)| hex),
+            Some("#FFD640".to_string())
+        );
+        ws.script_caption_color_pick("text", 2)
+            .expect("pick swatch");
+        assert_eq!(ws.ui.caption_color_picker, None);
+        let color = ws.backend.snapshot().captions.style.text_color;
+        assert!((color.r - 1.0).abs() < 1e-9);
+        assert!((color.g - 0.84).abs() < 0.01);
+        assert!((color.b - 0.25).abs() < 0.01);
+        // Picking without an open palette (a stale script step) is refused.
+        assert!(ws.script_caption_color_pick("text", 0).is_err());
         ws.ui.text_focus = TextFocus::None;
         // A hex colour applies to the focused target only.
         ws.caption_focus_color_core(CaptionColorTarget::Text);
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionColor);
-        assert_eq!(ws.ui.caption_color, "#FFFFFF");
+        assert_eq!(ws.ui.caption_color, "#FFD640");
         ws.ui.caption_color = "#00FF00".into();
         // Another row's Apply (and an Apply without that field focused) is
         // a no-op: neither the Text draft nor Outline is touched.
         ws.caption_color_apply_core(CaptionColorTarget::Outline);
         let style = ws.backend.snapshot().captions.style;
         assert_eq!(style.outline_color, editroom_project::Rgba::BLACK);
-        assert_eq!(style.text_color, editroom_project::Rgba::WHITE);
+        assert_eq!(
+            style.text_color,
+            crate::actions::caption_palette_color(2).expect("swatch").0
+        );
         ws.caption_color_apply_core(CaptionColorTarget::Text);
         let color = ws.backend.snapshot().captions.style.text_color;
         assert!((color.g - 1.0).abs() < 1e-9 && color.r == 0.0);
@@ -14763,7 +15704,7 @@ mod tests {
         let mut ws = two_captions();
         ws.select_captions_core(vec!["b1".into()]);
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "hi there".into();
+        ws.ui.caption_text.set_text("hi there");
         ws.caption_text_typed_core();
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi there");
         // A style control while the text field is still focused commits
@@ -14771,7 +15712,7 @@ mod tests {
         ws.apply_caption_style_change_core(CaptionStyleChange::Bold(false));
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.ui.caption_edit_block, None);
-        assert_eq!(ws.ui.caption_text, "");
+        assert_eq!(ws.ui.caption_text.text, "");
         let view = ws.backend.snapshot();
         assert!(!view.captions.style.is_bold());
         assert_eq!(view.captions.blocks[0].text, "hi there");
@@ -14786,7 +15727,7 @@ mod tests {
         // Typing, then a style change, then Esc: the words were already
         // committed, so Esc has nothing to roll back (it is a plain key).
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "typed once".into();
+        ws.ui.caption_text.set_text("typed once");
         ws.caption_text_typed_core();
         ws.apply_caption_style_change_core(CaptionStyleChange::Reveal(true));
         assert_eq!(ws.ui.text_focus, TextFocus::None);
@@ -14803,14 +15744,14 @@ mod tests {
         // The same through the Reset entry points: Style Reset and
         // Shadow/Transform Reset also commit the open text edit first.
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "reset words".into();
+        ws.ui.caption_text.set_text("reset words");
         ws.caption_text_typed_core();
         ws.caption_reset_style_core();
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.ui.caption_edit_block, None);
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "reset words");
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "moved words".into();
+        ws.ui.caption_text.set_text("moved words");
         ws.caption_text_typed_core();
         ws.apply_caption_style_change_core(CaptionStyleChange::TransformReset);
         assert_eq!(ws.ui.text_focus, TextFocus::None);
@@ -14822,7 +15763,7 @@ mod tests {
         let mut ws = two_captions();
         ws.select_captions_core(vec!["b1".into()]);
         ws.focus_caption_text_core();
-        ws.ui.caption_text = "blur words".into();
+        ws.ui.caption_text.set_text("blur words");
         ws.caption_text_typed_core();
         // The inspector field's bounds sit to the right of the 800x800 lane
         // area (window coords), like the real panel.
@@ -14839,14 +15780,14 @@ mod tests {
         ws.root_mouse_down_core(px(1050.0), px(110.0));
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
         assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
-        assert_eq!(ws.ui.caption_text, "blur words");
+        assert_eq!(ws.ui.caption_text.text, "blur words");
         // A press on another control outside the field and outside the
         // timeline (e.g. the Bold button) blurs and commits the typed words
         // as one undo step; a style edit after that is a second step.
         ws.root_mouse_down_core(px(900.0), px(300.0));
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.ui.caption_edit_block, None);
-        assert_eq!(ws.ui.caption_text, "");
+        assert_eq!(ws.ui.caption_text.text, "");
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blur words");
         ws.apply_caption_style_change_core(CaptionStyleChange::Bold(false));
         assert!(!ws.backend.snapshot().captions.style.is_bold());
@@ -14855,24 +15796,49 @@ mod tests {
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blur words");
         ws.backend.with(|backend| backend.undo());
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
-        // Font and colour fields drop focus on a press outside their own
-        // recorded bounds (and keep it inside), without changing the style.
-        let font_box = Bounds {
+        // The font picker popover closes on a press outside its card and
+        // its button (inside keeps it open), without changing the style.
+        ws.ui.text_focus = TextFocus::None;
+        ws.ui.caption_field_bounds.lock().unwrap().insert(
+            "caption-font-picker",
+            Bounds {
+                origin: gpui::point(px(1000.0), px(100.0)),
+                size: gpui::size(px(150.0), px(28.0)),
+            },
+        );
+        *ws.ui.caption_font_picker_bounds.lock().unwrap() = Some(Bounds {
             origin: gpui::point(px(1000.0), px(100.0)),
-            size: gpui::size(px(150.0), px(22.0)),
-        };
-        ws.ui
-            .caption_field_bounds
-            .lock()
-            .unwrap()
-            .insert("caption-font-field", font_box);
-        ws.ui.text_focus = TextFocus::CaptionFont;
-        ws.ui.caption_font = "Helvetica".into();
-        ws.root_mouse_down_core(px(1050.0), px(110.0));
-        assert_eq!(ws.ui.text_focus, TextFocus::CaptionFont);
+            size: gpui::size(px(260.0), px(360.0)),
+        });
+        ws.script_caption_font_open(vec!["Helvetica".into()]);
+        assert!(ws.ui.caption_font_picker_open);
+        ws.root_mouse_down_core(px(1050.0), px(150.0));
+        assert!(
+            ws.ui.caption_font_picker_open,
+            "a press inside the card keeps it open"
+        );
         ws.root_mouse_down_core(px(900.0), px(600.0));
+        assert!(!ws.ui.caption_font_picker_open);
         assert_eq!(ws.ui.text_focus, TextFocus::None);
         assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
+        // The colour palette also closes on a press outside its card and
+        // swatch, and keeps open inside.
+        ws.ui.caption_field_bounds.lock().unwrap().insert(
+            crate::content::caption_swatch_key(CaptionColorTarget::Text),
+            Bounds {
+                origin: gpui::point(px(1000.0), px(100.0)),
+                size: gpui::size(px(18.0), px(18.0)),
+            },
+        );
+        *ws.ui.caption_color_picker_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(1000.0), px(124.0)),
+            size: gpui::size(px(168.0), px(64.0)),
+        });
+        ws.script_caption_color_open("text").expect("open palette");
+        ws.root_mouse_down_core(px(1050.0), px(150.0));
+        assert_eq!(ws.ui.caption_color_picker, Some(CaptionColorTarget::Text));
+        ws.root_mouse_down_core(px(900.0), px(600.0));
+        assert_eq!(ws.ui.caption_color_picker, None);
         ws.caption_focus_color_core(CaptionColorTarget::Highlight);
         ws.ui.caption_field_bounds.lock().unwrap().insert(
             "caption-highlight-color-field",
@@ -14905,10 +15871,10 @@ mod tests {
             "a caption double-click keeps the text field focused"
         );
         assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
-        assert_eq!(ws.ui.caption_text, "hello world");
+        assert_eq!(ws.ui.caption_text.text, "hello world");
         assert_eq!(ws.ui.caption_edit_request, None);
         // Typing in the focused field edits the caption live.
-        ws.ui.caption_text.push_str(" now");
+        ws.ui.caption_text.insert(" now");
         ws.caption_text_typed_core();
         assert_eq!(
             ws.backend.snapshot().captions.blocks[0].text,
@@ -15000,5 +15966,316 @@ mod tests {
         );
         ws.script_caption_remove_track().expect("remove track");
         assert!(!ws.backend.snapshot().captions.present);
+    }
+    #[test]
+    fn caption_text_field_cursor_selection_clipboard_and_newlines() {
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        assert_eq!(ws.ui.caption_text.text, "hello world");
+        assert_eq!(ws.ui.caption_text.cursor, 11);
+        assert_eq!(ws.ui.caption_text.selection(), None);
+        let key = |ws: &mut Workspace, name: &str, shift: bool, platform: bool| {
+            let modifiers = gpui::Modifiers {
+                shift,
+                platform,
+                ..Default::default()
+            };
+            let keystroke = gpui::Keystroke {
+                modifiers,
+                key: name.to_string(),
+                key_char: (name.chars().count() == 1 && !platform).then(|| name.to_string()),
+            };
+            ws.handle_key_core(&keystroke, None, None);
+        };
+        // ←/→ move the cursor without touching the caption; ⇧Home selects.
+        key(&mut ws, "left", false, false);
+        assert_eq!(ws.ui.caption_text.cursor, 10);
+        key(&mut ws, "right", false, false);
+        assert_eq!(ws.ui.caption_text.cursor, 11);
+        key(&mut ws, "home", true, false);
+        assert_eq!(ws.ui.caption_text.selection(), Some((0, 11)));
+        assert_eq!(ws.ui.caption_text.selected_text(), Some("hello world"));
+        // ⌘C copies the selection, ⌘V pastes it at the cursor, replacing a
+        // selection; ⌘A selects everything; ⌫ removes the selection. The
+        // script/test path has no App, so the shell's own clipboard holds it.
+        key(&mut ws, "c", false, true);
+        assert_eq!(ws.ui.text_clipboard.as_deref(), Some("hello world"));
+        key(&mut ws, "a", false, true);
+        assert_eq!(ws.ui.caption_text.selection(), Some((0, 11)));
+        key(&mut ws, "v", false, true);
+        assert_eq!(ws.ui.caption_text.text, "hello world");
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Paste twice to prove it inserts at the cursor, then Esc rolls the
+        // live typing back to the block's words.
+        key(&mut ws, "v", false, true);
+        assert_eq!(ws.ui.caption_text.text, "hello worldhello world");
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "hello worldhello world"
+        );
+        key(&mut ws, "escape", false, false);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // ⇧↩ inserts a newline (plain ↩ commits, the original onSubmit):
+        // the buffer is two lines, ↑/↓ move between them, and Enter commits
+        // the words as one undo step.
+        ws.focus_caption_text_core();
+        key(&mut ws, "end", false, false);
+        key(&mut ws, "enter", true, false);
+        assert_eq!(ws.ui.caption_text.text, "hello world\n");
+        assert_eq!(ws.caption_text_lines().len(), 2);
+        assert_eq!(ws.ui.caption_text.cursor, 12);
+        // The typed newline is live: whitespace is collapsed by the caption
+        // fixer, so the block's words are unchanged.
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        key(&mut ws, "up", false, false);
+        assert_eq!(
+            ws.ui.caption_text.cursor, 0,
+            "↑ to the first line's column 0"
+        );
+        key(&mut ws, "down", false, false);
+        assert_eq!(ws.ui.caption_text.cursor, 12, "↓ back to the empty line");
+        // Typing on the second line inserts there (the cursor is at 12).
+        for ch in ["f", "o", "x"] {
+            let keystroke = gpui::Keystroke {
+                modifiers: gpui::Modifiers::default(),
+                key: ch.to_string(),
+                key_char: Some(ch.to_string()),
+            };
+            ws.handle_key_core(&keystroke, None, None);
+        }
+        assert_eq!(ws.ui.caption_text.text, "hello world\nfox");
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "hello world fox"
+        );
+        key(&mut ws, "enter", false, false);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "hello world fox"
+        );
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // ⌘X cuts; Delete removes forward.
+        ws.focus_caption_text_core();
+        key(&mut ws, "home", true, false);
+        key(&mut ws, "x", false, true);
+        assert_eq!(ws.ui.caption_text.text, "");
+        assert_eq!(ws.ui.caption_text.cursor, 0);
+        assert_eq!(ws.ui.text_clipboard.as_deref(), Some("hello world"));
+        key(&mut ws, "v", false, true);
+        assert_eq!(ws.ui.caption_text.text, "hello world");
+        key(&mut ws, "home", false, false);
+        key(&mut ws, "delete", false, false);
+        assert_eq!(ws.ui.caption_text.text, "ello world");
+        key(&mut ws, "escape", false, false);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Long text wraps to at most four visible lines around the cursor.
+        ws.focus_caption_text_core();
+        ws.ui.caption_text.set_text(
+            (0..8)
+                .map(|i| format!("line{i}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        let lines = ws.caption_text_lines();
+        assert_eq!(lines.len(), 8);
+        let (first, last) =
+            crate::text_input::visible_line_window(&lines, ws.ui.caption_text.cursor);
+        assert_eq!((first, last), (4, 8), "the cursor sits on the last line");
+        ws.ui.caption_text.set_cursor(0);
+        let (first, last) =
+            crate::text_input::visible_line_window(&lines, ws.ui.caption_text.cursor);
+        assert_eq!((first, last), (0, 4));
+        key(&mut ws, "escape", false, false);
+    }
+
+    #[test]
+    fn caption_block_context_menu_offers_edit_delete_remove_clip_and_track_items() {
+        let mut ws = two_captions();
+        // Right-click empty caption track: only the track items; no block
+        // is selected by it.
+        assert!(ws.lanes_right_down_core(px(10.0), px(15.0)));
+        let menu = ws.ui.context_menu.clone().expect("row menu");
+        assert_eq!(menu.kind, "caption");
+        let ids: Vec<&str> = menu
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                crate::context_menu::MenuItem::Entry(entry) => Some(entry.id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, ["caption-hidden", "caption-delete-track"]);
+        assert!(ws.ui.caption_selection.is_empty());
+        ws.close_context_menu_core();
+        // Right-click b1 (x 200..400): picks b1 and offers Edit / Delete
+        // Caption / Remove Captions from Clip, then the track items.
+        assert!(ws.lanes_right_down_core(px(300.0), px(15.0)));
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        let menu = ws.ui.context_menu.clone().expect("block menu");
+        let entries: Vec<(String, Option<UiAction>)> = menu
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                crate::context_menu::MenuItem::Entry(entry) => {
+                    Some((entry.id.clone(), entry.action.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "caption-edit",
+                "caption-delete",
+                "caption-remove-clip",
+                "caption-hidden",
+                "caption-delete-track"
+            ]
+        );
+        assert_eq!(
+            entries[0].1,
+            Some(UiAction::CaptionEditBlock("b1".to_string()))
+        );
+        assert_eq!(entries[1].1, Some(UiAction::CaptionDeleteSelected));
+        assert_eq!(entries[2].1, Some(UiAction::CaptionRemoveFromClip(1)));
+        // The label turns plural while several blocks are picked.
+        ws.select_captions_core(vec!["b1".into(), "b2".into()]);
+        assert!(ws.lanes_right_down_core(px(300.0), px(15.0)));
+        let label = ws
+            .ui
+            .context_menu
+            .as_ref()
+            .and_then(|menu| {
+                menu.items.iter().find_map(|item| match item {
+                    crate::context_menu::MenuItem::Entry(entry) if entry.id == "caption-delete" => {
+                        Some(entry.label.clone())
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap();
+        assert_eq!(label, i18n::t(Key::MenuDeleteCaptions));
+        assert_eq!(
+            ws.ui.caption_selection.len(),
+            2,
+            "keeps the multi-selection"
+        );
+        // Picking Edit Caption (via the script's entry runner) focuses the
+        // text field on that block; Delete empties the picked words; Remove
+        // Captions from Clip takes the block's clip's captions off (one
+        // undo step each).
+        ws.close_context_menu_core();
+        ws.script_caption_menu("0").expect("open menu for block 0");
+        ws.script_caption_menu_pick("caption-edit")
+            .expect("edit entry");
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
+        assert!(ws.ui.context_menu.is_none());
+        ws.set_text_focus_core(TextFocus::None);
+        ws.script_caption_menu("0").expect("open menu again");
+        ws.script_caption_menu_pick("caption-delete")
+            .expect("delete entry");
+        assert_eq!(ws.backend.snapshot().captions.blocks.len(), 1);
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks.len(), 2);
+        ws.script_caption_menu("0")
+            .expect("open menu for remove clip");
+        ws.script_caption_menu_pick("caption-remove-clip")
+            .expect("remove clip");
+        let view = ws.backend.snapshot();
+        assert!(!view.captions.present, "the only captioned clip went");
+        assert!(view.captions.blocks.is_empty());
+        ws.backend.with(|backend| backend.undo());
+        assert!(ws.backend.snapshot().captions.present);
+        // The menu is only opened on the caption track.
+        assert!(!ws.lanes_right_down_core(px(300.0), px(140.0)));
+    }
+
+    #[test]
+    fn caption_section_folds_and_clears_like_the_other_sections() {
+        let mut ws = two_captions();
+        assert!(ws.ui.caption_caption_open, "Caption starts open");
+        ws.script_caption_section("caption", false).expect("fold");
+        assert!(!ws.ui.caption_caption_open);
+        assert_eq!(
+            ws.script_ui_state()["caption_sections"]["caption"],
+            serde_json::Value::Bool(false)
+        );
+        ws.script_caption_section("caption", true).expect("unfold");
+        assert!(ws.ui.caption_caption_open);
+        // A tab switch / transient clear returns it to the default.
+        ws.script_caption_section("caption", false).expect("fold");
+        clear_transient_ui(&mut ws.ui);
+        assert!(ws.ui.caption_caption_open);
+        // The toggle action is the same state (the section header's click).
+        assert!(ws.script_caption_section("caption", false).is_ok());
+        assert!(!ws.ui.caption_caption_open);
+        assert!(ws.script_caption_section("nope", true).is_err());
+    }
+
+    #[test]
+    fn caption_sliders_preview_live_during_a_drag_and_commit_one_undo_step() {
+        let mut ws = two_captions();
+        let original = ws.backend.snapshot().captions.style.size;
+        // A press alone already previews the draft value; moves follow it
+        // without recording undo steps.
+        ws.script_caption_slider("down", "size", 0.25)
+            .expect("down");
+        let live = ws.backend.snapshot().captions.style.size;
+        assert!(
+            (live - original).abs() > 1.0,
+            "the draft is applied live: {live} vs {original}"
+        );
+        assert_eq!(
+            ws.ui.slider_draft.as_ref().map(|(id, _)| id.as_str()),
+            Some("caption-size")
+        );
+        ws.script_caption_slider("move", "size", 0.5).expect("move");
+        let mid = ws.backend.snapshot().captions.style.size;
+        assert!(mid > live, "each move previews: {mid} > {live}");
+        ws.script_caption_slider("move", "size", 0.75)
+            .expect("move");
+        let late = ws.backend.snapshot().captions.style.size;
+        assert!(late > mid, "each move previews: {late} > {mid}");
+        ws.script_caption_slider("up", "size", 0.75).expect("up");
+        assert!(ws.ui.slider_draft.is_none());
+        assert_eq!(ws.backend.snapshot().captions.style.size, late);
+        // One undo reverts the whole drag to the size before it started
+        // (per-frame undo steps would leave an intermediate size here).
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.style.size, original);
+        // A style change while a caption text edit is open commits the text
+        // first: the drag and the words stay two undo steps.
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        ws.ui.caption_text.set_text("typed words");
+        ws.caption_text_typed_core();
+        ws.script_caption_slider("down", "tracking", 0.6)
+            .expect("down");
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        ws.script_caption_slider("up", "tracking", 0.6).expect("up");
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.blocks[0].text, "typed words");
+        assert!(view.captions.style.tracking.is_some());
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.style.tracking, None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "typed words");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Script mistakes: a move/up without a drag, a second down, unknown
+        // fields.
+        assert!(ws.script_caption_slider("move", "size", 0.5).is_err());
+        assert!(ws.script_caption_slider("down", "nope", 0.5).is_err());
+        ws.script_caption_slider("down", "x", 0.5).expect("down x");
+        assert!(ws.script_caption_slider("down", "x", 0.4).is_err());
+        ws.script_caption_slider("up", "x", 0.5).expect("up x");
     }
 }

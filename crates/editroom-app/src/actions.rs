@@ -492,6 +492,74 @@ pub enum CaptionSlider {
     Y,
 }
 
+impl CaptionSlider {
+    /// The inspector row id / element id of the slider (also the
+    /// `UiState::slider_draft` key).
+    pub fn row_id(self) -> &'static str {
+        match self {
+            CaptionSlider::Size => "caption-size",
+            CaptionSlider::Tracking => "caption-tracking",
+            CaptionSlider::ShadowOpacity => "caption-shadow-opacity",
+            CaptionSlider::ShadowBlur => "caption-shadow-blur",
+            CaptionSlider::ShadowDistance => "caption-shadow-distance",
+            CaptionSlider::ShadowAngle => "caption-shadow-angle",
+            CaptionSlider::X => "caption-x",
+            CaptionSlider::Y => "caption-y",
+        }
+    }
+
+    /// Parses the script spelling back to a slider.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Some(match key {
+            "size" => CaptionSlider::Size,
+            "tracking" => CaptionSlider::Tracking,
+            "shadow_opacity" | "opacity" => CaptionSlider::ShadowOpacity,
+            "shadow_blur" | "blur" => CaptionSlider::ShadowBlur,
+            "shadow_distance" | "distance" => CaptionSlider::ShadowDistance,
+            "shadow_angle" | "angle" => CaptionSlider::ShadowAngle,
+            "x" => CaptionSlider::X,
+            "y" => CaptionSlider::Y,
+            _ => return None,
+        })
+    }
+}
+
+/// The caption colour palette's swatches (the colour popover's grid): the
+/// original caption rows use macOS's `ColorPicker`/`NSColorPanel` and keep
+/// no palette of their own, so this starts with the caption model's own
+/// defaults (white text, black outline, the warm highlight `#FFD640`) and a
+/// small standard set; the hex field stays for any custom colour.
+/// `#RRGGBB`, opaque.
+pub const CAPTION_PALETTE: [u32; 12] = [
+    0xFFFFFF, // white (default text)
+    0x000000, // black (default outline)
+    0xFFD640, // warm yellow (default word highlight: 1.0, 0.84, 0.25)
+    0xFF3B30, // red
+    0xFF9500, // orange
+    0xFFCC00, // yellow
+    0x34C759, // green
+    0x5AC8FA, // teal
+    0x007AFF, // blue
+    0xAF52DE, // purple
+    0xFF2D55, // pink
+    0x8E8E93, // grey
+];
+
+/// One palette swatch as RGBA (0…1) and its `#RRGGBB` text.
+pub fn caption_palette_color(index: usize) -> Option<(Rgba, String)> {
+    let hex = *CAPTION_PALETTE.get(index)?;
+    let channel = |shift: u32| f64::from((hex >> shift) & 0xFF) / 255.0;
+    Some((
+        Rgba {
+            r: channel(16),
+            g: channel(8),
+            b: channel(0),
+            a: 1.0,
+        },
+        format!("#{hex:06X}"),
+    ))
+}
+
 /// A slider drag's identity: which slider is being dragged and its bounds,
 /// so pointer positions can be mapped to values across mouse-move events.
 #[derive(Clone, Debug, PartialEq)]

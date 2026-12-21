@@ -62,7 +62,19 @@
 //! caption-commit                  Enter in the caption text field
 //! caption-cancel                  Esc in the caption text field (rolls back)
 //! caption-delete                  Delete the picked captions' words
-//! caption-section <style|shadow|transform> <bool>  fold/unfold a caption panel section
+//! caption-section <caption|style|shadow|transform> <bool>  fold/unfold a caption panel section
+//! caption-menu <index|id|blank>   open the caption block/row context menu
+//! caption-menu-pick <entry-id>    run one entry of the open context menu
+//! caption-font-open               open the font picker (window's font families)
+//! caption-font-close              close the font picker
+//! caption-font-search <query>     type in the font picker's search field
+//! caption-font-pick <family|system>  pick a family in the open font picker
+//! caption-color-open <target>     open a colour row's palette (text/highlight/outline/shadow)
+//! caption-color-close             close the open palette
+//! caption-color-pick <target> <index>  pick a palette swatch
+//! caption-slider-down <field> <ratio>  start a caption slider drag (live style preview)
+//! caption-slider-move <field> <ratio>  drag a caption slider (live, no undo step)
+//! caption-slider-up <field> <ratio>    release the drag (one undo step)
 //! transition-direction <dir>      wipe direction action
 //! transition-softness <0..0.95>   wipe softness action
 //! export-cancel <path>            start a composed export and cancel it at once
@@ -193,11 +205,34 @@ pub enum ScriptStep {
     CaptionCancel,
     /// Delete the picked captions' words (one undo step).
     CaptionDelete,
-    /// Fold or unfold one caption inspector section (`style` / `shadow` /
-    /// `transform`).
+    /// Fold or unfold one caption inspector section (`caption` / `style` /
+    /// `shadow` / `transform`).
     CaptionSection {
         name: String,
         open: bool,
+    },
+    /// Open the caption block/row context menu (block index/id, or `blank`).
+    CaptionMenu(String),
+    /// Run one entry of the open caption context menu by its id.
+    CaptionMenuPick(String),
+    /// Open the font picker popover (the runner supplies the platform's
+    /// font families).
+    CaptionFontOpen,
+    CaptionFontClose,
+    CaptionFontSearch(String),
+    CaptionFontPick(String),
+    /// Open/close a caption colour palette; pick a swatch by index.
+    CaptionColorOpen(String),
+    CaptionColorClose,
+    CaptionColorPick {
+        target: String,
+        index: usize,
+    },
+    /// One phase of a caption slider drag (`down` / `move` / `up`).
+    CaptionSlider {
+        phase: String,
+        field: String,
+        ratio: f64,
     },
     TransitionDirection(String),
     TransitionSoftness(f64),
@@ -596,6 +631,43 @@ pub fn parse_script(text: &str) -> Result<Vec<ScriptStep>, String> {
                 ScriptStep::CaptionSection {
                     name: tokens[1].to_ascii_lowercase(),
                     open,
+                }
+            }
+            "caption-menu" => {
+                need(2)?;
+                ScriptStep::CaptionMenu(tokens[1].clone())
+            }
+            "caption-menu-pick" => {
+                need(2)?;
+                ScriptStep::CaptionMenuPick(tokens[1].clone())
+            }
+            "caption-font-open" => ScriptStep::CaptionFontOpen,
+            "caption-font-close" => ScriptStep::CaptionFontClose,
+            "caption-font-search" => {
+                ScriptStep::CaptionFontSearch(rest_raw.trim().trim_matches('"').to_string())
+            }
+            "caption-font-pick" => {
+                need(2)?;
+                ScriptStep::CaptionFontPick(rest_raw.trim().trim_matches('"').to_string())
+            }
+            "caption-color-open" => {
+                need(2)?;
+                ScriptStep::CaptionColorOpen(tokens[1].clone())
+            }
+            "caption-color-close" => ScriptStep::CaptionColorClose,
+            "caption-color-pick" => {
+                need(3)?;
+                ScriptStep::CaptionColorPick {
+                    target: tokens[1].clone(),
+                    index: parse_num::<usize>(&tokens[2], "palette index", line_no)?,
+                }
+            }
+            "caption-slider-down" | "caption-slider-move" | "caption-slider-up" => {
+                need(3)?;
+                ScriptStep::CaptionSlider {
+                    phase: verb.trim_start_matches("caption-slider-").to_string(),
+                    field: tokens[1].clone(),
+                    ratio: parse_num(&tokens[2], "ratio", line_no)?,
                 }
             }
             "transition-direction" => {
@@ -1151,6 +1223,16 @@ pub mod runner {
             ScriptStep::CaptionCancel => "caption-cancel",
             ScriptStep::CaptionDelete => "caption-delete",
             ScriptStep::CaptionSection { .. } => "caption-section",
+            ScriptStep::CaptionMenu(_) => "caption-menu",
+            ScriptStep::CaptionMenuPick(_) => "caption-menu-pick",
+            ScriptStep::CaptionFontOpen => "caption-font-open",
+            ScriptStep::CaptionFontClose => "caption-font-close",
+            ScriptStep::CaptionFontSearch(_) => "caption-font-search",
+            ScriptStep::CaptionFontPick(_) => "caption-font-pick",
+            ScriptStep::CaptionColorOpen(_) => "caption-color-open",
+            ScriptStep::CaptionColorClose => "caption-color-close",
+            ScriptStep::CaptionColorPick { .. } => "caption-color-pick",
+            ScriptStep::CaptionSlider { .. } => "caption-slider-down",
             ScriptStep::TransitionDirection(_) => "transition-direction",
             ScriptStep::TransitionSoftness(_) => "transition-softness",
             ScriptStep::ExportCancel(_) => "export-cancel",
@@ -1173,7 +1255,7 @@ pub mod runner {
         handle: gpui::AnyWindowHandle,
         step: &ScriptStep,
     ) -> Result<(), String> {
-        cx.update_window(handle, |root_view, _window, cx| {
+        cx.update_window(handle, |root_view, window, cx| {
             let Ok(entity) = root_view.downcast::<crate::content::Workspace>() else {
                 return Err("the window root is not the Workspace view".to_string());
             };
@@ -1271,6 +1353,26 @@ pub mod runner {
                 ScriptStep::CaptionCancel => ws.script_caption_cancel(),
                 ScriptStep::CaptionDelete => ws.script_caption_delete(),
                 ScriptStep::CaptionSection { name, open } => ws.script_caption_section(name, *open),
+                ScriptStep::CaptionMenu(block) => ws.script_caption_menu(block),
+                ScriptStep::CaptionMenuPick(entry) => ws.script_caption_menu_pick(entry),
+                ScriptStep::CaptionFontOpen => {
+                    let fonts = window.text_system().all_font_names();
+                    ws.script_caption_font_open(fonts);
+                    Ok(())
+                }
+                ScriptStep::CaptionFontClose => ws.script_caption_font_close(),
+                ScriptStep::CaptionFontSearch(query) => ws.script_caption_font_search(query),
+                ScriptStep::CaptionFontPick(family) => ws.script_caption_font_pick(family),
+                ScriptStep::CaptionColorOpen(target) => ws.script_caption_color_open(target),
+                ScriptStep::CaptionColorClose => ws.script_caption_color_close(),
+                ScriptStep::CaptionColorPick { target, index } => {
+                    ws.script_caption_color_pick(target, *index)
+                }
+                ScriptStep::CaptionSlider {
+                    phase,
+                    field,
+                    ratio,
+                } => ws.script_caption_slider(phase, field, *ratio),
                 ScriptStep::TransitionDirection(direction) => {
                     ws.script_transition_direction(direction)
                 }
@@ -1479,7 +1581,7 @@ caption-remove-track
     #[test]
     fn parses_the_caption_interaction_verbs() {
         let steps = parse_script(
-            "caption-select 0\ncaption-toggle 1\ncaption-focus\ncaption-edit 0\ncaption-type hello world\ncaption-commit\ncaption-cancel\ncaption-delete\ncaption-section shadow true\n",
+            "caption-select 0\ncaption-toggle 1\ncaption-focus\ncaption-edit 0\ncaption-type hello world\ncaption-commit\ncaption-cancel\ncaption-delete\ncaption-section shadow true\ncaption-menu 0\ncaption-menu-pick caption-edit\ncaption-font-open\ncaption-font-search helv\ncaption-font-pick Helvetica Neue\ncaption-font-close\ncaption-color-open text\ncaption-color-pick text 2\ncaption-color-close\ncaption-slider-down size 0.25\ncaption-slider-move size 0.5\ncaption-slider-up size 0.5\n",
         )
         .expect("parses");
         assert_eq!(
@@ -1502,6 +1604,33 @@ caption-remove-track
                 ScriptStep::CaptionSection {
                     name: "shadow".into(),
                     open: true
+                },
+                ScriptStep::CaptionMenu("0".into()),
+                ScriptStep::CaptionMenuPick("caption-edit".into()),
+                ScriptStep::CaptionFontOpen,
+                ScriptStep::CaptionFontSearch("helv".into()),
+                ScriptStep::CaptionFontPick("Helvetica Neue".into()),
+                ScriptStep::CaptionFontClose,
+                ScriptStep::CaptionColorOpen("text".into()),
+                ScriptStep::CaptionColorPick {
+                    target: "text".into(),
+                    index: 2
+                },
+                ScriptStep::CaptionColorClose,
+                ScriptStep::CaptionSlider {
+                    phase: "down".into(),
+                    field: "size".into(),
+                    ratio: 0.25
+                },
+                ScriptStep::CaptionSlider {
+                    phase: "move".into(),
+                    field: "size".into(),
+                    ratio: 0.5
+                },
+                ScriptStep::CaptionSlider {
+                    phase: "up".into(),
+                    field: "size".into(),
+                    ratio: 0.5
                 },
             ]
         );

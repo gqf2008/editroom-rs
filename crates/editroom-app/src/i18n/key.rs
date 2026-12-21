@@ -652,6 +652,12 @@ define_keys! {
     InspectorCaptionAxisY,
     StatusCaptionEditFailed,
     StatusCaptionColorInvalid,
+    MenuEditCaption,
+    MenuDeleteCaption,
+    MenuDeleteCaptions,
+    MenuRemoveCaptionsFromClip,
+    InspectorCaptionSearchFonts,
+    InspectorCaptionNoFontsMatch,
 }
 
 #[cfg(test)]
@@ -669,6 +675,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 611);
+        assert_eq!(Key::ALL.len(), 617);
     }
 }

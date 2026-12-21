@@ -747,5 +747,11 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppMediaLayout => {
             "メディアパネルの表示形式：thumbnails（既定）または list。"
         }
+        Key::MenuEditCaption => "キャプションを編集",
+        Key::MenuDeleteCaption => "キャプションを削除",
+        Key::MenuDeleteCaptions => "キャプションを削除",
+        Key::MenuRemoveCaptionsFromClip => "クリップからキャプションを削除",
+        Key::InspectorCaptionSearchFonts => "フォントを検索",
+        Key::InspectorCaptionNoFontsMatch => "一致するフォントがありません",
     }
 }

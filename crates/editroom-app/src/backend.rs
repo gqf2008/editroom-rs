@@ -396,6 +396,12 @@ pub trait Backend: Send {
     fn remove_caption_track(&mut self) -> Result<(), String> {
         Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
     }
+    /// Removes captions from one clip (view id) and what is linked to it
+    /// (`Editor::remove_captions_from_clip`, one undo step). Returns how
+    /// many clips lost captions.
+    fn remove_captions_from_clip(&mut self, _clip_view_id: u64) -> Result<usize, String> {
+        Err("caption edits need an open project (New ⌘N or Open ⌘O)".into())
+    }
     /// Replaces one caption block's text, found by its view id
     /// (`CaptionBlockView::id`). Shares the live caption undo session with
     /// [`Backend::set_caption_style`] until [`Backend::end_live_edit`] or

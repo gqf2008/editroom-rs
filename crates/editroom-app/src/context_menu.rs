@@ -252,7 +252,10 @@ fn card_body(
 pub fn overlay(menu: &OpenMenu, viewport: (f32, f32), cx: &mut Context<Workspace>) -> gpui::Div {
     let height = items_height(&menu.items) + CARD_PADDING * 2.0;
     let (x, y) = clamp_anchor(menu.anchor, viewport, height, 6.0);
-    let mut cards = div();
+    // The cards are positioned in window coordinates; the wrapper fills the
+    // window so the absolute cards lay out inside the root's relative box
+    // (a zero-sized static flex item let the cards vanish in GPUI's paint).
+    let mut cards = div().absolute().top_0().left_0().size_full();
     cards = cards.child(
         div()
             .absolute()

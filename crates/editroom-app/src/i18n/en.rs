@@ -731,5 +731,11 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::SettingsDocAppMediaLayout => {
             "How the Media panel shows its items: thumbnails (the default) or list."
         }
+        Key::MenuEditCaption => "Edit Caption",
+        Key::MenuDeleteCaption => "Delete Caption",
+        Key::MenuDeleteCaptions => "Delete Captions",
+        Key::MenuRemoveCaptionsFromClip => "Remove Captions from Clip",
+        Key::InspectorCaptionSearchFonts => "Search fonts",
+        Key::InspectorCaptionNoFontsMatch => "No fonts match",
     }
 }

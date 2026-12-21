@@ -679,18 +679,46 @@ fn caption_color_row(
                 .on_click(action_listener(cx, UiAction::CaptionStyle(toggle))),
         );
     }
-    row = row
+    // The colour well opens the palette popover (original `ColorField` is
+    // a `ColorPicker` well — here our own palette plus the hex field below
+    // for custom colours). While the part is off (dimmed) it is inert, as
+    // the original's `dimmedWell`.
+    let swatch_key = crate::content::caption_swatch_key(target);
+    let picker_open = ui.caption_color_picker == Some(target);
+    let mut swatch_button = div()
+        .id(swatch_key)
+        .flex_none()
+        .w(px(18.0))
+        .h(px(18.0))
+        .p(px(2.0))
+        .rounded(px(5.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .relative()
         .child(
             div()
-                .flex_none()
-                .w(px(14.0))
-                .h(px(14.0))
+                .size(px(14.0))
                 .rounded(px(3.0))
                 .bg(rgb(swatch))
-                .opacity(if dim { 0.5 } else { 1.0 })
                 .border_1()
                 .border_color(theme::ink(theme::p().stroke_alpha)),
         )
+        .child(bounds_recorder(ui.caption_field_bounds.clone(), swatch_key));
+    if dim {
+        swatch_button = swatch_button.opacity(0.5);
+    } else {
+        swatch_button = swatch_button
+            .border_1()
+            .border_color(if picker_open {
+                rgb(theme::p().accent)
+            } else {
+                gpui::transparent_black()
+            })
+            .on_click(action_listener(cx, UiAction::CaptionColorPicker(target)));
+    }
+    row = row
+        .child(swatch_button)
         .child(
             div()
                 .id(field_id)
@@ -726,6 +754,496 @@ fn caption_color_row(
             cx,
         ));
     row
+}
+
+/// The caption text field's wrap width in points (the inspector column is
+/// 320 pt, minus its 14 pt side padding and the field's 8 pt padding).
+pub(crate) const CAPTION_TEXT_WRAP_WIDTH: f32 = 268.0;
+/// One line of the caption text field, in points.
+pub(crate) const CAPTION_TEXT_LINE_HEIGHT: f32 = 15.0;
+/// The field's top+bottom padding, in points.
+pub(crate) const CAPTION_TEXT_PAD_Y: f32 = 6.0;
+
+/// A conservative per-character width for wrapping the caption text field:
+/// wide enough that a line we keep fits the real glyphs (the field clips
+/// anything wider), and CJK characters count as full em.
+pub(crate) fn caption_char_width(ch: char) -> f32 {
+    if ch.is_whitespace() {
+        3.4
+    } else if ch.is_ascii() {
+        7.4
+    } else {
+        12.0
+    }
+}
+
+/// One piece of a painted caption text field line: a run of text (possibly
+/// selected) or the cursor bar.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CaptionPiece {
+    Text { text: String, selected: bool },
+    Cursor,
+}
+
+/// Splits one display line of `input` into painted pieces: selection runs
+/// get `selected`, and the cursor bar is placed at the cursor's byte offset
+/// (before the first run when it sits at the line start, after a run it
+/// ends on, or alone on an empty line). Pure so the piece order is tested.
+pub(crate) fn caption_line_pieces(
+    input: &crate::text_input::TextInput,
+    line_start: usize,
+    line_end: usize,
+) -> Vec<CaptionPiece> {
+    let line_start = line_start.min(input.text.len());
+    let line_end = line_end.min(input.text.len()).max(line_start);
+    let selection = input.selection();
+    let cursor = input.cursor;
+    // A soft-wrapped boundary is shared by the two lines' byte ranges (the
+    // first line ends where the next starts): the cursor belongs to the
+    // later line there, and only stays at a line's end for an explicit
+    // newline or the end of the text.
+    let end_owns_cursor =
+        line_end >= input.text.len() || input.text.as_bytes().get(line_end) == Some(&b'\n');
+    let cursor_on_line =
+        cursor >= line_start && (cursor < line_end || (cursor == line_end && end_owns_cursor));
+    let mut cuts = vec![line_start, line_end];
+    if let Some((sel_start, sel_end)) = selection {
+        for edge in [sel_start, sel_end] {
+            if edge > line_start && edge < line_end {
+                cuts.push(edge);
+            }
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut pieces = Vec::new();
+    if cursor_on_line && cursor == line_start {
+        pieces.push(CaptionPiece::Cursor);
+    }
+    for pair in cuts.windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        if start >= end {
+            continue;
+        }
+        let selected =
+            selection.is_some_and(|(sel_start, sel_end)| start >= sel_start && end <= sel_end);
+        pieces.push(CaptionPiece::Text {
+            text: input.text[start..end].to_string(),
+            selected,
+        });
+        if cursor_on_line && cursor == end {
+            pieces.push(CaptionPiece::Cursor);
+        }
+    }
+    pieces
+}
+
+/// The caption text field: unfocused it shows the caption's words (compact
+/// box); focused it shows the multi-line buffer (`TextInput`) wrapped to the
+/// column, one to four lines tall (SwiftUI `lineLimit(1...4)`), with the
+/// selection highlighted and the cursor bar at its position. Every edit is
+/// live (`set_caption_text`); plain ↩ commits, ⇧↩ inserts a newline, Esc
+/// rolls the draft back.
+fn caption_text_field(
+    block_text: &str,
+    ui: &UiState,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let focused = ui.text_focus == TextFocus::CaptionText;
+    let field_border = if focused {
+        rgb(theme::p().accent)
+    } else {
+        theme::ink(theme::p().stroke_alpha)
+    };
+    if !focused {
+        return div()
+            .id("caption-text-field")
+            .flex_none()
+            .w_full()
+            .min_w_0()
+            .min_h(px(28.0))
+            .px(px(8.0))
+            .py(px(6.0))
+            .rounded(px(8.0))
+            .bg(rgb(theme::p().field))
+            .border_1()
+            .border_color(field_border)
+            .flex()
+            .items_center()
+            .text_size(px(12.0))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(rgb(theme::p().text))
+            .line_clamp(4)
+            .child(SharedString::from(block_text.to_string()))
+            .relative()
+            .child(bounds_recorder(
+                ui.caption_field_bounds.clone(),
+                "caption-text-field",
+            ))
+            .on_click(action_listener(cx, UiAction::Focus(TextFocus::CaptionText)));
+    }
+    let input = &ui.caption_text;
+    let lines =
+        crate::text_input::wrapped_lines(&input.text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
+    let (first, last) = crate::text_input::visible_line_window(&lines, input.cursor);
+    let visible = (last - first).max(1);
+    let height = CAPTION_TEXT_PAD_Y * 2.0 + visible as f32 * CAPTION_TEXT_LINE_HEIGHT;
+    let mut field = div()
+        .id("caption-text-field")
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .h(px(height))
+        .px(px(8.0))
+        .py(px(CAPTION_TEXT_PAD_Y))
+        .rounded(px(8.0))
+        .bg(rgb(theme::p().field))
+        .border_1()
+        .border_color(field_border)
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .text_size(px(12.0))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(theme::p().text))
+        .relative()
+        .child(bounds_recorder(
+            ui.caption_field_bounds.clone(),
+            "caption-text-field",
+        ))
+        .on_click(action_listener(cx, UiAction::Focus(TextFocus::CaptionText)));
+    for &(line_start, line_end) in &lines[first..last] {
+        let mut row = div()
+            .h(px(CAPTION_TEXT_LINE_HEIGHT))
+            .flex_none()
+            .flex()
+            .items_center()
+            .whitespace_nowrap()
+            .overflow_hidden();
+        for piece in caption_line_pieces(input, line_start, line_end) {
+            match piece {
+                CaptionPiece::Cursor => {
+                    row = row.child(
+                        div()
+                            .flex_none()
+                            .w(px(1.5))
+                            .h(px(13.0))
+                            .bg(rgb(theme::p().text)),
+                    );
+                }
+                CaptionPiece::Text { text, selected } => {
+                    let span = div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .when(selected, |d| {
+                            d.bg(rgb(theme::p().accent))
+                                .text_color(rgb(theme::p().on_text))
+                                .rounded(px(2.0))
+                        })
+                        .child(SharedString::from(text));
+                    row = row.child(span);
+                }
+            }
+        }
+        field = field.child(row);
+    }
+    field
+}
+
+/// The font picker's filtered choices: the System entry (empty family) first
+/// when the query matches its label, then every family whose name contains
+/// the query (case-insensitive). Pure so the filter is tested.
+pub(crate) fn caption_font_choices(
+    fonts: &[String],
+    query: &str,
+    system_label: &str,
+) -> Vec<String> {
+    let needle = query.trim().to_lowercase();
+    let matches = |family: &str| {
+        if needle.is_empty() {
+            return true;
+        }
+        let shown = if family.is_empty() {
+            system_label
+        } else {
+            family
+        };
+        shown.to_lowercase().contains(&needle)
+    };
+    let mut choices = Vec::with_capacity(fonts.len() + 1);
+    if matches("") {
+        choices.push(String::new());
+    }
+    for family in fonts {
+        if !family.is_empty() && matches(family) {
+            choices.push(family.clone());
+        }
+    }
+    choices
+}
+
+/// The font picker popover's size (original `FontList` 260×360).
+pub(crate) const FONT_PICKER_WIDTH: f32 = 260.0;
+pub(crate) const FONT_PICKER_HEIGHT: f32 = 360.0;
+pub(crate) const FONT_PICKER_ROW_HEIGHT: f32 = 28.0;
+/// The list area under the 34 pt search row.
+pub(crate) const FONT_PICKER_LIST_HEIGHT: f32 = FONT_PICKER_HEIGHT - 34.0;
+/// The colour palette popover's size (6 columns × 2 rows of 22 pt swatches).
+pub(crate) const PALETTE_PICKER_WIDTH: f32 = 168.0;
+pub(crate) const PALETTE_PICKER_HEIGHT: f32 = 64.0;
+
+/// Where a popover card opens for an anchor (its button's laid-out bounds):
+/// below it, left-aligned, flipped above and clamped inside the window when
+/// it would overflow.
+pub(crate) fn popover_position(
+    anchor: Option<gpui::Bounds<Pixels>>,
+    viewport: (f32, f32),
+    width: f32,
+    height: f32,
+) -> (f32, f32) {
+    let (vw, vh) = (
+        if viewport.0.is_finite() && viewport.0 > 0.0 {
+            viewport.0
+        } else {
+            1280.0
+        },
+        if viewport.1.is_finite() && viewport.1 > 0.0 {
+            viewport.1
+        } else {
+            800.0
+        },
+    );
+    let margin = 6.0_f32;
+    let (ax, ay, aw, ah) = match anchor {
+        Some(bounds) => (
+            f32::from(bounds.origin.x),
+            f32::from(bounds.origin.y),
+            f32::from(bounds.size.width),
+            f32::from(bounds.size.height),
+        ),
+        None => (vw - width - margin, 120.0, 0.0, 0.0),
+    };
+    let max_x = (vw - width - margin).max(margin);
+    let max_y = (vh - height - margin).max(margin);
+    let x = ax.min(ax + aw).clamp(margin, max_x);
+    let mut y = ay + ah + 4.0;
+    if y + height > vh - margin {
+        y = ay - height - 4.0;
+    }
+    let y = y.clamp(margin, max_y);
+    (x, y)
+}
+
+/// The font picker popover card (rendered at the window root, like the
+/// context menu, so the inspector's clipping body never cuts it): search
+/// row + windowed font list. Clicking a row picks the family; the search
+/// field takes the keyboard; Esc / a click outside closes it.
+pub(crate) fn caption_font_overlay(
+    style: &CaptionStyle,
+    ui: &UiState,
+    viewport: (f32, f32),
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let anchor = ui
+        .caption_field_bounds
+        .lock()
+        .ok()
+        .and_then(|bounds| bounds.get("caption-font-picker").copied());
+    let (x, y) = popover_position(anchor, viewport, FONT_PICKER_WIDTH, FONT_PICKER_HEIGHT);
+    let system_label = i18n::t(Key::InspectorCaptionFontSystem);
+    let choices = caption_font_choices(&ui.caption_fonts, &ui.caption_font_query, system_label);
+    let selected_family = style.font_name.clone().unwrap_or_default();
+    let search_focused = ui.text_focus == TextFocus::CaptionFontSearch;
+    let query_shown = if ui.caption_font_query.is_empty() && !search_focused {
+        i18n::t(Key::InspectorCaptionSearchFonts).to_string()
+    } else if search_focused {
+        format!("{}|", ui.caption_font_query)
+    } else {
+        ui.caption_font_query.clone()
+    };
+    let search_color = if ui.caption_font_query.is_empty() && !search_focused {
+        rgb(theme::p().text_faint)
+    } else {
+        rgb(theme::p().text)
+    };
+    let mut list = div()
+        .id("caption-font-list")
+        .flex_1()
+        .min_h_0()
+        .relative()
+        .overflow_hidden()
+        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _w, cx| {
+            this.on_caption_font_scroll(event, cx);
+        }));
+    if choices.is_empty() {
+        list = list.child(
+            div()
+                .px(px(12.0))
+                .py(px(12.0))
+                .text_size(px(11.5))
+                .text_color(rgb(theme::p().text_faint))
+                .child(i18n::t(Key::InspectorCaptionNoFontsMatch)),
+        );
+    } else {
+        let row_h = FONT_PICKER_ROW_HEIGHT;
+        let first = ((ui.caption_font_scroll / row_h).floor() as usize).min(choices.len() - 1);
+        let visible = ((FONT_PICKER_LIST_HEIGHT / row_h).ceil() as usize) + 1;
+        let offset = ui.caption_font_scroll - first as f32 * row_h;
+        let mut rows = div().flex().flex_col().mt(px(-offset));
+        for (slot, family) in choices.iter().enumerate().skip(first).take(visible) {
+            let label = if family.is_empty() {
+                system_label.to_string()
+            } else {
+                family.clone()
+            };
+            let selected = family == &selected_family;
+            let mut row = div()
+                .id(SharedString::from(format!("caption-font-row-{slot}")))
+                .h(px(row_h))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(13.0))
+                .text_color(rgb(theme::p().text));
+            row = if family.is_empty() {
+                row
+            } else {
+                row.font_family(SharedString::from(family.clone()))
+            };
+            row = row
+                .child(div().min_w_0().truncate().child(SharedString::from(label)))
+                .when(selected, |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .text_size(px(10.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(rgb(theme::p().accent))
+                            .child("✓"),
+                    )
+                })
+                .on_click(action_listener(
+                    cx,
+                    UiAction::CaptionPickFont(family.clone()),
+                ));
+            rows = rows.child(row);
+        }
+        list = list.child(rows);
+    }
+    div()
+        .id("caption-font-picker-card")
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(FONT_PICKER_WIDTH))
+        .h(px(FONT_PICKER_HEIGHT))
+        .rounded(px(8.0))
+        .bg(rgb(theme::p().panel))
+        .border_1()
+        .border_color(theme::ink(theme::p().stroke_alpha))
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .child(widgets::bounds_slot(ui.caption_font_picker_bounds.clone()))
+        .child(
+            div()
+                .id("caption-font-search")
+                .flex_none()
+                .h(px(34.0))
+                .px(px(10.0))
+                .border_b_1()
+                .border_color(theme::ink(theme::p().stroke_alpha))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(crate::icons::icon(
+                    Icon::Search,
+                    11.0,
+                    rgb(theme::p().text_faint),
+                ))
+                .child(
+                    div()
+                        .id("caption-font-search-field")
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(search_color)
+                        .child(SharedString::from(query_shown))
+                        .on_click(action_listener(
+                            cx,
+                            UiAction::Focus(TextFocus::CaptionFontSearch),
+                        )),
+                ),
+        )
+        .child(list)
+}
+
+/// The caption colour palette popover card (rendered at the window root):
+/// six columns of swatches; clicking one applies it and closes the card.
+pub(crate) fn caption_color_overlay(
+    ui: &UiState,
+    viewport: (f32, f32),
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let Some(target) = ui.caption_color_picker else {
+        return div().id("caption-color-picker-empty");
+    };
+    let anchor = ui.caption_field_bounds.lock().ok().and_then(|bounds| {
+        bounds
+            .get(crate::content::caption_swatch_key(target))
+            .copied()
+    });
+    let (x, y) = popover_position(
+        anchor,
+        viewport,
+        PALETTE_PICKER_WIDTH,
+        PALETTE_PICKER_HEIGHT,
+    );
+    let mut card = div()
+        .id("caption-color-picker-card")
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(PALETTE_PICKER_WIDTH))
+        .h(px(PALETTE_PICKER_HEIGHT))
+        .p(px(8.0))
+        .rounded(px(8.0))
+        .bg(rgb(theme::p().panel))
+        .border_1()
+        .border_color(theme::ink(theme::p().stroke_alpha))
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(widgets::bounds_slot(ui.caption_color_picker_bounds.clone()));
+    let count = crate::actions::CAPTION_PALETTE.len();
+    let mut index = 0usize;
+    while index < count {
+        let mut row = div().flex().flex_none().gap(px(4.0));
+        for slot in index..(index + 6).min(count) {
+            let hex_value = crate::actions::CAPTION_PALETTE[slot];
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "caption-swatch-{}-{slot}",
+                        target.key()
+                    )))
+                    .size(px(22.0))
+                    .rounded(px(4.0))
+                    .bg(rgb(hex_value))
+                    .border_1()
+                    .border_color(theme::ink(theme::p().stroke_alpha))
+                    .on_click(action_listener(
+                        cx,
+                        UiAction::CaptionPickSwatch(target, slot as u8),
+                    )),
+            );
+        }
+        card = card.child(row);
+        index += 6;
+    }
+    card
 }
 
 /// A section header row of the caption inspector: the fold toggle (chevron,
@@ -816,32 +1334,24 @@ fn caption_body(
         .pt(px(4.0))
         .pb(px(18.0));
 
-    // CAPTION: the picked caption's words, retyped in place.
+    // CAPTION: the picked caption's words, retyped in place. The section
+    // folds like Style/Shadow/Transform (original `InspectorSection("Caption")`).
     if picked.len() == 1 {
         let block = picked[0];
-        let focused = ui.text_focus == TextFocus::CaptionText;
-        let shown = if focused {
-            format!("{}|", ui.caption_text)
-        } else {
-            block.text.clone()
-        };
-        body = body
-            .child(section(i18n::t(Key::InspectorCaptionSectionCaption), true))
-            .child(
-                text_field_box(
-                    "caption-text-field",
-                    shown,
-                    focused,
-                    TextFocus::CaptionText,
-                    cx,
-                )
-                .relative()
-                .child(bounds_recorder(
-                    ui.caption_field_bounds.clone(),
-                    "caption-text-field",
-                )),
-            )
-            .child(caption_hint_line(i18n::t(Key::InspectorCaptionNote), false));
+        body = body.child(caption_section_row(
+            i18n::t(Key::InspectorCaptionSectionCaption),
+            "caption-section-caption",
+            ui.caption_caption_open,
+            false,
+            CaptionSection::Caption,
+            div(),
+            cx,
+        ));
+        if ui.caption_caption_open {
+            body = body
+                .child(caption_text_field(&block.text, ui, cx))
+                .child(caption_hint_line(i18n::t(Key::InspectorCaptionNote), false));
+        }
     }
 
     // STYLE
@@ -864,16 +1374,14 @@ fn caption_body(
         cx,
     ));
     if ui.caption_style_open {
-        // Font: a text field (empty / "System" is the heavy system font).
-        let font_focused = ui.text_focus == TextFocus::CaptionFont;
-        let font_shown = if font_focused {
-            format!("{}|", ui.caption_font)
-        } else {
-            match style.font_name.as_deref().filter(|name| !name.is_empty()) {
-                Some(name) => name.to_string(),
-                None => i18n::t(Key::InspectorCaptionFontSystem).to_string(),
-            }
+        // Font: the original `FontPicker` — a button showing the family
+        // (or System) that opens the searchable font list popover. An
+        // unknown family name stays shown as-is.
+        let font_shown = match style.font_name.as_deref().filter(|name| !name.is_empty()) {
+            Some(name) => name.to_string(),
+            None => i18n::t(Key::InspectorCaptionFontSystem).to_string(),
         };
+        let font_picker_open = ui.caption_font_picker_open;
         body = body.child(
             div()
                 .flex()
@@ -889,26 +1397,44 @@ fn caption_body(
                         .child(i18n::t(Key::InspectorCaptionFont)),
                 )
                 .child(
-                    text_field_box(
-                        "caption-font-field",
-                        font_shown,
-                        font_focused,
-                        TextFocus::CaptionFont,
-                        cx,
-                    )
-                    .relative()
-                    .child(bounds_recorder(
-                        ui.caption_field_bounds.clone(),
-                        "caption-font-field",
-                    )),
-                )
-                .child(caption_apply_button(
-                    i18n::t(Key::CommonApply),
-                    "caption-font-apply",
-                    font_focused,
-                    UiAction::CaptionFontApply,
-                    cx,
-                )),
+                    div()
+                        .id("caption-font-picker")
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(28.0))
+                        .px(px(11.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(theme::p().field))
+                        .border_1()
+                        .border_color(if font_picker_open {
+                            rgb(theme::p().accent)
+                        } else {
+                            theme::ink(theme::p().stroke_alpha)
+                        })
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .relative()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(rgb(theme::p().text))
+                                .child(SharedString::from(font_shown)),
+                        )
+                        .child(crate::icons::icon(
+                            Icon::ChevronDown,
+                            8.5,
+                            rgb(theme::p().text_dim),
+                        ))
+                        .child(bounds_recorder(
+                            ui.caption_field_bounds.clone(),
+                            "caption-font-picker",
+                        ))
+                        .on_click(action_listener(cx, UiAction::CaptionFontPicker)),
+                ),
         );
         // Weight: Regular / Bold (bold = None is the default Bold).
         let bold = style.is_bold();
@@ -3405,5 +3931,101 @@ mod tests {
             slider_value_text(SliderAction::Caption(CaptionSlider::Size), 0.5, &detail()),
             ""
         );
+    }
+    #[test]
+    fn caption_line_pieces_place_selection_and_cursor() {
+        use crate::text_input::TextInput;
+        // Unfocused-like: no selection, cursor at the end of "hello".
+        let mut input = TextInput::new("hello");
+        assert_eq!(
+            caption_line_pieces(&input, 0, 5),
+            vec![
+                CaptionPiece::Text {
+                    text: "hello".into(),
+                    selected: false
+                },
+                CaptionPiece::Cursor
+            ]
+        );
+        // A selection splits the line into before / selected / after runs,
+        // with the cursor after the selected run (backwards selection has
+        // its cursor at the anchor end).
+        input.set_cursor(1);
+        input.move_line_edge(false, true);
+        assert_eq!(input.selection(), Some((1, 5)));
+        assert_eq!(
+            caption_line_pieces(&input, 0, 5),
+            vec![
+                CaptionPiece::Text {
+                    text: "h".into(),
+                    selected: false
+                },
+                CaptionPiece::Text {
+                    text: "ello".into(),
+                    selected: true
+                },
+                CaptionPiece::Cursor
+            ]
+        );
+        // Cursor at the start: the bar comes before the first run.
+        let mut input = TextInput::new("ab");
+        input.set_cursor(0);
+        assert_eq!(
+            caption_line_pieces(&input, 0, 2),
+            vec![
+                CaptionPiece::Cursor,
+                CaptionPiece::Text {
+                    text: "ab".into(),
+                    selected: false
+                }
+            ]
+        );
+        // An empty line with the cursor on it is the cursor alone; an empty
+        // line without the cursor paints nothing.
+        let input = TextInput::new("a\n");
+        assert_eq!(
+            caption_line_pieces(&input, 2, 2),
+            vec![CaptionPiece::Cursor]
+        );
+        let mut input = TextInput::new("a\nb");
+        input.set_cursor(0);
+        assert_eq!(
+            caption_line_pieces(&input, 2, 3),
+            vec![CaptionPiece::Text {
+                text: "b".into(),
+                selected: false
+            }]
+        );
+    }
+
+    #[test]
+    fn caption_popovers_open_below_then_flip_and_clamp_inside_the_window() {
+        let anchor = gpui::Bounds {
+            origin: gpui::point(px(100.0), px(100.0)),
+            size: gpui::size(px(150.0), px(28.0)),
+        };
+        // Room below: opens under the button, left-aligned.
+        assert_eq!(
+            popover_position(Some(anchor), (1200.0, 900.0), 260.0, 360.0),
+            (100.0, 132.0)
+        );
+        // Near the bottom: flips above the button.
+        let low = gpui::Bounds {
+            origin: gpui::point(px(100.0), px(700.0)),
+            size: gpui::size(px(150.0), px(28.0)),
+        };
+        let (_, y) = popover_position(Some(low), (1200.0, 900.0), 260.0, 360.0);
+        assert_eq!(y, 700.0 - 360.0 - 4.0);
+        // Near the right edge: clamps inside the window margin.
+        let right = gpui::Bounds {
+            origin: gpui::point(px(1100.0), px(100.0)),
+            size: gpui::size(px(150.0), px(28.0)),
+        };
+        let (x, _) = popover_position(Some(right), (1200.0, 900.0), 260.0, 360.0);
+        assert_eq!(x, 1200.0 - 260.0 - 6.0);
+        // No anchor yet (the first frame): a default spot still inside.
+        let (x, y) = popover_position(None, (1200.0, 900.0), 260.0, 360.0);
+        assert!(x >= 6.0 && x + 260.0 <= 1200.0 - 6.0);
+        assert!(y >= 6.0 && y + 360.0 <= 900.0 - 6.0);
     }
 }

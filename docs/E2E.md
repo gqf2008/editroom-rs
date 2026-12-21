@@ -109,11 +109,19 @@ FCPXML 导出为 FCPXML 1.10（event 以输出文件名命名、media-rep 引用
 | `caption-toggle <index\|id>` | ⇧ 单击字幕块：把该块加入/移出字幕选择 |
 | `caption-focus` | 点击 C1 字幕头（`focusCaptions`）：清空片段与字幕选择、`captions_focused=true`，检查器显示字幕样式面板 |
 | `caption-edit <index\|id>` | 双击字幕块：选中该块、播放头移到块中点、聚焦检查器 Caption 文本框（`caption_edit_request` 被检查器取走后为 `null`） |
-| `caption-type <text>` | 在已聚焦的 Caption 文本框里输入：把缓冲替换为 `<text>` 并走 live `set_caption_text`（文本空白时不提交，同原版 `typeCaptionText`；需先 `caption-edit`） |
+| `caption-type <text>` | 在已聚焦的 Caption 文本框里输入：把缓冲（`TextInput`，光标移到末尾）替换为 `<text>` 并走 live `set_caption_text`（文本空白时不提交，同原版 `typeCaptionText`；需先 `caption-edit`）。逐键路径走 `key` 动词：←/→/Home/End/↑/↓ 移光标（加 `shift-` 扩展选区），⌘/Ctrl+A/C/X/V 全选/复制/剪切/粘贴（脚本模式无 `App` 时用 shell 内部剪贴板，真实窗口写/读系统剪贴板），`key shift-enter` 插入换行，`key enter` 提交（原版 `.onSubmit`），`key escape` 取消草稿（同 `caption-cancel`） |
 | `caption-commit` | Caption 文本框 Enter：提交为一 undo 步；空白文本丢弃 live 并清空该块词（`set_caption_text(id, "")`） |
 | `caption-cancel` | Caption 文本框 Esc：`discard_live_edit` 回滚 live 输入并还原块原文 |
 | `caption-delete` | 删除所选字幕块的词（同时间线 Delete / 命令表 `delete`：逐块清空文本合并为一步 undo） |
-| `caption-section <style\|shadow\|transform> <bool>` | 展开/折叠检查器字幕面板的某一节（Section 头的点击；Style 默认展开，Shadow/Transform 默认折叠） |
+| `caption-section <caption\|style\|shadow\|transform> <bool>` | 展开/折叠检查器字幕面板的某一节（Section 头的点击；Caption/Style 默认展开，Shadow/Transform 默认折叠） |
+| `caption-menu <index\|id\|blank>` | 在字幕块（或 `blank` 空字幕轨）上打开右键菜单（`lanes_right_down_core`，同真实右键；块未选中时先选它；菜单项 Edit Caption / Delete Caption(s) / Remove Captions from Clip / 分隔线 / Show·Hide Captions / Delete Caption Track） |
+| `caption-menu-pick <entry-id>` | 运行打开的字幕右键菜单中某个条目（关闭菜单后走与点击相同的核心；只接受字幕条目） |
+| `caption-font-open` / `caption-font-close` | 打开/关闭字幕字体选择器弹层（打开时从窗口的 `all_font_names()` 取系统/已加载字体、聚焦搜索框；原版 `FontPicker`） |
+| `caption-font-search <query>` | 在打开的字体选择器搜索框里输入过滤词（不区分大小写，含 System 标签） |
+| `caption-font-pick <family\|system>` | 选择字体家族（`system` 或空 = `font_name = None`，未知家族名照写、按钮仍显示）；一步 undo 并关弹层 |
+| `caption-color-open <target>` / `caption-color-close` | 打开/关闭字幕颜色行的色板弹层（`target` = `text\|highlight\|outline\|shadow`） |
+| `caption-color-pick <target> <index>` | 在已打开的色板里选色块（`actions::CAPTION_PALETTE` 序号，一步 undo 并关弹层） |
+| `caption-slider-down <field> <ratio>` / `caption-slider-move <field> <ratio>` / `caption-slider-up <field> <ratio>` | 字幕滑杆拖动三阶段（`field` = `size\|tracking\|shadow_opacity\|shadow_blur\|shadow_distance\|shadow_angle\|x\|y`，`ratio` 0..1）：down 开始 live 样式预览（同时提交打开的字幕文本编辑），move 每步走 live `set_caption_style` 但不记 undo，up 应用最终值并 `end_live_edit` 提交为**一步** undo |
 | `prompt <text> [--apply]` | Magic 规划（`--apply` 同时确认应用） |
 | `magic-apply` | 确认应用已规划的 Magic 步骤 |
 | `seek <seconds>` | 移动播放头（同时结束 skim） |
@@ -162,9 +170,13 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `ui.theme.{choice,resolved,system,background,panel,text}`（`setting-set`/`setting-external app.theme …` 后下一帧生效）
 - `ui.skim_time`（`null` 或秒）
 - `ui.{marker_panel,marker_name}`（标记编辑面板是否打开及名称输入框内容）
-- `ui.text_focus`（`none|search|dialog_path|export_path|lut_path|magic_prompt|settings_edit|text_string|text_font|text_color|marker_name|track_gain|track_name|caption_text|caption_font|caption_color`）
-- `ui.{caption_selection,caption_selection_count,captions_focused,caption_edit_request,caption_edit_block,caption_text,caption_font,caption_color,caption_color_target}`：字幕选择（块 id 列表 / 数量）、C1 头聚焦、待处理的重打字请求、正在编辑的块、文本框/字体/颜色缓冲；`caption_color_target` 为 `text|highlight|outline|shadow`
-- `ui.caption_sections.{style,shadow,transform}`：检查器字幕面板各段是否展开（Style 默认开，Shadow/Transform 默认折叠）
+- `ui.text_focus`（`none|search|dialog_path|export_path|lut_path|magic_prompt|settings_edit|text_string|text_font|text_color|marker_name|track_gain|track_name|caption_text|caption_font_search|caption_color`）
+- `ui.{caption_selection,caption_selection_count,captions_focused,caption_edit_request,caption_edit_block,caption_text,caption_text_cursor,caption_text_selection,caption_text_lines,caption_color,caption_color_target}`：字幕选择（块 id 列表 / 数量）、C1 头聚焦、待处理的重打字请求、正在编辑的块、多行文本框缓冲（`caption_text` 字符串、`caption_text_cursor` 字节偏移、`caption_text_selection` 为 `null` 或 `[start,end]` 字节范围、`caption_text_lines` 为按字段宽度折行后的显示行数）；`caption_color_target` 为 `text|highlight|outline|shadow`
+- `ui.caption_font_picker.{open,query,fonts,matches}`：字体选择器弹层是否打开、搜索词、系统字体总数、过滤后可选数（含 System）
+- `ui.caption_color_picker`（`null` 或 `text|highlight|outline|shadow`）与 `ui.caption_palette`（色板 12 个 `#RRGGBB`）
+- `ui.context_menu.{kind,items.<i>.{id,label,enabled,checked}}`：打开的右键菜单（无则 `null`）
+- `ui.slider_draft`（`null` 或 `{id,ratio}`）：正在拖动的检查器滑杆草稿（字幕滑杆拖动中为 `caption-size` 等）
+- `ui.caption_sections.{caption,style,shadow,transform}`：检查器字幕面板各段是否展开（Caption/Style 默认开，Shadow/Transform 默认折叠）
 - `ui.caption_inspector`：检查器当前是否显示字幕面板（字幕轨存在、`captions_focused` 或字幕选择非空，且没有片段被选中）
 - `magic.{planned,can_apply,steps,summary,applied,error}`
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
