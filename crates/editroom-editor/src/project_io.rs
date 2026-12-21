@@ -61,7 +61,25 @@ impl Editor {
         }
         editor.project_path = Some(path.clone());
         editor.title = title_of(&path);
+        // Older projects get bookmarks for what is where it was (the
+        // original load's step, before the document is clean).
+        crate::folders::fill_missing_bookmarks(&mut editor.project);
         editor.dirty = false;
+        // What the original does as soon as a project loads (`load`'s
+        // `Task { await syncFolders() }`, EditorModel.swift:3248): find
+        // moved folders/files by bookmark, adopt replacements, drop unused
+        // files deleted from linked folders and bring in new ones. The
+        // editor's undo stack starts empty; a sync that changed the document
+        // marks it dirty, as in the original.
+        let before_sync = editor.project.clone();
+        let sync = crate::folders::sync_project(&mut editor.project, &mut editor.unreadable);
+        if editor.project != before_sync {
+            editor.dirty = true;
+            editor.revision += 1;
+        }
+        for id in &sync.invalidate {
+            editor.visuals.invalidate_asset(*id);
+        }
         let assets: Vec<_> = editor
             .project
             .assets

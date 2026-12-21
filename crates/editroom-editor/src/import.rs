@@ -25,6 +25,14 @@ pub struct ImportOutcome {
     pub added: Vec<AssetId>,
     /// The files that could not be read, each with why, in the order given.
     pub failed: Vec<(PathBuf, EditorError)>,
+    /// Linked folders this import started following (original
+    /// `importFiles`'s `linked`): a folder already inside a linked folder
+    /// is not listed again.
+    pub folders: Vec<editroom_project::Folder>,
+    /// Folders handed to the import that had no media in them (or only
+    /// hidden files): not linked, and pruned again (original "There's no
+    /// media in “…”.").
+    pub empty_folders: Vec<String>,
 }
 
 /// One item of the media library, as [`crate::Editor::library`] lists them.
@@ -40,7 +48,9 @@ pub struct LibraryItem<'a> {
 // The media-type lists live in `editroom-project::folders` beside the folder
 // scan (`Folder::media_files`) that filters by them; re-exported here so
 // `editroom_editor::import::is_media_path` stays the caller's one entry point.
-pub use editroom_project::folders::{IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, is_image_path, is_media_path};
+pub use editroom_project::folders::{
+    IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, is_image_path, is_media_path,
+};
 
 /// A fresh library item id.
 ///

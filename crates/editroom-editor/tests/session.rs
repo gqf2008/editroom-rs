@@ -1030,6 +1030,9 @@ fn relink_refreshes_missing_assets_immediately() {
     let mut project = editor.project().clone();
     project.assets[0].path = fixtures.scratch.join("gone-clip.mp4").display().to_string();
     project.assets[0].relative_path = None;
+    // No bookmark either: a bookmark made for clip1 would find clip1 again
+    // when the project opens (`syncFolders` follows moved files by bookmark).
+    project.assets[0].bookmark = None;
     let path = case_dir("relink").join("missing.room");
     project.save(&path).expect("save");
     let mut editor = Editor::open(&path).expect("open");
