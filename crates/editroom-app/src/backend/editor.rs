@@ -2476,6 +2476,19 @@ impl Backend for EditorBackend {
         if self.editor.is_none() || self.io.is_some() || self.media_io.is_some() {
             return;
         }
+        // A project with no linked folders has nothing to sync. Skipping the
+        // no-op job also keeps its empty plan from reaching
+        // `Editor::apply_folder_plan`, which commits an open live edit: a
+        // caption text session split there became two undo steps (the
+        // once-seen E2E `cmd-z` restoring "quick brown f"; issue 43).
+        let has_folders = self
+            .editor
+            .as_ref()
+            .and_then(|editor| editor.project().folders.as_ref())
+            .is_some_and(|folders| !folders.is_empty());
+        if !has_folders {
+            return;
+        }
         if let Err(error) = self.start_folder_job(editroom_editor::FolderJob::Sync) {
             eprintln!("editroom-app: folder sync not started: {error}");
         }
@@ -4574,5 +4587,54 @@ mod tests {
             "no project is open"
         );
         f.backend.shutdown();
+    }
+
+    /// Issue 43 (root cause of the once-seen E2E `cmd-z` flake): a completed
+    /// folder Sync job — even with nothing to sync — calls
+    /// `Editor::apply_folder_plan`, which commits any open live edit. A
+    /// caption text typing session split there becomes two undo steps, so
+    /// Undo restores an intermediate draft ("quick brown f" instead of
+    /// "quick brown"). Window activation must therefore not start a sync job
+    /// when the project has no linked folders.
+    #[test]
+    fn sync_folders_without_linked_folders_starts_no_job() {
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.sync_folders();
+        assert!(
+            backend.media_io.is_none(),
+            "a project with no linked folders starts no folder sync job"
+        );
+        assert!(backend.script_is_idle(), "and nothing is left to wait for");
+    }
+
+    #[test]
+    fn an_empty_folder_sync_plan_splits_an_open_live_edit_like_the_e2e_flake() {
+        // The mechanism the skip above avoids: without it, an activation
+        // sync's empty plan commits the live edit mid-session and the next
+        // edit starts a second session, so one Undo lands on the draft.
+        let mut editor = Editor::empty();
+        let marker = editor.add_marker(1.0, "Cue").expect("marker");
+        let id = marker.id;
+        editor.rename_marker(id, "One");
+        let plan = editor
+            .folder_job_context()
+            .plan(&editroom_editor::FolderJob::Sync)
+            .expect("sync plan");
+        editor.apply_folder_plan(plan).expect("apply empty sync");
+        editor.rename_marker(id, "Two");
+        editor.end_live_edit();
+        assert_eq!(
+            editor.project().markers()[0].name,
+            "Two",
+            "both renames are in the document"
+        );
+        assert!(editor.undo());
+        assert_eq!(
+            editor.project().markers()[0].name,
+            "One",
+            "Undo lands on the draft committed by the empty sync"
+        );
+        assert!(editor.undo());
+        assert_eq!(editor.project().markers()[0].name, "Cue");
     }
 }
