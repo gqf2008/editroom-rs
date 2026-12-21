@@ -1442,7 +1442,7 @@ pub(crate) fn is_freeze(clip: &editroom_project::Clip) -> bool
 pub(crate) fn join_all(threads: Vec<Tracked>, deadline: Instant) -> usize
 pub(crate) fn join_one(thread: Tracked, deadline: Instant) -> bool
 pub(crate) fn linked_in_order(
-pub(crate) fn probe_reload(
+pub(crate) fn probe_reload(project: &Project, assets: &[AssetId]) -> ReloadProbe
 pub(crate) fn probe_replacing(path: &Path, old: &MediaAsset) -> Result<MediaAsset, EditorError>
 pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked
 pub(crate) fn sync_project(project: &mut Project, unreadable: &mut HashSet<String>) -> SyncOutcome
@@ -1457,6 +1457,7 @@ pub(crate) struct PreviewCache
 pub(crate) struct Tracked
 pub(crate) struct VisualJob
 pub(crate) struct Visuals
+pub(crate) type ReloadProbe
 
 ## editroom-export
 
