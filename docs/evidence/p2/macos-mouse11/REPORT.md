@@ -172,16 +172,17 @@ for t in tA-titlebar tA2-dblclick tA3-dblclick-positions tB-unsaved tC-caption-m
   "a plain double-click on the bar asks for the title-bar zoom"，`logs/red-green-titlebar.log`）；恢复后该测试与
   `titlebar_double_click_is_a_plain_second_click_only` 均通过（“绿”）。
 - 门禁（干净树，`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/macos-mouse11/gates scripts/gates.sh`；
-  `gates/summary.txt`，HEAD 见该文件第 1 行 = 本记录提交）：
-  build=0 / test=0（1454 passed / 0 failed / 10 ignored，含两个新测试）/
-  clippy=0 / fmt=0 / build-evidence=0 / clippy-evidence=0 / api-snapshot=0 / dup-ledger=0 / dup-selftest=0 / smoke=0
+  `gates/summary.txt` 第 1 行：`gates @ 2026-12-21 19:56:30 +0800 · HEAD 3d28c86 · uncommitted files: 0`）：
+  build=0 / test=0（1454 passed / 0 failed / 10 ignored，含两个新测试）/ clippy=0 / fmt=0 /
+  build-evidence=0 / clippy-evidence=0 / api-snapshot=0 / dup-ledger=0 / dup-selftest=0 / smoke=0
   → **GATES GREEN**。日志在 `gates/`。门禁期间与 unlocked11 的编译有重叠（`-j 3`，共享机器负载），已记录。
-  （更早一轮 `c962e4f` 的干净树门禁也 10/10 通过，随后按评审 P2 重做了 merge 提交，上一轮的 `gates/` 已被本轮覆盖。）
+  （评审 P2-1 后重做了 merge 提交 `09c2364`（`merge:` 前缀 + `Co-Authored-By: Claude Bot` 尾行）并重跑本门禁；
+  更早一轮 `c962e4f` 的 10/10 门禁日志已被本轮覆盖。）
 - 关于 `tA3-dblclick-positions.log` 第一个位置：那次运行启动后第一个双击发生时窗口还在启动定位稳定中
   （首查 1186×791，随后稳定到 1200×801），所以 x=400 那次 bounds 变化是首帧 settle 而不是缩放；稳定几何下的
   “修复前双击不变”证据是 `tA2`（三张同 sha `ab3626e2…`，窗口 `135 95 1200 801`）与探针/对照（`probe-zoom.log`）。
 - **真窗口复验状态：未完成——会话在 19:16:34 自动锁定**（`CGSSessionScreenIsLocked=true`，`frontmost=loginwindow`；
-  发生在第一次门禁编译期间，与本修复无关——修复后的二进制 19:23 才产出）。锁屏下无法置前窗口/送鼠标事件，且不能从
+  发生在第一次门禁编译期间，与本修复无关——修复后的二进制 19:23 才产出；截至 19:58 本记录提交时仍为锁定状态，期间多次轮询解锁未果）。锁屏下无法置前窗口/送鼠标事件，且不能从
   这里解锁（需要 Owner 输入密码；未改任何系统设置）。已准备好 `tools/tJ-titlebar-zoom.sh`（用修复后二进制
   `/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app`）：
 
