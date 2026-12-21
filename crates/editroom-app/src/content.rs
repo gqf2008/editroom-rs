@@ -1310,6 +1310,54 @@ impl Workspace {
         self.ui.tab_menu = Some(state::TabMenuState { tab_id, x, y });
     }
 
+    /// The "N more tabs" menu entries: the hidden tabs in tab order,
+    /// labelled like their chips (title plus the unsaved dot). Selecting one
+    /// runs `UiAction::SwitchTab` (which closes the menu like every entry).
+    pub(crate) fn tab_overflow_menu_items(
+        &self,
+        hidden: &[usize],
+    ) -> Vec<crate::context_menu::MenuItem> {
+        use crate::context_menu::{MenuEntry, MenuItem};
+        hidden
+            .iter()
+            .filter_map(|&index| {
+                let slot = self.tabs.get(index)?;
+                let shown = i18n::project_title(&slot.title);
+                let label = if slot.dirty {
+                    format!("{shown} •")
+                } else {
+                    shown
+                };
+                Some(MenuItem::Entry(
+                    MenuEntry::new(format!("tab-more-{index}"), label)
+                        .action(UiAction::SwitchTab(index)),
+                ))
+            })
+            .collect()
+    }
+
+    /// Opens the "N more tabs" menu at window `(x, y)`: settles what a click
+    /// elsewhere would (marker panel, gain-pill edit, inline track rename,
+    /// the other popup menus) and opens the shared context menu, like the
+    /// tab strip's right-click menu does.
+    pub(crate) fn open_tab_overflow_menu_core(&mut self, hidden: &[usize], x: f32, y: f32) {
+        if self.popups_blocked_by_modal() {
+            return;
+        }
+        self.close_marker_panel_core();
+        if self.ui.track_gain_edit.is_some() {
+            self.commit_track_gain_edit_core();
+        }
+        if self.ui.text_focus == TextFocus::TrackName {
+            self.commit_track_rename_core();
+        }
+        let items = self.tab_overflow_menu_items(hidden);
+        if items.is_empty() {
+            return;
+        }
+        self.open_context_menu_core("tab-more", x, y, items);
+    }
+
     /// Closes the tab strip's context menu and drops its recorded bounds.
     pub(crate) fn close_tab_menu_core(&mut self) {
         self.ui.tab_menu = None;
@@ -6045,7 +6093,13 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(title_bar(&snapshot, &tab_chips, self.active_tab, cx))
+            .child(title_bar(
+                &snapshot,
+                &tab_chips,
+                self.active_tab,
+                f32::from(window.viewport_size().width),
+                cx,
+            ))
             .child(upper_row(
                 &snapshot,
                 &items,
@@ -6140,6 +6194,9 @@ pub(crate) const TAB_MIN_WIDTH: f32 = 84.0;
 pub(crate) const TAB_MAX_WIDTH: f32 = 190.0;
 pub(crate) const TAB_GAP: f32 = 4.0;
 pub(crate) const TAB_NEW_WIDTH: f32 = 24.0;
+/// The "N more tabs" button's width allowance when splitting the strip
+/// (original `TabStrip.moreWidth = 124`).
+pub(crate) const TAB_MORE_WIDTH: f32 = 124.0;
 /// Conservative allowance for the right-hand pill group (Search, MCP,
 /// Settings, Magic, Export, their gaps and paddings): the group measures
 /// ≈389 pt in English (Search starts ≈679 pt at the 1080 pt minimum width);
@@ -6195,6 +6252,46 @@ pub(crate) fn tab_row_min_width(tab_count: usize) -> f32 {
     tab_count as f32 * TAB_MIN_WIDTH + tab_count as f32 * TAB_GAP + TAB_NEW_WIDTH
 }
 
+/// The tab indices a strip `available_width` wide shows, as a contiguous
+/// range `(from, to)` of the tab list (original `TabStrip.split`): all tabs
+/// when even their min-width forms fit with the + button; otherwise a run of
+/// `fit` min-width tabs that always contains the active tab (the last ones,
+/// or the run ending at the active tab when it is further left). The rest go
+/// into the "N more tabs" menu, whose button counts toward the width.
+#[allow(dead_code)] // pure model of the strip layout, pinned by tests
+pub(crate) fn tab_strip_visible_range(
+    available_width: f32,
+    tab_count: usize,
+    active: usize,
+) -> (usize, usize) {
+    if tab_count == 0 {
+        return (0, 0);
+    }
+    let per = TAB_MIN_WIDTH + TAB_GAP;
+    let need_all = tab_count as f32 * per + TAB_NEW_WIDTH;
+    if need_all <= available_width {
+        return (0, tab_count);
+    }
+    let room = available_width - TAB_NEW_WIDTH - TAB_MORE_WIDTH - 4.0;
+    let fit = (((room / per).floor() as isize).max(1) as usize).min(tab_count);
+    let front = active.min(tab_count - 1);
+    let mut from = tab_count.saturating_sub(fit);
+    if front < from {
+        from = front.saturating_sub(fit - 1);
+    }
+    let to = (from + fit).min(tab_count);
+    (from, to)
+}
+
+/// The tab indices the strip hides for a shown range `(from, to)` of
+/// `tab_count` tabs: the prefix before `from` and the suffix from `to`.
+#[allow(dead_code)] // paired with `tab_strip_visible_range`, pinned by tests
+pub(crate) fn tab_strip_hidden_indices(from: usize, to: usize, tab_count: usize) -> Vec<usize> {
+    (0..from.min(tab_count))
+        .chain(to.min(tab_count)..tab_count)
+        .collect()
+}
+
 /// The 52pt title bar: the window is opened with a transparent title bar so
 /// the bar's background is ours, while the *native* traffic lights stay
 /// visible and clickable on top of it (positioned by `TitlebarOptions`'s
@@ -6213,6 +6310,7 @@ fn title_bar(
     snapshot: &WorkspaceView,
     tabs: &[TabChip],
     active_tab: usize,
+    window_width: f32,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let title = if snapshot.editable {
@@ -6259,11 +6357,25 @@ fn title_bar(
                     // tab is a pill, the others just their names; each has a
                     // close × and a right-click menu (Close Tab / Close Other
                     // Tabs); a + at the end opens a new tab. Tab names
-                    // truncate between a minimum and maximum width; an
-                    // overflow "N more tabs" menu is not implemented (the row
-                    // clips inside this box).
+                    // truncate between a minimum and maximum width. When the
+                    // tabs cannot all fit even at their minimum width, the
+                    // strip shows a contiguous run that keeps the active tab
+                    // and puts the rest behind the "N more tabs" button and
+                    // its switch menu (`tab_strip_visible_range`).
+                    let (_, available) =
+                        tab_strip_bounds(window_width, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
+                    let (from, to) = tab_strip_visible_range(available, tabs.len(), active_tab);
+                    let hidden = tab_strip_hidden_indices(from, to, tabs.len());
                     let mut row = content.gap(px(TAB_GAP));
-                    for (index, chip) in tabs.iter().enumerate() {
+                    if !hidden.is_empty() {
+                        let count = hidden.len();
+                        let label = crate::tf!(
+                            i18n::t_plural(Key::TabMoreTabsOne, Key::TabMoreTabsOther, count),
+                            count
+                        );
+                        row = row.child(tab_more_button(label, hidden, cx));
+                    }
+                    for (index, chip) in tabs.iter().enumerate().skip(from).take(to - from) {
                         let active = index == active_tab;
                         let shown = i18n::project_title(&chip.title);
                         let label = if chip.dirty {
@@ -6404,6 +6516,54 @@ fn title_bar(
                     .child(tab_new_button(cx)),
             )
         })
+}
+
+/// The "N more tabs" button of the strip (original `MoreTabsButton`): a
+/// dim capsule with a chevron; pressing it opens the hidden tabs' menu at
+/// the pointer. Like the Fit pill it opens on mouse-down and stops the
+/// root's click-elsewhere handler from closing the menu it just opened (in
+/// GPUI the root's listeners run in the bubble phase after the child's).
+fn tab_more_button(
+    label: String,
+    hidden: Vec<usize>,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("tab-more")
+        .h(px(24.0))
+        .flex_none()
+        .px(px(10.0))
+        .rounded_full()
+        .bg(theme::ink(0.04))
+        .flex()
+        .items_center()
+        .gap(px(5.0))
+        .text_size(px(11.5))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(theme::p().text_dim))
+        .hover(|style| style.bg(theme::ink(0.08)).text_color(rgb(theme::p().text)))
+        .child(div().min_w_0().truncate().child(SharedString::from(label)))
+        .child(crate::icons::icon(
+            crate::icons::Icon::ChevronDown,
+            7.5,
+            rgb(theme::p().text_dim),
+        ))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(
+                move |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                    // Keep the root's click-elsewhere handler from closing the
+                    // menu this press just opened (same ordering as the Fit pill).
+                    cx.stop_propagation();
+                    this.open_tab_overflow_menu_core(
+                        &hidden,
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                    );
+                    cx.notify();
+                },
+            ),
+        )
 }
 
 /// The close × of a tab: stops the click so it does not also select the
@@ -10874,6 +11034,126 @@ mod tests {
         // At the default window width four long names fit without clipping.
         let (_, wide) = tab_strip_bounds(theme::WINDOW_WIDTH, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
         assert!(long <= wide, "four long tabs ({long}) in {wide}");
+    }
+
+    #[test]
+    fn tab_strip_splits_overflowing_tabs_and_always_keeps_the_active_one() {
+        let (_, width) = tab_strip_bounds(theme::WINDOW_MIN_WIDTH, TITLEBAR_RIGHT_GROUP_ALLOWANCE);
+        // Five min-width tabs + the + button fit: everything is shown.
+        assert_eq!(tab_strip_visible_range(width, 5, 2), (0, 5));
+        assert!(tab_strip_hidden_indices(0, 5, 5).is_empty());
+        // Six overflow: four min-width tabs, the more-tabs button and +.
+        assert_eq!(tab_strip_visible_range(width, 6, 0), (0, 4));
+        assert_eq!(tab_strip_hidden_indices(0, 4, 6), vec![4, 5]);
+        // The active tab is kept: at the end, the run ending at it.
+        assert_eq!(tab_strip_visible_range(width, 6, 5), (2, 6));
+        assert_eq!(tab_strip_hidden_indices(2, 6, 6), vec![0, 1]);
+        assert_eq!(tab_strip_visible_range(width, 6, 2), (2, 6));
+        // Active further left than the last run: the run ends at it.
+        assert_eq!(tab_strip_visible_range(width, 6, 1), (0, 4));
+        assert_eq!(tab_strip_hidden_indices(0, 4, 6), vec![4, 5]);
+        // Empty strip.
+        assert_eq!(tab_strip_visible_range(width, 0, 0), (0, 0));
+        // For any width, count and active index the shown range is a
+        // non-empty contiguous run containing the active tab, and the
+        // hidden list is exactly the complement.
+        for w in [0.0_f32, 60.0, 120.0, width, 2000.0] {
+            for count in 1..=24usize {
+                for active in 0..count {
+                    let (from, to) = tab_strip_visible_range(w, count, active);
+                    assert!(from <= active && active < to, "w={w} n={count} a={active}");
+                    assert!(to - from >= 1);
+                    assert!(to <= count);
+                    let hidden = tab_strip_hidden_indices(from, to, count);
+                    assert_eq!(hidden.len(), count - (to - from));
+                    assert!(hidden.iter().all(|&i| i < from || i >= to));
+                }
+            }
+        }
+        // Narrower than one min tab + more button: still shows the active one.
+        assert_eq!(tab_strip_visible_range(100.0, 5, 3), (3, 4));
+    }
+
+    #[test]
+    fn tab_overflow_menu_lists_hidden_tabs_and_switches_to_them() {
+        let mut ws = exit_workspace(&[false, true, false, false, false, false], 0);
+        assert_eq!(ws.tabs.len(), 6);
+        let items = ws.tab_overflow_menu_items(&[1, 4, 5]);
+        assert_eq!(items.len(), 3);
+        let entries: Vec<_> = items
+            .iter()
+            .map(|item| match item {
+                crate::context_menu::MenuItem::Entry(entry) => entry,
+                other => panic!("unexpected menu row {other:?}"),
+            })
+            .collect();
+        assert_eq!(entries[0].id, "tab-more-1");
+        assert_eq!(
+            entries[0].label, "Tab 1 •",
+            "the unsaved dot follows the chip"
+        );
+        assert_eq!(entries[1].label, "Tab 4");
+        assert_eq!(entries[0].action, Some(UiAction::SwitchTab(1)));
+        assert_eq!(entries[2].action, Some(UiAction::SwitchTab(5)));
+        // An out-of-range index is skipped rather than panicking.
+        assert_eq!(ws.tab_overflow_menu_items(&[99]).len(), 0);
+
+        // The button opens the shared context menu at the pointer, kind
+        // "tab-more" (so two popups never collide); an empty list opens
+        // nothing and a modal blocks it.
+        ws.open_tab_overflow_menu_core(&[1, 4, 5], 30.0, 12.0);
+        let menu = ws.ui.context_menu.clone().expect("overflow menu open");
+        assert_eq!(menu.kind, "tab-more");
+        assert_eq!(menu.anchor, (30.0, 12.0));
+        ws.close_context_menu_core();
+        ws.open_tab_overflow_menu_core(&[], 1.0, 1.0);
+        assert!(ws.ui.context_menu.is_none());
+        ws.ui.export_open = true;
+        ws.open_tab_overflow_menu_core(&[1], 1.0, 1.0);
+        assert!(ws.ui.context_menu.is_none(), "a modal blocks the popup");
+        ws.ui.export_open = false;
+
+        // A click inside the painted card keeps the menu; outside closes it
+        // (the root's bubble-phase mouse-down); Esc closes it.
+        ws.open_tab_overflow_menu_core(&[1, 4, 5], 30.0, 12.0);
+        let menu = ws.ui.context_menu.clone().unwrap();
+        *menu.bounds.lock().unwrap() = vec![Bounds {
+            origin: gpui::point(px(30.0), px(12.0)),
+            size: gpui::size(px(crate::context_menu::MENU_WIDTH), px(120.0)),
+        }];
+        ws.root_mouse_down_core(px(40.0), px(20.0));
+        assert!(ws.ui.context_menu.is_some(), "inside keeps the menu");
+        ws.root_mouse_down_core(px(500.0), px(400.0));
+        assert!(ws.ui.context_menu.is_none(), "outside closes it");
+        ws.open_tab_overflow_menu_core(&[5], 30.0, 12.0);
+        press_key(&mut ws, "escape");
+        assert!(ws.ui.context_menu.is_none(), "Esc closes it");
+
+        // Its entry switches to the hidden tab and switching drops the menu
+        // (handle_action closes the menu before running the action; the tab
+        // switch also clears every transient UI state).
+        ws.open_tab_overflow_menu_core(&[5], 30.0, 12.0);
+        let action = match &ws.ui.context_menu.as_ref().unwrap().items[0] {
+            crate::context_menu::MenuItem::Entry(entry) => entry.action.clone(),
+            other => panic!("unexpected menu row {other:?}"),
+        };
+        assert_eq!(action, Some(UiAction::SwitchTab(5)));
+        ws.close_context_menu_core();
+        ws.switch_tab(5);
+        assert_eq!(ws.active_tab, 5);
+        assert!(ws.ui.context_menu.is_none());
+
+        // Dispatch order guard: the more button opens on mouse-down and
+        // stops propagation so the root's click-elsewhere handler cannot
+        // close the just-opened menu; it adds no occluder.
+        let source = include_str!("content.rs");
+        let start = source.find("fn tab_more_button(").expect("tab_more_button");
+        let rest = &source[start..];
+        let end = rest[1..].find("\nfn ").map(|i| i + 2).unwrap_or(rest.len());
+        let body = &rest[..end.min(rest.len())];
+        assert!(body.contains(".on_mouse_down("));
+        assert!(body.contains("cx.stop_propagation();"));
+        assert!(!body.contains(".occlude()"));
     }
 
     #[test]
