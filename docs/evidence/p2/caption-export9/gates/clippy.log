@@ -1,17 +1,4 @@
-    Checking gpui_platform_apple v0.3.0
-    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-mcp)
     Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-magic)
-    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-analysis)
-    Checking gpui_platform_macos v0.3.0
-    Checking gpui_platform v0.3.0
-    Checking editroom-spike-a-video v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/spikes/a-video-to-gpui)
-    Checking editroom-spike-b-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/spikes/b-audio-sync)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-mcp)
     Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-app)
-    Checking editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-settings)
-    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-editor)
-    Checking editroom-render v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-render)
-    Checking editroom-export v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-export)
-    Checking editroom-audio v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-audio)
-    Checking editroom-project v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-project)
-    Checking editroom-media v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-media)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 38.99s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 9.50s

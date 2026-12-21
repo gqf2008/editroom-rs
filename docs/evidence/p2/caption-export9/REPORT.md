@@ -2,7 +2,8 @@
 
 分支 `team/caption-export9`（worktree `/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9`，基点 main `c3ab77e`）。
 功能提交：`9f2edcf`（analysis 共享字幕管线）、`9cdefb4`（editor 预览字幕）、`6fac9a2`（MCP `get_frame` 字幕 + 复用共享管线）、
-`af34f2d`（magic CLI 合成导出字幕）、`9797208`（app headless `--export` 字幕）、`1079cee`（测试 clippy 修正）。
+`af34f2d`（magic CLI 合成导出字幕）、`9797208`（app headless `--export` 字幕）、`1079cee`（测试 clippy 修正）、
+`b24975b`（评审修复 P2-1/P2-2：无缓存误报 unavailable 的修正 + 范围/回退测试）。
 索引/台账/本报告在随后的 docs 提交里。
 
 机器：Mac16,12 · macOS 27.2.1 · Apple M4 · Rust 1.100.0 · ffmpeg 8.x（`/opt/homebrew/bin/ffmpeg`）。
@@ -39,7 +40,7 @@ clone 了 registry 依赖产物；工作区 crate 按本 worktree 路径重编�
 
 **不复用/保留重复的说明**：
 - app 的异步字幕 worker（`backend/editor/captions.rs`）不改为调用同步共享函数：它要在 UI 线程之外分批发送 `Index`/`Update`/`Finished`、支持取消与与 Search 的单飞；同步函数供无事件循环的导出/取帧路径使用，二者共享底层 provider/store/config，不是第二份转写/缓存实现。
-- 测试 `crates/editroom-app/tests/headless_captions.rs` 与 `crates/editroom-magic/tests/caption_export.rs` 近似（0.91）：两个 crate 各验自己的二进制端到端导出（app 还断言 stdout 空），跨 crate 无法共享测试辅助；已在 `docs/DUPLICATES.tsv` 登记分工声明。
+- 测试 `crates/editroom-app/tests/headless_captions.rs` 与 `crates/editroom-magic/tests/caption_export.rs` 各验自己的二进制端到端导出（app 还断言 stdout 空），跨 crate 无法共享测试辅助；首版近似度 0.91 曾登记台账，评审修复新增 app 范围/回退测试后相似度低于阈值，过期台账行已删除（`dup-ledger.py --check` 只剩原有 spikes 一行）。
 
 ## 2. 实现要点
 
@@ -57,9 +58,9 @@ clone 了 registry 依赖产物；工作区 crate 按本 worktree 路径重编�
 | --- | --- | --- |
 | `crates/editroom-analysis/tests/captions.rs`（3 个） | 假 whisper CLI：缓存未命中转写一次、二次命中不再调用；`CaptionLayout` 两段短语；provider 不可用退化为空块 + reason；`has_audio=false` 与离线文件跳过且不调用 CLI | 3 passed |
 | `crates/editroom-editor/src/preview.rs` 单测 | 黑色 solid + 字幕轨：无块黑帧、有块出现白色像素、同 revision 去块重建缓存、隐藏轨不画 | 1 passed |
-| `crates/editroom-mcp/tests/captions.rs` | 真 `editroom-mcp --stdio` 子进程 + 设置文件指向假 whisper：黑 solid + A1 音频，`set_captions` 前 `get_frame` 无亮像素，之后 >20 亮像素，`hidden: true` 后归 0 | 1 passed |
-| `crates/editroom-magic/tests/caption_export.rs` | 真 `editroom-magic --export --json` 子进程 + ffmpeg 生成黑底 tone 片源 + 假 whisper：导出帧 >20 字幕像素；隐藏轨导出 0 像素 | 1 passed |
-| `crates/editroom-app/tests/headless_captions.rs` | 真 `editroom-app --export` 子进程：导出帧 >20 字幕像素、stdout 为空；隐藏轨 0 像素 | 1 passed |
+| `crates/editroom-mcp/tests/captions.rs` | 真 `editroom-mcp --stdio` 子进程 + 设置文件指向假 whisper：黑 solid + A1 音频，`set_captions` 前 `get_frame` 无亮像素，之后 >20 亮像素；**缓存命中但 provider 不可用（CLI 去掉可执行位）仍画缓存字幕且 note 不称 unavailable**；`hidden: true` 后归 0 | 1 passed |
+| `crates/editroom-magic/tests/caption_export.rs` | 真 `editroom-magic --export --json` 子进程 + ffmpeg 生成黑底 tone 片源 + 假 whisper：导出帧 >20 字幕像素；**缓存命中但 provider 不可用仍画缓存字幕且 stderr 不称 without captions**；隐藏轨导出 0 像素 | 1 passed |
+| `crates/editroom-app/tests/headless_captions.rs`（3 个） | 真 `editroom-app --export` 子进程：导出帧 >20 字幕像素、stdout 为空；隐藏轨 0 像素；**P2-2(a) 字幕 + in/out 0.4–1.2 s 导出时长 ≈ 0.8 s 且范围内仍有字幕像素**；**P2-2(b) 可见字幕轨、无缓存转写、provider 不可用 → 仍成功走简单路径（0 字幕像素）并在 stderr 说明** | 3 passed |
 
 红→绿（把对应路径的字幕接线临时去掉后重跑新测试，均失败在「无字幕像素」，随后恢复并保持绿；日志在本目录）：
 
@@ -68,20 +69,23 @@ clone 了 registry 依赖产物；工作区 crate 按本 worktree 路径重编�
 | MCP `get_frame`（改回 `render_preview_at`） | `caption pixels: 0`（`RC=101`） | `red-mcp-get_frame.log` |
 | magic CLI 导出（不设 `caption_blocks`） | `caption pixels in the export: 0`（`RC=101`） | `red-magic-export.log` |
 | app headless `--export`（`export_caption_blocks` 直接 None） | `caption pixels in the export: 0`（`RC=101`） | `red-app-headless.log` |
+| 评审 P2-1 magic（恢复为总是打印 unavailable） | 缓存导出仍画字幕但 stderr 误称 without captions（`RC=101`） | `red-magic-cached-unavailable.log` |
+| 评审 P2-1 MCP `get_frame`（恢复为总是附 note） | 缓存字幕帧的 note 误称 `transcripts unavailable`（`RC=101`） | `red-mcp-cached-unavailable.log` |
+| 评审 P2-2(a) app headless（去掉 range 映射） | `in/out range preserved: 2.000s (expected ~0.8s)`（`RC=101`） | `red-app-range.log` |
 
 ## 4. 验收门禁
 
-（在 worktree 根运行；退出码见 `gates/summary.txt` 与各日志）
+（在 worktree 根运行；评审修复 `b24975b` 后在干净树重跑，退出码见 `gates/summary.txt` 与各日志）
 
 | 命令 | 退出码 | 日志 |
 | --- | --- | --- |
 | `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
 | `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
-| `cargo test --workspace -j 3` | 0（74 个 test binary `test result: ok`，合计 1364 passed，0 failed） | `gates/test.log` |
+| `cargo test --workspace -j 3` | 0（74 个 test binary `test result: ok`，合计 1366 passed，0 failed） | `gates/test.log` |
 | `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/evidence-build.log` |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/evidence-clippy.log` |
 | `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log` |
-| `scripts/dup-ledger.py --check` | 0（`no unlisted duplicates, 2 ledger row(s) valid`） | `gates/dup-ledger.log` |
+| `scripts/dup-ledger.py --check` | 0（`no unlisted duplicates, 1 ledger row(s) valid`） | `gates/dup-ledger.log` |
 | `scripts/dup-ledger.py --selftest` | 0 | `gates/dup-selftest.log` |
 | `CARGO_JOBS=3 scripts/smoke.sh`（临时 `.media` 符号链接指向主仓库 `.media`，跑完已删） | 0（`SMOKE OK: window rendered a non-blank frame`，2940×1846） | `gates/smoke.log` |
 
@@ -89,10 +93,29 @@ clone 了 registry 依赖产物；工作区 crate 按本 worktree 路径重编�
 
 ## 5. 风险 / 未验证项
 
-- **headless `--export` 行为变化**：仅当工程有可见字幕轨且能排出块时切到合成导出（CPU 合成，重编码，不再走 `editroom-export::plan` 的 stream-copy/滤镜路径）；无字幕/隐藏/无转写时仍走原简单路径。合成导出同样拒绝 HDR 工程；输出选项来自编辑器默认 `ExportSettings`（headless 没有 `--export-vertical/--export-reframe` 标志，与改前一致，均为原始画幅）。
+- **headless `--export` 行为变化**：仅当工程有可见字幕轨且能排出块时切到合成导出（CPU 合成；视频按合成导出的 h264_videotoolbox → libopenh264、默认 `ExportSettings` 的 H.264 High 重编码，不再走 `editroom-export::plan` 的 stream-copy/滤镜路径）；无字幕/隐藏/无转写时仍走原简单路径。合成导出同样拒绝 HDR 工程；输出选项来自编辑器默认 `ExportSettings`（headless 没有 `--export-vertical/--export-reframe` 标志，与改前一致，均为原始画幅）。
+- **同步转写阻塞（评审 P2-3）**：headless `--export` 与 MCP `get_frame` 在字幕缓存未命中时会同步调用本地 whisper 转写，没有调用级超时；每个素材受 `analysis.whisperTimeoutSecs` 限制（默认 300 s），多素材时 CLI/MCP 调用可被逐个阻塞。已写入 README；由 Leader 记 issue 跟进（如需要调用级超时/后台转写）。
 - **真实 whisper 模型未在本轮跑**：三条路径的转写用假 whisper CLI + 临时缓存目录（`analysis.whisperBin/whisperModel/whisperFlavor/whisperLanguage/cacheDir` 设置键，经 `EDITROOM_SETTINGS_PATH` 隔离）；真实模型的转写质量/耗时沿用 `editroom-analysis` 既有实现，未本轮复测。
 - **MCP `get_frame` 每次调用重新读设置并可能探测 whisper CLI**（与 `set_captions`/导出相同，未做进程内缓存）；只有存在可见字幕轨时才走这段。
+- **预览缓存重建（评审 P2-4）**：`Editor::render_preview_at_with_captions` 的缓存键是 `(revision, overlay)`，overlay 变化（例如转写块到达/字幕文本改动）时重建 compositor 并重新跑一次 `probe_source_colors`；本轮保持原样（按 revision 缓存 probe 结果属单独优化），只影响 overlay 变化/首次带字幕的那一帧。
 - **Windows / 非 unix**：三个新集成测试标 `#![cfg(unix)]`（假 whisper 是 sh 脚本、权限 0755），未在 Windows 编译运行；核心逻辑仅用跨平台 API。
 - **MCP 工具文档**：仓库没有 `docs/MCP.md`；工具契约即 `crates/editroom-mcp/src/tools.rs` 的 `description`（已补充 captions；参数 schema 未变）。
 - **无设置/i18n 变更**：没有新增 settings key（沿用 `analysis.*`）、没有新增 UI 文案（i18n Key 计数不变）；CLI/MCP 新日志为英文 stderr / 工具 note。
 - **其他 agent 并发**：门禁期间机器上有其它 worktree 的 cargo 构建（负载 18–35）；所有退出码为实际运行结果。
+
+
+## 6. 评审修复（ACCEPT WITH CHANGES → 已修，`b24975b`）
+
+评审无 P0/P1，两条 P2 已修、另两条记录：
+
+- **P2-1 缓存转写 + provider 不可用时误报“无字幕”**：
+  - magic `crates/editroom-magic/src/cli.rs` `composed_export_options`：隐藏轨直接跳过（不加载转写、不传块）；只在 `blocks.is_empty()` 且 `unavailable` 有值时打印 `transcripts unavailable (…); exporting without captions`——缓存有词但 provider 此刻不可用时不打印。
+  - MCP `crates/editroom-mcp/src/engine.rs` `tool_get_frame`：`caption_note` 只在 `blocks.is_empty()` 时保留；画出了字幕的帧不再附 `Captions: transcripts unavailable (…)`。
+  - 回归测试：magic 测试在首次导出写入缓存后把假 whisper 脚本 chmod 0644（provider 不可用但 provider version 不变 → 缓存命中），再导出断言 >20 字幕像素且 stderr 不含 `without captions`/`transcripts unavailable`；MCP 测试同样在缓存命中后 chmod 0644，再 `get_frame` 断言仍 >20 像素且 note 不含 `transcripts unavailable`。红证据 `red-magic-cached-unavailable.log`、`red-mcp-cached-unavailable.log`（恢复旧逻辑时测试失败）。
+- **P2-2 headless `--export` 测试缺分支**：`crates/editroom-app/tests/headless_captions.rs` 新增：
+  - `headless_export_with_captions_keeps_the_in_out_range`：字幕 + `in_point=0.4`/`out_point=1.2` → 合成导出的输出时长 ≈ 0.8 s（`editroom_media::probe`）且范围内字幕仍绘制；去掉 `options.range` 映射时红（`red-app-range.log`：2.000 s）。
+  - `headless_export_without_transcripts_falls_back_to_the_simple_path`：可见字幕轨、空缓存、provider 不可用 → 导出成功（简单路径）、stdout 空、stderr 含 `transcripts unavailable` 与 `exporting without captions`、0 字幕像素。
+- **P2-3 同步转写/重编码**：已写入 README 与 §5（无调用级超时，每素材 `analysis.whisperTimeoutSecs`；有字幕渲染时从 stream-copy 简单路径切到合成导出 H.264 High 重编码），供 Leader 记入 `docs/issues/README.md` 跟进。
+- **P2-4**：`render_preview_at_with_captions` 在 overlay 变化时重跑 `probe_source_colors`，本轮不改，已记录在 §5。
+- **台账**：评审修复让 app/magic 两个端到端测试文件不再达到 0.8 近似阈值，`docs/DUPLICATES.tsv` 的过期行已删除，`dup-ledger.py --check` 重新为 0。
+- 门禁在修复提交 `b24975b` 的干净树上重跑：fmt / clippy / test（1366 passed）/ evidence-build / evidence-clippy / api-snapshot / dup-ledger / dup-selftest / smoke 全部 0（§4 日志已刷新；单独运行的受影响测试 magic 1、MCP 1、app 3 均 ok）。

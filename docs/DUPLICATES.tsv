@@ -1,4 +1,3 @@
 # Duplicate-implementation ledger (scripts/dup-ledger.py --check).
 # path_a <TAB> path_b <TAB> disposition (keep|pending|hand-over) <TAB> division of labour
 spikes/a-video-to-gpui/src/stats.rs	spikes/b-audio-sync/src/stats.rs	keep	两个 spike 是彼此独立的验证程序，刻意不共享代码；同一份「采样 + 百分位」工具各带一份（约 40 行）。把采样代码并入 editroom-media 时只留一份。
-crates/editroom-app/tests/headless_captions.rs	crates/editroom-magic/tests/caption_export.rs	keep	两个 crate 各自的端到端测试：app 验证 headless --export（stdout 干净、合成导出字幕像素），magic 验证 editroom-magic --export（--json 输出、合成导出字幕像素）；都要自建 ffmpeg 片源与假 whisper 夹具，跨 crate 无法共享测试辅助代码。
