@@ -81,11 +81,27 @@ mod macos {
             )
         }
         .ok()?;
-        let path = url.path()?.to_string();
+        let path = normalize_resolved_path(&url.path()?.to_string());
         if path.contains("/.Trash/") || !std::path::Path::new(&path).exists() {
             return None;
         }
         Some(path)
+    }
+
+    /// Foundation's `URL.standardizedFileURL.path` (the original
+    /// `Bookmark.resolve`, `MediaFolders.swift:78`) strips the `/private`
+    /// prefix from `/private/tmp` and `/private/var`: a bookmark made for
+    /// `/tmp/x` or `/private/tmp/x` resolves to `/tmp/x`, and `/var/…`
+    /// likewise. Resolved URLs otherwise keep their own spelling.
+    pub(super) fn normalize_resolved_path(path: &str) -> String {
+        for (private, public) in [("/private/tmp", "/tmp"), ("/private/var", "/var")] {
+            if let Some(rest) = path.strip_prefix(private)
+                && (rest.is_empty() || rest.starts_with('/'))
+            {
+                return format!("{public}{rest}");
+            }
+        }
+        path.to_string()
     }
 }
 
@@ -97,6 +113,37 @@ mod tests {
     fn garbage_bookmarks_resolve_to_nothing() {
         assert_eq!(resolve("not base64 !!!"), None);
         assert_eq!(resolve(""), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn resolved_paths_keep_the_public_tmp_and_var_spelling() {
+        assert_eq!(
+            super::macos::normalize_resolved_path("/private/tmp/x.mov"),
+            "/tmp/x.mov"
+        );
+        assert_eq!(
+            super::macos::normalize_resolved_path("/private/var/folders/a/b"),
+            "/var/folders/a/b"
+        );
+        assert_eq!(
+            super::macos::normalize_resolved_path("/private/tmp"),
+            "/tmp"
+        );
+        assert_eq!(
+            super::macos::normalize_resolved_path("/private/var"),
+            "/var"
+        );
+        assert_eq!(
+            super::macos::normalize_resolved_path("/private/tmpfoo/x"),
+            "/private/tmpfoo/x",
+            "only the /private/tmp and /private/var mounts are rewritten"
+        );
+        assert_eq!(super::macos::normalize_resolved_path("/tmp/x"), "/tmp/x");
+        assert_eq!(
+            super::macos::normalize_resolved_path("/Volumes/Data/x"),
+            "/Volumes/Data/x"
+        );
     }
 
     #[cfg(target_os = "macos")]
@@ -134,6 +181,35 @@ mod tests {
         // A deleted file resolves to nothing.
         std::fs::remove_file(&after).expect("delete");
         assert_eq!(resolve(&bookmark), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bookmark_under_the_system_temp_dir_keeps_its_spelling() {
+        let base = std::env::temp_dir();
+        let dir = base.join(format!(
+            "editroom-bookmark-tmp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let before = dir.join("before.mov");
+        std::fs::write(&before, b"x").expect("write");
+        let before_text = before.to_string_lossy().into_owned();
+        let bookmark = make(&before_text).expect("bookmark");
+        let resolved = resolve(&bookmark).expect("resolved");
+        assert_eq!(
+            resolved, before_text,
+            "the resolved path keeps temp_dir's /var spelling (no /private)"
+        );
+        let after = dir.join("after.mov");
+        std::fs::rename(&before, &after).expect("rename");
+        let moved = resolve(&bookmark).expect("moved");
+        assert_eq!(moved, after.to_string_lossy());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
