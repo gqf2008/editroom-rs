@@ -187,8 +187,9 @@ pub enum UiAction {
     CaptionRemoveTrack,
     /// Commit the caption font field's draft (its Apply button).
     CaptionFontApply,
-    /// Commit the caption colour hex field's draft (its Apply button).
-    CaptionColorApply,
+    /// Commit one caption colour hex field's draft (its Apply button carries
+    /// the colour it edits, so a click never writes another field's draft).
+    CaptionColorApply(CaptionColorTarget),
     /// Focus one caption colour hex field (`Text` / `Word highlight` /
     /// `Outline` / shadow `Color`).
     CaptionFocusColor(CaptionColorTarget),
@@ -648,7 +649,7 @@ impl Workspace {
                 }
                 // Caption fields seed from the caption track's style / the
                 // picked block, like the title fields above.
-                if focus == TextFocus::CaptionFont {
+                if focus == TextFocus::CaptionFont && self.ui.text_focus != TextFocus::CaptionFont {
                     let style = self.backend.snapshot().captions.style;
                     self.ui.caption_font = style.font_name.unwrap_or_default();
                 }
@@ -1097,8 +1098,8 @@ impl Workspace {
                 self.caption_font_apply_core();
                 cx.notify();
             }
-            UiAction::CaptionColorApply => {
-                self.caption_color_apply_core();
+            UiAction::CaptionColorApply(target) => {
+                self.caption_color_apply_core(target);
                 cx.notify();
             }
             UiAction::CaptionFocusColor(target) => {
@@ -1903,10 +1904,7 @@ impl Workspace {
         // An open text edit shares the live caption session: commit it
         // first so the delete is a step of its own (original `mutate`
         // commits the live edit).
-        if self.ui.text_focus == TextFocus::CaptionText {
-            self.commit_caption_text_edit_core();
-            self.ui.text_focus = TextFocus::None;
-        }
+        self.commit_caption_text_edit_if_focused();
         self.backend.with(|backend| backend.end_live_edit());
         let mut failed: Option<String> = None;
         for id in &ids {
@@ -1931,6 +1929,7 @@ impl Workspace {
 
     /// The C1 eye / menu: shows or hides the caption track (one undo step).
     pub(crate) fn caption_hidden_core(&mut self, hidden: bool) {
+        self.commit_caption_text_edit_if_focused();
         match self
             .backend
             .with(|backend| backend.set_captions_hidden(hidden))
@@ -1947,10 +1946,7 @@ impl Workspace {
     /// clip's captions and every word fix in one undo step (original
     /// `EditorModel.removeCaptionTrack`), and lets go of the caption UI state.
     pub(crate) fn remove_caption_track_core(&mut self) {
-        if self.ui.text_focus == TextFocus::CaptionText {
-            self.commit_caption_text_edit_core();
-            self.ui.text_focus = TextFocus::None;
-        }
+        self.commit_caption_text_edit_if_focused();
         match self.backend.with(|backend| backend.remove_caption_track()) {
             Ok(()) => {
                 self.ui.caption_selection.clear();
@@ -1967,13 +1963,28 @@ impl Workspace {
         }
     }
 
+    /// Blur-commits an open caption text edit before any unrelated caption
+    /// edit (a style control, Reset, hide/show, Delete, Apply): the text
+    /// typing and the other edit share the editor's live `"caption"` session,
+    /// so committing the typing first makes them two undo steps and stops an
+    /// Esc afterwards from discarding only the text while the style change
+    /// stays (or vice versa).
+    fn commit_caption_text_edit_if_focused(&mut self) {
+        if self.ui.text_focus == TextFocus::CaptionText {
+            self.commit_caption_text_edit_core();
+            self.ui.text_focus = TextFocus::None;
+        }
+    }
+
     /// Applies one caption style change to the snapshot's style through
     /// `Backend::set_caption_style` and closes the live session so the edit
     /// is an undo step of its own (every caption style control in this app
     /// is a discrete step; the original's live slider drags are previewed by
     /// the slider's draft and committed on release, like the other
-    /// inspector sliders).
+    /// inspector sliders). An open caption text edit is committed first so
+    /// the words and the style never merge into one undo step.
     pub(crate) fn apply_caption_style_change_core(&mut self, change: CaptionStyleChange) {
+        self.commit_caption_text_edit_if_focused();
         let view = self.backend.snapshot();
         if !view.captions.present {
             return;
@@ -1996,6 +2007,7 @@ impl Workspace {
     /// Style › Reset: `Backend::reset_caption_style` (the original
     /// `plainStyle`: the default look, keeping shadow/x/y; one undo step).
     pub(crate) fn caption_reset_style_core(&mut self) {
+        self.commit_caption_text_edit_if_focused();
         match self.backend.with(|backend| backend.reset_caption_style()) {
             Ok(()) => self.clear_toast_after_edit(),
             Err(error) => {
@@ -2006,8 +2018,14 @@ impl Workspace {
     }
 
     /// The caption font field's Apply / Enter: an empty (or "System") field
-    /// goes back to the heavy system font (`font_name = None`).
+    /// goes back to the heavy system font (`font_name = None`). Only the
+    /// focused field's draft is applied; clicking Apply without the field
+    /// focused is a no-op instead of writing an empty stale buffer over the
+    /// current family.
     pub(crate) fn caption_font_apply_core(&mut self) {
+        if self.ui.text_focus != TextFocus::CaptionFont {
+            return;
+        }
         let name = self.ui.caption_font.trim().to_string();
         let change = CaptionStyleChange::Font(if name.is_empty() { None } else { Some(name) });
         self.apply_caption_style_change_core(change);
@@ -2016,6 +2034,10 @@ impl Workspace {
     /// Seeds the caption colour hex field from the track style and focuses
     /// it (`Text` / `Word highlight` / `Outline` / shadow `Color`).
     pub(crate) fn caption_focus_color_core(&mut self, target: CaptionColorTarget) {
+        if self.ui.text_focus == TextFocus::CaptionColor && self.ui.caption_color_target == target {
+            // A click inside the already focused field keeps the draft.
+            return;
+        }
         let style = self.backend.snapshot().captions.style;
         let color = match target {
             CaptionColorTarget::Text => style.text_color,
@@ -2032,10 +2054,16 @@ impl Workspace {
         self.set_text_focus_core(TextFocus::CaptionColor);
     }
 
-    /// Applies the caption colour hex field's draft to the target chosen
-    /// when the field took focus (Enter or the Apply button). An invalid
-    /// hex string is reported and leaves the style alone.
-    pub(crate) fn caption_color_apply_core(&mut self) {
+    /// Applies the caption colour hex field's draft to `target` (the field
+    /// the user is editing, carried by Enter or the row's Apply button). Only
+    /// the focused field for that same target is applied: clicking another
+    /// row's Apply (or an Apply without focus) is a no-op instead of writing
+    /// the wrong colour field or an empty buffer. An invalid hex string is
+    /// reported and leaves the style alone.
+    pub(crate) fn caption_color_apply_core(&mut self, target: CaptionColorTarget) {
+        if self.ui.text_focus != TextFocus::CaptionColor || self.ui.caption_color_target != target {
+            return;
+        }
         let text = self.ui.caption_color.trim().to_string();
         let Some((r, g, b, a)) = crate::inspector::parse_hex_color(&text) else {
             eprintln!("editroom-app: invalid caption colour {text:?}");
@@ -2043,7 +2071,7 @@ impl Workspace {
             return;
         };
         let color = editroom_project::Rgba { r, g, b, a };
-        let change = match self.ui.caption_color_target {
+        let change = match target {
             CaptionColorTarget::Text => CaptionStyleChange::TextColor(color),
             CaptionColorTarget::Highlight => CaptionStyleChange::HighlightColor(color),
             CaptionColorTarget::Outline => CaptionStyleChange::OutlineColor(color),
@@ -3131,12 +3159,15 @@ impl Workspace {
                         self.commit_caption_text_edit_core();
                     }
                     TextFocus::CaptionFont => {
-                        self.set_text_focus_core(TextFocus::None);
+                        // Apply while the field still holds focus (an
+                        // unfocused Apply is a no-op), then leave it.
                         self.caption_font_apply_core();
+                        self.set_text_focus_core(TextFocus::None);
                     }
                     TextFocus::CaptionColor => {
+                        let target = self.ui.caption_color_target;
+                        self.caption_color_apply_core(target);
                         self.set_text_focus_core(TextFocus::None);
-                        self.caption_color_apply_core();
                     }
                     _ => {
                         self.set_text_focus_core(TextFocus::None);
@@ -4492,6 +4523,40 @@ impl Workspace {
                 .is_some_and(|bounds| point_in(bounds, x, y));
             if !inside_editor {
                 self.commit_track_rename_core();
+            }
+        }
+        // Caption fields (issue 35): a click outside the focused caption
+        // text / font / colour field blurs it — the text field commits what
+        // was typed (its own press is inside its recorded bounds; an Apply
+        // button stops propagation so its row's draft survives the click),
+        // font and colour drop focus so a later Apply or style edit never
+        // reads a stale buffer.
+        if matches!(
+            self.ui.text_focus,
+            TextFocus::CaptionText | TextFocus::CaptionFont | TextFocus::CaptionColor
+        ) {
+            let key = match self.ui.text_focus {
+                TextFocus::CaptionText => "caption-text-field",
+                TextFocus::CaptionFont => "caption-font-field",
+                TextFocus::CaptionColor => match self.ui.caption_color_target {
+                    CaptionColorTarget::Text => "caption-text-color-field",
+                    CaptionColorTarget::Highlight => "caption-highlight-color-field",
+                    CaptionColorTarget::Outline => "caption-outline-color-field",
+                    CaptionColorTarget::Shadow => "caption-shadow-color-field",
+                },
+                _ => "",
+            };
+            let inside = self
+                .ui
+                .caption_field_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| bounds.get(key).copied())
+                .is_some_and(|bounds| point_in(bounds, x, y));
+            if !inside {
+                // set_text_focus_core commits an open caption text edit
+                // (blur commits) and clears the focus.
+                self.set_text_focus_core(TextFocus::None);
             }
         }
         // A click anywhere else commits an open gain-pill text edit (the
@@ -9352,6 +9417,9 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
     ui.caption_style_open = true;
     ui.caption_shadow_open = false;
     ui.caption_transform_open = false;
+    if let Ok(mut bounds) = ui.caption_field_bounds.lock() {
+        bounds.clear();
+    }
 }
 
 /// Pauses a tab's backend and silences any scrub snippet: called when the
@@ -13738,26 +13806,44 @@ mod tests {
         assert!(!style.reveals());
         assert_eq!(style.x, Some(0.3));
         assert_eq!(style.shadow.as_ref().map(|s| s.opacity), Some(0.4));
-        // A font name "System" (or empty) clears the font; a hex colour
-        // applies to the target it was focused for.
-        ws.ui.caption_font = "  System ".into();
+        // A font name "System" (or empty) clears the font — through the
+        // focused field; an unfocused Apply is a no-op (never writes an
+        // empty buffer over the current family).
+        ws.ui.caption_font = "Helvetica Neue".into();
         ws.caption_font_apply_core();
         assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
+        ws.ui.text_focus = TextFocus::CaptionFont;
         ws.ui.caption_font = "Helvetica Neue".into();
         ws.caption_font_apply_core();
         assert_eq!(
             ws.backend.snapshot().captions.style.font_name.as_deref(),
             Some("Helvetica Neue")
         );
+        // The focused field with "System" (or blank) goes back to the
+        // heavy system font.
+        ws.ui.caption_font = "  System ".into();
+        ws.caption_font_apply_core();
+        assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
+        ws.ui.text_focus = TextFocus::CaptionFont;
+        ws.ui.caption_font = "Helvetica Neue".into();
+        ws.caption_font_apply_core();
+        ws.ui.text_focus = TextFocus::None;
+        // A hex colour applies to the focused target only.
         ws.caption_focus_color_core(CaptionColorTarget::Text);
         assert_eq!(ws.ui.text_focus, TextFocus::CaptionColor);
         assert_eq!(ws.ui.caption_color, "#FFFFFF");
         ws.ui.caption_color = "#00FF00".into();
-        ws.caption_color_apply_core();
+        // Another row's Apply (and an Apply without that field focused) is
+        // a no-op: neither the Text draft nor Outline is touched.
+        ws.caption_color_apply_core(CaptionColorTarget::Outline);
+        let style = ws.backend.snapshot().captions.style;
+        assert_eq!(style.outline_color, editroom_project::Rgba::BLACK);
+        assert_eq!(style.text_color, editroom_project::Rgba::WHITE);
+        ws.caption_color_apply_core(CaptionColorTarget::Text);
         let color = ws.backend.snapshot().captions.style.text_color;
         assert!((color.g - 1.0).abs() < 1e-9 && color.r == 0.0);
         ws.ui.caption_color = "not a colour".into();
-        ws.caption_color_apply_core();
+        ws.caption_color_apply_core(CaptionColorTarget::Text);
         assert!(
             ws.ui
                 .status
@@ -13766,6 +13852,140 @@ mod tests {
             "invalid colour is reported: {:?}",
             ws.ui.status
         );
+        // An unfocused empty colour field is not reported as invalid.
+        ws.ui.text_focus = TextFocus::None;
+        ws.ui.caption_color.clear();
+        ws.ui.status = None;
+        ws.caption_color_apply_core(CaptionColorTarget::Text);
+        assert!(ws.ui.status.is_none());
+    }
+
+    #[test]
+    fn caption_text_edit_and_style_edits_stay_separate_undo_steps() {
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "hi there".into();
+        ws.caption_text_typed_core();
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi there");
+        // A style control while the text field is still focused commits
+        // the words first (blur-commit) and then the style: two undo steps.
+        ws.apply_caption_style_change_core(CaptionStyleChange::Bold(false));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.ui.caption_text, "");
+        let view = ws.backend.snapshot();
+        assert!(!view.captions.style.is_bold());
+        assert_eq!(view.captions.blocks[0].text, "hi there");
+        // Undo once takes back only the style...
+        ws.backend.with(|backend| backend.undo());
+        let view = ws.backend.snapshot();
+        assert!(view.captions.style.is_bold());
+        assert_eq!(view.captions.blocks[0].text, "hi there");
+        // ...and once more the words.
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Typing, then a style change, then Esc: the words were already
+        // committed, so Esc has nothing to roll back (it is a plain key).
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "typed once".into();
+        ws.caption_text_typed_core();
+        ws.apply_caption_style_change_core(CaptionStyleChange::Reveal(true));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        press_key(&mut ws, "escape");
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.blocks[0].text, "typed once");
+        assert!(view.captions.style.reveals());
+        ws.backend.with(|backend| backend.undo());
+        assert!(!ws.backend.snapshot().captions.style.reveals());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "typed once");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // The same through the Reset entry points: Style Reset and
+        // Shadow/Transform Reset also commit the open text edit first.
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "reset words".into();
+        ws.caption_text_typed_core();
+        ws.caption_reset_style_core();
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "reset words");
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "moved words".into();
+        ws.caption_text_typed_core();
+        ws.apply_caption_style_change_core(CaptionStyleChange::TransformReset);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "moved words");
+    }
+
+    #[test]
+    fn caption_field_click_outside_blurs_and_commits() {
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "blur words".into();
+        ws.caption_text_typed_core();
+        let text_box = Bounds {
+            origin: gpui::point(px(100.0), px(100.0)),
+            size: gpui::size(px(200.0), px(22.0)),
+        };
+        ws.ui
+            .caption_field_bounds
+            .lock()
+            .unwrap()
+            .insert("caption-text-field", text_box);
+        // A press inside the field keeps the cursor and the draft.
+        ws.root_mouse_down_core(px(150.0), px(110.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
+        assert_eq!(ws.ui.caption_text, "blur words");
+        // A press on another control (e.g. the Bold button) blurs and
+        // commits the typed words as one undo step; a style edit after that
+        // is a second step.
+        ws.root_mouse_down_core(px(600.0), px(300.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.ui.caption_text, "");
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blur words");
+        ws.apply_caption_style_change_core(CaptionStyleChange::Bold(false));
+        assert!(!ws.backend.snapshot().captions.style.is_bold());
+        ws.backend.with(|backend| backend.undo());
+        assert!(ws.backend.snapshot().captions.style.is_bold());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blur words");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Font and colour fields drop focus on a press outside their own
+        // recorded bounds (and keep it inside), without changing the style.
+        let font_box = Bounds {
+            origin: gpui::point(px(400.0), px(100.0)),
+            size: gpui::size(px(150.0), px(22.0)),
+        };
+        ws.ui
+            .caption_field_bounds
+            .lock()
+            .unwrap()
+            .insert("caption-font-field", font_box);
+        ws.ui.text_focus = TextFocus::CaptionFont;
+        ws.ui.caption_font = "Helvetica".into();
+        ws.root_mouse_down_core(px(450.0), px(110.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionFont);
+        ws.root_mouse_down_core(px(200.0), px(600.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
+        ws.caption_focus_color_core(CaptionColorTarget::Highlight);
+        ws.ui.caption_field_bounds.lock().unwrap().insert(
+            "caption-highlight-color-field",
+            Bounds {
+                origin: gpui::point(px(500.0), px(200.0)),
+                size: gpui::size(px(100.0), px(22.0)),
+            },
+        );
+        ws.root_mouse_down_core(px(550.0), px(210.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionColor);
+        ws.root_mouse_down_core(px(10.0), px(10.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert!(ws.backend.snapshot().captions.style.highlight);
     }
 
     #[test]

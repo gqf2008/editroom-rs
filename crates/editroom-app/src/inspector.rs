@@ -597,6 +597,26 @@ fn caption_button(
     }
 }
 
+/// The caption rows' Apply button: applies while its field still holds
+/// focus, so its press stops propagation and the root's click-elsewhere blur
+/// does not clear the draft first. `action` carries the field/target it
+/// applies, and an unfocused Apply is a no-op.
+fn caption_apply_button(
+    label: &'static str,
+    id: &'static str,
+    action: UiAction,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    small_button(label, id, false, cx)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_: &mut Workspace, _: &MouseDownEvent, _w, cx| {
+                cx.stop_propagation();
+            }),
+        )
+        .on_click(action_listener(cx, action))
+}
+
 /// One caption colour row (`captionColorRow`, `InspectorView.swift:180–202`):
 /// label, an optional eye to turn the part on/off, the swatch, the hex field
 /// and Apply. The hex field edits its colour through
@@ -684,14 +704,18 @@ fn caption_color_row(
                 .font_family(theme::MONO)
                 .text_color(rgb(theme::p().text))
                 .opacity(if dim { 0.5 } else { 1.0 })
+                .relative()
                 .truncate()
                 .child(SharedString::from(shown))
+                .child(bounds_recorder(ui.caption_field_bounds.clone(), field_id))
                 .on_click(action_listener(cx, UiAction::CaptionFocusColor(target))),
         )
-        .child(
-            small_button(i18n::t(Key::CommonApply), apply_id, false, cx)
-                .on_click(action_listener(cx, UiAction::CaptionColorApply)),
-        );
+        .child(caption_apply_button(
+            i18n::t(Key::CommonApply),
+            apply_id,
+            UiAction::CaptionColorApply(target),
+            cx,
+        ));
     row
 }
 
@@ -794,13 +818,20 @@ fn caption_body(
         };
         body = body
             .child(section(i18n::t(Key::InspectorCaptionSectionCaption), true))
-            .child(text_field_box(
-                "caption-text-field",
-                shown,
-                focused,
-                TextFocus::CaptionText,
-                cx,
-            ))
+            .child(
+                text_field_box(
+                    "caption-text-field",
+                    shown,
+                    focused,
+                    TextFocus::CaptionText,
+                    cx,
+                )
+                .relative()
+                .child(bounds_recorder(
+                    ui.caption_field_bounds.clone(),
+                    "caption-text-field",
+                )),
+            )
             .child(caption_hint_line(i18n::t(Key::InspectorCaptionNote), false));
     }
 
@@ -848,17 +879,26 @@ fn caption_body(
                         .truncate()
                         .child(i18n::t(Key::InspectorCaptionFont)),
                 )
-                .child(text_field_box(
-                    "caption-font-field",
-                    font_shown,
-                    font_focused,
-                    TextFocus::CaptionFont,
-                    cx,
-                ))
                 .child(
-                    small_button(i18n::t(Key::CommonApply), "caption-font-apply", false, cx)
-                        .on_click(action_listener(cx, UiAction::CaptionFontApply)),
-                ),
+                    text_field_box(
+                        "caption-font-field",
+                        font_shown,
+                        font_focused,
+                        TextFocus::CaptionFont,
+                        cx,
+                    )
+                    .relative()
+                    .child(bounds_recorder(
+                        ui.caption_field_bounds.clone(),
+                        "caption-font-field",
+                    )),
+                )
+                .child(caption_apply_button(
+                    i18n::t(Key::CommonApply),
+                    "caption-font-apply",
+                    UiAction::CaptionFontApply,
+                    cx,
+                )),
         );
         // Weight: Regular / Bold (bold = None is the default Bold).
         let bold = style.is_bold();

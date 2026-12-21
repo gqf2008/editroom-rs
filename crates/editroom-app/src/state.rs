@@ -671,6 +671,11 @@ pub struct UiState {
     pub caption_style_open: bool,
     pub caption_shadow_open: bool,
     pub caption_transform_open: bool,
+    /// Laid-out bounds (window coordinates) of the caption inspector's text,
+    /// font and colour fields, keyed by their element ids, recorded by the
+    /// last paint so the root's mouse-down tells a press inside the focused
+    /// field from a click outside it (which blurs / commits the field).
+    pub caption_field_bounds: Arc<Mutex<HashMap<&'static str, Bounds<Pixels>>>>,
 }
 
 impl UiState {
@@ -763,6 +768,7 @@ impl UiState {
             caption_style_open: true,
             caption_shadow_open: false,
             caption_transform_open: false,
+            caption_field_bounds: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
