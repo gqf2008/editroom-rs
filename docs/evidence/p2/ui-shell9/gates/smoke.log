@@ -1,0 +1,10 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.39s
+editroom-app: command playPause failed: commands need an open project (New ⌘N or Open ⌘O)
+2026-12-21 14:30:16.677 editroom-app[66967:145896938] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+editroom-app: command snapping failed: commands need an open project (New ⌘N or Open ⌘O)
+2026-12-21 14:30:16.747 editroom-app[66967:145896938] error messaging the mach port for IMKCFRunLoopWakeUpReliable
+editroom-app: command setIn failed: commands need an open project (New ⌘N or Open ⌘O)
+[swscaler @ 0x7b03bc8000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x7b03bf0000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202095 colours -> /Volumes/DataExt/tmp/cargo-targets/ui-shell9-0b26a0f5/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame

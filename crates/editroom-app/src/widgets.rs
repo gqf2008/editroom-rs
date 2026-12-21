@@ -272,6 +272,13 @@ pub fn mini_key(content: MiniKeyContent) -> gpui::Div {
         .children(icon.map(|i| crate::icons::icon(i, 9.5, color)))
 }
 
+/// The hover fill of the small interactive keys and buttons: ink at the
+/// palette's hover alpha (the original's `Theme.hover`, used by MiniKey,
+/// LetterToggle and AddTrackButton). Pair it with `.hover(widgets::hover_bg)`.
+pub fn hover_bg(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    style.bg(theme::ink(theme::p().hover_alpha))
+}
+
 /// What a MiniKey shows: a letter (M, S) or a line icon (eye, lock).
 pub enum MiniKeyContent {
     Letter(&'static str, bool),

@@ -568,6 +568,10 @@ pub struct UiState {
     pub media_layout: MediaLibraryLayout,
     /// The linked folder open in the Media panel (`None` = the top).
     pub media_folder: Option<String>,
+    /// Cached `is_dir` answers for the Media panel's folder rows/tiles: the
+    /// panel renders every frame, so it must not stat subfolders per frame.
+    /// Invalidated on folder switch, reload/sync/locate and tab switches.
+    pub dir_cache: Arc<crate::folder_cache::DirCache>,
     /// The track header being renamed in place: its view id and the draft
     /// text being typed.
     pub renaming_track: Option<u64>,
@@ -755,6 +759,7 @@ impl UiState {
             context_menu: None,
             media_layout: MediaLibraryLayout::Thumbnails,
             media_folder: None,
+            dir_cache: Arc::new(crate::folder_cache::DirCache::new()),
             renaming_track: None,
             track_name: String::new(),
             track_name_bounds: Arc::new(Mutex::new(None)),

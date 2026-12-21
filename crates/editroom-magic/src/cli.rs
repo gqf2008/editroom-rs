@@ -30,7 +30,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use editroom_editor::Editor;
+use editroom_editor::{ComposedExportOptions, Editor};
 use editroom_project::{ClipKind, History, MediaKind, Project};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -381,6 +381,35 @@ fn apply_project_loudness(editor: &mut Editor, project: &Project) {
     }
 }
 
+/// The composed export options from the editor's export settings, carrying
+/// the project's caption blocks when it has a caption track — the same
+/// `caption_blocks` → `RenderSpec::captions` path the app's composed export
+/// and the MCP export draw (a hidden track or no transcript words draws
+/// nothing via `caption_overlay`).
+fn composed_export_options(editor: &Editor, overwrite: bool) -> Result<ComposedExportOptions> {
+    let mut options =
+        ComposedExportOptions::from_settings(editor.export_settings(), editor.project())?;
+    options.overwrite = overwrite;
+    // A hidden caption track draws nothing (caption_overlay returns None):
+    // no transcripts are loaded for it, and a visible track whose blocks came
+    // from the cache is never described as "without captions" even when the
+    // provider itself is unavailable now.
+    if let Some(track) = editor.project().captions.as_ref()
+        && !track.hidden
+    {
+        let (blocks, unavailable) = editroom_analysis::caption_blocks(editor.project());
+        if blocks.is_empty()
+            && let Some(reason) = unavailable
+        {
+            eprintln!(
+                "editroom-magic: captions: transcripts unavailable ({reason}); exporting without captions"
+            );
+        }
+        options.caption_blocks = Some(blocks);
+    }
+    Ok(options)
+}
+
 fn run_export(
     project: &Project,
     room_path: &Path,
@@ -391,7 +420,8 @@ fn run_export(
     save_project_atomic(project, room_path)?;
     let mut editor = Editor::open(room_path)?;
     apply_project_loudness(&mut editor, project);
-    let job = editor.start_composed_export_from_settings(export_path.to_path_buf(), overwrite)?;
+    let options = composed_export_options(&editor, overwrite)?;
+    let job = editor.start_composed_export(export_path.to_path_buf(), options)?;
     eprintln!(
         "editroom-magic: exporting {} ({} clips) …",
         export_path.display(),
@@ -500,8 +530,8 @@ fn run_inner(args: &[String]) -> Result<()> {
         }
         let mut editor = Editor::open(&open_path)?;
         apply_project_loudness(&mut editor, &project);
-        let job =
-            editor.start_composed_export_from_settings(export_path.clone(), parsed.overwrite)?;
+        let options = composed_export_options(&editor, parsed.overwrite)?;
+        let job = editor.start_composed_export(export_path.clone(), options)?;
         eprintln!("editroom-magic: exporting {} …", export_path.display());
         let report = match job.wait() {
             Ok(report) => report.clone(),

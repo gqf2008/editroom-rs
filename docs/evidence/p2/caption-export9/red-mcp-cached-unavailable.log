@@ -1,0 +1,24 @@
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-magic)
+   Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-mcp)
+    Finished `test` profile [optimized + debuginfo] target(s) in 16.19s
+     Running tests/captions.rs (/Volumes/DataExt/tmp/cargo-targets/caption-export9-08c76cb7/debug/build/editroom-mcp/c5716044b85bcb61/out/captions-c5716044b85bcb61)
+
+running 1 test
+test get_frame_draws_captions_and_hides_them_with_the_track ... FAILED
+
+failures:
+
+---- get_frame_draws_captions_and_hides_them_with_the_track stdout ----
+
+thread 'get_frame_draws_captions_and_hides_them_with_the_track' (145709247) panicked at crates/editroom-mcp/tests/captions.rs:289:5:
+cached transcripts are not unavailable: Frame at 0.3s. Captions: transcripts unavailable (whisper CLI is not executable: /Volumes/DataExt/tmp/cargo-targets/caption-export9-08c76cb7/editroom-mcp-tests/captions-frame-36356-1/fake-whisper-cli).
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    get_frame_draws_captions_and_hides_them_with_the_track
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
+
+error: test failed, to rerun pass `-p editroom-mcp --test captions`
+RC=101

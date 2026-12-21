@@ -23,6 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -47,6 +48,7 @@ mod wave1;
 
 use super::{Backend, BackendEvent, bgra_to_render, inspector_state_for, reveal};
 use crate::cli;
+use crate::folder_cache::DirCache;
 use crate::view_model::{
     self, ClipId, ClipKind, ClipView, ExportPhase, ExportView, FolderView, InspectorState,
     LibraryItemId, LibraryItemView, LibraryKind, MarkerView, TimelineView, TrackId as ViewTrackId,
@@ -488,6 +490,14 @@ pub struct EditorBackend {
     /// project revision moves or a project is opened.
     offline: HashSet<AssetId>,
     offline_revision: Option<u64>,
+    /// Cached `is_dir` answers for linked folders: `refresh()` runs every
+    /// frame, so the folder flags must not stat the disk per frame. Cleared
+    /// on project reset, folder-set changes and every folder job
+    /// (sync / reload / locate) start and completion.
+    folder_dirs: Arc<DirCache>,
+    /// The linked folder paths the cache was last keyed for; a changed list
+    /// (open, undo, import, delete) invalidates it.
+    folder_list: Vec<String>,
     export: Option<ExportJob>,
     ids: IdTable,
     cache: VisualCache,
@@ -602,6 +612,8 @@ impl EditorBackend {
             seen_job_error: None,
             offline: HashSet::new(),
             offline_revision: None,
+            folder_dirs: Arc::new(DirCache::new()),
+            folder_list: Vec::new(),
             export: None,
             ids: IdTable::default(),
             cache: VisualCache::default(),
@@ -736,6 +748,8 @@ impl EditorBackend {
         self.failures = 0;
         self.offline.clear();
         self.offline_revision = None;
+        self.folder_dirs.invalidate();
+        self.folder_list.clear();
         // A folder/import worker still running belongs to the old session;
         // dropping its receiver discards its result (it finishes and exits).
         self.media_io = None;
@@ -792,6 +806,7 @@ impl EditorBackend {
                     scan.failed,
                 );
                 self.offline_revision = None;
+                self.folder_dirs.invalidate();
                 if outcome.failed.is_empty() && outcome.empty_folders.is_empty() {
                     self.status = Some(format!("Imported {} file(s)", outcome.added.len()));
                     self.events.push(BackendEvent::Imported {
@@ -871,6 +886,9 @@ impl EditorBackend {
             reload: reload_flag,
             error,
         };
+        // The job scanned / relocated folders: the next snapshot re-probes
+        // whether each linked folder is still a directory.
+        self.folder_dirs.invalidate();
         let plan = match result {
             Ok(plan) => plan,
             Err(error) => {
@@ -952,6 +970,9 @@ impl EditorBackend {
         let Some(editor) = self.editor.as_ref() else {
             return Err("no project is open".into());
         };
+        // A sync/reload/locate is a refresh point: the folder flags re-probe
+        // on the next snapshot (and again when the job finishes).
+        self.folder_dirs.invalidate();
         if self.io.is_some() || self.media_io.is_some() {
             return Err("a file operation is already running".into());
         }
@@ -1177,6 +1198,19 @@ impl EditorBackend {
         };
         // Linked folders (in stored order; missing ones flagged) and each
         // track's duck target / amount, read while the editor is borrowed.
+        // The `is_dir` answer comes from the cache: a folder-set change
+        // invalidates it here, and folder jobs invalidate it explicitly, so
+        // this per-frame snapshot does no filesystem work in the steady state.
+        let folder_paths: Vec<String> = editor
+            .project()
+            .folders
+            .as_ref()
+            .map(|list| list.iter().map(|folder| folder.path.clone()).collect())
+            .unwrap_or_default();
+        if folder_paths != self.folder_list {
+            self.folder_dirs.invalidate();
+            self.folder_list = folder_paths;
+        }
         let project_folders: Vec<FolderView> = editor
             .project()
             .folders
@@ -1186,7 +1220,7 @@ impl EditorBackend {
                     .map(|folder| FolderView {
                         path: folder.path.clone(),
                         name: folder.name(),
-                        missing: !Path::new(&folder.path).is_dir(),
+                        missing: !self.folder_dirs.is_dir(&folder.path),
                     })
                     .collect()
             })
@@ -2377,6 +2411,7 @@ impl Backend for EditorBackend {
             self.library_selected = None;
         }
         self.offline_revision = None;
+        self.folder_dirs.invalidate();
         Ok(removed)
     }
 
@@ -2446,6 +2481,10 @@ impl Backend for EditorBackend {
         }
     }
 
+    fn invalidate_folder_status(&mut self) {
+        self.folder_dirs.invalidate();
+    }
+
     fn remove_folder(&mut self, folder: &str) -> Result<usize, String> {
         let editor = self
             .editor
@@ -2460,6 +2499,7 @@ impl Backend for EditorBackend {
             self.library_selected = None;
         }
         self.offline_revision = None;
+        self.folder_dirs.invalidate();
         Ok(removed)
     }
 
@@ -3026,6 +3066,91 @@ mod tests {
             duck_db: -12.0,
             ducks_under: false,
         }
+    }
+
+    #[test]
+    fn refresh_caches_linked_folder_is_dir_until_invalidated() {
+        let dir = std::env::temp_dir().join(format!(
+            "editroom-folder-cache-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let folder = dir.join("B-roll");
+        std::fs::create_dir_all(&folder).expect("scratch folder");
+        // A wav so the folder links as a media folder.
+        let samples = vec![0u8; 160];
+        let data_len = samples.len() as u32;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        wav.extend_from_slice(&samples);
+        std::fs::write(folder.join("a.wav"), wav).expect("wav");
+
+        let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = probes.clone();
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.folder_dirs = Arc::new(DirCache::with_probe(move |path| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Path::new(path).is_dir()
+        }));
+        backend
+            .import(std::slice::from_ref(&folder))
+            .expect("start import");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while backend.media_io.is_some() && std::time::Instant::now() < deadline {
+            backend.refresh();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(backend.media_io.is_none(), "the import worker finished");
+
+        let first = backend.refresh();
+        assert_eq!(first.folders.len(), 1, "the folder is linked");
+        let after_first = probes.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(after_first, 1, "the first snapshot probes once");
+        // Every following frame reads the cache: no more filesystem calls.
+        for _ in 0..5 {
+            let view = backend.refresh();
+            assert!(!view.folders[0].missing);
+        }
+        assert_eq!(
+            probes.load(std::sync::atomic::Ordering::SeqCst),
+            after_first,
+            "steady-state frames do not stat linked folders"
+        );
+
+        // The folder disappears on disk: the cached answer stands until the
+        // explicit refresh point (a sync) invalidates it.
+        std::fs::remove_dir_all(&folder).expect("remove folder");
+        let cached = backend.refresh();
+        assert!(!cached.folders[0].missing, "still the cached answer");
+        assert_eq!(
+            probes.load(std::sync::atomic::Ordering::SeqCst),
+            after_first
+        );
+        backend.sync_folders();
+        let probed = backend.refresh();
+        assert!(probed.folders[0].missing, "sync re-probes the folder");
+        assert!(probes.load(std::sync::atomic::Ordering::SeqCst) > after_first);
+        // Let the sync worker finish before the scratch dir is removed.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while backend.media_io.is_some() && std::time::Instant::now() < deadline {
+            backend.refresh();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod cli;
 mod confirm;
 mod content;
 mod context_menu;
+mod folder_cache;
 mod i18n;
 mod icons;
 mod inspector;
@@ -37,6 +38,7 @@ mod state;
 mod text_input;
 mod theme;
 mod timeline;
+mod tooltip;
 mod view_model;
 mod widgets;
 

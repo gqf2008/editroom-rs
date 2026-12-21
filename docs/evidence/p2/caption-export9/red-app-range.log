@@ -1,0 +1,26 @@
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-magic)
+   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-app)
+    Finished `test` profile [optimized + debuginfo] target(s) in 19.77s
+     Running tests/headless_captions.rs (/Volumes/DataExt/tmp/cargo-targets/caption-export9-08c76cb7/debug/build/editroom-app/9ba5010df956b117/out/headless_captions-9ba5010df956b117)
+
+running 3 tests
+test headless_export_without_transcripts_falls_back_to_the_simple_path ... ok
+test headless_export_with_captions_keeps_the_in_out_range ... FAILED
+test headless_export_draws_captions_and_honours_hidden ... ok
+
+failures:
+
+---- headless_export_with_captions_keeps_the_in_out_range stdout ----
+
+thread 'headless_export_with_captions_keeps_the_in_out_range' (145712879) panicked at crates/editroom-app/tests/headless_captions.rs:309:5:
+in/out range preserved: 2.000s (expected ~0.8s)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    headless_export_with_captions_keeps_the_in_out_range
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.07s
+
+error: test failed, to rerun pass `-p editroom-app --test headless_captions`
+RC=101

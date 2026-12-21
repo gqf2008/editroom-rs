@@ -298,17 +298,25 @@ fn caption_header(
                 .child("C1"),
         )
         .child(
-            widgets::mini_key(MiniKeyContent::Icon(Icon::Eye, hidden))
-                .id("caption-eye")
-                .on_click(
-                    cx.listener(move |this: &mut Workspace, _: &ClickEvent, _w, cx| {
-                        // The header's click focuses the inspector; the eye only
-                        // toggles the track.
-                        cx.stop_propagation();
-                        this.caption_hidden_core(!hidden);
-                        cx.notify();
-                    }),
-                ),
+            crate::tooltip::with_tooltip(
+                widgets::mini_key(MiniKeyContent::Icon(Icon::Eye, hidden))
+                    .id("caption-eye")
+                    .when(!hidden, |key| key.hover(widgets::hover_bg)),
+                i18n::t(if hidden {
+                    Key::MenuShowCaptions
+                } else {
+                    Key::MenuHideCaptions
+                }),
+            )
+            .on_click(cx.listener(
+                move |this: &mut Workspace, _: &ClickEvent, _w, cx| {
+                    // The header's click focuses the inspector; the eye only
+                    // toggles the track.
+                    cx.stop_propagation();
+                    this.caption_hidden_core(!hidden);
+                    cx.notify();
+                },
+            )),
         )
         .child(
             div()
@@ -466,60 +474,76 @@ fn track_header(
         let solo = track.solo;
         row = row
             .child(
-                widgets::mini_key(MiniKeyContent::Letter("M", muted))
-                    .id(SharedString::from(format!("track-m-{track_id}")))
-                    .on_click(cx.listener(
-                        move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
-                            this.track_switch_core(
-                                track_id,
-                                editroom_editor::TrackSwitch::Muted,
-                                !muted,
-                            );
-                            cx.notify();
-                        },
-                    )),
+                crate::tooltip::with_tooltip(
+                    widgets::mini_key(MiniKeyContent::Letter("M", muted))
+                        .id(SharedString::from(format!("track-m-{track_id}")))
+                        .when(!muted, |key| key.hover(widgets::hover_bg)),
+                    i18n::t(Key::InspectorMute),
+                )
+                .on_click(cx.listener(
+                    move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                        this.track_switch_core(
+                            track_id,
+                            editroom_editor::TrackSwitch::Muted,
+                            !muted,
+                        );
+                        cx.notify();
+                    },
+                )),
             )
             .child(
-                widgets::mini_key(MiniKeyContent::Letter("S", solo))
-                    .id(SharedString::from(format!("track-s-{track_id}")))
-                    .on_click(cx.listener(
-                        move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
-                            this.track_switch_core(
-                                track_id,
-                                editroom_editor::TrackSwitch::Solo,
-                                !solo,
-                            );
-                            cx.notify();
-                        },
-                    )),
+                crate::tooltip::with_tooltip(
+                    widgets::mini_key(MiniKeyContent::Letter("S", solo))
+                        .id(SharedString::from(format!("track-s-{track_id}")))
+                        .when(!solo, |key| key.hover(widgets::hover_bg)),
+                    i18n::t(Key::InspectorSolo),
+                )
+                .on_click(cx.listener(
+                    move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                        this.track_switch_core(track_id, editroom_editor::TrackSwitch::Solo, !solo);
+                        cx.notify();
+                    },
+                )),
             );
     } else {
         let hidden = track.hidden;
         row = row.child(
-            widgets::mini_key(MiniKeyContent::Icon(Icon::Eye, hidden))
-                .id(SharedString::from(format!("track-eye-{track_id}")))
-                .on_click(
-                    cx.listener(move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
-                        this.track_switch_core(
-                            track_id,
-                            editroom_editor::TrackSwitch::Hidden,
-                            !hidden,
-                        );
-                        cx.notify();
-                    }),
-                ),
+            crate::tooltip::with_tooltip(
+                widgets::mini_key(MiniKeyContent::Icon(Icon::Eye, hidden))
+                    .id(SharedString::from(format!("track-eye-{track_id}")))
+                    .when(!hidden, |key| key.hover(widgets::hover_bg)),
+                i18n::t(if hidden {
+                    Key::TooltipShow
+                } else {
+                    Key::TooltipHide
+                }),
+            )
+            .on_click(cx.listener(
+                move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                    this.track_switch_core(track_id, editroom_editor::TrackSwitch::Hidden, !hidden);
+                    cx.notify();
+                },
+            )),
         );
     }
     let locked = track.locked;
     row = row.child(
-        widgets::mini_key(MiniKeyContent::Icon(Icon::Lock, locked))
-            .id(SharedString::from(format!("track-lock-{track_id}")))
-            .on_click(
-                cx.listener(move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
-                    this.track_switch_core(track_id, editroom_editor::TrackSwitch::Locked, !locked);
-                    cx.notify();
-                }),
-            ),
+        crate::tooltip::with_tooltip(
+            widgets::mini_key(MiniKeyContent::Icon(Icon::Lock, locked))
+                .id(SharedString::from(format!("track-lock-{track_id}")))
+                .when(!locked, |key| key.hover(widgets::hover_bg)),
+            i18n::t(if locked {
+                Key::TooltipUnlock
+            } else {
+                Key::InspectorLock
+            }),
+        )
+        .on_click(
+            cx.listener(move |this: &mut Workspace, _: &ClickEvent, _window, cx| {
+                this.track_switch_core(track_id, editroom_editor::TrackSwitch::Locked, !locked);
+                cx.notify();
+            }),
+        ),
     );
     if is_audio {
         let preview_db = state

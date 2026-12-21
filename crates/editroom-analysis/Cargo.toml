@@ -10,6 +10,10 @@ description = "Offline analysis for editroom-rs: whisper-compatible transcripts,
 [dependencies]
 # Decoding for thumbnails and probe facts (the shared FFmpeg-backed media crate).
 editroom-media.workspace = true
+# The project model: the caption transcript/block pipeline reads a project's
+# captioned clips and lays out its caption blocks (workspace crate, no new
+# external dependency).
+editroom-project.workspace = true
 # JPEG/PNG decoding and JPEG encoding for contact sheets. Already in the
 # workspace lockfile (same pinned version the app uses); MIT OR Apache-2.0.
 image = { workspace = true, features = ["jpeg", "png"] }
@@ -24,6 +28,5 @@ editroom-settings.workspace = true
 [dev-dependencies]
 # Tests build projects, exercise the editor session and run real exports for
 # the format matrix and stress example. Product code does not depend on them.
-editroom-project.workspace = true
 editroom-editor.workspace = true
 editroom-export.workspace = true

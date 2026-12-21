@@ -23,7 +23,9 @@ default = []
 apple-local = []
 
 # Dependency review (AGENTS.md §8):
-# - editroom-project / editroom-editor: workspace crates (this repository).
+# - editroom-project / editroom-editor / editroom-analysis: workspace crates
+#   (this repository); editroom-analysis supplies the caption transcript and
+#   block pipeline shared with the app and MCP exports.
 # - serde 1.0.230, serde_json 1.0.157, uuid 1.29.3: the exact versions the
 #   workspace already pins in editroom-project and editroom-export (all MIT OR
 #   Apache-2.0, already in Cargo.lock — no new downloads, no new supply chain).
@@ -39,6 +41,10 @@ apple-local = []
 editroom-project.workspace = true
 editroom-editor.workspace = true
 editroom-settings.workspace = true
+# Caption transcripts → caption blocks for the composed export: the shared
+# caption pipeline of `editroom-analysis` (workspace crate; it brings only
+# workspace crates and crates already pinned in Cargo.lock).
+editroom-analysis = { path = "../editroom-analysis" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 uuid = { version = "=1.29.3", features = ["v4", "serde"] }
