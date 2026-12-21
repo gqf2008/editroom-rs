@@ -1,0 +1,1 @@
+E2E_OUT_DIR=/Volumes/DataExt/tmp/smallfix-e2e-p2-run2 CARGO_JOBS=3  >  2>&1  165.55s user 7.80s system 100% cpu 2:53.06 total
