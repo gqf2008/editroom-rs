@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use editroom_editor::{Edge, Editor, TimelineTarget};
+use editroom_editor::{ComposedExportOptions, Edge, Editor, TimelineTarget};
 
 use crate::capture::{Args, TrimSide};
 
@@ -144,6 +144,57 @@ fn resolve_against_cwd(cwd: &Path, path: &Path) -> PathBuf {
     }
 }
 
+/// The caption blocks for a headless `--export`: when the project has a
+/// visible caption track, the shared caption pipeline (transcripts from the
+/// analysis cache, or a fresh local whisper run when a provider is
+/// available; `analysis.*` settings) laid out by `CaptionLayout::blocks`.
+/// `None` for no track, a hidden track, or no transcript words — the export
+/// then stays on the simple plan path and draws no captions (the same
+/// "no transcripts, no captions" behaviour as the app and MCP exports).
+fn export_caption_blocks(editor: &Editor) -> Option<Vec<editroom_project::CaptionBlock>> {
+    let project = editor.project();
+    let track = project.captions.as_ref()?;
+    if track.hidden {
+        return None;
+    }
+    let (blocks, unavailable) = editroom_analysis::caption_blocks(project);
+    if blocks.is_empty() {
+        if let Some(reason) = unavailable {
+            eprintln!(
+                "editroom-app: captions: transcripts unavailable ({reason}); exporting without captions"
+            );
+        }
+        return None;
+    }
+    Some(blocks)
+}
+
+/// Starts the headless export: the simple plan path normally, and the
+/// composed export (the same `RenderSpec::captions` pipeline the app and
+/// MCP exports use) when the project has caption blocks to draw. The
+/// project's in/out range carries over because the simple plan always
+/// clips to it.
+fn start_headless_export(
+    editor: &mut Editor,
+    output: &Path,
+    overwrite: bool,
+) -> Result<editroom_editor::ExportJob, editroom_editor::EditorError> {
+    let Some(blocks) = export_caption_blocks(editor) else {
+        return editor.start_export_with(output.to_path_buf(), overwrite);
+    };
+    let mut options =
+        ComposedExportOptions::from_settings(editor.export_settings(), editor.project())?;
+    options.overwrite = overwrite;
+    let project = editor.project();
+    if project.in_point.is_some() || project.out_point.is_some() {
+        let start = project.in_point.unwrap_or(0.0).max(0.0);
+        let end = project.out_point.unwrap_or_else(|| project.duration());
+        options.range = Some((start, end));
+    }
+    options.caption_blocks = Some(blocks);
+    editor.start_composed_export(output.to_path_buf(), options)
+}
+
 /// Runs a headless invocation: applies the edits, then -- when `--export` is
 /// given -- starts the export, waits for it and reports progress on stderr.
 /// Returns the process exit code: 0 on success, 1 on any failure.
@@ -158,7 +209,7 @@ pub fn run_headless(args: &Args) -> i32 {
     let Some(output) = &args.export else {
         return 0;
     };
-    let job = match editor.start_export_with(output.clone(), args.overwrite) {
+    let job = match start_headless_export(&mut editor, output, args.overwrite) {
         Ok(job) => job,
         Err(error) => {
             eprintln!("editroom-app: export failed to start: {error}");

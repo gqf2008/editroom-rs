@@ -423,6 +423,12 @@ define_keys! {
     CommandNextTab,
     TabClose,
     TabCloseOthers,
+    TabMoreTabsOne,
+    TabMoreTabsOther,
+    TooltipHide,
+    TooltipShow,
+    TooltipUnlock,
+    TooltipViewerZoom,
     CommandUndo,
     CommandRedo,
     CommandPlayPause,
@@ -669,6 +675,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 611);
+        assert_eq!(Key::ALL.len(), 617);
     }
 }

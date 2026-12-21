@@ -1,0 +1,23 @@
+   Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/caption-export9/crates/editroom-magic)
+    Finished `test` profile [optimized + debuginfo] target(s) in 4.82s
+     Running tests/caption_export.rs (/Volumes/DataExt/tmp/cargo-targets/caption-export9-08c76cb7/debug/build/editroom-magic/b6dee3fcddff28a4/out/caption_export-b6dee3fcddff28a4)
+
+running 1 test
+test magic_composed_export_draws_captions_and_honours_hidden ... FAILED
+
+failures:
+
+---- magic_composed_export_draws_captions_and_honours_hidden stdout ----
+
+thread 'magic_composed_export_draws_captions_and_honours_hidden' (145314196) panicked at crates/editroom-magic/tests/caption_export.rs:231:5:
+caption pixels in the export: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    magic_composed_export_draws_captions_and_honours_hidden
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.78s
+
+error: test failed, to rerun pass `-p editroom-magic --test caption_export`
+RC=101

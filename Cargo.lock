@@ -1512,6 +1512,7 @@ dependencies = [
 name = "editroom-magic"
 version = "0.1.0"
 dependencies = [
+ "editroom-analysis",
  "editroom-editor",
  "editroom-project",
  "editroom-settings",

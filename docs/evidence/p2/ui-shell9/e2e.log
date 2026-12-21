@@ -1,0 +1,119 @@
+ui-shell9 visual evidence
+date: 2026-12-21T05:54:25Z
+cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9
+head: c3ab77e13137965bb9a3a077bd45d7445bf8ae70
+uname: Darwin SQBdeMacBook-Air-137.local 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:47:07 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8132 arm64
+session lock state: unlocked (offscreen --script capture; no on-screen claim)
+rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo target: /Volumes/DataExt/tmp/cargo-targets/ui-shell9-0b26a0f5
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1.35s
+cargo build -p editroom-app --features evidence -j 3 exit=0
+# Media library: thumbnails grid, list layout rows, search placeholder rows
+# and Search panel rows (issue 40 / ui-shell9).
+setting-set app.language en
+assert ui.i18n.language=en
+assert ui.tab_count=1
+assert folders.0.name=B-roll
+shot 01_library_thumbnails
+# List layout (app.mediaLayout): folder row + asset rows.
+setting-set app.mediaLayout list
+wait 100
+shot 02_library_list
+# Library search box with a query filters the list rows (placeholder gone).
+search clip
+shot 03_library_list_filtered
+search ""
+wait 100
+# The Search panel: empty query (placeholder row + explainer), then hits.
+panel search
+shot 04_search_panel_empty
+search clip
+wait 100
+shot 05_search_panel_hits
+panel none
+search ""
+# The same list layout in Simplified Chinese (localized placeholder + rows).
+setting-set app.language zh-Hans
+wait 100
+shot 06_library_list_zh_hans
+setting-set app.language en
+wait 100
+# TabStrip overflow: 11 tabs cannot all fit at the 1480 pt window width, so
+# the strip shows the active run plus the "N more tabs" button.
+tab-new
+tab-new
+tab-new
+tab-new
+tab-new
+tab-new
+tab-new
+tab-new
+tab-new
+tab-new
+assert ui.tab_count=11
+wait 100
+shot 07_tabstrip_overflow
+editroom-app: script /Volumes/DataExt/tmp/cargo-targets/ui-shell9-0b26a0f5/ui-shell9-evidence/ui-shell9.txt: 37 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots
+editroom-app: script [00] ok: "setting-set"
+editroom-app: script [01] ok: "assert"
+editroom-app: script [02] ok: "assert"
+editroom-app: script [03] ok: "assert"
+editroom-app: script shot 01_library_thumbnails: 2940x1846 px, 1567 colours -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/01_library_thumbnails.png
+editroom-app: script [04] ok: "shot"
+editroom-app: script [05] ok: "setting-set"
+editroom-app: script [06] ok: "wait"
+editroom-app: script shot 02_library_list: 2940x1846 px, 796 colours -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/02_library_list.png
+editroom-app: script [07] ok: "shot"
+editroom-app: script [08] ok: "search"
+editroom-app: script shot 03_library_list_filtered: 2940x1846 px, 789 colours -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/03_library_list_filtered.png
+editroom-app: script [09] ok: "shot"
+editroom-app: script [10] ok: "search"
+editroom-app: script [11] ok: "wait"
+editroom-app: script [12] ok: "panel"
+editroom-app: script shot 04_search_panel_empty: 2940x1846 px, 1060 colours -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/04_search_panel_empty.png
+editroom-app: script [13] ok: "shot"
+editroom-app: script [14] ok: "search"
+editroom-app: script [15] ok: "wait"
+editroom-app: script shot 05_search_panel_hits: 2940x1846 px, 1056 colours -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/05_search_panel_hits.png
+editroom-app: script [16] ok: "shot"
+editroom-app: script [17] ok: "panel"
+editroom-app: script [18] ok: "search"
+editroom-app: script [19] ok: "setting-set"
+editroom-app: script [20] ok: "wait"
+editroom-app: script shot 06_library_list_zh_hans: 2940x1846 px, 808 colours -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/06_library_list_zh_hans.png
+editroom-app: script [21] ok: "shot"
+editroom-app: script [22] ok: "setting-set"
+editroom-app: script [23] ok: "wait"
+editroom-app: script [24] ok: "tab-new"
+editroom-app: script [25] ok: "tab-new"
+editroom-app: script [26] ok: "tab-new"
+editroom-app: script [27] ok: "tab-new"
+editroom-app: script [28] ok: "tab-new"
+editroom-app: script [29] ok: "tab-new"
+editroom-app: script [30] ok: "tab-new"
+editroom-app: script [31] ok: "tab-new"
+editroom-app: script [32] ok: "tab-new"
+editroom-app: script [33] ok: "tab-new"
+editroom-app: script [34] ok: "assert"
+editroom-app: script [35] ok: "wait"
+editroom-app: script shot 07_tabstrip_overflow: 2940x1846 px, 524 colours -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/07_tabstrip_overflow.png
+editroom-app: script [36] ok: "shot"
+editroom-app: script OK (37 step(s))
+editroom-app --script exit=0
+stdout bytes: 0
+## screenshots
+-rw-r--r--@ 1 sqb  staff  304117 12月 21 13:54 /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/01_library_thumbnails.png
+-rw-r--r--@ 1 sqb  staff  296715 12月 21 13:54 /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/02_library_list.png
+-rw-r--r--@ 1 sqb  staff  282673 12月 21 13:54 /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/03_library_list_filtered.png
+-rw-r--r--@ 1 sqb  staff  576361 12月 21 13:54 /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/04_search_panel_empty.png
+-rw-r--r--@ 1 sqb  staff  490447 12月 21 13:54 /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/05_search_panel_hits.png
+-rw-r--r--@ 1 sqb  staff  293495 12月 21 13:54 /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/06_library_list_zh_hans.png
+-rw-r--r--@ 1 sqb  staff  286580 12月 21 13:54 /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/07_tabstrip_overflow.png
+## sha256
+ec9fa4eecfed363b59446e6e39572f1f2c6d8837f1dcad87381e0c06f8dc2342  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/01_library_thumbnails.png
+a543b2111fb8088b3470aca3e90aeca17e5a4e8bb1092c9910a746bdbe523b46  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/02_library_list.png
+070d1ab560d9ab2fc202abead7d6697fa8964e7951c262a558eedb0a0b07bd58  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/03_library_list_filtered.png
+a27e5b85546e504a899a059e1b6e0a9578143ca12dd5593e6c2640521e1fe664  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/04_search_panel_empty.png
+12b75782e3846a955ffd729b2ada4e583ac9e29c4a0d16a79b384fdf06842f62  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/05_search_panel_hits.png
+682a2c8bac3e00d6ccc17a923dbe9968bc427204733a0080b703a431113c094a  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/06_library_list_zh_hans.png
+d2e161e6389e4edeadddb130400270ac24ed124d8407b91c36085675758b9313  /Volumes/DataExt/GitHub/editroom-rs/.worktrees/ui-shell9/docs/evidence/p2/ui-shell9/shots/07_tabstrip_overflow.png

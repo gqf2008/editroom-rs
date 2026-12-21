@@ -43,6 +43,8 @@ cargo run -p editroom-app -- --open cut.room
 `--trim` 的索引在 split 之后并连同链接组（音画）一起裁；`--marker <sec>:<name>` 可重复；`--save` 写 `.room`；
 目标文件已存在时必须加 `--overwrite`，导出写同目录临时文件后原子 rename，绝不覆盖工程文件或源素材）：
 
+工程有可见字幕轨时，headless `--export` 走与导出面板/MCP 导出相同的合成管线并绘制字幕（转写来自 `analysis.cacheDir` 缓存，或按 `analysis.*` 设置用本地 whisper CLI 新转写；字幕轨隐藏或没有转写时不画字幕、保持简单导出路径）。注意：缓存未命中时导出与 MCP `get_frame` 会同步等待本地转写（每个素材上限 `analysis.whisperTimeoutSecs`，没有调用级超时）；绘制字幕时 headless 输出改走合成导出的 H.264 High 重编码，不再是简单路径的 stream-copy。
+
 ```bash
 editroom-app --new --import .media/clip-a.mp4 --import .media/clip-b.mp4 --append \
   --select 0 --split 2.0 --marker 1.0:Intro --trim 0:tail:1.5 \

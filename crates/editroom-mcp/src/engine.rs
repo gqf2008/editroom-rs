@@ -872,18 +872,41 @@ impl Engine {
         if !t.is_finite() || t < 0.0 {
             return Err(ToolError::new("time must be 0 or more"));
         }
-        let frame = self.editor.render_preview_at(t).map_err(|error| {
-            ToolError::new(format!(
-                "Couldn't render a frame at {}s: {error}",
-                round3(t)
-            ))
-        })?;
+        // Captions: the project's caption blocks (transcripts from the
+        // analysis cache or a local whisper run, laid out by
+        // `CaptionLayout::blocks`) go through the same overlay the preview
+        // and the composed export draw; a hidden track draws nothing.
+        // The unavailable note is only for a frame that actually has no
+        // captions: cached transcripts with the provider currently unavailable
+        // still draw, and must not be labelled "unavailable".
+        let (caption_blocks, caption_note) = {
+            let project = self.project();
+            if project.captions.as_ref().is_some_and(|track| !track.hidden) {
+                let (blocks, unavailable) = editroom_analysis::caption_blocks(project);
+                let note = if blocks.is_empty() { unavailable } else { None };
+                (Some(blocks), note)
+            } else {
+                (None, None)
+            }
+        };
+        let frame = self
+            .editor
+            .render_preview_at_with_captions(t, caption_blocks.as_deref())
+            .map_err(|error| {
+                ToolError::new(format!(
+                    "Couldn't render a frame at {}s: {error}",
+                    round3(t)
+                ))
+            })?;
         let (data, width, height) =
             crate::analysis::frame_png(&frame, crate::analysis::FRAME_MAX_SIDE)?;
         let notes = self.editor.preview_notes();
         let mut text = format!("Frame at {}s.", round3(t));
         if !notes.is_empty() {
             text.push_str(&format!(" Notes: {}.", notes.join("; ")));
+        }
+        if let Some(reason) = &caption_note {
+            text.push_str(&format!(" Captions: transcripts unavailable ({reason})."));
         }
         Ok(json!({
             "__mcp_content": [
@@ -1081,7 +1104,7 @@ impl Engine {
                 Ok(())
             })?;
             let changed = !labels.is_empty();
-            let (transcripts, unavailable) = caption_transcripts(self.project());
+            let (transcripts, unavailable) = editroom_analysis::caption_transcripts(self.project());
             let mut extra = Map::new();
             extra.insert(
                 "captions".into(),
@@ -1142,7 +1165,7 @@ impl Engine {
                 track.hidden = hidden;
             }
         }
-        let (transcripts, unavailable) = caption_transcripts(&after);
+        let (transcripts, unavailable) = editroom_analysis::caption_transcripts(&after);
         let mut fixes: Vec<(CaptionBlock, String)> = Vec::new();
         if !edit_specs.is_empty() {
             let blocks = editroom_project::captions::CaptionLayout::blocks(&after, &|id: Uuid| {
@@ -3575,11 +3598,8 @@ impl Engine {
         // the compositor draws them over the picture (hidden tracks draw
         // nothing via `caption_overlay`).
         if project.captions.is_some() {
-            let (transcripts, _unavailable) = caption_transcripts(&project);
-            options.caption_blocks = Some(editroom_project::captions::CaptionLayout::blocks(
-                &project,
-                &|id: Uuid| transcripts.get(&id).cloned(),
-            ));
+            let (blocks, _unavailable) = editroom_analysis::caption_blocks(&project);
+            options.caption_blocks = Some(blocks);
         }
         let size = {
             let (w, h) = options.reframe.render_size(project.width, project.height);
@@ -5668,67 +5688,6 @@ fn captions_json(
         ),
     );
     Value::Object(out)
-}
-
-/// Transcript words for every asset used by a captioned clip (from the
-/// analysis cache, or a fresh local whisper run when a provider is
-/// available), plus the reason transcripts are unavailable when they are.
-fn caption_transcripts(
-    project: &Project,
-) -> (
-    HashMap<Uuid, Vec<editroom_project::captions::TranscriptWord>>,
-    Option<String>,
-) {
-    let provider = editroom_analysis::WhisperCli::discover();
-    let status = editroom_analysis::Provider::status(&provider);
-    let store = editroom_analysis::TranscriptStore::with_default_dir();
-    let mut map: HashMap<Uuid, Vec<editroom_project::captions::TranscriptWord>> = HashMap::new();
-    let mut reason: Option<String> = None;
-    for clip in project.captioned_clips() {
-        let Some(asset_id) = clip.asset_id else {
-            continue;
-        };
-        if map.contains_key(&asset_id) {
-            continue;
-        }
-        let Some(asset) = project.asset(asset_id) else {
-            continue;
-        };
-        let path = PathBuf::from(asset.url());
-        if !path.is_file() {
-            continue;
-        }
-        let request = editroom_analysis::TranscriptRequest::new(&path);
-        let transcript = if let Some(cached) = store.cached(&provider, &request) {
-            Some(cached)
-        } else if status.available {
-            store.transcribe(&provider, &request).value().cloned()
-        } else {
-            reason = status
-                .reason
-                .clone()
-                .or_else(|| Some("provider unavailable".to_owned()));
-            None
-        };
-        if let Some(transcript) = transcript {
-            map.insert(
-                asset_id,
-                transcript
-                    .words
-                    .iter()
-                    .map(|word| editroom_project::captions::TranscriptWord {
-                        start: word.start,
-                        end: word.end,
-                        text: word.text.clone(),
-                    })
-                    .collect(),
-            );
-        }
-    }
-    if !status.available && reason.is_none() && !map.is_empty() {
-        reason = status.reason.clone();
-    }
-    (map, reason)
 }
 
 fn parse_uuid(raw: &str, what: &str) -> Result<Uuid, ToolError> {
