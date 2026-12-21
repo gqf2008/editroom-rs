@@ -43,6 +43,7 @@
 
 pub mod cache;
 pub mod cancel;
+pub mod captions;
 pub mod config;
 pub mod contact_sheet;
 pub mod error;
@@ -55,6 +56,10 @@ pub mod whisper_cli;
 
 pub use cache::{AssetFingerprint, JsonCache, default_cache_dir};
 pub use cancel::CancelToken;
+pub use captions::{
+    CaptionTranscripts, caption_blocks, caption_blocks_with, caption_transcripts,
+    caption_transcripts_with,
+};
 pub use config::AnalysisConfig;
 pub use contact_sheet::{ContactSheet, ContactSheetOptions, contact_sheet};
 pub use error::{AnalysisError, Result};
