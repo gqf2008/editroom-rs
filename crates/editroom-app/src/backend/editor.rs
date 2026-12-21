@@ -427,12 +427,13 @@ impl VisualCache {
 /// Produced on a worker thread and applied on the UI thread by `poll_io`.
 enum IoDone {
     Import {
-        /// Linked folders (scanned on the worker) to link and take files from.
-        folders: Vec<editroom_editor::FolderScan>,
-        /// Files (and package folders) handed in directly.
-        direct_files: Vec<PathBuf>,
-        assets: Vec<editroom_project::MediaAsset>,
-        failed: Vec<(PathBuf, EditorError)>,
+        scan: editroom_editor::ImportScanPlan,
+    },
+    /// A folder job (sync, Reload Folder from Disk, Locate Folder) planned
+    /// on a worker thread; applied on the UI thread by `poll_io`.
+    FolderJob {
+        job: editroom_editor::FolderJob,
+        result: Box<Result<editroom_editor::FolderPlan, EditorError>>,
     },
     Open {
         path: PathBuf,
@@ -493,9 +494,14 @@ pub struct EditorBackend {
     /// The (revision, playhead) the still frame was last requested for.
     frame_key: Option<(u64, u64)>,
     status: Option<String>,
-    /// A file operation running on its worker thread (import probe, open
-    /// read, save write); `refresh` polls it without blocking.
+    /// A document file operation running on its worker thread (open read,
+    /// save write); `refresh` polls it without blocking.
     io: Option<Receiver<IoDone>>,
+    /// A media/folder operation running on its worker thread (import scan +
+    /// probes, folder sync/reload/locate); separate from `io` so saving the
+    /// project is never blocked by a long folder scan, while opening/creating
+    /// another project waits for it (or drops its result).
+    media_io: Option<Receiver<IoDone>>,
     /// Completed background operations waiting for the shell to drain them.
     events: Vec<BackendEvent>,
     // ---- Wave-1 capability wiring (see `wave1`) --------------------------
@@ -602,6 +608,7 @@ impl EditorBackend {
             frame_key: None,
             status: None,
             io: None,
+            media_io: None,
             events: Vec::new(),
             preview: None,
             preview_seq: 0,
@@ -729,6 +736,9 @@ impl EditorBackend {
         self.failures = 0;
         self.offline.clear();
         self.offline_revision = None;
+        // A folder/import worker still running belongs to the old session;
+        // dropping its receiver discards its result (it finishes and exits).
+        self.media_io = None;
         if let Some(old) = self.editor.replace(editor) {
             // Dropping an Editor joins its workers and stops a running
             // export; do that off the UI thread so opening/creating a project
@@ -737,35 +747,50 @@ impl EditorBackend {
         }
     }
 
-    /// Applies a completed background file operation on the UI thread.
+    /// Applies completed background file operations on the UI thread. The
+    /// document slot (`io`: open/save) and the media slot (`media_io`:
+    /// import, folder jobs) are polled independently so a save can finish
+    /// while a folder scan or import is still running.
     fn poll_io(&mut self) {
-        let done = match self.io.as_ref() {
-            Some(rx) => match rx.try_recv() {
-                Ok(done) => Some(done),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => {
-                    eprintln!("editroom-app: a background file operation ended without a result");
-                    self.io = None;
-                    return;
-                }
-            },
-            None => return,
-        };
-        let Some(done) = done else {
-            return;
-        };
-        self.io = None;
+        let doc_done = Self::try_recv_io(&mut self.io, "document");
+        let media_done = Self::try_recv_io(&mut self.media_io, "media/folder");
+        if let Some(done) = doc_done {
+            self.apply_io_done(done);
+        }
+        if let Some(done) = media_done {
+            self.apply_io_done(done);
+        }
+    }
+
+    /// Takes one completed result from `slot` without blocking.
+    fn try_recv_io(slot: &mut Option<Receiver<IoDone>>, what: &str) -> Option<IoDone> {
+        let rx = slot.as_ref()?;
+        match rx.try_recv() {
+            Ok(done) => {
+                *slot = None;
+                Some(done)
+            }
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                eprintln!("editroom-app: a background {what} operation ended without a result");
+                *slot = None;
+                None
+            }
+        }
+    }
+
+    fn apply_io_done(&mut self, done: IoDone) {
         match done {
-            IoDone::Import {
-                folders,
-                direct_files,
-                assets,
-                failed,
-            } => {
+            IoDone::Import { scan } => {
                 let Some(editor) = self.editor.as_mut() else {
                     return;
                 };
-                let outcome = editor.import_scanned(folders, direct_files, assets, failed);
+                let outcome = editor.import_scanned(
+                    scan.folders,
+                    scan.direct_files,
+                    scan.assets,
+                    scan.failed,
+                );
                 self.offline_revision = None;
                 if outcome.failed.is_empty() && outcome.empty_folders.is_empty() {
                     self.status = Some(format!("Imported {} file(s)", outcome.added.len()));
@@ -803,6 +828,7 @@ impl EditorBackend {
                     });
                 }
             }
+            IoDone::FolderJob { job, result } => self.finish_folder_job(job, *result),
             IoDone::Open { path, result } => match *result {
                 Ok(editor) => {
                     self.reset_with(editor);
@@ -830,6 +856,116 @@ impl EditorBackend {
                 }
             },
         }
+    }
+
+    /// Applies a finished folder job's plan on the UI thread, resets the
+    /// media caches and reports the outcome (warnings are listed in the
+    /// event; the applied changes stand).
+    fn finish_folder_job(
+        &mut self,
+        job: editroom_editor::FolderJob,
+        result: Result<editroom_editor::FolderPlan, EditorError>,
+    ) {
+        let reload_flag = matches!(job, editroom_editor::FolderJob::Reload { .. });
+        let failed = |error: String| crate::backend::FolderEvent::Failed {
+            reload: reload_flag,
+            error,
+        };
+        let plan = match result {
+            Ok(plan) => plan,
+            Err(error) => {
+                eprintln!("editroom-app: folder job failed: {error}");
+                self.events
+                    .push(BackendEvent::Folder(failed(error.to_string())));
+                return;
+            }
+        };
+        let applied = match self.editor.as_mut() {
+            Some(editor) => match editor.apply_folder_plan(plan) {
+                Ok(applied) => applied,
+                Err(error) => {
+                    eprintln!("editroom-app: folder job failed: {error}");
+                    self.events
+                        .push(BackendEvent::Folder(failed(error.to_string())));
+                    return;
+                }
+            },
+            None => return,
+        };
+        self.offline_revision = None;
+        self.reset_media_view();
+        let event = {
+            let Some(editor) = self.editor.as_ref() else {
+                return;
+            };
+            if self
+                .library_selected
+                .is_some_and(|selected| editor.project().asset(selected).is_none())
+            {
+                self.library_selected = None;
+            }
+            match (job, applied) {
+                (
+                    editroom_editor::FolderJob::Sync,
+                    editroom_editor::FolderApplied::Sync(outcome),
+                ) => crate::backend::FolderEvent::Synced {
+                    warnings: sync_warnings(&outcome),
+                },
+                (
+                    editroom_editor::FolderJob::Reload { folder },
+                    editroom_editor::FolderApplied::Reload(outcome),
+                ) => {
+                    let mut warnings = sync_warnings(&outcome.sync);
+                    for (id, error) in &outcome.reload.failed {
+                        let name = editor
+                            .project()
+                            .asset(*id)
+                            .map(|asset| asset.name.clone())
+                            .unwrap_or_else(|| id.to_string());
+                        eprintln!("editroom-app: reload {name} failed: {error}");
+                        warnings.push(format!("{name}: {error}"));
+                    }
+                    crate::backend::FolderEvent::Reloaded {
+                        folder,
+                        reloaded: outcome.reload.reloaded,
+                        warnings,
+                    }
+                }
+                (
+                    editroom_editor::FolderJob::Locate { old, new },
+                    editroom_editor::FolderApplied::Sync(outcome),
+                ) => crate::backend::FolderEvent::Located {
+                    old,
+                    new,
+                    warnings: sync_warnings(&outcome),
+                },
+                _ => return,
+            }
+        };
+        self.events.push(BackendEvent::Folder(event));
+    }
+
+    /// Starts a folder job on a worker thread (the disk scan, bookmark
+    /// resolution and probes run there on a snapshot of the document; the
+    /// UI thread applies the plan when it arrives).
+    fn start_folder_job(&mut self, job: editroom_editor::FolderJob) -> Result<(), String> {
+        let Some(editor) = self.editor.as_ref() else {
+            return Err("no project is open".into());
+        };
+        if self.media_io.is_some() {
+            return Err("a file operation is already running".into());
+        }
+        let context = editor.folder_job_context();
+        let worker_job = job.clone();
+        let rx = spawn_io("editroom-io-folders", move || {
+            let result = context.plan(&worker_job);
+            IoDone::FolderJob {
+                job: worker_job,
+                result: Box::new(result),
+            }
+        })?;
+        self.media_io = Some(rx);
+        Ok(())
     }
 
     fn stop_playback(&mut self) {
@@ -944,6 +1080,10 @@ impl EditorBackend {
         if let Some(editor) = self.editor.take() {
             drop_editor_in_background(editor);
         }
+        // Dropping the receivers discards any worker result still in flight
+        // (the worker finishes its current job and exits).
+        self.io = None;
+        self.media_io = None;
     }
 
     /// Reads the session into the window's view models; also the per-frame
@@ -1564,7 +1704,7 @@ impl Backend for EditorBackend {
         let Some(editor) = self.editor.as_ref() else {
             return Err("no project is open".into());
         };
-        if self.io.is_some() {
+        if self.media_io.is_some() {
             return Err("a file operation is already running".into());
         }
         // Files already in the library are not probed again.
@@ -1579,56 +1719,10 @@ impl Backend for EditorBackend {
         // thread; the results are applied to the Editor on the UI thread in
         // refresh().
         let rx = spawn_io("editroom-io-import", move || {
-            let mut folders: Vec<editroom_editor::FolderScan> = Vec::new();
-            let mut direct_files: Vec<PathBuf> = Vec::new();
-            let mut probe_paths: Vec<String> = Vec::new();
-            let mut seen: HashSet<String> = HashSet::new();
-            let mut failed: Vec<(PathBuf, EditorError)> = Vec::new();
-            for path in paths {
-                let absolute = match std::path::absolute(&path) {
-                    Ok(absolute) => {
-                        editroom_project::folders::standardized_path(&absolute.to_string_lossy())
-                    }
-                    Err(error) => {
-                        failed.push((path, EditorError::Io(error)));
-                        continue;
-                    }
-                };
-                if editroom_project::Folder::is_folder(&absolute)
-                    && !editroom_project::Folder::is_package(&absolute)
-                {
-                    let files = editroom_project::Folder::media_files(&absolute);
-                    for file in &files {
-                        if !known.contains(file) && seen.insert(file.clone()) {
-                            probe_paths.push(file.clone());
-                        }
-                    }
-                    folders.push(editroom_editor::FolderScan {
-                        path: absolute,
-                        files,
-                    });
-                } else {
-                    if !known.contains(&absolute) && seen.insert(absolute.clone()) {
-                        probe_paths.push(absolute.clone());
-                    }
-                    direct_files.push(PathBuf::from(absolute));
-                }
-            }
-            let mut assets = Vec::new();
-            for file in probe_paths {
-                match editroom_editor::import::probe_asset(Path::new(&file)) {
-                    Ok(asset) => assets.push(asset),
-                    Err(error) => failed.push((PathBuf::from(file), error)),
-                }
-            }
-            IoDone::Import {
-                folders,
-                direct_files,
-                assets,
-                failed,
-            }
+            let scan = editroom_editor::scan_import_paths(&paths, &known);
+            IoDone::Import { scan }
         })?;
-        self.io = Some(rx);
+        self.media_io = Some(rx);
         self.status = Some("Importing…".into());
         Ok(())
     }
@@ -1899,7 +1993,10 @@ impl Backend for EditorBackend {
     }
 
     fn open(&mut self, path: &Path) -> Result<(), String> {
-        if self.io.is_some() {
+        // Opening replaces the whole session: wait until any document
+        // operation and any folder/import worker of the old session is done
+        // (a save may run alongside a media worker, but not an open).
+        if self.io.is_some() || self.media_io.is_some() {
             return Err("a file operation is already running".into());
         }
         let path = path.to_path_buf();
@@ -1922,7 +2019,7 @@ impl Backend for EditorBackend {
     }
 
     fn new_project(&mut self) -> Result<(), String> {
-        if self.io.is_some() {
+        if self.io.is_some() || self.media_io.is_some() {
             return Err("a file operation is already running".into());
         }
         self.reset_with(Editor::empty());
@@ -1930,6 +2027,10 @@ impl Backend for EditorBackend {
     }
 
     fn save_to(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+        // Only another document operation blocks a save: an import or folder
+        // worker in `media_io` carries on while the project is written (a
+        // folder change applied meanwhile moves the revision, so
+        // `finish_save` keeps that change and leaves the project dirty).
         if self.io.is_some() {
             return Err("a file operation is already running".into());
         }
@@ -2270,70 +2371,27 @@ impl Backend for EditorBackend {
         Ok(outcome.reloaded)
     }
 
-    fn reload_folder(&mut self, folder: &str) -> Result<usize, String> {
-        let (reloaded, messages) = {
-            let editor = self
-                .editor
-                .as_mut()
-                .ok_or_else(|| "no project is open".to_string())?;
-            let outcome = editor
-                .reload_folder(folder)
-                .map_err(|error| error.to_string())?;
-            let mut messages: Vec<String> = Vec::new();
-            for (path, error) in &outcome.sync.failed {
-                eprintln!(
-                    "editroom-app: folder reload: {} failed: {error}",
-                    path.display()
-                );
-                messages.push(format!("{}: {error}", path.display()));
-            }
-            for (id, error) in &outcome.reload.failed {
-                let name = editor
-                    .project()
-                    .asset(*id)
-                    .map(|asset| asset.name.clone())
-                    .unwrap_or_else(|| id.to_string());
-                eprintln!("editroom-app: reload {name} failed: {error}");
-                messages.push(format!("{name}: {error}"));
-            }
-            (outcome.reload.reloaded, messages)
-        };
-        self.offline_revision = None;
-        if !messages.is_empty() {
-            let message = messages.join("; ");
-            self.status = Some(message.clone());
-            return Err(message);
-        }
-        self.reset_media_view();
-        Ok(reloaded)
+    fn reload_folder(&mut self, folder: &str) -> Result<(), String> {
+        self.start_folder_job(editroom_editor::FolderJob::Reload {
+            folder: folder.to_string(),
+        })
     }
 
     fn locate_folder(&mut self, old: &str, new: &Path) -> Result<(), String> {
-        let (failed, selected_gone) = {
-            let editor = self
-                .editor
-                .as_mut()
-                .ok_or_else(|| "no project is open".to_string())?;
-            let outcome = editor
-                .locate_folder(old, new)
-                .map_err(|error| error.to_string())?;
-            let selected_gone = self
-                .library_selected
-                .is_some_and(|selected| editor.project().asset(selected).is_none());
-            (outcome.failed, selected_gone)
-        };
-        self.offline_revision = None;
-        self.reset_media_view();
-        if selected_gone {
-            self.library_selected = None;
+        let new = std::path::absolute(new).unwrap_or_else(|_| new.to_path_buf());
+        self.start_folder_job(editroom_editor::FolderJob::Locate {
+            old: old.to_string(),
+            new,
+        })
+    }
+
+    fn sync_folders(&mut self) {
+        if self.editor.is_none() || self.io.is_some() || self.media_io.is_some() {
+            return;
         }
-        for (path, error) in &failed {
-            eprintln!(
-                "editroom-app: locate folder: {} failed: {error}",
-                path.display()
-            );
+        if let Err(error) = self.start_folder_job(editroom_editor::FolderJob::Sync) {
+            eprintln!("editroom-app: folder sync not started: {error}");
         }
-        Ok(())
     }
 
     fn remove_folder(&mut self, folder: &str) -> Result<usize, String> {
@@ -2719,6 +2777,20 @@ fn inspector_state(clips: &[ClipView], tracks: &[TrackView]) -> InspectorState {
     })
 }
 
+/// The failure notes of a folder sync, each logged to stderr and formatted
+/// for the status/toast line.
+fn sync_warnings(outcome: &editroom_editor::SyncOutcome) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for (path, error) in &outcome.failed {
+        eprintln!(
+            "editroom-app: folder sync: {} failed: {error}",
+            path.display()
+        );
+        warnings.push(format!("{}: {error}", path.display()));
+    }
+    warnings
+}
+
 /// The view after the editor was shut down (never drawn: shutdown runs as
 /// the process exits).
 fn empty_view() -> WorkspaceView {
@@ -2869,6 +2941,24 @@ mod tests {
             out.extend_from_slice(&samples);
             out
         }
+        fn wait_media(backend: &mut EditorBackend) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while backend.media_io.is_some() && std::time::Instant::now() < deadline {
+                backend.refresh();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(backend.media_io.is_none(), "the media worker finished");
+        }
+        fn folder_events(backend: &mut EditorBackend) -> Vec<crate::backend::FolderEvent> {
+            backend
+                .take_events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    crate::backend::BackendEvent::Folder(folder) => Some(folder),
+                    _ => None,
+                })
+                .collect()
+        }
         let base = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
@@ -2888,21 +2978,57 @@ mod tests {
         backend
             .import(std::slice::from_ref(&folder))
             .expect("start import");
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while backend.io.is_some() && std::time::Instant::now() < deadline {
-            backend.refresh();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(backend.io.is_none(), "the import finished");
+        wait_media(&mut backend);
         let view = backend.refresh();
         assert_eq!(view.folders.len(), 1, "the folder is linked");
         assert_eq!(view.library.len(), 1, "its wav is in the library");
         assert!(view.library[0].path.ends_with("/B-roll/a.wav"));
-        assert_eq!(
-            backend.reload_folder(&view.folders[0].path),
-            Ok(1),
-            "folder reload probes its item"
+
+        // Reload Folder from Disk runs on the worker: the result arrives as
+        // a folder event carrying the reloaded count.
+        backend
+            .reload_folder(&view.folders[0].path)
+            .expect("start reload");
+        wait_media(&mut backend);
+        let events = folder_events(&mut backend);
+        assert!(
+            matches!(
+                events.as_slice(),
+                [crate::backend::FolderEvent::Reloaded { reloaded: 1, warnings, .. }] if warnings.is_empty()
+            ),
+            "{events:?}"
         );
+
+        // A file that fails to probe is a warning: the reload still succeeds
+        // and the applied changes stand.
+        std::fs::write(folder.join("broken.wav"), b"not media").expect("broken");
+        backend
+            .reload_folder(&view.folders[0].path)
+            .expect("start reload with a broken file");
+        wait_media(&mut backend);
+        let events = folder_events(&mut backend);
+        assert!(
+            matches!(
+                events.as_slice(),
+                [crate::backend::FolderEvent::Reloaded { reloaded: 1, warnings, .. }]
+                    if warnings.len() == 1 && warnings[0].contains("broken.wav")
+            ),
+            "{events:?}"
+        );
+
+        // A background sync (the window-activation path) brings in a new
+        // file and reports it as a sync event.
+        std::fs::write(folder.join("b.wav"), tiny_wav()).expect("wav");
+        backend.sync_folders();
+        assert!(backend.media_io.is_some(), "the sync worker started");
+        wait_media(&mut backend);
+        let events = folder_events(&mut backend);
+        assert!(
+            matches!(events.as_slice(), [crate::backend::FolderEvent::Synced { warnings }] if warnings.is_empty()),
+            "{events:?}"
+        );
+        let view = backend.refresh();
+        assert_eq!(view.library.len(), 2, "the background sync added b.wav");
 
         // An empty folder: nothing is linked and the status says why.
         let empty = dir.join("Empty");
@@ -2910,15 +3036,97 @@ mod tests {
         backend
             .import(std::slice::from_ref(&empty))
             .expect("start empty import");
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while backend.io.is_some() && std::time::Instant::now() < deadline {
-            backend.refresh();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_media(&mut backend);
         let view = backend.refresh();
         assert_eq!(view.folders.len(), 1, "the empty folder was not linked");
         let status = view.status.expect("status");
         assert!(status.contains("There's no media in"), "{status}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_runs_alongside_a_folder_worker_while_open_and_new_wait() {
+        fn tiny_wav() -> Vec<u8> {
+            let samples = vec![0u8; 160];
+            let data_len = samples.len() as u32;
+            let mut out = Vec::new();
+            out.extend_from_slice(b"RIFF");
+            out.extend_from_slice(&(36 + data_len).to_le_bytes());
+            out.extend_from_slice(b"WAVEfmt ");
+            out.extend_from_slice(&16u32.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&8000u32.to_le_bytes());
+            out.extend_from_slice(&16000u32.to_le_bytes());
+            out.extend_from_slice(&2u16.to_le_bytes());
+            out.extend_from_slice(&16u16.to_le_bytes());
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&data_len.to_le_bytes());
+            out.extend_from_slice(&samples);
+            out
+        }
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!(
+            "editroom-app-backend-folders8-save-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("B-roll");
+        std::fs::create_dir_all(&folder).expect("dir");
+        std::fs::write(folder.join("a.wav"), tiny_wav()).expect("wav");
+        let room = dir.join("cut.room");
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend
+            .import(std::slice::from_ref(&folder))
+            .expect("start import");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while backend.media_io.is_some() && std::time::Instant::now() < deadline {
+            backend.refresh();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let _ = backend.take_events();
+        let view = backend.refresh();
+        let folder_path = view.folders[0].path.clone();
+        // A file added while the project is about to be saved: the reload
+        // worker and the save run together.
+        std::fs::write(folder.join("b.wav"), tiny_wav()).expect("wav");
+        backend.reload_folder(&folder_path).expect("start reload");
+        assert!(backend.media_io.is_some(), "the folder worker is in flight");
+        // Opening or creating another project waits for the worker ...
+        assert!(backend.open(&room).is_err());
+        assert!(backend.new_project().is_err());
+        // ... while saving is not blocked by it.
+        backend
+            .save_to(Some(&room))
+            .expect("save starts while the folder worker runs");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while (backend.media_io.is_some() || backend.io.is_some())
+            && std::time::Instant::now() < deadline
+        {
+            backend.refresh();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(backend.media_io.is_none() && backend.io.is_none());
+        let view = backend.refresh();
+        assert_eq!(
+            view.library.len(),
+            2,
+            "the folder worker's new item applied"
+        );
+        assert!(room.is_file(), "the save wrote the project file");
+        // The folder job changed the document after `prepare_save`, so the
+        // save finish did not clear the dirty flag and the change is kept.
+        assert!(
+            backend.is_dirty(),
+            "the concurrent folder change stays unsaved"
+        );
+        assert_eq!(backend.project_path(), Some(room.clone()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

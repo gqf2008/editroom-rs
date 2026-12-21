@@ -397,6 +397,9 @@ pub struct Workspace {
     /// Fallback for an approved close-window / quit when no window handle is
     /// known yet; every user-facing path performs the exit synchronously.
     pending_exit: Option<WindowExit>,
+    /// Window activation observer: coming back to the foreground triggers a
+    /// background `syncFolders` (original `didBecomeActive`).
+    activation_observer: Option<gpui::Subscription>,
 }
 
 /// An approved exit. It is performed immediately where a `Window`/`App` is in
@@ -469,6 +472,7 @@ impl Workspace {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         };
         workspace.sync_settings_from_file();
         workspace
@@ -2661,17 +2665,7 @@ impl Workspace {
                     .backend
                     .with(|backend| backend.locate_folder(&old, Path::new(&new_text)))
                 {
-                    Ok(()) => {
-                        // The Media panel stays inside the folder at the same
-                        // place when it moved with it (original relinkFolder).
-                        if let Some(open) = self.ui.media_folder.clone()
-                            && let Some(moved) = relocate_open_folder(&old, &new_text, &open)
-                        {
-                            self.ui.media_folder = Some(moved);
-                        }
-                        self.normalize_media_folder_core();
-                        self.set_toast(crate::tf!(i18n::t(Key::StatusFolderLocated), new_text));
-                    }
+                    Ok(()) => self.set_toast(i18n::t(Key::StatusRelocatingFolder)),
                     Err(error) => {
                         eprintln!("editroom-app: locate folder failed: {error}");
                         self.set_toast(crate::tf!(i18n::t(Key::StatusLocateFolderFailed), error));
@@ -3009,6 +3003,9 @@ impl Workspace {
                     if let Some(action) = self.save_as_after.take_for_recovery(binding) {
                         let _ = self.ui.unsaved.request(action, true);
                     }
+                }
+                crate::backend::BackendEvent::Folder(event) => {
+                    self.handle_folder_event_core(event);
                 }
                 crate::backend::BackendEvent::OpenFailed(_)
                 | crate::backend::BackendEvent::Imported { .. } => {}
@@ -3989,18 +3986,88 @@ impl Workspace {
         self.set_text_focus_core(TextFocus::DialogPath);
     }
 
-    /// Reload Folder from Disk: syncs the folder with the disk and probes its
-    /// items again (`Backend::reload_folder`); reports the outcome and backs
-    /// the Media panel's open folder out if it is gone.
+    /// Reload Folder from Disk: starts scanning the folder and probing its
+    /// items in the background (`Backend::reload_folder`); the outcome
+    /// arrives as a `BackendEvent::Folder` (`FolderEvent::Reloaded` /
+    /// `Failed`) and is handled by [`Self::handle_folder_event_core`].
     pub(crate) fn reload_folder_core(&mut self, path: &str) {
         match self.backend.with(|backend| backend.reload_folder(path)) {
-            Ok(_) => self.set_toast(i18n::t(Key::StatusFolderReloaded)),
+            Ok(()) => self.set_toast(i18n::t(Key::StatusReloadingFolder)),
             Err(error) => {
                 eprintln!("editroom-app: reload folder failed: {error}");
                 self.set_toast(crate::tf!(i18n::t(Key::StatusReloadFolderFailed), error));
             }
         }
-        self.normalize_media_folder_core();
+    }
+
+    /// The window came to the foreground: ask the backend to bring linked
+    /// folders and media up to date with the disk in the background
+    /// (original `didBecomeActive` → `syncFolders`).
+    pub(crate) fn on_window_activated_core(&mut self) {
+        self.backend.with(|backend| backend.sync_folders());
+    }
+
+    /// One finished background folder job: updates the Media panel and shows
+    /// the localized toast (warnings are listed; the applied changes stand).
+    pub(crate) fn handle_folder_event_core(&mut self, event: crate::backend::FolderEvent) {
+        use crate::backend::FolderEvent;
+        match event {
+            FolderEvent::Synced { warnings } => {
+                if !warnings.is_empty() {
+                    self.set_toast(crate::tf!(
+                        i18n::t(Key::StatusFolderSyncedWarnings),
+                        warnings.join("; ")
+                    ));
+                }
+                self.normalize_media_folder_core();
+                self.clear_gone_library_selection_core();
+            }
+            FolderEvent::Reloaded { warnings, .. } => {
+                if warnings.is_empty() {
+                    self.set_toast(i18n::t(Key::StatusFolderReloaded));
+                } else {
+                    self.set_toast(crate::tf!(
+                        i18n::t(Key::StatusFolderReloadedWarnings),
+                        warnings.join("; ")
+                    ));
+                }
+                self.normalize_media_folder_core();
+                self.clear_gone_library_selection_core();
+            }
+            FolderEvent::Located { old, new, warnings } => {
+                let new_text = editroom_project::folders::standardized_path(&new.to_string_lossy());
+                // The Media panel stays inside the folder at the same place
+                // when it moved with it (original relinkFolder).
+                if let Some(open) = self.ui.media_folder.clone()
+                    && let Some(moved) = relocate_open_folder(&old, &new_text, &open)
+                {
+                    self.ui.media_folder = Some(moved);
+                }
+                self.normalize_media_folder_core();
+                self.clear_gone_library_selection_core();
+                if warnings.is_empty() {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusFolderLocated), new_text));
+                } else {
+                    self.set_toast(crate::tf!(
+                        i18n::t(Key::StatusFolderLocatedWarnings),
+                        new_text,
+                        warnings.join("; ")
+                    ));
+                }
+            }
+            FolderEvent::Failed { reload, error } => {
+                if reload {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusReloadFolderFailed), error));
+                } else {
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusLocateFolderFailed), error));
+                }
+            }
+        }
+    }
+
+    /// Drops the library selection when the selected item left the library
+    /// (e.g. a sync removed a file deleted from a linked folder).
+    fn clear_gone_library_selection_core(&mut self) {
         if let Some(selected) = self.ui.selected_library
             && !self
                 .backend
@@ -5726,6 +5793,18 @@ impl Render for Workspace {
                     .update(cx, |this, cx| this.on_window_should_close(cx))
                     .unwrap_or(true)
             });
+        }
+        if self.activation_observer.is_none() {
+            // Back from another app: catch up with the disk (original
+            // NSApplication.didBecomeActiveNotification → syncFolders). The
+            // observer fires on deactivation too, so check the window state.
+            self.activation_observer =
+                Some(cx.observe_window_activation(window, |this, window, cx| {
+                    if window.is_window_active() {
+                        this.on_window_activated_core();
+                        cx.notify();
+                    }
+                }));
         }
         // app.theme: the resolved palette for this frame — `system` follows
         // the window's OS appearance (the original `AppTheme.resolved`).
@@ -9650,6 +9729,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         }
     }
 
@@ -10030,6 +10110,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         }
     }
 
@@ -10749,6 +10830,7 @@ mod tests {
             close_hook_installed: false,
             window_handle: None,
             pending_exit: None,
+            activation_observer: None,
         };
         (ws, ids)
     }
@@ -12706,6 +12788,27 @@ mod tests {
         out
     }
 
+    /// Drains backend events until a folder job finishes (bounded), feeds the
+    /// folder event to the workspace and returns it.
+    fn wait_for_folder_event(ws: &mut Workspace) -> crate::backend::FolderEvent {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let _ = ws.backend.snapshot();
+            let events = ws.backend.with(|backend| backend.take_events());
+            for event in events {
+                if let crate::backend::BackendEvent::Folder(folder) = event {
+                    ws.handle_folder_event_core(folder.clone());
+                    return folder;
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the folder job did not finish in time"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
     /// A scratch project with a linked folder "Old" holding "a.wav" and
     /// "Sub/b.wav", saved as `cut.room`: returns the workspace, the scratch
     /// dir and "Old"'s path on disk.
@@ -12765,10 +12868,24 @@ mod tests {
         );
         assert_eq!(ws.backend.snapshot().folders[0].path, old_text);
 
-        // A path that is not a folder is refused with an error toast.
+        // A path that is not a folder is refused with an error toast (the
+        // worker plans the relocation in the background).
         ws.start_locate_folder_core(&old_text);
         ws.ui.dialog.as_mut().expect("dialog").text = dir.join("Nope").display().to_string();
         ws.submit_dialog_core();
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusRelocatingFolder)),
+            "the waiting toast shows while the worker plans"
+        );
+        let failure = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(
+                failure,
+                crate::backend::FolderEvent::Failed { reload: false, .. }
+            ),
+            "{failure:?}"
+        );
         let status = ws.ui.status.clone().expect("error toast");
         assert!(status.contains("not a folder"), "{status}");
         assert_eq!(ws.backend.snapshot().folders[0].path, old_text);
@@ -12778,6 +12895,15 @@ mod tests {
         ws.start_locate_folder_core(&old_text);
         ws.ui.dialog.as_mut().expect("dialog").text = new.display().to_string();
         ws.submit_dialog_core();
+        assert_eq!(
+            ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusRelocatingFolder))
+        );
+        let event = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(event, crate::backend::FolderEvent::Located { .. }),
+            "{event:?}"
+        );
         let new_text = editroom_project::folders::standardized_path(&new.to_string_lossy());
         let expected = crate::tf!(i18n::t(Key::StatusFolderLocated), &new_text);
         assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
@@ -12828,6 +12954,16 @@ mod tests {
         ws.reload_folder_core(&folder_text);
         assert_eq!(
             ws.ui.status.as_deref(),
+            Some(i18n::t(Key::StatusReloadingFolder)),
+            "the waiting toast shows while the worker scans"
+        );
+        let event = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(event, crate::backend::FolderEvent::Reloaded { reloaded: 3, ref warnings, .. } if warnings.is_empty()),
+            "{event:?}"
+        );
+        assert_eq!(
+            ws.ui.status.as_deref(),
             Some(i18n::t(Key::StatusFolderReloaded))
         );
         let snap = ws.backend.snapshot();
@@ -12840,6 +12976,11 @@ mod tests {
 
         std::fs::remove_file(folder.join("c.wav")).expect("delete c");
         ws.reload_folder_core(&folder_text);
+        let event = wait_for_folder_event(&mut ws);
+        assert!(
+            matches!(event, crate::backend::FolderEvent::Reloaded { reloaded: 2, ref warnings, .. } if warnings.is_empty()),
+            "{event:?}"
+        );
         assert_eq!(ws.backend.snapshot().library.len(), 2, "c left again");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -12851,7 +12992,7 @@ mod tests {
             fn snapshot(&mut self) -> WorkspaceView {
                 unreachable!("the probe is never drawn")
             }
-            fn reload_folder(&mut self, _folder: &str) -> Result<usize, String> {
+            fn reload_folder(&mut self, _folder: &str) -> Result<(), String> {
                 Err("boom".into())
             }
         }
@@ -12859,6 +13000,84 @@ mod tests {
         ws.reload_folder_core("/m/B-roll");
         let expected = crate::tf!(i18n::t(Key::StatusReloadFolderFailed), "boom");
         assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn folder_events_show_localized_toasts() {
+        struct Probe;
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+        }
+        use crate::backend::FolderEvent;
+
+        // Reloaded with warnings: success plus the failed items listed.
+        let mut ws = editor_workspace(Probe);
+        ws.handle_folder_event_core(FolderEvent::Reloaded {
+            folder: "/m/B".into(),
+            reloaded: 2,
+            warnings: vec!["a.mov: bad".into()],
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusFolderReloadedWarnings), "a.mov: bad");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+
+        // Located with warnings: new path and warnings.
+        ws.handle_folder_event_core(FolderEvent::Located {
+            old: "/m/Old".into(),
+            new: "/m/New".into(),
+            warnings: vec!["b.mov: bad".into()],
+        });
+        let expected = crate::tf!(
+            i18n::t(Key::StatusFolderLocatedWarnings),
+            "/m/New",
+            "b.mov: bad"
+        );
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+
+        // A background sync's warnings.
+        ws.handle_folder_event_core(FolderEvent::Synced {
+            warnings: vec!["c.mov: bad".into()],
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusFolderSyncedWarnings), "c.mov: bad");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+
+        // Failures name the operation.
+        ws.handle_folder_event_core(FolderEvent::Failed {
+            reload: true,
+            error: "boom".into(),
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusReloadFolderFailed), "boom");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+        ws.handle_folder_event_core(FolderEvent::Failed {
+            reload: false,
+            error: "nope".into(),
+        });
+        let expected = crate::tf!(i18n::t(Key::StatusLocateFolderFailed), "nope");
+        assert_eq!(ws.ui.status.as_deref(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn window_activation_asks_the_backend_for_a_background_sync() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Probe {
+            syncs: Arc<AtomicUsize>,
+        }
+        impl crate::backend::Backend for Probe {
+            fn snapshot(&mut self) -> WorkspaceView {
+                unreachable!("the probe is never drawn")
+            }
+            fn sync_folders(&mut self) {
+                self.syncs.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let syncs = Arc::new(AtomicUsize::new(0));
+        let mut ws = editor_workspace(Probe {
+            syncs: Arc::clone(&syncs),
+        });
+        ws.on_window_activated_core();
+        assert_eq!(syncs.load(Ordering::SeqCst), 1);
     }
 
     #[test]

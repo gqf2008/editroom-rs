@@ -420,6 +420,13 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::StatusLocateFolderFailed => "フォルダの特定に失敗しました：{}",
         Key::StatusFolderReloaded => "フォルダをディスクから再読み込みしました",
         Key::StatusReloadFolderFailed => "フォルダの再読み込みに失敗しました：{}",
+        Key::StatusRelocatingFolder => "フォルダを再配置しています…",
+        Key::StatusReloadingFolder => "フォルダをディスクから再読み込みしています…",
+        Key::StatusFolderReloadedWarnings => {
+            "フォルダをディスクから再読み込みしました（警告あり）：{}"
+        }
+        Key::StatusFolderLocatedWarnings => "フォルダを {} に特定しました（警告：{}）",
+        Key::StatusFolderSyncedWarnings => "フォルダ同期の警告：{}",
         Key::StatusOpening => "{} を開いています…",
         Key::StatusOpenFailed => "開くのに失敗しました：{}",
         Key::StatusMarkerDeleted => "マーカーを削除しました",

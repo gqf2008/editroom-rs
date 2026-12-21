@@ -365,6 +365,11 @@ define_keys! {
     StatusLocateFolderFailed,
     StatusFolderReloaded,
     StatusReloadFolderFailed,
+    StatusRelocatingFolder,
+    StatusReloadingFolder,
+    StatusFolderReloadedWarnings,
+    StatusFolderLocatedWarnings,
+    StatusFolderSyncedWarnings,
     StatusOpening,
     StatusOpenFailed,
     StatusMarkerDeleted,
@@ -663,6 +668,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 605);
+        assert_eq!(Key::ALL.len(), 610);
     }
 }

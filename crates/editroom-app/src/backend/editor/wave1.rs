@@ -1797,6 +1797,7 @@ pub(super) fn cancel_export(backend: &EditorBackend) {
 /// Whether background work has settled for the E2E script.
 pub(super) fn script_is_idle(backend: &EditorBackend) -> bool {
     if backend.io.is_some()
+        || backend.media_io.is_some()
         || backend.magic_check.is_some()
         || backend.search_job.is_some()
         || super::captions::job_running(backend)
