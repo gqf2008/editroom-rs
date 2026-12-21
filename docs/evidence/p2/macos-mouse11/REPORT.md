@@ -1,11 +1,12 @@
 # issue 32 / 38 / 41 / 44 — macOS 真窗口鼠标复验（解锁会话，CGEvent `.cghidEventTap`）
 
-- 日期：2026-12-21 18:27–18:55 +0800
-- 分支：`team/macos-mouse11`（基于 `main` `e525f7e`），本目录为唯一改动（无应用代码改动）
+- 日期：2026-12-21 18:27–18:55 +0800（初验轮）；19:03 起修复标题栏双击缩放、单测、merge main 与干净树门禁（§7）
+- 分支：`team/macos-mouse11`（初验轮基于 `main` `e525f7e`；其后 `aed789f`/`92f91dd` 改了 `crates/editroom-app/src/content.rs`（标题栏双击缩放），并 merge `main`；本目录是复验与修复的全部证据与记录，最终状态见 §7）
 - 机器 / 会话：Mac16,12 · macOS 27.2.1 · 主显示器 1470×956 pt（Retina 2x）· 会话**解锁**
   （`ioreg` 的 `IOConsoleUsers` 无 `CGSSessionScreenIsLocked`，测前测后一致，见 `logs/diagnosis.log`）
-- 二进制：`main` 门禁构建 `/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app`
-  （evidence 特性，sha256 `9c601467…`，`logs/binary.sha256`）；本轮**没有编译**，避免与并行会话的上屏测量/编译争抢
+- 二进制：初验轮（§1–§6）用 `main` 门禁构建 `/Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app`
+  （evidence 特性，sha256 `9c601467…`，`logs/binary.sha256`）；**初验轮没有编译**（避免与并行会话的上屏测量/编译争抢）。
+  修复后的二进制由本分支自己的 target（`/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app`）产出，见 §7
 - 证据：`tools/`（驱动脚本与 Swift 工具）、`logs/`（每个场景的原始日志与 `shots.sha256`）、`shots/`（56 张真窗口
   `screencapture -l` PNG，2400×1602 px ≈ 1200×801 pt，均 < 1 MB；sha256 清单在 `logs/shots.sha256`）
 - 夹具：`fixture-make-captions.txt` 用 `--script` 在离屏窗口里生成 `captions.room`（`clip.mp4` 4 s 640×360 视频+音轨、
@@ -42,7 +43,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 2.1 | 标题栏 pills 点击（issue 27/32 遗留） | 点 Search (816,24) / MCP (876,24) / Settings (948,24) / Magic (1057,24) / Export (1150,24) | 各自打开面板/导出表 | 5 张截图分别显示 Search & Transcripts 面板、MCP Server 面板、Settings（设置文件 + 键列表）、Magic 面板、Export 表；Esc 关导出表后点 Search 显示搜索面板 | `tA-00-initial.png`、`tA-01-pill-{Search,MCP,Settings,Magic,Export}.png`、`tA-02-escape-then-search.png`；`tA.log` | PASS |
 | 2.2 | 标题栏空白处拖动（issue 27/32 遗留） | 从 (400,24) 拖到 (300,80)（Δ−100,+56） | 窗口随拖动移动 | 窗口 bounds `(134,94)` → `(35,150)`（Δ −99,+56）；对照 `tA3`: 从 (400,20) 拖到 (500,80) → `(135,95)` → `(234,154)`（Δ +99,+59） | `tA-03-after-drag.png`；`tA.log`、`tA3-dblclick-positions.log` | PASS |
-| 2.3 | 标题栏双击缩放（issue 27/32 遗留） | 双击标题栏空白处 (400,24) 等 5 个位置 (400/200/700/110/740, 20)，间隔 0.8 s | 窗口缩放（系统 AppleActionOnDoubleClick 未设置 → 默认 Zoom） | 5 次窗口 bounds 均保持 `135 95 1200 801`，前后截图逐字节相同（`ab3626e2…`，`tA2` 三张同 sha）；同一合成双击在探针标准 NSWindow 上从 400×332 放大到 1470×923 | `tA2-00/01/02-*.png`（同 sha）、`tA3-00-before.png`、`tA3-01-after-double-clicks.png`；`tA2.log`、`tA3-dblclick-positions.log`、`probe-zoom.log` | **FAIL（缺陷，§3）** |
+| 2.3 | 标题栏双击缩放（issue 27/32 遗留） | 双击标题栏空白处 (400,24) 等 5 个位置 (400/200/700/110/740, 20)，间隔 0.8 s | 窗口缩放（系统 AppleActionOnDoubleClick 未设置 → 默认 Zoom） | 5 次窗口 bounds 均保持 `135 95 1200 801`，前后截图逐字节相同（`ab3626e2…`，`tA2` 三张同 sha）；同一合成双击在探针标准 NSWindow 上从 400×332 放大到 1470×923 | `tA2-00/01/02-*.png`（同 sha）、`tA3-00-before.png`、`tA3-01-after-double-clicks.png`；`tA2.log`、`tA3-dblclick-positions.log`、`probe-zoom.log` | **初验 FAIL（缺陷，§3）→ 已修复（§7）** |
 | 2.4 | 未保存面板 Cancel / Discard / Save 鼠标点击（issue 32 遗留） | 打开 `tB.room` → 点 A1 的 M (53,716) 变脏 → ⌘Q 弹面板（`tB-01-quit-panel.png`：“tB1 has unsaved changes. Save them before quitting editroom-rs?”）→ 点 Cancel (633,430) / 再 ⌘Q → 点 Discard (719,430)；`tB2` 点 Save (788,430) | Cancel 关面板且进程在；Discard 退出且不写文件；Save 写盘后退出 | Cancel：进程 alive、面板关闭（`tB-02`）；Discard：进程退出 rc=0，`tB1.room` sha256 前后一致 `fc52ab6d…`；Save：退出 rc=0，`tB2.room` 里 `audioTracks[0].muted == True`（A1 M 已保存） | `tB-00-dirty.png`、`tB-01-quit-panel.png`、`tB-02-after-cancel.png`、`tB-03-quit-panel2.png`、`tB-04-save-panel.png`；`tB-unsaved.log` | PASS |
 | 2.5 | 字幕块右键菜单（Wave 9）：可见、Delete 生效、undo、Edit 聚焦、点击不穿透 | 点 C1 字幕块 (320,527) 选中 → 右键 (320,527) → 截图 → 左键 “Delete Caption” (380,578) → ⌘S → ⌘Z → ⌘S → 再右键 → 点 “Edit Caption” (380,549) → Esc | 菜单卡片可见；Delete 删掉该块；⌘Z 恢复（一步）；Edit 聚焦文本框且不清空选择/不带动下层 | 菜单卡片可见（Edit/Delete/Remove Captions from Clip/Hide/Delete Track）；Delete 后 C1 轨第一块消失，保存的 `.room` 出现 `captionFixes` = `[(0.0,''), (0.45,'')]`（该块两词被清空），其余两块在；⌘Z 后 `captionFixes` 消失、块回来；Edit 后检查器 CAPTION 文本域聚焦（橙色边框、光标在末尾）、播放头跳到块中点 0.567、选择保持（检查器仍是 Caption 而非 Sequence） | `tC-00-selected.png`、`tC-01-menu.png`、`tC-02-after-delete.png`、`tC-03-after-undo.png`、`tC-04-menu-again.png`、`tC-05-edit-focus.png`、`tC-06-after-escape.png`；`tC-caption-menu.log` | PASS |
 | 2.6 | FontPicker 弹层（Wave 9） | 选中字幕块 → 点 Font 按钮 (1085,279) → 点列表第 3 行 “Al Bayan” (1050,400) → ⌘S | 弹层打开（搜索框 + 列表 + System ✓）；点行设置字体并关闭；不带动其下 Size 滑杆 | 弹层 260×360 于按钮下方（盖住 Weight/Size/Tracking/Align）；点行后保存的 `.room`：`captions.style.fontName == "Al Bayan"`，`size == 88.0` 未变 | `tD-00-panel.png`、`tD-01-font-open.png`、`tD-02-after-pick.png`；`tD-font.log` | PASS |
@@ -63,7 +64,10 @@
   Shift flags（`tF` 第一次跑时点 (1150,152) 带了 Shift，选区 `brown` 被随后键入的 `x` 替换成 `quick x`）；已改为
   普通点击/移动/拖动显式清 `flags`（`tools/winctl.swift: postClear`），重跑 `tF` 后结果为 `quick brownx`。
 
-## 3. 发现的缺陷：标题栏双击不缩放
+## 3. 发现的缺陷：标题栏双击不缩放（已修复，见 §7）
+
+> 2026-12-21 19:0x：已按缺陷流程修复并加测试（`aed789f` + `92f91dd`，merge main 后 `09c2364`）；修复说明、测试与
+> 真窗口复验状态见 §7。下面是初验时的记录。
 
 - **现象**：真窗口里双击标题栏空白处（5 个 x 位置都试过）窗口 bounds 不变（`135 95 1200 801`），截图逐字节相同；
   同一合成双击在标准 AppKit NSWindow 探针上能正常 Zoom（`0 33 1470 923`），同一点拖动能移动窗口（说明是 AppKit 原生标题栏拖动区域）。
@@ -127,12 +131,68 @@ for t in tA-titlebar tA2-dblclick tA3-dblclick-positions tB-unsaved tC-caption-m
 
 ## 6. 未验证 / 残余
 
-- **无应用代码改动**，因此没有跑编译/测试类门禁（`cargo fmt/clippy/test`、evidence 构建、smoke 均未为本分支重跑；
-  它们不属于本轮改动范围）。仅改 `docs/evidence/…` 与 `docs/issues/README.md`。
+- §1–§6 是**初验轮**（18:27–18:55）的记录：那一轮无应用代码改动、未编译。**之后本分支改了应用代码**
+  （`crates/editroom-app/src/content.rs`：标题栏双击缩放 `aed789f`/`92f91dd`），跑了干净树全门禁并 merge 了 main
+  （§7 + `gates/`）。
 - 所有鼠标事件是 `.cghidEventTap` 合成事件（经 WindowServer 正常投递路径，探针与真 app 均证实送达），**没有真人手点**。
 - issue 38 清单里的 Wave 6 控件（轨道头 M/S/眼/锁的**点击**、gain pill 拖动、fade/gain 拖动、两条分隔条、marker 拖动、
   inspector 滑杆/色轮、导出裁剪框）在 Linux Xvfb 上 17/17 验证过；本轮在 macOS 真窗口只做了其中 tooltip 相关的 hover
   与标题栏/面板/字幕 UI，**没有把 Wave 6 清单逐项在 macOS 重跑**。
 - issue 41 的“文件夹激活同步 / Locate / Reload 真窗口实拍”未在本轮做。
 - Window 尺寸固定 1200×800（屏幕 1470×956）；最小宽度 1080、最大化/全屏下的标题栏与溢出布局未逐档截图。
-- 双击缩放缺陷未修复（见 §3）。
+- 双击缩放缺陷已修复并加了 TestWindow 测试（§7）；**修复后的真窗口复验因会话在 19:16:34 自动锁定而未做**（见 §7 末尾）。
+
+## 7. 修复：标题栏双击缩放（issue 32 残余）
+
+- 提交：`aed789f`（fix + 测试 + `tools/tJ-titlebar-zoom.sh`）、`92f91dd`（helper 改私有以免 API 快照漂移）、
+  `09c2364`（`merge: main (4b6187d/5250be9, team/unlocked11 captures and gates) into team/macos-mouse11 (issue 32)`，
+  带 `Co-Authored-By: Claude Bot` 尾行；解决 `docs/issues/README.md` 冲突：保留本分支 32/38/41/44 行与 main 的
+  22/33/43/44 更新）
+- 根因与修法：`crates/editroom-app/src/content.rs` `title_bar()` 根 div 原来没有任何双击处理。现在：
+  - `title_bar()` 根 div 加 `.id("title-bar")` + `on_mouse_down(Left)`：`titlebar_double_click_core(event.click_count, event.modifiers)`
+    （`click_count == 2 && !modifiers.modified()`）成立时调用 `request_titlebar_double_click(window)` →
+    `Window::titlebar_double_click()`（GPUI 0.3.0，macOS 按 `AppleActionOnDoubleClick` 执行 Zoom / Minimize / None；
+    其它平台是文档化的 no-op，所以代码非 macOS 也安全）。
+  - 标题栏上的控件（Search/MCP/Settings pills、Magic、Export、多标签 tab chip、tab 关闭 ×、`+`、以及已自行
+    `stop_propagation` 的 “N more tabs”）挂 `titlebar_control_guard`：**仅在普通双击的 mouse-down 上
+    `stop_propagation()`**（单击/右键/拖动/控件自己的 click 不变；GPUI 同一元素上 click 监听先于 mouse_down
+    监听执行，所以控件的两次 click 仍照常触发、只是不会冒泡到条上的缩放）。单标签模式下的居中标题 chip（项目
+    标题文字，没有左键动作）不设 guard，按原生标题文字习惯双击缩放。
+  - 修饰键：⌘/⌃/⌥/⇧ 参与的双击不是标题栏手势，不缩放（`modified()` 判定，含 fn）。
+- 测试（`crates/editroom-app/src/content.rs` mod tests）：
+  - `titlebar_double_click_is_a_plain_second_click_only`（纯函数：click_count 0/1/2/3 × 5 种修饰键）。
+  - `titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls`（`#[gpui::test]` 真实 TestWindow 派发
+    click_count=1/2 的 mouse-down/up 事件对）：空白条单击不缩放、普通双击恰好请求 1 次缩放、⇧ 双击不缩放；Search pill
+    上双击：请求不增（不缩放）且 pill 自己的两次 click 生效（面板开→关）、单击仍打开 Search；多标签 tab chip 上双击：
+    不缩放且 `active_tab` 切到 1（自己的 click 生效）。TestWindow 平台的 `titlebar_double_click` 是 no-op，所以用
+    `#[cfg(test)]` 线程局部计数 `TEST_TITLEBAR_ZOOMS` 观测请求。
+- **红→绿**：修复前标题栏根 div 无双击监听，`titlebar_zoom_requests()` 恒为 0（真窗口侧 `tA2` 三张稳定几何截图同
+  sha `ab3626e2…`、bounds 不变即“红”）；临时把标题栏根的 `on_mouse_down` 监听去掉后
+  `titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls` 失败（`assertion left: 0, right: 1`
+  "a plain double-click on the bar asks for the title-bar zoom"，`logs/red-green-titlebar.log`）；恢复后该测试与
+  `titlebar_double_click_is_a_plain_second_click_only` 均通过（“绿”）。
+- 门禁（干净树，`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/macos-mouse11/gates scripts/gates.sh`；
+  `gates/summary.txt`，HEAD 见该文件第 1 行 = 本记录提交）：
+  build=0 / test=0（1454 passed / 0 failed / 10 ignored，含两个新测试）/
+  clippy=0 / fmt=0 / build-evidence=0 / clippy-evidence=0 / api-snapshot=0 / dup-ledger=0 / dup-selftest=0 / smoke=0
+  → **GATES GREEN**。日志在 `gates/`。门禁期间与 unlocked11 的编译有重叠（`-j 3`，共享机器负载），已记录。
+  （更早一轮 `c962e4f` 的干净树门禁也 10/10 通过，随后按评审 P2 重做了 merge 提交，上一轮的 `gates/` 已被本轮覆盖。）
+- 关于 `tA3-dblclick-positions.log` 第一个位置：那次运行启动后第一个双击发生时窗口还在启动定位稳定中
+  （首查 1186×791，随后稳定到 1200×801），所以 x=400 那次 bounds 变化是首帧 settle 而不是缩放；稳定几何下的
+  “修复前双击不变”证据是 `tA2`（三张同 sha `ab3626e2…`，窗口 `135 95 1200 801`）与探针/对照（`probe-zoom.log`）。
+- **真窗口复验状态：未完成——会话在 19:16:34 自动锁定**（`CGSSessionScreenIsLocked=true`，`frontmost=loginwindow`；
+  发生在第一次门禁编译期间，与本修复无关——修复后的二进制 19:23 才产出）。锁屏下无法置前窗口/送鼠标事件，且不能从
+  这里解锁（需要 Owner 输入密码；未改任何系统设置）。已准备好 `tools/tJ-titlebar-zoom.sh`（用修复后二进制
+  `/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app`）：
+
+  ```bash
+  cd docs/evidence/p2/macos-mouse11/tools
+  APP=/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app \
+    ./orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh
+  ```
+
+  它在 1200 pt 窗口上检查：空白标题栏 x=200/400/700 三处双击 → bounds 放大（1470×923@(0,33)），再双击恢复
+  （`tJ-01-zoomed-x*` / `tJ-02-restored-x*`）；⇧ 双击不缩放（`tJ-03`）；Search pill 双击不缩放且面板开→关、单击仍开
+  （`tJ-04`/`tJ-05`）；两个 tab 时双击 tab chip 不缩放、单击切换（`tJ-06`–`08`）；标题栏拖动仍移动窗口
+  （`tJ-09`）；并重跑 `tA-titlebar.sh`（5 个 pill 点击 + 拖动，确认无回归）。**解锁后跑一次并把日志/截图并入本目录**
+  即可关闭 issue 32 的该项残余。当前真窗口依据：修复前证据（本报告 §1/§2）+ TestWindow 真实派发测试（§7 上）。
