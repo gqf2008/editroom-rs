@@ -6263,7 +6263,13 @@ fn payload_duration(asset: &MediaAsset, fps: f64) -> f64 {
 /// contents skipped) — the same scan the app's folder import uses. The tool's
 /// own limits stay here: nesting deeper than 32 levels below `dir` and more
 /// than 10000 files across the call are refused.
+///
+/// `dir` itself must be readable (a failure is a tool error); an unreadable
+/// subfolder is logged to stderr by `Folder::media_files` and skipped, as in
+/// the app's folder import.
 fn collect_media_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), ToolError> {
+    std::fs::read_dir(dir)
+        .map_err(|error| ToolError::new(format!("reading {} failed: {error}", dir.display())))?;
     let root = dir.to_string_lossy();
     let root_depth = dir.components().count();
     for file in editroom_project::Folder::media_files(&root) {
