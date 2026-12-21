@@ -1,0 +1,6 @@
+editroom-app: script /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_unsaved.txt: 5 step(s), captures -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/captures
+editroom-app: script [00] ok: "command"
+editroom-app: script [01] ok: "command"
+editroom-app: script [02] ok: "wait"
+editroom-app: script MARK en_unsaved_ready
+editroom-app: script [03] ok: "mark"

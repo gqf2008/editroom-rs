@@ -1,0 +1,41 @@
+=== capture-panels 2026-12-21T18:43:36+0800 session=unlocked
+HEAD e525f7e uncommitted=1 host=Mac16,12 27.2.1 display=2560x1664  
+app /Volumes/DataExt/tmp/cargo-targets/unlocked11-e2e74662/release/editroom-app (editroom-app: unknown argument: "--no-such-flag")
+SHOT OK en_settings: window 79295 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_settings.png 2940x1846px 459205 bytes sha256=0ed8ce36c45231c03ca4cd6db70caeabeb6bc48e4b5e768ca5deb203c7b704a2 stable=yes (captures=3)
+ATTEMPT OK en_settings (attempt=1)
+after en_settings: session=unlocked
+SHOT OK en_mcp: window 79306 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_mcp.png 2940x1846px 341114 bytes sha256=4e5a1bc12b654f14d0426f344105299cd809e9761fe7ff8455e21c32034dabe7 stable=yes (captures=2)
+ATTEMPT OK en_mcp (attempt=1)
+after en_mcp: session=unlocked
+SHOT OK en_unsaved: window 79317 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/en_unsaved.png 2940x1846px 297475 bytes sha256=b13db45f6c11ad957ad52b5d532fce9f56314094a6bec5ecef4e85b17312476c stable=yes (captures=3)
+ATTEMPT OK en_unsaved (attempt=1)
+after en_unsaved: session=unlocked
+SHOT OK zh-Hans_settings: window 79326 bounds 1472x923+-1+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_settings.png 2940x1846px 464754 bytes sha256=a2704a2341b4ae7f221a16a2b68b9bb02d4df07127e77ddfbd744d3053a928cf stable=yes (captures=2)
+ATTEMPT OK zh-Hans_settings (attempt=1)
+after zh-Hans_settings: session=unlocked
+SHOT OK zh-Hans_mcp: window 79335 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_mcp.png 2940x1846px 359090 bytes sha256=6b33588fced48443a9edf6b8ff11e5b5ae2e4bff15001432291b9f6833397503 stable=yes (captures=2)
+ATTEMPT OK zh-Hans_mcp (attempt=1)
+after zh-Hans_mcp: session=unlocked
+SHOT OK zh-Hans_unsaved: window 79346 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hans_unsaved.png 2940x1846px 308872 bytes sha256=ee48b0e67aefe3986a6ef0c1cbe75593b942eadce6ec21d97f01926db198a02d stable=yes (captures=2)
+ATTEMPT OK zh-Hans_unsaved (attempt=1)
+after zh-Hans_unsaved: session=unlocked
+SHOT OK zh-Hant_settings: window 79355 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_settings.png 2940x1846px 481043 bytes sha256=e6d6fdc75525a743fc8cf456302e56f345791ef693638e2eeedb00c7c1ddea1b stable=yes (captures=2)
+ATTEMPT OK zh-Hant_settings (attempt=1)
+after zh-Hant_settings: session=unlocked
+SHOT OK zh-Hant_mcp: window 79364 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_mcp.png 2940x1846px 364181 bytes sha256=7086240163607dcc3e79b0030245c77ba0cbd54475e1f5f00d16dc0227a1b728 stable=yes (captures=2)
+ATTEMPT OK zh-Hant_mcp (attempt=1)
+after zh-Hant_mcp: session=unlocked
+SHOT OK zh-Hant_unsaved: window 79375 bounds 1470x923+0+33 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/zh-Hant_unsaved.png 2940x1846px 311845 bytes sha256=edf24ab3d98b755bd91412fd4ce8048a6a014a77f5f73dc9406b7bf04045ab8c stable=yes (captures=2)
+ATTEMPT OK zh-Hant_unsaved (attempt=1)
+after zh-Hant_unsaved: session=unlocked
+SHOT OK ja_settings: window 79384 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_settings.png 2940x1846px 504432 bytes sha256=8dc7db9302a3a2fe2e2e94552238b024386659aedc2be317ccf932c494ed0554 stable=yes (captures=2)
+ATTEMPT OK ja_settings (attempt=1)
+after ja_settings: session=unlocked
+SHOT OK ja_mcp: window 79393 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_mcp.png 2940x1846px 373567 bytes sha256=894f301b34834047ad31458f764231b412474ca93426a4e7095719edfb217c4f stable=yes (captures=2)
+ATTEMPT OK ja_mcp (attempt=1)
+after ja_mcp: session=unlocked
+SHOT OK ja_unsaved: window 79404 bounds 1472x925+-1+32 pts -> /Volumes/DataExt/GitHub/editroom-rs/.worktrees/unlocked11/docs/evidence/p2/unlocked11/i18n-panels/ja_unsaved.png 2940x1846px 328110 bytes sha256=d91c031aed127f0c8103f3d186e65a45ff02a28a3c914a13132049f268b1f625 stable=yes (captures=2)
+ATTEMPT OK ja_unsaved (attempt=1)
+after ja_unsaved: session=unlocked
+end: session=unlocked 18:44  up 21 days,  8:30, 1 user, load averages: 14.21 9.08 5.70
+PANELS OK: 12 shots

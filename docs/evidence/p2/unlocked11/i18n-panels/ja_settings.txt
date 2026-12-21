@@ -1,0 +1,4 @@
+panel settings
+assert ui.panel=settings
+mark ja_settings_ready
+wait 60000

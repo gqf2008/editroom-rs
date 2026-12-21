@@ -10,6 +10,10 @@ Sources
       docs/evidence/p2/wave3-onscreen/logs/spike-b/{run_all.out.txt,spike-b-*.log}
   built-in speaker follow-up (2026-12-20, wave4-avsync-builtin):
       docs/evidence/p2/wave4-avsync-builtin/spike-b-live-builtin.log
+  unlocked session rerun (2026-12-21, unlocked11; issue 22 residual):
+      docs/evidence/p2/unlocked11/logs/spike-b-live-r1..r5.log
+  software-decode on-screen realtime 60 s (2026-12-21, unlocked11):
+      docs/evidence/p2/unlocked11/logs/spike-a-soft-live-*.log
 
     python3 docs/evidence/p2/wave4-tools/check-spike-tables.py          # verify, exit 0/1
     python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --print  # print the generated rows
@@ -340,13 +344,243 @@ def architecture(problems: list[str]) -> None:
         problems.append(f"architecture: table rows {sorted(seen)} != log rows {sorted(live)}")
 
 
+def spike_b_unlocked11(problems: list[str], show: bool) -> None:
+    """The 2026-12-21 unlocked-session `live` rerun (issue 22 residual) in
+    spikes/b-audio-sync/README.md against
+    docs/evidence/p2/unlocked11/logs/spike-b-live-r{1..5}.log: four 60 s
+    result rows (r2-r5) plus the watchdog-ended r1 (no result row). Each
+    README cell is built from the log's RESULT_ROW / RESULT_JSON; the JSON
+    numbers are cross-checked against the row within the run_all rounding
+    half-step; the device must be the built-in speaker (not ToDesk)."""
+    readme = ROOT / "spikes/b-audio-sync/README.md"
+    base = ROOT / "docs/evidence/p2/unlocked11/logs"
+    header = ["轮次", "标签", "刷新率 Hz", "interval p50 ms", "lead ms（来源）",
+              "frames", "mean", "p50", "p95", "p99", "max", "drift", "latency", "callbacks"]
+    want: list[list[str]] = []
+    for n in (2, 3, 4, 5):
+        log = base / f"spike-b-live-r{n}.log"
+        rows = table_rows(log)
+        objs = json_rows(log)
+        if len(rows) != 1 or len(objs) != 1:
+            problems.append(f"spike-b unlocked11: {log.name}: expected 1 row and 1 json, "
+                            f"found {len(rows)} / {len(objs)}")
+            continue
+        row = rows[0]
+        if len(row) != 16:
+            problems.append(f"spike-b unlocked11: {log.name}: RESULT_ROW has {len(row)} cells, expected 16")
+            continue
+        j = next(iter(objs.values()))
+        got = dict(zip(header, [
+            f"r{n}", row[0], f"{j['refresh_hz']:.2f}", f"{j['interval_ms']['p50']:.2f}",
+            f"{j['live_lead_ms']:.2f} ({j['live_lead_source']})", row[2], row[3], row[4],
+            row[5], row[6], row[7], row[8], row[9], str(j["callbacks"]),
+        ]))
+        want.append(list(got.values()))
+        # the row itself must agree with its JSON
+        fields = ["label", "mode", "frames", "mean", "p50", "p95", "p99", "max", "drift",
+                  "latency", "cb", "draw", "render", "interval", "offset", "lead"]
+        r = dict(zip(fields, row))
+        e = j["sync_error_ms"]
+        numeric = {
+            "mean": e["mean"], "p50": e["abs_p50"], "p95": e["abs_p95"],
+            "p99": e["abs_p99"], "max": e["abs_max"], "drift": j["drift_ms"],
+            "latency": j["latency_ms"], "interval": j["interval_ms"]["p50"],
+            "lead": j["live_lead_ms"],
+        }
+        if r["frames"] != str(j["frames"]):
+            problems.append(f"spike-b unlocked11 r{n}: frames {r['frames']} vs {j['frames']}")
+        if r["cb"] != str(j["buffer_frames"]):
+            problems.append(f"spike-b unlocked11 r{n}: cb {r['cb']} vs {j['buffer_frames']}")
+        for key, value in numeric.items():
+            if abs(float(r[key]) - value) > 0.006:
+                problems.append(f"spike-b unlocked11 r{n}: {key} row {r[key]} vs json {value}")
+        if j.get("measured_s") != 60.0:
+            problems.append(f"spike-b unlocked11 r{n}: measured_s {j.get('measured_s')}")
+        if j.get("device") != "MacBook Air扬声器":
+            problems.append(f"spike-b unlocked11 r{n}: device {j.get('device')!r}")
+        if j.get("latency_frames") != 364:
+            problems.append(f"spike-b unlocked11 r{n}: latency_frames {j.get('latency_frames')}")
+        if j.get("live_lead_source") != "measured":
+            problems.append(f"spike-b unlocked11 r{n}: live_lead_source {j.get('live_lead_source')!r}")
+    r1 = base / "spike-b-live-r1.log"
+    if not r1.exists():
+        problems.append(f"spike-b unlocked11: missing {r1}")
+    else:
+        text = r1.read_text()
+        if "RESULT_ROW " in text:
+            problems.append("spike-b unlocked11: r1 should have no RESULT_ROW (watchdog-ended)")
+        if "no complete measurement" not in text or "WATCHDOG" not in text:
+            problems.append("spike-b unlocked11: r1 is not the watchdog-ended log")
+    if show:
+        print("== spike B unlocked 2026-12-21 (RESULT_ROW/JSON order) ==")
+        for row in want:
+            print("| " + " | ".join(row) + " |")
+    found = False
+    for table in markdown_tables(readme):
+        if table and table[0] == header:
+            found = True
+            if table[1:] == want:
+                return
+            for a, b in zip(table[1:], want):
+                if a != b:
+                    problems.append(f"spike-b unlocked11: readme {a}\n  log: {b}")
+            if len(table) - 1 != len(want):
+                problems.append(f"spike-b unlocked11: readme has {len(table)-1} rows, logs {len(want)}")
+    if not found:
+        problems.append(f"spike-b unlocked11: no table with header {header!r} in {readme}")
+
+
+def spike_a_soft_live(problems: list[str], show: bool) -> None:
+    """The 2026-12-21 software-decode on-screen realtime 60 s rows (70 s
+    clips) appended to spikes/a-video-to-gpui/README.md, against
+    docs/evidence/p2/unlocked11/logs/spike-a-soft-live-*.log. The runs took
+    place with the display link delivering ~30 Hz paint callbacks and the
+    window not the key window (window_active_ratio < 1), so both the callback
+    rate (vsync_fps) and the active ratio are table columns."""
+    readme = ROOT / "spikes/a-video-to-gpui/README.md"
+    base = ROOT / "docs/evidence/p2/unlocked11/logs"
+    header = ["片源", "后端", "模式", "刷新回调 fps", "interval p50 ms", "refresh_hz",
+              "窗口活跃", "显示帧率", "进程 CPU%", "每帧 CPU ms",
+              "shown / received / dropped", "窗口内丢帧率",
+              "lateness p50 / p95 / max ms", "首帧 ms"]
+    want: list[list[str]] = []
+    for clip in ("h264-1080p30-70s", "h264-4kp30-70s", "hevc-4kp30-70s"):
+        log = base / f"spike-a-soft-live-{clip}.log"
+        if not log.exists():
+            problems.append(f"spike-a soft live: missing {log}")
+            continue
+        objs = [o for o in json_rows(log).values() if o.get("mode") == "realtime"]
+        if len(objs) != 1:
+            problems.append(f"spike-a soft live: {log.name}: expected 1 realtime RESULT_JSON, found {len(objs)}")
+            continue
+        j = objs[0]
+        if j.get("hwaccel") != "software" or j.get("hw_frames") != 0 or j.get("sw_frames", 0) <= 0:
+            problems.append(f"spike-a soft live: {clip}: not a software-decoded run "
+                            f"(hwaccel={j.get('hwaccel')!r}, hw_frames={j.get('hw_frames')}, "
+                            f"sw_frames={j.get('sw_frames')})")
+        if j.get("timed_out") or j.get("never_painted"):
+            problems.append(f"spike-a soft live: {clip}: incomplete on-screen run "
+                            f"(timed_out={j.get('timed_out')}, never_painted={j.get('never_painted')})")
+        if j.get("measured_s") != 60.0:
+            problems.append(f"spike-a soft live: {clip}: measured_s {j.get('measured_s')}")
+        if j.get("duration_s") != 70.0:
+            problems.append(f"spike-a soft live: {clip}: duration_s {j.get('duration_s')} (not the 70 s clip)")
+        late = j["lateness_ms"]
+        want.append([
+            clip, "软件", "realtime", f"{j['vsync_fps']:.2f}", f"{j['interval_ms']['p50']:.2f}",
+            f"{j['refresh_hz']:.1f}", f"{j['window_active_ratio']:.2f}",
+            f"{j['display_fps']:.3f}", f"{j['cpu_process_pct']:.0f}",
+            f"{j['cpu_ms_per_frame']:.1f}",
+            f"{j['shown']} / {j['received']} / {j['dropped']}",
+            f"{j['drop_rate_pct']:.3f}%",
+            f"{late['p50']:.1f} / {late['p95']:.1f} / {late['max']:.1f}",
+            f"{j['first_frame_ms']:.0f}",
+        ])
+    if show:
+        print("== spike A software realtime 60 s (2026-12-21) ==")
+        for row in want:
+            print("| " + " | ".join(row) + " |")
+    found = False
+    for table in markdown_tables(readme):
+        if table and table[0] == header:
+            found = True
+            if table[1:] == want:
+                return
+            for a, b in zip(table[1:], want):
+                if a != b:
+                    problems.append(f"spike-a soft live: readme {a}\n  log: {b}")
+            if len(table) - 1 != len(want):
+                problems.append(f"spike-a soft live: readme has {len(table)-1} rows, logs {len(want)}")
+    if not found:
+        problems.append(f"spike-a soft live: no table with header {header!r} in {readme}")
+
+
+def architecture_unlocked11(problems: list[str], show: bool) -> None:
+    """The two new subset tables in docs/ARCHITECTURE.md §5 (2026-12-21
+    unlocked rerun: Spike B live 60/30 Hz and Spike A software realtime)
+    checked cell by cell against the same logs the full README tables use."""
+    doc = ROOT / "docs/ARCHITECTURE.md"
+    base = ROOT / "docs/evidence/p2/unlocked11/logs"
+    tables = markdown_tables(doc)
+
+    def check(name: str, header: list[str], want: list[list[str]]) -> None:
+        found = False
+        for table in tables:
+            if table and table[0] == header:
+                found = True
+                if table[1:] == want:
+                    return
+                for a, b in zip(table[1:], want):
+                    if a != b:
+                        problems.append(f"architecture {name}: table {a}\n  log: {b}")
+                if len(table) - 1 != len(want):
+                    problems.append(f"architecture {name}: table has {len(table)-1} rows, logs {len(want)}")
+        if not found:
+            problems.append(f"architecture {name}: no table with header {header!r}")
+
+    # Spike B live subset: r5, r3, r2, r4
+    b_header = ["轮次", "刷新状态", "帧数", "lead ms（来源）", "mean", "p95", "max", "drift"]
+    state = {"r5": "60 Hz", "r3": "30 Hz", "r2": "60 Hz，漏刷新", "r4": "60 Hz，漏刷新"}
+    b_want: list[list[str]] = []
+    for r in ("r5", "r3", "r2", "r4"):
+        log = base / f"spike-b-live-{r}.log"
+        objs = json_rows(log)
+        rows = table_rows(log)
+        if len(objs) != 1 or len(rows) != 1:
+            problems.append(f"architecture spike-b unlocked11: {log.name}: expected 1 RESULT_JSON and 1 RESULT_ROW")
+            continue
+        j = next(iter(objs.values()))
+        row = rows[0]  # label|mode|frames|mean|p50|p95|p99|max|drift|latency|... (RESULT_ROW)
+        drift = row[8]
+        if not drift.startswith(("-", "+")):
+            drift = "+" + drift
+        b_want.append([
+            r, state[r], row[2],
+            f"{j['live_lead_ms']:.2f} ({j['live_lead_source']})",
+            row[3], row[5], row[7], drift,
+        ])
+    if show:
+        print("== ARCHITECTURE spike B subset ==")
+        for row in b_want:
+            print("| " + " | ".join(row) + " |")
+    check("spike-b unlocked11", b_header, b_want)
+
+    # Spike A software realtime subset
+    a_header = ["片源", "刷新回调 fps", "interval p50 ms", "窗口活跃", "显示帧率", "进程 CPU%",
+                "每帧 CPU ms", "shown / received / dropped", "lateness p50 / p95 / max ms"]
+    a_want: list[list[str]] = []
+    for clip in ("h264-1080p30-70s", "h264-4kp30-70s", "hevc-4kp30-70s"):
+        log = base / f"spike-a-soft-live-{clip}.log"
+        objs = [o for o in json_rows(log).values() if o.get("mode") == "realtime"]
+        if len(objs) != 1:
+            problems.append(f"architecture spike-a soft live: {log.name}: expected 1 realtime RESULT_JSON")
+            continue
+        j = objs[0]
+        late = j["lateness_ms"]
+        a_want.append([
+            clip, f"{j['vsync_fps']:.2f}", f"{j['interval_ms']['p50']:.2f}",
+            f"{j['window_active_ratio']:.2f}", f"{j['display_fps']:.2f}",
+            f"{j['cpu_process_pct']:.0f}", f"{j['cpu_ms_per_frame']:.1f}",
+            f"{j['shown']} / {j['received']} / {j['dropped']}",
+            f"{late['p50']:.1f} / {late['p95']:.1f} / {late['max']:.1f}",
+        ])
+    if show:
+        print("== ARCHITECTURE spike A software subset ==")
+        for row in a_want:
+            print("| " + " | ".join(row) + " |")
+    check("spike-a soft live", a_header, a_want)
+
+
 def main() -> int:
     show = "--print" in sys.argv
     problems: list[str] = []
     spike_a(problems, show)
     spike_b(problems, show)
     spike_b_builtin(problems, show)
+    spike_b_unlocked11(problems, show)
+    spike_a_soft_live(problems, show)
     architecture(problems)
+    architecture_unlocked11(problems, show)
     if show:
         return 0
     if problems:

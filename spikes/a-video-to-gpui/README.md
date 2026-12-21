@@ -547,6 +547,65 @@ M=spikes/a-video-to-gpui/.media
   运行都是一次成功（`LIVE_ATTEMPT … attempt=1`，无失败行）。音画同步与绝对对齐不在此 spike
   （issue 3 / §9 U2 仍未做）。
 
+## 软解 60 s 上屏 `realtime`（2026-12-21，issue 5 ①/③ 补全）
+
+spike5（上面「硬解（VideoToolbox）与 60 s 不循环片源」一节）的上屏 `realtime` 60 s 只跑了 VideoToolbox
+三个 P1 验收片源；同一片源、同一口径的**软件解码**（`--hwaccel software`）60 s 上屏还没有。2026-12-21 的
+解锁会话里用 spike5 同样的 70 s 不循环片源（`gen_media.sh --long`；本机生成 1080p H.264 40 s、4K30 H.264 232 s、
+4K30 HEVC 413 s；sha256 见 `docs/evidence/p2/unlocked11/logs/spike-a-media.sha256`）补测：每个片源 1 次，
+`--mode realtime --seconds 60 --warmup 2`：
+
+```bash
+BIN=.../release/spike-a-video
+M=spikes/a-video-to-gpui/.media
+"$BIN" --json --label h264-1080p30-70s --hwaccel software --mode realtime --input "$M/h264-1080p30-70s.mp4" --seconds 60 --warmup 2
+"$BIN" --json --label h264-4kp30-70s   --hwaccel software --mode realtime --input "$M/h264-4kp30-70s.mp4"   --seconds 60 --warmup 2
+"$BIN" --json --label hevc-4kp30-70s   --hwaccel software --mode realtime --input "$M/hevc-4kp30-70s.mp4"   --seconds 60 --warmup 2
+```
+
+会话**已解锁**（每轮前后 `CGSSessionScreenIsLocked` 不存在）；机器**非空载**，本路测量期间不编译（load：
+1080p H.264 3.56 → 2.69、4K30 H.264 2.69 → 2.53、4K30 HEVC 2.53 → 3.42；
+`docs/evidence/p2/unlocked11/logs/session.log`）。原始日志 `docs/evidence/p2/unlocked11/logs/spike-a-soft-live-*.log`；
+表由 `docs/evidence/p2/wave4-tools/check-spike-tables.py` 对 `RESULT_JSON` 逐格核对。
+
+**口径（与 spike5 硬解那组不同，不能直接并排）**：三次运行的窗口都是真窗口、由 GPUI 刷新回调驱动
+（`timed_out=false`、`never_painted=false`），但**实测刷新回调只有约 30 Hz**（`vsync_fps` 30.4–33.0、
+`interval` p50 33.33 ms），**不是 60 Hz**；`refresh_hz` 字段仍报显示器 60 Hz。窗口在这段时间里不是 key/前台
+窗口（`window_active_ratio` 0.03–0.18，前台是别的应用）——窗口没有被遮挡（被遮挡时 GPUI 不给刷新回调、以退出码 2
+结束），只是焦点不在它上面。spike5 硬解那 3 行是 60 Hz 且 `window_active_ratio=1.0`。（旁证：用 System Events 把
+spike 窗口设为 frontmost 的短试里 `interval` p50 降到 16.67 ms（60 Hz）、`window_active_ratio` 升到 0.78–1.0，
+但焦点被别的应用抢回；一次 60 s 试跑是混合的 40.9 回调/s、活跃 0.54，没有作为结果。试跑日志在
+`docs/evidence/p2/unlocked11/logs/probes/`；没有改任何系统设置。）
+
+| 片源 | 后端 | 模式 | 刷新回调 fps | interval p50 ms | refresh_hz | 窗口活跃 | 显示帧率 | 进程 CPU% | 每帧 CPU ms | shown / received / dropped | 窗口内丢帧率 | lateness p50 / p95 / max ms | 首帧 ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: |
+| h264-1080p30-70s | 软件 | realtime | 32.98 | 33.33 | 60.0 | 0.18 | 29.983 | 41 | 13.6 | 1799 / 1862 / 1 | 0.056% | 0.8 / 1.0 / 1.2 | 122 |
+| h264-4kp30-70s | 软件 | realtime | 30.38 | 33.33 | 60.0 | 0.03 | 30.000 | 123 | 41.1 | 1800 / 1862 / 0 | 0.000% | 31.5 / 31.6 / 31.7 | 156 |
+| hevc-4kp30-70s | 软件 | realtime | 30.37 | 33.33 | 60.0 | 0.03 | 30.000 | 143 | 47.8 | 1800 / 1862 / 0 | 0.000% | 15.4 / 15.4 / 15.6 | 139 |
+
+列：`刷新回调 fps` 是 `vsync_fps`（测量窗口内 paint 回调每秒次数，`interval` p50 33.33 ms ≈ 30 Hz）；
+`refresh_hz` 是窗口报的显示器刷新率；`窗口活跃` 是 `window_active_ratio`（窗口是 key 窗口的帧占比）；
+`显示帧率` 是每秒显示的不同帧数；`进程 CPU%` 是整个 spike 进程（一核 = 100%，整机 1000%）；
+`每帧 CPU ms` = 窗口内进程 CPU 时间 / 显示帧数；`shown / received / dropped`、`窗口内丢帧率` 与 `lateness`
+口径同上面硬解节（`lateness` = 时间线时钟 − 新帧 pts，在 30 Hz 刷新下名义上限约一帧 33 ms）；`首帧 ms` 是进程
+启动到第一帧。
+
+读数：
+
+- **30 Hz 刷新下三个片源都稳在 30.0 fps**：1080p H.264 `shown 1799/1800`（窗口内丢 1 帧，0.056%）、
+  4K30 H.264 与 4K30 HEVC 都是 `1800 / 1800`、0 丢帧；`received 1862` 含 2 s 预热与收尾。
+- **CPU**（整进程、窗口内、一核 = 100%）：1080p30 H.264 41%（每帧 13.6 ms）、4K30 H.264 123%（41.1 ms）、
+  4K30 HEVC 143%（47.8 ms）；峰值 RSS 286.8 / 810.1 / 896.6 MiB。这是 70 s 重片源（码率约 10 s 片源的 2.5 倍）
+  上软解单轨上屏的代价，与 spike5「60 s 不循环播放」的软解离屏 60 Hz 模拟（42.7 / 125.6 / 143.9%、
+  14.2 / 41.9 / 48.0 ms）同量级。
+- **lateness**：1080p H.264 p50 0.8 / p95 1.0 / max 1.2 ms；4K30 H.264 p50 31.5 / p95 31.6 / max 31.7 ms；
+  4K30 HEVC p50 15.4 / p95 15.4 / max 15.6 ms——三种相位，都在 30 Hz 一帧（33.3 ms）之内。lateness 是相对
+  时间线时钟的显示滞后，不含显示管线固有延迟。
+- **口径限制**：这组是 **30 Hz 刷新回调 + 窗口非前台**的解锁会话真窗口测量，**不是** spike5 硬解组的
+  60 Hz / 活跃窗口口径；本次会话没有拿到干净的 60 Hz、窗口活跃的软解 60 s 轮（焦点被别的应用抢回，旁证见上）。
+  所以它回答的是「30 Hz 刷新下软件解码 60 s 能否跟上」，**60 Hz 刷新下软解上屏的丢帧/CPU 没有本轮数据**
+  （spike5 硬解组与 §5 的离屏数字都不能替代）。绝对对齐、显示管线固有延迟、耳听同样未测。
+
 ## 读数
 
 **按播放节奏都跟上了**。四个 30 fps 片源在 12 秒里各显示了 360 个不同的帧，两次 4K60 是 720；

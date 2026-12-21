@@ -1,0 +1,5 @@
+command addMarker
+command new
+wait 400
+mark ja_unsaved_ready
+wait 60000
