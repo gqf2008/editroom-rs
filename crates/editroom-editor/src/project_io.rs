@@ -190,6 +190,19 @@ fn resolve_save_path(
     if path.is_absolute() {
         return Ok(std::path::absolute(path)?);
     }
+    // Windows drive-relative forms like `C:foo.room` have a prefix but no
+    // root: `is_absolute()` is false and joining them to a base would
+    // re-introduce the process cwd (or fail). Refuse them explicitly
+    // instead of guessing a directory.
+    if matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(_))
+    ) {
+        return Err(EditorError::Unsupported(format!(
+            "cannot resolve the drive-relative save path {}: use an absolute path with a root",
+            path.display()
+        )));
+    }
     let base = project_path
         .and_then(Path::parent)
         .filter(|dir| !dir.as_os_str().is_empty())
@@ -290,43 +303,66 @@ mod tests {
         );
     }
 
+    /// Platform-native absolute paths so the resolution tests hold on Unix
+    /// and Windows alike (`/work/...` is relative on Windows).
+    fn platform_paths() -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        // (project file, home, absolute save target, project file at root)
+        if cfg!(windows) {
+            (
+                PathBuf::from(r"C:\work\films\sub\film.room"),
+                PathBuf::from(r"C:\home\tester"),
+                PathBuf::from(r"C:\elsewhere\out.room"),
+                PathBuf::from(r"C:\film.room"),
+            )
+        } else {
+            (
+                PathBuf::from("/work/films/sub/film.room"),
+                PathBuf::from("/home/tester"),
+                PathBuf::from("/elsewhere/out.room"),
+                PathBuf::from("/film.room"),
+            )
+        }
+    }
+
     #[test]
     fn resolve_save_path_uses_project_folder_home_and_never_cwd() {
-        let home = Path::new("/home/tester");
-        let project = Path::new("/work/films/sub/film.room");
+        let (project, home, absolute, root_project) = platform_paths();
+        let project = project.as_path();
+        let home = home.as_path();
+        let abs = |path: PathBuf| std::path::absolute(&path).expect("absolute");
         // Absolute paths are kept as given ('.' components normalised).
         assert_eq!(
-            resolve_save_path(Some(project), Some(home), Path::new("/elsewhere/out.room"))
-                .expect("absolute"),
-            PathBuf::from("/elsewhere/out.room")
+            resolve_save_path(Some(project), Some(home), &absolute).expect("absolute"),
+            abs(absolute.clone())
         );
         // A relative path beside an existing project file resolves against
         // its folder, not cwd and not home.
+        let project_dir = project.parent().expect("project folder");
         assert_eq!(
             resolve_save_path(Some(project), Some(home), Path::new("out.room")).expect("project"),
-            PathBuf::from("/work/films/sub/out.room")
+            abs(project_dir.join("out.room"))
         );
         // `..` is kept for the OS to resolve (so symlinked parents behave
         // the way the kernel does) but the result is absolute.
         assert_eq!(
             resolve_save_path(Some(project), Some(home), Path::new("../other.room"))
                 .expect("parent"),
-            PathBuf::from("/work/films/sub/../other.room")
+            abs(project_dir.join("../other.room"))
         );
         // No project file yet: the home directory is the base.
         assert_eq!(
             resolve_save_path(None, Some(home), Path::new("new.room")).expect("home"),
-            PathBuf::from("/home/tester/new.room")
+            abs(home.join("new.room"))
         );
         // A project file at the filesystem root has a usable parent.
         assert_eq!(
             resolve_save_path(
-                Some(Path::new("/film.room")),
+                Some(root_project.as_path()),
                 Some(home),
                 Path::new("x.room")
             )
             .expect("root"),
-            PathBuf::from("/x.room")
+            abs(root_project.parent().expect("root parent").join("x.room"))
         );
         // With neither a project file nor a home directory a relative path
         // is refused with a clear error; empty home counts as unset.
@@ -338,8 +374,29 @@ mod tests {
         }
         // An absolute path never needs a base.
         assert!(
-            resolve_save_path(None, None, Path::new("/tmp/foo.room")).is_ok(),
+            resolve_save_path(None, None, &absolute).is_ok(),
             "absolute paths do not consult home"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drive_relative_save_paths_are_refused() {
+        // `C:foo.room` has a prefix but no root: joining it to a base would
+        // resolve against the process cwd of that drive.
+        let project = Path::new(r"C:\work\film.room");
+        let home = Path::new(r"C:\Users\tester");
+        let error = resolve_save_path(Some(project), Some(home), Path::new(r"C:foo.room"))
+            .expect_err("drive-relative path");
+        assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+        assert!(error.to_string().contains("C:foo.room"), "{error}");
+        assert!(
+            resolve_save_path(None, Some(home), Path::new(r"C:foo.room")).is_err(),
+            "also refused without a project file"
+        );
+        // A rooted absolute path on a drive is still accepted.
+        assert!(
+            resolve_save_path(Some(project), Some(home), Path::new(r"D:\output\out.room")).is_ok()
         );
     }
 

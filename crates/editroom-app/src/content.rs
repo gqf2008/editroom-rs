@@ -9088,8 +9088,11 @@ impl Workspace {
     }
 
     pub(crate) fn script_save(&mut self, path: &Path) -> Result<(), String> {
+        // Script `save` keeps CLI cwd semantics (like `--save`/`open`):
+        // resolve relative paths before `Editor::save`'s Save As rule.
+        let resolved = crate::cli::resolve_from_cwd(path)?;
         self.backend
-            .with(|backend| backend.save_to(Some(path)))
+            .with(|backend| backend.save_to(Some(&resolved)))
             .map(|_| ())
     }
 
@@ -10018,6 +10021,52 @@ mod tests {
             key: "d".to_string(),
             key_char: Some("d".to_string()),
         }
+    }
+
+    /// A backend that records `save_to` paths, for the script `save` rule.
+    struct SaveProbe {
+        snapshot: crate::view_model::WorkspaceView,
+        saved: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    }
+
+    impl crate::backend::Backend for SaveProbe {
+        fn snapshot(&mut self) -> crate::view_model::WorkspaceView {
+            self.snapshot.clone()
+        }
+        fn save_to(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+            let path = path.ok_or_else(|| "no path".to_string())?.to_path_buf();
+            self.saved.lock().expect("saved").push(path.clone());
+            Ok(path)
+        }
+    }
+
+    #[test]
+    fn script_save_resolves_relative_paths_from_the_process_cwd() {
+        let saved = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut base = crate::backend::EditorBackend::new(editroom_editor::Editor::empty());
+        let snapshot = base.snapshot();
+        let mut ws = editor_workspace(SaveProbe {
+            snapshot,
+            saved: saved.clone(),
+        });
+        ws.script_save(Path::new("rel-script.room"))
+            .expect("script save");
+        let cwd = std::env::current_dir().expect("cwd");
+        assert_eq!(
+            saved.lock().expect("saved").as_slice(),
+            &[cwd.join("rel-script.room")],
+            "script save resolves relative paths against the process cwd"
+        );
+        // An absolute path is passed through unchanged.
+        #[cfg(not(windows))]
+        let absolute = PathBuf::from("/abs/out.room");
+        #[cfg(windows)]
+        let absolute = PathBuf::from(r"C:\abs\out.room");
+        ws.script_save(&absolute).expect("absolute save");
+        assert_eq!(
+            saved.lock().expect("saved").as_slice(),
+            &[cwd.join("rel-script.room"), absolute]
+        );
     }
 
     #[test]
