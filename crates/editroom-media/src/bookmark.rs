@@ -90,11 +90,16 @@ mod macos {
 
     /// Foundation's `URL.standardizedFileURL.path` (the original
     /// `Bookmark.resolve`, `MediaFolders.swift:78`) strips the `/private`
-    /// prefix from `/private/tmp` and `/private/var`: a bookmark made for
-    /// `/tmp/x` or `/private/tmp/x` resolves to `/tmp/x`, and `/var/…`
-    /// likewise. Resolved URLs otherwise keep their own spelling.
+    /// prefix from `/private/tmp`, `/private/var` and `/private/etc`: a
+    /// bookmark made for `/tmp/x` or `/private/tmp/x` resolves to `/tmp/x`,
+    /// and `/var/…` / `/etc/…` likewise. Resolved URLs otherwise keep their
+    /// own spelling.
     pub(super) fn normalize_resolved_path(path: &str) -> String {
-        for (private, public) in [("/private/tmp", "/tmp"), ("/private/var", "/var")] {
+        for (private, public) in [
+            ("/private/tmp", "/tmp"),
+            ("/private/var", "/var"),
+            ("/private/etc", "/etc"),
+        ] {
             if let Some(rest) = path.strip_prefix(private)
                 && (rest.is_empty() || rest.starts_with('/'))
             {
@@ -138,6 +143,14 @@ mod tests {
             super::macos::normalize_resolved_path("/private/tmpfoo/x"),
             "/private/tmpfoo/x",
             "only the /private/tmp and /private/var mounts are rewritten"
+        );
+        assert_eq!(
+            super::macos::normalize_resolved_path("/private/etc/hosts"),
+            "/etc/hosts"
+        );
+        assert_eq!(
+            super::macos::normalize_resolved_path("/private/etcf"),
+            "/private/etcf"
         );
         assert_eq!(super::macos::normalize_resolved_path("/tmp/x"), "/tmp/x");
         assert_eq!(
