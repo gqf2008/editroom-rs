@@ -1,3 +1,2 @@
     Blocking waiting for file lock on package cache
-   Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 25.25s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1.03s

@@ -2,6 +2,7 @@
 
 分支 `team/captions-ui9`（worktree `/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9`，基点 main `c3ab77e`）。
 提交：`a0b2428`（editor: `remove_captions_from_clip`）、`6fda9a9`（app: 字幕 UI 残余 + 共享 context_menu 绘制修复 + 测试/脚本/文档）、
+`5c06e2a`（review P1 + P2 修复 + 真实 GPUI 派发单测）、`dead112`（merge main `96bd8bd`，含 caption-export9 / ui-shell9）、
 证据提交为本文件所在提交（`docs/evidence/p2/captions-ui9/`；门禁与 E2E 日志见 `gates/`、`e2e.log`）。
 机器/会话：Mac16,12 · macOS 27.2.1 · Apple M4 · Rust 1.100.0；抓图时会话状态见 `e2e.log`；
 离屏 `--script` 渲染（不依赖真实鼠标/窗口焦点）。
@@ -13,15 +14,40 @@
 | 字幕文本框多行 + 光标/选区/剪贴板：可复用 `TextInput`（光标 ←/→/Home/End/↑/↓、⇧ 选区、⌘/Ctrl A/C/X/V、⇧↩ 换行 vs 普通 ↩ 提交（原版 `.onSubmit`）、Esc 回滚、1–4 行显示折行与按光标滚动、选区高亮 + 光标条）；live 编辑 + 一步 undo + 失焦提交保持 | ✅ | `crates/editroom-app/src/text_input.rs`（新，纯逻辑 + 4 测试）、`content.rs`（`edit_caption_text_key`、`caption_copy/cut/paste_core`、`caption_text_lines`）、`inspector.rs`（`caption_text_field`、`caption_line_pieces`）、`state.rs`（`caption_text: TextInput`） |
 | Font 选择器：按钮显示当前家族（未知家族名照显示，空/System 显示本地化 `System`）→ 自绘弹出层（260×360，窗口根层渲染，带搜索框、过滤、Enter 选首项、列表滚动/窗口化、当前项 ✓、字体预览、System 首项、无匹配提示）；一步 undo 并关闭 | ✅ | `inspector.rs`（`caption_font_overlay`、`caption_font_choices`、`popover_position`）、`content.rs`（`open/close/pick_font_core`、`on_caption_font_scroll`） |
 | 颜色：色板弹层（12 色块，6×2；含字幕模型默认白/黑/高亮 `#FFD640` + 标准色），点色块一步 undo；保留 hex 输入 + Apply 作为自定义；关闭部分（highlight/outline off）色块不可点 | ✅ | `actions.rs`（`CAPTION_PALETTE`、`caption_palette_color`）、`inspector.rs`（`caption_color_overlay`、色块按钮）、`content.rs`（`toggle_caption_color_picker_core`、`caption_pick_swatch_core`） |
-| 时间线 C1 字幕块右键菜单：块上 Edit Caption / Delete Caption(s)（多选复数）/ Remove Captions from Clip / 分隔线 / Show·Hide Captions / Delete Caption Track；空字幕轨只有轨道项；未选中块先选它；复用 `context_menu` 共享控件与 hit-test/root 关闭规则 | ✅ | `timeline/track_header.rs`（`caption_block_menu_items`）、`timeline/mod.rs`（lanes 右键监听）、`content.rs`（`on_lanes_right_down`、`lanes_right_down_core`、`caption_edit_block_core`、`remove_captions_from_clip_core`）、`backend.rs`/`backend/editor.rs`/`editroom-editor/src/document.rs`（`remove_captions_from_clip` 一步 undo） |
+| 时间线 C1 字幕块右键菜单：块上 Edit Caption / Delete Caption(s)（多选复数）/ Remove Captions from Clip / 一个分隔线 / Show·Hide Captions / Delete Caption Track（与 `TimelineCanvas.swift:1156–1170` 一致；轨道头菜单仍是 Show·Hide · 分隔线 · Delete Track）；空字幕轨只有轨道项；未选中块先选它；复用 `context_menu` 共享控件与 hit-test/root 关闭规则 | ✅ | `timeline/track_header.rs`（`caption_block_menu_items`）、`timeline/mod.rs`（lanes 右键监听）、`content.rs`（`on_lanes_right_down`、`lanes_right_down_core`、`caption_edit_block_core`、`remove_captions_from_clip_core`）、`backend.rs`/`backend/editor.rs`/`editroom-editor/src/document.rs`（`remove_captions_from_clip` 一步 undo；只统计实际失去字幕的 clip，无字幕 clip 返回 0 不记步） |
 | 块标签省略号截断（不越出块边）：Wave 7 已实现 `fit_caption_label`（文字测量 + 整字符截断 + `…`）；本轮抽出纯函数 `truncate_label` 并新增测试锁定不超宽 | ✅（已存在，复核+测试） | `timeline/lanes.rs`（`fit_caption_label` → `truncate_label` + `caption_labels_truncate_with_an_ellipsis_inside_the_block`） |
 | `CAPTION` 段可折叠：与 Style/Shadow/Transform 同一 `caption_section_row` + `CaptionToggleSection` 机制；默认展开、切 tab/清理回默认 | ✅ | `inspector.rs`（Caption 段）、`content.rs`（`CaptionSection::Caption`）、`state.rs`（`caption_caption_open`）、`script.rs`（`caption-section caption`） |
 | 字幕滑杆拖动中 live 预览、松手一步 undo（原版 `setCaptionStyle(live: true)` + `commitLive`）：按下/移动每帧走 `Backend::set_caption_style`（editor 的 `"caption"` live 会话合并），松手应用终值并 `end_live_edit`；拖动中打开的字幕文本编辑先提交（两步 undo 不合并） | ✅ | `content.rs`（`caption_slider_start/move/release_core`、`root_mouse_move/up_core`、`inspector_slider_down`）、`script.rs`（`caption-slider-down/move/up`） |
-| i18n：新增 6 个 key 四语齐全（Edit Caption / Delete Caption / Delete Captions / Remove Captions from Clip / Search fonts / No fonts match），Key 611 → 617；`docs/I18N.md` 同步 | ✅ | `i18n/key.rs`、`i18n/{en,zh_hans,zh_hant,ja}.rs`、`docs/I18N.md` |
+| i18n：新增 6 个 key 四语齐全（Edit Caption / Delete Caption / Delete Captions / Remove Captions from Clip / Search fonts / No fonts match），本分支 611 → 617；合并 main（ui-shell9 的 6 个 `Tooltip*` / `TabMoreTabs*` key）后共 **623**；`docs/I18N.md` 同步为 623 | ✅ | `i18n/key.rs`、`i18n/{en,zh_hans,zh_hant,ja}.rs`、`docs/I18N.md` |
 | `--script` 动词与状态：`caption-menu`、`caption-menu-pick`、`caption-font-open/close/search/pick`、`caption-color-open/close/pick`、`caption-slider-down/move/up`、`caption-section caption`；`ui.caption_text_{cursor,selection,lines}`、`ui.caption_font_picker.*`、`ui.caption_color_picker`、`ui.caption_palette`、`ui.context_menu`、`ui.slider_draft`、`ui.caption_sections.caption`；`docs/E2E.md` 同步 | ✅ | `script.rs`、`content.rs`（script_* / script_ui_state）、`docs/E2E.md` |
 | 离屏证据：`scripts/e2e-captions-ui.sh` 扩到 13 张 PNG（en/zh-Hans/ja）覆盖以上新交互；证据 `docs/evidence/p2/captions-ui9/` | ✅ | 本目录 `e2e.log`、`shots/`、`gates/` |
 
 | （发现的既有缺陷修复）共享 `context_menu` 渲染：`context_menu::overlay` 原先把绝对定位的卡片放在一个零尺寸、非定位的 `div()` flex 子项里，GPUI 不绘制这些卡片——所有右键菜单（库项/文件夹/面板/轨道头/C1 头/Caption 块）虽然状态打开且断言通过，截图像素与无菜单帧逐字节相同。给 wrapper 加 `.absolute().top_0().left_0().size_full()`（不加 `.occlude()`，root 的 move/up 仍可收到）后菜单可见；`caption_context_menu_en.png` 与 `03_caption_panels_en.png` sha256 已不同。 | ✅ | `crates/editroom-app/src/context_menu.rs::overlay` |
+
+### Review 修复（P1 + P2，提交 `5c06e2a`）
+
+- **P1 弹层点击穿透（必修）**：`context_menu::overlay` 主菜单卡 + 子菜单卡、`inspector::caption_font_overlay` 字体选择器卡、`inspector::caption_color_overlay` 色板卡根节点统一包 `block_popup_mouse_down`：在 bubble 阶段监听左右键 `on_mouse_down` 并 `cx.stop_propagation()`。GPUI 命中测试会收集重叠 hitbox；行自己的 `on_click` 鼠标按下记录先在本行监听器注册（卡片根监听器之前），随后卡片根阻止事件继续冒泡到下面的 lanes / 检查器 / root 控件，所以行点击仍触发而不点穿。**不用 `.occlude()`**（Wave 6/7 的 root move/up 问题）。真实 GPUI TestWindow（1920×1080）派发单测：
+  - `context_menu_row_click_does_not_reach_the_lanes_under_it`：菜单压在 lanes 的 V1 clip 行上，鼠标按下 Delete Caption 行后 `caption_selection` 仍为 `["b1"]`、无 clip 被选中、无 lane 拖动；松开后行动作真正删除 b1（剩 b2）并关菜单。
+  - `font_picker_row_click_does_not_press_the_size_slider_under_it`：字体选择器第一行与 `caption-size` 滑杆重叠，按下只记录行点击（picker 仍开、`slider_draft` 无、`DragState::None`、size 不变），松开选中 System 且滑杆无副作用。
+  - `palette_swatch_click_does_not_reach_the_colour_swatch_under_it`：色板 slot 0 与下面的 Word highlight 色块重叠，松开只把 text 设为白色并关色板，不会额外打开 highlight 色板。
+  - 源码守卫 `popup_card_roots_stop_mouse_down_without_occlude` 断言三个弹层函数都走共享 guard、overlay 主卡+子卡各一次、且这些函数无 `.occlude()`。
+  - 红→绿：临时把 `block_popup_mouse_down` 改成直接返回 element，`context_menu_row_click_does_not_reach_the_lanes_under_it` 失败（`caption_selection` 被 lanes 清成 `[]`）；恢复 guard 后通过。
+- **P2-1 菜单 bounds 每帧清空**：`OpenMenu::clear_bounds()` 在 `overlay` 渲染开头调用，`bounds_canvas` 仅保留本帧卡片；新增单测 `clearing_bounds_drops_the_previous_frames_cards`，子菜单切换/窗口缩放不再留旧卡片或无限增长。
+- **P2-2 弹层互斥**：`close_popups_core` 纳入字幕字体选择器/色板；`open_context_menu_core`、`open_caption_font_picker_core`、`toggle_caption_color_picker_core`、`open_tab_menu_core`、Fit 缩放菜单、`confirm_save_core`、打开 dialog/侧栏/导出/marker 面板/脚本面板与 Magic 面板时都关闭其它弹层；字幕弹层打开也关闭 marker 面板。新增单测 `caption_popovers_and_other_overlays_are_mutually_exclusive` 覆盖 context↔font↔palette、dialog、侧栏、marker 面板互斥。
+- **P2-3 未做项记录**：字幕文本框的鼠标点击定位光标/拖拽选区未实现，仅键盘 Home/End（逻辑行首尾）与 ↑/↓ 移动，已写入本报告 §5。
+- **P2-4 注释更正**：`apply_caption_style_change_core` 旧注释写成「草稿到松手提交」；实际是滑杆拖动期间经 `set_caption_style` live 会话实时预览、松手 `end_live_edit` 一步结算（贴近原版 `onEditing` → `commitLive`），注释已改为这个真实行为。
+- **P2-5 `remove_captions_from_clip` 计数**：先过滤到 `captioned == Some(true)` 的目标，只返回实际失去字幕的 clip；无字幕 clip/未知 clip 返回 0 且不记 undo；测试 `remove_captions_from_clip_takes_the_clips_captions_off_in_one_step` 增补无字幕 clip 断言。
+- **P2-6 块菜单分隔线**：`caption_block_menu_items` 不再直接拼接 `caption_menu_items`（避免多出一条分隔线）：块项 + 一个 `Separator` + Hide/Show Captions + Delete Caption Track；轨道头 `caption_menu_items` 保持自己的分隔线。测试 `caption_row_menu_offers_block_items_and_track_items` 改断言 1 个分隔线与条目顺序。
+- **P2-7 粘贴回退**：`caption_paste_core` 仅在无 GPUI `App`（脚本/单测）时回退内部 `text_clipboard`；真实 App 里系统剪贴板非文本时不粘贴旧内部文本。抽纯函数 `caption_paste_text` 并加单测 `caption_paste_does_not_fall_back_to_stale_internal_text_with_an_app`。
+- **P2-8 干净树门禁**：见 §4 的最终 clean-tree `gates.sh` 摘要（`uncommitted files: 0`，HEAD `dead112`）；之前的 dirty 树日志已被本次运行覆盖。
+- **P2-9 变暗色块拒绝**：`caption_color_target_dim` 判定 highlight/outline 关闭时色块 inert；`toggle_caption_color_picker_core` 拒绝打开，`script_caption_color_open` 返回错误；单测 `caption_color_palette_refuses_dimmed_highlight_and_outline_targets`；`docs/E2E.md` 注明拒绝语义。
+
+### 合并 main 与冲突解决（merge commit `dead112`）
+
+- 合并 main `96bd8bd`（含 `caption-export9`、`ui-shell9` 两条合并线）。唯一文本冲突：`docs/api/PUBLIC-API.md`，用 `scripts/api-snapshot.sh` 从合并后源码重新生成（保留双方新增公开项）。
+- 自动合并：`content.rs`、`state.rs`、`timeline/track_header.rs`、`backend.rs`、`backend/editor.rs`、`i18n/{key,en,zh_hans,zh_hant,ja}.rs`、`docs/I18N.md` 等；合并后 `workspace tests` 通过。
+- i18n key 并集：本分支 6 个 + main（ui-shell9）6 个 `Tooltip*` / `TabMoreTabs*`，去重后共 **623**；`key.rs` pin 与 `docs/I18N.md` 均更新为 623。
+- 语义核对：新 `tooltip.rs`/`folder_cache.rs`/Tab 溢出代码与本分支字幕字段/菜单/弹层代码并存；`caption_font` 旧字段已由本分支 TextInput/FontPicker 状态替换；共享 `context_menu`/`track_header` 的 tooltip 与字幕菜单改动均保留。
 
 **未做 / 明确范围外（按任务书）**：`editroom-magic` CLI 合成导出、headless `--export`、MCP `get_frame` 字幕接入；tooltip/hover 基础设施；TabStrip 溢出菜单。真窗口鼠标操作复验仍属 issue 38/32（本路只做 core 测试 + 离屏 `--script`）。
 
@@ -39,7 +65,7 @@
 | Remove Captions from Clip | `editroom-project::Project::caption_targets`/`remove_captions`（`crates/editroom-project/src/query.rs:550`、`crates/editroom-project/src/ops.rs:1693`）；`Editor::toggle_captions` 的移除分支（`crates/editroom-editor/src/document.rs:2197`）；`Backend` 默认/实现（`crates/editroom-app/src/backend.rs:402`、`.../backend/editor.rs:2303`） | **新增最小引擎 API** `Editor::remove_captions_from_clip(clip)`（一步 undo，复用 `caption_targets` + `remove_captions`），`Backend` trait + `EditorBackend` 映射 view clip id；不重写移除逻辑 |
 | 标签截断 | `timeline/lanes.rs:1033` `fit_caption_label`（Wave 7）→ `:1049` `truncate_label` | 复用之；抽出纯 `truncate_label` + 测试，不改行为 |
 | 折叠分段 | `inspector.rs:1252` `caption_section_row` + `content.rs:213` `UiAction::CaptionToggleSection` + `state.rs` `caption_*_open` + `content.rs:10484` `clear_transient_ui` | 直接复用；`CaptionSection` 加 `Caption` 变体，默认开、切 tab 复位 |
-| i18n | `i18n/key.rs` `define_keys!` + 四语穷尽 `match`；`Key::ALL.len()` pin 617；`docs/I18N.md` | 按既有流程加 6 key 四语，更新 pin 611→617 与文档 |
+| i18n | `i18n/key.rs` `define_keys!` + 四语穷尽 `match`；`Key::ALL.len()` pin（本分支 611→617；合并 ui-shell9 后 623）；`docs/I18N.md` | 按既有流程加 6 key 四语，更新 pin 与文档；合并后 pin/文档为 623 |
 | 脚本驱动/状态 | `script.rs` 解析/分发 + `content.rs::script_*` + `script_ui_state`；`script_caption_*` Wave 7 动词 | 扩展现有动词与状态，不新建脚本框架；测试/脚本无 `App` 时用 `UiState::text_clipboard` 兜底剪贴板 |
 | 测试后端 | `content.rs` tests 的 `CaptionMock`（Wave 7） | 扩展 mock：`remove_captions_from_clip`、`set_caption_text` 按项目 `split_whitespace` 归一（换行=词间空白），不新增 mock 类型 |
 | 重复台账 | `scripts/dup-ledger.py --check` | 见 §4（无新增 ≥0.8 近似文件对，不需要台账行） |
@@ -61,15 +87,15 @@
 - `crates/editroom-app/src/timeline/lanes.rs`：`caption_labels_truncate_with_an_ellipsis_inside_the_block`（纯测；不超宽、多字节、极窄）。
 - `crates/editroom-editor/src/document.rs`：`remove_captions_from_clip_takes_the_clips_captions_off_in_one_step`（一步 undo、无 captions 的 clip 不记步）。
 - `crates/editroom-app/src/script.rs`：`parses_the_caption_interaction_verbs` 扩新动词。
-- i18n：`every_key_has_a_non_empty_translation_in_all_four_languages` / `placeholder_signatures_match_english_in_every_language` / key 数 617。
+- i18n：`every_key_has_a_non_empty_translation_in_all_four_languages` / `placeholder_signatures_match_english_in_every_language` / key 数 623（合并后）；合并 main 后新增真实 GPUI 派发单测（§0）。
 
 ## 3. 离屏 E2E 证据
 
 - 命令：`CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/captions-ui9 bash scripts/e2e-captions-ui.sh`
-  结果：`e2e-captions-ui PASS: 13 shots, log docs/evidence/p2/captions-ui9/e2e.log`（exit 0）。
+  结果：`e2e-captions-ui PASS: 13 shots, log docs/evidence/p2/captions-ui9/e2e.log`（exit 0；最终运行在干净树 `HEAD dead112`，`tracked changes outside docs/evidence/p2/captions-ui9: 0`）。
 - 做法：与 Wave 7 相同——`ffmpeg` 生成 4 s 640×360 testsrc2+正弦 clip，假 whisper CLI 输出 3 句，假模型+隔离 `analysis.cacheDir`；
   `--script` 在离屏 1480×940 窗口里驱动真实 `Workspace`；设置文件隔离在 worktree target 下
-  （`EDITROOM_SETTINGS_PATH`，不是环境变量行为开关）。日志三次运行 `stdout bytes: 0`、`exit=0`。
+  （`EDITROOM_SETTINGS_PATH`，不是环境变量行为开关）。日志三次运行 `stdout bytes: 0`、`exit=0`（run 1：203 步；run 2/3：各 8 步）。
 - 新增覆盖（run 1 en，`e2e.log` 的 `## run 1 script (en)`，203 步）：
   - 多行文本框：`caption-edit 0` 后 `ui.caption_text_cursor=11`、`ui.caption_text_lines=1`；`key shift-home` → `selection=[0,11]`；
     `key cmd-c`/`cmd-a`/`key right`/`key cmd-v` 粘贴为 `"quick brownquick brown"`、块文本同步；`cmd-a`+`backspace` 清空、
@@ -95,29 +121,31 @@
   `01_caption_selected_en`（682406 B）、`02_caption_editing_en`（677629 B）、`03_caption_panels_en`（681103 B）、
   `04_caption_shadow_transform_en`（659425 B）、`05_caption_style_focus_en`（675235 B）、`06_caption_zh_hans`（671228 B）、
   `07_caption_ja`（706575 B）、`08_caption_multiline_en`（687985 B，两行草稿）、`09_caption_font_picker_en`（638410 B，搜索无匹配）、
-  `10_caption_palette_en`（679951 B，色板弹层）、`11_caption_context_menu_en`（698629 B，右键菜单）、
+  `10_caption_palette_en`（679951 B，色板弹层）、`11_caption_context_menu_en`（698783 B，右键菜单）、
   `12_caption_slider_drag_en`（743415 B，滑杆拖动草稿）、`13_caption_section_folded_en`（687638 B，CAPTION 折叠）。
 - 红→绿记录：
-  - `e2e-captions-ui.sh` 首次运行 PASS 但复核 `## shots` 发现 `11_caption_context_menu_en.png` 与 `03_caption_panels_en.png` sha256 完全相同（菜单状态断言通过但没画出来）→ 定位到 `context_menu::overlay` 的零尺寸非定位 wrapper → 加 `.absolute().top_0().left_0().size_full()` 后重跑，shot 11 sha256 `aca496e1…` 与 03 `55150663…` 不同，菜单可见（`e2e.log` 为修复后重跑的日志）。
+  - `e2e-captions-ui.sh` 首次运行 PASS 但复核 `## shots` 发现 `11_caption_context_menu_en.png` 与 `03_caption_panels_en.png` sha256 完全相同（菜单状态断言通过但没画出来）→ 定位到 `context_menu::overlay` 的零尺寸非定位 wrapper → 加 `.absolute().top_0().left_0().size_full()` 后重跑，shot 11 与 03 sha256 不同，菜单可见。
   - 单测红→绿（编写期）：全文 `cargo test -p editroom-app` 先失败 2 项（palette 改动后旧颜色断言 `#FFFFFF`；`caption_row_menu` 分隔线数应为 2）→ 修测试期望后 277 passed；另修 7 个编译错误（slider_draft f64、`ws.caption_text_lines()` 调用、Font 搜索框无 `.id` 导致无 `on_click`、两个 overlay 返回 `Stateful<Div>`、测试 `size` 缺 `px`）。
+  - Review P1 真实派发测试红→绿：临时把 `block_popup_mouse_down` 改成 no-op 时 `context_menu_row_click_does_not_reach_the_lanes_under_it` 失败（`caption_selection` 被 lanes 清成 `[]`）；恢复 guard 后通过（见 §0）。
+  - 合并 main 后最终 E2E 在干净树（HEAD `dead112`，outside dirty 0）上重跑 PASS（13 shots、run 1 203 步、三次 stdout 0）。
 
 ## 4. 验收门禁
 
-最终日志在 `docs/evidence/p2/captions-ui9/gates/`（`summary.txt` 为最后一次全量 `scripts/gates.sh` 运行：
+最终日志在 `docs/evidence/p2/captions-ui9/gates/`（`summary.txt` 是干净树上的全量 `scripts/gates.sh` 运行；P2-8 的旧 dirty 树摘要已被覆盖）：
 
 ```
-gates @ 2026-12-21 14:18:54 +0800 · HEAD c3ab77e · uncommitted files: 24 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+gates @ 2026-12-21 14:55:05 +0800 · HEAD dead112 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
 CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32
-build            exit=0   25s  cargo build --workspace -j 3
-test             exit=0  235s  cargo test --workspace -j 3
-clippy           exit=0    1s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
-fmt              exit=0    4s  cargo fmt --all -- --check
-build-evidence   exit=0   43s  cargo build -p editroom-app --features evidence -j 3
-clippy-evidence  exit=0   19s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
+build            exit=0    1s  cargo build --workspace -j 3
+test             exit=0  180s  cargo test --workspace -j 3
+clippy           exit=0   11s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
+fmt              exit=0    2s  cargo fmt --all -- --check
+build-evidence   exit=0   28s  cargo build -p editroom-app --features evidence -j 3
+clippy-evidence  exit=0   10s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
 api-snapshot     exit=0    1s  scripts/api-snapshot.sh --check
 dup-ledger       exit=0    2s  python3 scripts/dup-ledger.py --check
 dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
-smoke            exit=0   13s  scripts/smoke.sh
+smoke            exit=0   11s  scripts/smoke.sh
 summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
 GATES GREEN
 ```
@@ -125,33 +153,33 @@ GATES GREEN
 | 命令 | 退出码 | 日志 |
 | --- | --- | --- |
 | `cargo build --workspace -j 3` | 0 | `gates/build.log` |
-| `cargo test --workspace -j 3` | 0 | `gates/test.log`（70 个 test binary 全部 `ok`，1370 passed / 0 failed / 6 ignored） |
+| `cargo test --workspace -j 3` | 0 | `gates/test.log`（74 个 test binary 全部 `ok`，1401 passed / 0 failed / 6 ignored；含新增 GPUI 派发测试） |
 | `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
 | `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
 | `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/build-evidence.log` |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy-evidence.log` |
-| `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log`（重新生成 `docs/api/PUBLIC-API.md`，+69/−1 行） |
-| `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log`（`no unlisted duplicates, 1 ledger row(s) valid`） |
-| `scripts/dup-ledger.py --selftest` | 0 | `gates/dup-selftest.log` |
-| `CARGO_JOBS=3 scripts/smoke.sh` | 0 | `gates/smoke.log`（`SMOKE OK: window rendered a non-blank frame`，2940×1846，202094 colours） |
+| `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log`（合并后重新生成 `docs/api/PUBLIC-API.md`） |
+| `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log`（`no unlisted duplicates, 0 ledger row(s) valid (0 pair(s) above 0.8)`） |
+| `scripts/dup-ledger.py --selftest` | 0 | `gates/dup-selftest.log`（自测负向夹具输出后 `selftest ok`） |
+| `CARGO_JOBS=3 scripts/smoke.sh` | 0 | `gates/smoke.log`（`SMOKE OK: window rendered a non-blank frame`，2940×1846，202095 colours） |
 | `CARGO_JOBS=3 E2E_OUT_DIR=docs/evidence/p2/captions-ui9 bash scripts/e2e-captions-ui.sh` | 0 | `e2e.log`（13 shots，PASS） |
 
 说明：`smoke.sh` 需要 `.media/demo`；门禁期间用临时 `.media -> 主仓库 .media` 符号链接（git-ignored），跑完已删除，不入库。
-门禁前 `scripts/api-snapshot.sh` 重新生成并入库了公开 API 快照（`TextInput`/新 core/Editor API/`CaptionColorTarget::key` 等 + 移除 `caption_font_apply_core`）。
+门禁前 `scripts/api-snapshot.sh` 重新生成并入库了公开 API 快照（`TextInput`/新 core/Editor API/`CaptionColorTarget::key` 等 + 移除 `caption_font_apply_core`；合并 main 后为双方并集）。
+`gates.sh` 在开始时统计树状态：最终运行 `HEAD dead112`、`uncommitted files: 0`（仅未入库的 `.media` 符号链接被脚本排除）；门禁日志随后入库。
 
 红→绿记录（门禁/测试失败→修复→重跑）：
-- 首次全量门禁 `build/test/fmt` 绿，`clippy --workspace --all-targets -D warnings` 红 5 项：
-  `content.rs` 4 处 `f64::from(ratio)` / `f64::from(RULER_HEIGHT)` 冗余转换（`ratio` 与常量本来就是 f64）；
-  `text_input.rs::move_horizontal` 嵌套 `if`（`collapsible_if`）。改为直接传值 + let-chain 后复跑 clippy 仍红 1 项：
-  测试闭包 `let mut modifiers = gpui::Modifiers::default(); modifiers.shift=…`（`field_reassign_with_default`）→ 改为结构体字面量 `Modifiers { shift, platform, ..Default::default() }`；
-  再跑 `cargo clippy --workspace --all-targets -j 3 -- -D warnings` exit 0（12.13s，增量），随后全量 `scripts/gates.sh` 10/10 exit 0（上表）。
-- `cargo test -p editroom-app` 首次红 2 项（均为新测试期望）：palette 测试把 text_color 改为 `#FFD640` 后，后面旧的 `caption_color == "#FFFFFF"` 断言未更新；块菜单分隔线断言应为 2（块项后 + 轨道项前）→ 修后期望后 277 passed。
+- 首次全量门禁 `build/test/fmt` 绿，`clippy --workspace --all-targets -D warnings` 红 5 项：`content.rs` 4 处 `f64::from(ratio)` / `f64::from(RULER_HEIGHT)` 冗余转换（`ratio` 与常量本来就是 f64）；`text_input.rs::move_horizontal` 嵌套 `if`（`collapsible_if`）。改为直接传值 + let-chain 后复跑 clippy 仍红 1 项：测试闭包 `let mut modifiers = gpui::Modifiers::default(); modifiers.shift=…`（`field_reassign_with_default`）→ 改为结构体字面量 `Modifiers { shift, platform, ..Default::default() }`；再跑 clippy exit 0。
+- 合并后 `cargo test --workspace -j 3` 首轮 exit 0（用于合并提交前确认语义）；随后干净树 `scripts/gates.sh` 10/10 exit 0（上表）。
+- Review 修复期：`cargo clippy -D warnings` 先因测试用 `thread_local!` 上的 `///` 注释报 `unused_doc_comments` → 改普通 `//` 注释后 clippy exit 0。P1 事件顺序红→绿见 §0。
+- `cargo test -p editroom-app` 首次红 2 项（均为新测试期望）：palette 测试把 text_color 改为 `#FFD640` 后，后面旧的 `caption_color == "#FFFFFF"` 断言未更新；块菜单分隔线断言应为 2（块项后 + 轨道项前）→ 修后期望后 277 passed。Review 后新增测试调整：`caption_field_click_outside_blurs_and_commits` 把手工写入的弹层 bounds 移到打开之后（打开时清旧 bounds 是有意行为）；互斥测试清掉 dialog 后再开色板。
 - 编译期错误（首轮）7 项已修：`slider_draft` 是 `(String, f64)` 不是 f32、测试误调 `ws.ui.caption_text_lines()`（应为 `ws.caption_text_lines()`）、字体搜索框缺 `.id` 无法挂 `on_click`、两个 popover 返回 `Stateful<Div>` 而声明 `Div`、测试 `gpui::size(150.0, 28.0)` 缺 `px()`。
-- `scripts/e2e-captions-ui.sh` 首次 PASS 后复核截图 sha256 发现 `11_caption_context_menu_en.png == 03_caption_panels_en.png` → 定位共享 `context_menu::overlay` 的零尺寸非定位 wrapper（菜单状态对但没绘制）→ 加 `.absolute().top_0().left_0().size_full()` → 重跑 E2E PASS 且 11 的 sha256 为 `aca496e1…`（与 03 不同）；最终代码上再跑一次 E2E PASS（13 shots，sha256 与上表一致）。
+- `scripts/e2e-captions-ui.sh` 首次 PASS 后复核截图 sha256 发现 `11_caption_context_menu_en.png == 03_caption_panels_en.png` → 定位共享 `context_menu::overlay` 的零尺寸非定位 wrapper（菜单状态对但没绘制）→ 加 `.absolute().top_0().left_0().size_full()` → 重跑 E2E PASS 且 11 的 sha256 与 03 不同。
 
 ## 5. 风险 / 未验证项
 
-- **真窗口鼠标**：字体选择器/色板/右键菜单/多行文本框/滑杆的真实指针点击/拖动未在真窗口验证（本路只跑 core 测试 + 离屏 `--script`；真窗口鼠标属 issue 38/32，且本机 ToDesk 会吞合成鼠标）。
+- **字幕文本框无鼠标定位/选区（P2-3，明确未做）**：字幕文本框只支持键盘光标移动（←/→/Home/End/↑/↓）与 ⇧ 选区，不支持鼠标点击定位光标或拖拽选区（Home/End 是逻辑行首/尾，不是屏幕折行视觉行）；如后续需要，可复用 `TextInput` 扩展鼠标命中转换。
+- **真窗口鼠标**：字体选择器/色板/右键菜单/多行文本框/滑杆的真实指针点击/拖动未在真窗口（物理屏幕）验证；本轮新增的真实 GPUI TestWindow 派发单测覆盖了弹层卡片的按下冒泡顺序与点穿防护（见 §0 Review 修复），但离屏 `--script` 仍不走真实指针；真窗口鼠标属 issue 38/32，且本机 ToDesk 会吞合成鼠标。
 - **系统剪贴板**：真实窗口里 ⌘C/⌘X/⌘V 走 GPUI `App::write_to_clipboard`/`read_from_clipboard`；`--script`/单测无 `App` 时用 `UiState::text_clipboard` 兜底，因此系统剪贴板往返未在真窗口实测（代码路径与脚本共用核心的插入/删除逻辑；只有读/写 clipboard 的调用分支未真窗口验证）。
 - **软换行宽度估算**：字幕文本框的折行用保守字符宽度估算（ASCII 7.4 / 空白 3.4 / 非 ASCII 12.0，pt），不是真实字形测量；字距较宽的字体可能比实际更早折行，字段 `overflow_hidden` 保证不溢出。原版 SwiftUI 自动换行按真实排版；若后续需要精确折行可改用 `text_system().shape_text` 宽度。
 - **4 行上限**：按原版 `lineLimit(1...4)` 实现为“最多显示 4 行，更多行随光标滚动窗口”；内容本身不截断（粘贴超过 4 行仍保留全部文字），与 SwiftUI 一致。
@@ -162,3 +190,4 @@ GATES GREEN
 - **Remove Captions from Clip 在真实编辑器上的 undo 恢复 blocks**：依赖 `refresh_captions` 在 undo 后依据 `TranscriptStore` 缓存/重算重新布局；E2E 用假 whisper（cacheDir 隔离）走过一遍真实恢复，但未用真实 whisper 模型复验。
 - **i18n 译文**由模型按 `docs/I18N.md` 术语表产出，未经母语者校对（同全项目声明）。
 - **块标签截断**：Wave 7 已实现；本轮仅加纯函数测试，未改变截图上的块文字表现。
+- **首次 post-merge E2E 的一次不可复现失败**：合并后第一次 E2E 在 run 1 的 `key cmd-z` 后曾报 `captions.blocks.0.text` 为 `quick brown f`（而非 `quick brown`）；随后加调试打印重跑、移除调试后的普通重跑以及 5 次连续循环全部 PASS（`e2e.log` 为最终 PASS 记录，源码仍与 `dead112` 一致）。未能复现或定位根因（怀疑当时高负载/首次重建下的编辑时间窗，未证实）；保留为残存风险，未改行为。

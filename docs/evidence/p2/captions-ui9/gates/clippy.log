@@ -1,1 +1,6 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 1.51s
+    Checking editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-editor)
+    Checking editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-analysis)
+    Checking editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-magic)
+    Checking editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-mcp)
+    Checking editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9/crates/editroom-app)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 10.44s

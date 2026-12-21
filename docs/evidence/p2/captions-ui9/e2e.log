@@ -1,7 +1,7 @@
-# Captions UI (issue 35) offscreen E2E — 2026-12-21 14:24:50 +0800
+# Captions UI (issue 35) offscreen E2E — 2026-12-21 15:02:04 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui9
-git HEAD: c3ab77e13137965bb9a3a077bd45d7445bf8ae70
-tracked changes outside docs/evidence/p2/captions-ui9: 22
+git HEAD: dead1128e489132eeefc372ee90ccb85574d92fc
+tracked changes outside docs/evidence/p2/captions-ui9: 0
 app: /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/en.txt
 settings file (isolated): /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/e2e-captions-ui/settings.json
@@ -524,11 +524,11 @@ stdout bytes: 0
 08_caption_multiline_en.png 687985 bytes sha256=bd048e7c6ebc54e1315e8d4c375dd6f416e97ec019299cc8dc5d222eb5c67260
 09_caption_font_picker_en.png 638410 bytes sha256=b004517cec5eab3c0daebbdd6f6016e81e1db528b649b6b50a73b298456fbd66
 10_caption_palette_en.png 679951 bytes sha256=1b1f3630f5ba8b44523934dfa1a00ca14b9380cda13b29735f7233397acc2149
-11_caption_context_menu_en.png 698629 bytes sha256=aca496e17c3c9080780ce5f669518d1681cd809c52512c06b7334208bd36dfd1
+11_caption_context_menu_en.png 698783 bytes sha256=7ccd89ba4979cf291306ca7d8320d1f9d7916e0edbc536f2accc880326d5ba1b
 12_caption_slider_drag_en.png 743415 bytes sha256=1c86d0ca4bcd0332139d67dfebe8a4b031533fe92f5808b1dfe49d79e48cc6f8
 13_caption_section_folded_en.png 687638 bytes sha256=190a5b45229cd73c515eb8c5863ca8c1c02615792dfe35caeb79a9230b94d287
 
 ## repo state at capture
-HEAD: c3ab77e13137965bb9a3a077bd45d7445bf8ae70
-tracked changes outside docs/evidence/p2/captions-ui9: 22
-worktree diff sha256 (outside docs/evidence/p2/captions-ui9): 7385d79eed6d66708c77e79b6b182f7904c281955954957baf1ecac4a4fc1a4b
+HEAD: dead1128e489132eeefc372ee90ccb85574d92fc
+tracked changes outside docs/evidence/p2/captions-ui9: 0
+worktree diff sha256 (outside docs/evidence/p2/captions-ui9): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

@@ -1,5 +1,8 @@
-    Finished `dev` profile [optimized + debuginfo] target(s) in 1.36s
-[swscaler @ 0x7793274000] No accelerated colorspace conversion found from yuv420p to bgra.
-[swscaler @ 0x7793210000] No accelerated colorspace conversion found from yuv420p to bgra.
-editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/evidence/editroom-app-window.png
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.58s
+editroom-app: command sticky failed: commands need an open project (New ⌘N or Open ⌘O)
+2026-12-21 14:59:02.222 editroom-app[22982:146302319] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+editroom-app: command setIn failed: commands need an open project (New ⌘N or Open ⌘O)
+[swscaler @ 0x74bc038000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x74be3dc000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202095 colours -> /Volumes/DataExt/tmp/cargo-targets/captions-ui9-cf1ebf32/evidence/editroom-app-window.png
 SMOKE OK: window rendered a non-blank frame
