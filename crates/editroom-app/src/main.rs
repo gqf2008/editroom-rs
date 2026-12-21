@@ -36,6 +36,7 @@ mod settings_ui;
 mod state;
 mod theme;
 mod timeline;
+mod tooltip;
 mod view_model;
 mod widgets;
 
