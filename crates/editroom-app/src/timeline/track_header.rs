@@ -21,34 +21,30 @@ use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::{TextFocus, UiState};
 use crate::theme;
-use crate::view_model::{TrackKind, TrackView};
+use crate::timeline::geometry::HeaderCellKind;
+use crate::view_model::{CaptionsView, TrackKind, TrackView};
 use crate::widgets::{self, MiniKeyContent};
 
 fn rgb(hex: u32) -> gpui::Hsla {
     theme::c(hex)
 }
 
-/// Corner cell level with the ruler: panel fill, hairline under.
-fn corner() -> impl IntoElement {
-    div()
-        .h(px(theme::RULER_HEIGHT))
-        .bg(rgb(theme::p().panel))
-        .border_b_1()
-        .border_color(theme::ink(theme::p().stroke_alpha))
-}
-
 /// A "+ Video" / "+ Audio" drop zone: 26pt, faint label, hairline under.
 /// A click runs its Add Track command (`TimelinePanel.swift:470–525`,
-/// `AddTrackButton` → `model.addTrack(.video/.audio)`).
+/// `AddTrackButton` → `model.addTrack(.video/.audio)`). `height` is the
+/// lane band's height from `geometry::header_cells` (26 pt, no gap after
+/// the zone), and the cell never shrinks: the column clips overflow.
 fn add_zone(
     label: &'static str,
     command: &'static str,
     id: &'static str,
+    height: f32,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     div()
         .id(id)
-        .h(px(theme::TRACK_ZONE_HEIGHT + 1.0))
+        .h(px(height))
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -164,6 +160,111 @@ pub fn track_menu_items(track: &TrackView, tracks: &[TrackView]) -> Vec<MenuItem
     items
 }
 
+/// The caption track's header menu (`CaptionHeader.contextMenu`,
+/// `TimelinePanel.swift:546–550`): Show/Hide Captions, then Delete Caption
+/// Track. Built as a pure list so the entries can be tested without a
+/// window.
+pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem> {
+    let mut items = vec![MenuItem::Entry(
+        MenuEntry::new(
+            "caption-hidden",
+            i18n::t(if hidden {
+                Key::MenuShowCaptions
+            } else {
+                Key::MenuHideCaptions
+            }),
+        )
+        .action(UiAction::CaptionHidden(!hidden)),
+    )];
+    items.push(MenuItem::Separator);
+    items.push(MenuItem::Entry(
+        MenuEntry::new("caption-delete-track", i18n::t(Key::MenuDeleteCaptionTrack))
+            .action(UiAction::CaptionRemoveTrack),
+    ));
+    items
+}
+
+/// The caption track's header: C1, its eye, and a click shows the caption
+/// style in the inspector (`CaptionHeader`, `TimelinePanel.swift:513–551`).
+/// The eye toggles `hidden` (one Editor undo step); right-click opens
+/// Show/Hide Captions and Delete Caption Track.
+fn caption_header(
+    captions: &CaptionsView,
+    state: &UiState,
+    height: f32,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let hidden = captions.hidden;
+    let focused = state.captions_focused || !state.caption_selection.is_empty();
+    let menu_items = caption_menu_items(hidden);
+    div()
+        .id("caption-header")
+        .h(px(height))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(3.0))
+        .pl(px(12.0))
+        .pr(px(6.0))
+        .bg(rgb(theme::p().panel))
+        .border_b_1()
+        .border_color(theme::ink(theme::p().stroke_alpha))
+        .on_click(action_listener(cx, UiAction::CaptionFocusHeader))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(
+                move |this: &mut Workspace, event: &MouseDownEvent, _w, cx| {
+                    this.open_context_menu_core(
+                        "caption",
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                        menu_items.clone(),
+                    );
+                    cx.notify();
+                },
+            ),
+        )
+        .child(
+            div()
+                .w(px(24.0))
+                .flex_none()
+                .text_size(px(11.5))
+                .font_family(theme::MONO)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(if hidden {
+                    theme::p().text_faint
+                } else {
+                    theme::p().text
+                }))
+                .child("C1"),
+        )
+        .child(
+            widgets::mini_key(MiniKeyContent::Icon(Icon::Eye, hidden))
+                .id("caption-eye")
+                .on_click(
+                    cx.listener(move |this: &mut Workspace, _: &ClickEvent, _w, cx| {
+                        // The header's click focuses the inspector; the eye only
+                        // toggles the track.
+                        cx.stop_propagation();
+                        this.caption_hidden_core(!hidden);
+                        cx.notify();
+                    }),
+                ),
+        )
+        .child(
+            div()
+                .pl(px(4.0))
+                .text_size(px(10.5))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(if focused {
+                    theme::p().text
+                } else {
+                    theme::p().text_dim
+                }))
+                .child(i18n::t(Key::TimelineCaptionLabel)),
+        )
+}
+
 /// One track's header cell: 56pt + hairline (mock `.head` h56). The M / S /
 /// eye / lock keys toggle their switch (`TimelinePanel.swift:606–742`); the
 /// gain pill drags sideways to change the track's level (`GainPill`).
@@ -171,6 +272,7 @@ fn track_header(
     track: &TrackView,
     tracks: &[TrackView],
     state: &UiState,
+    height: f32,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let off = track.locked || track.hidden;
@@ -275,7 +377,8 @@ fn track_header(
         );
     }
     let mut row = div()
-        .h(px(theme::TRACK_ROW_HEIGHT + 1.0))
+        .h(px(height))
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(3.0))
@@ -424,20 +527,27 @@ fn track_header(
     row
 }
 
-/// The 10pt divider band between the video and audio zones (9pt fill + its
-/// hairline).
-fn divider_band() -> impl IntoElement {
+/// The divider band between the video and audio zones: the lanes' 9 pt
+/// band (`VIDEO_AUDIO_DIVIDER_HEIGHT`), lane-coloured with its hairline
+/// along the bottom inside the band, like `lanes.rs` draws it.
+fn divider_band(height: f32) -> impl IntoElement {
     div()
-        .h(px(theme::TRACK_DIVIDER + 1.0))
+        .h(px(height))
+        .flex_none()
         .bg(rgb(theme::p().lane))
         .border_b_1()
         .border_color(theme::ink(theme::p().stroke_alpha))
 }
 
-/// The whole column, stacked in the same order the lanes canvas draws its
-/// bands: corner, + Video, V2…, divider, A1…, + Audio.
+/// The whole column, stacked in the same order and at the same offsets as
+/// the lanes canvas: `geometry::header_cells` derives every cell's top and
+/// height from the lanes' `YLayout` (the ruler row above this column is
+/// `body`'s own corner + ruler, so the column starts at content y 0). Cells
+/// are `flex_none` and the column clips overflow, so a fixed-height cell is
+/// never squeezed off its lane.
 pub fn track_header_column(
     tracks: &[TrackView],
+    captions: &CaptionsView,
     state: &UiState,
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
@@ -450,31 +560,41 @@ pub fn track_header_column(
         .border_color(theme::ink(theme::p().stroke_alpha))
         .flex()
         .flex_col()
-        .overflow_hidden()
-        .child(corner())
-        .child(add_zone(
-            i18n::t(Key::TimelineAddVideo),
-            crate::content::add_track_command(false),
-            "track-add-video",
-            cx,
-        ));
-    let mut divider_drawn = false;
-    for track in tracks {
-        if track.kind == TrackKind::Audio && !divider_drawn {
-            col = col.child(divider_band());
-            divider_drawn = true;
-        }
-        col = col.child(track_header(track, tracks, state, cx));
+        .overflow_hidden();
+    for cell in
+        crate::timeline::geometry::header_cells(tracks, captions.present, theme::TRACK_ROW_HEIGHT)
+    {
+        let element: gpui::AnyElement = match cell.kind {
+            HeaderCellKind::Caption => {
+                caption_header(captions, state, cell.height, cx).into_any_element()
+            }
+            HeaderCellKind::AddVideo => add_zone(
+                i18n::t(Key::TimelineAddVideo),
+                crate::content::add_track_command(false),
+                "track-add-video",
+                cell.height,
+                cx,
+            )
+            .into_any_element(),
+            HeaderCellKind::Track(index) => match tracks.get(index) {
+                Some(track) => {
+                    track_header(track, tracks, state, cell.height, cx).into_any_element()
+                }
+                None => continue,
+            },
+            HeaderCellKind::Divider => divider_band(cell.height).into_any_element(),
+            HeaderCellKind::AddAudio => add_zone(
+                i18n::t(Key::TimelineAddAudio),
+                crate::content::add_track_command(true),
+                "track-add-audio",
+                cell.height,
+                cx,
+            )
+            .into_any_element(),
+        };
+        col = col.child(element);
     }
-    if !divider_drawn {
-        col = col.child(divider_band());
-    }
-    col.child(add_zone(
-        i18n::t(Key::TimelineAddAudio),
-        crate::content::add_track_command(true),
-        "track-add-audio",
-        cx,
-    ))
+    col
 }
 
 #[cfg(test)]
@@ -517,6 +637,33 @@ mod tests {
                 MenuItem::Separator => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn caption_menu_offers_show_hide_and_delete_track() {
+        let hide = caption_menu_items(false);
+        assert_eq!(ids(&hide), ["caption-hidden", "caption-delete-track"]);
+        assert_eq!(
+            entry(&hide, "caption-hidden").label,
+            i18n::t(Key::MenuHideCaptions)
+        );
+        assert_eq!(
+            entry(&hide, "caption-hidden").action,
+            Some(UiAction::CaptionHidden(true))
+        );
+        assert_eq!(
+            entry(&hide, "caption-delete-track").action,
+            Some(UiAction::CaptionRemoveTrack)
+        );
+        let show = caption_menu_items(true);
+        assert_eq!(
+            entry(&show, "caption-hidden").label,
+            i18n::t(Key::MenuShowCaptions)
+        );
+        assert_eq!(
+            entry(&show, "caption-hidden").action,
+            Some(UiAction::CaptionHidden(false))
+        );
     }
 
     #[test]

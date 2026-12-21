@@ -597,6 +597,47 @@ define_keys! {
     StatusTrackDeleteFailed,
     StatusDuckFailed,
     SettingsDocAppMediaLayout,
+    TimelineCaptionLabel,
+    TimelineCaptionListening,
+    CaptionStatusListening,
+    CaptionStatusUnavailable,
+    CaptionStatusError,
+    CaptionStatusNoSpeech,
+    CaptionNotesLabel,
+    MenuShowCaptions,
+    MenuHideCaptions,
+    MenuDeleteCaptionTrack,
+    InspectorCaptionTitle,
+    InspectorCaptionTitleOne,
+    InspectorCaptionTitleMany,
+    InspectorCaptionSectionCaption,
+    InspectorCaptionSectionStyle,
+    InspectorCaptionSectionShadow,
+    InspectorCaptionSectionTransform,
+    InspectorCaptionNote,
+    InspectorCaptionFont,
+    InspectorCaptionFontSystem,
+    InspectorCaptionWeight,
+    InspectorCaptionTracking,
+    InspectorCaptionAlign,
+    InspectorCaptionLeft,
+    InspectorCaptionCenter,
+    InspectorCaptionRight,
+    InspectorCaptionWords,
+    InspectorCaptionWordsTogether,
+    InspectorCaptionWordsAsSaid,
+    InspectorCaptionWordsHelp,
+    InspectorCaptionText,
+    InspectorCaptionHighlight,
+    InspectorCaptionColor,
+    InspectorCaptionBlur,
+    InspectorCaptionDistance,
+    InspectorCaptionAngle,
+    InspectorCaptionAngleHelp,
+    InspectorCaptionAxisX,
+    InspectorCaptionAxisY,
+    StatusCaptionEditFailed,
+    StatusCaptionColorInvalid,
 }
 
 #[cfg(test)]
@@ -614,6 +655,6 @@ mod tests {
         }
         assert_eq!(names.len(), Key::COUNT);
         assert_eq!(Key::ALL.len(), Key::COUNT);
-        assert_eq!(Key::ALL.len(), 556);
+        assert_eq!(Key::ALL.len(), 597);
     }
 }

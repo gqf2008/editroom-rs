@@ -267,6 +267,127 @@ fn rows_follow_the_original_layout() {
 }
 
 #[test]
+fn caption_row_offsets_the_layout_by_its_row_and_gap() {
+    let sample = sample();
+    let mut timeline = snapshot(&sample.project);
+    assert_eq!(
+        geometry(&timeline).caption_y,
+        None,
+        "no caption track: no caption row"
+    );
+    timeline.captions = true;
+    let layout = geometry(&timeline);
+    // TimelineLayout: captionRow 30 + gap 1 above the video zone.
+    assert_eq!(layout.caption_y, Some(0.0));
+    assert_eq!(layout.new_video_zone_y, 31.0);
+    assert_eq!(layout.new_audio_zone_y, 287.0 + 31.0);
+    assert_eq!(layout.content_height, 313.0 + 31.0);
+    let rows: Vec<_> = layout.rows.iter().map(|row| (row.track, row.y)).collect();
+    assert_eq!(
+        rows,
+        vec![
+            (None, 31.0),
+            (Some(sample.v2), 57.0),
+            (Some(sample.v1), 120.0),
+            (Some(sample.a1), 192.0),
+            (Some(sample.a2), 255.0),
+            (None, 318.0),
+        ]
+    );
+    // Every clip moves down with its track: V2's clip starts at vy 52 + 31.
+    let clip = timeline
+        .clips
+        .iter()
+        .find(|clip| clip.id == sample.video)
+        .expect("video clip");
+    assert_eq!(
+        layout.clip_rect(clip),
+        Some(Rect {
+            x: 0.0,
+            y: RULER_HEIGHT + 120.0,
+            width: 320.0,
+            height: 62.0,
+        })
+    );
+    // The caption row is content y 0..30; its 1 pt gap and the video zone
+    // resolve to no row.
+    assert!(layout.in_caption_row(RULER_HEIGHT + 0.0));
+    assert!(layout.in_caption_row(RULER_HEIGHT + 29.9));
+    assert!(!layout.in_caption_row(RULER_HEIGHT + 30.0));
+    assert!(!layout.in_caption_row(RULER_HEIGHT - 1.0));
+    assert_eq!(layout.row_at(RULER_HEIGHT + 10.0).map(|r| r.track), None);
+    assert_eq!(layout.row_at(RULER_HEIGHT + 30.5), None);
+    assert_eq!(
+        layout.row_at(RULER_HEIGHT + 31.0).map(|r| r.track),
+        Some(None)
+    );
+    // Scrolled: the caption row follows content y 0..30.
+    let mut scrolled = TimelineGeometry::for_timeline(&timeline, 80.0, 62.0);
+    scrolled.scroll_y = 12.0;
+    assert!(!scrolled.in_caption_row(RULER_HEIGHT + 20.0));
+    assert!(scrolled.in_caption_row(RULER_HEIGHT + 10.0));
+    // Caption block rects: at least 2 px wide (TimelineCanvas.captionRect).
+    assert_eq!(
+        layout.caption_rect(1.0, 2.0),
+        Some(Rect {
+            x: 80.0,
+            y: RULER_HEIGHT,
+            width: 80.0,
+            height: CAPTION_ROW_HEIGHT,
+        })
+    );
+    assert_eq!(layout.caption_rect(0.0, 0.001).map(|r| r.width), Some(2.0));
+    assert_eq!(
+        layout.caption_rect_content(1.0, 1.5),
+        Some(Rect {
+            x: 80.0,
+            y: 0.0,
+            width: 40.0,
+            height: CAPTION_ROW_HEIGHT,
+        })
+    );
+    assert_eq!(
+        geometry(&snapshot(&sample.project)).caption_rect(0.0, 1.0),
+        None
+    );
+}
+
+#[test]
+fn hit_test_reports_the_caption_row_before_the_tracks() {
+    let sample = sample();
+    let mut timeline = snapshot(&sample.project);
+    timeline.captions = true;
+    let layout = geometry(&timeline);
+    // Ruler-height + content y 10: the caption row.
+    assert_eq!(
+        hit_test(&layout, &timeline, (100.0, RULER_HEIGHT + 10.0), 0.0),
+        HitTarget::CaptionRow
+    );
+    // Its 1 pt gap below answers Nothing (not the new-video strip).
+    assert_eq!(
+        hit_test(&layout, &timeline, (100.0, RULER_HEIGHT + 30.5), 0.0),
+        HitTarget::Nothing
+    );
+    // The new-video strip starts at content y 31.
+    assert_eq!(
+        hit_test(&layout, &timeline, (100.0, RULER_HEIGHT + 31.0), 0.0),
+        HitTarget::NewVideoTrack
+    );
+    // A clip still hits on its shifted row (V1's clip: content y 120..182).
+    assert_eq!(
+        hit_test(&layout, &timeline, (100.0, RULER_HEIGHT + 150.0), 0.0),
+        HitTarget::Clip { clip: sample.video }
+    );
+    // Without captions the same point is V2's locked clip's lane (empty) —
+    // the layout matches the pre-caption behaviour.
+    let plain = geometry(&snapshot(&sample.project));
+    assert_eq!(
+        hit_test(&plain, &snapshot(&sample.project), (10.0, 30.0), 0.0),
+        HitTarget::NewVideoTrack
+    );
+}
+
+#[test]
 fn for_timeline_clamps_zoom_and_row_height_like_set_view() {
     let sample = sample();
     let timeline = snapshot(&sample.project);

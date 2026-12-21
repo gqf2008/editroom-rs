@@ -98,6 +98,15 @@ FCPXML 导出为 FCPXML 1.10（event 以输出文件名命名、media-rep 引用
 | `caption-hidden <bool>` | 显示/隐藏字幕轨（`Backend::set_captions_hidden`，一步 undo） |
 | `caption-text <index\|id> <text>` | 替换一个字幕块文本（按快照 `captions.blocks` 序号或块 `id`；`Backend::set_caption_text`，与 `caption-style` 共用 live 会话、一步 undo；空文本删掉这些词；文本改动会重新排版，断言请以新快照为准） |
 | `caption-remove-track` | 删除字幕轨、所有 clip 的 captioned 标记与全部词修正（`Backend::remove_caption_track`，一步 undo） |
+| `caption-select <index\|id>` | 选中一个字幕块（按快照 `captions.blocks` 序号或块 `id`；清空片段选择、`captions_focused=false`，同时间线单击字幕块） |
+| `caption-toggle <index\|id>` | ⇧ 单击字幕块：把该块加入/移出字幕选择 |
+| `caption-focus` | 点击 C1 字幕头（`focusCaptions`）：清空片段与字幕选择、`captions_focused=true`，检查器显示字幕样式面板 |
+| `caption-edit <index\|id>` | 双击字幕块：选中该块、播放头移到块中点、聚焦检查器 Caption 文本框（`caption_edit_request` 被检查器取走后为 `null`） |
+| `caption-type <text>` | 在已聚焦的 Caption 文本框里输入：把缓冲替换为 `<text>` 并走 live `set_caption_text`（文本空白时不提交，同原版 `typeCaptionText`；需先 `caption-edit`） |
+| `caption-commit` | Caption 文本框 Enter：提交为一 undo 步；空白文本丢弃 live 并清空该块词（`set_caption_text(id, "")`） |
+| `caption-cancel` | Caption 文本框 Esc：`discard_live_edit` 回滚 live 输入并还原块原文 |
+| `caption-delete` | 删除所选字幕块的词（同时间线 Delete / 命令表 `delete`：逐块清空文本合并为一步 undo） |
+| `caption-section <style\|shadow\|transform> <bool>` | 展开/折叠检查器字幕面板的某一节（Section 头的点击；Style 默认展开，Shadow/Transform 默认折叠） |
 | `prompt <text> [--apply]` | Magic 规划（`--apply` 同时确认应用） |
 | `magic-apply` | 确认应用已规划的 Magic 步骤 |
 | `seek <seconds>` | 移动播放头（同时结束 skim） |
@@ -146,6 +155,10 @@ assert-exists 30 s、shot/compare-shot 20 s）。
 - `ui.theme.{choice,resolved,system,background,panel,text}`（`setting-set`/`setting-external app.theme …` 后下一帧生效）
 - `ui.skim_time`（`null` 或秒）
 - `ui.{marker_panel,marker_name}`（标记编辑面板是否打开及名称输入框内容）
+- `ui.text_focus`（`none|search|dialog_path|export_path|lut_path|magic_prompt|settings_edit|text_string|text_font|text_color|marker_name|track_gain|track_name|caption_text|caption_font|caption_color`）
+- `ui.{caption_selection,caption_selection_count,captions_focused,caption_edit_request,caption_edit_block,caption_text,caption_font,caption_color,caption_color_target}`：字幕选择（块 id 列表 / 数量）、C1 头聚焦、待处理的重打字请求、正在编辑的块、文本框/字体/颜色缓冲；`caption_color_target` 为 `text|highlight|outline|shadow`
+- `ui.caption_sections.{style,shadow,transform}`：检查器字幕面板各段是否展开（Style 默认开，Shadow/Transform 默认折叠）
+- `ui.caption_inspector`：检查器当前是否显示字幕面板（字幕轨存在、`captions_focused` 或字幕选择非空，且没有片段被选中）
 - `magic.{planned,can_apply,steps,summary,applied,error}`
 - `model.{in_point,out_point,revision,dirty,title,width,height,fps,can_undo,can_redo}`
 - `player_stats.{frames_decoded,frames_shown,frames_late,audio_underruns}`（无播放器时为 `null`）

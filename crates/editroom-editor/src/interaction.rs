@@ -73,6 +73,11 @@ pub const VIDEO_AUDIO_DIVIDER_HEIGHT: f64 = 9.0;
 /// The gap under every track row (`TimelineLayout.gap`, `TimelineLayout.swift:7`).
 pub const ROW_GAP: f64 = 1.0;
 
+/// The caption track's row, above the video tracks (`TimelineLayout.captionRow`,
+/// `TimelineLayout.swift:33`). It takes `CAPTION_ROW_HEIGHT + ROW_GAP` of
+/// content height when the project has a caption track.
+pub const CAPTION_ROW_HEIGHT: f64 = 30.0;
+
 /// A track row's default height, and its range (`TimelineViewState.rowHeight`, `rowRange`, `EditorModel.swift:24,32`).
 pub const DEFAULT_ROW_HEIGHT: f64 = 62.0;
 pub const MIN_ROW_HEIGHT: f64 = 30.0;
@@ -230,13 +235,19 @@ pub struct TimelineGeometry {
     pub new_audio_zone_y: f64,
     /// How tall the whole content is, for the scroll bar.
     pub content_height: f64,
+    /// The caption track's row top, in content pixels: `Some(0.0)` when the
+    /// project has a caption track (the C1 row sits above the video zone,
+    /// like the original `TimelineLayout.captionY`), `None` otherwise.
+    pub caption_y: Option<f64>,
 }
 
 impl TimelineGeometry {
     /// Lays the snapshot's tracks out at `pixels_per_second` and
     /// `row_height`, unscrolled — the original's `TimelineLayout(project:rowHeight:)`
-    /// (`TimelineLayout.swift:38–59`). Captions (not modelled yet) take no
-    /// room. The zoom and the row height are held to the original's ranges
+    /// (`TimelineLayout.swift:38–59`). A project with captions (`snapshot.captions`)
+    /// puts the 30 pt C1 row plus its 1 pt gap above the video zone, exactly
+    /// like `TimelineLayout.captionSpace`; without one the layout is unchanged.
+    /// The zoom and the row height are held to the original's ranges
     /// (`TimelineViewState.rowRange` / `minPPS` / `maxPPS`), as `setView` does
     /// (`EditorModel.swift:1556–1568`).
     pub fn for_timeline(
@@ -257,6 +268,13 @@ impl TimelineGeometry {
         .round();
         let mut rows = Vec::with_capacity(timeline.tracks.len() + 2);
         let mut y = 0.0;
+        let caption_y = if timeline.captions {
+            let top = y;
+            y += CAPTION_ROW_HEIGHT + ROW_GAP;
+            Some(top)
+        } else {
+            None
+        };
         let new_video_zone_y = y;
         rows.push(RowGeometry {
             track: None,
@@ -311,7 +329,48 @@ impl TimelineGeometry {
             new_video_zone_y,
             new_audio_zone_y,
             content_height: y,
+            caption_y,
         }
+    }
+
+    /// Whether view `y` is on the caption track's row (`TimelineCanvas.inCaptionRow`,
+    /// `TimelineCanvas.swift:277–281`). Always false without a caption track.
+    pub fn in_caption_row(&self, view_y: f64) -> bool {
+        if view_y < RULER_HEIGHT {
+            return false;
+        }
+        let cy = view_y - RULER_HEIGHT + self.scroll_y;
+        match self.caption_y {
+            Some(top) => cy >= top && cy < top + CAPTION_ROW_HEIGHT,
+            None => false,
+        }
+    }
+
+    /// Where a caption block is drawn, in view pixels (`TimelineCanvas.captionRect`,
+    /// `TimelineCanvas.swift:270–275`): from its start to its end, at least two
+    /// pixels wide. `None` when the project has no caption track.
+    pub fn caption_rect(&self, start: f64, end: f64) -> Option<Rect> {
+        let top = self.caption_y?;
+        let content = self.caption_rect_content(start, end)?;
+        Some(Rect {
+            x: content.x - self.scroll_x,
+            y: RULER_HEIGHT + top - self.scroll_y,
+            width: content.width,
+            height: content.height,
+        })
+    }
+
+    /// Where a caption block sits in content pixels (scroll not applied), for
+    /// marquee drags that keep their origin in content coordinates like the
+    /// original (`TimelineCanvas.swift:565–579`). `None` without captions.
+    pub fn caption_rect_content(&self, start: f64, end: f64) -> Option<Rect> {
+        let top = self.caption_y?;
+        Some(Rect {
+            x: start * self.pixels_per_second,
+            y: top,
+            width: ((end - start) * self.pixels_per_second).max(2.0),
+            height: CAPTION_ROW_HEIGHT,
+        })
     }
 
     /// The view x of timeline time `t` (`TimelineCanvas.x(_:)`, `TimelineCanvas.swift:260`).
@@ -338,7 +397,11 @@ impl TimelineGeometry {
         if cy < 0.0 {
             return None;
         }
-        if cy < self.new_video_zone_y + NEW_TRACK_ZONE_HEIGHT {
+        // The caption row (and its gap) is above the video zone: no row.
+        if self.caption_y.is_some() && cy < self.new_video_zone_y {
+            return None;
+        }
+        if cy >= self.new_video_zone_y && cy < self.new_video_zone_y + NEW_TRACK_ZONE_HEIGHT {
             return self.rows.iter().find(|row| {
                 row.track.is_none()
                     && row.kind == TrackKind::Video
@@ -554,6 +617,10 @@ pub enum HitTarget {
     FadeHandle { clip: ClipId, edge: Edge },
     /// The level line of an audio clip (a drag changes its gain).
     GainLine { clip: ClipId },
+    /// The caption track's row (only with a caption track): caption blocks
+    /// are hit in the app, which owns their layout (`TimelineCanvas.inCaptionRow`,
+    /// `TimelineCanvas.swift:277–281`).
+    CaptionRow,
     /// Between the tracks, or below the new-audio strip.
     Nothing,
 }
@@ -574,6 +641,7 @@ impl HitTarget {
             | HitTarget::NewVideoTrack
             | HitTarget::NewAudioTrack
             | HitTarget::TrackEmpty { .. }
+            | HitTarget::CaptionRow
             | HitTarget::Nothing => None,
         }
     }
@@ -753,6 +821,9 @@ pub fn hit_test(
             return HitTarget::RangeEdge { is_in };
         }
         return HitTarget::Ruler;
+    }
+    if geometry.in_caption_row(py) {
+        return HitTarget::CaptionRow;
     }
     if let Some((clip, zone)) = hit_clip(geometry, timeline, point) {
         return match zone {

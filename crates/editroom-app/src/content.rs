@@ -25,7 +25,9 @@ use editroom_editor::interaction::{
     selectable_group, snap_frame, snap_targets,
 };
 
-use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
+use crate::actions::{
+    CaptionStyleChange, FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind,
+};
 use crate::backend::BackendHandle;
 use crate::confirm::{
     ExitStep, PendingAction, SaveAsFlow, TabBinding, plan_exit, resume_after_save,
@@ -34,8 +36,8 @@ use crate::context_menu::OpenMenu;
 use crate::i18n::{self, Key};
 use crate::state;
 use crate::state::{
-    DeleteConfirm, DeleteTarget, DialogKind, DialogState, FadePreview, GainPreview,
-    MediaLibraryLayout, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
+    CaptionColorTarget, DeleteConfirm, DeleteTarget, DialogKind, DialogState, FadePreview,
+    GainPreview, MediaLibraryLayout, MovePreview, Panel, SettingsEdit, TextFocus, Tool, UiState,
 };
 use crate::theme;
 use crate::view_model::{
@@ -167,6 +169,41 @@ pub enum UiAction {
     },
     /// Delete a track (and its clips); the last track of a kind stays.
     DeleteTrack(u64),
+    // ---- caption track (issue 35) ----------------------------------------
+    /// The caption header's click: show the caption style in the inspector
+    /// (`EditorModel.focusCaptions`).
+    CaptionFocusHeader,
+    /// One caption style change (the inspector's caption panel).
+    CaptionStyle(CaptionStyleChange),
+    /// Style › Reset: `Backend::reset_caption_style` (keeps shadow/x/y).
+    CaptionResetStyle,
+    /// Shadow › Reset (`shadow = None`).
+    CaptionShadowReset,
+    /// Transform › Reset (`x = None`, `y = restY`).
+    CaptionTransformReset,
+    /// Show or hide the caption track (the C1 eye / menu).
+    CaptionHidden(bool),
+    /// Delete the caption track (the C1 header's menu).
+    CaptionRemoveTrack,
+    /// Commit the caption font field's draft (its Apply button).
+    CaptionFontApply,
+    /// Commit one caption colour hex field's draft (its Apply button carries
+    /// the colour it edits, so a click never writes another field's draft).
+    CaptionColorApply(CaptionColorTarget),
+    /// Focus one caption colour hex field (`Text` / `Word highlight` /
+    /// `Outline` / shadow `Color`).
+    CaptionFocusColor(CaptionColorTarget),
+    /// Toggle one caption inspector section open or closed.
+    CaptionToggleSection(CaptionSection),
+}
+
+/// Which caption inspector section a click folds or unfolds (Style starts
+/// open; Shadow and Transform fold by default, like the original).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptionSection {
+    Style,
+    Shadow,
+    Transform,
 }
 
 /// A click handler that runs `action` on the workspace.
@@ -202,6 +239,14 @@ enum DragState {
         start: (f64, f64),
         base: Vec<editroom_editor::ClipId>,
         extend: bool,
+    },
+    /// Dragging a box on the caption track (`TimelineCanvas.Drag.captionMarquee`):
+    /// the press origin in content coordinates (lanes x + scroll, lanes y +
+    /// scroll; y includes no ruler: content y) and the selection ids added
+    /// to (`⇧` keeps the base).
+    CaptionMarquee {
+        origin: (f64, f64),
+        base: Vec<String>,
     },
     Scrub,
     Move {
@@ -601,6 +646,17 @@ impl Workspace {
                         }
                         _ => {}
                     }
+                }
+                // Caption fields seed from the caption track's style / the
+                // picked block, like the title fields above.
+                if focus == TextFocus::CaptionFont && self.ui.text_focus != TextFocus::CaptionFont {
+                    let style = self.backend.snapshot().captions.style;
+                    self.ui.caption_font = style.font_name.unwrap_or_default();
+                }
+                if focus == TextFocus::CaptionText {
+                    self.focus_caption_text_core();
+                    cx.notify();
+                    return;
                 }
                 if focus == TextFocus::LutPath
                     && self.ui.lut_path.is_empty()
@@ -1010,6 +1066,60 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            UiAction::CaptionFocusHeader => {
+                self.focus_captions_core();
+                cx.notify();
+            }
+            UiAction::CaptionStyle(change) => {
+                self.apply_caption_style_change_core(change);
+                cx.notify();
+            }
+            UiAction::CaptionResetStyle => {
+                self.caption_reset_style_core();
+                cx.notify();
+            }
+            UiAction::CaptionShadowReset => {
+                self.apply_caption_style_change_core(CaptionStyleChange::ShadowReset);
+                cx.notify();
+            }
+            UiAction::CaptionTransformReset => {
+                self.apply_caption_style_change_core(CaptionStyleChange::TransformReset);
+                cx.notify();
+            }
+            UiAction::CaptionHidden(hidden) => {
+                self.caption_hidden_core(hidden);
+                cx.notify();
+            }
+            UiAction::CaptionRemoveTrack => {
+                self.remove_caption_track_core();
+                cx.notify();
+            }
+            UiAction::CaptionFontApply => {
+                self.caption_font_apply_core();
+                cx.notify();
+            }
+            UiAction::CaptionColorApply(target) => {
+                self.caption_color_apply_core(target);
+                cx.notify();
+            }
+            UiAction::CaptionFocusColor(target) => {
+                self.caption_focus_color_core(target);
+                cx.notify();
+            }
+            UiAction::CaptionToggleSection(section) => {
+                match section {
+                    CaptionSection::Style => {
+                        self.ui.caption_style_open = !self.ui.caption_style_open
+                    }
+                    CaptionSection::Shadow => {
+                        self.ui.caption_shadow_open = !self.ui.caption_shadow_open
+                    }
+                    CaptionSection::Transform => {
+                        self.ui.caption_transform_open = !self.ui.caption_transform_open
+                    }
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -1056,6 +1166,12 @@ impl Workspace {
         }
         if self.ui.renaming_track.is_some() {
             self.commit_track_rename_core();
+        }
+        // Leaving the caption text field commits what was typed (blur
+        // commits in the original field) so the tab switch never drops it.
+        if self.ui.text_focus == TextFocus::CaptionText {
+            self.commit_caption_text_edit_core();
+            self.ui.text_focus = TextFocus::None;
         }
         // A marker drag caught mid-way is rolled back, not committed: the
         // inactive tab holds no half drag in its document or undo history.
@@ -1267,6 +1383,10 @@ impl Workspace {
             self.close_marker_panel_core();
             if self.ui.track_gain_edit.is_some() {
                 self.commit_track_gain_edit_core();
+            }
+            if self.ui.text_focus == TextFocus::CaptionText {
+                self.commit_caption_text_edit_core();
+                self.ui.text_focus = TextFocus::None;
             }
             // A marker drag caught mid-way is rolled back (discardLive), so
             // closing the tab commits no half drag.
@@ -1561,6 +1681,452 @@ impl Workspace {
         }
     }
 
+    // ---- caption track (issue 35) ----------------------------------------
+
+    /// The single picked caption block, if exactly one is picked and still
+    /// exists (`InspectorView.swift:124–140`: the Caption text section only
+    /// shows for one block).
+    fn caption_single_block(
+        &self,
+        view: &WorkspaceView,
+    ) -> Option<crate::view_model::CaptionBlockView> {
+        if self.ui.caption_selection.len() != 1 {
+            return None;
+        }
+        let id = &self.ui.caption_selection[0];
+        view.captions.blocks.iter().find(|b| &b.id == id).cloned()
+    }
+
+    /// Picks captions on the caption track; the clips are let go (original
+    /// `EditorModel.selectCaptions`, `EditorModel.swift:2459–2464`).
+    pub(crate) fn select_captions_core(&mut self, ids: Vec<String>) {
+        if !self.backend.with(|backend| backend.selection()).is_empty() {
+            self.backend.with(|backend| backend.clear_selection());
+        }
+        self.ui.caption_selection = ids;
+        self.ui.captions_focused = false;
+    }
+
+    /// Clicking elsewhere on the timeline lets go of captions (original
+    /// `releaseCaptions`).
+    pub(crate) fn release_captions_core(&mut self) {
+        self.ui.caption_selection.clear();
+        self.ui.captions_focused = false;
+    }
+
+    /// The caption track's header's click: the inspector shows the caption
+    /// style; clips and picked captions are let go (original `focusCaptions`,
+    /// `EditorModel.swift:2472–2477`).
+    pub(crate) fn focus_captions_core(&mut self) {
+        self.set_text_focus_core(TextFocus::None);
+        if !self.backend.with(|backend| backend.selection()).is_empty() {
+            self.backend.with(|backend| backend.clear_selection());
+        }
+        self.ui.caption_selection.clear();
+        self.ui.captions_focused = true;
+        self.ui.caption_edit_request = None;
+    }
+
+    /// Starts retyping the picked caption's words (`UiAction::Focus(CaptionText)`
+    /// / the field's click): seeds the buffer from the block, seeks to the
+    /// block's middle when the playhead is outside it (original
+    /// `CaptionTextField.onChange(of: focused)`), and closes any earlier live
+    /// caption edit so typing is one undo step.
+    pub(crate) fn focus_caption_text_core(&mut self) {
+        let view = self.backend.snapshot();
+        let Some(block) = self.caption_single_block(&view) else {
+            return;
+        };
+        if self.ui.text_focus == TextFocus::CaptionText
+            && self.ui.caption_edit_block.as_deref() == Some(block.id.as_str())
+        {
+            return;
+        }
+        // Leaving another caption text field commits it (blur commits).
+        if self.ui.text_focus == TextFocus::CaptionText {
+            self.commit_caption_text_edit_core();
+        }
+        self.set_text_focus_core(TextFocus::CaptionText);
+        let playhead = view.transport.position;
+        if playhead < block.start || playhead >= block.end {
+            self.backend
+                .with(|backend| backend.seek((block.start + block.end) / 2.0));
+        }
+        self.backend.with(|backend| backend.end_live_edit());
+        self.ui.caption_text = block.text.clone();
+        self.ui.caption_edit_block = Some(block.id.clone());
+        self.ui.caption_edit_request = None;
+    }
+
+    /// A double-click on a caption block (or the script driver): pick it,
+    /// move the playhead to its middle and ask the inspector's text field to
+    /// take it (original `TimelineCanvas.swift:574–583`).
+    pub(crate) fn request_caption_edit_core(&mut self, block_id: &str) {
+        let view = self.backend.snapshot();
+        let Some(block) = view
+            .captions
+            .blocks
+            .iter()
+            .find(|b| b.id == block_id)
+            .cloned()
+        else {
+            return;
+        };
+        self.select_captions_core(vec![block_id.to_string()]);
+        self.backend
+            .with(|backend| backend.seek((block.start + block.end) / 2.0));
+        self.ui.caption_edit_request = Some(block_id.to_string());
+    }
+
+    /// The inspector takes a pending edit request when its Caption text field
+    /// shows that block (original `CaptionTextField.takeRequest`): focus the
+    /// field, seed it and move the playhead onto the caption if it is
+    /// elsewhere. A request for a block that is gone is dropped.
+    pub(crate) fn take_caption_edit_request_core(&mut self) {
+        let Some(id) = self.ui.caption_edit_request.clone() else {
+            return;
+        };
+        let view = self.backend.snapshot();
+        let Some(block) = view.captions.blocks.iter().find(|b| b.id == id).cloned() else {
+            self.ui.caption_edit_request = None;
+            return;
+        };
+        if self.caption_single_block(&view).map(|b| b.id) != Some(id.clone()) {
+            // The field only exists for a single picked caption; keep the
+            // request until that caption is the one picked.
+            return;
+        }
+        self.ui.caption_edit_request = None;
+        if self.ui.text_focus == TextFocus::CaptionText
+            && self.ui.caption_edit_block.as_deref() == Some(id.as_str())
+        {
+            return;
+        }
+        if self.ui.text_focus == TextFocus::CaptionText {
+            self.commit_caption_text_edit_core();
+        }
+        self.set_text_focus_core(TextFocus::CaptionText);
+        let playhead = view.transport.position;
+        if playhead < block.start || playhead >= block.end {
+            self.backend
+                .with(|backend| backend.seek((block.start + block.end) / 2.0));
+        }
+        self.backend.with(|backend| backend.end_live_edit());
+        self.ui.caption_text = block.text.clone();
+        self.ui.caption_edit_block = Some(id);
+    }
+
+    /// One keystroke in the caption text field: the words show at once
+    /// (original `EditorModel.typeCaptionText`, `EditorModel.swift:2491–2496`).
+    /// Empty text waits for more typing rather than removing the caption.
+    fn caption_text_typed_core(&mut self) {
+        if self.ui.text_focus != TextFocus::CaptionText {
+            return;
+        }
+        let Some(id) = self.ui.caption_edit_block.clone() else {
+            return;
+        };
+        let text = self.ui.caption_text.clone();
+        if text.trim().is_empty() {
+            return;
+        }
+        if let Err(error) = self
+            .backend
+            .with(|backend| backend.set_caption_text(&id, &text))
+        {
+            eprintln!("editroom-app: caption text failed: {error}");
+            self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+        }
+    }
+
+    /// Ends typing in the caption text field (Enter or blur): what was typed
+    /// is one undo step; emptied, the caption's words are left out (original
+    /// `CaptionTextField.commit`: `discardLive()` then `setCaptionText(b, "")`).
+    pub(crate) fn commit_caption_text_edit_core(&mut self) {
+        let Some(id) = self.ui.caption_edit_block.take() else {
+            return;
+        };
+        let text = self.ui.caption_text.clone();
+        self.ui.caption_text.clear();
+        if text.trim().is_empty() {
+            self.backend.with(|backend| backend.discard_live_edit());
+            match self
+                .backend
+                .with(|backend| backend.set_caption_text(&id, ""))
+            {
+                Ok(()) => {
+                    self.backend.with(|backend| backend.end_live_edit());
+                    self.clear_toast_after_edit();
+                }
+                Err(error) => {
+                    eprintln!("editroom-app: caption text commit failed: {error}");
+                    self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+                }
+            }
+        } else {
+            self.backend.with(|backend| backend.end_live_edit());
+        }
+    }
+
+    /// Esc in the caption text field: the live typing is rolled back and the
+    /// block's original words return (original `onExitCommand`).
+    pub(crate) fn cancel_caption_text_edit_core(&mut self) {
+        if self.ui.caption_edit_block.take().is_some() {
+            self.backend.with(|backend| backend.discard_live_edit());
+        }
+        let view = self.backend.snapshot();
+        self.ui.caption_text = self
+            .caption_single_block(&view)
+            .map(|b| b.text)
+            .unwrap_or_default();
+        self.set_text_focus_core(TextFocus::None);
+    }
+
+    /// Leaves the picked captions' words out (`EditorModel.deleteSelectedCaptions`,
+    /// `EditorModel.swift:2480–2485`): every picked block's text is emptied in
+    /// one undo step (one live caption session).
+    pub(crate) fn delete_selected_captions_core(&mut self) {
+        if self.ui.caption_selection.is_empty() {
+            return;
+        }
+        let view = self.backend.snapshot();
+        let ids: Vec<String> = view
+            .captions
+            .blocks
+            .iter()
+            .filter(|b| self.ui.caption_selection.contains(&b.id))
+            .map(|b| b.id.clone())
+            .collect();
+        if ids.is_empty() {
+            self.ui.caption_selection.clear();
+            return;
+        }
+        // An open text edit shares the live caption session: commit it
+        // first so the delete is a step of its own (original `mutate`
+        // commits the live edit).
+        self.commit_caption_text_edit_if_focused();
+        self.backend.with(|backend| backend.end_live_edit());
+        let mut failed: Option<String> = None;
+        for id in &ids {
+            if let Err(error) = self
+                .backend
+                .with(|backend| backend.set_caption_text(id, ""))
+            {
+                eprintln!("editroom-app: delete caption failed: {error}");
+                failed = Some(error);
+                break;
+            }
+        }
+        self.backend.with(|backend| backend.end_live_edit());
+        self.ui.caption_selection.clear();
+        match failed {
+            Some(error) => {
+                self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+            }
+            None => self.clear_toast_after_edit(),
+        }
+    }
+
+    /// The C1 eye / menu: shows or hides the caption track (one undo step).
+    pub(crate) fn caption_hidden_core(&mut self, hidden: bool) {
+        self.commit_caption_text_edit_if_focused();
+        match self
+            .backend
+            .with(|backend| backend.set_captions_hidden(hidden))
+        {
+            Ok(()) => self.clear_toast_after_edit(),
+            Err(error) => {
+                eprintln!("editroom-app: caption hide failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+            }
+        }
+    }
+
+    /// Delete Caption Track (the C1 header's menu): removes the track, every
+    /// clip's captions and every word fix in one undo step (original
+    /// `EditorModel.removeCaptionTrack`), and lets go of the caption UI state.
+    pub(crate) fn remove_caption_track_core(&mut self) {
+        self.commit_caption_text_edit_if_focused();
+        match self.backend.with(|backend| backend.remove_caption_track()) {
+            Ok(()) => {
+                self.ui.caption_selection.clear();
+                self.ui.captions_focused = false;
+                self.ui.caption_edit_request = None;
+                self.ui.caption_edit_block = None;
+                self.ui.caption_text.clear();
+                self.clear_toast_after_edit();
+            }
+            Err(error) => {
+                eprintln!("editroom-app: remove caption track failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+            }
+        }
+    }
+
+    /// Blur-commits an open caption text edit before any unrelated caption
+    /// edit (a style control, Reset, hide/show, Delete, Apply): the text
+    /// typing and the other edit share the editor's live `"caption"` session,
+    /// so committing the typing first makes them two undo steps and stops an
+    /// Esc afterwards from discarding only the text while the style change
+    /// stays (or vice versa).
+    fn commit_caption_text_edit_if_focused(&mut self) {
+        if self.ui.text_focus == TextFocus::CaptionText {
+            self.commit_caption_text_edit_core();
+            self.ui.text_focus = TextFocus::None;
+        }
+    }
+
+    /// Applies one caption style change to the snapshot's style through
+    /// `Backend::set_caption_style` and closes the live session so the edit
+    /// is an undo step of its own (every caption style control in this app
+    /// is a discrete step; the original's live slider drags are previewed by
+    /// the slider's draft and committed on release, like the other
+    /// inspector sliders). An open caption text edit is committed first so
+    /// the words and the style never merge into one undo step.
+    pub(crate) fn apply_caption_style_change_core(&mut self, change: CaptionStyleChange) {
+        self.commit_caption_text_edit_if_focused();
+        let view = self.backend.snapshot();
+        if !view.captions.present {
+            return;
+        }
+        let mut style = view.captions.style.clone();
+        crate::actions::apply_caption_style_change(&mut style, &change);
+        let result = self
+            .backend
+            .with(|backend| backend.set_caption_style(style));
+        self.backend.with(|backend| backend.end_live_edit());
+        match result {
+            Ok(()) => self.clear_toast_after_edit(),
+            Err(error) => {
+                eprintln!("editroom-app: caption style failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+            }
+        }
+    }
+
+    /// Style › Reset: `Backend::reset_caption_style` (the original
+    /// `plainStyle`: the default look, keeping shadow/x/y; one undo step).
+    pub(crate) fn caption_reset_style_core(&mut self) {
+        self.commit_caption_text_edit_if_focused();
+        match self.backend.with(|backend| backend.reset_caption_style()) {
+            Ok(()) => self.clear_toast_after_edit(),
+            Err(error) => {
+                eprintln!("editroom-app: caption style reset failed: {error}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionEditFailed), error));
+            }
+        }
+    }
+
+    /// The caption font field's Apply / Enter: an empty (or "System") field
+    /// goes back to the heavy system font (`font_name = None`). Only the
+    /// focused field's draft is applied; clicking Apply without the field
+    /// focused is a no-op instead of writing an empty stale buffer over the
+    /// current family.
+    pub(crate) fn caption_font_apply_core(&mut self) {
+        if self.ui.text_focus != TextFocus::CaptionFont {
+            return;
+        }
+        let name = self.ui.caption_font.trim().to_string();
+        let change = CaptionStyleChange::Font(if name.is_empty() { None } else { Some(name) });
+        self.apply_caption_style_change_core(change);
+    }
+
+    /// Seeds the caption colour hex field from the track style and focuses
+    /// it (`Text` / `Word highlight` / `Outline` / shadow `Color`).
+    pub(crate) fn caption_focus_color_core(&mut self, target: CaptionColorTarget) {
+        if self.ui.text_focus == TextFocus::CaptionColor && self.ui.caption_color_target == target {
+            // A click inside the already focused field keeps the draft.
+            return;
+        }
+        let style = self.backend.snapshot().captions.style;
+        let color = match target {
+            CaptionColorTarget::Text => style.text_color,
+            CaptionColorTarget::Highlight => style.highlight_color,
+            CaptionColorTarget::Outline => style.outline_color,
+            CaptionColorTarget::Shadow => style
+                .shadow
+                .map(|shadow| shadow.color)
+                .unwrap_or(editroom_project::Rgba::BLACK),
+        };
+        self.ui.caption_color_target = target;
+        self.ui.caption_color =
+            crate::inspector::color_to_hex((color.r, color.g, color.b, color.a));
+        self.set_text_focus_core(TextFocus::CaptionColor);
+    }
+
+    /// Applies the caption colour hex field's draft to `target` (the field
+    /// the user is editing, carried by Enter or the row's Apply button). Only
+    /// the focused field for that same target is applied: clicking another
+    /// row's Apply (or an Apply without focus) is a no-op instead of writing
+    /// the wrong colour field or an empty buffer. An invalid hex string is
+    /// reported and leaves the style alone.
+    pub(crate) fn caption_color_apply_core(&mut self, target: CaptionColorTarget) {
+        if self.ui.text_focus != TextFocus::CaptionColor || self.ui.caption_color_target != target {
+            return;
+        }
+        let text = self.ui.caption_color.trim().to_string();
+        let Some((r, g, b, a)) = crate::inspector::parse_hex_color(&text) else {
+            eprintln!("editroom-app: invalid caption colour {text:?}");
+            self.set_toast(crate::tf!(i18n::t(Key::StatusCaptionColorInvalid), text));
+            return;
+        };
+        let color = editroom_project::Rgba { r, g, b, a };
+        let change = match target {
+            CaptionColorTarget::Text => CaptionStyleChange::TextColor(color),
+            CaptionColorTarget::Highlight => CaptionStyleChange::HighlightColor(color),
+            CaptionColorTarget::Outline => CaptionStyleChange::OutlineColor(color),
+            CaptionColorTarget::Shadow => CaptionStyleChange::ShadowColor(color),
+        };
+        self.apply_caption_style_change_core(change);
+    }
+
+    /// Keeps the caption view state in step with the document (original
+    /// `EditorModel.didChange`, `EditorModel.swift:1083–1089` plus the
+    /// `selection` observer's release of captions): picked captions that
+    /// disappeared are dropped, picking clips clears captions, and a caption
+    /// track that went away closes the caption fields.
+    pub(crate) fn sync_caption_state_from_snapshot(&mut self, view: &WorkspaceView) {
+        if !view.captions.present {
+            self.ui.caption_selection.clear();
+            self.ui.captions_focused = false;
+            self.ui.caption_edit_request = None;
+            self.ui.caption_edit_block = None;
+            if matches!(
+                self.ui.text_focus,
+                TextFocus::CaptionText | TextFocus::CaptionFont | TextFocus::CaptionColor
+            ) {
+                self.ui.text_focus = TextFocus::None;
+            }
+            return;
+        }
+        let clip_selected = view.timeline.clips.iter().any(|clip| clip.selected);
+        if clip_selected && (self.ui.captions_focused || !self.ui.caption_selection.is_empty()) {
+            self.ui.caption_selection.clear();
+            self.ui.captions_focused = false;
+        }
+        let ids: std::collections::HashSet<&str> =
+            view.captions.blocks.iter().map(|b| b.id.as_str()).collect();
+        self.ui
+            .caption_selection
+            .retain(|id| ids.contains(id.as_str()));
+        if let Some(request) = &self.ui.caption_edit_request
+            && !ids.contains(request.as_str())
+        {
+            self.ui.caption_edit_request = None;
+        }
+        if let Some(editing) = self.ui.caption_edit_block.clone()
+            && !ids.contains(editing.as_str())
+        {
+            // The caption vanished (undo, a delete, a fix): drop the edit
+            // without touching the document.
+            self.ui.caption_edit_block = None;
+            self.ui.caption_text.clear();
+            if self.ui.text_focus == TextFocus::CaptionText {
+                self.ui.text_focus = TextFocus::None;
+            }
+        }
+    }
+
     pub(crate) fn run_command(
         &mut self,
         id: &'static str,
@@ -1580,6 +2146,14 @@ impl Workspace {
             selection: self.backend.with(|backend| backend.selection()),
             pointer: self.ui.pointer,
         };
+        // Delete with picked captions (and no picked clips) removes those
+        // captions' words (original `EditorModel.deleteSelection`,
+        // `EditorModel.swift:2154–2155`).
+        if id == "delete" && context.selection.is_empty() && !self.ui.caption_selection.is_empty() {
+            self.clear_skim();
+            self.delete_selected_captions_core();
+            return;
+        }
         if !self
             .backend
             .with(|backend| backend.command_enabled(id, &context))
@@ -2507,6 +3081,10 @@ impl Workspace {
                     self.cancel_track_rename_core();
                     return true;
                 }
+                if target == TextFocus::CaptionText {
+                    self.cancel_caption_text_edit_core();
+                    return true;
+                }
                 if target == TextFocus::MarkerName {
                     self.close_marker_panel_core();
                     return true;
@@ -2573,6 +3151,24 @@ impl Workspace {
                         // Enter keeps the typed track name.
                         self.commit_track_rename_core();
                     }
+                    TextFocus::CaptionText => {
+                        // Enter submits the field: commit the words (one
+                        // undo step) and leave the field (original
+                        // CaptionTextField.onSubmit → blur → commit).
+                        self.set_text_focus_core(TextFocus::None);
+                        self.commit_caption_text_edit_core();
+                    }
+                    TextFocus::CaptionFont => {
+                        // Apply while the field still holds focus (an
+                        // unfocused Apply is a no-op), then leave it.
+                        self.caption_font_apply_core();
+                        self.set_text_focus_core(TextFocus::None);
+                    }
+                    TextFocus::CaptionColor => {
+                        let target = self.ui.caption_color_target;
+                        self.caption_color_apply_core(target);
+                        self.set_text_focus_core(TextFocus::None);
+                    }
                     _ => {
                         self.set_text_focus_core(TextFocus::None);
                     }
@@ -2587,6 +3183,9 @@ impl Workspace {
                 if target == TextFocus::MarkerName {
                     self.sync_marker_name_edit();
                 }
+                if target == TextFocus::CaptionText {
+                    self.caption_text_typed_core();
+                }
                 true
             }
             "space" => {
@@ -2596,6 +3195,9 @@ impl Workspace {
                     }
                     if target == TextFocus::MarkerName {
                         self.sync_marker_name_edit();
+                    }
+                    if target == TextFocus::CaptionText {
+                        self.caption_text_typed_core();
                     }
                     return true;
                 }
@@ -2613,6 +3215,9 @@ impl Workspace {
                     }
                     if target == TextFocus::MarkerName {
                         self.sync_marker_name_edit();
+                    }
+                    if target == TextFocus::CaptionText {
+                        self.caption_text_typed_core();
                     }
                     return true;
                 }
@@ -2635,6 +3240,9 @@ impl Workspace {
             TextFocus::MarkerName => Some(&mut self.ui.marker_name),
             TextFocus::TrackGain => self.ui.track_gain_edit.as_mut().map(|(_, text)| text),
             TextFocus::TrackName => Some(&mut self.ui.track_name),
+            TextFocus::CaptionText => Some(&mut self.ui.caption_text),
+            TextFocus::CaptionFont => Some(&mut self.ui.caption_font),
+            TextFocus::CaptionColor => Some(&mut self.ui.caption_color),
             TextFocus::None => None,
         }
     }
@@ -3061,8 +3669,23 @@ impl Workspace {
                 let ratio = slider_ratio_at(bounds, px_x);
                 self.ui.slider_draft = None;
                 let _ = id;
-                let action = inspector::slider_action_value(action, ratio);
-                self.apply_inspector_action(action);
+                if let SliderAction::Caption(caption_action) = action {
+                    // A caption slider's units depend on the track style and
+                    // the project size: resolve the change against the
+                    // current snapshot and apply it (one undo step).
+                    let view = self.backend.snapshot();
+                    let change = inspector::caption_slider_change(
+                        caption_action,
+                        ratio,
+                        &view.captions.style,
+                        f64::from(view.project_width),
+                        f64::from(view.project_height),
+                    );
+                    self.apply_caption_style_change_core(change);
+                } else {
+                    let action = inspector::slider_action_value(action, ratio);
+                    self.apply_inspector_action(action);
+                }
             }
             DragState::Wheel { kind, bounds } => {
                 let (wx, wy) = wheel_point_at(bounds, px_x, px_y);
@@ -3624,6 +4247,11 @@ impl Workspace {
         if focus != TextFocus::MarkerName && self.ui.editing_marker.is_some() {
             self.close_marker_panel_core();
         }
+        // Leaving the caption text field commits what was typed (original
+        // CaptionTextField blur → commit).
+        if focus != TextFocus::CaptionText && self.ui.text_focus == TextFocus::CaptionText {
+            self.commit_caption_text_edit_core();
+        }
         self.ui.text_focus = focus;
     }
 
@@ -3897,6 +4525,57 @@ impl Workspace {
                 self.commit_track_rename_core();
             }
         }
+        // Caption fields (issue 35): a click outside the focused caption
+        // text / font / colour field blurs it — the text field commits what
+        // was typed (its own press is inside its recorded bounds; an Apply
+        // button stops propagation so its row's draft survives the click),
+        // font and colour drop focus so a later Apply or style edit never
+        // reads a stale buffer.
+        //
+        // A press in the timeline (lanes or ruler) is left to those handlers:
+        // `lanes_down_clicks_core` / `ruler_down_core` commit and clear an
+        // older field themselves, and a caption double-click focuses the text
+        // field during that same mouse-down — blurring here, after the lanes
+        // handler has run (bubble order), would immediately clear the focus
+        // and draft it just set.
+        let in_timeline = [&self.ui.lane_bounds, &self.ui.ruler_bounds]
+            .into_iter()
+            .any(|slot| {
+                slot.lock()
+                    .ok()
+                    .and_then(|bounds| *bounds)
+                    .is_some_and(|bounds| point_in(bounds, x, y))
+            });
+        if !in_timeline
+            && matches!(
+                self.ui.text_focus,
+                TextFocus::CaptionText | TextFocus::CaptionFont | TextFocus::CaptionColor
+            )
+        {
+            let key = match self.ui.text_focus {
+                TextFocus::CaptionText => "caption-text-field",
+                TextFocus::CaptionFont => "caption-font-field",
+                TextFocus::CaptionColor => match self.ui.caption_color_target {
+                    CaptionColorTarget::Text => "caption-text-color-field",
+                    CaptionColorTarget::Highlight => "caption-highlight-color-field",
+                    CaptionColorTarget::Outline => "caption-outline-color-field",
+                    CaptionColorTarget::Shadow => "caption-shadow-color-field",
+                },
+                _ => "",
+            };
+            let inside = self
+                .ui
+                .caption_field_bounds
+                .lock()
+                .ok()
+                .and_then(|bounds| bounds.get(key).copied())
+                .is_some_and(|bounds| point_in(bounds, x, y));
+            if !inside {
+                // set_text_focus_core commits an open caption text edit
+                // (blur commits) and clears the focus.
+                self.set_text_focus_core(TextFocus::None);
+            }
+        }
         // A click anywhere else commits an open gain-pill text edit (the
         // pill's own press stops propagation, so it never reaches here).
         if self.ui.track_gain_edit.is_some() {
@@ -4007,6 +4686,97 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A press on the caption track (`TimelineCanvas.swift:561–585`): a
+    /// caption hit picks it (⇧ toggles), a double-click picks it alone and
+    /// requests the checker's text field, and a drag from a block or from
+    /// empty track boxes in more captions (never moving them).
+    fn caption_row_down_core(
+        &mut self,
+        geometry: &TimelineGeometry,
+        lx: f64,
+        ly: f64,
+        shift: bool,
+        click_count: usize,
+    ) {
+        let view = self.backend.snapshot();
+        let blocks = view.captions.blocks;
+        let hit = caption_hit(geometry, &blocks, lx, ly);
+        let origin = (
+            lx + geometry.scroll_x,
+            ly - INTERACTION_RULER_HEIGHT + geometry.scroll_y,
+        );
+        if let Some(block) = hit {
+            let id = block.id.clone();
+            if shift {
+                let mut picked = self.ui.caption_selection.clone();
+                if let Some(i) = picked.iter().position(|picked| picked == &id) {
+                    picked.remove(i);
+                } else {
+                    picked.push(id.clone());
+                }
+                self.select_captions_core(picked);
+            } else {
+                self.select_captions_core(vec![id.clone()]);
+            }
+            if click_count >= 2 {
+                self.request_caption_edit_core(&id);
+                self.take_caption_edit_request_core();
+            } else {
+                // Captions don't move, so a drag from one boxes in more
+                // (⇧ keeps what was picked; otherwise the box starts over
+                // from this one).
+                let base = if shift {
+                    self.ui.caption_selection.clone()
+                } else {
+                    Vec::new()
+                };
+                self.drag = DragState::CaptionMarquee { origin, base };
+            }
+        } else {
+            if !shift {
+                self.select_captions_core(Vec::new());
+            }
+            let base = self.ui.caption_selection.clone();
+            self.drag = DragState::CaptionMarquee { origin, base };
+        }
+    }
+
+    /// A pointer move in a caption marquee: every block the box (in content
+    /// coordinates) touches joins the base selection
+    /// (`TimelineCanvas.swift:735–748`).
+    fn caption_marquee_move_core(
+        &mut self,
+        geometry: &TimelineGeometry,
+        origin: (f64, f64),
+        base: Vec<String>,
+        lx: f64,
+        ly: f64,
+    ) {
+        let current = (
+            lx + geometry.scroll_x,
+            ly - INTERACTION_RULER_HEIGHT + geometry.scroll_y,
+        );
+        let boxed = editroom_editor::interaction::Rect {
+            x: origin.0.min(current.0),
+            y: origin.1.min(current.1),
+            width: (current.0 - origin.0).abs(),
+            height: (current.1 - origin.1).abs(),
+        };
+        let view = self.backend.snapshot();
+        let mut ids = base;
+        for block in &view.captions.blocks {
+            if let Some(rect) = geometry.caption_rect_content(block.start, block.end)
+                && rect.intersects(&boxed)
+                && !ids.contains(&block.id)
+            {
+                ids.push(block.id.clone());
+            }
+        }
+        if ids != self.ui.caption_selection {
+            self.select_captions_core(ids);
+        }
+    }
+
     pub(crate) fn lanes_down_core(&mut self, x: Pixels, y: Pixels, shift: bool, platform: bool) {
         self.lanes_down_clicks_core(x, y, shift, platform, 1);
     }
@@ -4048,6 +4818,14 @@ impl Workspace {
         let point = (lx, ly);
         let pointer_time = geometry.time(lx);
 
+        // The caption track: pick captions (⇧ adds); a double-click goes to
+        // one to retype it (TimelineCanvas.swift:561–585). Handled before
+        // the cut tool, like the original.
+        if geometry.in_caption_row(ly) {
+            self.caption_row_down_core(&geometry, lx, ly, shift, click_count);
+            return;
+        }
+
         if self.ui.tool == Tool::Cut {
             let snapping = self.ui.snapping && !platform;
             if let Some((clip, at)) = cut_at_with(&snapshot, &geometry, point, playhead, snapping)
@@ -4064,6 +4842,9 @@ impl Workspace {
             HitTarget::Clip { clip } => {
                 self.backend
                     .with(|backend| backend.apply_click(clip, shift));
+                // Picking a clip releases any picked captions (the original
+                // `selection` observer, EditorModel.swift:69).
+                self.release_captions_core();
                 let selection = self.backend.with(|backend| backend.selection());
                 if !shift && selection.contains(&clip) {
                     let group = selectable_group(&snapshot, &selection);
@@ -4132,14 +4913,21 @@ impl Workspace {
             HitTarget::ClipLinkDot { clip } => {
                 self.backend
                     .with(|backend| backend.apply_click(clip, shift));
+                self.release_captions_core();
             }
             HitTarget::NewVideoTrack => {
+                if !shift {
+                    self.release_captions_core();
+                }
                 self.drag = DragState::NewTrackZone {
                     audio: false,
                     start: (lx, ly),
                 };
             }
             HitTarget::NewAudioTrack => {
+                if !shift {
+                    self.release_captions_core();
+                }
                 self.drag = DragState::NewTrackZone {
                     audio: true,
                     start: (lx, ly),
@@ -4153,6 +4941,7 @@ impl Workspace {
                         .with(|backend| backend.apply_click(clip, extend));
                 }
                 let selection = self.backend.with(|backend| backend.selection());
+                self.release_captions_core();
                 let group = selectable_group(&snapshot, &selection);
                 let mut drag = TrimDrag::begin_group(&group, clip, edge, pointer_time);
                 if self.ui.sticky {
@@ -4178,6 +4967,7 @@ impl Workspace {
                     self.backend.with(|backend| backend.selection())
                 } else {
                     self.backend.with(|backend| backend.clear_selection());
+                    self.release_captions_core();
                     Vec::new()
                 };
                 self.drag = DragState::Marquee {
@@ -4228,6 +5018,10 @@ impl Workspace {
         let pointer_time = geometry.time(lx);
         self.ui.pointer = Some((pointer_time, ly));
         let snapping = self.ui.snapping && !platform;
+        if let DragState::CaptionMarquee { origin, base } = &self.drag {
+            self.caption_marquee_move_core(&geometry, *origin, base.clone(), lx, ly);
+            return;
+        }
         // Hovering an audio clip's gain line brightens it (original
         // `TimelineCanvas.swift:2020-2024`); any drag ends the hover.
         self.ui.hover_gain = None;
@@ -4322,7 +5116,8 @@ impl Workspace {
             | DragState::TrackGain { .. }
             | DragState::VerticalSplit { .. }
             | DragState::HorizontalSplit { .. }
-            | DragState::NewTrackZone { .. } => {}
+            | DragState::NewTrackZone { .. }
+            | DragState::CaptionMarquee { .. } => {}
             DragState::None => {
                 // Skimming previews the frame under the pointer on its own
                 // skimmer line; the playhead stays put (the original
@@ -4449,6 +5244,8 @@ impl Workspace {
                     self.set_toast(i18n::t(Key::StatusMoveCancelled));
                 }
             }
+            // A caption marquee already updated the selection on every move.
+            DragState::CaptionMarquee { .. } => {}
             DragState::Marquee {
                 start,
                 base,
@@ -4830,6 +5627,10 @@ impl Render for Workspace {
             });
         }
         let snapshot: WorkspaceView = self.backend.snapshot();
+        // The caption view state follows the document: picked captions that
+        // vanished are dropped, picking clips releases captions, and the
+        // caption fields close when the track goes away.
+        self.sync_caption_state_from_snapshot(&snapshot);
         // The marker panel follows the document (a marker removed by undo /
         // delete / a project switch closes it).
         let marker_panel_view = self.sync_marker_panel_from_snapshot(&snapshot);
@@ -4912,6 +5713,17 @@ impl Render for Workspace {
         };
         let dialog = self.ui.dialog.clone();
         let export_open = self.ui.export_open;
+        // Delete is enabled while caption blocks are picked and no clip is
+        // (the timeline toolbar button and its dimming use this map).
+        let mut command_enabled_for_ui = snapshot.command_enabled.clone();
+        if !self.ui.caption_selection.is_empty()
+            && !snapshot.timeline.clips.iter().any(|clip| clip.selected)
+            && let Some(entry) = command_enabled_for_ui
+                .iter_mut()
+                .find(|(id, _)| *id == "delete")
+        {
+            entry.1 = true;
+        }
 
         let mut root = div()
             .id("workspace")
@@ -4978,9 +5790,10 @@ impl Render for Workspace {
             .child(horizontal_splitter(&mut self.ui, cx))
             .child(timeline::timeline_panel(
                 &snapshot.timeline,
+                &snapshot.captions,
                 &self.ui,
                 snapshot.transport.position,
-                &snapshot.command_enabled,
+                &command_enabled_for_ui,
                 cx,
             ));
         if let Some(view) = marker_panel_view
@@ -5519,6 +6332,8 @@ fn upper_row(
         .child(inspector::inspector_panel(
             &snapshot.inspector,
             snapshot.empty,
+            &snapshot.captions,
+            (snapshot.project_width, snapshot.project_height),
             ui,
             cx,
         ))
@@ -7116,6 +7931,7 @@ fn is_lanes_drag(drag: &DragState) -> bool {
         DragState::Trim { .. }
             | DragState::Move { .. }
             | DragState::Marquee { .. }
+            | DragState::CaptionMarquee { .. }
             | DragState::Scrub
             | DragState::Fade { .. }
             | DragState::Gain { .. }
@@ -7836,6 +8652,125 @@ impl Workspace {
         self.backend.with(|backend| backend.remove_caption_track())
     }
 
+    /// Resolves a caption block argument: a snapshot `captions.blocks` index
+    /// or a block id (`CaptionBlockView::id`).
+    fn script_caption_block_id(&self, block: &str) -> Result<String, String> {
+        let view = self.backend.snapshot();
+        match block.parse::<usize>() {
+            Ok(index) => view
+                .captions
+                .blocks
+                .get(index)
+                .map(|found| found.id.clone())
+                .ok_or_else(|| {
+                    format!(
+                        "caption block index {index} out of range ({})",
+                        view.captions.blocks.len()
+                    )
+                }),
+            Err(_) => {
+                if view.captions.blocks.iter().any(|b| b.id == block) {
+                    Ok(block.to_string())
+                } else {
+                    Err(format!("no caption block {block:?}"))
+                }
+            }
+        }
+    }
+
+    /// Picks one caption block (`caption-select`, or ⇧-click with
+    /// `caption-toggle`), letting the picked clips go like a lanes click.
+    pub(crate) fn script_caption_select(
+        &mut self,
+        block: &str,
+        toggle: bool,
+    ) -> Result<(), String> {
+        let id = self.script_caption_block_id(block)?;
+        if toggle {
+            let mut picked = self.ui.caption_selection.clone();
+            if let Some(i) = picked.iter().position(|picked| picked == &id) {
+                picked.remove(i);
+            } else {
+                picked.push(id);
+            }
+            self.select_captions_core(picked);
+        } else {
+            self.select_captions_core(vec![id]);
+        }
+        Ok(())
+    }
+
+    /// The caption header's click (`focusCaptions`).
+    pub(crate) fn script_caption_focus(&mut self) {
+        self.focus_captions_core();
+    }
+
+    /// Double-clicks a caption block: pick it, seek to its middle and focus
+    /// the inspector's text field (`captionEditRequest`).
+    pub(crate) fn script_caption_edit(&mut self, block: &str) -> Result<(), String> {
+        let id = self.script_caption_block_id(block)?;
+        self.request_caption_edit_core(&id);
+        self.take_caption_edit_request_core();
+        Ok(())
+    }
+
+    /// Replaces the focused caption text field's buffer as if typed: drives
+    /// the live `set_caption_text` (empty text waits for more typing, like
+    /// the original `typeCaptionText`).
+    pub(crate) fn script_caption_type(&mut self, text: &str) -> Result<(), String> {
+        if self.ui.text_focus != TextFocus::CaptionText {
+            return Err("no caption text field is focused (caption-edit first)".to_string());
+        }
+        self.ui.caption_text = text.to_string();
+        self.caption_text_typed_core();
+        Ok(())
+    }
+
+    /// Enter in the caption text field: commit the words (one undo step;
+    /// emptied, the caption's words are left out).
+    pub(crate) fn script_caption_commit(&mut self) -> Result<(), String> {
+        if self.ui.text_focus != TextFocus::CaptionText {
+            return Err("no caption text field is focused".to_string());
+        }
+        self.ui.text_focus = TextFocus::None;
+        self.commit_caption_text_edit_core();
+        Ok(())
+    }
+
+    /// Esc in the caption text field: roll the live typing back.
+    pub(crate) fn script_caption_cancel(&mut self) -> Result<(), String> {
+        if self.ui.text_focus != TextFocus::CaptionText {
+            return Err("no caption text field is focused".to_string());
+        }
+        self.cancel_caption_text_edit_core();
+        Ok(())
+    }
+
+    /// Folds or unfolds one caption inspector section (`style` / `shadow` /
+    /// `transform`), the header's click.
+    pub(crate) fn script_caption_section(&mut self, name: &str, open: bool) -> Result<(), String> {
+        match name {
+            "style" => self.ui.caption_style_open = open,
+            "shadow" => self.ui.caption_shadow_open = open,
+            "transform" => self.ui.caption_transform_open = open,
+            other => {
+                return Err(format!(
+                    "unknown caption section {other:?} (style, shadow or transform)"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Delete for the picked captions' words (one undo step).
+    pub(crate) fn script_caption_delete(&mut self) -> Result<(), String> {
+        if self.ui.caption_selection.is_empty() {
+            return Err("no caption is selected".to_string());
+        }
+        self.delete_selected_captions_core();
+        Ok(())
+    }
+
     /// Applies one geometry/blend field (`scale`, `x`, `y`, `rotation`,
     /// `opacity`, `blend`, `reset`).
     pub(crate) fn script_transform_set(&mut self, field: &str, value: &str) -> Result<(), String> {
@@ -8287,6 +9222,16 @@ impl Workspace {
         // The export sheet's options as the panel shows them (the crop
         // preview's output size and whether it crops come from the same math
         // the export runs).
+        // Whether the inspector shows the caption panel (same rule as
+        // `inspector_panel`).
+        let caption_inspector = {
+            let view = self.backend.snapshot();
+            crate::inspector::caption_inspector_shown(
+                &view.captions,
+                view.timeline.clips.iter().all(|clip| !clip.selected),
+                &self.ui,
+            )
+        };
         let export_state = {
             let view = self.backend.snapshot();
             let fcpxml_enabled = fcpxml_export_enabled();
@@ -8377,6 +9322,44 @@ impl Workspace {
             "marker_panel": self.ui.editing_marker.is_some(),
             "marker_name": self.ui.marker_name,
             "status": self.ui.status,
+            "text_focus": match self.ui.text_focus {
+                TextFocus::None => "none",
+                TextFocus::Search => "search",
+                TextFocus::DialogPath => "dialog_path",
+                TextFocus::ExportPath => "export_path",
+                TextFocus::LutPath => "lut_path",
+                TextFocus::MagicPrompt => "magic_prompt",
+                TextFocus::SettingsEdit => "settings_edit",
+                TextFocus::TextString => "text_string",
+                TextFocus::TextFont => "text_font",
+                TextFocus::TextColor => "text_color",
+                TextFocus::MarkerName => "marker_name",
+                TextFocus::TrackGain => "track_gain",
+                TextFocus::TrackName => "track_name",
+                TextFocus::CaptionText => "caption_text",
+                TextFocus::CaptionFont => "caption_font",
+                TextFocus::CaptionColor => "caption_color",
+            },
+            "caption_selection": self.ui.caption_selection,
+            "caption_selection_count": self.ui.caption_selection.len(),
+            "captions_focused": self.ui.captions_focused,
+            "caption_edit_request": self.ui.caption_edit_request,
+            "caption_edit_block": self.ui.caption_edit_block,
+            "caption_text": self.ui.caption_text,
+            "caption_font": self.ui.caption_font,
+            "caption_color": self.ui.caption_color,
+            "caption_color_target": match self.ui.caption_color_target {
+                CaptionColorTarget::Text => "text",
+                CaptionColorTarget::Highlight => "highlight",
+                CaptionColorTarget::Outline => "outline",
+                CaptionColorTarget::Shadow => "shadow",
+            },
+            "caption_sections": {
+                "style": self.ui.caption_style_open,
+                "shadow": self.ui.caption_shadow_open,
+                "transform": self.ui.caption_transform_open,
+            },
+            "caption_inspector": caption_inspector,
             "lut_path": self.ui.lut_path,
             "lut_error": self.ui.lut_error,
             "lut_error_present": self.ui.lut_error.is_some(),
@@ -8438,6 +9421,22 @@ pub(crate) fn clear_transient_ui(ui: &mut UiState) {
     if let Ok(mut bounds) = ui.tab_menu_bounds.lock() {
         *bounds = None;
     }
+    // Caption UI state (issue 35): the pick/focus/collapsed sections and an
+    // in-progress caption text/font/colour edit never cross tabs.
+    ui.caption_selection.clear();
+    ui.captions_focused = false;
+    ui.caption_edit_request = None;
+    ui.caption_edit_block = None;
+    ui.caption_text.clear();
+    ui.caption_font.clear();
+    ui.caption_color.clear();
+    ui.caption_color_target = CaptionColorTarget::Text;
+    ui.caption_style_open = true;
+    ui.caption_shadow_open = false;
+    ui.caption_transform_open = false;
+    if let Ok(mut bounds) = ui.caption_field_bounds.lock() {
+        bounds.clear();
+    }
 }
 
 /// Pauses a tab's backend and silences any scrub snippet: called when the
@@ -8455,6 +9454,30 @@ fn static_setting_key(name: &str) -> Result<&'static str, String> {
         .find(|key| key.name == name)
         .map(|key| key.name)
         .ok_or_else(|| format!("{name:?} is not a settings key"))
+}
+
+/// The caption block under a lanes-local point (`TimelineCanvas.captionHit`,
+/// `TimelineCanvas.swift:283–286`): the last block whose drawn rect (widened
+/// 2 pt each side) holds the point; only on the caption row.
+pub(crate) fn caption_hit<'a>(
+    geometry: &TimelineGeometry,
+    blocks: &'a [crate::view_model::CaptionBlockView],
+    lx: f64,
+    ly: f64,
+) -> Option<&'a crate::view_model::CaptionBlockView> {
+    if !geometry.in_caption_row(ly) {
+        return None;
+    }
+    blocks.iter().rev().find(|block| {
+        geometry
+            .caption_rect(block.start, block.end)
+            .is_some_and(|rect| {
+                lx >= rect.x - 2.0
+                    && lx < rect.x + rect.width + 2.0
+                    && ly >= rect.y
+                    && ly < rect.y + rect.height
+            })
+    })
 }
 
 /// The x coordinate of time `t` in geometry space (scroll included).
@@ -10334,13 +11357,25 @@ mod tests {
         ws.lanes_down_core(px(hx), px(vy), false, false);
         assert!(!ws.ui.drag_bubble_moved);
         let view = ws.backend.snapshot();
-        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        let content = crate::timeline::lanes::lanes_content(
+            &view.timeline,
+            &view.captions,
+            &ws.ui,
+            800.0,
+            0.0,
+        );
         assert!(content.bubble.is_none(), "no bubble on mouse-down");
         ws.lanes_move_core(px(x_at(1.2)), px(vy), false, false);
         assert_eq!(ws.ui.fade_drag_in, Some(true));
         assert!(ws.ui.drag_bubble_moved);
         let view = ws.backend.snapshot();
-        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        let content = crate::timeline::lanes::lanes_content(
+            &view.timeline,
+            &view.captions,
+            &ws.ui,
+            800.0,
+            0.0,
+        );
         let bubble = content.bubble.clone().expect("fade bubble");
         assert_eq!(bubble.text, "1.20s");
         assert_eq!(bubble.offset_x, 0.0);
@@ -10349,7 +11384,13 @@ mod tests {
         assert!(ws.ui.fade_drag_in.is_none());
         assert!(!ws.ui.drag_bubble_moved);
         let view = ws.backend.snapshot();
-        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        let content = crate::timeline::lanes::lanes_content(
+            &view.timeline,
+            &view.captions,
+            &ws.ui,
+            800.0,
+            0.0,
+        );
         assert!(content.bubble.is_none(), "the bubble disappears on release");
 
         // Gain drag: formatDB text anchored 12 pt right of the pointer; also
@@ -10360,11 +11401,23 @@ mod tests {
         let y1 = (arect.y + 0.61 * arect.height - INTERACTION_RULER_HEIGHT) as f32;
         ws.lanes_down_core(px(ax), px(y0), false, false);
         let view = ws.backend.snapshot();
-        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        let content = crate::timeline::lanes::lanes_content(
+            &view.timeline,
+            &view.captions,
+            &ws.ui,
+            800.0,
+            0.0,
+        );
         assert!(content.bubble.is_none(), "no gain bubble on mouse-down");
         ws.lanes_move_core(px(ax), px(y1), false, false);
         let view = ws.backend.snapshot();
-        let content = crate::timeline::lanes::lanes_content(&view.timeline, &ws.ui, 800.0, 0.0);
+        let content = crate::timeline::lanes::lanes_content(
+            &view.timeline,
+            &view.captions,
+            &ws.ui,
+            800.0,
+            0.0,
+        );
         let bubble = content.bubble.clone().expect("gain bubble");
         assert_eq!(bubble.text, "−30.0 dB");
         assert_eq!(bubble.offset_x, 12.0);
@@ -12089,5 +13142,982 @@ mod tests {
         assert_eq!(ws.ui.media_folder.as_deref(), Some("/media/tab-zero"));
         ws.switch_tab(1);
         assert_eq!(ws.ui.media_folder.as_deref(), Some("/media/tab-one"));
+    }
+
+    // ---- caption track (issue 35) -------------------------------------
+
+    /// What a caption edit can change in the mock document (for undo).
+    #[derive(Clone, PartialEq)]
+    struct CapState {
+        blocks: Vec<crate::view_model::CaptionBlockView>,
+        style: editroom_project::CaptionStyle,
+        hidden: bool,
+        present: bool,
+    }
+
+    /// A small backend double for the caption UI core: holds the caption
+    /// blocks/style/hidden flag by hand (no whisper worker), records every
+    /// call, and coalesces consecutive caption edits into one undo step the
+    /// way the editor's live session does (the same "caption" key for text
+    /// and style).
+    struct CaptionMock {
+        project: editroom_project::Project,
+        clips: Vec<(editroom_editor::ClipId, crate::view_model::ClipView)>,
+        blocks: Vec<crate::view_model::CaptionBlockView>,
+        style: editroom_project::CaptionStyle,
+        hidden: bool,
+        present: bool,
+        status: crate::view_model::CaptionStatusView,
+        notes: Vec<String>,
+        selection: Vec<editroom_editor::ClipId>,
+        playhead: f64,
+        calls: Vec<String>,
+        live: Option<CapState>,
+        undo_stack: Vec<CapState>,
+    }
+
+    impl CaptionMock {
+        fn new(blocks: Vec<crate::view_model::CaptionBlockView>) -> Self {
+            use editroom_project::{Clip, ClipKind as ProjectClipKind, Project};
+            let mut project = Project::new(1920, 1080, 30.0);
+            let track = project.video_tracks[0].id;
+            let clip_id = editroom_project::Marker::new(0.0, "").id;
+            project.clips.push(Clip {
+                id: clip_id,
+                track_id: track,
+                kind: ProjectClipKind::Video,
+                start: 0.0,
+                duration: 4.0,
+                ..Clip::default()
+            });
+            let view_clip = crate::view_model::ClipView {
+                id: 1,
+                track: 0,
+                kind: crate::view_model::ClipKind::Video,
+                name: "clip".into(),
+                note: None,
+                start: 0.0,
+                duration: 4.0,
+                speed_percent: None,
+                transition_in: None,
+                gain_db: 0.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+                offline: false,
+                graded: false,
+                tile_w: 48.0,
+                selected: false,
+                linked: None,
+                source: None,
+                film_tiles: None,
+                waveform: None,
+                title_text: None,
+                transition_kind: None,
+                freeze: false,
+                reversed: false,
+                text_string: None,
+                fade_in_curve: "linear",
+                fade_out_curve: "linear",
+                linked_selected: false,
+                ramp: false,
+            };
+            CaptionMock {
+                project,
+                clips: vec![(clip_id, view_clip)],
+                blocks,
+                style: editroom_project::CaptionStyle::default(),
+                hidden: false,
+                present: true,
+                status: crate::view_model::CaptionStatusView::Ready,
+                notes: Vec::new(),
+                selection: Vec::new(),
+                playhead: 0.0,
+                calls: Vec::new(),
+                live: None,
+                undo_stack: Vec::new(),
+            }
+        }
+
+        fn state(&self) -> CapState {
+            CapState {
+                blocks: self.blocks.clone(),
+                style: self.style.clone(),
+                hidden: self.hidden,
+                present: self.present,
+            }
+        }
+
+        fn restore(&mut self, state: CapState) {
+            self.blocks = state.blocks;
+            self.style = state.style;
+            self.hidden = state.hidden;
+            self.present = state.present;
+        }
+
+        fn begin_live(&mut self) {
+            if self.live.is_none() {
+                self.live = Some(self.state());
+            }
+        }
+
+        fn end_live(&mut self) {
+            if let Some(start) = self.live.take()
+                && start != self.state()
+            {
+                self.undo_stack.push(start);
+            }
+            self.calls.push("end_live".into());
+        }
+    }
+
+    impl crate::backend::Backend for CaptionMock {
+        fn snapshot(&mut self) -> WorkspaceView {
+            let captions = crate::view_model::CaptionsView {
+                present: self.present,
+                hidden: self.hidden,
+                style: self.style.clone(),
+                blocks: self.blocks.clone(),
+                status: self.status.clone(),
+                notes: self.notes.clone(),
+            };
+            let clips = self
+                .clips
+                .iter()
+                .map(|(id, clip)| {
+                    let mut clip = clip.clone();
+                    clip.selected = self.selection.contains(id);
+                    clip
+                })
+                .collect();
+            WorkspaceView {
+                project_name: "Captions".into(),
+                saved: true,
+                editable: true,
+                empty: false,
+                project_width: 1920,
+                project_height: 1080,
+                in_point: None,
+                out_point: None,
+                ready: true,
+                decode_failures: 0,
+                library: Vec::new(),
+                folders: Vec::new(),
+                timeline: crate::view_model::TimelineView {
+                    tracks: vec![
+                        crate::view_model::TrackView {
+                            id: 1,
+                            kind: crate::view_model::TrackKind::Video,
+                            label: "V1".into(),
+                            name: None,
+                            hidden: false,
+                            locked: false,
+                            muted: false,
+                            solo: false,
+                            gain_db: 0.0,
+                            duck_under: None,
+                            duck_db: -12.0,
+                            ducks_under: false,
+                        },
+                        crate::view_model::TrackView {
+                            id: 2,
+                            kind: crate::view_model::TrackKind::Audio,
+                            label: "A1".into(),
+                            name: None,
+                            hidden: false,
+                            locked: false,
+                            muted: false,
+                            solo: false,
+                            gain_db: 0.0,
+                            duck_under: None,
+                            duck_db: -12.0,
+                            ducks_under: false,
+                        },
+                    ],
+                    clips,
+                    markers: Vec::new(),
+                    duration: 4.0,
+                },
+                transport: crate::view_model::TransportState {
+                    position: self.playhead,
+                    duration: 4.0,
+                    fps: 30.0,
+                    playing: false,
+                    frame: None,
+                    overlay_text: None,
+                    loop_on: false,
+                },
+                inspector: crate::backend::inspector_state_for(None, &[], |_| String::new()),
+                export: None,
+                status: None,
+                command_enabled: Vec::new(),
+                player_stats: None,
+                search: Default::default(),
+                magic: Default::default(),
+                captions,
+            }
+        }
+
+        fn timeline(&self) -> Option<editroom_editor::TimelineSnapshot> {
+            let mut snapshot = editroom_editor::timeline_map::snapshot(&self.project);
+            snapshot.captions = self.present;
+            Some(snapshot)
+        }
+
+        fn selection(&self) -> Vec<editroom_editor::ClipId> {
+            self.selection.clone()
+        }
+
+        fn set_selection(&mut self, ids: Vec<editroom_editor::ClipId>) {
+            self.selection = ids;
+            self.calls.push("set_selection".into());
+        }
+
+        fn apply_click(&mut self, clip: editroom_editor::ClipId, extend: bool) {
+            if extend {
+                if let Some(i) = self.selection.iter().position(|id| *id == clip) {
+                    self.selection.remove(i);
+                } else {
+                    self.selection.push(clip);
+                }
+            } else {
+                self.selection = vec![clip];
+            }
+            self.calls.push("apply_click".into());
+        }
+
+        fn seek(&mut self, to: f64) {
+            self.playhead = to;
+            self.calls.push(format!("seek:{to:.3}"));
+        }
+
+        fn set_caption_text(&mut self, block_id: &str, text: &str) -> Result<(), String> {
+            self.begin_live();
+            self.calls.push(format!("text:{block_id}={text}"));
+            if let Some(block) = self.blocks.iter_mut().find(|b| b.id == block_id) {
+                if text.trim().is_empty() {
+                    self.blocks.retain(|b| b.id != block_id);
+                } else {
+                    block.text = text.to_string();
+                }
+                Ok(())
+            } else {
+                Err(format!("no caption block {block_id:?}"))
+            }
+        }
+
+        fn caption_block(&self, block_id: &str) -> Option<crate::view_model::CaptionBlockView> {
+            self.blocks.iter().find(|b| b.id == block_id).cloned()
+        }
+
+        fn set_caption_style(
+            &mut self,
+            style: editroom_project::CaptionStyle,
+        ) -> Result<(), String> {
+            if !self.present {
+                return Err("no caption track".into());
+            }
+            self.begin_live();
+            self.style = style;
+            self.calls.push("style".into());
+            Ok(())
+        }
+
+        fn reset_caption_style(&mut self) -> Result<(), String> {
+            if !self.present {
+                return Err("no caption track".into());
+            }
+            self.begin_live();
+            self.style = crate::actions::plain_caption_style(&self.style);
+            self.calls.push("reset_style".into());
+            self.end_live();
+            Ok(())
+        }
+
+        fn set_captions_hidden(&mut self, hidden: bool) -> Result<(), String> {
+            if !self.present {
+                return Err("no caption track".into());
+            }
+            self.begin_live();
+            self.hidden = hidden;
+            self.calls.push("hidden".into());
+            self.end_live();
+            Ok(())
+        }
+
+        fn remove_caption_track(&mut self) -> Result<(), String> {
+            if !self.present {
+                return Err("no caption track".into());
+            }
+            self.begin_live();
+            self.present = false;
+            self.blocks.clear();
+            self.hidden = false;
+            self.calls.push("remove_track".into());
+            self.end_live();
+            Ok(())
+        }
+
+        fn end_live_edit(&mut self) {
+            self.end_live();
+        }
+
+        fn discard_live_edit(&mut self) {
+            if let Some(start) = self.live.take() {
+                self.restore(start);
+            }
+            self.calls.push("discard_live".into());
+        }
+
+        fn undo(&mut self) {
+            if self.live.is_some() {
+                self.end_live();
+            }
+            if let Some(state) = self.undo_stack.pop() {
+                self.restore(state);
+            }
+            self.calls.push("undo".into());
+        }
+    }
+
+    fn caption_block(
+        id: &str,
+        start: f64,
+        end: f64,
+        text: &str,
+    ) -> crate::view_model::CaptionBlockView {
+        crate::view_model::CaptionBlockView {
+            id: id.to_string(),
+            clip_id: Some(1),
+            start,
+            end,
+            text: text.to_string(),
+            words: text
+                .split_whitespace()
+                .enumerate()
+                .map(|(i, word)| crate::view_model::CaptionWordView {
+                    start: start + i as f64 * 0.1,
+                    end: start + i as f64 * 0.1 + 0.1,
+                    text: word.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    /// A workspace on a 4 s clip with caption blocks b1 (1..2 s "hello
+    /// world") and b2 (2.5..3.5 s "again") and 800×800 lane bounds at the
+    /// origin (window y = content y: caption row 0..30, V2 row 57..111,
+    /// V1 row 120..174).
+    fn caption_workspace(blocks: Vec<crate::view_model::CaptionBlockView>) -> Workspace {
+        let mock = CaptionMock::new(blocks);
+        let ws = editor_workspace(mock);
+        *ws.ui.lane_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(0.0), px(0.0)),
+            size: gpui::size(px(800.0), px(800.0)),
+        });
+        ws
+    }
+
+    fn two_captions() -> Workspace {
+        caption_workspace(vec![
+            caption_block("b1", 1.0, 2.0, "hello world"),
+            caption_block("b2", 2.5, 3.5, "again"),
+        ])
+    }
+
+    fn click(ws: &mut Workspace, x: f32, y: f32, shift: bool) {
+        ws.lanes_down_core(px(x), px(y), shift, false);
+        ws.lanes_up_core(px(x), px(y));
+    }
+
+    #[test]
+    fn caption_row_click_selects_toggles_and_blank_clears() {
+        let mut ws = two_captions();
+        // b1 spans x 200..400 at 200 px/s; the caption row is window y 0..30.
+        click(&mut ws, 300.0, 15.0, false);
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        assert!(!ws.ui.captions_focused);
+        // ⇧ adds the second, ⇧ again takes the first away.
+        click(&mut ws, 600.0, 15.0, true);
+        assert_eq!(
+            ws.ui.caption_selection,
+            vec!["b1".to_string(), "b2".to_string()]
+        );
+        click(&mut ws, 300.0, 15.0, true);
+        assert_eq!(ws.ui.caption_selection, vec!["b2".to_string()]);
+        // A plain click on empty caption track clears the pick.
+        click(&mut ws, 10.0, 15.0, false);
+        assert!(ws.ui.caption_selection.is_empty());
+        // Picking a caption lets the clips go (selectCaptions).
+        let clip = ws.backend.with(|backend| backend.timeline()).unwrap().clips[0].id;
+        ws.backend.with(|backend| backend.apply_click(clip, false));
+        assert_eq!(ws.backend.with(|backend| backend.selection()).len(), 1);
+        click(&mut ws, 300.0, 15.0, false);
+        assert!(ws.backend.with(|backend| backend.selection()).is_empty());
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        // A click just outside a block's rect (±2 pt) still picks it; the
+        // block's left edge is 200.
+        click(&mut ws, 198.5, 15.0, false);
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+    }
+
+    #[test]
+    fn caption_marquee_selects_intersecting_blocks() {
+        let mut ws = two_captions();
+        // Drag from empty caption track at x 150 (0.75 s) to x 710 (3.55 s):
+        // both blocks intersect the box.
+        ws.lanes_down_core(px(150.0), px(15.0), false, false);
+        assert!(matches!(ws.drag, DragState::CaptionMarquee { .. }));
+        ws.lanes_move_core(px(710.0), px(25.0), false, false);
+        assert_eq!(
+            ws.ui.caption_selection,
+            vec!["b1".to_string(), "b2".to_string()]
+        );
+        // Narrowing the box drops the block it no longer touches.
+        ws.lanes_move_core(px(450.0), px(25.0), false, false);
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        ws.lanes_up_core(px(450.0), px(25.0));
+        assert!(matches!(ws.drag, DragState::None));
+        // ⇧ starts from what is already picked: click b1, then shift-drag a
+        // box over b2.
+        click(&mut ws, 300.0, 15.0, false);
+        ws.lanes_down_core(px(710.0), px(5.0), true, false);
+        ws.lanes_move_core(px(450.0), px(25.0), false, false);
+        assert_eq!(
+            ws.ui.caption_selection,
+            vec!["b1".to_string(), "b2".to_string()]
+        );
+        ws.lanes_up_core(px(450.0), px(25.0));
+        // A drag from a block without ⇧ starts over from that block.
+        ws.lanes_down_core(px(600.0), px(15.0), false, false);
+        ws.lanes_move_core(px(610.0), px(20.0), false, false);
+        assert_eq!(ws.ui.caption_selection, vec!["b2".to_string()]);
+        ws.lanes_up_core(px(610.0), px(20.0));
+    }
+
+    #[test]
+    fn caption_double_click_selects_seeks_to_the_middle_and_focuses_the_text_field() {
+        let mut ws = two_captions();
+        ws.ui.text_focus = TextFocus::None;
+        // Double-click b1 at x 300, caption row y 15 (playhead at 0, outside).
+        ws.lanes_down_clicks_core(px(300.0), px(15.0), false, false, 2);
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
+        assert_eq!(ws.ui.caption_text, "hello world");
+        assert_eq!(ws.ui.caption_edit_request, None, "taken by the field");
+        assert!((ws.backend.snapshot().transport.position - 1.5).abs() < 1e-9);
+        // A request on its own is kept until the field shows that block,
+        // then taken: the playhead moves onto it if it is elsewhere.
+        let mut ws = two_captions();
+        ws.request_caption_edit_core("b2");
+        assert_eq!(ws.ui.caption_selection, vec!["b2".to_string()]);
+        assert_eq!(ws.ui.caption_edit_request.as_deref(), Some("b2"));
+        ws.take_caption_edit_request_core();
+        assert_eq!(ws.ui.caption_edit_request, None);
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b2"));
+        assert_eq!(ws.ui.caption_text, "again");
+        assert!((ws.backend.snapshot().transport.position - 3.0).abs() < 1e-9);
+        // Clicking the text field (focus without a request) focuses and
+        // seeds it too.
+        ws.ui.text_focus = TextFocus::None;
+        ws.ui.caption_edit_block = None;
+        ws.ui.caption_text.clear();
+        ws.focus_caption_text_core();
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b2"));
+        assert_eq!(ws.ui.caption_text, "again");
+    }
+
+    #[test]
+    fn caption_clip_click_and_header_focus_release_captions() {
+        let mut ws = two_captions();
+        click(&mut ws, 300.0, 15.0, false);
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        // Click the V1 clip (the project's two video tracks draw V2 then
+        // V1; with the caption row V1 is content y 120..174) at x 400: the
+        // clip is picked and the captions are let go (selection observer).
+        ws.lanes_down_clicks_core(px(400.0), px(140.0), false, false, 1);
+        assert!(ws.ui.caption_selection.is_empty());
+        assert!(!ws.ui.captions_focused);
+        assert_eq!(ws.backend.with(|backend| backend.selection()).len(), 1);
+        ws.lanes_up_core(px(400.0), px(140.0));
+        // The caption header's click: clips and captions are let go, the
+        // caption style shows (focusCaptions).
+        ws.focus_captions_core();
+        assert!(ws.ui.captions_focused);
+        assert!(ws.ui.caption_selection.is_empty());
+        assert!(ws.backend.with(|backend| backend.selection()).is_empty());
+        // A click on the empty new-video strip also releases captions.
+        ws.focus_captions_core();
+        ws.lanes_down_clicks_core(px(10.0), px(40.0), false, false, 1);
+        assert!(!ws.ui.captions_focused);
+        ws.lanes_up_core(px(10.0), px(40.0));
+    }
+
+    #[test]
+    fn caption_delete_hidden_remove_track_and_prune_are_one_step_each() {
+        // Hidden toggle: one undo step.
+        let mut ws = two_captions();
+        ws.caption_hidden_core(true);
+        assert!(ws.backend.snapshot().captions.hidden);
+        ws.backend.with(|backend| backend.undo());
+        assert!(!ws.backend.snapshot().captions.hidden);
+        // Delete Selected Captions: both picked blocks' words go in one
+        // undo step; Undo brings both back.
+        ws.select_captions_core(vec!["b1".into(), "b2".into()]);
+        ws.delete_selected_captions_core();
+        assert!(ws.ui.caption_selection.is_empty());
+        assert!(ws.backend.snapshot().captions.blocks.is_empty());
+        ws.backend.with(|backend| backend.undo());
+        let view = ws.backend.snapshot();
+        let texts: Vec<&str> = view
+            .captions
+            .blocks
+            .iter()
+            .map(|b| b.text.as_str())
+            .collect();
+        assert_eq!(texts, vec!["hello world", "again"]);
+        // The Delete command (⌫ / toolbar) goes to the picked captions when
+        // no clip is picked.
+        ws.select_captions_core(vec!["b2".into()]);
+        ws.run_command_core("delete", None);
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.blocks.len(), 1);
+        assert_eq!(view.captions.blocks[0].id, "b1");
+        assert!(ws.ui.caption_selection.is_empty());
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks.len(), 2);
+        // Remove Caption Track: the track and picks go; Undo restores them.
+        ws.focus_captions_core();
+        ws.remove_caption_track_core();
+        let view = ws.backend.snapshot();
+        assert!(!view.captions.present);
+        assert!(!ws.ui.captions_focused);
+        ws.backend.with(|backend| backend.undo());
+        assert!(ws.backend.snapshot().captions.present);
+        // A picked caption that disappears is pruned on the next sync; a
+        // picked clip releases captions the way the original's selection
+        // observer does.
+        ws.select_captions_core(vec!["b1".into(), "b2".into()]);
+        ws.backend.with(|backend| {
+            backend.set_caption_text("b2", "").expect("empty b2");
+            backend.end_live_edit();
+        });
+        let view = ws.backend.snapshot();
+        ws.sync_caption_state_from_snapshot(&view);
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        let clip = ws.backend.with(|backend| backend.timeline()).unwrap().clips[0].id;
+        ws.backend.with(|backend| backend.apply_click(clip, false));
+        let view = ws.backend.snapshot();
+        ws.sync_caption_state_from_snapshot(&view);
+        assert!(ws.ui.caption_selection.is_empty());
+        assert!(!ws.ui.captions_focused);
+    }
+
+    #[test]
+    fn caption_text_typing_is_live_commits_on_enter_and_rolls_back_on_escape() {
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
+        assert_eq!(ws.ui.caption_text, "hello world");
+        assert!((ws.backend.snapshot().transport.position - 1.5).abs() < 1e-9);
+        // Typing edits the block at once (live set_caption_text).
+        ws.ui.caption_text = "hi there".into();
+        ws.caption_text_typed_core();
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi there");
+        // Keystrokes reach the buffer through the shared text-field path.
+        let keystroke = gpui::Keystroke {
+            modifiers: gpui::Modifiers::default(),
+            key: "s".to_string(),
+            key_char: Some("s".to_string()),
+        };
+        ws.handle_key_core(&keystroke, None);
+        assert_eq!(ws.ui.caption_text, "hi theres");
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi theres");
+        // Enter commits one undo step and leaves the field.
+        press_key(&mut ws, "enter");
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.ui.caption_text, "");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Esc throws the live typing away and restores the block.
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "changed".into();
+        ws.caption_text_typed_core();
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "changed");
+        press_key(&mut ws, "escape");
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        assert_eq!(ws.ui.caption_text, "hello world");
+        // Whitespace alone is not sent while typing; Enter on an empty
+        // field discards the live text and leaves the words out.
+        ws.focus_caption_text_core();
+        let calls_before = {
+            let view = ws.backend.snapshot();
+            view.captions.blocks.len()
+        };
+        assert_eq!(calls_before, 2);
+        ws.ui.caption_text = "   ".into();
+        ws.caption_text_typed_core();
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        press_key(&mut ws, "enter");
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.blocks.len(), 1);
+        assert_eq!(view.captions.blocks[0].id, "b2");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks.len(), 2);
+        // Leaving the field by clicking elsewhere commits it (blur).
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "blurred".into();
+        ws.caption_text_typed_core();
+        ws.set_text_focus_core(TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blurred");
+        // Leaving the caption text edit on a tab switch commits as well.
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "switched".into();
+        ws.caption_text_typed_core();
+        ws.commit_caption_text_edit_core();
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "switched");
+        ws.select_captions_core(vec!["b1".into()]);
+        clear_transient_ui(&mut ws.ui);
+        assert!(ws.ui.caption_text.is_empty());
+        assert!(ws.ui.caption_selection.is_empty());
+    }
+
+    #[test]
+    fn caption_transient_state_clears_and_style_changes_are_discrete_steps() {
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.ui.caption_shadow_open = true;
+        ws.ui.caption_transform_open = true;
+        clear_transient_ui(&mut ws.ui);
+        assert!(ws.ui.caption_selection.is_empty());
+        assert!(!ws.ui.captions_focused);
+        assert_eq!(ws.ui.caption_edit_request, None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert!(ws.ui.caption_style_open);
+        assert!(!ws.ui.caption_shadow_open);
+        assert!(!ws.ui.caption_transform_open);
+        // One style edit is its own undo step: set_caption_style + end.
+        ws.apply_caption_style_change_core(CaptionStyleChange::Size(80.0));
+        assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
+        ws.apply_caption_style_change_core(CaptionStyleChange::Reveal(true));
+        assert!(ws.backend.snapshot().captions.style.reveals());
+        // Undo takes back only the last discrete change.
+        ws.backend.with(|backend| backend.undo());
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.style.size, 80.0);
+        assert!(!view.captions.style.reveals());
+        // Style Reset: the plain look returns, keeping shadow/x/y.
+        ws.apply_caption_style_change_core(CaptionStyleChange::ShadowReset);
+        ws.apply_caption_style_change_core(CaptionStyleChange::ShadowOpacity(0.4));
+        ws.apply_caption_style_change_core(CaptionStyleChange::X(Some(0.3)));
+        ws.caption_reset_style_core();
+        let style = ws.backend.snapshot().captions.style;
+        assert_eq!(style.size, 64.0);
+        assert!(!style.reveals());
+        assert_eq!(style.x, Some(0.3));
+        assert_eq!(style.shadow.as_ref().map(|s| s.opacity), Some(0.4));
+        // A font name "System" (or empty) clears the font — through the
+        // focused field; an unfocused Apply is a no-op (never writes an
+        // empty buffer over the current family).
+        ws.ui.caption_font = "Helvetica Neue".into();
+        ws.caption_font_apply_core();
+        assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
+        ws.ui.text_focus = TextFocus::CaptionFont;
+        ws.ui.caption_font = "Helvetica Neue".into();
+        ws.caption_font_apply_core();
+        assert_eq!(
+            ws.backend.snapshot().captions.style.font_name.as_deref(),
+            Some("Helvetica Neue")
+        );
+        // The focused field with "System" (or blank) goes back to the
+        // heavy system font.
+        ws.ui.caption_font = "  System ".into();
+        ws.caption_font_apply_core();
+        assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
+        ws.ui.text_focus = TextFocus::CaptionFont;
+        ws.ui.caption_font = "Helvetica Neue".into();
+        ws.caption_font_apply_core();
+        ws.ui.text_focus = TextFocus::None;
+        // A hex colour applies to the focused target only.
+        ws.caption_focus_color_core(CaptionColorTarget::Text);
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionColor);
+        assert_eq!(ws.ui.caption_color, "#FFFFFF");
+        ws.ui.caption_color = "#00FF00".into();
+        // Another row's Apply (and an Apply without that field focused) is
+        // a no-op: neither the Text draft nor Outline is touched.
+        ws.caption_color_apply_core(CaptionColorTarget::Outline);
+        let style = ws.backend.snapshot().captions.style;
+        assert_eq!(style.outline_color, editroom_project::Rgba::BLACK);
+        assert_eq!(style.text_color, editroom_project::Rgba::WHITE);
+        ws.caption_color_apply_core(CaptionColorTarget::Text);
+        let color = ws.backend.snapshot().captions.style.text_color;
+        assert!((color.g - 1.0).abs() < 1e-9 && color.r == 0.0);
+        ws.ui.caption_color = "not a colour".into();
+        ws.caption_color_apply_core(CaptionColorTarget::Text);
+        assert!(
+            ws.ui
+                .status
+                .as_deref()
+                .is_some_and(|status| status.contains("not a colour")),
+            "invalid colour is reported: {:?}",
+            ws.ui.status
+        );
+        // An unfocused empty colour field is not reported as invalid.
+        ws.ui.text_focus = TextFocus::None;
+        ws.ui.caption_color.clear();
+        ws.ui.status = None;
+        ws.caption_color_apply_core(CaptionColorTarget::Text);
+        assert!(ws.ui.status.is_none());
+    }
+
+    #[test]
+    fn caption_text_edit_and_style_edits_stay_separate_undo_steps() {
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "hi there".into();
+        ws.caption_text_typed_core();
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi there");
+        // A style control while the text field is still focused commits
+        // the words first (blur-commit) and then the style: two undo steps.
+        ws.apply_caption_style_change_core(CaptionStyleChange::Bold(false));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.ui.caption_text, "");
+        let view = ws.backend.snapshot();
+        assert!(!view.captions.style.is_bold());
+        assert_eq!(view.captions.blocks[0].text, "hi there");
+        // Undo once takes back only the style...
+        ws.backend.with(|backend| backend.undo());
+        let view = ws.backend.snapshot();
+        assert!(view.captions.style.is_bold());
+        assert_eq!(view.captions.blocks[0].text, "hi there");
+        // ...and once more the words.
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Typing, then a style change, then Esc: the words were already
+        // committed, so Esc has nothing to roll back (it is a plain key).
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "typed once".into();
+        ws.caption_text_typed_core();
+        ws.apply_caption_style_change_core(CaptionStyleChange::Reveal(true));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        press_key(&mut ws, "escape");
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.blocks[0].text, "typed once");
+        assert!(view.captions.style.reveals());
+        ws.backend.with(|backend| backend.undo());
+        assert!(!ws.backend.snapshot().captions.style.reveals());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "typed once");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // The same through the Reset entry points: Style Reset and
+        // Shadow/Transform Reset also commit the open text edit first.
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "reset words".into();
+        ws.caption_text_typed_core();
+        ws.caption_reset_style_core();
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "reset words");
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "moved words".into();
+        ws.caption_text_typed_core();
+        ws.apply_caption_style_change_core(CaptionStyleChange::TransformReset);
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "moved words");
+    }
+
+    #[test]
+    fn caption_field_click_outside_blurs_and_commits() {
+        let mut ws = two_captions();
+        ws.select_captions_core(vec!["b1".into()]);
+        ws.focus_caption_text_core();
+        ws.ui.caption_text = "blur words".into();
+        ws.caption_text_typed_core();
+        // The inspector field's bounds sit to the right of the 800x800 lane
+        // area (window coords), like the real panel.
+        let text_box = Bounds {
+            origin: gpui::point(px(1000.0), px(100.0)),
+            size: gpui::size(px(200.0), px(22.0)),
+        };
+        ws.ui
+            .caption_field_bounds
+            .lock()
+            .unwrap()
+            .insert("caption-text-field", text_box);
+        // A press inside the field keeps the cursor and the draft.
+        ws.root_mouse_down_core(px(1050.0), px(110.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
+        assert_eq!(ws.ui.caption_text, "blur words");
+        // A press on another control outside the field and outside the
+        // timeline (e.g. the Bold button) blurs and commits the typed words
+        // as one undo step; a style edit after that is a second step.
+        ws.root_mouse_down_core(px(900.0), px(300.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.ui.caption_text, "");
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blur words");
+        ws.apply_caption_style_change_core(CaptionStyleChange::Bold(false));
+        assert!(!ws.backend.snapshot().captions.style.is_bold());
+        ws.backend.with(|backend| backend.undo());
+        assert!(ws.backend.snapshot().captions.style.is_bold());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "blur words");
+        ws.backend.with(|backend| backend.undo());
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        // Font and colour fields drop focus on a press outside their own
+        // recorded bounds (and keep it inside), without changing the style.
+        let font_box = Bounds {
+            origin: gpui::point(px(1000.0), px(100.0)),
+            size: gpui::size(px(150.0), px(22.0)),
+        };
+        ws.ui
+            .caption_field_bounds
+            .lock()
+            .unwrap()
+            .insert("caption-font-field", font_box);
+        ws.ui.text_focus = TextFocus::CaptionFont;
+        ws.ui.caption_font = "Helvetica".into();
+        ws.root_mouse_down_core(px(1050.0), px(110.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionFont);
+        ws.root_mouse_down_core(px(900.0), px(600.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.backend.snapshot().captions.style.font_name, None);
+        ws.caption_focus_color_core(CaptionColorTarget::Highlight);
+        ws.ui.caption_field_bounds.lock().unwrap().insert(
+            "caption-highlight-color-field",
+            Bounds {
+                origin: gpui::point(px(1000.0), px(200.0)),
+                size: gpui::size(px(100.0), px(22.0)),
+            },
+        );
+        ws.root_mouse_down_core(px(1050.0), px(210.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionColor);
+        ws.root_mouse_down_core(px(900.0), px(10.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert!(ws.backend.snapshot().captions.style.highlight);
+    }
+
+    #[test]
+    fn caption_double_click_focus_survives_the_same_event_root_mouse_down() {
+        let mut ws = two_captions();
+        // The lanes handler runs first (bubble), then the root's handler
+        // gets the same press: a double-click on the caption block focuses
+        // the text field inside `lanes_down_clicks_core`, and the root's
+        // click-elsewhere blur must not clear it because the press is in the
+        // lanes area.
+        ws.lanes_down_clicks_core(px(300.0), px(15.0), false, false, 2);
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        ws.root_mouse_down_core(px(300.0), px(15.0));
+        assert_eq!(
+            ws.ui.text_focus,
+            TextFocus::CaptionText,
+            "a caption double-click keeps the text field focused"
+        );
+        assert_eq!(ws.ui.caption_edit_block.as_deref(), Some("b1"));
+        assert_eq!(ws.ui.caption_text, "hello world");
+        assert_eq!(ws.ui.caption_edit_request, None);
+        // Typing in the focused field edits the caption live.
+        ws.ui.caption_text.push_str(" now");
+        ws.caption_text_typed_core();
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "hello world now"
+        );
+        // The next press in the lanes is handled by the lanes handler (which
+        // commits and clears the old focus itself); the root's blur also
+        // stays out of the timeline.
+        ws.lanes_down_clicks_core(px(600.0), px(15.0), false, false, 1);
+        ws.root_mouse_down_core(px(600.0), px(15.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+        assert_eq!(ws.ui.caption_selection, vec!["b2".to_string()]);
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "hello world now"
+        );
+        // A press on the ruler is also timeline (ruler_down_core owns the
+        // blur); the root handler leaves a focused caption field alone.
+        ws.focus_caption_text_core();
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        *ws.ui.ruler_bounds.lock().unwrap() = Some(Bounds {
+            origin: gpui::point(px(0.0), px(0.0)),
+            size: gpui::size(px(800.0), px(26.0)),
+        });
+        ws.root_mouse_down_core(px(300.0), px(10.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::CaptionText);
+        // ...while a click in the inspector (outside the timeline bounds)
+        // still blurs and commits.
+        ws.root_mouse_down_core(px(900.0), px(300.0));
+        assert_eq!(ws.ui.text_focus, TextFocus::None);
+        assert_eq!(ws.ui.caption_edit_block, None);
+    }
+
+    #[test]
+    fn caption_script_verbs_drive_selection_focus_edit_and_delete() {
+        let mut ws = two_captions();
+        ws.script_caption_select("0", false).expect("select");
+        assert_eq!(ws.ui.caption_selection, vec!["b1".to_string()]);
+        ws.script_caption_select("b2", true).expect("toggle");
+        assert_eq!(
+            ws.ui.caption_selection,
+            vec!["b1".to_string(), "b2".to_string()]
+        );
+        assert!(ws.script_caption_select("9", false).is_err());
+        assert!(ws.script_caption_select("nope", false).is_err());
+        ws.script_caption_focus();
+        assert!(ws.ui.captions_focused);
+        assert!(ws.ui.caption_selection.is_empty());
+        let state = ws.script_ui_state();
+        assert_eq!(state["caption_inspector"], true);
+        assert_eq!(state["captions_focused"], true);
+        assert_eq!(state["caption_sections"]["shadow"], false);
+        assert_eq!(state["caption_sections"]["style"], true);
+        ws.script_caption_edit("0").expect("edit");
+        let state = ws.script_ui_state();
+        assert_eq!(state["text_focus"], "caption_text");
+        assert_eq!(state["caption_edit_request"], serde_json::Value::Null);
+        assert_eq!(state["caption_edit_block"], "b1");
+        assert!((ws.backend.snapshot().transport.position - 1.5).abs() < 1e-9);
+        ws.script_caption_type("typed words").expect("type");
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "typed words");
+        ws.script_caption_cancel().expect("cancel");
+        assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hello world");
+        ws.script_caption_edit("0").expect("edit again");
+        ws.script_caption_type("committed words").expect("type");
+        ws.script_caption_commit().expect("commit");
+        assert_eq!(
+            ws.backend.snapshot().captions.blocks[0].text,
+            "committed words"
+        );
+        ws.script_caption_select("0", false).expect("select");
+        ws.script_caption_delete().expect("delete");
+        let view = ws.backend.snapshot();
+        assert_eq!(view.captions.blocks.len(), 1);
+        assert_eq!(view.captions.blocks[0].id, "b2");
+        assert!(ws.script_caption_cancel().is_err());
+        // The other caption script verbs still go through the backend and
+        // are reflected in the UI snapshot.
+        ws.script_caption_style("size", "80").expect("size");
+        assert_eq!(ws.backend.snapshot().captions.style.size, 80.0);
+        ws.script_caption_hidden(true).expect("hidden");
+        assert!(ws.backend.snapshot().captions.hidden);
+        let state = ws.script_ui_state();
+        assert_eq!(state["captions_focused"], false);
+        assert_eq!(
+            state["caption_selection"].as_array().map(|a| a.len()),
+            Some(0)
+        );
+        ws.script_caption_remove_track().expect("remove track");
+        assert!(!ws.backend.snapshot().captions.present);
     }
 }

@@ -21,16 +21,21 @@ use gpui::{
     Bounds, Context, MouseButton, MouseDownEvent, Pixels, SharedString, div, prelude::*, px,
 };
 
-use editroom_project::{EqualizerPreset, FadeCurve};
+use editroom_project::captions::CaptionAlign;
+use editroom_project::{CaptionStyle, EqualizerPreset, FadeCurve, Rgba, TextShadow};
 
-use crate::actions::{FadeTarget, GradeField, InspectorAction, SliderAction, WheelKind};
-use crate::content::{UiAction, Workspace, action_listener};
+use crate::actions::{
+    CaptionSlider, CaptionStyleChange, FadeTarget, GradeField, InspectorAction, SliderAction,
+    WheelKind,
+};
+use crate::content::{CaptionSection, UiAction, Workspace, action_listener};
 use crate::i18n::{self, Key};
 use crate::icons::Icon;
-use crate::state::{TextFocus, UiState};
+use crate::state::{CaptionColorTarget, TextFocus, UiState};
 use crate::theme;
 use crate::view_model::{
-    ClipKind, FadeEditView, InspectorDetail, InspectorState, TransitionDetail,
+    CaptionBlockView, CaptionStatusView, CaptionsView, ClipKind, FadeEditView, InspectorDetail,
+    InspectorState, TransitionDetail,
 };
 use crate::widgets;
 
@@ -156,6 +161,11 @@ pub fn slider_action_value(action: SliderAction, ratio: f64) -> InspectorAction 
             InspectorAction::SetTransformRotation(-180.0 + ratio * 360.0)
         }
         SliderAction::Opacity => InspectorAction::SetOpacity(ratio * 100.0),
+        // Caption sliders are applied by the caption panel through
+        // `caption_slider_change` (their ranges and units depend on the
+        // caption style and the project size); this mapping is never used
+        // for them.
+        SliderAction::Caption(_) => InspectorAction::Unsupported("caption style slider"),
     }
 }
 
@@ -263,6 +273,7 @@ fn slider_ratio(action: SliderAction, detail: &InspectorDetail) -> f64 {
             .as_ref()
             .map(|t| t.opacity.clamp(0.0, 1.0))
             .unwrap_or(1.0),
+        SliderAction::Caption(_) => 0.0,
     }
 }
 
@@ -303,6 +314,7 @@ fn slider_value_text(action: SliderAction, ratio: f64, detail: &InspectorDetail)
         }
         SliderAction::TransformRotation => format!("{:+.0}°", -180.0 + ratio * 360.0),
         SliderAction::Opacity => format!("{:.0}%", ratio * 100.0),
+        SliderAction::Caption(_) => String::new(),
     }
 }
 
@@ -347,18 +359,997 @@ pub(crate) fn parse_hex_color(text: &str) -> Option<(f64, f64, f64, f64)> {
     Some((byte(0)?, byte(2)?, byte(4)?, a))
 }
 
+// ---- caption sliders (issue 35) ---------------------------------------------
+
+/// The value, range and logarithmic flag of a caption slider for `style`
+/// (`InspectorView.swift:150–227`). X and Y are in frame pixels relative to
+/// the caption's resting position, so they depend on the project size.
+pub fn caption_slider_value_range(
+    action: CaptionSlider,
+    style: &CaptionStyle,
+    width: f64,
+    height: f64,
+) -> (f64, (f64, f64), bool) {
+    let w = width.max(1.0);
+    let h = height.max(1.0);
+    let rest_y = CaptionStyle::default().y;
+    let shadow = style.shadow.clone().unwrap_or(TextShadow {
+        on: false,
+        ..TextShadow::default()
+    });
+    match action {
+        CaptionSlider::Size => (style.size, CaptionStyle::SIZE_RANGE, true),
+        CaptionSlider::Tracking => (
+            style.tracking.unwrap_or(0.0),
+            CaptionStyle::TRACKING_RANGE,
+            false,
+        ),
+        CaptionSlider::ShadowOpacity => (shadow.opacity * 100.0, (0.0, 100.0), false),
+        CaptionSlider::ShadowBlur => (shadow.blur, (0.0, 60.0), false),
+        CaptionSlider::ShadowDistance => (shadow.distance, (0.0, 60.0), false),
+        CaptionSlider::ShadowAngle => (shadow.angle.unwrap_or(180.0), (0.0, 360.0), false),
+        CaptionSlider::X => {
+            let rest_x = CaptionStyle::resting_across(style.alignment());
+            (
+                (style.across() - rest_x) * w,
+                (-rest_x * w, (1.0 - rest_x) * w),
+                false,
+            )
+        }
+        CaptionSlider::Y => (
+            (style.y - rest_y) * h,
+            ((0.1 - rest_y) * h, (0.95 - rest_y) * h),
+            false,
+        ),
+    }
+}
+
+/// A caption slider's 0…1 knob position for the current style (the same
+/// linear / logarithmic mapping as the timeline's `needle`, in f64).
+pub fn caption_slider_ratio(
+    action: CaptionSlider,
+    style: &CaptionStyle,
+    width: f64,
+    height: f64,
+) -> f64 {
+    let (value, (lo, hi), logarithmic) = caption_slider_value_range(action, style, width, height);
+    // The same linear/logarithmic knob mapping as the timeline's `needle`,
+    // in f64 so the ratio round-trips without f32 drift.
+    if logarithmic && lo > 0.0 {
+        (value.max(lo).min(hi) / lo).ln() / (hi / lo).ln()
+    } else {
+        (value - lo) / (hi - lo)
+    }
+    .clamp(0.0, 1.0)
+}
+
+/// The value a caption slider's 0…1 knob position means, in the range's own
+/// units.
+pub fn caption_slider_value(
+    action: CaptionSlider,
+    ratio: f64,
+    style: &CaptionStyle,
+    width: f64,
+    height: f64,
+) -> f64 {
+    let (_, (lo, hi), logarithmic) = caption_slider_value_range(action, style, width, height);
+    let ratio = ratio.clamp(0.0, 1.0);
+    if logarithmic && lo > 0.0 {
+        lo * (hi / lo).powf(ratio)
+    } else {
+        lo + ratio * (hi - lo)
+    }
+}
+
+/// The caption slider's readout: Size as a whole point, Tracking as a %
+/// with one decimal only when it has one, shadow opacity as %, angle as °,
+/// X/Y as whole pixels (`InspectorView.swift:150–227` format closures).
+pub fn caption_slider_text(
+    action: CaptionSlider,
+    ratio: f64,
+    style: &CaptionStyle,
+    width: f64,
+    height: f64,
+) -> String {
+    let value = caption_slider_value(action, ratio, style, width, height);
+    match action {
+        CaptionSlider::Size => format!("{}", value.round() as i64),
+        CaptionSlider::Tracking => {
+            let r = (value * 10.0).round() / 10.0;
+            if (r - r.round()).abs() < 1e-9 {
+                format!("{}%", r.round() as i64)
+            } else {
+                format!("{r:.1}%")
+            }
+        }
+        CaptionSlider::ShadowOpacity => format!("{}%", value.round() as i64),
+        CaptionSlider::ShadowBlur | CaptionSlider::ShadowDistance => {
+            format!("{}", value.round() as i64)
+        }
+        CaptionSlider::ShadowAngle => format!("{}°", value.round() as i64),
+        CaptionSlider::X | CaptionSlider::Y => format!("{}", value.round() as i64),
+    }
+}
+
+/// The style change a caption slider's 0…1 knob position makes, with the
+/// original's rounding and nil-at-default rules (X at 0 px clears `x`, Y is
+/// `restY + px/H`, an angle of 180° is `None`).
+pub fn caption_slider_change(
+    action: CaptionSlider,
+    ratio: f64,
+    style: &CaptionStyle,
+    width: f64,
+    height: f64,
+) -> CaptionStyleChange {
+    let w = width.max(1.0);
+    let h = height.max(1.0);
+    let value = caption_slider_value(action, ratio, style, w, h);
+    match action {
+        CaptionSlider::Size => CaptionStyleChange::Size(value.round()),
+        CaptionSlider::Tracking => CaptionStyleChange::Tracking(Some(value)),
+        CaptionSlider::ShadowOpacity => CaptionStyleChange::ShadowOpacity(value / 100.0),
+        CaptionSlider::ShadowBlur => CaptionStyleChange::ShadowBlur(value),
+        CaptionSlider::ShadowDistance => CaptionStyleChange::ShadowDistance(value),
+        CaptionSlider::ShadowAngle => {
+            let rounded = value.round();
+            CaptionStyleChange::ShadowAngle(if (rounded - 180.0).abs() < 0.5 {
+                None
+            } else {
+                Some(rounded)
+            })
+        }
+        CaptionSlider::X => {
+            let rest_x = CaptionStyle::resting_across(style.alignment());
+            let rounded = value.round();
+            CaptionStyleChange::X(if rounded == 0.0 {
+                None
+            } else {
+                Some(rest_x + rounded / w)
+            })
+        }
+        CaptionSlider::Y => {
+            let rest_y = CaptionStyle::default().y;
+            CaptionStyleChange::Y(rest_y + value.round() / h)
+        }
+    }
+}
+
+/// The caption inspector's label column width (wider than the clip rows:
+/// "Word highlight" needs room; Japanese widens through `label_width`).
+const CAPTION_LABEL_WIDTH: f32 = 84.0;
+
+/// A caption slider row: label, thin slider bound to `slider_bounds` and the
+/// value box. The drag previews through `UiState::slider_draft` and applies
+/// once on release (like the clip inspector's sliders), so a drag is one
+/// undo step.
+#[allow(clippy::too_many_arguments)]
+fn caption_slider_row(
+    id: &'static str,
+    label: &'static str,
+    action: CaptionSlider,
+    style: &CaptionStyle,
+    width: f64,
+    height: f64,
+    ui: &UiState,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
+    let model_ratio = caption_slider_ratio(action, style, width, height);
+    let draft = ui
+        .slider_draft
+        .as_ref()
+        .filter(|(k, _)| k == id)
+        .map(|(_, v)| *v);
+    let ratio = draft.unwrap_or(model_ratio) as f32;
+    let value_text = caption_slider_text(action, ratio as f64, style, width, height);
+    let bounds_map = ui.slider_bounds.clone();
+    let track = div()
+        .id(id)
+        .flex_1()
+        .h(px(22.0))
+        .relative()
+        .child(widgets::slider(ratio))
+        .child(bounds_recorder(bounds_map, id))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(
+                move |this: &mut Workspace, event: &MouseDownEvent, _w, cx| {
+                    this.inspector_slider_down(
+                        id,
+                        SliderAction::Caption(action),
+                        f32::from(event.position.x),
+                        cx,
+                    );
+                },
+            ),
+        );
+    div()
+        .h(px(theme::FADE_ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .w(px(i18n::label_width(CAPTION_LABEL_WIDTH)))
+                .flex_none()
+                .text_size(px(11.0))
+                .text_color(rgb(theme::p().text))
+                .truncate()
+                .child(label),
+        )
+        .child(track)
+        .child(widgets::value_box(&value_text, 56.0))
+}
+
+/// A small button that only runs `action` while `enabled` (dimmed when not).
+fn caption_button(
+    label: &'static str,
+    id: &'static str,
+    active: bool,
+    enabled: bool,
+    action: UiAction,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let button = small_button(label, id, active, cx);
+    if enabled {
+        button.on_click(action_listener(cx, action))
+    } else {
+        button.opacity(0.4)
+    }
+}
+
+/// The caption rows' Apply button: enabled only while its own field holds
+/// focus (an unfocused Apply would be a no-op, so it is dimmed and inert).
+/// Enabled, its press stops propagation so the root's click-elsewhere blur
+/// does not clear the draft before the click applies it; disabled, it does
+/// not stop propagation, so pressing it blurs any other focused field like
+/// any other click outside.
+fn caption_apply_button(
+    label: &'static str,
+    id: &'static str,
+    enabled: bool,
+    action: UiAction,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let button = small_button(label, id, false, cx);
+    if enabled {
+        button
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_: &mut Workspace, _: &MouseDownEvent, _w, cx| {
+                    cx.stop_propagation();
+                }),
+            )
+            .on_click(action_listener(cx, action))
+    } else {
+        button.opacity(0.4)
+    }
+}
+
+/// One caption colour row (`captionColorRow`, `InspectorView.swift:180–202`):
+/// label, an optional eye to turn the part on/off, the swatch, the hex field
+/// and Apply. The hex field edits its colour through
+/// `TextFocus::CaptionColor` with `UiState::caption_color_target`.
+#[allow(clippy::too_many_arguments)]
+fn caption_color_row(
+    label: &'static str,
+    id: &'static str,
+    field_id: &'static str,
+    apply_id: &'static str,
+    target: CaptionColorTarget,
+    color: Rgba,
+    on: Option<bool>,
+    toggle: Option<CaptionStyleChange>,
+    ui: &UiState,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
+    let dim = on == Some(false);
+    let focused = ui.text_focus == TextFocus::CaptionColor && ui.caption_color_target == target;
+    let shown = if focused {
+        format!("{}|", ui.caption_color)
+    } else {
+        color_to_hex((color.r, color.g, color.b, color.a))
+    };
+    let swatch = {
+        let channel = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+        (channel(color.r) << 16) | (channel(color.g) << 8) | channel(color.b)
+    };
+    let mut row = div()
+        .h(px(theme::FADE_ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            div()
+                .w(px(i18n::label_width(CAPTION_LABEL_WIDTH)))
+                .flex_none()
+                .text_size(px(11.0))
+                .text_color(rgb(if dim {
+                    theme::p().text_faint
+                } else {
+                    theme::p().text
+                }))
+                .truncate()
+                .child(label),
+        );
+    if let (Some(on), Some(toggle)) = (on, toggle) {
+        let icon = if on { Icon::Eye } else { Icon::EyeSlash };
+        row = row.child(
+            widgets::icon_button(icon, 16.0, true)
+                .id(SharedString::from(format!("{id}-eye")))
+                .on_click(action_listener(cx, UiAction::CaptionStyle(toggle))),
+        );
+    }
+    row = row
+        .child(
+            div()
+                .flex_none()
+                .w(px(14.0))
+                .h(px(14.0))
+                .rounded(px(3.0))
+                .bg(rgb(swatch))
+                .opacity(if dim { 0.5 } else { 1.0 })
+                .border_1()
+                .border_color(theme::ink(theme::p().stroke_alpha)),
+        )
+        .child(
+            div()
+                .id(field_id)
+                .flex_1()
+                .min_w_0()
+                .h(px(22.0))
+                .px(px(7.0))
+                .rounded(px(6.0))
+                .bg(rgb(theme::p().field))
+                .border_1()
+                .border_color(if focused {
+                    rgb(theme::p().accent)
+                } else {
+                    theme::ink(theme::p().stroke_alpha)
+                })
+                .flex()
+                .items_center()
+                .text_size(px(10.0))
+                .font_family(theme::MONO)
+                .text_color(rgb(theme::p().text))
+                .opacity(if dim { 0.5 } else { 1.0 })
+                .relative()
+                .truncate()
+                .child(SharedString::from(shown))
+                .child(bounds_recorder(ui.caption_field_bounds.clone(), field_id))
+                .on_click(action_listener(cx, UiAction::CaptionFocusColor(target))),
+        )
+        .child(caption_apply_button(
+            i18n::t(Key::CommonApply),
+            apply_id,
+            focused,
+            UiAction::CaptionColorApply(target),
+            cx,
+        ));
+    row
+}
+
+/// A section header row of the caption inspector: the fold toggle (chevron,
+/// title, and a dot while a marked section is folded) and the section's
+/// right-hand controls.
+fn caption_section_row<R: IntoElement>(
+    title: &'static str,
+    id: &'static str,
+    open: bool,
+    marked: bool,
+    section: CaptionSection,
+    right: R,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .pt(px(12.0))
+        .child(
+            div()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .h(px(16.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(8.0))
+                        .text_size(px(8.0))
+                        .text_color(rgb(theme::p().text_faint))
+                        .child(if open { "▾" } else { "▸" }),
+                )
+                .child(widgets::section_label(title, rgb(theme::p().text_dim)))
+                .when(marked && !open, |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .size(px(5.0))
+                            .rounded_full()
+                            .bg(rgb(theme::p().accent)),
+                    )
+                })
+                .on_click(action_listener(cx, UiAction::CaptionToggleSection(section))),
+        )
+        .child(right)
+}
+
+/// A faint hint line under a caption control (notes, status, help).
+fn caption_hint_line(text: impl Into<SharedString>, dim: bool) -> gpui::Div {
+    div()
+        .text_size(px(10.5))
+        .text_color(rgb(if dim {
+            theme::p().text_dim
+        } else {
+            theme::p().text_faint
+        }))
+        .child(text.into())
+}
+
+/// The caption inspector (`InspectorView.captionSection`,
+/// `InspectorView.swift:120–275`): the picked caption's words to retype, the
+/// style every caption shares, its shadow and where it sits. Shown when the
+/// caption track exists and the track header was clicked or captions are
+/// picked.
+fn caption_body(
+    captions: &CaptionsView,
+    project_size: (u32, u32),
+    ui: &UiState,
+    cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let style = &captions.style;
+    let width = f64::from(project_size.0);
+    let height = f64::from(project_size.1);
+    let picked: Vec<&CaptionBlockView> = captions
+        .blocks
+        .iter()
+        .filter(|b| ui.caption_selection.iter().any(|id| id == &b.id))
+        .collect();
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .px(px(14.0))
+        .pt(px(4.0))
+        .pb(px(18.0));
+
+    // CAPTION: the picked caption's words, retyped in place.
+    if picked.len() == 1 {
+        let block = picked[0];
+        let focused = ui.text_focus == TextFocus::CaptionText;
+        let shown = if focused {
+            format!("{}|", ui.caption_text)
+        } else {
+            block.text.clone()
+        };
+        body = body
+            .child(section(i18n::t(Key::InspectorCaptionSectionCaption), true))
+            .child(
+                text_field_box(
+                    "caption-text-field",
+                    shown,
+                    focused,
+                    TextFocus::CaptionText,
+                    cx,
+                )
+                .relative()
+                .child(bounds_recorder(
+                    ui.caption_field_bounds.clone(),
+                    "caption-text-field",
+                )),
+            )
+            .child(caption_hint_line(i18n::t(Key::InspectorCaptionNote), false));
+    }
+
+    // STYLE
+    let plain = crate::actions::plain_caption_style(style);
+    let reset_enabled = *style != plain;
+    body = body.child(caption_section_row(
+        i18n::t(Key::InspectorCaptionSectionStyle),
+        "caption-section-style",
+        ui.caption_style_open,
+        false,
+        CaptionSection::Style,
+        caption_button(
+            i18n::t(Key::CommonReset),
+            "caption-style-reset",
+            false,
+            reset_enabled,
+            UiAction::CaptionResetStyle,
+            cx,
+        ),
+        cx,
+    ));
+    if ui.caption_style_open {
+        // Font: a text field (empty / "System" is the heavy system font).
+        let font_focused = ui.text_focus == TextFocus::CaptionFont;
+        let font_shown = if font_focused {
+            format!("{}|", ui.caption_font)
+        } else {
+            match style.font_name.as_deref().filter(|name| !name.is_empty()) {
+                Some(name) => name.to_string(),
+                None => i18n::t(Key::InspectorCaptionFontSystem).to_string(),
+            }
+        };
+        body = body.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .w(px(i18n::label_width(CAPTION_LABEL_WIDTH)))
+                        .flex_none()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::p().text))
+                        .truncate()
+                        .child(i18n::t(Key::InspectorCaptionFont)),
+                )
+                .child(
+                    text_field_box(
+                        "caption-font-field",
+                        font_shown,
+                        font_focused,
+                        TextFocus::CaptionFont,
+                        cx,
+                    )
+                    .relative()
+                    .child(bounds_recorder(
+                        ui.caption_field_bounds.clone(),
+                        "caption-font-field",
+                    )),
+                )
+                .child(caption_apply_button(
+                    i18n::t(Key::CommonApply),
+                    "caption-font-apply",
+                    font_focused,
+                    UiAction::CaptionFontApply,
+                    cx,
+                )),
+        );
+        // Weight: Regular / Bold (bold = None is the default Bold).
+        let bold = style.is_bold();
+        body = body.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .w(px(i18n::label_width(CAPTION_LABEL_WIDTH)))
+                        .flex_none()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::p().text))
+                        .truncate()
+                        .child(i18n::t(Key::InspectorCaptionWeight)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .gap(px(4.0))
+                        .child(
+                            small_button(
+                                i18n::t(Key::InspectorRegular),
+                                "caption-weight-regular",
+                                !bold,
+                                cx,
+                            )
+                            .flex_1()
+                            .on_click(action_listener(
+                                cx,
+                                UiAction::CaptionStyle(CaptionStyleChange::Bold(false)),
+                            )),
+                        )
+                        .child(
+                            small_button(
+                                i18n::t(Key::InspectorBold),
+                                "caption-weight-bold",
+                                bold,
+                                cx,
+                            )
+                            .flex_1()
+                            .on_click(action_listener(
+                                cx,
+                                UiAction::CaptionStyle(CaptionStyleChange::Bold(true)),
+                            )),
+                        ),
+                ),
+        );
+        body = body
+            .child(caption_slider_row(
+                "caption-size",
+                i18n::t(Key::InspectorSize),
+                CaptionSlider::Size,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ))
+            .child(caption_slider_row(
+                "caption-tracking",
+                i18n::t(Key::InspectorCaptionTracking),
+                CaptionSlider::Tracking,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ));
+        // Align: Left / Center / Right.
+        let align = style.alignment();
+        let mut align_button = |label: &'static str, id: &'static str, value: CaptionAlign| {
+            small_button(label, id, align == value, cx)
+                .flex_1()
+                .on_click(action_listener(
+                    cx,
+                    UiAction::CaptionStyle(CaptionStyleChange::Align(value)),
+                ))
+        };
+        body = body.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .w(px(i18n::label_width(CAPTION_LABEL_WIDTH)))
+                        .flex_none()
+                        .text_size(px(11.0))
+                        .text_color(rgb(theme::p().text))
+                        .truncate()
+                        .child(i18n::t(Key::InspectorCaptionAlign)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .gap(px(4.0))
+                        .child(align_button(
+                            i18n::t(Key::InspectorCaptionLeft),
+                            "caption-align-left",
+                            CaptionAlign::Left,
+                        ))
+                        .child(align_button(
+                            i18n::t(Key::InspectorCaptionCenter),
+                            "caption-align-center",
+                            CaptionAlign::Center,
+                        ))
+                        .child(align_button(
+                            i18n::t(Key::InspectorCaptionRight),
+                            "caption-align-right",
+                            CaptionAlign::Right,
+                        )),
+                ),
+        );
+        // Words: Together / As said (+ the help line).
+        let reveals = style.reveals();
+        body = body
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .w(px(i18n::label_width(CAPTION_LABEL_WIDTH)))
+                            .flex_none()
+                            .text_size(px(11.0))
+                            .text_color(rgb(theme::p().text))
+                            .truncate()
+                            .child(i18n::t(Key::InspectorCaptionWords)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .gap(px(4.0))
+                            .child(
+                                small_button(
+                                    i18n::t(Key::InspectorCaptionWordsTogether),
+                                    "caption-words-together",
+                                    !reveals,
+                                    cx,
+                                )
+                                .flex_1()
+                                .on_click(action_listener(
+                                    cx,
+                                    UiAction::CaptionStyle(CaptionStyleChange::Reveal(false)),
+                                )),
+                            )
+                            .child(
+                                small_button(
+                                    i18n::t(Key::InspectorCaptionWordsAsSaid),
+                                    "caption-words-as-said",
+                                    reveals,
+                                    cx,
+                                )
+                                .flex_1()
+                                .on_click(action_listener(
+                                    cx,
+                                    UiAction::CaptionStyle(CaptionStyleChange::Reveal(true)),
+                                )),
+                            ),
+                    ),
+            )
+            .child(caption_hint_line(
+                i18n::t(Key::InspectorCaptionWordsHelp),
+                false,
+            ))
+            .child(caption_color_row(
+                i18n::t(Key::InspectorCaptionText),
+                "caption-text-color",
+                "caption-text-color-field",
+                "caption-text-color-apply",
+                CaptionColorTarget::Text,
+                style.text_color,
+                None,
+                None,
+                ui,
+                cx,
+            ))
+            .child(caption_color_row(
+                i18n::t(Key::InspectorCaptionHighlight),
+                "caption-highlight-color",
+                "caption-highlight-color-field",
+                "caption-highlight-color-apply",
+                CaptionColorTarget::Highlight,
+                style.highlight_color,
+                Some(style.highlight),
+                Some(CaptionStyleChange::Highlight(!style.highlight)),
+                ui,
+                cx,
+            ))
+            .child(caption_color_row(
+                i18n::t(Key::InspectorOutline),
+                "caption-outline-color",
+                "caption-outline-color-field",
+                "caption-outline-color-apply",
+                CaptionColorTarget::Outline,
+                style.outline_color,
+                Some(style.outline),
+                Some(CaptionStyleChange::Outline(!style.outline)),
+                ui,
+                cx,
+            ));
+        // Status and transcription notes (provider text stays as sent).
+        match &captions.status {
+            CaptionStatusView::Listening { .. } => {
+                body = body.child(caption_hint_line(
+                    i18n::t(Key::CaptionStatusListening),
+                    false,
+                ));
+            }
+            CaptionStatusView::Unavailable { reason } => {
+                body = body.child(caption_hint_line(
+                    crate::tf!(i18n::t(Key::CaptionStatusUnavailable), reason),
+                    true,
+                ));
+            }
+            CaptionStatusView::Error { reason } => {
+                body = body.child(caption_hint_line(
+                    crate::tf!(i18n::t(Key::CaptionStatusError), reason),
+                    true,
+                ));
+            }
+            CaptionStatusView::NoSpeech => {
+                body = body.child(caption_hint_line(
+                    i18n::t(Key::CaptionStatusNoSpeech),
+                    false,
+                ));
+            }
+            CaptionStatusView::Ready | CaptionStatusView::Off => {}
+        }
+        if !captions.notes.is_empty() {
+            body = body.child(caption_hint_line(i18n::t(Key::CaptionNotesLabel), false));
+            for note in &captions.notes {
+                body = body.child(caption_hint_line(note.clone(), true));
+            }
+        }
+    }
+
+    // SHADOW: folded by default, marked while the shadow is on (the eye
+    // beside the title toggles it; Reset removes it).
+    let shadow = style.shadow.clone().unwrap_or(TextShadow {
+        on: false,
+        ..TextShadow::default()
+    });
+    let shadow_eye = widgets::icon_button(
+        if shadow.on { Icon::Eye } else { Icon::EyeSlash },
+        16.0,
+        true,
+    )
+    .id("caption-shadow-eye")
+    .on_click(action_listener(
+        cx,
+        UiAction::CaptionStyle(CaptionStyleChange::ShadowToggle),
+    ));
+    body = body.child(caption_section_row(
+        i18n::t(Key::InspectorCaptionSectionShadow),
+        "caption-section-shadow",
+        ui.caption_shadow_open,
+        style.shows_shadow(),
+        CaptionSection::Shadow,
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(caption_button(
+                i18n::t(Key::CommonReset),
+                "caption-shadow-reset",
+                false,
+                style.shadow.is_some(),
+                UiAction::CaptionShadowReset,
+                cx,
+            ))
+            .child(shadow_eye),
+        cx,
+    ));
+    if ui.caption_shadow_open {
+        let mut rows = div().flex().flex_col().gap(px(8.0));
+        if !shadow.on {
+            rows = rows.opacity(0.5);
+        }
+        rows = rows
+            .child(caption_color_row(
+                i18n::t(Key::InspectorCaptionColor),
+                "caption-shadow-color",
+                "caption-shadow-color-field",
+                "caption-shadow-color-apply",
+                CaptionColorTarget::Shadow,
+                shadow.color,
+                None,
+                None,
+                ui,
+                cx,
+            ))
+            .child(caption_slider_row(
+                "caption-shadow-opacity",
+                i18n::t(Key::InspectorOpacity),
+                CaptionSlider::ShadowOpacity,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ))
+            .child(caption_slider_row(
+                "caption-shadow-blur",
+                i18n::t(Key::InspectorCaptionBlur),
+                CaptionSlider::ShadowBlur,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ))
+            .child(caption_slider_row(
+                "caption-shadow-distance",
+                i18n::t(Key::InspectorCaptionDistance),
+                CaptionSlider::ShadowDistance,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ))
+            .child(caption_slider_row(
+                "caption-shadow-angle",
+                i18n::t(Key::InspectorCaptionAngle),
+                CaptionSlider::ShadowAngle,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ))
+            .child(caption_hint_line(
+                i18n::t(Key::InspectorCaptionAngleHelp),
+                false,
+            ));
+        body = body.child(rows);
+    }
+
+    // TRANSFORM: folded by default, marked while the captions are moved.
+    let rest_y = CaptionStyle::default().y;
+    let moved = style.x.is_some() || (style.y - rest_y).abs() > 1e-6;
+    body = body.child(caption_section_row(
+        i18n::t(Key::InspectorCaptionSectionTransform),
+        "caption-section-transform",
+        ui.caption_transform_open,
+        moved,
+        CaptionSection::Transform,
+        caption_button(
+            i18n::t(Key::CommonReset),
+            "caption-transform-reset",
+            false,
+            moved,
+            UiAction::CaptionTransformReset,
+            cx,
+        ),
+        cx,
+    ));
+    if ui.caption_transform_open {
+        body = body
+            .child(caption_slider_row(
+                "caption-x",
+                i18n::t(Key::InspectorCaptionAxisX),
+                CaptionSlider::X,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ))
+            .child(caption_slider_row(
+                "caption-y",
+                i18n::t(Key::InspectorCaptionAxisY),
+                CaptionSlider::Y,
+                style,
+                width,
+                height,
+                ui,
+                cx,
+            ));
+    }
+
+    div()
+        .id("inspector-body")
+        .flex_1()
+        .overflow_hidden()
+        .relative()
+        .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _w, cx| {
+            this.on_inspector_scroll(event, cx);
+        }))
+        .child(body.mt(px(-ui.inspector_scroll)))
+}
+
 // ---- the panel -------------------------------------------------------------
 
 /// The whole panel: 320 wide, panel background. The demo backend (no
 /// `detail`) keeps the exact P1 readouts; the editor backend draws the
 /// interactive inspector.
+/// Whether the inspector shows the caption panel: the caption track exists,
+/// its header was clicked or captions are picked, and no clip is picked
+/// (original `showsCaptions`, `InspectorView.swift:92–94`). Shared with the
+/// script snapshot's `ui.caption_inspector`.
+pub fn caption_inspector_shown(
+    captions: &CaptionsView,
+    no_clip_selected: bool,
+    ui: &UiState,
+) -> bool {
+    captions.present
+        && (ui.captions_focused || !ui.caption_selection.is_empty())
+        && no_clip_selected
+}
+
 pub fn inspector_panel(
     state: &InspectorState,
     empty: bool,
+    captions: &CaptionsView,
+    project_size: (u32, u32),
     ui: &UiState,
     cx: &mut Context<Workspace>,
 ) -> gpui::Div {
     let empty = empty || state.selection_empty;
+    // The caption inspector shows for the caption track's header click or
+    // picked captions, while no clip is picked (original `showsCaptions`,
+    // `InspectorView.swift:92–94`).
+    let shows_captions = caption_inspector_shown(captions, empty, ui);
+    let caption_title: Option<String> = shows_captions.then(|| {
+        let n = ui.caption_selection.len();
+        if n > 1 {
+            crate::tf!(i18n::t(Key::InspectorCaptionTitleMany), n)
+        } else if n == 1 {
+            i18n::t(Key::InspectorCaptionTitleOne).to_string()
+        } else {
+            i18n::t(Key::InspectorCaptionTitle).to_string()
+        }
+    });
     let mut panel = div()
         .w(px(theme::INSPECTOR_WIDTH))
         .flex_shrink_0()
@@ -367,8 +1358,10 @@ pub fn inspector_panel(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .child(header(state, empty));
-    if empty {
+        .child(header(state, empty, caption_title.as_deref()));
+    if shows_captions {
+        panel = panel.child(caption_body(captions, project_size, ui, cx));
+    } else if empty {
         panel = panel.child(
             div()
                 .flex_1()
@@ -1729,8 +2722,10 @@ fn eq_row(d: &InspectorDetail, cx: &mut Context<Workspace>) -> gpui::Div {
 
 // ---- static demo helpers (unchanged from P1) -------------------------------
 
-fn header(state: &InspectorState, empty: bool) -> gpui::Div {
-    let name = if empty {
+fn header(state: &InspectorState, empty: bool, caption_title: Option<&str>) -> gpui::Div {
+    let name = if let Some(title) = caption_title {
+        title
+    } else if empty {
         i18n::t(Key::InspectorSequence)
     } else {
         state.clip_name.as_str()
@@ -1750,7 +2745,11 @@ fn header(state: &InspectorState, empty: bool) -> gpui::Div {
                 .items_center()
                 .justify_center()
                 .child(crate::icons::icon(
-                    header_glyph(state, empty),
+                    if caption_title.is_some() {
+                        Icon::Captions
+                    } else {
+                        header_glyph(state, empty)
+                    },
                     15.0,
                     rgb(theme::p().text_dim),
                 )),
@@ -2152,5 +3151,259 @@ mod tests {
             dir = next_wipe_dir(dir);
         }
         assert_eq!(dir, "leftToRight");
+    }
+
+    // ---- caption panel (issue 35) --------------------------------------
+
+    fn caption_style() -> editroom_project::CaptionStyle {
+        editroom_project::CaptionStyle::default()
+    }
+
+    #[test]
+    fn caption_sliders_round_trip_and_map_to_the_original_changes() {
+        let style = caption_style();
+        // Size: 28..400 logarithmic, whole points; the knob's ends hit the
+        // range bounds and the middle gives the geometric mean.
+        let (lo, hi) = editroom_project::CaptionStyle::SIZE_RANGE;
+        assert_eq!(
+            caption_slider_value(CaptionSlider::Size, 0.0, &style, 1920.0, 1080.0),
+            lo
+        );
+        assert_eq!(
+            caption_slider_value(CaptionSlider::Size, 1.0, &style, 1920.0, 1080.0),
+            hi
+        );
+        let mid = caption_slider_value(CaptionSlider::Size, 0.5, &style, 1920.0, 1080.0);
+        assert!((mid - (lo * hi).sqrt()).abs() < 1e-6);
+        assert_eq!(
+            caption_slider_text(CaptionSlider::Size, 0.5, &style, 1920.0, 1080.0),
+            format!("{}", mid.round() as i64)
+        );
+        assert!(matches!(
+            caption_slider_change(CaptionSlider::Size, 0.0, &style, 1920.0, 1080.0),
+            CaptionStyleChange::Size(size) if (size - lo).abs() < 0.5
+        ));
+        // The ratio of the current 64 pt default is the model position.
+        let ratio = caption_slider_ratio(CaptionSlider::Size, &style, 1920.0, 1080.0);
+        assert!(
+            (caption_slider_value(CaptionSlider::Size, ratio, &style, 1920.0, 1080.0) - 64.0).abs()
+                < 1e-6
+        );
+        // Tracking: -50..100 linear; readout formats whole % and one decimal
+        // only when it has one; zero maps back to None (no tracking).
+        let (lo, hi) = editroom_project::CaptionStyle::TRACKING_RANGE;
+        assert_eq!(
+            caption_slider_text(CaptionSlider::Tracking, 1.0, &style, 1920.0, 1080.0),
+            format!("{hi}%")
+        );
+        assert_eq!(
+            caption_slider_text(CaptionSlider::Tracking, 0.0, &style, 1920.0, 1080.0),
+            format!("{lo}%")
+        );
+        // ratio 1/3 is 0%: at the middle of -50..100 sits 25%.
+        assert_eq!(
+            caption_slider_text(
+                CaptionSlider::Tracking,
+                (0.0 - lo) / (hi - lo),
+                &style,
+                1920.0,
+                1080.0
+            ),
+            "0%"
+        );
+        let one_third =
+            caption_slider_value(CaptionSlider::Tracking, 1.0 / 3.0, &style, 1920.0, 1080.0);
+        assert!(one_third.abs() < 1e-9, "{one_third}");
+        let mut change = caption_slider_change(
+            CaptionSlider::Tracking,
+            1.0 / 3.0 + 0.01,
+            &style,
+            1920.0,
+            1080.0,
+        );
+        let mut edited = style.clone();
+        crate::actions::apply_caption_style_change(&mut edited, &change);
+        assert!(edited.tracking.is_some());
+        // A tracking that rounds to 0 clears the field.
+        change = CaptionStyleChange::Tracking(Some(0.04));
+        crate::actions::apply_caption_style_change(&mut edited, &change);
+        assert_eq!(edited.tracking, None);
+        // Shadow opacity 0..100% → opacity 0..1; blur/distance 0..60;
+        // angle 0..360° where 180° is None (straight down).
+        assert_eq!(
+            caption_slider_text(CaptionSlider::ShadowOpacity, 1.0, &style, 1920.0, 1080.0),
+            "100%"
+        );
+        assert!(matches!(
+            caption_slider_change(CaptionSlider::ShadowOpacity, 0.5, &style, 1920.0, 1080.0),
+            CaptionStyleChange::ShadowOpacity(opacity) if (opacity - 0.5).abs() < 1e-9
+        ));
+        assert!(matches!(
+            caption_slider_change(CaptionSlider::ShadowBlur, 1.0, &style, 1920.0, 1080.0),
+            CaptionStyleChange::ShadowBlur(blur) if (blur - 60.0).abs() < 1e-9
+        ));
+        assert!(matches!(
+            caption_slider_change(CaptionSlider::ShadowDistance, 0.5, &style, 1920.0, 1080.0),
+            CaptionStyleChange::ShadowDistance(distance) if (distance - 30.0).abs() < 1e-9
+        ));
+        assert_eq!(
+            caption_slider_text(CaptionSlider::ShadowAngle, 0.5, &style, 1920.0, 1080.0),
+            "180°"
+        );
+        assert_eq!(
+            caption_slider_change(CaptionSlider::ShadowAngle, 0.5, &style, 1920.0, 1080.0),
+            CaptionStyleChange::ShadowAngle(None),
+            "180° is straight down (None)"
+        );
+        assert_eq!(
+            caption_slider_change(CaptionSlider::ShadowAngle, 0.25, &style, 1920.0, 1080.0),
+            CaptionStyleChange::ShadowAngle(Some(90.0))
+        );
+        // Shadow fields turn the shadow on when it was absent; the eye
+        // toggles it and Reset removes it.
+        let mut shadowed = style.clone();
+        assert!(shadowed.shadow.is_none());
+        crate::actions::apply_caption_style_change(
+            &mut shadowed,
+            &CaptionStyleChange::ShadowAngle(Some(90.0)),
+        );
+        let shadow = shadowed.shadow.clone().expect("shadow created");
+        assert!(shadow.on);
+        assert_eq!(shadow.angle, Some(90.0));
+        crate::actions::apply_caption_style_change(
+            &mut shadowed,
+            &CaptionStyleChange::ShadowToggle,
+        );
+        assert!(!shadowed.shadow.as_ref().unwrap().on);
+        crate::actions::apply_caption_style_change(
+            &mut shadowed,
+            &CaptionStyleChange::ShadowToggle,
+        );
+        assert!(shadowed.shows_shadow());
+        crate::actions::apply_caption_style_change(&mut shadowed, &CaptionStyleChange::ShadowReset);
+        assert!(shadowed.shadow.is_none());
+        // Transform X/Y: pixels relative to the resting place (center at
+        // 0.5; width 1920, height 1080); X at 0 px clears `x`, Y writes
+        // restY + px/H clamped to 0.1..0.95.
+        let (value, (x_lo, x_hi), _) =
+            caption_slider_value_range(CaptionSlider::X, &style, 1920.0, 1080.0);
+        assert_eq!(value, 0.0);
+        assert_eq!((x_lo, x_hi), (-960.0, 960.0));
+        assert_eq!(
+            caption_slider_change(CaptionSlider::X, 0.5, &style, 1920.0, 1080.0),
+            CaptionStyleChange::X(None),
+            "0 px relative to rest clears x"
+        );
+        // 480 px right of center: 0.5 + 480/1920 = 0.75.
+        let ratio = (480.0 - x_lo) / (x_hi - x_lo);
+        let mut moved = style.clone();
+        crate::actions::apply_caption_style_change(
+            &mut moved,
+            &caption_slider_change(CaptionSlider::X, ratio, &style, 1920.0, 1080.0),
+        );
+        assert!((moved.x.unwrap_or(0.0) - 0.75).abs() < 1e-6);
+        // With Left alignment the resting edge is 0.07 across.
+        let mut left_style = style.clone();
+        left_style.align = Some(CaptionAlign::Left);
+        let (value, (lo, hi), _) =
+            caption_slider_value_range(CaptionSlider::X, &left_style, 1920.0, 1080.0);
+        assert_eq!(value, 0.0);
+        assert!((lo - (-0.07 * 1920.0)).abs() < 1e-6);
+        assert!((hi - (0.93 * 1920.0)).abs() < 1e-6);
+        let zero = (0.0 - lo) / (hi - lo);
+        assert_eq!(
+            caption_slider_change(CaptionSlider::X, zero, &left_style, 1920.0, 1080.0),
+            CaptionStyleChange::X(None)
+        );
+        // Y: rest 0.78; range (0.1−rest)·H .. (0.95−rest)·H; the middle of
+        // the range is 0.525 down.
+        let (value, (y_lo, y_hi), _) =
+            caption_slider_value_range(CaptionSlider::Y, &style, 1920.0, 1080.0);
+        assert_eq!(value, 0.0);
+        assert!((y_lo - (0.1 - 0.78) * 1080.0).abs() < 1e-6);
+        assert!((y_hi - (0.95 - 0.78) * 1080.0).abs() < 1e-6);
+        let mut y_edited = style.clone();
+        crate::actions::apply_caption_style_change(
+            &mut y_edited,
+            &caption_slider_change(CaptionSlider::Y, 0.5, &style, 1920.0, 1080.0),
+        );
+        // The pixel value is rounded before it is written back (the
+        // original's `v.rounded()`): mid-range is −275.4 px → −275 px.
+        assert!(
+            (y_edited.y - (0.78 - 275.0 / 1080.0)).abs() < 1e-9,
+            "{}",
+            y_edited.y
+        );
+        // Transform Reset puts x back to None and y to restY.
+        crate::actions::apply_caption_style_change(
+            &mut y_edited,
+            &CaptionStyleChange::TransformReset,
+        );
+        assert_eq!(y_edited.x, None);
+        assert!((y_edited.y - 0.78).abs() < 1e-9);
+        // Plain style for Style › Reset keeps shadow, x and y.
+        let mut decorated = style.clone();
+        decorated.size = 96.0;
+        decorated.reveal = Some(true);
+        decorated.x = Some(0.3);
+        decorated.y = 0.6;
+        decorated.shadow = Some(TextShadow::default());
+        let plain = crate::actions::plain_caption_style(&decorated);
+        assert_eq!(plain.size, 64.0);
+        assert!(!plain.reveals());
+        assert_eq!(plain.x, Some(0.3));
+        assert_eq!(plain.y, 0.6);
+        assert_eq!(plain.shadow, decorated.shadow);
+        assert_ne!(plain, decorated, "Style Reset is offered while decorated");
+        assert_eq!(
+            crate::actions::plain_caption_style(&plain),
+            plain,
+            "and not once the style is plain"
+        );
+        // Font: empty / "System" clears the family; other names stick.
+        let mut fonted = style.clone();
+        crate::actions::apply_caption_style_change(
+            &mut fonted,
+            &CaptionStyleChange::Font(Some("  ".into())),
+        );
+        assert_eq!(fonted.font_name, None);
+        crate::actions::apply_caption_style_change(
+            &mut fonted,
+            &CaptionStyleChange::Font(Some("system".into())),
+        );
+        assert_eq!(fonted.font_name, None);
+        crate::actions::apply_caption_style_change(
+            &mut fonted,
+            &CaptionStyleChange::Font(Some("Helvetica Neue".into())),
+        );
+        assert_eq!(fonted.font_name.as_deref(), Some("Helvetica Neue"));
+        // Weight: Bold is `bold = None` (the default); Regular is
+        // `Some(false)`; Align: Center is None; Reveal: Together is None.
+        let mut styled = style.clone();
+        assert!(styled.is_bold());
+        crate::actions::apply_caption_style_change(&mut styled, &CaptionStyleChange::Bold(false));
+        assert!(!styled.is_bold());
+        crate::actions::apply_caption_style_change(&mut styled, &CaptionStyleChange::Bold(true));
+        assert!(styled.is_bold());
+        crate::actions::apply_caption_style_change(
+            &mut styled,
+            &CaptionStyleChange::Align(CaptionAlign::Center),
+        );
+        assert_eq!(styled.align, None);
+        crate::actions::apply_caption_style_change(
+            &mut styled,
+            &CaptionStyleChange::Align(CaptionAlign::Right),
+        );
+        assert_eq!(styled.alignment(), CaptionAlign::Right);
+        crate::actions::apply_caption_style_change(&mut styled, &CaptionStyleChange::Reveal(true));
+        assert!(styled.reveals());
+        crate::actions::apply_caption_style_change(&mut styled, &CaptionStyleChange::Reveal(false));
+        assert!(!styled.reveals());
+        // The caption slider mappings are never reached by the clip
+        // slider-ratio/value functions (their units are the caption's own).
+        assert_eq!(
+            slider_value_text(SliderAction::Caption(CaptionSlider::Size), 0.5, &detail()),
+            ""
+        );
     }
 }
