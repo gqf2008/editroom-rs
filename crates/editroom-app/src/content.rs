@@ -7055,12 +7055,7 @@ pub(crate) fn tab_strip_visible_range_measured(
     let mut hidden = 1usize;
     let mut range = (0, tab_count);
     for _ in 0..=tab_count {
-        range = tab_strip_visible_range(
-            available_width,
-            tab_count,
-            active,
-            more_width_for(hidden),
-        );
+        range = tab_strip_visible_range(available_width, tab_count, active, more_width_for(hidden));
         let next = tab_count - (range.1 - range.0);
         if next == hidden {
             return range;
@@ -7246,13 +7241,8 @@ fn title_bar(
                     // strip shows a contiguous run that keeps the active tab
                     // and puts the rest behind the "N more tabs" button and
                     // its switch menu (`tab_strip_visible_range`).
-                    let (from, to) = tab_strip_window_range(
-                        ui,
-                        window,
-                        window_width,
-                        tabs.len(),
-                        active_tab,
-                    );
+                    let (from, to) =
+                        tab_strip_window_range(ui, window, window_width, tabs.len(), active_tab);
                     let hidden = tab_strip_hidden_indices(from, to, tabs.len());
                     let mut row = content.gap(px(TAB_GAP));
                     if !hidden.is_empty() {
@@ -12390,10 +12380,7 @@ mod tests {
             }
         }
         // Narrower than one min tab + more button: still shows the active one.
-        assert_eq!(
-            tab_strip_visible_range(100.0, 5, 3, TAB_MORE_WIDTH),
-            (3, 4)
-        );
+        assert_eq!(tab_strip_visible_range(100.0, 5, 3, TAB_MORE_WIDTH), (3, 4));
     }
 
     /// The real title bar records its flex box width on paint (so the split
@@ -12447,7 +12434,10 @@ mod tests {
             one > chrome,
             "the shaped label width is added to the fixed chrome: {one} > {chrome}"
         );
-        assert!(one < TAB_MORE_WIDTH, "the measured English button ({one}) is narrower than the old 124 pt allowance");
+        assert!(
+            one < TAB_MORE_WIDTH,
+            "the measured English button ({one}) is narrower than the old 124 pt allowance"
+        );
         assert!(many >= one, "more hidden tabs do not shrink the label");
         // The live range is the pure split on the measured box and measured
         // button: a contiguous run keeping the active tab.
@@ -17779,10 +17769,7 @@ mod tests {
         // moving end).
         cx.simulate_mouse_move(at(37.7), Some(left), plain);
         let back = view.read_with(cx, |ws, _| {
-            (
-                ws.ui.caption_text.cursor,
-                ws.ui.caption_text.selection(),
-            )
+            (ws.ui.caption_text.cursor, ws.ui.caption_text.selection())
         });
         assert_eq!(back.0, 5);
         assert_eq!(back.1, Some((3, 5)));
@@ -17818,13 +17805,14 @@ mod tests {
         cx.simulate_mouse_down(at(40.9), left, shift);
         cx.simulate_mouse_up(at(40.9), left, shift);
         let shift_click = view.read_with(cx, |ws, _| {
-            (
-                ws.ui.caption_text.cursor,
-                ws.ui.caption_text.selection(),
-            )
+            (ws.ui.caption_text.cursor, ws.ui.caption_text.selection())
         });
         assert_eq!(shift_click.0, 6);
-        assert_eq!(shift_click.1, Some((2, 6)), "⇧-click extends from the cursor");
+        assert_eq!(
+            shift_click.1,
+            Some((2, 6)),
+            "⇧-click extends from the cursor"
+        );
         // Typing edits live as before (the selection (2, 6) "llo " is
         // replaced); a press outside the field blurs and commits what was
         // typed (one undo step) without selecting a clip.

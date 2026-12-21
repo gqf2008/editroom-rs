@@ -960,9 +960,11 @@ fn caption_text_field(
         ))
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
-                this.caption_text_mouse_down(event, cx);
-            }),
+            cx.listener(
+                |this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                    this.caption_text_mouse_down(event, cx);
+                },
+            ),
         )
         .on_click(action_listener(cx, UiAction::Focus(TextFocus::CaptionText)));
     for &(line_start, line_end) in &lines[first..last] {
@@ -4051,11 +4053,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let scrolled = TextInput::new(long_lines);
-        let lines = wrapped_lines(
-            &scrolled.text,
-            CAPTION_TEXT_WRAP_WIDTH,
-            caption_char_width,
-        );
+        let lines = wrapped_lines(&scrolled.text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
         assert_eq!(lines.len(), 10);
         let (first, last) = visible_line_window(&lines, scrolled.cursor);
         assert_eq!((first, last), (6, 10), "cursor on the last line");
