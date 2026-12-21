@@ -4,8 +4,9 @@
 提交：`a14c874`（时间线 C1 行的几何/布局）、`423fefb`（字幕轨 UI、检查器、文字编辑、i18n、脚本动词与证据脚本）、
 `83ba176`（首版证据）；**`4bf2a63` 合并 main `98c7c70`**（export-formats7：WAV/FCPXML 导出与设置键，设置总数 28；冲突见 §6）
 与 `7969e43`（证据脚本的干净树判定排除自身证据目录）、`01903c0`（合并后证据）；
-评审修复：`33cf4f2`（P1-1 轨道头列与 lanes 对齐）、`38f3927`（P2-1/P2-2/P2-3 字幕字段 blur/Apply 与 undo 步拆分），
-以及随后只刷新本目录的证据提交（见 §7）。
+评审修复：`33cf4f2`（P1-1 轨道头列与 lanes 对齐）、`38f3927`（P2-1/P2-2/P2-3 字幕字段 blur/Apply 与 undo 步拆分）、
+`2e8ffde`（修复后证据）；复核修复：`2493f89`（P1 双击聚焦被 root blur 清掉 + P3 发丝线/Apply 置灰），
+以及随后只刷新本目录的证据提交（见 §7、§8）。
 
 机器/会话：Mac16,12 · macOS 27.2.1 · Apple M4 · Rust 1.100.0；worktree 自己的 target
 `/Volumes/DataExt/tmp/cargo-targets/captions-ui7-0b9cc157`（`scripts/lib/target-dir.sh` 计算，未 export 其他 target）；
@@ -84,21 +85,21 @@
   `06_caption_zh_hans`、`07_caption_ja`。
 - 日志头部记录 `HEAD: 7969e43…`、`tracked changes outside docs/evidence/p2/captions-ui7: 0`（证据目录之外的树干净）、`stdout bytes: 0`（三次运行）、lock state `unlocked`（离屏渲染不依赖锁屏状态）；`## shots` 段记录每张 PNG 的字节数与 sha256。
 
-## 4. 验收门禁（worktree 根，评审修复后 HEAD `38f3927`，日志在 `gates/`）
+## 4. 验收门禁（worktree 根，复核修复后 HEAD `2493f89`，日志在 `gates/`）
 
 | 命令 | 退出码 | 日志 |
 | --- | --- | --- |
 | `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
 | `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
-| `cargo test --workspace -j 3` | 0 | `gates/test.log`（66 个 test binary 全部 `test result: ok`，0 failed，合计 1281 passed） |
+| `cargo test --workspace -j 3` | 0 | `gates/test.log`（66 个 test binary 全部 `test result: ok`，0 failed，合计 1282 passed） |
 | `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/evidence-build.log` |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/evidence-clippy.log` |
 | `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log` |
 | `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log`（`no unlisted duplicates, 1 ledger row(s) valid`） |
 | `CARGO_JOBS=3 scripts/smoke.sh` | 0 | `gates/smoke.log`（`SMOKE OK: window rendered a non-blank frame`，2940×1846，19183 colours） |
 
-合并 main 后与评审修复后均重跑：8 条命令全部 0（`gates/` 为评审修复后 HEAD 的日志）；`scripts/e2e-captions-ui.sh`
-在评审修复后的干净树 (`38f3927`) 重跑 PASS（7 张 PNG 因头列对齐修复而刷新，新 sha256 见 `e2e.log`）。
+合并 main 后、评审修复后与复核修复后均重跑：8 条命令全部 0（`gates/` 为复核修复后 HEAD 的日志）；`scripts/e2e-captions-ui.sh`
+在复核修复后的干净树 (`2493f89`) 重跑 PASS（7 张 PNG 已刷新，新 sha256 见 `e2e.log`；对齐测量仍为 0 px 偏差）。
 
 红→绿记录（合并前首次门禁的失败项，均为流程问题而非功能缺陷，已修复后重跑）：
 - `cargo fmt --check` 失败：`script.rs` 新增的 `CaptionSection` 变体/分发未格式化 → `cargo fmt --all` 后 commit `423fefb` 包含格式化结果；
@@ -171,3 +172,27 @@
 - 测试 `caption_field_click_outside_blurs_and_commits`：框内点击保留；框外点击提交文字一步 undo（随后样式编辑是第二步）；字体/颜色框内保留、框外清焦点且不改样式。
 
 轻微项（未改，记入风险）：`geometry_for` 不写 `ui.scroll_y`（当前恒 0）；`CAPTION` 段不参与折叠（原版可折叠，Style 段默认展开）。
+
+## 8. 复核修复（P1 回归 + P3，提交 `2493f89`）
+
+### P1 真实鼠标双击字幕块：聚焦被同一按键的 root click-outside blur 清掉
+- 根因：第 2 次按下（`click_count=2`）先到 lanes 的 `on_lanes_down`（冒泡不 stop_propagation）→ `lanes_down_clicks_core`
+  → `caption_row_down_core` → `request_caption_edit_core`/`take_caption_edit_request_core` 设 `TextFocus::CaptionText`、
+  `caption_edit_block` 与草稿；同一事件继续冒泡到 root `on_root_mouse_down` → `root_mouse_down_core` 的 P2-3 blur：
+  焦点是 CaptionText 但按键点在时间线（不在 `caption_field_bounds`）→ `set_text_focus_core(None)` 立刻提交并清掉刚设的焦点/草稿。
+  脚本路径绕过 `root_mouse_down_core`，旧单测/E2E 测不到。
+- 修法：`root_mouse_down_core` 的 caption 字段 blur 只在按键点**不在 `ui.lane_bounds` 且不在 `ui.ruler_bounds`** 内时执行。
+  时间线内的按下由 `lanes_down_clicks_core` / `ruler_down_core` 自己处理（它们开头 `set_text_focus_core(None)` 提交旧焦点，
+  随后双击重新聚焦合法）；检查器/轨道头等时间线外区域仍由 root blur。
+- 回归测试 `caption_double_click_focus_survives_the_same_event_root_mouse_down`：按真实冒泡顺序先
+  `lanes_down_clicks_core(300,15, click_count=2)` 再以同一点 `root_mouse_down_core(300,15)` → 断言 `text_focus == CaptionText`、
+  `caption_edit_block == Some("b1")`、草稿 `"hello world"`、`caption_edit_request == None`，继续输入走 live 编辑；随后 lanes 单击
+  由 lanes 处理器自行提交旧焦点（root 不再越权）；ruler 内按下同样不 blur；时间线外的检查器点击仍 blur 并提交。
+  既有 `caption_field_click_outside_blurs_and_commits` 调整为时间线外的字段 bounds（窗口右侧）并保留。
+- 截图：`shots/*` 已按此 HEAD 刷新（e2e.log 新 sha256；`02_caption_editing_en.png` 仍显示双击后文本框聚焦的态）。
+
+### P3（顺手）
+- `timeline/mod.rs` ruler 行左侧 176 pt corner 补 `.border_b_1()`（颜色同 ruler 底线 `stroke_alpha`），删掉重复 corner 后
+  ruler 底线在头列宽内保持连续。
+- `caption_apply_button` 增加 `enabled`：仅当该字段聚焦时为可用（按下 `stop_propagation` + 应用草稿）；未聚焦时置灰（opacity 0.4）
+  且不挂点击/不拦传播，点它像普通“别处”点击一样会 blur 当前聚焦字段（不再出现“既不生效也不 blur”）。

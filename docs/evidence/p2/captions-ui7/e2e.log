@@ -1,6 +1,6 @@
-# Captions UI (issue 35) offscreen E2E — 2026-12-21 10:36:41 +0800
+# Captions UI (issue 35) offscreen E2E — 2026-12-21 10:44:55 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui7
-git HEAD: 38f3927966f3beda2a8cc93b11a065d04b00a34a
+git HEAD: 2493f89ad080dcb327a5bb33ad2afc3b347b5eac
 tracked changes outside docs/evidence/p2/captions-ui7: 0
 app: /Volumes/DataExt/tmp/cargo-targets/captions-ui7-0b9cc157/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/captions-ui7-0b9cc157/e2e-captions-ui/en.txt
@@ -155,17 +155,17 @@ editroom-app: script [55] ok: "assert"
 editroom-app: script [56] ok: "assert"
 editroom-app: script [57] ok: "assert"
 editroom-app: script [58] ok: "seek"
-editroom-app: script shot 03_caption_panels_en: 2940x1846 px, 21567 colours -> docs/evidence/p2/captions-ui7/shots/03_caption_panels_en.png
+editroom-app: script shot 03_caption_panels_en: 2940x1846 px, 21568 colours -> docs/evidence/p2/captions-ui7/shots/03_caption_panels_en.png
 editroom-app: script [59] ok: "shot"
 editroom-app: script [60] ok: "inspector-scroll"
-editroom-app: script shot 04_caption_shadow_transform_en: 2940x1846 px, 21555 colours -> docs/evidence/p2/captions-ui7/shots/04_caption_shadow_transform_en.png
+editroom-app: script shot 04_caption_shadow_transform_en: 2940x1846 px, 21557 colours -> docs/evidence/p2/captions-ui7/shots/04_caption_shadow_transform_en.png
 editroom-app: script [61] ok: "shot"
 editroom-app: script [62] ok: "inspector-scroll"
 editroom-app: script [63] ok: "caption-focus"
 editroom-app: script [64] ok: "assert"
 editroom-app: script [65] ok: "assert"
 editroom-app: script [66] ok: "assert"
-editroom-app: script shot 05_caption_style_focus_en: 2940x1846 px, 21561 colours -> docs/evidence/p2/captions-ui7/shots/05_caption_style_focus_en.png
+editroom-app: script shot 05_caption_style_focus_en: 2940x1846 px, 21562 colours -> docs/evidence/p2/captions-ui7/shots/05_caption_style_focus_en.png
 editroom-app: script [67] ok: "shot"
 editroom-app: script [68] ok: "save"
 editroom-app: script [69] ok: "assert-exists"
@@ -194,7 +194,7 @@ editroom-app: script [03] ok: "caption-section"
 editroom-app: script [04] ok: "seek"
 editroom-app: script [05] ok: "assert"
 editroom-app: script [06] ok: "assert"
-editroom-app: script shot 06_caption_zh_hans: 2940x1846 px, 21575 colours -> docs/evidence/p2/captions-ui7/shots/06_caption_zh_hans.png
+editroom-app: script shot 06_caption_zh_hans: 2940x1846 px, 21576 colours -> docs/evidence/p2/captions-ui7/shots/06_caption_zh_hans.png
 editroom-app: script [07] ok: "shot"
 editroom-app: script OK (8 step(s))
 --- end stderr ---
@@ -228,15 +228,15 @@ editroom-app: script OK (8 step(s))
 stdout bytes: 0
 
 ## shots
-01_caption_selected_en.png 692889 bytes sha256=c1c111124386e0eb7b448cfc5940bd4d6b8853f383ae0bda6f575a0cc56077cf
-02_caption_editing_en.png 688361 bytes sha256=5fb3ade09c9e33eeeff98d40acf27614439d1ecb7a2a33ab2775ab4efa44173e
-03_caption_panels_en.png 690951 bytes sha256=7bc247aaddc7e08229f71476458a7a46d479be286a5268aebdce2483b1c6e65e
-04_caption_shadow_transform_en.png 659391 bytes sha256=5610deaedb3802e09b8e48ff56845db6c8bde106245b75968007b20911810e4c
-05_caption_style_focus_en.png 677555 bytes sha256=56405a5b8520cec3cbea5101a9d69f7c71539483e1f0c9507bf5d6e2b48eee28
-06_caption_zh_hans.png 680099 bytes sha256=afde46cff57daa91dd217a3e52a5871a139517b55243c18e29cbac3d3b0b2b09
-07_caption_ja.png 717816 bytes sha256=bb7286f57fb44ea42a261e732e4092019ccfebf3d95a0c099a9c043bf462ebdb
+01_caption_selected_en.png 691506 bytes sha256=206d1d0985e474d780cbb97e0c762c7a09efb329193f2ce24af7b248e16c16df
+02_caption_editing_en.png 686969 bytes sha256=3130281b2a1aee863a5483d1cff00003559535e8e2d6e662eb71cc014c03ca9b
+03_caption_panels_en.png 689626 bytes sha256=a6d65693cb37f85db349f0c27ac63012abcfffb29289c89f64b7be0d85e53cae
+04_caption_shadow_transform_en.png 658335 bytes sha256=bcd3895ed4e32fbfc0749b44ca291a0db6ea9d383de2b3c81f90f75ac9e34277
+05_caption_style_focus_en.png 675869 bytes sha256=081f407e3c3d87c88c06b380769a3c020bc16bf8ce55833e420b54f14561aa53
+06_caption_zh_hans.png 679051 bytes sha256=2174d047189d91e7ac96fbfa4dc1930b3acd80f6513f446e5b028e3e7fb1c546
+07_caption_ja.png 716785 bytes sha256=cc5af35e411fdbdd93434765274eef4fea2b0d558dcfc099ec7fe37d7c865bf1
 
 ## repo state at capture
-HEAD: 38f3927966f3beda2a8cc93b11a065d04b00a34a
+HEAD: 2493f89ad080dcb327a5bb33ad2afc3b347b5eac
 tracked changes outside docs/evidence/p2/captions-ui7: 0
 worktree diff sha256 (outside docs/evidence/p2/captions-ui7): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
