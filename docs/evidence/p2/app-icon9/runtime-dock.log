@@ -1,0 +1,38 @@
+# Runtime Dock icon verification — 2026-12-21 14:30:37 +0800
+# machine: arm64 macOS 27.2.1
+
+## Session lock state
+$ ioreg -n Root -d1 -a | plutil -extract IOConsoleUsers json -o - -
+[{'kCGSSessionOnConsoleKey': True}]
+(no CGSSessionScreenIsLocked key -> unlocked)
+
+## Display / Dock
+display points: 1470.0 x 956.0
+defaults read com.apple.dock orientation -> left
+defaults read com.apple.dock autohide (before) -> 1
+
+## Binary and window
+binary: $CARGO_TARGET_DIR/debug/editroom-app (worktree target /Volumes/DataExt/tmp/cargo-targets/app-icon9-ced6a30c)
+launch: EDITROOM_SETTINGS_PATH=<tmp>/settings.json editroom-app  (no args = real editor, empty project)
+CGWindowList on-screen window owned by editroom-app:
+  window 75939  owner=editroom-app  name=editroom-rs  (second launch, after <1.5 s poll)
+lsappinfo: "editroom-app" pid 63259 type="Foreground" flavor=2 (first launch; unbundled, bundleID NULL)
+stderr of the app (app.log): 0 bytes -> install_dock_icon() reported success (it logs on failure)
+
+## Why the screenshot (not NSRunningApplication.icon)
+NSRunningApplication(processIdentifier:).icon returns the LaunchServices icon: for an unbundled
+executable it is the generic black 'exec' icon (rendered mean abs diff vs AppIcon = 44.3 at 64x64),
+independent of -[NSApplication setApplicationIconImage:]. The Dock's own icon is the observable.
+
+## Dock capture
+Dock preferences have autohide=1 (hidden) in this session, and synthetic mouse-move events did not
+reveal it, so autohide was toggled to false + 'killall Dock' for the capture and restored to true
++ 'killall Dock' right after; 'defaults read com.apple.dock autohide' afterwards -> 1.
+First app launch had checked in before the Dock restart and had no tile in that capture;
+relaunching with the Dock running shows the tile:
+  screencapture -x -o -l <Dock window id> dock-with-app.png   (2940x1912)
+  cropped tile: dock-icon.png (220x180, 2x pixels) — orange filmstrip + horse = AppIcon, with the running dot.
+The app process was killed afterwards; no editroom-app process is left running.
+
+## Result
+PASS: the Dock shows the bundled AppIcon for the unbundled debug binary (editroom_platform::set_macos_dock_icon_png).
