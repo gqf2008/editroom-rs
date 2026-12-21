@@ -1,0 +1,8 @@
+fmt=0
+clippy=0
+test=0
+evidence_build=0
+evidence_clippy=0
+api_snapshot=0
+dup_ledger=0
+smoke=0
