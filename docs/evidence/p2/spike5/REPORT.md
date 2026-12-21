@@ -13,8 +13,8 @@
   SPIKE_SKIP_LONG=1`）的 `run_hw.sh` 整份输出（28 个运行：seek 10 + multi 18；每个 run 的
   `background_decoders` 都是 0）；
 - `logs/spike-c-timeline.log` — `spikes/c-timeline/run_all.sh` 整份输出；
-- `logs/session.log` — 三轮（时间线画布、解锁硬解轮、锁屏 seek/multi 轮）开始 / 结束时的
-  `uptime` 与 `CGSSessionScreenIsLocked`；
+- `logs/session.log` — 各测量轮（时间线画布、解锁硬解轮、被丢弃的锁屏全量轮、锁屏 seek/multi 轮）
+  开始 / 结束时的 `uptime` 与 `CGSSessionScreenIsLocked`；
 - `spike5-tables.py` — 从这些日志生成 README 里的 7 张表并逐格核对；同时校验日志本身
   （16/14 列、模式列合法、拒绝格式不对的失败行、seek/multi 的 `background_decoders == 0`）；
 - `gates/` — 最终门禁日志（见 §7）。
@@ -248,43 +248,56 @@ live normal p95 0.98 ms、60.0 fps。full 视图 1000 片段一帧 3062 quad。
 
 ## 7. 门禁与复现
 
-在分支 `team/spike5`（基点 `main` `12714c0`）上运行，退出码都是 0；日志在 `gates/`：
+在**干净提交树**（`team/spike5` HEAD `8ec3d0a`，`git status` 未提交文件 0；`.media` 临时符号链接
+不计）上运行 `LOG_DIR=docs/evidence/p2/spike5/gates CARGO_JOBS=3 scripts/gates.sh`，全部退出码 0；
+`gates/summary.txt` 首行记录 `HEAD 8ec3d0a · uncommitted files: 0`，末行 `GATES GREEN`：
 
-| 门禁 | 命令 | 退出码 | 日志 |
+| 门禁 | 命令（`scripts/gates.sh` 逐条运行） | 退出码 | 日志 |
 | --- | --- | ---: | --- |
-| 格式 | `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
+| 构建 | `cargo build --workspace -j 3` | 0 | `gates/build.log` |
+| 测试 | `cargo test --workspace -j 3` | 0（78 个测试二进制 / doctest，1443 passed / 0 failed；含 `editroom-spike-a-video` 15 个、`editroom-spike-c-timeline` 9 个单测） | `gates/test.log` |
 | clippy | `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
-| 测试 | `cargo test --workspace -j 3` | 0（78 个测试二进制 / doctest，1440 passed / 0 failed；含 `editroom-spike-a-video` 12 个、`editroom-spike-c-timeline` 9 个单测） | `gates/test.log` |
+| 格式 | `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
 | evidence 构建 | `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/build-evidence.log` |
 | evidence clippy | `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy-evidence.log` |
 | API 快照 | `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log` |
-| 重复台账 | `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log` |
-| 重复台账自测 | `scripts/dup-ledger.py --selftest` | 0 | `gates/dup-selftest.log` |
-| 冒烟 | `ln -s /Volumes/DataExt/GitHub/editroom-rs/.media .media && CARGO_JOBS=3 scripts/smoke.sh`（"SMOKE OK: window rendered a non-blank frame"；跑完删除符号链接） | 0 | `gates/smoke.log` |
-| 旧 spike 表 | `python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --check` | 0 | `gates/check-spike-tables.log` |
-| 新 spike 表 | `python3 docs/evidence/p2/spike5/spike5-tables.py --check` | 0（7 张表逐格与日志一致） | `gates/check-spike5-tables.log` |
+| 重复台账 | `python3 scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log` |
+| 重复台账自测 | `python3 scripts/dup-ledger.py --selftest` | 0 | `gates/dup-selftest.log` |
+| 冒烟 | `scripts/smoke.sh`（临时 `.media` 符号链接到主工作区；`SMOKE OK: window rendered a non-blank frame`；跑完删除） | 0 | `gates/smoke.log` |
 
-复现（完整一轮约 25 分钟：生成 70 s 片源约 17 分钟 + 硬解矩阵约 18 分钟 + 时间线矩阵约 2 分钟，
-生成可复用的 `.media/` 缓存只生成一次）：
+另在干净树上运行并保存输出：
+
+- `python3 docs/evidence/p2/spike5/spike5-tables.py --check` → 0，`spike5 tables: all 7 tables match the logs`
+  （`gates/check-spike5-tables.log`）；
+- `python3 docs/evidence/p2/wave4-tools/check-spike-tables.py --check` → 0，`spike tables: all rows match the logs`
+  （`gates/check-spike-tables.log`）。
+
+提交顺序：`35aa3b0`（代码/脚本修复）→ `8ec3d0a`（重测后的证据与文档，干净树）→ 本门禁日志与 §7
+更新（`gates/summary.txt` 记录的是被门禁的提交 `8ec3d0a`）。
+
+复现：
 
 ```bash
 cd /Volumes/DataExt/GitHub/editroom-rs/.worktrees/spike5
+# 70 s 片源 + open-GOP 夹具（首次约 15.5 分钟；已有 .media 缓存则跳过）
 spikes/a-video-to-gpui/gen_media.sh --long --open-gop
-SPIKE_JOBS=4 SPIKE_SECONDS=6 SPIKE_MULTI_SECONDS=4 SPIKE_LONG_SECONDS=60 spikes/a-video-to-gpui/run_hw.sh
+# 时间线画布（解锁会话才跑 live；约 2 分钟）
 SPIKE_JOBS=4 SPIKE_SECONDS=8 spikes/c-timeline/run_all.sh
-# 把两轮的 results 日志复制成 logs/spike-a-hw.log、logs/spike-c-timeline.log 后：
+# 硬解矩阵。解锁会话里一次 run_hw.sh 就有全部 75 个运行（约 18 分钟）：
+#   SPIKE_JOBS=4 SPIKE_SECONDS=6 SPIKE_MULTI_SECONDS=4 SPIKE_LONG_SECONDS=60 \
+#     spikes/a-video-to-gpui/run_hw.sh
+# 入库的证据拆成两份日志：解锁轮的 47 个单解码器模式运行（从 results 日志逐字摘录，去掉
+# seek/multi 段）写入 logs/spike-a-hw-unlocked.log；再用修复后的二进制（任意会话，锁屏也行）
+# 跑 seek/multi 28 个运行写入 logs/spike-a-hw-seek-multi.log：
+SPIKE_JOBS=4 SPIKE_SKIP_SHORT=1 SPIKE_SKIP_LONG=1 spikes/a-video-to-gpui/run_hw.sh
 python3 docs/evidence/p2/spike5/spike5-tables.py --check
 ```
 
-（上面的复现时间估算是生成 + 测量墙钟：70 s 片源生成 51+146+234+497 s ≈ 15.5 分钟，硬解矩阵
-16:34:29 → 16:52:18 约 17.8 分钟，时间线矩阵 16:31:13 → 16:33:17 约 2.1 分钟。）
-
-新增测试：`editroom-spike-a-video` 的 `args::tests::parses_hwaccel_and_the_headless_modes`、
-`rejects_unknown_hwaccel_and_zero_counts`、`new_modes_are_headless_and_need_input`（`args.rs`），
-`modes::tests::seek_targets_are_spread_and_repeatable`、`a_tiny_duration_still_gives_valid_targets`
-（`modes.rs`）；`editroom-spike-c-timeline` 的 `model::tests::*`（3 个：500 片段/6 轨顺序与平衡、
-确定性、可见片段剔除）、`report::tests::*`（2 个百分位）、`args::tests::*`（3 个默认与校验）、
-`view::tests::time_labels_are_minutes_and_tenths`（1 个）。
+新增测试：`editroom-spike-a-video` 15 个：`args::tests::*`（3：硬解/无窗口模式解析、非法参数、
+模式属性）、`modes::tests::*`（2：seek 目标可复现/覆盖范围）、`main::tests::only_streaming_modes_spawn_the_pipeline_decoder`
+（1，P1-1 回归：seek/multi 不启动管线解码器）、`report::hw_verdict_tests::*`（2：Fallback/
+SetupFailed 与 NoFrames 分类、只有前两者算硬解失败），以及原有 `decoder::tests::*`（1）与
+`stats::tests::*`（4）等；`editroom-spike-c-timeline` 9 个（model 3、report 2、args 3、view 1）。
 
 ## 8. 审阅修订（2026-12-21，ACCEPT WITH CHANGES 响应）
 
