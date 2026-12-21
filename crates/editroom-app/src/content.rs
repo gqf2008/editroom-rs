@@ -2975,7 +2975,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.handle_key_core(&event.keystroke, Some(window));
+        self.handle_key_core(&event.keystroke, Some(window), Some(&mut *cx));
         cx.notify();
     }
 
@@ -2985,6 +2985,7 @@ impl Workspace {
         &mut self,
         keystroke: &gpui::Keystroke,
         window: Option<&mut Window>,
+        app: Option<&mut gpui::App>,
     ) {
         if self.ui.unsaved.is_open() {
             // The original alert's "Don't Save" key equivalent
@@ -2995,10 +2996,15 @@ impl Workspace {
                 && confirm_discard_keystroke(keystroke)
             {
                 match self.discard_pending() {
-                    // No render frame is needed for a window exit; the next
-                    // render executes it (the Quit listener / click handler
-                    // perform it synchronously instead).
-                    DiscardOutcome::Exit(exit) => self.pending_exit = Some(exit),
+                    // With a window and app in hand the exit runs right here,
+                    // on the same `perform_exit` as the Discard button's
+                    // `UiAction::ConfirmDiscard` handler. The script driver
+                    // passes neither: park the exit in `pending_exit` so the
+                    // next render performs it.
+                    DiscardOutcome::Exit(exit) => match (window, app) {
+                        (Some(window), Some(app)) => Self::perform_exit(exit, window, app),
+                        _ => self.pending_exit = Some(exit),
+                    },
                     DiscardOutcome::Action(action) => self.confirm_discard_core(action),
                     DiscardOutcome::Nothing => {}
                 }
@@ -8109,7 +8115,7 @@ fn point_in(bounds: Bounds<Pixels>, x: Pixels, y: Pixels) -> bool {
 impl Workspace {
     /// Runs one keystroke through the real key handler.
     pub(crate) fn script_key(&mut self, keystroke: &gpui::Keystroke) {
-        self.handle_key_core(keystroke, None);
+        self.handle_key_core(keystroke, None, None);
     }
 
     /// Runs one command of the shared table by id.
@@ -10077,21 +10083,30 @@ mod tests {
         ws.request_close_tab_core(1);
         assert!(ws.ui.unsaved.is_open());
         assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::CloseTabId(1)));
-        ws.handle_key_core(&confirm_discard_key(), None);
+        ws.handle_key_core(&confirm_discard_key(), None, None);
         assert!(!ws.ui.unsaved.is_open(), "the panel closed");
         assert_eq!(
             ws.tabs.iter().map(|slot| slot.id).collect::<Vec<_>>(),
             vec![2]
         );
 
-        // A pending window close: Discard parks the exit in `pending_exit`
-        // (the render fallback) and closes the panel.
+        // Pending exits without a window/app (the script driver): Discard
+        // closes the panel and parks the exit in `pending_exit` for the
+        // next render. With a real window the same branch calls
+        // `perform_exit` synchronously, as UiAction::ConfirmDiscard does.
         let mut ws = exit_workspace(&[true], 0);
         assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
         assert!(ws.ui.unsaved.is_open());
-        ws.handle_key_core(&confirm_discard_key(), None);
+        ws.handle_key_core(&confirm_discard_key(), None, None);
         assert!(!ws.ui.unsaved.is_open());
         assert_eq!(ws.pending_exit, Some(WindowExit::Close));
+
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::QuitApp), None);
+        assert!(ws.ui.unsaved.is_open());
+        ws.handle_key_core(&confirm_discard_key(), None, None);
+        assert!(!ws.ui.unsaved.is_open());
+        assert_eq!(ws.pending_exit, Some(WindowExit::Quit));
 
         // Escape still cancels and Enter is still Save (never Discard).
         let mut ws = exit_workspace(&[true, false], 0);
@@ -10102,6 +10117,7 @@ mod tests {
                 key: "escape".to_string(),
                 key_char: None,
             },
+            None,
             None,
         );
         assert!(!ws.ui.unsaved.is_open(), "Escape cancels");
@@ -10114,6 +10130,7 @@ mod tests {
                 key: "enter".to_string(),
                 key_char: None,
             },
+            None,
             None,
         );
         // Enter = Save: a project without a file opens the Save As dialog.
@@ -10131,7 +10148,7 @@ mod tests {
         let mut ws = exit_workspace(&[true], 0);
         assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
         ws.ui.text_focus = TextFocus::Search;
-        ws.handle_key_core(&confirm_discard_key(), None);
+        ws.handle_key_core(&confirm_discard_key(), None, None);
         assert!(ws.ui.unsaved.is_open(), "focused text keeps the panel");
         assert_eq!(ws.pending_exit, None);
         ws.ui.text_focus = TextFocus::None;
@@ -10139,14 +10156,14 @@ mod tests {
             kind: DialogKind::Open,
             text: String::new(),
         });
-        ws.handle_key_core(&confirm_discard_key(), None);
+        ws.handle_key_core(&confirm_discard_key(), None, None);
         assert!(ws.ui.unsaved.is_open(), "an open dialog keeps the panel");
         assert_eq!(ws.pending_exit, None);
 
         // Without the panel open, the shortcut does nothing to a dirty tab
         // and a bare 'd' (or other modifiers) is not Discard either.
         let mut ws = exit_workspace(&[true, false], 0);
-        ws.handle_key_core(&confirm_discard_key(), None);
+        ws.handle_key_core(&confirm_discard_key(), None, None);
         assert_eq!(ws.tabs.len(), 2, "no panel, no discard");
         ws.request_close_tab_core(1);
         let bare = gpui::Keystroke {
@@ -10154,11 +10171,11 @@ mod tests {
             key: "d".to_string(),
             key_char: Some("d".to_string()),
         };
-        ws.handle_key_core(&bare, None);
+        ws.handle_key_core(&bare, None, None);
         assert!(ws.ui.unsaved.is_open(), "plain d does nothing");
         let mut shift = confirm_discard_key();
         shift.modifiers.shift = true;
-        ws.handle_key_core(&shift, None);
+        ws.handle_key_core(&shift, None, None);
         assert!(ws.ui.unsaved.is_open(), "⇧ included is not the shortcut");
     }
 
@@ -10822,7 +10839,7 @@ mod tests {
             key: key.to_string(),
             key_char: (key.chars().count() == 1).then(|| key.to_string()),
         };
-        ws.handle_key_core(&keystroke, None);
+        ws.handle_key_core(&keystroke, None, None);
     }
 
     fn marker_row(ws: &mut Workspace, id: editroom_editor::MarkerId) -> editroom_editor::MarkerRow {
@@ -13926,7 +13943,7 @@ mod tests {
             key: "s".to_string(),
             key_char: Some("s".to_string()),
         };
-        ws.handle_key_core(&keystroke, None);
+        ws.handle_key_core(&keystroke, None, None);
         assert_eq!(ws.ui.caption_text, "hi theres");
         assert_eq!(ws.backend.snapshot().captions.blocks[0].text, "hi theres");
         // Enter commits one undo step and leaves the field.
