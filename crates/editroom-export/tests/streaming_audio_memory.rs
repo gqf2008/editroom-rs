@@ -331,6 +331,79 @@ fn audio_export_peak_memory_is_bounded_and_does_not_grow_with_duration() {
         eprintln!("skipping the compressed-source memory measurement: no ffmpeg");
     }
 
+    // Issue 21 review P2-2: overlapping compressed clips whose windows stay
+    // alive between chunks are counted in the 48 MiB sequential-window
+    // budget (LRU eviction) instead of growing with the clip count, and a
+    // clip's window and reader are released when it finishes.
+    fn overlapping_plan(path: &Path, clips: usize, seconds: f64) -> AudioRenderPlan {
+        let clips: Vec<AudioClipPlan> = (0..clips)
+            .map(|_| AudioClipPlan {
+                path: path.to_string_lossy().into_owned(),
+                timeline_start: 0.0,
+                duration: seconds,
+                clip_start: 0.0,
+                clip_duration: seconds,
+                source_start: 0.0,
+                speed: 1.0,
+                gain_db: 0.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+                fade_in_curve: FadeCurve::Linear,
+                fade_out_curve: FadeCurve::Linear,
+                eq: None,
+                voice_isolation: None,
+            })
+            .collect();
+        AudioRenderPlan {
+            sample_rate: 48_000,
+            channels: 2,
+            total: seconds,
+            target_lufs: None,
+            true_peak_db: -1.5,
+            force_limit: false,
+            tracks: vec![AudioTrackPlan {
+                gain_db: 0.0,
+                muted: false,
+                solo: false,
+                duck_under: None,
+                duck_db: -12.0,
+                clips,
+            }],
+        }
+    }
+    if let Some(aac2) = gen_aac(&dir, 2.0) {
+        // 400 overlapping 2 s clips: 400 x 0.38 MiB of windows would be
+        // ~150 MiB uncached; with the 48 MiB budget the live peak stays
+        // near the cap (measured 65.2 MiB including the per-reader state).
+        let m_open = measure(
+            "audio-2s-aac-400clips-open",
+            &overlapping_plan(&aac2, 400, 2.0),
+            &dir,
+        );
+        assert!(
+            m_open.peak_mib < 80.0,
+            "400 overlapping compressed clips peaked at {:.1} MiB (bound 80 MiB; ~150 MiB of \
+             windows would be held without the cache budget)",
+            m_open.peak_mib
+        );
+        // 400 overlapping 1 s clips finish inside one mixer chunk: each
+        // clip's window and reader are released as it finishes, so the peak
+        // stays far below the cache budget.
+        let m_done = measure(
+            "audio-1s-aac-400clips-finished",
+            &overlapping_plan(&aac2, 400, 1.0),
+            &dir,
+        );
+        assert!(
+            m_done.peak_mib < 40.0,
+            "400 finished compressed clips peaked at {:.1} MiB (bound 40 MiB: finished clips \
+             release their window and reader)",
+            m_done.peak_mib
+        );
+    } else {
+        eprintln!("skipping the sequential-window cache measurement: no ffmpeg");
+    }
+
     // A voice-isolated clip (60 s, three streaming passes over the clip)
     // must also stay bounded: the clip is never held whole.
     let voice_wav = dir.join("tone-voice-60s.wav");

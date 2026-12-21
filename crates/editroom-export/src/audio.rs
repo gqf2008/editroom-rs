@@ -847,9 +847,16 @@ impl Producer {
 /// more than one [`DECODE_WINDOW_FRAMES`] window ahead of where they are.
 /// A read that jumps backwards past the window restarts from the clip's
 /// first frame (the mixer does not do that in normal operation).
+///
+/// The producer (the reader's file handles, and for a voice-isolated clip
+/// the two analysis passes) is built lazily on the first read, and dropped
+/// once the clip's frames have all been produced: a project with hundreds
+/// of compressed or isolated clips never holds more open readers than the
+/// tracks the mix is actually reading, and never opens one for a muted or
+/// unsoloed track (the mixer does not read those).
 struct SequentialStream {
     source: ClipSource,
-    producer: Producer,
+    producer: Option<Producer>,
     /// Frames `[cache_start, produced)` (interleaved stereo): everything
     /// produced since the last read, at most one decode window plus the
     /// current request.
@@ -857,26 +864,45 @@ struct SequentialStream {
     cache_start: usize,
     /// Next absolute clip frame the producer will hand out.
     produced: usize,
+    /// Mixer tick of the last read (LRU order for `ClipDecoders::evict`).
+    touch: u64,
 }
 
 impl SequentialStream {
-    fn new(source: ClipSource, cancel: &AtomicBool) -> Result<SequentialStream> {
-        let producer = Producer::new(&source, cancel)?;
-        Ok(SequentialStream {
+    fn new(source: ClipSource) -> SequentialStream {
+        SequentialStream {
             source,
-            producer,
+            producer: None,
             cache: Vec::new(),
             cache_start: 0,
             produced: 0,
-        })
+            touch: 0,
+        }
     }
 
-    fn restart(&mut self, cancel: &AtomicBool) -> Result<()> {
-        self.producer = Producer::new(&self.source, cancel)?;
-        self.cache.clear();
+    fn cache_bytes(&self) -> usize {
+        self.cache.capacity() * 4
+    }
+
+    /// Restarts from the clip's first frame; the producer is rebuilt on the
+    /// next read that needs it.
+    fn restart(&mut self) {
+        self.producer = None;
+        self.cache = Vec::new();
         self.cache_start = 0;
         self.produced = 0;
-        Ok(())
+    }
+
+    /// Hands out the next up to `step` frames from the (lazily built)
+    /// producer.
+    fn next_chunk(&mut self, step: usize, cancel: &AtomicBool) -> Result<Vec<f32>> {
+        if self.producer.is_none() {
+            self.producer = Some(Producer::new(&self.source, cancel)?);
+        }
+        self.producer
+            .as_mut()
+            .expect("just built above")
+            .next(step, cancel)
     }
 
     /// Advances the producer to `target`, discarding the frames before it.
@@ -890,12 +916,12 @@ impl SequentialStream {
         }
         while self.produced < target {
             let step = (target - self.produced).min(DECODE_WINDOW_FRAMES);
-            let chunk = self.producer.next(step, cancel)?;
+            let chunk = self.next_chunk(step, cancel)?;
             if chunk.is_empty() {
                 break;
             }
             self.produced += chunk.len() / 2;
-            self.cache.clear();
+            self.cache = Vec::new();
             self.cache_start = self.produced;
         }
         Ok(())
@@ -912,7 +938,7 @@ impl SequentialStream {
         }
         let need_end = from.saturating_add(want).min(frames);
         if from < self.cache_start {
-            self.restart(cancel)?;
+            self.restart();
         }
         if from > self.produced {
             self.discard_until(from, cancel)?;
@@ -928,7 +954,7 @@ impl SequentialStream {
         }
         while self.produced < need_end {
             let step = (need_end - self.produced).min(DECODE_WINDOW_FRAMES);
-            let chunk = self.producer.next(step, cancel)?;
+            let chunk = self.next_chunk(step, cancel)?;
             if chunk.is_empty() {
                 break;
             }
@@ -955,6 +981,14 @@ impl SequentialStream {
             let drop_frames = (from - self.cache_start).min(self.cache.len() / 2);
             self.cache.drain(..drop_frames * 2);
             self.cache_start += drop_frames;
+        }
+        if self.produced >= frames {
+            // The clip is fully produced: release its decoder/file handles
+            // and its window cache (the last pieces cannot be read again by
+            // the forward-only mixer; a later backward read would restart).
+            self.cache = Vec::new();
+            self.cache_start = self.produced;
+            self.producer = None;
         }
         Ok(())
     }
@@ -1047,7 +1081,7 @@ impl<'a> ClipDecoders<'a> {
                     // through `editroom_media::ClipAudioReader` instead of
                     // being decoded whole into memory (issue 21).
                     DecodeKind::Sequential {
-                        stream: SequentialStream::new(source.clone(), cancel)?,
+                        stream: SequentialStream::new(source.clone()),
                     }
                 };
                 track_clips.push(ClipDecoder {
@@ -1083,7 +1117,15 @@ impl<'a> ClipDecoders<'a> {
         }
         if let DecodeKind::Sequential { stream } = &mut self.clips[track][clip].kind {
             let cancel = self.cancel;
-            return stream.read(from, out, cancel);
+            self.tick += 1;
+            let tick = self.tick;
+            stream.touch = tick;
+            let before = stream.cache_bytes();
+            let result = stream.read(from, out, cancel);
+            let after = stream.cache_bytes();
+            self.cache_bytes = self.cache_bytes.saturating_sub(before) + after;
+            self.evict(track, clip);
+            return result;
         }
         let need_end = from.saturating_add(want).min(frames);
         let mut pos = from;
@@ -1139,8 +1181,12 @@ impl<'a> ClipDecoders<'a> {
         Ok(())
     }
 
-    /// Drops the least recently used window caches while they hold more
-    /// than [`MAX_CACHED_PCM_BYTES`].
+    /// Drops the least recently used window caches — PCM seek windows and
+    /// the sequential (compressed / voice-isolated) streams' produced
+    /// windows alike — while they hold more than [`MAX_CACHED_PCM_BYTES`].
+    /// A sequential stream whose window is dropped forgets its cached
+    /// frames: a later read that needs them restarts from the clip's first
+    /// frame (exact, just slower; the forward-only mixer rarely needs it).
     fn evict(&mut self, keep_track: usize, keep_clip: usize) {
         while self.cache_bytes > MAX_CACHED_PCM_BYTES {
             let mut oldest: Option<(u64, usize, usize)> = None;
@@ -1149,30 +1195,39 @@ impl<'a> ClipDecoders<'a> {
                     if t == keep_track && c == keep_clip {
                         continue;
                     }
-                    if let DecodeKind::Windowed {
-                        touch,
-                        cache_frames,
-                        ..
-                    } = &clip.kind
-                        && *cache_frames > 0
-                        && oldest.is_none_or(|(t0, _, _)| *touch < t0)
-                    {
-                        oldest = Some((*touch, t, c));
+                    let (touch, has_cache) = match &clip.kind {
+                        DecodeKind::Windowed {
+                            touch,
+                            cache_frames,
+                            ..
+                        } => (*touch, *cache_frames > 0),
+                        DecodeKind::Sequential { stream } => {
+                            (stream.touch, !stream.cache.is_empty())
+                        }
+                    };
+                    if has_cache && oldest.is_none_or(|(t0, _, _)| touch < t0) {
+                        oldest = Some((touch, t, c));
                     }
                 }
             }
             let Some((_, t, c)) = oldest else {
                 break;
             };
-            if let DecodeKind::Windowed {
-                cache,
-                cache_frames,
-                ..
-            } = &mut self.clips[t][c].kind
-            {
-                self.cache_bytes -= cache.capacity() * 4;
-                *cache = Vec::new();
-                *cache_frames = 0;
+            match &mut self.clips[t][c].kind {
+                DecodeKind::Windowed {
+                    cache,
+                    cache_frames,
+                    ..
+                } => {
+                    self.cache_bytes -= cache.capacity() * 4;
+                    *cache = Vec::new();
+                    *cache_frames = 0;
+                }
+                DecodeKind::Sequential { stream } => {
+                    self.cache_bytes -= stream.cache.capacity() * 4;
+                    stream.cache = Vec::new();
+                    stream.cache_start = stream.produced;
+                }
             }
         }
     }
