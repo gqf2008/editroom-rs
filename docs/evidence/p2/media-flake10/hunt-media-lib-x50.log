@@ -1,0 +1,6 @@
+flake-hunt: exe=/Volumes/DataExt/tmp/cargo-targets/media-flake10-0c9f9c72/debug/build/editroom-media/d82da47456e48424/out/editroom_media-d82da47456e48424
+flake-hunt: runs=50 tests=42 started=2026-12-21 15:20:55 +0800 host=Darwin 27.2.0 arm64 timeout=600s extra-args=[]
+flake-hunt: failing runs' output kept in docs/evidence/p2/media-flake10/failures-lib
+flake-hunt: finished=2026-12-21 15:21:05 +0800
+summary: runs=50 failed_runs=0
+verdict: stable (exit 0)
