@@ -59,6 +59,16 @@ impl TextInput {
         self.desired_col = None;
     }
 
+    /// Moves the cursor to a byte offset (clamped to a char boundary):
+    /// `extend` grows the selection from its anchor (or from the old cursor
+    /// when there is none), like ⇧-click / dragging with the mouse; `false`
+    /// is a plain click that collapses any selection. Used by the caption
+    /// text field's mouse handlers.
+    pub fn place_cursor(&mut self, pos: usize, extend: bool) {
+        self.move_to(pos, extend);
+        self.desired_col = None;
+    }
+
     /// The selection as a sorted byte range, when one is active.
     pub fn selection(&self) -> Option<(usize, usize)> {
         let anchor = self.anchor?;
@@ -409,6 +419,41 @@ mod tests {
         input.set_cursor(7);
         assert!(!input.move_horizontal(false, false));
         assert_eq!(input.cursor, 7);
+    }
+
+    #[test]
+    fn mouse_placement_collapses_extends_and_clamps_to_char_boundaries() {
+        // "héllo world": bytes h(0) é(1..3) l(3) l(4) o(5) space(6) w(7)…
+        let mut input = TextInput::new("héllo world");
+        // A plain click collapses any selection and places the cursor.
+        input.select_all();
+        input.place_cursor(6, false);
+        assert_eq!(input.cursor, 6);
+        assert_eq!(input.selection(), None);
+        // A byte inside a multi-byte character clamps back to its boundary.
+        input.place_cursor(2, false);
+        assert_eq!(input.cursor, 1);
+        assert!(input.text.is_char_boundary(input.cursor));
+        // Dragging (extend) anchors at the press position and grows the
+        // selection from there; moving back to the anchor collapses it.
+        input.place_cursor(1, false);
+        input.place_cursor(7, true);
+        assert_eq!(input.selection(), Some((1, 7)));
+        assert_eq!(input.selected_text(), Some("éllo "));
+        input.place_cursor(4, true);
+        assert_eq!(input.selection(), Some((1, 4)));
+        assert_eq!(input.selected_text(), Some("él"));
+        input.place_cursor(1, true);
+        assert_eq!(input.selection(), None, "back at the anchor");
+        input.place_cursor(4, true);
+        assert_eq!(input.selection(), Some((1, 4)));
+        // A ⇧-click on an existing selection keeps its anchor.
+        input.place_cursor(9, true);
+        assert_eq!(input.selection(), Some((1, 9)));
+        // A plain click on a selection collapses it to the clicked point.
+        input.place_cursor(5, false);
+        assert_eq!(input.cursor, 5);
+        assert_eq!(input.selection(), None);
     }
 
     #[test]

@@ -112,7 +112,7 @@ FCPXML 导出为 FCPXML 1.10（event 以输出文件名命名、media-rep 引用
 | `caption-toggle <index\|id>` | ⇧ 单击字幕块：把该块加入/移出字幕选择 |
 | `caption-focus` | 点击 C1 字幕头（`focusCaptions`）：清空片段与字幕选择、`captions_focused=true`，检查器显示字幕样式面板 |
 | `caption-edit <index\|id>` | 双击字幕块：选中该块、播放头移到块中点、聚焦检查器 Caption 文本框（`caption_edit_request` 被检查器取走后为 `null`） |
-| `caption-type <text>` | 在已聚焦的 Caption 文本框里输入：把缓冲（`TextInput`，光标移到末尾）替换为 `<text>` 并走 live `set_caption_text`（文本空白时不提交，同原版 `typeCaptionText`；需先 `caption-edit`）。逐键路径走 `key` 动词：←/→/Home/End/↑/↓ 移光标（加 `shift-` 扩展选区），⌘/Ctrl+A/C/X/V 全选/复制/剪切/粘贴（脚本模式无 `App` 时用 shell 内部剪贴板，真实窗口写/读系统剪贴板），`key shift-enter` 插入换行，`key enter` 提交（原版 `.onSubmit`），`key escape` 取消草稿（同 `caption-cancel`） |
+| `caption-type <text>` | 在已聚焦的 Caption 文本框里输入：把缓冲（`TextInput`，光标移到末尾）替换为 `<text>` 并走 live `set_caption_text`（文本空白时不提交，同原版 `typeCaptionText`；需先 `caption-edit`）。逐键路径走 `key` 动词：←/→/Home/End/↑/↓ 移光标（加 `shift-` 扩展选区），⌘/Ctrl+A/C/X/V 全选/复制/剪切/粘贴（脚本模式无 `App` 时用 shell 内部剪贴板，真实窗口写/读系统剪贴板），`key shift-enter` 插入换行，`key enter` 提交（原版 `.onSubmit`），`key escape` 取消草稿（同 `caption-cancel`）。真实窗口里（非脚本模式）字幕文本框还接受鼠标：按下把光标放到点击处的字符边界，按住拖动选择，⇧ 点击从现有选区锚点（无选区时从原光标）扩展选区；几何与绘制共用同一折行/可见行窗口模型（issue 43）。脚本模式没有真实鼠标，上面的既有步骤不变 |
 | `caption-commit` | Caption 文本框 Enter：提交为一 undo 步；空白文本丢弃 live 并清空该块词（`set_caption_text(id, "")`） |
 | `caption-cancel` | Caption 文本框 Esc：`discard_live_edit` 回滚 live 输入并还原块原文 |
 | `caption-delete` | 删除所选字幕块的词（同时间线 Delete / 命令表 `delete`：逐块清空文本合并为一步 undo） |

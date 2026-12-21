@@ -274,6 +274,11 @@ enum DragState {
         origin: (f64, f64),
         base: Vec<String>,
     },
+    /// A press in the focused caption text field (issue 43): the press placed
+    /// the cursor (and, with ⇧, extended the selection); pointer moves move
+    /// the cursor to the hit offset while the anchor stays put, selecting.
+    /// Ends on mouse-up (or a release over the lanes).
+    CaptionText,
     Scrub,
     Move {
         clips: Vec<editroom_editor::ClipId>,
@@ -1903,6 +1908,93 @@ impl Workspace {
         self.ui.caption_text.set_text(block.text.clone());
         self.ui.caption_edit_block = Some(block.id.clone());
         self.ui.caption_edit_request = None;
+    }
+
+    /// Mouse-down on the focused caption text field (issue 43): the press
+    /// point (window coordinates) becomes a byte offset through the field's
+    /// last painted bounds and the same wrap / visible-line geometry the
+    /// inspector paints. A plain click places the cursor there (collapsing a
+    /// selection); ⇧-click extends the selection from its anchor (or the old
+    /// cursor). The press also arms a drag so pointer moves select.
+    pub(crate) fn caption_text_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button != MouseButton::Left || self.ui.script_mode {
+            return;
+        }
+        if self.caption_text_down_core(
+            f32::from(event.position.x),
+            f32::from(event.position.y),
+            event.modifiers.shift,
+        ) {
+            cx.notify();
+        }
+    }
+
+    /// [`Workspace::caption_text_mouse_down`] without the GPUI types (also
+    /// drives the tests). Returns true when the press hit the focused caption
+    /// text field.
+    pub(crate) fn caption_text_down_core(&mut self, x: f32, y: f32, extend: bool) -> bool {
+        if self.ui.text_focus != TextFocus::CaptionText {
+            return false;
+        }
+        let Some(bounds) = self
+            .ui
+            .caption_field_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.get("caption-text-field").copied())
+        else {
+            return false;
+        };
+        if !point_in(bounds, px(x), px(y)) {
+            return false;
+        }
+        let offset = self.caption_text_offset_at(&self.ui.caption_text, bounds, x, y);
+        self.ui.caption_text.place_cursor(offset, extend);
+        self.drag = DragState::CaptionText;
+        true
+    }
+
+    /// One pointer move during a caption text selection drag: place the
+    /// cursor at the offset under `(x, y)` while keeping the press / ⇧
+    /// anchor, so the selection follows the pointer (the hit clamps to the
+    /// field's first/last visible rows and line ends). Returns true when the
+    /// cursor or selection moved.
+    pub(crate) fn caption_text_drag_core(&mut self, x: f32, y: f32) -> bool {
+        if !matches!(self.drag, DragState::CaptionText) {
+            return false;
+        }
+        let Some(bounds) = self
+            .ui
+            .caption_field_bounds
+            .lock()
+            .ok()
+            .and_then(|bounds| bounds.get("caption-text-field").copied())
+        else {
+            return false;
+        };
+        let offset = self.caption_text_offset_at(&self.ui.caption_text, bounds, x, y);
+        let before = (self.ui.caption_text.cursor, self.ui.caption_text.anchor);
+        self.ui.caption_text.place_cursor(offset, true);
+        (self.ui.caption_text.cursor, self.ui.caption_text.anchor) != before
+    }
+
+    /// The byte offset under window point `(x, y)` for the caption text
+    /// field laid out at `bounds` (field-relative through
+    /// `inspector::caption_text_hit`).
+    fn caption_text_offset_at(
+        &self,
+        input: &text_input::TextInput,
+        bounds: Bounds<Pixels>,
+        x: f32,
+        y: f32,
+    ) -> usize {
+        let rel_x = x - f32::from(bounds.origin.x);
+        let rel_y = y - f32::from(bounds.origin.y);
+        inspector::caption_text_hit(input, rel_x, rel_y)
     }
 
     /// A double-click on a caption block (or the script driver): pick it,
@@ -4258,6 +4350,7 @@ impl Workspace {
             return self.splitter_move_core(px_x, px_y, window_height);
         }
         match &self.drag {
+            DragState::CaptionText => self.caption_text_drag_core(px_x, px_y),
             DragState::Slider { id, action, bounds } => {
                 let ratio = slider_ratio_at(*bounds, px_x);
                 self.ui.slider_draft = Some((id.to_string(), ratio));
@@ -4358,6 +4451,9 @@ impl Workspace {
                 self.finish_marker_drag_core(id, moved);
             }
             DragState::VerticalSplit { .. } | DragState::HorizontalSplit { .. } => {}
+            // The caption text drag already applied every move; releasing
+            // just ends it (the selection stays as the last move left it).
+            DragState::CaptionText => {}
             other => {
                 self.drag = other;
             }
@@ -5865,6 +5961,13 @@ impl Workspace {
             self.marker_drag_move_core(f64::from(f32::from(x)), snapping);
             return;
         }
+        // A caption text selection drag keeps extending while the pointer
+        // crosses the lanes (the lanes occlude the root's own move listener);
+        // the hit clamps to the last visible row / line end.
+        if matches!(self.drag, DragState::CaptionText) {
+            self.caption_text_drag_core(f32::from(x), f32::from(y));
+            return;
+        }
         let Some((lx, ly, width)) = self.lanes_local(x, y) else {
             return;
         };
@@ -5974,7 +6077,8 @@ impl Workspace {
             | DragState::VerticalSplit { .. }
             | DragState::HorizontalSplit { .. }
             | DragState::NewTrackZone { .. }
-            | DragState::CaptionMarquee { .. } => {}
+            | DragState::CaptionMarquee { .. }
+            | DragState::CaptionText => {}
             DragState::None => {
                 // Skimming previews the frame under the pointer on its own
                 // skimmer line; the playhead stays put (the original
@@ -6018,6 +6122,13 @@ impl Workspace {
     }
 
     pub(crate) fn lanes_up_core(&mut self, x: Pixels, y: Pixels) {
+        // A caption text selection drag released over the lanes ends here:
+        // the lanes occlude the root hitbox, so the root's mouse-up never
+        // fires for this release (the selection is already applied).
+        if matches!(self.drag, DragState::CaptionText) {
+            self.drag = DragState::None;
+            return;
+        }
         // GPUI's mouse-up-out (capture) and mouse-up (bubble) on the lanes
         // fire for releases anywhere, including while a root-level drag
         // (inspector slider/wheel, crop window, track gain pill, splitters)
@@ -17309,5 +17420,171 @@ mod tests {
         ws.script_caption_slider("down", "x", 0.5).expect("down x");
         assert!(ws.script_caption_slider("down", "x", 0.4).is_err());
         ws.script_caption_slider("up", "x", 0.5).expect("up x");
+    }
+
+    /// Issue 43: the focused caption text field takes the mouse — a click
+    /// places the cursor, a drag selects, ⇧-click extends, and a press
+    /// outside still blurs and commits. Driven by real GPUI TestWindow
+    /// events so the hit-testing, the root bubble order and the bounds from
+    /// the last paint are all exercised.
+    #[gpui::test]
+    async fn caption_text_field_mouse_click_drag_and_shift_click_selects(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.select_captions_core(vec!["b1".into()]);
+            ws.focus_caption_text_core();
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |ws, _| {
+            *ws.ui
+                .caption_field_bounds
+                .lock()
+                .unwrap()
+                .get("caption-text-field")
+                .expect("the focused caption text field was painted")
+        });
+        let origin_x = f32::from(bounds.origin.x)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_X;
+        let line_y = f32::from(bounds.origin.y)
+            + inspector::CAPTION_TEXT_BORDER
+            + inspector::CAPTION_TEXT_PAD_Y
+            + inspector::CAPTION_TEXT_LINE_HEIGHT / 2.0;
+        // One display line "hello world": the painter's wrap widths put the
+        // boundaries at 22.2 ("hel"), 29.6 ("hell"), 37.0 ("hello"), 40.4
+        // ("hello "), 47.8 ("hello w"), 55.2 ("hello wo"), 62.6 ("hello wor"),
+        // 70.0 ("hello worl") pt inside the text area (ASCII 7.4, space 3.4).
+        let at = |dx: f32| gpui::point(px(origin_x + dx), px(line_y));
+        let left = gpui::MouseButton::Left;
+        let plain = gpui::Modifiers::default();
+        let shift = gpui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+
+        // A plain press places the cursor between "hel" and "lo world".
+        cx.simulate_mouse_down(at(22.9), left, plain);
+        let down = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                matches!(ws.drag, DragState::CaptionText),
+                ws.ui.text_focus,
+                ws.ui.caption_selection.clone(),
+                ws.backend.with(|backend| backend.selection()),
+            )
+        });
+        assert_eq!(down.0, 3, "the press places the cursor at the hit offset");
+        assert_eq!(down.1, None, "a press starts collapsed");
+        assert!(down.2, "the press arms a selection drag");
+        assert_eq!(down.3, TextFocus::CaptionText, "focus stays in the field");
+        assert_eq!(down.4, vec!["b1".to_string()], "caption pick is untouched");
+        assert!(down.5.is_empty(), "no clip is selected by the press");
+        // Dragging to after "hello wo" selects the range between them.
+        cx.simulate_mouse_move(at(53.2), Some(left), plain);
+        let dragged = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        });
+        assert_eq!(dragged.0, 8);
+        assert_eq!(dragged.1, Some((3, 8)));
+        assert_eq!(dragged.2.as_deref(), Some("lo wo"));
+        // Dragging back left keeps the press anchor at 3 (the cursor is the
+        // moving end).
+        cx.simulate_mouse_move(at(37.7), Some(left), plain);
+        let back = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+            )
+        });
+        assert_eq!(back.0, 5);
+        assert_eq!(back.1, Some((3, 5)));
+        // Releasing ends the drag and leaves the selection in place.
+        cx.simulate_mouse_up(at(37.7), left, plain);
+        let up = view.read_with(cx, |ws, _| {
+            (
+                matches!(ws.drag, DragState::None),
+                ws.ui.caption_text.selection(),
+                ws.ui.text_focus,
+            )
+        });
+        assert!(up.0, "mouse-up ends the drag");
+        assert_eq!(up.1, Some((3, 5)));
+        assert_eq!(up.2, TextFocus::CaptionText);
+        // ⇧-click extends the existing selection from its anchor to 9.
+        cx.simulate_mouse_down(at(63.6), left, shift);
+        cx.simulate_mouse_up(at(63.6), left, shift);
+        let extended = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+                ws.ui.caption_text.selected_text().map(str::to_string),
+            )
+        });
+        assert_eq!(extended.0, 9);
+        assert_eq!(extended.1, Some((3, 9)));
+        assert_eq!(extended.2.as_deref(), Some("lo wor"));
+        // A plain click collapses the selection; ⇧-click after it selects
+        // from the old cursor (no anchor yet).
+        cx.simulate_mouse_down(at(15.5), left, plain);
+        cx.simulate_mouse_up(at(15.5), left, plain);
+        cx.simulate_mouse_down(at(40.9), left, shift);
+        cx.simulate_mouse_up(at(40.9), left, shift);
+        let shift_click = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.caption_text.cursor,
+                ws.ui.caption_text.selection(),
+            )
+        });
+        assert_eq!(shift_click.0, 6);
+        assert_eq!(shift_click.1, Some((2, 6)), "⇧-click extends from the cursor");
+        // Typing edits live as before (the selection (2, 6) "llo " is
+        // replaced); a press outside the field blurs and commits what was
+        // typed (one undo step) without selecting a clip.
+        view.update(cx, |ws, cx| {
+            ws.ui.caption_text.insert("!");
+            ws.caption_text_typed_core();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |ws, _| {
+                ws.backend.snapshot().captions.blocks[0].text.clone()
+            }),
+            "he!world"
+        );
+        cx.simulate_mouse_down(gpui::point(px(20.0), px(10.0)), left, plain);
+        cx.simulate_mouse_up(gpui::point(px(20.0), px(10.0)), left, plain);
+        let blurred = view.read_with(cx, |ws, _| {
+            (
+                ws.ui.text_focus,
+                ws.ui.caption_edit_block.clone(),
+                ws.ui.caption_text.text.clone(),
+                matches!(ws.drag, DragState::None),
+                ws.ui.caption_selection.clone(),
+            )
+        });
+        assert_eq!(blurred.0, TextFocus::None, "a press elsewhere blurs");
+        assert_eq!(blurred.1, None, "blur commits the caption text edit");
+        assert_eq!(blurred.2, "", "the buffer is cleared after the commit");
+        assert!(blurred.3, "no drag is left behind");
+        assert_eq!(blurred.4, vec!["b1".to_string()]);
+        // The blur commit is one undo step: Undo puts the original words back.
+        view.update(cx, |ws, _| {
+            ws.backend.with(|backend| backend.undo());
+        });
+        assert_eq!(
+            view.read_with(cx, |ws, _| {
+                ws.backend.snapshot().captions.blocks[0].text.clone()
+            }),
+            "hello world",
+            "the blur commit was one undo step"
+        );
     }
 }

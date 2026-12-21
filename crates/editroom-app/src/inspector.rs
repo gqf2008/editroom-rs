@@ -764,6 +764,10 @@ pub(crate) const CAPTION_TEXT_WRAP_WIDTH: f32 = 268.0;
 pub(crate) const CAPTION_TEXT_LINE_HEIGHT: f32 = 15.0;
 /// The field's top+bottom padding, in points.
 pub(crate) const CAPTION_TEXT_PAD_Y: f32 = 6.0;
+/// The focused caption text field's left+right padding and border, in points:
+/// the text rows start inside both (the field is `border_1` + `px(8)`).
+pub(crate) const CAPTION_TEXT_PAD_X: f32 = 8.0;
+pub(crate) const CAPTION_TEXT_BORDER: f32 = 1.0;
 
 /// A conservative per-character width for wrapping the caption text field:
 /// wide enough that a line we keep fits the real glyphs (the field clips
@@ -776,6 +780,48 @@ pub(crate) fn caption_char_width(ch: char) -> f32 {
     } else {
         12.0
     }
+}
+
+/// The byte offset in `input.text` under a point `(x, y)` given in the
+/// focused caption text field's own coordinates (origin at the top-left of
+/// the field's recorded bounds). Uses the same wrap [`wrapped_lines`] with
+/// [`CAPTION_TEXT_WRAP_WIDTH`] / [`caption_char_width`] and the same
+/// [`visible_line_window`] as the painter, so a click lands where the glyph
+/// looked: rows are [`CAPTION_TEXT_LINE_HEIGHT`] tall inside the border and
+/// padding (a click above the first or below the last visible row clamps to
+/// that row), and the column is the nearest character boundary by the same
+/// conservative per-character widths (an exact half rounds toward the line
+/// start). The result is always on a UTF-8 char boundary. Note the widths
+/// are the painter's estimates, not shaped glyph advances (as for wrapping),
+/// so the hit can be off by a few points in a wide or proportional font.
+pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: f32) -> usize {
+    use crate::text_input::{visible_line_window, wrapped_lines};
+    let text = &input.text;
+    let lines = wrapped_lines(text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
+    let (first, last) = visible_line_window(&lines, input.cursor);
+    let rows = (last - first).max(1);
+    let text_x = x - (CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_X);
+    let text_y = y - (CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_Y);
+    let row = if text_y <= 0.0 {
+        0
+    } else {
+        ((text_y / CAPTION_TEXT_LINE_HEIGHT).floor() as usize).min(rows - 1)
+    };
+    let index = (first + row).min(lines.len().saturating_sub(1));
+    let Some(&(line_start, line_end)) = lines.get(index) else {
+        return 0;
+    };
+    let mut acc = 0.0_f32;
+    let mut best = (line_start, text_x.abs());
+    for (i, ch) in text[line_start..line_end].char_indices() {
+        acc += caption_char_width(ch).max(0.0);
+        let at = line_start + i + ch.len_utf8();
+        let distance = (text_x - acc).abs();
+        if distance < best.1 {
+            best = (at, distance);
+        }
+    }
+    best.0
 }
 
 /// One piece of a painted caption text field line: a run of text (possibly
@@ -912,6 +958,12 @@ fn caption_text_field(
             ui.caption_field_bounds.clone(),
             "caption-text-field",
         ))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+                this.caption_text_mouse_down(event, cx);
+            }),
+        )
         .on_click(action_listener(cx, UiAction::Focus(TextFocus::CaptionText)));
     for &(line_start, line_end) in &lines[first..last] {
         let mut row = div()
@@ -3935,6 +3987,108 @@ mod tests {
             ""
         );
     }
+    #[test]
+    fn caption_text_hit_maps_clicks_through_wrap_scroll_and_utf8() {
+        use crate::text_input::{TextInput, visible_line_window, wrapped_lines};
+        let inner_x = CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_X;
+        let inner_y = CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_Y;
+        let row_mid = |row: usize| inner_y + row as f32 * CAPTION_TEXT_LINE_HEIGHT + 7.0;
+        // One line: the column is the nearest character boundary by the
+        // painter's conservative widths (ASCII 7.4, space 3.4).
+        let input = TextInput::new("hello world");
+        assert_eq!(caption_text_hit(&input, inner_x - 100.0, row_mid(0)), 0);
+        assert_eq!(caption_text_hit(&input, inner_x, row_mid(0)), 0);
+        assert_eq!(caption_text_hit(&input, inner_x + 5.0 * 7.4, row_mid(0)), 5);
+        // A point inside the third letter rounds to its nearer boundary
+        // (an exact half rounds back: 2.5 chars -> 2, 2.6 -> 3).
+        assert_eq!(caption_text_hit(&input, inner_x + 2.5 * 7.4, row_mid(0)), 2);
+        assert_eq!(caption_text_hit(&input, inner_x + 2.6 * 7.4, row_mid(0)), 3);
+        assert_eq!(
+            caption_text_hit(&input, inner_x + 500.0, row_mid(0)),
+            input.text.len(),
+            "past the line end lands on its end"
+        );
+        // Multi-byte characters: every hit is a char boundary, and a click
+        // in the middle of 世 lands before or after it (wide = 12 pt).
+        let wide = TextInput::new("héllo 世界");
+        let after_hello = inner_x + 7.4 + 12.0 + 7.4 * 3.0 + 3.4;
+        assert_eq!(wide.text, "héllo 世界");
+        assert_eq!(caption_text_hit(&wide, after_hello, row_mid(0)), 7);
+        let hit = caption_text_hit(&wide, after_hello + 11.0, row_mid(0));
+        assert_eq!(hit, 10, "after 世");
+        assert!(wide.text.is_char_boundary(hit));
+        let hit = caption_text_hit(&wide, after_hello + 23.0, row_mid(0));
+        assert_eq!(hit, 13, "after 界");
+        assert!(wide.text.is_char_boundary(hit));
+        // Wrapping: 40 ASCII characters wrap at 36 (36 * 7.4 <= 268 < 37 *
+        // 7.4); the second display row holds the rest.
+        let long: String = (0..40).map(|i| (b'a' + (i % 26) as u8) as char).collect();
+        let mut wrapped = TextInput::new(long);
+        wrapped.set_cursor(0);
+        let lines = wrapped_lines(&wrapped.text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
+        assert_eq!((lines[0].0, lines[0].1), (0, 36));
+        assert_eq!((lines[1].0, lines[1].1), (36, 40));
+        assert_eq!(
+            caption_text_hit(&wrapped, inner_x, row_mid(0)),
+            0,
+            "first row, start"
+        );
+        assert_eq!(
+            caption_text_hit(&wrapped, inner_x + 2.0 * 7.4, row_mid(1)),
+            38,
+            "second row, column 2"
+        );
+        // Explicit newline: the second logical line starts on row 1.
+        let mut two = TextInput::new("one\ntwo");
+        two.set_cursor(0);
+        assert_eq!(caption_text_hit(&two, inner_x + 3.0 * 7.4, row_mid(0)), 3);
+        assert_eq!(caption_text_hit(&two, inner_x + 7.4, row_mid(1)), 5);
+        // A long text scrolls to keep the cursor's line visible: only four
+        // rows paint, so a click maps into that visible window and clamps to
+        // its first / last row above and below.
+        let long_lines = (0..10)
+            .map(|i| format!("line{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let scrolled = TextInput::new(long_lines);
+        let lines = wrapped_lines(
+            &scrolled.text,
+            CAPTION_TEXT_WRAP_WIDTH,
+            caption_char_width,
+        );
+        assert_eq!(lines.len(), 10);
+        let (first, last) = visible_line_window(&lines, scrolled.cursor);
+        assert_eq!((first, last), (6, 10), "cursor on the last line");
+        assert_eq!(
+            caption_text_hit(&scrolled, inner_x, row_mid(0)),
+            lines[6].0,
+            "top visible row is line 6"
+        );
+        assert_eq!(
+            caption_text_hit(&scrolled, inner_x + 2.0 * 7.4, row_mid(1)),
+            lines[7].0 + 2,
+            "row 1 is line 7, column 2"
+        );
+        assert_eq!(
+            caption_text_hit(&scrolled, inner_x, inner_y - 50.0),
+            lines[6].0,
+            "above the field clamps to the first visible row"
+        );
+        assert_eq!(
+            caption_text_hit(&scrolled, inner_x + 2.0 * 7.4, inner_y + 500.0),
+            lines[9].0 + 2,
+            "below the field clamps to the last visible row"
+        );
+        // An empty buffer (or a trailing newline's empty line) hits its start.
+        let empty = TextInput::new("");
+        assert_eq!(caption_text_hit(&empty, inner_x + 10.0, row_mid(0)), 0);
+        let trailing = TextInput::new("a\n");
+        assert_eq!(
+            caption_text_hit(&trailing, inner_x + 10.0, row_mid(1)),
+            trailing.text.len()
+        );
+    }
+
     #[test]
     fn caption_line_pieces_place_selection_and_cursor() {
         use crate::text_input::TextInput;
