@@ -1,0 +1,7 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 0.45s
+editroom-app: command setOut failed: commands need an open project (New ⌘N or Open ⌘O)
+2026-12-21 15:58:45.383 editroom-app[94572:146886731] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+[swscaler @ 0x77047e0000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x7709fc4000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202095 colours -> /Volumes/DataExt/tmp/cargo-targets/media-long10-6779e4db/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame

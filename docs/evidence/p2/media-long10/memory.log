@@ -1,0 +1,206 @@
+# issue 41 / team/media-long10 — memory, consistency and eviction measurements (2026-12-21)
+#
+# worktree /Volumes/DataExt/GitHub/editroom-rs/.worktrees/media-long10, branch team/media-long10, base main 798c280
+# machine: Darwin 27.2.0 arm64, macOS 27.2.1 (26B131), Apple M4, 10 cores, 16 GiB RAM (hw.memsize 17179869184)
+# toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09), cargo 1.100.0 (3acc79c0c 2026-11-05), ffmpeg 8.1 (Homebrew)
+# session: unlocked (ioreg IOConsoleUsers: kCGSSessionOnConsoleKey=true, CGSSessionScreenIsLocked absent)
+# CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/media-long10-6779e4db (external volume)
+# other load on the Mac during every run: other worktrees' cargo builds/tests (caption-polish10
+#   `cargo check -p editroom-app`, media-flake10 `cargo test --workspace`). `uptime` load averages
+#   are quoted before each run. Wall times are affected by that CPU contention; live-byte peaks,
+#   allocation counts and RSS are per-process figures.
+#
+# MEM_JSON fields: peak_mib = live bytes peak from the test's counting global allocator (PEAK reset
+#   to LIVE right before render_audio_wav, so it is the render's additional live bytes);
+#   millis = render_audio_wav wall time; allocs = allocation calls during the render; output_mib =
+#   size of the float WAV written; frames = stereo frames; after_lufs / peak_dbtp = the report's
+#   measured loudness / true peak after normalisation.
+# MEM_WAV_PEAK = peak |sample| of the 1 s window at that time, read back from the written WAV.
+#
+# Run the test binary directly (built by `cargo test -p editroom-export --test
+# streaming_audio_memory -j 3 --no-run`), e.g.:
+#   CARGO_TARGET_DIR=... /usr/bin/time -l \
+#     <target>/debug/build/editroom-export/<hash>/out/streaming_audio_memory-<hash> \
+#     --ignored --exact <test name> --nocapture
+
+# ============================================================================
+# 1. 30 min AAC 44.1 kHz stereo x 2 tracks (-14 LUFS): streaming render
+#    uptime before run: 15:21 up 21 days, 5:08, load averages: 5.09 3.86 6.28
+#    test: thirty_minute_compressed_two_track_export_stays_bounded
+# ============================================================================
+
+running 1 test
+test thirty_minute_compressed_two_track_export_stays_bounded has been running for over 60 seconds
+MEM_MAX_SINGLE audio-1800s-aac-2tracks: 8.0 MiB
+MEM_JSON {"case":"audio-1800s-aac-2tracks","seconds":1800,"tracks":2,"peak_mib":36.3,"millis":34848,"allocs":2054617,"output_mib":659.18,"frames":86400000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.03)}
+MEM_WAV_PEAK audio-1800s-aac-2tracks at 0.5s: 0.3896
+MEM_WAV_PEAK audio-1800s-aac-2tracks at 900.0s: 0.3927
+MEM_WAV_PEAK audio-1800s-aac-2tracks at 1798.0s: 0.3949
+test thirty_minute_compressed_two_track_export_stays_bounded ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 60.26s
+
+       60.29 real        62.53 user         3.42 sys
+            66568192  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                6073  page reclaims
+                 169  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 146  voluntary context switches
+              451130  involuntary context switches
+        383074322913  instructions retired
+         68773882102  cycles elapsed
+            56525328  peak memory footprint
+
+# ============================================================================
+# 2. 1 h AAC 44.1 kHz stereo x 2 tracks (-14 LUFS): streaming render
+#    uptime before run: 15:23 up 21 days, 5:09, load averages: 7.66 4.92 6.50
+#    test: one_hour_compressed_two_track_export_stays_bounded
+# ============================================================================
+
+running 1 test
+test one_hour_compressed_two_track_export_stays_bounded has been running for over 60 seconds
+MEM_MAX_SINGLE audio-3600s-aac-2tracks: 8.0 MiB
+MEM_JSON {"case":"audio-3600s-aac-2tracks","seconds":3600,"tracks":2,"peak_mib":36.3,"millis":62124,"allocs":4109175,"output_mib":1318.36,"frames":172800000,"normalized":true,"after_lufs":Some(-14.0),"peak_dbtp":Some(-6.03)}
+MEM_WAV_PEAK audio-3600s-aac-2tracks at 0.5s: 0.3896
+MEM_WAV_PEAK audio-3600s-aac-2tracks at 1800.0s: 0.4235
+MEM_WAV_PEAK audio-3600s-aac-2tracks at 3598.0s: 0.4035
+test one_hour_compressed_two_track_export_stays_bounded ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 126.70s
+
+      126.74 real       132.39 user         7.39 sys
+            76660736  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                7767  page reclaims
+                 271  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 232  voluntary context switches
+              922271  involuntary context switches
+        766327397805  instructions retired
+        128141783023  cycles elapsed
+            66634256  peak memory footprint
+
+# ============================================================================
+# 3. Legacy bit-for-bit consistency (raw mix: no loudness target, no ducking)
+#    uptime before run: 15:29 up 21 days, 5:15, load averages: 7.93 7.30 7.13
+#    test: long_compressed_export_matches_the_legacy_whole_buffer_render
+#    30 min: whole plan, all 86,400,000 frames compared sample-for-sample.
+#    1 h: first 120 s of the 1 h output vs a legacy 125 s plan's first 120 s
+#    (bit-exact), and a 3480..3600 s slice streaming vs legacy (bit-exact).
+#    MEM_CONSISTENCY_SHORT_PLAN: an exact 120 s plan's render differs from the
+#    1 h output's first 120 s in 34 samples (17 frames) - the standalone short
+#    span is zero-padded at its end by the 44.1->48 kHz resample; that is why
+#    the legacy reference plan is 125 s.
+#    MEM_CONSISTENCY_TAIL: informational only - a 3480 s AAC seek restarts the
+#    decoder's overlap/phase, so the continuously decoded 1 h output's tail
+#    does not equal the seek-decoded slice bit for bit (almost every sample
+#    differs); the slice check above is the valid late-source comparison.
+# ============================================================================
+
+running 1 test
+test long_compressed_export_matches_the_legacy_whole_buffer_render has been running for over 60 seconds
+MEM_CONSISTENCY {"case":"30min","scope":"full","frames":86400000,"bit_exact":true}
+MEM_CONSISTENCY {"case":"60min","scope":"prefix","seconds":120,"range":[0,120],"legacy_plan_seconds":125,"bit_exact":true}
+MEM_CONSISTENCY_SHORT_PLAN {"differing_samples":34,"total_samples":11520000}
+MEM_CONSISTENCY {"case":"60min","scope":"slice","seconds":120,"range":[3480,3600],"bit_exact":true}
+MEM_CONSISTENCY_TAIL {"long_vs_seek_differing_samples":11519963,"total_samples":11520000}
+test long_compressed_export_matches_the_legacy_whole_buffer_render ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 141.94s
+
+      142.45 real       129.11 user         6.63 sys
+          3219914752  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              450522  page reclaims
+                 110  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                1667  voluntary context switches
+              119679  involuntary context switches
+       1423616685425  instructions retired
+        254655515829  cycles elapsed
+          3480980384  peak memory footprint
+
+# ============================================================================
+# 4. Sequential-window eviction / restart measurement (issue 41)
+#    test: sequential_window_eviction_restart_cost_is_measured
+#    120 overlapping 20 s AAC clips (120 x 384,008 B = 43.9 MiB of windows,
+#    under the 48 MiB budget) vs 140 clips (51.3 MiB, over the budget: evicts).
+#    Single track, raw mix. (After the second chunk the cache Vec capacity
+#    doubles, so the accounted window is ~2x that until drained.)
+#
+# 4a. PRE-FIX (temporary revert of evict_cache/dropping the overlap tail, not
+#     committed), run 15:20, load averages: 2.51 3.41 6.44. Both plans
+#     restarted streams from frame 0 on the 1-frame overlap: allocs 11.77M /
+#     15.16M and 18.4 s / 25.5 s.
+# ============================================================================
+MEM_MAX_SINGLE audio-20s-aac-120clips-no-evict: 8.0 MiB
+MEM_JSON {"case":"audio-20s-aac-120clips-no-evict","seconds":20,"tracks":1,"peak_mib":65.0,"millis":18431,"allocs":11767448,"output_mib":7.32,"frames":960000,"normalized":false,"after_lufs":None,"peak_dbtp":None}
+MEM_MAX_SINGLE audio-20s-aac-140clips-evicted: 8.0 MiB
+MEM_JSON {"case":"audio-20s-aac-140clips-evicted","seconds":20,"tracks":1,"peak_mib":65.4,"millis":25493,"allocs":15159499,"output_mib":7.32,"frames":960000,"normalized":false,"after_lufs":None,"peak_dbtp":None}
+MEM_EVICT_JSON {"seconds":20,"clips_no_evict":120,"clips_evicting":140,"millis_no_evict":18431,"millis_evicting":25493,"per_clip_no_evict_us":153591,"per_clip_evicting_us":182092,"ratio_evicting_over_no_evict":1.19,"peak_no_evict_mib":65.0,"peak_evicting_mib":65.4}
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 44.17s
+
+# 4b. POST-FIX (commit bc3f92a; overlap tail kept on eviction). First run
+#     15:21, load averages 5.01: millis 4315 / 5275, allocs 1367608 / 1596011.
+#     Latest run 15:31, load averages 9.66 8.16 7.49 (raw output below):
+# ============================================================================
+
+running 1 test
+MEM_MAX_SINGLE audio-20s-aac-120clips-no-evict: 8.0 MiB
+MEM_JSON {"case":"audio-20s-aac-120clips-no-evict","seconds":20,"tracks":1,"peak_mib":60.3,"millis":7783,"allocs":1367608,"output_mib":7.32,"frames":960000,"normalized":false,"after_lufs":None,"peak_dbtp":None}
+MEM_MAX_SINGLE audio-20s-aac-140clips-evicted: 8.0 MiB
+MEM_JSON {"case":"audio-20s-aac-140clips-evicted","seconds":20,"tracks":1,"peak_mib":60.7,"millis":8220,"allocs":1596011,"output_mib":7.32,"frames":960000,"normalized":false,"after_lufs":None,"peak_dbtp":None}
+MEM_EVICT_JSON {"seconds":20,"clips_no_evict":120,"clips_evicting":140,"millis_no_evict":7783,"millis_evicting":8220,"per_clip_no_evict_us":64858,"per_clip_evicting_us":58714,"ratio_evicting_over_no_evict":0.91,"peak_no_evict_mib":60.3,"peak_evicting_mib":60.7}
+test sequential_window_eviction_restart_cost_is_measured ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 16.74s
+
+
+# ============================================================================
+# 5. Unit tests for the eviction fix - red -> green
+#    RED (temporary revert of evict_cache to drop the whole window):
+# ============================================================================
+running 2 tests
+test audio::tests::evicting_a_sequential_window_keeps_the_forward_overlap_without_a_restart ... FAILED
+test audio::tests::clip_decoders_evict_sequential_windows_without_restarting_forward_reads ... FAILED
+
+---- audio::tests::evicting_a_sequential_window_keeps_the_forward_overlap_without_a_restart stdout ----
+thread '...' panicked at crates/editroom-export/src/audio.rs:2269:9:
+assertion `left == right` failed: eviction keeps the overlap tail
+  left: 0
+ right: 2
+
+---- audio::tests::clip_decoders_evict_sequential_windows_without_restarting_forward_reads stdout ----
+thread '...' panicked at crates/editroom-export/src/audio.rs:2407:17:
+assertion `left == right` failed: clip 0 restarted from its first frame on the forward overlap
+  left: 1
+ right: 0
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.46s
+
+# GREEN (commit bc3f92a):
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.35s
