@@ -26,7 +26,8 @@
 #
 # Outputs under $CARGO_TARGET_DIR/dist:
 #   Editroom-<version>-<arch>.AppDir/          AppRun, editroom-app.desktop,
-#                                              editroom-app.png, usr/bin, usr/lib
+#                                              editroom-app.png, usr/bin, usr/lib,
+#                                              usr/share/icons/hicolor/256x256/apps/
 #   Editroom-<version>-linux-<arch>.tar.gz     the AppDir archived
 #   Editroom-<version>-<arch>.AppImage         when appimagetool runs
 #   ldd-<arch>.txt, ldd-bundled-<arch>.txt     library resolution records
@@ -53,7 +54,11 @@
 #        an ffmpeg CLI are present: the packaged window opens under Xvfb and
 #        the X root grab is non-blank (scripts/lib/x11-capture.sh — gpui
 #        0.3.0 cannot read a frame back on Linux).
-# - The icon is a generated placeholder (no asset is checked in yet).
+# - The icon is the bundled Editroom AppIcon (MIT;
+#   crates/editroom-app/assets/app-icon/): the 256 px PNG is installed as
+#   the AppDir root editroom-app.png and as
+#   usr/share/icons/hicolor/256x256/apps/editroom-app.png for the .desktop
+#   entry's Icon=editroom-app.
 
 set -uo pipefail
 
@@ -187,45 +192,14 @@ Categories=AudioVideo;Video;
 Terminal=false
 DESKTOP
 
-if command -v python3 > /dev/null 2>&1; then
-  python3 -I - "$appdir/editroom-app.png" <<'PY'
-import struct, sys, zlib
-
-size = 256
-rows = []
-for y in range(size):
-    row = bytearray([0])
-    for x in range(size):
-        r = 24 + (x * 180) // size
-        g = 36 + (y * 150) // size
-        b = 84 + ((x + y) * 110) // (2 * size)
-        row += bytes((r, g, b, 255))
-    rows.append(bytes(row))
-raw = b"".join(rows)
-
-def chunk(tag, data):
-    return (
-        struct.pack(">I", len(data))
-        + tag
-        + data
-        + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    )
-
-png = (
-    b"\x89PNG\r\n\x1a\n"
-    + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
-    + chunk(b"IDAT", zlib.compress(raw, 9))
-    + chunk(b"IEND", b"")
-)
-with open(sys.argv[1], "wb") as handle:
-    handle.write(png)
-PY
-  status=$?
-  if [ "$status" -ne 0 ]; then
-    echo "package-linux: icon generation failed (exit $status)" >&2
-    exit "$status"
-  fi
+icon_src="$repo/crates/editroom-app/assets/app-icon/AppIcon.appiconset/icon_256x256@1x.png"
+if [ ! -f "$icon_src" ]; then
+  echo "package-linux: missing app icon at $icon_src" >&2
+  exit 1
 fi
+mkdir -p "$appdir/usr/share/icons/hicolor/256x256/apps"
+cp "$icon_src" "$appdir/editroom-app.png" || exit 1
+cp "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/editroom-app.png" || exit 1
 
 cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh

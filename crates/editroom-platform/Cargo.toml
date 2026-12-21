@@ -1,0 +1,23 @@
+[package]
+name = "editroom-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Platform shims that need unsafe/Objective-C (macOS Dock icon), kept out of the forbid(unsafe_code) app crate"
+
+[lib]
+name = "editroom_platform"
+path = "src/lib.rs"
+
+# macOS only: setting the Dock icon is `-[NSApplication setApplicationIconImage:]`.
+# All three crates are already in Cargo.lock at these exact versions through
+# gpui_platform_macos 0.3.0 (objc2 0.6.5, objc2-app-kit 0.3.2,
+# objc2-foundation 0.3.2) and cpal — no new download; MIT / Apache-2.0.
+# Features are limited to NSApplication/NSImage (NSResponder is the NSApplication
+# superclass the bindings gate it on) and NSData/NSObject.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSData", "NSObject"] }
