@@ -159,7 +159,7 @@ input        mode   frames     mean     p50     p95     p99     max    drift  la
 beeps-wav    live     1800    +3.88    3.91    4.06    4.09    4.11     0.02     7.58   256       -       -    33.32        -
 ```
 
-- 表里的 `input` 列是片源名 `beeps-wav`；该轮日志的 run 标签是 `beeps-wav-builtin-live`（`RESULT_ROW` 首列），其余各格与 `RESULT_ROW` 逐字一致（`drift` 的 `+0.02` 已改为与 `RESULT_ROW` 相同的 `0.02`）。
+- 表里的 `input` 列是片源名 `beeps-wav`；该轮日志的 run 标签是 `beeps-wav-builtin-live`（`RESULT_ROW` 首列 = 片源名 + 固定后缀 `-builtin-live`，脚本按这个后缀精确匹配），其余各格与 `RESULT_ROW` 逐字一致（`drift` 的 `+0.02` 已改为与 `RESULT_ROW` 相同的 `0.02`）。
 - 设备延迟 364 帧 = 7.583 ms（buffer 256 + device 60 + safety 48；CoreAudio 属性读数），11847 次回调、jitter p95 0.02 ms、max 0.119 ms，drift +0.016 ms。
 - **刷新率本轮是 30 Hz**（1800 帧/60 s，`interval` p50 33.32 ms），不是 12-19 的 60 Hz；`--lead-ms` 缺省仍是写死的 4.167 ms
   （按 120 Hz 中点），所以 mean +3.88 ms ≈ lead − 0.29；30 Hz 的中点应是 16.7 ms，本轮不是帧中点对齐。原因未查，见 issue 22。

@@ -222,8 +222,9 @@ def spike_b_builtin(problems: list[str], show: bool) -> None:
     if len(row) != len(header):
         problems.append(f"spike-b builtin: RESULT_ROW has {len(row)} cells, expected {len(header)}")
         return
-    # The README's `input` column names the fixture; the log's label may add
-    # a run suffix (`beeps-wav-builtin-live` for input `beeps-wav`).
+    # The README's `input` column names the fixture; the log's run label is
+    # the fixture name plus the fixed `-builtin-live` suffix
+    # (`beeps-wav-builtin-live` for input `beeps-wav`).
     candidates: list[list[list[str]]] = []
     for block in code_blocks(readme):
         if block and tokens(block[0]) == header:
@@ -239,7 +240,7 @@ def spike_b_builtin(problems: list[str], show: bool) -> None:
                 continue
             same_tail = got[1:] == row[1:]
             label_ok = got[0] == row[0] or (
-                got[0] and row[0].startswith(got[0] + "-")
+                bool(got[0]) and row[0].removesuffix("-builtin-live") == got[0]
             )
             if same_tail and label_ok:
                 matched = True
