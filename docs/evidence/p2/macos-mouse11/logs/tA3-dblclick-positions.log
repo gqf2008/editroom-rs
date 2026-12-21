@@ -1,0 +1,19 @@
+launch tag=tA3 pid=36559 win=79419 geom=142,100 1186x791
+frontmost unix id=36559 (app=36559)
+window before: 79419 142 100 1186x791
+shot tA3-00-before.png rc=0 size=513982
+frontmost unix id=36559 (app=36559)
+after double-click at x=400: 79419 135 95 1200 801
+frontmost unix id=36559 (app=36559)
+after double-click at x=200: 79419 135 95 1200 801
+frontmost unix id=36559 (app=36559)
+after double-click at x=700: 79419 135 95 1200 801
+frontmost unix id=36559 (app=36559)
+after double-click at x=110: 79419 135 95 1200 801
+frontmost unix id=36559 (app=36559)
+after double-click at x=740: 79419 135 95 1200 801
+shot tA3-01-after-double-clicks.png rc=0 size=513982
+frontmost unix id=36559 (app=36559)
+after drag (400,20)->(500,80): 79419 234 154 1200 801
+./lib.sh: line 42: 36559 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tA3 exit=143

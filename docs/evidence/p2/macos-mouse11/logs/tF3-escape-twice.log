@@ -1,0 +1,9 @@
+launch tag=tF3 pid=50020 win=79694 geom=134,94 1202x803
+frontmost unix id=50020 (app=50020)
+frontmost unix id=50020 (app=50020)
+shot tF3-01-typed.png rc=0 size=567451
+shot tF3-02-escape1.png rc=0 size=567451
+shot tF3-03-escape2.png rc=0 size=558409
+after 2x Esc: captionFixes=None
+./lib.sh: line 42: 50020 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tF3 exit=143

@@ -1,0 +1,16 @@
+launch tag=tA pid=22496 win=79049 geom=134,94 1202x803
+frontmost unix id=22496 (app=22496)
+shot tA-00-initial.png rc=0 size=513498
+window before: id=79049 origin=(134,94) size=1202x803
+shot tA-01-pill-Search.png rc=0 size=543362
+shot tA-01-pill-MCP.png rc=0 size=481125
+shot tA-01-pill-Settings.png rc=0 size=483480
+shot tA-01-pill-Magic.png rc=0 size=503456
+shot tA-01-pill-Export.png rc=0 size=556543
+shot tA-02-panel-closed.png rc=0 size=543362
+frontmost unix id=22496 (app=22496)
+drag title bar (400,24) -> (300,80)
+window after drag: 79049 35 150 1200 801 (before: 79049 134 94 1202 803)
+shot tA-03-after-drag.png rc=0 size=537576
+ABORT: another editroom-app/spike process is running
+./lib.sh: line 42: 22496 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1

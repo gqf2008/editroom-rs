@@ -1,0 +1,22 @@
+=== RED: title_bar root zoom listener temporarily disabled (temporary edit:) ===
+             cx.listener(|_: &mut Workspace, event: &MouseDownEvent, window, _cx| {
+-                if titlebar_double_click_core(event.click_count, event.modifiers) {
++                if false && titlebar_double_click_core(event.click_count, event.modifiers) {
+                     request_titlebar_double_click(window);
+                 }
+             }),
+
+test content::tests::titlebar_double_click_is_a_plain_second_click_only ... ok
+test content::tests::titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls ... FAILED
+thread 'content::tests::titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls' (148132019) panicked at crates/editroom-app/src/content.rs:12650:9:
+assertion `left == right` failed: a plain double-click on the bar asks for the title-bar zoom
+  left: 0
+ right: 1
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 310 filtered out; finished in 0.01s
+red cargo-test exit=
+
+=== GREEN: temporary edit reverted (git checkout), same test ===
+test content::tests::titlebar_double_click_is_a_plain_second_click_only ... ok
+test content::tests::titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 310 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s

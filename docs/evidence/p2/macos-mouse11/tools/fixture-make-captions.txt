@@ -1,0 +1,34 @@
+setting-set app.language en
+setting-external analysis.whisperBin /Volumes/DataExt/tmp/macos-mouse11/fixture/fake-whisper-cli
+setting-external analysis.whisperModel /Volumes/DataExt/tmp/macos-mouse11/fixture/model.bin
+setting-external analysis.whisperFlavor whisper-cpp
+setting-external analysis.whisperLanguage en
+setting-external analysis.cacheDir /Volumes/DataExt/tmp/macos-mouse11/fixture/analysis-cache
+assert captions.present=false
+select 1
+command captions
+wait 200
+assert captions.present=true
+assert-min captions.count=3
+caption-select 0
+caption-style size 88
+caption-style align left
+caption-style reveal true
+caption-style color "#FFE066"
+caption-style shadow true
+caption-style shadow_distance 10
+caption-style shadow_angle 30
+caption-style x 0.3
+caption-style y 0.6
+caption-select 0
+caption-section shadow true
+caption-section transform true
+assert ui.caption_sections.shadow=true
+assert ui.caption_sections.transform=true
+assert captions.style.size=88
+assert captions.style.reveal=true
+assert captions.style.shadow.on=true
+assert captions.style.x=0.3
+assert captions.style.y=0.6
+save /Volumes/DataExt/tmp/macos-mouse11/fixture/captions.room
+assert-exists /Volumes/DataExt/tmp/macos-mouse11/fixture/captions.room

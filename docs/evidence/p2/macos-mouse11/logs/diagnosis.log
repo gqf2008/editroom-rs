@@ -1,0 +1,23 @@
+date: 2026-12-21 18:44:05 +0800
+host: Mac16,12 27.2.1
+lock state: unlocked
+--- ToDesk processes (comm only) ---
+/Applications/ToDesk.app/Contents/MacOS/ToDesk_Service
+/Applications/ToDesk.app/Contents/MacOS/ToDesk_Session_Proxy
+Core Audio Driver (ToDeskOutputDriver.driver)
+--- CGEvent taps: tapPoint 0=hid 1=session 2=annotated; options 0=defaultTap (can modify/drop), 1=listenOnly ---
+taps count=5
+pid=17606 name=PixPin tapPoint=1 options=0 mask=7168 enabled=true
+pid=1070 name=ViewBridgeAuxiliary tapPoint=1 options=1 mask=7168 enabled=true
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=7168 enabled=false
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=134217952 enabled=false
+pid=945 name=universalaccessd tapPoint=1 options=1 mask=2113536 enabled=true
+AXIsProcessTrusted=true CGPreflightPostEventAccess=true CGPreflightListenEventAccess=true
+CGDisplayBounds main=(0.0, 0.0, 1470.0, 956.0)
+AppleActionOnDoubleClick=unset (system default = Zoom)
+--- probe window (AppKit NSView): .cghidEventTap click vs .cgAnnotatedSessionEventTap click ---
+probe window: origin=(300,324) size=400x332
+after hid click at (500,504): MOUSEDOWN win=(200.0, 152.0)|MOUSEUP win=(200.0, 152.0)|
+after annotated click log (last 4): MON type=1 loc=(500.0, 452.0) button=0 winNum=0|tick active=true key=true front=probe-mouse|MON type=2 loc=(500.0, 452.0) button=0 winNum=0|tick active=true key=true front=probe-mouse|
+--- click on the real app: Search pill opens the Search panel (tA-01-pill-Search.png) ---
+see shots tA-00-initial.png / tA-01-pill-*.png

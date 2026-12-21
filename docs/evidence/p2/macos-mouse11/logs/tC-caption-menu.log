@@ -1,0 +1,17 @@
+launch tag=tC pid=43457 win=79568 geom=136,96 1198x799
+frontmost unix id=43457 (app=43457)
+shot tC-00-selected.png rc=0 size=563826
+frontmost unix id=43457 (app=43457)
+shot tC-01-menu.png rc=0 size=589772
+shot tC-02-after-delete.png rc=0 size=493684
+after delete: captionFixes pairs: [('ED25F362-12B6-4652-9A50-213121F55493', [(0.0, ''), (0.45, '')])]
+frontmost unix id=43457 (app=43457)
+after undo: captionFixes=False
+shot tC-03-after-undo.png rc=0 size=507489
+frontmost unix id=43457 (app=43457)
+shot tC-04-menu-again.png rc=0 size=590350
+shot tC-05-edit-focus.png rc=0 size=595321
+shot tC-06-after-escape.png rc=0 size=594453
+after edit-focus: captionFixes=False
+./lib.sh: line 42: 43457 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tC exit=143

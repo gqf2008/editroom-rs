@@ -1,0 +1,18 @@
+== B1: Cancel click (panel closes, app alive), then Discard click (exits, file unchanged) ==
+launch tag=tB pid=43068 win=79545 geom=134,95 1202x801
+frontmost unix id=43068 (app=43068)
+shot tB-00-dirty.png rc=0 size=516297
+shot tB-01-quit-panel.png rc=0 size=508089
+frontmost unix id=43068 (app=43068)
+shot tB-02-after-cancel.png rc=0 size=514062
+after Cancel: app alive=yes
+shot tB-03-quit-panel2.png rc=0 size=508089
+exited rc=0
+room sha before=fc52ab6da69c71ee8d21f9601237d49e826c67109543f9c6081f71e88a4b3ff7 after=fc52ab6da69c71ee8d21f9601237d49e826c67109543f9c6081f71e88a4b3ff7 unchanged=yes
+== B2: Save click (saves the edit, then exits) ==
+launch tag=tB2 pid=43280 win=79556 geom=136,96 1198x799
+frontmost unix id=43280 (app=43280)
+shot tB-04-save-panel.png rc=0 size=508159
+exited rc=0
+saved room muted(a1)=True
+stopped tag=tB2 exit=0

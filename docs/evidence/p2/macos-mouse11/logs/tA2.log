@@ -1,0 +1,10 @@
+launch tag=tA2 pid=28065 win=79146 geom=135,95 1200x801
+frontmost unix id=28065 (app=28065)
+window before: 79146 135 95 1200x801
+shot tA2-00-before.png rc=0 size=513898
+window after double-click: 79146 135 95 1200 801
+shot tA2-01-after-dblclick.png rc=0 size=513898
+window after second double-click: 79146 135 95 1200 801
+shot tA2-02-after-dblclick2.png rc=0 size=513898
+./lib.sh: line 42: 28065 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tA2 exit=143
