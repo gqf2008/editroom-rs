@@ -14,7 +14,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -173,6 +173,14 @@ fn readback_hw_frame(frame: &Video) -> anyhow::Result<Video> {
             ffi::av_frame_free(&mut sw);
             anyhow::bail!("av_hwframe_transfer_data failed ({status})");
         }
+        // The transfer moves pixels but not timing metadata (same as
+        // editroom-media/src/hw.rs): carry pts / best_effort_timestamp /
+        // duration over so anything reading the software frame keeps them.
+        // SAFETY: both frames are live AVFrames; scalar field copies only.
+        let hw = *frame.as_ptr();
+        (*sw).pts = hw.pts;
+        (*sw).best_effort_timestamp = hw.best_effort_timestamp;
+        (*sw).duration = hw.duration;
         Ok(Video::wrap(sw))
     }
 }
@@ -528,6 +536,30 @@ fn join(handle: JoinHandle<DecodeTotals>) -> DecodeTotals {
     })
 }
 
+/// Live pipeline decoder threads (`Decoder::spawn` → `decode_loop`).
+/// `seek` and `multi` open their own decoders and must leave this at 0.
+static LIVE_DECODER_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Pipeline decoder threads alive right now (0 in `seek` / `multi`).
+pub fn live_decoder_threads() -> usize {
+    LIVE_DECODER_THREADS.load(Ordering::Relaxed)
+}
+
+struct LiveDecoderGuard;
+
+impl LiveDecoderGuard {
+    fn enter() -> Self {
+        LIVE_DECODER_THREADS.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for LiveDecoderGuard {
+    fn drop(&mut self) {
+        LIVE_DECODER_THREADS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 fn decode_loop(
     input: PathBuf,
     threads: usize,
@@ -536,6 +568,7 @@ fn decode_loop(
     stop: &AtomicBool,
     warmup: Duration,
 ) -> DecodeTotals {
+    let _live = LiveDecoderGuard::enter();
     let mut totals = DecodeTotals {
         // A VideoToolbox decoder runs single-threaded (hwaccel rule).
         threads: if hw == HwAccel::VideoToolbox {

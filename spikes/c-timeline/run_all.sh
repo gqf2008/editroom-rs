@@ -26,6 +26,21 @@ out="${SPIKE_RESULTS_DIR:-$here/results}"
 mkdir -p "$out"
 log="$out/spike-c-$(date +%Y%m%d-%H%M%S).log"
 
+failures=0
+
+# Failure row in the 14-column RESULT_ROW shape (label|mode|clips|view|pace|
+# fps|frame_p50|frame_p95|frame_p99|frame_max|render_p95|cpu%|cpu/f|rss): the
+# exit code sits in the fps column, the rest are "-".
+failure_row_only() { # failure_row_only <label> <mode> <status>
+  echo "RESULT_ROW $1|$2|-|-|-|exit $3|-|-|-|-|-|-|-|-" | tee -a "$log"
+}
+
+failure_row() { # failure_row <label> <mode> <status>
+  failure_row_only "$@"
+  echo "RUN_FAILED label=$1 mode=$2 exit=$3 $(date '+%H:%M:%S')" >> "$log"
+  failures=$((failures + 1))
+}
+
 run() { # run <label> <args...>
   local label="$1"; shift
   local mode="$2" # the arguments start with --mode <mode>
@@ -34,7 +49,7 @@ run() { # run <label> <args...>
   if [ "$status" -eq 0 ]; then
     grep -E "^RESULT_ROW " "$log" | tail -1
   else
-    echo "RESULT_ROW $label|$mode|-|-|exit $status|-|-|-|-|-|-|-|-|-" | tee -a "$log"
+    failure_row "$label" "$mode" "$status"
   fi
 }
 
@@ -70,9 +85,21 @@ run_live() { # run_live <label> <args...>
       grep -E "^RESULT_ROW " "$log" | tail -1
       return 0
     fi
-    echo "LIVE_ATTEMPT_FAILED label=$label attempt=$attempt exit=$status (watchdog/occlusion; discarded)" >> "$log"
+    if [ "$status" -eq 2 ]; then
+      echo "LIVE_ATTEMPT_FAILED label=$label attempt=$attempt exit=$status (watchdog/occlusion; discarded)" >> "$log"
+      continue
+    fi
+    # Not a watchdog/occlusion exit (1 = argument/IO, ...): do not retry.
+    echo "LIVE_ATTEMPT_FAILED label=$label attempt=$attempt exit=$status (not a watchdog exit; not retried)" >> "$log"
+    break
   done
-  echo "RESULT_ROW $label|$mode|-|-|exit $status|-|-|-|-|-|-|-|-|-" | tee -a "$log"
+  if [ "$status" -eq 2 ]; then
+    # Watchdog exits (2) after every attempt are an environment condition
+    # (locked/occluded session), not a failed run.
+    failure_row_only "$label" "$mode" "$status"
+  else
+    failure_row "$label" "$mode" "$status"
+  fi
 }
 if [ "${SPIKE_SKIP_LIVE:-0}" != "1" ]; then
   for view in normal full; do
@@ -94,3 +121,7 @@ grep -E "^RESULT_ROW " "$log" | sed 's/^RESULT_ROW //' | while IFS='|' read -r l
   printf '%-26s %-10s %5s %-6s %-6s %7s %7s %7s %7s %7s %7s %6s %7s %7s\n' \
     "$label" "$mode" "$clips" "$view" "$pace" "$fps" "$p50" "$p95" "$p99" "$fmax" "$rp95" "$cpu" "$per" "$rss"
 done
+if [ "$failures" -ne 0 ]; then
+  echo "spike-c-timeline: $failures run(s) failed (not watchdog exits); see $log" >&2
+  exit 1
+fi

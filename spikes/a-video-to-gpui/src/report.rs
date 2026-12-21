@@ -57,6 +57,53 @@ pub struct Report {
     xpc_wall: Option<Duration>,
 }
 
+/// What the hardware-backend check learned from a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HwVerdict {
+    /// Software was requested, or hardware frames were really decoded.
+    Engaged,
+    /// Hardware was requested, frames were decoded, all in software.
+    Fallback,
+    /// The VideoToolbox device context could not be created or attached.
+    SetupFailed,
+    /// Hardware was requested but no frames were decoded at all (the mode
+    /// failed for a reason other than the backend): not a hardware fallback.
+    NoFrames,
+}
+
+/// Classifies a run from its hardware counters. Only `Fallback` and
+/// `SetupFailed` mean the requested hardware backend did not engage.
+pub fn hw_verdict(requested: bool, hw_error: bool, hw_frames: u64, sw_frames: u64) -> HwVerdict {
+    if !requested {
+        return HwVerdict::Engaged;
+    }
+    if hw_error {
+        return HwVerdict::SetupFailed;
+    }
+    if hw_frames > 0 {
+        return HwVerdict::Engaged;
+    }
+    if sw_frames > 0 {
+        return HwVerdict::Fallback;
+    }
+    HwVerdict::NoFrames
+}
+
+fn hw_failed_verdict(verdict: HwVerdict) -> bool {
+    matches!(verdict, HwVerdict::Fallback | HwVerdict::SetupFailed)
+}
+
+impl HwVerdict {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Engaged => "engaged",
+            Self::Fallback => "fallback",
+            Self::SetupFailed => "setup-failed",
+            Self::NoFrames => "no-frames",
+        }
+    }
+}
+
 impl Report {
     /// Puts the pieces of one run together. `window` is `None` for `--mode decode`.
     pub fn new(
@@ -306,7 +353,7 @@ impl Report {
     fn hw_engaged_at_open(&self) -> bool {
         match &self.extra {
             Extra::Seek(seek) => seek.hw_engaged_at_open,
-            Extra::Multi(_) => self.decode.hw_engaged_at_open,
+            Extra::Multi(multi) => multi.hw_engaged_at_open,
             Extra::None => self.decode.hw_engaged_at_open,
         }
     }
@@ -317,10 +364,21 @@ impl Report {
         self.hw_requested() && self.hw_frames() > 0
     }
 
+    fn hw_verdict(&self) -> HwVerdict {
+        hw_verdict(
+            self.hw_requested(),
+            self.hw_error().is_some(),
+            self.hw_frames(),
+            self.sw_frames(),
+        )
+    }
+
     /// Hardware was asked for but never engaged (or failed): the run must
     /// not print numbers that would read as hardware measurements.
+    /// Decoding nothing at all (e.g. every seek failed) is not a hardware
+    /// fallback and must not be classified as exit 3.
     pub fn hw_failed(&self) -> bool {
-        self.hw_requested() && (self.hw_error().is_some() || self.hw_frames() == 0)
+        hw_failed_verdict(self.hw_verdict())
     }
 
     /// CPU of the system's VTDecoderXPCService processes over the same
@@ -394,10 +452,11 @@ impl Report {
         if self.hw_requested() {
             println!(
                 "hw:      videotoolbox requested, {} ({} hardware frames, {} software frames; open-time hw format: {}; reason: {})",
-                if self.hw_engaged() {
-                    "ENGAGED"
-                } else {
-                    "NOT ENGAGED"
+                match self.hw_verdict() {
+                    HwVerdict::Engaged if self.hw_requested() => "ENGAGED",
+                    HwVerdict::Engaged => "n/a",
+                    HwVerdict::Fallback | HwVerdict::SetupFailed => "NOT ENGAGED",
+                    HwVerdict::NoFrames => "NO FRAMES DECODED (not a hardware fallback)",
                 },
                 self.hw_frames(),
                 self.sw_frames(),
@@ -611,6 +670,10 @@ impl Report {
             pct(seek.process_cpu, seek.wall),
             seek.wall.as_secs_f64()
         );
+        println!(
+            "background_decoders {}   (pipeline decoder threads alive during the seeks; must be 0)",
+            seek.background_decoders
+        );
     }
 
     fn print_multi(&self, multi: &MultiTotals) {
@@ -647,6 +710,10 @@ impl Report {
                 multi.decode_s * 1000.0 / multi.frames as f64
             );
         }
+        println!(
+            "background_decoders {}   (pipeline decoder threads alive during the window; must be 0 — exactly the {} streams above decode)",
+            multi.background_decoders, multi.streams
+        );
     }
 
     /// One pipe-separated line for the run scripts' tables.
@@ -838,6 +905,12 @@ impl Report {
         );
         let _ = write!(
             out,
+            ",\"hw_verdict\":\"{}\",\"hw_failed\":{}",
+            self.hw_verdict().name(),
+            self.hw_failed()
+        );
+        let _ = write!(
+            out,
             ",\"xpc_service_cpu_pct\":{}",
             match self.xpc_cpu_pct() {
                 Some(value) => format!("{value:.2}"),
@@ -876,7 +949,7 @@ impl Report {
                 };
                 let _ = write!(
                     out,
-                    ",\"seek\":{{\"targets\":{},\"failures\":{},\"uncovered\":{},\"frames_decoded\":{},\"frames_per_seek_mean\":{:.2},\"seek_call_ms\":{},\"reach_ms\":{},\"cpu_pct\":{:.2},\"wall_s\":{:.3}}}",
+                    ",\"seek\":{{\"targets\":{},\"failures\":{},\"uncovered\":{},\"frames_decoded\":{},\"frames_per_seek_mean\":{:.2},\"seek_call_ms\":{},\"reach_ms\":{},\"cpu_pct\":{:.2},\"wall_s\":{:.3},\"background_decoders\":{}}}",
                     seek.targets,
                     seek.failures,
                     seek.uncovered,
@@ -885,7 +958,8 @@ impl Report {
                     summary_json(seek.seek_call.summary()),
                     summary_json(seek.reach.summary()),
                     pct(seek.process_cpu, seek.wall),
-                    seek.wall.as_secs_f64()
+                    seek.wall.as_secs_f64(),
+                    seek.background_decoders
                 );
             }
             Extra::Multi(multi) => {
@@ -904,7 +978,7 @@ impl Report {
                 };
                 let _ = write!(
                     out,
-                    ",\"multi\":{{\"streams\":{},\"streams_ok\":{},\"window_s\":{:.3},\"frames\":{},\"fps\":{:.3},\"per_stream_frames\":[{}],\"per_stream_errors\":[{}],\"passes\":{},\"decode_ms_per_frame\":{:.3},\"process_cpu_pct\":{:.2},\"thread_cpu_pct_sum\":{:.2}}}",
+                    ",\"multi\":{{\"streams\":{},\"streams_ok\":{},\"window_s\":{:.3},\"frames\":{},\"fps\":{:.3},\"per_stream_frames\":[{}],\"per_stream_errors\":[{}],\"passes\":{},\"decode_ms_per_frame\":{:.3},\"process_cpu_pct\":{:.2},\"thread_cpu_pct_sum\":{:.2},\"background_decoders\":{},\"hw_engaged_at_open\":{}}}",
                     multi.streams,
                     multi.streams_ok,
                     multi.window_s,
@@ -915,7 +989,9 @@ impl Report {
                     multi.passes,
                     decode_ms,
                     pct(multi.process_cpu, multi.window_wall),
-                    pct(multi.thread_cpu, multi.window_wall)
+                    pct(multi.thread_cpu, multi.window_wall),
+                    multi.background_decoders,
+                    multi.hw_engaged_at_open
                 );
             }
             Extra::None => {}
@@ -957,4 +1033,32 @@ fn json_string(value: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod hw_verdict_tests {
+    use super::*;
+
+    #[test]
+    fn verdict_separates_fallback_from_no_frames() {
+        // Software requested: nothing to check.
+        assert_eq!(hw_verdict(false, false, 0, 100), HwVerdict::Engaged);
+        // VideoToolbox engaged: hardware frames came back.
+        assert_eq!(hw_verdict(true, false, 100, 0), HwVerdict::Engaged);
+        // Silent software fallback: frames decoded, none hardware.
+        assert_eq!(hw_verdict(true, false, 0, 100), HwVerdict::Fallback);
+        // Device context could not be created/attached.
+        assert_eq!(hw_verdict(true, true, 0, 0), HwVerdict::SetupFailed);
+        // Nothing decoded at all: a failed seek/multi run is not a hardware
+        // fallback and must not become exit 3.
+        assert_eq!(hw_verdict(true, false, 0, 0), HwVerdict::NoFrames);
+    }
+
+    #[test]
+    fn only_fallback_and_setup_failure_are_hardware_failures() {
+        assert!(hw_failed_verdict(HwVerdict::Fallback));
+        assert!(hw_failed_verdict(HwVerdict::SetupFailed));
+        assert!(!hw_failed_verdict(HwVerdict::Engaged));
+        assert!(!hw_failed_verdict(HwVerdict::NoFrames));
+    }
 }

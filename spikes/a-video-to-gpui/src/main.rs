@@ -65,26 +65,11 @@ fn run() -> anyhow::Result<i32> {
         .as_ref()
         .map_or(args.size, |probe| (probe.width, probe.height));
 
-    // Decoded frames cross a bounded queue whenever the UI shows them.
-    let (sink, rx) = match args.mode {
-        Mode::Realtime | Mode::Max => {
-            let (tx, rx) = mpsc::sync_channel(args.queue);
-            (Sink::Queue(tx), Some(rx))
-        }
-        Mode::Offscreen if probe.is_some() => {
-            let (tx, rx) = mpsc::sync_channel(args.queue);
-            (Sink::Queue(tx), Some(rx))
-        }
-        Mode::Decode | Mode::Seek | Mode::Multi | Mode::Upload | Mode::Offscreen => {
-            (Sink::Discard, None)
-        }
-    };
-    let decoder = if probe.is_some() {
-        Some(Decoder::spawn(&args, sink)?)
-    } else {
-        None
-    };
-
+    // `seek` and `multi` open their own decoders inside `modes` (one per
+    // stream for multi). They must run BEFORE the shared pipeline decoder
+    // is spawned: spawning it as well ran an extra decode_loop at full speed
+    // on the same file (Sink::Discard, no back-pressure), so multi actually
+    // decoded with N+1 decoders and seek was timed against a busy machine.
     if matches!(args.mode, Mode::Seek | Mode::Multi) {
         let path = args.input.clone().context("--input is required")?;
         let extra = match args.mode {
@@ -121,6 +106,26 @@ fn run() -> anyhow::Result<i32> {
         }
         return Ok(0);
     }
+
+    // Decoded frames cross a bounded queue whenever the UI shows them.
+    let (sink, rx) = match args.mode {
+        Mode::Realtime | Mode::Max => {
+            let (tx, rx) = mpsc::sync_channel(args.queue);
+            (Sink::Queue(tx), Some(rx))
+        }
+        Mode::Offscreen if probe.is_some() => {
+            let (tx, rx) = mpsc::sync_channel(args.queue);
+            (Sink::Queue(tx), Some(rx))
+        }
+        Mode::Decode | Mode::Seek | Mode::Multi | Mode::Upload | Mode::Offscreen => {
+            (Sink::Discard, None)
+        }
+    };
+    let decoder = if probe.is_some() && spawns_pipeline_decoder(args.mode) {
+        Some(Decoder::spawn(&args, sink)?)
+    } else {
+        None
+    };
 
     if args.mode.needs_window() {
         let stop = decoder
@@ -181,4 +186,35 @@ fn finish(
         println!("RESULT_JSON {}", report.to_json());
     }
     0
+}
+
+/// Modes that run the shared decoder thread (`Decoder::spawn` feeding a
+/// sink). `seek` and `multi` open their decoders themselves and must not
+/// additionally start the pipeline decoder.
+fn spawns_pipeline_decoder(mode: Mode) -> bool {
+    matches!(
+        mode,
+        Mode::Decode | Mode::Offscreen | Mode::Realtime | Mode::Max
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_streaming_modes_spawn_the_pipeline_decoder() {
+        for mode in [Mode::Seek, Mode::Multi] {
+            assert!(
+                !spawns_pipeline_decoder(mode),
+                "{mode:?} must not spawn the background pipeline decoder"
+            );
+        }
+        for mode in [Mode::Decode, Mode::Offscreen, Mode::Realtime, Mode::Max] {
+            assert!(
+                spawns_pipeline_decoder(mode),
+                "{mode:?} needs the pipeline decoder"
+            );
+        }
+    }
 }

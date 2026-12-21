@@ -9,6 +9,7 @@
 #                        measured window + 2 s warm-up must not reach the end)
 #   SPIKE_JOBS           cargo parallelism (default 8)
 #   SPIKE_RESULTS_DIR    where the log goes (default spikes/a-video-to-gpui/results)
+#   SPIKE_SKIP_SHORT=1   skip the 10 s decode/offscreen and 60 Hz paced runs
 #   SPIKE_SKIP_LONG=1    skip the 60 s non-looping clip runs (fast iteration)
 #   SPIKE_SKIP_LIVE=1    skip the on-screen long runs (they need an unlocked session)
 #   SPIKE_SKIP_BUILD=1   reuse the release binary already built
@@ -43,26 +44,43 @@ mkdir -p "$out"
 log="$out/spike-a-hw-$(date +%Y%m%d-%H%M%S).log"
 echo "log: $log" >> "$log"
 
+failures=0
+
+# A failure row keeps the 16-column RESULT_ROW shape: the exit code goes in
+# the fps column and the remaining numbers are "-".
+failure_row_only() { # failure_row_only <label> <mode> <hwaccel> <status>
+  local engaged="-"
+  [ "$3" = videotoolbox ] && engaged="no"
+  echo "RESULT_ROW $1|$2|-|exit $4|-|-|-|-|-|-|-|-|$3|$engaged|-|-" | tee -a "$log"
+}
+
+failure_row() { # failure_row <label> <mode> <hwaccel> <status>
+  failure_row_only "$@"
+  echo "RUN_FAILED label=$1 mode=$2 exit=$4 $(date '+%H:%M:%S')" >> "$log"
+  failures=$((failures + 1))
+}
+
 run() { # run <label> <hwaccel> <args...>
   local label="$1" hw="$2"; shift 2
-  local mode="$1" # the arguments start with --mode <mode>
+  local mode="$2" # the arguments start with --mode <mode>
   local status=0
   "$bin" --json --label "$label" --hwaccel "$hw" "$@" 2>&1 | tee -a "$log" > /dev/null || status=${PIPESTATUS[0]}
   if [ "$status" -eq 0 ]; then
     grep -E "^RESULT_ROW " "$log" | tail -1
   else
-    # 3 = videotoolbox was requested but never engaged; 2 = live mode got no
-    # refresh callbacks (locked session); anything else is a failure.
-    local engaged="no"
-    echo "RESULT_ROW $label|$mode|-|exit $status|-|-|-|-|-|-|-|-|$hw|$engaged|-|-" | tee -a "$log"
+    # Any non-zero exit here is a real failure (1 = argument/IO, 3 =
+    # videotoolbox requested but never engaged, ...): emit the row and fail.
+    failure_row "$label" "$mode" "$hw" "$status"
   fi
 }
 
 # Live (display-link driven) runs that get occluded end on their watchdog
 # (exit 2, no RESULT_ROW): discard that attempt and retry, logging each one.
+# Any other non-zero exit (1 = argument/IO, 3 = hardware never engaged) is
+# a real failure: report it at once and do not retry.
 run_live() { # run_live <label> <hwaccel> <args...>
   local label="$1" hw="$2"; shift 2
-  local mode="$1"
+  local mode="$2"
   local attempt status=0
   for attempt in 1 2 3 4 5; do
     echo "LIVE_ATTEMPT label=$label attempt=$attempt $(date '+%H:%M:%S')" >> "$log"
@@ -72,15 +90,26 @@ run_live() { # run_live <label> <hwaccel> <args...>
       grep -E "^RESULT_ROW " "$log" | tail -1
       return 0
     fi
-    echo "LIVE_ATTEMPT_FAILED label=$label attempt=$attempt exit=$status (watchdog/occlusion; discarded)" >> "$log"
+    if [ "$status" -eq 2 ]; then
+      echo "LIVE_ATTEMPT_FAILED label=$label attempt=$attempt exit=$status (watchdog/occlusion; discarded)" >> "$log"
+      continue
+    fi
+    echo "LIVE_ATTEMPT_FAILED label=$label attempt=$attempt exit=$status (not a watchdog exit; not retried)" >> "$log"
+    break
   done
-  echo "RESULT_ROW $label|$mode|-|exit $status|-|-|-|-|-|-|-|-|$hw|no|-|-" | tee -a "$log"
+  if [ "$status" -eq 2 ]; then
+    # A watchdog exit (2) after every attempt is an environment condition
+    # (locked/occluded), not a failed run: it keeps its exit-2 row only.
+    failure_row_only "$label" "$mode" "$hw" "$status"
+  else
+    failure_row "$label" "$mode" "$hw" "$status"
+  fi
 }
 
 clips=(h264-1080p30 hevc-1080p30 h264-4kp30 hevc-4kp30 h264-4kp60 hevc-4kp60)
-p1=(h264-1080p30 hevc-1080p30 h264-4kp30 hevc-4kp30)
 
 # 1. Media side alone and the full GPUI offscreen pipeline (unpaced).
+if [ "${SPIKE_SKIP_SHORT:-0}" != "1" ]; then
 for clip in "${clips[@]}"; do
   for hw in software videotoolbox; do
     run "$clip" "$hw" --mode decode --input "$media/$clip.mp4" --seconds "$seconds" --warmup 1
@@ -96,6 +125,7 @@ for clip in "${clips[@]}"; do
     run "$clip" "$hw" --mode offscreen --input "$media/$clip.mp4" --seconds "$seconds" --warmup 1 --pace-fps 60
   done
 done
+fi
 
 # 3. Exact seek: 20 shuffled targets; reach = seek call + flush + decode to
 #    the first frame at or after the target (the open-GOP clip's CRA frames
@@ -128,7 +158,9 @@ if [ "${SPIKE_SKIP_LONG:-0}" != "1" ]; then
     done
   done
   # 6. On-screen playback at the clip's own frame rate (unlocked session
-  #    only): the P1 acceptance clips, hardware decode.
+  #    only): the P1 acceptance clips (§6 names 1080p30 H.264 and 4K30
+  #    H.264/HEVC), hardware decode. 1080p30 HEVC is covered by the
+  #    offscreen 60 Hz rows above; it is not repeated on screen.
   if [ "${SPIKE_SKIP_LIVE:-0}" != "1" ]; then
     for clip in h264-1080p30 h264-4kp30 hevc-4kp30; do
       run_live "$clip-${long_clip}s" videotoolbox --mode realtime \
@@ -142,3 +174,7 @@ echo
 echo "full reports: $log"
 echo "RESULT_ROW columns: clip|mode|pace|fps|cpu%|dec-thr%|cpu/f ms|sws|pack|paint|frame|render|hwaccel|hw_engaged|readback|peak_rss_mib"
 echo "seek and multi results and the playback details are in the RESULT_JSON lines of the log."
+if [ "$failures" -ne 0 ]; then
+  echo "spike-a-video hw matrix: $failures run(s) failed (not watchdog exits); see $log" >&2
+  exit 1
+fi

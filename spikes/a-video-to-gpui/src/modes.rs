@@ -22,7 +22,7 @@ use ffmpeg_next as ffmpeg;
 use ffmpeg_next::frame::Video;
 
 use crate::args::{Args, HwAccel};
-use crate::decoder::{is_retryable, is_videotoolbox_frame, open_video};
+use crate::decoder::{is_retryable, is_videotoolbox_frame, live_decoder_threads, open_video};
 use crate::stats::Samples;
 use crate::sysinfo::{process_cpu_time, thread_cpu_time, videotoolbox_service_cpu};
 
@@ -51,6 +51,10 @@ pub struct SeekTotals {
     pub wall: Duration,
     /// CPU of the system's VTDecoderXPCService processes over the timed seeks.
     pub xpc_cpu: Option<Duration>,
+    /// Pipeline decoder threads (`Decoder::spawn`) seen alive around the
+    /// timed seeks: must be 0 (seek opens its own decoder, nothing else
+    /// may decode the file at the same time).
+    pub background_decoders: usize,
 }
 
 struct OneSeek {
@@ -198,6 +202,7 @@ pub fn run_seek(args: &Args, path: &Path, duration_s: f64, fps: f64) -> anyhow::
     // the hardware session before any number is taken.
     let _ = seek_and_decode(&mut ictx, &mut opened, 0.125, fps);
 
+    let background_before = live_decoder_threads();
     let cpu_before = process_cpu_time();
     let xpc_before = (hw == HwAccel::VideoToolbox)
         .then(videotoolbox_service_cpu)
@@ -218,6 +223,11 @@ pub fn run_seek(args: &Args, path: &Path, duration_s: f64, fps: f64) -> anyhow::
         totals.reach.push(millis(one.reach));
     }
     totals.wall = started.elapsed();
+    totals.background_decoders = background_before.max(live_decoder_threads());
+    debug_assert_eq!(
+        totals.background_decoders, 0,
+        "a pipeline decoder thread ran during --mode seek"
+    );
     totals.process_cpu = process_cpu_time().saturating_sub(cpu_before);
     totals.xpc_cpu = xpc_before
         .zip(
@@ -253,6 +263,13 @@ pub struct MultiTotals {
     pub window_wall: Duration,
     /// CPU of the system's VTDecoderXPCService processes over that window.
     pub xpc_cpu: Option<Duration>,
+    /// Pipeline decoder threads (`Decoder::spawn`) seen alive around the
+    /// window: must be 0 — exactly `streams` decoders may run.
+    pub background_decoders: usize,
+    /// Any worker's decoder already reported a hardware pixel format at
+    /// open time (`sw_pix_fmt != NONE`; VideoToolbox normally decides on
+    /// the first frame, so this is usually false).
+    pub hw_engaged_at_open: bool,
     pub hw_error: Option<String>,
     pub hw_frames: u64,
     pub sw_frames: u64,
@@ -265,6 +282,7 @@ struct StreamResult {
     frames: u64,
     decode_s: f64,
     thread_cpu: Duration,
+    hw_engaged_at_open: bool,
     hw_frames: u64,
     sw_frames: u64,
     hw_error: Option<String>,
@@ -302,6 +320,7 @@ fn multi_worker(
             }
         };
         result.passes += 1;
+        result.hw_engaged_at_open |= opened.hw_engaged_at_open;
         if result.hw_error.is_none() {
             result.hw_error = opened.hw_error.clone();
         }
@@ -398,6 +417,7 @@ pub fn run_multi(args: &Args, path: &Path) -> anyhow::Result<MultiTotals> {
     let streams = args.streams;
     let warmup = Duration::from_secs_f64(args.warmup);
     let window = Duration::from_secs_f64(args.seconds);
+    let background_before = live_decoder_threads();
     let barrier = Arc::new(Barrier::new(streams + 1));
     let mut handles = Vec::with_capacity(streams);
     for _ in 0..streams {
@@ -444,6 +464,7 @@ pub fn run_multi(args: &Args, path: &Path) -> anyhow::Result<MultiTotals> {
                 totals.frames += result.frames;
                 totals.decode_s += result.decode_s;
                 totals.thread_cpu += result.thread_cpu;
+                totals.hw_engaged_at_open |= result.hw_engaged_at_open;
                 totals.hw_frames += result.hw_frames;
                 totals.sw_frames += result.sw_frames;
                 totals.passes += result.passes;
@@ -460,6 +481,11 @@ pub fn run_multi(args: &Args, path: &Path) -> anyhow::Result<MultiTotals> {
                 .push("decoder thread panicked".to_owned()),
         }
     }
+    totals.background_decoders = background_before.max(live_decoder_threads());
+    debug_assert_eq!(
+        totals.background_decoders, 0,
+        "a pipeline decoder thread ran during --mode multi"
+    );
     Ok(totals)
 }
 

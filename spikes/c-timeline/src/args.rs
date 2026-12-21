@@ -84,7 +84,10 @@ OPTIONS:
   --warmup <S>            seconds ignored before measuring (default 2)
   --pace-fps <F>          offscreen: emulate playback on an F Hz grid
                           (e.g. 60). 0 = unpaced (default 0)
-  --size <WxH>            window content size in points (default 1440x820)
+  --size <WxH>            canvas size in device pixels at the assumed 2x
+                          scale (default 1440x820). The window opens at
+                          W/2 x (H/2 + 52) points (720x462 pt here); the
+                          canvas measures 1440x878 px at scale factor 2.
   --label <TEXT>          name written into the result row
   --json                  also print one RESULT_JSON line
   --png <PATH>            offscreen: save one rendered frame as PNG
