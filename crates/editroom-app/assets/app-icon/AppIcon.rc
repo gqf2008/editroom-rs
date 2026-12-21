@@ -1,0 +1,3 @@
+// Application icon for the Windows executable (Explorer, taskbar, Alt-Tab).
+// Resource ID 1: Windows uses the lowest-numbered ICON resource for the app.
+1 ICON "AppIcon.ico"
