@@ -309,6 +309,11 @@ fn run_worker(
     tx: mpsc::Sender<SearchMsg>,
     cancel: CancelToken,
 ) {
+    // A worker cancelled before it started (job dropped right after spawn)
+    // must not run the provider `<program> --help` probes.
+    if cancel.is_cancelled() {
+        return;
+    }
     let whisper = config.whisper_cli();
     let whisper_status = editroom_analysis::Provider::status(&whisper);
     let tagger = config.tagger();
@@ -652,6 +657,10 @@ fn query_index(backend: &mut EditorBackend, query: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::backend::editor::cancel_test_support::{
+        assert_pids_gone, blocking_cli, wait_for_pids,
+    };
     use editroom_analysis::{AssetTags, Tag, Word};
     use editroom_editor::Editor;
 
@@ -1136,33 +1145,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A fake whisper CLI that records its PID and a blocking grandchild's
-    /// PID, then blocks (never finishes inside the test).
-    #[cfg(unix)]
-    fn blocking_cli(dir: &std::path::Path, name: &str, pid_file: &std::path::Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let script = dir.join(name);
-        let body = format!(
-            "#!/bin/sh\necho $$ > \"{pids}\"\nsleep 60 &\necho $! >> \"{pids}\"\nwait\n",
-            pids = pid_file.display()
-        );
-        std::fs::write(&script, body).expect("write fake cli");
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        script
-    }
-
-    #[cfg(unix)]
-    fn pid_alive(pid: u32) -> bool {
-        std::process::Command::new("kill")
-            .arg("-0")
-            .arg(pid.to_string())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false)
-    }
-
     #[cfg(unix)]
     #[test]
     fn cancelling_a_running_search_kills_the_whisper_child_and_ends_the_worker() {
@@ -1207,22 +1189,7 @@ mod tests {
             _ => panic!("the worker sends its Index message first"),
         }
         // Wait for the fake CLI to write its own and its grandchild's PID.
-        let started = Instant::now();
-        let pids: Vec<u32> = loop {
-            let pids: Vec<u32> = std::fs::read_to_string(&pid_file)
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|line| line.trim().parse::<u32>().ok())
-                .collect();
-            if pids.len() >= 2 {
-                break pids;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "the fake whisper did not start in time (pids: {pids:?})"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
+        let pids = wait_for_pids(&pid_file);
         let cancelled_at = Instant::now();
         cancel.cancel();
         done_rx
@@ -1236,18 +1203,7 @@ mod tests {
         worker.join().expect("worker thread");
         // Both the script and its `sleep` grandchild are gone (no zombie:
         // the killed child is reaped by the wait loop).
-        let started = Instant::now();
-        loop {
-            let alive: Vec<u32> = pids.iter().copied().filter(|pid| pid_alive(*pid)).collect();
-            if alive.is_empty() {
-                break;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "processes {alive:?} still alive after the cancel"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        assert_pids_gone(&pids);
         // A cancelled asset publishes no failure note.
         let mut notes_seen = 0usize;
         while let Ok(message) = rx.try_recv() {
@@ -1274,5 +1230,78 @@ mod tests {
         assert!(!cancel.is_cancelled());
         drop(job);
         assert!(cancel.is_cancelled(), "dropping the job fires the token");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backend_shutdown_cancels_a_running_search_worker_and_kills_its_child() {
+        use editroom_analysis::CliFlavor;
+        use std::time::{Duration, Instant};
+        let dir = scratch_dir("cancel-search-shutdown");
+        let media = dir.join("voice.wav");
+        std::fs::write(&media, b"fake wav").expect("media");
+        let model = dir.join("model.bin");
+        std::fs::write(&model, b"model").expect("model");
+        let pid_file = dir.join("pids");
+        let script = blocking_cli(&dir, "slow-whisper", &pid_file);
+        let config = AnalysisConfig {
+            whisper_bin: Some(script),
+            whisper_model: Some(model),
+            whisper_flavor: Some(CliFlavor::WhisperCpp),
+            whisper_language: Some("en".into()),
+            whisper_timeout: std::time::Duration::from_secs(300),
+            cache_dir: Some(dir.join("cache")),
+            tagger_enabled: false,
+            ..AnalysisConfig::default()
+        };
+        let assets = vec![SearchAsset {
+            asset_id: "a1".into(),
+            name: "voice.wav".into(),
+            path: media.clone(),
+            kind: MediaKind::Audio,
+            duration: 2.0,
+            has_audio: true,
+        }];
+        let (tx, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        let worker_cancel = cancel.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            run_worker(config, assets, tx, worker_cancel);
+            let _ = done_tx.send(());
+        });
+        let mut backend = EditorBackend::new(Editor::empty());
+        backend.search_job = Some(SearchJob { rx, cancel });
+        assert!(backend.search_job.is_some(), "the search worker is running");
+        let pids = wait_for_pids(&pid_file);
+        let started = Instant::now();
+        backend.shutdown();
+        assert!(backend.search_job.is_none());
+        done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("shutdown stops the search worker within seconds (not at the 300 s timeout)");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        worker.join().expect("worker thread");
+        assert_pids_gone(&pids);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_search_worker_cancelled_before_it_starts_sends_nothing() {
+        let config = AnalysisConfig::default();
+        let (tx, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        run_worker(
+            config,
+            vec![asset("a1", "voice.wav", MediaKind::Audio, true)],
+            tx,
+            cancel,
+        );
+        assert!(
+            rx.try_iter().next().is_none(),
+            "a worker cancelled before it starts returns before probing the provider \
+             and sends no Index message"
+        );
     }
 }

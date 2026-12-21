@@ -90,7 +90,7 @@ pub trait Backend: Send {
     /// Plays a short scrub snippet at `at` (audio scrubbing while the
     /// playhead is dragged; the switch is read from the settings file).
     fn scrub_audio(&mut self, _at: Seconds) {}
-    /// Silences a scrub snippet in flight (playhead released).
+    /// Silences a scrub snippet in flight (playhead released, skim ended, playback started).
     fn stop_scrub(&mut self) {}
 
     // -- media ---------------------------------------------------------------

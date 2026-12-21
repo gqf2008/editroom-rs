@@ -7923,14 +7923,20 @@ pub(crate) fn hover_lanes_skim(
     // leaving skimming / turning Skim off silences it. The backend's
     // `scrub_audio` re-reads `app.audioScrubbing`, shares the one output
     // stream with playhead scrubbing and throttles to `MIN_SCRUB_INTERVAL`.
-    match next {
-        Some(time) if ui.audio_scrubbing => {
-            backend.with(|backend| backend.scrub_audio(time));
-        }
-        Some(_) => {}
-        None => {
-            if previous.is_some() {
-                backend.with(|backend| backend.stop_scrub());
+    // Scripted runs (`--script hover`) keep their documented semantics: only
+    // the skimmer preview moves, no audio stream is opened or snippet played
+    // (the script has its own `scrub` verb), so a user setting
+    // `app.audioScrubbing = true` cannot change what `hover` does under test.
+    if !ui.script_mode {
+        match next {
+            Some(time) if ui.audio_scrubbing => {
+                backend.with(|backend| backend.scrub_audio(time));
+            }
+            Some(_) => {}
+            None => {
+                if previous.is_some() {
+                    backend.with(|backend| backend.stop_scrub());
+                }
             }
         }
     }
@@ -9902,6 +9908,17 @@ mod tests {
         assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
         playing.store(true, Ordering::SeqCst);
         assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.0));
+        assert_eq!(ui.skim_time, None);
+        assert_eq!(stops.load(Ordering::SeqCst), 2);
+        // Scripted `hover` keeps its semantics: the skimmer preview moves
+        // but no scrub is requested (nor stopped) even with scrubbing on.
+        playing.store(false, Ordering::SeqCst);
+        ui.script_mode = true;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 8.5));
+        assert_eq!(ui.skim_time, Some(8.5));
+        assert_eq!(*scrubs.lock().unwrap(), vec![3.0, 4.0, 7.0]);
+        ui.skimming = false;
+        assert!(hover_lanes_skim(&mut ui, &handle, 10.0, 30.0, 9.0));
         assert_eq!(ui.skim_time, None);
         assert_eq!(stops.load(Ordering::SeqCst), 2);
     }

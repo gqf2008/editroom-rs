@@ -2647,6 +2647,83 @@ fn empty_view() -> WorkspaceView {
     }
 }
 
+/// Shared helpers for the cancellation tests in `search.rs` and
+/// `captions.rs` (issue 15): a fake whisper CLI that records its own PID and
+/// its `sleep` grandchild's PID, then blocks, plus PID liveness polls.
+#[cfg(all(test, unix))]
+pub(in crate::backend) mod cancel_test_support {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    /// A fake CLI that records its own PID and a blocking `sleep 60`
+    /// grandchild's PID in `pid_file`, then waits (never finishes inside a
+    /// test). The script ends in `wait`, so killing the process group is
+    /// what removes both processes.
+    pub(in crate::backend) fn blocking_cli(dir: &Path, name: &str, pid_file: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(name);
+        let body = format!(
+            "#!/bin/sh\necho $$ > \"{pids}\"\nsleep 60 &\necho $! >> \"{pids}\"\nwait\n",
+            pids = pid_file.display()
+        );
+        std::fs::write(&script, body).expect("write fake cli");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        script
+    }
+
+    /// Whether a PID is still alive (`kill -0` exits 0). A reaped process
+    /// fails with ESRCH; a zombie (not yet reaped) still answers `kill -0`,
+    /// so the poll in [`assert_pids_gone`] doubles as the "no zombie" check.
+    pub(in crate::backend) fn pid_alive(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .arg("-0")
+            .arg(pid.to_string())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    /// Waits up to 10 s for the fake CLI to write its own and its
+    /// grandchild's PID (so the whole group runs before a cancel).
+    pub(in crate::backend) fn wait_for_pids(pid_file: &Path) -> Vec<u32> {
+        let started = Instant::now();
+        loop {
+            let pids: Vec<u32> = std::fs::read_to_string(pid_file)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| line.trim().parse::<u32>().ok())
+                .collect();
+            if pids.len() >= 2 {
+                return pids;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the fake CLI did not start (pids: {pids:?})"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Asserts every PID is gone within 5 s of a cancel (the process-group
+    /// kill leaves no grandchild behind; the killed child is reaped).
+    pub(in crate::backend) fn assert_pids_gone(pids: &[u32]) {
+        let started = Instant::now();
+        loop {
+            let alive: Vec<u32> = pids.iter().copied().filter(|pid| pid_alive(*pid)).collect();
+            if alive.is_empty() {
+                return;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "processes {alive:?} still alive after the cancel"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3534,10 +3611,13 @@ mod tests {
         f.backend.seek(0.5);
         assert_eq!(f.backend.skim_time, None);
         // Space while skimming plays from the skimmer (the original's default
-        // `playFromSkimmer = true`) and clears it.
+        // `playFromSkimmer = true`) and clears it. Driven through
+        // `start_playback_with(true)` rather than `toggle_play`, whose hot-read
+        // of the user's `app.playFromSkimmer` setting would make this test
+        // depend on the real settings file.
         f.backend.seek(0.5);
         f.backend.set_skim(Some(2.5));
-        Backend::toggle_play(&mut f.backend);
+        f.backend.start_playback_with(true);
         assert_eq!(f.backend.skim_time, None);
         assert!(
             (f.backend.playhead - 2.5).abs() < 1e-9,

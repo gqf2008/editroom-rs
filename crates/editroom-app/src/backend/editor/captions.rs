@@ -228,6 +228,11 @@ fn run_worker(
     tx: mpsc::Sender<CaptionMsg>,
     cancel: CancelToken,
 ) {
+    // A worker cancelled before it started (job dropped right after spawn)
+    // must not run the provider `<program> --help` probes.
+    if cancel.is_cancelled() {
+        return;
+    }
     let provider = config.whisper_cli();
     let status = editroom_analysis::Provider::status(&provider);
     let cache_dir = config
@@ -736,6 +741,10 @@ pub(super) fn caption_block_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::backend::editor::cancel_test_support::{
+        assert_pids_gone, blocking_cli, wait_for_pids,
+    };
     use editroom_analysis::Provider as _;
     use editroom_project::captions::{CaptionStyle, CaptionTrack};
     use editroom_project::{Clip, ClipKind, MediaAsset, MediaKind};
@@ -1413,67 +1422,6 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn blocking_whisper(dir: &std::path::Path, pid_file: &std::path::Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let script = dir.join("slow-whisper-cli");
-        let body = format!(
-            "#!/bin/sh\necho $$ > \"{pids}\"\nsleep 60 &\necho $! >> \"{pids}\"\nwait\n",
-            pids = pid_file.display()
-        );
-        std::fs::write(&script, body).expect("write fake whisper");
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        script
-    }
-
-    #[cfg(unix)]
-    fn pid_alive(pid: u32) -> bool {
-        std::process::Command::new("kill")
-            .arg("-0")
-            .arg(pid.to_string())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false)
-    }
-
-    #[cfg(unix)]
-    fn wait_for_pids(pid_file: &std::path::Path) -> Vec<u32> {
-        let started = std::time::Instant::now();
-        loop {
-            let pids: Vec<u32> = std::fs::read_to_string(pid_file)
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|line| line.trim().parse::<u32>().ok())
-                .collect();
-            if pids.len() >= 2 {
-                return pids;
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_secs(10),
-                "the fake whisper did not start (pids: {pids:?})"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-
-    #[cfg(unix)]
-    fn assert_pids_gone(pids: &[u32]) {
-        let started = std::time::Instant::now();
-        loop {
-            let alive: Vec<u32> = pids.iter().copied().filter(|pid| pid_alive(*pid)).collect();
-            if alive.is_empty() {
-                return;
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_secs(5),
-                "processes {alive:?} still alive after the cancel"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-
-    #[cfg(unix)]
     fn slow_whisper_config(dir: &std::path::Path, script: PathBuf) -> AnalysisConfig {
         let model = dir.join("model.bin");
         std::fs::write(&model, b"model").expect("model");
@@ -1496,7 +1444,7 @@ mod tests {
         let media = dir.join("voice.wav");
         std::fs::write(&media, b"fake wav").expect("media");
         let pid_file = dir.join("pids");
-        let script = blocking_whisper(&dir, &pid_file);
+        let script = blocking_cli(&dir, "slow-whisper-cli", &pid_file);
         let config = slow_whisper_config(&dir, script);
         let (tx, rx) = mpsc::channel();
         let cancel = CancelToken::new();
@@ -1535,7 +1483,7 @@ mod tests {
         let editor = editroom_editor::Editor::open(&room).expect("open project");
         let mut backend = EditorBackend::new(editor);
         let pid_file = dir.join("pids");
-        let script = blocking_whisper(&dir, &pid_file);
+        let script = blocking_cli(&dir, "slow-whisper-cli", &pid_file);
         let config = slow_whisper_config(&dir, script);
         let revision = backend.editor.as_ref().expect("editor").revision();
         refresh_captions_with_config(&mut backend, revision, config);
@@ -1550,5 +1498,18 @@ mod tests {
         assert_pids_gone(&pids);
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_caption_worker_cancelled_before_it_starts_sends_nothing() {
+        let (tx, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        run_worker(AnalysisConfig::default(), Vec::new(), tx, cancel);
+        assert!(
+            rx.try_iter().next().is_none(),
+            "a worker cancelled before it starts returns before probing the provider \
+             and sends no Index message"
+        );
     }
 }
