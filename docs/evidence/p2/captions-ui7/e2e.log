@@ -1,6 +1,6 @@
-# Captions UI (issue 35) offscreen E2E — 2026-12-21 10:26:04 +0800
+# Captions UI (issue 35) offscreen E2E — 2026-12-21 10:36:41 +0800
 cwd: /Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui7
-git HEAD: 7969e43e5d008cd6dfddacf100d07573fde45401
+git HEAD: 38f3927966f3beda2a8cc93b11a065d04b00a34a
 tracked changes outside docs/evidence/p2/captions-ui7: 0
 app: /Volumes/DataExt/tmp/cargo-targets/captions-ui7-0b9cc157/debug/editroom-app
 script: /Volumes/DataExt/tmp/cargo-targets/captions-ui7-0b9cc157/e2e-captions-ui/en.txt
@@ -121,14 +121,14 @@ editroom-app: script [23] ok: "assert"
 editroom-app: script [24] ok: "assert"
 editroom-app: script [25] ok: "assert"
 editroom-app: script [26] ok: "assert"
-editroom-app: script shot 01_caption_selected_en: 2940x1846 px, 21484 colours -> docs/evidence/p2/captions-ui7/shots/01_caption_selected_en.png
+editroom-app: script shot 01_caption_selected_en: 2940x1846 px, 21483 colours -> docs/evidence/p2/captions-ui7/shots/01_caption_selected_en.png
 editroom-app: script [27] ok: "shot"
 editroom-app: script [28] ok: "caption-edit"
 editroom-app: script [29] ok: "assert"
 editroom-app: script [30] ok: "assert"
 editroom-app: script [31] ok: "assert"
 editroom-app: script [32] ok: "assert-min"
-editroom-app: script shot 02_caption_editing_en: 2940x1846 px, 21423 colours -> docs/evidence/p2/captions-ui7/shots/02_caption_editing_en.png
+editroom-app: script shot 02_caption_editing_en: 2940x1846 px, 21422 colours -> docs/evidence/p2/captions-ui7/shots/02_caption_editing_en.png
 editroom-app: script [33] ok: "shot"
 editroom-app: script [34] ok: "caption-type"
 editroom-app: script [35] ok: "assert"
@@ -155,17 +155,17 @@ editroom-app: script [55] ok: "assert"
 editroom-app: script [56] ok: "assert"
 editroom-app: script [57] ok: "assert"
 editroom-app: script [58] ok: "seek"
-editroom-app: script shot 03_caption_panels_en: 2940x1846 px, 21568 colours -> docs/evidence/p2/captions-ui7/shots/03_caption_panels_en.png
+editroom-app: script shot 03_caption_panels_en: 2940x1846 px, 21567 colours -> docs/evidence/p2/captions-ui7/shots/03_caption_panels_en.png
 editroom-app: script [59] ok: "shot"
 editroom-app: script [60] ok: "inspector-scroll"
-editroom-app: script shot 04_caption_shadow_transform_en: 2940x1846 px, 21557 colours -> docs/evidence/p2/captions-ui7/shots/04_caption_shadow_transform_en.png
+editroom-app: script shot 04_caption_shadow_transform_en: 2940x1846 px, 21555 colours -> docs/evidence/p2/captions-ui7/shots/04_caption_shadow_transform_en.png
 editroom-app: script [61] ok: "shot"
 editroom-app: script [62] ok: "inspector-scroll"
 editroom-app: script [63] ok: "caption-focus"
 editroom-app: script [64] ok: "assert"
 editroom-app: script [65] ok: "assert"
 editroom-app: script [66] ok: "assert"
-editroom-app: script shot 05_caption_style_focus_en: 2940x1846 px, 21562 colours -> docs/evidence/p2/captions-ui7/shots/05_caption_style_focus_en.png
+editroom-app: script shot 05_caption_style_focus_en: 2940x1846 px, 21561 colours -> docs/evidence/p2/captions-ui7/shots/05_caption_style_focus_en.png
 editroom-app: script [67] ok: "shot"
 editroom-app: script [68] ok: "save"
 editroom-app: script [69] ok: "assert-exists"
@@ -194,7 +194,7 @@ editroom-app: script [03] ok: "caption-section"
 editroom-app: script [04] ok: "seek"
 editroom-app: script [05] ok: "assert"
 editroom-app: script [06] ok: "assert"
-editroom-app: script shot 06_caption_zh_hans: 2940x1846 px, 21576 colours -> docs/evidence/p2/captions-ui7/shots/06_caption_zh_hans.png
+editroom-app: script shot 06_caption_zh_hans: 2940x1846 px, 21575 colours -> docs/evidence/p2/captions-ui7/shots/06_caption_zh_hans.png
 editroom-app: script [07] ok: "shot"
 editroom-app: script OK (8 step(s))
 --- end stderr ---
@@ -221,22 +221,22 @@ editroom-app: script [03] ok: "caption-section"
 editroom-app: script [04] ok: "seek"
 editroom-app: script [05] ok: "assert"
 editroom-app: script [06] ok: "assert"
-editroom-app: script shot 07_caption_ja: 2940x1846 px, 21584 colours -> docs/evidence/p2/captions-ui7/shots/07_caption_ja.png
+editroom-app: script shot 07_caption_ja: 2940x1846 px, 21581 colours -> docs/evidence/p2/captions-ui7/shots/07_caption_ja.png
 editroom-app: script [07] ok: "shot"
 editroom-app: script OK (8 step(s))
 --- end stderr ---
 stdout bytes: 0
 
 ## shots
-01_caption_selected_en.png 694697 bytes sha256=c703306ae523b428a87d18f13728fd5eb900d07068f213f250f43554136ed730
-02_caption_editing_en.png 690169 bytes sha256=7272da3c51d9d9a80a69ff121b4c9b2b0d11f0fabbe3ecfc112c4f33f4c6badf
-03_caption_panels_en.png 692759 bytes sha256=b4afc72493736ee43312f8460b79ab14753ce76fbff8c67a74ac2392711fd823
-04_caption_shadow_transform_en.png 661199 bytes sha256=9968025755498e5249b271d56250948024a5780bc31869fca2880a6b3ce3002c
-05_caption_style_focus_en.png 679360 bytes sha256=946732187c8b546507f8a38eccc548e0ec55eab457725b092601f3f606d2921f
-06_caption_zh_hans.png 681466 bytes sha256=c05addaf9d86385ce5bb48be1c35f28042ac48ea0b62a6a495d8fb845789c9dd
-07_caption_ja.png 718820 bytes sha256=95e1042397883ea531ac53f79d14673c74950a174ee5439e8f259d624329f703
+01_caption_selected_en.png 692889 bytes sha256=c1c111124386e0eb7b448cfc5940bd4d6b8853f383ae0bda6f575a0cc56077cf
+02_caption_editing_en.png 688361 bytes sha256=5fb3ade09c9e33eeeff98d40acf27614439d1ecb7a2a33ab2775ab4efa44173e
+03_caption_panels_en.png 690951 bytes sha256=7bc247aaddc7e08229f71476458a7a46d479be286a5268aebdce2483b1c6e65e
+04_caption_shadow_transform_en.png 659391 bytes sha256=5610deaedb3802e09b8e48ff56845db6c8bde106245b75968007b20911810e4c
+05_caption_style_focus_en.png 677555 bytes sha256=56405a5b8520cec3cbea5101a9d69f7c71539483e1f0c9507bf5d6e2b48eee28
+06_caption_zh_hans.png 680099 bytes sha256=afde46cff57daa91dd217a3e52a5871a139517b55243c18e29cbac3d3b0b2b09
+07_caption_ja.png 717816 bytes sha256=bb7286f57fb44ea42a261e732e4092019ccfebf3d95a0c099a9c043bf462ebdb
 
 ## repo state at capture
-HEAD: 7969e43e5d008cd6dfddacf100d07573fde45401
+HEAD: 38f3927966f3beda2a8cc93b11a065d04b00a34a
 tracked changes outside docs/evidence/p2/captions-ui7: 0
 worktree diff sha256 (outside docs/evidence/p2/captions-ui7): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

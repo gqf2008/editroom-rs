@@ -3,7 +3,9 @@
 分支 `team/captions-ui7`（worktree `/Volumes/DataExt/GitHub/editroom-rs/.worktrees/captions-ui7`，基点 main `4c75fef`）。
 提交：`a14c874`（时间线 C1 行的几何/布局）、`423fefb`（字幕轨 UI、检查器、文字编辑、i18n、脚本动词与证据脚本）、
 `83ba176`（首版证据）；**`4bf2a63` 合并 main `98c7c70`**（export-formats7：WAV/FCPXML 导出与设置键，设置总数 28；冲突见 §6）
-与 `7969e43`（证据脚本的干净树判定排除自身证据目录），以及随后刷新本目录的提交。
+与 `7969e43`（证据脚本的干净树判定排除自身证据目录）、`01903c0`（合并后证据）；
+评审修复：`33cf4f2`（P1-1 轨道头列与 lanes 对齐）、`38f3927`（P2-1/P2-2/P2-3 字幕字段 blur/Apply 与 undo 步拆分），
+以及随后只刷新本目录的证据提交（见 §7）。
 
 机器/会话：Mac16,12 · macOS 27.2.1 · Apple M4 · Rust 1.100.0；worktree 自己的 target
 `/Volumes/DataExt/tmp/cargo-targets/captions-ui7-0b9cc157`（`scripts/lib/target-dir.sh` 计算，未 export 其他 target）；
@@ -82,21 +84,21 @@
   `06_caption_zh_hans`、`07_caption_ja`。
 - 日志头部记录 `HEAD: 7969e43…`、`tracked changes outside docs/evidence/p2/captions-ui7: 0`（证据目录之外的树干净）、`stdout bytes: 0`（三次运行）、lock state `unlocked`（离屏渲染不依赖锁屏状态）；`## shots` 段记录每张 PNG 的字节数与 sha256。
 
-## 4. 验收门禁（worktree 根，合并 main 后 HEAD `7969e43`，日志在 `gates/`）
+## 4. 验收门禁（worktree 根，评审修复后 HEAD `38f3927`，日志在 `gates/`）
 
 | 命令 | 退出码 | 日志 |
 | --- | --- | --- |
 | `cargo fmt --all -- --check` | 0 | `gates/fmt.log` |
 | `cargo clippy --workspace --all-targets -j 3 -- -D warnings` | 0 | `gates/clippy.log` |
-| `cargo test --workspace -j 3` | 0 | `gates/test.log`（66 个 test binary 全部 `test result: ok`，0 failed，合计 1278 passed） |
+| `cargo test --workspace -j 3` | 0 | `gates/test.log`（66 个 test binary 全部 `test result: ok`，0 failed，合计 1281 passed） |
 | `cargo build -p editroom-app --features evidence -j 3` | 0 | `gates/evidence-build.log` |
 | `cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings` | 0 | `gates/evidence-clippy.log` |
 | `scripts/api-snapshot.sh --check` | 0 | `gates/api-snapshot.log` |
 | `scripts/dup-ledger.py --check` | 0 | `gates/dup-ledger.log`（`no unlisted duplicates, 1 ledger row(s) valid`） |
 | `CARGO_JOBS=3 scripts/smoke.sh` | 0 | `gates/smoke.log`（`SMOKE OK: window rendered a non-blank frame`，2940×1846，19183 colours） |
 
-合并 main 后重跑：8 条命令全部 0（同上表，`gates/` 为合并后 HEAD 的日志）；`scripts/e2e-captions-ui.sh` 在
-合并后的干净树 (`7969e43`) 重跑 PASS（7 张 PNG sha256 与合并前一致，`e2e.log` 已刷新 HEAD/树状态）。
+合并 main 后与评审修复后均重跑：8 条命令全部 0（`gates/` 为评审修复后 HEAD 的日志）；`scripts/e2e-captions-ui.sh`
+在评审修复后的干净树 (`38f3927`) 重跑 PASS（7 张 PNG 因头列对齐修复而刷新，新 sha256 见 `e2e.log`）。
 
 红→绿记录（合并前首次门禁的失败项，均为流程问题而非功能缺陷，已修复后重跑）：
 - `cargo fmt --check` 失败：`script.rs` 新增的 `CaptionSection` 变体/分发未格式化 → `cargo fmt --all` 后 commit `423fefb` 包含格式化结果；
@@ -127,3 +129,45 @@
 - 自动合并无冲突且已核对并存：`script.rs`（新增 `caption-select`/`caption-toggle`/`caption-focus`/`caption-edit`/`caption-type`/`caption-commit`/`caption-cancel`/`caption-delete`/`caption-section` 与 main 的 `export-set format` 等三套动词）；`content.rs`（导出面板/格式/摘要/预览/热关闭 + 字幕 UI/`ui.caption_*`/`clear_transient_ui`/`run_command_core` Delete 分流/render `command_enabled_for_ui`；`export_overlay` 仍无 `.occlude()`，源码守卫测试通过；Esc 顺序/弹层互斥未变）；`docs/E2E.md`（字幕动词表 + export 格式覆盖表都在）；`state.rs`/`view_model.rs`/`backend/editor.rs`/`document.rs`/`export_composed.rs`/`editroom-render` 等。
 - `docs/api/PUBLIC-API.md`：合并后重新生成（2708 行）并随 merge 提交。
 - `docs/I18N.md` 里 `I18N` 键数 597，设置 key 说明仍 28（`i18n/mod.rs` 测试 `keys::all().len() == 28` 通过）。
+
+## 7. 独立评审修复（ACCEPT WITH CHANGES → 已修）
+
+### P1-1 轨道头列与 lanes 行 y 错位（提交 `33cf4f2`）
+- 根因：`track_header_column` 在 `body` 的 ruler 行（自带 176 pt corner）之后又放了一个 26 pt `corner()`（整列下移 26 pt）；
+  `add_zone`/`track_header`/`divider_band` 无 `flex_none` 被 flex 列压缩；且几个单元高度各自带 `+1`（zone 27、divider 10）与 lanes 的
+  `YLayout` 不一致。
+- 修法：删掉重复 `corner()`；新增纯函数 `timeline::geometry::header_cells(tracks, captions, row_height)`，直接由
+  `YLayout::with_captions` 产出每个头单元（`HeaderCellKind::{Caption, AddVideo, Track(i), Divider, AddAudio}` + `top` + `height`）：
+  caption 30+1、+ Video 区 26、每轨 `row_height`+1、divider 9、+ Audio 区 26；`track_header_column` 只按该表渲染，
+  所有单元 `.flex_none()`（溢出交给 `overflow_hidden`），C1/V/A 行高与顺序和 lanes、`TimelineGeometry` 逐段一致。
+- 单元测试：`header_cells_align_with_the_lane_bands_with_and_without_captions`（有无字幕两种；单元连续、首顶 0、末底 = content_height，
+  每个 `top/height` 等于 `YLayout` 的 caption_y/video_zone_y/track_top/divider_y/audio_zone_y，轨道行与 `TimelineGeometry::rows` 逐项相等）。
+- 视觉/像素测量（刷新后的 `shots/01_caption_selected_en.png`，2940×1846 = 2×，头列取 x=10 px、lanes 取 x=1200 px，
+  按 1pt=2px 的 2px 发丝线定位）：
+  - C1 头 1268..1330 px（30pt 底 + 1pt 线）与 C1 字幕行 1268..1328 px（+发丝到 1330）**同顶 1268 px**；
+  - 头列（x=10）发丝线起点：1328（C1 底）、1380（+Video 底）、1490（V2 底）、1600（V1 底）、1618（divider 底）、1728（A1 底）；
+  - lanes（x=1200）发丝线与头列重合于 **1328 / 1490 / 1600 / 1618 / 1728 px，偏差 0 px**（V2 顶 1382、V1 顶 1492、A1 顶 1620、A2 顶 1730 两侧一致；lanes 额外命中的
+    1266 是 ruler 底线、1626/1720 是 clip 描边、1814 是底部条边界，不是行界）。
+  - 修复前评审量得 C1 差 ≈19.5pt、A1 差 16pt、A2 差 28.5pt；修复后全部 0 px。
+
+### P2-1 改字中改样式合并 undo / Esc 失效（提交 `38f3927`）
+- `apply_caption_style_change_core`（滑杆松手提交、Bold/Align/Words/高亮眼/Shadow/Transform Reset 等都经它）与
+  `caption_reset_style_core`、`caption_hidden_core`、删轨/删词入口在 `set_caption_style` 之前先
+  `commit_caption_text_edit_if_focused()`（`commit_caption_text_edit_core` + 清 `text_focus`），使“文字”和“样式/Reset/显示隐藏”各为一步 undo。
+- 回归测试 `caption_text_edit_and_style_edits_stay_separate_undo_steps`：type → style → undo×2（先回样式、再回文字）；
+  type → style → Esc 不回滚已提交文字（`text_focus` 已清），undo×2 仍分两步；Style Reset 与 Transform Reset 同样先提交文字。
+
+### P2-2 Font/Color 的 Apply 读陈旧/未聚焦缓冲与错误目标（提交 `38f3927`）
+- `UiAction::CaptionColorApply(CaptionColorTarget)` 携带目标；`caption_color_apply_core(target)` 与 `caption_font_apply_core()`
+  只在对应字段仍持有焦点（颜色还要求 target 相同）时才应用草稿，否则 no-op（不会把字体改回 System、不会报 “Invalid colour”、不会写到别的颜色行或凭空 shadow 颜色新建阴影）。
+- Apply 按钮按下时 `stop_propagation`，root 的 click-elsewhere blur 不会在 click 前清掉草稿；Enter（字体/颜色）改为先应用再清焦点。
+- 测试（`caption_transient_state_clears_and_style_changes_are_discrete_steps` 扩充）：未聚焦 Font Apply 不改样式；聚焦后 Apply 生效；“System”/空白回系统字体；
+  Text 焦点草稿在 Outline Apply 下不写任何字段，再点 Text Apply 才写入；未聚焦空颜色缓冲不报错。
+
+### P2-3 点别处不 blur 字幕文本框/字体框/颜色框（提交 `38f3927`）
+- `UiState::caption_field_bounds` 记录字幕文本框/字体框/4 个颜色框的布局 bounds（由 inspector 的 `bounds_recorder` 记录，`clear_transient_ui` 清空）；
+  `root_mouse_down_core` 对 `TextFocus::{CaptionText,CaptionFont,CaptionColor}` 做与 TrackName 相同的 click-outside 处理：点在当前字段 bounds 内保留焦点与草稿，
+  点外则 `set_text_focus_core(None)`（文本框提交为一步 undo，字体/颜色仅丢焦点）；`Focus`/`caption_focus_color_core` 在字段已聚焦时不重灌缓冲。
+- 测试 `caption_field_click_outside_blurs_and_commits`：框内点击保留；框外点击提交文字一步 undo（随后样式编辑是第二步）；字体/颜色框内保留、框外清焦点且不改样式。
+
+轻微项（未改，记入风险）：`geometry_for` 不写 `ui.scroll_y`（当前恒 0）；`CAPTION` 段不参与折叠（原版可折叠，Style 段默认展开）。
