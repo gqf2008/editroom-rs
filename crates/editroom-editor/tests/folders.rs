@@ -578,7 +578,10 @@ fn locating_a_folder_moves_its_items_and_restamps_relative_paths() {
             .any(|asset| asset.path.ends_with("/New/c.mp4"))
     );
     assert!(
-        !project.assets.iter().any(|asset| asset.path.ends_with("/b.wav")),
+        !project
+            .assets
+            .iter()
+            .any(|asset| asset.path.ends_with("/b.wav")),
         "the hidden file stays out of the library"
     );
     assert_eq!(
