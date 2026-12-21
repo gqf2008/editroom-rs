@@ -80,9 +80,14 @@ pub fn reveal_commands(platform: RevealPlatform, path: &Path) -> Vec<RevealComma
         RevealPlatform::Linux => {
             // Reveal the parent folder: the asset's own folder for a file,
             // the folder above for a directory (Linux file managers have no
-            // select verb to open).
-            let parent = path.parent().unwrap_or(path);
-            let dir = parent.as_os_str().to_os_string();
+            // select verb to open). A bare relative file name has an empty
+            // `parent()` — its folder is the current directory, not "".
+            let dir_path = match path.parent() {
+                Some(parent) if parent.as_os_str().is_empty() => Path::new("."),
+                Some(parent) => parent,
+                None => path,
+            };
+            let dir = dir_path.as_os_str().to_os_string();
             vec![
                 RevealCommand {
                     program: "xdg-open".to_string(),
@@ -227,5 +232,108 @@ mod tests {
     #[test]
     fn the_current_platform_has_at_least_one_command() {
         assert!(!reveal_commands(current_platform(), Path::new("/tmp/a.mov")).is_empty());
+    }
+
+    #[test]
+    fn paths_with_quotes_and_non_ascii_reach_every_platform_verbatim() {
+        let path = Path::new("/Users/用户/影片/Clip \"one\" 片段.mov");
+        let mac = reveal_commands(RevealPlatform::MacOs, path);
+        assert_eq!(mac.len(), 1);
+        assert_eq!(
+            args(&mac[0]),
+            ["-R", "/Users/用户/影片/Clip \"one\" 片段.mov"],
+            "macOS passes the path as one OsString argument (no shell parsing)"
+        );
+
+        let win = reveal_commands(RevealPlatform::Windows, path);
+        assert_eq!(win.len(), 1);
+        assert_eq!(
+            args(&win[0]),
+            ["/select,\"/Users/用户/影片/Clip \"one\" 片段.mov\""],
+            "Explorer gets one /select,\"…\" argument; embedded characters are not split"
+        );
+
+        let linux = reveal_commands(RevealPlatform::Linux, path);
+        assert_eq!(linux.len(), 2);
+        assert_eq!(args(&linux[0]), ["/Users/用户/影片"]);
+        assert_eq!(args(&linux[1]), ["open", "/Users/用户/影片"]);
+        for command in [&mac[0], &win[0], &linux[0], &linux[1]] {
+            assert!(
+                command.args.len() <= 2,
+                "a path with spaces/quotes is never split into extra arguments"
+            );
+        }
+    }
+
+    #[test]
+    fn relative_and_bare_paths_resolve_as_documented() {
+        // A relative path with a folder: open that relative folder on Linux,
+        // pass the relative path unchanged on macOS / Windows.
+        let rel = Path::new("clips/a.mov");
+        assert_eq!(
+            args(&reveal_commands(RevealPlatform::MacOs, rel)[0]),
+            ["-R", "clips/a.mov"]
+        );
+        assert_eq!(
+            args(&reveal_commands(RevealPlatform::Windows, rel)[0]),
+            ["/select,\"clips/a.mov\""]
+        );
+        let linux = reveal_commands(RevealPlatform::Linux, rel);
+        assert_eq!(args(&linux[0]), ["clips"]);
+        assert_eq!(args(&linux[1]), ["open", "clips"]);
+
+        // A bare file name has an empty `parent()`: Linux opens "." (the
+        // current directory), never the empty path.
+        let bare = Path::new("a.mov");
+        assert_eq!(bare.parent(), Some(Path::new("")));
+        let linux = reveal_commands(RevealPlatform::Linux, bare);
+        assert_eq!(args(&linux[0]), ["."]);
+        assert_eq!(args(&linux[1]), ["open", "."]);
+        assert_eq!(
+            args(&reveal_commands(RevealPlatform::MacOs, bare)[0]),
+            ["-R", "a.mov"]
+        );
+
+        // The filesystem root has no parent: Linux opens "/" itself.
+        let root = Path::new("/");
+        assert_eq!(root.parent(), None);
+        let linux = reveal_commands(RevealPlatform::Linux, root);
+        assert_eq!(args(&linux[0]), ["/"]);
+        assert_eq!(args(&linux[1]), ["open", "/"]);
+
+        // A directory path opens the folder above it (Linux has no select
+        // verb), and a trailing slash does not add an empty argument.
+        let dir = Path::new("/Users/x/Movies/B-roll/");
+        let linux = reveal_commands(RevealPlatform::Linux, dir);
+        assert_eq!(args(&linux[0]), ["/Users/x/Movies"]);
+        assert_eq!(args(&linux[1]), ["open", "/Users/x/Movies"]);
+    }
+
+    #[test]
+    fn each_platform_command_has_the_expected_argument_shape() {
+        // macOS: one program, two arguments (flag, path).
+        let mac = reveal_commands(RevealPlatform::MacOs, Path::new("/m/a b.mov"));
+        assert_eq!(mac.len(), 1);
+        assert_eq!(mac[0].program, "open");
+        assert_eq!(mac[0].args.len(), 2);
+        assert_eq!(mac[0].args[0].to_str(), Some("-R"));
+
+        // Windows: one program, one /select,"path" argument (Explorer's own
+        // command-line parser reads the inner quotes).
+        let win = reveal_commands(RevealPlatform::Windows, Path::new("/m/a b.mov"));
+        assert_eq!(win.len(), 1);
+        assert_eq!(win[0].program, "explorer");
+        assert_eq!(win[0].args.len(), 1);
+        assert!(win[0].args[0].to_string_lossy().starts_with("/select,\""));
+
+        // Linux: two fallbacks in order, xdg-open <folder> then gio open <folder>.
+        let linux = reveal_commands(RevealPlatform::Linux, Path::new("/m/a b.mov"));
+        assert_eq!(linux.len(), 2);
+        assert_eq!(linux[0].program, "xdg-open");
+        assert_eq!(linux[0].args.len(), 1);
+        assert_eq!(linux[1].program, "gio");
+        assert_eq!(linux[1].args.len(), 2);
+        assert_eq!(linux[1].args[0].to_str(), Some("open"));
+        assert_eq!(linux[0].args[0], linux[1].args[1]);
     }
 }

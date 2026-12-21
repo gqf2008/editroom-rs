@@ -12,8 +12,6 @@
 //! The layout is the file-based setting `app.mediaLayout` (thumbnails or
 //! list), toggled from the header button and the panel's right-click menu.
 
-use std::path::Path;
-
 use gpui::{
     App, ClickEvent, Context, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*,
     px,
@@ -233,7 +231,7 @@ pub fn library_panel(
                 .iter()
                 .find(|view| view.path == root.path)
                 .map(|view| !view.missing)
-                .unwrap_or_else(|| Path::new(&root.path).is_dir())
+                .unwrap_or_else(|| ui.dir_cache.is_dir(&root.path))
         });
     // While a query is in the box: inside a folder only that folder's
     // subtree matches (original `LibraryView.swift:77–80`
@@ -398,14 +396,14 @@ pub fn library_panel(
 
     if ui.media_layout == MediaLibraryLayout::List {
         for folder in &shown_folders {
-            grid = grid.child(folder_row(&tree, folder, folders, cx));
+            grid = grid.child(folder_row(&tree, folder, folders, &ui.dir_cache, cx));
         }
         for item in &shown_items {
             grid = grid.child(asset_row(item, cx));
         }
     } else {
         for folder in &shown_folders {
-            grid = grid.child(folder_tile(&tree, folder, folders, cx));
+            grid = grid.child(folder_tile(&tree, folder, folders, &ui.dir_cache, cx));
         }
         for item in &shown_items {
             grid = grid.child(asset_tile(item, cx));
@@ -591,13 +589,14 @@ fn folder_missing(
     tree: &editroom_project::MediaTree,
     folder: &str,
     folders: &[FolderView],
+    dir_cache: &crate::folder_cache::DirCache,
 ) -> bool {
     if let Some(root) = tree.root_of(folder)
         && let Some(view) = folders.iter().find(|view| view.path == root.path)
     {
         return view.missing;
     }
-    !Path::new(folder).is_dir()
+    !dir_cache.is_dir(folder)
 }
 
 fn folder_count_text(count: usize) -> String {
@@ -645,9 +644,10 @@ fn folder_tile(
     tree: &editroom_project::MediaTree,
     folder: &str,
     folders: &[FolderView],
+    dir_cache: &crate::folder_cache::DirCache,
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
-    let missing = folder_missing(tree, folder, folders);
+    let missing = folder_missing(tree, folder, folders, dir_cache);
     let linked_root = folders.iter().any(|view| view.path == folder);
     let count = tree.count_under(folder);
     let path = folder.to_string();
@@ -690,9 +690,10 @@ fn folder_row(
     tree: &editroom_project::MediaTree,
     folder: &str,
     folders: &[FolderView],
+    dir_cache: &crate::folder_cache::DirCache,
     cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
-    let missing = folder_missing(tree, folder, folders);
+    let missing = folder_missing(tree, folder, folders, dir_cache);
     let linked_root = folders.iter().any(|view| view.path == folder);
     let count = tree.count_under(folder);
     let path = folder.to_string();
@@ -1188,5 +1189,43 @@ mod tests {
             ["/media/B-roll/Drone"],
             "subfolders stay while the query is empty"
         );
+    }
+
+    #[test]
+    fn folder_missing_uses_the_dir_cache_and_only_probes_on_a_miss() {
+        let probes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = probes.clone();
+        let cache = crate::folder_cache::DirCache::with_probe(move |path| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            path == "/media/B-roll"
+        });
+        let folders = vec![FolderView {
+            path: "/media/Linked".into(),
+            name: "Linked".into(),
+            missing: true,
+        }];
+        let mut in_root = item(1);
+        in_root.path = "/media/Linked/a.mp4".into();
+        let mut in_sub = item(2);
+        in_sub.path = "/media/B-roll/Sub/b.mp4".into();
+        let items = vec![in_root, in_sub];
+        let tree = media_tree(&folders, &items);
+
+        // A linked root's missing flag comes from the backend's snapshot: no
+        // probe at all.
+        assert!(folder_missing(&tree, "/media/Linked", &folders, &cache));
+        assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        // A subfolder is probed once and remembered across frames.
+        assert!(!folder_missing(&tree, "/media/B-roll", &folders, &cache));
+        assert!(!folder_missing(&tree, "/media/B-roll", &folders, &cache));
+        assert!(folder_missing(&tree, "/media/Gone", &folders, &cache));
+        assert!(folder_missing(&tree, "/media/Gone", &folders, &cache));
+        assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        // A refresh/folder switch invalidates: the next frame probes again.
+        cache.invalidate();
+        assert!(!folder_missing(&tree, "/media/B-roll", &folders, &cache));
+        assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 }

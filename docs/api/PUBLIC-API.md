@@ -240,18 +240,24 @@ pub(crate) struct LocalHttpEndpoint
  pub fn discard(&mut self) -> Option<PendingAction>
  pub fn effective_format(&self, fcpxml_enabled: bool) -> usize
  pub fn enabled(mut self, enabled: bool) -> Self
+ pub fn forget_under(&self, prefix: &str)
+ pub fn forget(&self, path: &str)
  pub fn format_key(&self, fcpxml_enabled: bool) -> &'static str
  pub fn from_locale(locale: &str) -> Option<Lang>
  pub fn in_caption_row(&self, content_y: f32) -> bool
+ pub fn invalidate(&self)
  pub fn is_armed_for(&self, binding: TabBinding) -> bool
  pub fn is_audio(self) -> bool
  pub fn is_cancelled(&self) -> bool
+ pub fn is_dir(&self, path: &str) -> bool
+ pub fn is_empty(&self) -> bool
  pub fn is_finished(&self) -> bool
  pub fn is_headless(&self) -> bool
  pub fn is_light(self) -> bool
  pub fn is_open(&self) -> bool
  pub fn key(self) -> &'static str
  pub fn label(self) -> &'static str
+ pub fn len(&self) -> usize
  pub fn loudness_value(&self) -> Option<f64>
  pub fn message(&self) -> String
  pub fn native_name(self) -> &'static str
@@ -263,6 +269,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self
  pub fn new(kind: &'static str, anchor: (f32, f32), items: Vec<MenuItem>) -> Self
  pub fn new(pps: f64, scroll_seconds: f64) -> Self
+ pub fn new(text: impl Into<SharedString>) -> Self
  pub fn new(video_tracks: usize, audio_tracks: usize, row_height: f32) -> Self
  pub fn on_error(
  pub fn open() -> Result<ScrubAudio, String>
@@ -277,6 +284,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn play(&self, samples: Vec<f32>)
  pub fn poll(&self) -> Vec<PreviewResult>
  pub fn pps(&self, lane_width: f32, duration: f64) -> f64
+ pub fn probe_count(&self) -> usize
  pub fn progress(&self) -> f64
  pub fn quality_key(&self) -> &'static str
  pub fn range(self) -> (f64, f64)
@@ -307,6 +315,7 @@ pub(crate) struct LocalHttpEndpoint
  pub fn video_count(&self) -> usize
  pub fn wait(&self) -> Result<&ExportSummary, &str>
  pub fn with_captions(
+ pub fn with_probe(probe: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self
  pub fn with<R>(&self, f: impl FnOnce(&mut dyn Backend) -> R) -> R
  pub fn x(&self, t: f64) -> f32
  pub struct ScriptRun
@@ -345,6 +354,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn follow_lanes_drag_outside(
  pub(crate) fn handle_action(
  pub(crate) fn handle_folder_event_core(&mut self, event: crate::backend::FolderEvent)
+ pub(crate) fn handle_imported_event_core(&mut self)
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
  pub(crate) fn inspector_wheel_down(
@@ -378,10 +388,12 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn open_panel_menu_core(&mut self, x: f32, y: f32)
  pub(crate) fn open_path_core(&mut self, path: &Path)
  pub(crate) fn open_tab_menu_core(&mut self, tab_id: u64, x: f32, y: f32)
+ pub(crate) fn open_tab_overflow_menu_core(&mut self, hidden: &[usize], x: f32, y: f32)
  pub(crate) fn perform_delete_core(&mut self, target: DeleteTarget)
  pub(crate) fn quit_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>)
  pub(crate) fn reframe_down_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn reframe_move_core(&mut self, x: f32, y: f32) -> bool
+ pub(crate) fn refresh_folder_status_core(&mut self)
  pub(crate) fn release_captions_core(&mut self)
  pub(crate) fn reload_asset_core(&mut self, id: u64)
  pub(crate) fn reload_folder_core(&mut self, path: &str)
@@ -470,6 +482,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn sync_caption_state_from_snapshot(&mut self, view: &WorkspaceView)
  pub(crate) fn sync_marker_panel_from_snapshot(
  pub(crate) fn sync_settings_from_file(&mut self)
+ pub(crate) fn tab_overflow_menu_items(
  pub(crate) fn take_caption_edit_request_core(&mut self)
  pub(crate) fn tick_marker_idle_commit(&mut self, now: std::time::Instant) -> bool
  pub(crate) fn toggle_setting_bool(&mut self, key: &'static str, label: &str)
@@ -529,6 +542,9 @@ pub const TIMELINE_HEIGHT: f32
 pub const TIMELINE_MIN: f32
 pub const TITLEBAR_HEIGHT: f32
 pub const TOOLBAR_HEIGHT: f32
+pub const TOOLTIP_FONT_SIZE: f32
+pub const TOOLTIP_MAX_WIDTH: f32
+pub const TOOLTIP_SHOW_DELAY: Duration
 pub const TRACK_DIVIDER: f32
 pub const TRACK_GAP: f32
 pub const TRACK_HEADER_WIDTH: f32
@@ -640,6 +656,7 @@ pub fn header_cells(tracks: &[TrackView], captions: bool, row_height: f32) -> Ve
 pub fn header_meter(on: usize, total: usize) -> impl IntoElement
 pub fn hit_clip(id: u64, rect: (f32, f32, f32, f32), p: LanePoint) -> Option<Hit>
 pub fn hit_clips(timeline: &TimelineView, rects: &[ClipRect], p: LanePoint) -> Hit
+pub fn hover_bg(style: gpui::StyleRefinement) -> gpui::StyleRefinement
 pub fn icon_button(icon: Icon, size: f32, enabled: bool) -> gpui::Div
 pub fn icon(name: Icon, size: f32, color: gpui::Hsla) -> impl IntoElement
 pub fn init_from_settings()
@@ -727,6 +744,7 @@ pub fn to_val<T: ToVal + ?Sized>(value: &T) -> Val
 pub fn toggle_bool(settings: &Settings, key: &str) -> Result<bool, String>
 pub fn toggle_chip(text: &'static str, on: bool, is_audio: bool) -> gpui::Div
 pub fn tool_key(icon: Icon, on: bool) -> gpui::Div
+pub fn tooltip_view(text: impl Into<SharedString>, cx: &mut App) -> AnyView
 pub fn tr_plural(lang: Lang, one: Key, other: Key, n: usize) -> &'static str
 pub fn tr(lang: Lang, key: Key) -> &'static str
 pub fn track_header_column(
@@ -743,6 +761,7 @@ pub fn value_text(value: &Value) -> String
 pub fn viewer_picture_size(
 pub fn viewer_zoom_label(zoom: Option<f64>) -> String
 pub fn with_export_extension(path: &str, extension: &str) -> String
+pub fn with_tooltip<E: StatefulInteractiveElement>(element: E, text: impl Into<SharedString>) -> E
 pub mod demo;
 pub mod editor;
 pub mod export_composed;
@@ -773,6 +792,7 @@ pub struct DemoAsset
 pub struct DemoClip
 pub struct DemoTrack
 pub struct DialogState
+pub struct DirCache
 pub struct DragBubble
 pub struct EditorBackend
 pub struct ErrorLog
@@ -818,6 +838,7 @@ pub struct TabBinding
 pub struct TabMenuState
 pub struct TextDetail
 pub struct TimelineView
+pub struct TooltipView
 pub struct TrackGainPreview
 pub struct TrackView
 pub struct TransformDetail
@@ -848,6 +869,7 @@ pub(crate) const BLEND_KEYS: [&str; 18]
 pub(crate) const TAB_GAP: f32
 pub(crate) const TAB_MAX_WIDTH: f32
 pub(crate) const TAB_MIN_WIDTH: f32
+pub(crate) const TAB_MORE_WIDTH: f32
 pub(crate) const TAB_NEW_WIDTH: f32
 pub(crate) const TITLEBAR_GAP: f32
 pub(crate) const TITLEBAR_PADDING_LEFT: f32
@@ -883,6 +905,8 @@ pub(crate) fn single_tab_cluster_width() -> f32
 pub(crate) fn tab_row_ideal_width(tab_widths: &[f32]) -> f32
 pub(crate) fn tab_row_min_width(tab_count: usize) -> f32
 pub(crate) fn tab_strip_bounds(window_width: f32, right_group_width: f32) -> (f32, f32)
+pub(crate) fn tab_strip_hidden_indices(from: usize, to: usize, tab_count: usize) -> Vec<usize>
+pub(crate) fn tab_strip_visible_range(
 pub(crate) fn tick_plan(map: &XMap, width: f32) -> Option<(f64, f64, usize)>
 pub(crate) fn track_gain_drag_db(start_db: f64, dx: f32) -> f64
 pub(crate) fn track_gain_edit_text(db: f64) -> String

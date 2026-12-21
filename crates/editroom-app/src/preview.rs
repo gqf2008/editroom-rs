@@ -389,27 +389,30 @@ pub fn transport_bar(
                     div()
                         .relative()
                         .child(
-                            fit_pill(viewer_zoom_label(ui.viewer_zoom))
-                                .id("transport-fit")
-                                .cursor(gpui::CursorStyle::PointingHand)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(
-                                        |this: &mut Workspace,
-                                         _event: &gpui::MouseDownEvent,
-                                         _window,
-                                         cx| {
-                                            // Toggling here stops the root's
-                                            // click-elsewhere handler from closing
-                                            // the menu it just opened, so the pill
-                                            // settles the transient editors itself
-                                            // (marker panel, gain edit, tab menu).
-                                            cx.stop_propagation();
-                                            this.fit_pill_press_core();
-                                            cx.notify();
-                                        },
-                                    ),
+                            crate::tooltip::with_tooltip(
+                                fit_pill(viewer_zoom_label(ui.viewer_zoom))
+                                    .id("transport-fit")
+                                    .cursor(gpui::CursorStyle::PointingHand),
+                                i18n::t(Key::TooltipViewerZoom),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(
+                                    |this: &mut Workspace,
+                                     _event: &gpui::MouseDownEvent,
+                                     _window,
+                                     cx| {
+                                        // Toggling here stops the root's
+                                        // click-elsewhere handler from closing
+                                        // the menu it just opened, so the pill
+                                        // settles the transient editors itself
+                                        // (marker panel, gain edit, tab menu).
+                                        cx.stop_propagation();
+                                        this.fit_pill_press_core();
+                                        cx.notify();
+                                    },
                                 ),
+                            ),
                         )
                         .when(ui.viewer_zoom_menu_open, |wrap| {
                             wrap.child(viewer_zoom_menu(ui, cx))
