@@ -54,6 +54,8 @@ cargo build -p editroom-app --features evidence -j 4
   离屏 `shot` / `--capture` 只读 GPUI 内容，所以 PNG 不含原生按钮，标题栏左侧留空属预期；
   `screencapture -l` 的真窗口图里能看到它们。点红按钮关闭窗口、⌘Q / Quit 菜单退出都经过未保存面板
   （Save / Discard / Cancel）：有脏标签时关窗被拒并弹面板，Save 完成后关窗/退出，Discard 直接关，Cancel 留在窗口；
+  面板的键盘路径与按钮同一逻辑：Enter = Save、Escape = Cancel、⌘D（Linux/Windows Ctrl+D）= Discard
+  （原版 “Don't Save” 的 keyEquivalent；有焦点文本框或路径对话框时不抢占键盘）；
   干净的工程直接关窗/退出（最后一个窗口关闭后进程退出）。退出在拿到窗口/App 的路径上同步执行
   （不依赖下一帧渲染），窗口最小化/隐藏/被遮挡时 ⌘Q 与 Quit 菜单仍走未保存面板并退出。
   已知限制：GPUI 0.3.0 的 macOS 平台没有实现 `applicationShouldTerminate:`，Dock 菜单 Quit、注销/关机等

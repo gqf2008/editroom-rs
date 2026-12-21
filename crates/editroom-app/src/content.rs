@@ -2987,6 +2987,23 @@ impl Workspace {
         window: Option<&mut Window>,
     ) {
         if self.ui.unsaved.is_open() {
+            // The original alert's "Don't Save" key equivalent
+            // (⌘D, `EditorModel.swift:3097-3099`) runs Discard, unless a
+            // dialog or a focused text field owns the keyboard right now.
+            if self.ui.dialog.is_none()
+                && self.ui.text_focus == TextFocus::None
+                && confirm_discard_keystroke(keystroke)
+            {
+                match self.discard_pending() {
+                    // No render frame is needed for a window exit; the next
+                    // render executes it (the Quit listener / click handler
+                    // perform it synchronously instead).
+                    DiscardOutcome::Exit(exit) => self.pending_exit = Some(exit),
+                    DiscardOutcome::Action(action) => self.confirm_discard_core(action),
+                    DiscardOutcome::Nothing => {}
+                }
+                return;
+            }
             match keystroke.key.as_str() {
                 "escape" => {
                     self.ui.unsaved.cancel();
@@ -5542,6 +5559,24 @@ impl Workspace {
 fn text_input_consumes(typing_target: TextFocus, platform_shortcut: bool) -> bool {
     typing_target != TextFocus::None
         && (typing_target == TextFocus::DialogPath || !platform_shortcut)
+}
+
+/// Whether a keystroke is the unsaved panel's Discard shortcut: ⌘D on
+/// macOS, Ctrl+D on Linux/Windows (the original alert's "Don't Save" key
+/// equivalent `d` + `.command`, `EditorModel.swift:3097-3099`).
+fn confirm_discard_keystroke(keystroke: &gpui::Keystroke) -> bool {
+    if !keystroke.key.eq_ignore_ascii_case("d") {
+        return false;
+    }
+    let modifiers = keystroke.modifiers;
+    if modifiers.alt || modifiers.shift {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        modifiers.platform && !modifiers.control
+    } else {
+        modifiers.control && !modifiers.platform
+    }
 }
 
 /// Maps a keystroke to the command whose shortcut it matches, on the shared
@@ -9968,6 +10003,114 @@ mod tests {
             exit_workspace(&[true], 0).discard_pending(),
             DiscardOutcome::Nothing
         );
+    }
+
+    /// The platform's Discard shortcut: ⌘D on macOS, Ctrl+D elsewhere.
+    fn confirm_discard_key() -> gpui::Keystroke {
+        let mut modifiers = gpui::Modifiers::default();
+        if cfg!(target_os = "macos") {
+            modifiers.platform = true;
+        } else {
+            modifiers.control = true;
+        }
+        gpui::Keystroke {
+            modifiers,
+            key: "d".to_string(),
+            key_char: Some("d".to_string()),
+        }
+    }
+
+    #[test]
+    fn unsaved_panel_discard_has_a_keyboard_path() {
+        // A dirty tab with a pending close: ⌘D / Ctrl+D discards (same path
+        // as the Discard button) and closes the tab.
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        assert!(ws.ui.unsaved.is_open());
+        assert_eq!(ws.ui.unsaved.pending(), Some(&PendingAction::CloseTabId(1)));
+        ws.handle_key_core(&confirm_discard_key(), None);
+        assert!(!ws.ui.unsaved.is_open(), "the panel closed");
+        assert_eq!(
+            ws.tabs.iter().map(|slot| slot.id).collect::<Vec<_>>(),
+            vec![2]
+        );
+
+        // A pending window close: Discard parks the exit in `pending_exit`
+        // (the render fallback) and closes the panel.
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
+        assert!(ws.ui.unsaved.is_open());
+        ws.handle_key_core(&confirm_discard_key(), None);
+        assert!(!ws.ui.unsaved.is_open());
+        assert_eq!(ws.pending_exit, Some(WindowExit::Close));
+
+        // Escape still cancels and Enter is still Save (never Discard).
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        ws.handle_key_core(
+            &gpui::Keystroke {
+                modifiers: gpui::Modifiers::default(),
+                key: "escape".to_string(),
+                key_char: None,
+            },
+            None,
+        );
+        assert!(!ws.ui.unsaved.is_open(), "Escape cancels");
+        assert_eq!(ws.tabs.len(), 2, "nothing was discarded");
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.request_close_tab_core(1);
+        ws.handle_key_core(
+            &gpui::Keystroke {
+                modifiers: gpui::Modifiers::default(),
+                key: "enter".to_string(),
+                key_char: None,
+            },
+            None,
+        );
+        // Enter = Save: a project without a file opens the Save As dialog.
+        assert!(matches!(
+            ws.ui.dialog,
+            Some(DialogState {
+                kind: DialogKind::SaveAs,
+                ..
+            })
+        ));
+        assert_eq!(ws.tabs.len(), 2, "Save does not discard");
+
+        // A focused text field or an open dialog owns the keyboard: the
+        // shortcut must not discard behind it.
+        let mut ws = exit_workspace(&[true], 0);
+        assert_eq!(ws.request_exit_core(PendingAction::CloseWindow), None);
+        ws.ui.text_focus = TextFocus::Search;
+        ws.handle_key_core(&confirm_discard_key(), None);
+        assert!(ws.ui.unsaved.is_open(), "focused text keeps the panel");
+        assert_eq!(ws.pending_exit, None);
+        ws.ui.text_focus = TextFocus::None;
+        ws.ui.dialog = Some(DialogState {
+            kind: DialogKind::Open,
+            text: String::new(),
+        });
+        ws.handle_key_core(&confirm_discard_key(), None);
+        assert!(ws.ui.unsaved.is_open(), "an open dialog keeps the panel");
+        assert_eq!(ws.pending_exit, None);
+
+        // Without the panel open, the shortcut does nothing to a dirty tab
+        // and a bare 'd' (or other modifiers) is not Discard either.
+        let mut ws = exit_workspace(&[true, false], 0);
+        ws.handle_key_core(&confirm_discard_key(), None);
+        assert_eq!(ws.tabs.len(), 2, "no panel, no discard");
+        ws.request_close_tab_core(1);
+        let bare = gpui::Keystroke {
+            modifiers: gpui::Modifiers::default(),
+            key: "d".to_string(),
+            key_char: Some("d".to_string()),
+        };
+        ws.handle_key_core(&bare, None);
+        assert!(ws.ui.unsaved.is_open(), "plain d does nothing");
+        let mut shift = confirm_discard_key();
+        shift.modifiers.shift = true;
+        ws.handle_key_core(&shift, None);
+        assert!(ws.ui.unsaved.is_open(), "⇧ included is not the shortcut");
     }
 
     #[test]
