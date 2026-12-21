@@ -328,6 +328,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn focus_captions_core(&mut self)
  pub(crate) fn follow_lanes_drag_outside(
  pub(crate) fn handle_action(
+ pub(crate) fn handle_folder_event_core(&mut self, event: crate::backend::FolderEvent)
  pub(crate) fn handle_key_core(
  pub(crate) fn inspector_slider_down(
  pub(crate) fn inspector_wheel_down(
@@ -354,6 +355,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn on_ruler_up(
  pub(crate) fn on_settings_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
  pub(crate) fn on_timeline_scroll(&mut self, event: &gpui::ScrollEvent, cx: &mut Context<Self>)
+ pub(crate) fn on_window_activated_core(&mut self)
  pub(crate) fn open_context_menu_core(
  pub(crate) fn open_marker_panel_core(&mut self, id: editroom_editor::MarkerId) -> bool
  pub(crate) fn open_new_tab(&mut self)
@@ -541,6 +543,7 @@ pub enum ExitStep
 pub enum ExportPhase
 pub enum FadeTarget
 pub enum FlowStep
+pub enum FolderEvent
 pub enum GradeField
 pub enum HeaderCellKind
 pub enum Hit
@@ -1100,6 +1103,7 @@ pub use mixer::
  pub fn add_track(&mut self, kind: TrackKind) -> Result<TrackId, EditorError>
  pub fn all_captioned(&self, selection: &[ClipId]) -> bool
  pub fn append_to_timeline(
+ pub fn apply_folder_plan(&mut self, plan: FolderPlan) -> Result<FolderApplied, EditorError>
  pub fn apply_project(
  pub fn audio_levels(&self, clip: ClipId) -> Option<(f64, f64)>
  pub fn backend(&self) -> Option<VideoBackend>
@@ -1143,6 +1147,7 @@ pub use mixer::
  pub fn finish_group(self, timeline: &TimelineSnapshot) -> Vec<TrimEdit>
  pub fn finish_save(&mut self, prepared: SavePrepared)
  pub fn finish(self) -> Option<TrimEdit>
+ pub fn folder_job_context(&self) -> FolderJobContext
  pub fn for_timeline(
  pub fn frame(&self) -> Option<&StillFrame>
  pub fn frame(&self) -> Option<Arc<BgraFrame>>
@@ -1181,6 +1186,7 @@ pub use mixer::
  pub fn path(&self) -> &Path
  pub fn pause(&self)
  pub fn pending_jobs(&self) -> usize
+ pub fn plan(&self, job: &FolderJob) -> Result<FolderPlan, EditorError>
  pub fn play(&self) -> Result<(), EditorError>
  pub fn poll_jobs(&mut self) -> usize
  pub fn position(&self) -> Duration
@@ -1291,6 +1297,7 @@ pub use mixer::
  pub(crate) fn new() -> Visuals
  pub(crate) fn new(output: PathBuf) -> ExportState
  pub(crate) fn put_waveform_for_test(
+ pub(crate) fn refresh_stamps(&mut self, ids: &[AssetId])
  pub(crate) fn shutdown(&mut self, deadline: Instant)
  pub(crate) fn shutdown(&self, deadline: Instant)
  pub(crate) fn start(results: Sender<JobResult>) -> Pool
@@ -1335,6 +1342,8 @@ pub const TRANSFORM_ROTATION_LIMIT: f64
 pub const VIDEO_AUDIO_DIVIDER_HEIGHT: f64
 pub enum Edge
 pub enum EditorError
+pub enum FolderApplied
+pub enum FolderJob
 pub enum HitTarget
 pub enum MenuLocation
 pub enum ShellRequest
@@ -1360,6 +1369,7 @@ pub fn marquee(
 pub fn media_timeline(project: &Project) -> Timeline
 pub fn probe_asset(path: &Path) -> Result<MediaAsset, EditorError>
 pub fn retain_existing(timeline: &TimelineSnapshot, selection: &mut Vec<ClipId>)
+pub fn scan_import_paths(paths: &[PathBuf], known: &HashSet<String>) -> ImportScanPlan
 pub fn scrub_time(
 pub fn selectable_group(timeline: &TimelineSnapshot, clips: &[ClipId]) -> Vec<ClipId>
 pub fn snap_frame(fps: f64, t: f64) -> f64
@@ -1389,8 +1399,11 @@ pub struct ComposedExportOptions
 pub struct Editor
 pub struct ExportJob
 pub struct Filmstrip
+pub struct FolderJobContext
+pub struct FolderPlan
 pub struct FolderScan
 pub struct ImportOutcome
+pub struct ImportScanPlan
 pub struct JobError
 pub struct LibraryItem<'a>
 pub struct MarkerRow
@@ -1433,9 +1446,10 @@ pub(crate) enum JobKey
 pub(crate) enum JobResult
 pub(crate) enum VisualKind
 pub(crate) enum VisualOutput
-pub(crate) fn apply_reload(project: &mut Project, fresh: &[(AssetId, MediaAsset)]) -> bool
+pub(crate) fn apply_reload(project: &mut Project, fresh: &[(AssetId, MediaAsset)]) -> Vec<AssetId>
 pub(crate) fn drain<T>(receiver: &Receiver<T>) -> Vec<T>
 pub(crate) fn fail_next_spawn()
+pub(crate) fn file_stamp(path: &Path) -> Option<FileStamp>
 pub(crate) fn fill_missing_bookmarks(project: &mut Project)
 pub(crate) fn fresh_id() -> AssetId
 pub(crate) fn is_freeze(clip: &editroom_project::Clip) -> bool
@@ -1445,12 +1459,12 @@ pub(crate) fn linked_in_order(
 pub(crate) fn probe_reload(project: &Project, assets: &[AssetId]) -> ReloadProbe
 pub(crate) fn probe_replacing(path: &Path, old: &MediaAsset) -> Result<MediaAsset, EditorError>
 pub(crate) fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Tracked
-pub(crate) fn sync_project(project: &mut Project, unreadable: &mut HashSet<String>) -> SyncOutcome
 pub(crate) fn try_spawn(
 pub(crate) fn unlocked_in_order(
 pub(crate) fn write_project_atomic(project: &Project, path: &Path) -> Result<(), EditorError>
 pub(crate) struct ExitSignal
 pub(crate) struct ExportState
+pub(crate) struct FileStamp
 pub(crate) struct FrameJob
 pub(crate) struct Pool
 pub(crate) struct PreviewCache
@@ -1883,6 +1897,7 @@ pub(crate) trait WorkerHandler: Send + 'static
  pub(crate) fn videotoolbox() -> Result<HwDeviceGuard, String>
  pub(crate) fn write(&self, samples: &[f32]) -> usize
  pub(super) fn make(path: &str) -> Option<String>
+ pub(super) fn normalize_resolved_path(path: &str) -> String
  pub(super) fn resolve(bookmark: &str) -> Option<String>
 pub enum ClipMedia
 pub enum Error
