@@ -1392,6 +1392,7 @@ pub fn marker_label_width(name: &str) -> f64
 pub fn marquee(
 pub fn media_timeline(project: &Project) -> Timeline
 pub fn probe_asset(path: &Path) -> Result<MediaAsset, EditorError>
+pub fn resolve_open_path(
 pub fn retain_existing(timeline: &TimelineSnapshot, selection: &mut Vec<ClipId>)
 pub fn scan_import_paths(paths: &[PathBuf], known: &HashSet<String>) -> ImportScanPlan
 pub fn scrub_time(

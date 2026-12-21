@@ -274,20 +274,25 @@ fn relative_save_resolves_beside_the_project_file_and_open_from_the_current_fold
         "the stored project path names the same file"
     );
 
-    // Opening a relative path still resolves from the process cwd.
+    // Opening a relative path never uses the process cwd: `Editor::open`
+    // refuses it, and `resolve_open_path` resolves it beside the current
+    // project's file (or home when there is none), the Save As rule (issue 41).
     let cwd = std::env::current_dir().expect("cwd");
     let relative_room = relative_to(&cwd, &beside);
     assert!(relative_room.is_relative());
-    let opened = Editor::open(&relative_room).expect("open relative");
+    let error = match Editor::open(&relative_room) {
+        Ok(_) => panic!("a relative open is refused"),
+        Err(error) => error,
+    };
+    assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+    assert!(error.to_string().contains("relative"), "{error}");
+
+    let resolved = editroom_editor::resolve_open_path(Some(&beside), Path::new("cut-next.room"))
+        .expect("a relative path resolves beside the current project");
+    assert_eq!(resolved, beside, "beside the open project's file, not cwd");
+    let opened = Editor::open(&resolved).expect("open resolved");
     assert_eq!(opened.title(), "cut-next");
-    assert_eq!(
-        opened.project_path(),
-        Some(
-            std::path::absolute(&relative_room)
-                .expect("absolute")
-                .as_path()
-        )
-    );
+    assert_eq!(opened.project_path(), Some(resolved.as_path()));
     let asset = &opened.project().assets[0];
     assert_eq!(asset.relative_path.as_deref(), Some("media/clip1.mp4"));
     assert!(Path::new(&asset.path).is_absolute());

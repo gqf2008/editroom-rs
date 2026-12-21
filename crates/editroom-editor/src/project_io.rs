@@ -47,8 +47,15 @@ impl Editor {
     /// The extension is not checked: any file that parses as a project
     /// document opens (the original's `Workspace.open` only checks that the
     /// file exists; the Open panel filters with [`is_project_file`]).
+    ///
+    /// `path` must be absolute: a relative path is refused with an error
+    /// naming it, never resolved against the process working directory
+    /// (Finder starts the app with `/` as cwd). Callers resolve relative
+    /// paths against their own base first: [`resolve_open_path`] for the
+    /// app (the current project's folder, or home), the process cwd for the
+    /// CLI and scripts (`--open` / `open`), which print the resolved path.
     pub fn open(path: &Path) -> Result<Editor, EditorError> {
-        let path = std::path::absolute(path)?;
+        let path = absolute_open_path(path)?;
         let project = Project::load(&path)?;
         let mut editor = Editor::with_project(project);
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -218,6 +225,36 @@ fn resolve_save_path(
     home: Option<&Path>,
     path: &Path,
 ) -> Result<PathBuf, EditorError> {
+    resolve_project_path(project_path, home, path, "save")
+}
+
+/// The app's Open path rule, the same as the Save As rule: an absolute
+/// `path` is kept; a relative one is joined to the folder of the project
+/// currently open (`current_project`), else the user's home directory —
+/// never the process cwd. A drive-relative path, or a relative path with
+/// neither a project file nor a home directory, is an error naming the path.
+///
+/// The CLI and scripts keep their documented cwd semantics and resolve
+/// their `--open` / `open` argument before calling [`Editor::open`], which
+/// refuses relative paths outright.
+pub fn resolve_open_path(
+    current_project: Option<&Path>,
+    path: &Path,
+) -> Result<PathBuf, EditorError> {
+    let home = if path.is_absolute() { None } else { home_dir() };
+    resolve_project_path(current_project, home.as_deref(), path, "open")
+}
+
+/// Shared core of [`resolve_save_path`] and [`resolve_open_path`]: absolute
+/// paths are kept, relative ones join the project's folder or `home` (never
+/// cwd), drive-relative paths and a missing base are refused. `verb` names
+/// the operation in the error messages.
+fn resolve_project_path(
+    current_project: Option<&Path>,
+    home: Option<&Path>,
+    path: &Path,
+    verb: &str,
+) -> Result<PathBuf, EditorError> {
     if path.is_absolute() {
         return Ok(std::path::absolute(path)?);
     }
@@ -230,11 +267,11 @@ fn resolve_save_path(
         Some(std::path::Component::Prefix(_))
     ) {
         return Err(EditorError::Unsupported(format!(
-            "cannot resolve the drive-relative save path {}: use an absolute path with a root",
+            "cannot resolve the drive-relative {verb} path {}: use an absolute path with a root",
             path.display()
         )));
     }
-    let base = project_path
+    let base = current_project
         .and_then(Path::parent)
         .filter(|dir| !dir.as_os_str().is_empty())
         .map(Path::to_path_buf)
@@ -244,11 +281,24 @@ fn resolve_save_path(
         });
     let Some(base) = base else {
         return Err(EditorError::Unsupported(format!(
-            "cannot resolve the relative save path {}: the project has no file yet and the home directory is unknown",
+            "cannot resolve the relative {verb} path {}: the project has no file yet and the home directory is unknown",
             path.display()
         )));
     };
     Ok(std::path::absolute(base.join(path))?)
+}
+
+/// [`Editor::open`]'s argument check: the path must be absolute, so opening
+/// never silently depends on the process cwd. `std::path::absolute` only
+/// normalises the spelling and never touches the filesystem.
+fn absolute_open_path(path: &Path) -> Result<PathBuf, EditorError> {
+    if !path.is_absolute() {
+        return Err(EditorError::Unsupported(format!(
+            "cannot open the relative project path {}: resolve it against an explicit folder first (resolve_open_path for the app, or the process cwd for CLI/script paths)",
+            path.display()
+        )));
+    }
+    Ok(std::path::absolute(path)?)
 }
 
 /// The project's title: the file name without its extension.
@@ -407,6 +457,120 @@ mod tests {
         assert!(
             resolve_save_path(None, None, &absolute).is_ok(),
             "absolute paths do not consult home"
+        );
+    }
+
+    #[test]
+    fn resolve_open_path_uses_project_folder_home_and_refuses_relative_without_base() {
+        let (project, home, absolute, root_project) = platform_paths();
+        let project = project.as_path();
+        let home = home.as_path();
+        let abs = |path: PathBuf| std::path::absolute(&path).expect("absolute");
+        // Absolute paths are kept as given.
+        assert_eq!(
+            resolve_project_path(Some(project), Some(home), &absolute, "open").expect("absolute"),
+            abs(absolute.clone())
+        );
+        // A relative path beside an existing project file resolves against
+        // its folder, not cwd and not home — same rule as Save As.
+        let project_dir = project.parent().expect("project folder");
+        assert_eq!(
+            resolve_project_path(Some(project), Some(home), Path::new("next.room"), "open")
+                .expect("project"),
+            abs(project_dir.join("next.room"))
+        );
+        // No current project file: the home directory is the base.
+        assert_eq!(
+            resolve_project_path(None, Some(home), Path::new("next.room"), "open").expect("home"),
+            abs(home.join("next.room"))
+        );
+        // A project file at the filesystem root has a usable parent.
+        assert_eq!(
+            resolve_project_path(
+                Some(root_project.as_path()),
+                Some(home),
+                Path::new("x.room"),
+                "open"
+            )
+            .expect("root"),
+            abs(root_project.parent().expect("root parent").join("x.room"))
+        );
+        // Neither a project file nor a home directory: refused, naming the
+        // operation and the path; empty home counts as unset.
+        for home in [None, Some(Path::new(""))] {
+            let error = resolve_project_path(None, home, Path::new("foo.room"), "open")
+                .expect_err("no base for a relative open path");
+            assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+            let text = error.to_string();
+            assert!(text.contains("foo.room"), "{text}");
+            assert!(text.contains("relative open path"), "{text}");
+        }
+        // An absolute path never needs a base.
+        assert!(resolve_project_path(None, None, &absolute, "open").is_ok());
+
+        // The public helper supplies the home directory when there is no
+        // current project file.
+        let resolved = resolve_open_path(None, Path::new("from-home.room"));
+        match home_dir() {
+            Some(home) => assert_eq!(
+                resolved.expect("home"),
+                std::path::absolute(home.join("from-home.room")).expect("absolute")
+            ),
+            None => assert!(resolved.is_err(), "no home directory: refused"),
+        }
+        // With a current project file it resolves beside that file.
+        assert_eq!(
+            resolve_open_path(Some(project), Path::new("next.room")).expect("project"),
+            abs(project_dir.join("next.room"))
+        );
+    }
+
+    #[test]
+    fn open_refuses_relative_paths_instead_of_using_the_cwd() {
+        let error = absolute_open_path(Path::new("relative.room"))
+            .expect_err("a relative path is refused, not resolved against cwd");
+        assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+        let text = error.to_string();
+        assert!(
+            text.contains("relative.room") && text.contains("relative"),
+            "{text}"
+        );
+        let (_, _, absolute, _) = platform_paths();
+        assert_eq!(
+            absolute_open_path(&absolute).expect("absolute path"),
+            std::path::absolute(&absolute).expect("absolute")
+        );
+        // `Editor::open` is the same rule: no file is needed to be refused.
+        let error = match Editor::open(Path::new("relative.room")) {
+            Ok(_) => panic!("Editor::open refuses relative paths"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+        assert!(error.to_string().contains("relative.room"), "{error}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drive_relative_open_paths_are_refused() {
+        let project = Path::new(r"C:\work\film.room");
+        let home = Path::new(r"C:\Users\tester");
+        let error =
+            resolve_project_path(Some(project), Some(home), Path::new(r"C:next.room"), "open")
+                .expect_err("drive-relative path");
+        assert!(matches!(error, EditorError::Unsupported(_)), "{error:?}");
+        assert!(error.to_string().contains("C:next.room"), "{error}");
+        assert!(
+            resolve_project_path(None, Some(home), Path::new(r"C:next.room"), "open").is_err(),
+            "also refused without a project file"
+        );
+        assert!(
+            resolve_project_path(
+                Some(project),
+                Some(home),
+                Path::new(r"D:\out\next.room"),
+                "open"
+            )
+            .is_ok()
         );
     }
 

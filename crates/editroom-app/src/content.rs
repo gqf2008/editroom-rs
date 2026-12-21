@@ -2716,11 +2716,18 @@ impl Workspace {
                 ));
             }
             PendingAction::OpenProject(path) => {
+                // Resolve before a new tab can replace the active project: a
+                // relative path resolves beside the project that is open now
+                // (or home for an unsaved one), not the fresh tab's empty
+                // project.
+                let Some(resolved) = self.resolve_open_target(&path) else {
+                    return;
+                };
                 let empty = self.backend.snapshot().empty;
                 if empty {
-                    self.open_path_core(&path);
+                    self.open_path_core(&resolved);
                 } else {
-                    self.open_project_in_new_tab(&path);
+                    self.open_project_in_new_tab(&resolved);
                 }
             }
             PendingAction::CloseTab => self.close_active_tab(),
@@ -2892,8 +2899,36 @@ impl Workspace {
         }
     }
 
+    /// Resolves an open target to an absolute path under the app's Open
+    /// rule (beside the current project's file, or home for an unsaved
+    /// project; absolute paths unchanged — never the process cwd). A
+    /// failure is logged and shown as a toast, returning `None`.
+    fn resolve_open_target(&mut self, path: &Path) -> Option<PathBuf> {
+        match editroom_editor::resolve_open_path(
+            self.backend
+                .with(|backend| backend.project_path())
+                .as_deref(),
+            path,
+        ) {
+            Ok(resolved) => Some(resolved),
+            Err(error) => {
+                let message = error.to_string();
+                eprintln!("editroom-app: open failed: {message}");
+                self.set_toast(crate::tf!(i18n::t(Key::StatusOpenFailed), message));
+                None
+            }
+        }
+    }
+
     pub(crate) fn open_path_core(&mut self, path: &Path) {
-        match self.backend.with(|backend| backend.open(path)) {
+        // In-app opens: an absolute path (CLI/script paths already resolved,
+        // dropped files) is used as given; a relative one resolves beside
+        // the current project's file, or in the home folder for an unsaved
+        // project — never the process cwd (issue 41, same rule as Save As).
+        let Some(resolved) = self.resolve_open_target(path) else {
+            return;
+        };
+        match self.backend.with(|backend| backend.open(&resolved)) {
             Ok(()) => {
                 self.drag = DragState::None;
                 self.ui.fade_preview = None;
@@ -2902,7 +2937,7 @@ impl Workspace {
                 self.ui.tool = Tool::Select;
                 self.ui.selected_marker = None;
                 self.clear_marker_panel_state();
-                self.set_toast(crate::tf!(i18n::t(Key::StatusOpening), path.display()));
+                self.set_toast(crate::tf!(i18n::t(Key::StatusOpening), resolved.display()));
             }
             Err(error) => {
                 eprintln!("editroom-app: open failed: {error}");
@@ -9337,7 +9372,12 @@ impl Workspace {
     }
 
     pub(crate) fn script_open(&mut self, path: &Path) -> Result<(), String> {
-        self.open_path_core(path);
+        // Script `open` keeps CLI cwd semantics (like `--open`/`--save`):
+        // resolve relative paths against the process cwd and say what the
+        // relative path resolved to.
+        let resolved = crate::cli::resolve_from_cwd(path)?;
+        eprintln!("editroom-app: opening {}", resolved.display());
+        self.open_path_core(&resolved);
         Ok(())
     }
 
@@ -10382,6 +10422,72 @@ mod tests {
         assert_eq!(
             saved.lock().expect("saved").as_slice(),
             &[cwd.join("rel-script.room"), absolute]
+        );
+    }
+
+    /// A backend that records `open` paths and reports a current project
+    /// file, for the Open path rule tests.
+    struct OpenProbe {
+        snapshot: crate::view_model::WorkspaceView,
+        project: Option<PathBuf>,
+        opened: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+    }
+
+    impl crate::backend::Backend for OpenProbe {
+        fn snapshot(&mut self) -> crate::view_model::WorkspaceView {
+            self.snapshot.clone()
+        }
+        fn open(&mut self, path: &Path) -> Result<(), String> {
+            self.opened.lock().expect("opened").push(path.to_path_buf());
+            Ok(())
+        }
+        fn project_path(&self) -> Option<PathBuf> {
+            self.project.clone()
+        }
+    }
+
+    #[test]
+    fn open_path_resolves_relative_paths_beside_the_project_or_cwd_for_scripts() {
+        let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut base = crate::backend::EditorBackend::new(editroom_editor::Editor::empty());
+        let snapshot = base.snapshot();
+        #[cfg(not(windows))]
+        let project = PathBuf::from("/work/films/film.room");
+        #[cfg(windows)]
+        let project = PathBuf::from(r"C:\work\films\film.room");
+        let mut ws = editor_workspace(OpenProbe {
+            snapshot,
+            project: Some(project.clone()),
+            opened: opened.clone(),
+        });
+        // App-internal opens: the Open dialog's pending action resolves a
+        // relative path beside the current project's file (the Open rule),
+        // never the process cwd.
+        ws.perform_pending_core(PendingAction::OpenProject(PathBuf::from("next.room")));
+        let project_dir = project.parent().expect("project folder");
+        assert_eq!(
+            opened.lock().expect("opened").as_slice(),
+            &[project_dir.join("next.room")]
+        );
+        // An absolute path is passed through unchanged.
+        #[cfg(not(windows))]
+        let absolute = PathBuf::from("/elsewhere/out.room");
+        #[cfg(windows)]
+        let absolute = PathBuf::from(r"C:\elsewhere\out.room");
+        ws.open_path_core(&absolute);
+        assert_eq!(
+            opened.lock().expect("opened").as_slice(),
+            &[project_dir.join("next.room"), absolute]
+        );
+        // Script `open` keeps cwd semantics (like CLI `--open`) and resolves
+        // relative paths before the app rule sees them.
+        ws.script_open(Path::new("rel-script.room"))
+            .expect("script open");
+        let cwd = std::env::current_dir().expect("cwd");
+        assert_eq!(
+            opened.lock().expect("opened").last(),
+            Some(&cwd.join("rel-script.room")),
+            "script open resolves relative paths against the process cwd"
         );
     }
 

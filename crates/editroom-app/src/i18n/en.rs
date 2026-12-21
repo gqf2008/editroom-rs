@@ -192,7 +192,9 @@ pub(super) fn tr(key: Key) -> &'static str {
         Key::ExportNoAudio => "There's no audio on the timeline.",
         Key::ExportNothingOnTimeline => "There's nothing on the timeline.",
         Key::DialogOpenTitle => "Open Project",
-        Key::DialogOpenHint => "Path to a .room or .cutplay file (Enter to open, Esc to cancel)",
+        Key::DialogOpenHint => {
+            "Path to a .room or .cutplay file — relative paths resolve beside the open project file, or in your home folder for a new project (Enter to open, Esc to cancel)"
+        }
         Key::DialogSaveAsTitle => "Save Project As",
         Key::DialogSaveAsHint => {
             "Path to save the .room project to — relative paths resolve beside the project file, or in your home folder for a new project (Enter to save, Esc to cancel)"

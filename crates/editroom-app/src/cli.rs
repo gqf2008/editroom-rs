@@ -24,8 +24,15 @@ use crate::capture::{Args, TrimSide};
 /// session starts from `Editor::empty()` (`--new`, `--import`, …).
 pub fn build_editor(args: &Args) -> Result<Editor, String> {
     let mut editor = match &args.open {
-        Some(path) => Editor::open(path)
-            .map_err(|error| format!("cannot open {}: {error}", path.display()))?,
+        Some(path) => {
+            // CLI `--open` keeps cwd semantics: resolve the relative path
+            // here and print the resolved absolute path, as `--save` does.
+            let resolved = resolve_from_cwd(path)
+                .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
+            eprintln!("editroom-app: opening {}", resolved.display());
+            Editor::open(&resolved)
+                .map_err(|error| format!("cannot open {}: {error}", resolved.display()))?
+        }
         None => Editor::empty(),
     };
     apply_actions(&mut editor, args)?;
@@ -119,8 +126,8 @@ pub fn apply_actions(editor: &mut Editor, args: &Args) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolves a CLI `--save` / script `save` path: relative paths are taken
-/// from the process cwd (like `--open`), not the Save As dialog's rule.
+/// Resolves a CLI `--open`/`--save` / script `open`/`save` path: relative
+/// paths are taken from the process cwd, not the app dialog rules.
 pub(crate) fn resolve_from_cwd(path: &Path) -> Result<PathBuf, String> {
     let cwd = std::env::current_dir()
         .map_err(|error| format!("cannot read the current directory: {error}"))?;
@@ -678,6 +685,36 @@ mod tests {
             std::fs::canonicalize(saved_path).expect("canonical saved"),
             std::fs::canonicalize(&target).expect("canonical target"),
             "same file as the cwd-relative path"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_open_relative_paths_resolve_from_the_process_cwd() {
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base
+            .join("editroom-app-tests")
+            .join(format!("cli-relative-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let room = dir.join("rel-open.room");
+        Editor::empty().save(&room).expect("save scratch room");
+        let actual_cwd = std::env::current_dir().expect("cwd");
+        let relative = relative_path_between(&actual_cwd, &room);
+        assert!(relative.is_relative(), "{relative:?}");
+        let args = Args {
+            open: Some(relative.clone()),
+            ..Default::default()
+        };
+        let opened = build_editor(&args).expect("relative --open resolves from cwd");
+        let opened_path = opened.project_path().expect("project path");
+        assert!(opened_path.is_absolute(), "{opened_path:?}");
+        assert_eq!(
+            std::fs::canonicalize(opened_path).expect("canonical opened"),
+            std::fs::canonicalize(&room).expect("canonical room"),
+            "--open resolved relative to the process cwd ({actual_cwd:?})"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
