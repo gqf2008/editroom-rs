@@ -1,0 +1,6 @@
+defaultOutput=113 MacBook Air扬声器
+systemOutput=113 MacBook Air扬声器
+id=120 outCh=0 MacBook Air麦克风
+id=113 outCh=2 MacBook Air扬声器 [default-output]
+id=125 outCh=8 vdev-audio A
+id=131 outCh=8 vdev-audio B
