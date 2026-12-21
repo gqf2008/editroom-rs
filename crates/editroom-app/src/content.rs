@@ -7172,6 +7172,56 @@ pub(crate) fn tab_strip_hidden_indices(from: usize, to: usize, tab_count: usize)
         .collect()
 }
 
+/// Whether a left mouse-down on the title bar is the title bar's own
+/// double-click: the second press of a plain double-click. Modifier-held
+/// double-clicks (⌘/⌃/⌥/⇧) are not the title-bar gesture and are left alone.
+/// GPUI performs the system action through `Window::titlebar_double_click`
+/// (`AppleActionOnDoubleClick`: Zoom / Minimize / None) on macOS; on the
+/// other platforms that call is a documented no-op.
+pub(crate) fn titlebar_double_click_core(click_count: usize, modifiers: gpui::Modifiers) -> bool {
+    click_count == 2 && !modifiers.modified()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Counts the title bar's double-click requests in GPUI's test window
+    /// (its platform `titlebar_double_click` is a no-op, so the request is
+    /// otherwise unobservable there).
+    static TEST_TITLEBAR_ZOOMS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Performs the title-bar double-click: the system title-bar action via
+/// GPUI (no-op on platforms without one).
+fn request_titlebar_double_click(window: &mut Window) {
+    #[cfg(test)]
+    TEST_TITLEBAR_ZOOMS.with(|count| count.set(count.get() + 1));
+    window.titlebar_double_click();
+}
+
+#[cfg(test)]
+fn titlebar_zoom_requests() -> u32 {
+    TEST_TITLEBAR_ZOOMS.with(|count| count.get())
+}
+
+#[cfg(test)]
+fn reset_titlebar_zoom_requests() {
+    TEST_TITLEBAR_ZOOMS.with(|count| count.set(0));
+}
+
+/// Stops a plain title-bar double-click's mouse-down from bubbling out of a
+/// title-bar control (pill, tab chip, close ×, +) to the bar's own zoom
+/// handler: the control keeps its click and the window does not zoom. Single
+/// clicks are untouched (they still bubble to the window as before).
+fn titlebar_control_guard(
+    cx: &mut Context<Workspace>,
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    cx.listener(|_: &mut Workspace, event: &MouseDownEvent, _window, cx| {
+        if titlebar_double_click_core(event.click_count, event.modifiers) {
+            cx.stop_propagation();
+        }
+    })
+}
+
 /// The 52pt title bar: the window is opened with a transparent title bar so
 /// the bar's background is ours, while the *native* traffic lights stay
 /// visible and clickable on top of it (positioned by `TitlebarOptions`'s
@@ -7207,6 +7257,8 @@ fn title_bar(
         "Editroom".to_string()
     };
     div()
+        .id("title-bar")
+        .debug_selector(|| "title-bar".into())
         .h(px(theme::TITLEBAR_HEIGHT))
         .flex_none()
         .relative()
@@ -7218,6 +7270,19 @@ fn title_bar(
         .pl(px(TITLEBAR_PADDING_LEFT))
         .pr(px(TITLEBAR_PADDING_RIGHT))
         .gap(px(TITLEBAR_GAP))
+        // A plain double-click on the bar's own background asks for the
+        // system title-bar action (the original's native titlebar gesture).
+        // Pills, tabs and their buttons stop a double-click's press in
+        // `titlebar_control_guard`; single clicks and drags are unchanged
+        // (dragging stays AppKit's native titlebar drag).
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_: &mut Workspace, event: &MouseDownEvent, window, _cx| {
+                if titlebar_double_click_core(event.click_count, event.modifiers) {
+                    request_titlebar_double_click(window);
+                }
+            }),
+        )
         // The native traffic lights sit over the bar's left edge; this fixed
         // spacer reserves their width so the tab strip never runs under them.
         .child(div().w(px(TITLEBAR_TRAFFIC_LIGHTS_INSET)).flex_none())
@@ -7282,6 +7347,7 @@ fn title_bar(
                         row = row.child(
                             div()
                                 .id(SharedString::from(format!("tab-chip-{index}")))
+                                .debug_selector(move || format!("tab-chip-{index}"))
                                 .h(px(24.0))
                                 .min_w(px(TAB_MIN_WIDTH))
                                 .max_w(px(TAB_MAX_WIDTH))
@@ -7309,7 +7375,8 @@ fn title_bar(
                                 .on_mouse_down(
                                     MouseButton::Right,
                                     tab_context_menu_listener(tab_id, cx),
-                                ),
+                                )
+                                .on_mouse_down(MouseButton::Left, titlebar_control_guard(cx)),
                         );
                     }
                     row.child(tab_new_button(cx))
@@ -7333,6 +7400,7 @@ fn title_bar(
             // The Magic pill: wand + label in a grey capsule.
             div()
                 .id("title-magic")
+                .debug_selector(|| "title-magic".into())
                 .h(px(28.0))
                 .px(px(12.0))
                 .mr(px(8.0))
@@ -7344,6 +7412,7 @@ fn title_bar(
                 .when(snapshot.editable, |pill| {
                     pill.on_click(action_listener(cx, UiAction::TogglePanel(Panel::Magic)))
                 })
+                .on_mouse_down(MouseButton::Left, titlebar_control_guard(cx))
                 .child(crate::icons::icon(
                     crate::icons::Icon::Wand,
                     12.0,
@@ -7360,7 +7429,9 @@ fn title_bar(
         .child(
             widgets::pill_prominent(i18n::t(Key::TitleExport))
                 .id("export-button")
-                .on_click(action_listener(cx, UiAction::Command("export"))),
+                .debug_selector(|| "export-button".into())
+                .on_click(action_listener(cx, UiAction::Command("export")))
+                .on_mouse_down(MouseButton::Left, titlebar_control_guard(cx)),
         )
         .when(tabs.len() <= 1, |bar| {
             // One project: the title is centred on the window (x = W/2, as
@@ -7387,6 +7458,7 @@ fn title_bar(
                     .child(
                         div()
                             .id("tab-chip-0")
+                            .debug_selector(|| "tab-chip-0".into())
                             .h(px(24.0))
                             .min_w_0()
                             .max_w(px(TAB_MAX_WIDTH))
@@ -7425,6 +7497,7 @@ fn tab_more_button(
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id("tab-more")
+        .debug_selector(|| "tab-more".into())
         .h(px(24.0))
         .flex_none()
         .px(px(10.0))
@@ -7471,6 +7544,7 @@ fn tab_close_button(
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(SharedString::from(format!("tab-close-{index}")))
+        .debug_selector(move || format!("tab-close-{index}"))
         .size(px(16.0))
         .flex_none()
         .rounded_full()
@@ -7490,6 +7564,7 @@ fn tab_close_button(
                 cx.notify();
             },
         ))
+        .on_mouse_down(MouseButton::Left, titlebar_control_guard(cx))
 }
 
 /// The `+` new-tab button of the tab strip (original `NewTabButton`): always
@@ -7498,6 +7573,7 @@ fn tab_close_button(
 fn tab_new_button(cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
     div()
         .id("tab-new")
+        .debug_selector(|| "tab-new".into())
         .size(px(24.0))
         .flex_none()
         .rounded_full()
@@ -7508,6 +7584,7 @@ fn tab_new_button(cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
         .text_color(rgb(theme::p().text_dim))
         .child("+")
         .on_click(action_listener(cx, UiAction::Command("new")))
+        .on_mouse_down(MouseButton::Left, titlebar_control_guard(cx))
 }
 
 /// A tab's right-click: opens its Close Tab / Close Other Tabs menu at the
@@ -7599,10 +7676,11 @@ fn tab_menu_item(
 fn pill_button(
     label: &'static str,
     id: &'static str,
-    _cx: &mut Context<Workspace>,
+    cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .debug_selector(move || id.to_string())
         .h(px(28.0))
         .px(px(10.0))
         .mr(px(6.0))
@@ -7614,6 +7692,7 @@ fn pill_button(
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(theme::p().text_dim))
         .child(label)
+        .on_mouse_down(MouseButton::Left, titlebar_control_guard(cx))
 }
 
 /// The upper row: media · splitter · viewer · hairline · inspector. Each
@@ -12465,6 +12544,175 @@ mod tests {
         assert_eq!(range, expected);
         assert_eq!(range.0, 0);
         assert!(range.1 > 0 && range.1 <= 6);
+    }
+
+    /// A double-click at window point (x, y): a click (click_count 1)
+    /// followed by a second press/release with click_count 2 — the event
+    /// stream AppKit delivers for a real double-click.
+    fn double_click_at(
+        cx: &mut gpui::VisualTestContext,
+        x: f32,
+        y: f32,
+        modifiers: gpui::Modifiers,
+    ) {
+        let position = gpui::point(px(x), px(y));
+        cx.simulate_mouse_down(position, MouseButton::Left, modifiers);
+        cx.simulate_mouse_up(position, MouseButton::Left, modifiers);
+        cx.simulate_event(gpui::MouseDownEvent {
+            position,
+            modifiers,
+            button: MouseButton::Left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position,
+            modifiers,
+            button: MouseButton::Left,
+            click_count: 2,
+        });
+    }
+
+    #[test]
+    fn titlebar_double_click_is_a_plain_second_click_only() {
+        let plain = gpui::Modifiers::default();
+        assert!(!titlebar_double_click_core(0, plain));
+        assert!(!titlebar_double_click_core(1, plain));
+        assert!(titlebar_double_click_core(2, plain));
+        assert!(!titlebar_double_click_core(3, plain));
+        for modifier in [
+            gpui::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            gpui::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            gpui::Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+            gpui::Modifiers {
+                platform: true,
+                ..Default::default()
+            },
+            gpui::Modifiers {
+                function: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(
+                !titlebar_double_click_core(2, modifier),
+                "a modifier-held double-click is not the title-bar gesture: {modifier:?}"
+            );
+        }
+    }
+
+    /// The title bar's own double-click asks GPUI for the system title-bar
+    /// action (Zoom / Minimize / None on macOS; a no-op elsewhere) on a plain
+    /// double-click over the bar's background, and not when the press lands on
+    /// a title-bar control (pill, tab chip) — those keep their own clicks.
+    #[gpui::test]
+    async fn titlebar_double_click_zooms_on_the_blank_bar_and_not_on_controls(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            ws.tabs.push(TabSlot {
+                id: 2,
+                backend: Some(exit_probe(false)),
+                ui: Some(UiState::new()),
+                title: "Second".to_string(),
+                dirty: false,
+            });
+        });
+        cx.run_until_parked();
+        let window_width = cx.update(|window, _| f32::from(window.viewport_size().width));
+        // Blank bar background just inside the tab strip's left edge (right
+        // of the traffic lights' inset and the 14 pt gap). The tab row is
+        // centred in the strip, so this is background with two tabs as well.
+        let blank_x = TITLEBAR_PADDING_LEFT + TITLEBAR_TRAFFIC_LIGHTS_INSET + TITLEBAR_GAP + 6.0;
+        let blank_y = 20.0;
+        assert!(
+            blank_x < window_width / 2.0,
+            "the blank point ({blank_x}) sits left of the centred tab row in a {window_width} pt window"
+        );
+        reset_titlebar_zoom_requests();
+        let plain = gpui::Modifiers::default();
+        cx.simulate_click(gpui::point(px(blank_x), px(blank_y)), plain);
+        assert_eq!(
+            titlebar_zoom_requests(),
+            0,
+            "a single click on the bar does not zoom"
+        );
+        double_click_at(cx, blank_x, blank_y, plain);
+        assert_eq!(
+            titlebar_zoom_requests(),
+            1,
+            "a plain double-click on the bar asks for the title-bar zoom"
+        );
+        double_click_at(
+            cx,
+            blank_x,
+            blank_y,
+            gpui::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            titlebar_zoom_requests(),
+            1,
+            "a ⇧-held double-click on the bar does not zoom"
+        );
+
+        // The Search pill keeps its clicks: a double-click there toggles the
+        // panel twice and never reaches the bar's zoom handler.
+        let pill = cx
+            .debug_bounds("title-panel-search")
+            .expect("the Search pill records its bounds");
+        let pill_x = f32::from(pill.origin.x) + f32::from(pill.size.width) / 2.0;
+        let pill_y = f32::from(pill.origin.y) + f32::from(pill.size.height) / 2.0;
+        assert!(
+            pill_y < theme::TITLEBAR_HEIGHT,
+            "the pill sits in the title bar"
+        );
+        double_click_at(cx, pill_x, pill_y, plain);
+        assert_eq!(
+            titlebar_zoom_requests(),
+            1,
+            "double-clicking the Search pill must not zoom the window"
+        );
+        assert_eq!(
+            view.read_with(cx, |ws, _| ws.ui.panel),
+            Panel::None,
+            "the pill's own two clicks toggled its panel on and off again"
+        );
+        cx.simulate_click(gpui::point(px(pill_x), px(pill_y)), plain);
+        assert_eq!(
+            view.read_with(cx, |ws, _| ws.ui.panel),
+            Panel::Search,
+            "a single click on the pill still opens its panel"
+        );
+
+        // A tab chip keeps its click too (SwitchTab), with no zoom.
+        let chip = cx
+            .debug_bounds("tab-chip-1")
+            .expect("tab chip 1 records its bounds");
+        let chip_x = f32::from(chip.origin.x) + f32::from(chip.size.width) / 2.0;
+        let chip_y = f32::from(chip.origin.y) + f32::from(chip.size.height) / 2.0;
+        double_click_at(cx, chip_x, chip_y, plain);
+        assert_eq!(
+            titlebar_zoom_requests(),
+            1,
+            "double-clicking a tab chip must not zoom the window"
+        );
+        assert_eq!(
+            view.read_with(cx, |ws, _| ws.active_tab),
+            1,
+            "the tab chip's own click still switches tabs"
+        );
     }
 
     #[test]
