@@ -5,9 +5,12 @@
 - `bc3f92a` `fix(editroom-export): keep the mixer's overlap tail when evicting sequential audio windows`（发现并修复的缺陷 + 两个单测）
 - `fa5b930` `test(editroom-media): verify open-GOP HEVC seek on the VideoToolbox backend`
 - `11c7943` `test(editroom-export): 30 min / 1 h compressed export evidence and legacy consistency`
-- 本证据提交（`docs/evidence/p2/media-long10/` + `docs/issues/README.md` 第 41 行更新）
+- `c61a3b5` `fix(editroom-export): keep the shared legacy reference warning-free in every test binary`（`#[allow(dead_code)]` + 尺寸注释修正）
+- `45c519c` `docs(evidence): issue 41 media residuals — 30 min/1 h export, VideoToolbox open-GOP, sequential eviction`
+- `f0e0c3c` `fix(editroom-export): satisfy clippy lints in the new eviction tests`（`as_chunks::<4>()`、`enumerate()`）
+- 本提交：门禁日志 `gates/` 与 REPORT §6 回填
 
-原始输出：`memory.log`（30 min / 1 h 内存、旧实现逐位一致性、淘汰重开测量、红→绿单测）、`gates/`（10 条门禁日志）、`open-gop-videotoolbox.log`。
+原始输出：`memory.log`（30 min / 1 h 内存、旧实现逐位一致性、淘汰重开测量、红→绿单测）、`gates/`（10 条门禁日志 + `summary.txt`）、`open-gop-videotoolbox.log`。
 
 ## 0. 机器、会话与口径
 
@@ -131,7 +134,31 @@ BIN=<上面输出的 streaming_audio_memory 可执行文件>
 
 ## 6. 门禁
 
-@@GATES@@
+最终代码 HEAD `f0e0c3c`（干净树，`uncommitted files: 0`），
+`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/media-long10/gates scripts/gates.sh`（实际先写到外盘 target 再复制到 `gates/`），
+10/10 全 0（日志在 `docs/evidence/p2/media-long10/gates/`，`summary.txt` + 各 `*.log`）：
+
+```text
+gates @ 2026-12-21 15:56:40 +0800 · HEAD f0e0c3c · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/media-long10-6779e4db
+build            exit=0    4s  cargo build --workspace -j 3
+test             exit=0  107s  cargo test --workspace -j 3
+clippy           exit=0    1s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
+fmt              exit=0    2s  cargo fmt --all -- --check
+build-evidence   exit=0    4s  cargo build -p editroom-app --features evidence -j 3
+clippy-evidence  exit=0    3s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
+api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
+dup-ledger       exit=0    2s  python3 scripts/dup-ledger.py --check
+dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
+smoke            exit=0    9s  scripts/smoke.sh
+summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
+GATES GREEN
+```
+
+- 测试汇总（`gates/test.log` 的 `test result:` 行）：**1426 passed / 0 failed / 10 ignored**（较 Wave 9 main 的 1423/0/6 多 3 个新默认测试与 4 个新 `#[ignore]` 证据测试：`ten_minute…` 既有 + 30 min、1 h、一致性、淘汰测量）。
+- 过程记录（诚实留痕）：第一次全量门禁（HEAD `11c7943`，冷 target，build 727 s / test 340 s）clippy 101——`legacy_render_audio` 在部分测试二进制 dead_code（修 `c61a3b5`）；第二次（HEAD `45c519c`）clippy 101——新测试里 `chunks_exact(4)` 与 needless range loop（修 `f0e0c3c`）；第三次即上表全绿。冷 build 727 s 主要是本 worktree 独立外盘 target 首次编译 GPUI 依赖，加上同机其它 cargo 负载。
+- `scripts/smoke.sh` 使用临时 `.media` 符号链接指向主 worktree 的 `.media`（未入库），跑完已删除。
+- 未改公共 API：`scripts/api-snapshot.sh --check` 绿（未重新生成快照）；`docs/DUPLICATES.tsv` 无需新登记。
 
 ## 7. 未验证 / 风险
 
