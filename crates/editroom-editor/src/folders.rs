@@ -231,12 +231,13 @@ fn replacement_matches(
     matches
 }
 
+/// The probed metadata and the probe failures of a reload run: `(fresh,
+/// failed)`.
+pub(crate) type ReloadProbe = (Vec<(AssetId, MediaAsset)>, Vec<(AssetId, EditorError)>);
+
 /// Probes the existing files of `assets` for a metadata reload (the original
 /// `reloadMedia`'s `fileExists` guard; missing files are skipped).
-pub(crate) fn probe_reload(
-    project: &Project,
-    assets: &[AssetId],
-) -> (Vec<(AssetId, MediaAsset)>, Vec<(AssetId, EditorError)>) {
+pub(crate) fn probe_reload(project: &Project, assets: &[AssetId]) -> ReloadProbe {
     let existing: Vec<AssetId> = assets
         .iter()
         .copied()

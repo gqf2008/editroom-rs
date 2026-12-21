@@ -12886,7 +12886,7 @@ mod tests {
             DropTarget::Import(vec![file.clone(), folder.clone()])
         );
         assert_eq!(
-            drop_target(&[project.clone()]),
+            drop_target(std::slice::from_ref(&project)),
             DropTarget::Project(project.clone())
         );
         assert_eq!(
