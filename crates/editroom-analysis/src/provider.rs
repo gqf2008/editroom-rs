@@ -99,6 +99,21 @@ pub trait Provider {
     }
     /// Transcribes one file; returns the words and segments with times.
     fn transcribe(&self, request: &TranscriptRequest) -> Result<Transcript>;
+    /// [`Provider::transcribe`] with an external cancel token: a running
+    /// provider child is killed (its whole process group / tree) and the
+    /// call returns [`crate::AnalysisError::Cancelled`] as soon as `cancel`
+    /// fires. The default keeps the provider's own `transcribe` (no
+    /// interruptible child).
+    fn transcribe_with_cancel(
+        &self,
+        request: &TranscriptRequest,
+        cancel: &crate::CancelToken,
+    ) -> Result<Transcript> {
+        if cancel.is_cancelled() {
+            return Err(crate::AnalysisError::Cancelled);
+        }
+        self.transcribe(request)
+    }
 }
 
 /// What a cached service call produced. `Unavailable` is the graceful

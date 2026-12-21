@@ -8,6 +8,8 @@
 use std::path::PathBuf;
 
 use crate::cache::{AssetFingerprint, JsonCache, default_cache_dir};
+use crate::cancel::CancelToken;
+use crate::error::AnalysisError;
 use crate::provider::{Outcome, Provider, TagResult, TranscribeResult, TranscriptRequest};
 use crate::tags::{AssetTags, TagRequest, Tagger};
 use crate::transcript::Transcript;
@@ -66,6 +68,25 @@ impl TranscriptStore {
         provider: &dyn Provider,
         request: &TranscriptRequest,
     ) -> TranscribeResult {
+        self.transcribe_with_cancel(provider, request, &CancelToken::new())
+    }
+
+    /// [`TranscriptStore::transcribe`] with an external cancel token: the
+    /// provider's running child (whisper CLI) is killed and the outcome is
+    /// `Failed` with the cancellation text as soon as `cancel` fires. A
+    /// cancelled call writes nothing to the cache.
+    pub fn transcribe_with_cancel(
+        &self,
+        provider: &dyn Provider,
+        request: &TranscriptRequest,
+        cancel: &CancelToken,
+    ) -> TranscribeResult {
+        if cancel.is_cancelled() {
+            return Outcome::Failed {
+                provider: provider.name().to_owned(),
+                error: AnalysisError::Cancelled.to_string(),
+            };
+        }
         let status = provider.status();
         if !status.available {
             return Outcome::Unavailable {
@@ -88,7 +109,7 @@ impl TranscriptStore {
         if let Some(hit) = self.cache.read::<Transcript>(TRANSCRIPTS, &key) {
             return Outcome::Ready(hit);
         }
-        match provider.transcribe(request) {
+        match provider.transcribe_with_cancel(request, cancel) {
             Ok(transcript) => {
                 if let Err(error) = self.cache.write(TRANSCRIPTS, &key, &transcript) {
                     eprintln!("editroom-analysis: could not cache transcript: {error}");
@@ -154,6 +175,25 @@ impl TagStore {
     /// back as `Outcome::Unavailable` with the reason, so callers can switch
     /// to the degraded search path.
     pub fn tag(&self, tagger: &dyn Tagger, request: &TagRequest) -> TagResult {
+        self.tag_with_cancel(tagger, request, &CancelToken::new())
+    }
+
+    /// [`TagStore::tag`] with an external cancel token: a running tagger
+    /// command is killed and the outcome is `Failed` with the cancellation
+    /// text as soon as `cancel` fires. A cancelled call writes nothing to the
+    /// cache.
+    pub fn tag_with_cancel(
+        &self,
+        tagger: &dyn Tagger,
+        request: &TagRequest,
+        cancel: &CancelToken,
+    ) -> TagResult {
+        if cancel.is_cancelled() {
+            return Outcome::Failed {
+                provider: tagger.name().to_owned(),
+                error: AnalysisError::Cancelled.to_string(),
+            };
+        }
         let status = tagger.status();
         if !status.available {
             return Outcome::Unavailable {
@@ -176,7 +216,7 @@ impl TagStore {
         if let Some(hit) = self.cache.read::<AssetTags>(TAGS, &key) {
             return Outcome::Ready(hit);
         }
-        match tagger.tag(request) {
+        match tagger.tag_with_cancel(request, cancel) {
             Ok(tags) => {
                 if let Err(error) = self.cache.write(TAGS, &key, &tags) {
                     eprintln!("editroom-analysis: could not cache tags: {error}");
