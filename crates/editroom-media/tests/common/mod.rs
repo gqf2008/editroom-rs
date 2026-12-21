@@ -551,11 +551,14 @@ fn video_packets(ffprobe: &Path, path: &Path) -> Option<Vec<PacketTiming>> {
 /// An open-GOP HEVC fixture: 4 s, 30 fps, 2 s keyframes encoded by libx265
 /// with `open-gop=1` (test data only — the product never links libx265).
 ///
-/// Returns `None` (with a printed reason) when the machine's ffmpeg has no
-/// libx265, or when the generated stream is not actually open-GOP: this is
-/// checked from the packet timings (a keyframe followed in decode order by
-/// a picture with an earlier presentation time — a leading RASL picture),
-/// so the test never depends on a particular ffmpeg/x265 version's default.
+/// Returns `None` (with a reason printed to stderr, visible under
+/// `--nocapture`) when the machine's ffmpeg has no libx265, or when the
+/// generated stream is not actually open-GOP: this is checked from the
+/// packet timings (a keyframe followed in decode order by a picture with an
+/// earlier presentation time — a leading RASL picture), so the test never
+/// depends on a particular ffmpeg/x265 version's default. A cached fixture
+/// that fails the check (e.g. from an older closed-GOP build) is deleted and
+/// rebuilt once rather than trusted.
 pub struct OpenGopClip {
     pub path: PathBuf,
     /// Presentation time of the keyframe that starts the second GOP (the
@@ -565,70 +568,85 @@ pub struct OpenGopClip {
     pub previous_keyframe_pts: f64,
 }
 
-pub fn open_gop_hevc_clip() -> Option<OpenGopClip> {
-    let path = extra_clip("open-gop-hevc.mp4", |ffmpeg, out| {
-        Command::new(ffmpeg)
-            .args([
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=size=160x120:rate=30:d=4",
-                "-c:v",
-                "libx265",
-                "-preset",
-                "fast",
-                "-x265-params",
-                "log-level=error:open-gop=1:keyint=60:min-keyint=60:scenecut=0:bframes=4",
-                "-pix_fmt",
-                "yuv420p",
-                "-an",
-            ])
-            .arg(out)
-            .status()
-            .is_ok_and(|status| status.success())
-    });
-    let path = path?;
-    let ffprobe = ffprobe_bin()?;
-    let packets = video_packets(&ffprobe, &path)?;
-    // Find the first keyframe after the stream's first one that has a
-    // leading picture (a later packet in decode order with an earlier pts).
+/// Inspects the packets of `path`: `Some((cra_pts, previous_keyframe_pts))`
+/// when the stream has a keyframe with leading pictures (a later packet in
+/// decode order with an earlier pts), `None` otherwise.
+fn inspect_open_gop(ffprobe: &Path, path: &Path) -> Option<(f64, f64)> {
+    let packets = video_packets(ffprobe, path)?;
     let mut first_keyframe_pts: Option<f64> = None;
-    let mut open_gop_cra: Option<f64> = None;
-    let mut previous_keyframe_pts = 0.0;
     for (index, packet) in packets.iter().enumerate() {
         if !packet.key {
             continue;
         }
         match first_keyframe_pts {
             None => first_keyframe_pts = Some(packet.pts),
-            Some(first) if open_gop_cra.is_none() && packet.pts > first + 0.5 => {
+            Some(first) if packet.pts > first + 0.5 => {
                 let has_leading = packets[index + 1..]
                     .iter()
                     .take(16)
                     .any(|next| next.pts < packet.pts - 1e-3);
                 if has_leading {
-                    open_gop_cra = Some(packet.pts);
-                    previous_keyframe_pts = first;
-                    break;
+                    return Some((packet.pts, first));
                 }
             }
             _ => {}
         }
     }
-    let Some(cra_pts) = open_gop_cra else {
+    None
+}
+
+pub fn open_gop_hevc_clip() -> Option<OpenGopClip> {
+    let ffprobe = ffprobe_bin()?;
+    let mut last_reason = "ffmpeg could not build the fixture (libx265 missing or encode failed)";
+    // A cached file is only reused if it still passes the open-GOP check;
+    // otherwise it is deleted and rebuilt once.
+    for attempt in 0..2 {
+        let Some(path) = extra_clip("open-gop-hevc.mp4", |ffmpeg, out| {
+            Command::new(ffmpeg)
+                .args([
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x120:rate=30:d=4",
+                    "-c:v",
+                    "libx265",
+                    "-preset",
+                    "fast",
+                    "-x265-params",
+                    "log-level=error:open-gop=1:keyint=60:min-keyint=60:scenecut=0:bframes=4",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-an",
+                ])
+                .arg(out)
+                .status()
+                .is_ok_and(|status| status.success())
+        }) else {
+            eprintln!("skipping open-GOP test: {last_reason}");
+            return None;
+        };
+        if let Some((cra_pts, previous_keyframe_pts)) = inspect_open_gop(&ffprobe, &path) {
+            return Some(OpenGopClip {
+                path,
+                cra_pts,
+                previous_keyframe_pts,
+            });
+        }
         eprintln!(
-            "skipping: {} has no open-GOP keyframe with leading pictures (ffmpeg/libx265 made a closed GOP)",
+            "open-GOP fixture {} is not open-GOP (no keyframe with leading pictures); removing it",
             path.display()
         );
-        return None;
-    };
-    Some(OpenGopClip {
-        path,
-        cra_pts,
-        previous_keyframe_pts,
-    })
+        let _ = std::fs::remove_file(&path);
+        last_reason = if attempt == 0 {
+            "ffmpeg/libx265 produced a closed GOP (no keyframe with leading pictures)"
+        } else {
+            "ffmpeg/libx265 produced a closed GOP again after rebuilding"
+        };
+    }
+    eprintln!("skipping open-GOP test: {last_reason}");
+    None
 }

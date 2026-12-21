@@ -302,13 +302,15 @@ impl VideoDecoder {
         micros: i64,
         to: Option<Duration>,
     ) -> Result<()> {
-        // Rewinds are one GOP each; more than this many open-GOP CRAs in a
-        // row before the target is not a real stream — stop and use the
-        // earliest frame reached.
+        // At most this many one-GOP rewinds after the initial landing: the
+        // first probe plus up to four earlier keyframes. More than that in
+        // a row before the target is not a real stream — keep the earliest
+        // frame reached.
         const MAX_REWINDS: usize = 4;
         self.seek_micros(micros, to)?;
         let mut previous_pts: Option<i64> = None;
-        for _ in 0..=MAX_REWINDS {
+        let mut rewinds = 0usize;
+        loop {
             let Some(frame) = self.receive_next()? else {
                 return Ok(()); // no decodable frames after this position
             };
@@ -330,6 +332,12 @@ impl VideoDecoder {
                 self.ready.push_front(frame);
                 return Ok(());
             }
+            if rewinds >= MAX_REWINDS {
+                // The rewind budget is spent: keep this frame (the earliest
+                // reachable) as the documented fallback.
+                self.ready.push_front(frame);
+                return Ok(());
+            }
             previous_pts = Some(pts);
             // The previous keyframe is the latest keyframe whose dts is
             // strictly before this one's (one tick earlier, in the
@@ -344,9 +352,9 @@ impl VideoDecoder {
                 self.ready.push_front(frame);
                 return Ok(());
             }
+            rewinds += 1;
             // Drop the probe and decode the earlier position's first frame.
         }
-        Ok(())
     }
 
     /// Next frame in decode order; `None` after the end of the stream

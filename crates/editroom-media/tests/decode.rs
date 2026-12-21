@@ -278,11 +278,19 @@ fn thumbnail_is_sized_and_not_blank() {
 /// and the CRA in presentation order. Seeking to a target before the CRA
 /// must land on the previous keyframe and decode forward to the frame that
 /// covers the target — not jump to the CRA (which is later than the target).
+///
+/// Fixture: `common::open_gop_hevc_clip()` — skipped with a printed reason
+/// (stderr, `--nocapture`) when the machine's ffmpeg/libx265 cannot produce
+/// an open-GOP stream; `open_gop_hevc_fixture_builds_here` (ignored) asserts
+/// the fixture environment by hand. Timestamps from ffprobe (6 decimals)
+/// are compared with a half-frame tolerance so rounding can never flake.
 #[test]
 fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame() {
     let Some(clip) = common::open_gop_hevc_clip() else {
         return;
     };
+    let fps = 30.0;
+    let half_frame = Duration::from_secs_f64(0.5 / fps);
     // Sequential reference: every frame's pts and pixel hash.
     let mut sequential = VideoDecoder::open(&clip.path, VideoBackend::Software).unwrap();
     let mut hashes = std::collections::HashMap::new();
@@ -295,7 +303,7 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame() {
     let cra = Duration::from_secs_f64(clip.cra_pts);
     let previous_keyframe = Duration::from_secs_f64(clip.previous_keyframe_pts);
     assert!(
-        previous_keyframe < cra,
+        previous_keyframe + half_frame < cra,
         "fixture keyframes: previous {previous_keyframe:?}, CRA {cra:?}"
     );
 
@@ -318,11 +326,11 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame() {
             .map(|(pts, _)| *pts)
             .expect("a frame covers the target");
         assert!(
-            expected < cra,
+            expected + half_frame <= cra,
             "the covering frame {expected:?} must lie before the CRA {cra:?}"
         );
         assert!(
-            expected >= previous_keyframe,
+            expected + half_frame >= previous_keyframe,
             "the covering frame {expected:?} must lie at or after the previous keyframe {previous_keyframe:?}"
         );
 
@@ -346,13 +354,14 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame() {
         decoder.seek(target).unwrap();
         let mut frame = decoder.next_frame().unwrap().expect("a frame after seek");
         assert!(
-            frame.pts <= target,
+            frame.pts <= target + half_frame,
             "seek({target:?}) resumed at pts {:?}, after the target",
             frame.pts
         );
-        assert_eq!(
-            frame.pts, previous_keyframe,
-            "seek({target:?}) must resume at the previous keyframe"
+        assert!(
+            frame.pts.abs_diff(previous_keyframe) <= half_frame,
+            "seek({target:?}) resumed at pts {:?}, expected the previous keyframe {previous_keyframe:?}",
+            frame.pts
         );
         while frame.pts < expected {
             frame = decoder
@@ -363,9 +372,27 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame() {
         assert_eq!(frame.pts, expected);
         assert_eq!(common::frame_hash(&frame), hashes[&expected]);
 
-        // frame_at at and right after the CRA still lands correctly.
+        // frame_at at the CRA still lands on it (with the sequential pixels).
+        let cra_frame = frames
+            .iter()
+            .map(|(pts, _)| *pts)
+            .min_by_key(|pts| pts.abs_diff(cra))
+            .expect("a frame near the CRA");
+        assert!(cra_frame.abs_diff(cra) <= half_frame);
         let after = decoder.frame_at(cra).unwrap();
-        assert_eq!(after.pts, cra, "the CRA itself still decodes");
-        assert_eq!(common::frame_hash(&after), hashes[&cra]);
+        assert_eq!(after.pts, cra_frame, "the CRA itself still decodes");
+        assert_eq!(common::frame_hash(&after), hashes[&cra_frame]);
     }
+}
+
+/// Verifies on demand that this machine's ffmpeg/libx265 still produces the
+/// open-GOP fixture (the test above skips, printing the reason, when it
+/// cannot). Run by hand:
+/// `cargo test -p editroom-media --test decode -- --ignored --exact open_gop_hevc_fixture_builds_here --nocapture`
+#[test]
+#[ignore = "needs ffmpeg with libx265 producing an open-GOP CRA; run to verify the fixture environment"]
+fn open_gop_hevc_fixture_builds_here() {
+    let clip = common::open_gop_hevc_clip()
+        .expect("this machine must provide a libx265 open-GOP HEVC fixture");
+    assert!(clip.cra_pts > clip.previous_keyframe_pts);
 }
