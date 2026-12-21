@@ -2,7 +2,7 @@
 //! zoom, the ruler's tick interval, timecode formatting, and hit tests. No
 //! GPUI types, so the unit tests at the bottom run headless.
 
-use crate::view_model::{ClipKind, TimelineView};
+use crate::view_model::{ClipKind, TimelineView, TrackKind, TrackView};
 
 /// A point in lanes-local pixels (0 is the lanes' left edge, below the ruler).
 #[allow(dead_code)]
@@ -141,6 +141,96 @@ impl YLayout {
         }
         None
     }
+}
+
+/// What one cell of the track-header column is (see [`header_cells`]).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderCellKind {
+    /// The C1 caption track's header (only with a caption track).
+    Caption,
+    /// The "+ Video" new-track zone.
+    AddVideo,
+    /// A track row: the index into the draw-order tracks list (Vn…V1, A1…An).
+    Track(usize),
+    /// The divider band between the video and the audio rows.
+    Divider,
+    /// The "+ Audio" new-track zone.
+    AddAudio,
+}
+
+/// One cell of the track-header column: its kind and its band in content
+/// pixels (0 = the top of the lanes area, below the ruler).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeaderCell {
+    pub kind: HeaderCellKind,
+    pub top: f32,
+    pub height: f32,
+}
+
+/// The track-header column's cells in draw order for a project's tracks:
+/// the caption header (when the project has a caption track), the "+ Video"
+/// zone, the video rows (as the tracks list gives them, Vn…V1), the
+/// divider, the audio rows and the "+ Audio" zone. Every top and height is
+/// the lanes' [`YLayout`] band (caption 30 + 1 pt gap, zone 26, track row
+/// `row_height` + 1 pt gap, divider 9), so a header cell never drifts from
+/// the lane it labels — the header column used to repeat the ruler corner
+/// and let fixed-height cells shrink in its flex column, pushing C1 and the
+/// A rows off their lanes.
+#[allow(dead_code)]
+pub fn header_cells(tracks: &[TrackView], captions: bool, row_height: f32) -> Vec<HeaderCell> {
+    use editroom_editor::interaction::{
+        CAPTION_ROW_HEIGHT, NEW_TRACK_ZONE_HEIGHT, ROW_GAP, VIDEO_AUDIO_DIVIDER_HEIGHT,
+    };
+    let video = tracks
+        .iter()
+        .filter(|track| track.kind == TrackKind::Video)
+        .count();
+    let audio = tracks.len() - video;
+    let layout = YLayout::with_captions(video, audio, row_height, captions);
+    let mut cells = Vec::with_capacity(tracks.len() + 4);
+    if let Some(top) = layout.caption_y {
+        cells.push(HeaderCell {
+            kind: HeaderCellKind::Caption,
+            top,
+            height: CAPTION_ROW_HEIGHT as f32 + ROW_GAP as f32,
+        });
+    }
+    cells.push(HeaderCell {
+        kind: HeaderCellKind::AddVideo,
+        top: layout.video_zone_y,
+        height: NEW_TRACK_ZONE_HEIGHT as f32,
+    });
+    let mut divider_drawn = false;
+    for (index, track) in tracks.iter().enumerate() {
+        if track.kind == TrackKind::Audio && !divider_drawn {
+            cells.push(HeaderCell {
+                kind: HeaderCellKind::Divider,
+                top: layout.divider_y,
+                height: VIDEO_AUDIO_DIVIDER_HEIGHT as f32,
+            });
+            divider_drawn = true;
+        }
+        cells.push(HeaderCell {
+            kind: HeaderCellKind::Track(index),
+            top: layout.track_top(index),
+            height: row_height + ROW_GAP as f32,
+        });
+    }
+    if !divider_drawn {
+        cells.push(HeaderCell {
+            kind: HeaderCellKind::Divider,
+            top: layout.divider_y,
+            height: VIDEO_AUDIO_DIVIDER_HEIGHT as f32,
+        });
+    }
+    cells.push(HeaderCell {
+        kind: HeaderCellKind::AddAudio,
+        top: layout.audio_zone_y,
+        height: NEW_TRACK_ZONE_HEIGHT as f32,
+    });
+    cells
 }
 
 /// The ruler's step: the first interval whose pixel width is at least 86
@@ -450,6 +540,146 @@ mod tests {
             );
             assert_eq!(layout.audio_zone_y as f64, geometry.new_audio_zone_y);
             assert_eq!(layout.content_height as f64, geometry.content_height);
+        }
+    }
+
+    fn caption_track(kind: TrackKind, label: &str) -> TrackView {
+        TrackView {
+            id: 1,
+            kind,
+            label: label.into(),
+            name: None,
+            hidden: false,
+            locked: false,
+            muted: false,
+            solo: false,
+            gain_db: 0.0,
+            duck_under: None,
+            duck_db: -12.0,
+            ducks_under: false,
+        }
+    }
+
+    #[test]
+    fn header_cells_align_with_the_lane_bands_with_and_without_captions() {
+        use crate::theme;
+        use editroom_editor::interaction::TimelineGeometry;
+        let tracks = vec![
+            caption_track(TrackKind::Video, "V2"),
+            caption_track(TrackKind::Video, "V1"),
+            caption_track(TrackKind::Audio, "A1"),
+            caption_track(TrackKind::Audio, "A2"),
+        ];
+        for captions in [false, true] {
+            let layout = YLayout::with_captions(2, 2, theme::TRACK_ROW_HEIGHT, captions);
+            let cells = header_cells(&tracks, captions, theme::TRACK_ROW_HEIGHT);
+            // Every cell starts where the previous one ended, the first at
+            // the top of the lanes area and the last at the content height.
+            assert_eq!(
+                cells.first().map(|c| c.top),
+                Some(0.0),
+                "captions={captions}"
+            );
+            for pair in cells.windows(2) {
+                assert!(
+                    (pair[0].top + pair[0].height - pair[1].top).abs() < 1e-4,
+                    "cells overlap or leave a gap: {:?} -> {:?}",
+                    pair[0],
+                    pair[1]
+                );
+            }
+            let last = cells.last().expect("cells");
+            assert!((last.top + last.height - layout.content_height).abs() < 1e-4);
+
+            // Each kind sits exactly on its lane band.
+            let top_of = |kind: HeaderCellKind| -> (f32, f32) {
+                let cell = cells
+                    .iter()
+                    .find(|cell| cell.kind == kind)
+                    .unwrap_or_else(|| panic!("no cell {kind:?}"));
+                (cell.top, cell.height)
+            };
+            if captions {
+                assert_eq!(
+                    top_of(HeaderCellKind::Caption),
+                    (0.0, 30.0 + 1.0),
+                    "C1 header over the 30+1 pt caption row"
+                );
+            } else {
+                assert!(
+                    !cells
+                        .iter()
+                        .any(|cell| cell.kind == HeaderCellKind::Caption),
+                    "no caption cell without a caption track"
+                );
+            }
+            assert_eq!(
+                top_of(HeaderCellKind::AddVideo),
+                (layout.video_zone_y, 26.0)
+            );
+            // Track rows in the draw-order index the lanes use.
+            let track_indices: Vec<usize> = cells
+                .iter()
+                .filter_map(|cell| match cell.kind {
+                    HeaderCellKind::Track(i) => Some(i),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(track_indices, vec![0, 1, 2, 3]);
+            for index in 0..tracks.len() {
+                let (top, height) = top_of(HeaderCellKind::Track(index));
+                assert_eq!(top, layout.track_top(index), "track {index} top");
+                assert_eq!(height, theme::TRACK_ROW_HEIGHT + 1.0);
+            }
+            assert_eq!(top_of(HeaderCellKind::Divider), (layout.divider_y, 9.0));
+            assert_eq!(
+                top_of(HeaderCellKind::AddAudio),
+                (layout.audio_zone_y, 26.0)
+            );
+            // The divider comes after the last video row and before A1.
+            let order: Vec<HeaderCellKind> = cells.iter().map(|c| c.kind).collect();
+            assert_eq!(
+                order,
+                vec![
+                    HeaderCellKind::Caption,
+                    HeaderCellKind::AddVideo,
+                    HeaderCellKind::Track(0),
+                    HeaderCellKind::Track(1),
+                    HeaderCellKind::Divider,
+                    HeaderCellKind::Track(2),
+                    HeaderCellKind::Track(3),
+                    HeaderCellKind::AddAudio,
+                ]
+                .into_iter()
+                .filter(|kind| captions || *kind != HeaderCellKind::Caption)
+                .collect::<Vec<_>>()
+            );
+            // And the same numbers the interaction geometry lays out.
+            let mut project = editroom_editor::Project::new(1920, 1080, 30.0);
+            project.captions = captions.then(editroom_project::captions::CaptionTrack::default);
+            let snapshot = editroom_editor::timeline_map::snapshot(&project);
+            let geometry =
+                TimelineGeometry::for_timeline(&snapshot, 100.0, theme::TRACK_ROW_HEIGHT as f64);
+            let lane_rows: Vec<(f64, f64)> = geometry
+                .rows
+                .iter()
+                .filter(|row| row.track.is_some())
+                .map(|row| (row.y, row.height))
+                .collect();
+            let header_rows: Vec<(f64, f64)> = cells
+                .iter()
+                .filter_map(|cell| match cell.kind {
+                    HeaderCellKind::Track(_) => {
+                        Some((f64::from(cell.top), f64::from(theme::TRACK_ROW_HEIGHT)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(header_rows.len(), lane_rows.len());
+            for (index, (lane, header)) in lane_rows.iter().zip(header_rows.iter()).enumerate() {
+                assert_eq!(header.0, lane.0, "track row {index} top vs interaction");
+                assert_eq!(header.1, lane.1, "track row {index} height vs interaction");
+            }
         }
     }
 

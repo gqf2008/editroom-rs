@@ -300,7 +300,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn cancel_caption_text_edit_core(&mut self)
  pub(crate) fn cancel_track_gain_edit_core(&mut self)
  pub(crate) fn cancel_track_rename_core(&mut self)
- pub(crate) fn caption_color_apply_core(&mut self)
+ pub(crate) fn caption_color_apply_core(&mut self, target: CaptionColorTarget)
  pub(crate) fn caption_focus_color_core(&mut self, target: CaptionColorTarget)
  pub(crate) fn caption_font_apply_core(&mut self)
  pub(crate) fn caption_hidden_core(&mut self, hidden: bool)
@@ -540,6 +540,7 @@ pub enum ExportPhase
 pub enum FadeTarget
 pub enum FlowStep
 pub enum GradeField
+pub enum HeaderCellKind
 pub enum Hit
 pub enum Icon
 pub enum InspectorAction
@@ -614,6 +615,7 @@ pub fn grid_tile(
 pub fn h_scroll_canvas(visible: f64, total: f64, scroll: f64) -> impl IntoElement
 pub fn hairline_v() -> gpui::Div
 pub fn hairline() -> gpui::Div
+pub fn header_cells(tracks: &[TrackView], captions: bool, row_height: f32) -> Vec<HeaderCell>
 pub fn header_meter(on: usize, total: usize) -> impl IntoElement
 pub fn hit_clip(id: u64, rect: (f32, f32, f32, f32), p: LanePoint) -> Option<Hit>
 pub fn hit_clips(timeline: &TimelineView, rects: &[ClipRect], p: LanePoint) -> Hit
@@ -762,6 +764,7 @@ pub struct FadePreview
 pub struct FolderView
 pub struct GainPreview
 pub struct GradeView
+pub struct HeaderCell
 pub struct InspectorDetail
 pub struct InspectorState
 pub struct LanesContent

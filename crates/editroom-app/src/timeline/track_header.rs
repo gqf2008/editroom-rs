@@ -21,6 +21,7 @@ use crate::i18n::{self, Key};
 use crate::icons::Icon;
 use crate::state::{TextFocus, UiState};
 use crate::theme;
+use crate::timeline::geometry::HeaderCellKind;
 use crate::view_model::{CaptionsView, TrackKind, TrackView};
 use crate::widgets::{self, MiniKeyContent};
 
@@ -28,27 +29,22 @@ fn rgb(hex: u32) -> gpui::Hsla {
     theme::c(hex)
 }
 
-/// Corner cell level with the ruler: panel fill, hairline under.
-fn corner() -> impl IntoElement {
-    div()
-        .h(px(theme::RULER_HEIGHT))
-        .bg(rgb(theme::p().panel))
-        .border_b_1()
-        .border_color(theme::ink(theme::p().stroke_alpha))
-}
-
 /// A "+ Video" / "+ Audio" drop zone: 26pt, faint label, hairline under.
 /// A click runs its Add Track command (`TimelinePanel.swift:470–525`,
-/// `AddTrackButton` → `model.addTrack(.video/.audio)`).
+/// `AddTrackButton` → `model.addTrack(.video/.audio)`). `height` is the
+/// lane band's height from `geometry::header_cells` (26 pt, no gap after
+/// the zone), and the cell never shrinks: the column clips overflow.
 fn add_zone(
     label: &'static str,
     command: &'static str,
     id: &'static str,
+    height: f32,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     div()
         .id(id)
-        .h(px(theme::TRACK_ZONE_HEIGHT + 1.0))
+        .h(px(height))
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -195,6 +191,7 @@ pub fn caption_menu_items(hidden: bool) -> Vec<MenuItem> {
 fn caption_header(
     captions: &CaptionsView,
     state: &UiState,
+    height: f32,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let hidden = captions.hidden;
@@ -202,7 +199,7 @@ fn caption_header(
     let menu_items = caption_menu_items(hidden);
     div()
         .id("caption-header")
-        .h(px(theme::CAPTION_ROW_HEIGHT + 1.0))
+        .h(px(height))
         .flex_none()
         .flex()
         .items_center()
@@ -275,6 +272,7 @@ fn track_header(
     track: &TrackView,
     tracks: &[TrackView],
     state: &UiState,
+    height: f32,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let off = track.locked || track.hidden;
@@ -379,7 +377,8 @@ fn track_header(
         );
     }
     let mut row = div()
-        .h(px(theme::TRACK_ROW_HEIGHT + 1.0))
+        .h(px(height))
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(3.0))
@@ -528,18 +527,24 @@ fn track_header(
     row
 }
 
-/// The 10pt divider band between the video and audio zones (9pt fill + its
-/// hairline).
-fn divider_band() -> impl IntoElement {
+/// The divider band between the video and audio zones: the lanes' 9 pt
+/// band (`VIDEO_AUDIO_DIVIDER_HEIGHT`), lane-coloured with its hairline
+/// along the bottom inside the band, like `lanes.rs` draws it.
+fn divider_band(height: f32) -> impl IntoElement {
     div()
-        .h(px(theme::TRACK_DIVIDER + 1.0))
+        .h(px(height))
+        .flex_none()
         .bg(rgb(theme::p().lane))
         .border_b_1()
         .border_color(theme::ink(theme::p().stroke_alpha))
 }
 
-/// The whole column, stacked in the same order the lanes canvas draws its
-/// bands: corner, + Video, V2…, divider, A1…, + Audio.
+/// The whole column, stacked in the same order and at the same offsets as
+/// the lanes canvas: `geometry::header_cells` derives every cell's top and
+/// height from the lanes' `YLayout` (the ruler row above this column is
+/// `body`'s own corner + ruler, so the column starts at content y 0). Cells
+/// are `flex_none` and the column clips overflow, so a fixed-height cell is
+/// never squeezed off its lane.
 pub fn track_header_column(
     tracks: &[TrackView],
     captions: &CaptionsView,
@@ -555,34 +560,41 @@ pub fn track_header_column(
         .border_color(theme::ink(theme::p().stroke_alpha))
         .flex()
         .flex_col()
-        .overflow_hidden()
-        .child(corner());
-    if captions.present {
-        col = col.child(caption_header(captions, state, cx));
+        .overflow_hidden();
+    for cell in
+        crate::timeline::geometry::header_cells(tracks, captions.present, theme::TRACK_ROW_HEIGHT)
+    {
+        let element: gpui::AnyElement = match cell.kind {
+            HeaderCellKind::Caption => {
+                caption_header(captions, state, cell.height, cx).into_any_element()
+            }
+            HeaderCellKind::AddVideo => add_zone(
+                i18n::t(Key::TimelineAddVideo),
+                crate::content::add_track_command(false),
+                "track-add-video",
+                cell.height,
+                cx,
+            )
+            .into_any_element(),
+            HeaderCellKind::Track(index) => match tracks.get(index) {
+                Some(track) => {
+                    track_header(track, tracks, state, cell.height, cx).into_any_element()
+                }
+                None => continue,
+            },
+            HeaderCellKind::Divider => divider_band(cell.height).into_any_element(),
+            HeaderCellKind::AddAudio => add_zone(
+                i18n::t(Key::TimelineAddAudio),
+                crate::content::add_track_command(true),
+                "track-add-audio",
+                cell.height,
+                cx,
+            )
+            .into_any_element(),
+        };
+        col = col.child(element);
     }
-    col = col.child(add_zone(
-        i18n::t(Key::TimelineAddVideo),
-        crate::content::add_track_command(false),
-        "track-add-video",
-        cx,
-    ));
-    let mut divider_drawn = false;
-    for track in tracks {
-        if track.kind == TrackKind::Audio && !divider_drawn {
-            col = col.child(divider_band());
-            divider_drawn = true;
-        }
-        col = col.child(track_header(track, tracks, state, cx));
-    }
-    if !divider_drawn {
-        col = col.child(divider_band());
-    }
-    col.child(add_zone(
-        i18n::t(Key::TimelineAddAudio),
-        crate::content::add_track_command(true),
-        "track-add-audio",
-        cx,
-    ))
+    col
 }
 
 #[cfg(test)]
