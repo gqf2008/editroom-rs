@@ -1,5 +1,6 @@
-   Compiling editroom-editor v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-editor)
+   Compiling editroom-settings v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-settings)
    Compiling editroom-magic v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-magic)
+   Compiling editroom-analysis v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-analysis)
    Compiling editroom-mcp v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-mcp)
    Compiling editroom-app v0.1.0 (/Volumes/DataExt/GitHub/editroom-rs/crates/editroom-app)
-    Finished `dev` profile [optimized + debuginfo] target(s) in 12.72s
+    Finished `dev` profile [optimized + debuginfo] target(s) in 19.02s
