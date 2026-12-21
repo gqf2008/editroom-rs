@@ -2216,6 +2216,24 @@ impl Editor {
         self.edit_project(LABEL_CAPTIONS, |project| Ok(project.add_captions(&targets)))
     }
 
+    /// Takes captions off one clip and what is linked to it (original
+    /// `EditorModel.removeCaptions(from: [b.clipID])`: the linked group's
+    /// sound targets lose their captions; the caption track goes when no
+    /// captioned clip is left). One undo step; returns how many clips lost
+    /// their captions (0 records no step).
+    pub fn remove_captions_from_clip(&mut self, clip: ClipId) -> Result<usize, EditorError> {
+        let targets = self.project.caption_targets(&[clip]);
+        if targets.is_empty() {
+            return Ok(0);
+        }
+        let count = targets.len();
+        self.edit_project(LABEL_REMOVE_CAPTIONS, |project| {
+            project.remove_captions(&targets);
+            Ok(())
+        })?;
+        Ok(count)
+    }
+
     /// Removes the caption track, every clip's captions and every fix
     /// (original `EditorModel.removeCaptionTrack`). One undo step.
     pub fn remove_caption_track(&mut self) -> Result<(), EditorError> {
@@ -3644,6 +3662,27 @@ mod tests {
             before + 1,
             "an unchanged flag records no step"
         );
+    }
+
+    #[test]
+    fn remove_captions_from_clip_takes_the_clips_captions_off_in_one_step() {
+        let (mut editor, _asset, clip, _block) = caption_fixture();
+        let before = editor.history().labels().count();
+        assert_eq!(editor.remove_captions_from_clip(clip).expect("remove"), 1);
+        assert!(editor.project().captions.is_none());
+        assert_eq!(editor.project().clip(clip).unwrap().captioned, None);
+        assert_eq!(
+            editor.history().labels().last(),
+            Some(LABEL_REMOVE_CAPTIONS)
+        );
+        assert_eq!(editor.history().labels().count(), before + 1);
+        assert!(editor.undo());
+        assert!(editor.project().captions.is_some());
+        assert_eq!(editor.project().clip(clip).unwrap().captioned, Some(true));
+        // A clip that has no captions is a no-op (no undo step).
+        let other = ClipId::new_v4();
+        assert_eq!(editor.remove_captions_from_clip(other).expect("no-op"), 0);
+        assert_eq!(editor.history().labels().count(), before);
     }
 
     #[test]
