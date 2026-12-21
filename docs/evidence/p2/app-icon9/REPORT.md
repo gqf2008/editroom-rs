@@ -1,7 +1,7 @@
 # 应用图标（AppIcon）
 
 分支 `team/app-icon9`（基点 `main` `c3ab77e`；代码提交 `7cc6cba`、`a565392`、`69b7c56`、`f85702d`、`4a47c4c`、
-`ebbb4d0`）。任务：给 editroom-rs 加上应用图标，覆盖所有能显示图标的入口——仓库内图标资产、macOS `.app`
+`ebbb4d0`、`da344e6`，复审 P2 修订 `f328ddd`、`af15298`、`5f2f0c1`、`4614a24`）。任务：给 editroom-rs 加上应用图标，覆盖所有能显示图标的入口——仓库内图标资产、macOS `.app`
 （`AppIcon.icns` + `CFBundleIconFile`）、macOS 非 bundle 运行时的 Dock 图标、X11 窗口图标、Linux 打包图标、
 Windows `.ico` 与 exe 嵌入（未实机），以及相应文档。
 
@@ -45,27 +45,27 @@ Windows `.ico` 与 exe 嵌入（未实机），以及相应文档。
 
 ### 3.1 门禁（`docs/evidence/p2/app-icon9/gates/`）
 
-`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/app-icon9/gates scripts/gates.sh`（HEAD `ebbb4d0`，uncommitted 0），
-`docs/evidence/p2/app-icon9/gates/summary.txt`：
+复审修订后的最终一轮：`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/app-icon9/gates scripts/gates.sh`（HEAD `4614a24`，
+uncommitted 0；临时 `.media` 符号链接跑完已删除），`gates/summary.txt`：
 
 ```text
-build            exit=0  291s  cargo build --workspace -j 3
-test             exit=0  281s  cargo test --workspace -j 3
-clippy           exit=0  105s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
-fmt              exit=0    2s  cargo fmt --all -- --check
-build-evidence   exit=0   34s  cargo build -p editroom-app --features evidence -j 3
-clippy-evidence  exit=0    8s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
+build            exit=0   11s  cargo build --workspace -j 3
+test             exit=0  182s  cargo test --workspace -j 3
+clippy           exit=0    6s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
+fmt              exit=0    4s  cargo fmt --all -- --check
+build-evidence   exit=0   16s  cargo build -p editroom-app --features evidence -j 3
+clippy-evidence  exit=0    2s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
 api-snapshot     exit=0    0s  scripts/api-snapshot.sh --check
 dup-ledger       exit=0    2s  python3 scripts/dup-ledger.py --check
 dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
-smoke            exit=0   10s  scripts/smoke.sh
+smoke            exit=0   16s  scripts/smoke.sh
 GATES GREEN
 ```
 
-测试：`gates/test.log` 72 个 `test result: ok`，合计 **1362 passed / 0 failed**（含新测试
-`editroom-platform` 的 `reads_png_dimensions`、`rejects_non_png_and_zero_sizes`、
-`rejects_invalid_bytes_deterministically`，以及 `editroom_app::app_icon::tests::embedded_dock_icon_is_512_png`、
-`embedded_window_icon_is_256_png`）。冒烟需要 `.media` 时临时用了主仓库 `.media` 符号链接，跑完已删除。
+第一轮（HEAD `ebbb4d0`）同为 10/10 exit=0（build 291s / test 281s / clippy 105s）。两轮 `test.log` 都是 72 个
+`test result: ok`，合计 **1362 passed / 0 failed**（含新测试 `editroom-platform` 的 `reads_png_dimensions`、
+`rejects_non_png_and_zero_sizes`、`rejects_invalid_bytes_deterministically`，以及
+`editroom_app::app_icon::tests::embedded_dock_icon_is_512_png`、`embedded_window_icon_is_256_png`）。
 
 单独的早期红→绿：新代码首次编译时 `editroom-platform` 因 `NSApplication` 在 objc2-app-kit 0.3.2 里被
 `NSResponder` 特性 gate 而报 `E0432: no NSApplication in the root`；补 `NSResponder` 特性后
@@ -99,6 +99,9 @@ GATES GREEN
   裁切图 `dock-icon.png`（220×180）、整张 `dock-with-app.png`（2940×1912）。随后已结束 app 进程。
 - `NSRunningApplication(processIdentifier:).icon` 对非 bundle 进程返回 LaunchServices 的通用 `exec` 图标，不反映
   `setApplicationIconImage`，所以不能用它作证据（记录在 `runtime-dock.log`）。
+- 复审后 `install_dock_icon()` 移到 `cx.activate(true)` 之前（`af15298`），重新构建 debug 二进制并重复上述
+  截图流程（HEAD `af15298`，window 76276，app stderr 0 字节，autohide 恢复为 1）：Dock 仍显示 AppIcon tile
+  （`dock-icon.png` / `dock-with-app.png` 已替换为这一轮；`runtime-dock.log` 末尾有记录）。
 
 ## 4. 未验证项 / 剩余风险
 
@@ -113,4 +116,20 @@ GATES GREEN
 - **Linux 包里的图标**：256 px 对 512@2x 的 Retina 场景只有一张 PNG（hicolor 只放了 256x256）；需要更多尺寸可再扩。
 - **macOS 打包产物**：DMG 仍是 ad-hoc 签名（与既有结论一致），未做 Developer ID/公证；`otool` 仍链接构建机 Homebrew
   FFmpeg（既有未解决项，不属本任务）。
-- 为了拍 Dock 图，临时改过本机 Dock 的 `autohide`（已恢复为原值 `1`）并重启过两次 Dock。
+- 为了拍 Dock 图，临时改过本机 Dock 的 `autohide`（已恢复为原值 `1`）并重启过 Dock（两轮共四次）。
+- `app_icon::window_icon()` 在 macOS 上也会解码内嵌的 256 px PNG（`WindowOptions.icon` 在 macOS 被 GPUI 忽略）；
+  复审指出这是可选项，保留现状：每次启动只解码一次，统一代码路径也让解码单测在 macOS 上有意义。
+
+## 5. 复审 P2 修订（团队负责人 review: ACCEPT，无 P0/P1）
+
+1. **`scripts/gen-app-icon-ico.py` 可执行位**：`f328ddd` 把 mode 从 100644 改为 100755（README/PLATFORM 里直接
+   调用 `scripts/gen-app-icon-ico.py --check`）。
+2. **Windows 交叉编译不嵌入图标**：`5f2f0c1` 在 `build.rs` 头注说明 `cfg!(windows)` 是宿主平台，从
+   macOS/Linux `--target x86_64-pc-windows-msvc` 交叉编译不会嵌入图标；`docs/PLATFORM.md` §3.3 同步。
+3. **Dock 图标设置时机**：`af15298` 把 `app_icon::install_dock_icon()` 移到 `cx.activate(true)` 之前（避免 Dock 先闪
+   通用图标）；`NSApplication` 在 GPUI 调 run 闭包时已存在，调用安全。重新构建 debug 二进制并做了上图的 Dock
+   截图复核；`test`/`clippy`/`fmt`/`evidence` 门禁全 0，app stderr 0 字节。
+4. **Windows 包注释**：`5f2f0c1` 改正 `package-windows.ps1` 的注释——放在 exe 旁的松散 `.ico` 不会改变
+   `Editroom.exe` 自身的 Explorer/任务栏图标（只供快捷方式/“更改图标”或作参考），exe 图标只来自原生构建的
+   `build.rs` 嵌入资源；PLATFORM §3.3 同步。
+5. **`window_icon()` 在 macOS 上多余解码**：可选，保留（理由见 §4 末条）。
