@@ -1882,7 +1882,7 @@ impl Engine {
                 continue;
             }
             if resolved.is_dir() {
-                collect_media_files(&resolved, &mut paths, 0)?;
+                collect_media_files(&resolved, &mut paths)?;
             } else {
                 paths.push(resolved);
             }
@@ -6258,33 +6258,34 @@ fn payload_duration(asset: &MediaAsset, fps: f64) -> f64 {
     f64::max(frame, (asset.duration * fps + 1e-6).floor() / fps)
 }
 
-fn collect_media_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) -> Result<(), ToolError> {
-    if depth > 32 {
-        return Err(ToolError::new(format!(
-            "folder nesting is deeper than 32 levels at {}",
-            dir.display()
-        )));
-    }
-    let entries = fs::read_dir(dir)
-        .map_err(|error| ToolError::new(format!("reading {} failed: {error}", dir.display())))?;
-    let mut paths: Vec<PathBuf> = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| {
-            ToolError::new(format!("reading {} failed: {error}", dir.display()))
-        })?;
-        paths.push(entry.path());
-    }
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            collect_media_files(&path, out, depth + 1)?;
-        } else if editroom_editor::import::is_media_path(&path) {
-            out.push(path);
-            if out.len() > 10_000 {
-                return Err(ToolError::new(
-                    "more than 10000 media files were found in the given folders",
-                ));
-            }
+/// Collects the media files under `dir` with the project's folder rules
+/// (`Folder::media_files`: hidden files, macOS hidden flags and package
+/// contents skipped) — the same scan the app's folder import uses. The tool's
+/// own limits stay here: nesting deeper than 32 levels below `dir` and more
+/// than 10000 files across the call are refused.
+fn collect_media_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), ToolError> {
+    let root = dir.to_string_lossy();
+    let root_depth = dir.components().count();
+    for file in editroom_project::Folder::media_files(&root) {
+        let path = PathBuf::from(&file);
+        // A file directly in `dir` sits at 1 component below it; 32 nested
+        // folders means 32 directory levels (33 components with the file).
+        let depth = path
+            .components()
+            .count()
+            .saturating_sub(root_depth)
+            .saturating_sub(1);
+        if depth > 32 {
+            return Err(ToolError::new(format!(
+                "folder nesting is deeper than 32 levels at {}",
+                path.display()
+            )));
+        }
+        out.push(path);
+        if out.len() > 10_000 {
+            return Err(ToolError::new(
+                "more than 10000 media files were found in the given folders",
+            ));
         }
     }
     Ok(())
