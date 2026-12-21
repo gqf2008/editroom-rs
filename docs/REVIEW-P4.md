@@ -289,3 +289,19 @@ Owner 目标：继续推进。四路并行（media flake、字幕/溢出/E2E cmd
 - 片源：`gen_media.sh --long`（70 s 不循环 1080p30/4K30 H.264+HEVC）与 `--open-gop` 夹具；60 s 播放全 30.0 fps、`dropped_window=0`，三个 P1 片源硬解上屏 realtime 1800/1800 0 丢帧。
 - 修复 `35aa3b0`/`8ec3d0a`/`1f4d8f1`/`0f40b96`/`916c383`（含脚本失败行列位、仅 exit 2 重试、XPC 0.03–1.11%、RSS GiB 换算 1.40–1.68、`HwVerdict`、`MultiTotals` open 标记等）；干净树门禁 10/10（1443 passed），`spike5-tables.py --check` 7 表逐格一致。未做：② 音频延迟物理校准（issue 3/U2）。
 - 合并 main 后门禁：`77a9538` 1452 passed / 0 failed / 10 ignored。
+
+## 追加：Wave 11 — 解锁会话上屏测量/四语窗口镜头与 macOS 真窗口鼠标复验（2026-12-21）
+
+Owner 确认会话解锁后派两路：`team/unlocked11`（上屏测量 + i18n 真窗口镜头）与 `team/macos-mouse11`（macOS 真窗口合成鼠标复验 + 修复发现的标题栏双击缩放缺陷）。两路均独立评审、修 P2 后 `--no-ff` 合并；`unlocked11` 合并 `4b6187d`（门禁 1452 passed），`macos-mouse11` 合并 `99b29b1`（门禁 1454 passed / 0 failed / 10 ignored）。
+
+### `team/unlocked11`（issues 22/33/5 解锁测量；分支 HEAD `3014e40`，合并 `4b6187d`）— ACCEPT WITH CHANGES（无 P0/P1，文档数字 P2）→ 修复
+- Spike B `live` 60 s 上屏复测（内置 MacBook Air 扬声器，未切换系统默认设备）：r5 干净 60 Hz（3600 帧）lead 8.33 ms measured、mean +8.27 / p95 8.31 / max 8.32 / drift 0.01；r3 干净 30 Hz（1800 帧）lead 16.66 ms、mean +16.50 / p95 16.62 / max 16.65 / drift 0.03；r2/r4 60 Hz 漏刷新（2671/2820 帧，drift 8.36 为漏拍双峰分布）；r1 看门狗 exit 2 保留为证据。README 新节 + `check-spike-tables.py` `spike_b_unlocked11()` 逐格核对。
+- Spike A 软解 60 s 上屏 `realtime`（70 s 不循环片源）：h264-1080p30 29.983 fps / CPU 41% / dropped 1/1862；h264-4kp30 30.000 fps / 123% / 0；hevc-4kp30 30.000 fps / 143% / 0；口径如实注明实际刷新回调约 30 Hz、窗口非前台（active 0.03–0.18），未与 spike5 硬件 60 Hz 行并排；`spike_a_soft_live()` 核对。
+- issue 33：Settings / MCP / 未保存确认面板四语真窗口 12 张 PNG（`docs/evidence/p2/unlocked11/i18n-panels/`，空项目窗口；zh-Hant 带素材窗口 CoreText 可下载字体阻塞如实记录）；docs/I18N.md 与 issue 33 行更新。
+- 评审 P2 修复 `3014e40`：jitter max 0.071–0.089、回调数 12207–12212、issue 22/43/44 状态行同步、README 取数说明（r3 lead 16.66 vs RESULT_ROW 16.67）、`architecture_unlocked11()` 核对 ARCHITECTURE 两张子集表、锁屏复查落盘/措辞/CoreText 采样说明。
+
+### `team/macos-mouse11`（issues 32/38/41/44；分支 HEAD `2925bcc`，合并 `99b29b1`）— ACCEPT WITH CHANGES（无 P0/P1，P2 提交署名/REPORT）→ 修复
+- 解锁时 `.cghidEventTap` 合成鼠标可送达 GPUI 真窗口（ToDesk session 级 defaultTap 已不在）：标题栏 5 个 pill、标题栏拖动、未保存面板 Cancel/Discard/Save 鼠标点击、字幕块右键菜单（可见；Delete Caption 生效 + ⌘Z 恢复；点击不穿透）、FontPicker（选 Al Bayan 不带动 Size 滑杆）、12 色色板、字幕文本框点击定位/拖选/Shift 点击/失焦提交、字幕滑杆拖动 + 一步 undo、tooltip（Mute/Solo/Hide/Viewer zoom）、TabStrip “N more tabs” 菜单切换隐藏标签——全部 PASS（56 张真窗口 PNG、tools/ 脚本、日志 `docs/evidence/p2/macos-mouse11/`）。
+- 发现并修复缺陷（issue 32 残余）：自绘标题栏双击缩放无效（`title_bar()` 未调用 GPUI 动作）→ 标题栏根 div 响应无修饰键纯双击调用 `Window::titlebar_double_click()`（macOS 按 `AppleActionOnDoubleClick` Zoom/Minimize/None/Fill；其它平台 no-op），标题栏控件仅在纯双击 mouse-down 时 `stop_propagation`（单击/拖动/pill/tab 自身点击不变）；`#[gpui::test]` TestWindow 测试 + 红→绿日志。
+- 评审 P2 修复：重建合并提交 `09c2364` 补 `merge:` 前缀与 `Co-Authored-By`；REPORT 头部/§6 限定「初验轮」与最终状态；补红→绿与 tA3 首点说明（`3d28c86`/`2925bcc`）。
+- **未验证**：修复后真窗口复验未执行（会话 19:16:34 自动锁屏）；脚本 `tools/orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh` 与修复后二进制就绪，解锁后补跑并关闭 issue 32 该项。

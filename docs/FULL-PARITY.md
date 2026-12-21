@@ -237,3 +237,12 @@
 - [ ] **issue 5 ②** 音频延迟物理校准（issue 3 / §9 U2）仍待办（需物理设备/人工）
 - [x] 独立评审：四路均 ACCEPT / ACCEPT WITH CHANGES → 修复 → 复核 ACCEPT（spike5 评审发现并修正 seek/multi 后台解码线程污染 P1 与重测）；逐路合并 main 门禁 10/10（`35698f5` 1423 → `f304013` 1435 → `3e22fff` 1426 → `77a9538` 1452 passed / 0 failed / 10 ignored）
 - [ ] 残余（issue 44）：文本框无拖动自动滚动/双击选词；TabStrip 一帧滞后与每帧 shaping；顺序流 overlap 常量与 mixer 耦合测试；`no-evict` 标签名；PSNR identical 哨兵；1 h 整段一致性；硬解仅 macOS/单次非空载；Spike C 为合成画布；真窗口鼠标（ToDesk 限制，issue 32/38）；Linux/Windows 实机项
+
+## 19. Wave 11 — 解锁会话测量与 macOS 真窗口鼠标复验（2026-12-21）
+
+- [x] **issue 22 复测**（`team/unlocked11`，合并 `4b6187d`）：Spike B `live` 60 s 上屏——60 Hz 干净轮 lead 8.33 / mean +8.27 / drift 0.01，30 Hz 干净轮 lead 16.66 / mean +16.50 / drift 0.03（内置扬声器，未改系统设置）；漏刷新轮与看门狗轮如实留痕；README/ARCHITECTURE 表格由 `check-spike-tables.py` 逐格核对
+- [x] **issue 5 软解 60 s 上屏对照**（同上）：三个 70 s 片源 `realtime` 30 fps、丢帧 0–1/1862，注明实际刷新回调 ~30 Hz 且非前台
+- [x] **issue 33 部分**（同上）：Settings / MCP / 未保存面板四语真窗口 12 张；剩余：物理切系统语言、Windows CJK、后端英文
+- [x] **issue 32/38/41/44 macOS 真窗口鼠标**（`team/macos-mouse11`，合并 `99b29b1`）：`.cghidEventTap` 送达；pills/拖动/未保存面板/字幕右键菜单与弹层不穿透/FontPicker/色板/文本框鼠标选区/滑杆/tooltip/TabStrip 溢出菜单全部 PASS
+- [x] **标题栏双击缩放修复**（同上）：纯双击调用 `Window::titlebar_double_click()`，控件双击不缩放且保留自身点击，单标签标题双击缩放；TestWindow 测试 + 红→绿
+- [ ] 修复后真窗口复验（会话 19:16 自动锁屏，待解锁跑 `tools/orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh` 并关闭 issue 32 残余）
