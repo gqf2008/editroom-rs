@@ -1,0 +1,6 @@
+    Finished `dev` profile [optimized + debuginfo] target(s) in 1.05s
+[swscaler @ 0x782d8bc000] No accelerated colorspace conversion found from yuv420p to bgra.
+[swscaler @ 0x782ebbc000] No accelerated colorspace conversion found from yuv420p to bgra.
+editroom-app: captured 2940x1846 px, 202094 colours -> /Volumes/DataExt/tmp/cargo-targets/misc9-354df8f3/evidence/editroom-app-window.png
+SMOKE OK: window rendered a non-blank frame
+smoke_rc=0

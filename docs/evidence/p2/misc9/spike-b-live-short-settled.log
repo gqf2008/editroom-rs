@@ -1,0 +1,23 @@
+== spike-b-audio · live · misc9-live-short-settled ==
+machine: os: macos
+machine: logical_cpus: 10
+machine: chip: Apple M4
+machine: model: Mac16,12
+audio:   spikes/b-audio-sync/.media/beeps-48000.wav · 48000 Hz · 2 ch · 10.00 s (decoded with FFmpeg)
+device:  MacBook Air扬声器 · 48000 Hz · 2 ch · F32 · 256 frames per callback (asked 256) · device I/O buffer 256 frames
+latency_ms           7.58   (buffer 256 + device 60 + safety 48 frames)
+run:     frame period 16.72 ms · warm-up 3.0 s · measured 0.00 s · 0 frames · 1517 audio callbacks
+live:    lead 16.664 ms (measured) · measured refresh 16.72 ms (59.8 Hz)
+------------------------------------------------------------------------------------
+sync_error_ms        mean +0.00 · |e| p50 0.00 · p95 0.00 · p99 0.00 · max 0.00
+                     (playhead time minus audio heard at paint: the lead drawn on purpose is 16.66 ms — half the median measured frame interval; add the display pipeline's own delay)
+drift_ms             n/a   (fewer than 20 frames)
+------------------------------------------------------------------------------------
+ms                  frames     mean      p50      p95      p99      max
+draw                      0     0.00     0.00     0.00     0.00     0.00
+render                    0     0.00     0.00     0.00     0.00     0.00
+frame interval          102    21.79    16.72    33.49    64.49    73.86
+callback jitter        1516     0.00    -0.00     0.01     0.02     0.05
+WATCHDOG: the run was ended by its deadline, not by its measured window.
+spike-b-audio: no complete measurement; live mode needs an unlocked session
+live_rc=2
