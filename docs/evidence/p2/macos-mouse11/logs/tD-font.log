@@ -1,0 +1,9 @@
+launch tag=tD pid=38390 win=79468 geom=134,94 1202x803
+frontmost unix id=38390 (app=38390)
+shot tD-00-panel.png rc=0 size=563734
+frontmost unix id=38390 (app=38390)
+shot tD-01-font-open.png rc=0 size=597638
+shot tD-02-after-pick.png rc=0 size=563827
+after font pick: fontName='Al Bayan' size=88.0
+./lib.sh: line 42: 38390 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tD exit=143

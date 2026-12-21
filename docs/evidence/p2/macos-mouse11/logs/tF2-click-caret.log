@@ -1,0 +1,8 @@
+launch tag=tF2 pid=45987 win=79650 geom=135,95 1200x801
+frontmost unix id=45987 (app=45987)
+frontmost unix id=45987 (app=45987)
+shot tF2-01-typed-after-click.png rc=0 size=567306
+shot tF2-02-after-escape.png rc=0 size=567306
+after Esc: captionFixes=['ED25F362-12B6-4652-9A50-213121F55493', [{'start': 0.0, 'text': 'quizck'}, {'start': 0.45, 'text': 'brown'}]]
+./lib.sh: line 42: 45987 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tF2 exit=143

@@ -1,0 +1,11 @@
+launch tag=tG pid=39693 win=79505 geom=134,94 1202x803
+frontmost unix id=39693 (app=39693)
+shot tG-00-before.png rc=0 size=563924
+frontmost unix id=39693 (app=39693)
+shot tG-01-drag-live.png rc=0 size=598905
+shot tG-02-released.png rc=0 size=598905
+after drag release: size=255.0
+frontmost unix id=39693 (app=39693)
+after undo: size=88.0
+./lib.sh: line 42: 39693 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tG exit=143

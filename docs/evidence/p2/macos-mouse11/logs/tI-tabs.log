@@ -1,0 +1,9 @@
+launch tag=tI pid=40124 win=79531 geom=134,95 1202x801
+frontmost unix id=40124 (app=40124)
+shot tI-00-single.png rc=0 size=513087
+shot tI-01-many-tabs.png rc=0 size=250068
+frontmost unix id=40124 (app=40124)
+shot tI-02-overflow-menu.png rc=0 size=265879
+shot tI-03-switched.png rc=0 size=519367
+./lib.sh: line 42: 40124 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tI exit=143

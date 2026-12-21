@@ -1,0 +1,15 @@
+launch tag=tH pid=44275 win=79602 geom=136,96 1198x799
+frontmost unix id=44275 (app=44275)
+shot tH-00-before.png rc=0 size=513207
+frontmost unix id=44275 (app=44275)
+shot tH-01-tooltip-mute.png rc=0 size=515729
+frontmost unix id=44275 (app=44275)
+shot tH-01b-tooltip-solo.png rc=0 size=515769
+frontmost unix id=44275 (app=44275)
+shot tH-02-tooltip-hide.png rc=0 size=514993
+frontmost unix id=44275 (app=44275)
+shot tH-03-tooltip-zoom.png rc=0 size=516798
+frontmost unix id=44275 (app=44275)
+shot tH-04-after-away.png rc=0 size=513207
+./lib.sh: line 42: 44275 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tH exit=143

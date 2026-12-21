@@ -1,0 +1,11 @@
+launch tag=tE pid=38653 win=79479 geom=136,96 1198x799
+frontmost unix id=38653 (app=38653)
+shot tE-00-panel-top.png rc=0 size=563556
+frontmost unix id=38653 (app=38653)
+shot tE-01-scrolled.png rc=0 size=565743
+frontmost unix id=38653 (app=38653)
+shot tE-02-palette-open.png rc=0 size=568881
+shot tE-03-after-pick.png rc=0 size=566386
+after palette pick: textColor=[1.0, 0.5843, 0.0] highlightColor=[1.0, 0.84, 0.25] outlineColor=[0.0, 0.0, 0.0] size=88.0
+./lib.sh: line 42: 38653 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tE exit=143

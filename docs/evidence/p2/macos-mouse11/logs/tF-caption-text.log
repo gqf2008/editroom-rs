@@ -1,0 +1,17 @@
+launch tag=tF pid=45290 win=79623 geom=139,97 1192x797
+frontmost unix id=45290 (app=45290)
+shot tF-01-field-focus.png rc=0 size=564160
+shot tF-02-click-caret.png rc=0 size=564080
+frontmost unix id=45290 (app=45290)
+shot tF-03-drag-selection.png rc=0 size=564337
+frontmost unix id=45290 (app=45290)
+shot tF-04-shift-click.png rc=0 size=564434
+after mouse ops: captionFixes=False
+frontmost unix id=45290 (app=45290)
+shot tF-05-typed.png rc=0 size=564912
+after blur commit: captionFixes pairs: [('ED25F362-12B6-4652-9A50-213121F55493', [(0.0, 'quick'), (0.45, 'brownx')])]
+shot tF-06-after-commit.png rc=0 size=564130
+frontmost unix id=45290 (app=45290)
+after undo: captionFixes=False
+./lib.sh: line 42: 45290 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tF exit=143

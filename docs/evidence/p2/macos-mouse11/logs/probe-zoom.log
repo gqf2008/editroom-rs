@@ -1,0 +1,2 @@
+probe window before: 300 324 400 332
+probe window after double-click on title bar: 0 33 1470 923
