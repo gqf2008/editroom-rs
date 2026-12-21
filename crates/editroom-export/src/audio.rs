@@ -198,6 +198,13 @@ const WINDOW_ROLL_FRAMES: usize = 2_400;
 /// Windowed decoders keep their current window cached; the least recently
 /// used windows are dropped once the cache holds more than this.
 const MAX_CACHED_PCM_BYTES: usize = 48 * 1024 * 1024;
+/// The most frames a forward mixer read can overlap what a sequential
+/// stream has already produced: `StreamMixer::ensure_raw` reads one source
+/// frame past a piece (the interpolation lookahead) and a piece boundary
+/// between source samples needs one more. Evicting a sequential window
+/// keeps this many tail frames so the next forward read is a cache hit
+/// instead of a restart from the clip's first frame.
+const SEQUENTIAL_OVERLAP_FRAMES: usize = 2;
 /// The interim mix is kept in memory up to this size while it is normalised;
 /// a longer mix spills to a scratch file and is replayed from there, so an
 /// export of any length has the same peak memory.
@@ -866,6 +873,9 @@ struct SequentialStream {
     produced: usize,
     /// Mixer tick of the last read (LRU order for `ClipDecoders::evict`).
     touch: u64,
+    /// Test-only: restarts from the clip's first frame (a backwards read).
+    #[cfg(test)]
+    restarts: usize,
 }
 
 impl SequentialStream {
@@ -877,6 +887,8 @@ impl SequentialStream {
             cache_start: 0,
             produced: 0,
             touch: 0,
+            #[cfg(test)]
+            restarts: 0,
         }
     }
 
@@ -891,6 +903,27 @@ impl SequentialStream {
         self.cache = Vec::new();
         self.cache_start = 0;
         self.produced = 0;
+        #[cfg(test)]
+        {
+            self.restarts += 1;
+        }
+    }
+
+    /// Drops the cached window under budget pressure, keeping only the tail
+    /// frames a forward mixer read can still overlap
+    /// ([`SEQUENTIAL_OVERLAP_FRAMES`]): the next forward read stays a cache
+    /// hit and the producer keeps its decoder state. Dropping the whole
+    /// window would make the mixer's 1–2 frame overlap look like a backwards
+    /// read and restart the stream from the clip's first frame on every
+    /// chunk while the budget is under pressure (an O(duration²) re-decode
+    /// per stream, see issue 41). A read before the retained tail still
+    /// restarts — exact, just slower.
+    fn evict_cache(&mut self) {
+        let frames = self.cache.len() / 2;
+        let keep = frames.min(SEQUENTIAL_OVERLAP_FRAMES);
+        let tail = (frames - keep) * 2;
+        self.cache = self.cache[tail..].to_vec();
+        self.cache_start = self.produced - keep;
     }
 
     /// Hands out the next up to `step` frames from the (lazily built)
@@ -1202,7 +1235,14 @@ impl<'a> ClipDecoders<'a> {
                             ..
                         } => (*touch, *cache_frames > 0),
                         DecodeKind::Sequential { stream } => {
-                            (stream.touch, !stream.cache.is_empty())
+                            // Eviction keeps the overlap tail; a stream
+                            // holding only that tail has nothing left to
+                            // give back and must not be picked again (the
+                            // loop would never reach the budget).
+                            (
+                                stream.touch,
+                                stream.cache.len() / 2 > SEQUENTIAL_OVERLAP_FRAMES,
+                            )
                         }
                     };
                     if has_cache && oldest.is_none_or(|(t0, _, _)| touch < t0) {
@@ -1225,8 +1265,8 @@ impl<'a> ClipDecoders<'a> {
                 }
                 DecodeKind::Sequential { stream } => {
                     self.cache_bytes -= stream.cache.capacity() * 4;
-                    stream.cache = Vec::new();
-                    stream.cache_start = stream.produced;
+                    stream.evict_cache();
+                    self.cache_bytes += stream.cache.capacity() * 4;
                 }
             }
         }
@@ -2190,5 +2230,197 @@ mod tests {
         for path in [&a, &b, &half_path, &over_path, &bulk_path] {
             let _ = std::fs::remove_file(path);
         }
+    }
+
+    /// Issue 41: a sequential (compressed / voice-isolated) stream whose
+    /// cached window the 48 MiB LRU budget evicts must keep the 1–2 frame
+    /// tail the mixer's next forward read overlaps. Dropping the whole
+    /// window made that overlap look like a backwards read and restarted
+    /// the stream from the clip's first frame on every chunk (for a
+    /// voice-isolated clip: re-running the two analysis passes), an
+    /// O(duration²) re-decode per stream once ~128 streams are active.
+    #[test]
+    fn evicting_a_sequential_window_keeps_the_forward_overlap_without_a_restart() {
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base)
+            .join("editroom-export-tests")
+            .join(format!("evict-overlap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let wav = dir.join("evict-tone.wav");
+        write_mono_wav(&wav, 3.0);
+        let plan = plan_clip(&wav, 3.0);
+        let source = ClipSource::new(&plan);
+        let cancel = AtomicBool::new(false);
+
+        // The same reads without eviction are the reference.
+        let mut reference = SequentialStream::new(source.clone());
+        let mut reference_first = vec![0.0_f32; 48_001 * 2];
+        reference
+            .read(0, &mut reference_first, &cancel)
+            .expect("reference first chunk");
+        let mut reference_second = vec![0.0_f32; 48_001 * 2];
+        reference
+            .read(48_000, &mut reference_second, &cancel)
+            .expect("reference second chunk");
+        let mut reference_two_frame = vec![0.0_f32; 24_002 * 2];
+        reference
+            .read(95_999, &mut reference_two_frame, &cancel)
+            .expect("reference two-frame overlap");
+
+        let mut stream = SequentialStream::new(source);
+        let mut first = vec![0.0_f32; 48_001 * 2];
+        stream.read(0, &mut first, &cancel).expect("first chunk");
+        assert_eq!(first, reference_first);
+        assert_eq!(stream.restarts, 0);
+        assert_eq!(stream.cache.len() / 2, 48_001, "the first chunk is cached");
+
+        // Evicted under budget pressure: only the overlap tail remains.
+        stream.evict_cache();
+        assert_eq!(
+            stream.cache.len() / 2,
+            SEQUENTIAL_OVERLAP_FRAMES,
+            "eviction keeps the overlap tail"
+        );
+        // The mixer's next chunk reads 1 timeline frame back from what the
+        // stream produced (the interpolation lookahead).
+        let mut second = vec![0.0_f32; 48_001 * 2];
+        stream
+            .read(48_000, &mut second, &cancel)
+            .expect("second chunk");
+        assert_eq!(second, reference_second);
+        assert_eq!(
+            stream.restarts, 0,
+            "the 1-frame overlap after eviction must not restart the stream"
+        );
+
+        // A fractional-speed piece boundary can overlap by two frames; the
+        // retained tail covers that too.
+        stream.evict_cache();
+        assert_eq!(stream.cache.len() / 2, SEQUENTIAL_OVERLAP_FRAMES);
+        let mut two_frame = vec![0.0_f32; 24_002 * 2];
+        stream
+            .read(95_999, &mut two_frame, &cancel)
+            .expect("two-frame overlap");
+        assert_eq!(two_frame, reference_two_frame);
+        assert_eq!(stream.restarts, 0, "a 2-frame overlap must not restart");
+
+        // A read before the retained tail is the documented defensive path:
+        // it restarts from the clip's first frame and stays exact.
+        let mut again = vec![0.0_f32; 100 * 2];
+        stream.read(0, &mut again, &cancel).expect("backward read");
+        assert_eq!(stream.restarts, 1);
+        assert_eq!(&again[..], &reference_first[..200]);
+
+        let _ = std::fs::remove_file(&wav);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 41: through the real `ClipDecoders` cache budget — 140
+    /// overlapping 3 s compressed clips hold 140 x 48001-frame windows
+    /// (~51 MiB) over the 48 MiB cap, so the LRU evicts, and the mixer's
+    /// next 1-frame-overlap read of every clip must be served without a
+    /// restart (and the eviction loop must make progress, not spin).
+    #[test]
+    fn clip_decoders_evict_sequential_windows_without_restarting_forward_reads() {
+        let Some(ffmpeg) = crate::locate_ffmpeg() else {
+            eprintln!("skipping: no ffmpeg to generate the compressed fixture");
+            return;
+        };
+        let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+        let dir = std::path::PathBuf::from(base)
+            .join("editroom-export-tests")
+            .join(format!("evict-budget-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        let aac = dir.join("evict-tone.m4a");
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=330:sample_rate=44100:duration=3",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-ar",
+                "44100",
+            ])
+            .arg(&aac)
+            .status();
+        if !status.is_ok_and(|status| status.success()) || !aac.is_file() {
+            eprintln!("skipping: ffmpeg could not encode the AAC fixture");
+            let _ = std::fs::remove_file(&aac);
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        const CLIPS: usize = 140;
+        let clips: Vec<AudioClipPlan> = (0..CLIPS)
+            .map(|_| {
+                let mut clip = plan_clip(&aac, 3.0);
+                clip.path = aac.to_string_lossy().into_owned();
+                clip
+            })
+            .collect();
+        let plan = AudioRenderPlan {
+            sample_rate: 48_000,
+            channels: 2,
+            total: 3.0,
+            target_lufs: None,
+            true_peak_db: -1.5,
+            force_limit: false,
+            tracks: vec![AudioTrackPlan {
+                gain_db: 0.0,
+                muted: false,
+                solo: false,
+                duck_under: None,
+                duck_db: -12.0,
+                clips,
+            }],
+        };
+        let cancel = AtomicBool::new(false);
+        let mut decoders = ClipDecoders::new(&plan, &cancel).expect("decoders");
+        let mut out = vec![0.0_f32; 48_001 * 2];
+        for clip in 0..CLIPS {
+            decoders
+                .read(0, clip, 0, &mut out)
+                .unwrap_or_else(|e| panic!("clip {clip} first chunk: {e}"));
+        }
+        let evicted = (0..CLIPS)
+            .filter(|&clip| match &decoders.clips[0][clip].kind {
+                DecodeKind::Sequential { stream } => {
+                    stream.cache.len() / 2 <= SEQUENTIAL_OVERLAP_FRAMES
+                }
+                DecodeKind::Windowed { .. } => false,
+            })
+            .count();
+        assert!(
+            evicted > 0,
+            "the 140 windows (~51 MiB) must exceed the 48 MiB budget and evict"
+        );
+        assert!(
+            decoders.cache_bytes <= MAX_CACHED_PCM_BYTES + CLIPS * SEQUENTIAL_OVERLAP_FRAMES * 16,
+            "cache_bytes {} not bounded after eviction",
+            decoders.cache_bytes
+        );
+        // The mixer's next chunk starts 1 frame before the previous end.
+        for clip in 0..CLIPS {
+            decoders
+                .read(0, clip, 48_000, &mut out)
+                .unwrap_or_else(|e| panic!("clip {clip} second chunk: {e}"));
+        }
+        for clip in 0..CLIPS {
+            if let DecodeKind::Sequential { stream } = &decoders.clips[0][clip].kind {
+                assert_eq!(
+                    stream.restarts, 0,
+                    "clip {clip} restarted from its first frame on the forward overlap"
+                );
+            }
+        }
+        let _ = std::fs::remove_file(&aac);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
