@@ -8,7 +8,9 @@
 //! library's click / double-click, drag-and-drop of files, the in-app path
 //! prompt, and the export sheet.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use gpui::{
@@ -7292,8 +7294,26 @@ pub(crate) fn tab_strip_visible_range_measured(
 /// the UI family with the active language's CJK fallbacks). When shaping
 /// fails the old fixed allowance ([`TAB_MORE_WIDTH`]) stands in, so the
 /// split stays conservative.
+#[allow(dead_code)] // uncached measurement, kept for the public API snapshot and tests; the strip uses `tab_more_button_width_cached`
 pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32 {
-    let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+    tab_more_width_from_measurement(measure_tab_more_label(window, label))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Shaping calls made by `measure_tab_more_label` on this test thread:
+    /// the width-cache test asserts a repaint does not re-shape the label.
+    static TAB_MORE_SHAPES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Title-bar tab-strip paint callbacks on this test thread (frames).
+    static TAB_STRIP_PAINTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Shapes the "N more tabs" label with the button's font (11.5 pt, MEDIUM,
+/// the UI family with the active language's CJK fallbacks), returning its
+/// width; `None` when shaping fails or yields no usable width.
+fn measure_tab_more_label(window: &mut Window, label: &str) -> Option<f32> {
+    #[cfg(test)]
+    TAB_MORE_SHAPES.with(|count| count.set(count.get() + 1));
     let font = gpui::Font {
         family: SharedString::from(theme::SANS),
         fallbacks: crate::widgets::ui_fallbacks(),
@@ -7308,7 +7328,7 @@ pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32 {
         underline: None,
         strikethrough: None,
     };
-    let measured = window
+    window
         .text_system()
         .shape_text(
             SharedString::from(label.to_string()),
@@ -7319,8 +7339,52 @@ pub(crate) fn tab_more_button_width(window: &mut Window, label: &str) -> f32 {
         )
         .ok()
         .and_then(|lines| lines.first().map(|line| f32::from(line.width())))
-        .filter(|width| width.is_finite() && *width > 0.0);
+        .filter(|width| width.is_finite() && *width > 0.0)
+}
+
+/// The button's full width for a label measurement: the fixed chrome plus
+/// the label, or the original `TabStrip.moreWidth` fallback (`TAB_MORE_WIDTH`)
+/// when the label could not be measured.
+fn tab_more_width_from_measurement(measured: Option<f32>) -> f32 {
+    let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
     chrome + measured.unwrap_or(TAB_MORE_WIDTH - chrome)
+}
+
+/// [`tab_more_width_from_measurement`] with a per-(language, hidden count)
+/// width cache: a hit skips measuring; a successful measurement is stored;
+/// a failed measurement is not cached, so the next frame retries while the
+/// fixed fallback stands in for this one.
+fn tab_more_width_cached(
+    cache: &Mutex<HashMap<(i18n::Lang, usize), f32>>,
+    lang: i18n::Lang,
+    hidden: usize,
+    measure: impl FnOnce() -> Option<f32>,
+) -> f32 {
+    if let Ok(guard) = cache.lock()
+        && let Some(&width) = guard.get(&(lang, hidden))
+    {
+        return width;
+    }
+    let measured = measure();
+    let width = tab_more_width_from_measurement(measured);
+    if measured.is_some()
+        && let Ok(mut guard) = cache.lock()
+    {
+        guard.insert((lang, hidden), width);
+    }
+    width
+}
+
+/// [`tab_more_button_width`] for `hidden` hidden tabs in the active
+/// language, from [`UiState::tab_more_widths`]: the split asks for the
+/// button width on every frame, so the shaped label is cached instead of
+/// re-shaping `"N more tabs"` each frame (issue 44).
+fn tab_more_button_width_cached(ui: &UiState, window: &mut Window, hidden: usize) -> f32 {
+    let lang = i18n::current();
+    tab_more_width_cached(&ui.tab_more_widths, lang, hidden, || {
+        let label = tab_more_label(hidden);
+        measure_tab_more_label(window, &label)
+    })
 }
 
 /// The "N more tabs" label for `hidden` hidden tabs (the same text the
@@ -7354,8 +7418,7 @@ pub(crate) fn tab_strip_window_range(
         .filter(|width| width.is_finite() && *width > 0.0)
         .unwrap_or(fallback);
     tab_strip_visible_range_measured(available, tab_count, active, |hidden| {
-        let label = tab_more_label(hidden);
-        tab_more_button_width(window, &label)
+        tab_more_button_width_cached(ui, window, hidden)
     })
 }
 
@@ -7503,9 +7566,33 @@ fn title_bar(
                     // the right-hand pill group, so this is the measured
                     // budget instead of the fixed model.
                     let width_slot = ui.tab_strip_width.clone();
-                    widgets::canvas_of(move |bounds, _window, _cx| {
-                        if let Ok(mut slot) = width_slot.lock() {
-                            *slot = Some(f32::from(bounds.size.width));
+                    let view = cx.weak_entity();
+                    widgets::canvas_of(move |bounds, window, _cx| {
+                        #[cfg(test)]
+                        TAB_STRIP_PAINTS.with(|count| count.set(count.get() + 1));
+                        let width = f32::from(bounds.size.width);
+                        let changed = if let Ok(mut slot) = width_slot.lock() {
+                            let changed = match *slot {
+                                Some(previous) => (previous - width).abs() > 0.5,
+                                None => true,
+                            };
+                            *slot = Some(width);
+                            changed
+                        } else {
+                            false
+                        };
+                        if changed {
+                            // The overflow split is computed during render,
+                            // before layout measures this flex box: the frame
+                            // just painted used the previous (or fallback)
+                            // width. Schedule one follow-up frame right after
+                            // this paint (instead of waiting for the 33 ms
+                            // tick) so the strip corrects immediately. A
+                            // one-frame lag remains — GPUI has no laid-out
+                            // width during render.
+                            window.on_next_frame(move |_window, cx| {
+                                let _ = view.update(cx, |_, cx| cx.notify());
+                            });
                         }
                     })
                     .size_full()
@@ -17955,21 +18042,34 @@ mod tests {
         assert!(helper.contains("MouseButton::Left"));
         assert!(helper.contains("MouseButton::Right"));
         assert!(helper.contains("cx.stop_propagation()"));
-        assert!(!helper.contains(".occlude()"));
+        // Issue 44: hover under a popup is a geometric hit-test result in
+        // GPUI (`Hitbox::is_hovered` reads `mouse_hit_test.ids` up to
+        // `hover_hitbox_count`), not a move-listener effect, so an
+        // `on_mouse_move` + stop_propagation guard cannot clear it. The only
+        // hitbox behaviors that would are `.occlude()` /
+        // `.block_mouse_except_scroll()` — both also deny the root's move/up
+        // listeners when a drag crosses the card (the root drag trap,
+        // Wave 6/7). Cards therefore stay non-occluding and stop only
+        // mouse-downs.
         let overlay = function_source(menu_src, "pub fn overlay(");
         assert_eq!(
             overlay.matches("block_popup_mouse_down(").count(),
             2,
             "the main card and the submenu card both stop mouse-down"
         );
-        assert!(!overlay.contains(".occlude()"));
         let inspector_src = include_str!("inspector.rs");
         let font = function_source(inspector_src, "pub(crate) fn caption_font_overlay");
         assert!(font.contains("block_popup_mouse_down("));
-        assert!(!font.contains(".occlude()"));
         let palette = function_source(inspector_src, "pub(crate) fn caption_color_overlay");
         assert!(palette.contains("block_popup_mouse_down("));
-        assert!(!palette.contains(".occlude()"));
+        for body in [helper, overlay, font, palette] {
+            assert!(!body.contains(".occlude()"), "popup cards must not occlude");
+            assert!(!body.contains(".occlude_mouse("));
+            assert!(
+                !body.contains(".block_mouse_except_scroll("),
+                "blocking hover via the hitbox also blocks the root move/up drag"
+            );
+        }
     }
 
     #[test]
@@ -18711,5 +18811,118 @@ mod tests {
         let tail = &source[start..];
         let body = &tail[..tail.find(".detach()").expect("the tick loop's detach")];
         assert!(body.contains("this.tick_caption_text_autoscroll();"));
+    }
+
+    /// Issue 44: the "N more tabs" width cache is keyed by (language, hidden
+    /// count): repeated lookups reuse the measured width, another count or
+    /// language measures again, and a failed measurement is not cached.
+    #[test]
+    fn tab_more_width_cache_keys_by_language_and_hidden_count() {
+        let cache: Mutex<HashMap<(i18n::Lang, usize), f32>> = Mutex::new(HashMap::new());
+        let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+        let calls = std::cell::Cell::new(0u32);
+        let measure = |width: Option<f32>| {
+            calls.set(calls.get() + 1);
+            width
+        };
+        let en = i18n::Lang::En;
+        let first = tab_more_width_cached(&cache, en, 2, || measure(Some(30.0)));
+        assert_eq!(first, chrome + 30.0);
+        assert_eq!(calls.get(), 1);
+        let second = tab_more_width_cached(&cache, en, 2, || measure(Some(99.0)));
+        assert_eq!(second, first, "the cached width is reused");
+        assert_eq!(calls.get(), 1);
+        let other_count = tab_more_width_cached(&cache, en, 3, || measure(Some(36.0)));
+        assert_eq!(other_count, chrome + 36.0);
+        assert_eq!(calls.get(), 2);
+        let other_lang =
+            tab_more_width_cached(&cache, i18n::Lang::ZhHans, 2, || measure(Some(48.0)));
+        assert_eq!(other_lang, chrome + 48.0);
+        assert_eq!(calls.get(), 3);
+        // A failed measurement returns the fixed fallback and is retried.
+        let failed = tab_more_width_cached(&cache, en, 4, || measure(None));
+        assert_eq!(failed, TAB_MORE_WIDTH);
+        assert_eq!(calls.get(), 4);
+        let retried = tab_more_width_cached(&cache, en, 4, || measure(Some(40.0)));
+        assert_eq!(retried, chrome + 40.0);
+        assert_eq!(calls.get(), 5);
+    }
+
+    /// Issue 44: a repaint with the same tab count and language does not
+    /// re-shape the "N more tabs" label: the width comes from the cache.
+    #[gpui::test]
+    async fn tab_more_button_width_is_shaped_once_per_key_across_frames(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let _globals = KeepRenderGlobals::enter();
+        let (view, cx) = caption_test_window(cx, |ws| {
+            for index in 1..20u64 {
+                ws.tabs.push(TabSlot {
+                    id: index + 1,
+                    backend: Some(exit_probe(false)),
+                    ui: Some(UiState::new()),
+                    title: format!("Tab {index}"),
+                    dirty: false,
+                });
+            }
+        });
+        cx.run_until_parked();
+        let (first_paints, first_shapes, cache_len) = view.read_with(cx, |ws, _| {
+            (
+                TAB_STRIP_PAINTS.with(|count| count.get()),
+                TAB_MORE_SHAPES.with(|count| count.get()),
+                ws.ui.tab_more_widths.lock().unwrap().len(),
+            )
+        });
+        assert!(first_paints >= 1, "the first frame painted the tab strip");
+        assert!(
+            first_shapes >= 1,
+            "the first frame shaped the overflow label"
+        );
+        assert!(
+            cache_len >= 1,
+            "the shaped widths were stored per (language, hidden count)"
+        );
+        let cache: Vec<((i18n::Lang, usize), f32)> = view.read_with(cx, |ws, _| {
+            ws.ui
+                .tab_more_widths
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(key, width)| (*key, *width))
+                .collect()
+        });
+        let chrome = TAB_MORE_PAD_X * 2.0 + TAB_MORE_GAP + TAB_MORE_CHEVRON;
+        for ((lang, hidden), width) in cache {
+            assert_eq!(lang, i18n::current());
+            assert!(
+                hidden >= 1,
+                "only overflow counts with hidden tabs are asked for"
+            );
+            assert!(
+                width.is_finite() && width > chrome && width < TAB_MORE_WIDTH + 120.0,
+                "a shaped label plus chrome: {width} (hidden {hidden})"
+            );
+        }
+        // Force one more frame: the strip repaints, but no label is shaped.
+        view.update(cx, |_, cx| cx.notify());
+        cx.update(|window, cx| {
+            let clear = window.draw(cx);
+            clear.clear(cx);
+        });
+        let (second_paints, second_shapes) = view.read_with(cx, |_, _| {
+            (
+                TAB_STRIP_PAINTS.with(|count| count.get()),
+                TAB_MORE_SHAPES.with(|count| count.get()),
+            )
+        });
+        assert!(
+            second_paints > first_paints,
+            "the second frame repainted the tab strip"
+        );
+        assert_eq!(
+            second_shapes, first_shapes,
+            "the cached widths skip shape_text on the next frame"
+        );
     }
 }
