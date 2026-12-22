@@ -1,0 +1,34 @@
+date: 2026-12-22 12:11:05 +0800
+lock: unlocked
+binary: /Volumes/DataExt/tmp/cargo-targets/editroom-rs-447f5c94/debug/editroom-app sha256 0037b01c9b5010b36ee011751881837908e871a1991ecef328e6bd9b8c8a494d
+== F1: Reload Folder from Disk (folder context menu), add + delete files ==
+launch tag=f1 pid=20684 win=81673 geom=135,95 1200x801
+assets after reload: ['a', 'c', 'new']
+PASS F1 reload added new.mp4
+PASS F1 reload dropped deleted b.mp4
+PASS F1 reload kept a and Drone/c
+stopped tag=f1 exit=143
+== F2: missing folder -> banner -> Locate… dialog (banner button) -> relinked ==
+launch tag=f2 pid=20880 win=81692 geom=135,95 1200x801
+library panel diff after missing sync: 38.4
+PASS F2 activation sync shows the missing banner (library diff=38.4)
+folder path after missing sync: /Volumes/DataExt/tmp/macos-parity12/fixture/B-roll
+PASS F2 sync kept the missing folder path
+folder path after locate: /volumes/dataext/tmp/macos-parity12/moved/broll2
+asset paths after locate: ['/volumes/dataext/tmp/macos-parity12/moved/broll2/Drone/c.wav', '/volumes/dataext/tmp/macos-parity12/moved/broll2/a.mp4', '/volumes/dataext/tmp/macos-parity12/moved/broll2/b.mp4']
+PASS F2 banner Locate relinked the folder (/volumes/dataext/tmp/macos-parity12/moved/broll2)
+PASS F2 located assets moved with the folder
+stopped tag=f2 exit=143
+== F2b: missing at top level -> folder context menu Locate… -> relinked ==
+launch tag=f2b pid=21138 win=81713 geom=135,95 1200x801
+folder path after menu locate: /volumes/dataext/tmp/macos-parity12/moved/broll3
+PASS F2b context-menu Locate relinked the folder (/volumes/dataext/tmp/macos-parity12/moved/broll3)
+stopped tag=f2b exit=143
+== F3: window activation sync (file added + unused file deleted while background) ==
+launch tag=f3 pid=21308 win=81729 geom=135,95 1200x801
+assets after activation sync: ['a', 'c', 'd']
+PASS F3 activation sync added d.mp4
+PASS F3 activation sync dropped deleted b.mp4
+PASS F3 activation sync kept a and Drone/c
+stopped tag=f3 exit=143
+== folder verify complete: PASS=11 FAIL=0 lock=unlocked 12:12:11 ==
