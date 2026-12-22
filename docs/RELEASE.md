@@ -20,7 +20,7 @@ macOS DMG、Linux AppImage、Linux tar.gz；其它托管/应用商店未授权�
 | macOS 包 | 自包含 `.app`/DMG 25,151,708 B，Developer ID hardened runtime 签名 + **Apple 公证/装订**（`spctl` = Notarized Developer ID） | `docs/PLATFORM.md` §3.1；`docs/evidence/p2/notarize16/REPORT.md` |
 | Linux 包 | 自包含 `tar.gz` 34,293,163 B 与 `AppImage` 34,775,424 B，在无网络、无系统 FFmpeg 的 `ubuntu:24.04` arm64 容器验证通过（`--appimage-extract-and-run`；FUSE 直接运行未验证）；含 23 个随包库版权全文 | `docs/PLATFORM.md` §3.2；`docs/evidence/p2/linux-polish16/REPORT.md` |
 | Windows 包 | `package-windows.ps1` 与 `WINDOWS-VALIDATION.md` 是草稿；**从未在 Windows 实机执行** | `docs/PLATFORM.md` §3.3；`docs/WINDOWS-VALIDATION.md` |
-| 对外发布 | 已按 Owner 确认打 annotated tag `v0.1.0` 并推送本机 walgit `origin`；GitHub/GitLab 等其它托管未授权、未推送（Windows 无已验证产物） | 本文件 §5；`docs/decisions.md` D-023；`AGENTS.md` §1 授权表 |
+| 对外发布 | 已按 Owner 确认打 annotated tag `v0.1.0` 并推送本机 walgit `origin`；2026-12-23 Owner 授权后推送公开 GitHub 仓库 `gqf2008/editroom-rs` 并发布 GitHub Release v0.1.0（3 个附件）；其它托管/应用商店未发布（Windows 无已验证产物） | 本文件 §5；`docs/decisions.md` D-023；`AGENTS.md` §1 授权表 |
 
 ## 1. 版本号、CHANGELOG 与发布说明
 
