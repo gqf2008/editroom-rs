@@ -465,11 +465,6 @@ MP4/WAV 导出，并保存日志、截图与结果模板。逐项步骤见
   双击开窗、图标、导入/预览/MP4/WAV 导出与 GPL 负向夹具全部按 `docs/WINDOWS-VALIDATION.md` 待执行；
   `GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%` 路径只有 windows-gnu
   `cargo check` 与宿主机单测。
-  `package-windows.ps1` 从未运行（本机也没有 `pwsh`，仅文本静态审阅）；自包含包的干净机器 DLL 解析、
-  双击开窗、图标、导入/预览/MP4/WAV 导出与 GPL 负向夹具全部按 `docs/WINDOWS-VALIDATION.md` 待执行；
-  `GetProcessTimes` FFI、`taskkill /T /F`、`%USERPROFILE%`/`%LOCALAPPDATA%` 路径只有 windows-gnu
-  `cargo check` 与宿主机单测。
-- macOS：打包产物的 GUI 窗口显示（只有 headless 导出冒烟）；发布所需的 LGPL FFmpeg 与公证未做；
 - macOS：自包含包已在同机 `env -i` 下完成 headless 导出、两种 H.264 编码与真窗口解码；
   **未公证**（spctl 为 Unnotarized Developer ID），未在从未安装 Homebrew 的实体 Mac 或 x86_64 上验证；
   FFmpeg/OpenH264/图标的许可与源码提供文本已随包，macOS 13+（minos=13.0）为声明最低版本但只在 macOS 27.2.1 arm64 上验证；
