@@ -245,4 +245,4 @@
 - [x] **issue 33 部分**（同上）：Settings / MCP / 未保存面板四语真窗口 12 张；剩余：物理切系统语言、Windows CJK、后端英文
 - [x] **issue 32/38/41/44 macOS 真窗口鼠标**（`team/macos-mouse11`，合并 `99b29b1`）：`.cghidEventTap` 送达；pills/拖动/未保存面板/字幕右键菜单与弹层不穿透/FontPicker/色板/文本框鼠标选区/滑杆/tooltip/TabStrip 溢出菜单全部 PASS
 - [x] **标题栏双击缩放修复**（同上）：纯双击调用 `Window::titlebar_double_click()`，控件双击不缩放且保留自身点击，单标签标题双击缩放；TestWindow 测试 + 红→绿
-- [ ] 修复后真窗口复验（会话 19:16 自动锁屏，待解锁跑 `tools/orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh` 并关闭 issue 32 残余）
+- [x] 修复后真窗口复验（2026-12-22 解锁会话）：`orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh` 全通过（`docs/evidence/p2/macos-mouse11/postfix/`），issue 32 该项关闭

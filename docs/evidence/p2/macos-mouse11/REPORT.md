@@ -140,7 +140,7 @@ for t in tA-titlebar tA2-dblclick tA3-dblclick-positions tB-unsaved tC-caption-m
   与标题栏/面板/字幕 UI，**没有把 Wave 6 清单逐项在 macOS 重跑**。
 - issue 41 的“文件夹激活同步 / Locate / Reload 真窗口实拍”未在本轮做。
 - Window 尺寸固定 1200×800（屏幕 1470×956）；最小宽度 1080、最大化/全屏下的标题栏与溢出布局未逐档截图。
-- 双击缩放缺陷已修复并加了 TestWindow 测试（§7）；**修复后的真窗口复验因会话在 19:16:34 自动锁定而未做**（见 §7 末尾）。
+- 双击缩放缺陷已修复并加了 TestWindow 测试（§7）；**修复后的真窗口复验已于 2026-12-22 09:18 解锁会话完成并全部通过**（见 §7 末尾与 `postfix/`）。
 
 ## 7. 修复：标题栏双击缩放（issue 32 残余）
 
@@ -181,19 +181,13 @@ for t in tA-titlebar tA2-dblclick tA3-dblclick-positions tB-unsaved tC-caption-m
 - 关于 `tA3-dblclick-positions.log` 第一个位置：那次运行启动后第一个双击发生时窗口还在启动定位稳定中
   （首查 1186×791，随后稳定到 1200×801），所以 x=400 那次 bounds 变化是首帧 settle 而不是缩放；稳定几何下的
   “修复前双击不变”证据是 `tA2`（三张同 sha `ab3626e2…`，窗口 `135 95 1200 801`）与探针/对照（`probe-zoom.log`）。
-- **真窗口复验状态：未完成——会话在 19:16:34 自动锁定**（`CGSSessionScreenIsLocked=true`，`frontmost=loginwindow`；
-  发生在第一次门禁编译期间，与本修复无关——修复后的二进制 19:23 才产出；截至 19:58 本记录提交时仍为锁定状态，期间多次轮询解锁未果）。锁屏下无法置前窗口/送鼠标事件，且不能从
-  这里解锁（需要 Owner 输入密码；未改任何系统设置）。已准备好 `tools/tJ-titlebar-zoom.sh`（用修复后二进制
-  `/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app`）：
-
-  ```bash
-  cd docs/evidence/p2/macos-mouse11/tools
-  APP=/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app \
-    ./orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh
-  ```
-
-  它在 1200 pt 窗口上检查：空白标题栏 x=200/400/700 三处双击 → bounds 放大（1470×923@(0,33)），再双击恢复
-  （`tJ-01-zoomed-x*` / `tJ-02-restored-x*`）；⇧ 双击不缩放（`tJ-03`）；Search pill 双击不缩放且面板开→关、单击仍开
-  （`tJ-04`/`tJ-05`）；两个 tab 时双击 tab chip 不缩放、单击切换（`tJ-06`–`08`）；标题栏拖动仍移动窗口
-  （`tJ-09`）；并重跑 `tA-titlebar.sh`（5 个 pill 点击 + 拖动，确认无回归）。**解锁后跑一次并把日志/截图并入本目录**
-  即可关闭 issue 32 的该项残余。当前真窗口依据：修复前证据（本报告 §1/§2）+ TestWindow 真实派发测试（§7 上）。
+- **真窗口复验状态：已完成（2026-12-22 09:18，解锁会话）**。会话在 2026-12-21 19:16:34 曾自动锁定（修复后的二进制 19:23 才产出），Owner 于 2026-12-22 解锁后，用修复后的二进制
+  `/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app`（sha256 `ce3b419e…`）按原命令跑
+  `cd docs/evidence/p2/macos-mouse11/tools && APP=… ./orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh`（rc=0，会话 unlocked，`postfix/run.log`）；结果日志与截图入库 `postfix/logs/`、`postfix/shots/`：
+  - 空白标题栏 x=200 / 400 / 700 双击：bounds `135 95 1200 801` → `0 33 1470 923`，再双击恢复 `135 95 1200 801`（x3 处均如此，`tJ-01-zoomed-x*`/`tJ-02-restored-x*`）
+  - ⇧ 双击空白条：bounds 不变（`tJ-03`）
+  - Search pill 双击：bounds 不变（不缩放，pill 自身两次 click 生效）；之后单击仍打开 Search 面板（`tJ-04`/`tJ-05`）
+  - 两个 tab 时双击 tab chip：bounds 不变（不缩放）；单击仍切换 tab（`tJ-06`–`tJ-08`）
+  - 标题栏拖动仍移动窗口：`135 95 1200 801` → `35 150 1200 801`（`tJ-09`）
+  - 回归 `tA-titlebar.sh`：5 个 pill（Search/MCP/Settings/Magic/Export）点击均打开对应面板、标题栏拖动仍生效（`postfix/logs/tA-titlebar.log`、`postfix/shots/tA-*`；初验轮 `shots/tA-*` 保留未覆盖）。
+  - 说明：`tools/lib.sh` 的 `EV` 原先写死为 worktree 路径，本次改为按脚本相对路径计算，主检出可直接复跑。

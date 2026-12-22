@@ -1,0 +1,7 @@
+post-fix real-window re-verification (issue 32 residual)
+date: 2026-12-22 09:18:11 +0800
+session: unlocked
+binary: /Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app
+ce3b419e6b00597b85228c4d564477f45ca93204c95383dec80e0a71079ffba8  /Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app
+command: cd docs/evidence/p2/macos-mouse11/tools && APP=/Volumes/DataExt/tmp/cargo-targets/macos-mouse11-fe3fba9d/debug/editroom-app ./orchestrate.sh tJ-titlebar-zoom.sh tA-titlebar.sh
+result: rc=0; logs in postfix/logs/, shots in postfix/shots/

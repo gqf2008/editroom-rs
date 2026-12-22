@@ -8,7 +8,8 @@
 # global = window origin + point, never below the window's top-left.
 set -u
 REPO=/Volumes/DataExt/GitHub/editroom-rs
-EV="$REPO/.worktrees/macos-mouse11/docs/evidence/p2/macos-mouse11"
+# Evidence directory (works from the main checkout or a worktree).
+EV="$(cd "$(dirname "$0")/.." && pwd)"
 T=${MOUSE11_TMP:-/Volumes/DataExt/tmp/macos-mouse11}
 # The evidence-enabled gate build of main e525f7e (used so this task does not
 # run a workspace compile concurrently with the unlocked11 measurement).

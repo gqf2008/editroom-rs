@@ -1,0 +1,42 @@
+launch tag=tJ pid=53623 win=80253 geom=135,95 1200x801
+frontmost unix id=53623 (app=53623)
+window before: 80253 135 95 1200x801
+shot tJ-00-before.png rc=0 size=513214
+frontmost unix id=53623 (app=53623)
+after double-click at x=200: window id=80253 bounds=0 33 1470 923
+shot tJ-01-zoomed-x200.png rc=0 size=723480
+frontmost unix id=53623 (app=53623)
+after 2nd double-click at x=200: window id=80253 bounds=135 95 1200 801
+shot tJ-02-restored-x200.png rc=0 size=513214
+frontmost unix id=53623 (app=53623)
+after double-click at x=400: window id=80253 bounds=0 33 1470 923
+shot tJ-01-zoomed-x400.png rc=0 size=723480
+frontmost unix id=53623 (app=53623)
+after 2nd double-click at x=400: window id=80253 bounds=135 95 1200 801
+shot tJ-02-restored-x400.png rc=0 size=513214
+frontmost unix id=53623 (app=53623)
+after double-click at x=700: window id=80253 bounds=0 33 1470 923
+shot tJ-01-zoomed-x700.png rc=0 size=723480
+frontmost unix id=53623 (app=53623)
+after 2nd double-click at x=700: window id=80253 bounds=135 95 1200 801
+shot tJ-02-restored-x700.png rc=0 size=513214
+frontmost unix id=53623 (app=53623)
+after shift-double-click on blank bar: bounds=135 95 1200 801
+shot tJ-03-after-shift-double-click.png rc=0 size=513214
+frontmost unix id=53623 (app=53623)
+after double-click on Search pill: bounds=135 95 1200 801
+shot tJ-04-after-pill-double-click.png rc=0 size=513214
+frontmost unix id=53623 (app=53623)
+shot tJ-05-pill-single-click.png rc=0 size=543056
+frontmost unix id=53623 (app=53623)
+shot tJ-06-two-tabs.png rc=0 size=244216
+frontmost unix id=53623 (app=53623)
+after double-click on tab chip: bounds=135 95 1200 801
+shot tJ-07-after-tab-chip-double-click.png rc=0 size=244216
+frontmost unix id=53623 (app=53623)
+shot tJ-08-after-tab-chip-click.png rc=0 size=515916
+frontmost unix id=53623 (app=53623)
+after drag (400,24)->(300,80): window id=80253 bounds=35 150 1200 801
+shot tJ-09-after-drag.png rc=0 size=515916
+./lib.sh: line 42: 53623 Terminated: 15          EDITROOM_SETTINGS_PATH="$SETTINGS" "$APP" --open "$room" --size 1200x800 "$@" > "$RUNS/$tag.log" 2>&1
+stopped tag=tJ exit=143
