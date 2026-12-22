@@ -426,31 +426,44 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame_on_videotoolbox() 
     reference.sort_by_key(|(pts, _)| *pts);
     assert!(reference.len() > 60, "a 4 s 30 fps fixture has ~120 frames");
 
+    /// How the hardware frames compared with the software decode:
+    /// pixel-identical frames are counted as such (not as a synthetic dB
+    /// value), the rest go through PSNR and the 35 dB floor.
+    #[derive(Default)]
+    struct Comparisons {
+        identical: usize,
+        probed: usize,
+        min_psnr: Option<f64>,
+    }
     fn assert_hw_frame_matches(
         frame: &editroom_media::BgraFrame,
         expected: &editroom_media::BgraFrame,
         context: &str,
-    ) -> f64 {
+        comparisons: &mut Comparisons,
+    ) {
         assert_eq!(
             (frame.width, frame.height),
             (expected.width, expected.height),
             "{context}: hw frame size differs from software"
         );
-        let Some(db) = common::psnr(frame, expected) else {
-            return f64::INFINITY;
-        };
+        if frame.data == expected.data {
+            // Same bytes: the strongest equality, reported as identical
+            // rather than as a PSNR sentinel.
+            comparisons.identical += 1;
+            return;
+        }
+        let db = common::psnr(frame, expected).expect("differing frames have a PSNR");
         assert!(
             db >= 35.0,
             "{context}: hw vs sw PSNR {db:.1} dB (expected the same picture)"
         );
-        db
+        comparisons.probed += 1;
+        comparisons.min_psnr = Some(match comparisons.min_psnr {
+            Some(previous) => previous.min(db),
+            None => db,
+        });
     }
-    let mut min_psnr = f64::INFINITY;
-    let mut mut_check = |db: f64| {
-        if db < min_psnr {
-            min_psnr = db;
-        }
-    };
+    let mut comparisons = Comparisons::default();
 
     let mut decoder = match VideoDecoder::open(&clip.path, VideoBackend::VideoToolbox) {
         Ok(decoder) => decoder,
@@ -510,7 +523,7 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame_on_videotoolbox() 
             "{context}: frame_at returned pts {:?}, expected {expected_pts:?} (CRA is {cra:?})",
             frame.pts
         );
-        mut_check(assert_hw_frame_matches(&frame, expected_frame, &context));
+        assert_hw_frame_matches(&frame, expected_frame, &context, &mut comparisons);
 
         // seek: resumes at the previous keyframe and decodes forward to the
         // covering frame.
@@ -537,7 +550,7 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame_on_videotoolbox() 
             frame.pts, expected_pts,
             "{context}: decoding forward after seek passed the covering frame"
         );
-        mut_check(assert_hw_frame_matches(&frame, expected_frame, &context));
+        assert_hw_frame_matches(&frame, expected_frame, &context, &mut comparisons);
 
         // The CRA itself still decodes after the rewind.
         let cra_frame = reference
@@ -551,13 +564,20 @@ fn open_gop_hevc_seek_before_a_cra_returns_the_covering_frame_on_videotoolbox() 
             "{context}: frame_at(CRA) returned pts {:?}, expected {:?}",
             after.pts, cra_frame.0
         );
-        mut_check(assert_hw_frame_matches(&after, &cra_frame.1, &context));
+        assert_hw_frame_matches(&after, &cra_frame.1, &context, &mut comparisons);
     }
+    let total = comparisons.identical + comparisons.probed;
+    let match_summary = match comparisons.min_psnr {
+        None => format!("all {total} frames pixel-identical with the software decode"),
+        Some(min) => format!(
+            "{} frames pixel-identical, {} compared (min PSNR {min:.1} dB, floor 35 dB)",
+            comparisons.identical, comparisons.probed
+        ),
+    };
     eprintln!(
         "VideoToolbox open-GOP: hardware backend engaged for {}; {} targets matched the software \
-         covering frames (min PSNR {:.1} dB)",
+         covering frames ({match_summary})",
         clip.path.display(),
         targets_count,
-        if min_psnr.is_finite() { min_psnr } else { 99.0 }
     );
 }
