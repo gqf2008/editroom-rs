@@ -363,6 +363,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn caption_text_down_core(&mut self, x: f32, y: f32, extend: bool) -> bool
  pub(crate) fn caption_text_drag_core(&mut self, x: f32, y: f32) -> bool
  pub(crate) fn caption_text_focus_click_core(
+ pub(crate) fn caption_text_focused_click_core(
  pub(crate) fn caption_text_mouse_down(
  pub(crate) fn clear_hover_gain(&mut self)
  pub(crate) fn clear_skim(&mut self)
@@ -403,6 +404,7 @@ pub(crate) struct LocalHttpEndpoint
  pub(crate) fn normalize_media_folder_core(&mut self)
  pub(crate) fn on_caption_font_scroll(
  pub(crate) fn on_caption_text_click(&mut self, event: &ClickEvent, cx: &mut Context<Self>)
+ pub(crate) fn on_caption_text_focused_click(
  pub(crate) fn on_drop_paths(
  pub(crate) fn on_inspector_scroll(
  pub(crate) fn on_key_down(
@@ -972,7 +974,9 @@ pub(crate) fn caption_font_overlay(
 pub(crate) fn caption_hit<'a>(
 pub(crate) fn caption_line_pieces(
 pub(crate) fn caption_swatch_key(target: CaptionColorTarget) -> &'static str
+pub(crate) fn caption_text_char_hit_from_top(
 pub(crate) fn caption_text_char_hit(
+pub(crate) fn caption_text_hit_from_top(
 pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: f32) -> usize
 pub(crate) fn caption_text_offset_on_line(
 pub(crate) fn clear_transient_ui(ui: &mut UiState)

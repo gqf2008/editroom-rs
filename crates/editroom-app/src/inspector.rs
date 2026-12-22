@@ -802,6 +802,23 @@ pub(crate) fn caption_text_hit(input: &crate::text_input::TextInput, x: f32, y: 
     caption_text_offset_on_line(&input.text, line, caption_text_column_x(x))
 }
 
+/// [`caption_text_hit`] for the unfocused caption text field: its compact
+/// box paints with `.line_clamp(4)`, which always starts at the first
+/// display line (no scrolled window follows a cursor there). Text with
+/// more than four wrapped lines therefore shows lines 0..4, not the last
+/// four lines the focused field would scroll to after the cursor is seeded
+/// at the end. The row/column model is otherwise identical.
+pub(crate) fn caption_text_hit_from_top(
+    input: &crate::text_input::TextInput,
+    x: f32,
+    y: f32,
+) -> usize {
+    let Some(line) = caption_text_visible_line_from(input, y, true) else {
+        return 0;
+    };
+    caption_text_offset_on_line(&input.text, line, caption_text_column_x(x))
+}
+
 /// The visible display line `(start, end)` at field-relative `y` for the
 /// focused caption text field: rows are [`CAPTION_TEXT_LINE_HEIGHT`] tall
 /// inside the border and top padding, clamped into the 1–4 line window
@@ -812,9 +829,25 @@ fn caption_text_visible_line(
     input: &crate::text_input::TextInput,
     y: f32,
 ) -> Option<(usize, usize)> {
-    use crate::text_input::{visible_line_window, wrapped_lines};
+    caption_text_visible_line_from(input, y, false)
+}
+
+/// [`caption_text_visible_line`] with the window source explicit:
+/// `from_top` is the unfocused `.line_clamp(4)` box (first at most
+/// [`crate::text_input::MAX_VISIBLE_LINES`] display lines); otherwise the
+/// focused field's cursor-following [`crate::text_input::visible_line_window`].
+fn caption_text_visible_line_from(
+    input: &crate::text_input::TextInput,
+    y: f32,
+    from_top: bool,
+) -> Option<(usize, usize)> {
+    use crate::text_input::{MAX_VISIBLE_LINES, visible_line_window, wrapped_lines};
     let lines = wrapped_lines(&input.text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
-    let (first, last) = visible_line_window(&lines, input.cursor);
+    let (first, last) = if from_top {
+        (0, lines.len().min(MAX_VISIBLE_LINES))
+    } else {
+        visible_line_window(&lines, input.cursor)
+    };
     let rows = (last - first).max(1);
     let text_y = y - (CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_Y);
     let row = if text_y <= 0.0 {
@@ -865,7 +898,27 @@ pub(crate) fn caption_text_char_hit(
     x: f32,
     y: f32,
 ) -> Option<usize> {
-    let (line_start, line_end) = caption_text_visible_line(input, y)?;
+    caption_text_char_hit_from(input, x, y, false)
+}
+
+/// [`caption_text_char_hit`] for the unfocused field's `.line_clamp(4)`
+/// box: the window always starts at the first display line (see
+/// [`caption_text_hit_from_top`]).
+pub(crate) fn caption_text_char_hit_from_top(
+    input: &crate::text_input::TextInput,
+    x: f32,
+    y: f32,
+) -> Option<usize> {
+    caption_text_char_hit_from(input, x, y, true)
+}
+
+fn caption_text_char_hit_from(
+    input: &crate::text_input::TextInput,
+    x: f32,
+    y: f32,
+    from_top: bool,
+) -> Option<usize> {
+    let (line_start, line_end) = caption_text_visible_line_from(input, y, from_top)?;
     if line_start == line_end {
         return None;
     }
@@ -1034,7 +1087,17 @@ fn caption_text_field(
                 },
             ),
         )
-        .on_click(action_listener(cx, UiAction::Focus(TextFocus::CaptionText)));
+        // The focused field's mouse-down handles single clicks and
+        // word/line selection; the click listener additionally catches the
+        // one-frame double/triple-click race where the press hit the old
+        // unfocused frame but the click lands on the newly focused hitbox
+        // (the old Focus action only early-returned there). A single click
+        // does nothing here (no toggle/reselect).
+        .on_click(
+            cx.listener(|this: &mut Workspace, event: &ClickEvent, _window, cx| {
+                this.on_caption_text_focused_click(event, cx);
+            }),
+        );
     for &(line_start, line_end) in &lines[first..last] {
         let mut row = div()
             .h(px(CAPTION_TEXT_LINE_HEIGHT))
@@ -4207,6 +4270,40 @@ mod tests {
         let empty = TextInput::new("");
         assert_eq!(caption_text_char_hit(&empty, inner_x, row_mid(0)), None);
         assert_eq!(word(&empty, inner_x), None);
+    }
+
+    #[test]
+    fn caption_text_hit_from_top_uses_the_unfocused_clamped_window() {
+        use crate::text_input::{TextInput, wrapped_lines};
+        let inner_x = CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_X;
+        let inner_y = CAPTION_TEXT_BORDER + CAPTION_TEXT_PAD_Y;
+        let row_mid = |row: usize| inner_y + row as f32 * CAPTION_TEXT_LINE_HEIGHT + 7.0;
+        let text = "alpha beta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta";
+        let input = TextInput::new(text);
+        let lines = wrapped_lines(&input.text, CAPTION_TEXT_WRAP_WIDTH, caption_char_width);
+        assert_eq!(lines.len(), 7);
+        // Focused: the cursor sits at the end after seeding, so the visible
+        // window is the last four lines (3..7) and row 0 is line 3.
+        assert_eq!(input.cursor, text.len());
+        assert_eq!(caption_text_hit(&input, inner_x, row_mid(0)), lines[3].0);
+        // Unfocused: the `.line_clamp(4)` box starts at line 0, so row 0 is
+        // the start of "alpha beta" and row 1 is "gamma".
+        assert_eq!(caption_text_hit_from_top(&input, inner_x, row_mid(0)), 0);
+        assert_eq!(
+            caption_text_hit_from_top(&input, inner_x, row_mid(1)),
+            lines[1].0
+        );
+        // Double-click word hit on row 0 picks the "beta" cell (byte 6).
+        assert_eq!(
+            caption_text_char_hit_from_top(&input, inner_x + 43.0, row_mid(0)),
+            Some(6)
+        );
+        // Focused row 0 on "epsilon" (line 3): 43 pt falls in the 'o' cell
+        // (5 chars in), i.e. byte line_start + 5.
+        assert_eq!(
+            caption_text_char_hit(&input, inner_x + 43.0, row_mid(0)),
+            Some(lines[3].0 + 5)
+        );
     }
 
     #[test]
