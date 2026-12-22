@@ -100,7 +100,9 @@ pub use reverse::{
     ReverseBufferConfig, ReverseStore, find_external_spill_dir,
 };
 pub use source::{SourceClock, SpeedRamp};
-pub use source_color::{LogCamera, SourceColor, probe_source_color, probe_source_colors};
+pub use source_color::{
+    LogCamera, SourceColor, probe_source_color, probe_source_colors, probe_source_colors_with,
+};
 pub use spec::{
     ClipEffects, Container, ExportOptions, ExportProgress, ExportReport, LayerSource,
     ReframeOutput, RenderLayer, RenderSpec, TransformSpec, TransitionInstance,

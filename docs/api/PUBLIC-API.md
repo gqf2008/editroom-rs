@@ -1613,6 +1613,7 @@ pub(crate) struct FileStamp
 pub(crate) struct FrameJob
 pub(crate) struct Pool
 pub(crate) struct PreviewCache
+pub(crate) struct PreviewProbeCache
 pub(crate) struct Tracked
 pub(crate) struct VisualJob
 pub(crate) struct Visuals
@@ -2758,6 +2759,7 @@ pub fn parse_text(value: Option<&Value>) -> TextSpec
 pub fn pix_fmt_has_alpha(pix_fmt: &str) -> bool
 pub fn probe_alpha(path: &Path, ffmpeg: &Path) -> Result<AlphaProbe>
 pub fn probe_source_color(path: &Path, ffmpeg: &Path) -> Result<SourceColor>
+pub fn probe_source_colors_with(
 pub fn probe_source_colors(spec: &mut RenderSpec, ffmpeg: &Path) -> Vec<String>
 pub fn reframe_centered(
 pub fn reframe(src: &Frame, spec: &ReframeSpec) -> Frame

@@ -219,6 +219,11 @@ pub struct Editor {
     /// Cached composed-preview session (compositor + media provider), rebuilt
     /// whenever `revision` moves.
     pub(crate) preview: Option<crate::preview::PreviewCache>,
+    /// Cached source-colour probe results for the preview: reused across
+    /// compositor rebuilds that keep the same revision, ffmpeg binary and
+    /// media layers (a caption-overlay-only rebuild), invalidated by any
+    /// revision or source-set change (issue 44).
+    pub(crate) preview_probe: Option<crate::preview::PreviewProbeCache>,
     /// The open live edit (marker drag / name typing): the snapshot taken
     /// before it, its label and its key. Consecutive live edits with the same
     /// key update the document without recording a step; the step is only
@@ -279,6 +284,7 @@ impl Editor {
             copied_properties: None,
             export_settings: ExportSettings::default(),
             preview: None,
+            preview_probe: None,
             live: None,
             unreadable: HashSet::new(),
             stamps: HashMap::new(),
