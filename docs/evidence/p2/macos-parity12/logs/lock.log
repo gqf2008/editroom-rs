@@ -1,0 +1,11 @@
+lock timeline (ioreg IOConsoleUsers CGSSessionScreenIsLocked; +0800)
+2026-12-22 10:08 start: unlocked
+2026-12-22 10:17:21 frontmost=Feishu (22022); app activation held ~1s before focus steal
+2026-12-22 10:22:0x probe-crop raise_app failed repeatedly (front=desk-ui-rune 74892); NSWorkspace.frontmost=loginwindow 606
+2026-12-22 10:23:41 locked (CGSSessionScreenIsLocked=true)
+2026-12-22 10:27:48 locked
+2026-12-22 10:28:03 locked
+2026-12-22 10:28:18 locked
+2026-12-22 10:28:47 locked
+2026-12-22 10:29:15 locked
+2026-12-22 10:29:36 locked (frontmost NSWorkspace=loginwindow 606)
