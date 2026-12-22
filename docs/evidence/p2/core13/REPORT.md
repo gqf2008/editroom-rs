@@ -93,7 +93,30 @@
 
 ## 3. 门禁与红绿日志
 
-（待回填：最终 HEAD、gates 汇总与各日志路径）
+最终代码 HEAD `d291365`（干净树，`uncommitted files: 0`；`scripts/smoke.sh` 用临时 `.media` 符号链接指向主 worktree 的 `.media`，跑完已删除），
+`CARGO_JOBS=3 LOG_DIR=docs/evidence/p2/core13/gates scripts/gates.sh` 10/10 全 0（日志在 `docs/evidence/p2/core13/gates/`：`summary.txt` + 各 `*.log`）：
+
+```text
+gates @ 2026-12-22 13:52:11 +0800 · HEAD d291365 · uncommitted files: 0 · rustc 1.100.0 (0ef1bc386 2026-11-09) · cargo 1.100.0
+CARGO_TARGET_DIR=/Volumes/DataExt/tmp/cargo-targets/core13-56205766
+build            exit=0   65s  cargo build --workspace -j 3
+test             exit=0  269s  cargo test --workspace -j 3
+clippy           exit=0   88s  cargo clippy --workspace --all-targets -j 3 -- -D warnings
+fmt              exit=0    1s  cargo fmt --all -- --check
+build-evidence   exit=0   19s  cargo build -p editroom-app --features evidence -j 3
+clippy-evidence  exit=0    3s  cargo clippy -p editroom-app --features evidence --all-targets -j 3 -- -D warnings
+api-snapshot     exit=0    1s  scripts/api-snapshot.sh --check
+dup-ledger       exit=0    0s  python3 scripts/dup-ledger.py --check
+dup-selftest     exit=0    0s  python3 scripts/dup-ledger.py --selftest
+smoke            exit=0    6s  scripts/smoke.sh
+summary: build=0 test=0 clippy=0 fmt=0 build-evidence=0 clippy-evidence=0 api-snapshot=0 dup-ledger=0 dup-selftest=0 smoke=0
+GATES GREEN
+```
+
+- 测试汇总（`gates/test.log` 的 78 条 `test result:` 行）：**1460 passed / 0 failed / 10 ignored**（较 main `e9870b1` 基线 1454 passed 多 6 个新默认测试：项 1 mixer 级淘汰测试 1、项 4 探测缓存测试 1、项 5 analysis 2 + MCP 1、项 6 app 4 s 范围导出 1）。
+- 红→绿日志：`logs/red-mixer-overlap.log`（项 1，恢复修复前 `keep=0` 时 `restarts` 9≠0）、`logs/red-preview-probe-cache.log`（项 4，绕过缓存时 overlay-only 重建 probe 1≠0）、`logs/red-mcp-partial-transcripts.log`（项 5，旧行为无 partial note 时 MCP 测试 FAILED）。
+- 公开 API 快照已随各自提交重生成（`editroom-audio` 新常量、`editroom-render::probe_source_colors_with` + `editroom-editor::PreviewProbeCache`、`editroom-analysis` 的 `CaptionFailure`/`CaptionBlocksReport`/`caption_blocks_report(_with)`）。
+- `scripts/api-snapshot.sh --check`、`scripts/dup-ledger.py --check`（未新增台账行）、`scripts/dup-ledger.py --selftest` 均 0。
 
 ## 4. 未验证 / 风险
 
